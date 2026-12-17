@@ -295,6 +295,8 @@ describe('the attempt, from claim to spawn', () => {
     expect(w.spawnBodies[0]?.config.env).toMatchObject({
       CUT_LOG_KEY: cutLogKey(SEASON, G, 1),
       CUT_ATTEMPT: '1',
+      // The bucket this deployment writes (its R2 config, here the default): the cut refuses any other.
+      CUT_EXPECTED_BUCKET: 'skating-imagery',
     });
     // The pump's row: the live count it saw and the image, first seen now.
     expect(await pumpRow(t)).toMatchObject({

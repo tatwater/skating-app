@@ -182,6 +182,44 @@ export type SharedDataWriter = 'production' | 'devUntilCutover' | 'elsewhere' | 
  */
 export const PRODUCTION_IMAGERY_NAME = 'skating-imagery';
 
+/**
+ * **A bucket name, strictly** (R2's rule): 3 to 63 lowercase letters, digits and hyphens, a letter or
+ * digit at each end. The name is spliced into a URL's path, so anything else — a `/`, a `?`, a `..`,
+ * a space or a capital — is refused, or `skating-imagery/dev` would pass the names guard and sign
+ * into production's bucket.
+ */
+export function isBucketName(name: string): boolean {
+  return /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(name);
+}
+
+/** **A Fly app name, strictly**: 1 to 63 lowercase letters, digits and hyphens, no hyphen at an end. */
+export function isFlyAppName(name: string): boolean {
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name);
+}
+
+/**
+ * **An endpoint with nothing but a scheme and a host**: `http` or `https`, a host, an optional port,
+ * and at most a bare trailing `/` — no path, query, fragment or credentials, since the bucket and key
+ * are appended to it as they come.
+ */
+export function isPlainEndpoint(value: string): boolean {
+  if (/[\s]/.test(value)) return false;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return false;
+  if (url.username !== '' || url.password !== '' || url.hostname === '') return false;
+  if (url.search !== '' || url.hash !== '' || value.includes('?') || value.includes('#')) {
+    return false;
+  }
+  const rest = value.slice(value.indexOf('//') + 2);
+  const slash = rest.indexOf('/');
+  return slash === -1 || slash === rest.length - 1;
+}
+
 /** Whether `name` is production's bucket or app, however it is cased or padded. */
 export function isProductionImageryName(name: string): boolean {
   return name.trim().toLowerCase() === PRODUCTION_IMAGERY_NAME;

@@ -72,7 +72,27 @@ describe('flyConfigFromEnv', () => {
     };
     const refused = { ok: false, missing: [], productionNames: ['FLY_APP'] };
     expect(flyConfigFromEnv(dev)).toEqual(refused);
-    expect(flyConfigFromEnv({ ...dev, FLY_APP: 'SKATING-IMAGERY' })).toEqual(refused);
+    // Cased, it isn't an app name at all: refused as that, by the variable's name.
+    expect(flyConfigFromEnv({ ...dev, FLY_APP: 'SKATING-IMAGERY' })).toEqual({
+      ok: false,
+      missing: [],
+      invalid: ['FLY_APP'],
+    });
+    // Nor anything that would reshape Fly's URLs.
+    for (const FLY_APP of [
+      'skating-imagery/machines',
+      'a?b',
+      '../x',
+      'app-',
+      'a b',
+      'a'.repeat(64),
+    ]) {
+      expect(flyConfigFromEnv({ ...dev, FLY_APP })).toEqual({
+        ok: false,
+        missing: [],
+        invalid: ['FLY_APP'],
+      });
+    }
     expect(flyConfigFromEnv({ ...dev, DEPLOYMENT_TIER: undefined })).toEqual(refused);
     // Production stated anywhere but production's own host never reaches its Machines.
     const rehearsal = { ...dev, DEPLOYMENT_TIER: 'production' };
@@ -110,6 +130,7 @@ describe('machines', () => {
       maskSeason: 'winter-2026-27',
       attempt: 1,
       logKey: 'logs/cuts/winter-2026-27/S2C_19TEM_20261005_0_L2A/a1.log',
+      bucket: 'skating-imagery-dev',
     });
     expect(id).toBe('m1');
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
@@ -129,6 +150,8 @@ describe('machines', () => {
           FLY_VM_SIZE_LABEL: 'shared-cpu-4x/2048MB',
           CUT_LOG_KEY: 'logs/cuts/winter-2026-27/S2C_19TEM_20261005_0_L2A/a1.log',
           CUT_ATTEMPT: '1',
+          // Not R2_BUCKET: an app secret of that name would win over it.
+          CUT_EXPECTED_BUCKET: 'skating-imagery-dev',
         },
         init: { cmd: ['S2C_19TEM_20261005_0_L2A'] },
       },
@@ -141,7 +164,13 @@ describe('machines', () => {
       vi.fn(async () => new Response('name taken', { status: 409, statusText: 'Conflict' })),
     );
     await expect(
-      createCutMachine(config, { granuleId: 'X', maskSeason: 's', attempt: 1, logKey: 'k' }),
+      createCutMachine(config, {
+        granuleId: 'X',
+        maskSeason: 's',
+        attempt: 1,
+        logKey: 'k',
+        bucket: 'b',
+      }),
     ).rejects.toThrow(/Fly spawn X: 409 Conflict name taken/);
   });
 

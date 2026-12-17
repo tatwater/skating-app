@@ -96,7 +96,8 @@ else
   MAX_ZOOM=14
   EROSION_M="${EROSION_M:-20}"
 fi
-R2_BUCKET="${R2_BUCKET:-skating-imagery}"
+# `R2_BUCKET` is required, never defaulted, and checked against the bucket the pump expects before
+# anything ran (`cut-log.sh`, sourced first, B07 §2.3).
 # Which season's masks to clip against. The bake names its artifact for a season and the cutter has
 # to be told which one — deriving it from the granule's own date would silently cut a January frame
 # against a mask baked for the wrong winter the first time a backfill crosses a July.

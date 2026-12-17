@@ -6,7 +6,8 @@
 # it, with `CUT_ATTEMPT`), the script it was sourced into is re-run as a child under a logger, and
 # this file never returns: it exits with the child's own status. Without the key (a backfill from
 # `fan-out.sh`, a person's `docker run`, an older pump) it returns at once and the cut runs exactly as
-# it always has: no child, no tee, no file, nothing uploaded.
+# it always has: no child, no tee, no file, nothing uploaded. Either way it first checks the bucket
+# (below).
 #
 # ## The contract (`packages/core/src/cutLog.ts`)
 #
@@ -35,7 +36,29 @@
 # - Outlive the cut: the uploader stops when the cut has ended, or when this shell is gone.
 #
 # Defaults that must match `cut-granule.sh` (a test holds them together): `GRANULE_WORKDIR` → `/data`,
-# `RCLONE_CONFIG` → `$WORKDIR/rclone.conf`, `R2_BUCKET` → `skating-imagery`.
+# `RCLONE_CONFIG` → `$WORKDIR/rclone.conf`. `R2_BUCKET` has no default.
+#
+# ## The bucket, checked before anything else runs (B07 §2.3)
+#
+# Being sourced first, this is the first code every cut runs, logged or not, so the bucket is checked
+# here, before any read or upload, the log's included:
+#
+# - `R2_BUCKET` must be set. It once defaulted to `skating-imagery`, production's bucket, so a dev
+#   Fly app with no secret staged would have written production's frames.
+# - With `CUT_EXPECTED_BUCKET` set (the pump passes the bucket its own deployment writes), `R2_BUCKET`
+#   must equal it. The pump can't pass `R2_BUCKET` itself: a Fly app's secret of that name wins over
+#   a Machine's env, so a wrong one staged on the app would win. A laptop `fan-out.sh` run passes none
+#   and uses the app's staged `R2_BUCKET`, as it always has.
+#
+# A refusal names the variables, never their values, and exits 2 before anything is read or written.
+if [[ -z "${R2_BUCKET:-}" ]]; then
+  echo "[cut-granule] FATAL: R2_BUCKET is not set: stage the bucket this app writes as its R2_BUCKET secret; nothing was read or written" >&2
+  exit 2
+fi
+if [[ -n "${CUT_EXPECTED_BUCKET:-}" && "$R2_BUCKET" != "$CUT_EXPECTED_BUCKET" ]]; then
+  echo "[cut-granule] FATAL: R2_BUCKET is not CUT_EXPECTED_BUCKET, the bucket the deployment that started this cut writes: fix the app's R2_BUCKET secret; nothing was read or written" >&2
+  exit 2
+fi
 
 # No key, or already the cut under a logger: give the script back untouched.
 if [[ -z "${CUT_LOG_KEY:-}" || -n "${_CUT_LOG_CHILD:-}" ]]; then
@@ -46,7 +69,7 @@ _CUT_LOG_SCRIPT="${BASH_SOURCE[1]:-$0}"
 _CUT_LOG_WORKDIR="${GRANULE_WORKDIR:-/data}"
 _CUT_LOG_FILE="${_CUT_LOG_WORKDIR}/cut.log"
 _CUT_LOG_RCLONE_CONF="${RCLONE_CONFIG:-${_CUT_LOG_WORKDIR}/rclone.conf}"
-_CUT_LOG_DEST="r2:${R2_BUCKET:-skating-imagery}/${CUT_LOG_KEY}"
+_CUT_LOG_DEST="r2:${R2_BUCKET}/${CUT_LOG_KEY}"
 _CUT_LOG_INTERVAL="${CUT_LOG_INTERVAL_S:-20}"
 [[ "$_CUT_LOG_INTERVAL" =~ ^[1-9][0-9]*$ ]] || _CUT_LOG_INTERVAL=20
 _CUT_LOG_TIMEOUT="${CUT_LOG_UPLOAD_TIMEOUT_S:-15}"

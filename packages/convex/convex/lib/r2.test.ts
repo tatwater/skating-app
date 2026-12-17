@@ -32,6 +32,50 @@ function config() {
 }
 
 describe('r2ConfigFromEnv', () => {
+  it('refuses a bucket or endpoint that would reshape the URL it is spliced into, by name (B07 §2.3)', () => {
+    const invalid = (names: string[]) => ({ ok: false, missing: [], invalid: names });
+    // A path inside production's bucket passes a names-only guard; not this one, on any tier.
+    for (const R2_BUCKET of [
+      'skating-imagery/dev',
+      'other/../skating-imagery',
+      'a?x=1',
+      'Bucket',
+      'ab',
+      '-bucket',
+      'bucket-',
+      'b'.repeat(64),
+    ]) {
+      expect(r2ConfigFromEnv({ ...env, R2_BUCKET })).toEqual(invalid(['R2_BUCKET']));
+    }
+    for (const R2_ENDPOINT of [
+      'https://acct.r2.cloudflarestorage.com/skating-imagery',
+      'https://acct.r2.cloudflarestorage.com//',
+      'https://acct.r2.cloudflarestorage.com?x=1',
+      'https://acct.r2.cloudflarestorage.com/#x',
+      'https://user:pw@acct.r2.cloudflarestorage.com',
+      'ftp://acct.r2.cloudflarestorage.com',
+      'acct.r2.cloudflarestorage.com',
+      ' https://acct.r2.cloudflarestorage.com',
+    ]) {
+      expect(r2ConfigFromEnv({ ...env, R2_ENDPOINT })).toEqual(invalid(['R2_ENDPOINT']));
+    }
+    expect(r2ConfigFromEnv({ ...env, R2_ENDPOINT: 'x', R2_BUCKET: 'A' })).toEqual(
+      invalid(['R2_ENDPOINT', 'R2_BUCKET']),
+    );
+    // A bare trailing slash, a port, and plain names are fine.
+    for (const R2_ENDPOINT of [
+      'https://acct.r2.cloudflarestorage.com',
+      'https://acct.r2.cloudflarestorage.com/',
+      'http://127.0.0.1:9000',
+    ]) {
+      expect(r2ConfigFromEnv({ ...env, R2_ENDPOINT }).ok).toBe(true);
+    }
+    expect(r2ConfigFromEnv({ ...env, R2_BUCKET: 'skating-imagery-dev' }).ok).toBe(true);
+    // Never a value in the answer.
+    const answer = JSON.stringify(r2ConfigFromEnv({ ...env, R2_BUCKET: 'skating-imagery/dev' }));
+    expect(answer).not.toContain('skating-imagery/dev');
+  });
+
   it('names what is missing', () => {
     expect(r2ConfigFromEnv({})).toEqual({
       ok: false,
@@ -55,8 +99,12 @@ describe('r2ConfigFromEnv', () => {
     const refused = { ok: false, missing: [], productionNames: ['R2_BUCKET'] };
     expect(r2ConfigFromEnv(dev)).toEqual(refused);
     expect(r2ConfigFromEnv({ ...dev, R2_BUCKET: 'skating-imagery' })).toEqual(refused);
-    // However it is cased or padded.
-    expect(r2ConfigFromEnv({ ...dev, R2_BUCKET: ' Skating-Imagery ' })).toEqual(refused);
+    // Cased or padded, it isn't a bucket name at all: refused as that, by the variable's name.
+    expect(r2ConfigFromEnv({ ...dev, R2_BUCKET: ' Skating-Imagery ' })).toEqual({
+      ok: false,
+      missing: [],
+      invalid: ['R2_BUCKET'],
+    });
     // No tier, or an unknown one, is not a writer either.
     expect(r2ConfigFromEnv({ ...env, DEPLOYMENT_TIER: undefined })).toEqual(refused);
     expect(r2ConfigFromEnv({ ...env, DEPLOYMENT_TIER: 'staging' })).toEqual(refused);

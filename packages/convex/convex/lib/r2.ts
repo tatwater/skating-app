@@ -8,7 +8,12 @@
  */
 
 import { AwsClient } from 'aws4fetch';
-import { PRODUCTION_IMAGERY_NAME, refusedProductionNames } from './deployment';
+import {
+  isBucketName,
+  isPlainEndpoint,
+  PRODUCTION_IMAGERY_NAME,
+  refusedProductionNames,
+} from './deployment';
 
 /** One read, at most — a hung request must not hold a run's lease to the action limit. */
 const TIMEOUT_MS = 30_000;
@@ -22,13 +27,17 @@ export interface R2Config {
 }
 
 /**
- * The config from the environment, or why not: the names of what is missing, or `productionNames`
- * — the bucket is production's (`R2_BUCKET`, or its default) on a deployment that doesn't write
- * shared data (B07 §2.3, D465), refused before anything is signed or written. Names only.
+ * The config from the environment, or why not: the names of what is missing; `invalid` — `R2_BUCKET`
+ * not a strict bucket name, or `R2_ENDPOINT` more than a scheme and a host (both are spliced into
+ * URLs); or `productionNames` — the bucket is production's (`R2_BUCKET`, or its default) on a
+ * deployment that doesn't write shared data (B07 §2.3, D465). Each refused before anything is signed
+ * or written. Names only, never a value.
  */
 export function r2ConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
-): { ok: true; config: R2Config } | { ok: false; missing: string[]; productionNames?: string[] } {
+):
+  | { ok: true; config: R2Config }
+  | { ok: false; missing: string[]; invalid?: string[]; productionNames?: string[] } {
   const required = [
     'IMAGERY_ARCHIVE_URL',
     'R2_ACCESS_KEY_ID',
@@ -38,6 +47,11 @@ export function r2ConfigFromEnv(
   const missing = required.filter((k) => !env[k]);
   if (missing.length > 0) return { ok: false, missing };
   const bucket = env.R2_BUCKET || PRODUCTION_IMAGERY_NAME;
+  const invalid = [
+    ...(isPlainEndpoint(env.R2_ENDPOINT as string) ? [] : ['R2_ENDPOINT']),
+    ...(isBucketName(bucket) ? [] : ['R2_BUCKET']),
+  ];
+  if (invalid.length > 0) return { ok: false, missing: [], invalid };
   const productionNames = refusedProductionNames({ R2_BUCKET: bucket }, env);
   if (productionNames.length > 0) return { ok: false, missing: [], productionNames };
   return {

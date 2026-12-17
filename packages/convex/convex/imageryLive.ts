@@ -166,14 +166,16 @@ const BLIND_RUNS_TO_BACK_OFF = 3;
 
 /**
  * How long one run may spend starting cuts. A Fly create can hang to its 30 s timeout, and 25 of
- * those in a row would outlive Convex's 10-minute action limit — killing the run before `end`, with
- * no backoff, no record and the lease held. Claims past the budget go back untried.
+ * those in a row would outlive the 10 minutes Convex documents for an action (it measured 30 on
+ * dev, 2026-12-17 — core's `CONVEX_ACTION_LIMIT_MS`; the budget keeps to the documented one) —
+ * killing the run before `end`, with no backoff, no record and the lease held. Claims past the budget go back untried.
  */
 const SPAWN_BUDGET_MS = 4 * 60_000;
 
 /**
  * The whole run's deadline, from its start — the checks and the spawns share it. ⚠ **Well inside the
- * 10-minute action limit**: a check is up to three 30 s reads and a spawn one 30 s create, so past
+ * documented 10-minute action limit** (measured at 30 — core's `CONVEX_ACTION_LIMIT_MS`; these
+ * deadlines keep to the shorter): a check is up to three 30 s reads and a spawn one 30 s create, so past
  * these marks one more group can still be in flight, and the writes after it must land before
  * Convex stops the action — or the landed frames are never marked dirty and the lease is held.
  * Checks stop starting at the first mark, spawns at the second; each group of checks is settled as
@@ -196,8 +198,8 @@ const LOST_CLAIM_MS = 10 * 60_000;
 const MANIFEST_CONCURRENCY = 8;
 
 /**
- * How long one build may spend reading manifests, from its start. ⚠ **Well inside the 10-minute
- * action limit**, with room for one more group's reads (30 s each, at most), the index write and
+ * How long one build may spend reading manifests, from its start. ⚠ **Well inside the documented
+ * 10-minute action limit** (measured at 30, core's `CONVEX_ACTION_LIMIT_MS`), with room for one more group's reads (30 s each, at most), the index write and
  * `latest`: a build killed mid-read saves nothing and the next repeats it, for ever (Greptile,
  * PR #85). Each group is saved as it lands, so a build out of time keeps what it read; the rest
  * wait, and the request stands for the next tick.
@@ -972,8 +974,9 @@ interface SearchPlan {
 type Configured = { ok: true; fly: FlyConfig; r2: R2Config } | { ok: false; detail: string };
 
 /**
- * The job's Fly and R2 configs, or why not (names only, never a value): a variable missing, or
- * production's bucket or app named on a deployment that doesn't write shared data (B07 §2.3) —
+ * The job's Fly and R2 configs, or why not (names only, never a value): a variable missing, one
+ * that isn't a plain name, or production's bucket or app named on a deployment that doesn't write
+ * shared data (B07 §2.3) —
  * the one gate every poll, pump, sweep and index build passes before it lists, writes, starts or
  * destroys anything.
  */
@@ -988,11 +991,18 @@ export function configured(): Configured {
       detail: `The live imagery job is missing Convex environment variables: ${missing.join(', ')}. Set them on the deployment and it will run on the next check.`,
     };
   }
+  const invalid = [...(fly.ok ? [] : (fly.invalid ?? [])), ...(r2.ok ? [] : (r2.invalid ?? []))];
+  if (invalid.length > 0) return { ok: false, detail: invalidNamesDetail(invalid) };
   const names = [
     ...(fly.ok ? [] : (fly.productionNames ?? [])),
     ...(r2.ok ? [] : (r2.productionNames ?? [])),
   ];
   return { ok: false, detail: productionNamesDetail(names) };
+}
+
+/** Why imagery is off when a name it splices into a URL isn't a plain name (names only). */
+export function invalidNamesDetail(names: readonly string[]): string {
+  return `The live imagery job is off here: ${names.join(' and ')} ${names.length === 1 ? 'isn’t' : 'aren’t'} a plain name — a bucket or app name is lowercase letters, digits and hyphens, and an endpoint is a scheme and a host with nothing after it. Fix ${names.length === 1 ? 'it' : 'them'} on the deployment and it runs on the next check.`;
 }
 
 /** Why imagery is off when this deployment names production's bucket or app (names only). */
@@ -2086,6 +2096,7 @@ async function pumpOnce(
       const spawn = await startCuts(
         ctx,
         config.fly,
+        config.r2.bucket,
         season,
         streak,
         machines,
@@ -2169,6 +2180,8 @@ async function pumpOnce(
 async function startCuts(
   ctx: ActionCtx,
   fly: FlyConfig,
+  /** The bucket this deployment writes: each cut refuses to run against any other. */
+  bucket: string,
   season: string,
   streakIn: number,
   machines: readonly FlyMachine[],
@@ -2212,6 +2225,7 @@ async function startCuts(
           maskSeason: season,
           attempt: claim.attempt,
           logKey: cutLogKey(claim.season, claim.granuleId, claim.attempt),
+          bucket,
         });
         await ctx.runMutation(internal.imageryLive.settleSpawn, {
           id: claim.id,

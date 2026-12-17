@@ -10,6 +10,7 @@ import {
   configured,
   emptyMarkerKey,
   IMAGERY_CRON_JOBS,
+  invalidNamesDetail,
   POLL_CAP,
   type pollHandler,
   productionNamesDetail,
@@ -376,6 +377,11 @@ describe('poll', () => {
     vi.stubEnv('R2_BUCKET', 'skating-imagery-dev');
     expect(configured()).toMatchObject({ ok: false });
     expect(productionNamesDetail(['FLY_APP'])).toContain('FLY_APP names production');
+    // A name that isn't plain: named, never shown.
+    expect(invalidNamesDetail(['R2_BUCKET'])).toContain('R2_BUCKET isn’t a plain name');
+    expect(invalidNamesDetail(['R2_ENDPOINT', 'FLY_APP'])).toContain(
+      'R2_ENDPOINT and FLY_APP aren’t',
+    );
     vi.stubEnv('FLY_APP', 'skating-imagery-dev');
     expect(configured()).toMatchObject({ ok: true });
     vi.unstubAllEnvs();

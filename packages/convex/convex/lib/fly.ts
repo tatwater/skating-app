@@ -21,7 +21,7 @@
  * (`fan-out.sh`) still auto-destroys: nothing reads its exits, and the sweep leaves it alone.
  */
 
-import { PRODUCTION_IMAGERY_NAME, refusedProductionNames } from './deployment';
+import { isFlyAppName, PRODUCTION_IMAGERY_NAME, refusedProductionNames } from './deployment';
 
 /** The Machines API. `FLY_API_URL` replaces both hosts (a local stand-in, for a proof). */
 const FLY_API = 'https://api.machines.dev';
@@ -61,16 +61,20 @@ export interface FlyConfig {
 }
 
 /**
- * The config from the environment, or why not: the names of what is missing, or `productionNames`
- * — the app is production's (`FLY_APP`, or its default) on a deployment that doesn't write shared
- * data (B07 §2.3, D465), refused before any Machine is listed, started or destroyed. Names only.
+ * The config from the environment, or why not: the names of what is missing; `invalid` — `FLY_APP`
+ * not a strict app name (it is spliced into Fly's URLs); or `productionNames` — the app is
+ * production's (`FLY_APP`, or its default) on a deployment that doesn't write shared data (B07 §2.3,
+ * D465). Each refused before any Machine is listed, started or destroyed. Names only.
  */
 export function flyConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
-): { ok: true; config: FlyConfig } | { ok: false; missing: string[]; productionNames?: string[] } {
+):
+  | { ok: true; config: FlyConfig }
+  | { ok: false; missing: string[]; invalid?: string[]; productionNames?: string[] } {
   const missing = (['FLY_API_TOKEN', 'FLY_IMAGE'] as const).filter((k) => !env[k]);
   if (missing.length > 0) return { ok: false, missing };
   const app = env.FLY_APP || DEFAULT_APP;
+  if (!isFlyAppName(app)) return { ok: false, missing: [], invalid: ['FLY_APP'] };
   const productionNames = refusedProductionNames({ FLY_APP: app }, env);
   if (productionNames.length > 0) return { ok: false, missing: [], productionNames };
   return {
@@ -177,12 +181,29 @@ export function liveCutMachines(machines: readonly FlyMachine[]): number {
 }
 
 /**
+ * The variable a cut Machine is told the bucket in: the one this deployment's R2 config names. Not
+ * `R2_BUCKET` itself, because a Fly app's secret wins over a Machine's env of the same name
+ * (docs.fly.io/reference/configuration: "Secrets take precedence over env variables with the same
+ * name"), so a wrong `R2_BUCKET` staged on the app would win. `cut-granule.sh` refuses before any read
+ * or write when the bucket it would use is not this one (B07 §2.3). An image built before that check
+ * ignores it: it must be rebuilt before dev gets an app of its own.
+ */
+export const CUT_EXPECTED_BUCKET = 'CUT_EXPECTED_BUCKET';
+
+/**
  * Spawn one cut. Returns the Machine id. `logKey` is where the cutter uploads its log (core's
- * `cutLogKey`); an image from before B01-8b ignores it and the two env vars.
+ * `cutLogKey`); an image from before B01-8b ignores it and the two env vars. `bucket` is the bucket
+ * this deployment writes ({@link CUT_EXPECTED_BUCKET}).
  */
 export async function createCutMachine(
   config: FlyConfig,
-  granule: { granuleId: string; maskSeason: string; attempt: number; logKey: string },
+  granule: {
+    granuleId: string;
+    maskSeason: string;
+    attempt: number;
+    logKey: string;
+    bucket: string;
+  },
 ): Promise<string> {
   const res = await fly(config, '/machines', {
     method: 'POST',
@@ -200,6 +221,7 @@ export async function createCutMachine(
           FLY_VM_SIZE_LABEL,
           CUT_LOG_KEY: granule.logKey,
           CUT_ATTEMPT: String(granule.attempt),
+          [CUT_EXPECTED_BUCKET]: granule.bucket,
         },
         // The image's ENTRYPOINT is `cut-granule`; `init.cmd` is its one argument (D148's contract).
         init: { cmd: [granule.granuleId] },
