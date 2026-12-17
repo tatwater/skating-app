@@ -19,6 +19,9 @@ import { syncReportSubAreas } from './lib/reportSubAreas';
 import { RECENT_COUNTS_MAX_BODIES } from './reports';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 /**
  * The member cards of a Post page (A10 / D186). Every Post here has one Report, so the report-era
  * assertions read exactly as they did against the report feed.
@@ -717,8 +720,7 @@ describe('reports.listByWaterBody (all public, D13)', () => {
     });
     await t.run((ctx) => ctx.db.patch(hidden, { moderationStatus: 'hidden' }));
 
-    // Every viewer sees the same public, non-hidden reports, newest skate time first —
-    // author, another member, and an unauthenticated caller alike (all reports are public, D13).
+    // Every signed-in viewer sees the same public, non-hidden reports, newest skate time first.
     const expected = [newer, older];
     const asViewer = await seedUser(t, 'clerk_viewer');
     const page = { numItems: 50, cursor: null };
@@ -726,10 +728,11 @@ describe('reports.listByWaterBody (all public, D13)', () => {
       (await caller.query(api.reports.listByWaterBody, { waterBodyId: id, paginationOpts: page }))
         .page;
 
-    // Author, another member, and an unauthenticated caller alike see the same public feed (D13).
+    // Author and another member alike see the same public feed (D13); a caller with no identity
+    // sees none (B07-2: reports are for signed-in readers).
     expect((await listFor(asViewer)).map((r) => r._id)).toEqual(expected);
     expect((await listFor(asAuthor)).map((r) => r._id)).toEqual(expected);
-    expect((await listFor(t)).map((r) => r._id)).toEqual(expected);
+    expect(await listFor(t)).toEqual([]);
   });
 
   test('paginates a body feed across pages, newest skate-end first', async () => {
@@ -747,13 +750,13 @@ describe('reports.listByWaterBody (all public, D13)', () => {
         }),
       );
     }
-    const first = await t.query(api.reports.listByWaterBody, {
+    const first = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
       waterBodyId: id,
       paginationOpts: { numItems: 2, cursor: null },
     });
     expect(first.page.map((r) => r._id)).toEqual([ids[4], ids[3]]);
     expect(first.isDone).toBe(false);
-    const second = await t.query(api.reports.listByWaterBody, {
+    const second = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
       waterBodyId: id,
       paginationOpts: { numItems: 2, cursor: first.continueCursor },
     });
@@ -814,7 +817,7 @@ describe('reports.listByWaterBody (all public, D13)', () => {
       const bay = await seedSubArea(t, morey, 'Malletts Bay');
       await stampInBay(t, inBay, bay);
 
-      const narrowed = await t.query(api.reports.listByWaterBody, {
+      const narrowed = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
         waterBodyId: morey,
         subAreaId: bay,
         paginationOpts: PAGE,
@@ -823,7 +826,7 @@ describe('reports.listByWaterBody (all public, D13)', () => {
 
       // The cross-lake pair: Champlain's page must not serve Morey's bay.
       await expect(
-        t.query(api.reports.listByWaterBody, {
+        t.withIdentity(READER).query(api.reports.listByWaterBody, {
           waterBodyId: champlain,
           subAreaId: bay,
           paginationOpts: PAGE,
@@ -847,7 +850,7 @@ describe('reports.listByWaterBody (all public, D13)', () => {
       const bay = await seedSubArea(t, survivor, 'Malletts Bay');
       await stampInBay(t, inBay, bay);
 
-      const page = await t.query(api.reports.listByWaterBody, {
+      const page = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
         waterBodyId: loser,
         subAreaId: bay,
         paginationOpts: PAGE,
@@ -917,13 +920,13 @@ describe('reports.listByWaterBody (all public, D13)', () => {
       });
       const lastSeason = await seedLastSeason(t, authorId, id);
 
-      const current = await t.query(api.reports.listByWaterBody, {
+      const current = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
         waterBodyId: id,
         paginationOpts: PAGE,
       });
       expect(current.page.map((r) => r._id)).toEqual([thisSeason]);
 
-      const past = await t.query(api.reports.listByWaterBody, {
+      const past = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
         waterBodyId: id,
         season: 2024,
         paginationOpts: PAGE,
@@ -943,7 +946,7 @@ describe('reports.listByWaterBody (all public, D13)', () => {
       const lastSeason = await seedLastSeason(t, authorId, id);
 
       // Someone holds a link, a bookmark or an old notification. A URL that used to work must not lie.
-      const report = await t.query(api.reports.get, { reportId: lastSeason });
+      const report = await t.withIdentity(READER).query(api.reports.get, { reportId: lastSeason });
       expect(report?._id).toBe(lastSeason);
     });
 
@@ -959,7 +962,7 @@ describe('reports.listByWaterBody (all public, D13)', () => {
       const lastSeason = await seedLastSeason(t, authorId, id);
 
       // Nothing has been skated this season — which, from July until first ice, is every year.
-      const feed = await t.query(api.posts.listFeed, { paginationOpts: PAGE });
+      const feed = await t.withIdentity(READER).query(api.posts.listFeed, { paginationOpts: PAGE });
       expect(cards(feed).map((c) => c.reportId)).toEqual([lastSeason]);
       expect(feed.season).toBe(2024);
       expect(feed.isPastSeason).toBe(true);
@@ -968,7 +971,7 @@ describe('reports.listByWaterBody (all public, D13)', () => {
     test('an app with no reports at all serves this season, not a fallback to nowhere', async () => {
       const t = convexTestWithGeo();
       await seedBody(t);
-      const feed = await t.query(api.posts.listFeed, { paginationOpts: PAGE });
+      const feed = await t.withIdentity(READER).query(api.posts.listFeed, { paginationOpts: PAGE });
       expect(feed.page).toEqual([]);
       expect(feed.season).toBe(2025);
       expect(feed.isPastSeason).toBe(false);
@@ -990,7 +993,7 @@ describe('reports.listByWaterBody (all public, D13)', () => {
         skateEndTime: SKATE_TIME,
       });
 
-      const feed = await t.query(api.posts.listFeed, { paginationOpts: PAGE });
+      const feed = await t.withIdentity(READER).query(api.posts.listFeed, { paginationOpts: PAGE });
       expect(cards(feed).map((c) => c.reportId)).toEqual([thisSeason]);
       expect(feed.season).toBe(2025);
       expect(feed.isPastSeason).toBe(false);
@@ -1064,14 +1067,14 @@ describe('reports.listByWaterBody (all public, D13)', () => {
       await stampInBay(t, thisSeason, bay);
       await stampInBay(t, lastSeason, bay);
 
-      const current = await t.query(api.reports.listByWaterBody, {
+      const current = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
         waterBodyId: id,
         subAreaId: bay,
         paginationOpts: PAGE,
       });
       expect(current.page.map((r) => r._id)).toEqual([thisSeason]);
 
-      const past = await t.query(api.reports.listByWaterBody, {
+      const past = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
         waterBodyId: id,
         subAreaId: bay,
         season: 2024,
@@ -1117,7 +1120,9 @@ describe('reports.get (single, moderation-checked)', () => {
     expect(served?.showPutIn).toBe(false);
     expect(served?.place).toEqual((await t.run((ctx) => ctx.db.get(reportId)))?.place);
     // Anonymous viewers get the same substitution.
-    expect((await t.query(api.reports.get, { reportId }))?.point).not.toEqual(launch);
+    expect((await t.withIdentity(READER).query(api.reports.get, { reportId }))?.point).not.toEqual(
+      launch,
+    );
     // The author and a moderator see the real point.
     expect((await asAuthor.query(api.reports.get, { reportId }))?.point).toEqual(launch);
     expect((await asMod.query(api.reports.get, { reportId }))?.point).toEqual(launch);
@@ -1174,14 +1179,16 @@ describe('reports.get (single, moderation-checked)', () => {
       skateEndTime: SKATE_TIME,
     });
     await t.run((ctx) => ctx.db.delete(reportId));
-    expect(await t.query(api.reports.get, { reportId })).toBeNull(); // missing
+    expect(await t.withIdentity(READER).query(api.reports.get, { reportId })).toBeNull(); // missing
 
     const live = await asAuthor.mutation(api.reports.create, {
       ...OBSERVED,
       waterBodyId: id,
       skateEndTime: SKATE_TIME,
     });
-    expect((await t.query(api.reports.get, { reportId: live }))?._id).toEqual(live); // anon sees public
+    expect((await t.withIdentity(READER).query(api.reports.get, { reportId: live }))?._id).toEqual(
+      live,
+    ); // anon sees public
   });
 });
 
@@ -2006,7 +2013,7 @@ describe('posts.listFeed (global newsfeed, Phase 05)', () => {
     });
     await t.run((ctx) => ctx.db.patch(hidden, { moderationStatus: 'hidden' }));
 
-    const res = await t.query(api.posts.listFeed, ALL);
+    const res = await t.withIdentity(READER).query(api.posts.listFeed, ALL);
     expect(cards(res).map((c) => c.reportId)).toEqual([newer, older]);
   });
 
@@ -2046,13 +2053,13 @@ describe('posts.listFeed (global newsfeed, Phase 05)', () => {
     const visibleIds = new Set(created.filter((c) => !c.hidden).map((c) => c.reportId));
 
     // A page of 2 must come back full — hidden rows are gated in-index, not after paginate.
-    const first = await t.query(api.posts.listFeed, {
+    const first = await t.withIdentity(READER).query(api.posts.listFeed, {
       paginationOpts: { numItems: 2, cursor: null },
     });
     expect(first.page).toHaveLength(2);
     expect(cards(first).every((c) => visibleIds.has(c.reportId))).toBe(true);
 
-    const second = await t.query(api.posts.listFeed, {
+    const second = await t.withIdentity(READER).query(api.posts.listFeed, {
       paginationOpts: { numItems: 2, cursor: first.continueCursor },
     });
     expect(second.page).toHaveLength(1);
@@ -2086,7 +2093,7 @@ describe('posts.listFeed (global newsfeed, Phase 05)', () => {
     expect(cards(blocked)[0]?.blocked).toBe(true);
 
     // An unrelated viewer (and anon) sees the same report, not de-emphasized.
-    const anon = await t.query(api.posts.listFeed, ALL);
+    const anon = await t.withIdentity(READER).query(api.posts.listFeed, ALL);
     expect(cards(anon)[0]?.blocked).toBe(false);
   });
 
@@ -2110,7 +2117,7 @@ describe('posts.listFeed (global newsfeed, Phase 05)', () => {
       photoIds: [photoId],
     });
 
-    const res = await t.query(api.posts.listFeed, ALL);
+    const res = await t.withIdentity(READER).query(api.posts.listFeed, ALL);
     const card = cards(res)[0];
     expect(card?.bodyName).toBe('Lake Morey');
     expect(card?.place).toEqual(BURLINGTON_PLACE);
@@ -2137,12 +2144,12 @@ describe('posts.listFeed (global newsfeed, Phase 05)', () => {
         skateEndTime: SKATE_TIME + i,
       });
     }
-    const first = await t.query(api.posts.listFeed, {
+    const first = await t.withIdentity(READER).query(api.posts.listFeed, {
       paginationOpts: { numItems: 2, cursor: null },
     });
     expect(first.page).toHaveLength(2);
     expect(first.isDone).toBe(false);
-    const second = await t.query(api.posts.listFeed, {
+    const second = await t.withIdentity(READER).query(api.posts.listFeed, {
       paginationOpts: { numItems: 2, cursor: first.continueCursor },
     });
     expect(second.page).toHaveLength(1);
@@ -2164,7 +2171,7 @@ describe('posts.listFeed (global newsfeed, Phase 05)', () => {
       );
       if (author) await ctx.db.delete(author._id);
     });
-    const res = await t.query(api.posts.listFeed, ALL);
+    const res = await t.withIdentity(READER).query(api.posts.listFeed, ALL);
     expect(cards(res)[0]?.author).toEqual({
       displayName: 'Unknown',
       username: '',
@@ -2187,7 +2194,7 @@ describe('posts.listFeed (global newsfeed, Phase 05)', () => {
     });
     await t.run((ctx) => ctx.db.patch(loser, { mergedIntoId: survivor, dedupStatus: 'merged' }));
 
-    const res = await t.query(api.posts.listFeed, ALL);
+    const res = await t.withIdentity(READER).query(api.posts.listFeed, ALL);
     expect(cards(res)[0]?.bodyName).toBe('Survivor Lake');
   });
 });
@@ -2458,7 +2465,9 @@ describe('reports counters + offline read-cache', () => {
       skateEndTime: now - 100 * 60 * 60 * 1000, // ~100h ago — outside the window
     });
 
-    const cards = await t.query(api.reports.recentCardsForBodies, { waterBodyIds: [id] });
+    const cards = await t
+      .withIdentity(READER)
+      .query(api.reports.recentCardsForBodies, { waterBodyIds: [id] });
     expect(cards).toHaveLength(5); // capped at 5, the stale one excluded
     expect(cards.every((c) => c.waterBodyId === id)).toBe(true);
     // Newest-first within the window.
@@ -2469,7 +2478,9 @@ describe('reports counters + offline read-cache', () => {
 
   test('recentCardsForBodies is empty for no ids', async () => {
     const t = convexTestWithGeo();
-    expect(await t.query(api.reports.recentCardsForBodies, { waterBodyIds: [] })).toEqual([]);
+    expect(
+      await t.withIdentity(READER).query(api.reports.recentCardsForBodies, { waterBodyIds: [] }),
+    ).toEqual([]);
   });
 
   test("a blocked author's report is carried, flagged, and counted — one rule for every count (D13)", async () => {
@@ -2661,5 +2672,83 @@ describe('creation recomputes the SURVIVOR body’s card (Greptile P1, 2026-08-1
     expect((await cardFor(t, survivor.id))?.recentReportCount).toBe(1);
     // And the loser's card stays empty — it is not where the report went.
     expect((await cardFor(t, loser.id))?.recentReportCount ?? 0).toBe(0);
+  });
+});
+
+describe('signed out, reports, their photos and people’s names read as nothing (B07-2)', () => {
+  test('every gated read answers empty without an identity, and in full with one', async () => {
+    const t = convexTestWithGeo();
+    const { id } = await seedBody(t);
+    const asUser = await seedUser(t, 'clerk_a');
+    const reportId = await asUser.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: id,
+      // Inside the 72 hours the recent cards read.
+      skateEndTime: NOW - 3_600_000,
+      notes: 'glassy',
+    });
+    const authorId = (await t.run((ctx) => ctx.db.get(reportId)))?.authorId as Id<'profiles'>;
+    const page = { paginationOpts: { numItems: 10, cursor: null } };
+    const reads = (as: { query: typeof t.query }) =>
+      Promise.all([
+        as.query(api.reports.get, { reportId }),
+        as.query(api.reports.listCardsByWaterBody, { waterBodyId: id, ...page }),
+        as.query(api.reports.listByWaterBody, { waterBodyId: id, ...page }),
+        as.query(api.reports.recentCardsForBodies, { waterBodyIds: [id] }),
+        as.query(api.posts.listFeed, page),
+        as.query(api.posts.searchFeed, { query: 'glassy', ...page }),
+        as.query(api.posts.getForReport, { reportId }),
+        as.query(api.profiles.publicByIds, { profileIds: [authorId] }),
+        as.query(api.profiles.getPublicProfile, { username: 'clerk_a' }),
+        as.query(api.search.resolveRecents, {
+          picks: [
+            { kind: 'skater', id: 'clerk_a' },
+            { kind: 'water_body', id },
+          ],
+        }),
+      ]);
+    const [report, cards, docs, recent, feed, search, post, names, profile, recents] =
+      await reads(t);
+    expect(report).toBeNull();
+    expect(cards.page).toEqual([]);
+    expect(docs.page).toEqual([]);
+    expect(recent).toEqual([]);
+    expect(feed.page).toEqual([]);
+    expect(search.page).toEqual([]);
+    expect(post).toBeNull();
+    expect(names).toEqual({});
+    expect(profile).toBeNull();
+    // The lake still resolves; the skater's name and avatar do not.
+    expect(recents[0]).toBeNull();
+    expect(recents[1]).toMatchObject({ kind: 'water_body' });
+
+    const signedIn = await reads(t.withIdentity(READER));
+    expect(signedIn[0]?._id).toBe(reportId);
+    expect(signedIn[1].page).toHaveLength(1);
+    expect(signedIn[2].page).toHaveLength(1);
+    expect(signedIn[3]).toHaveLength(1);
+    expect(signedIn[4].page).toHaveLength(1);
+    expect(signedIn[7][authorId]?.displayName).toBe('clerk_a');
+    expect(signedIn[8]?.displayName).toBe('clerk_a');
+    expect(signedIn[9][0]).toMatchObject({ kind: 'skater', displayName: 'clerk_a' });
+  });
+
+  test('the rest of a report answer empty too: comments, photos, its track, the asks', async () => {
+    const t = convexTestWithGeo();
+    const { id } = await seedBody(t);
+    const asUser = await seedUser(t, 'clerk_a');
+    const reportId = await asUser.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: id,
+      skateEndTime: SKATE_TIME,
+    });
+    expect(await t.query(api.comments.listByReport, { reportId })).toEqual([]);
+    expect(await t.query(api.photos.getUrls, { reportId })).toEqual([]);
+    expect(await t.query(api.gpsActivities.getForReport, { reportId })).toBeNull();
+    expect(await t.query(api.reports.recommended, {})).toEqual([]);
+    expect(await t.query(api.posts.listFavoritePosts, {})).toEqual([]);
+    expect(await t.query(api.profiles.searchProfiles, { query: 'clerk' })).toEqual([]);
+    expect(await t.query(api.bounties.listForBody, { waterBodyId: id })).toEqual([]);
+    expect(await t.query(api.bounties.listOpen, {})).toEqual([]);
   });
 });

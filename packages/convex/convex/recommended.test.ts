@@ -4,6 +4,9 @@ import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 const modules = import.meta.glob('./**/*.*s');
 
 function harness() {
@@ -187,6 +190,6 @@ describe('reports.recommended', () => {
     const body = await seedBody(t);
     await seedExceptionalReport(t, author, body);
 
-    expect(await t.query(api.reports.recommended, {})).toHaveLength(0);
+    expect(await t.withIdentity(READER).query(api.reports.recommended, {})).toHaveLength(0);
   });
 });

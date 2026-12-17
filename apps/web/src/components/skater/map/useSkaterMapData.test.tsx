@@ -28,6 +28,8 @@ const square = {
 };
 
 vi.mock('convex/react', () => ({
+  // Signed in: the gated reads (B07-2) ask at once.
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useMutation: () => async () => null,
   useQuery: (ref: unknown, args: unknown) => {
     const name = getFunctionName(ref as never);

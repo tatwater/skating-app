@@ -16,6 +16,7 @@ import { type ReactNode, useState } from 'react';
 import { useAnalytics } from '@/lib/analytics';
 import { useRole } from '@/lib/useRole';
 import { limitToasted } from '../../../lib/limitToast';
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { Avatar } from '../../kit/avatar';
 import { Button } from '../../kit/button';
 import { SectionSlug } from '../../kit/section-slug';
@@ -359,7 +360,7 @@ function Compose({
 export function Comments({ reportId, now }: { reportId: string; now: number }) {
   const analytics = useAnalytics();
   const rid = reportId as Id<'reports'>;
-  const nodes = useQuery(api.comments.listByReport, { reportId: rid });
+  const nodes = useQuery(api.comments.listByReport, useSignedInArgs({ reportId: rid }));
   const me = useQuery(api.profiles.current, {});
   const { canModerate } = useRole();
   // A limit's refusal is a toast too (B07-2); the box keeps the words either way.

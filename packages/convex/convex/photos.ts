@@ -49,6 +49,7 @@ import { withdrawHeldPhoto } from './lib/photoWithdraw';
 import { errorClassOf } from './lib/readBudget';
 import { clearFailure, mirrorFailure } from './lib/recurringWork';
 import { getViewableReport } from './lib/reportVisibility';
+import { signedOut } from './lib/signedIn';
 import { deleteStoredBlob } from './lib/storageBlobs';
 import { recordTextLength } from './lib/textLengths';
 import { latLng } from './lib/validators';
@@ -228,6 +229,7 @@ export const getUrls = query({
     reportId: v.id('reports'),
   },
   handler: async (ctx, { reportId }) => {
+    if (await signedOut(ctx)) return [];
     const report = await getViewableReport(ctx, reportId);
     if (!report) return [];
     // A photo that isn't visible is never returned, to anyone: its URL, caption and slot (B01-5e).

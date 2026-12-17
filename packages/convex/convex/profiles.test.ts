@@ -15,6 +15,9 @@ import type { Id } from './_generated/dataModel';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 // Vite-glob of every function module, handed to convex-test (required in a monorepo
 // where the convex dir isn't the Vite project root).
 const modules = import.meta.glob('./**/*.*s');
@@ -618,7 +621,9 @@ describe('profiles.publicByIds', () => {
     });
     await t.run((ctx) => ctx.db.delete(ghost));
 
-    const result = await t.query(api.profiles.publicByIds, { profileIds: [ada, bob, ada, ghost] });
+    const result = await t
+      .withIdentity(READER)
+      .query(api.profiles.publicByIds, { profileIds: [ada, bob, ada, ghost] });
     // Fresh accounts (0 points, just created) carry the cosmetic `new` trust class (D50).
     expect(result[ada]).toEqual({
       username: 'ada',
@@ -771,7 +776,9 @@ describe('profiles.getPublicProfile (D13)', () => {
     // patch counters that exceed the seeded rows to prove the payload reads the counter, not the list.
     await t.run((ctx) => ctx.db.patch(id, { reportCount: 7, commentCount: 3 }));
 
-    const profile = await t.query(api.profiles.getPublicProfile, { username: 'ada' });
+    const profile = await t
+      .withIdentity(READER)
+      .query(api.profiles.getPublicProfile, { username: 'ada' });
     expect(profile).not.toBeNull();
     if (!profile || profile.private) throw new Error('expected public profile');
     expect(profile.bio).toBe('ADK skater');
@@ -839,7 +846,9 @@ describe('profiles.getPublicProfile (D13)', () => {
     const t = convexTest(schema, modules);
     const { id } = await provision(t, 'clerk_a', 'ada');
     await t.run((ctx) => ctx.db.patch(id, { status: 'deleted' }));
-    expect(await t.query(api.profiles.getPublicProfile, { username: 'ada' })).toBeNull();
+    expect(
+      await t.withIdentity(READER).query(api.profiles.getPublicProfile, { username: 'ada' }),
+    ).toBeNull();
   });
 });
 
@@ -850,16 +859,22 @@ describe('profiles.searchProfiles (D13)', () => {
     const b = await provision(t, 'clerk_b', 'bob');
     await b.as.mutation(api.profiles.updateProfile, { profileVisibility: 'private' });
 
-    const forAda = await t.query(api.profiles.searchProfiles, { query: 'ada' });
+    const forAda = await t
+      .withIdentity(READER)
+      .query(api.profiles.searchProfiles, { query: 'ada' });
     expect(forAda.map((r) => r.username)).toContain('ada');
-    const forBob = await t.query(api.profiles.searchProfiles, { query: 'bob' });
+    const forBob = await t
+      .withIdentity(READER)
+      .query(api.profiles.searchProfiles, { query: 'bob' });
     expect(forBob).toHaveLength(0); // private → not searchable
   });
 
   test('empty query returns nothing', async () => {
     const t = convexTest(schema, modules);
     await provision(t, 'clerk_a', 'ada');
-    expect(await t.query(api.profiles.searchProfiles, { query: '   ' })).toHaveLength(0);
+    expect(
+      await t.withIdentity(READER).query(api.profiles.searchProfiles, { query: '   ' }),
+    ).toHaveLength(0);
   });
 
   test('excludes profiles the viewer has blocked', async () => {
@@ -1169,7 +1184,9 @@ describe('profiles.getPublicProfile — the history read is bounded in Reports, 
       });
     for (let i = 0; i < 6; i++) await seedPost(i, 10);
 
-    const profile = await t.query(api.profiles.getPublicProfile, { username: 'prolific' });
+    const profile = await t
+      .withIdentity(READER)
+      .query(api.profiles.getPublicProfile, { username: 'prolific' });
     if (!profile || profile.private) throw new Error('expected public profile');
     expect(profile.posts).toHaveLength(5);
     expect(profile.posts.reduce((n, p) => n + p.reports.length, 0)).toBe(50);

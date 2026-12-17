@@ -3,6 +3,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import { Text, XStack, YStack } from 'tamagui';
+import { useSignedInArgs } from '../lib/signedInArgs';
 import { Badge } from './detailUi';
 import { TrustAvatar } from './TrustDisplay';
 
@@ -31,10 +32,13 @@ export function BountyList({
   subAreaId?: Id<'waterBodySubAreas'>;
 }) {
   const router = useRouter();
-  const bounties = useQuery(api.bounties.listForBody, {
-    waterBodyId,
-    ...(subAreaId !== undefined ? { subAreaId } : {}),
-  });
+  const bounties = useQuery(
+    api.bounties.listForBody,
+    useSignedInArgs({
+      waterBodyId,
+      ...(subAreaId !== undefined ? { subAreaId } : {}),
+    }),
+  );
   if (!bounties || bounties.length === 0) return null;
   const now = Date.now();
 

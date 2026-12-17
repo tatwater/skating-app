@@ -4,6 +4,9 @@ import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 /**
  * D189's minimum set (A10-2: `posts.create` holds every new Report to it, and `reports.create` is
  * that path) in the two values nothing downstream reads — no corroboration, no filter, no card —
@@ -221,7 +224,7 @@ describe('photos.getUrls (report-gated, D13/D42)', () => {
     expect((await asAuthor.query(api.photos.getUrls, { reportId })).length).toBe(1);
     const asOther = await seedUser(t, 'clerk_other');
     expect((await asOther.query(api.photos.getUrls, { reportId })).length).toBe(1);
-    expect((await t.query(api.photos.getUrls, { reportId })).length).toBe(1);
+    expect((await t.withIdentity(READER).query(api.photos.getUrls, { reportId })).length).toBe(1);
   });
 
   test('returns [] for a hidden (moderated) report', async () => {

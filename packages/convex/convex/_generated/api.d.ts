@@ -266,6 +266,7 @@ import type * as lib_sentEmails from "../lib/sentEmails.js";
 import type * as lib_sharedJobs from "../lib/sharedJobs.js";
 import type * as lib_sightingHazards from "../lib/sightingHazards.js";
 import type * as lib_signInDays from "../lib/signInDays.js";
+import type * as lib_signedIn from "../lib/signedIn.js";
 import type * as lib_staffAlerts from "../lib/staffAlerts.js";
 import type * as lib_staffEmails from "../lib/staffEmails.js";
 import type * as lib_staffTenure from "../lib/staffTenure.js";
@@ -640,6 +641,7 @@ declare const fullApi: ApiFromModules<{
   "lib/sharedJobs": typeof lib_sharedJobs;
   "lib/sightingHazards": typeof lib_sightingHazards;
   "lib/signInDays": typeof lib_signInDays;
+  "lib/signedIn": typeof lib_signedIn;
   "lib/staffAlerts": typeof lib_staffAlerts;
   "lib/staffEmails": typeof lib_staffEmails;
   "lib/staffTenure": typeof lib_staffTenure;

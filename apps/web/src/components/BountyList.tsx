@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import { Link } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
+import { useSignedInArgs } from '../lib/signedInArgs';
 import { PersonName } from './PersonName';
 import { TrustAvatar } from './TrustDisplay';
 import { Badge } from './ui/badge';
@@ -29,10 +30,13 @@ export function BountyList({
   /** The bay view (A09): this bay's bounties plus the lake-wide ones, which a bay report answers. */
   subAreaId?: Id<'waterBodySubAreas'>;
 }) {
-  const bounties = useQuery(api.bounties.listForBody, {
-    waterBodyId,
-    ...(subAreaId !== undefined ? { subAreaId } : {}),
-  });
+  const bounties = useQuery(
+    api.bounties.listForBody,
+    useSignedInArgs({
+      waterBodyId,
+      ...(subAreaId !== undefined ? { subAreaId } : {}),
+    }),
+  );
   if (!bounties || bounties.length === 0) return null;
   const now = Date.now();
 

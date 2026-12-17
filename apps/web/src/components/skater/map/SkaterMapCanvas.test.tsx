@@ -242,6 +242,8 @@ const convexClient = {
   },
 };
 vi.mock('convex/react', () => ({
+  // Signed in: the gated reads (B07-2) ask at once.
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useQuery: (ref: unknown, args: unknown) => {
     if (args !== 'skip') return answer(ref, args);
     queryArgs.set(getFunctionName(ref as never), 'skip');

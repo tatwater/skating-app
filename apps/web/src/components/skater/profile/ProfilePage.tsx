@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 
 import { useRole } from '@/lib/useRole';
 import { limitToasted } from '../../../lib/limitToast';
+import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
 import { ProfileModeratorTools } from './ModeratorTools';
 import { BlockDialog, type DialogState, FlagDialog, type FlagReason } from './ProfileDialogs';
@@ -39,7 +40,7 @@ export function ProfilePage({
   username: string;
   onNavigate: (href: string, state?: HistoryState) => void;
 }) {
-  const profile = useQuery(api.profiles.getPublicProfile, { username });
+  const profile = useQuery(api.profiles.getPublicProfile, useSignedInArgs({ username }));
   const me = useQuery(api.profiles.current, {});
   const { isModerator } = useRole();
   const isSelf = profile?.isSelf === true;
@@ -61,7 +62,7 @@ export function ProfilePage({
       ),
     [shownKey],
   );
-  const details = useQueries(detailQueries);
+  const details = useQueries(useSignedInQueries(detailQueries));
   const cancelBounty = useMutation(api.bounties.cancel);
   const block = useMutation(api.blocks.block);
   // A limit's refusal is a toast too (B07-2), beside the dialog's own failed state.

@@ -83,6 +83,8 @@ const convexClient = vi.hoisted(() => ({
   },
 }));
 vi.mock('convex/react', () => ({
+  // Signed in: the gated reads (B07-2) ask at once.
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useConvex: () => convexClient,
   useMutation: () => vi.fn(),
   useQuery: (ref: unknown, args: unknown) =>

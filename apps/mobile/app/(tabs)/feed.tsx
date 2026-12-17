@@ -29,6 +29,7 @@ import { ReportDetail } from '../../src/components/ReportDetail';
 import { useFeedFilters } from '../../src/lib/feedFiltersStore';
 import { feedHeads } from '../../src/lib/feedHeads';
 import { cacheReports, loadCachedReports } from '../../src/lib/reportCache';
+import { useSignedInArgs, useSignedInQueries } from '../../src/lib/signedInArgs';
 
 /** Feed page size per `usePaginatedQuery` load. */
 const PAGE_SIZE = 20;
@@ -69,7 +70,7 @@ export default function NewsfeedScreen() {
   );
   const { results, status, loadMore } = usePaginatedQuery(
     api.posts.listFeed,
-    { filters: filters.value },
+    useSignedInArgs({ filters: filters.value }),
     { initialNumItems: PAGE_SIZE },
   );
   const now = Date.now();
@@ -88,9 +89,11 @@ export default function NewsfeedScreen() {
   const favorites = useQuery(api.waterBodyFavorites.listForUser, {});
   const favoriteCards = useQuery(
     api.reports.recentCardsForBodies,
-    favorites && favorites.length > 0
-      ? { waterBodyIds: favorites.map((f) => f.waterBodyId) }
-      : 'skip',
+    useSignedInArgs(
+      favorites && favorites.length > 0
+        ? { waterBodyIds: favorites.map((f) => f.waterBodyId) }
+        : 'skip',
+    ),
   );
   useEffect(() => {
     if (favoriteCards && favoriteCards.length > 0) cacheReports(favoriteCards);
@@ -110,7 +113,10 @@ export default function NewsfeedScreen() {
     }),
     [filtersKey],
   );
-  const favoriteRead = useQueries(favoriteQueries).favorites as PostCardData[] | Error | undefined;
+  const favoriteRead = useQueries(useSignedInQueries(favoriteQueries)).favorites as
+    | PostCardData[]
+    | Error
+    | undefined;
   const favoritePosts = favoriteRead instanceof Error ? [] : favoriteRead;
   useEffect(() => {
     if (favoriteRead instanceof Error) Sentry.captureException(favoriteRead);
@@ -118,7 +124,7 @@ export default function NewsfeedScreen() {
 
   // Recommended filter-breaking bundles (D50) — a separate query interleaved near the top, never spliced
   // into the paginated feed. Renders nothing (the common case) when nothing exceptional qualifies.
-  const recommended = useQuery(api.reports.recommended, {});
+  const recommended = useQuery(api.reports.recommended, useSignedInArgs({}));
   // The sections wait for what decides their heads; the offline cache stands in meanwhile. Never
   // longer than `LATEST_HEADS_WAIT_MS` once the first live page is in, per filter set.
   const [waitedOutFor, setWaitedOutFor] = useState<string | null>(null);

@@ -58,6 +58,7 @@ import { assertMayRename, checkUsername, USERNAME_MESSAGES } from './lib/profile
 import { loadBlockedAuthorIds, profileAccess } from './lib/reportVisibility';
 import { trustClassFor } from './lib/reputation';
 import { takeCappedResult } from './lib/scan';
+import { signedOut } from './lib/signedIn';
 import { recordSignInDay } from './lib/signInDays';
 import { latLng, literals, partialBoolFlags } from './lib/validators';
 import schema from './schema';
@@ -85,6 +86,7 @@ export const current = query({
 export const publicByIds = query({
   args: { profileIds: v.array(v.id('profiles')) },
   handler: async (ctx, { profileIds }) => {
+    if (await signedOut(ctx)) return {};
     const now = Date.now();
     const result: Record<
       string,
@@ -769,6 +771,7 @@ type PublicProfile =
 export const getPublicProfile = query({
   args: { username: v.string() },
   handler: async (ctx, { username }): Promise<PublicProfile | null> => {
+    if (await signedOut(ctx)) return null;
     const target = await ctx.db
       .query('profiles')
       .withIndex('by_username', (q) => q.eq('username', normalizeUsername(username)))
@@ -859,6 +862,7 @@ export const getPublicProfile = query({
 export const searchProfiles = query({
   args: { query: v.string() },
   handler: async (ctx, { query }) => {
+    if (await signedOut(ctx)) return [];
     const term = query.trim();
     if (term.length === 0) return [];
 

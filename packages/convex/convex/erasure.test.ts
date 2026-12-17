@@ -26,6 +26,9 @@ import * as photoOrphans from './lib/photoOrphans';
 import { TX_BUDGET } from './lib/readBudget';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 const modules = import.meta.glob('./**/*.*s');
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -649,7 +652,7 @@ describe('a comment', () => {
     const shell = await get(t, parent);
     expect(shell).toMatchObject({ body: '', moderationStatus: 'removed' });
     expect(shell?.erasedAt).toBeDefined();
-    const thread = await t.query(api.comments.listByReport, { reportId });
+    const thread = await t.withIdentity(READER).query(api.comments.listByReport, { reportId });
     expect(thread).toEqual([
       expect.objectContaining({
         id: parent,
@@ -798,7 +801,9 @@ describe('a report', () => {
     });
     // Other people's comment stays theirs; the thread under a Report that is gone is just empty.
     expect(await get(t, theirs)).not.toBeNull();
-    expect(await t.query(api.comments.listByReport, { reportId: gone })).toEqual([]);
+    expect(
+      await t.withIdentity(READER).query(api.comments.listByReport, { reportId: gone }),
+    ).toEqual([]);
 
     // The export holds none of the Report's content: words, revisions, photo keys, coordinates.
     const bundle = await t.query(internal.dataExport.collect, { userId: author.id });

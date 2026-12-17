@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Keyboard } from 'react-native';
 import { Text, YStack } from 'tamagui';
+import { useSignedInArgs } from '../lib/signedInArgs';
 import { Input } from './ThemedInputs';
 
 /**
@@ -22,7 +23,7 @@ export function ProfileSearch() {
 
   const results = useQuery(
     api.profiles.searchProfiles,
-    debounced.length > 0 ? { query: debounced } : 'skip',
+    useSignedInArgs(debounced.length > 0 ? { query: debounced } : 'skip'),
   );
   const loaded = debounced.length > 0 && results !== undefined;
 

@@ -71,6 +71,7 @@ import { awardPointEvent, checkAndAwardBadges, tallyThumbs, trustClassFor } from
 import { bodyWeatherCell } from './lib/sampling';
 import { takeCapped, takeCappedResult } from './lib/scan';
 import { seedSideOf } from './lib/seedPeople';
+import { signedOut } from './lib/signedIn';
 import { bbox, latLng } from './lib/validators';
 import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
 import { subAreaDriveCoordFor } from './subAreas';
@@ -1034,6 +1035,7 @@ export const chainPages = {
 export const getDetail = query({
   args: { bountyId: v.id('bounties') },
   handler: async (ctx, { bountyId }) => {
+    if (await signedOut(ctx)) return null;
     const bounty = await ctx.db.get(bountyId);
     if (!bounty) return null;
     const now = Date.now();
@@ -1183,6 +1185,7 @@ export const answeredByMyReport = query({
 export const listForBody = query({
   args: { waterBodyId: v.id('waterBodies'), subAreaId: v.optional(v.id('waterBodySubAreas')) },
   handler: async (ctx, { waterBodyId, subAreaId }) => {
+    if (await signedOut(ctx)) return [];
     const now = Date.now();
     const body = await resolveSurvivor(ctx, waterBodyId);
     const open = (
@@ -1243,6 +1246,7 @@ export const listOpen = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, { viewport, near, sortByHome, limit }) => {
+    if (await signedOut(ctx)) return [];
     const now = Date.now();
     // The coord we sort by: an explicit client coord wins; otherwise the viewer's private home (D11) when
     // they asked to sort near home. Distances are only *returned* for a client-supplied `near` (above).

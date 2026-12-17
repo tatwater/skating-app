@@ -9,7 +9,7 @@ import { useMemo, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { cn } from '@/lib/utils';
-
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { expiryLabel } from '../../BountyList';
 import {
   AlertDialog,
@@ -82,15 +82,17 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
   const now = useMemo(() => Date.now(), []);
   const analytics = useAnalytics();
   const navigate = useNavigate();
-  const detail = useQuery(api.bounties.getDetail, { bountyId: bid });
+  const detail = useQuery(api.bounties.getDetail, useSignedInArgs({ bountyId: bid }));
   const me = useQuery(api.profiles.current, {});
   const bodyId = detail?.waterBody?._id;
   const subAreaId = detail?.subArea?._id;
   const open = useQuery(
     api.bounties.listForBody,
-    bodyId !== undefined
-      ? { waterBodyId: bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) }
-      : 'skip',
+    useSignedInArgs(
+      bodyId !== undefined
+        ? { waterBodyId: bodyId, ...(subAreaId !== undefined ? { subAreaId } : {}) }
+        : 'skip',
+    ),
   );
   const create = useAction(api.bounties.create);
   const [asking, setAsking] = useState(false);

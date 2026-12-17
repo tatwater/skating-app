@@ -9,6 +9,7 @@ import { H1, Paragraph, Spinner, Text, XStack, YStack } from 'tamagui';
 import { expiryLabel } from '../../src/components/BountyList';
 import { Badge } from '../../src/components/detailUi';
 import { TrustAvatar } from '../../src/components/TrustDisplay';
+import { useSignedInArgs } from '../../src/lib/signedInArgs';
 
 const STATUS_LABEL: Record<string, string> = {
   open: 'Open',
@@ -59,7 +60,10 @@ export default function BountiesScreen() {
     };
   }, []);
 
-  const open = useQuery(api.bounties.listOpen, coord ? { near: coord } : { sortByHome: true });
+  const open = useQuery(
+    api.bounties.listOpen,
+    useSignedInArgs(coord ? { near: coord } : { sortByHome: true }),
+  );
   const mine = useQuery(api.bounties.myBounties, {});
   const now = Date.now();
 

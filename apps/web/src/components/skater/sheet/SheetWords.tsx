@@ -26,6 +26,7 @@ import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { addSheetPhoto, sheetPhotoPreview } from '@/lib/sheetPhotos';
 import { updateSheet } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { addSheetPhotos } from './PhotoSorter';
 import { releaseIfDropped } from './photoRelease';
 import { useSheetSlots } from './sheetSlots';
@@ -117,9 +118,11 @@ function PhotoStrip({
   // the sheet's Report id *is* the published one's.
   const keptUrls = useQuery(
     api.photos.getUrls,
-    editing && activeReport.keptPhotoIds.length > 0
-      ? { reportId: activeReport.id as Id<'reports'> }
-      : 'skip',
+    useSignedInArgs(
+      editing && activeReport.keptPhotoIds.length > 0
+        ? { reportId: activeReport.id as Id<'reports'> }
+        : 'skip',
+    ),
   );
 
   const many = post.reports.length > 1;

@@ -6,6 +6,7 @@ import { ConvexError } from 'convex/values';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
+import { useSignedInArgs } from '../lib/signedInArgs';
 import { expiryLabel } from './BountyList';
 import { Badge, DetailLoading, Section, Unavailable } from './detailUi';
 import { ThumbControl } from './ThumbControl';
@@ -27,7 +28,10 @@ const STATUS_LABEL: Record<string, string> = {
  */
 export function BountyDetail({ bountyId }: { bountyId: string }) {
   const router = useRouter();
-  const detail = useQuery(api.bounties.getDetail, { bountyId: bountyId as Id<'bounties'> });
+  const detail = useQuery(
+    api.bounties.getDetail,
+    useSignedInArgs({ bountyId: bountyId as Id<'bounties'> }),
+  );
   const cancel = useMutation(api.bounties.cancel);
   const [canceling, setCanceling] = useState(false);
   const [error, setError] = useState<string | null>(null);

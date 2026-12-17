@@ -29,6 +29,8 @@ vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fak
 const h = vi.hoisted(() => ({ capture: vi.fn(), queries: new Map<string, unknown>() }));
 vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture }) }));
 vi.mock('convex/react', () => ({
+  // Signed in: the gated reads (B07-2) ask at once.
+  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
   useQuery: (ref: unknown, args: unknown) =>
     args === 'skip' ? undefined : h.queries.get(getFunctionName(ref as never)),
 }));

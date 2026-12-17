@@ -10,7 +10,7 @@ import { Button } from '@/components/kit/button';
 import { Section } from '@/components/kit/section-slug';
 import { Skeleton } from '@/components/kit/skeleton';
 import { cn } from '@/lib/utils';
-
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { ReportCard } from '../cards/ReportCard';
 import { HazardList } from './HazardList';
 import { openBountiesLine } from './lakeModel';
@@ -138,10 +138,14 @@ export function ReportsTab({
   const bodyId = waterBodyId as Id<'waterBodies'>;
   const bayId = subAreaId as Id<'waterBodySubAreas'> | undefined;
   const scope = { waterBodyId: bodyId, ...(bayId !== undefined ? { subAreaId: bayId } : {}) };
-  const { results, status, loadMore } = usePaginatedQuery(api.reports.listCardsByWaterBody, scope, {
-    initialNumItems: REPORTS_PAGE_SIZE,
-  });
-  const bounties = useQuery(api.bounties.listForBody, scope);
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.reports.listCardsByWaterBody,
+    useSignedInArgs(scope),
+    {
+      initialNumItems: REPORTS_PAGE_SIZE,
+    },
+  );
+  const bounties = useQuery(api.bounties.listForBody, useSignedInArgs(scope));
 
   const model: ReportsListModel = {
     status: status === 'LoadingFirstPage' ? 'loading' : 'ready',

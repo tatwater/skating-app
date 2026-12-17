@@ -12,6 +12,7 @@ import {
 import { useMutation, useQuery } from 'convex/react';
 import { type ReactNode, useState } from 'react';
 import { Button, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
+import { useSignedInArgs } from '../lib/signedInArgs';
 import { ModeratorActions, useCanModerate } from './ModeratorActions';
 import { FlagControl } from './SafetyControls';
 import { TextArea } from './ThemedInputs';
@@ -269,7 +270,7 @@ export function CommentThread({
 /** Container: reads the thread for a report and wires create/edit/remove + flag/moderate. */
 export function Comments({ reportId }: { reportId: string }) {
   const rid = reportId as Id<'reports'>;
-  const nodes = useQuery(api.comments.listByReport, { reportId: rid });
+  const nodes = useQuery(api.comments.listByReport, useSignedInArgs({ reportId: rid }));
   const me = useQuery(api.profiles.current, {});
   const canModerate = useCanModerate();
   const create = useMutation(api.comments.create);

@@ -4,6 +4,9 @@ import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 const modules = import.meta.glob('./**/*.*s');
 
 const NOTIF_PREFS = {
@@ -447,7 +450,7 @@ describe('comments — coverage completeness', () => {
     await author.as.mutation(api.comments.create, { reportId, body: 'hi' });
     // Drop the author profile: the thread still renders the comment, with author attribution null.
     await t.run((ctx) => ctx.db.delete(author.id));
-    const thread = await t.query(api.comments.listByReport, { reportId });
+    const thread = await t.withIdentity(READER).query(api.comments.listByReport, { reportId });
     expect(thread).toHaveLength(1);
     expect(thread[0]?.comment?.author).toBeNull();
   });

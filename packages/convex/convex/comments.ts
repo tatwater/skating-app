@@ -36,6 +36,7 @@ import { refreshEraseClock } from './lib/eraseClock';
 import { takeLimit } from './lib/limits';
 import { enqueueActorNotification } from './lib/notificationQueue';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
+import { signedOut } from './lib/signedIn';
 import { syncWithdrawal } from './lib/withdrawals';
 
 /**
@@ -181,6 +182,7 @@ interface CommentNodeView {
 export const listByReport = query({
   args: { reportId: v.id('reports') },
   handler: async (ctx, { reportId }): Promise<CommentNodeView[]> => {
+    if (await signedOut(ctx)) return [];
     const report = await ctx.db.get(reportId);
     if (report?.moderationStatus !== 'visible') return [];
 

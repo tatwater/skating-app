@@ -18,6 +18,7 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import { useMemo } from 'react';
 import { cachedBodyPolygon } from '../../lib/bodyCache';
 import { loadCachedReportsForBody } from '../../lib/reportCache';
+import { useSignedInArgs } from '../../lib/signedInArgs';
 
 /** A known launch or lot, as the picker and the map want it. */
 export interface SheetAccessPoint {
@@ -87,7 +88,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
   );
   const recent = useQuery(
     api.reports.recentCardsForBodies,
-    skip ? 'skip' : { waterBodyIds: [waterBodyId as Id<'waterBodies'>] },
+    useSignedInArgs(skip ? 'skip' : { waterBodyIds: [waterBodyId as Id<'waterBodies'>] }),
   );
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 

@@ -16,6 +16,9 @@ import {
 } from './profiles';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 const modules = import.meta.glob('./**/*.*s');
 
 const ADULT_DOB = Date.UTC(new Date().getUTCFullYear() - 40, 0, 1);
@@ -347,7 +350,9 @@ describe('profiles.getPublicProfile — distinct lakes (B03 §11)', () => {
     await report(a);
     await report(b);
     await report(c, { moderationStatus: 'hidden' }); // not on their record
-    const profile = await t.query(api.profiles.getPublicProfile, { username: 'ada' });
+    const profile = await t
+      .withIdentity(READER)
+      .query(api.profiles.getPublicProfile, { username: 'ada' });
     expect(profile && !profile.private && profile.lakeCount).toBe(2);
     expect(profile && !profile.private && profile.lakeCountCapped).toBeUndefined();
 
@@ -371,7 +376,9 @@ describe('profiles.getPublicProfile — distinct lakes (B03 §11)', () => {
       }
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const capped = await t.query(api.profiles.getPublicProfile, { username: 'ada' });
+    const capped = await t
+      .withIdentity(READER)
+      .query(api.profiles.getPublicProfile, { username: 'ada' });
     warn.mockRestore();
     expect(capped && !capped.private && capped.lakeCountCapped).toBe(true);
     expect(capped && !capped.private && capped.lakeCount).toBe(1);

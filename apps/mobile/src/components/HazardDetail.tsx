@@ -29,6 +29,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { saveHazardItem } from '../lib/draftStore';
+import { useSignedInArgs } from '../lib/signedInArgs';
 import { useDrawerScroll } from './DrawerScrollContext';
 import { Badge, DetailLoading, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
@@ -82,7 +83,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
   // The reporter's public attribution (ringed by trust, D50) + the viewer, to gate rating own content.
   const reporters = useQuery(
     api.profiles.publicByIds,
-    hazard ? { profileIds: [hazard.createdByUserId] } : 'skip',
+    useSignedInArgs(hazard ? { profileIds: [hazard.createdByUserId] } : 'skip'),
   );
   const me = useQuery(api.profiles.current, {});
   // The other pins drawn as one outline with this one (D80) — empty unless this is a real duplicate.

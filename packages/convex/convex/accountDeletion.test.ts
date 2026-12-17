@@ -22,6 +22,9 @@ import type { Id } from './_generated/dataModel';
 import { fileMember, ticketSource } from './lib/inboxItems';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 /**
  * The member cards of a Post page (A10 / D186). Every Post here has one Report, so the report-era
  * assertions read exactly as they did against the report feed.
@@ -1061,7 +1064,9 @@ describe('the tombstone', () => {
     const user = await seedUser(t, 'leaver');
     await finalize(t, user.id);
 
-    const map = await t.query(api.profiles.publicByIds, { profileIds: [user.id] });
+    const map = await t
+      .withIdentity(READER)
+      .query(api.profiles.publicByIds, { profileIds: [user.id] });
     expect(map[user.id]?.displayName).toBe(DELETED_DISPLAY_NAME);
     expect(map[user.id]?.deleted).toBe(true);
     expect(map[user.id]?.trustClass).toBeNull();

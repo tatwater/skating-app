@@ -8,7 +8,7 @@ import { type MouseEvent as ReactMouseEvent, useMemo } from 'react';
 import { Skeleton, SkeletonText } from '@/components/kit/skeleton';
 import { orderViewportLakes } from '@/lib/viewportLakes';
 import { useSkaterMapStore } from '@/stores/skaterMapStore';
-
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { isPlainLeftClick } from '../chrome';
 import { LakeRow, type LakeRowModel } from './LakeRow';
 import { LakeSidebar, SidebarBody } from './LakeSidebar';
@@ -178,7 +178,7 @@ export function InViewList() {
   );
   const cards = useQuery(
     api.reports.recentCardsForBodies,
-    ids.length > 0 ? { waterBodyIds: ids as Id<'waterBodies'>[] } : 'skip',
+    useSignedInArgs(ids.length > 0 ? { waterBodyIds: ids as Id<'waterBodies'>[] } : 'skip'),
   );
   const model = useMemo(
     () => buildInViewModel(bodies, favoriteIds, cards ?? [], Date.now(), outlineOf),

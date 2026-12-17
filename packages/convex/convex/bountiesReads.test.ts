@@ -5,6 +5,9 @@ import type { Doc, Id } from './_generated/dataModel';
 import { LIST_ANSWER_VERIFY_CAP, MY_BOUNTIES_CAP, WANTERS_SHOWN_CAP } from './bounties';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 const modules = import.meta.glob('./**/*.*s');
 
 const T0 = Date.UTC(2026, 0, 10, 15);
@@ -218,7 +221,7 @@ describe('bounties.getDetail โ€” board 2.6 (B03 ยง11)', () => {
       const u = await seedUser(t, `w${i}`);
       await seedBounty(t, u.id, waterBodyId);
     }
-    const detail = await t.query(api.bounties.getDetail, { bountyId });
+    const detail = await t.withIdentity(READER).query(api.bounties.getDetail, { bountyId });
     expect(detail?.wanters).toHaveLength(WANTERS_SHOWN_CAP);
     expect(detail?.wantersCount).toBe(WANTERS_SHOWN_CAP + 3);
   });
@@ -238,7 +241,7 @@ describe('the bounty lists honor the skate-time rule and name their place (B03 ย
       subAreaId,
       fulfillingReportIds: [answers, stale, hidden],
     });
-    const rows = await t.query(api.bounties.listForBody, { waterBodyId });
+    const rows = await t.withIdentity(READER).query(api.bounties.listForBody, { waterBodyId });
     expect(rows).toEqual([
       expect.objectContaining({
         subAreaId,
@@ -256,7 +259,7 @@ describe('the bounty lists honor the skate-time rule and name their place (B03 ย
     const { waterBodyId, subAreaId } = await seedBody(t);
     const stale = await seedReport(t, author.id, waterBodyId, { skateEndTime: T0 - 3 * HOUR });
     await seedBounty(t, req.id, waterBodyId, { subAreaId, fulfillingReportIds: [stale] });
-    const [row] = await t.query(api.bounties.listOpen, {});
+    const [row] = await t.withIdentity(READER).query(api.bounties.listOpen, {});
     expect(row).toMatchObject({ subAreaId, subAreaName: 'The Narrows', fulfillingCount: 0 });
   });
 
@@ -270,7 +273,7 @@ describe('the bounty lists honor the skate-time rule and name their place (B03 ย
       ids.push(await seedReport(t, author.id, waterBodyId));
     }
     await seedBounty(t, req.id, waterBodyId, { fulfillingReportIds: ids });
-    const [row] = await t.query(api.bounties.listForBody, { waterBodyId });
+    const [row] = await t.withIdentity(READER).query(api.bounties.listForBody, { waterBodyId });
     expect(row?.fulfillingCount).toBe(LIST_ANSWER_VERIFY_CAP + 2);
   });
 

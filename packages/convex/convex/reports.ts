@@ -80,6 +80,7 @@ import {
 import { trustClassFor } from './lib/reputation';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
 import { addedSightings, deriveSightingHazards, drawnHazardOf } from './lib/sightingHazards';
+import { NO_PAGE, signedOut } from './lib/signedIn';
 import { recordTextLength } from './lib/textLengths';
 import { authorRemoveReport } from './moderation';
 import { resolveReportSubAreas, stampCandidates } from './subAreas';
@@ -159,6 +160,7 @@ const listByWaterBodyArgs = {
 export const listByWaterBody = query({
   args: listByWaterBodyArgs,
   handler: async (ctx, args) => {
+    if (await signedOut(ctx)) return NO_PAGE;
     const viewer = await getCurrentProfile(ctx);
     const result = await pageBodyReports(ctx, args);
     // Served docs honor the put-in opt-out (`redactPutIn`); the rows themselves are untouched.
@@ -183,6 +185,7 @@ export const listByWaterBody = query({
 export const listCardsByWaterBody = query({
   args: listByWaterBodyArgs,
   handler: async (ctx, args) => {
+    if (await signedOut(ctx)) return NO_PAGE;
     const result = await pageBodyReports(ctx, args);
     const viewer = await loadFeedViewer(ctx, undefined);
     const page: FeedCardData[] = [];
@@ -282,6 +285,7 @@ async function pageBodyReports(
 export const get = query({
   args: { reportId: v.id('reports') },
   handler: async (ctx, { reportId }) => {
+    if (await signedOut(ctx)) return null;
     const report = await getViewableReport(ctx, reportId);
     if (report === null) return null;
     // The bays the chips and readings name (A10 / D193), as names — a `where` is stored by id and
@@ -355,6 +359,7 @@ const OFFLINE_CACHE_WINDOW_MS = 72 * 60 * 60 * 1000; // 72h
 export const recentCardsForBodies = query({
   args: { waterBodyIds: v.array(v.id('waterBodies')) },
   handler: async (ctx, { waterBodyIds }) => {
+    if (await signedOut(ctx)) return [];
     const viewer = await getCurrentProfile(ctx);
     const viewerId = viewer?._id ?? '';
     const [blocked, favorites] = await Promise.all([
@@ -467,6 +472,7 @@ const RECOMMENDED_SCAN_CAP = 500;
 export const recommended = query({
   args: {},
   handler: async (ctx) => {
+    if (await signedOut(ctx)) return [];
     const viewer = await getCurrentProfile(ctx);
     // A personalized filter-breaker — no viewer, no "outside *your* usual range". Signed-out feed is plain.
     if (!viewer) return [];
