@@ -172,6 +172,45 @@ describe('postSheetOnWeb', () => {
     expect(quiet).not.toHaveBeenCalled();
   });
 
+  it('a failed "Post and share" keeps the choice, and a resend without the sheet still shares', async () => {
+    const failing = recorder({
+      'posts:create': () => {
+        throw new Error('The connection dropped.');
+      },
+    });
+    const first = await postSheetOnWeb(failing.client, filled(), NOW, null, {
+      shareToGroups: true,
+      onShare: vi.fn(),
+    });
+    expect(first.kind).toBe('refused');
+    if (first.kind !== 'refused') return;
+    expect(first.draft.shareToGroups).toBe(true);
+    // The host's resend after a reload passes no options: the attempt's choice stands.
+    const again = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    const outcome = await postSheetOnWeb(again.client, filled(), NOW, first.draft);
+    expect(outcome).toEqual({ kind: 'posted', postId: 'post-1', reportId: 'rep-1' });
+    expect(again.find('posts:create')[0]?.args.shareToGroups).toBe(true);
+  });
+
+  it('a retry from the sheet unticked drops the share the failed attempt asked for', async () => {
+    const failing = recorder({
+      'posts:create': () => {
+        throw new Error('The connection dropped.');
+      },
+    });
+    const first = await postSheetOnWeb(failing.client, filled(), NOW, null, {
+      shareToGroups: true,
+      onShare: vi.fn(),
+    });
+    if (first.kind !== 'refused') throw new Error('expected a refusal');
+    const again = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    await postSheetOnWeb(again.client, filled(), NOW, first.draft, {
+      shareToGroups: false,
+      onShare: vi.fn(),
+    });
+    expect(again.find('posts:create')[0]?.args).not.toHaveProperty('shareToGroups');
+  });
+
   /**
    * The server's own refusals — D189's set, D199's window — come back as the sentence the server
    * would have used, because the flush asks core's rules before it spends anything.

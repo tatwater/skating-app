@@ -452,10 +452,13 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   pointer), as is one stored after its share was gone.
 - **Maps go with what they show.** An erased report's map leaves every share of its post (in a job
   of its own, as the post's own re-derive is); one storage won't delete stays pointed at — kept on
-  the share, the report's job trying again (a minute, then four times longer each time up to six
-  hours, eight tries), the post's erase retrying it, the account's erase stopping its page for the
-  finalize tick to re-drive — never dropped with its only pointer. A moderator's removal leaves the
-  map be.
+  the share, the report's job trying again (a minute, then four times longer each time, then every
+  six hours until it goes, an error logged from the eighth try), the post's erase retrying it, the
+  account's erase stopping its page for the finalize tick to re-drive — never dropped with its only
+  pointer. A moderator's removal leaves the map be.
+- **"Post and share" survives a failed send.** The choice is kept with the failed attempt, so a
+  retry, the resend when the connection comes back and a reload all share as asked, and the sheet
+  that comes back after a reload is still ticked. A sheet opened fresh starts unticked.
 - **Each chip says where.** A sighting, ice type or surface chip carries its place, as the app says
   it ("Frozen over, north end"; "Black ice, north end of Malletts Bay; Snow ice"), the bay's name read
   at the claim; a sighting whose place can't be put in words reads "part of the lake", never as the

@@ -105,7 +105,20 @@ export async function postSheetOnWeb(
           };
   }
 
-  const result = await flushPost(attempt, webEffects(convex, share), now);
+  // The share choice rides with the attempt (B08-3b): a send without the sheet's options — the
+  // host's resend after a reload — shares as the failed attempt was asked to.
+  const shareToGroups =
+    share !== undefined ? share.shareToGroups : previous?.shareToGroups === true;
+  if (shareToGroups) attempt = { ...attempt, shareToGroups: true };
+  else if (attempt.shareToGroups !== undefined) {
+    const { shareToGroups: _dropped, ...rest } = attempt;
+    attempt = rest;
+  }
+  const result = await flushPost(
+    attempt,
+    webEffects(convex, { shareToGroups, onShare: share?.onShare ?? (() => {}) }),
+    now,
+  );
   if (result.ok) {
     await fileConfirmations(convex, post);
     const reportId = result.reportIds[0];

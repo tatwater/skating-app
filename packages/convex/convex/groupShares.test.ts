@@ -20,7 +20,7 @@ import {
   claimedMapSvg,
   GROUP_SHARE_SEND_LIMIT_MS,
   GROUP_SHARE_WATCH_MS,
-  MAP_DELETE_ATTEMPTS,
+  MAP_DELETE_LOUD_AFTER,
   SHARE_REFUSAL_WORDS,
 } from './lib/groupShares';
 import schema from './schema';
@@ -1233,7 +1233,7 @@ describe('deletion', () => {
     }
   });
 
-  test('the retries stop after the last attempt, leaving the file listed for the erase', async () => {
+  test('the retries never stop while storage refuses; past the eighth they log an error', async () => {
     const w = await world();
     const { postId, reportIds } = await post(w, { bodies: [w.mascoma] });
     const [a] = reportIds as [Id<'reports'>];
@@ -1254,9 +1254,12 @@ describe('deletion', () => {
       await w.t.mutation(internal.groupShares.dropReportMaps, {
         postId,
         reportId: a,
-        attempt: MAP_DELETE_ATTEMPTS - 1,
+        attempt: MAP_DELETE_LOUD_AFTER + 3,
       });
-      expect((await jobs(w.t)).some((j) => j.name === 'groupShares:dropReportMaps')).toBe(false);
+      const next = (await jobs(w.t)).find((j) => j.name === 'groupShares:dropReportMaps');
+      expect(next?.args[0]).toMatchObject({ attempt: MAP_DELETE_LOUD_AFTER + 4 });
+      // Six hours apart at most, however many tries it has taken.
+      expect((next?.scheduledTime ?? 0) - NOW).toBeCloseTo(6 * 60 * MIN, -1);
       expect(logged.some((l) => l.includes('still not deleted'))).toBe(true);
     } finally {
       refuse.clear();
@@ -1275,14 +1278,18 @@ describe('deletion', () => {
       refuse.delete(file);
       await runDue(w.t, NOW + 60 * MIN);
       expect(await w.t.run((ctx) => ctx.storage.getUrl(file))).toBeNull();
-      // At the last attempt it gives up and says so.
+      // Late tries keep going and say so.
       const other = await w.t.run((ctx) => ctx.storage.store(new Blob(['b'])));
       refuse.add(other);
       await w.t.mutation(internal.groupShares.deleteMapFiles, {
         storageIds: [other],
-        attempt: MAP_DELETE_ATTEMPTS - 1,
+        attempt: MAP_DELETE_LOUD_AFTER,
       });
       expect(logged.some((l) => l.includes('unlisted map file'))).toBe(true);
+      const late = (await jobs(w.t)).filter((j) => j.name === 'groupShares:deleteMapFiles');
+      expect(
+        late.some((j) => (j.args[0] as { storageIds: string[] }).storageIds.includes(other)),
+      ).toBe(true);
     } finally {
       refuse.clear();
     }

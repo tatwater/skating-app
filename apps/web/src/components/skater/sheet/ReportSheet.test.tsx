@@ -521,6 +521,30 @@ describe('sharing to a skating group (9.7, 9.8)', () => {
     expect(h.post.mock.calls[0]?.[4]).toMatchObject({ shareToGroups: false });
   });
 
+  it('a sheet back with a failed “Post and share” is still ticked; a fresh one is not', () => {
+    h.queries.set('groupShares:sheetOffer', OFFER);
+    const post = withLake(openSheet());
+    setSheet(post);
+    const failed: PostDraft = {
+      kind: 'post',
+      id: post.draftId,
+      idempotencyKey: post.idempotencyKey,
+      status: 'pending',
+      reports: [],
+      shareToGroups: true,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    setSheetAttempt(failed);
+    const { unmount } = render(<Connected />);
+    expect(screen.getByRole('checkbox', { name: /Also share to 2 groups/ })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Post and share' })).toBeInTheDocument();
+    unmount();
+    setSheet(withLake(openSheet()));
+    render(<Connected />);
+    expect(screen.getByRole('checkbox', { name: /Also share to 2 groups/ })).not.toBeChecked();
+  });
+
   it('three shared today: the box can’t be ticked; not allowed or no group: no box', () => {
     h.queries.set('groupShares:sheetOffer', { ...OFFER, left: 0 });
     setSheet(withLake(openSheet()));

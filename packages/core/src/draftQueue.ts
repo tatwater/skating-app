@@ -171,6 +171,11 @@ export interface PostDraft {
   /** Flush checkpoint: the server Post id, once created, and its Reports' ids in the author's order. */
   postId?: string;
   reportIds?: string[];
+  /**
+   * The web sheet's "Also share to N groups" choice (B08-3b), kept with a failed attempt so a retry,
+   * a reconnect's resend or a reload shares the post as the author asked. Absent means no share.
+   */
+  shareToGroups?: boolean;
   createdAt: number;
   updatedAt: number;
 }

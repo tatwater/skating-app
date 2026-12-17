@@ -26,7 +26,7 @@ import {
   finishShare,
   GROUP_SHARE_WATCH_MS,
   latestShareOf,
-  MAP_DELETE_ATTEMPTS,
+  MAP_DELETE_LOUD_AFTER,
   mapDeleteDelayMs,
   outlineOf,
   postReports,
@@ -197,12 +197,11 @@ export const dropReportMaps = internalMutation({
     const stayed = await dropErasedReportMaps(ctx, postId, reportId);
     if (stayed === 0) return;
     // Storage refused a file: the share still lists it, and this job tries it again.
-    if (attempt + 1 >= MAP_DELETE_ATTEMPTS) {
+    // Never given up (a map whose report is gone must not stay served); loud once it's been days.
+    if (attempt + 1 >= MAP_DELETE_LOUD_AFTER)
       console.error(
-        `group share: ${stayed} erased report map file(s) still not deleted; left listed`,
+        `group share: ${stayed} erased report map file(s) still not deleted; trying again`,
       );
-      return;
-    }
     await ctx.scheduler.runAfter(mapDeleteDelayMs(attempt), internal.groupShares.dropReportMaps, {
       postId,
       reportId,
@@ -217,10 +216,10 @@ export const deleteMapFiles = internalMutation({
   handler: async (ctx, { storageIds, attempt }) => {
     const stayed = await deleteOrphanMapFiles(ctx, storageIds);
     if (stayed.length === 0) return;
-    if (attempt + 1 >= MAP_DELETE_ATTEMPTS) {
-      console.error(`group share: ${stayed.length} unlisted map file(s) still not deleted`);
-      return;
-    }
+    if (attempt + 1 >= MAP_DELETE_LOUD_AFTER)
+      console.error(
+        `group share: ${stayed.length} unlisted map file(s) still not deleted; trying again`,
+      );
     await ctx.scheduler.runAfter(mapDeleteDelayMs(attempt), internal.groupShares.deleteMapFiles, {
       storageIds: stayed,
       attempt: attempt + 1,

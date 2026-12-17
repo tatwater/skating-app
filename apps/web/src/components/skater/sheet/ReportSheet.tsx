@@ -134,9 +134,15 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
   const [removing, setRemoving] = useState<SheetReport | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const [photosBusy, setPhotosBusy] = useState(false);
-  // "Also share to N groups" (9.7, 9.8): unticked each time the sheet opens — this state is the
-  // sheet's own, never stored with the draft. A ref too, so a reconnect's resend reads it as it is.
-  const [shareTicked, setShareTicked] = useState(false);
+  // "Also share to N groups" (9.7, 9.8): unticked each time a sheet opens, but a failed "Post and
+  // share" keeps the choice on its attempt, so the sheet that comes back (a reload, a retry) is still
+  // ticked. A ref too, so a reconnect's resend reads it as it is.
+  const [shareTicked, setShareTicked] = useState(() => attempt?.shareToGroups === true);
+  const attemptShares = attempt?.shareToGroups === true;
+  const attemptId = attempt?.id;
+  useEffect(() => {
+    if (attemptId !== undefined && attemptShares) setShareTicked(true);
+  }, [attemptId, attemptShares]);
   const shareRef = useRef(false);
   const shareAnswer = useRef<ShareAnswer | null>(null);
 

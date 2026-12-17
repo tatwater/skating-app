@@ -726,12 +726,12 @@ async function dropMaps(
 }
 
 /**
- * **Trying again to delete a map file** that storage refused: {@link MAP_DELETE_ATTEMPTS} tries,
- * a minute after the first and four times longer each time, never more than six hours apart
- * (about a day and a half in all). Past that the file is left to the post's or the account's
- * erase, which deletes every map its shares still list, and the log says so.
+ * **Trying again to delete a map file** that storage refused: a minute after the first try, four
+ * times longer each time, then every six hours for as long as storage refuses it — never given up,
+ * so a map whose report is gone never stays served. From the {@link MAP_DELETE_LOUD_AFTER}th try
+ * (about a day and a half) each try that fails is logged as an error, for an admin to look at.
  */
-export const MAP_DELETE_ATTEMPTS = 8;
+export const MAP_DELETE_LOUD_AFTER = 8;
 export function mapDeleteDelayMs(attempt: number): number {
   return Math.min(60_000 * 4 ** attempt, 6 * 60 * 60 * 1000);
 }
