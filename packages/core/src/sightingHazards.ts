@@ -27,7 +27,7 @@ import {
   simplifyPath,
 } from './geometry';
 import { HAZARD_MAX_VERTICES, type HazardShape, hazardFootprint } from './hazardGeometry';
-import { type PartitionSector, sectorFrame, sectorPolygons } from './sectorGeometry';
+import { type PartitionSector, sectorFrame, sectorPolygon } from './sectorGeometry';
 import type { HazardType, Sighting } from './types';
 import type { Where } from './where';
 
@@ -204,7 +204,7 @@ function wedgeOf(
   interiorPoint?: LatLng,
 ): Polygon | MultiPolygon | null {
   const frame = sectorFrame(area, interiorPoint);
-  return frame ? sectorPolygons(frame, area)[sector] : null;
+  return frame ? sectorPolygon(frame, area, sector) : null;
 }
 
 /**

@@ -20,7 +20,7 @@
  * survives a moderator noticing it. So the cost of being wrong is *a confusing pin*, not *unwarned ice*.
  */
 
-import { polygonDistanceMeters, polygonIoU } from './geometry';
+import { bboxIntersects, polygonBBox, polygonDistanceMeters, polygonIoU } from './geometry';
 import { type ClusterableHazard, hazardFamilyFor, hazardFootprintOf } from './hazardCluster';
 import { isPassageMarker } from './types';
 
@@ -152,6 +152,12 @@ export function shouldAutoMerge(
   const footB = hazardFootprintOf(b);
   if (!footA || !footB) return { merge: false, reason: 'unusable_geometry' };
 
+  // Boxes apart are a gap (B07): no point of one is inside the other, and no edges cross, so the
+  // distance below is already more than zero — found here without measuring every vertex of one
+  // against every edge of the other, which a lake of sighting wedges pays for each new pin.
+  if (AUTOMERGE_REQUIRE_OVERLAP && !bboxIntersects(polygonBBox(footA), polygonBBox(footB))) {
+    return { merge: false, reason: 'no_overlap' };
+  }
   if (AUTOMERGE_REQUIRE_OVERLAP && polygonDistanceMeters(footA, footB) > 0) {
     return { merge: false, reason: 'no_overlap' };
   }

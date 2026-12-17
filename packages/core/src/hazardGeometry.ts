@@ -30,6 +30,7 @@ import {
   representativePoint,
   ringSelfIntersects,
 } from './geometry';
+import { paddedBoxOf, shoreNear } from './outlineCrop';
 import type { HazardType } from './types';
 
 /** The authoring primitive (D51). */
@@ -209,6 +210,23 @@ function footprintBufferMeters(shape: HazardShape): number {
  * when it actually changes the shape.
  */
 export function clipFootprintToBody(
+  footprint: Polygon | MultiPolygon,
+  body: Polygon | MultiPolygon,
+): Polygon | MultiPolygon | null {
+  // Only the outline near the footprint can change the answer (B07, `shoreNear`): a footprint
+  // wholly off the water meets nothing, and any other is clipped against the few edges near it,
+  // which give the same answer as the whole outline at a fraction of the cost on a large lake.
+  let near: ReturnType<typeof shoreNear>;
+  try {
+    near = shoreNear(body, paddedBoxOf(footprint));
+  } catch {
+    near = { kind: 'whole' };
+  }
+  if (near.kind === 'off') return null;
+  return clipAgainst(footprint, near.kind === 'cropped' ? near.outline : body);
+}
+
+function clipAgainst(
   footprint: Polygon | MultiPolygon,
   body: Polygon | MultiPolygon,
 ): Polygon | MultiPolygon | null {
