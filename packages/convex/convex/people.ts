@@ -852,6 +852,7 @@ const RIGHT_FIELDS = {
   hazards: 'canPostHazards',
   comments: 'canPostComments',
   flagging: 'canFlag',
+  groups: 'canShareToGroups',
 } as const;
 type Right = keyof typeof RIGHT_FIELDS;
 
@@ -869,6 +870,7 @@ async function rightsSinceOf(
     hazards: null,
     comments: null,
     flagging: null,
+    groups: null,
   };
   // Off as the page's `rights` says it: staff can always flag (D222), so their flagging is never off.
   const staff = ROLE_RANK[target.role] >= ROLE_RANK.moderator;
@@ -1228,7 +1230,7 @@ export const person = query({
     };
     const lever = (write: PersonWrite) => answer(write, discipline, 'discipline');
     const restrict = await lever({ kind: 'right', permission: 'reports', allowed: false });
-    const giveBack = (permission: 'reports' | 'hazards' | 'comments' | 'flagging') =>
+    const giveBack = (permission: 'reports' | 'hazards' | 'comments' | 'flagging' | 'groups') =>
       lever({ kind: 'right', permission, allowed: true });
     const flaggingOff = await lever({ kind: 'right', permission: 'flagging', allowed: false });
     const roleCan = (role: UserRole) => answer({ kind: 'role', role }, roles, 'role');
@@ -1303,6 +1305,8 @@ export const person = query({
         comments: target.canPostComments !== false,
         // Staff are exempt from the switch (D222): they can always flag.
         flagging: target.canFlag !== false || ROLE_RANK[target.role] >= ROLE_RANK.moderator,
+        /** Sharing posts to the skating groups (B08-3b). */
+        groups: target.canShareToGroups !== false,
         /** Their own bounty limit, or `null` for the global one. */
         bountyLimit: target.activeBountyPostLimit ?? null,
         defaultBountyLimit: MAX_OPEN_BOUNTIES_PER_DAY,
@@ -1355,6 +1359,7 @@ export const person = query({
           reports: await giveBack('reports'),
           hazards: await giveBack('hazards'),
           comments: await giveBack('comments'),
+          groups: await giveBack('groups'),
         },
         flaggingOn: await giveBack('flagging'),
         /** The bounty limit: raising or clearing asks no reason, lowering asks one (D226). */

@@ -78,6 +78,7 @@ import {
   TX_CALLS,
   traced,
 } from './lib/readBudget';
+import { deleteStoredBlob } from './lib/storageBlobs';
 import { literals } from './lib/validators';
 import {
   dropWithdrawal,
@@ -1722,6 +1723,22 @@ async function erasePost(ctx: MutationCtx, tick: Tick, post: Doc<'posts'>): Prom
     throw new ConvexError('A post is erased only after its reports');
   }
   if (!(await eraseRevisions(ctx, tick, 'post', post._id, TAIL.post))) return false;
+  // Its shares to the skating groups (B08-3b), with the maps each one stored.
+  const shares = await drain(
+    tick,
+    'groupShare',
+    TAIL.post,
+    (n) =>
+      ctx.db
+        .query('groupShares')
+        .withIndex('by_post', (q) => q.eq('postId', post._id))
+        .take(n),
+    async (share) => {
+      for (const map of share.maps ?? []) await deleteStoredBlob(ctx, map.storageId);
+      await ctx.db.delete(share._id);
+    },
+  );
+  if (!shares) return false;
   tick.reads.touch('post');
   await ctx.db.delete(post._id);
   return true;

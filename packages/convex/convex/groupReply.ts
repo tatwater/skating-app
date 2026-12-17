@@ -1,0 +1,154 @@
+/**
+ * **The group reply address** (B08 §8, §17; D442, D451, D459): where replies to a skater's shared
+ * posts go. It starts as "use my sign-in address", stored as nothing at all (`groupReplyEmail`
+ * absent), so a change of sign-in address carries it along. Changing it adds the new address to the
+ * skater's Clerk account as a secondary one, confirmed by a code — the web app drives Clerk
+ * (create → prepare → attempt); here:
+ *
+ * 1. {@link begin} — the address is checked (one plausible address, not another account's) and
+ *    remembered as pending for a while, which is how the code email Clerk asks us to send for it
+ *    reads "Confirm your group reply address" (`lib/authEmail.groupReplyKind`).
+ * 2. {@link confirm} — once the skater entered the code, Clerk is asked whether the address is now
+ *    verified on their account (`clerkAddressVerified`), and only then is it stored. A verified
+ *    address can sign in too; it never becomes primary here, and the old one is never removed.
+ * 3. {@link useSignIn} — back to the sign-in address.
+ *
+ * Neither the code nor the address is ever logged.
+ */
+
+import { parseEmailAddress } from '@skating/core';
+import { ConvexError, v } from 'convex/values';
+import { internal } from './_generated/api';
+import { action, internalMutation, internalQuery, mutation, query } from './_generated/server';
+import { getCurrentProfile, requireContributor } from './lib/auth';
+import { GROUP_REPLY_PENDING_MS } from './lib/authEmail';
+import { clerkAddressVerified } from './lib/clerkEmail';
+import { profileEmailKeyOf } from './lib/profileEmail';
+
+/** The words a skater reads for each refusal (always a toast). */
+export const GROUP_REPLY_WORDS = {
+  invalid: 'That doesn’t look like an email address.',
+  taken: 'That address belongs to another account.',
+  notConfirmed: 'That address isn’t confirmed yet. Enter the code we sent to it.',
+  noPending: 'Start again: enter the address you want replies to go to.',
+} as const;
+
+/** Where replies go now: the chosen address, else the sign-in one, and which it is. */
+export const current = query({
+  args: {},
+  handler: async (ctx): Promise<{ address: string | null; chosen: boolean } | null> => {
+    const profile = await getCurrentProfile(ctx);
+    if (!profile) return null;
+    const chosen = profile.groupReplyEmail?.trim();
+    if (chosen) return { address: chosen, chosen: true };
+    return { address: profile.email?.trim() || null, chosen: false };
+  },
+});
+
+/**
+ * **Start a change.** Returns `signIn` when the address is the sign-in one (the setting goes back
+ * to it, no code needed), `pending` when the web app should now add it to Clerk and send the code.
+ */
+export const begin = mutation({
+  args: { address: v.string() },
+  handler: async (
+    ctx,
+    { address },
+  ): Promise<{ kind: 'signIn' } | { kind: 'pending'; address: string }> => {
+    const profile = await requireContributor(ctx);
+    const key = profileEmailKeyOf(address.trim());
+    if (key === undefined || parseEmailAddress(key)?.email !== key) {
+      throw new ConvexError(GROUP_REPLY_WORDS.invalid);
+    }
+    if (key === profileEmailKeyOf(profile.email)) {
+      await ctx.db.patch(profile._id, {
+        groupReplyEmail: undefined,
+        groupReplyPendingEmail: undefined,
+        groupReplyPendingAt: undefined,
+      });
+      return { kind: 'signIn' };
+    }
+    const other = await ctx.db
+      .query('profiles')
+      .withIndex('by_email_key', (q) => q.eq('emailKey', key))
+      .first();
+    if (other !== null && other._id !== profile._id) throw new ConvexError(GROUP_REPLY_WORDS.taken);
+    await ctx.db.patch(profile._id, {
+      groupReplyPendingEmail: key,
+      groupReplyPendingAt: Date.now(),
+    });
+    return { kind: 'pending', address: key };
+  },
+});
+
+/** The confirmed address, stored: only the one pending, and only while it is. */
+export const store = internalMutation({
+  args: { clerkUserId: v.string(), address: v.string() },
+  handler: async (ctx, { clerkUserId, address }): Promise<boolean> => {
+    const profile = await ctx.db
+      .query('profiles')
+      .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', clerkUserId))
+      .unique();
+    if (!profile || profile.deletionRequestedAt !== undefined) return false;
+    if (profile.groupReplyPendingEmail !== address) return false;
+    await ctx.db.patch(profile._id, {
+      groupReplyEmail: address,
+      groupReplyPendingEmail: undefined,
+      groupReplyPendingAt: undefined,
+    });
+    return true;
+  },
+});
+
+/** What a pending change is, for the confirm: the address and when it began. */
+export const pendingInternal = internalQuery({
+  args: { clerkUserId: v.string() },
+  handler: async (ctx, { clerkUserId }): Promise<{ address: string; at: number } | null> => {
+    const profile = await ctx.db
+      .query('profiles')
+      .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', clerkUserId))
+      .unique();
+    if (!profile?.groupReplyPendingEmail || profile.groupReplyPendingAt === undefined) return null;
+    return { address: profile.groupReplyPendingEmail, at: profile.groupReplyPendingAt };
+  },
+});
+
+/**
+ * **Finish a change**, after the skater entered Clerk's code: stored only when Clerk says the
+ * address is verified on their account. Refused (a toast) otherwise.
+ */
+export const confirm = action({
+  args: {},
+  handler: async (ctx): Promise<{ address: string }> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new ConvexError('Not authenticated');
+    const pending = await ctx.runQuery(internal.groupReply.pendingInternal, {
+      clerkUserId: identity.subject,
+    });
+    if (pending === null || Date.now() - pending.at > GROUP_REPLY_PENDING_MS) {
+      throw new ConvexError(GROUP_REPLY_WORDS.noPending);
+    }
+    const verified = await clerkAddressVerified(identity.subject, pending.address);
+    if (verified !== true) throw new ConvexError(GROUP_REPLY_WORDS.notConfirmed);
+    const stored = await ctx.runMutation(internal.groupReply.store, {
+      clerkUserId: identity.subject,
+      address: pending.address,
+    });
+    if (!stored) throw new ConvexError(GROUP_REPLY_WORDS.noPending);
+    return { address: pending.address };
+  },
+});
+
+/** **Back to the sign-in address**: the chosen one and any pending change cleared. */
+export const useSignIn = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const profile = await requireContributor(ctx);
+    await ctx.db.patch(profile._id, {
+      groupReplyEmail: undefined,
+      groupReplyPendingEmail: undefined,
+      groupReplyPendingAt: undefined,
+    });
+    return null;
+  },
+});

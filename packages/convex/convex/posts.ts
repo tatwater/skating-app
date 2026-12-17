@@ -31,7 +31,9 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
+import { startAndSchedule } from './groupShares';
 import { requireContributor, requireProfile } from './lib/auth';
+import { latestShareOf } from './lib/groupShares';
 import {
   bodyInfoFor,
   loadFeedViewer,
@@ -68,8 +70,29 @@ export function legacyPostFor(report: Doc<'reports'>): Omit<Doc<'posts'>, '_id' 
  * `lib/reportWrite.ts` for the path and `reports.create` for the one-Report form of it.
  */
 export const create = mutation({
-  args: postArgs,
-  handler: (ctx, args) => createPost(ctx, args),
+  args: { ...postArgs, shareToGroups: v.optional(v.boolean()) },
+  handler: async (ctx, { shareToGroups, ...args }) => {
+    const created = await createPost(ctx, args);
+    if (shareToGroups !== true) return created;
+    // "Post and share" (B08-3b, D451): the post stands whatever the share's answer; a refusal comes
+    // back with its words for the toast, and the post opens on its share waiting otherwise.
+    const profile = await requireContributor(ctx);
+    const post = await ctx.db.get(created.postId);
+    if (!post) return created;
+    const started = await startAndSchedule(ctx, profile, post, Date.now());
+    if (started.kind === 'started') {
+      return { ...created, share: { kind: 'started' as const, sendAfter: started.sendAfter } };
+    }
+    // A retried create (the same key, a lost ack) finds the share its first try started: that is
+    // this press's own share, not a refusal to toast.
+    if (started.why === 'already') {
+      const latest = await latestShareOf(ctx, post._id);
+      if (latest?.status === 'waiting') {
+        return { ...created, share: { kind: 'started' as const, sendAfter: latest.sendAfter } };
+      }
+    }
+    return { ...created, share: { kind: 'refused' as const, message: started.message } };
+  },
 });
 
 /**

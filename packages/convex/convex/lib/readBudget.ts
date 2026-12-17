@@ -137,6 +137,9 @@ export const ROW_MAX = {
   // The recorded path and the provider's payload are uncapped.
   activity: DOC_MAX,
   profile: DOC_MAX,
+  // A post's share to the skating groups (B08-3b): ids, numbers, one reply address and at most a
+  // map per report (`POST_MAX_REPORTS`).
+  groupShare: 8 * 1024,
   // The reason a moderator types and the metadata are uncapped.
   moderationAction: DOC_MAX,
   // Geometry and a suppression reason are uncapped.

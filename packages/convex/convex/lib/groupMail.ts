@@ -162,7 +162,22 @@ export const acceptGroupMailArgs = {
 };
 export type AcceptGroupMailArgs = Infer<ReturnType<typeof v.object<typeof acceptGroupMailArgs>>>;
 
-export type AcceptGroupMailOutcome = 'duplicate' | 'capped' | 'pending';
+export type AcceptGroupMailOutcome = 'duplicate' | 'capped' | 'pending' | 'echo';
+
+/**
+ * **Gli's own posts coming back** (B08-3b, D458): a group sends a member's post to every member,
+ * Gli included, so each shared post returns through the archive. One is recognized by its sender:
+ * its `From` (accept) or its original sender (`X-Original-Sender`, read at the fetch, which a group
+ * that rewrites `From` keeps) being this deployment's own member address. Nothing of it is kept but
+ * its id, as a tombstone, so a redelivery is still a duplicate; it is never counted toward a day's
+ * cap. (One whose `From` a group rewrote, arriving on a day already at its cap, is kept as `capped`
+ * by id alone, like any other message then: accept can't know its original sender before a fetch.)
+ */
+export function isOwnEcho(sender: string | null | undefined): boolean {
+  const member = groupMemberAddress();
+  if (member === null || !sender) return false;
+  return (parseEmailAddress(sender)?.email ?? null) === member;
+}
 
 /** When the watch of `round` looks, from its fetch's scheduling: five minutes and the jitter. */
 function watchAfter(emailId: string, round: number): number {
@@ -209,6 +224,16 @@ export async function acceptGroupMail(
   const matched = group !== null ? { groupId: group._id, matchedBy: 'recipient' as const } : {};
   // Received mail is billed whether or not it is kept (B06 plan §7): metered before the cap.
   await meterReceivedEmail(ctx, args.emailId, now, 'supportInbound');
+  const from = parseEmailAddress(args.from)?.email ?? null;
+  if (isOwnEcho(from)) {
+    await ctx.db.insert('groupMail', {
+      emailId: args.emailId,
+      receivedAt: now,
+      status: 'deleted',
+      attempts: 0,
+    });
+    return 'echo';
+  }
   if (await atDayCap(ctx, day, groupId)) {
     // By its id alone, so a redelivery (even after midnight) is a duplicate; never its sender.
     await ctx.db.insert('groupMail', {
@@ -221,7 +246,6 @@ export async function acceptGroupMail(
     await bumpDay(ctx, day, groupId, { capped: 1 });
     return 'capped';
   }
-  const from = parseEmailAddress(args.from)?.email ?? null;
   const mailId = await ctx.db.insert('groupMail', {
     emailId: args.emailId,
     receivedAt: now,
@@ -356,7 +380,7 @@ export function archivedArgOf(email: ArchivedEmail): ArchivedArg {
   return { kind: 'email', ...email };
 }
 
-export type StoreGroupMailOutcome = 'skipped' | 'stored' | 'capped';
+export type StoreGroupMailOutcome = 'skipped' | 'stored' | 'capped' | 'echo';
 
 /**
  * **Store one fetched message**: the row still `pending` (else `skipped`), its group by `List-Id`
@@ -374,6 +398,16 @@ export async function storeGroupMail(
   const row = await ctx.db.get(mailId);
   if (row === null || row.status !== 'pending') return 'skipped';
   const email = archived.kind === 'email' ? archived : null;
+  // Gli's own post come back (`isOwnEcho`): only its id stays, and its day's count and admission
+  // are given back, so it never counts toward the cap.
+  if (email !== null && (isOwnEcho(email.senderEmail) || isOwnEcho(email.headers.originalSender))) {
+    await bumpDay(ctx, groupMailDayOf(row.receivedAt), row.groupId ?? null, {
+      count: -1,
+      admitted: -1,
+    });
+    await tombstone(ctx, row);
+    return 'echo';
+  }
   const byList = email !== null ? groupByListId(await allGroups(ctx), email.headers.listId) : null;
   const groupId = byList?._id ?? row.groupId;
   const matchedBy = byList !== null ? ('listId' as const) : row.matchedBy;

@@ -194,6 +194,8 @@ export const POSTING_PERMISSION_FIELD = {
   hazards: 'canPostHazards',
   comments: 'canPostComments',
   flagging: 'canFlag',
+  /** Sharing posts to the skating groups (B08-3b): the same shape, so the same family. */
+  groups: 'canShareToGroups',
 } as const;
 
 export type PostingPermission = keyof typeof POSTING_PERMISSION_FIELD;

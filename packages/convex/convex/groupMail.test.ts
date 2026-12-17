@@ -362,6 +362,48 @@ describe('the route', () => {
     expect(logged.join('\n')).toContain('group archive: stored');
   });
 
+  test('Gli’s own post from the member address keeps only its id and never counts (B08-3b)', async () => {
+    const { t, idOf } = await world();
+    await deliver(t, { emailId: 'em_echo', from: MEMBER, to: [VT] });
+    expect(await mailOf(t, 'em_echo')).toMatchObject({ status: 'deleted', attempts: 0 });
+    const row = await mailOf(t, 'em_echo');
+    expect(Object.keys(row ?? {}).sort()).toEqual(
+      ['_creationTime', '_id', 'attempts', 'emailId', 'receivedAt', 'status'].sort(),
+    );
+    expect(dayOf(await dayRows(t), idOf(VT))).toBeUndefined();
+    expect(fetches).toEqual([]);
+    expect(logged.join('\n')).toContain('resend-inbound: archive echo');
+    // A redelivery is a duplicate.
+    await deliver(t, { emailId: 'em_echo', from: MEMBER, to: [VT] });
+    expect((await mail(t)).filter((r) => r.emailId === 'em_echo')).toHaveLength(1);
+  });
+
+  test('one whose From the group rewrote is known by its original sender at the fetch, and its count is given back', async () => {
+    const { t, idOf } = await world();
+    answerWith('em_echo2', {
+      from: "'Pat Lacasse via Gli' via VTNordicskating <vtnordicskating@googlegroups.com>",
+      headers: { 'x-original-sender': MEMBER },
+    });
+    await deliver(t, { emailId: 'em_echo2' });
+    expect(dayOf(await dayRows(t), idOf(VT))).toMatchObject({ count: 1, admitted: 1 });
+    await runDue(t, NOW);
+    expect(await mailOf(t, 'em_echo2')).toMatchObject({ status: 'deleted', attempts: 0 });
+    const row = await mailOf(t, 'em_echo2');
+    expect(row?.subject).toBeUndefined();
+    expect(row?.text).toBeUndefined();
+    expect(dayOf(await dayRows(t), idOf(VT))).toMatchObject({ count: 0, admitted: 0 });
+    expect(logged.join('\n')).toContain('group archive: echo');
+  });
+
+  test('with GROUP_MEMBER_EMAIL unset, nothing is an echo', async () => {
+    const { isOwnEcho } = await import('./lib/groupMail');
+    vi.stubEnv('GROUP_MEMBER_EMAIL', '');
+    expect(isOwnEcho(MEMBER)).toBe(false);
+    vi.stubEnv('GROUP_MEMBER_EMAIL', MEMBER);
+    expect(isOwnEcho(null)).toBe(false);
+    expect(isOwnEcho(`"Gli" <${MEMBER.toUpperCase()}>`)).toBe(true);
+  });
+
   test('logs carry outcomes only: never an address, a name or a subject', async () => {
     const { t } = await world();
     answerWith('em_1');

@@ -4,7 +4,7 @@ import { Webhook } from 'standardwebhooks';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { internal } from './_generated/api';
 import { SENDING_STALE_MS } from './authEmails';
-import { AUTH_EMAIL_SETTINGS, authKey, inboxOf } from './lib/authEmail';
+import { AUTH_EMAIL_SETTINGS, authKey, GROUP_REPLY_PENDING_MS, inboxOf } from './lib/authEmail';
 import { AUTH_SENDER_UNSET_LOG } from './lib/authEmailRoute';
 import { reduceEvent } from './lib/clerkWebhook';
 import schema from './schema';
@@ -276,6 +276,40 @@ describe('POST /clerk-webhook: email.created', () => {
       ['signInCode', patId],
       ['newAddressCode', patId],
     ]);
+  });
+
+  test('a code to the group reply address being added reads as that, only while it is pending (B08-3b)', async () => {
+    const w = world();
+    const patId = await w.pat();
+    await w.t.run((ctx) =>
+      ctx.db.patch(patId, {
+        groupReplyPendingEmail: 'pat.groups@example.test',
+        groupReplyPendingAt: NOW - 60_000,
+      }),
+    );
+    expect(await w.post(code('444444', { to: 'Pat.Groups@example.test' }))).toBe(200);
+    // Another new address at the same time is still a new sign-in address.
+    expect(await w.post(code('555555', { to: 'pat.other@example.test', id: 'ema_other' }))).toBe(
+      200,
+    );
+    expect(sent.map((m) => m.subject)).toEqual([
+      '[DEV] Confirm your group reply address',
+      '[DEV] Confirm your new Gli email',
+    ]);
+    expect(sent[0]?.text).toContain('444444');
+    expect((await w.log()).map((r) => r.kind)).toEqual(['groupReplyCode', 'newAddressCode']);
+    // Past its window, the pending address is no longer what the code is for.
+    vi.setSystemTime(NOW + GROUP_REPLY_PENDING_MS + 60_000);
+    expect(
+      await w.post(
+        code('666666', {
+          to: 'pat.groups@example.test',
+          id: 'ema_late',
+          at: NOW + GROUP_REPLY_PENDING_MS + 60_000,
+        }),
+      ),
+    ).toBe(200);
+    expect(sent[2]?.subject).toBe('[DEV] Confirm your new Gli email');
   });
 
   test('the address changed goes to the old one; the pause says Clerk’s length', async () => {
