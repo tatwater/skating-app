@@ -22,10 +22,12 @@ import {
 } from './lib/groupShares';
 import schema from './schema';
 
+const draw = vi.hoisted(() => ({ fails: false }));
 vi.mock('@resvg/resvg-wasm', () => ({
   initWasm: async () => {},
   Resvg: class {
     render() {
+      if (draw.fails) throw new Error('bad svg');
       return { asPng: () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]) };
     }
   },
@@ -57,6 +59,7 @@ type Sent = {
 const sent: Sent[] = [];
 let resendStatus = 200;
 let clerkVerified: Record<string, boolean> = {};
+let clerkStatus = 200;
 const logged: string[] = [];
 
 beforeEach(() => {
@@ -66,6 +69,8 @@ beforeEach(() => {
   logged.length = 0;
   resendStatus = 200;
   clerkVerified = {};
+  clerkStatus = 200;
+  draw.fails = false;
   vi.stubEnv('GROUP_MEMBER_EMAIL', MEMBER);
   vi.stubEnv('RESEND_API_KEY', 're_test_placeholder');
   vi.stubEnv('RESEND_FROM_EMAIL', 'notify@example.test');
@@ -87,6 +92,7 @@ beforeEach(() => {
         return new Response('{"id":"re_1"}', { status: 200 });
       }
       if (url.startsWith('https://api.clerk.com/v1/users/')) {
+        if (clerkStatus !== 200) return new Response('{}', { status: clerkStatus });
         return Response.json({
           primary_email_address_id: 'e1',
           email_addresses: Object.entries(clerkVerified).map(([address, ok], i) => ({
@@ -294,6 +300,7 @@ describe('post and share', () => {
     expect(done).toMatchObject({ status: 'sent', groupIds: [w.nh], replyTo: 'pat@example.test' });
     // Each report's put-in is shown, so each has a map, stored once and kept on the share.
     expect(done?.maps).toHaveLength(2);
+    expect(sent[0]?.html).toContain('alt="Map of Mascoma Lake');
     for (const map of done?.maps ?? []) {
       expect(await w.t.run((ctx) => ctx.storage.getUrl(map.storageId))).not.toBeNull();
     }
@@ -349,6 +356,49 @@ describe('post and share', () => {
     await runDue(w.t, NOW + 30 * MIN);
     expect(sent).toHaveLength(0);
     expect((await shares(w.t))[0]).toMatchObject({ status: 'failed', failedWhy: 'noAddress' });
+  });
+
+  test('Clerk’s address, when the profile has none; Clerk down lets the claim go, and it goes later', async () => {
+    const w = await world();
+    await w.t.run((ctx) => ctx.db.patch(w.pat.id, { email: undefined, emailKey: undefined }));
+    clerkVerified = { 'pat.clerk@example.test': true };
+    clerkStatus = 500;
+    await post(w, { share: true });
+    await runDue(w.t, NOW + GROUP_SHARE_WINDOW_MS + MIN);
+    expect(sent).toHaveLength(0);
+    const [held] = await shares(w.t);
+    expect(held).toMatchObject({ status: 'waiting' });
+    expect(held?.claimedAt).toBeUndefined();
+    clerkStatus = 200;
+    await runDue(w.t, NOW + 30 * MIN);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.reply_to).toBe('pat.clerk@example.test');
+    expect((await shares(w.t))[0]).toMatchObject({
+      status: 'sent',
+      replyTo: 'pat.clerk@example.test',
+    });
+  });
+
+  test('a map that won’t draw leaves its lake without one; the words still go', async () => {
+    const w = await world();
+    draw.fails = true;
+    await post(w, { share: true });
+    await runDue(w.t, NOW + 30 * MIN);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.html).not.toContain('Map of Mascoma Lake');
+    expect(sent[0]?.html).toContain('Mascoma Lake');
+    expect((await shares(w.t))[0]).toMatchObject({ status: 'sent' });
+    expect((await shares(w.t))[0]?.maps).toBeUndefined();
+    expect(logged.join('\n')).toContain('a map was not drawn');
+  });
+
+  test('with no mail service set up, the share fails as unconfigured and nothing goes', async () => {
+    const w = await world();
+    vi.stubEnv('RESEND_API_KEY', '');
+    await post(w, { share: true });
+    await runDue(w.t, NOW + 30 * MIN);
+    expect(sent).toHaveLength(0);
+    expect((await shares(w.t))[0]).toMatchObject({ status: 'failed', failedWhy: 'unconfigured' });
   });
 });
 
@@ -565,6 +615,180 @@ describe('on dev', () => {
 });
 
 // ── The send's answers and the watch ────────────────────────────────────────────────────────────
+
+describe('the claim’s map and facts', () => {
+  /** A post on Mascoma with everything a map can show, its put-in shown or not. */
+  async function full(w: World, showPutIn: boolean, bare = false) {
+    const { postId, reportIds } = await post(w);
+    const reportId = reportIds[0] as Id<'reports'>;
+    await w.t.run(async (ctx) => {
+      const stored = () => ctx.storage.store(new Blob(['png']));
+      // A track across the lake, about 4 km.
+      const activityId = await ctx.db.insert('gpsActivities', {
+        userId: w.pat.id,
+        provider: 'native' as const,
+        providerActivityId: `s-${showPutIn}`,
+        sportType: 'IceSkate',
+        startTime: NOW - 2 * 60 * MIN,
+        detectedAt: NOW,
+        promptState: 'converted' as const,
+        linkedReportId: reportId,
+        path: {
+          type: 'LineString' as const,
+          // A fix every 50 m or so, so the clip drops about 150 m at each end.
+          coordinates: Array.from({ length: 81 }, (_, i) => [-72.18 + i * 0.000625, 43.62]),
+        },
+      });
+      const hazard = (geometry: Doc<'hazards'>['geometry'], over: Partial<Doc<'hazards'>> = {}) =>
+        ctx.db.insert('hazards', {
+          waterBodyId: w.mascoma,
+          type: 'pressure_ridge' as const,
+          geometryKind: 'point_radius' as const,
+          geometry,
+          radiusMeters: 30,
+          bbox: { minLat: 43.6, minLng: -72.2, maxLat: 43.64, maxLng: -72.1 },
+          createdByUserId: w.pat.id,
+          photoIds: [],
+          status: 'active' as const,
+          moderationStatus: 'visible' as const,
+          firstReportedAt: NOW,
+          lastConfirmedAt: NOW,
+          confirmCount: 1,
+          goneCount: 0,
+          createdAt: NOW,
+          ...over,
+        });
+      const hazards = [
+        await hazard({ type: 'Point', coordinates: [-72.15, 43.625] }),
+        await hazard({
+          type: 'LineString',
+          coordinates: [
+            [-72.17, 43.615],
+            [-72.165, 43.616],
+            [-72.16, 43.617],
+          ],
+        }),
+        await hazard({
+          type: 'Polygon',
+          coordinates: [
+            [
+              [-72.13, 43.61],
+              [-72.12, 43.61],
+              [-72.12, 43.615],
+              [-72.13, 43.61],
+            ],
+          ],
+        }),
+        // Left off: ended, deleted by its author, or no point to draw.
+        await hazard({ type: 'Point', coordinates: [-72.14, 43.62] }, { status: 'archived' }),
+        await hazard(
+          { type: 'Point', coordinates: [-72.14, 43.62] },
+          { authorDeletedAt: NOW - MIN },
+        ),
+        await hazard({ type: 'Point', coordinates: [Number.NaN, 43.62] }),
+        await hazard({ type: 'LineString', coordinates: [] }),
+      ];
+      const photo = (placeOnMap: boolean) =>
+        Promise.all([stored(), stored()]).then(([storageId, thumbStorageId]) =>
+          ctx.db.insert('photos', {
+            moderationStatus: 'visible' as const,
+            storageId,
+            thumbStorageId,
+            uploaderId: w.pat.id,
+            placeOnMap,
+            ...(placeOnMap ? { coord: { lat: 43.622, lng: -72.155 } } : {}),
+            createdAt: NOW,
+          }),
+        );
+      const photoIds = [await photo(true), await photo(false)];
+      const subAreaId = await ctx.db.insert('waterBodySubAreas', {
+        waterBodyId: w.mascoma,
+        name: 'North Bay',
+        searchText: 'North Bay',
+        polygon: {
+          type: 'Polygon' as const,
+          coordinates: [
+            [
+              [-72.19, 43.61],
+              [-72.12, 43.61],
+              [-72.12, 43.63],
+              [-72.19, 43.61],
+            ],
+          ],
+        },
+        bbox: { minLat: 43.61, minLng: -72.19, maxLat: 43.63, maxLng: -72.12 },
+        centroid: { lat: 43.62, lng: -72.15 },
+        surfaceAreaSqM: 1_000_000,
+        displayScore: 0,
+        minVisibleZoom: 10,
+        createdByUserId: w.pat.id,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      const putInId = await ctx.db.insert('putIns', {
+        waterBodyId: w.mascoma,
+        coord: { lat: 43.62, lng: -72.18 },
+        source: 'osm' as const,
+        status: 'visible' as const,
+        name: 'Shaker Bridge launch',
+        createdAt: NOW,
+      });
+      await ctx.db.patch(reportId, {
+        ...(bare ? {} : { activityId, hazardIdsCreated: hazards, photoIds }),
+        subAreaId,
+        subAreaName: 'North Bay',
+        putInId,
+        point: { lat: 43.62, lng: -72.18 },
+        place: { town: 'Enfield' } as Doc<'reports'>['place'],
+        showPutIn,
+      });
+    });
+    const shareId = await w.t.run(async (ctx) => {
+      const p = await ctx.db.get(postId);
+      if (!p) throw new Error('no post');
+      const now = Date.now();
+      return ctx.db.insert('groupShares', {
+        postId,
+        authorId: w.pat.id,
+        status: 'waiting' as const,
+        day: groupShareDayOf(now),
+        createdAt: now,
+        sendAfter: now,
+      });
+    });
+    const claim = await w.t.mutation(internal.groupShares.claim, { shareId });
+    const section = claim?.email.sections[0];
+    if (!section) throw new Error('no section');
+    return section;
+  }
+
+  test('the track, hazards, pins and sub-area are drawn; a hidden put-in clips the track', async () => {
+    const w = await world();
+    const shown = await full(w, true);
+    const hidden = await full(w, false);
+    // Three hazards with a point to draw (an ended, a deleted and a pointless one left off).
+    expect(shown.hazards).toBe(3);
+    expect(shown.photos).toBe(2);
+    expect(shown.mapAlt).toBe('Map of Mascoma Lake with the skate’s track');
+    // The put-in drawn and named only when shown; the track's ends trimmed when it isn't.
+    expect(shown.facts).toContainEqual({ label: 'Put-in', value: 'Shaker Bridge launch, Enfield' });
+    expect(hidden.facts.map((f) => f.label)).not.toContain('Put-in');
+    const rects = (svg: string | undefined) => (svg?.match(/<rect /g) ?? []).length;
+    expect(rects(shown.svg) - rects(hidden.svg)).toBe(1);
+    expect(shown.trackMiles).toBeGreaterThan(hidden.trackMiles ?? Number.POSITIVE_INFINITY);
+    const trimmed = (shown.trackMiles ?? 0) - (hidden.trackMiles ?? 0);
+    expect(trimmed).toBeGreaterThan(0.1);
+    expect(trimmed).toBeLessThan(0.35);
+  });
+
+  test('with nothing of the skate to draw, the sub-area frames the map, dashed', async () => {
+    const w = await world();
+    const bare = await full(w, true, true);
+    expect(bare.svg).toContain('stroke-dasharray');
+    expect(bare.mapAlt).toBe('Map of Mascoma Lake');
+    expect(bare).not.toHaveProperty('trackMiles');
+  });
+});
 
 describe('the send and its watch', () => {
   test('a refused send fails it and drops its maps; the slot comes back', async () => {
