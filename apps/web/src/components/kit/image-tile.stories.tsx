@@ -23,14 +23,26 @@ const onOpen = fn();
 
 /**
  * The image tile (first used by the Inbox's emailed images), in each state: at rest (only its
- * shape), loading, shown (the image in the same box, a button that opens it), and one that can't be
- * shown (its note) — a tall one and a panorama among them, every word the caller's.
+ * shape and a photo icon), loading, shown (the image in the same box, a button that opens it), and
+ * one that can't be shown (its note, the icon slashed) — a tall one, a panorama and the thinnest
+ * shapes either way (3:1) among them, every word the caller's. The levers stack, each the tile's
+ * width: Show, Download and Delete; Hide in Show's place; a Download still loading.
  */
 function Tiles() {
   const actions = (
     <>
       <Button size="xs">Show</Button>
       <Button size="xs">Download</Button>
+      <Button size="xs">Delete</Button>
+    </>
+  );
+  const busy = (
+    <>
+      <Button size="xs">Hide</Button>
+      <Button size="xs" loading>
+        Download
+      </Button>
+      <Button size="xs">Delete</Button>
     </>
   );
   return (
@@ -52,7 +64,37 @@ function Tiles() {
         loadingLabel="Loading the image"
         name={<bdi>whole-lake-panorama.webp</bdi>}
         facts="WebP · 4.2 MB"
+        actions={busy}
+      />
+      <ImageTile
+        data-story="rest-tall"
+        frame={FRAME}
+        box={{ width: 32, height: 96 }}
+        state="rest"
+        name={<bdi>ice-auger.png</bdi>}
+        facts="PNG · 0.9 MB"
         actions={actions}
+      />
+      <ImageTile
+        data-story="rest-wide"
+        frame={FRAME}
+        box={{ width: 128, height: 43 }}
+        state="rest"
+        name={<bdi>shoreline-strip.jpg</bdi>}
+        facts="JPEG · 1.4 MB"
+        actions={actions}
+      />
+      <ImageTile
+        data-story="shown-tall"
+        frame={FRAME}
+        box={{ width: 72, height: 96 }}
+        state="shown"
+        src={picture()}
+        alt="Emailed image 4 of 4"
+        openLabel="Open image 4 larger"
+        name={<bdi>skater.jpg</bdi>}
+        facts="JPEG · 1.8 MB"
+        actions={busy}
       />
       <ImageTile
         data-story="shown"
@@ -123,6 +165,48 @@ export const FourUp: Story = {
         expect(part('cant', 'image-tile-note')).toHaveTextContent(
           'This browser can’t show HEIC images. Download it to open it.',
         );
+        // The shape, and the image when shown, start at the frame's left, in line with the name.
+        for (const [name, slot] of [
+          ['rest', 'image-tile-shape'],
+          ['rest-tall', 'image-tile-shape'],
+          ['loading', 'image-tile-shape'],
+          ['shown', 'image-tile-open'],
+          ['shown-tall', 'image-tile-open'],
+        ] as const) {
+          expect(part(name, slot).getBoundingClientRect().left).toBeCloseTo(
+            part(name, 'image-tile-name').getBoundingClientRect().left,
+            0,
+          );
+        }
+        // At rest a photo icon marks the shape, slashed when it can't be shown, inside even the
+        // thinnest shape either way; loading, the spinner takes its place.
+        for (const name of ['rest', 'rest-tall', 'rest-wide', 'cant']) {
+          const icon = part(name, 'image-tile-icon').getBoundingClientRect();
+          const shape = part(name, 'image-tile-shape').getBoundingClientRect();
+          expect(icon.width).toBeGreaterThan(0);
+          expect(icon.left).toBeGreaterThanOrEqual(shape.left);
+          expect(icon.right).toBeLessThanOrEqual(shape.right);
+          expect(icon.top).toBeGreaterThanOrEqual(shape.top);
+          expect(icon.bottom).toBeLessThanOrEqual(shape.bottom);
+          // Centered in the shape.
+          expect((icon.left + icon.right) / 2).toBeCloseTo((shape.left + shape.right) / 2, 0);
+        }
+        expect(part('rest', 'image-tile-icon').getAttribute('data-icon')).toBe('image');
+        expect(part('cant', 'image-tile-icon').getAttribute('data-icon')).toBe('image-slash');
+        expect(tile('loading').querySelector('[data-slot="image-tile-icon"]')).toBeNull();
+        // The levers stack: one column, every one the tile's full width, none overflowing — with
+        // Hide in Show's place and a Download still loading too.
+        for (const name of ['rest', 'loading', 'rest-tall', 'shown-tall']) {
+          const tileWidth = tile(name).getBoundingClientRect().width;
+          const levers = [...part(name, 'image-tile-actions').children] as HTMLElement[];
+          expect(levers).toHaveLength(3);
+          const lefts = new Set(levers.map((b) => Math.round(b.getBoundingClientRect().left)));
+          expect(lefts.size).toBe(1);
+          for (const b of levers) {
+            expect(b.getBoundingClientRect().width).toBeCloseTo(tileWidth, 0);
+            expect(b.scrollWidth).toBeLessThanOrEqual(b.clientWidth + 1);
+          }
+        }
         // A name wraps inside its tile, never cut, never capitals, out of analytics.
         const name = part('cant', 'image-tile-name');
         expect(name.getClientRects().length).toBeGreaterThan(0);
