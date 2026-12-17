@@ -262,11 +262,18 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   sweep's next page, the geometry walks, the season watch's own retry, the registry walk a corpus
   load asks for, the standing walk's continuation — asks first and stops: a chain's branch closes
   with one plain line, the standing walk's run closes `failed` (never `succeeded`, so the July check
-  retries on the deployment that writes). The Bodies library, Corpus tasks and geometry drift
-  repairs' function bodies are not gated, because the post-refresh rebuilds on dev run them by
-  hand; only their ticks are. The week's rollup judges a production-only job by its own ticks: a day
-  it didn't tick here is skipped, and the cutover's day keeps its failures but never its silence
-  after the switch.
+  retries on the deployment that writes), and a missing-geometry walk cut mid-way is marked
+  `stopped` on its `geometryWalks` row (never `done`; Geometry reads *Stopped at page N*). The daily
+  retry of parked work passes over the rollover's bodies where the rollover doesn't run, and
+  Health's *Run now* on it doesn't count them as something to retry. The Bodies library, Corpus
+  tasks and geometry drift repairs' function bodies are not gated, because the post-refresh
+  rebuilds on dev run them by hand; only their ticks are. The week's rollup judges a production-only
+  job by its own ticks: a day it didn't tick here is skipped, and the cutover's day keeps its
+  failures and every late or stalled spell between its ticks, dropping only the quiet after its last
+  tick. A deployment with no tier counts once in Machinery's *needs a hand* (the rail's badge, the
+  Overview, Health's callout and a row opening Imagery), and Imagery's page says the missing tier
+  before anything about names. Lists and Enrichment state the library drift's lap from the
+  library's size, or say plainly that it doesn't run here.
 - **The drift repairs' cadence** (Ma76, Ma91; the founder's ruling): the Bodies library repair laps
   the corpus every 7 days, about 2.1 GB of database I/O a month, against about 3.7 GB measured at
   its present lap of about four days; the Corpus tasks repair runs hourly; both on production only.
@@ -284,16 +291,29 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   finds the ones a write missed.
 - **Dev keeps its keys,** under names of its own: its own R2 bucket and its own Fly app. A `dev/`
   prefix in the shared bucket is not enough: dev's pump would destroy production's Machines and
-  overwrite the public index. A guard refuses production's bucket and app names on any deployment
-  where the deployment doesn't write shared data, and on any that states `production` from a host
-  other than production's own, so a rehearsal or local backend running production's crons never
-  reaches its Machines or index. Today `R2_BUCKET` and `FLY_APP` both **default**
-  to `skating-imagery`, the name production keeps, when unset; the guard refuses the default too,
-  however it is cased. It sits in `lib/r2`'s and `lib/fly`'s config readers, before anything is
-  signed, listed, written, started or destroyed; `imageryLive`'s `configured()` is the one gate the
-  poll, the pump, the sweep and the index build pass, and its refusal names the variables, never a
-  value. Reading the public archive by its URL is untouched. Imagery's page says when imagery
-  doesn't run here and when its names are production's, with *Start* off.
+  overwrite the public index. **What the names guard covers:** the Convex side — the code that
+  signs, lists, writes, starts and destroys from a deployment. It refuses production's bucket and
+  app names on any deployment that doesn't write shared data, and on any that states `production`
+  from a host other than production's own, so a rehearsal or local backend running production's
+  crons never reaches its Machines or index. On Convex `R2_BUCKET` and `FLY_APP` both **default** to
+  `skating-imagery`, the name production keeps, when unset; the guard refuses the default too.
+  `R2_BUCKET`, `R2_ENDPOINT` and `FLY_APP` are also checked as plain names before they are spliced
+  into a URL — a bucket or app is lowercase letters, digits and hyphens, an endpoint a scheme and a
+  host with nothing after it but one slash — and anything else is refused by the variable's name.
+  The guard sits in `lib/r2`'s and `lib/fly`'s config readers, before anything is signed, listed,
+  written, started or destroyed; `imageryLive`'s `configured()` is the one gate the poll, the pump,
+  the sweep and the index build pass, and its refusal names the variables, never a value. **What
+  it doesn't cover, and what does instead:** a cut runs on a Fly Machine with the Fly app's own
+  secrets, and a Fly secret wins over a Machine's env of the same name, so Convex can't set the
+  cutter's bucket. The pump passes the bucket it writes as `CUT_EXPECTED_BUCKET`, and the cutter
+  (`cut-log.sh`, sourced first) refuses before any read or write when its `R2_BUCKET` is unset or
+  differs; it no longer defaults `R2_BUCKET`. The image that carries the check must be rebuilt and
+  pinned before dev gets its own Fly app (§3.1); an older image ignores `CUT_EXPECTED_BUCKET`, so
+  the new Convex code runs with it unchanged. The laptop's listers (`backfill.sh`, `status.sh`) still
+  default to `skating-imagery`: they only list. The last line of defense is the tokens: dev's R2
+  token scoped to dev's bucket, dev's Fly token to dev's app. Reading the public archive by its URL
+  is untouched. Imagery's page says when the tier is missing, when imagery doesn't run here, and
+  when its names are production's or not plain, with *Start* off.
 - **People's tables are never fetched** by the refresh, and its logs print counts only (§5).
 
 ### §2.4 — Staff, and every field that names a profile
@@ -385,14 +405,29 @@ says this section supersedes it). The order, each step checked before the next:
    sign-up protection); a Google Cloud project holding only `skate.report` addresses with its own
    Photos client; production's own read-only Cloudflare analytics token (dev's is set, Ma124); a
    production PostHog project if wanted; the favicon and share image.
-2. Dev's own R2 bucket and Fly app made, not yet set: dev keeps writing production's until the
-   cutover (§2.3). The names guard is already deployed with B07-1, which set `DEPLOYMENT_TIER=dev`
-   and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before it merged.
+2. Dev's own R2 bucket and Fly app made, not yet set on dev's deployment: dev keeps writing
+   production's until the cutover (§2.3). The names guard is already deployed with B07-1, which set
+   `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before it merged.
+   - **The cutter image first.** Rebuild the cutter image from main (it carries the bucket check,
+     `scripts/imagery/cut-log.sh`) and push it to each app's registry — production's
+     `skating-imagery`, and dev's own — pinning each deployment's `FLY_IMAGE` to its own app's
+     image, before dev's deployment is pointed at its own app (§3.4 step 1). An older image
+     defaults `R2_BUCKET` and ignores `CUT_EXPECTED_BUCKET`. Before the rebuilt image runs on an
+     app, `fly secrets list --app <the app>` must list `R2_BUCKET` (it prints names only): the new
+     cutter refuses when it's unset.
+   - **What dev's Fly app stages** (`fly secrets import --app <dev's app> --stage`):
+     `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's bucket alone,
+     `R2_ENDPOINT`, and `R2_BUCKET=<dev's bucket>`. Dev's deployment gets `FLY_API_TOKEN` as a
+     deploy token scoped to dev's app alone, and `FLY_APP` and `R2_BUCKET` naming dev's own (set at
+     §3.4 step 1, not before).
 3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
    and never `DEV_WRITES_SHARED_DATA`. The preflight (§13) compares the register
    to the deployment and never prints a value. It also refuses a production where `AUTH_FROM_EMAIL`
    is unset while Clerk's delivery is off for any template; Clerk's switches can't be read by name,
    so that half is a runbook check.
+4. **Production's own host.** Production's `CONVEX_CLOUD_URL` must be its own
+   `diligent-guanaco-965.convex.cloud`, never a custom domain: the guard allows production's names
+   only on production's or dev's own host, so production would refuse its own bucket and app.
 
 ### §3.2 — On dev, before the snapshot (announced: a deploy and writes on dev)
 
@@ -434,6 +469,11 @@ says this section supersedes it). The order, each step checked before the next:
    `FLY_APP` and unset `DEV_WRITES_SHARED_DATA`, together. No dev deploy is needed: from its next
    tick dev skips its production-only crons, which read *not run here* on its Health. Nothing writes
    the shared data until step 2 (the weather gap repair fills the days missed).
+   - **Then wait for dev's two imagery leases to clear.** A pump run or index build already going
+     when the switch is unset keeps the settings it started with, production's bucket and app
+     among them, for as long as an action lives (30 minutes measured). On dev's dashboard, table
+     `imageryPump`: both rows, `pump` and `index`, must show `runningUntil` in the past, and
+     Machinery › Imagery's pump and index crons must show no run going. Only then step 2.
 2. The first production deploy, from the approved workflow (§4).
 3. **Rebuilds** (times from §2.2): `waterBodies:backfillCells`
    (about 10 minutes), then `bodyLibrary:backfillAll` (about 27 minutes) and
@@ -716,10 +756,17 @@ B07-1) and Ma281 (B07-3).
   skipped job *not run here*, never late, failed or stalled (stories with tests).
 - The tier: each reader's failure direction (§2.3), with fast-check over tiers, hosts and the
   switch; the refresh page's call is refused on production; the names guard refuses production's
-  bucket and app, the defaults included and however cased, where shared data isn't written, at
-  each of its callers.
+  bucket and app, the defaults included, where shared data isn't written, at each of its callers,
+  and refuses a bucket, endpoint or app that isn't a plain name by the variable's name; the cutter
+  refuses an unset or unexpected `R2_BUCKET` before any read or write; a missing tier is one item
+  needing a hand, on the server's count and the frame's.
+- The stops: a press is refused before its first write (a context that records each write survives
+  the refusal's rollback, with a control); the daily retry and its *Run now* leave the rollover's
+  bodies alone where the rollover doesn't run; a cut-short missing-geometry walk reads stopped; the
+  cutover day's rollup keeps a spell from before the switch.
 - The drift lap: fast-check that the Bodies library's batch holds a seven-day lap to its cap and
-  never shrinks as the corpus grows.
+  never shrinks as the corpus grows; the lap math lives in core, and the Lists and Enrichment words
+  read it.
 - The limiter: property tests for its window math; a `convex-test` case per limited function; the
   guard over public functions; no sign-in code is ever refused by it.
 - The banner and the refresh page: stories and component tests for dev, and for their absence on

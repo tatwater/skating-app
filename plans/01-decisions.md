@@ -13045,7 +13045,10 @@ exception because D452 started it on dev only so this season's mail wouldn't be 
   which delays only a question whose task was missed when it was written.
 - **Dev keeps its keys** (ORS, Geoapify, Resend, Fly and R2) for testing, under names of its own: its
   own R2 bucket and its own Fly app, with a guard that refuses production's names, defaults
-  included, off a deployment that writes shared data.
+  included, off a deployment that writes shared data. The guard is Convex's; a cut runs on the Fly
+  app's own secrets, which Convex can't override, so the cutter itself refuses a bucket other than
+  the one the deployment that started it writes (2026-12-17), and dev's R2 and Fly tokens are
+  scoped to dev's own bucket and app.
 - **The refresh** is a console page on dev that any staff member can use: its button starts a GitHub
   Actions workflow that reads production one table at a time through Convex's data sync endpoint
   with a view-only key, never a person's table, prints counts only, clears and re-applies dev's Inbox
