@@ -403,7 +403,7 @@ describe('hazardMerges.listPage — the winter’s edges, the lake, and its weig
     const t = convexTest(schema, modules);
     const mod = await seedUser(t, 'mod', 'moderator');
     const lake = await seedBody(t);
-    const merges = [];
+    const merges: Awaited<ReturnType<typeof seedMerge>>[] = [];
     for (let i = 0; i < MERGE_PAGE_SIZE + 2; i++) merges.push(await seedMerge(t, lake, i * 500));
     // Each pin's stored union near the document limit: six rings of 7,500 points.
     const ring = (k: number) =>
