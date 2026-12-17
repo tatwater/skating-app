@@ -192,6 +192,83 @@ export const MAY_DANGLE: Readonly<Record<string, { why: string; at: 'both' | 're
   },
 };
 
+/**
+ * What happens to a reference to a row the seed or a refresh drops, when the reference is anywhere
+ * but a row's top-level `waterBodyId` or `subAreaId` (those take their row with them: the cascade).
+ * Nothing that crosses names a row that didn't (B07 §2.1, the ruling of 2026-12-17):
+ * - `drop`: the row goes too; it is about the dropped row.
+ * - `clean`: the list loses the entry naming it (an id in an id list, or the whole object holding it,
+ *   with whatever it copied from the dropped row: a name, a ring, an extent), and `alongside`, a
+ *   list kept in step, loses the entry at the same place. A list left empty stays empty (`keep`,
+ *   where empty says something: measured, none), goes (`unset`, as its writer leaves it), or
+ *   (`dropIfOpen`) takes an `open` row with it and goes from a decided one.
+ *
+ * Any other reference to a dropped row, at any depth, stops the run, naming its field: cleaning it
+ * would change what the row says. Keyed `table.path`; the test holds each to the schema.
+ */
+export type OnDroppedRow =
+  | { treat: 'drop'; why: string }
+  | {
+      treat: 'clean';
+      why: string;
+      whenEmpty: 'keep' | 'unset' | 'dropIfOpen';
+      alongside?: string;
+    };
+
+export const ON_A_DROPPED_ROW: Readonly<Record<string, OnDroppedRow>> = {
+  'bodyGeoLinks.neighborId': { treat: 'drop', why: 'a link between two bodies, one of them gone' },
+  'corpusTasks.pairedWaterBodyId': {
+    treat: 'drop',
+    why: 'a duplicate-pair task whose second body is gone; its lane’s counts lose it too',
+  },
+  'lotLinkHolds.putInId': {
+    treat: 'drop',
+    why: 'a removed lot link to a put-in that is gone has nothing left to hold off',
+  },
+  'rolloverDormantPages.runId': { treat: 'drop', why: 'a page follows its run' },
+  'waterBodies.bayHolders[].waterBodyId': {
+    treat: 'clean',
+    why: 'a holder that is gone; an empty list still says the bay was measured',
+    whenEmpty: 'keep',
+  },
+  'waterBodies.duplicateCandidateIds[]': {
+    treat: 'clean',
+    why: 'a duplicate partner that is gone; the flagging writer leaves no list rather than an empty one',
+    whenEmpty: 'unset',
+  },
+  'waterBodies.dedupEvidence[].otherId': {
+    treat: 'clean',
+    why: 'the evidence about a partner that is gone, as the partner leaves the list beside it',
+    whenEmpty: 'unset',
+  },
+  'bodyNameLists.landmarks[].id': {
+    treat: 'clean',
+    why: 'a derived name list loses a landmark that is gone',
+    whenEmpty: 'keep',
+  },
+  'bodyNameLists.bays[].id': {
+    treat: 'clean',
+    why: 'a derived name list loses a bay that is gone',
+    whenEmpty: 'keep',
+  },
+  'corpusPlaceNames.candidateBodyIds[]': {
+    treat: 'clean',
+    why: 'a place name loses a candidate lake that is gone; an open one left with none goes, a decided one stays',
+    whenEmpty: 'dropIfOpen',
+    alongside: 'candidateLabels',
+  },
+  'bodyGeoMarkQueue.all[].skip': {
+    treat: 'clean',
+    why: 'a box is the padded extent of the body it marks around: one about a body that is gone goes whole',
+    whenEmpty: 'keep',
+  },
+  'bodyGeoFacts.neighbors[].waterBodyId': {
+    treat: 'clean',
+    why: 'a neighbor that is gone goes whole, with the name and ring copied from it; an empty list still says the facts were computed',
+    whenEmpty: 'keep',
+  },
+};
+
 const carry = (why: string, more: Partial<TableRuling> = {}): TableRuling => ({
   ruling: 'carry',
   refresh: true,

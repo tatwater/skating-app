@@ -6,6 +6,7 @@ import {
   AUDIT_CARRY_TARGETS,
   AUDIT_TARGET_TABLES,
   MAY_DANGLE,
+  ON_A_DROPPED_ROW,
   REFRESH_TABLES,
   RULE_CONSTANTS,
   rulingOf,
@@ -91,6 +92,46 @@ describe('the table ruling', () => {
     expect(unexplained).toEqual([]);
     // Every listed edge exists, and is one that needs the list.
     expect(Object.keys(MAY_DANGLE).filter((k) => !edges.has(k))).toEqual([]);
+  });
+
+  test('each reference to a dropped row given a treatment is one, in a shape the treatment fits', () => {
+    /** Whether a top-level field is optional. */
+    const optional = (table: string, field: string): boolean => {
+      type Obj = { value: Record<string, { optional: boolean }> };
+      const json = tables[table]?.validator.json as Obj | undefined;
+      return json?.value[field]?.optional === true;
+    };
+    for (const [key, on] of Object.entries(ON_A_DROPPED_ROW)) {
+      const [table = '', ...rest] = key.split('.');
+      const path = rest.join('.');
+      const edge = pathsOf(table).find((p) => p.kind === 'id' && p.path === path);
+      expect(edge?.kind, key).toBe('id');
+      const target = edge?.kind === 'id' ? edge.table : '';
+      // Both ends are refreshed, and the cascade's own fields are the cascade's.
+      expect(REFRESH_TABLES.has(table) && REFRESH_TABLES.has(target), key).toBe(true);
+      expect(['waterBodyId', 'subAreaId'], key).not.toContain(path);
+      if (on.treat === 'drop') {
+        // A row dropped for naming its own table's dropped row would need a fixed point.
+        expect(target, key).not.toBe(table);
+      } else {
+        expect(path, key).toMatch(/^\w+\[\](\.\w+)?$/);
+        if (on.alongside !== undefined) {
+          expect(
+            pathsOf(table).some((p) => p.path.startsWith(`${on.alongside}[]`)),
+            key,
+          ).toBe(true);
+        }
+        if (on.whenEmpty === 'unset' || on.whenEmpty === 'dropIfOpen') {
+          expect(optional(table, path.split('[]')[0] as string), key).toBe(true);
+        }
+        if (on.whenEmpty === 'dropIfOpen') {
+          const statuses = pathsOf(table).flatMap((p) =>
+            p.path === 'status' && p.kind === 'literal' ? [p.value] : [],
+          );
+          expect(statuses, key).toContain('open');
+        }
+      }
+    }
   });
 
   test('an edge excused on dev alone is one the seed can check: its target crosses at the seed', () => {
