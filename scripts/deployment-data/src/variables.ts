@@ -8,16 +8,27 @@
  * - **launch**: owed by the day the doors open. Listed as still owed while unset; the preflight fails
  *   on it only with `--launch` on production, the last check before launch, and never on dev;
  * - **optional**: listed while unset, with what is off without it; never fails;
- * - **never**: a stand-in for a proof on a throwaway backend; the preflight fails while it is set;
- * - **unwanted**: allowed, but the preflight warns while it is set.
+ * - **never**: the preflight fails while it is set: a stand-in for a proof on a throwaway backend,
+ *   or dev's switch on production;
+ * - **handover**: on dev while it still writes production's shared data (`DEV_WRITES_SHARED_DATA`
+ *   set, until the cutover): owed at the handover, when dev names its own and unsets the switch in
+ *   one step (B07 §2.3). Listed while unset; never fails.
  */
 
-export type Need = 'required' | 'launch' | 'optional' | 'never' | 'unwanted';
+export type Need = 'required' | 'launch' | 'optional' | 'never';
 export type Tier = 'production' | 'dev';
+
+/** Dev's switch: while it is set, dev writes production's shared data under production's names. */
+export const DEV_SHARING_SWITCH = 'DEV_WRITES_SHARED_DATA';
 
 export interface Variable {
   production: Need;
   dev: Need;
+  /**
+   * Its level on dev while dev's switch is set, in place of `dev`: a name dev states only at the
+   * handover, and till then leaves to production's.
+   */
+  devWhileSharing?: 'handover';
   /** What it does; for an optional one, read as what is off without it. */
   why: string;
   /** Variables that only work together: the preflight warns when some of a group are set. */
@@ -105,9 +116,16 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
   FLY_IMAGE: v('required', 'launch', 'the pinned cutter image', 'fly'),
 
   // Owed by launch. The bucket and app are stated, never left to their defaults (production's
-  // names), so dev must name its own already.
-  R2_BUCKET: v('launch', 'required', 'the imagery bucket, stated: its default is production’s'),
-  FLY_APP: v('launch', 'required', 'the Fly app, stated: its default is production’s'),
+  // names). Dev uses production's until the handover, when it names its own and unsets the switch
+  // together; once the switch is gone, an unset name would default to production's, so it is required.
+  R2_BUCKET: {
+    ...v('launch', 'required', 'the imagery bucket, stated: its default is production’s'),
+    devWhileSharing: 'handover',
+  },
+  FLY_APP: {
+    ...v('launch', 'required', 'the Fly app, stated: its default is production’s'),
+    devWhileSharing: 'handover',
+  },
   FLY_REGION: v('launch', 'launch', 'the Fly region; defaults to sjc'),
   AUTH_FROM_EMAIL: v(
     'launch',
@@ -153,11 +171,11 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
     'the July check against the published summer aerial',
   ),
 
-  // Never on a real deployment, or unwanted on one.
-  DEV_WRITES_SHARED_DATA: v(
-    'unwanted',
+  // Never on a real deployment, or not on production.
+  [DEV_SHARING_SWITCH]: v(
+    'never',
     'optional',
-    'lets dev write shared data for a test; it means nothing on production',
+    'dev writing production’s shared data under production’s names, until the handover; no business on production',
   ),
   FLY_API_URL: v(
     'never',
