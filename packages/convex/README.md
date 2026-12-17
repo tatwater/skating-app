@@ -119,12 +119,19 @@ the CLI generated differs from what is committed. CI runs exactly this.
 `convex init` keeps that deployment, and the placeholder issuer and the push go to it — that
 is how dev's Clerk issuer was overwritten on 2026-12-16 and every dev sign-in was refused. So
 the script refuses before any `convex` command if `.env.local` or `.env` here sets
-`CONVEX_DEPLOYMENT` to anything but an `anonymous:` or `local:` deployment, or sets a deploy
-key, deployment token or self-hosted URL or key; if any of those is set in the environment;
-and, after `init`, unless the folder and `env set`'s own output both name an anonymous or local
-deployment. It names the variable, never its value, and shows every `convex` command's output.
-It leaves an anonymous `.env.local` and `.convex/` (both gitignored) for the next run to reuse,
-and removes the `convex/tsconfig.json` the CLI writes.
+`CONVEX_DEPLOYMENT` to anything but an anonymous deployment, or sets a deploy key, deployment
+token or self-hosted URL or key; if any of those is set in the environment; or if a line in
+either file mentions one of them and isn't a plain `NAME=value` assignment it can read (colon
+syntax, a lone carriage return, a multiline quote), since the CLI's own parser might read it
+differently. "Anonymous" is the CLI's rule, not the prefix's: the name after the last `:` must
+start with `anonymous-`, and the type before it must not be `prod`, `dev` or `preview` — so
+`anonymous:agile-bee-397` is a real deployment and is refused. `local:` deployments are refused
+too. After `init` it checks the folder again, and then requires `env set`'s own output to say it
+wrote to an anonymous deployment; that last check runs after the write, so it is a backstop, not
+the guard. It names the variable, never its value, and shows every `convex` command's output.
+
+It removes what it created itself — `.env.local`, `.convex/` and the `convex/tsconfig.json` the
+CLI writes — whether it passes or refuses, and leaves alone any of those that were already there.
 
 ### `scripts/codegen.mjs` — an offline stand-in, run only by hand
 

@@ -42,6 +42,10 @@ const FAKE = {
   cloud: ['dev', ['made', 'up', 'deployment', '123'].join('-')].join(':'),
   key: ['dev', 'made-up', ['key', 'not', 'real'].join('_')].join(':'),
   url: ['https://', 'made-up-self-hosted', '.example.invalid'].join(''),
+  /** A real-looking deployment name behind an `anonymous:` prefix: the CLI targets the name. */
+  posing: ['anonymous', ['made', 'up', 'bee', '397'].join('-')].join(':'),
+  local: ['local', ['made', 'up', 'local'].join('-')].join(':'),
+  typed: ['dev', 'anonymous-made-up'].join(':'),
 };
 
 /**
@@ -56,6 +60,7 @@ fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ args: process.argv.slic
 const [cmd, sub] = process.argv.slice(2);
 if (cmd === 'init') {
   if (process.env.FAKE_INIT_WRITES) fs.writeFileSync('.env.local', process.env.FAKE_INIT_WRITES + '\\n');
+  fs.mkdirSync('.convex', { recursive: true });
   // As the real one does: a tsconfig in the functions folder, when there is none.
   const tsconfig = path.join('convex', 'tsconfig.json');
   if (!fs.existsSync(tsconfig)) fs.writeFileSync(tsconfig, '{}\\n');
@@ -131,10 +136,24 @@ describe('codegen-check refuses a real deployment before any convex command', ()
   test.each([
     ['.env.local', `CONVEX_DEPLOYMENT=${FAKE.cloud}`, 'CONVEX_DEPLOYMENT'],
     ['.env.local', `CONVEX_DEPLOYMENT="${FAKE.cloud}" # dev`, 'CONVEX_DEPLOYMENT'],
+    // The CLI takes the name from the last segment: an `anonymous:` prefix proves nothing.
+    ['.env.local', `CONVEX_DEPLOYMENT=${FAKE.posing}`, 'CONVEX_DEPLOYMENT'],
+    ['.env.local', `CONVEX_DEPLOYMENT=${FAKE.typed}`, 'CONVEX_DEPLOYMENT'],
+    ['.env.local', `CONVEX_DEPLOYMENT=${FAKE.local}`, 'CONVEX_DEPLOYMENT'],
+    // Lines dotenv reads and a plain parser might not: fail closed.
+    ['.env.local', `CONVEX_DEPLOYMENT: ${FAKE.cloud}`, 'CONVEX_DEPLOYMENT'],
+    ['.env.local', `A=1\rCONVEX_DEPLOYMENT=${FAKE.cloud}`, 'CONVEX_DEPLOYMENT'],
+    ['.env.local', `# CONVEX_DEPLOYMENT=${FAKE.cloud}`, 'CONVEX_DEPLOYMENT'],
+    ['.env.local', `CONVEX_DEPLOYMENT='${FAKE.cloud}\n'`, 'CONVEX_DEPLOYMENT'],
     [
       '.env.local',
-      `CONVEX_DEPLOYMENT=anonymous:x\nCONVEX_DEPLOY_KEY=${FAKE.key}`,
+      `CONVEX_DEPLOYMENT=anonymous:anonymous-agent\nCONVEX_DEPLOY_KEY=${FAKE.key}`,
       'CONVEX_DEPLOY_KEY',
+    ],
+    [
+      '.env.local',
+      `CONVEX_DEPLOYMENT=anonymous:anonymous-agent\nCONVEX_DEPLOYMENT=${FAKE.cloud}`,
+      'CONVEX_DEPLOYMENT',
     ],
     ['.env.local', `CONVEX_DEPLOYMENT_TOKEN=${FAKE.key}`, 'CONVEX_DEPLOYMENT_TOKEN'],
     ['.env.local', `CONVEX_SELF_HOSTED_URL=${FAKE.url}`, 'CONVEX_SELF_HOSTED_URL'],
@@ -167,13 +186,26 @@ describe('codegen-check refuses a real deployment before any convex command', ()
 });
 
 describe('codegen-check checks again after init, before anything is written', () => {
-  test('stops before env set when init leaves a cloud deployment', () => {
+  test.each([
+    ['a cloud deployment', FAKE.cloud],
+    ['a real name behind an anonymous prefix', FAKE.posing],
+  ])('stops before env set when init leaves %s', (_, value) => {
     const { status, out, calls } = runScript(
-      envWith({ FAKE_INIT_WRITES: `CONVEX_DEPLOYMENT=${FAKE.cloud}` }),
+      envWith({ FAKE_INIT_WRITES: `CONVEX_DEPLOYMENT=${value}` }),
     );
     expect(status).toBe(2);
     expect(commands(calls)).toEqual(['init']);
     expect(out).toContain('CONVEX_DEPLOYMENT');
+    expect(out).not.toContain(value);
+  });
+
+  test('stops before env set when init leaves an unreadable line', () => {
+    const { status, out, calls } = runScript(
+      envWith({ FAKE_INIT_WRITES: `CONVEX_DEPLOYMENT: ${FAKE.cloud}` }),
+    );
+    expect(status).toBe(2);
+    expect(commands(calls)).toEqual(['init']);
+    expect(out).toContain('plain NAME=value');
     expect(out).not.toContain(FAKE.cloud);
   });
 
@@ -183,13 +215,15 @@ describe('codegen-check checks again after init, before anything is written', ()
     expect(commands(calls)).toEqual(['init']);
   });
 
-  test('stops before the push when env set names anything but an anonymous or local deployment', () => {
-    const { status, out, calls } = runScript(
-      envWith({ FAKE_ENV_SET_SAYS: ' (on dev deployment made-up-deployment-123)' }),
-    );
+  test.each([
+    ' (on dev deployment made-up-deployment-123)',
+    ' (on local deployment made-up-local)',
+    ' (on anonymous deployment made-up-bee-397)',
+  ])('stops before the push when env set says %j', (says) => {
+    const { status, out, calls } = runScript(envWith({ FAKE_ENV_SET_SAYS: says }));
     expect(status).toBe(2);
     expect(commands(calls)).toEqual(['init', 'env set']);
-    expect(out).toContain('did not say it wrote to an anonymous or local deployment');
+    expect(out).toContain('did not say it wrote to an anonymous deployment');
   });
 });
 
@@ -209,22 +243,33 @@ describe('codegen-check, all the way through', () => {
     expect(out).toContain('Successfully set CLERK_JWT_ISSUER_DOMAIN');
   });
 
-  test('takes away the tsconfig init writes, on a pass or a refusal, and keeps one that was there', () => {
-    const tsconfig = join(pkg, 'convex', 'tsconfig.json');
+  test('leaves nothing it created, on a pass or a refusal after init, and keeps what was there', () => {
+    const made = ['.env.local', '.convex', join('convex', 'tsconfig.json')].map((p) =>
+      join(pkg, p),
+    );
     expect(runScript(envWith()).status).toBe(0);
-    expect(existsSync(tsconfig)).toBe(false);
+    for (const path of made) expect(existsSync(path)).toBe(false);
     expect(runScript(envWith({ FAKE_INIT_WRITES: `CONVEX_DEPLOYMENT=${FAKE.cloud}` })).status).toBe(
       2,
     );
-    expect(existsSync(tsconfig)).toBe(false);
-    rmSync(join(pkg, '.env.local'));
-    writeFileSync(tsconfig, '{"kept": true}\n');
+    for (const path of made) expect(existsSync(path)).toBe(false);
+    writeFileSync(made[0] as string, 'CONVEX_DEPLOYMENT=anonymous:anonymous-agent\n');
+    mkdirSync(made[1] as string);
+    writeFileSync(made[2] as string, '{"kept": true}\n');
     expect(runScript(envWith()).status).toBe(0);
-    expect(readFileSync(tsconfig, 'utf8')).toContain('kept');
+    for (const path of made) expect(existsSync(path)).toBe(true);
+    expect(readFileSync(made[2] as string, 'utf8')).toContain('kept');
   });
 
-  test('takes an anonymous .env.local left by an earlier run', () => {
-    writeFileSync(join(pkg, '.env.local'), 'CONVEX_DEPLOYMENT=anonymous:anonymous-agent\n');
+  test.each([
+    'CONVEX_DEPLOYMENT=anonymous:anonymous-agent',
+    'CONVEX_DEPLOYMENT=anonymous-agent',
+    'export CONVEX_DEPLOYMENT="anonymous:anonymous-agent" # an earlier run',
+  ])('takes a .env.local that names only an anonymous deployment: %j', (line) => {
+    writeFileSync(
+      join(pkg, '.env.local'),
+      `# Deployment used by convex dev\n${line}\nCONVEX_URL=http://127.0.0.1:3210\n`,
+    );
     const { status, calls } = runScript(envWith());
     expect(status).toBe(0);
     expect(commands(calls)).toEqual(['init', 'env set', 'dev --once']);
