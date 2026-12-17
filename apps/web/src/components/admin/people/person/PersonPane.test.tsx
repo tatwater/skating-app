@@ -74,6 +74,7 @@ vi.mock('@/components/kit/toast', async (original) => ({
 
 import { viewerZone } from '@/lib/viewerZone';
 import { resetConsoleReads } from '../../reads/consoleReads';
+import { ITEM_DELETED, ITEM_HIDDEN, page, STANDING } from '../record/recordFixtures';
 import { PersonPane } from './PersonPane';
 import { NOW, ROB, ROB_HISTORY, ROB_TREND, SARAH_STATS, SEASON } from './personFixtures';
 import {
@@ -257,6 +258,124 @@ describe('the record', () => {
     mocks.results.set('people:person', undefined);
     rerender(<PersonPane userId={ROB_ID} />);
     expect(screen.getByRole('dialog')).toHaveTextContent('Nothing on the record');
+  });
+});
+
+describe('the record’s links (8.10)', () => {
+  const SITTING = {
+    tab: 'standing' as const,
+    kind: null,
+    selected: { targetType: 'report' as const, targetId: 'r4oct' },
+  };
+  function answerRecord() {
+    answer({
+      'contentRecord:recordPresence': { deleted: false, reversed: false, pending: [] },
+      'contentRecord:personVerdicts': page(STANDING),
+      'contentRecord:item': ITEM_HIDDEN,
+    });
+  }
+  const bodyLink = () =>
+    screen.queryByText('Open in Body')?.closest<HTMLAnchorElement>('a') ?? null;
+
+  it('Back to a sitting: the sheet is open as the page opens, on the item; closing it drops it', async () => {
+    answerRecord();
+    const onRecordClosed = vi.fn();
+    render(<PersonPane userId={ROB_ID} recordSitting={SITTING} onRecordClosed={onRecordClosed} />);
+    const sheet = await screen.findByRole('dialog');
+    await within(sheet).findByText('Opens');
+    expect(mocks.calls.get('contentRecord:item')).toEqual({
+      targetType: 'report',
+      targetId: 'r4oct',
+      subjectUserId: ROB_ID,
+    });
+    await userEvent.click(within(sheet).getByRole('button', { name: /Close/ }));
+    expect(onRecordClosed).toHaveBeenCalledOnce();
+  });
+
+  it('a console link goes through the router, closes the sheet, and hands the page the sitting', async () => {
+    answerRecord();
+    const onFollowRecord = vi.fn();
+    const onRecordClosed = vi.fn();
+    render(
+      <PersonPane
+        userId={ROB_ID}
+        recordSitting={SITTING}
+        onFollowRecord={onFollowRecord}
+        onRecordClosed={onRecordClosed}
+      />,
+    );
+    await screen.findByText('Opens');
+    const link = bodyLink() as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe(
+      `/admin/body/${encodeURIComponent('body-Mascoma Lake')}`,
+    );
+    await userEvent.click(link);
+    expect(onFollowRecord).toHaveBeenCalledWith({
+      sitting: SITTING,
+      to: { kind: 'body', bodyId: 'body-Mascoma Lake' },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Closed for the page it leaves to: the sitting stays for Back.
+    expect(onRecordClosed).not.toHaveBeenCalled();
+  });
+
+  it('a sitting naming someone else’s item: not found in this person’s sheet, and dropped from the address', async () => {
+    answerRecord();
+    // `contentRecord.item` refuses an item that isn't this person's: `null`, as one never written.
+    mocks.results.set('contentRecord:item', null);
+    const onRecordClosed = vi.fn();
+    const forged = {
+      ...SITTING,
+      selected: { targetType: 'report' as const, targetId: 'rsomeone' },
+    };
+    render(<PersonPane userId={ROB_ID} recordSitting={forged} onRecordClosed={onRecordClosed} />);
+    const sheet = await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(sheet.querySelector('[data-slot="record-item-none"]')).not.toBeNull(),
+    );
+    expect(mocks.calls.get('contentRecord:item')).toEqual({
+      targetType: 'report',
+      targetId: 'rsomeone',
+      subjectUserId: ROB_ID,
+    });
+    expect(within(sheet).queryByText('Opens')).toBeNull();
+    expect(onRecordClosed).toHaveBeenCalledOnce();
+    // The sheet stays open on the person's own list.
+    expect(screen.getByRole('dialog')).toBe(sheet);
+  });
+
+  it('a link to this same person closes the sheet where it is: no page to leave, nothing to come Back to', async () => {
+    answerRecord();
+    // A comment on their own Report: its author is the person the page is already on.
+    mocks.results.set('contentRecord:item', {
+      ...ITEM_DELETED,
+      reportAuthor: { ...(ITEM_DELETED.reportAuthor as object), userId: ROB_ID },
+    });
+    const onFollowRecord = vi.fn();
+    const onRecordClosed = vi.fn();
+    render(
+      <PersonPane
+        userId={ROB_ID}
+        recordSitting={{ ...SITTING, selected: { targetType: 'comment', targetId: 'cthermo' } }}
+        onFollowRecord={onFollowRecord}
+        onRecordClosed={onRecordClosed}
+      />,
+    );
+    await screen.findByText('Opens');
+    const link = screen.getByText('Open in People').closest('a') as HTMLAnchorElement;
+    await userEvent.click(link);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onFollowRecord).not.toHaveBeenCalled();
+    expect(onRecordClosed).toHaveBeenCalledOnce();
+  });
+
+  it('a viewer who can’t read a body gets no link to one', async () => {
+    answerRecord();
+    mocks.denied.add('body.read');
+    render(<PersonPane userId={ROB_ID} recordSitting={SITTING} />);
+    await screen.findByText('Opens');
+    expect(screen.getByText('Mascoma Lake', { selector: '[data-slot="record-opens-title"]' }));
+    expect(bodyLink()).toBeNull();
   });
 });
 

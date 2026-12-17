@@ -11,7 +11,10 @@ import { ID_SHAPE, useClockFor } from '../../reads/readArgs';
 import { actionLabel } from '../../shell/actionLabels';
 import { useHeldRead, useMinuteNow } from '../../shell/presence';
 import { useUndo } from '../../shell/undo';
-import { RecordSheet } from '../record/RecordSheet';
+import type { RecordLinkTo } from '../record/RecordOpens';
+import { RecordSheet, type RecordSheetProps } from '../record/RecordSheet';
+import type { RecordSitting } from '../record/recordFollow';
+import { consoleHref } from '../record/recordLinks';
 import { type LinkTo, personHref } from './PersonFeeds';
 import { PersonView } from './PersonView';
 import { type PersonRead, shownName } from './personModel';
@@ -42,6 +45,15 @@ export type PersonPaneProps = {
   /** Where the page's way back goes (the People list, with its lane). */
   returnTo?: string;
   className?: string;
+  /** The record sheet's sitting the page opens on: Back from a link the sheet followed. */
+  recordSitting?: RecordSitting | null;
+  /** A console link the record sheet followed in place (the route keeps the sitting, then goes). */
+  onFollowRecord?: RecordSheetProps['onFollow'];
+  /**
+   * The operator closed the record sheet, or the item its sitting names isn't this person's (the
+   * route drops a kept sitting from the address).
+   */
+  onRecordClosed?: () => void;
 };
 
 /** How many decisions a page asks for first, and the most a page may hold. */
@@ -54,7 +66,14 @@ export function PersonPane(props: PersonPaneProps) {
   return <PersonPage key={props.userId} {...props} />;
 }
 
-function PersonPage({ userId, returnTo, className }: PersonPaneProps) {
+function PersonPage({
+  userId,
+  returnTo,
+  className,
+  recordSitting = null,
+  onFollowRecord,
+  onRecordClosed,
+}: PersonPaneProps) {
   const { can, userId: viewerId } = useRole();
   const live = useMinuteNow();
   // The minute this person was opened, held while the page stays open.
@@ -82,7 +101,8 @@ function PersonPage({ userId, returnTo, className }: PersonPaneProps) {
     // it stays live; the counts are the sheet's, read once it opens.
     recordPresence: valid && people ? read(api.contentRecord.recordPresence, { userId: id }) : null,
   });
-  const [recordOpen, setRecordOpen] = useState(false);
+  // Open as the page opens when it came back to a sitting a followed link left.
+  const [recordOpen, setRecordOpen] = useState(recordSitting !== null);
   const shell = useOptionalShell();
 
   // *Show more* asks a larger page, a new subscription: the rows already drawn hold while it loads,
@@ -115,6 +135,12 @@ function PersonPage({ userId, returnTo, className }: PersonPaneProps) {
     // The way back carries the list's lane and search as its query.
     <Link {...routerTarget(to.kind === 'people' ? back : personHref(to))} />
   );
+  // The record sheet's *Opens* (8.10): the console pages this viewer may open, through the router.
+  const opensCan = useMemo(
+    () => ({ body: can('body.read'), people: can('people.read'), inbox: can('inbox.read') }),
+    [can],
+  );
+  const recordLinkTo: RecordLinkTo = (to) => <Link {...routerTarget(consoleHref(to))} />;
 
   // A secondary read: its value, or nothing to add while on its way, failed or empty (`readState`).
   const presenceState = readState(reads.recordPresence);
@@ -174,7 +200,27 @@ function PersonPage({ userId, returnTo, className }: PersonPaneProps) {
       {sheetPerson !== undefined && subject !== null && (
         <RecordSheet
           open={recordOpen}
-          onOpenChange={setRecordOpen}
+          onOpenChange={(open) => {
+            setRecordOpen(open);
+            if (!open) onRecordClosed?.();
+          }}
+          opensCan={opensCan}
+          linkTo={recordLinkTo}
+          initial={recordSitting}
+          {...(onRecordClosed !== undefined && { onInitialRefused: onRecordClosed })}
+          {...(onFollowRecord !== undefined && {
+            onFollow: (follow) => {
+              setRecordOpen(false);
+              // This person's own page is where the sheet already sits: closing it is the whole
+              // way there, and the sitting goes with it (no page to come Back from).
+              if (follow.to.kind === 'person' && follow.to.userId === id) {
+                onRecordClosed?.();
+                return;
+              }
+              // Closed for the page it leaves to — the sitting stays in the address for Back.
+              onFollowRecord(follow);
+            },
+          })}
           subject={subject}
           standing={sheetPerson.hidden}
           pending={sheetPerson.pending.includes('verdicts') || (presence?.pending.length ?? 0) > 0}

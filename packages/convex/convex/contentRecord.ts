@@ -24,6 +24,7 @@ import {
   zeroByKind,
 } from './lib/contentVerdicts';
 import { clockOf, type ErasableDoc, HOLD_COST, holdMoved } from './lib/eraseClock';
+import { OPEN_FLAG_STATUSES } from './lib/openFlags';
 import {
   chainedLease,
   handOn,
@@ -921,20 +922,34 @@ async function comesBackWith(ctx: QueryCtx, reads: ReadBudget, reportId: Id<'rep
   };
 }
 
+/** A Post's member as the pane reads it: the Report, and — when the restore asks — its newest row. */
+type PostMember = {
+  reportId: Id<'reports'>;
+  report: Doc<'reports'> | null;
+  last: Doc<'moderationActions'> | null;
+};
+
 /**
- * A Post's members as its restore reads them — each Report and, for one that is down, the newest row
- * on it — in waves, then the restore's own plan over them (`moderation.planPostRestore`) and whether
- * every member was withdrawn by its author (what an overturn asks). `undefined` past what the budget
- * left: the levers then say to check on the item, never a guess.
+ * A Post's members, read once for the pane, in waves — each Report and, when the restore's plan needs
+ * it (`withLast`) and the Report is down, the newest row on it. `null` past what the budget left.
+ * The links (Pe25) and the restore's plan share the one read.
  */
-async function postMembersOf(ctx: QueryCtx, reads: ReadBudget, post: Doc<'posts'>) {
-  const read = await reads.waves(
+function readPostMembers(
+  ctx: QueryCtx,
+  reads: ReadBudget,
+  post: Doc<'posts'>,
+  withLast: boolean,
+): Promise<(PostMember | null)[]> {
+  return reads.waves(
     post.reportIds,
-    () => ({ bytes: ROW_MAX.report + ROW_MAX.moderationAction, reads: 2 }),
+    () =>
+      withLast
+        ? { bytes: ROW_MAX.report + ROW_MAX.moderationAction, reads: 2 }
+        : { bytes: ROW_MAX.report, reads: 1 },
     async (reportId, share) => {
       const report = await share.read('report', () => ctx.db.get(reportId));
       const last =
-        report && report.moderationStatus !== 'visible'
+        withLast && report && report.moderationStatus !== 'visible'
           ? await share.read('moderationAction', () =>
               ctx.db
                 .query('moderationActions')
@@ -949,6 +964,19 @@ async function postMembersOf(ctx: QueryCtx, reads: ReadBudget, post: Doc<'posts'
     },
     () => null,
   );
+}
+
+/**
+ * A Post's members as its restore reads them (`readPostMembers` with each down member's newest row),
+ * then the restore's own plan over them (`moderation.planPostRestore`) and whether every member was
+ * withdrawn by its author (what an overturn asks). `undefined` past what the budget left: the levers
+ * then say to check on the item, never a guess.
+ */
+async function postMembersOf(
+  ctx: QueryCtx,
+  post: Doc<'posts'>,
+  read: readonly (PostMember | null)[],
+) {
   const known = takeUntilNull(read);
   if (known.length < post.reportIds.length) return undefined;
   const byId = new Map(known.map((m) => [m.reportId as string, m]));
@@ -967,6 +995,171 @@ async function postMembersOf(ctx: QueryCtx, reads: ReadBudget, post: Doc<'posts'
     // Its Reports up now — what a takedown of the Post would still move (`takedownRefusal`).
     up: known.filter((m) => m.report?.moderationStatus === 'visible').length,
   };
+}
+
+// ── Where an item opens (Pe25) ─────────────────────────────────────────────────────────────────
+
+/** Open flags counted on one item, at most; past it the count is a floor. */
+export const OPEN_FLAGS_ON_ITEM = 50;
+/** Merges followed from a body to the one that survived it (`lib/bodies.resolveSurvivor`'s cap). */
+const SURVIVOR_HOPS = 8;
+
+/**
+ * An item's open flags: how many (to {@link OPEN_FLAGS_ON_ITEM}, a floor past it) and one of them —
+ * the Inbox resolves a flag's ref to the item that gathers every flag on its target, so one link
+ * serves them all. A status at a time (`OPEN_FLAG_STATUSES`), each one indexed range.
+ */
+async function openFlagsOn(
+  ctx: QueryCtx,
+  reads: ReadBudget,
+  targetType: VerdictTargetType,
+  targetId: string,
+): Promise<{ count: number; capped: boolean; flagId: string | null }> {
+  const found: Doc<'contentFlags'>[] = [];
+  for (const status of OPEN_FLAG_STATUSES) {
+    found.push(
+      ...(await reads.take('contentFlag', OPEN_FLAGS_ON_ITEM + 1, (n) =>
+        ctx.db
+          .query('contentFlags')
+          .withIndex('by_target_status_reason', (q) =>
+            q.eq('targetType', targetType).eq('targetId', targetId).eq('status', status),
+          )
+          .take(n),
+      )),
+    );
+  }
+  return {
+    count: Math.min(found.length, OPEN_FLAGS_ON_ITEM),
+    capped: found.length > OPEN_FLAGS_ON_ITEM,
+    flagId: found[0]?._id ?? null,
+  };
+}
+
+/** The body an erased item was on, as its erasure row kept it (`erasure.eraseOne`); else `null`. */
+function erasedBodyOf(
+  ctx: QueryCtx,
+  erase: Doc<'moderationActions'> | null | undefined,
+): Id<'waterBodies'> | null {
+  const kept = (erase?.metadata as { waterBodyId?: unknown } | undefined)?.waterBodyId;
+  return typeof kept === 'string' ? ctx.db.normalizeId('waterBodies', kept) : null;
+}
+
+/**
+ * Where an item's body opens: the body, or the one that survived it, naming the body it was on. `id`
+ * is `null` for a viewer who can't open the Body console (`body.read`): the lake's name, no link.
+ */
+type OpensBody = { id: string | null; name: string | null; mergedFrom: string | null };
+
+/**
+ * The body an item opens on. A body whose library row is current is listed, so not merged: its name
+ * is the row's, read already. A row is current unless its body waits in the library's queue — a
+ * merge whose transaction can't afford the loser's refresh queues it (`refreshBodyLibrary`), and the
+ * loser's row stands until the queue drains — so a queued body, or one without a row (merged, or not
+ * yet in the library), is read from its own row, measured (an outline weighs what it weighs), and a
+ * merge is followed to the body that survived it. Past the budget, or a chain that dead-ends, it is
+ * the body as stored, unnamed or named — never a guess at the survivor.
+ */
+async function openBodyOf(
+  ctx: QueryCtx,
+  reads: ReadBudget,
+  id: Id<'waterBodies'> | null,
+  names: Names,
+): Promise<OpensBody | null> {
+  if (id === null) return null;
+  const listed = names.body(id)?.name ?? null;
+  if (listed !== null) {
+    const queued = await reads.measured('small', () =>
+      ctx.db
+        .query('bodyLibraryQueue')
+        .withIndex('by_body', (q) => q.eq('waterBodyId', id))
+        .first(),
+    );
+    // A row nothing waits to refresh is current; past the budget, the row is all there is to say.
+    if (queued === null || queued === undefined) return { id, name: listed, mergedFrom: null };
+  }
+  const body = await reads.measured('waterBody', () => ctx.db.get(id));
+  if (body === undefined) return { id, name: null, mergedFrom: null };
+  if (body === null) return null;
+  const stored: OpensBody = { id, name: body.name, mergedFrom: null };
+  let survivor: Doc<'waterBodies'> = body;
+  for (let hops = 0; hops < SURVIVOR_HOPS; hops++) {
+    const into = survivor.mergedIntoId;
+    if (into === undefined) break;
+    const next = await reads.measured('waterBody', () => ctx.db.get(into));
+    if (next == null) return stored;
+    survivor = next;
+  }
+  if (survivor.mergedIntoId !== undefined) return stored;
+  return survivor._id === id
+    ? stored
+    : { id: survivor._id, name: survivor.name, mergedFrom: body.name };
+}
+
+/**
+ * The lake for a viewer who can't open the Body console: its name as the item's other fields already
+ * say it (its library row), never an id, a survivor's name or — erased — the body its erasure row kept.
+ */
+function unlinkedBody(
+  target: ContentDoc | null,
+  opensOn: Id<'waterBodies'> | null,
+  names: Names,
+): OpensBody | null {
+  if (target === null || opensOn === null) return null;
+  return { id: null, name: names.body(opensOn)?.name ?? null, mergedFrom: null };
+}
+
+/**
+ * Where an access alert sits on its body's Access tab: its put-in, else its lot, with the name its
+ * row carries (`null` when it has none, or past the budget — the tab still lights it).
+ */
+async function alertPlaceOf(
+  ctx: QueryCtx,
+  reads: ReadBudget,
+  alert: Doc<'accessAlerts'>,
+): Promise<{ kind: 'putIn' | 'lot'; id: string; name: string | null } | null> {
+  if (alert.putInId !== undefined) {
+    const putInId = alert.putInId;
+    const putIn = await reads.measured('putIn', () => ctx.db.get(putInId));
+    return { kind: 'putIn', id: putInId, name: putIn?.name ?? null };
+  }
+  if (alert.parkingAreaId !== undefined) {
+    const lotId = alert.parkingAreaId;
+    const lot = await reads.measured('parkingArea', () => ctx.db.get(lotId));
+    return { kind: 'lot', id: lotId, name: lot?.name ?? null };
+  }
+  return null;
+}
+
+/** A Report an item opens through, as the pane knows it: `status: null` when it wasn't read. */
+type OpensReport = {
+  id: string;
+  /** When it was skated (`skateEndTime`), as its rows date it. */
+  at: number | null;
+  status: Doc<'reports'>['moderationStatus'] | 'gone' | null;
+  waterBodyName: string | null;
+};
+
+/** The Reports an item opens through: a comment's or a photo's one, each of a Post's in its order. */
+function opensReports(
+  reportId: Id<'reports'> | null,
+  report: Doc<'reports'> | null,
+  post: Doc<'posts'> | null,
+  members: readonly (PostMember | null)[],
+  names: Names,
+): OpensReport[] {
+  const of = (id: string, r: Doc<'reports'> | null): OpensReport => ({
+    id,
+    at: r?.skateEndTime ?? null,
+    status: r === null ? 'gone' : r.moderationStatus,
+    waterBodyName: r === null ? null : (names.body(r.waterBodyId)?.name ?? null),
+  });
+  if (post !== null) {
+    return post.reportIds.map((id, i) => {
+      const m = members[i];
+      return m == null ? { id, at: null, status: null, waterBodyName: null } : of(id, m.report);
+    });
+  }
+  return reportId === null ? [] : [of(reportId, report)];
 }
 
 /**
@@ -989,17 +1182,39 @@ async function photoFactsOf(
  * ended), and `can` — the lever its state offers this viewer, decided over a Post's members (Restore
  * needing a choice says `needsChoice`; the chooser is `moderation.postRestoreChoices`). Its life strip
  * is `moderation.listActions`. `null` for an item that never existed. Staff only (`content.read`).
+ *
+ * A person's record sheet names whose record it is (`subjectUserId`): an item that isn't theirs —
+ * authored, filed or uploaded by someone else — is `null` to it, as one that never existed, so an
+ * address naming another person's item never shows it (or its levers) under this person's name.
  */
 export const item = query({
-  args: { targetType: literals(VERDICT_TARGETS), targetId: v.string() },
+  args: {
+    targetType: literals(VERDICT_TARGETS),
+    targetId: v.string(),
+    subjectUserId: v.optional(v.id('profiles')),
+  },
   handler: async (ctx, args) => itemPane(ctx, await requireCapability(ctx, 'content.read'), args),
 });
+
+/** Whose an item is: its author's (`subjectOf`), or — gone — the one its decisions name. */
+function itemSubjectOf(
+  targetType: VerdictTargetType,
+  target: ContentDoc | null,
+  decisions: readonly Doc<'contentVerdicts'>[],
+): Id<'profiles'> | null {
+  if (target !== null) return subjectOf(targetType, target);
+  return decisions[0]?.subjectUserId ?? null;
+}
 
 /** `item`'s pane, for a viewer already let in (the pane's cost test drives it on a counted context). */
 export async function itemPane(
   ctx: QueryCtx,
   viewer: Doc<'profiles'>,
-  { targetType, targetId }: { targetType: VerdictTargetType; targetId: string },
+  {
+    targetType,
+    targetId,
+    subjectUserId,
+  }: { targetType: VerdictTargetType; targetId: string; subjectUserId?: Id<'profiles'> },
 ) {
   {
     const reads = sheetBudget(ctx);
@@ -1009,7 +1224,8 @@ export async function itemPane(
     // The decisions newest first by when they were made — selected in the order they are shown
     // (`by_target_at`, on the required `at`), never a window by insertion time sorted afterward — and,
     // beside them, the one that stands, however old (the writers keep at most one).
-    const [target, newest, standingRows] = await Promise.all([
+    // Beside them, its open flags (Pe25): how many, and one the Inbox resolves to the item.
+    const [target, newest, standingRows, flags] = await Promise.all([
       reads.one(targetType, () => ctx.db.get(id)) as Promise<ContentDoc | null>,
       reads.take('verdict', ITEM_DECISIONS + 1, (n) =>
         ctx.db
@@ -1026,6 +1242,7 @@ export async function itemPane(
           )
           .take(n),
       ),
+      openFlagsOn(ctx, reads, targetType, targetId),
     ]);
     const shownIds = new Set(newest.slice(0, ITEM_DECISIONS).map((d) => d._id as string));
     const decisions = [
@@ -1034,6 +1251,12 @@ export async function itemPane(
     ].sort((a, b) => b.at - a.at || b._creationTime - a._creationTime);
     // Never anything on the record, and no item: nothing to show.
     if (target === null && decisions.length === 0) return null;
+    // Read for a person's sheet: someone else's item is not on their record.
+    if (
+      subjectUserId !== undefined &&
+      itemSubjectOf(targetType, target, decisions) !== subjectUserId
+    )
+      return null;
     // The kind of the one that stands (the writers keep at most one), `null` with none.
     const held = decisions.find((d) => d.standing)?.kind ?? null;
     const standing = held !== null;
@@ -1070,9 +1293,11 @@ export async function itemPane(
       reads.reserveCalls(3, 18);
       reversalUndo = (await undoStates(ctx, viewer, [reversal], 'one', 'read'))[0] ?? null;
     }
-    // The Report a comment or a Post is on; the erasure row of an item that is gone; a Post's
-    // members, which decide its restore.
-    const reportId = reportIdOf(targetType, target);
+    // The Report a comment, a Post or a photo is on; the erasure row of an item that is gone; a
+    // Post's members, which decide its restore and are where it opens.
+    const reportId =
+      reportIdOf(targetType, target) ??
+      (targetType === 'photo' ? ((target as Doc<'photos'> | null)?.reportId ?? null) : null);
     const [report, erase] = await Promise.all([
       reportId !== null ? reads.one('report', () => ctx.db.get(reportId)) : Promise.resolve(null),
       target === null
@@ -1087,22 +1312,34 @@ export async function itemPane(
           )
         : Promise.resolve(null),
     ]);
-    // Only a standing verdict's lever (Restore or Overturn) rests on the members; with none standing
-    // the levers never read them, so neither does the pane.
+    // A photo's place is said as its rows say it (no lake: they don't read its Report); its Report is
+    // only where it opens.
+    const placeReport = targetType === 'photo' ? null : report;
+    // A Post's members: where it opens (it has no page of its own), read once. Only a standing
+    // verdict's lever (Restore or Overturn) rests on them, so only then is each down member's newest
+    // row read beside it.
+    const post = targetType === 'post' && target !== null ? (target as Doc<'posts'>) : null;
+    const restoreReads = standing && post !== null && authorDeletedAtOf(post) === undefined;
+    const memberRead = post !== null ? await readPostMembers(ctx, reads, post, restoreReads) : [];
     const members =
-      standing &&
-      targetType === 'post' &&
-      target !== null &&
-      authorDeletedAtOf(target as Doc<'posts'>) === undefined
-        ? await postMembersOf(ctx, reads, target as Doc<'posts'>)
+      restoreReads && post !== null
+        ? await postMembersOf(ctx, post, memberRead)
         : target !== null && targetType === 'photo'
           ? await photoFactsOf(ctx, reads, target as Doc<'photos'>)
           : undefined;
     const thumbs = await photoThumbs(ctx, viewer, [target]);
+    // The body it opens on: its own (a photo's through its Report), or — erased — the one its
+    // erasure row kept.
+    const opensOn =
+      target === null ? erasedBodyOf(ctx, erase) : bodyIdOf(targetType, target, report);
     const names = await readNames(
       ctx,
       reads,
-      [bodyIdOf(targetType, target, report)],
+      [
+        bodyIdOf(targetType, target, placeReport),
+        opensOn,
+        ...memberRead.map((m) => m?.report?.waterBodyId ?? null),
+      ],
       [
         ...shown.flatMap((r) => [r.decision?.actorId, r.ending?.actorId]),
         targetType === 'comment' ? report?.authorId : undefined,
@@ -1128,6 +1365,21 @@ export async function itemPane(
       targetType === 'report' && target !== null
         ? await comesBackWith(ctx, reads, target._id as Id<'reports'>)
         : null;
+    // Where it opens (Pe25): its body (the one that survived it, should it have been merged), the
+    // Reports it opens through, an alert's put-in or lot, and its open flags. Each console link only
+    // for a viewer who may open that page: without `body.read`, the lake's name as the pane already
+    // says it and nothing to follow (no id, survivor, put-in or lot); without `inbox.read`, the flags'
+    // count and no flag. A Report opens in the skater app, which needs no console read.
+    const canBody = hasCapability(viewer, 'body.read');
+    const [opensBody, alertAt] = canBody
+      ? await Promise.all([
+          openBodyOf(ctx, reads, opensOn, names),
+          targetType === 'accessAlert' && target !== null
+            ? alertPlaceOf(ctx, reads, target as Doc<'accessAlerts'>)
+            : Promise.resolve(null),
+        ])
+      : [unlinkedBody(target, opensOn, names), null];
+    const shownFlags = hasCapability(viewer, 'inbox.read') ? flags : { ...flags, flagId: null };
     return {
       targetType,
       targetId,
@@ -1159,7 +1411,18 @@ export async function itemPane(
       purgeAt: targetType === 'photo' ? ((target as Doc<'photos'> | null)?.purgeAt ?? null) : null,
       purgedAt:
         targetType === 'photo' ? ((target as Doc<'photos'> | null)?.purgedAt ?? null) : null,
-      ...placeOf({ target, report }, targetType, names),
+      ...placeOf({ target, report: placeReport }, targetType, names),
+      /**
+       * Where the item opens (Pe25): its body — the survivor of a merge, naming the body it was on;
+       * erased, the body its erasure row kept (`null` when none did) — the Reports it opens through
+       * (a comment's or a photo's one, a Post's each), an alert's put-in or lot, and its open flags.
+       */
+      opens: {
+        body: opensBody,
+        reports: opensReports(reportId, report, post, memberRead, names),
+        alertAt,
+        flags: shownFlags,
+      },
       decisions: shown.map(({ d, decision, ending }) => ({
         kind: d.kind,
         at: d.at,

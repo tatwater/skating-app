@@ -100,6 +100,16 @@ const ERASE_REASON: Record<Erasable, string> = {
 };
 
 /**
+ * The body an erased item was on, for its history row (Pe25): a Report's, a hazard's or an alert's
+ * own. A Post goes after its Reports (none left to name one), a comment stays as its replies' shell
+ * or names its Report, and a flag or a request is no one's record — `null` for each.
+ */
+function erasedBodyIdOf(kind: Erasable, item: ErasableDoc): Id<'waterBodies'> | null {
+  if (kind !== 'report' && kind !== 'hazard' && kind !== 'accessAlert') return null;
+  return (item as Doc<'reports'> | Doc<'hazards'> | Doc<'accessAlerts'>).waterBodyId ?? null;
+}
+
+/**
  * Photos an erased item carried. Whether one is still used by anything that survives is a question
  * about everything its uploader posted, and **an unknown is never "unused"**: so the erasure records
  * the debt — `photoSettlements` rows for the erased item, in the transaction that erased it — and
@@ -379,11 +389,15 @@ export const eraseOne = internalMutation({
       if (kind !== 'contentFlag' && kind !== 'waterBodyRequest') {
         await dropWithdrawal(ctx, kind, item._id as Id<'reports'>, tick.reads);
       }
+      // The body it was on, kept on its erasure row: the record sheet still opens the item's lake
+      // once its words are gone (Pe25). Only an id — never anything it said.
+      const waterBodyId = erasedBodyIdOf(kind, subject);
       await writeAudit(ctx, {
         action: 'erase',
         targetType: kind,
         targetId: item._id,
         reason: ERASE_REASON[kind],
+        ...(waterBodyId !== null ? { metadata: { waterBodyId } } : {}),
         createdAt: now,
       });
       // What it let go of is owed a settlement, written here, with the erasure.

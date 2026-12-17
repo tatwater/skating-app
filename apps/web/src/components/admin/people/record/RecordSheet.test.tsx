@@ -50,7 +50,7 @@ vi.mock('@/components/kit/toast', async (original) => ({
 }));
 
 import { resetConsoleReads } from '../../reads/consoleReads';
-import { RecordSheet } from './RecordSheet';
+import { RecordSheet, type RecordSheetProps } from './RecordSheet';
 import {
   CHOICES,
   COUNTS,
@@ -172,6 +172,7 @@ describe('the reads', () => {
       expect(mocks.calls.get('contentRecord:item')).toContainEqual({
         targetType: 'report',
         targetId: 'r4oct',
+        subjectUserId: SUBJECT.userId,
       }),
     );
     expect(within(sheet()).getByText('6 items')).toBeInTheDocument();
@@ -723,5 +724,203 @@ describe('closing', () => {
     const { onOpenChange } = draw();
     await userEvent.click(within(sheet()).getByRole('button', { name: /Close/ }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('where an item opens (8.10)', () => {
+  const ALL = { body: true, people: true, inbox: true };
+  function drawOpens(props: Partial<RecordSheetProps> = {}) {
+    const onOpenChange = vi.fn();
+    const view = render(
+      <RecordSheet
+        open
+        onOpenChange={onOpenChange}
+        subject={SUBJECT}
+        standing={HIDDEN}
+        pending={false}
+        opensCan={ALL}
+        {...props}
+      />,
+    );
+    return { ...view, onOpenChange };
+  }
+  const opens = () => within(sheet()).findByRole('heading', { name: 'Opens' });
+  /** An *Opens* link by its words (the kit draws a link-styled button as `role="button"`). */
+  const link = (name: string) => within(sheet()).queryByText(name)?.closest('a') ?? null;
+  const consoleLink = (name: string) => {
+    const a = link(name);
+    if (a === null) throw new Error(`no link "${name}"`);
+    return a;
+  };
+  /** A left click, as the browser sends it; jsdom would try to navigate an unprevented link. */
+  function click(link: HTMLElement, init: MouseEventInit = {}) {
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init });
+    const prevented = event.defaultPrevented;
+    let handled = prevented;
+    const stop = (e: Event) => {
+      handled = e.defaultPrevented;
+      e.preventDefault();
+    };
+    document.addEventListener('click', stop);
+    act(() => {
+      link.dispatchEvent(event);
+    });
+    document.removeEventListener('click', stop);
+    return handled;
+  }
+
+  it('draws the open item’s Opens: its lake in Body, its Report not in the app while hidden', async () => {
+    drawOpens();
+    await opens();
+    expect(consoleLink('Open in Body').getAttribute('href')).toBe(
+      `/admin/body/${encodeURIComponent('body-Mascoma Lake')}`,
+    );
+    expect(within(sheet()).getByText('Hidden, so the app doesn’t show it')).toBeInTheDocument();
+    expect(link('Open the report')).toBeNull();
+  });
+
+  it('a console link followed in place hands the sitting on and goes nowhere itself', async () => {
+    const onFollow = vi.fn();
+    const { onOpenChange } = drawOpens({ onFollow });
+    await opens();
+    expect(click(consoleLink('Open in Body'))).toBe(true);
+    expect(onFollow).toHaveBeenCalledWith({
+      sitting: {
+        tab: 'standing',
+        kind: null,
+        selected: { targetType: 'report', targetId: 'r4oct' },
+      },
+      to: { kind: 'body', bodyId: 'body-Mascoma Lake' },
+    });
+    // The page closes it as it goes; the sheet doesn't close itself first.
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('a link opened elsewhere (a modifier, another button) leaves the sheet and the sitting be', async () => {
+    const onFollow = vi.fn();
+    const { onOpenChange } = drawOpens({ onFollow });
+    await opens();
+    expect(click(consoleLink('Open in Body'), { metaKey: true })).toBe(false);
+    expect(click(consoleLink('Open in Body'), { button: 1 })).toBe(false);
+    expect(onFollow).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it('with no page to hand it to, following a link closes the sheet and lets the link go', async () => {
+    const { onOpenChange } = drawOpens();
+    await opens();
+    expect(click(consoleLink('Open in Body'))).toBe(false);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('a link the router drew keeps its own click, and one it already took is left alone', async () => {
+    const onFollow = vi.fn();
+    const own = vi.fn((e: { preventDefault: () => void }) => e.preventDefault());
+    drawOpens({
+      onFollow,
+      // biome-ignore lint/a11y/useAnchorContent: the content is cloned in
+      linkTo: () => <a href="/x" onClick={own} />,
+    });
+    await opens();
+    click(consoleLink('Open in Body'));
+    expect(own).toHaveBeenCalledOnce();
+    expect(onFollow).not.toHaveBeenCalled();
+  });
+
+  it('a skater-app link opens in a new tab and leaves the sheet as it was', async () => {
+    ITEMS['report:r4oct'] = ITEM_RESTORED;
+    drawOpens({ onFollow: vi.fn() });
+    await opens();
+    const app = consoleLink('Open the report');
+    expect(app.getAttribute('href')).toBe('/report/r4oct');
+    expect(app.getAttribute('target')).toBe('_blank');
+    expect(app.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  it('a viewer who can’t open Body sees the lake and no link to it', async () => {
+    drawOpens({ opensCan: { body: false, people: false, inbox: false } });
+    await opens();
+    expect(
+      within(sheet()).getByText('Mascoma Lake', { selector: '[data-slot="record-opens-title"]' }),
+    ).toBeInTheDocument();
+    expect(link('Open in Body')).toBeNull();
+  });
+
+  it('Back to a sitting: the sheet opens on the tab, filter and item a followed link left', async () => {
+    drawOpens({
+      initial: {
+        tab: 'standing',
+        kind: 'comment',
+        selected: { targetType: 'comment', targetId: 'cthermo' },
+      },
+    });
+    await waitFor(() =>
+      expect(mocks.calls.get('contentRecord:item')).toContainEqual({
+        targetType: 'comment',
+        targetId: 'cthermo',
+        subjectUserId: SUBJECT.userId,
+      }),
+    );
+    expect(mocks.calls.get('contentRecord:personVerdicts')?.[0]).toMatchObject({
+      targetType: 'comment',
+    });
+    await opens();
+    expect(consoleLink('Open in People').getAttribute('href')).toBe(
+      `/admin/people/${encodeURIComponent(String(ITEM_DELETED.reportAuthor?.userId))}`,
+    );
+  });
+
+  it('a sitting naming an item not on this person’s record shows it as not found and drops the sitting', async () => {
+    // The server's answer to an item that isn't this person's (`contentRecord.item`'s subject check).
+    mocks.results.set('contentRecord:item', (a: { targetId: string }) =>
+      a.targetId === 'rforged' ? null : ITEMS[`report:${a.targetId}`],
+    );
+    const onInitialRefused = vi.fn();
+    drawOpens({
+      initial: {
+        tab: 'standing',
+        kind: null,
+        selected: { targetType: 'report', targetId: 'rforged' },
+      },
+      onInitialRefused,
+    });
+    await waitFor(() =>
+      expect(sheet().querySelector('[data-slot="record-item-none"]')).not.toBeNull(),
+    );
+    expect(mocks.calls.get('contentRecord:item')).toEqual([
+      { targetType: 'report', targetId: 'rforged', subjectUserId: SUBJECT.userId },
+    ]);
+    expect(onInitialRefused).toHaveBeenCalledTimes(1);
+    expect(within(sheet()).queryByRole('heading', { name: 'Opens' })).toBeNull();
+    expect(lever()).toBeNull();
+  });
+
+  it('an item the operator opened that reads as not found leaves the page’s sitting alone', async () => {
+    mocks.results.set('contentRecord:item', () => null);
+    const onInitialRefused = vi.fn();
+    drawOpens({ onInitialRefused });
+    await waitFor(() =>
+      expect(sheet().querySelector('[data-slot="record-item-none"]')).not.toBeNull(),
+    );
+    expect(onInitialRefused).not.toHaveBeenCalled();
+  });
+
+  it('only the first sitting starts there: closed and opened again, it starts over', async () => {
+    const initial = { tab: 'deleted' as const, kind: null, selected: null };
+    const view = drawOpens({ initial });
+    await waitFor(() => expect(mocks.calls.has('contentRecord:personDeleted')).toBe(true));
+    const props = {
+      onOpenChange: () => {},
+      subject: SUBJECT,
+      standing: HIDDEN,
+      pending: false,
+      initial,
+    };
+    view.rerender(<RecordSheet open={false} {...props} />);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    mocks.calls.clear();
+    view.rerender(<RecordSheet open {...props} />);
+    await waitFor(() => expect(mocks.calls.has('contentRecord:personVerdicts')).toBe(true));
+    expect(mocks.calls.has('contentRecord:personDeleted')).toBe(false);
   });
 });

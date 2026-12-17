@@ -17,6 +17,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/toolti
 import { cn } from '@/lib/utils';
 import { type Loadable, readState } from '../../reads/consoleReads';
 import { personName } from '../person/personModel';
+import { type RecordLinkTo, RecordOpens } from './RecordOpens';
+import { consoleHref, type OpensCan, opensOf } from './recordLinks';
 import {
   ACTION_KEY,
   type ByLine,
@@ -58,7 +60,16 @@ export type RecordItemProps = {
   onLever: (lever: Extract<Lever, { ok: true }>, view: ItemView) => void;
   /** Undo the write that ended the item's newest decision (offered only while available). */
   onUndoEnd: (ending: EndingUndo, item: ItemRead) => void;
+  /** The console pages this viewer may open from *Opens*; none when not given. */
+  opensCan?: OpensCan;
+  /** A console link as the router draws it; a plain link to its path when not given. */
+  linkTo?: RecordLinkTo;
 };
+
+/** No console page to open: a viewer the sheet wasn't told about. */
+export const NO_CONSOLE: OpensCan = { body: false, people: false, inbox: false };
+// biome-ignore lint/a11y/useAnchorContent: the content is cloned in
+export const plainLinkTo: RecordLinkTo = (to) => <a href={consoleHref(to)} />;
 
 export function RecordItem(props: RecordItemProps) {
   // The read's four answers, apart (`readState`): on its way, failed, never existed, the item.
@@ -100,6 +111,8 @@ function ItemBody({
   note,
   onLever,
   onUndoEnd,
+  opensCan = NO_CONSOLE,
+  linkTo = plainLinkTo,
   view: given,
 }: RecordItemProps & { read: ItemRead }) {
   const view = given ?? itemView(read, subject, now, timeZone);
@@ -127,6 +140,11 @@ function ItemBody({
         className="flex min-h-0 flex-1 flex-col gap-section overflow-y-auto px-gutter pt-(--space-4) pb-(--space-7)"
       >
         <Verdict view={view} now={now} narrow={narrow} note={note} />
+        <RecordOpens
+          rows={opensOf(read, opensCan, now, timeZone)}
+          linkTo={linkTo}
+          narrow={narrow}
+        />
         <PlateView view={view} />
         {view.life !== null && view.life.stations.length > 1 && (
           <Section title={W.life} level={3} data-slot="record-life">

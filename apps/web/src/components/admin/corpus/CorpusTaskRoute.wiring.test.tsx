@@ -937,7 +937,7 @@ describe('a link out of a task', () => {
     for (const bad of [
       '//evil.example/admin/corpus',
       'https://evil.example/admin/corpus',
-      '/admin/people',
+      '/admin/seasons',
     ]) {
       expect(taskLinkTarget('/admin/body/b1', bad)).toEqual({ to: '/admin/body/b1' });
     }
