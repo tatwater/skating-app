@@ -33,6 +33,9 @@ vi.mock('./SkaterTopBar', async () => {
   };
 });
 vi.mock('./OfflineBoundary', () => ({ OfflineOverPage: () => <div>offline plate</div> }));
+vi.mock('./analytics/AnalyticsAskCard', () => ({
+  AnalyticsAskCard: () => <section aria-label="analytics ask">ask</section>,
+}));
 vi.mock('./NotFoundScreen', () => ({ NotFoundScreen: () => <p>not found</p> }));
 vi.mock('./phone/PhoneChrome', async () => {
   const { useFeedbackHost } = await import('./feedback/FeedbackHost');
@@ -78,6 +81,22 @@ describe('SkaterShell', () => {
     expect(screen.getByText('offline plate')).toBeInTheDocument();
     unmount();
     expect(document.documentElement).toHaveAttribute('data-surface', 'admin');
+  });
+
+  it('docks the analytics ask below the page, never over it: the page gives it its own room', () => {
+    render(
+      <SkaterShell>
+        <p>page</p>
+      </SkaterShell>,
+    );
+    const ask = screen.getByRole('region', { name: 'analytics ask' });
+    const page = screen.getByText('page').closest('main');
+    expect(page).not.toBeNull();
+    expect(page?.contains(ask)).toBe(false);
+    // The page's next sibling in the page area's column, not an overlay laid on it.
+    expect(page?.nextElementSibling).toBe(ask);
+    expect(page?.parentElement?.className).toMatch(/\bflex-col\b/);
+    expect(page?.className).toMatch(/\bflex-1\b/);
   });
 
   it('below md, mounts the phone chrome live and leaves the desktop bar out (row 9)', () => {

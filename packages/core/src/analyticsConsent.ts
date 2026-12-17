@@ -1,5 +1,5 @@
 /**
- * **Usage analytics, asked for and never assumed** (B07-4, D468). A skater is asked once, after
+ * **Usage analytics, asked for and never assumed** (B07-4, D468). A skater is asked once (and again when the words change), after
  * signing in, whether the website may record how it gets used; PostHog does nothing until they say
  * yes, and saying no costs them no feature. The answer lives on the profile (Convex), so it follows
  * the person to every browser they sign in on.
@@ -71,6 +71,8 @@ export const ANALYTICS_CONSENT_COPY = {
   yes: 'Yes, that’s fine',
   no: 'No thanks',
   privacyLink: 'How we handle your data',
+  /** The in-app card's quiet close, for screen readers: it answers nothing, for this visit. */
+  later: 'Not now',
   /** Settings › Data and account. */
   settingsTitle: 'Usage analytics',
   settingsLabel: 'Share usage analytics',

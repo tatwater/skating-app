@@ -45,13 +45,10 @@ export function SkaterShell({
         <SkaterFrame
           topBar={phone ? null : <SkaterTopBar />}
           phoneChrome={<PhoneChrome live={phone} />}
-          overlay={
-            <>
-              <OfflineOverPage />
-              {/* Asked once, never in the way (B07-4): gone the moment it is answered. */}
-              <AnalyticsAskCard />
-            </>
-          }
+          overlay={<OfflineOverPage />}
+          // Docked, not over the page (B07-4): the page stops above it, so it never covers a map
+          // control or a hazard; gone the moment it is answered or put off.
+          dock={<AnalyticsAskCard />}
         >
           {children}
         </SkaterFrame>

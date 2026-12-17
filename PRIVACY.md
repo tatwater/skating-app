@@ -284,6 +284,8 @@ The website keeps only what it needs in your browser, and nothing for advertisin
 - **Your recent searches** — the last few lakes, areas and people you picked in search, so they're
   at hand next time. They're tied to your account: someone else signing in on the same browser
   doesn't see them.
+- **"Not now" on the analytics question** — if you close the question without answering, that tab
+  keeps a note (your account's ID in Gli) so it isn't asked again until the tab is closed.
 - **Usage analytics, only if you say yes** — PostHog's cookie and storage (their names start with
   `ph_` or `__ph_`), holding a random ID and your account's ID. Saying no, or signing out, clears
   them.

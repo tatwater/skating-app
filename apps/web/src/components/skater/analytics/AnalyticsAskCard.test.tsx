@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock('convex/react', () => convexReact);
 vi.mock('../../kit/toast', () => ({ toast: m.toast }));
 
-import { AnalyticsAskCard } from './AnalyticsAskCard';
+import { ANALYTICS_LATER_KEY, AnalyticsAskCard, forgetAnalyticsLater } from './AnalyticsAskCard';
 import { analyticsRefusalMessage } from './useAnalyticsAnswer';
 
 const ANSWERED = { answer: 'no', at: 1, version: ANALYTICS_CONSENT_VERSION };
@@ -26,6 +26,7 @@ const set = () => {
 beforeEach(() => {
   resetFakes();
   m.toast.mockClear();
+  forgetAnalyticsLater();
 });
 
 describe('AnalyticsAskCard', () => {
@@ -73,6 +74,43 @@ describe('AnalyticsAskCard', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY.yes })).toBeEnabled(),
     );
+  });
+
+  it('Not now answers nothing, and keeps the question away for the rest of the visit', async () => {
+    const user = userEvent.setup();
+    fakes.queries.set('profiles:current', { _id: 'p1' });
+    const first = render(<AnalyticsAskCard />);
+    const later = screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY.later });
+    // Quiet: no words of its own on screen, only the name a screen reader says.
+    expect(later.textContent).toBe('');
+    await user.click(later);
+    expect(set()).not.toHaveBeenCalled();
+    expect(first.container).toBeEmptyDOMElement();
+    // A reload in the same tab: still away.
+    first.unmount();
+    const again = render(<AnalyticsAskCard />);
+    expect(again.container).toBeEmptyDOMElement();
+    again.unmount();
+    // Another account on the tab is asked as usual.
+    fakes.queries.set('profiles:current', { _id: 'p2' });
+    const other = render(<AnalyticsAskCard />);
+    expect(screen.getByRole('region', { name: ANALYTICS_CONSENT_COPY.heading })).toBeVisible();
+    other.unmount();
+    // The next visit (a new session) asks again.
+    expect(sessionStorage.getItem(ANALYTICS_LATER_KEY)).toBe('p1');
+    forgetAnalyticsLater();
+    fakes.queries.set('profiles:current', { _id: 'p1' });
+    render(<AnalyticsAskCard />);
+    expect(screen.getByRole('region', { name: ANALYTICS_CONSENT_COPY.heading })).toBeVisible();
+  });
+
+  it('Not now waits while an answer saves', async () => {
+    const user = userEvent.setup();
+    fakes.queries.set('profiles:current', { _id: 'p1' });
+    set().mockImplementationOnce(() => new Promise<void>(() => {}));
+    render(<AnalyticsAskCard />);
+    await user.click(screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY.yes }));
+    expect(screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY.later })).toBeDisabled();
   });
 
   it('says a refusal as a toast', async () => {

@@ -1,3 +1,5 @@
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import { ANALYTICS_CONSENT_COPY, type AnalyticsAnswer } from '@skating/core';
 
 import { DOC_URLS } from '@/lib/links';
@@ -103,17 +105,22 @@ export function AnalyticsStep({
 }
 
 /**
- * **The ask, for an account that was never asked** (or asked older words): a card over the page's
- * corner, never a wall — the map, the sheet and everything else work around it, and it goes the
- * moment either answer saves.
+ * **The ask, for an account that was never asked** (or asked older words): a strip at the foot of
+ * the page area, never a wall and never over anything — the shell docks it below the page, so the
+ * page gives it its own room and the map, its controls and every list stay whole above it. Wide, it
+ * reads as one line with the answers at the end; narrow (a phone), the answers go under the words.
+ * It goes the moment either answer saves. **Not now** (the quiet close) answers nothing: it puts the
+ * question away for the rest of the visit, and the next one asks again.
  */
 export function AnalyticsCard({
   busy,
   onAnswer,
+  onLater,
   className,
 }: {
   busy: AnswerBusy;
   onAnswer: (answer: AnalyticsAnswer) => void;
+  onLater: () => void;
   className?: string;
 }) {
   return (
@@ -121,21 +128,41 @@ export function AnalyticsCard({
       aria-labelledby="analytics-card-title"
       data-slot="analytics-card"
       className={cn(
-        'flex w-[22rem] max-w-[calc(100%-2*var(--space-4))] flex-col gap-(--space-3) rounded-container',
-        'border border-line2 border-solid bg-panel px-(--space-4) pt-(--space-3_5) pb-(--space-4) shadow-plate',
+        '@container/ask relative w-full border-line2 border-t border-solid bg-panel',
+        'px-(--space-4) pt-(--space-3) pb-(--space-3_5)',
         className,
       )}
     >
-      <h2
-        id="analytics-card-title"
-        className="m-0 font-medium text-body text-fg leading-(--lead-snug)"
+      <div className="mx-auto flex max-w-[64rem] flex-col gap-(--space-3) @[46rem]/ask:flex-row @[46rem]/ask:items-center @[46rem]/ask:gap-(--space-6) pe-(--space-8)">
+        <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
+          <h2
+            id="analytics-card-title"
+            className="m-0 font-medium text-body text-fg leading-(--lead-snug)"
+          >
+            {COPY.heading}
+          </h2>
+          <p className="m-0 text-assist text-fg2 leading-body">
+            {COPY.cardBody} <PrivacyLink />
+          </p>
+        </div>
+        <AnalyticsAnswers
+          busy={busy}
+          onAnswer={onAnswer}
+          size="sm"
+          className="@[46rem]/ask:w-[19rem] @[46rem]/ask:shrink-0"
+        />
+      </div>
+      <Button
+        variant="bare"
+        size="icon-xs"
+        aria-label={COPY.later}
+        data-attr="analytics-later"
+        className="absolute top-(--space-2) right-(--space-2) text-fg3"
+        disabled={busy !== null}
+        onClick={onLater}
       >
-        {COPY.heading}
-      </h2>
-      <p className="m-0 text-assist text-fg2 leading-body">
-        {COPY.cardBody} <PrivacyLink />
-      </p>
-      <AnalyticsAnswers busy={busy} onAnswer={onAnswer} size="sm" />
+        <FontAwesomeIcon icon={faXmark} aria-hidden="true" />
+      </Button>
     </section>
   );
 }
