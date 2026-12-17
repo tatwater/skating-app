@@ -9,7 +9,7 @@
 import type { ConvexSignIn } from '@skating/core';
 import { useConvexAuth } from 'convex/react';
 import { ConvexProviderWithClerk } from 'convex/react-clerk';
-import { createElement } from 'react';
+import { type ComponentType, createElement, type ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -90,13 +90,16 @@ function Probe() {
   return null;
 }
 
+/** The real provider, typed loosely enough to take the stand-in client. */
+const Provider = ConvexProviderWithClerk as unknown as ComponentType<{
+  client: unknown;
+  useAuth: unknown;
+  children?: ReactNode;
+}>;
+
 function mount() {
   const tree = () =>
-    createElement(
-      ConvexProviderWithClerk,
-      { client: client as never, useAuth: useAuthForConvex as never },
-      createElement(Probe),
-    );
+    createElement(Provider, { client, useAuth: useAuthForConvex }, createElement(Probe));
   let view: ReactTestRenderer | undefined;
   act(() => {
     view = create(tree());
