@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { env } from './env';
 import {
+  elementsChain,
+  elementWithoutWords,
   maskProfilePath,
   posthogOptions,
   resetPageviewDedupe,
@@ -111,6 +113,10 @@ describe('posthogOptions', () => {
   it('keeps autocapture on while refusing clipboard capture', () => {
     expect(posthogOptions.autocapture).not.toBe(false);
     expect(posthogOptions.autocapture).toMatchObject({ capture_copied_text: false });
+  });
+
+  it('tells the SDK never to read the words on what is tapped', () => {
+    expect(posthogOptions.mask_all_text).toBe(true);
   });
 
   /** `identified_only` person profiles ride on this; losing it would create a person per visitor. */
@@ -270,6 +276,90 @@ describe('before_send', () => {
     expect(posthogOptions.before_send(null)).toBeNull();
     // biome-ignore lint/suspicious/noExplicitAny: a CaptureResult stub, not a real capture
     expect(() => posthogOptions.before_send({} as any)).not.toThrow();
+  });
+});
+
+describe('a tap’s words', () => {
+  const send = (properties: Record<string, unknown>) =>
+    // biome-ignore lint/suspicious/noExplicitAny: a CaptureResult stub, not a real capture
+    posthogOptions.before_send({ event: '$autocapture', properties } as any)?.properties;
+
+  it('keeps of each element only its shape, whatever attributes it had', () => {
+    expect(
+      elementWithoutWords({
+        tag_name: 'button',
+        $el_text: 'My post title',
+        classes: ['btn'],
+        attr__class: 'btn',
+        attr__type: 'button',
+        'attr__aria-label': 'Open My post title',
+        attr__title: 'My post title',
+        attr__alt: 'my caption',
+        attr__id: 'post-my-title',
+        'attr__data-name': 'Hidden Bay',
+        'attr__data-slot': 'button',
+        nth_child: 2,
+        nth_of_type: 1,
+      }),
+    ).toEqual({
+      tag_name: 'button',
+      classes: ['btn'],
+      attr__class: 'btn',
+      attr__type: 'button',
+      'attr__data-slot': 'button',
+      nth_child: 2,
+      nth_of_type: 1,
+    });
+  });
+
+  it('keeps an in-app path, cleaned, and drops any other address', () => {
+    expect(elementWithoutWords({ attr__href: '/u/alice?tab=x' })).toEqual({
+      attr__href: '/u/:username',
+    });
+    expect(elementWithoutWords({ attr__href: 'https://example.com/mine' })).toEqual({});
+    expect(elementWithoutWords({ attr__href: '//example.com/mine' })).toEqual({});
+    expect(elementWithoutWords({ attr__href: 7 })).toEqual({});
+    expect(elementWithoutWords(null)).toEqual({});
+  });
+
+  it('rebuilds the chain from what is kept, in the SDK’s format', () => {
+    expect(
+      elementsChain([
+        { tag_name: 'a', attr__class: 'b a', attr__href: '/lakes/1', nth_child: 1, nth_of_type: 1 },
+        { tag_name: 'li', attr__class: ['x'], nth_child: 3, nth_of_type: 2 },
+        { attr__role: 'say "hi"' },
+      ]),
+    ).toBe(
+      'a.a.b:attr__class="b a"attr__href="/lakes/1"href="/lakes/1"nth-child="1"nth-of-type="1";' +
+        'li.x:attr__class="x"nth-child="3"nth-of-type="2";' +
+        ':attr__role="say \\"hi\\""nth-child="0"nth-of-type="0"',
+    );
+  });
+
+  it('drops the text, the external link and the chain the SDK built', () => {
+    const out = send({
+      $el_text: 'My comment',
+      $external_click_url: 'https://example.com/mine',
+      $element_selectors: ['#post-my-title'],
+      $selected_content: 'copied words',
+      $input_value: 'typed words',
+      $elements: [{ tag_name: 'span', $el_text: 'My comment', attr__title: 'My comment' }],
+      $elements_chain: 'span:text="My comment"',
+    });
+    expect(out).toMatchObject({
+      $elements: [{ tag_name: 'span' }],
+      $elements_chain: 'span:nth-child="0"nth-of-type="0"',
+    });
+    expect(JSON.stringify(out)).not.toContain('My comment');
+    expect(JSON.stringify(out)).not.toMatch(/example\.com|copied|typed|selectors/);
+  });
+
+  it('empties a chain it cannot rebuild, and leaves events with no elements alone', () => {
+    expect(send({ $elements_chain: 'a:text="mine"' })).toMatchObject({
+      $elements: [],
+      $elements_chain: '',
+    });
+    expect(send({ report_count: 1 })).not.toHaveProperty('$elements');
   });
 });
 

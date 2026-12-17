@@ -25,17 +25,20 @@ vi.mock('./env', () => ({
 interface Watched {
   requests: string[];
   scripts: string[];
+  /** What each request carried, as sent (decoded by {@link sentText}). */
+  bodies: unknown[];
 }
 
 let watched: Watched;
 let observer: MutationObserver;
 
 function watch() {
-  watched = { requests: [], scripts: [] };
+  watched = { requests: [], scripts: [], bodies: [] };
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       watched.requests.push(String(input instanceof Request ? input.url : input));
+      watched.bodies.push(init?.body);
       return new Response('{"status":1}', { status: 200 });
     }),
   );
@@ -44,14 +47,17 @@ function watch() {
       watched.requests.push(`xhr ${url}`);
     }
     setRequestHeader() {}
-    send() {}
+    send(body?: unknown) {
+      watched.bodies.push(body);
+    }
     abort() {}
   }
   vi.stubGlobal('XMLHttpRequest', WatchedXhr);
   Object.defineProperty(navigator, 'sendBeacon', {
     configurable: true,
-    value: (url: string) => {
+    value: (url: string, body?: unknown) => {
       watched.requests.push(`beacon ${url}`);
+      watched.bodies.push(body);
       return true;
     },
   });
@@ -265,5 +271,85 @@ describe('sweepAnalyticsStorage', () => {
 
     expect(stored()).toEqual({ cookies: ['gli-theme'], local: ['gli-theme'], session: [] });
     expect(client.analyticsSdkRequested()).toBe(false);
+  });
+});
+
+/** Everything sent, as text: gzip undone, a `data=` form decoded, whatever shape the SDK chose. */
+async function sentText(): Promise<string> {
+  const { gunzipSync } = await import('node:zlib');
+  const parts: string[] = [];
+  for (const body of watched.bodies) {
+    let bytes: Buffer | null = null;
+    if (typeof body === 'string') bytes = Buffer.from(body, 'utf8');
+    else if (body instanceof Blob) bytes = Buffer.from(await body.arrayBuffer());
+    else if (body instanceof ArrayBuffer) bytes = Buffer.from(body);
+    else if (ArrayBuffer.isView(body))
+      bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
+    if (bytes === null) continue;
+    let text =
+      bytes[0] === 0x1f && bytes[1] === 0x8b
+        ? gunzipSync(bytes).toString('utf8')
+        : bytes.toString('utf8');
+    if (text.startsWith('data=')) {
+      text = Buffer.from(decodeURIComponent(text.slice(5).split('&')[0] ?? ''), 'base64').toString(
+        'utf8',
+      );
+    }
+    parts.push(text);
+  }
+  return parts.join('\n');
+}
+
+/**
+ * **What a tap sends: the element's shape, never its words (B07-4).** A page built of the places a
+ * person's writing turns up on a clickable thing — a card's text and title, a label naming a post,
+ * a picture's caption, a person's handle in a link, a link someone pasted, a bay's name in a data
+ * attribute or an id — tapped with the real SDK and the real options; then every byte sent is
+ * decoded and searched. "Secret" marks each written word, so one search covers them all.
+ */
+describe('what a tap sends', () => {
+  it('sends which element was tapped, and none of the words on or about it', async () => {
+    const client = await freshModules();
+    await client.startAnalytics('user_taps');
+    document.body.innerHTML = `
+      <main>
+        <article id="post-Secret-Title" title="Secret title" aria-label="Open Secret title" data-name="Secret Bay">
+          <button type="button" data-slot="button" aria-label="Reply to Secret comment" title="Secret comment" data-to="Secret Bay"><span>Secret comment words</span></button>
+          <a href="/u/secret_handle" data-slot="link">Secret Person</a>
+          <a href="/lakes/abc123?q=secret+search">Secret lake name</a>
+          <a href="https://secret-link.example/secret-path">Secret pasted link</a>
+          <button type="button"><img alt="Secret caption" src="/x.png" /></button>
+          <div role="button" tabindex="0" data-slot="card" data-value="Secret bounty">Secret bounty words</div>
+          <input type="search" value="Secret search term" placeholder="Secret placeholder" />
+          <label><input type="checkbox" value="Secret value" /> Secret note</label>
+        </article>
+      </main>`;
+    const taps = [
+      'button[data-slot="button"] span',
+      'a[href^="/u/"]',
+      'a[href^="/lakes/"]',
+      'a[href^="https:"]',
+      'button img',
+      'div[role="button"]',
+      'input[type="search"]',
+      'input[type="checkbox"]',
+    ];
+    for (const selector of taps) {
+      const el = document.querySelector(selector);
+      expect(el).not.toBeNull();
+      el?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    }
+    document
+      .querySelector('input[type="search"]')
+      ?.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+
+    const sent = await sentText();
+    // The instruments see the taps: autocaptured, with their shape.
+    expect(sent).toContain('"$autocapture"');
+    expect(sent).toContain('tag_name');
+    expect(sent).toContain('/u/:username');
+    // And nothing anyone wrote, in any property, in any request.
+    expect(sent.toLowerCase()).not.toContain('secret');
   });
 });

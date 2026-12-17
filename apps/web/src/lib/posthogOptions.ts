@@ -98,6 +98,115 @@ export function setRouteIdResolver(resolver: RouteIdResolver | null): void {
   routeIdResolver = resolver;
 }
 
+/**
+ * **What a tap may send: how the element is built, never what it says (B07-4).** Autocapture
+ * describes the element tapped and each ancestor, and left alone that description carries the
+ * words on screen (`$el_text`) and every attribute — an `aria-label` or `title` that repeats a
+ * post's title, an `alt` with a caption, a `data-*` or an `id` holding a bay's name, a link someone
+ * pasted into a comment. Masking each of those where it renders can't be made reliable (hundreds
+ * of components, and the next one forgets), so nothing an element says goes at all: the SDK is told
+ * not to read text (`mask_all_text`), and `before_send` keeps, of each element, only these keys
+ * and attributes — the shape of the page, which is what the funnels need. Anything else, today's
+ * attributes or tomorrow's, is dropped without being listed.
+ */
+const ELEMENT_KEYS = new Set(['tag_name', 'classes', 'nth_child', 'nth_of_type']);
+const ELEMENT_ATTRIBUTES = new Set([
+  'attr__class',
+  'attr__role',
+  'attr__type',
+  'attr__href',
+  'attr__disabled',
+  'attr__data-slot',
+  'attr__data-state',
+  'attr__data-variant',
+  'attr__data-size',
+  'attr__aria-expanded',
+  'attr__aria-pressed',
+  'attr__aria-selected',
+  'attr__aria-current',
+  'attr__aria-haspopup',
+]);
+
+/**
+ * The event properties that carry an element's words or a user-chosen address, dropped outright:
+ * the text, the external link tapped (a link pasted into a post), any selector or copied text.
+ */
+const ELEMENT_WORD_PROPERTIES = [
+  '$el_text',
+  '$external_click_url',
+  '$element_selectors',
+  '$selected_content',
+  '$input_value',
+] as const;
+
+/** An in-app path only, cleaned like every URL; another site's address is the writer's, so dropped. */
+function cleanElementHref(value: unknown): string | undefined {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//'))
+    return undefined;
+  const cleaned = cleanUrlProperty(value);
+  return typeof cleaned === 'string' ? cleaned : undefined;
+}
+
+/** One element of `$elements`, reduced to the allowlist. Exported for the test. */
+export function elementWithoutWords(element: unknown): Record<string, unknown> {
+  if (!element || typeof element !== 'object') return {};
+  const kept: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(element)) {
+    if (ELEMENT_KEYS.has(key)) kept[key] = value;
+    else if (key === 'attr__href') {
+      const href = cleanElementHref(value);
+      if (href !== undefined) kept[key] = href;
+    } else if (ELEMENT_ATTRIBUTES.has(key)) kept[key] = value;
+  }
+  return kept;
+}
+
+/**
+ * `$elements_chain`, rebuilt from the reduced elements in the SDK's own format
+ * (`tag.class:attr="v"…;parent…`), so the chain can't carry what the elements no longer do.
+ * Exported for the test.
+ */
+export function elementsChain(elements: Record<string, unknown>[]): string {
+  const quoted = (text: string) => text.replace(/"|\\"/g, '\\"');
+  return elements
+    .map((el) => {
+      let out = typeof el.tag_name === 'string' ? el.tag_name : '';
+      const cls = el.attr__class;
+      const classes = Array.isArray(cls)
+        ? cls.map(String)
+        : typeof cls === 'string'
+          ? cls.split(/\s+/).filter(Boolean)
+          : [];
+      for (const name of [...classes].sort()) out += `.${name.replace(/"/g, '')}`;
+      const attrs: Record<string, string> = {
+        'nth-child': String(el.nth_child ?? 0),
+        'nth-of-type': String(el.nth_of_type ?? 0),
+      };
+      if (typeof el.attr__href === 'string') attrs.href = el.attr__href;
+      for (const [key, value] of Object.entries(el)) {
+        if (key.startsWith('attr__')) attrs[key] = String(value);
+      }
+      const pairs = Object.keys(attrs)
+        .sort()
+        .map((key) => `${quoted(key)}="${quoted(attrs[key] ?? '')}"`);
+      return `${out}:${pairs.join('')}`;
+    })
+    .join(';');
+}
+
+/** Strip an autocaptured event of every word its elements said (see `ELEMENT_KEYS`). */
+function dropElementWords(properties: Record<string, unknown>): void {
+  const hasElements =
+    '$elements' in properties || '$elements_chain' in properties || '$el_text' in properties;
+  if (!hasElements) return;
+  const elements = Array.isArray(properties.$elements)
+    ? properties.$elements.map(elementWithoutWords)
+    : [];
+  properties.$elements = elements;
+  properties.$elements_chain = elementsChain(elements);
+  for (const key of ELEMENT_WORD_PROPERTIES) delete properties[key];
+}
+
 /** One home for "which surface is this route" (§1.0): the console lives under `/admin`. */
 export function surfaceForRouteId(routeId: string): 'admin' | 'skater' {
   return routeId === '/admin' || routeId.startsWith('/admin/') ? 'admin' : 'skater';
@@ -160,6 +269,8 @@ export const posthogOptions = {
     for (const key of URL_PROPERTIES) {
       if (key in event.properties) event.properties[key] = cleanUrlProperty(event.properties[key]);
     }
+    // A tap's words never leave: of each element, its shape alone (see `ELEMENT_KEYS`).
+    dropElementWords(event.properties);
     const setOnce = event.properties.$set_once;
     if (setOnce && typeof setOnce === 'object') {
       const once = setOnce as Record<string, unknown>;
@@ -268,6 +379,17 @@ export const posthogOptions = {
    * in PostHog despite this, that is the reason, and `before_send` is the place to drop them.
    */
   autocapture: { capture_copied_text: false },
+
+  /**
+   * **No element text, ever (B07-4).** Without this the SDK reads the words on whatever is tapped
+   * (`$el_text`, and `text=` in `$elements_chain`) — a post's title on its card, a comment, a bay's
+   * name. `before_send` drops them again, with every attribute outside a short allowlist
+   * (`ELEMENT_KEYS`), so a remote setting that turned this back on would still send nothing; this
+   * line keeps the SDK from reading them in the first place. Element attributes are left to
+   * `before_send` rather than `mask_all_element_attributes`, which would take the classes and
+   * in-app paths the funnels use.
+   */
+  mask_all_text: true,
 
   /**
    * Opts into PostHog's 2025-05-24 defaults, whose two material effects here are
