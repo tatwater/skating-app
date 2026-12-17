@@ -1017,7 +1017,7 @@ the aerial on any lake and it is there in a second, with the months it was flown
 - **B05-2 scoped** (2026-11-29, the plan's §10.8–§10.21): the console's maps read the archive as one PMTiles source with the date index's credit over the view, the rack's winter row renamed *Winter satellite*, a blank URL hiding the row, and the whole USGS path deleted (~1,700–2,500 lines added, ~4,000 deleted, web only); built and proven on the pilot now, opened at once (the governor, at the integration) and merged once the full archive verifies, with `VITE_NAIP_PMTILES_URL` set on Vercel Production before the merge; the old lake editor loses its aerial (the founder's rule on retiring pages); the July check moves to B05-4; one founder question (F-13, how a date range sits under the switch). **Built and integrated** (2026-11-29, X, N and D, independently reviewed; merged with #210): the date line always one line under the switch (the founder's amended F-13), the rack 10.5rem only while it holds *Winter satellite* or *Summer aerial* (the governor), the USGS path deleted with a guard; D367–D368 minted (proposed as D366–D367)
 
 ## Phase B06 — One support lane: email in, replies threaded, and a Feedback button
-🟢 **Complete** 2026-12-16 · PRs #247, #249–#252, #255, #257–#259, #263, #264, #269, #270 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450 D453 D454 D455 D458
+🟢 **Complete** 2026-12-16 · PRs #247, #249–#252, #255, #257–#259, #263, #264, #269, #270, #273 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450 D453 D454 D455 D458
 
 Every way of reaching the people who run Gli lands in the Inbox's Support lane, so no question sits
 in a personal mailbox. Email to the support address arrives through Resend Inbound as a signed
@@ -1076,7 +1076,7 @@ the founder can keep building on dev without risking what they see.*
 - The repository settings in the plan's §9, applied by the founder or on his word
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
-🟡 **In progress** 2026-12-14 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462
+🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462
 
 Every email Gli sends moves onto one library in the HUD style the founder designed in Paper, with a
 dark mode and a REF that is a real row in a send log, so a support conversation can find the exact
@@ -1092,11 +1092,10 @@ like Gli, and a skater's report can reach the group they already read.*
 - ⚪ **Sharing to groups on the phone** — the web has it; the phone doesn't yet → [`phase-B04`](./phases/B04-skater-contributions.md)
 
 #### Owed
-- Gli's member address (`gli@post.skate.report`) joined to the four groups
-- On dev, after B08-3a deploys: `GROUP_MEMBER_EMAIL` set, the four groups seeded, the two test groups added (phase §16)
+- Gli's member address (`gli@post.skate.report`) approved by ADKNordicSkating; the NH, VT and ME groups approved it 2026-12-16
 - Clerk's per-template switches on dev, after a second account proves the path (the next dev sign-in gets both emails)
 - Sentry's missing report of the dev crash: a content blocker, or no DSN on Vercel
-- For sharing (B08-3b) on dev: Resend's `post.skate.report` verified for sending, Clerk allowing a second email per account, the two test groups added (phase §10, §17)
+- The four groups' owners asked how their lists treat a post's Reply-To, before a real group gets a share (phase §10)
 
 ## Deferred register
 
@@ -1222,9 +1221,9 @@ here and defers to this table. The long-form register this table replaced is arc
 | **Labels, contours and markers on zoom, without a selection** — today a lake's detail layers draw only once it is focused; zooming to a lake and seeing none of it is odd. One idea: when the camera settles at the zoom a tap would frame, with the lake mostly in view, select it in the URL and open the drawer at its lowest detent (founder, 2026-09-29: might feel smooth, might feel weird) | ⚪ | design | D202 (landmark labels are selected-body only, for now) |
 | **Location anchor (Q17) + a hosted geocoder** — Here / Home / Somewhere; Explore recenters, Latest re-weights, drive-time bands recompute per anchor (the D18 cache, one more entry); Home settable from an address | ⚪ | the design pass (where it lives; session vs setting; notifications stay on Home); the geocoder — Geoapify, as the typed home address uses (B03 §11) | [`backlog/location-anchor.md`](./backlog/location-anchor.md), `04` § Geocoding |
 | **`aboutBody` → a body's page, "holes" in the sheet, a where by distance along a track** — the A10-9 review's three design rows (D211; founder 2026-09-29) | ⚪ | the replay (facts); design (holes); A10-4 (track distance) | A10 § Deferred |
-| **Outbound email-group bridge** — a skater's report posted to their state's group, under their name | 🟡 | moving into Phase B08 (D446) | [`phase-B08`](./phases/B08-email-redesign.md) §8 |
+| **Outbound email-group bridge** — a skater's report posted to their state's group, under their name | 🟢 | **shipped in B08, PR #272 (D446, D451, D461)**: a skater shares a whole post to its states' groups, ten minutes later, from Gli's member address under their name | [`phase-B08`](./phases/B08-email-redesign.md) §8 |
 | **Two-way email-group bridge** — replies on the list become in-app comments on the post, and in-app comments go back to the list as "Name via Gli"; list replies already reach the `post.` inbox | ⚪ | the outbound bridge (the row above), then design: threading a reply to its post, quoted-text cutting, a replier who isn't on Gli, loop safety, and whether it crosses Q8 / L5 | [`backlog/email-group-bridge.md`](./backlog/email-group-bridge.md) § Later, Q8 |
-| **React Email in every sender** — every sender on `packages/email` | 🟡 | moving into Phase B08 (D443) | [`phase-B08`](./phases/B08-email-redesign.md) §2, §5 |
+| **React Email in every sender** — every sender on `packages/email` | 🟢 | **shipped in B08, PRs #253, #254 (D443)**: every sender on the HUD library, each send in the send log with its REF | [`phase-B08`](./phases/B08-email-redesign.md) §2, §5 |
 | **A known feature's name** — board 4.10 titles each feature (*Mascoma River inlet*), but `bodyFeatures` stores no name; B01-7d titles a card by its sub-area's or lake's name (GR44). A name would be set at promotion and editable, and shown to skaters with the feature | ⚪ | design, and the founder's call on whether skaters see it | B01 *B01-7d — The Pre-Season Pass*, GR44 |
 | **Hazard follow-ons needing design** — redraw an existing footprint ("it's in the wrong place", A05c §13a: replace/average/vote, grow-now/shrink-with-evidence, an edit log, the auto-merge interaction) · ridge crossings authored and drawn as a set of one ridge · inbox grouping across notification types | ⚪ | design | A05c, A05a, A08 |
 | **A weather-turned notification** — "the weather turned on the pond you skated last weekend", pitched in `00` § Hear about what matters; no type, no plan | ⚪ | never scoped | `00`; A06h, A08 |
