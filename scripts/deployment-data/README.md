@@ -5,8 +5,9 @@ from a snapshot of dev once, the refresh that copies production's refresh set on
 and the census that check them, and the environment preflight. Every table's ruling lives in
 `packages/convex/rulings/tableRulings.ts`; this package applies it.
 
-**Only `import-data` writes to a deployment**, and only to the one it names and proves. Every other
-command reads a file or a deployment and writes a new file, refusing a path that exists.
+**Only `import-data`, `empty-production`, `run-function` and `set-variables` write to a
+deployment**, each only to the one it names and proves. Every other command reads a file or a
+deployment and writes a new file, refusing a path that exists.
 
 **Files stay outside the repository.** A snapshot, a seed and an export hold everyone's data. Run
 every command from the folder that holds the files, outside the repository, as `pnpm --dir <the
@@ -29,33 +30,67 @@ seed stops naming it.
 Below, `<cmd>` is `pnpm --dir <the repository> --filter @skating/deployment-data`, run from the
 files' folder.
 
-**Exports and imports go through `export-data` and `import-data`**, never the Convex CLI by hand.
-Each runs the CLI as the preflight does: from an empty temporary folder (a `package.json` naming
-convex, no env file), without `REFRESH_SOURCE_KEY`, `CONVEX_DEPLOY_KEY`, `CONVEX_DEPLOYMENT_TOKEN`,
-`CONVEX_DEPLOYMENT` or the self-hosted pair in its environment, with `--deployment <its own name>`.
-Before anything is read or written, the deployment that answers is proven to be the one named and of
-the tier's type (the probe below); an *Ignoring `--…`* line from the CLI stops the run.
+**Everything run by hand on the day goes through this package**, never the Convex CLI by hand: CLI
+1.50 needs a `package.json` naming convex in the folder it runs in, so a bare `convex run`, `convex
+env`, `convex export` or `convex import` from the files' folder fails. Each command runs the CLI as
+the preflight does: from an empty temporary folder (that `package.json`, no env file), without
+`REFRESH_SOURCE_KEY`, `CONVEX_DEPLOY_KEY`, `CONVEX_DEPLOYMENT_TOKEN`, `CONVEX_DEPLOYMENT` or the
+self-hosted pair in its environment, with `--deployment <its own name>`. Before anything is read or
+written, the deployment that answers is proven to be the one named and of the tier's type (the probe
+below); an *Ignoring `--…`* line from the CLI stops the run. Each says what it is about to do first.
 
 - `export-data -- --tier <production|dev> --deployment <name> --out <file.zip>`: without file
   storage, into `<file>.partial.zip`, moved into place when the CLI has finished (removed if it
   fails). An existing output or partial is refused first.
 - `import-data -- --tier <production|dev> --deployment <name> --file <file.zip>`: onto production in
-  the CLI's default mode, which refuses any table holding rows, and only a seed (one profile row at
+  the CLI's default mode, which refuses any table that exists, and only a seed (one profile row at
   most); onto dev with `--replace`, and only a refresh's ZIP (every table it lists in the refresh
-  set), so a full export can never replace dev's own tables. Both pass `--yes`, the CLI's
-  confirmation, which a child without a terminal can't give otherwise. Before it writes, it prints
-  `about to import into <type> deployment <name>: <file>, <n> table(s), <n> row(s)`, and on
-  production how many tables production lists now. A failed import onto production ends by saying
-  whether production is still empty (*it lists no tables*) or may not be (*now lists N table(s)*:
-  clear every table before trying again), or that it couldn't tell.
+  set), so a full export can never replace dev's own tables. Before it writes, it prints `about to
+  import into <type> deployment <name>: <file>, <n> table(s), <n> row(s)`, and on production how
+  many tables production lists now. Onto production it passes no `--yes`: an import into empty
+  tables asks nothing, and with another import still running there the CLI refuses to start a
+  second (it can't ask without a terminal) rather than start one. Dev's passes `--yes`, which
+  answers the confirmation of the tables it replaces. A failure is read from the CLI's own words:
+  - *Import is continuing to run on the server*: `The import is still running on …`: wait for it on
+    the dashboard (Data lists snapshot imports and their state) before doing anything else;
+  - *There is already a snapshot import in progress* then *(Start another import?)*: `Nothing was
+    started: another import is still running on …`, the same wait;
+  - *Importing data from … failed*: the import ended, writing nothing (an import is all or nothing);
+    on production it then lists the tables again and says whether production is still empty (*it
+    lists no tables*) or may not be (*now lists N table(s)*), or that it couldn't tell;
+  - anything else, a killed command among them: `The import may still be running on …`: look for
+    one in progress on the dashboard and wait for it before doing anything else.
 
-These two are for the commands the founder runs by hand. B07-5's workflow keeps its own import and
-export steps with dev's deploy key: both commands strip every deploy key, so in a job with no
-`convex login` they would have no credential.
+  *Still empty* is never said while an import may still be running. A table of ours keeps its name
+  through the redaction even where the CLI quotes it (`Table auditBodyLinks already exists`).
+- `empty-production -- --tier production --deployment <name>`: deletes every table on production,
+  only while it has never been deployed (`convex function-spec` lists no function), for a cutover
+  abandoned after the seed's import. The empty-tables mode refuses a table that exists even with no
+  rows, so the tables must go, not only their rows: it imports a ZIP listing no table with
+  `--replace-all`, which on a deployment with no schema deletes every table, then lists the tables
+  again (none). A deployed production is refused: after the first deploy the cutover is done.
+- `run-function -- --tier <production|dev> --deployment <name> --function <module:export> [--args
+  <json object>]`: `convex run` (never `--push`), its result printed as the CLI gives it.
+- `set-variables -- --tier <production|dev> --deployment <name> [--set <NAME>]… [--unset <NAME>]…`:
+  one change. Every set and every unset goes in a single `convex env set --force`, whose dotenv lines
+  on standard input the CLI applies in one update call: a set with its value, an unset as an empty
+  value, which the code reads as unset (`||` defaults, the switch's exact `===`). Each emptied name is
+  then removed; if a removal fails it says the change is made and which name to unset again. The
+  names are checked before any value is asked for: each one the code reads, once, not a secret (a
+  name holding `SECRET`, `_KEY` or `TOKEN`: set those on the dashboard), not one the tier never sets;
+  `DEPLOYMENT_TIER` must be the tier and `DEV_WRITES_SHARED_DATA` `until-cutover`. Each value comes
+  from a hidden prompt on a terminal, or one line each on standard input in the order given, never
+  an argument; only names are printed. It ends by listing the names again: each set is there, each
+  unset gone. The handover, and its undo:
 
-The functions run by hand on the day (`convex run` for the rebuilds) still name their deployment:
-unset the variables above for the day (check by name only: `env | grep -o '^CONVEX_[A-Z_]*='` prints
-nothing), run from a folder with no `.env.local` or `.env`, and pass `--deployment <its own name>`.
+  ```sh
+  <cmd> set-variables -- --tier dev --deployment <dev's name> --set R2_BUCKET --set FLY_APP --unset DEV_WRITES_SHARED_DATA
+  <cmd> set-variables -- --tier dev --deployment <dev's name> --set DEV_WRITES_SHARED_DATA --unset R2_BUCKET --unset FLY_APP
+  ```
+
+These are for the founder's hand. B07-5's workflow keeps its own import and export steps with dev's
+deploy key: the commands strip every deploy key, so in a job with no `convex login` they would have
+no credential.
 
 1. **Preflight** (§3.1): the variables a tier needs against the names set on a deployment.
 
@@ -139,7 +174,11 @@ nothing), run from a folder with no `.env.local` or `.env`, and pass `--deployme
    his user on production's Clerk, made first (§3.1), which the seed writes onto his row; otherwise
    `--target-tables <file>` from the `tables` command. Besides the per-table counts it prints the
    drawings left on dev by the drawer's role, the library and Corpus queue counts it moved for them,
-   each field that dropped or cleaned rows, and the chunked snapshots' line. Then:
+   each field that dropped rows (rows) or cleaned lists (entries), and the chunked snapshots' line.
+   A reference the rulings treat on a refresh alone (a body, landmark or run merged into or born of
+   one that stays on dev, a place name placed by such a landmark, the season watch's roster and
+   records, the July pass's list) stops the census and the seed, each field with its count and what
+   to settle on dev; `--clean-references` on both treats each as a refresh does, counted. Then:
 
    ```sh
    <cmd> import-data -- --tier production --deployment <production's name> --file seed.zip
@@ -174,13 +213,15 @@ nothing), run from a folder with no `.env.local` or `.env`, and pass `--deployme
    production with its bays and every row naming either at the top level (a put-in loses only the
    bay), and the library's counts lose its share. Pass tasks, legacy report put-ins and the backfill
    run are dropped on every refresh too. Nothing that crosses names a row that didn't: a reference
-   deeper in a row to a dropped row drops that row or loses its list entry, as at the seed (plan
-   §2.1), and one the rulings give no treatment stops the run once the set is read, every such field
-   named with its count. Each table is read after the tables its drops depend on; asked for alone, a
+   deeper in a row to a dropped row drops that row or loses its list entry, at any depth (plan §2.1).
+   Every reference a refresh judges has a treatment (`references.test.ts` holds the rulings to it), so
+   no row anyone makes on production can stop a refresh for good: a body or landmark merged into a
+   dropped one goes too (read to a fixed point, so a chain goes whole), and the season watch's roster
+   and records lose the entry, counted by entries. Each table is read after the tables its drops depend on; asked for alone, a
    table reads those without writing them (`read for what they drop, not written: …`). Each table's
    line adds `N by rule`, `N with a dropped row`, `N dropped` and `N changed`; then the drawings left
-   off, the library and Corpus queue counts adjusted, and each field that dropped or cleaned rows,
-   with its count. A refresh-set table missing from dev's list stops the run, named, and so does a
+   off, the library and Corpus queue counts adjusted, and each field that dropped rows or cleaned
+   list entries, with its count. A refresh-set table missing from dev's list stops the run, named, and so does a
    table named twice in `--tables`. Only the refresh set is ever asked for: the allowlist is checked
    in the function that builds each request, and an answer naming another table stops the run.
 
@@ -208,8 +249,8 @@ nothing), run from a folder with no `.env.local` or `.env`, and pass `--deployme
    deletes dev's own, so dev's pass row keeps its counts with no tasks behind them. **Decisions made
    on dev's pass tasks are lost.** To bring the pass back on dev, in this order: delete dev's
    `corpusPasses` row for the season (an open row makes the rollover do nothing); run
-   `corpusPasses:startNow` with `{ "season": <season>, "dryRun": false }`, which recomputes
-   `hazardRecurrence` from dev's own hazards and files the tasks again; then
+   `corpusPasses:startNow` with `run-function -- … --args '{"season": "<season>", "dryRun": false}'`,
+   which recomputes `hazardRecurrence` from dev's own hazards and files the tasks again; then
    `corpusTaskJobs:repair`, which confirms `corpusTaskCounts`.
 
 ## What the files look like (read from a local backend's export, 2026-12-17)
@@ -272,10 +313,30 @@ still empty*), so a failed import there was all or nothing; the seed refused a s
 output in the repository or in a missing folder, `--prod`, a full export to either tier. Through
 `pnpm --filter`, any non-zero exit (the census's 2) reads as pnpm's 1.
 
+**The fourth round** (2026-12-17, at this README's commit), the new commands' functions driving the
+real CLI on local backends as above. `run-function` ran a query on both stand-ins, printing its plan
+line first. `set-variables` made the handover in one `env set` (two set, one unset, which was
+already unset and said so), and undid it; the names listed after matched. On a backend with
+`auditBodyLinks` already there, `import-data` was refused with the table's name intact through
+redaction. Without `--yes`, a production import into an empty backend ran to the end with no prompt.
+`empty-production` deleted every table (153) on a backend with no functions, then the seed imported
+there again, and refused a backend with functions deployed. A fixture with a waterBodies tombstone
+merged into a member's drawing, and a Seasons roster naming that drawing, failed the census and the
+seed, each dangling line naming its field and what to do. With `--clean-references` both were clean,
+and the seed dropped the tombstone and took the drawing out of the roster (43 rows). The seed was
+imported without `--yes` onto the emptied production stand-in, and `verify` found all 153 tables
+equal. A refresh from there ran with `--staff none` after rows were added on production: a member's
+drawing, a two-step merge chain into it, and a roster version naming it. The refresh dropped the
+chain (`waterBodies.mergedIntoId: 2`), cleaned both roster lists (1 each), and stopped on nothing.
+Imported into the dev stand-in, `verify --refresh-set` found all 63 tables equal.
+
 Not proven for `export-data` and `import-data`: the probe and `--deployment` against a **cloud**
 deployment (a local backend has no such name, and none was contacted), the sign-in by hand
-(`convex login`), whether the production import's confirmation differs on a cloud production
-deployment, and whether a cloud import is all or nothing as the local one was.
+(`convex login`), whether a cloud production import without `--yes` asks anything a local one
+doesn't, and whether a cloud import is all or nothing as the local one was. The same goes for
+`empty-production`, `run-function` and `set-variables`. No import was left running on a backend, so
+the *still running* and *may still be running* messages are proven only by tests, against the CLI's
+own text.
 
 Not proven here: the sync endpoint and the table mapping on a **cloud** deployment with a view-only
 key (the rehearsal of 2026-12-15 read cloud pages with an admin key), and a refresh while production
