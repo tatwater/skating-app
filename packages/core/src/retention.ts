@@ -1,7 +1,7 @@
 /**
- * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its seventeen crons (the support
+ * **Machinery › Retention's shared facts** (B01-8g-1, D375–D380): its eighteen crons (the support
  * email ledger's purge joined in B06-2, the support images' sweep in B06-6, the group archive's July
- * clear in B08-3a, the support conversations' July clear in B06) in the board's three groups, what each reports, the six
+ * clear in B08-3a, the support conversations' July clear in B06, the person-limit prune in B07-2) in the board's three groups, what each reports, the six
  * one-page prunes that now continue themselves, the daily sweeps' fixed UTC times, and the account
  * deletion chain's seven stages.
  *
@@ -21,6 +21,7 @@ export const RETENTION_JOBS = [
   'finalize account deletions',
   'sweep expired exports',
   'prune photo picker sessions',
+  'prune person limits',
   'prune oauth states',
   'prune weather cache',
   'prune forecast cache',
@@ -46,6 +47,7 @@ export const RETENTION_GROUPS: readonly FamilyCronGroup<RetentionJob>[] = [
     jobs: [
       'sweep expired exports',
       'prune photo picker sessions',
+      'prune person limits',
       'prune oauth states',
       'prune weather cache',
       'prune forecast cache',
@@ -77,6 +79,8 @@ export const RETENTION_COUNTS: Readonly<Record<RetentionJob, CronCountSpec>> = {
   },
   'sweep expired exports': { keys: ['deleted', 'kept'], changed: ['deleted'] },
   'prune photo picker sessions': { keys: ['deleted', 'passes'], changed: ['deleted'] },
+  // B07-2: a person's limit rows whose window has emptied.
+  'prune person limits': { keys: ['deleted', 'passes'], changed: ['deleted'] },
   'prune oauth states': { keys: ['deleted', 'passes'], changed: ['deleted'] },
   'prune weather cache': { keys: ['deleted', 'passes'], changed: ['deleted'] },
   'prune forecast cache': { keys: ['deleted', 'passes'], changed: ['deleted'] },
@@ -125,12 +129,13 @@ export const RETENTION_COUNTS: Readonly<Record<RetentionJob, CronCountSpec>> = {
 };
 
 /**
- * **The six prunes that used to stop after one page** (the founder's ruling R5, D380): each now
+ * **The prunes that continue themselves** — six that used to stop after one page (the founder's ruling R5, D380): each now
  * schedules its next page while a page comes back full, bounded per tick and given up on a page that
- * makes no progress or fails (`retentionChain.ts`).
+ * makes no progress or fails (`retentionChain.ts`); B07-2's person-limit prune joined them.
  */
 export const RETENTION_CHAINED = [
   'prune photo picker sessions',
+  'prune person limits',
   'prune oauth states',
   'prune weather cache',
   'prune forecast cache',
