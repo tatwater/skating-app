@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { removedCountDeltas } from '@skating/convex/libraryCounts';
 import { REFRESH_TABLES, TABLE_RULINGS } from '@skating/convex/tableRulings';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { parseRow } from './json';
@@ -8,7 +9,7 @@ import { openSnapshot, rowsOf } from './snapshot';
 import { readTableNumbers, type Source, syncTable } from './source';
 import { Stop } from './stop';
 import { loadTableNumbers } from './tableNumbers';
-import { float, idOf, NUMBERS, row, tempDir, writeSnapshot } from './testing';
+import { float, idOf, libraryRow, NUMBERS, row, tempDir, writeSnapshot } from './testing';
 import { ZipWriter } from './zip';
 
 let dir: string;
@@ -65,13 +66,20 @@ function fakeSource(
     const selection = body.selection as { '': Record<string, unknown> };
     const [table] = Object.keys(selection['']).filter((k) => k !== '_other');
     const cursor = typeof body.cursor === 'string' ? Number(body.cursor) : 0;
+    // The tables a refresh reads first answer empty unless a test gives them rows.
+    const known: Record<string, Value[]> = {
+      waterBodies: [],
+      waterBodySubAreas: [],
+      bodyLibraryRows: [],
+      ...tables,
+    };
     const pages =
       options.pages?.[table as string] ??
-      (table && table in tables
+      (table && table in known
         ? [
             {
               truncate: true,
-              values: (tables[table] ?? []).map((value) => ({ value })),
+              values: (known[table] ?? []).map((value) => ({ value })),
               status: 'upToDate',
             },
           ]
@@ -100,15 +108,16 @@ const TARGET = new Map(NUMBERS);
 
 async function refresh(
   source: Source,
-  only: string[],
+  only: string[] | undefined,
   target: ReadonlyMap<string, number> = TARGET,
+  staff: string[] = [],
 ) {
   const outPath = path();
   const out = await ZipWriter.create(outPath);
   try {
-    const counts = await runRefresh(source, target, out, only);
+    const report = await runRefresh(source, target, out, { ...(only ? { only } : {}), staff });
     await out.finish();
-    return { counts, outPath };
+    return { counts: report.tables, report, outPath };
   } catch (error) {
     await out.abort();
     throw error;
@@ -135,7 +144,7 @@ describe('the refresh', () => {
       corpusTaskJobRuns: [row('corpusTaskJobRuns', 1, { done: false, cursor: 'c' })],
       putIns: [],
     });
-    const { counts, outPath } = await refresh(source, [
+    const { counts, report, outPath } = await refresh(source, [
       'regionStats',
       'importRuns',
       'corpusTaskJobRuns',
@@ -170,7 +179,7 @@ describe('the refresh', () => {
       numberFrom: 'target',
       number: NUMBERS.get('putIns'),
     });
-    expect(formatRefresh(counts).at(-1)).toBe('4 tables, 4 rows');
+    expect(formatRefresh(report).at(-1)).toBe('4 tables, 4 rows');
 
     // One selection per request, naming one table and excluding every other; the key only in the header.
     for (const c of calls) {
@@ -286,7 +295,7 @@ describe('the refresh', () => {
     await expect(refresh(source, ['regionStats'], noTarget)).rejects.toThrow(
       'the target has no regionStats',
     );
-    await expect(refresh(source, ['putIns'])).rejects.toThrow('the source holds no putIns');
+    await expect(refresh(source, ['adminAreas'])).rejects.toThrow('the source holds no adminAreas');
   });
 
   test('a number the target uses for another table stops, naming both', async () => {
@@ -308,9 +317,178 @@ describe('the refresh', () => {
     const { source } = fakeSource({ regionStats: [] });
     const outPath = path();
     const out = await ZipWriter.create(outPath);
-    await expect(runRefresh(source, TARGET, out, ['profiles'])).rejects.toThrow(Stop);
+    await expect(runRefresh(source, TARGET, out, { only: ['profiles'] })).rejects.toThrow(Stop);
     await out.abort();
     await expect(openSnapshot(outPath)).rejects.toThrow();
+  });
+});
+
+describe('people’s drawings on the refresh (D464)', () => {
+  const ST = idOf('profiles', 2); // production staff, named with --staff
+  const K = idOf('profiles', 3); // a skater on production
+  const B1 = idOf('waterBodies', 1); // a catalog body
+  const B2 = idOf('waterBodies', 2); // drawn by staff
+  const B3 = idOf('waterBodies', 3); // drawn by a skater, since accepted into the corpus
+  const BAY1 = idOf('waterBodySubAreas', 1);
+  const BAY3 = idOf('waterBodySubAreas', 3);
+  type Rows = Parameters<typeof removedCountDeltas>[0] extends Iterable<infer R> ? R : never;
+  const b1Library = [libraryRow(1, B1, '*', 'lake'), libraryRow(2, B1, 'VT', 'lake')];
+  const b3Library = [libraryRow(3, B3, '*', 'pond'), libraryRow(4, B3, 'VT', 'pond')];
+
+  function production() {
+    const total = new Map<string, number>();
+    for (const rows of [b1Library, b3Library]) {
+      for (const [address, d] of removedCountDeltas([rows as unknown as Rows]))
+        total.set(address, (total.get(address) ?? 0) - d);
+    }
+    return {
+      waterBodies: [
+        row('waterBodies', 1, { source: 'osm' }),
+        row('waterBodies', 2, { source: 'user', createdByUserId: ST, name: 'Staff Pond' }),
+        row('waterBodies', 3, {
+          source: 'user',
+          createdByUserId: K,
+          name: 'My Secret Pond',
+          reviewStatus: 'accepted',
+        }),
+      ],
+      waterBodySubAreas: [
+        row('waterBodySubAreas', 1, { waterBodyId: B1 }),
+        row('waterBodySubAreas', 3, { waterBodyId: B3 }),
+      ],
+      putIns: [
+        row('putIns', 1, { waterBodyId: B1, source: 'osm', status: 'visible', subAreaId: BAY3 }),
+        row('putIns', 2, { waterBodyId: B3, source: 'official', status: 'visible' }),
+        row('putIns', 3, { waterBodyId: B1, source: 'derived', status: 'visible' }),
+        row('putIns', 4, {
+          waterBodyId: B1,
+          source: 'derived',
+          status: 'hidden',
+          originReportId: idOf('reports', 1),
+          subAreaId: BAY1,
+        }),
+      ],
+      corpusTasks: [
+        row('corpusTasks', 1, { kind: 'pattern', waterBodyId: B1 }),
+        row('corpusTasks', 2, { kind: 'candidate', waterBodyId: B1 }),
+        row('corpusTasks', 3, { kind: 'reason', waterBodyId: B3 }),
+        row('corpusTasks', 4, { kind: 'reason', waterBodyId: B1, pairedWaterBodyId: B3 }),
+      ],
+      bodyGeoLinks: [row('bodyGeoLinks', 1, { waterBodyId: B1, neighborId: B3 })],
+      bodyLibraryRows: [...b1Library, ...b3Library],
+      bodyLibraryCounts: [...total].map(([address, count], i) => {
+        const [lane, scope, key] = address.split('\u0001');
+        return row('bodyLibraryCounts', i + 1, { lane, scope, key, count: float(`${count}.0`) });
+      }),
+    };
+  }
+  const ALL = [
+    'waterBodies',
+    'waterBodySubAreas',
+    'putIns',
+    'corpusTasks',
+    'bodyGeoLinks',
+    'bodyLibraryRows',
+    'bodyLibraryCounts',
+  ];
+  const ids = async (zip: string, t: string) =>
+    (await lines(zip, t)).map((l) => parseRow(l, t)._id);
+
+  test('a skater’s drawing stays on production with its bays and rows; staff drawings come', async () => {
+    const { source } = fakeSource(production());
+    const { outPath, report } = await refresh(source, ALL, TARGET, [ST]);
+    expect(await ids(outPath, 'waterBodies')).toEqual([B1, B2]);
+    expect((await lines(outPath, 'waterBodies')).join('')).not.toContain('Secret');
+    expect(await ids(outPath, 'waterBodySubAreas')).toEqual([BAY1]);
+    // The put-in on the dropped body goes; one in its bay keeps its own body and loses the bay; a
+    // derived marker goes; a hidden suppression keeps its coordinate and loses the report.
+    expect(await ids(outPath, 'putIns')).toEqual([idOf('putIns', 1), idOf('putIns', 4)]);
+    const [p1, p4] = (await lines(outPath, 'putIns')).map((l) => parseRow(l, 'p'));
+    expect(p1).not.toHaveProperty('subAreaId');
+    expect(p4).not.toHaveProperty('originReportId');
+    expect(p4?.subAreaId).toBe(BAY1);
+    // Pre-season pass tasks never come; a task on the dropped body goes with it.
+    expect(await ids(outPath, 'corpusTasks')).toEqual([idOf('corpusTasks', 4)]);
+    // The library loses the dropped body's rows and its share of every count.
+    expect(
+      (await lines(outPath, 'bodyLibraryRows')).map((l) => parseRow(l, 'r').waterBodyId),
+    ).toEqual([B1, B1]);
+    const counts = new Map<string, string>(
+      (await lines(outPath, 'bodyLibraryCounts')).map((l) => {
+        const r = parseRow(l, 'c');
+        return [`${r.lane}\u0001${r.scope}\u0001${r.key}`, l] as const;
+      }),
+    );
+    const onlyB1 = removedCountDeltas([b1Library as unknown as Rows]);
+    expect(counts.size).toBe(onlyB1.size);
+    for (const [address, d] of onlyB1) expect(counts.get(address)).toContain(`"count":${-d}.0`);
+
+    expect(report.droppedBodies).toBe(1);
+    expect(report.droppedBays).toBe(1);
+    expect(report.tables.get('waterBodies')).toMatchObject({ rows: 2, byRule: 1 });
+    expect(report.tables.get('putIns')).toMatchObject({
+      rows: 2,
+      byRule: 1,
+      cascaded: 1,
+      transformed: 2,
+    });
+    expect(report.tables.get('corpusTasks')).toMatchObject({ rows: 1, byRule: 2, cascaded: 1 });
+    expect(report.libraryCountsAdjusted).toBe(
+      removedCountDeltas([b3Library as unknown as Rows]).size,
+    );
+    // Deeper references to it are production's own state: counted, written as they are.
+    expect([...report.dangling]).toEqual([
+      ['bodyGeoLinks.neighborId', 1],
+      ['corpusTasks.pairedWaterBodyId', 1],
+    ]);
+    const text = formatRefresh(report);
+    expect(text).toContain("people's drawings left off dev: 1 (their bays 1); staff named: 1");
+    expect(text).toContain(
+      'still naming a dropped drawing, written as production holds it: bodyGeoLinks.neighborId: 1',
+    );
+    expect(text.find((l) => l.startsWith('putIns'))).toMatch(
+      /rows, 1 by rule, 1 with a dropped drawing, 2 changed$/,
+    );
+    expect(text.join('\n')).not.toContain(K);
+  });
+
+  test('without --staff every drawing stays on production', async () => {
+    const { source } = fakeSource(production());
+    const { outPath, report } = await refresh(source, ALL);
+    expect(await ids(outPath, 'waterBodies')).toEqual([B1]);
+    expect(report.droppedBodies).toBe(2);
+    expect(formatRefresh(report)).toContain(
+      "people's drawings left off dev: 2 (their bays 1); staff named: 0",
+    );
+  });
+
+  test('a table asked for alone reads the bodies and bays it depends on, without writing them', async () => {
+    const { source, calls } = fakeSource(production());
+    const { outPath, report } = await refresh(source, ['putIns'], TARGET, [ST]);
+    expect((await openSnapshot(outPath)).tables.map((t) => t.name)).toEqual(['putIns']);
+    expect(report.readForContext).toEqual(['waterBodies', 'waterBodySubAreas']);
+    expect(await ids(outPath, 'putIns')).toEqual([idOf('putIns', 1), idOf('putIns', 4)]);
+    expect(formatRefresh(report)).toContain(
+      'read for what they drop, not written: waterBodies, waterBodySubAreas',
+    );
+    const asked = calls.map(
+      (c) => Object.keys((c.body.selection as Value)[''] as Value).filter((k) => k !== '_other')[0],
+    );
+    expect(asked).toEqual(['waterBodies', 'waterBodySubAreas', 'putIns']);
+    // The counts read the library rows first.
+    const counts = await refresh(source, ['bodyLibraryCounts'], TARGET, [ST]);
+    expect(counts.report.readForContext).toEqual(['waterBodies', 'bodyLibraryRows']);
+    expect(counts.report.libraryCountsAdjusted).toBeGreaterThan(0);
+  });
+
+  test('--staff takes profile ids', async () => {
+    const { source, calls } = fakeSource(production());
+    for (const staff of [['jane'], [ST, idOf('waterBodies', 1)]]) {
+      await expect(refresh(source, ALL, TARGET, staff)).rejects.toThrow(
+        '--staff takes production profile ids, comma-separated',
+      );
+    }
+    expect(calls).toHaveLength(0);
   });
 });
 

@@ -4,7 +4,7 @@
  * unknown profile id (the founder's call, §3.2.4), and those only.
  */
 
-import type { RefreshCount } from './refresh';
+import type { RefreshReport } from './refresh';
 import type { SeedReport } from './seed';
 import type { TableComparison } from './verify';
 
@@ -81,18 +81,34 @@ export function formatCensus(
   return lines;
 }
 
-export function formatRefresh(counts: ReadonlyMap<string, RefreshCount>): string[] {
+export function formatRefresh(report: RefreshReport): string[] {
   const lines = [
     `${'table'.padEnd(W)} ${pad('rows', 9)} ${pad('pages', 6)} ${pad('number', 7)} from`,
   ];
   let rows = 0;
-  for (const [name, c] of counts) {
+  for (const [name, c] of report.tables) {
     rows += c.rows;
+    const said = [
+      c.byRule ? `${c.byRule} by rule` : '',
+      c.cascaded ? `${c.cascaded} with a dropped drawing` : '',
+      c.dropped ? `${c.dropped} dropped` : '',
+      c.transformed ? `${c.transformed} changed` : '',
+    ].filter(Boolean);
     lines.push(
-      `${name.padEnd(W)} ${pad(c.rows, 9)} ${pad(c.pages, 6)} ${pad(c.number, 7)} ${c.numberFrom}${c.dropped ? `, ${c.dropped} dropped` : ''}${c.transformed ? `, ${c.transformed} changed` : ''}`,
+      `${name.padEnd(W)} ${pad(c.rows, 9)} ${pad(c.pages, 6)} ${pad(c.number, 7)} ${[c.numberFrom, ...said].join(', ')}`,
     );
   }
-  lines.push(`${counts.size} tables, ${rows} rows`);
+  if (report.readForContext.length > 0) {
+    lines.push(`read for what they drop, not written: ${report.readForContext.join(', ')}`);
+  }
+  lines.push(
+    `people's drawings left off dev: ${report.droppedBodies} (their bays ${report.droppedBays}); staff named: ${report.staff}`,
+  );
+  lines.push(`library counts adjusted for the dropped drawings: ${report.libraryCountsAdjusted}`);
+  for (const [field, n] of report.dangling) {
+    lines.push(`still naming a dropped drawing, written as production holds it: ${field}: ${n}`);
+  }
+  lines.push(`${report.tables.size} tables, ${rows} rows`);
   return lines;
 }
 

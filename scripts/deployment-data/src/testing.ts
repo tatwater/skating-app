@@ -89,3 +89,36 @@ export async function tempDir(): Promise<{ dir: string; cleanup: () => Promise<v
   const dir = await mkdtemp(join(tmpdir(), 'deployment-data-test-'));
   return { dir, cleanup: () => rm(dir, { recursive: true, force: true }) };
 }
+
+/** A Bodies library row (`bodyLibraryRows`) of a plain listed body, under one scope. */
+export function libraryRow(
+  n: number,
+  waterBodyId: string,
+  scope: string,
+  bodyClass: string,
+): Record<string, unknown> {
+  return row('bodyLibraryRows', n, {
+    waterBodyId,
+    scope,
+    lane: 'catalog',
+    standing: 'listed',
+    name: 'Pond',
+    nameKey: 'pond',
+    aliases: [],
+    searchText: 'pond',
+    bodyClass,
+    classKey: bodyClass,
+    states: ['VT'],
+    outline: 'polygon',
+    hasPutIns: false,
+    reports: 0,
+    everReported: false,
+    completeHave: 0,
+    completeOf: 6,
+    curated: false,
+    asks: 0,
+    intake: false,
+    awaitingEnrichment: false,
+    missing: [],
+  });
+}

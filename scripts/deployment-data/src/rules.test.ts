@@ -1,9 +1,11 @@
+import { TABLE_RULINGS } from '@skating/convex/tableRulings';
 import { describe, expect, test } from 'vitest';
 import {
   auditRowCarries,
   FOUNDER_CLEARED,
   isPersonsDrawing,
   ROW_RULES,
+  refreshContext,
   shortenHome,
   TRANSFORMS,
 } from './rules';
@@ -77,5 +79,27 @@ describe('rules at their edges', () => {
       'photoReconcileStartedAt',
     ])
       expect(FOUNDER_CLEARED).toContain(field);
+  });
+
+  test('a refresh rule may read only what a refresh knows', () => {
+    const ctx = refreshContext(['s']);
+    expect(() => ctx.founder).toThrow('a refresh rule read founder, which only the seed knows');
+    expect(() => ctx.keptActions).toThrow('keptActions');
+    // Every rule and transform ruled `both` runs against it.
+    const sample = { source: 'user', createdByUserId: 's', kind: 'reason', subAreaId: 'b' };
+    for (const ruling of Object.values(TABLE_RULINGS)) {
+      const { rows, transform } = ruling as {
+        rows?: { name: keyof typeof ROW_RULES; on: string };
+        transform?: { name: keyof typeof TRANSFORMS; on: string };
+      };
+      if (rows?.on === 'both') {
+        const rule = ROW_RULES[rows.name];
+        expect(() => rule({ ...sample }, ctx)).not.toThrow();
+      }
+      if (transform?.on === 'both') {
+        const change = TRANSFORMS[transform.name];
+        expect(() => change({ ...sample }, ctx)).not.toThrow();
+      }
+    }
   });
 });

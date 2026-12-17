@@ -15,7 +15,7 @@ import { mapEveryString, type Row } from './json';
 
 /**
  * What the rules need to know about the snapshot as a whole, read before any table is written. On a
- * refresh, only `carriedStaff`, `droppedBodies` and `droppedBays` mean anything; the rest are empty.
+ * refresh, only `carriedStaff`, `droppedBodies` and `droppedBays` exist (`refreshContext`).
  */
 export interface SeedContext {
   founder: string;
@@ -40,6 +40,39 @@ export interface SeedContext {
   carriedGroups: ReadonlySet<string>;
   /** The production Clerk subject for the founder's row, when known at the seed. */
   founderClerkUserId?: string;
+}
+
+/** The context a refresh can know: whose drawings carry, and the drawings and bays it dropped. */
+export type RefreshContext = Pick<SeedContext, 'carriedStaff' | 'droppedBodies' | 'droppedBays'> & {
+  droppedBodies: Set<string>;
+  droppedBays: Set<string>;
+};
+
+const SEED_ONLY_CONTEXT = [
+  'founder',
+  'repoint',
+  'seedProfiles',
+  'keptActions',
+  'mergeActions',
+  'carriedGroups',
+  'founderClerkUserId',
+] as const;
+
+/**
+ * A refresh's context, as the rules take one. What only the seed knows (its profiles, groups and audit
+ * rows) throws when read, so a rule switched to `both` that needs it fails loudly rather than
+ * dropping every row against an empty set.
+ */
+export function refreshContext(staff: Iterable<string>): SeedContext & RefreshContext {
+  const ctx = { carriedStaff: new Set(staff), droppedBodies: new Set(), droppedBays: new Set() };
+  for (const field of SEED_ONLY_CONTEXT) {
+    Object.defineProperty(ctx, field, {
+      get() {
+        throw new Error(`a refresh rule read ${field}, which only the seed knows`);
+      },
+    });
+  }
+  return ctx as unknown as SeedContext & RefreshContext;
 }
 
 const AUDIT_TARGETS: ReadonlySet<string> = new Set(AUDIT_CARRY_TARGETS);
@@ -106,8 +139,9 @@ export type TransformResult = 'changed' | 'same' | 'dropped';
 
 /**
  * A transform works on a row parsed with its numbers kept (`parseLossless`) and changes it in place;
- * it never reads or writes a number, so the same function serves the read-only parse. `ctx` is null on
- * a refresh, which applies only the `both` transforms.
+ * it never reads or writes a number, so the same function serves the read-only parse. A refresh
+ * applies only the `both` transforms, with its own context (`refreshContext`); `ctx` is null where no
+ * context is known.
  */
 export type Transform = (row: Row, ctx: SeedContext | null) => TransformResult;
 

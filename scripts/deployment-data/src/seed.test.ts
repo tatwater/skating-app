@@ -11,7 +11,16 @@ import { FOUNDER_CLEARED } from './rules';
 import { repointRow, runSeed, type SeedOptions } from './seed';
 import { openSnapshot, rowsOf } from './snapshot';
 import { Stop } from './stop';
-import { float, idOf, NUMBERS, row, SCHEMA_TABLES, tempDir, writeSnapshot } from './testing';
+import {
+  float,
+  idOf,
+  libraryRow,
+  NUMBERS,
+  row,
+  SCHEMA_TABLES,
+  tempDir,
+  writeSnapshot,
+} from './testing';
 import { ZipWriter } from './zip';
 
 let dir: string;
@@ -533,31 +542,6 @@ describe('the seed', () => {
   });
 
   test('takes the dropped drawings’ rows out of the library’s counts', async () => {
-    const libraryRow = (n: number, waterBodyId: string, scope: string, bodyClass: string) =>
-      row('bodyLibraryRows', n, {
-        waterBodyId,
-        scope,
-        lane: 'catalog',
-        standing: 'listed',
-        name: 'Pond',
-        nameKey: 'pond',
-        aliases: [],
-        searchText: 'pond',
-        bodyClass,
-        classKey: bodyClass,
-        states: ['VT'],
-        outline: 'polygon',
-        hasPutIns: false,
-        reports: 0,
-        everReported: false,
-        completeHave: 0,
-        completeOf: 6,
-        curated: false,
-        asks: 0,
-        intake: false,
-        awaitingEnrichment: false,
-        missing: [],
-      });
     type Rows = Parameters<typeof removedCountDeltas>[0] extends Iterable<infer R> ? R : never;
     const b1 = [libraryRow(1, B1, '*', 'lake'), libraryRow(2, B1, 'VT', 'lake')];
     const b3 = [libraryRow(3, B3, '*', 'reservoir'), libraryRow(4, B3, 'VT', 'reservoir')];

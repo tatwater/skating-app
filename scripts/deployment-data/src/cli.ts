@@ -27,7 +27,9 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
   seed      --snapshot <dev.zip> --out <seed.zip> --founder <profile id> [--repoint <id,id>]
             [--founder-clerk <production subject>] (--target-tables <file> | --target-empty)
   refresh   --url <source url> --target-tables <file> --out <refresh.zip> [--tables <a,b>]
-            Key from REFRESH_SOURCE_KEY: production's view-only key.
+            [--staff <id,id>]  Key from REFRESH_SOURCE_KEY: production's view-only key.
+            --staff: production staff profile ids whose drawings come to dev; anyone
+            else's drawing stays on production (D464).
   verify    --expected <a.zip> --actual <b.zip> [--tables <a,b> | --seed-set | --refresh-set]
   preflight --tier <production|dev> (--prod | --deployment <name>) [--launch]
 `;
@@ -87,6 +89,7 @@ const OPTIONS = {
   'target-empty': { type: 'boolean' },
   url: { type: 'string' },
   tables: { type: 'string' },
+  staff: { type: 'string' },
   expected: { type: 'string' },
   actual: { type: 'string' },
   'seed-set': { type: 'boolean' },
@@ -150,10 +153,11 @@ export async function main(
       const source = sourceFromEnv(need(values, 'url'));
       const numbers = await loadTableNumbers(need(values, 'target-tables'));
       const only = values.tables ? list(values.tables) : undefined;
-      const counts = await withZip(need(values, 'out'), (out) =>
-        runRefresh(source, numbers, out, only),
+      const staff = list(values.staff);
+      const report = await withZip(need(values, 'out'), (out) =>
+        runRefresh(source, numbers, out, { ...(only ? { only } : {}), staff }),
       );
-      for (const line of formatRefresh(counts)) print(line);
+      for (const line of formatRefresh(report)) print(line);
       print(`refresh written in ${Math.round((Date.now() - started) / 1000)} s`);
       return 0;
     }

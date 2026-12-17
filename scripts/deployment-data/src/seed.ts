@@ -22,7 +22,7 @@
  * audit rows (with their snapshots and body links) stay too.
  */
 
-import { countAddressOf, removedCountDeltas } from '@skating/convex/libraryCounts';
+import { removedCountDeltas } from '@skating/convex/libraryCounts';
 import schema from '@skating/convex/schema';
 import {
   AUDIT_TARGET_TABLES,
@@ -44,6 +44,7 @@ import {
   stringifyRow,
   valuesAt,
 } from './json';
+import { adjustedCount, countText } from './libraryCountRows';
 import {
   auditRowCarries,
   cascades,
@@ -448,11 +449,6 @@ function chunkOf(value: unknown): { chunk: string } | null {
   return typeof v.chunk === 'string' && v.of !== undefined ? (v as { chunk: string }) : null;
 }
 
-/** A count, written as the export writes a float (`2.0`). */
-function countText(n: number): unknown {
-  return (JSON as unknown as { rawJSON(t: string): unknown }).rawJSON(`${n}.0`);
-}
-
 /**
  * Runs the seed over a snapshot: writes the seed ZIP when `out` is given, and reports in either case.
  * `stopOnFindings` false is the census: unknown profiles, dangling references and pending mail are
@@ -590,20 +586,17 @@ export async function runSeed(
           },
           needsRepoint,
         );
-        if (name === 'bodyLibraryCounts' && libraryDeltas.size > 0) {
+        if (name === 'bodyLibraryCounts') {
           // The dropped bodies' rows come out of the tallies; a count that reaches zero goes.
-          const d = libraryDeltas.get(
-            countAddressOf(row as { lane: string; scope: string; key: string }),
-          );
-          if (d !== undefined) {
-            const n = Number(parseRow(line, name).count) + d;
+          const next = adjustedCount(parseRow(line, name), libraryDeltas);
+          if (next !== 'same') {
             report.libraryCountsAdjusted++;
-            if (n <= 0) {
+            if (next === 'dropped') {
               count.byTransform++;
               continue;
             }
             if (!changed) row = parseLossless(line, name);
-            row.count = countText(n);
+            row.count = countText(next);
             changed = true;
             count.transformed++;
           }
