@@ -14253,7 +14253,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo1 | The Body console has no phone-width layout. It doesn't stack under the console's one narrow-screen rule (`columnsFit`) the way the Bodies list, People and the record sheet do | `body/frame/BodyConsoleRoute.tsx` | done in #144 (B01-3o) | missing planned | M | — |
 | Bo2 | Shape's touching-bodies read is missing from the four-answers table: on its way, failed, nothing recorded, a value. A settled zero could read as "nothing" | `tabs/shape/ShapeTabRoute.tsx`, `secondaryReads.test.ts` | done in #141 (B01-3n) | correctness | S | — |
 | Bo3 | The same gap for Hazards' patterns-waiting count | `tabs/hazards/HazardsTab.tsx` | done in #144 | correctness | S | — |
-| Bo4 | No console control pins a body into a town. The server write `setModeratorTowns` and its reads exist, and no page calls them | `waterBodies.ts` `setModeratorTowns`; no web caller | blocked on a board | missing planned | M (web) + S (a read to pick towns) | The board below (*Pin a town*) |
+| Bo4 | No console control pins a body into a town. The server write `setModeratorTowns` and its reads exist, and no page calls them | `bodyPins.ts`; `tabs/names/TownPins.tsx`, `useTownPins.tsx` | in progress: branch `b01/body-pins-lots-history` (boards *5.4.2 Names \| Pin a Town*, *\| Pins \| States*) | missing planned | M (web) + S (a read to pick towns) | — (*Pins, lots and History filters* below) |
 | Bo5 | Two towns of one state with one name and one kind read alike | `core/townLabels.ts` `namesakeTells` | the county label is done in #138 (B01-3m). A pair in the *same* county with the same kind would still read alike; blocked on data: TIGER holds no such pair that we know of, and dev hasn't been counted | polish | S | A count of such pairs on dev |
 | Bo6 | `bodyGeo:townCandidates` and `bodyGeo:candidates` peaked near 1.4 s on the largest outlines during a recompute | `bodyGeo.ts` | done in #143 (B01-3p). Measured: the 1 s limit counts JavaScript time, not database round trips, and no call failed. A page now reads one call per column, and a tile returns summaries | performance | — | — |
 | Bo7 | Follow-up to #143 (Greptile P2, open at merge): `townCandidatesPage` can spend its whole document budget on columns and end a page without moving its cursor. The body's attempt then fails with "town candidates made no progress" and keeps its previous answer | `bodyGeo.ts` `townCandidatesPage` | done in #147 (B01-3q: `ReadBudget.reserveFirst`, `CannotAdvance` on a first call too small) | correctness | S | — |
@@ -14271,7 +14271,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo19 | The old editor's *Make official* on an existing launch inserted a second row | `admin.water.$id.tsx` | done in #144 (`putIns.promote`) | correctness (Legacy) | S | — |
 | Bo20 | A failed archive read over a list was said only inside the collapsed group | Hazards tab | done in #144 | polish | S | — |
 | Bo21 | Merge into another body from the console | `ShapeTab.tsx:293` (Unavailable) | done in #173 (B01-5d, D291): the Shape tab's *Merge into* (`MergeFlow.tsx`), with the unmerge | missing planned | L | See *Merge into, and lot editing and removal* below |
-| Bo22 | Lot editing and removal from the console; no server write removes a lot | `accessPoints.ts` (only `setOfficialParking`) | scheduled for B01, not tonight (founder call 2) | missing planned | L | The same block, and the board below |
+| Bo22 | Lot editing and removal from the console; no server write removes a lot | `accessPoints.ts` `lotCard`, `removeLot`, `setOfficialParking`; `tabs/access/LotCard.tsx`, `useLotCard.tsx` | in progress: branch `b01/body-pins-lots-history` (boards *5.4.4 Access \| Edit a Lot*, *\| Remove a Lot*, *\| Lots \| States*) | missing planned | L | — (*Pins, lots and History filters* below) |
 | Bo23 | Task modes: a body opened from a queue with its tool armed, where *Save* returns to the queue | §5.4; `routes/admin.body.$id.tsx` | the wave after the Inbox (founder call 3) | missing planned | L | The Inbox views first |
 | Bo24 | The map's editing tools. Places: drop, move or remove a landmark, draw one as a bay, place an emailed name or a proposal. Access: place a put-in or a lot, link a lot to a put-in, posted rules. Hazards: mark a hazard, draw or redraw a known feature. Shape: bays by chord, freehand or paste (today these send you to the old editor) | the tabs' "Not available yet" controls | done in #182 (B01-6a: bays) and #183 (B01-6b: landmarks, put-ins, lots and links, known features — `LandmarkDrop`, `AccessTask`, `useFeatureTask`); *mark a hazard* dropped (D299: hazards are marked only from the skater apps); posted rules moved to the later non-map wave (the founder's call 1, 2026-11-25) | missing planned | L | A map edit mode on `BodyMap`. B01-3e describes it for a feature's shape: hand the geometry to the map, edit its vertices, take the edited geometry back, with an undo of a vertex move. The point tools (drop, place, link) need design |
 | Bo25 | Editing a known feature's shape (`bodyFeatures.updateShape` is built) | Hazards tab, Unavailable | done in #183 (B01-6b): Hazards' *Edit shape* (`useFeatureTask.tsx`) saves through `bodyFeatures.updateShape` | missing | M | The map edit mode |
@@ -14292,6 +14292,10 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo40 | `bodyGeo:candidates` on the largest bodies after #147: none over 1 s, but 24 of 34 calls over 500 ms (p50 612 ms, peak 910 ms). What remains is the cell walk before hydration | `bodyGeo.ts` `candidates` | superseded: the neighbor search reads its own geo index since #228 (D392–D396); deleting the old cell walk is Ma213 | performance | M | The cell walk, as #147 did for hydration; not designed |
 | Bo41 | The rack's *Bathy* switch was disabled on every body: nothing in any scene belonged to the layer | `map/bathyContours.ts`, `glLayers.ts`, kit `switch.tsx` | done in #213: the Bathy layer draws the body's contour lines | missing planned | M | — |
 | Bo42 | `bathymetryCoverage` withheld *Bathy* from the 36 contoured lakes the corpus holds from NHD: the rows match the current archive's 2,287 lakes, but the loader filed every one under `osm` (§5.4 *What Bo42 found*) | `scripts/bathymetry` `coverage`, `contourCoverage.ts`, `lib/contourCoverage.ts` | in PR #218 (D371); the dev run waits on the founder’s go, after the deploy · on the prod cutover list (`docs/deployment-and-release.md`, *Prod cutover — outstanding*, 2026-12-10) | ops-or-data | S | The coverage run on dev (the bathymetry README's *Coverage* runbook) |
+| Bo43 | A click on a mark on the console map lights its item only on Access (a lot opens its card); every other tab's marks answer hover alone, where the boards light the mark's row on a click on every tab | `map/BodyMapPane.tsx` `picks`; `frame/BodyConsoleRoute.tsx` (passes picks on Access only) | open: later (the founder, 2026-12-12) | missing | S | A `picks` per tab (put-ins, hazards, names, landmarks) wired to each tab's lit row |
+| Bo44 | A body's History holds no hazard, pattern, Report, post, comment, photo or access-alert row: `bodiesOfTarget` links none of them, so *Hazards* isn't offered on a body and *The record* and *Access* hold only what is linked | `lib/auditLinks.ts` `bodiesOfTarget`; core `historyFilter.ts` `BODY_HISTORY_OFFERED` | open: yes, as a follow-up (the founder, 2026-12-16, D457) | missing | M | Link writes for those targets, a backfill over the audit log, then *Hazards* offered again (one line in `BODY_HISTORY_OFFERED`) |
+| Bo45 | The Hazards tab doesn't show staff the pins taken down | Body console Hazards tab | open: yes, as a follow-up (the founder, 2026-12-16, D457) | missing | S | The taken-down pins, read for staff, drawn as the tab's removed rows |
+| Bo46 | A body's History made of audit rows near a document's weight (~1 MB) fails to load past about nine rows a page: each row is read for the page and again for its undo state (measured on a throwaway local backend, 2026-12-12) | `bodyConsole.ts` `historyPage`; `lib/undo.ts` `undoStates` | open | performance | M | Size the page by the rows' real weight, or read each row once for both; not designed, and not checked against dev's data |
 
 #### The People rows
 
@@ -14320,7 +14324,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Pe21 | Kit promotions: `SearchLane`, `LeverRow`, `RecordRow`, `LifeList`, `LabelRows` | the `kit-candidates/` directories | done in #171 (B01-5's kit pass, `f9cf8592`; the record candidates' tests were done in #142) | kit | M | — |
 | Pe22 | Superseded decisions under Reversed. The flip constant was removed untested; each item shows once, as its newest decision | `lib/contentVerdicts.ts` `isReversed` | blocked on the founder (not yet ruled) | polish | M | His call |
 | Pe23 | No photos and no *Restore all* on the person page | *Where the boards and the code differ* | blocked on the founder (not yet ruled) | missing planned | M | His call |
-| Pe24 | History filters (People and Body) | `people.history` and `bodyConsole.history` take no filter from any page | blocked on a board | missing | M | The board below (*History filters*) |
+| Pe24 | History filters (People and Body) | `core/historyFilter.ts`; `bodyConsole.history`, `bodyConsole.historyActors`, `people.history`; `admin/history/` | in progress: branch `b01/body-pins-lots-history` (board *5.4 Body \| History \| Filters*) | missing | M | The deploy and `auditLinks:backfillActors` after merge (*Pins, lots and History filters* below) |
 | ~~Pe25~~ | Record-sheet cross-links: item to its body, its Report or Post, its Inbox item | `record/RecordOpens.tsx`, `recordLinks.ts`; `contentRecord.ts` `opens` | done on `b01/people-record-links` (board *8.10 People \| On the Record \| Links*), not yet merged → *What the build found (Pe25)* below | missing | S–M | — |
 | Pe26 | The People rows backfill (status terms, B01-4f) on real data | `peopleJobs:backfillRows` | blocked on dev seed data: dev has no suspended or banned person, and seeding is on hold (founder, below) | ops | — | Seeded moderated content |
 | Pe27 | The Post-restore chooser on the phone | roadmap Owed | blocked on another surface (the phone has no restore) | missing | M | — |
@@ -31403,6 +31407,277 @@ Ruling 20's list, with what each design's reading added (8e's from Ma84; 8e-1's 
 | Ma287 | A daily retry re-stamps `parkedAt` on each failure, so a parked piece's first parked time is lost after one retry and its tries are approximate (Privacy and Lists read *Earlier*; Geometry shows `firstFailedAt`); keep the first stamp | 8i's build | `lib/recurringWork` | open |
 | Ma288 | The Clerk check keeps no run when it repaired nothing, so People's head shows no tally (*3 banned, 3 locked*) until a check repairs something; and a stopped check reads red on the page but amber on Health (its unfinished row counts as failing work). Whether a finished check is a run, and whether a stop is red on Health too, are the founder's calls | 8i's build | the founder | done (8i): the founder ruled on 2026-12-12 that a finished check is a run, repairs or none, so the head always has its tally; a stop stays amber on Health, the existing split, with no tone change |
 | Ma289 | Geometry's compute shows no live progress (*This run 34/60*, elapsed, its log): it isn't a chained run and the page reads every ten minutes; Lists' season turn has no July crop; Lists' Corpus lap reads parts, not a percent; its daily retry has no per-library tried/freed | 8i's build | after a look on dev | open |
+
+### Pins, lots and History filters (Bo4, Bo22, Pe24; 2026-12-11)
+
+Built on branch `b01/body-pins-lots-history` from the founder's boards: *5.4.2 Names | Pin a Town*
+and *| Pins | States*; *5.4.4 Access | Edit a Lot*, *| Remove a Lot* and *| Lots | States*; and
+*5.4 Body | History | Filters*. Every name and lot in the stories and tests is invented.
+
+#### What was built
+
+- **Pins (Bo4).** Location's towns row lists the shoreline rule's towns, then each pin with who
+  pinned it and when (a circle and their name, from the newest `set_moderator_towns` row that added
+  it, for a viewer who reads the audit log) and its ×. A state only a pin puts the body in says so
+  under it (*Added by the pin in Hartford*; *Held by* when the rule gives no state). *Pin a town*
+  opens a picker: the loaded towns near the water, nearest first, in miles (`bodyPins.townsNear`,
+  one page of the cell read over the body's box padded 8 km, at most 120 outlines measured, eight
+  offered), and a prefix search over the body's states and the near towns' (`bodyPins.findTowns`, at
+  most four states and ten towns). Adding asks no reason; the dialog that unpins asks one and says
+  when the body leaves a state with the town. Eight pins hold the button with why.
+- **Lots (Bo22).** A lot's mark on the console map is a button on the Access tab (`BodyMapPane`'s
+  `picks`, pointer and keyboard alike) that lights it, and a lit lot opens its inset card
+  (`accessPoints.lotCard`). *Edit a lot* holds the name, amenities, capacity, fee and the bodies it
+  serves, with the put-ins that walk from it; *Save* sends every field and the bodies exactly
+  (`exact`), built on the lot as read (`expected`), and makes the lot official. *Remove lot*
+  (`accessPoints.removeLot`, a reason required) hides the lot — never deletes it, so an import that
+  finds it again leaves it hidden — deletes its links, and leaves each put-in it served with no lot
+  and no walk; its snapshot keeps the links and walks, and its undo (`restore`) puts every one back
+  — refused whole, before any write, while a walk would come back past the hike-in line unasserted
+  (D144; *What the build found*). A lot can be marked *Plowed in winter* (the lot, never the ice).
+  An import skips a hidden lot and gives a put-in paired with one no walk. Alerts on a removed lot
+  stay on their authors' records and come back with it.
+- **History filters (Pe24).** One control, *What · When · Who*, on a body's History and a person's.
+  *What* is a verb group (`core/historyFilter.ts`), *When* this season, the last 30 days or a range
+  of calendar days in the viewer's zone, *Who* a staffer or the machine. The filter lives in the
+  page's address (`hwhat`, `hwhen`, `hfrom`, `hto`, `hwho`), so Back keeps it and leaving the page
+  drops it. The head reads the page shown (*Latest 50*, *N shown, newest first*), never a total it
+  didn't count; *Older* follows a cursor. A failed read is a toast with *Try again*. The server
+  filters by group and range on `moderationActions.by_target_time` (a person) and
+  `auditBodyLinks.by_body_actor_time` (a body's actor), one `.paginate()` an execution.
+
+#### What the build found
+
+- **A person's History read its own rows by insertion order** (`by_target`), not by time: a row
+  written with an earlier `createdAt` than its neighbor read out of place. It now always reads
+  `by_target_time`, unfiltered too — so that read needs the new index deployed before the code.
+- **A burst of rows at one instant could page a body's History empty.** A full page now reads its
+  last instant whole (up to 200 rows), and the next cursor is that instant.
+- **The pin write named no one.** A refused pin list (`list_changed`) now carries who moved it
+  (`by`), and its audit row names the towns added and removed; a lot's refusal is
+  `changed_meanwhile`, with `by`. Both are an amber toast naming that staffer's first name, never the
+  red refusal (`changedMeanwhile` in `currentBody.tsx`; `sendFor` passes both on).
+- **A lot edit's undo couldn't put back the bodies it served.** An edit now keeps its links in
+  `prev.links`; an edit saved before that can't be undone, and says so.
+- **Who on a body's History needs each link's actor**, which older links lack: a deploy, then
+  `auditLinks:backfillActors` (the roadmap's *Owed*). Until it runs, *Who* lists no one for those
+  links. An audit row weighs up to a document, so a page of 200 links could read past the 16 MiB
+  limit: the backfill reads each row once a page and, low on read budget, stops and re-runs from the
+  same cursor at half the size, as `auditLinks:backfill` does.
+- **Putting a removed lot back re-checks the hike-in line (D144).** The founder's ruling
+  (2026-12-12): the undo runs `relinkRefusalOf` — the check a link's own undo runs, and the straight
+  line `setPutInAccessImpl` gates when it first links a lot — on every put-in it would give a walk
+  back to. A put-in moved, or its hike-in taken off, since the removal refuses the whole undo before
+  any write, saying how many and to mark them hike-ins first; never put back unasserted, never
+  stamped `hike_in` on the moderator's behalf. Imports pair a lot within 250 m, so only a change
+  since the removal can cross the line. The offer and the write give one answer
+  (`lotRestoreRefusalOf`): the removal keeps each put-in's spot, so the offer reads the lot and its
+  put-ins (at most 100) and never the snapshot.
+- **The amenities gain *Plowed in winter*** (`plowed_in_winter`; the founder, 2026-12-12) — widened
+  only, nothing narrows, no backfill. The card offers it first, as the board draws it; the skater
+  and mobile apps say *Lot plowed in winter*, so it reads as the lot's and never as anything about
+  the ice (D3). The ETL's amenity union only types what the transform produces, so it is unchanged.
+- **The copy says *body*, not *lake*,** wherever it can be a river or pond (the founder,
+  2026-12-12): the pins (*this body's pins*, *A body holds eight pins*), the unpin dialog, the lot
+  card's *Serves* note, History's pin lines and its empty filter.
+
+#### Proved on a throwaway local backend (2026-12-12)
+
+`precompiled-2026-11-30-e48d3c8` on 127.0.0.1:3871, the backend and every CLI call under a
+localhost-only `sandbox-exec` profile (a `curl` to the internet refused first); a hand-made instance
+secret, an admin key from the binary's `keygen`, a placeholder `CLERK_JWT_ISSUER_DOMAIN`; a throwaway
+seed module, never committed; data, keys and the CLI's `.env.local` deleted after. Bytes and
+documents from the backend's own `usageStats`; the crons ran throughout.
+
+**The fixture.** 150 ponds of 150 vertices and three giants of 32,000 positions (an 8,000-vertex
+shore and three 8,000-vertex islands, Casco Bay's class), loaded through `importCanonical`. Lot A at
+both edges at once: 50 bodies (the three giants among them) and 100 put-ins, each on its own pond
+with a routed 256-point walk (`MAX_APPROACH_PATH_POINTS`) and its hike-in asserted, so the restore's
+D144 check runs on all 100 and passes; five more launches on every pond. Lot B serves 51 bodies; lot
+C has 101 put-ins.
+
+| | read | documents read | written | documents written | user time |
+|---|---|---|---|---|---|
+| `removeLot`, lot B (51 bodies) | 14 KB | 53 | — | — | 14 ms, refused |
+| `removeLot`, lot C (101 put-ins) | 61 KB | 153 | — | — | 12 ms, refused |
+| `removeLot`, lot A (50 bodies, 100 put-ins) | 6.86 MB | 2,502 | 1.51 MB | 276 | 80 ms |
+| its undo (`undo:run` → restore) | 8.75 MB | 2,238 | 0.95 MB | 250 | 141 ms |
+
+- Each of lot A's writes ran once more after a write conflict with a cron (one OCC retry each, the
+  first attempt's reads the same). Against Convex's 16 MiB read, 32,000-document, 16 MiB and
+  16,000-document write limits, the removal is at 41%, 8%, 9% and 2%; the restore at 52%, 7%, 6% and
+  2%. Wall time 1.08 s and 1.07 s on the local backend's SQLite, user time well inside the 1 s.
+- The removal's snapshot (100 walks of 256 points) is 1.43 MB in seven parts; the restore put back
+  all 50 links (alternating guessed and asserted) and all 100 walks with their paths.
+
+**`auditLinks:backfillActors`.** 2,230 links without an actor: 1,000 small rows two links apiece,
+230 rows of ~100 KB one link apiece, behind 200 links already filled. Chained from one call, 15
+pages, 3.1 s, every link filled. A typical page (200 links, 100 rows): 124 KB read, 500 documents,
+205 KB written, 11 ms. The heavy page read 12.6 MB, stopped at 155 filled with the reserve reached,
+and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that page would have read
+~20 MB and been refused.
+
+#### What the cross-review found (2026-12-12)
+
+- **Older dropped a row when something new happened.** Each Older page started where the page above
+  it ended when *Older* was pressed; a new row pushed the first page's last row onto neither. Each
+  page now starts where the page above it ends now, re-read from the moved edge, its rows held
+  meanwhile (less any the page above now shows); a page above that reaches the end drops the pages
+  under it (`useHistoryPages`).
+- **A lot removal's undo was offered and then refused.** See the D144 bullet above: one answer for
+  both. Likewise a lot edit's undo (`lotEditUndoRefusalOf`), now offered only where it runs.
+- **A put-in could be linked to a removed lot**, by hand or by undoing an unlink: both refuse it.
+- **Undoing a lot removal put back a stale walk.** A put-in moved since keeps its link but gets a
+  straight-line walk and a fresh routing; one not moved gets its walk back exactly.
+- **A removed lot stayed off only while its catalog id held.** An import now holds back a new lot
+  within `IMPORT_SUPPRESS_METERS` (150 m) of a removed one, as put-ins are held (500 removed lots
+  read a batch, past that a note).
+- **An import's change mid-edit named a person.** The lot's compare-and-set counts the guessed links
+  an import adds with no audit row, so the refusal named whoever wrote the last row. The card now
+  carries `asOf` (its newest row's instant); a change with no row since, or a row with no actor, is
+  *An automatic update changed this lot a moment ago.* The card reads links to the same cap as the
+  edit (`MAX_ACCESS_ROWS_PER_BODY`, 64), so a lot past 50 links compares equal.
+- **Who did what is History's to say** (`audit.read`): the lot card's *edited by* and the person a
+  lot's "changed meanwhile" refusal names now follow the rule the pins' *who pinned* kept. A writer
+  without it hears *Someone changed this lot a moment ago.* Every role holding `body.read` holds
+  `audit.read` today; the test raises one past the other.
+- **A body's History offered kinds it can never fill.** `bodiesOfTarget` links no hazard, recurrence,
+  report, post, comment, photo or access-alert row, so *Hazards* is no longer offered on a body
+  (`BODY_HISTORY_OFFERED`, one line to change), and an empty filter says *No changes in X's History*,
+  never that nothing was done.
+- **History's *What* read one audit row per unbackfilled removal link, unbounded.** Those reads are
+  now at most 200 a page (`TARGET_LOOKUPS`), a wave at a time, each wave only as wide as the bytes
+  past the page's 6 MiB reserve afford at an audit row's 1 MiB worst; the first link left unplaced
+  ends the page and starts the next. The rows read are reused for the page. Measured on a throwaway
+  local backend (same recipe as below), every link without its target kind:
+
+  | | before: first page | after: each page | pages to the end |
+  |---|---|---|---|
+  | 900 put-in removals of ~200 B, 3 on the lake; *Standing* | 0.61 MB, 1,805 docs, 474 ms | 0.16 MB, 504 docs, ~36 ms | 5 (was 2) |
+  | the same, *Access*, 100 a page | 0.29 MB, 805 docs, ~320 ms | 0.21 MB, 605 docs, ~50 ms | 9 |
+  | 40 put-in removals of ~900 KB, 3 on the lake; *Standing* | 27.5 MB, refused | 9.46 MB, 56 docs | 4 |
+  | the same, *Access*, 100 a page | 27.5 MB, refused | 18.9 MB, refused | — |
+
+  The last row is not the filter's: the unfiltered History of that body fails the same way past nine
+  rows a page (a row is read for the page and again for its undo state, ~0.9 MB each). A page of
+  audit rows near a document's weight was never within the read limit; that is its own fix, not
+  checked against dev's data here.
+- **A person's History could stop paging.** A source cut before reading anything had nowhere for
+  *Older* to go; an instant holding more rows than a source's scan, none matching, gave the same
+  cursor forever; and a decided flag with no `resolvedAt` was out of every narrowed range. Each now
+  pages (`sourceHorizon`, `olderCursor`; the undated flags read on their own when narrowed). Past an
+  instant holding more than 100 rows of one source, Older steps to the next instant.
+- **A hand-edited *Who* failed the whole History.** Both Histories take *Who* as a string and read
+  without one that names no one (`whoDropped`); the page drops it from the address. An actor with a
+  verb or `bodyOnly` — no index holds the pair — is refused, never read as the actor's rows alone.
+- **Smaller:** *Who* says capped only past 24 names, not at exactly 24; *Pin a town* finds
+  *north hero* (each word capitalized, as names are stored, besides the first letter alone).
+
+**The founder's rulings (2026-12-16, D457).**
+
+- **Yes, as a follow-up:** a body's History should hold its hazard, Report and access-alert rows
+  (Bo44): new link writes in `bodiesOfTarget` plus a backfill. *Hazards* stays hidden on a body until
+  then. The Hazards tab showing staff the pins taken down is a follow-up too (Bo45). The heavy-row
+  History page is Bo46.
+- **History's *Names* split.** *Names* keeps the name, aliases, class and pinned towns; a new *Data*
+  chip takes depth and its source, imagery and the satellite link, reference links and weather sample
+  points. ("Links" read as the reference links: imagery already holds the satellite link. Moving
+  `set_reference_links` back is one line in core's `historyFilter.ts`.)
+- **The import remembers a lot link a staffer took off.** `lotLinkHolds` (a new table, widen only): one
+  row per lot and body, or lot and put-in, with no person in it. A staffer's own write holds what it
+  takes off — a body dropped on *Serves* (guessed or asserted: the import would bring back either as
+  a guess), a put-in unlinked or moved to another lot. A staffer linking them again releases the hold,
+  and that includes an undo, since the undo runs the same write. An undo's own removals hold nothing.
+  The imports ask before they link, one indexed point read per link they would make:
+  `linkParkingToBody` makes no guessed link a lot holds off (`linksHeld` on the parking import), and
+  `matchAndImportPutIns` leaves a held launch's lot and walk as the staffer left them (`parkingHeld`,
+  noted), without the lot's guessed link to that launch's body. A launch on a body held off its paired
+  lot, a new one included, gets neither the lot nor its walk (`parkingHeld`, noted; Greptile on #268
+  after the rebase: the skater app reads a put-in's own lot). An edit holds at most 64 links, one
+  small row each.
+- **Taking a body out of a lot's *Serves* takes that body's put-ins off the lot too** (Greptile on
+  #268). The skater app reads a put-in's own lot (`accessForBody`), so a put-in on a body the lot no
+  longer served kept the lot and its walk. The edit now unlinks those put-ins in the same write, with
+  the code a lot's removal uses (`unlinkPutInsFromLot`): the walk goes with the lot, the row lists
+  them (`putInIds`), each walk is kept beside the row (`LotEditSnapshot`), and a staffer's own edit
+  holds each put-in off the lot for the import. The put-ins are read to `MAX_LOT_PUT_INS` (100) and
+  the edit is refused one past it, as a removal is. The edit's undo gives each walk back as a removed
+  lot's restore does (`restorePutInWalks`), releasing the holds, and is refused whole, before any
+  write, while a put-in's walk would come back past the hike-in line unasserted
+  (`walksBackRefusalOf`, the restore's rule); the offer runs the same check. An edit that added a
+  body is undone by taking it out again, so its undo is offered only while the lot's put-ins are
+  within the same bound (Greptile's second review). The card's note on
+  *Serves* says that the put-ins on a body taken out lose the lot and their walk.
+- **Measured on a throwaway local backend** (2026-12-16, localhost only; each put-in with a 256-point
+  walk, the most a writer stores):
+  - An exact edit of a lot with 64 guessed links and 100 put-ins, keeping one body, wrote 63 body
+    holds, unlinked 99 put-ins and held them (one put-in was on the body kept). It read 2,419
+    documents (1.8 MB) and wrote 412 (1.1 MB). Its undo was refused by the existing 50-body cap on a
+    lot (*A lot serves at most 50 lakes*), as before this change, so its holds stay.
+  - The same lot with 101 put-ins was refused before any write: 167 documents read (767 KB), none
+    written.
+  - On a 50-link lot with 100 put-ins, the edit (49 body holds, 98 put-ins) read 2,001 documents
+    (1.8 MB) and wrote 368 (1.0 MB). Its undo put all 50 links and every walk back and released every
+    hold: it read 1,400 documents (2.5 MB) and wrote 457 (1.1 MB).
+- **A lot removal's undo stays refused whole** while a put-in crosses the hike-in line, as built.
+
+**Bytes, not just rows (on the rebase onto main, 2026-12-16).** The Machinery review's lesson —
+a cap on rows is not a cap on bytes — read against this branch's own reads. History's pages
+already read their audit rows against the transaction's bytes (the *What* lookups) or a weighed
+budget (a person's History), `auditLinks:backfillActors` stops and halves on the bytes left, and a
+link row is a few fixed fields. Four reads took rows that can weigh up to a document by count
+alone, and now read by weight:
+- *Who pinned* (`bodyPins.pins`): the pin writes as one page to 2 MiB as they weigh (an old row's
+  reason predates the cap); a pin past them reads as unknown.
+- *Find a town* (`bodyPins.findTowns`): a town row carries its boundary, which no writer caps; a
+  state's range starts only while eleven at their worst still fit, and says capped past it.
+- *Who* (`bodyConsole.historyActors`), the lot card's people and bodies' names, and *towns near the
+  water*'s eight towns: one row an item, read in waves each only as wide as the bytes left afford
+  at a document's weight (`lib/readBudget`'s `readInWaves`); an item past them is left out
+  (`capped`) or reads as not on record.
+- The lot card's put-ins (a put-in's name and catalog id are uncapped): one page to 2 MiB as they
+  weigh, `putInsCapped` past it.
+
+Each has a test with rows near a document's weight that passed the read limit before. The import's
+scan of removed lots (501 `parkingAreas` rows) stays a count: both lot writers cap the name and the
+catalog id (B01-3h), so a lot row is small. A lot edit or removal still reads its put-ins by count
+(at most 101): a put-in's walk is capped and its name is an OSM name, and a read past the limit
+would refuse the write whole.
+
+**Every body a lot write changes shows it in its History, and every short read says so** (Greptile
+on #268's rebased head, then a sweep for siblings). The audit hook links a lot's row to the bodies
+the lot serves when the row is written, so a body an edit took out of *Serves* (links deleted
+first) and the body of a put-in linked to the lot by hand that the lot doesn't serve both missed
+the change. The edit, the removal and its restore now link their row to each of those bodies too
+(the removal already wrote its row before deleting links; the edit's undo runs the edit). The
+links backfill only adds, and `backfillActors` only stamps, so neither drops them; rows written on
+dev before the merge keep their old reach. On the reading side, every `capped` these reads return
+is drawn, an empty list included: the town picker (near and matches), *Who* on a body's History
+(and on a person's, while an *Older* page may name more staff, or under a filter while the
+unfiltered History read short), and the lot card's *Serves*
+(`bodiesCapped`, past the 64 links the edit compares) and alerts (`alertsCapped`), beside its
+put-ins' *More exist*. A pin whose pinner wasn't read leaves the name off and claims nothing.
+
+**Merge order.** This branch was stacked on the Machinery pages, which sat on the People record
+links (`b01/people-record-links`); all three merged first (#265–#267), and it rebased onto main,
+its one conflict the decisions log's order (D456, D457, D458). Those links gave the person route
+its own search (`validatePersonSearch`, keeping `record`) and `personPath`. On the restack, History's `h*` params
+moved there from the People list's search: one entry each in `OWN_PARAMS`
+(`people/record/recordFollow.ts`), whose checks now see the whole search, since a range holds only
+with both its days. So `personPath` carries them on a followed link's way back, and Back lands on the
+sheet over the same filtered History (`routes/-admin.people.follow.test.tsx`, against the real route
+tree). The decision this branch minted as D456 is D457: the Machinery pages took D456.
+
+#### Where the build stops short of the boards
+
+- *By the shoreline rule* carries no length of shore: no per-town shore length is stored.
+- The board's lot name holds 80 characters; the card holds the server's 200
+  (`MAX_PLACE_NAME_CHARS`), which the founder kept (2026-12-12).
+- *Add a body* on *Serves* is drawn *Not available yet*: no body picker is built for a lot.
+- A lot's last body can't be taken out on *Serves*: *Remove lot* is how it comes off.
+- A person's History head keeps its count when the filter is off, rather than *11 actions*.
+- A click on a mark lights its item only on Access; on every other tab a mark answers hover alone
+  (register Bo43, later by the founder's ruling).
 
 ## Ruled out
 

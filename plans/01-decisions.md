@@ -12743,6 +12743,31 @@ contending only with its own continuations (the lesson of D388's one row a write
 
 **Related:** D375, D376, D388, D407, D427.
 
+## D457 — A body's History splits *Names* from *Data*, and the import leaves off a lot link a staffer took off (B01)
+
+**Decided (2026-12-16, the founder's rulings on the pins, lots and History filters build).**
+
+- **Names and Data.** A body's History offers *Names* for what the body is called (its name,
+  aliases, class and pinned towns) and, beside it, *Data* for what is known about it (depth and its
+  source, imagery and the satellite link, reference links, weather sample points).
+- **The import remembers a removed lot link.** When a staffer takes a link off a lot — a body on the
+  lot card's *Serves*, or a put-in unlinked or moved to another lot — the parking and put-in imports
+  don't make that link again for that lot. A staffer linking them again, the removal's undo included,
+  lets the import keep it up to date again. Held in `lotLinkHolds`, one small row per lot and body or
+  lot and put-in, no person stored.
+- **A lot removal's undo stays refused whole** while a put-in's walk would come back past the
+  hike-in line unasserted (D144), as built.
+- **Follow-ups, registered:** a body's History holds its hazard, report and access-alert rows (new
+  link writes and a backfill; *Hazards* stays hidden on a body until then); the Hazards tab shows
+  staff the pins taken down.
+
+**Why:** *Names* had grown to hold everything about a body, so a rename was hard to find among depth
+and imagery changes. A staffer who takes a guessed link off has said the lot doesn't serve it; an
+import that puts it back the next night makes them say it again, unseen.
+
+**Related:** D3, D144, D226, D313, [`phase-B01`](./phases/B01-admin-console.md) *Pins, lots and
+History filters*.
+
 ## D458 — An admin keeps a support conversation for a legal reason, and no erase takes it while it's kept (B06)
 
 **Decided (2026-12-16, the founder's rule and his answers L1–L8).** An admin can keep one support

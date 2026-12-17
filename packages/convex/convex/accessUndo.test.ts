@@ -12,6 +12,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { relinkRefusalOf } from './accessPoints';
+import { writeAudit } from './lib/audit';
 import { undoState } from './lib/undo';
 import { PLACEMENT_ALERTS_READ, PLACEMENT_ALERTS_UNCHECKED, placementRefusalOf } from './putIns';
 import schema from './schema';
@@ -458,19 +459,46 @@ describe('undo: a lot placed by hand (D313)', () => {
     });
   });
 
-  test('an edit of an existing lot stays refused, saying so', async () => {
+  test('an edit of an existing lot undoes to the lot it replaced (B01, the lot card)', async () => {
     const { t, waterBodyId, mod, lotId } = await lotPlaced();
+    const before = await t.run((ctx) => ctx.db.get(lotId));
     await mod.as.mutation(api.accessPoints.setOfficialParking, {
       parkingAreaId: lotId,
       coord: { lat: 0.5, lng: -0.002 },
       name: 'Town lot',
-      amenities: [],
+      amenities: ['toilets'],
+      capacity: 12,
       waterBodyIds: [waterBodyId],
     });
     const edit = await newestOn(t, 'parkingArea', lotId);
-    expect(await offer(t, mod.id, edit)).toEqual({
+    expect(await offer(t, mod.id, edit)).toEqual({ state: 'available', needsReason: false });
+    await mod.as.mutation(api.undo.run, { actionId: edit._id });
+    const after = await t.run((ctx) => ctx.db.get(lotId));
+    expect(after?.name).toBe(before?.name);
+    expect(after?.amenities).toEqual(before?.amenities);
+    expect(after?.capacity).toBe(before?.capacity);
+  });
+
+  test('an edit saved before edits kept their bodies stays refused, saying so', async () => {
+    const { t, mod, lotId } = await lotPlaced();
+    const old = await t.run((ctx) =>
+      writeAudit(ctx, {
+        actorId: mod.id,
+        action: 'set_parking_area',
+        targetType: 'parkingArea',
+        targetId: lotId,
+        reason: 'r',
+        metadata: {
+          prev: { coord: { lat: 0, lng: 0 }, name: null, source: 'osm', amenities: [] },
+        },
+        createdAt: Date.now() + 1,
+      }),
+    );
+    const row = await t.run((ctx) => ctx.db.get(old));
+    if (row === null) throw new Error('missing');
+    expect(await offer(t, mod.id, row)).toEqual({
       state: 'unavailable',
-      why: 'Undoing a lot’s edit isn’t built yet.',
+      why: 'This edit was saved before a lot’s edits kept the bodies it served, so it can’t be undone.',
     });
   });
 });
@@ -614,7 +642,8 @@ describe('undo: a lot linked to a put-in (D313)', () => {
 
   test('the gate on its own', () => {
     const putIn = { coord: { lat: 0.5, lng: 0 } } as Doc<'putIns'>;
-    const lotAt = (lng: number) => ({ coord: { lat: 0.5, lng } }) as Doc<'parkingAreas'>;
+    const lotAt = (lng: number, status: 'visible' | 'hidden' = 'visible') =>
+      ({ coord: { lat: 0.5, lng }, status }) as Doc<'parkingAreas'>;
     expect(relinkRefusalOf(null, 'none', null)).toBe('That put-in no longer exists.');
     expect(relinkRefusalOf(putIn, 'none', null)).toBeNull();
     expect(relinkRefusalOf(putIn, lotAt(-0.001), null)).toBeNull();
@@ -622,6 +651,8 @@ describe('undo: a lot linked to a put-in (D313)', () => {
       HIKE_IN_ASSERT_M.toLocaleString('en-US'),
     );
     expect(relinkRefusalOf(putIn, lotAt(-0.03), 'hike_in')).toBeNull();
+    // A lot taken off the map is put back only by its removal's undo.
+    expect(relinkRefusalOf(putIn, lotAt(-0.001, 'hidden'), null)).toContain('removed from the map');
   });
 });
 

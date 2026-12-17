@@ -20,6 +20,8 @@ const AMENITY_LABELS: Record<string, string> = {
   toilets: 'Toilets',
   trail: 'Trail',
   boat_ramp: 'Boat ramp',
+  // Said as the lot's, so it never reads as plowed ice (D3).
+  plowed_in_winter: 'Lot plowed in winter',
 };
 
 /**

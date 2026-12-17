@@ -310,7 +310,10 @@ describe('BodyConsoleRoute', () => {
     );
     render(<Mounted />);
     expect(screen.getByText('Latest 2')).toBeInTheDocument();
-    expect(screen.getByText('More history exists than is shown here.')).toBeInTheDocument();
+    // A capped list says how many it shows, never a total (the route's controls); with no `next`
+    // from the read there is no *Older* to offer.
+    expect(screen.getByText('2 shown, newest first')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Older' })).toBeNull();
     // Who ruled is the body's own latest ruling, read on the body alone (`bodyOnly`) — read past
     // its first row, which can be an absorbed body's own.
     expect(askedFor(api.bodyConsole.history)).toContain(JSON.stringify(rulingArgs));

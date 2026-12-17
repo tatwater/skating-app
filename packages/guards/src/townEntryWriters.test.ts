@@ -31,6 +31,12 @@ const INVENTORY: Record<string, string> = {
   'lib/bodyGeo.ts:townsWithStateOf:townEntries': 'reads: from townRowsOf',
   'bodyConsole.ts:places:pinnedTowns': 'reads: each pin named by townName',
   'lib/geoMarks.ts:pinnedKeysOf:pinnedTowns': 'reads: the pinned keys, for the pin index (D364)',
+  'bodyPins.ts:pins:pinnedTowns':
+    'reads: each pin by its key, named by townName, for the Names tab',
+  'bodyPins.ts:townsNear:pinnedTowns':
+    'reads: the pinned towns’ boundaries, so the picker never offers one again',
+  'waterBodies.ts:setModeratorTownsImpl:pinnedTowns':
+    'reads: the pins added and removed, named by townName, for the audit row',
 };
 
 function sources(dir: string): string[] {

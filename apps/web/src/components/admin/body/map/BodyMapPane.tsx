@@ -1,5 +1,6 @@
 import {
   type CSSProperties,
+  type KeyboardEvent,
   type ReactNode,
   useEffect,
   useId,
@@ -189,8 +190,17 @@ export interface BodyMapPaneProps {
      */
     takesPointer?: boolean;
   } | null;
+  /**
+   * The marks the open tab opens something from (Access's lots, whose card opens from the mark):
+   * those whose id starts with `prefix` are buttons named `label` and the mark's name, answering a
+   * click, Enter or Space with `onPick(id)`. Absent: marks answer only the pointer's hover.
+   */
+  picks?: MarkPicks | undefined;
   className?: string;
 }
+
+/** Marks that open something on a click: see {@link BodyMapPaneProps.picks}. */
+export type MarkPicks = { prefix: string; label: string; onPick: (id: string) => void };
 
 export function BodyMapPane({
   surface,
@@ -211,6 +221,7 @@ export function BodyMapPane({
   aerialLoad = null,
   aerialScale = AERIAL_SCALE,
   tool = null,
+  picks,
   className,
 }: BodyMapPaneProps) {
   const inks = mapInkStyle(overAerial);
@@ -325,6 +336,11 @@ export function BodyMapPane({
               hovered={hoverId === p.id}
               onHover={(on) => setPointerHover(on ? p.id : null)}
               passThrough={tool?.takesPointer === true}
+              pick={
+                picks !== undefined && p.id.startsWith(picks.prefix)
+                  ? { label: picks.label, run: () => picks.onPick(p.id) }
+                  : undefined
+              }
             />
           ))}
         </div>
@@ -478,6 +494,7 @@ function ScenePoint({
   hovered,
   onHover,
   passThrough,
+  pick,
 }: {
   point: MapPoint;
   at: { x: number; y: number };
@@ -487,7 +504,10 @@ function ScenePoint({
   onHover: (on: boolean) => void;
   /** A tool holds the map: the mark is drawn but the pointer goes through it, to the tool. */
   passThrough: boolean;
+  /** The mark opens something (`picks`): a button, unless a tool holds the pointer. */
+  pick?: { label: string; run: () => void } | undefined;
 }) {
+  const live = pick !== undefined && !passThrough ? pick : null;
   return (
     <div
       data-slot="body-map-point"
@@ -506,6 +526,20 @@ function ScenePoint({
       }}
       onPointerEnter={() => onHover(true)}
       onPointerLeave={() => onHover(false)}
+      {...(live === null
+        ? {}
+        : {
+            role: 'button',
+            tabIndex: 0,
+            'aria-label': [live.label, point.name].filter(Boolean).join(' '),
+            onClick: live.run,
+            onKeyDown: (e: KeyboardEvent<HTMLDivElement>) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                live.run();
+              }
+            },
+          })}
     >
       {/* A pin carrying its field is already at that field's fade, and a field never steps back for
           another mark's plate: stepping it back too would draw it fainter than its field (D3). */}

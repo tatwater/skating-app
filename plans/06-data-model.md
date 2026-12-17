@@ -123,6 +123,7 @@ One line per table: what it's for, and the decision or phase that made it. Group
 | --- | --- |
 | `putIns` | where you get on the ice: official (OSM slipway, operator) or derived from report points; a hide is a separate row, not a status (A09) — Phase 04, D72 |
 | `parkingAreas` · `parkingAreaBodies` | where the car goes, many-to-many with bodies — the join table has to exist because Convex can't index an array — D72 |
+| `lotLinkHolds` | a lot's link to a body or a put-in that a staffer took off, so the imports don't make it again; released when a staffer links them again — D457 |
 | `accessAlerts` · `accessAlertVotes` | "temporarily inaccessible" as a decaying community claim, with each skater's latest word — D73 |
 | `accessPhotos` | "is this the right dirt road" — photos of an access point — D88 |
 

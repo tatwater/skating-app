@@ -26,6 +26,7 @@ import type * as bodyFeatures from "../bodyFeatures.js";
 import type * as bodyGeo from "../bodyGeo.js";
 import type * as bodyGeoMissing from "../bodyGeoMissing.js";
 import type * as bodyLibrary from "../bodyLibrary.js";
+import type * as bodyPins from "../bodyPins.js";
 import type * as bounties from "../bounties.js";
 import type * as clerkAdmin from "../clerkAdmin.js";
 import type * as clerkReconcile from "../clerkReconcile.js";
@@ -389,6 +390,7 @@ declare const fullApi: ApiFromModules<{
   bodyGeo: typeof bodyGeo;
   bodyGeoMissing: typeof bodyGeoMissing;
   bodyLibrary: typeof bodyLibrary;
+  bodyPins: typeof bodyPins;
   bounties: typeof bounties;
   clerkAdmin: typeof clerkAdmin;
   clerkReconcile: typeof clerkReconcile;

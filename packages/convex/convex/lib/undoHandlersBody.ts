@@ -23,11 +23,22 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import {
+  type LotEditSnapshot,
+  type LotExpected,
+  lotEditUndoRefusalOf,
   lotRemovalRefusalOf,
+  lotRestoreRefusalOf,
+  MAX_LOT_PUT_INS,
+  recomputeAccessKind,
   relinkRefusalOf,
+  removeLotImpl,
   removeOfficialLotImpl,
+  restoreLotImpl,
+  restorePutInWalks,
   setOfficialParkingImpl,
   setPutInAccessImpl,
+  TOO_MANY_LOT_PUT_INS,
+  walksBackRefusalOf,
 } from '../accessPoints';
 import { setOverrideImpl } from '../imageryOverrides';
 import {
@@ -87,9 +98,11 @@ import {
   setWaterBodyNameImpl,
   setWeatherSamplePointsImpl,
 } from '../waterBodies';
+import { MAX_ACCESS_ROWS_PER_BODY } from './accessLimits';
 import { type ModerationAction, type ModerationTargetType, readSnapshot } from './audit';
 import { resolveSurvivor } from './bodies';
 import { outlineStamp } from './bodyGeo';
+import { refreshBodyLibrary } from './bodyLibrary';
 import { NAMES_NEED_THE_BAY, nameListRefusal } from './bodyNames';
 import { REFIT_ASKED_AGAIN, REFIT_SHORE_MOVED } from './corpusRules/refits';
 import { reopenFlagsClosedBy } from './inboxFlags';
@@ -1138,7 +1151,11 @@ const undoParkingArea: UndoHandler = {
   blocked: (row) => {
     const kind = parkingRowOf(row);
     if (kind === null) return PREDATES;
-    return kind === 'lotEdited' ? 'Undoing a lot’s edit isn’t built yet.' : null;
+    // An edit from before edits kept the lot's links can't say which bodies to put back.
+    if (kind === 'lotEdited' && (meta(row).prev as LotEditPrev).links === undefined) {
+      return 'This edit was saved before a lot’s edits kept the bodies it served, so it can’t be undone.';
+    }
+    return null;
   },
   undoTakesAway: (row) => UNDO_POLICY.set_parking_area.takesAway(parkingRowOf(row) === 'lotPlaced'),
   // A lot's row weighs at most a document (its name is uncapped on an imported lot), as an old
@@ -1152,6 +1169,22 @@ const undoParkingArea: UndoHandler = {
       };
     }
     if (kind === 'link') return { bytes: ROW_MAX.putIn * 2, reads: 2 };
+    // The lot and its links, as the edit's compare-and-set reads them, and one past; and each
+    // put-in the edit unlinked, from its row's list (at most `MAX_LOT_PUT_INS`).
+    // An edit that added a body is undone by taking it out, which reads the lot's put-ins to the
+    // bound and one past (`putInsWalkingFrom`); the offer reads them too.
+    if (kind === 'lotEdited') {
+      const putIns = removedPutInsOf(row).length;
+      const walking = addedBodiesOf(row).length > 0 ? MAX_LOT_PUT_INS + 1 : 0;
+      return {
+        bytes:
+          ROW_MAX.putIn +
+          (MAX_ACCESS_ROWS_PER_BODY + 1) * ROW_MAX.small +
+          (putIns + walking) * ROW_MAX.launch,
+        reads: 2 + putIns + (walking > 0 ? 1 : 0),
+        docs: 2 + MAX_ACCESS_ROWS_PER_BODY + putIns + walking,
+      };
+    }
     return null;
   },
   refusal: async (ctx, row, read) => {
@@ -1188,6 +1221,46 @@ const undoParkingArea: UndoHandler = {
         { putIn: putIn.length > 0, photo: photo.length > 0, alert: alert.length > 0 },
       );
     }
+    if (kind === 'lotEdited') {
+      const lotId = ctx.db.normalizeId('parkingAreas', row.targetId);
+      const lot = lotId ? ((await read.row('putIn', lotId)) as Doc<'parkingAreas'> | null) : null;
+      const links =
+        lotId === null
+          ? []
+          : await read.take('small', MAX_ACCESS_ROWS_PER_BODY + 1, () =>
+              ctx.db
+                .query('parkingAreaBodies')
+                .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+                .take(MAX_ACCESS_ROWS_PER_BODY + 1),
+            );
+      // One past the bound: a lot linked to more bodies than the compare reads is refused, never
+      // decided on the first few.
+      if (links.length > MAX_ACCESS_ROWS_PER_BODY) {
+        return 'This lot serves more bodies than undo can check. Edit it by hand.';
+      }
+      const refused = lotEditUndoRefusalOf(
+        lot,
+        links as Doc<'parkingAreaBodies'>[],
+        meta(row).after as LotExpected | undefined,
+      );
+      if (refused !== null) return refused;
+      // Taking out a body the edit added unlinks its put-ins, read to the write's own bound.
+      if (lotId !== null && addedBodiesOf(row).length > 0) {
+        const walking = await read.take('launch', MAX_LOT_PUT_INS + 1, () =>
+          ctx.db
+            .query('putIns')
+            .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lotId))
+            .take(MAX_LOT_PUT_INS + 1),
+        );
+        if (walking.length > MAX_LOT_PUT_INS) return TOO_MANY_LOT_PUT_INS;
+      }
+      // The write's own rule on the walks it would give back, from where the lot goes back to.
+      const putIns = await Promise.all(removedPutInsOf(row).map((id) => read.row('launch', id)));
+      return walksBackRefusalOf(
+        { coord: (meta(row).prev as LotEditPrev).coord },
+        putIns as (Doc<'putIns'> | null)[],
+      );
+    }
     if (kind !== 'link') return null;
     const { prev } = meta(row) as { prev: LinkPrev };
     const putIn = await read.row('launch', row.targetId as Id<'putIns'>);
@@ -1215,6 +1288,10 @@ const undoParkingArea: UndoHandler = {
         expected: { coord: m.coord, name: m.name ?? null },
         reason,
       });
+      return;
+    }
+    if (kind === 'lotEdited') {
+      await undoLotEdit(ctx, actor, row, reason);
       return;
     }
     if (kind === 'lotRemoved') {
@@ -1248,6 +1325,139 @@ const undoParkingArea: UndoHandler = {
         : { clearParking: true }),
       reason,
     });
+  },
+};
+
+/** What a lot's edit replaced (`setOfficialParkingImpl`'s `prev`); `links` since B01's lot card. */
+interface LotEditPrev {
+  coord: LatLng;
+  name: string | null;
+  source: Doc<'parkingAreas'>['source'];
+  amenities: Doc<'parkingAreas'>['amenities'];
+  capacity: number | null;
+  fee: boolean | null;
+  links?: { waterBodyId: Id<'waterBodies'>; inferred: boolean }[];
+}
+
+/**
+ * A lot's edit undone: its fields, its rung and exactly the bodies it served put back — a body merged
+ * away since as its survivor, one gone dropped — each link guessed or asserted as it was, and each
+ * put-in the edit unlinked given its walk back as a removed lot's restore gives them
+ * (`restorePutInWalks`). The compare-and-set is the edit's own result (`after`): a lot changed since
+ * is refused, naming who; so is the whole undo while a walk would come back past the hike-in line
+ * unasserted (`walksBackRefusalOf`), before any write.
+ */
+async function undoLotEdit(
+  ctx: MutationCtx,
+  actor: Doc<'profiles'>,
+  row: Doc<'moderationActions'>,
+  reason: string,
+): Promise<void> {
+  const prev = meta(row).prev as LotEditPrev;
+  const after = meta(row).after as LotExpected | undefined;
+  const lotId = row.targetId as Id<'parkingAreas'>;
+  const kept =
+    removedPutInsOf(row).length === 0 ? null : await readSnapshot<LotEditSnapshot>(ctx, row._id);
+  const keptPutIns = (kept?.putIns ?? []).slice(0, MAX_LOT_PUT_INS);
+  const current = await Promise.all(keptPutIns.map((p) => ctx.db.get(p.putInId)));
+  const refused = walksBackRefusalOf({ coord: prev.coord }, current);
+  if (refused !== null) throw new ConvexError(refused);
+  const links: { waterBodyId: Id<'waterBodies'>; inferred: boolean }[] = [];
+  for (const link of prev.links ?? []) {
+    const body = await resolveSurvivor(ctx, link.waterBodyId);
+    if (body !== null && !links.some((l) => l.waterBodyId === body._id)) {
+      links.push({ waterBodyId: body._id, inferred: link.inferred });
+    }
+  }
+  await setOfficialParkingImpl(ctx, actor, {
+    parkingAreaId: lotId,
+    coord: prev.coord,
+    ...(prev.name !== null ? { name: prev.name } : {}),
+    amenities: prev.amenities,
+    ...(prev.capacity !== null ? { capacity: prev.capacity } : {}),
+    ...(prev.fee !== null ? { fee: prev.fee } : {}),
+    waterBodyIds: links.map((l) => l.waterBodyId),
+    exact: true,
+    source: prev.source,
+    ...(after !== undefined ? { expected: after } : {}),
+    reason,
+  });
+  // The write asserts every link it names; a link that was a guess goes back to being one.
+  for (const link of links.filter((l) => l.inferred)) {
+    const stored = await ctx.db
+      .query('parkingAreaBodies')
+      .withIndex('by_parking_area_water_body', (q) =>
+        q.eq('parkingAreaId', lotId).eq('waterBodyId', link.waterBodyId),
+      )
+      .unique();
+    if (stored !== null && !stored.inferred) await ctx.db.patch(stored._id, { inferred: true });
+  }
+  if (keptPutIns.length === 0) return;
+  const lot = await ctx.db.get(lotId);
+  if (lot === null) return;
+  const { bodies } = await restorePutInWalks(ctx, lot, keptPutIns, current);
+  for (const waterBodyId of bodies) {
+    await recomputeAccessKind(ctx, waterBodyId);
+    await refreshBodyLibrary(ctx, waterBodyId);
+  }
+}
+
+const lotIdOf = (row: Doc<'moderationActions'>) => row.targetId as Id<'parkingAreas'>;
+
+/**
+ * The bodies a lot's edit added (in its result, not among the links it replaced): its undo takes
+ * each out again, and with it the put-ins on them. The undo's compare-and-set holds the lot to
+ * that result, so these are the bodies it would take out.
+ */
+const addedBodiesOf = (row: Doc<'moderationActions'>): string[] => {
+  const m = meta(row) as { prev?: LotEditPrev; after?: LotExpected };
+  const before = new Set((m.prev?.links ?? []).map((l) => String(l.waterBodyId)));
+  return (m.after?.waterBodyIds ?? []).map(String).filter((id) => !before.has(id));
+};
+
+/** The put-ins a lot's removal unlinked, as its row lists them (the snapshot keeps the same list). */
+const removedPutInsOf = (row: Doc<'moderationActions'>): Id<'putIns'>[] => {
+  const ids = (meta(row) as { putInIds?: unknown }).putInIds;
+  return Array.isArray(ids) ? (ids.slice(0, MAX_LOT_PUT_INS) as Id<'putIns'>[]) : [];
+};
+
+/**
+ * A lot's removal and its return (B01, *Remove a lot*): `remove` → put back with every link and
+ * walk (`restoreLotImpl`), `restore` → taken off the map again (`removeLotImpl`, so it asks why).
+ */
+const PARKING_AREA: TargetUndo = {
+  remove: {
+    undoTakesAway: never,
+    // The lot (a document at worst) and each put-in the removal unlinked, from its own row's list
+    // (at most `MAX_LOT_PUT_INS`, a launch bounded at its writers): about 2.2 MiB at the most.
+    refusalCost: (_scope, row) => ({
+      bytes: ROW_MAX.putIn + removedPutInsOf(row).length * ROW_MAX.launch,
+      reads: 1 + removedPutInsOf(row).length,
+    }),
+    // The write's own rule (`lotRestoreRefusalOf`), on the same rows: offered only where it runs.
+    refusal: async (_ctx, row, read) => {
+      const lot = (await read.row('putIn', lotIdOf(row))) as Doc<'parkingAreas'> | null;
+      if (lot === null || lot.status === 'visible') return lotRestoreRefusalOf(lot, []);
+      const putIns = await Promise.all(removedPutInsOf(row).map((id) => read.row('launch', id)));
+      return lotRestoreRefusalOf(lot, putIns as (Doc<'putIns'> | null)[]);
+    },
+    run: async ({ ctx, actor, row, reason }) => {
+      await restoreLotImpl(ctx, actor, { parkingAreaId: lotIdOf(row), removalId: row._id, reason });
+    },
+  },
+  restore: {
+    undoTakesAway: () => true,
+    refusalCost: () => ({ bytes: ROW_MAX.putIn, reads: 1 }),
+    refusal: async (_ctx, row, read) => {
+      const lot = await read.row('putIn', lotIdOf(row));
+      if (lot === null) return 'That lot no longer exists.';
+      return (lot as Doc<'parkingAreas'>).status === 'visible'
+        ? null
+        : 'That lot is off the map already.';
+    },
+    run: async ({ ctx, actor, row, reason }) => {
+      await removeLotImpl(ctx, actor, { parkingAreaId: lotIdOf(row), reason });
+    },
   },
 };
 
@@ -1286,4 +1496,5 @@ export const BODY_TARGET_UNDO: Partial<Record<ModerationTargetType, TargetUndo>>
   waterbody: WATER_BODY,
   waterBodySubArea: SUB_AREA,
   bodyLandmark: LANDMARK,
+  parkingArea: PARKING_AREA,
 };
