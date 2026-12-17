@@ -381,7 +381,6 @@ describe.each(DEPLOY_FILES)('%s: backend before website, one at a time', (f) => 
 
   test('the gate reads its own hold; the backend step gets the run’s token to measure again', () => {
     const gateEnv = w.jobs.gate?.steps?.at(-1)?.env ?? {};
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
     expect(gateEnv.HOLD).toBe(`\${{ vars.${HOLDS[target]} }}`);
     const backendEnv = (w.jobs.backend?.steps ?? []).find((s) =>
       (s.run ?? '').includes('deploy.mjs backend'),
