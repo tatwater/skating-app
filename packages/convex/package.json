@@ -17,6 +17,7 @@
   "scripts": {
     "codegen": "node scripts/codegen.mjs",
     "codegen:check": "node scripts/codegen-check.mjs",
+    "postinstall": "node scripts/link-external-packages.mjs",
     "check-types": "tsc --noEmit",
     "test": "vitest run --coverage",
     "test:watch": "vitest"

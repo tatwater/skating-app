@@ -495,3 +495,10 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   share canceled in between, or refused the first time, stays that way.
 - **Decision numbers.** Main took D456 (B01-8i) and then D457 (B01's pins, lots and History filters)
   while this branch was open, so the share window is D461 and the share map D462.
+- **The live test (2026-12-17)** — a two-lake post, VT and NH, shared from a test account on dev,
+  reached both test groups ten minutes on, and both echoes came back and were known as Gli's own
+  and not kept. The maps didn't draw: the Convex CLI takes a package as external only when it finds
+  it in `packages/convex/node_modules`, and our hoisted linker installs into the root, so the
+  renderer was bundled without its WebAssembly file, without a word. `packages/convex`'s
+  `postinstall` now links each external package into place, a guard in `packages/guards` fails CI
+  when the link is missing, and the send's log line carries the error's words, not just its name.
