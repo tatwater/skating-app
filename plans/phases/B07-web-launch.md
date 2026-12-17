@@ -1001,6 +1001,21 @@ them; a running import can't be listed through `convex run` or `convex data`, on
 dashboard; `convex env set` with dotenv lines on standard input applies them in one update, and an
 empty value is accepted.
 
+**Each cleaning against the app's own** (B07-1b, 2026-12-17): every list entry `ON_A_DROPPED_ROW`
+cleans, beside the app function that removes the same thing.
+
+| What is cleaned | The app's own | Same end state? |
+| --- | --- | --- |
+| A duplicate partner (`duplicateCandidateIds`) | `clearDuplicateFlag` | Yes: the list goes and `dedupStatus` reads clean unless merged. The Inbox item and the body's tasks follow from the rebuilds (§3.4). |
+| A partner's evidence (`dedupEvidence`) | `clearDuplicateFlag` keeps it | No, harmlessly: the seed takes it out, and evidence is read only for a partner still listed. |
+| A bay holder (`bayHolders`) | `measureBayImpl` re-measures the best three | Not until the bay is measured again: the seed keeps fewer, where a re-measure could name another. |
+| A name list's landmark or bay (`bodyNameLists`) | `refreshBodyNames`, `dropBodyNames` | Yes. |
+| A place name's candidate (`candidateBodyIds`) | the corpus loader | Yes: both lists go when empty and the row stays; its queue count depends on its status alone. |
+| A geo fact's neighbor (`bodyGeoFacts.neighbors`) | the geometry recompute | Not until it runs again: a recompute could find another neighbor, and `neighborsCapped` can be stale. |
+| A mark-queue box (`bodyGeoMarkQueue`) | `lib/geoMarks.ts` | Yes: the whole box goes, as if the drawing never existed. |
+| A place name on a dropped landmark (`corpusPlaceNames.landmarkId`) | none: the app soft-removes a landmark and the name keeps it | The row is dropped; a placed name isn't counted in the queue. |
+| A roster or imagery-season entry | Seasons › Settings, or the next season's lists | Yes: the entry goes and the rest of the list stays. |
+
 **Not confirmed:**
 
 - Whether Google's 100-user cap ever resets.
