@@ -10,7 +10,14 @@
  * nine causes by the design's words) sorts them, so the grouping and the samples can be read.
  */
 
-import type { CronFailureCause, CronTickContext, FetchFailure } from '@skating/core';
+import {
+  CEILINGS,
+  type CronFailureCause,
+  type CronTickContext,
+  type FetchFailure,
+  isCompleteDay,
+  OPEN_METEO_REPAIR_HEADROOM,
+} from '@skating/core';
 import { getFunctionName } from 'convex/server';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -1428,11 +1435,15 @@ async function sweep(t: T, tier: 'filter' | 'browse' = 'filter') {
 describe('the gap repair completes partial past days (fork 2 (b))', () => {
   test('the budget: a run spends at most PARTIAL_REPAIR_BUDGET, and less on a day the meter has already spent', () => {
     expect(PARTIAL_REPAIR_BUDGET).toBe(2_000);
-    expect(PARTIAL_REPAIR_DAY_CEILING).toBe(7_000);
+    // 1,000 short of the Open-Meteo ceiling, which people's own weather is refused at (B07-2).
+    expect(PARTIAL_REPAIR_DAY_CEILING).toBe(CEILINGS['open-meteo'] - OPEN_METEO_REPAIR_HEADROOM);
+    expect(PARTIAL_REPAIR_DAY_CEILING).toBe(6_000);
     // ×10, split 80/20 between the tiers.
     expect(partialBudgetFor('filter', 0)).toBe(16_000);
     expect(partialBudgetFor('browse', 0)).toBe(4_000);
-    expect(partialBudgetFor('filter', 5_500)).toBe(12_000);
+    expect(partialBudgetFor('filter', 4_500)).toBe(12_000);
+    expect(partialBudgetFor('filter', 5_500)).toBe(4_000);
+    expect(partialBudgetFor('filter', 6_000)).toBe(0);
     expect(partialBudgetFor('filter', 7_000)).toBe(0);
     expect(partialBudgetFor('filter', 9_000)).toBe(0);
   });
@@ -1499,6 +1510,33 @@ describe('the gap repair completes partial past days (fork 2 (b))', () => {
     expect(urls.map(indexOf)).toEqual([2, 0]);
     expect(summed()).toMatchObject({ partialDays: 4, partialFilled: 2, partialDeferred: 2 });
     expect((await dayRow(t, 1, ago(2)))?.hours).toBe(10);
+  });
+
+  test('a repair cut short at the line leaves its days partial, and the next day picks them up', async () => {
+    const t = convexTest(schema, modules);
+    await seedCells(t, 4);
+    // A run-wide budget of 3 (24 for the filter tier) buys two refetches of 12.
+    await meterAt(t, PARTIAL_REPAIR_DAY_CEILING - 3);
+    for (let i = 0; i < 4; i++) await seedDays(t, i, 6, 1, [written(ago(2))]);
+    const urls = standIn();
+    await sweep(t);
+    expect(urls.map(indexOf)).toEqual([0, 1]);
+    expect(summed()).toMatchObject({ partialFilled: 2, partialDeferred: 2 });
+    // What waits is still partial: its own hours, never 24, never written missing.
+    for (const i of [2, 3]) {
+      const row = await dayRow(t, i, ago(2));
+      expect(row?.hours).toBe(10);
+      expect(row?.missing).toBeUndefined();
+      expect(isCompleteDay(row?.hours, ago(2), DAY0 + DAY_MS)).toBe(false);
+    }
+    // The next UTC day's meter starts at nothing: the same cron run asks for the two that waited.
+    vi.setSystemTime(T0 + DAY_MS);
+    rec.steps.length = 0;
+    await sweep(t);
+    expect(urls.map(indexOf)).toEqual([0, 1, 2, 3]);
+    expect(summed()).toMatchObject({ partialFilled: 2 });
+    expect(summed().partialDeferred).toBeUndefined();
+    for (const i of [2, 3]) expect((await dayRow(t, i, ago(2)))?.hours).toBe(24);
   });
 
   test('the queue a walk carries in its next batch is cut to what the budget can still buy', async () => {

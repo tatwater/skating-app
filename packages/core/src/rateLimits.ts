@@ -114,6 +114,16 @@ export const CEILINGS: Readonly<Record<CeilingProvider, number>> = {
   'open-meteo': OPEN_METEO_PAID_TRIGGER_PER_DAY,
 };
 
+/**
+ * **Room the cron's weather repair leaves for people**, in weighted Open-Meteo calls (B07-2): the
+ * partial-day repair stops this far short of the Open-Meteo ceiling, so a catch-up day can't spend
+ * the line skaters' own weather is refused at. Days it leaves partial wait for the next run.
+ */
+export const OPEN_METEO_REPAIR_HEADROOM = 1_000;
+
+/** The day's weighted calls the partial-day repair never spends past: the ceiling less its headroom. */
+export const OPEN_METEO_REPAIR_LINE = CEILINGS['open-meteo'] - OPEN_METEO_REPAIR_HEADROOM;
+
 /** What a ceiling counts on the meter's row: requests, or Open-Meteo's weighted calls. */
 export const CEILING_UNIT: Readonly<Record<CeilingProvider, 'calls' | 'weightedCalls'>> = {
   ors: 'calls',
