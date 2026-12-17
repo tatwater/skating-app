@@ -3,7 +3,10 @@
  * ruling on Q16). Every public query whose walk (`limitReach`'s graph) reads report content, a post
  * or a comment, a photo's address or a person's name either answers a signed-out call empty
  * (`gated`, checked: its handler asks `signedOut(ctx)`) or carries a written reason to stay open. A
- * new one with neither fails here. Queries that already throw for a signed-out caller (a staff gate,
+ * new one with neither fails here. A hazard read stays open but answers a signed-out caller without
+ * who (`unnamed`, checked the same way: never an empty hazard, D3); one that serves only the caller's
+ * own rows says so (`own`, checked: it reads the caller's profile); and an `open` one may not reach a
+ * name or avatar at all. Queries that already throw for a signed-out caller (a staff gate,
  * `requireProfile`) pass on their own.
  *
  * The clients side: every subscription to a gated query on the web and the phone waits for Convex
@@ -21,8 +24,12 @@ import { describe, expect, test } from 'vitest';
 import { buildGraph } from './limitReach';
 import { clientProblems, type ReadRule, readProblems } from './signedInReads';
 
-const hazard = {
-  open: 'A hazard read: an empty answer could read as "no hazards" (D3). The founder rules on these.',
+const hazardPhotos = {
+  open: 'Hazard photos: an empty answer could read as "no hazards" (D3). The founder rules on these.',
+};
+const unnamedHazard = {
+  unnamed:
+    'A hazard read: the whole hazard to anyone (D3); who reported or confirmed it, signed in only.',
 };
 
 /** Keyed `file#name`. */
@@ -47,10 +54,10 @@ const RULES: Readonly<Record<string, ReadRule>> = {
   'bounties.ts#listForBody': 'gated',
   'bounties.ts#listOpen': 'gated',
 
-  'hazards.ts#get': hazard,
-  'hazards.ts#listClusterMembers': hazard,
-  'hazardConfirmations.ts#listForHazard': hazard,
-  'photos.ts#getHazardUrls': hazard,
+  'hazards.ts#get': unnamedHazard,
+  'hazards.ts#listClusterMembers': unnamedHazard,
+  'hazardConfirmations.ts#listForHazard': unnamedHazard,
+  'photos.ts#getHazardUrls': hazardPhotos,
   'reports.ts#seasonsForBody': { open: 'The seasons a lake has reports in: a list of years.' },
   'reports.ts#recentCountsForBodies': {
     open: 'The map labels’ counts ("3 reports · today"): numbers, never a report’s content.',
@@ -61,13 +68,13 @@ const RULES: Readonly<Record<string, ReadRule>> = {
   'accessPoints.ts#listPhotos': {
     open: 'Access photos are public infrastructure, a pull-off, not a report’s (its docblock).',
   },
-  'bounties.ts#myBounties': { open: 'The caller’s own asks: empty without a profile.' },
+  'bounties.ts#myBounties': { own: 'The caller’s own asks: empty without a profile.' },
   'bounties.ts#answeredByMyReport': {
-    open: 'A count for the report’s own author: 0 for anyone else.',
+    own: 'A count for the report’s own author: 0 for anyone else.',
   },
-  'groupShares.ts#forPost': { open: 'The post’s share, for its author: null without a profile.' },
-  'dataExport.ts#myExports': { open: 'The caller’s own exports: empty without a profile.' },
-  'notifications.ts#list': { open: 'The caller’s own inbox: empty without a profile.' },
+  'groupShares.ts#forPost': { own: 'The post’s share, for its author: null without a profile.' },
+  'dataExport.ts#myExports': { own: 'The caller’s own exports: empty without a profile.' },
+  'notifications.ts#list': { own: 'The caller’s own inbox: empty without a profile.' },
 };
 
 const REPO = resolve(__dirname, '../../..');
@@ -87,7 +94,7 @@ describe('public queries serving reports, photo addresses or names', () => {
     expect(readProblems(buildGraph(), RULES)).toEqual([]);
   });
 
-  test('a new ungated one fails, and so does a gate the handler lost', () => {
+  test('a new ungated one fails, a gate the handler lost fails, and so does an open name', async () => {
     const nodes = buildGraph();
     const fake = (id: string, text: string) =>
       nodes.set(id, {
@@ -102,9 +109,21 @@ describe('public queries serving reports, photo addresses or names', () => {
       });
     fake('x.ts#leaky', "export const leaky = query({ handler: (ctx) => ctx.db.query('reports') })");
     fake('x.ts#lost', "export const lost = query({ handler: (ctx) => ctx.db.query('comments') })");
-    expect(readProblems(nodes, { ...RULES, 'x.ts#lost': 'gated' })).toEqual([
+    fake('x.ts#named', 'export const named = query({ handler: (ctx, p) => p.displayName })');
+    fake(
+      'x.ts#unnamed',
+      'export const unnamed = query({ handler: async (ctx, p) => (await signedOut(ctx)) ? {} : p.displayName })',
+    );
+    const rules: Record<string, ReadRule> = {
+      ...RULES,
+      'x.ts#lost': 'gated',
+      'x.ts#named': { open: 'a pin' },
+      'x.ts#unnamed': { unnamed: 'a pin, without who' },
+    };
+    expect(readProblems(nodes, rules)).toEqual([
       expect.stringContaining('x.ts#leaky serves a report'),
       expect.stringContaining('x.ts#lost is marked gated'),
+      expect.stringContaining('x.ts#named stays open but reads a name'),
     ]);
   });
 });

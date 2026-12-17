@@ -1268,6 +1268,39 @@ describe('hazards.listForBody — cluster consensus', () => {
     expect(members.find((m) => m.description === 'right by the point')).toBeDefined();
   });
 
+  test('signed out, the same hazards in full, differing only in who (B07-2, D3)', async () => {
+    const t = harness();
+    const alex = await seedUser(t, 'alex');
+    const sam = await seedUser(t, 'sam');
+    const waterBodyId = await seedBody(t);
+    const first = await alex.as.mutation(api.hazards.create, createArgs(waterBodyId));
+    await sam.as.mutation(api.hazards.create, createArgs(waterBodyId, { geometry: eastOf(30) }));
+    await sam.as.mutation(api.hazardConfirmations.confirm, {
+      hazardId: first,
+      verdict: 'still_there',
+      via: 'proximity_alert',
+    });
+    const reads = (as: { query: typeof t.query }) =>
+      Promise.all([
+        as.query(api.hazards.get, { hazardId: first }),
+        as.query(api.hazards.listClusterMembers, { hazardId: first }),
+        as.query(api.hazardConfirmations.listForHazard, { hazardId: first }),
+        as.query(api.hazards.listForBody, { waterBodyId }),
+      ]);
+    const [inGet, inMembers, inVotes, inList] = await reads(alex.as);
+    const [outGet, outMembers, outVotes, outList] = await reads(t);
+    // Who, signed in: the reporter, every sighting's reporter, every confirmer.
+    expect(inGet).toMatchObject({ reporterName: 'alex', createdByUserId: alex.id });
+    expect(inMembers.map((m) => m.reporterName).sort()).toEqual(['alex', 'sam']);
+    expect(inVotes.map((v) => [v.displayName, v.userId])).toEqual([['sam', sam.id]]);
+    // Signed out: the same hazard, sightings, votes and map, without a name or a profile id.
+    const { createdByUserId: _id, reporterName: _name, ...hazard } = inGet ?? {};
+    expect(outGet).toEqual(hazard);
+    expect(outMembers).toEqual(inMembers.map(({ reporterName: _n, ...m }) => m));
+    expect(outVotes).toEqual(inVotes.map(({ displayName: _n, userId: _u, ...v }) => v));
+    expect(outList).toEqual(inList);
+  });
+
   test('a lone hazard has no cluster members to list', async () => {
     const t = harness();
     const alex = await seedUser(t, 'alex');

@@ -36,6 +36,7 @@ import { recomputeBodySummary } from './lib/bodySummary';
 import { HAZARD_CONFIRM_VERDICTS, HAZARD_CONFIRM_VIA } from './lib/enums';
 import { enqueueActorNotification } from './lib/notificationQueue';
 import { awardPointEvent, checkAndAwardBadges } from './lib/reputation';
+import { signedOut } from './lib/signedIn';
 import { latLng, literals } from './lib/validators';
 
 /**
@@ -383,6 +384,13 @@ async function maybeFlagNeverExisted(
   });
 }
 
+/** One vote as the drawer reads it: who cast it only for a signed-in reader (B07-2). */
+export type ConfirmationView = Omit<Doc<'hazardConfirmations'>, 'userId'> & {
+  userId?: Id<'profiles'>;
+  isAuthor: boolean;
+  displayName?: string;
+};
+
 /**
  * The confirmation history for a hazard's detail drawer — newest first, **with names** (D65).
  *
@@ -408,7 +416,7 @@ async function maybeFlagNeverExisted(
  */
 export const listForHazard = query({
   args: { hazardId: v.id('hazards') },
-  handler: async (ctx, { hazardId }) => {
+  handler: async (ctx, { hazardId }): Promise<ConfirmationView[]> => {
     const hazard = await loadVisibleHazard(ctx, hazardId);
     if (!hazard) return [];
     // **The resolved id, not the argument** (D80). `loadVisibleHazard` follows the merge chain, so a
@@ -422,6 +430,12 @@ export const listForHazard = query({
       .collect();
     // One profile read per distinct confirmer, cached — a hazard the community is actively
     // maintaining is exactly the one with the most votes, so this must not be a read per *vote*.
+    // A signed-out caller gets every vote, without who cast it: no name, no profile id (B07-2).
+    if (await signedOut(ctx)) {
+      return votes
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(({ userId, ...vote }) => ({ ...vote, isAuthor: userId === hazard.createdByUserId }));
+    }
     const names = new Map<Id<'profiles'>, string | undefined>();
     const named = await Promise.all(
       votes

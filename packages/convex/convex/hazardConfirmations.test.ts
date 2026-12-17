@@ -863,7 +863,9 @@ describe('named confirmers (D65)', () => {
       });
     }
 
-    const rows = await t.query(api.hazardConfirmations.listForHazard, { hazardId });
+    const rows = await t
+      .withIdentity({ subject: 'reader' })
+      .query(api.hazardConfirmations.listForHazard, { hazardId });
     expect(rows).toHaveLength(2);
     const named = rows.filter((r) => r.displayName !== undefined);
     expect(named).toHaveLength(1);
@@ -888,7 +890,9 @@ describe('named confirmers (D65)', () => {
       });
     }
 
-    const rows = await t.query(api.hazardConfirmations.listForHazard, { hazardId });
+    const rows = await t
+      .withIdentity({ subject: 'reader' })
+      .query(api.hazardConfirmations.listForHazard, { hazardId });
     expect(rows.filter((r) => r.isAuthor)).toHaveLength(1);
     expect(rows.find((r) => r.isAuthor)?.displayName).toBe('author');
 

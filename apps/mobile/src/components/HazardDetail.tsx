@@ -83,7 +83,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
   // The reporter's public attribution (ringed by trust, D50) + the viewer, to gate rating own content.
   const reporters = useQuery(
     api.profiles.publicByIds,
-    useSignedInArgs(hazard ? { profileIds: [hazard.createdByUserId] } : 'skip'),
+    useSignedInArgs(hazard?.createdByUserId ? { profileIds: [hazard.createdByUserId] } : 'skip'),
   );
   const me = useQuery(api.profiles.current, {});
   // The other pins drawn as one outline with this one (D80) — empty unless this is a real duplicate.
@@ -158,8 +158,10 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
 
   const passage = isPassageMarker(hazard.type);
   const archived = hazard.status !== 'active';
-  const reporter = reporters?.[hazard.createdByUserId];
-  const isOwn = me?._id === hazard.createdByUserId;
+  // No author on a signed-out read (B07-2): no reporter line, and never anyone's own.
+  const authorId = hazard.createdByUserId;
+  const reporter = authorId !== undefined ? reporters?.[authorId] : undefined;
+  const isOwn = authorId !== undefined && me?._id === authorId;
 
   async function cast(verdict: HazardVerdict) {
     setConfirming(true);

@@ -85,6 +85,7 @@ import { isListed } from './lib/listing';
 import { assertOwnedPhotos, shownPhotoIds } from './lib/photoAccess';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
 import { takeCappedResult } from './lib/scan';
+import { signedOut } from './lib/signedIn';
 import { activateOnEvidence } from './lib/standing';
 import { bbox, geoJson, literals } from './lib/validators';
 import { resolveSubAreaForPoint } from './subAreas';
@@ -320,6 +321,15 @@ export const create = mutation({
     return survivorId;
   },
 });
+
+/**
+ * `get`'s answer: for a signed-out caller, the whole hazard without who reported it — no name, no
+ * profile id (B07-2: a person's name is for signed-in readers). The hazard itself is never withheld,
+ * emptied or delayed (D3); the drawer then draws it as it draws a blocked author's, unnamed.
+ */
+export type HazardDetailView = Omit<HazardView, 'createdByUserId'> & {
+  createdByUserId?: Id<'profiles'>;
+};
 
 /** A hazard as the map and drawers consume it — with freshness/provisional derived server-side. */
 export interface HazardView extends Doc<'hazards'> {
@@ -806,7 +816,7 @@ function isUserVisibleHazard(hazard: Doc<'hazards'> | null): hazard is Doc<'haza
  */
 export const get = query({
   args: { hazardId: v.id('hazards') },
-  handler: async (ctx, { hazardId }): Promise<HazardView | null> => {
+  handler: async (ctx, { hazardId }): Promise<HazardDetailView | null> => {
     const hazard = await resolveHazardSurvivor(ctx, hazardId);
     if (!isUserVisibleHazard(hazard)) return null;
     const now = Date.now();
@@ -852,6 +862,10 @@ export const get = query({
     // Resolve "reported by <name>", withheld when the viewer and the author have blocked each other
     // (D32) — the drawer just omits the line then, exactly as a blocked comment's author is withheld.
     // The hazard stays fully visible either way; a block never pulls a safety observation off the map.
+    if (await signedOut(ctx)) {
+      const { createdByUserId: _who, ...unnamed } = view;
+      return unnamed;
+    }
     const viewer = await getCurrentProfile(ctx);
     const blocked = await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
     if (!blocked.has(hazard.createdByUserId)) {
@@ -885,6 +899,8 @@ export const listClusterMembers = query({
     const byId = new Map(scope.map((h) => [h._id as string, h]));
     // A blocked author's *name* is withheld exactly as `get` withholds it (D32) — the sighting itself
     // always stays, because a block never pulls safety content off the map (D3).
+    // And for a signed-out caller, every name (B07-2): the sightings stay, unnamed.
+    const anonymous = await signedOut(ctx);
     const viewer = await getCurrentProfile(ctx);
     const blocked = await loadBlockedAuthorIds(ctx, viewer?._id ?? '');
     const names = new Map<string, string | undefined>();
@@ -895,7 +911,7 @@ export const listClusterMembers = query({
       if (!member) continue;
       const authorId = member.createdByUserId;
       if (!names.has(authorId)) {
-        const author = blocked.has(authorId) ? null : await ctx.db.get(authorId);
+        const author = anonymous || blocked.has(authorId) ? null : await ctx.db.get(authorId);
         names.set(authorId, author?.displayName);
       }
       const reporterName = names.get(authorId);
