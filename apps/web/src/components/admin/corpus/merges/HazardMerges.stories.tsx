@@ -65,7 +65,7 @@ export const ThisSeason: Story = {
     );
     await expect(slot(canvasElement, 'merges-end')).toHaveTextContent('All 2');
     await expect(slot(canvasElement, 'merge-where')).toHaveTextContent(
-      'Mascoma Lake · North basin',
+      'Mascoma Lake · North basin · Enfield, NH',
     );
     // The type on each pin.
     const types = canvasElement.querySelectorAll('[data-slot="merge-pin-type"]');
@@ -80,7 +80,7 @@ export const LastSeason: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'merges-season')).toHaveTextContent('Winter 2025–26');
     await expect(slot(canvasElement, 'merge-where')).toHaveTextContent(
-      'Mascoma Lake · North basin · Winter 2025–26',
+      'Mascoma Lake · North basin · Enfield, NH · Winter 2025–26',
     );
     await expect(slot(canvasElement, 'merge-if')).toHaveTextContent(
       'Neither comes back: last season’s pins left it on 1 Jul',

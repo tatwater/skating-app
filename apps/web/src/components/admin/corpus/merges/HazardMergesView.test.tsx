@@ -196,6 +196,19 @@ describe('the page', () => {
     expect(screen.getByText('None that winter')).toBeInTheDocument();
   });
 
+  it('heads the inspector with where the hazard is: the lake, its sub-area, its town (Co43)', () => {
+    const { unmount } = page({ inspector: { kind: 'item', view: MASCOMA_THIN } });
+    const where = () => document.querySelector('[data-slot="merge-where"]')?.textContent;
+    expect(where()).toBe('Mascoma Lake · North basin · Enfield, NH');
+    unmount();
+    // A past winter's says its winter last; a merge whose town is not known says none.
+    const past = page({ inspector: { kind: 'item', view: MASCOMA_RIDGE } });
+    expect(where()).toMatch(/^Mascoma Lake · North basin · Enfield, NH · .*2025/);
+    past.unmount();
+    page({ inspector: { kind: 'item', view: { ...MASCOMA_THIN, town: null } } });
+    expect(where()).toBe('Mascoma Lake · North basin');
+  });
+
   it('draws the inspector’s states, and Esc in it goes back to the list', () => {
     const { unmount } = page({ inspector: { kind: 'loading' } });
     expect(document.querySelector('[data-slot="merge-loading"]')).not.toBeNull();
