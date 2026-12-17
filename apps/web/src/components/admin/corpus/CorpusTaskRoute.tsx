@@ -165,7 +165,7 @@ export function taskLinkTarget(
  * no server read lists. No counts while it loads or fails, or for a viewer without the library
  * (whose `state` is `null`: nothing asked, nothing to fail).
  */
-function useLibraryCounts(
+export function useLibraryCounts(
   now: number,
   enabled: boolean,
 ): { counts: ListSummary | undefined; state: Loadable<ListSummary> | null } {

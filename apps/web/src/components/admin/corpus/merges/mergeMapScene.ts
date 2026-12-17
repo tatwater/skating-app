@@ -1,0 +1,109 @@
+import type { MapItem } from '../../body/map/mapDescriptors';
+import { boxOf, frameBox, growBox, outlineCoords } from '../../inbox/map/inboxMapFrame';
+import type { InboxLegendRow, InboxMapView } from '../../inbox/map/inboxMapScene';
+import { HEAD_MAP_GROW, HEAD_MAP_MIN_SPAN_M } from '../map/headMapScene';
+import { MERGES_WORDS as W } from './mergesWords';
+
+/**
+ * **What a hazard merge's map draws** (Co2), pure, over the console map's own vocabulary — no new
+ * style, as the Pre-Season Pass's head maps (`passMapScene`):
+ *
+ * - **The lake's shore** as the body, when its read gave it; it is the reach.
+ * - **What the map draws now** as a footprint plate: the kept pin's union while merged (*On the map
+ *   now · as one pin*), each pin's own once apart (*two pins*); on a past winter, *as it was shown*.
+ * - **Each pin's own drawing** over it: the kept pin's in the bright dashed ink (a candidate's), the
+ *   folded pin's in the quiet one (a neighbor's) — so the two read apart without a color.
+ * - **The frame**: both drawings with a fifth of their size round them, never under the head maps'
+ *   100 m. A pin erased since is not drawn; its words are the inspector's.
+ *
+ * Nothing here is about the ice (D3): every outline is what a skater drew, or the merge of two.
+ */
+
+type Outline = GeoJSON.Polygon | GeoJSON.MultiPolygon;
+type PinShape = { drawn: Outline | null; shown: Outline | null } | null;
+
+export type MergeMapInput = {
+  /** The lake's stored outline, or `null` while it can't be drawn. */
+  lake: Outline | null;
+  kept: PinShape;
+  folded: PinShape;
+  /** Merged (this winter), merged on a past winter's record, or apart. */
+  mode: 'merged' | 'then' | 'apart';
+  /** Whose pins they are, by first name, for the legend. */
+  names: { kept: string; folded: string };
+};
+
+const outline = (
+  id: string,
+  geometry: Outline,
+  style: 'body' | 'footprint' | 'candidate' | 'neighbor',
+): MapItem => ({
+  kind: 'outline',
+  id,
+  layer: 'outline',
+  geometry,
+  style,
+});
+
+/** The merge's map, or `null` when neither pin has a drawing to frame. */
+export function mergeMapScene({
+  lake,
+  kept,
+  folded,
+  mode,
+  names,
+}: MergeMapInput): InboxMapView | null {
+  const keptDrawn = kept?.drawn ?? null;
+  const foldedDrawn = folded?.drawn ?? null;
+  const [first, ...rest] = [keptDrawn, foldedDrawn].flatMap((g) =>
+    g === null ? [] : outlineCoords(g),
+  );
+  if (first === undefined) return null;
+  const frame = growBox(frameBox([first, ...rest], HEAD_MAP_MIN_SPAN_M), HEAD_MAP_GROW);
+  const apart = mode === 'apart';
+  const shown = apart ? [kept?.shown ?? null, folded?.shown ?? null] : [kept?.shown ?? keptDrawn];
+  const items: MapItem[] = [
+    ...(lake === null ? [] : [outline('lake', lake, 'body')]),
+    ...shown.flatMap((g, i) => (g === null ? [] : [outline(`now:${i}`, g, 'footprint')])),
+    ...(keptDrawn === null ? [] : [outline('kept', keptDrawn, 'candidate')]),
+    ...(foldedDrawn === null ? [] : [outline('folded', foldedDrawn, 'neighbor')]),
+  ];
+  const legend: InboxLegendRow[] = [
+    ...(keptDrawn === null
+      ? []
+      : [
+          {
+            label: apart ? W.legendOwn(names.kept) : W.legendKept(names.kept),
+            stroke: { kind: 'outline', style: 'candidate' },
+          } satisfies InboxLegendRow,
+        ]),
+    ...(foldedDrawn === null
+      ? []
+      : [
+          {
+            label: apart ? W.legendOwnAgain(names.folded) : W.legendFolded(names.folded),
+            stroke: { kind: 'outline', style: 'neighbor' },
+          } satisfies InboxLegendRow,
+        ]),
+    {
+      label: apart ? W.legendNowTwo : mode === 'then' ? W.legendThen : W.legendNow,
+      stroke: { kind: 'outline', style: 'footprint' },
+    },
+  ];
+  const lakeBox = lake === null ? null : boxOf(outlineCoords(lake));
+  return {
+    frame,
+    reach:
+      lakeBox === null
+        ? null
+        : {
+            minLng: Math.min(lakeBox.minLng, frame.minLng),
+            minLat: Math.min(lakeBox.minLat, frame.minLat),
+            maxLng: Math.max(lakeBox.maxLng, frame.maxLng),
+            maxLat: Math.max(lakeBox.maxLat, frame.maxLat),
+          },
+    scene: { items, lit: null, layers: { outline: true } },
+    legend,
+    caption: null,
+  };
+}

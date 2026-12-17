@@ -1,5 +1,6 @@
-import { SEARCH_MIN_CHARS } from '@skating/core';
+import { SEARCH_MIN_CHARS, seasonOf } from '@skating/core';
 import { z } from 'zod';
+import { HAZARD_MERGES_LANE, mergesQueryOf, mergesSearchFor } from '../corpus/merges/mergesSearch';
 import { anyTaskLaneById } from '../corpus/taskLanes';
 import { ITEM_MAX_CHARS, TAB_MAX_CHARS, taskQueryOf, taskSearchFor } from '../corpus/taskSearch';
 import {
@@ -72,7 +73,8 @@ export const bodiesSearchSchema = z.object({
     .refine(
       (id) =>
         (BODY_LANES.some((l) => l.id === id) && id !== DEFAULT_LANE_ID) ||
-        anyTaskLaneById(id) !== null,
+        anyTaskLaneById(id) !== null ||
+        id === HAZARD_MERGES_LANE,
     )
     .optional()
     .catch(() => undefined),
@@ -97,6 +99,11 @@ export const bodiesSearchSchema = z.object({
   tab: optionalText(TAB_MAX_CHARS),
   /** The task in the inspector: a `corpusTasks` id or `body:<id>`; anything else dropped. */
   item: optionalText(ITEM_MAX_CHARS),
+  /** Hazard merges' past winter, by the year it starts (`corpus/merges/mergesSearch`). */
+  season: z.preprocess((raw) => {
+    const year = typeof raw === 'string' ? Number(raw) : raw;
+    return typeof year === 'number' && Number.isInteger(year) ? year : undefined;
+  }, z.number().optional()),
 });
 
 export type BodiesSearch = z.infer<typeof bodiesSearchSchema>;
@@ -104,10 +111,14 @@ export type BodiesSearch = z.infer<typeof bodiesSearchSchema>;
 /** The route's `validateSearch`. */
 export function validateBodiesSearch(raw: Record<string, unknown>): BodiesSearch {
   const parsed = stripUndefined(bodiesSearchSchema.parse(raw));
-  const task = taskQueryOf(parsed);
+  // Hazard merges (Co2): its winter, its tab and its merge; nothing of the library's or a task's.
+  const merges = mergesQueryOf(parsed, seasonOf(Date.now()));
+  if (merges !== null) return mergesSearchFor(merges) as BodiesSearch;
+  const { season: _season, ...rest } = parsed;
+  const task = taskQueryOf(rest);
   if (task === null) {
     // A library lane: a task lane's tab and item mean nothing here.
-    const { tab: _tab, item: _item, ...library } = parsed;
+    const { tab: _tab, item: _item, ...library } = rest;
     return library;
   }
   // A task lane: the library's body, state tab, order and facets mean nothing here; its own tab

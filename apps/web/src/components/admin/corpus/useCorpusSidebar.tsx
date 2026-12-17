@@ -11,6 +11,8 @@ import { ReadNote } from '../reads/ReadNote';
 import { CorpusLanes, type SidebarGroupShape, type SidebarLane } from './CorpusLanes';
 import type { CorpusLanesView } from './corpusTypes';
 import { type CorpusLanesState, useCorpusLanes } from './list/taskReads';
+import { HAZARD_MERGES_LANE, mergesSearchFor } from './merges/mergesSearch';
+import { MERGES_WORDS } from './merges/mergesWords';
 import { usePassGroup } from './pass/passGroup';
 import { PASS_DECIDED_TAB, type PassGroupView, passGroupView } from './pass/passModel';
 import { TASK_LANE_LIST, type TaskLaneEntry, taskLaneById } from './taskLanes';
@@ -60,22 +62,24 @@ export function useCorpusSidebar({
     const task = taskLaneById(id);
     void navigate({
       to: '/admin/corpus',
-      search: (task !== null
-        ? taskSearchFor({
-            lane: task,
-            tab: laneTab(task, pass.view),
-            item: null,
-            q: '',
-            order: 'desc',
-          })
-        : searchFor(laneStart(laneById(id)))) as never,
+      search: (id === HAZARD_MERGES_LANE
+        ? mergesSearchFor({ season: null, tab: null, item: null })
+        : task !== null
+          ? taskSearchFor({
+              lane: task,
+              tab: laneTab(task, pass.view),
+              item: null,
+              q: '',
+              order: 'desc',
+            })
+          : searchFor(laneStart(laneById(id)))) as never,
     });
   };
   return {
     tasks,
     sidebar: (
       <CorpusLanes
-        lanes={sidebarLanes(tasks.shown, library)}
+        lanes={sidebarLanes(tasks.shown, library, can('corpus.read'))}
         groupShapes={{ ...groupShapes, ...pass.shapes }}
         selected={selected}
         onSelect={openLane}
@@ -115,6 +119,8 @@ export function laneTab(
 export function sidebarLanes(
   tasks: CorpusLanesView | undefined,
   library: Readonly<Partial<Record<string, Count | null>>>,
+  /** The season's hazard merges (*All season*), for a viewer who reads the corpus: uncounted. */
+  merges = false,
 ): SidebarLane[] {
   const view = passGroupView(tasks?.pass);
   const taskCount = (figures: { open: number; capped?: boolean } | undefined): Count | null =>
@@ -123,13 +129,24 @@ export function sidebarLanes(
       : { count: figures.open, capped: figures.capped === true };
   const uncounted = (l: TaskLaneEntry) =>
     l.pass && l.queue && view.kind === 'dressed' && !view.counted;
+  const visible = TASK_LANE_LIST.filter((l) => !l.pass || view.kind !== 'hidden');
+  const taskLanes: SidebarLane[] = visible.map((l) => ({
+    id: l.id,
+    group: l.group,
+    label: l.label,
+    count: uncounted(l) ? null : taskCount(tasks?.lanes[l.task]),
+  }));
+  // *All season* sits after the task lanes and before the pass's (its group takes its first lane's
+  // place); a lane with no count of its own, as the board draws it.
+  const passAt = visible.findIndex((l) => l.pass);
+  const at = passAt < 0 ? taskLanes.length : passAt;
+  const mergesLane: SidebarLane[] = merges
+    ? [{ id: HAZARD_MERGES_LANE, group: MERGES_WORDS.group, label: MERGES_WORDS.lane, count: null }]
+    : [];
   return [
-    ...TASK_LANE_LIST.filter((l) => !l.pass || view.kind !== 'hidden').map((l) => ({
-      id: l.id,
-      group: l.group,
-      label: l.label,
-      count: uncounted(l) ? null : taskCount(tasks?.lanes[l.task]),
-    })),
+    ...taskLanes.slice(0, at),
+    ...mergesLane,
+    ...taskLanes.slice(at),
     ...BODY_LANES.map((l) => ({
       id: l.id,
       group: l.group,
