@@ -14293,7 +14293,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo41 | The rack's *Bathy* switch was disabled on every body: nothing in any scene belonged to the layer | `map/bathyContours.ts`, `glLayers.ts`, kit `switch.tsx` | done in #213: the Bathy layer draws the body's contour lines | missing planned | M | — |
 | Bo42 | `bathymetryCoverage` withheld *Bathy* from the 36 contoured lakes the corpus holds from NHD: the rows match the current archive's 2,287 lakes, but the loader filed every one under `osm` (§5.4 *What Bo42 found*) | `scripts/bathymetry` `coverage`, `contourCoverage.ts`, `lib/contourCoverage.ts` | in PR #218 (D371); the dev run waits on the founder’s go, after the deploy · on the prod cutover list (`docs/deployment-and-release.md`, *Prod cutover — outstanding*, 2026-12-10) | ops-or-data | S | The coverage run on dev (the bathymetry README's *Coverage* runbook) |
 | Bo43 | A click on a mark on the console map lights its item only on Access (a lot opens its card); every other tab's marks answer hover alone, where the boards light the mark's row on a click on every tab | `map/BodyMapPane.tsx` `picks`; `frame/BodyConsoleRoute.tsx` (passes picks on Access only) | open: later (the founder, 2026-12-12) | missing | S | A `picks` per tab (put-ins, hazards, names, landmarks) wired to each tab's lit row |
-| Bo44 | A body's History holds no hazard, pattern, Report, post, comment, photo or access-alert row: `bodiesOfTarget` links none of them, so *Hazards* isn't offered on a body and *The record* and *Access* hold only what is linked | `lib/auditLinks.ts` `bodiesOfTarget`; core `historyFilter.ts` `BODY_HISTORY_OFFERED` | open: yes, as a follow-up (the founder, 2026-12-16, D457) | missing | M | Link writes for those targets, a backfill over the audit log, then *Hazards* offered again (one line in `BODY_HISTORY_OFFERED`) |
+| Bo44 | A body's History holds no hazard, pattern, Report, post, comment, photo or access-alert row: `bodiesOfTarget` links none of them, so *Hazards* isn't offered on a body and *The record* and *Access* hold only what is linked | `lib/bodyLibrary.ts` `bodiesOfTarget`; core `historyFilter.ts` `BODY_HISTORY_OFFERED` | built on `b01/body-followups` (2026-12-17; *A body's follow-ups*), not merged | missing | M | `auditLinks:backfillContent` on dev after the deploy |
 | Bo45 | The Hazards tab doesn't show staff the pins taken down | Body console Hazards tab | open: yes, as a follow-up (the founder, 2026-12-16, D457) | missing | S | The taken-down pins, read for staff, drawn as the tab's removed rows |
 | Bo46 | A body's History made of audit rows near a document's weight (~1 MB) fails to load past about nine rows a page: each row is read for the page and again for its undo state (measured on a throwaway local backend, 2026-12-12) | `bodyConsole.ts` `historyPage`; `lib/undo.ts` `undoStates` | open | performance | M | Size the page by the rows' real weight, or read each row once for both; not designed, and not checked against dev's data |
 
@@ -31678,6 +31678,69 @@ tree). The decision this branch minted as D456 is D457: the Machinery pages took
 - A person's History head keeps its count when the filter is off, rather than *11 actions*.
 - A click on a mark lights its item only on Access; on every other tab a mark answers hover alone
   (register Bo43, later by the founder's ruling).
+
+### A body's follow-ups (Bo44, Bo45, Bo46; 2026-12-17)
+
+Built on branch `b01/body-followups` from the founder's yes of 2026-12-16 (D457's follow-ups).
+
+#### A body's hazards, posts and alerts in its History (Bo44)
+
+- **Linked at the write.** `bodiesOfTarget` now resolves the seven kinds it left out: a hazard, a
+  pattern, a Report and an access alert to their own body; a comment to its Report's; a photo to its
+  Report's, or the put-in's or lot's it documents (`accessPhotos`); a Post to its members' bodies,
+  each member read only while the transaction affords it at a document's worst past a 4 MiB reserve
+  (a Post holds at most ten). `writeAudit` hands the hook the row's metadata, so nothing else
+  changed at the writers.
+- **The body the row recorded comes first** (`recordedBodyOf`): an erasure of a Report, hazard or
+  alert (`waterBodyId`, Pe25), a hazard merge (`waterBodyId`) and its unmerge (`prev.waterBodyId`),
+  a pattern's suppression and an alert's verdicts all keep the target's body at the write. It is the
+  only way to be right for a write that deleted its target first (an erasure), and it keeps a
+  backfilled row on the body it was written on after a refile. It costs no read: the id is checked
+  as a body's id and taken as is. A body merged away since is still the body the row was written on,
+  and History reads a survivor's absorbed bodies with it, as for every other link; an unmerge
+  gives the rows back with the body, as it does for put-ins and bays. A row that recorded none reads
+  its target as it stands (a refiled pin's later rows go to its new body).
+- **Linked, never refreshing.** The library counts none of these (a Report's own write and
+  moderation recompute the body already), so `refreshesTheBody` keeps them out of the audit hook's
+  refresh: a Post's takedown, which audits every member, adds links and no refresh.
+- **What isn't linked, on purpose.** An erased Post's, comment's or photo's `erase` row: the erasure
+  keeps no body for them, and the record sheet shows staff none, so History adds none
+  (`noBody`). A hazard's photo: no row points from a photo to its pin. A flag on a Report or a hazard
+  stays unlinked, as before (only a flag on the body is one of its asks).
+- **#272 (group shares)** writes no audit row about a post or a body: only `set_posting_permission`
+  on a person (the *Sharing to groups* switch). Nothing to link.
+- **The What filter.** *Hazards* is offered on a body again (`BODY_HISTORY_OFFERED` is every kind).
+  An author's withdrawal, an erasure and an overturned verdict are placed by their target, like
+  *hide*, *remove* and *restore*: a hazard's or a pattern's under *Hazards*, an alert's under
+  *Access*, everything else under *The record*, as before. A person's History keeps them all under
+  *The record*. Every verb already had its words (`actionLabels.ts`); the Body console's History
+  offers no Undo (that is the cross-console panel's), and the undo engine's offer turns on the row
+  and the viewer, never on where it is shown.
+- **Privacy.** History asks `audit.read`, as the Overview's feed does, and every row it now shows
+  was already in that feed with the same words, reason and metadata; a link adds the body, and only
+  where staff already see it (a live item's body, or the id an erasure kept). Withdrawn content's
+  rows name their author by first name, as History names everyone. No text of erased content is in
+  any of these rows.
+- **The backfill** (`auditLinks:backfillContent`): one target kind at a time over its own `by_target`
+  range, one `.paginate()` per execution, at most 100 audit rows and 2 MiB a page; each row resolved
+  only while the transaction affords that kind's worst (1 MiB a target, 2 MiB a comment or photo,
+  15 MiB a Post with its members and reserve), else the page links what it has and runs again at half
+  the size from the same cursor (a page of one always fits). Idempotent: a row linked already is
+  counted as such. It chains page by page and kind by kind, and logs its totals at the end: rows,
+  links written, rows linked already, and rows with no body to link (a gone target that recorded
+  none), never guessed. The whole-log `auditLinks:backfill` now reads the recorded body too, and
+  pages to 2 MiB as well as 100 rows.
+- **Worst case.** A page is 100 rows and 2 MiB; its row resolutions read at most what's left of
+  16 MiB past half a MiB, each sized before it starts; writes are one link per body (a Post's at
+  most ten, a lot photo's at most 64). The number of executions is the content rows' count over
+  100, plus a halving per page that meets a heavy Post.
+- **Tests:** `auditLinksContent.test.ts` (each kind's body, the recorded body first, an erased
+  target, a refile and a body merge, no refresh, a skater refused, the backfill's links and totals,
+  idempotence, paging and the whole-log backfill); core's `historyFilter.test.ts` (the groups and
+  *Hazards* offered); the web's `BodyHistoryFilter.test.tsx` (each kind's words, *Hazards* offered)
+  and `bodySearch.test.ts`; the *Admin/History/Filters* stories (two hazard rows, a *Hazards* story).
+  Not tested: a backfill page halving for a heavy Post (it would need ~14 MiB of rows in the
+  harness).
 
 ## Ruled out
 

@@ -13,7 +13,8 @@
  *
  * ## Where it is called
  *
- * - **`writeAudit`** — every audited action whose target belongs to a body ({@link bodiesOfTarget}).
+ * - **`writeAudit`** — every audited action whose target belongs to a body ({@link bodiesOfTarget}),
+ *   but for the targets it only links ({@link refreshesTheBody}: hazards, Reports, alerts and the like).
  *   A moderator's action on the body, its bays, landmarks or put-ins also stamps *Changed*. Inline
  *   for the first {@link INLINE_AUDIT_REFRESHES} of a transaction; a bulk writer's rest are queued.
  * - **`recomputeBodySummary`** — every report write and report moderation already calls it.
@@ -63,6 +64,7 @@ import { syncBodyNameKeys } from './bodyNameKeys';
 import { hasContourCoverage } from './contourCoverage';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { PUT_IN_REPORT_SCAN, putInMarkersForBody } from './putInMarkers';
+import { readInWaves } from './readBudget';
 
 /** The newest reports a refresh reads: the season's count and the put-in clusters share them. */
 export const REPORT_SCAN = 300;
@@ -761,21 +763,93 @@ const LOT_BODY_CAP = 16;
 export const LOT_LINK_CAP = 64;
 
 /**
+ * **Targets linked to their bodies but never refreshing them** (Bo44): hazards, patterns, Reports,
+ * Posts, comments, photos and access alerts. A row on one of them belongs in its body's History,
+ * but none is a fact the library counts that its own write doesn't already refresh: a Report's
+ * write and its moderation recompute the body (`recomputeBodySummary`), and the library counts no
+ * hazard, pattern, alert, comment or photo. Refreshing here as well would add a refresh to some of
+ * the most frequent audited writes (a Post's takedown audits each member), for nothing.
+ */
+const LINK_ONLY: ReadonlySet<ModerationTargetType> = new Set([
+  'hazard',
+  'hazardRecurrence',
+  'report',
+  'post',
+  'comment',
+  'photo',
+  'accessAlert',
+]);
+
+/** Whether an audited action on this kind of target refreshes the bodies it is linked to. */
+export const refreshesTheBody = (targetType: ModerationTargetType): boolean =>
+  !LINK_ONLY.has(targetType);
+
+/**
+ * Read budget a resolution keeps back before reading a Post's member Reports, each priced at a
+ * document's worst: the writer's own transaction is already part spent, and a link is never worth
+ * failing it. A member past it is left unread (its body unlinked), never read over the limit.
+ */
+const MEMBER_READ_RESERVE = 4 * 1024 * 1024;
+
+/**
+ * **The body an audit row recorded for its target** (Bo44): the target's own body at the write,
+ * kept on the rows a target can outlive or move away from — an erasure (`erase`: a Report, hazard or
+ * alert, Pe25), a hazard merge (`waterBodyId`) and its unmerge (`prev.waterBodyId`), a pattern's
+ * suppression and an alert's retraction. Only an id, never anything the target said; validated as a
+ * body's id and nothing more (no read): a body merged away since is still the body the row was
+ * written on, and History reads a survivor's absorbed bodies with it, as for every other link.
+ * `null` when the row recorded none.
+ */
+export function recordedBodyOf(ctx: QueryCtx, metadata: unknown): Id<'waterBodies'> | null {
+  if (typeof metadata !== 'object' || metadata === null) return null;
+  const m = metadata as { waterBodyId?: unknown; prev?: { waterBodyId?: unknown } | null };
+  const raw =
+    typeof m.waterBodyId === 'string'
+      ? m.waterBodyId
+      : typeof m.prev === 'object' && m.prev !== null && typeof m.prev.waterBodyId === 'string'
+        ? m.prev.waterBodyId
+        : null;
+  return raw === null ? null : ctx.db.normalizeId('waterBodies', raw);
+}
+
+/** A Report's body, or `null` for a Report that is gone. */
+async function reportBody(
+  ctx: QueryCtx,
+  reportId: Id<'reports'> | undefined,
+): Promise<Id<'waterBodies'> | null> {
+  if (reportId === undefined) return null;
+  return (await ctx.db.get(reportId))?.waterBodyId ?? null;
+}
+
+/**
  * The bodies an audited action's target belongs to, and whether it counts as a change to them.
- * A target that is not about a body (a person, a report, a comment) belongs to none. A lot belongs
- * to the first `lotCap` bodies it serves.
+ * A target that is not about a body (a person, a ticket, the machinery) belongs to none. A lot
+ * belongs to the first `lotCap` bodies it serves.
+ *
+ * For the {@link LINK_ONLY} kinds, the body the row itself recorded (`metadata`,
+ * {@link recordedBodyOf}) comes first: it is the body at the write, which the target may have left
+ * (a refile, a body merge) or taken with it (an erasure). Without one the target is read as it
+ * stands: a hazard, pattern, Report or alert its own body; a comment its Report's; a photo its
+ * Report's, or the put-in's or lot's it documents; a Post its member Reports' (each read only while
+ * the transaction can afford it at a document's worst, past {@link MEMBER_READ_RESERVE}). A target
+ * that is gone and recorded no body belongs to none — never guessed.
  */
 export async function bodiesOfTarget(
   ctx: QueryCtx,
   targetType: ModerationTargetType,
   targetId: string,
   lotCap: number = LOT_BODY_CAP,
+  metadata?: unknown,
 ): Promise<{ bodies: Id<'waterBodies'>[]; changes: boolean }> {
   const changes = CHANGES_THE_BODY.has(targetType);
   const one = (id: Id<'waterBodies'> | undefined | null) => ({
     bodies: id ? [id] : [],
     changes,
   });
+  if (LINK_ONLY.has(targetType)) {
+    const recorded = recordedBodyOf(ctx, metadata);
+    if (recorded !== null) return one(recorded);
+  }
   switch (targetType) {
     case 'waterbody':
       return one(ctx.db.normalizeId('waterBodies', targetId));
@@ -819,6 +893,56 @@ export async function bodiesOfTarget(
         .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', id))
         .take(lotCap);
       return { bodies: [...new Set(links.map((l) => l.waterBodyId))], changes };
+    }
+    case 'hazard': {
+      const id = ctx.db.normalizeId('hazards', targetId);
+      return one(id ? (await ctx.db.get(id))?.waterBodyId : null);
+    }
+    case 'hazardRecurrence': {
+      const id = ctx.db.normalizeId('hazardRecurrence', targetId);
+      return one(id ? (await ctx.db.get(id))?.waterBodyId : null);
+    }
+    case 'report':
+      return one(await reportBody(ctx, ctx.db.normalizeId('reports', targetId) ?? undefined));
+    case 'accessAlert': {
+      const id = ctx.db.normalizeId('accessAlerts', targetId);
+      return one(id ? (await ctx.db.get(id))?.waterBodyId : null);
+    }
+    case 'comment': {
+      const id = ctx.db.normalizeId('comments', targetId);
+      const comment = id ? await ctx.db.get(id) : null;
+      return one(await reportBody(ctx, comment?.reportId));
+    }
+    case 'photo': {
+      const id = ctx.db.normalizeId('photos', targetId);
+      const photo = id ? await ctx.db.get(id) : null;
+      if (photo === null || id === null) return { bodies: [], changes };
+      if (photo.reportId !== undefined) return one(await reportBody(ctx, photo.reportId));
+      // A put-in's or a lot's photo (`accessPhotos`); a hazard's has no back-link and stays unlinked.
+      const access = await ctx.db
+        .query('accessPhotos')
+        .withIndex('by_photo', (q) => q.eq('photoId', id))
+        .first();
+      if (access?.putInId !== undefined) {
+        return { bodies: (await bodiesOfTarget(ctx, 'putIn', access.putInId)).bodies, changes };
+      }
+      if (access?.parkingAreaId !== undefined) {
+        const lot = await bodiesOfTarget(ctx, 'parkingArea', access.parkingAreaId, lotCap);
+        return { bodies: lot.bodies, changes };
+      }
+      return { bodies: [], changes };
+    }
+    case 'post': {
+      const id = ctx.db.normalizeId('posts', targetId);
+      const post = id ? await ctx.db.get(id) : null;
+      if (post === null) return { bodies: [], changes };
+      const bodies = await readInWaves(ctx, post.reportIds, (r) => reportBody(ctx, r), {
+        reserve: MEMBER_READ_RESERVE,
+      });
+      return {
+        bodies: [...new Set(bodies.filter((b): b is Id<'waterBodies'> => b != null))],
+        changes,
+      };
     }
     default:
       return { bodies: [], changes: false };
@@ -893,14 +1017,18 @@ export async function noteAuditedAction(
     targetType: ModerationTargetType;
     targetId: string;
     createdAt: number;
+    /** The row's metadata: the body it recorded for its target, when it did (`recordedBodyOf`). */
+    metadata?: unknown;
   },
 ): Promise<void> {
-  // Linked to every body it concerns (to the link cap); refreshed for the first of them only.
+  // Linked to every body it concerns (to the link cap); refreshed for the first of them only, and
+  // only for a target the library counts (`refreshesTheBody`: a Report's row is linked, not refreshed).
   const { bodies: concerned, changes } = await bodiesOfTarget(
     ctx,
     entry.targetType,
     entry.targetId,
     LOT_LINK_CAP,
+    entry.metadata,
   );
   if (entry.actionId !== undefined && entry.action !== undefined) {
     await linkAuditRow(
@@ -916,7 +1044,7 @@ export async function noteAuditedAction(
       concerned,
     );
   }
-  const bodies = concerned.slice(0, LOT_BODY_CAP);
+  const bodies = refreshesTheBody(entry.targetType) ? concerned.slice(0, LOT_BODY_CAP) : [];
   const stamp = changes && entry.actorId !== undefined;
   for (const id of bodies) {
     const used = auditRefreshes.get(ctx) ?? 0;

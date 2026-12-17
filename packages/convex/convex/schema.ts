@@ -7548,7 +7548,9 @@ export default defineSchema({
   /**
    * **One row per (audit row, body it concerns)** — written by `writeAudit` with the resolver the
    * library refresh uses (`bodiesOfTarget`): the body itself, or the body a bay, landmark, put-in,
-   * feature, request, place name or flag belongs to, or every body a lot serves. A link table rather
+   * feature, request, place name or flag belongs to, or every body a lot serves; and (Bo44) the body
+   * of a hazard, pattern, Report, comment, photo or access alert, or of a Post's members, the one the
+   * row recorded first. A link table rather
    * than a field on the audit row because a lot's row concerns every body it serves, and an array
    * can't be indexed. A body's History is then one indexed range per body in its merge chain.
    * `self` is a row on the body itself (its own `waterbody` target).

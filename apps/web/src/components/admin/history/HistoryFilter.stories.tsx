@@ -36,6 +36,8 @@ const row = (
 
 const ROWS = [
   { ...row('r1', 1, 'hide', 'report', 'Matt Steinberg'), group: 'record' },
+  { ...row('r9', 3, 'hide', 'hazard', 'Matt Steinberg'), group: 'hazards' },
+  { ...row('r10', 12, 'merge_hazards', 'hazard', null), group: 'hazards' },
   {
     ...row('r2', 60, 'set_moderator_towns', 'waterbody', 'Sarah Berman', {
       added: [{ key: 'k', name: 'Canaan' }],
@@ -113,18 +115,24 @@ type Story = StoryObj<typeof meta>;
 export const AtRest: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await expect(canvas.getByText('8 changes')).toBeVisible();
+    await expect(canvas.getByText('10 changes')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Filter' }));
     await userEvent.click(canvas.getByRole('button', { name: 'Places' }));
-    await expect(canvas.getByText('3 of 8')).toBeVisible();
+    await expect(canvas.getByText('3 of 10')).toBeVisible();
     // Depth, imagery, links and sample points are Data, apart from the body's names.
     await userEvent.click(canvas.getByRole('button', { name: 'Data' }));
-    await expect(canvas.getByText('1 of 8')).toBeVisible();
+    await expect(canvas.getByText('1 of 10')).toBeVisible();
+    // A body's hazards and their merges are offered: a pin taken down, two pins merged.
+    await userEvent.click(canvas.getByRole('button', { name: 'Hazards' }));
+    await expect(canvas.getByText('2 of 10')).toBeVisible();
   },
 };
 
 /** Open: what was done, when, and by whom. */
 export const Open: Story = { args: { open: true } };
+
+/** Hazards picked: the body's pins taken down and merged. */
+export const Hazards: Story = { args: { initial: { ...NO_FILTER, what: 'hazards' } } };
 
 /** Closed with a kind and a staffer on: one line says what's on, with Clear. */
 export const KindAndStaffer: Story = {

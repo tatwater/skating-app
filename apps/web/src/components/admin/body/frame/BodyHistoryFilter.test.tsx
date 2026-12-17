@@ -1,4 +1,4 @@
-import { BODY_HISTORY_GROUPS } from '@skating/core';
+import { BODY_HISTORY_GROUPS, BODY_HISTORY_OFFERED } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { HISTORY_WORDS, type HistoryFilter, NO_FILTER } from '../../history/historyFilter';
@@ -153,6 +153,65 @@ describe('History, filtered', () => {
     unmount();
     draw(controls({ view: { failed: true, pending: false, retry: () => {} } }));
     expect(screen.getByText('The history couldn’t be read')).toBeInTheDocument();
+  });
+});
+
+describe('a body’s hazards, posts and alerts in its History', () => {
+  const content = (
+    id: string,
+    action: HistoryAction['action'],
+    targetType: HistoryAction['targetType'],
+    actor: HistoryAction['actor'],
+  ): HistoryAction => ({
+    id,
+    action,
+    targetType,
+    targetId: 't',
+    createdAt: at - Number(id.slice(1)),
+    actor,
+    reason: 'r',
+  });
+  const MATT = { displayName: 'Matt Steinberg', username: 'matt' };
+  const PAT = { displayName: 'Pat Lee', username: 'pat' };
+
+  it('says each in its verb’s words, the machine by no name and a person by first name', () => {
+    draw(
+      controls({
+        view: {
+          rows: [
+            content('c1', 'hide', 'hazard', MATT),
+            content('c2', 'merge_hazards', 'hazard', null),
+            content('c3', 'erase', 'hazard', null),
+            content('c4', 'author_delete', 'report', PAT),
+            content('c5', 'pin_access_alert', 'accessAlert', MATT),
+            content('c6', 'purge_photo', 'photo', null),
+            content('c7', 'suppress_recurrence', 'hazardRecurrence', MATT),
+            content('c8', 'remove', 'comment', MATT),
+          ],
+          capped: false,
+        },
+      }),
+    );
+    for (const words of [
+      'Hid a hazard',
+      'Merged hazards',
+      'Erased a hazard',
+      'Author deleted a report',
+      'Pinned an access alert',
+      'Deleted the file of a photo',
+      'Suppressed a recurring hazard',
+      'Removed a comment',
+    ]) {
+      expect(screen.getByText(words)).toBeInTheDocument();
+    }
+    expect(screen.getAllByText('Matt')).toHaveLength(4);
+    expect(screen.getByText('Pat')).toBeInTheDocument();
+    expect(screen.queryByText('Pat Lee')).toBeNull();
+  });
+
+  it('offers Hazards on a body', () => {
+    draw(controls({ panelOpen: true, groups: BODY_HISTORY_OFFERED }));
+    expect(screen.getByRole('button', { name: 'Hazards' })).toBeInTheDocument();
   });
 });
 
