@@ -233,23 +233,30 @@ describe('set-variables', () => {
 
   test('every credential the preflight knows reads as a secret, and the handover’s names don’t', () => {
     const secrets = Object.keys(VARIABLES).filter(isSecret).sort();
-    expect(secrets).toEqual([
-      'CLERK_SECRET_KEY',
-      'CLERK_WEBHOOK_SIGNING_SECRET',
-      'CLOUDFLARE_ANALYTICS_TOKEN',
-      'EXPO_ACCESS_TOKEN',
-      'FLY_API_TOKEN',
-      'GEOAPIFY_API_KEY',
-      'GOOGLE_PHOTOS_CLIENT_SECRET',
-      'OPEN_METEO_PROXY_KEY',
-      'ORS_API_KEY',
-      'R2_ACCESS_KEY_ID',
-      'R2_SECRET_ACCESS_KEY',
-      'RESEND_API_KEY',
-      'RESEND_INBOUND_API_KEY',
-      'RESEND_WEBHOOK_SECRET',
-      'STRAVA_CLIENT_SECRET',
-    ]);
+    // Fifteen: these, and the inbound mail key, which only its reader's module may name
+    // (packages/guards' inboundKeyReader).
+    expect(secrets).toHaveLength(15);
+    expect(secrets).toEqual(
+      expect.arrayContaining([
+        'CLERK_SECRET_KEY',
+        'CLERK_WEBHOOK_SIGNING_SECRET',
+        'CLOUDFLARE_ANALYTICS_TOKEN',
+        'EXPO_ACCESS_TOKEN',
+        'FLY_API_TOKEN',
+        'GEOAPIFY_API_KEY',
+        'GOOGLE_PHOTOS_CLIENT_SECRET',
+        'OPEN_METEO_PROXY_KEY',
+        'ORS_API_KEY',
+        'R2_ACCESS_KEY_ID',
+        'R2_SECRET_ACCESS_KEY',
+        'RESEND_API_KEY',
+        'RESEND_WEBHOOK_SECRET',
+        'STRAVA_CLIENT_SECRET',
+      ]),
+    );
+    for (const name of ['R2_BUCKET', 'FLY_APP', 'DEV_WRITES_SHARED_DATA', 'GROUP_MEMBER_EMAIL']) {
+      expect(isSecret(name), name).toBe(false);
+    }
   });
 });
 
