@@ -428,7 +428,7 @@ describe('post and share', () => {
     expect(sent[0]?.html).toContain('Mascoma Lake');
     expect((await shares(w.t))[0]).toMatchObject({ status: 'sent' });
     expect((await shares(w.t))[0]?.maps).toBeUndefined();
-    expect(logged.join('\n')).toContain('a map was not drawn');
+    expect(logged.join('\n')).toContain('a map was not drawn Error: bad svg');
   });
 
   test('a map that won’t draw still names its hazards, in the facts', async () => {
