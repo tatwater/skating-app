@@ -110,13 +110,19 @@ describe('the commands', () => {
     await expect(run('preflight', '--tier', 'staging', '--prod')).rejects.toThrow(
       'production or dev',
     );
-    await expect(run('preflight', '--tier', 'dev')).rejects.toThrow('exactly one');
-    await expect(run('preflight', '--tier', 'dev', '--prod')).rejects.toThrow(
-      '--prod is the production tier',
+    await expect(run('preflight', '--tier', 'dev')).rejects.toThrow('--deployment is required');
+    await expect(run('preflight', '--tier', 'production', '--prod')).rejects.toThrow(
+      '--prod is refused: name the deployment',
     );
     await expect(
-      run('preflight', '--tier', 'dev', '--deployment', 'some-dev', '--launch'),
+      run('preflight', '--tier', 'dev', '--deployment', 'some-dev-1', '--launch'),
     ).rejects.toThrow('--launch is production’s last check');
+    // `prod`, `dev`, `local` and references are resolved by the CLI, not named: refused before it runs.
+    for (const deployment of ['prod', 'dev', 'local', 'team:project:prod', 'Some-Dev-1']) {
+      await expect(
+        run('preflight', '--tier', 'production', '--deployment', deployment),
+      ).rejects.toThrow('name the deployment by its own name');
+    }
     await expect(run('seed', '--bogus')).rejects.toThrow();
     const help = await run();
     expect(help.code).toBe(0);

@@ -2,6 +2,9 @@
  * **The preflight** (B07 §3.1): the variables a tier needs, against the names set on a deployment.
  * By name only — no value enters this process, its output, or an error:
  *
+ * - The deployment is named by its own name, and the CLI runs from an empty folder with no
+ *   deployment-choosing variable; its own words say which deployment answered, and that must be the
+ *   one named, of the tier's type ({@link readDeployment}).
  * - The names come from `convex env list --names-only` (CLI 1.50.0), run as a child process. The CLI
  *   fetches the variables to list them, so their values pass through *its* memory, but it prints
  *   only names in that mode, and nothing of the values reaches this process.
@@ -11,9 +14,10 @@
  */
 
 import { spawn } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { redact, Stop } from './stop';
 import {
   DEV_SHARING_SWITCH,
@@ -105,45 +109,118 @@ export function parseNames(stdout: string): string[] {
   return names;
 }
 
-/**
- * The CLI's entry point (this package's own `convex`) and the folder it runs in: `@skating/convex`'s,
- * whose project and login `--prod` and `--deployment` resolve against.
- */
-export function convexCli(): { cwd: string; bin: string } {
-  const here = dirname(fileURLToPath(import.meta.url));
-  const pkg = createRequire(import.meta.url).resolve('convex/package.json');
-  return { cwd: resolve(here, '../../../packages/convex'), bin: join(dirname(pkg), 'bin/main.js') };
+/** The CLI's entry point: this package's own `convex`. */
+export function convexCli(): { bin: string; version: string } {
+  const pkgPath = createRequire(import.meta.url).resolve('convex/package.json');
+  const { version } = createRequire(import.meta.url)('convex/package.json') as { version: string };
+  return { bin: join(dirname(pkgPath), 'bin/main.js'), version };
 }
 
-/** Runs `convex env list --names-only` with the target's flags and returns the names. */
-export async function readDeploymentNames(
-  targetArgs: readonly string[],
-  run: (
-    args: readonly string[],
-  ) => Promise<{ code: number; stdout: string; stderr: string }> = runCli,
-): Promise<string[]> {
-  const { code, stdout, stderr } = await run(['env', 'list', '--names-only', ...targetArgs]);
-  if (code !== 0) {
-    const said = stderr
-      .split('\n')
-      .map((l) => redact(l.trim()))
-      .filter(Boolean)
-      .slice(-5)
-      .join(' | ');
-    throw new Stop(`convex env list failed (exit ${code})${said ? `: ${said}` : ''}`);
+/**
+ * A deployment's own name, as the dashboard shows it (`happy-animal-123`). The preflight takes only
+ * this: `--prod`, `prod`, `dev`, `local` and `team:project:ref` are resolved by the CLI against a
+ * project, an env file or a key, any of which can name another deployment than the one meant.
+ */
+export const DEPLOYMENT_NAME = /^[a-z]+-[a-z]+-[0-9]+$/;
+
+/** The name the preflight reads, so the CLI prints which deployment answered. Never set. */
+export const PROBE = 'DEPLOYMENT_DATA_PREFLIGHT_PROBE';
+
+/** `env get`'s answer for an unset name, without colour: `… not found (on <type> deployment <name>)`. */
+const ANSWERED = /not found \(on ([a-z]+) deployment ([a-z0-9-]+)\)/;
+
+/** Colour codes the CLI prints around the type and name. */
+const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
+/** What a deployment tier is called in the CLI's own words. */
+const CLI_TYPE: Record<Tier, string> = { production: 'prod', dev: 'dev' };
+
+export type CliRunner = (
+  args: readonly string[],
+  cwd: string,
+) => Promise<{ code: number; stdout: string; stderr: string }>;
+
+function failure(what: string, code: number, stderr: string): Stop {
+  const said = stderr
+    .replace(ANSI, '')
+    .split('\n')
+    .map((l) => redact(l.trim()))
+    .filter(Boolean)
+    .slice(-5)
+    .join(' | ');
+  return new Stop(`${what} failed (exit ${code})${said ? `: ${said}` : ''}`);
+}
+
+/** Stops if the CLI said it chose its deployment some other way than the name it was given. */
+function refuseIgnored(stderr: string): void {
+  if (/Ignoring `--/.test(stderr.replace(ANSI, ''))) {
+    throw new Stop(
+      'the CLI ignored the deployment named and chose one from its environment; nothing was checked',
+    );
   }
-  return parseNames(stdout);
+}
+
+/**
+ * The names set on the deployment called `deployment`, and which deployment answered, as the CLI
+ * itself says. The CLI runs from an empty folder (no env file to choose a deployment) with no
+ * deployment-choosing variable; it is asked first for {@link PROBE}, whose "not found" line names
+ * the deployment it reached and its type, which must be the one named and the tier's.
+ */
+export async function readDeployment(
+  deployment: string,
+  tier: Tier,
+  run: CliRunner = runCli,
+): Promise<{ names: string[]; type: string; name: string }> {
+  if (!DEPLOYMENT_NAME.test(deployment)) {
+    throw new Stop(
+      'name the deployment by its own name (as the dashboard shows it, like happy-animal-123): --prod, prod, dev, local and team:project references are refused',
+    );
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'deployment-data-cli-'));
+  try {
+    const { version } = convexCli();
+    // Only what the CLI needs to run (a package.json naming convex), and no env file.
+    await writeFile(
+      join(dir, 'package.json'),
+      `${JSON.stringify({ private: true, dependencies: { convex: version } })}\n`,
+    );
+    const target = ['--deployment', deployment];
+    const probe = await run(['env', 'get', PROBE, ...target], dir);
+    refuseIgnored(probe.stderr);
+    if (probe.code !== 0) throw failure('convex env get', probe.code, probe.stderr);
+    if (probe.stdout.trim() !== '') {
+      throw new Stop(`${PROBE} is set on the deployment; unset it (nothing of it is shown)`);
+    }
+    const answered = ANSWERED.exec(probe.stderr.replace(ANSI, ''));
+    if (!answered) {
+      throw new Stop('the CLI didn’t say which deployment answered; nothing was checked');
+    }
+    const [, type, name] = answered as unknown as [string, string, string];
+    if (name !== deployment) {
+      throw new Stop(`asked for ${deployment}, but ${name} answered; nothing was checked`);
+    }
+    if (type !== CLI_TYPE[tier]) {
+      throw new Stop(`${name} is a ${type} deployment, not ${tier}; nothing was checked`);
+    }
+    const listed = await run(['env', 'list', '--names-only', ...target], dir);
+    refuseIgnored(listed.stderr);
+    if (listed.code !== 0) throw failure('convex env list', listed.code, listed.stderr);
+    return { names: parseNames(listed.stdout), type, name };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }
 
 /**
  * Variables the child never sees. Those that choose a deployment ahead of the CLI's flags: with a
- * deploy key in the environment, CLI 1.50 ignores `--prod` (a warning on stderr) and lists the key's
- * deployment, so the child runs without them and the deployment checked is the one the flags name.
+ * deploy key in the environment, CLI 1.50 ignores `--deployment` (a warning on stderr) and lists the
+ * key's deployment, so the child runs without them and the deployment checked is the one named.
  * And the refresh's read key, which no child process is ever given.
  */
 export const DEPLOYMENT_CHOOSERS: readonly string[] = [
   'REFRESH_SOURCE_KEY',
   'CONVEX_DEPLOY_KEY',
+  'CONVEX_DEPLOYMENT_TOKEN',
   'CONVEX_DEPLOYMENT',
   'CONVEX_SELF_HOSTED_URL',
   'CONVEX_SELF_HOSTED_ADMIN_KEY',
@@ -156,10 +233,11 @@ export function childEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   );
 }
 
-function runCli(
+export function runCli(
   args: readonly string[],
+  cwd: string,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
-  const { cwd, bin } = convexCli();
+  const { bin } = convexCli();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [bin, ...args], {
       cwd,

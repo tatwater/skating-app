@@ -1,12 +1,18 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import {
+  type CliRunner,
   childEnv,
   comparePreflight,
   convexCli,
   DEPLOYMENT_CHOOSERS,
   formatPreflight,
+  PROBE,
   parseNames,
-  readDeploymentNames,
+  readDeployment,
+  runCli,
 } from './preflight';
 import { Stop } from './stop';
 import { PROVIDED, RUNBOOK_REMINDER, SHAPES_NOTE, VARIABLES } from './variables';
@@ -188,35 +194,113 @@ describe('names from the CLI, and nothing else', () => {
     }
   });
 
-  test('runs env list in names-only mode with the target, and keeps a failure’s values out', async () => {
-    const seen: (readonly string[])[] = [];
-    const names = await readDeploymentNames(['--prod'], async (args) => {
-      seen.push(args);
-      return { code: 0, stdout: 'CLERK_SECRET_KEY\nDEPLOYMENT_TIER\n', stderr: '' };
-    });
-    expect(seen).toEqual([['env', 'list', '--names-only', '--prod']]);
-    expect(names).toEqual(['CLERK_SECRET_KEY', 'DEPLOYMENT_TIER']);
+  const notFound = (type: string, name: string) =>
+    `\u001b[31m✖\u001b[39m Environment variable "${PROBE}" not found (on \u001b[1m${type}\u001b[22m deployment \u001b[1m${name}\u001b[22m)\n`;
 
-    const failing = async () => ({
+  /** A CLI that answers the probe as `type`/`name` and lists `names`, recording what it was asked. */
+  function fakeCli(type: string, name: string, names = 'CLERK_SECRET_KEY\nDEPLOYMENT_TIER\n') {
+    const seen: { args: readonly string[]; files: string[] }[] = [];
+    const run: CliRunner = async (args, cwd) => {
+      seen.push({ args, files: await readdir(cwd) });
+      if (args[1] === 'get') return { code: 0, stdout: '', stderr: notFound(type, name) };
+      return { code: 0, stdout: names, stderr: '' };
+    };
+    return { run, seen };
+  }
+
+  test('asks which deployment answers first, from an empty folder, then lists its names only', async () => {
+    const { run, seen } = fakeCli('prod', 'happy-animal-123');
+    const checked = await readDeployment('happy-animal-123', 'production', run);
+    expect(checked).toEqual({
+      names: ['CLERK_SECRET_KEY', 'DEPLOYMENT_TIER'],
+      type: 'prod',
+      name: 'happy-animal-123',
+    });
+    expect(seen).toEqual([
+      {
+        args: ['env', 'get', PROBE, '--deployment', 'happy-animal-123'],
+        files: ['package.json'],
+      },
+      {
+        args: ['env', 'list', '--names-only', '--deployment', 'happy-animal-123'],
+        files: ['package.json'],
+      },
+    ]);
+  });
+
+  test('stops unless the deployment that answered is the one named, of the tier’s type', async () => {
+    const wrongName = fakeCli('prod', 'other-animal-9');
+    await expect(readDeployment('happy-animal-123', 'production', wrongName.run)).rejects.toThrow(
+      'asked for happy-animal-123, but other-animal-9 answered; nothing was checked',
+    );
+    expect(wrongName.seen).toHaveLength(1);
+    const wrongType = fakeCli('dev', 'happy-animal-123');
+    await expect(readDeployment('happy-animal-123', 'production', wrongType.run)).rejects.toThrow(
+      'happy-animal-123 is a dev deployment, not production; nothing was checked',
+    );
+    await expect(
+      readDeployment('happy-animal-123', 'dev', fakeCli('prod', 'happy-animal-123').run),
+    ).rejects.toThrow('is a prod deployment, not dev');
+    const silent: CliRunner = async () => ({ code: 0, stdout: '', stderr: '' });
+    await expect(readDeployment('happy-animal-123', 'dev', silent)).rejects.toThrow(
+      'the CLI didn’t say which deployment answered',
+    );
+  });
+
+  test('stops when the CLI ignored the name for a key, or the probe is set, showing nothing of it', async () => {
+    const ignored: CliRunner = async () => ({
+      code: 0,
+      stdout: '',
+      stderr: `Ignoring \`--prod\`, \`--preview-name\`, or \`--deployment-name\` flags and using deployment from CONVEX_DEPLOY_KEY\n${notFound('prod', 'happy-animal-123')}`,
+    });
+    await expect(readDeployment('happy-animal-123', 'production', ignored)).rejects.toThrow(
+      'the CLI ignored the deployment named',
+    );
+    const set: CliRunner = async () => ({
+      code: 0,
+      stdout: 'a-secret-value\n',
+      stderr: '',
+    });
+    const error = (await readDeployment('happy-animal-123', 'production', set).catch(
+      (e: unknown) => e,
+    )) as Error;
+    expect(error.message).toBe(
+      `${PROBE} is set on the deployment; unset it (nothing of it is shown)`,
+    );
+    // Ignored on the list as well.
+    let calls = 0;
+    const listIgnored: CliRunner = async () =>
+      calls++ === 0
+        ? { code: 0, stdout: '', stderr: notFound('prod', 'happy-animal-123') }
+        : { code: 0, stdout: 'A\n', stderr: 'Ignoring `--prod` flags' };
+    await expect(readDeployment('happy-animal-123', 'production', listIgnored)).rejects.toThrow(
+      'ignored the deployment named',
+    );
+  });
+
+  test('a failure keeps its values out, and a list that isn’t names stops', async () => {
+    const failing: CliRunner = async () => ({
       code: 1,
       stdout: 'CLERK_SECRET_KEY=sk_live_value\n',
       stderr: 'Error: "CLERK_SECRET_KEY=sk_live_value" for admin@example.com\nhint: run login\n',
     });
-    const error = (await readDeploymentNames(['--prod'], failing).catch(
+    const error = (await readDeployment('happy-animal-123', 'production', failing).catch(
       (e: unknown) => e,
     )) as Error;
     expect(error).toBeInstanceOf(Stop);
-    expect(error.message).toBe('convex env list failed (exit 1): Error: … | hint: run login');
+    expect(error.message).toBe('convex env get failed (exit 1): Error: … | hint: run login');
     expect(error.message).not.toContain('sk_live');
-    const quiet = await readDeploymentNames([], async () => ({
-      code: 2,
-      stdout: '',
-      stderr: '',
-    })).catch((e: unknown) => e as Error);
-    expect((quiet as Error).message).toBe('convex env list failed (exit 2)');
+    let calls = 0;
+    const listFails: CliRunner = async () =>
+      calls++ === 0
+        ? { code: 0, stdout: '', stderr: notFound('dev', 'quiet-dog-2') }
+        : { code: 2, stdout: '', stderr: '' };
+    await expect(readDeployment('quiet-dog-2', 'dev', listFails)).rejects.toThrow(
+      'convex env list failed (exit 2)',
+    );
     // A CLI that printed values despite the flag stops at parse.
     await expect(
-      readDeploymentNames([], async () => ({ code: 0, stdout: 'A=b\n', stderr: '' })),
+      readDeployment('quiet-dog-2', 'dev', fakeCli('dev', 'quiet-dog-2', 'A=b\n').run),
     ).rejects.toThrow("isn't a variable name");
   });
 
@@ -224,26 +308,31 @@ describe('names from the CLI, and nothing else', () => {
     const env = childEnv({
       PATH: '/bin',
       CONVEX_DEPLOY_KEY: 'k',
+      CONVEX_DEPLOYMENT_TOKEN: 't',
       REFRESH_SOURCE_KEY: 'r',
       CONVEX_DEPLOYMENT: 'd',
       CONVEX_SELF_HOSTED_URL: 'u',
       CONVEX_SELF_HOSTED_ADMIN_KEY: 'a',
     });
     expect(env).toEqual({ PATH: '/bin' });
-    expect(DEPLOYMENT_CHOOSERS).toHaveLength(5);
+    expect(DEPLOYMENT_CHOOSERS).toHaveLength(6);
   });
 
-  test('the CLI is this package’s convex, run from the backend package', () => {
-    const { cwd, bin } = convexCli();
-    expect(cwd.endsWith('packages/convex')).toBe(true);
+  test('the CLI is this package’s convex', () => {
+    const { bin, version } = convexCli();
     expect(bin.endsWith('convex/bin/main.js')).toBe(true);
+    expect(version).toMatch(/^1\.\d+\.\d+/);
   });
 
-  test('the real CLI answers --help without touching a deployment', async () => {
-    // Proves the spawn path; `--help` reads no deployment and needs no login.
-    const names = await readDeploymentNames(['--help']).catch((e: unknown) => e as Error);
-    // Help text is not a list of names, so it stops at parse and shows none of it.
-    expect(names).toBeInstanceOf(Stop);
-    expect((names as Error).message).toMatch(/isn't a variable name/);
+  test('the real CLI answers --help from an empty folder without touching a deployment', async () => {
+    // Proves the spawn path and the folder; `--help` reads no deployment and needs no login.
+    const dir = await mkdtemp(join(tmpdir(), 'preflight-test-'));
+    try {
+      const { code, stdout } = await runCli(['env', 'get', '--help'], dir);
+      expect(code).toBe(0);
+      expect(stdout).toContain('--deployment');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

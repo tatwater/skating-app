@@ -6,7 +6,7 @@
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { runCensus } from './census';
-import { comparePreflight, formatPreflight, readDeploymentNames } from './preflight';
+import { comparePreflight, formatPreflight, readDeployment } from './preflight';
 import { runRefresh } from './refresh';
 import { formatCensus, formatRefresh, formatSeed, formatVerify } from './report';
 import { runSeed } from './seed';
@@ -31,7 +31,8 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
             --staff: production staff profile ids whose drawings come to dev; anyone
             else's drawing stays on production (D464).
   verify    --expected <a.zip> --actual <b.zip> [--tables <a,b> | --seed-set | --refresh-set]
-  preflight --tier <production|dev> (--prod | --deployment <name>) [--launch]
+  preflight --tier <production|dev> --deployment <name> [--launch]
+            The deployment by its own name (like happy-animal-123); prints which one answered.
 `;
 
 function list(value: string | undefined): string[] {
@@ -179,19 +180,23 @@ export async function main(
     case 'preflight': {
       const tier = need(values, 'tier');
       if (tier !== 'production' && tier !== 'dev') throw new Stop('--tier is production or dev');
-      if ((values.prod === true) === (values.deployment !== undefined)) {
-        throw new Stop('name the deployment: exactly one of --prod or --deployment <name>');
+      if (values.prod === true) {
+        throw new Stop(
+          '--prod is refused: name the deployment (--deployment <name>), so the check can confirm which one answered',
+        );
       }
-      if (values.prod === true && tier !== 'production')
-        throw new Stop('--prod is the production tier');
       if (values.launch === true && tier !== 'production') {
         throw new Stop('--launch is production’s last check before launch');
       }
-      const targetArgs = values.prod ? ['--prod'] : ['--deployment', need(values, 'deployment')];
-      const names = await readDeploymentNames(targetArgs);
-      const { lines, ok } = formatPreflight(comparePreflight(names, tier as Tier), tier as Tier, {
-        launch: values.launch === true,
-      });
+      const checked = await readDeployment(need(values, 'deployment'), tier as Tier);
+      print(`checked ${checked.type} deployment ${checked.name}`);
+      const { lines, ok } = formatPreflight(
+        comparePreflight(checked.names, tier as Tier),
+        tier as Tier,
+        {
+          launch: values.launch === true,
+        },
+      );
       for (const line of lines) print(line);
       return ok ? 0 : 1;
     }
