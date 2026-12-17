@@ -12923,9 +12923,12 @@ them.
 
 **Related:** D3, D451, D461, [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.
 
-## D464 — Held back is its own small table, written by the erase clock's writer alone (B01, Ma284)
+## D463 — Held back is its own small table, written by the erase clock's writer alone (B01, Ma284)
 
-**Decided (2026-12-17, Ma284's build; settles the register's sketch).** Privacy's *Held back* (the
+**Decided (2026-12-17, Ma284's build; the founder approved the separate table the same day). This
+replaces the register's sketch** — widen
+`contentWithdrawals` with the erase clock and reorder its writers after the clock — for the reasons
+under *Why not the sketch* below. Privacy's *Held back* (the
 head's stat and *By kind*'s column) counts rows of `erasureHolds` (`targetType`, `targetId`), one per
 withdrawn item whose 30-day erasure is stopped because a standing verdict or an open flag keeps it:
 
@@ -12934,8 +12937,9 @@ withdrawn item whose 30-day erasure is stopped because a standing verdict or an 
   (`recordEraseFailure`, `unparkOnProgress`, `eraseComment`) acts only on an item that has no row.
   Content deleted outside erasure (the Inbox seed's clear) drops its row through the same module
   (`dropHeldRow`); erasure itself erases only an item whose clock ran, which has none. A guard
-  (`eraseClockWriters.test.ts`) fails on a new clock writer that doesn't keep the row, and on any
-  other file that names the table.
+  (`eraseClockWriters.test.ts`) fails on a new clock writer that doesn't keep the row, on any other
+  file that names the table, and on a new hard delete of a Report, Post, comment, hazard or access
+  alert that isn't inventoried with how its row goes.
 - **What counts.** A Post still waiting on its Reports is not held back: its Reports are, each with
   its own row, so an item is counted once. A parked item is not held; it is parked.
 - **Not counted until the backfill ends.** Existing held items get their rows from a chained
@@ -12945,7 +12949,7 @@ withdrawn item whose 30-day erasure is stopped because a standing verdict or an 
 - **Widen only.** Two new tables; no field on an item changes, and what is erased, and when, is
   unchanged (`erasureOutcome.test.ts`, written on the code before the change, passes unchanged).
 
-**Why not the sketch:** `contentWithdrawals` holds rows only for listed withdrawals while the author
+**Why not the sketch (why this replaces it):** `contentWithdrawals` holds rows only for listed withdrawals while the author
 exists, so it misses emptied Posts and alerts; its `held` means a verdict only; its writers are not the
 clock's, so they'd need reordering and could drift; and an index on a new optional field sorts
 un-backfilled rows first, so they would read as held. A flag on the item itself would make the count

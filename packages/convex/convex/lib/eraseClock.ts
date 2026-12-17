@@ -22,7 +22,7 @@
  * caller that already holds the row passes it in (`refreshClockOf`) rather than reading it again. A
  * Post's members, whose hold is the Post's too, follow in `erasure.refreshMemberClocks`.
  *
- * **Held back** (Ma284, D464). A clock a hold stopped is cleared, which leaves nothing on the item to
+ * **Held back** (Ma284, D463). A clock a hold stopped is cleared, which leaves nothing on the item to
  * tell it from one never withdrawn, so the writer that stops it keeps one small row in
  * `erasureHolds` beside it, in the same transaction ({@link refreshClockOf}): Machinery › Privacy
  * counts those. It never decides anything — the clock is computed exactly as before, and the row

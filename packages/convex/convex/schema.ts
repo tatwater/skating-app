@@ -4836,7 +4836,7 @@ export default defineSchema({
     ]),
 
   /**
-   * **One small row per withdrawn item held back from its erasure** (Ma284, D464): a Report, Post,
+   * **One small row per withdrawn item held back from its erasure** (Ma284, D463): a Report, Post,
    * comment, hazard or access alert its author withdrew whose clock is stopped because a moderator's
    * standing decision or an undecided flag holds it — Machinery › Privacy's *Held back*, counted per
    * kind as one index range of rows a few dozen bytes each. A Post whose Reports are still listed

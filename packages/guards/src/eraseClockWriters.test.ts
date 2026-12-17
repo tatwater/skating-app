@@ -1,6 +1,6 @@
 /**
  * **The erasure clock and its held-back row are written together, and only where listed** (Ma284,
- * D464). Machinery › Privacy's *Held back* counts `erasureHolds` rows, one per withdrawn item whose
+ * D463). Machinery › Privacy's *Held back* counts `erasureHolds` rows, one per withdrawn item whose
  * clock a decision or an open flag has stopped. A clock is cleared both when a hold stops it and when
  * an item was never withdrawn, so nothing on the item tells them apart: the row is the only record,
  * and it is right only if every write of the clock moves it in the same transaction.
@@ -12,7 +12,13 @@
  *   goes through), or it is listed with why the item it writes can have no row — a clock that was
  *   running, or a parked item, has none, and neither does what it leaves;
  * - every write to `erasureHolds` (an insert or a delete, or the table named anywhere else) is in
- *   `lib/eraseClock`, its one writer — `machineryPrivacy.ts` only queries it.
+ *   `lib/eraseClock`, its one writer — `machineryPrivacy.ts` only queries it;
+ * - every hard delete of a Report, Post, comment, hazard or access alert, held to the inventory below:
+ *   erasure's own deletes (an item erased only once its clock ran, which has no row), or a delete
+ *   that drops the item's row with it (`dropHeldRow`, through the Inbox seed's `dropContentSides`).
+ *   A delete is seen as `ctx.db.delete(<report|post|comment|hazard|alert>._id)` or a seed drain of a
+ *   holdable table by name; one through a generically named id is not, and is caught instead by the
+ *   behavior tests' orphan check (`test/heldRows`) wherever a test reaches it.
  *
  * **What it can't see:** a write whose fields arrive through a variable or a spread. The behavior is
  * held too: `convex/erasureOutcome.test.ts` (every path that moves a clock) and the erasure's
@@ -116,4 +122,59 @@ test('`erasureHolds` is written only by `lib/eraseClock`, where the clock is', (
   }
   // The clock's one writer keeps the row beside every clock it writes.
   expect(bodyOf('lib/eraseClock.ts:refreshClockOf')).toMatch(/\bkeepHeldRow\(/);
+});
+
+/**
+ * Every function that hard-deletes a holdable item (a Report, Post, comment, hazard or access alert),
+ * and how the item's held-back row goes with it.
+ */
+const ITEM_DELETERS: Record<string, { drops: true } | { noRow: string }> = {
+  ...Object.fromEntries(
+    ['eraseComment', 'eraseReport', 'erasePost', 'eraseHazard', 'eraseAlert'].map((fn) => [
+      `erasure.ts:${fn}`,
+      {
+        noRow:
+          'erasure, reached only through `eraseOne` for an item its second guard (`refreshClockOf`) ' +
+          'found due and unheld, which took any row away in the same transaction (a Post’s members ' +
+          'go with an unheld Post, which nothing of theirs holds)',
+      },
+    ]),
+  ),
+  'inboxSeed.ts:sweepPeople': { drops: true },
+};
+
+/** A delete by the item's own id, named for its kind. */
+const ITEM_DELETE =
+  /ctx\.db\.delete\(\s*(?:report|post|comment|hazard|alert|accessAlert)\._id\s*\)/g;
+/** The Inbox seed's clear: a drain of a holdable table, named. */
+const ITEM_DRAIN = /\.drain\(\s*'(?:reports|posts|comments|hazards|accessAlerts)'/g;
+/** What drops a seeded item's held-back row: its sides, directly or through a comment's. */
+const DROPS_SIDES = /\b(?:dropContentSides|dropComment)\(/;
+
+test('every hard delete of a holdable item is inventoried, and takes its held-back row', () => {
+  const found = new Set<string>();
+  const holes: string[] = [];
+  for (const path of sources(CONVEX)) {
+    const file = relative(CONVEX, path);
+    const text = uncommented(readFileSync(path, 'utf8'));
+    for (const re of [ITEM_DELETE, ITEM_DRAIN]) {
+      for (const m of text.matchAll(re)) {
+        const at = m.index ?? 0;
+        const key = `${file}:${enclosing(text, at)}`;
+        found.add(key);
+        const entry = ITEM_DELETERS[key];
+        const where = `${file}:${text.slice(0, at).split('\n').length}`;
+        if (!entry) holes.push(`${where} deletes a holdable item in an uninventoried function`);
+        else if ('drops' in entry && re === ITEM_DRAIN && !DROPS_SIDES.test(callSpan(text, at))) {
+          holes.push(`${where}: ${key} drains a holdable table without dropping its sides`);
+        }
+      }
+    }
+  }
+  expect(holes).toEqual([]);
+  expect([...found].sort()).toEqual(Object.keys(ITEM_DELETERS).sort());
+  // The seed's sides drop the row through the clock's module, and a comment's go through its sides.
+  expect(bodyOf('inboxSeed.ts:dropContentSides')).toMatch(/\bdropHeldRow\(/);
+  expect(bodyOf('inboxSeed.ts:dropComment')).toMatch(/\bdropContentSides\(/);
+  expect(bodyOf('lib/eraseClock.ts:dropHeldRow')).toMatch(/ctx\.db\.delete\(/);
 });

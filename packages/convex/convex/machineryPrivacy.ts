@@ -11,7 +11,7 @@
  * - **`settlements({ now })`** — the photo settlements owed: each uploader's place in the queue (its
  *   step, the photos it is working through, its tries, since when), parked or not, capped.
  *
- * **Held back** (Ma284, D464): per kind, the withdrawn items a decision or an open flag keeps from
+ * **Held back** (Ma284, D463): per kind, the withdrawn items a decision or an open flag keeps from
  * their erasure — their clock is cleared, so the count reads the small rows the clock's writer keeps
  * beside it (`erasureHolds`, `lib/eraseClock`), one range a kind a hold can keep back; a flag or a
  * request is never held back and reads 0 unread. Until the rows' backfill has run to its end

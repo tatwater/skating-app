@@ -1,5 +1,5 @@
 /**
- * **The held-back rows for what was withdrawn and held before they existed** (Ma284, D464): widen →
+ * **The held-back rows for what was withdrawn and held before they existed** (Ma284, D463): widen →
  * deploy → backfill. `erasureHolds` landed with its one writer (`lib/eraseClock`'s clock writer), which
  * keeps an item's row right from the deploy on, at every write that moves its clock; this fills in the
  * rows of items whose clock a hold had already stopped.
