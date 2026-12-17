@@ -107,6 +107,25 @@ export async function readDeploymentNames(
   return parseNames(stdout);
 }
 
+/**
+ * Variables that choose a deployment ahead of the CLI's flags: with a deploy key in the environment,
+ * CLI 1.50 ignores `--prod` (a warning on stderr) and lists the key's deployment. The child runs
+ * without them, so the deployment checked is the one the flags name.
+ */
+export const DEPLOYMENT_CHOOSERS: readonly string[] = [
+  'CONVEX_DEPLOY_KEY',
+  'CONVEX_DEPLOYMENT',
+  'CONVEX_SELF_HOSTED_URL',
+  'CONVEX_SELF_HOSTED_ADMIN_KEY',
+];
+
+/** The child's environment: the parent's, less the deployment choosers. */
+export function childEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(parent).filter(([name]) => !DEPLOYMENT_CHOOSERS.includes(name)),
+  );
+}
+
 function runCli(
   args: readonly string[],
 ): Promise<{ code: number; stdout: string; stderr: string }> {
@@ -114,6 +133,7 @@ function runCli(
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [bin, ...args], {
       cwd,
+      env: childEnv(process.env),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let stdout = '';

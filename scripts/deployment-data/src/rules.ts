@@ -56,6 +56,30 @@ export function bodyStaysOnDev(row: Row, carriedStaff: ReadonlySet<string>): boo
   return row.source === 'user' && !carriedStaff.has(row.createdByUserId as string);
 }
 
+/**
+ * Whether a row goes with a dropped body or bay: it names one at the top level. A put-in keeps its
+ * body's place and only loses the bay (`clearUncarriedBay`). The seed's write and its choice of audit
+ * rows both ask this, so a row and the audit rows about it get one answer.
+ */
+export function cascades(
+  table: string,
+  row: Row,
+  ctx: Pick<SeedContext, 'droppedBodies' | 'droppedBays'>,
+): boolean {
+  return (
+    ctx.droppedBodies.has(row.waterBodyId as string) ||
+    (table !== 'putIns' && ctx.droppedBays.has(row.subAreaId as string))
+  );
+}
+
+/** The tables whose rows an audit row can be about and that hang off a body (§2.1's audit targets). */
+export const BODY_BOUND_TARGETS = [
+  'bodyFeatures',
+  'bodyLandmarks',
+  'putIns',
+  'corpusTasks',
+] as const;
+
 export type RowRule = (row: Row, ctx: SeedContext) => boolean;
 
 export const ROW_RULES = {

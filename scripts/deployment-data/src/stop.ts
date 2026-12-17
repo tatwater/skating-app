@@ -19,10 +19,11 @@ const ID_SHAPE = /\b[0-9a-hjkmnp-tv-z]{31,37}\b/g;
  * quote a body.
  */
 export function redact(message: string): string {
-  return message
-    .replace(/"(?:[^"\\]|\\.)*"?/g, '"…"')
-    .replace(/'(?:[^'\\]|\\.)*'?/g, "'…'")
-    .replace(/`[^`]*`?/g, '`…`')
+  // Everything from the first quote or bracket on is dropped: a quoted run can hold quotes of its own
+  // (V8 quotes the JSON it failed on), so pairing them can't be trusted to hide what is inside.
+  const cut = message.search(/["'`{[]/);
+  const kept = cut === -1 ? message : `${message.slice(0, cut)}…`;
+  return kept
     .replace(/[^\s@]+@[^\s@]+/g, '<email>')
     .replace(ID_SHAPE, '<id>')
     .slice(0, 300);

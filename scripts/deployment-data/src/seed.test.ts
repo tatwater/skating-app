@@ -346,6 +346,45 @@ describe('the seed', () => {
     expect(message).not.toContain('Founder');
   });
 
+  test('audit rows about a drawing that stays on dev stay with it, whatever they target', async () => {
+    const spec = fixture();
+    const BF2 = idOf('bodyFeatures', 2); // on the dropped body B3
+    spec.moderationActions = [
+      ...(spec.moderationActions ?? []),
+      row('moderationActions', 20, {
+        targetType: 'waterbody',
+        targetId: B3,
+        action: 'restore',
+        actorId: F,
+      }),
+      row('moderationActions', 21, {
+        targetType: 'waterBodySubArea',
+        targetId: BAY3,
+        action: 'restore',
+        actorId: F,
+      }),
+      row('moderationActions', 22, {
+        targetType: 'bodyFeature',
+        targetId: BF2,
+        action: 'restore',
+        actorId: F,
+      }),
+    ];
+    spec.auditSnapshots = [
+      ...(spec.auditSnapshots ?? []),
+      row('auditSnapshots', 20, {
+        actionId: idOf('moderationActions', 20),
+        payload: { name: 'a skater’s pond' },
+      }),
+    ];
+    const { outPath } = await seed(spec);
+    const actions = (await tableRows(outPath, 'moderationActions')).map(
+      (l) => parseRow(l, 'a')._id,
+    );
+    expect(actions).toEqual([A1, A5, A6]);
+    expect((await tableRows(outPath, 'auditSnapshots')).join('')).not.toContain('pond');
+  });
+
   test('stops on a reference to a row that did not cross', async () => {
     const spec = fixture();
     spec.corpusTasks = [
@@ -363,9 +402,10 @@ describe('the seed', () => {
   test('refuses a founder who is not an admin, and a re-point that is not other staff', async () => {
     await expect(seed(fixture(), options({ founder: K }))).rejects.toThrow('founder');
     await expect(seed(fixture(), options({ founder: Z }))).rejects.toThrow('founder');
-    await expect(seed(fixture(), options({ repoint: [K] }))).rejects.toThrow(
-      `re-point isn’t another staff profile in the snapshot: ${K}`,
-    );
+    const error = (await seed(fixture(), options({ repoint: [S, K] })).catch(
+      (e: unknown) => e,
+    )) as Error;
+    expect(error.message).toBe('re-point 2 (as given) isn’t another staff profile in the snapshot');
     await expect(seed(fixture(), options({ repoint: [F] }))).rejects.toThrow('re-point');
     await expect(seed(fixture(), options({ repoint: [idOf('profiles', 99)] }))).rejects.toThrow(
       're-point',

@@ -28,7 +28,7 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
             [--founder-clerk <production subject>] (--target-tables <file> | --target-empty)
   refresh   --url <source url> --target-tables <file> --out <refresh.zip> [--tables <a,b>]
             Key from CONVEX_DEPLOY_KEY: the source's.
-  verify    --expected <a.zip> --actual <b.zip> [--tables <a,b>] [--refresh-transforms]
+  verify    --expected <a.zip> --actual <b.zip> [--tables <a,b> | --seed-set | --refresh-set]
   preflight --tier <production|dev> (--prod | --deployment <name>)
 `;
 
@@ -87,7 +87,8 @@ const OPTIONS = {
   tables: { type: 'string' },
   expected: { type: 'string' },
   actual: { type: 'string' },
-  'refresh-transforms': { type: 'boolean' },
+  'seed-set': { type: 'boolean' },
+  'refresh-set': { type: 'boolean' },
   tier: { type: 'string' },
   prod: { type: 'boolean' },
   deployment: { type: 'string' },
@@ -155,9 +156,14 @@ export async function main(
     }
     case 'verify': {
       const tables = values.tables ? list(values.tables) : undefined;
+      const seedSet = values['seed-set'] === true;
+      const refreshSet = values['refresh-set'] === true;
+      if ([tables !== undefined, seedSet, refreshSet].filter(Boolean).length > 1) {
+        throw new Stop('give one of --tables, --seed-set or --refresh-set');
+      }
       const result = await verifyZips(need(values, 'expected'), need(values, 'actual'), {
         ...(tables ? { tables } : {}),
-        transforms: values['refresh-transforms'] === true,
+        ...(seedSet ? { set: 'seed' as const } : refreshSet ? { set: 'refresh' as const } : {}),
       });
       const { lines, ok } = formatVerify([...result].map(([table, c]) => ({ table, ...c })));
       for (const line of lines) print(line);

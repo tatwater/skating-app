@@ -329,6 +329,14 @@ describe('the source', () => {
     expect(error.message).not.toContain('secret');
   }, 30_000);
 
+  test('a URL that is not one stops at once, before any request', async () => {
+    const { source, calls } = fakeSource({ regionStats: [] });
+    await expect(
+      syncTable({ ...source, url: 'prod.convex.cloud' }, 'regionStats', sink),
+    ).rejects.toThrow('the source URL isn’t a URL');
+    expect(calls).toHaveLength(0);
+  });
+
   test('only https, or http on loopback', async () => {
     const { source, calls } = fakeSource({ regionStats: [] });
     await expect(

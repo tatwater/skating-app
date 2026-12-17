@@ -182,6 +182,8 @@ export class ZipWriter {
   private offset = 0;
   private readonly written: Written[] = [];
   private closed = false;
+  /** Set when the finished file couldn't be moved into place: `abort` keeps it. */
+  private kept = false;
 
   private constructor(
     private readonly fh: FileHandle,
@@ -302,17 +304,23 @@ export class ZipWriter {
     // `link` refuses an existing target, so a file that appeared at `path` meanwhile is never replaced.
     try {
       await link(this.partial, this.path);
-    } catch {
-      throw new Stop(`refused: ${this.path} already exists; the output is left at ${this.partial}`);
+    } catch (error) {
+      this.kept = true;
+      const code = (error as NodeJS.ErrnoException).code;
+      throw new Stop(
+        code === 'EEXIST'
+          ? `refused: ${this.path} already exists; the output is kept at ${this.partial}`
+          : `the output couldn't be moved into place (${code ?? 'unknown'}); it is kept at ${this.partial}`,
+      );
     }
     await unlink(this.partial);
   }
 
-  /** Abandons the output: the partial file is removed. */
+  /** Abandons the output: the partial file is removed, unless it is a finished one `finish` kept. */
   async abort(): Promise<void> {
     if (!this.closed) await this.fh.close();
     this.closed = true;
-    await unlink(this.partial).catch(() => undefined);
+    if (!this.kept) await unlink(this.partial).catch(() => undefined);
   }
 
   /** Bytes written so far. */

@@ -64,8 +64,10 @@ describe('the ZIP writer and reader', () => {
     const out = await ZipWriter.create(path);
     await out.add('x', 'y');
     await writeFile(path, 'theirs');
-    await expect(out.finish()).rejects.toThrow('already exists');
+    await expect(out.finish()).rejects.toThrow('already exists; the output is kept at');
     expect(await readFile(path, 'utf8')).toBe('theirs');
+    // The commands abort on any error; a finished output that couldn't be moved stays.
+    await out.abort();
     expect((await stat(`${path}.partial`)).isFile()).toBe(true);
   });
 

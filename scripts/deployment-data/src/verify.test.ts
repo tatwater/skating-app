@@ -84,17 +84,40 @@ describe('verify', () => {
     expect((await verifyZips(prod, dev, { tables: ['importRuns'] })).get('importRuns')?.equal).toBe(
       false,
     );
-    const withT = await verifyZips(prod, dev, { tables: ['importRuns'], transforms: true });
+    const withT = await verifyZips(prod, dev, { tables: ['importRuns'], set: 'refresh' });
     expect(withT.get('importRuns')).toMatchObject({ rowsA: 1, rowsB: 1, equal: true });
-    // A table on one side only.
-    const only = await verifyZips(prod, dev, { tables: ['nope'] });
-    expect(only.get('nope')).toMatchObject({
-      rowsA: 0,
-      rowsB: 0,
-      numberA: null,
-      numberB: null,
-      equal: true,
+    // A table neither side holds is a typo, never a pass.
+    await expect(verifyZips(prod, dev, { tables: ['importRun', 'nope'] })).rejects.toThrow(
+      'neither export holds: importRun, nope',
+    );
+  });
+
+  test('the refresh set ignores an empty table’s number; the seed set skips what the seed leaves', async () => {
+    const all = [...tables, 'reports', 'cronTicks'];
+    const stat = row('regionStats', 1);
+    const prod = await writeSnapshot(path(), {
+      tables: all,
+      rows: { regionStats: [stat], cronTicks: [row('cronTicks', 1)] },
     });
+    const dev = await writeSnapshot(path(), {
+      tables: all,
+      numbers: new Map([...NUMBERS, ['putIns', 1]]),
+      rows: { regionStats: [stat] },
+    });
+    const refresh = await verifyZips(prod, dev, {
+      tables: ['putIns', 'regionStats'],
+      set: 'refresh',
+    });
+    expect([...refresh.values()].every((c) => c.equal)).toBe(true);
+    const strict = await verifyZips(prod, dev, { tables: ['putIns'] });
+    expect(strict.get('putIns')?.equal).toBe(false);
+    const full = await writeSnapshot(path(), { rows: { cronTicks: [row('cronTicks', 1)] } });
+    const seedSet = await verifyZips(full, full, { set: 'seed' });
+    expect(seedSet.has('cronTicks')).toBe(false);
+    expect(seedSet.has('regionStats')).toBe(true);
+    const refreshSet = await verifyZips(full, full, { set: 'refresh' });
+    expect(refreshSet.has('profiles')).toBe(false);
+    expect(refreshSet.size).toBe(63);
   });
 
   test('a ZIP without a tables list compares rows alone', async () => {
