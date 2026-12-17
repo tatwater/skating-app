@@ -16,7 +16,7 @@ import { WORDS } from './personWords';
  */
 
 type Meta = {
-  permission?: 'reports' | 'hazards' | 'comments' | 'flagging' | 'bounties';
+  permission?: 'reports' | 'hazards' | 'comments' | 'flagging' | 'groups' | 'bounties';
   allowed?: boolean;
   limit?: number | null;
   role?: Role;
@@ -61,6 +61,8 @@ export function rowSentence(row: ActionRow, now: number, timeZone?: string): str
               : WORDS.bountySetFor(who, m.limit);
         } else if (m.permission === 'flagging') {
           words = m.allowed === true ? WORDS.flaggingOnFor(who) : WORDS.flaggingOffFor(who);
+        } else if (m.permission === 'groups') {
+          words = m.allowed === true ? WORDS.groupsOnFor(who) : WORDS.groupsOffFor(who);
         } else if (m.permission !== undefined) {
           words =
             m.allowed === true

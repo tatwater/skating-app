@@ -1,0 +1,294 @@
+import { useUser } from '@clerk/tanstack-react-start';
+import { api } from '@skating/convex/api';
+import { type EmailAddressLike, isVerifiedEmail, normalizeEmail } from '@skating/core';
+import { useAction, useMutation, useQuery } from 'convex/react';
+import { ConvexError } from 'convex/values';
+import { useEffect, useRef, useState } from 'react';
+import { toast } from '@/components/kit/toast';
+import { Button } from '../../kit/button';
+import { Field, FieldDescription, FieldLabel, Input } from '../../kit/input';
+import { Section } from '../../kit/section-slug';
+import { AuthField, NEED_INPUT } from '../auth/AuthField';
+import { CODE_LENGTH, CodeInput } from '../auth/CodeInput';
+import { INK_PRIMARY } from '../styles';
+import { Actions } from './SettingsParts';
+
+export const GROUP_REPLIES_HEADING = 'Sharing to skating groups';
+const EXPLAINER =
+  'When you share a post to a skating group, members who reply by email reach you here. It starts as the address you sign in with. Change it to any address you can confirm with a code; you’ll be able to sign in with that one too.';
+const AFTER_NOTE =
+  'Once it’s confirmed, replies to your next group posts go there, and you can sign in with it too. Posts you’ve already shared keep the address they went out with.';
+
+export type GroupRepliesStep = 'idle' | 'enter' | 'code';
+
+export interface GroupRepliesViewProps {
+  /** Where replies go now; `null` when no address is known here (the sign-in one is used). */
+  address: string | null;
+  /** Whether it's an address they chose (not the sign-in one). */
+  chosen: boolean;
+  step: GroupRepliesStep;
+  /** Where the code went (`code`). */
+  pendingEmail: string | null;
+  busy: boolean;
+  /** Clerk's words for a code or address it refused; the server's refusals are toasts. */
+  error: string | null;
+  onStart: () => void;
+  onSendCode: (email: string) => void;
+  onResend: () => void;
+  onVerify: (code: string) => void;
+  onUseSignIn: () => void;
+  onCancel: () => void;
+}
+
+/**
+ * **Replies to your group posts** (9.5, 9.6): the address members' replies reach, and the change —
+ * a new address, then the six-digit code it's sent. The address and the code live in component
+ * state only, inside `ph-no-capture`.
+ */
+export function GroupRepliesView(props: GroupRepliesViewProps) {
+  const [email, setEmail] = useState(props.pendingEmail ?? '');
+  const [code, setCode] = useState('');
+  const emailRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (props.step === 'enter') emailRef.current?.focus();
+    if (props.step === 'code') {
+      codeRef.current?.querySelector<HTMLInputElement>('input[tabindex="0"]')?.focus();
+    }
+    if (props.step === 'idle') {
+      setEmail('');
+      setCode('');
+    }
+  }, [props.step]);
+
+  const coding = props.step === 'code';
+  return (
+    <Section title={GROUP_REPLIES_HEADING} className="ph-no-capture">
+      <div
+        data-slot="group-replies"
+        className="flex flex-col gap-(--space-5) border-0 border-t border-solid border-line py-(--space-4)"
+      >
+        <div className="flex items-start gap-(--space-4)">
+          <div className="flex min-w-0 flex-1 flex-col gap-(--space-1_5)">
+            <span className="text-body text-fg">Replies to your group posts go to</span>
+            <span
+              data-slot="group-replies-address"
+              className="font-(family-name:--family-mono) text-assist text-fg"
+            >
+              {props.address ?? 'The address you sign in with'}
+            </span>
+            <span className="text-assist leading-body text-fg3">{EXPLAINER}</span>
+          </div>
+          {props.step === 'idle' && (
+            <div className="flex shrink-0 flex-col items-end gap-(--space-2)">
+              <Button size="sm" onClick={props.onStart} data-attr="settings-group-replies-change">
+                Change
+              </Button>
+              {props.chosen && (
+                <Button
+                  size="sm"
+                  variant="bare"
+                  loading={props.busy}
+                  onClick={props.onUseSignIn}
+                  data-attr="settings-group-replies-sign-in"
+                >
+                  Use my sign-in address
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+        {props.step !== 'idle' && (
+          <form
+            className="flex flex-col gap-(--space-5)"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (coding) props.onVerify(code);
+              else props.onSendCode(email);
+            }}
+          >
+            <Field>
+              <FieldLabel>New address</FieldLabel>
+              <Input
+                ref={emailRef}
+                type="email"
+                autoComplete="email"
+                placeholder="you@example.com"
+                value={email}
+                readOnly={coding}
+                onChange={(e) => setEmail(e.target.value)}
+                className={NEED_INPUT}
+                aria-invalid={!coding && props.error !== null ? true : undefined}
+              />
+              {!coding && props.error !== null && (
+                <FieldDescription role="alert" className="text-warn">
+                  {props.error}
+                </FieldDescription>
+              )}
+            </Field>
+            {coding && (
+              <AuthField label="Verification code" need={props.error}>
+                <CodeInput
+                  rootRef={codeRef}
+                  value={code}
+                  onValueChange={setCode}
+                  disabled={props.busy}
+                />
+                <FieldDescription>
+                  We sent a six-digit code to {props.pendingEmail}. It can take a minute.
+                </FieldDescription>
+              </AuthField>
+            )}
+            <Actions>
+              {coding ? (
+                <>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    className={INK_PRIMARY}
+                    loading={props.busy}
+                    disabled={code.length < CODE_LENGTH}
+                    data-attr="settings-group-replies-verify"
+                  >
+                    Verify
+                  </Button>
+                  <Button type="button" onClick={props.onResend} disabled={props.busy}>
+                    Send a new code
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  className={INK_PRIMARY}
+                  loading={props.busy}
+                  disabled={email.trim().length === 0}
+                  data-attr="settings-group-replies-send"
+                >
+                  Send code
+                </Button>
+              )}
+              <Button
+                type="button"
+                className="ms-auto"
+                onClick={props.onCancel}
+                disabled={props.busy}
+              >
+                Cancel
+              </Button>
+            </Actions>
+            <p className="m-0 text-assist leading-body text-fg3">{AFTER_NOTE}</p>
+          </form>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+/** Clerk's message, or ours when it has none worth showing. Never echoes the address. */
+function clerkWords(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
+/**
+ * **The row, wired**: Convex says where replies go and keeps the pending address; Clerk adds the new
+ * address to the account as a second one and checks its code (create → prepare → attempt); Convex's
+ * `confirm` asks Clerk whether it's verified before storing it. Nothing shows while sharing is off.
+ */
+export function GroupReplies() {
+  const { user } = useUser();
+  const current = useQuery(api.groupReply.current, {});
+  const begin = useMutation(api.groupReply.begin);
+  const confirm = useAction(api.groupReply.confirm);
+  const backToSignIn = useMutation(api.groupReply.useSignIn);
+  const [step, setStep] = useState<GroupRepliesStep>('idle');
+  const [pending, setPending] = useState<EmailAddressLike | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!current?.sharing) return null;
+
+  const reset = () => {
+    setStep('idle');
+    setPending(null);
+    setError(null);
+  };
+
+  /** Our server's refusals are toasts; Clerk's go under the field, as on Change email. */
+  const guard = async (work: () => Promise<void>, fallback: string) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      if (e instanceof ConvexError) toast({ title: String(e.data), tone: 'bad' });
+      else setError(clerkWords(e, fallback));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stored = async () => {
+    const { address } = await confirm({});
+    toast({ title: `Replies to your group posts now go to ${address}.` });
+    reset();
+  };
+
+  return (
+    <GroupRepliesView
+      address={current.address}
+      chosen={current.chosen}
+      step={step}
+      pendingEmail={pending?.emailAddress ?? null}
+      busy={busy}
+      error={error}
+      onStart={() => setStep('enter')}
+      onCancel={reset}
+      onSendCode={(input) =>
+        void guard(async () => {
+          if (!user) return;
+          const started = await begin({ address: input });
+          if (started.kind === 'signIn') {
+            toast({ title: 'Replies to your group posts go to your sign-in address.' });
+            reset();
+            return;
+          }
+          const email = normalizeEmail(started.address);
+          const address =
+            user.emailAddresses.find((a) => normalizeEmail(a.emailAddress) === email) ??
+            (await user.createEmailAddress({ email }));
+          setPending(address);
+          // An address Clerk already holds verified has no code to enter.
+          if (isVerifiedEmail(address)) {
+            await stored();
+            return;
+          }
+          await address.prepareVerification({ strategy: 'email_code' });
+          setStep('code');
+        }, 'We couldn’t send a code to that address.')
+      }
+      onResend={() =>
+        void guard(async () => {
+          await pending?.prepareVerification({ strategy: 'email_code' });
+        }, 'We couldn’t send a new code.')
+      }
+      onVerify={(code) =>
+        void guard(async () => {
+          if (!pending) return;
+          const attempt = await pending.attemptVerification({ code: code.trim() });
+          if (attempt.verification?.status !== 'verified') {
+            throw new Error('That code didn’t verify. Check it and try again.');
+          }
+          await stored();
+        }, 'That code didn’t work.')
+      }
+      onUseSignIn={() =>
+        void guard(async () => {
+          await backToSignIn({});
+          toast({ title: 'Replies to your group posts go to your sign-in address.' });
+        }, 'Couldn’t change it. Try again.')
+      }
+    />
+  );
+}

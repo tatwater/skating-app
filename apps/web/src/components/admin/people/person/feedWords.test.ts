@@ -45,6 +45,12 @@ describe('a feed row in words', () => {
       }),
     ).toBe('Switched flagging back on for Rob Tremblay');
     expect(
+      say({ action: 'set_posting_permission', metadata: { permission: 'groups', allowed: false } }),
+    ).toBe('Switched off sharing to groups for Rob Tremblay');
+    expect(
+      say({ action: 'set_posting_permission', metadata: { permission: 'groups', allowed: true } }),
+    ).toBe('Switched sharing to groups back on for Rob Tremblay');
+    expect(
       say({ action: 'set_posting_permission', metadata: { permission: 'bounties', limit: 1 } }),
     ).toBe('Set the bounty limit for Rob Tremblay to 1');
     expect(
@@ -147,6 +153,10 @@ describe('the receipt', () => {
     });
     expect(say({ kind: 'right', permission: 'flagging', allowed: true })).toEqual({
       title: 'Sarah Berman can flag again',
+    });
+    expect(say({ kind: 'right', permission: 'groups', allowed: false, reason: 'x' })).toEqual({
+      title: 'Sarah Berman can’t share posts to the skating groups',
+      description: 'Everything else they can do stays as it is',
     });
     expect(say({ kind: 'bountyLimit', limit: 1 })).toEqual({
       title: 'Sarah Berman’s bounty limit is 1',

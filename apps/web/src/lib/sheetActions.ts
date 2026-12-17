@@ -39,6 +39,17 @@ import { uploadToStorage } from '../components/photoPipeline';
 import { sheetPhotoBlob } from './sheetPhotos';
 import { getSheetResend, setSheetAttempt } from './sheetStore';
 
+/** What came of "Post and share"'s share: going in ten minutes, or refused with toast words. */
+export type ShareAnswer =
+  | { kind: 'started'; sendAfter: number }
+  | { kind: 'refused'; message: string };
+
+/** The sheet's "Also share to N groups" box, and where its answer goes. */
+export interface ShareOptions {
+  shareToGroups: boolean;
+  onShare: (answer: ShareAnswer) => void;
+}
+
 export type WebPostOutcome =
   | { kind: 'posted'; postId: string; reportId: string }
   /** The attempt failed; `draft` carries what already landed, so a retry resumes rather than repeats. */
@@ -60,6 +71,7 @@ export async function postSheetOnWeb(
   post: PostSheet,
   now: number,
   previous?: PostDraft | null,
+  share?: ShareOptions,
 ): Promise<WebPostOutcome> {
   let attempt: PostDraft;
   if (previous != null && postCreateSent(previous)) {
@@ -93,7 +105,7 @@ export async function postSheetOnWeb(
           };
   }
 
-  const result = await flushPost(attempt, webEffects(convex), now);
+  const result = await flushPost(attempt, webEffects(convex, share), now);
   if (result.ok) {
     await fileConfirmations(convex, post);
     const reportId = result.reportIds[0];
@@ -137,7 +149,7 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
   return filed;
 }
 
-function webEffects(convex: ConvexReactClient) {
+function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
   return {
     resolveBody: async (coord: { lat: number; lng: number }) => {
       const res = await convex.query(api.waterBodies.resolveBodyForCoord, { coord });
@@ -161,8 +173,14 @@ function webEffects(convex: ConvexReactClient) {
         placeOnMap: input.placeOnMap,
         ...(input.coord !== undefined ? { coord: input.coord } : {}),
       }),
-    createPost: async (input: Parameters<typeof toCreateArgs>[0]) =>
-      convex.mutation(api.posts.create, toCreateArgs(input)),
+    createPost: async (input: Parameters<typeof toCreateArgs>[0]) => {
+      const created = await convex.mutation(api.posts.create, {
+        ...toCreateArgs(input),
+        ...(share?.shareToGroups ? { shareToGroups: true } : {}),
+      });
+      if ('share' in created && created.share !== undefined) share?.onShare(created.share);
+      return created;
+    },
     attachAccessPhoto: async (input: { photoId: string; target: AccessPhotoTarget }) => {
       await convex.mutation(api.accessPoints.attachPhoto, {
         targetType: input.target.kind,

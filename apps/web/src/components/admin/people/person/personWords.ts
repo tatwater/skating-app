@@ -62,6 +62,7 @@ export const WORDS = {
     hazards: 'mark hazards',
     comments: 'comment',
     flagging: 'flag',
+    groups: 'share posts to the skating groups',
   },
   restricted: 'Restricted',
   switchedOff: (filed: string) => `Switched off · ${filed}`,
@@ -82,6 +83,9 @@ export const WORDS = {
   flaggingOffTitle: 'Switch off flagging?',
   flaggingOffBody: (name: string) =>
     `${name}’s flags will be refused until it’s switched back on. What they already filed stays in the queue.`,
+  groupsOffTitle: 'Switch off sharing to groups?',
+  groupsOffBody: (name: string) =>
+    `${name} won’t be able to share posts to the skating groups until it’s switched back on. A share that’s still waiting won’t go out.`,
   revokeLedgerTitle: 'Revoke ledger editing?',
   stepDownTitle: 'Step down from ledger editing?',
   ledgerOffBody: (name: string) =>
@@ -160,6 +164,8 @@ export const WORDS = {
   bountySetFor: (who: string, n: number) => `Set the bounty limit for ${who} to ${n}`,
   flaggingOnFor: (who: string) => `Switched flagging back on for ${who}`,
   flaggingOffFor: (who: string) => `Switched off flagging for ${who}`,
+  groupsOnFor: (who: string) => `Switched sharing to groups back on for ${who}`,
+  groupsOffFor: (who: string) => `Switched off sharing to groups for ${who}`,
   restoredFor: (what: string, who: string) => `Restored ${what} for ${who}`,
   restrictedFor: (what: string, who: string) => `Restricted ${what} for ${who}`,
   rightsChangedFor: (who: string) => `Changed posting rights for ${who}`,

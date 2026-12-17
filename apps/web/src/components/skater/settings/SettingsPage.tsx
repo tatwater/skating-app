@@ -23,6 +23,7 @@ import { type BlockedPerson, BlockedSection } from './BlockedSection';
 import { ChangeEmailView } from './ChangeEmail';
 import { useLocateRead } from './currentPosition';
 import { DataSection, type ExportRow } from './DataSection';
+import { GroupReplies } from './GroupReplies';
 import { type AddressSuggestion, type SuggestFn, useAddressSuggestions } from './geocoder';
 import { HomeSection, type HomeView } from './HomeSection';
 import { NotificationsSection, radiusPatch } from './NotificationsSection';
@@ -365,6 +366,8 @@ function Reporting({ profile }: { profile: Profile }) {
         })
       }
       onDisconnectStrava={() => void run(() => disconnect({}))}
+      // Sharing is a contribution path: closed while leaving.
+      {...(leaving ? {} : { groupReplies: <GroupReplies /> })}
     />
   );
 }

@@ -49,6 +49,29 @@ vi.mock('@/lib/sheetStore', async (importOriginal) => ({
 }));
 
 vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture }) }));
+const toasts = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (original) => ({
+  ...(await original<typeof import('@/components/kit/toast')>()),
+  toast: toasts.toast,
+}));
+// The share box's "Change" link: an anchor, with no router to mount here.
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-router')>()),
+  Link: ({
+    to,
+    params,
+    children,
+    ...rest
+  }: {
+    to: string;
+    params?: Record<string, string>;
+    children?: React.ReactNode;
+  }) => (
+    <a href={to.replace('$section', params?.section ?? '')} {...rest}>
+      {children}
+    </a>
+  ),
+}));
 vi.mock('@/lib/featureFlags', () => ({ useFeatureFlag: () => h.flag }));
 vi.mock('@/lib/useConnection', () => ({ useConnection: () => ({ status: h.status }) }));
 // One client for every render, as `useConvex` hands back: a fresh object each time would re-run
@@ -168,6 +191,7 @@ beforeEach(() => {
   h.notKept = false;
   h.phone = false;
   h.lakeAt = null;
+  toasts.toast.mockReset();
   for (const f of Object.values(exits)) f.mockReset();
 });
 afterEach(() => setSheet(null));
@@ -409,6 +433,108 @@ describe('posting (5.23–5.27)', () => {
       target: { value: 'Still' },
     });
     expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Still');
+  });
+});
+
+describe('sharing to a skating group (9.7, 9.8)', () => {
+  // The day's share count, not a day label: no clock reaches these words.
+  const THREE_LEFT = '3 left today';
+  const DAY_FULL = 'You’ve shared three posts today. You can share again tomorrow.';
+  const OFFER = {
+    groups: [
+      { id: 'g1', name: 'NHNordicSkating' },
+      { id: 'g2', name: 'VTNordicSkating' },
+    ],
+    states: ['NH', 'VT'],
+    left: 3,
+    replyTo: 'kate@example.test',
+    allowed: true,
+  };
+
+  function fillMinimum() {
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+  }
+
+  it('one unticked box; ticked, Post reads Post and share and the post carries it', async () => {
+    h.queries.set('groupShares:sheetOffer', OFFER);
+    h.post.mockImplementation(async (...a: unknown[]) => {
+      const share = a[4] as { shareToGroups: boolean; onShare: (x: unknown) => void };
+      share.onShare({ kind: 'started', sendAfter: 600_000 });
+      return { kind: 'posted', postId: 'p1', reportId: 'rep-1' };
+    });
+    setSheet(withEnd(withLake(openSheet())));
+    render(<Connected />);
+    const box = screen.getByRole('checkbox', { name: /Also share to 2 groups/ });
+    expect(box).not.toBeChecked();
+    expect(screen.getByText(THREE_LEFT)).toBeInTheDocument();
+    expect(screen.getByText('Emails your whole post to the NH and VT lists.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Post' })).toBeInTheDocument();
+    fireEvent.click(box);
+    expect(screen.getByRole('checkbox', { name: /Also share to 2 groups/ })).toBeChecked();
+    expect(
+      screen.getByText(
+        'Your whole post goes to the NH and VT lists 10 minutes after you post, so you can still cancel it.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('kate@example.test')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Change' })).toHaveAttribute(
+      'href',
+      '/settings/reporting',
+    );
+    fillMinimum();
+    fireEvent.click(screen.getByRole('button', { name: 'Post and share' }));
+    await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('rep-1'));
+    expect(h.post.mock.calls[0]?.[4]).toMatchObject({ shareToGroups: true });
+    expect(toasts.toast).not.toHaveBeenCalled();
+  });
+
+  it('a share refused at the post: the post still opens, and a toast says why', async () => {
+    h.queries.set('groupShares:sheetOffer', {
+      ...OFFER,
+      groups: [OFFER.groups[0]],
+      states: ['NH'],
+    });
+    h.post.mockImplementation(async (...a: unknown[]) => {
+      const share = a[4] as { onShare: (x: unknown) => void };
+      share.onShare({ kind: 'refused', message: 'This post can’t be shared.' });
+      return { kind: 'posted', postId: 'p1', reportId: 'rep-1' };
+    });
+    setSheet(withEnd(withLake(openSheet())));
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Also share to NHNordicSkating/ }));
+    fillMinimum();
+    fireEvent.click(screen.getByRole('button', { name: 'Post and share' }));
+    await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('rep-1'));
+    expect(toasts.toast).toHaveBeenCalledWith({ title: 'This post can’t be shared.', tone: 'bad' });
+  });
+
+  it('unticked, the post goes without sharing', async () => {
+    h.queries.set('groupShares:sheetOffer', OFFER);
+    h.post.mockResolvedValue({ kind: 'posted', postId: 'p1', reportId: 'rep-1' });
+    setSheet(withEnd(withLake(openSheet())));
+    render(<Connected />);
+    fillMinimum();
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('rep-1'));
+    expect(h.post.mock.calls[0]?.[4]).toMatchObject({ shareToGroups: false });
+  });
+
+  it('three shared today: the box can’t be ticked; not allowed or no group: no box', () => {
+    h.queries.set('groupShares:sheetOffer', { ...OFFER, left: 0 });
+    setSheet(withLake(openSheet()));
+    const { unmount } = render(<Connected />);
+    expect(screen.getByRole('checkbox', { name: /Also share/ })).toHaveAttribute('aria-disabled');
+    expect(screen.getByText(DAY_FULL)).toBeInTheDocument();
+    unmount();
+    h.queries.set('groupShares:sheetOffer', { ...OFFER, allowed: false });
+    const second = render(<Connected />);
+    expect(screen.queryByRole('checkbox', { name: /Also share/ })).toBeNull();
+    second.unmount();
+    h.queries.set('groupShares:sheetOffer', null);
+    render(<Connected />);
+    expect(screen.queryByRole('checkbox', { name: /Also share/ })).toBeNull();
   });
 });
 

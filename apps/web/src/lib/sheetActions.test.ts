@@ -138,6 +138,38 @@ describe('postSheetOnWeb', () => {
       iceTypes: [{ type: 'black_ice' }],
     });
     expect(reports[0]?.idempotencyKey).toEqual(expect.any(String));
+    // No box ticked, no share asked for.
+    expect(create?.args).not.toHaveProperty('shareToGroups');
+  });
+
+  it('"Post and share" asks the create to share, and hands its answer back', async () => {
+    const { client, find } = recorder({
+      'posts:create': () => ({
+        postId: 'post-1',
+        reportIds: ['rep-1'],
+        share: { kind: 'refused', message: 'This post can’t be shared.' },
+      }),
+    });
+    const onShare = vi.fn();
+    const outcome = await postSheetOnWeb(client, filled(), NOW, null, {
+      shareToGroups: true,
+      onShare,
+    });
+    expect(outcome).toEqual({ kind: 'posted', postId: 'post-1', reportId: 'rep-1' });
+    expect(find('posts:create')[0]?.args.shareToGroups).toBe(true);
+    expect(onShare).toHaveBeenCalledWith({
+      kind: 'refused',
+      message: 'This post can’t be shared.',
+    });
+    // Unticked: nothing asked, and no answer to hand back.
+    const plain = recorder({ 'posts:create': () => ({ postId: 'post-2', reportIds: ['rep-2'] }) });
+    const quiet = vi.fn();
+    await postSheetOnWeb(plain.client, filled(), NOW, null, {
+      shareToGroups: false,
+      onShare: quiet,
+    });
+    expect(plain.find('posts:create')[0]?.args).not.toHaveProperty('shareToGroups');
+    expect(quiet).not.toHaveBeenCalled();
   });
 
   /**
