@@ -1,3 +1,4 @@
+import { SIGN_IN_FAILED_COPY } from '@skating/core';
 import type { ReactNode } from 'react';
 
 import logoBlack from '@/assets/gli-black-duotone.svg';
@@ -165,6 +166,39 @@ export function CrashView({ backdrop, onRetry, onReload }: CrashViewProps) {
               Try again
             </Button>
             <Button onClick={onReload}>Reload the page</Button>
+          </>
+        }
+      />
+    </SystemStage>
+  );
+}
+
+// ── Sign-in refused ──────────────────────────────────────────────────────────────────────────
+
+export interface SignInFailedViewProps {
+  backdrop: ReactNode;
+  onRetry: () => void;
+  onSignOut: () => void;
+}
+
+/**
+ * Clerk signed the person in and the backend wouldn't take it (an issuer or a key out of step on our
+ * side). Said plainly, without pretending the account is gone: before this screen, the same moment
+ * read as "no account" and offered to create one.
+ */
+export function SignInFailedView({ backdrop, onRetry, onSignOut }: SignInFailedViewProps) {
+  return (
+    <SystemStage backdrop={backdrop}>
+      <SystemMessage
+        kicker={SIGN_IN_FAILED_COPY.kicker}
+        title={SIGN_IN_FAILED_COPY.heading}
+        lede={SIGN_IN_FAILED_COPY.lede}
+        actions={
+          <>
+            <Button variant="primary" className={INK_PRIMARY} onClick={onRetry}>
+              {SIGN_IN_FAILED_COPY.retry}
+            </Button>
+            <Button onClick={onSignOut}>{SIGN_IN_FAILED_COPY.signOut}</Button>
           </>
         }
       />

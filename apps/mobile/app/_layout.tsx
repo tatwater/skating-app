@@ -10,6 +10,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useTheme } from 'tamagui';
 import { EntrySessionContext } from '../src/components/onboarding/EntrySession';
 import { ToastProvider } from '../src/components/Toast';
+import { useConvexSignIn } from '../src/lib/convexSignIn';
 import {
   EMPTY_ENTRY_SESSION,
   entryGroup,
@@ -31,6 +32,8 @@ initSentry();
  * `Stack.Protected` group, and the tree swaps itself as those change:
  *
  * - signed out → `(auth)`;
+ * - signed in, but Convex refused the session → `sign-in-failed` (a retry and a sign-out), never
+ *   the Account step: a refused session's profile query answers as nobody;
  * - no profile row, or a canceled deletion's emptied one → `onboarding` (Account, then Terms);
  * - a pending deletion, or an account the server's profile gate refuses right now (banned, being
  *   finalized, suspended) → the tabs (read-only, with support), before any consent check;
@@ -47,6 +50,8 @@ initSentry();
  */
 function RootNavigator() {
   const { isLoaded, isSignedIn } = useAuth();
+  // Clerk's "signed in" is not Convex's: a session Convex refuses answers every query as nobody.
+  const convex = useConvexSignIn(isSignedIn);
   // Skip until Clerk confirms a session — unauthenticated the queries would just be null.
   const profile = useQuery(api.profiles.current, isSignedIn ? {} : 'skip');
   const anchor = useQuery(api.consent.watchAnchor, isSignedIn ? {} : 'skip');
@@ -86,6 +91,7 @@ function RootNavigator() {
     watch:
       anchor === undefined ? undefined : anchor === null ? null : { openedAt: anchor.openedAt },
     hold: session.hold,
+    convex,
     now: Date.now(),
   });
   const group = entryGroup(route, session.heldOn);
@@ -151,6 +157,9 @@ function RootNavigator() {
           </Stack.Protected>
           <Stack.Protected guard={group === 'welcome'}>
             <Stack.Screen name="welcome" />
+          </Stack.Protected>
+          <Stack.Protected guard={group === 'sign-in-failed'}>
+            <Stack.Screen name="sign-in-failed" />
           </Stack.Protected>
           <Stack.Protected guard={group === 'auth'}>
             <Stack.Screen name="(auth)" />

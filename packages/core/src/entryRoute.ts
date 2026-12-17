@@ -11,8 +11,10 @@
  * | 1 | Clerk not loaded | `loading` |
  * | 2 | signed out | `auth` |
  * | — | `hold === 'receipt'` | `receipt` |
+ * | — | Convex refused the sign-in (`convex === 'refused'`) | `signInFailed` |
  * | 1 | `profile` still `undefined` | `loading` |
- * | 3 | `profile === null` | `account` |
+ * | 1 | `profile === null`, Convex not yet confirmed | `loading` |
+ * | 3 | `profile === null`, Convex confirmed | `account` |
  * | 4 | a deletion is pending, or the account can't act at `now` (`canActNow`) | `app` |
  * | 5 | `needsProfileSetup(profile)` (a canceled deletion's emptied row) | `account` |
  * | 1 | `watch` still `undefined` | `loading` |
@@ -50,6 +52,19 @@
  * (B03 §9.17).
  *
  * The watch is only awaited past row 5, so a signed-out, new or leaving skater never waits on it.
+ *
+ * **Clerk saying "signed in" is not Convex saying so.** Clerk signs the person in; Convex then has
+ * to accept the token Clerk hands it, and until it does every query runs as nobody — so
+ * `profiles.current` answers `null` for an account that exists. Read alone, that null is "no row"
+ * and sends an existing skater to *Create your account*, which is what a misconfigured issuer did on
+ * dev (2026-12-16). So the rule also takes what Convex says about the sign-in (`convex`, read by
+ * `readConvexSignIn` below): a null profile means "no row" only once Convex has confirmed the
+ * session, and a sign-in Convex has refused gets its own answer, `signInFailed` — a screen that
+ * says so and offers a retry and a sign-out. The refusal sits after the receipt hold, which keeps
+ * its precedence (it is the newest thing the client knows), and before the profile, because a
+ * refused session's profile is the anonymous answer, not the account's. While Convex is still
+ * settling, a profile already in hand (a loaded app whose token is being refreshed) keeps routing
+ * as it was, so a refresh never swaps a working screen for a hold.
  */
 
 import { type KnowBeforeYouGoWatch, knowBeforeYouGoDue } from './knowBeforeYouGoSeason';
@@ -65,7 +80,65 @@ export type EntryRoute =
   | 'terms'
   | 'questions'
   | 'welcome'
-  | 'app';
+  | 'app'
+  | 'signInFailed';
+
+/**
+ * What Convex says about the current Clerk sign-in, as the gates read it:
+ *
+ * - `confirmed` — Convex accepted the token; queries run as the account.
+ * - `settling` — no final word yet: the first answer is on its way, a token is being re-asked for, the
+ *   socket is down (a refusal heard offline is the token fetch failing, not the server saying no), or
+ *   the one quiet retry a first refusal gets is under way.
+ * - `refused` — the backend, reachable, said no, and said it again after a retry.
+ */
+export type ConvexSignIn = 'settling' | 'confirmed' | 'refused';
+
+/** The `signInFailed` screen's words, one set for both apps. Draft copy, pending the founder's pass. */
+export const SIGN_IN_FAILED_COPY = {
+  kicker: 'Sign-in',
+  heading: 'We couldn’t sign you in',
+  lede: 'Something went wrong on our end, so we can’t open your account right now. Nothing’s been lost. Try again in a minute, or sign out and back in.',
+  retry: 'Try again',
+  signOut: 'Sign out',
+} as const;
+
+/**
+ * Reads `useConvexAuth()` (`isLoading`, `isAuthenticated`) and the socket into a {@link ConvexSignIn}.
+ *
+ * Convex 1.50's own state can't be read raw, and why is in its provider (`ConvexProviderWithAuth`):
+ *
+ * - **A refusal and a sign-in look the same.** After a sign-out the provider holds `false`, and
+ *   nothing resets it when Clerk signs someone in, so between the sign-in and the server's first
+ *   answer it reports `isLoading: false, isAuthenticated: false` — exactly what a refusal reports.
+ *   The gates fix that at the source (each app's `convexSignIn` makes Convex start every new Clerk
+ *   session from "loading"), and the quiet retry below covers anything that still gets through.
+ * - **A failed token fetch reads as a refusal.** Convex re-asks Clerk for a token about every
+ *   minute; offline, Clerk has none to give, and Convex reports `isAuthenticated: false` and stops
+ *   asking. That's not the server refusing anyone, so a `false` only counts while the socket is up
+ *   (`isConnected`).
+ * - **A refresh is never a refusal.** Convex keeps `isAuthenticated: true` while it re-asks for a
+ *   token (its `isRefreshing`) and only drops it when it has given up.
+ *
+ * A first refusal is retried once, quietly (`retried`: false until the gate has spent it, reset
+ * when Convex confirms or Clerk signs out): a laptop waking from sleep reconnects before Convex has
+ * asked Clerk for a fresh token, and that should come back on its own, not as a failure screen.
+ */
+export function readConvexSignIn({
+  isLoading,
+  isAuthenticated,
+  isConnected,
+  retried,
+}: {
+  isLoading: boolean;
+  isAuthenticated: boolean;
+  isConnected: boolean;
+  retried: boolean;
+}): ConvexSignIn {
+  if (isAuthenticated) return 'confirmed';
+  if (isLoading || !isConnected || !retried) return 'settling';
+  return 'refused';
+}
 
 /** The welcome steps a new or re-introduced account still has ahead of it. */
 export type WelcomeStep = 'home' | 'profile';
@@ -91,6 +164,7 @@ export function resolveEntryRoute({
   profile,
   watch,
   hold = null,
+  convex,
   now,
 }: {
   isLoaded: boolean;
@@ -101,14 +175,18 @@ export function resolveEntryRoute({
   // `undefined` = still resolving; `null` = no season has opened (or the last one was reset).
   watch: KnowBeforeYouGoWatch | null | undefined;
   hold?: EntryHold;
+  /** What Convex says about this sign-in (`readConvexSignIn`). */
+  convex: ConvexSignIn;
   /** The instant a suspension is judged at (the caller's clock). */
   now: number;
 }): EntryRoute {
   if (!isLoaded) return 'loading';
   if (!isSignedIn) return 'auth';
   if (hold === 'receipt') return 'receipt';
+  if (convex === 'refused') return 'signInFailed';
   if (profile === undefined) return 'loading';
-  if (profile === null) return 'account';
+  // "No row" only from a session Convex accepted: refused or unconfirmed, a null is the anonymous answer.
+  if (profile === null) return convex === 'confirmed' ? 'account' : 'loading';
   if (profile.deletionRequestedAt !== undefined) return 'app';
   if (!canActNow(profile, now)) return 'app';
   if (needsProfileSetup(profile)) return 'account';

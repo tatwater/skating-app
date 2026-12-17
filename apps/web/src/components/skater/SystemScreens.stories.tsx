@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { must } from '../kit/storyKit';
 import {
@@ -9,6 +9,7 @@ import {
   NotFoundView,
   OfflinePlate,
   OfflineView,
+  SignInFailedView,
   SplashView,
 } from './SystemScreens';
 import { SkaterPair, StoryRegion } from './storySupport';
@@ -55,6 +56,40 @@ export const SomethingBroke: Story = {
     const q = must(canvasElement.querySelector<HTMLElement>('[data-theme-scope]'));
     await expect(within(q).getByRole('heading', { name: 'Something broke' })).toBeInTheDocument();
     await expect(within(q).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  },
+};
+
+/** Signed in with Clerk, refused by the backend: a retry and a sign-out, at the page asked for. */
+const onRetry = fn();
+const onSignOut = fn();
+export const SignInFailed: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="40rem">
+      {() => <SignInFailedView backdrop={fill} onRetry={onRetry} onSignOut={onSignOut} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    onRetry.mockClear();
+    onSignOut.mockClear();
+    await cardChecks(canvasElement);
+    const q = must(canvasElement.querySelector<HTMLElement>('[data-theme-scope]'));
+    await expect(
+      within(q).getByRole('heading', { name: 'We couldn’t sign you in' }),
+    ).toBeInTheDocument();
+    await expect(within(q).getByText(/Nothing’s been lost/)).toBeInTheDocument();
+    // Never "create an account": the account is there, the backend just wouldn't open it.
+    await expect(within(q).queryByText(/create/i)).toBeNull();
+    const retry = within(q).getByRole('button', { name: 'Try again' });
+    const out = within(q).getByRole('button', { name: 'Sign out' });
+    // Try again leads: the primary button, first.
+    await expect(
+      retry.compareDocumentPosition(out) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await userEvent.click(retry);
+    await expect(onRetry).toHaveBeenCalledTimes(1);
+    await userEvent.click(out);
+    await expect(onSignOut).toHaveBeenCalledTimes(1);
   },
 };
 

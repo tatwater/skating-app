@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   drawn: null as string | null,
   notFound: false,
   push: vi.fn(),
+  // What Convex says about the sign-in (`lib/convexSignIn`, tested there against the real provider).
+  convex: 'confirmed' as 'settling' | 'confirmed' | 'refused',
 }));
 
 vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => mocks.auth }));
@@ -32,6 +34,10 @@ vi.mock('@tanstack/react-router', () => ({
     }),
 }));
 vi.mock('../lib/sheetOwner', () => ({ useSheetOwnerBinding: vi.fn() }));
+vi.mock('../lib/convexSignIn', () => ({ useConvexSignIn: () => mocks.convex }));
+vi.mock('./skater/SignInFailedScreen', () => ({
+  SignInFailedScreen: () => <p>sign-in failed</p>,
+}));
 vi.mock('./AppShell', () => ({
   AppShell: ({ children }: { children: ReactNode }) => <div data-testid="shell">{children}</div>,
 }));
@@ -76,6 +82,7 @@ beforeEach(() => {
   mocks.drawn = null;
   mocks.notFound = false;
   mocks.push = vi.fn();
+  mocks.convex = 'confirmed';
   clearBootCookie();
   forgetEntry();
 });
@@ -182,6 +189,16 @@ describe('AuthGate', () => {
       expect(mocks.push).not.toHaveBeenCalled();
     });
 
+    it('signed in with a session Convex refused, with no failure screen', () => {
+      mocks.auth = { isLoaded: true, isSignedIn: true };
+      mocks.profile = null;
+      mocks.convex = 'refused';
+      render(<AuthGate>callback</AuthGate>);
+      expect(screen.getByText('callback')).toBeInTheDocument();
+      expect(screen.queryByText('sign-in failed')).not.toBeInTheDocument();
+      expect(mocks.push).not.toHaveBeenCalled();
+    });
+
     it('signed in and provisioned, without the app shell', () => {
       mocks.auth = { isLoaded: true, isSignedIn: true };
       mocks.profile = PROVISIONED;
@@ -263,6 +280,89 @@ describe('the hold while auth resolves', () => {
     mocks.pathname = '/google-photos/callback';
     render(<AuthGate>callback</AuthGate>);
     expect(screen.getByText('callback')).toBeInTheDocument();
+  });
+});
+
+describe('a sign-in Convex refused', () => {
+  beforeEach(() => {
+    mocks.auth = { isLoaded: true, isSignedIn: true };
+  });
+
+  it.each([
+    ['no profile (the anonymous answer)', null],
+    ['a cached profile', PROVISIONED],
+  ])('draws the failure screen at the path asked for, with %s', (_, profile) => {
+    mocks.profile = profile;
+    mocks.convex = 'refused';
+    mocks.pathname = '/water/abc';
+    render(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('sign-in failed')).toBeInTheDocument();
+    expect(screen.queryByText('page')).not.toBeInTheDocument();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('never offers to create an account while Convex is still settling the session', () => {
+    // A null profile before Convex has confirmed is the anonymous answer, not "no row".
+    mocks.profile = null;
+    mocks.convex = 'settling';
+    render(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('splash')).toBeInTheDocument();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('sends a confirmed session with no row to the Account step', () => {
+    mocks.profile = null;
+    render(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenCalledWith('/onboarding');
+  });
+
+  it('keeps a loaded page on screen while Convex re-settles the session', () => {
+    mocks.profile = PROVISIONED;
+    mocks.pathname = '/water/abc';
+    const view = render(<AuthGate>page</AuthGate>);
+    mocks.convex = 'settling';
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('lands on the page asked for once a retry works', () => {
+    mocks.profile = null;
+    mocks.convex = 'refused';
+    mocks.pathname = '/water/abc';
+    const view = render(<AuthGate>page</AuthGate>);
+    mocks.convex = 'confirmed';
+    mocks.profile = PROVISIONED;
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('writes no boot cookie: the next load holds as this session last settled', () => {
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API; the gate reads and writes document.cookie
+    document.cookie = bootCookieString('app');
+    mocks.profile = null;
+    mocks.convex = 'refused';
+    render(<AuthGate>page</AuthGate>);
+    expect(readBootZoneFromCookie(document.cookie)).toBe('app');
+  });
+
+  it('lets a held receipt keep its screen over a refusal', () => {
+    mocks.profile = PROVISIONED;
+    mocks.convex = 'refused';
+    mocks.pathname = '/terms';
+    holdForReceipt();
+    render(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    expect(screen.queryByText('sign-in failed')).not.toBeInTheDocument();
+  });
+
+  it('sends a sign-out to sign in, whatever Convex last said', () => {
+    mocks.auth = { isLoaded: true, isSignedIn: false };
+    mocks.convex = 'refused';
+    mocks.pathname = '/water/abc';
+    render(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenCalledWith('/sign-in');
   });
 });
 
