@@ -52,6 +52,7 @@ import {
 } from './_generated/server';
 import { canConnectAccount } from './lib/activityConnections';
 import { requireContributor } from './lib/auth';
+import { takeLimit, takeLimitInAction } from './lib/limits';
 import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
 
 /** A consent nonce lives as long as Strava's: long enough to sign in to Google, no longer. */
@@ -95,6 +96,8 @@ export const begin = mutation({
   handler: async (ctx) => {
     const profile = await requireContributor(ctx);
     if (!configured()) throw new ConvexError('Google Photos is not set up on this deployment');
+    // A pick a person starts (B07-2): each is a consent and a picker session at Google.
+    await takeLimit(ctx, profile, 'googlePhotosPick');
     const now = Date.now();
     const state = `${crypto.randomUUID()}${crypto.randomUUID()}`.replace(/-/g, '');
     await ctx.db.insert('oauthStates', {
@@ -428,6 +431,8 @@ export const photo = action({
     });
     const item = session?.items?.find((i) => i.id === args.itemId);
     if (!session || !item) throw new ConvexError('That photo is not part of this pick.');
+    // Each fetch carries up to 8 MB through the server, and the same item can be asked for again.
+    await takeLimitInAction(ctx, 'googlePhotosFetch');
     const res = await google(sizedBaseUrl(item.baseUrl, FULL_EDGE), { token: session.accessToken });
     if (!res?.ok) throw new ConvexError("Couldn't fetch that photo from Google Photos.");
     const bytes = await res.arrayBuffer();

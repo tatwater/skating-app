@@ -2137,6 +2137,21 @@ export default defineSchema({
     until: v.optional(v.number()),
   }).index('by_key', ['key']),
 
+  // A person's counted acts for one limited action (B07-2, core's `rateLimits`, `lib/limits`): the
+  // times still inside the action's rolling window, oldest first, never more than its `max` (at most
+  // a few hundred numbers). Read and written in the act's own transaction. `expiresAt` is when the
+  // newest stamp leaves the window — past it the row holds nothing, and the hourly prune deletes it
+  // (`limits.pruneExpired`). Every field is required, so the prune's index has no sparse-index trap.
+  personLimits: defineTable({
+    profileId: v.id('profiles'),
+    /** A key of core's `LIMITS`; a string, so retiring one is not a schema change. */
+    action: v.string(),
+    stamps: v.array(v.number()),
+    expiresAt: v.number(),
+  })
+    .index('by_profile_action', ['profileId', 'action'])
+    .index('by_expires', ['expiresAt']),
+
   // The live imagery job's run state (A06i §5, D214), one row per job (`pump`, `index`). Both run
   // from fixed crons, so there is nothing to schedule — only a lease (`runningUntil` + `token`,
   // longer than an action can live, released only by its token), a backoff, the spawn breaker's

@@ -70,6 +70,7 @@ import {
 } from './_generated/server';
 import { loadLiveAlertsForBody } from './accessAlerts';
 import { MAX_ACCESS_ROWS_PER_BODY, MAX_PUT_IN_ROWS_SCANNED } from './lib/accessLimits';
+import { meterOrs } from './lib/apiMeter';
 import { checkedReason, readSnapshot, writeAudit, writeSnapshot } from './lib/audit';
 import { hasCapability, requireCapability, requireContributor } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
@@ -2292,13 +2293,19 @@ export const linkedPair = internalQuery({
  * for anything short of a routed answer: no key, a refusal (a 403 is the quota spent), a failure, a
  * body that can't be read, no path. `null` leaves the flagged straight line, never marked routed.
  */
-export async function fetchFootHikingLeg(from: LatLng, to: LatLng): Promise<ApproachLeg | null> {
+export async function fetchFootHikingLeg(
+  from: LatLng,
+  to: LatLng,
+  /** Counts the request on the ORS meter just before it is sent (B07-2: every in-app call counted). */
+  meter?: () => Promise<void>,
+): Promise<ApproachLeg | null> {
   const apiKey = process.env.ORS_API_KEY;
   if (!apiKey) {
     console.warn('ORS_API_KEY not set — a linked lot’s walk stays a straight line');
     return null;
   }
   try {
+    await meter?.();
     const res = await fetch(ORS_FOOT_HIKING_URL, {
       method: 'POST',
       headers: { Authorization: apiKey, 'Content-Type': 'application/json' },
@@ -2332,7 +2339,7 @@ export const routeLinkedApproach = internalAction({
       linkId,
     });
     if (pair === null) return;
-    const leg = await fetchFootHikingLeg(pair.from, pair.to);
+    const leg = await fetchFootHikingLeg(pair.from, pair.to, () => meterOrs(ctx));
     if (leg === null) return;
     await ctx.runMutation(internal.accessPoints.storeRoutedApproach, {
       putInId,

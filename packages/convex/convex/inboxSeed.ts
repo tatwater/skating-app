@@ -3352,6 +3352,13 @@ async function sweepPeople(s: Sweep, people: Doc<'profiles'>[]): Promise<void> {
         .withIndex('by_user', (q) => q.eq('userId', p._id))
         .first(),
     );
+    // What the seed's own writes counted against its people's limits (B07-2).
+    await s.drain('personLimits', 'small', () =>
+      db
+        .query('personLimits')
+        .withIndex('by_profile_action', (q) => q.eq('profileId', p._id))
+        .first(),
+    );
   }
 }
 

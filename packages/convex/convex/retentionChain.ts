@@ -89,6 +89,7 @@ type PageFn = FunctionReference<'mutation', 'internal', { now: number }, ChainPa
  */
 export const CHAIN_PAGE_FNS: Readonly<Record<RetentionChainedJob, PageFn>> = {
   'prune photo picker sessions': internal.googlePhotos.pruneSessionsPage as unknown as PageFn,
+  'prune person limits': internal.limits.pruneExpiredPage as unknown as PageFn,
   'prune oauth states': internal.strava.pruneOAuthStatesPage as unknown as PageFn,
   'prune weather cache': internal.storageHygiene.pruneWeatherCachePage as unknown as PageFn,
   'prune forecast cache': internal.storageHygiene.pruneForecastCachePage as unknown as PageFn,

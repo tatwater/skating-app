@@ -40,6 +40,7 @@ import { getCurrentProfile, requireProfile } from './lib/auth';
 import { clerkEmailForSubject } from './lib/clerkEmail';
 import { retainOrphanedBundle } from './lib/exportBundles';
 import { recipientZone, sendHud } from './lib/hudMail';
+import { takeLimit } from './lib/limits';
 import { recordSentEmail, sentOutcomeOf, sentSend } from './lib/sentEmails';
 import { deleteStoredBlob } from './lib/storageBlobs';
 import { answersComeBackIn, exportTicketsOf, supportInboundAddress } from './lib/supportThread';
@@ -88,6 +89,8 @@ export const requestExport = mutation({
       .collect();
     const building = existing.find((e) => e.status === 'building');
     if (building) return building._id;
+    // One a day (B07-2): the build re-reads the whole account and emails when it is ready.
+    await takeLimit(ctx, profile, 'dataExport');
 
     const now = Date.now();
     const exportId = await ctx.db.insert('dataExports', {

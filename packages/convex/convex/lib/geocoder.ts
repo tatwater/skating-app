@@ -130,8 +130,20 @@ export function geoapifyTown(result: {
   return isValidTownLabel(label) ? label : undefined;
 }
 
+/**
+ * Asked just before a request would be sent (B07-2): `false` holds it back, answered `quota` — the
+ * shared day's ceiling, or the person's own limit — exactly as the provider's own refusal is, so the
+ * field offers "Use my current location" and asks nothing more this session. A text too short to
+ * send, or no key, never asks it, so they cost nothing.
+ */
+export type BeforeSend = () => Promise<boolean>;
+
 /** One lookup through an adapter: the bounds, the refusals and the no-logging rule live here. */
-export async function suggestWith(adapter: GeocoderAdapter, text: string): Promise<GeocodeResult> {
+export async function suggestWith(
+  adapter: GeocoderAdapter,
+  text: string,
+  beforeSend?: BeforeSend,
+): Promise<GeocodeResult> {
   const trimmed = text.trim().slice(0, GEOCODE_MAX_CHARS);
   // Building the request sends nothing; asking first means an empty text — the client's opening
   // probe — learns `off` too, rather than an `ok` the first real query would contradict.
@@ -142,6 +154,9 @@ export async function suggestWith(adapter: GeocoderAdapter, text: string): Promi
   }
   if (trimmed.length < GEOCODE_MIN_CHARS) {
     return { status: 'ok', suggestions: [], attribution: adapter.attribution };
+  }
+  if (beforeSend !== undefined && !(await beforeSend())) {
+    return { status: 'unavailable', reason: 'quota', suggestions: [] };
   }
   try {
     const res = await fetch(request.url, { headers: request.headers });

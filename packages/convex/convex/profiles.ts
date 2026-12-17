@@ -50,6 +50,7 @@ import { publicAuthor } from './lib/authorView';
 import { NOTIFICATION_PREF_DEFAULTS, NOTIFICATION_PREF_KEYS } from './lib/enums';
 import { loadFeedViewer, toPostCard } from './lib/feedCards';
 import { isLastHolder, seesHolders, withoutHiddenGrantRows } from './lib/grantHolders';
+import { assertUnderCeiling, takeLimit } from './lib/limits';
 import { refreshPersonRow } from './lib/peopleRows';
 import { profileEmailFields } from './lib/profileEmail';
 import { assertMayRename, checkUsername, USERNAME_MESSAGES } from './lib/profileIdentity';
@@ -497,6 +498,15 @@ export const setAggregateTracksOptOut = mutation({
 });
 
 /**
+ * A home or travel base set (B07-2): refused while OpenRouteService's day is at its ceiling (the
+ * bands it would ask for can't be drawn), else one of the person's ten a day. Staff skip the second.
+ */
+async function takeBaseChange(ctx: MutationCtx, profile: Doc<'profiles'>): Promise<void> {
+  await assertUnderCeiling(ctx, 'ors');
+  await takeLimit(ctx, profile, 'baseChange');
+}
+
+/**
  * Set (or clear) the caller's PRIVATE home coordinate (D11/D18) and recompute their drive-time bands.
  * `homeCoord` never leaves the server — only the derived `cachedIsochrones` polygons + `outerRadiusMeters`
  * are stored (decision #2). The isochrone recompute is an ORS-calling action, so it's scheduled (not
@@ -513,6 +523,9 @@ export const setHome = mutation({
     if (homeCoord !== undefined && !isValidCoord(homeCoord)) {
       throw new ConvexError('Home coordinate is not valid');
     }
+    // A new home asks OpenRouteService for its bands (B07-2): the day's ceiling, then the person's
+    // limit. Clearing one never asks, and is never refused: it is the private coordinate leaving.
+    if (homeCoord !== undefined) await takeBaseChange(ctx, profile);
     await ctx.db.patch(profile._id, { homeCoord });
     await ctx.scheduler.runAfter(0, internal.isochrones.recompute, { userId: profile._id });
     return profile._id;
@@ -543,6 +556,7 @@ export const setTravelBase = mutation({
         `A travel base ends in the future, within ${TRAVEL_BASE_MAX_MS / 86_400_000} days`,
       );
     }
+    await takeBaseChange(ctx, profile);
     await cancelTravelBaseExpiry(ctx, profile);
     const expiryJobId = await ctx.scheduler.runAt(until, internal.isochrones.recompute, {
       userId: profile._id,

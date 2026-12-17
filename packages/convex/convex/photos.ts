@@ -18,6 +18,7 @@ import {
 } from './_generated/server';
 import { failedAttempt, MAX_ATTEMPTS } from './lib/attempts';
 import { requireContributor, requireProfile } from './lib/auth';
+import { takeLimit } from './lib/limits';
 import {
   BLOB_NOT_FOUND,
   BLOB_TAKEN,
@@ -61,6 +62,8 @@ export const generateUploadUrl = mutation({
     if (isMinor(profile.dateOfBirth, Date.now())) {
       throw new ConvexError('Minors cannot post');
     }
+    // Each photo is two of these, its full image and its thumbnail (B07-2).
+    await takeLimit(ctx, profile, 'photoUpload');
     return ctx.storage.generateUploadUrl();
   },
 });

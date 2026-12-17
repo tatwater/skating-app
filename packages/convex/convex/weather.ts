@@ -43,6 +43,7 @@ import { action, internalMutation, internalQuery } from './_generated/server';
 import { meterOpenMeteo, openMeteoCallWeight, recordApiCall } from './lib/apiMeter';
 import { getCurrentProfile } from './lib/auth';
 import { liveSubAreaOf, resolveSurvivor } from './lib/bodies';
+import { assertUnderCeilingInAction, takeLimitInAction } from './lib/limits';
 import { type OpenMeteoPacer, openMeteoGet } from './lib/openMeteo';
 import {
   bodyWeatherCell,
@@ -522,6 +523,25 @@ export const resolveStripAnchor = internalQuery({
 export const WEATHER_WINDOW_MAX_LOOKBACK_MS = 30 * DAY_MS;
 
 /**
+ * Asked before a weather fetch a person's call would make (B07-2); throws to hold the fetch back.
+ * A cache hit never asks it, so it costs nothing.
+ */
+export type WeatherGate = () => Promise<void>;
+
+/**
+ * **The gate on weather a person asks for** (B07-2): Open-Meteo's day at its ceiling refuses it,
+ * else it is one of the person's 200 fetches a day. Throws the coded refusal, which the clients show
+ * as a toast. Only the person-facing actions pass it: the hazard decay refresh, the weather alerts,
+ * the archive's crons and the contradiction settle never do, so safety work runs past the ceiling.
+ */
+export function personWeatherGate(ctx: ActionCtx): WeatherGate {
+  return async () => {
+    await assertUnderCeilingInAction(ctx, 'open-meteo');
+    await takeLimitInAction(ctx, 'weatherMiss');
+  };
+}
+
+/**
  * Resolve the weather-since summary for a point + window, cache-first. Shared by the strip action, the
  * decay cron (§6), and the bounty/contradiction gates (§7). Returns:
  *   - a summary (possibly the empty one) when the window is valid — cached for the hour bucket;
@@ -537,6 +557,8 @@ export async function resolveWeatherSince(
   nowMs: number,
   /** Filled with what a cache-missing fetch came to (B01-8c); a cache hit leaves it alone. */
   report?: OpenMeteoFetchReport,
+  /** A person's call: asked on a cache miss, before the fetch ({@link personWeatherGate}). */
+  gate?: WeatherGate,
 ): Promise<WeatherSinceSummary | null> {
   const windowStartMs = hourBucket(Math.max(startMs, nowMs - WEATHER_WINDOW_MAX_LOOKBACK_MS));
   const windowEndBucketMs = hourBucket(nowMs);
@@ -550,6 +572,7 @@ export async function resolveWeatherSince(
   });
   if (cached) return cached;
 
+  if (gate) await gate();
   const hourly = await fetchOpenMeteoHourly(ctx, cell, windowStartMs, nowMs, FORECAST_DAYS, report);
   if (hourly === null) return null; // fetch failed — don't cache, let the caller retry next time
   // **`.past` only, and never `.forecast` (D74).** Everything downstream of this line is a
@@ -652,6 +675,8 @@ export async function resolveForecast(
   ctx: ActionCtx,
   cell: WeatherCell,
   nowMs: number,
+  /** A person's call: asked on a cache miss, before the fetch ({@link personWeatherGate}). */
+  gate?: WeatherGate,
 ): Promise<{ hours: ForecastHour[]; utcOffsetMs: number } | null> {
   const samplePointKey = cell.key;
   const forecastBucketMs = hourBucket(nowMs);
@@ -662,6 +687,7 @@ export async function resolveForecast(
   });
   if (cached) return cached;
 
+  if (gate) await gate();
   const hourly = await fetchOpenMeteoHourly(
     ctx,
     cell,
@@ -736,7 +762,7 @@ export const getForecastForBody = action({
       ...(subAreaId ? { subAreaId } : {}),
     });
     if (!place) return null;
-    const resolved = await resolveForecast(ctx, place.cell, Date.now());
+    const resolved = await resolveForecast(ctx, place.cell, Date.now(), personWeatherGate(ctx));
     if (!resolved) return null;
     return { ...resolved, arrivalBandMinutes: place.arrivalBandMinutes };
   },
@@ -795,7 +821,14 @@ export const getWeatherSinceForBody = action({
     const anchor = await ctx.runQuery(internal.weather.resolveStripAnchor, { reportId, hazardId });
     if (!anchor) return EMPTY_SUMMARY;
     return (
-      (await resolveWeatherSince(ctx, anchor.cell, anchor.startMs, Date.now())) ?? EMPTY_SUMMARY
+      (await resolveWeatherSince(
+        ctx,
+        anchor.cell,
+        anchor.startMs,
+        Date.now(),
+        undefined,
+        personWeatherGate(ctx),
+      )) ?? EMPTY_SUMMARY
     );
   },
 });

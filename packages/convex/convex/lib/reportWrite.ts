@@ -71,6 +71,7 @@ import { bumpContributionCount } from './contributionCounts';
 import { tryAutoMerge } from './hazardMerge';
 import { fileLandmarkProposals } from './landmarkProposals';
 import { noteLandmarksNamed, resolveLocatedLandmarks } from './landmarkRows';
+import { takeLimit } from './limits';
 import { isListed } from './listing';
 import { enqueueActorNotification } from './notificationQueue';
 import { assertOwnedPhotos, syncReportPhotoLinks } from './photoAccess';
@@ -616,6 +617,11 @@ export async function createPost(
       errors: post.errors.map((e) => `${e.field}: ${e.message}`),
     });
   }
+
+  // The day's reports (B07-2): counted as reports, through either create, before anything is
+  // written, so a refusal leaves the draft with the skater. A retry of a post that landed returned
+  // above, so a resend never counts twice.
+  await takeLimit(ctx, profile, 'report', args.reports.length);
 
   // The Post first, empty, so each Report is born with its `postId`; the members fill it in below,
   // inside the same transaction — a reader can never see the empty shell.

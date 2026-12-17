@@ -117,6 +117,8 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'cron', cron: '5 2,8,14,20 * * *' },
     {},
   ],
+  // Added in B07-2: the person limits' emptied windows.
+  ['prune person limits', 'limits:pruneExpired', { type: 'interval', hours: 1 }, {}],
   ['prune photo picker sessions', 'googlePhotos:pruneSessions', { type: 'interval', hours: 1 }, {}],
   [
     'finalize account deletions',
@@ -365,8 +367,8 @@ const FREQUENT = [
 ];
 
 describe('the registry is the crons as they were', () => {
-  test('the same 57 names, in the same order, and the backbone’s prune after them', () => {
-    expect(BEFORE).toHaveLength(57);
+  test('the same 58 names, in the same order, and the backbone’s prune after them', () => {
+    expect(BEFORE).toHaveLength(58);
     expect(Object.keys(registered)).toEqual(BEFORE.map(([name]) => name));
     expect(CRON_JOBS.map((j) => j.name)).toEqual(BEFORE.map(([name]) => name));
   });

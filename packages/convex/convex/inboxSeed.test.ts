@@ -1147,8 +1147,12 @@ describe('the seed, end to end', () => {
     expect(full).toBeGreaterThan(40);
     await settle(t);
     const end = await counts(t);
+    // The real person's flag and comment counted against their own limits (B07-2): those two rows
+    // are theirs, not the seed's, and stay.
+    expect(end.personLimits).toBe((before.personLimits ?? 0) + 2);
     for (const [table, n] of Object.entries(end)) {
       if (UNATTRIBUTED.has(table) || COUNTS.has(table) || table === 'bodyLibraryQueue') continue;
+      if (table === 'personLimits') continue;
       expect([table, n]).toEqual([table, before[table]]);
     }
   });

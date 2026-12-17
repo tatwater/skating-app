@@ -64,6 +64,7 @@ import {
   HARD_FREEZE_NIGHT_F,
   isActive,
   isCompleteDay,
+  isLimitRefusal,
   type LocalHourlyWeather,
   localDateToDayMs,
   localDayMsAt,
@@ -84,7 +85,7 @@ import {
   type WeatherTier,
   weatherCellFor,
 } from '@skating/core';
-import { type ObjectType, v } from 'convex/values';
+import { ConvexError, type ObjectType, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { ActionCtx, MutationCtx } from './_generated/server';
@@ -124,7 +125,7 @@ import {
   stageLine,
   thrownText,
 } from './lib/weatherReport';
-import { HOURLY_VARS, MAX_PAST_DAYS, OPEN_METEO_PROVIDER } from './weather';
+import { HOURLY_VARS, MAX_PAST_DAYS, OPEN_METEO_PROVIDER, personWeatherGate } from './weather';
 
 const DAY_MS = 86_400_000;
 
@@ -3532,6 +3533,17 @@ export interface WeatherDaysResult {
   chain: ColdChain;
 }
 
+/** Whether `gate` lets the fetch go; a limit's refusal is `false` (the caller has rows to show). */
+async function passesOrHeld(gate: () => Promise<void>): Promise<boolean> {
+  try {
+    await gate();
+    return true;
+  } catch (err) {
+    if (err instanceof ConvexError && isLimitRefusal(err.data)) return false;
+    throw err;
+  }
+}
+
 /**
  * The past-weather panel's data, for one body.
  *
@@ -3602,11 +3614,17 @@ export const getWeatherDaysForBody = action({
 
     // A cell with nothing at all is a first touch: pull the ceiling. A cell that has *some* of the
     // window is topped up with a short append, which is the cheap common case.
+    // A fetch this panel makes for a person is gated (B07-2): the day's ceiling, then one of their
+    // 200 a day. What the archive already holds needs neither. Refused with nothing held, the
+    // refusal is the answer (a toast); refused with some days held, the panel shows those — the
+    // archive's own append fills the rest overnight.
+    const gate = personWeatherGate(ctx);
     if (realDays.length === 0) {
       // The daily half takes the 92-day ceiling (D153: lazy backfill is not lossy); the hourly half
       // is bounded to the window this panel can actually draw. See `ingestCellDays`.
+      await gate();
       await ingestCellDays(ctx, 'browse', cell, BACKFILL_PAST_DAYS, { hourlyDays: span });
-    } else if (realDays.length < span || hoursShort) {
+    } else if ((realDays.length < span || hoursShort) && (await passesOrHeld(gate))) {
       await ingestCellDays(ctx, 'browse', cell, Math.min(span + 1, MAX_PAST_DAYS), {
         hourlyDays: span,
       });

@@ -25,7 +25,7 @@ const names = CRON_JOBS.map((j) => j.name);
 
 describe('the cron families against the registry (D357)', () => {
   test('every registered cron has a family, and every family entry is registered', () => {
-    expect(names).toHaveLength(57);
+    expect(names).toHaveLength(58);
     expect(names.filter((n) => healthFamilyOf(n) === null)).toEqual([]);
     expect(Object.keys(HEALTH_FAMILY_OF).filter((n) => !names.includes(n))).toEqual([]);
   });

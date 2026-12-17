@@ -34,11 +34,13 @@ import {
   isActive,
   isDriveTimeBand,
   isLeaving,
+  isLimitRefusal,
   isMinor,
   isTravelBaseActive,
   memberSubAreaIds,
   reportSuppressesBounty,
   viewerDriveTime,
+  type WeatherSinceSummary,
   weatherExplainsIceChange,
   withinDailyBountyLimit,
 } from '@skating/core';
@@ -72,7 +74,7 @@ import { seedSideOf } from './lib/seedPeople';
 import { bbox, latLng } from './lib/validators';
 import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
 import { subAreaDriveCoordFor } from './subAreas';
-import { resolveWeatherSince } from './weather';
+import { personWeatherGate, resolveWeatherSince } from './weather';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -428,6 +430,18 @@ export const bountyFreshnessInputs = internalQuery({
   },
 });
 
+/** The summary, or `null` (unknown) when the person's weather gate held the fetch back. */
+async function weatherOrUnknown(
+  fetch: () => Promise<WeatherSinceSummary | null>,
+): Promise<WeatherSinceSummary | null> {
+  try {
+    return await fetch();
+  } catch (err) {
+    if (err instanceof ConvexError && isLimitRefusal(err.data)) return null;
+    throw err;
+  }
+}
+
 /**
  * Post a bounty on a body (decision 7). An **action** (Phase 10 / §7c) so the freshness gate can consult
  * the weather: for each recent report it fetches the weather-since and asks whether that plausibly changed
@@ -464,8 +478,14 @@ export const create = action({
     // justify the reopen, so `createChecked` only honors the exemption when the timestamp still matches.
     const weatherReopenedReports: { reportId: Id<'reports'>; skateEndTime: number }[] = [];
     if (inputs.status === 'ok') {
+      // The asker's weather fetches are theirs (B07-2): gated like any weather they open. Held back —
+      // their day's lookups spent, or Open-Meteo's ceiling reached — a report's weather reads as
+      // unknown, which never reopens, exactly as a failed fetch does.
+      const gate = personWeatherGate(ctx);
       for (const r of inputs.reports) {
-        const summary = await resolveWeatherSince(ctx, inputs.cell, r.skateEndTime, now);
+        const summary = await weatherOrUnknown(() =>
+          resolveWeatherSince(ctx, inputs.cell, r.skateEndTime, now, undefined, gate),
+        );
         // Only trust the weather signal when we actually have data; a failed fetch (`null`) or empty
         // window ⇒ no reopen (fail-open — a fetch miss never opens a bounty, it just leaves the report
         // suppressing via recency × thumbs × trust in the mutation).

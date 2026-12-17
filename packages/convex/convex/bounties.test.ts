@@ -298,6 +298,31 @@ describe('bounties.create', () => {
     expect(bountyId).toBeTruthy();
   });
 
+  test('with the asker’s weather lookups spent, the weather reads unknown: no reopen, no fetch (B07-2)', async () => {
+    const t = harness();
+    const requester = await seedUser(t, 'requester');
+    const reporter = await seedUser(t, 'reporter');
+    const waterBodyId = await seedBody(t);
+    await seedReport(reporter, waterBodyId, Date.now() - 12 * HOUR);
+    await t.run((ctx) =>
+      ctx.db.insert('personLimits', {
+        profileId: requester.id,
+        action: 'weatherMiss',
+        stamps: Array.from({ length: 200 }, (_, i) => Date.now() - 1000 * (200 - i)),
+        expiresAt: Date.now() + 24 * HOUR,
+      }),
+    );
+    // The same hard freeze that reopens above, never asked for: a failed fetch's answer.
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify(coldWeather(Date.now(), 12, -16)), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(requester.as.action(api.bounties.create, { waterBodyId })).rejects.toThrow(
+      /fresh eyes/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   test('a modest overnight freeze does NOT reopen a bounty — the reopen bar is higher than the contradiction check (§7c)', async () => {
     const t = harness();
     const requester = await seedUser(t, 'requester');

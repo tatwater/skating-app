@@ -86,6 +86,7 @@ import {
 } from './lib/inboxItems';
 import { assertInboxVerb, capabilitiesFor, DECIDED_REFUSAL } from './lib/inboxRules';
 import { liveLandmarksForBody } from './lib/landmarkRows';
+import { takeLimit } from './lib/limits';
 import { isListed } from './lib/listing';
 import { ReadBudget, ROW_MAX, TX_BUDGET } from './lib/readBudget';
 import {
@@ -206,6 +207,11 @@ export const create = mutation({
         throw new ConvexError('That skate is not yours');
       }
     }
+
+    // Asks a day, beside the open-ask caps (B07-2): a withdrawn ask frees its cap at once, and an
+    // admit asks the national catalog each time, so ask-and-withdraw needs a bound of its own. A
+    // refusal below (the water is known, a duplicate) rolls this back with it.
+    await takeLimit(ctx, profile, 'corpusRequest');
 
     if (kind === 'admit') {
       if (waterBodyId !== undefined) {

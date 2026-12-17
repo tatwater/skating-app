@@ -428,7 +428,9 @@ export type StravaPushFailure =
   | 'no_path'
   | 'too_short'
   | 'duplicate'
-  | 'upload_failed';
+  | 'upload_failed'
+  /** Pushed often today (B07-2's limit): the queue tries again later, like a failed upload. */
+  | 'rate_limited';
 
 interface UploadResult {
   ok: boolean;
@@ -464,6 +466,10 @@ export const pushActivity = action({
       return { ok: false, error: 'That skate has no recorded path', reason: 'no_path' };
     }
 
+    // The app's Strava quota is one for everyone (B07-2): counted before the token, which may itself
+    // ask Strava for a refresh. Returned, like every failure here, so the queue retries it later.
+    const refusal = await ctx.runMutation(internal.limits.take, { action: 'stravaPush' });
+    if (refusal !== null) return { ok: false, error: refusal.message, reason: 'rate_limited' };
     const token = await accessTokenFor(ctx, profile._id);
     if (!token) return { ok: false, error: 'Strava is not connected', reason: 'not_connected' };
 

@@ -16,6 +16,7 @@ import { internal } from './_generated/api';
 import type { ActionCtx } from './_generated/server';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
 import { meterOpenMeteo } from './lib/apiMeter';
+import { ceilingRefusalInAction } from './lib/limits';
 import { openMeteoGet } from './lib/openMeteo';
 import { nearestSamplePoint } from './lib/sampling';
 import { literals } from './lib/validators';
@@ -165,6 +166,9 @@ export const autofillConditions = internalAction({
   handler: async (ctx, { reportId }) => {
     const info = await ctx.runQuery(internal.conditions.getReportForConditions, { reportId });
     if (!info || info.hasConditions) return;
+    // A new report's fill is a nicety, not safety work (B07-2): past Open-Meteo's ceiling for the
+    // day it is skipped, and the report keeps the conditions its author gave, or none.
+    if ((await ceilingRefusalInAction(ctx, 'open-meteo')) !== null) return;
     const conditions = await fetchConditionsAt(
       ctx,
       info.lat,

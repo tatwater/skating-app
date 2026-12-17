@@ -132,6 +132,29 @@ describe('the group reply address', () => {
     );
   });
 
+  test('each try asks Clerk, so the day’s tries are limited; a try with nothing pending is free (B07-2)', async () => {
+    const w = await world();
+    // Nothing pending: refused before the limit, and nothing counted.
+    await expect(w.pat.action(api.groupReply.confirm, {})).rejects.toThrow(
+      GROUP_REPLY_WORDS.noPending,
+    );
+    expect(await w.t.run((ctx) => ctx.db.query('personLimits').collect())).toEqual([]);
+    await w.pat.mutation(api.groupReply.begin, { address: 'pat.groups@example.test' });
+    verified = { 'pat.groups@example.test': false };
+    for (let i = 0; i < 20; i++) {
+      await expect(w.pat.action(api.groupReply.confirm, {})).rejects.toThrow(
+        GROUP_REPLY_WORDS.notConfirmed,
+      );
+    }
+    const asked = vi.mocked(fetch).mock.calls.length;
+    verified = { 'pat.groups@example.test': true };
+    await expect(w.pat.action(api.groupReply.confirm, {})).rejects.toMatchObject({
+      data: { code: 'rate_limited', limit: 'groupReplyConfirm' },
+    });
+    expect(vi.mocked(fetch).mock.calls.length).toBe(asked);
+    expect((await w.profile())?.groupReplyEmail).toBeUndefined();
+  });
+
   test('a pending change goes stale', async () => {
     const w = await world();
     await w.pat.mutation(api.groupReply.begin, { address: 'pat.groups@example.test' });
