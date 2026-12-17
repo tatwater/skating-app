@@ -18,6 +18,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { rulingOf } from '@skating/convex/tableRulings';
 import { redact, Stop } from './stop';
 import {
   DEV_SHARING_SWITCH,
@@ -130,7 +131,7 @@ export const PROBE = 'DEPLOYMENT_DATA_PREFLIGHT_PROBE';
 const ANSWERED = /not found \(on ([a-z]+) deployment ([a-z0-9-]+)\)/;
 
 /** Color codes the CLI prints around the type and name. */
-const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+export const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 
 /** What a deployment tier is called in the CLI's own words. */
 const CLI_TYPE: Record<Tier, string> = { production: 'prod', dev: 'dev' };
@@ -142,10 +143,21 @@ export type CliRunner = (
   input?: string,
 ) => Promise<{ code: number; stdout: string; stderr: string }>;
 
+/**
+ * A table's name, unquoted where the CLI quotes it, when it is one of ours: {@link redact} cuts at the
+ * first quote, so a refusal naming a table in quotes would otherwise lose the name.
+ */
+function unquoteTables(line: string): string {
+  return line.replace(/["'`]([A-Za-z][A-Za-z0-9_]*)["'`]/g, (quoted, name: string) =>
+    rulingOf(name) ? name : quoted,
+  );
+}
+
 export function failure(what: string, code: number, stderr: string): Stop {
   const said = stderr
     .replace(ANSI, '')
     .split('\n')
+    .map(unquoteTables)
     .map((l) => redact(l.trim()))
     .filter(Boolean)
     .slice(-5)

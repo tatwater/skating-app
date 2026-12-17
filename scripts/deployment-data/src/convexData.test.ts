@@ -2,7 +2,13 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { checkImportFile, exportDeployment, importDeployment, partialOf } from './convexData';
+import {
+  checkImportFile,
+  exportDeployment,
+  importDeployment,
+  importOutcome,
+  partialOf,
+} from './convexData';
 import { type CliRunner, PROBE } from './preflight';
 import { row, tempDir, writeSnapshot } from './testing';
 
@@ -164,7 +170,8 @@ describe('import-data', () => {
     expect(seen.map((s) => s.args)).toEqual([
       ['env', 'get', PROBE, '--deployment', 'happy-animal-123'],
       ['data', '--deployment', 'happy-animal-123'],
-      ['import', '--deployment', 'happy-animal-123', '--yes', file],
+      // No --yes on production: with another import running the CLI refuses rather than start one.
+      ['import', '--deployment', 'happy-animal-123', file],
     ]);
     const tables = (await checkImportFile(file, 'production')).tables;
     expect(tables).toBeGreaterThan(100);
@@ -186,9 +193,13 @@ describe('import-data', () => {
     expect(never.seen).toHaveLength(0);
   });
 
-  test('a failed import onto production says whether production is still empty', async () => {
+  test('a failed import onto production says production is still empty only once the import has ended', async () => {
     const file = await seedZip();
-    const refused = async () => ({ code: 1, stdout: '', stderr: 'Error: upload failed\n' });
+    const ended = async () => ({
+      code: 1,
+      stdout: '',
+      stderr: `✖ Importing data from "${file}" (on prod deployment happy-animal-123) failed\n\nTable auditBodyLinks already exists. Please choose a new table name or use replace/append modes.\n`,
+    });
     const listing = (...answers: Answer[]) => {
       let i = 0;
       return () => answers[Math.min(i++, answers.length - 1)] as Answer;
@@ -199,28 +210,80 @@ describe('import-data', () => {
       stderr: '',
     });
     for (const [answers, says] of [
-      [[noTables], 'Production is still empty: it lists no tables.'],
+      [[noTables], 'The import ended, and production is still empty: it lists no tables.'],
       [
         [noTables, tables(3)],
-        'Production now lists 3 table(s) (0 before the import), so it may not be empty',
+        'The import ended, but production now lists 3 table(s) (0 before the import), so it may not be empty',
       ],
       [
         [noTables, { code: 1, stdout: '', stderr: 'network' }],
-        'Whether production is still empty couldn’t be told',
+        'whether production is still empty couldn’t be told',
       ],
       [
         [{ code: 0, stdout: 'not a table!', stderr: '' }, tables(2)],
-        'Production now lists 2 table(s) (an unknown number before the import)',
+        'production now lists 2 table(s) (an unknown number before the import)',
       ],
       [[{ code: 0, stdout: '', stderr: '' }], 'couldn’t be told'],
     ] as const) {
-      const cli = fakeCli('prod', 'happy-animal-123', refused, listing(...answers));
+      const cli = fakeCli('prod', 'happy-animal-123', ended, listing(...answers));
       const error = (await importDeployment('happy-animal-123', 'production', file, cli.run).catch(
         (e: unknown) => e,
       )) as Error;
-      expect(error.message).toContain('convex import failed (exit 1): Error: upload failed');
+      // The refusal keeps the table's name through the redaction; the file's path doesn't show.
+      expect(error.message).toContain(
+        'convex import failed (exit 1): ✖ Importing data from … | Table auditBodyLinks already exists.',
+      );
       expect(error.message).toContain(says);
     }
+  });
+
+  test('an import that may still be running never reads as failed, nor production as empty', async () => {
+    const file = await seedZip();
+    const cases = [
+      [
+        '- Importing\n✖ WARNING: Import is continuing to run on the server. Visit https://dashboard.convex.dev/d/happy-animal-123/data?showImports=true to monitor its progress.\n',
+        'The import is still running on prod deployment happy-animal-123. Wait for it to finish there',
+      ],
+      [
+        'There is already a snapshot import in progress. You can view its progress at https://dashboard.convex.dev/d/happy-animal-123/data?showImports=true.\n✖ Cannot prompt for input in non-interactive terminals. (Start another import?)\n',
+        'Nothing was started: another import is still running on prod deployment happy-animal-123.',
+      ],
+      [
+        '',
+        'The import may still be running on prod deployment happy-animal-123: look for one in progress',
+      ],
+      ['Error: fetch failed\n', 'The import may still be running'],
+    ] as const;
+    for (const [stderr, says] of cases) {
+      const cli = fakeCli('prod', 'happy-animal-123', async () => ({
+        code: 1,
+        stdout: '',
+        stderr,
+      }));
+      const error = (await importDeployment('happy-animal-123', 'production', file, cli.run).catch(
+        (e: unknown) => e,
+      )) as Error;
+      expect(error.message).toContain(says);
+      expect(error.message).toContain('before doing anything else');
+      expect(error.message).not.toContain('still empty');
+      // Production isn't asked for its tables after a failure that may still be writing.
+      expect(cli.seen.filter((s) => s.args[0] === 'data')).toHaveLength(1);
+    }
+  });
+
+  test('the outcome is read from the CLI’s own words', () => {
+    expect(importOutcome('✖ Importing data from "x.zip" failed\n\nboom')).toBe('ended');
+    expect(importOutcome('WARNING: Import is continuing to run on the server.')).toBe('running');
+    expect(
+      importOutcome('There is already a snapshot import in progress.\n(Start another import?)'),
+    ).toBe('another');
+    // With --yes (dev) the CLI notes the other import and starts its own: not "nothing was started".
+    expect(
+      importOutcome(
+        'There is already a snapshot import in progress.\n✖ Importing data from "x" failed',
+      ),
+    ).toBe('ended');
+    expect(importOutcome('Killed')).toBe('unknown');
   });
 
   test('onto dev: proven, by replacing, a refresh’s ZIP only', async () => {
@@ -269,10 +332,12 @@ describe('import-data', () => {
     const failed = fakeCli('dev', 'happy-animal-123', async () => ({
       code: 1,
       stdout: '',
-      stderr: 'Error: Table "putIns" is not empty',
+      stderr:
+        '✖ Importing data from "x.zip" failed\n\nError: Table "putIns" is not empty, nor "someone@example.com"',
     }));
+    // A table of ours keeps its name though the CLI quotes it; anything else quoted is cut.
     await expect(importDeployment('happy-animal-123', 'dev', file, failed.run)).rejects.toThrow(
-      'convex import failed (exit 1): Error: Table …',
+      'convex import failed (exit 1): ✖ Importing data from … | Error: Table putIns is not empty, nor …\nThe import ended without writing anything to dev deployment happy-animal-123.',
     );
     const quiet = fakeCli('dev', 'happy-animal-123', async () => ({
       code: 0,

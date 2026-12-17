@@ -12,13 +12,18 @@
  * - `import` onto production keeps the CLI's default mode, which refuses any table that holds rows,
  *   and takes only a seed (one profile row at most: the founder's). `import` onto dev is `--replace`,
  *   and takes only a refresh's ZIP (every table it lists in the refresh set), so a full export can
- *   never replace dev's own tables. `--yes` answers the CLI's confirmation, which the child (with no
- *   terminal) can't otherwise give.
+ *   never replace dev's own tables. Onto dev, `--yes` answers the CLI's confirmation of the tables it
+ *   replaces, which the child (with no terminal) can't otherwise give. Onto production there is no
+ *   `--yes`: an import into empty tables asks nothing, and with another import still running there
+ *   the CLI refuses to start rather than start a second.
+ * - A failed import says whether it may still be running ({@link importOutcome}); "production is still
+ *   empty" is said only once it is known to have ended.
  */
 
 import { link, rm, stat, unlink } from 'node:fs/promises';
 import { REFRESH_TABLES } from '@skating/convex/tableRulings';
 import {
+  ANSI,
   type CliRunner,
   failure,
   inCliFolder,
@@ -138,13 +143,61 @@ export async function countTables(
   return names.every((n) => TABLE_NAME.test(n)) ? names.length : null;
 }
 
-/** What a failed import onto production left there, in words the operator can act on. */
-function productionAfter(before: number | null, after: number | null): string {
-  if (after === 0) return 'Production is still empty: it lists no tables.';
-  if (after === null) {
-    return 'Whether production is still empty couldn’t be told: look at its dashboard before trying again.';
+/**
+ * What a failed `convex import` says about the import, in the CLI's own words (1.50):
+ *
+ * - `running`: *Import is continuing to run on the server*: the CLI stopped waiting, the import didn't;
+ * - `another`: *There is already a snapshot import in progress*, then *(Start another import?)*:
+ *   without `--yes` the CLI can't ask, with no terminal, so it refuses to start a second; nothing
+ *   was started, but one is running;
+ * - `ended`: *Importing data from … failed*: the server's import reached its final state, failed, and
+ *   wrote nothing (an import is all or nothing);
+ * - `unknown`: anything else, a killed command among them. An import may have started.
+ */
+export type ImportOutcome = 'running' | 'another' | 'ended' | 'unknown';
+
+export function importOutcome(stderr: string): ImportOutcome {
+  if (/Import is continuing to run on the server/.test(stderr)) return 'running';
+  if (
+    /There is already a snapshot import in progress/.test(stderr) &&
+    /\(Start another import\?\)/.test(stderr)
+  ) {
+    return 'another';
   }
-  return `Production now lists ${after} table(s) (${before ?? 'an unknown number'} before the import), so it may not be empty: look at its dashboard, and clear every table before trying again (import-data onto production takes only empty tables).`;
+  if (/Importing data from .* failed/.test(stderr)) return 'ended';
+  return 'unknown';
+}
+
+/** Where the dashboard lists imports, for the words below. */
+const IMPORTS_ON_THE_DASHBOARD = 'its dashboard’s Data page lists snapshot imports and their state';
+
+/**
+ * What a failed import left on the deployment, in words the operator can act on. "Still empty" is
+ * said only once the import is known to have ended: one still running could write a table a moment
+ * later.
+ */
+export function afterFailure(
+  outcome: ImportOutcome,
+  where: string,
+  production: boolean,
+  before: number | null,
+  after: number | null,
+): string {
+  if (outcome === 'running') {
+    return `The import is still running on ${where}. Wait for it to finish there (${IMPORTS_ON_THE_DASHBOARD}) before doing anything else: don’t clear a table or try again until it has.`;
+  }
+  if (outcome === 'another') {
+    return `Nothing was started: another import is still running on ${where}. Wait for it to finish (${IMPORTS_ON_THE_DASHBOARD}) before doing anything else.`;
+  }
+  if (outcome === 'unknown') {
+    return `The import may still be running on ${where}: look for one in progress on its dashboard (${IMPORTS_ON_THE_DASHBOARD}), and wait for it to finish before doing anything else.`;
+  }
+  if (!production) return `The import ended without writing anything to ${where}.`;
+  if (after === 0) return 'The import ended, and production is still empty: it lists no tables.';
+  if (after === null) {
+    return 'The import ended, but whether production is still empty couldn’t be told: look at its dashboard before trying again.';
+  }
+  return `The import ended, but production now lists ${after} table(s) (${before ?? 'an unknown number'} before the import), so it may not be empty: look at its dashboard, and clear every table before trying again (import-data onto production takes only empty tables).`;
 }
 
 /**
@@ -172,14 +225,18 @@ export async function importDeployment(
           : ', replacing each table it lists'
       }`,
     );
-    const mode = production ? [] : ['--replace'];
-    const done = await run(['import', '--deployment', deployment, ...mode, '--yes', file], dir);
+    // Production: no `--yes`, so the CLI refuses to start while another import is running there (it
+    // can't ask, with no terminal) rather than start a second. Dev: `--replace` asks to confirm the
+    // tables it replaces, which `--yes` answers.
+    const mode = production ? [] : ['--replace', '--yes'];
+    const done = await run(['import', '--deployment', deployment, ...mode, file], dir);
     refuseIgnored(done.stderr);
     if (done.code !== 0) {
       const stop = failure('convex import', done.code, done.stderr);
-      if (production) {
-        stop.message = `${stop.message}\n${productionAfter(before, await countTables(deployment, dir, run))}`;
-      }
+      const outcome = importOutcome(done.stderr.replace(ANSI, ''));
+      const after =
+        production && outcome === 'ended' ? await countTables(deployment, dir, run) : null;
+      stop.message = `${stop.message}\n${afterFailure(outcome, `${proven.type} deployment ${proven.name}`, production, before, after)}`;
       throw stop;
     }
     const added = /Added (\d+) documents/.exec(done.stderr);
