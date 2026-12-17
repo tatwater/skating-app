@@ -101,7 +101,11 @@ async function storeMap(
       new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }),
     );
   } catch (err) {
-    console.warn('group share: a map was not drawn', err instanceof Error ? err.name : 'error');
+    // Its words too: a bare name left the live test's missing WebAssembly file to be found by hand.
+    console.warn(
+      'group share: a map was not drawn',
+      err instanceof Error ? `${err.name}: ${err.message.slice(0, 300)}` : 'error',
+    );
     return null;
   }
   try {
