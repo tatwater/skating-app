@@ -1,5 +1,5 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
+import { faImage, faImageSlash, faSpinnerThird } from '@fortawesome/sharp-regular-svg-icons';
 import type { ComponentProps, ReactNode } from 'react';
 
 import { personNameClass } from '@/components/PersonName';
@@ -9,10 +9,15 @@ import { cn } from '@/lib/utils';
  * **An image shown only when asked** (first used by the Inbox's emailed images): a tile whose frame
  * holds a neutral shape in the image's own proportions until a press shows it, then the image in
  * that same box — so nothing moves when it lands — with its name, its facts and its levers under it.
- * Every word, and every lever, is the caller's.
+ * The shape and the image sit at the frame's left, in line with the name and the facts. Every word,
+ * and every lever, is the caller's.
  *
  * - **Nothing drawn before it is shown**: at rest, loading, or when it can't be shown, the frame
- *   holds only the shape (`aria-hidden`); the caller's `note` says why it can't.
+ *   holds only the shape (`aria-hidden`), marked by a small photo icon — a spinner while loading, the
+ *   icon slashed when it can't be shown — so it never reads as a broken image; the caller's `note`
+ *   says why it can't.
+ * - **The levers stack**: one column, each the tile's full width, so three never wrap at three
+ *   different widths in a narrow tile.
  * - **The name wraps, never cut** (`[overflow-wrap:anywhere]`), so an extension — and a second one
  *   after it — stays in view; the caller isolates it (`<bdi>`). It is never set in capitals.
  * - **The name, the image and its button are out of analytics** (`ph-no-capture`).
@@ -38,7 +43,7 @@ type ImageTileProps = Omit<ComponentProps<'figure'>, 'children'> & {
   note?: ReactNode;
   /** Loading: the frame's name for a reader. */
   loadingLabel?: string;
-  /** The levers, in a row under the facts. */
+  /** The levers, stacked under the facts: one column, each the tile's full width. */
   actions?: ReactNode;
 };
 
@@ -70,7 +75,7 @@ function ImageTile({
     >
       <div
         data-slot="image-tile-frame"
-        className="flex items-center justify-center"
+        className="flex items-center justify-start"
         style={{ width: frame.width, height: frame.height }}
         aria-busy={state === 'loading' || undefined}
         {...(state === 'loading' &&
@@ -107,10 +112,16 @@ function ImageTile({
             className="flex items-center justify-center border border-solid border-line bg-lift-08 text-fg3"
             style={{ width: box.width, height: box.height }}
           >
-            {state === 'loading' && (
+            {state === 'loading' ? (
               <FontAwesomeIcon
                 icon={faSpinnerThird}
                 className="h-(--type-row) animate-spin motion-reduce:animate-none"
+              />
+            ) : (
+              <FontAwesomeIcon
+                data-slot="image-tile-icon"
+                icon={state === 'cant' ? faImageSlash : faImage}
+                className="h-(--type-row)"
               />
             )}
           </span>
@@ -137,7 +148,7 @@ function ImageTile({
         {actions !== undefined && (
           <span
             data-slot="image-tile-actions"
-            className="mt-(--space-1) flex flex-wrap items-center gap-(--space-1_5)"
+            className="mt-(--space-1) flex flex-col items-stretch gap-(--space-1_5) [&>*]:w-full"
           >
             {actions}
           </span>

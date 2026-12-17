@@ -12,6 +12,9 @@ import {
   DELETIONS_EMPTY,
   DELETIONS_NO_PEOPLE,
   DELETIONS_QUIET,
+  LEGAL_HOLDS,
+  LEGAL_HOLDS_CAPPED,
+  LEGAL_HOLDS_NONE,
   RETENTION_UNRECORDED_DAYS,
   WAITING_CAPPED,
 } from './retentionFixtures';
@@ -168,6 +171,68 @@ export const AccountDeletionsNoPeople: Story = {
   },
 };
 export const AccountDeletionsNoPeopleLight: Story = { ...AccountDeletionsNoPeople, ...light };
+
+const clear = { initialJob: 'clear old support conversations' } as const;
+
+/**
+ * *Legal holds*, under the support clear-out (an admin's): who kept each and when, the note, whether
+ * its account went and who lifted it, and *Open* while the conversation is still here.
+ */
+export const LegalHolds: Story = {
+  args: { ...clear, holds: LEGAL_HOLDS },
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(detail).toHaveAttribute('data-job', 'clear old support conversations');
+    const sec = slot(detail, 'legal-holds');
+    await expect(sec).toHaveTextContent(R.LEGAL_HOLDS);
+    const lifted = slot(detail, 'lifted-holds');
+    await expect(lifted).toHaveTextContent(R.LIFTED_HOLDS);
+    const rows = [...all(sec, 'legal-hold'), ...all(lifted, 'legal-hold')];
+    await expect(rows.map((r) => r.dataset.state)).toEqual(['standing', 'lifted']);
+    await expect(rows[0]).toHaveTextContent(/^Kept by Teagan · /);
+    await expect(rows[0]).toHaveTextContent('County records request 26-118');
+    await expect(rows[0]).toHaveTextContent('Its account was deleted');
+    await expect(all(must(rows[0]), 'legal-hold-open')).toHaveLength(1);
+    await expect(rows[1]).toHaveTextContent(/Lifted by Teagan · .* · the conversation was erased/);
+    await expect(all(must(rows[1]), 'legal-hold-open')).toHaveLength(0);
+    await expect(slot(detail, 'schedule-only')).toHaveTextContent(
+      R.SCHEDULE_ONLY_REASON['clear old support conversations'],
+    );
+    await noIceNoDollars(canvasElement);
+    await expectNoSidewaysScroll(pageOf(canvasElement));
+  },
+};
+export const LegalHoldsLight: Story = { ...LegalHolds, ...light };
+
+/** Past both bounds: each list's count says "50+" on its own. */
+export const LegalHoldsCapped: Story = {
+  args: { ...clear, holds: LEGAL_HOLDS_CAPPED },
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    for (const name of ['legal-holds', 'lifted-holds']) {
+      const sec = slot(detail, name);
+      await expect(sec).toHaveTextContent('50+');
+      await expect(all(sec, 'legal-hold')).toHaveLength(50);
+    }
+    await expectNoSidewaysScroll(pageOf(canvasElement));
+  },
+};
+
+/** None kept: the section says so, and no lifted list is drawn. Anyone but an admin gets no read. */
+export const LegalHoldsNone: Story = {
+  args: { ...clear, holds: LEGAL_HOLDS_NONE },
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'legal-holds-none')).toHaveTextContent(R.LEGAL_HOLDS_NONE);
+    await expect(detail.querySelector('[data-slot="lifted-holds"]')).toBeNull();
+  },
+};
+export const LegalHoldsNotAdmin: Story = {
+  args: clear,
+  play: async ({ canvasElement }) => {
+    await expect(detailOf(canvasElement).querySelector('[data-slot="legal-holds"]')).toBeNull();
+  },
+};
 
 /** *Quiet*: every sweep on time; the deletions' one chain begun before records, overdue. */
 export const Quiet: Story = {

@@ -80,7 +80,7 @@ export const SCHEDULE_ONLY_REASON: Readonly<Record<RetentionJob, string>> = {
     'It deletes last season’s archived group mail and its daily counts for good, and there’s nothing for it to do until July.',
   // Resolved conversations past the July cutoff, erased whole; a standing appeal held.
   'clear old support conversations':
-    'It erases, for good, support conversations resolved before 1 June, with their messages and kept images, each July. An appeal from someone still suspended or banned is kept until that lifts, and the next night takes it. Open conversations are never touched. It also finishes any erase that stopped part-way.',
+    'It erases, for good, support conversations resolved before 1 June, with their messages and kept images, each July. An appeal from someone still suspended or banned is kept until that lifts, and the next night takes it. Open conversations are never touched. A conversation an admin is keeping for a legal reason is never touched. It also finishes any erase that stopped part-way.',
   'expire bounties':
     'It closes bounties nobody answered in time, and a closed bounty stays closed. It runs again within six hours.',
   'expire access alerts':
@@ -121,6 +121,10 @@ export const COUNT_LABEL: Readonly<Record<string, string>> = {
   erased: 'Erased',
   // Appeals still standing, kept out of the July clear.
   held: 'Held (appeals)',
+  // Conversations an admin is keeping for a legal reason, passed by (D458).
+  legalHolds: 'Kept (legal hold)',
+  // Lifted holds' records past their keep, cleared.
+  holdRecords: 'Hold records cleared',
   // Conversations an admin's Erase left part-way, finished by the support clear's daily run.
   finished: 'Finished erases',
   passes: 'Passes',
@@ -300,6 +304,24 @@ export const RULER_THING: Readonly<Record<string, string>> = {
   hazardPhotos: 'Hazard photos',
   anonymizedReports: 'Reports, without their author',
 };
+
+// ── Legal holds, under the support clear-out (an admin's; drafts for the copy pass) ─────────────
+
+export const LEGAL_HOLDS = 'Legal holds';
+export const LEGAL_HOLDS_NONE = 'No conversation is being kept for a legal reason.';
+/** The lifted ones whose records aren't cleared yet, most recently lifted first. */
+export const LIFTED_HOLDS = 'Lifted holds';
+/** Who placed a hold and when: "Kept by Sam Lee · 16 Dec 09:12". */
+export const holdPlaced = (by: string | null, at: string) =>
+  `Kept by ${by ?? 'a former staffer'} · ${at}`;
+/** When the account it came from was deleted while it was kept. */
+export const holdAccountGone = (at: string) => `Its account was deleted ${at}`;
+/** Who lifted it and when, and whether that erased it. */
+export const holdLifted = (by: string | null, at: string, erased: boolean) =>
+  `Lifted by ${by ?? 'a former staffer'} · ${at}${erased ? ' · the conversation was erased' : ''}`;
+/** *Open →* the conversation, while it still exists. */
+export const HOLD_OPEN = 'Open';
+export const HOLDS_FAILED = 'Legal holds didn’t load.';
 
 // ── The reads' toasts (never inline) ───────────────────────────────────────────────────────────
 

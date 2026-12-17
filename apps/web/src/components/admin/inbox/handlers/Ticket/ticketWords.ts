@@ -203,6 +203,45 @@ export const TICKET_WORDS = {
       : `${countOf(conversations, capped)} conversations erased.`,
   /** Coined: what a refused erase's toast says was not done. */
   theErase: 'Erasing the conversation',
+  /** The Erase confirm's line about the address's conversations kept for a legal reason. */
+  eraseKept: (kept: number, capped: boolean) =>
+    `${countOf(kept, capped)} ${kept === 1 && !capped ? 'is' : 'are'} kept for a legal reason and won’t be erased.`,
+
+  // ── A legal hold (an admin's) ──────────────────────────────────────────────────────────────
+  /** Drafts for the founder's pass. The panel, where the Erase lever sits. */
+  holdTitle: 'Kept for a legal reason',
+  /**
+   * Coined: the panel's byline — "Kept by Sam Lee · 16 Dec 09:12"; a placer no longer here, as
+   * Machinery's list says it, "a former staffer".
+   */
+  holdBy: (name: string | null, at: string) => `Kept by ${name ?? 'a former staffer'} · ${at}`,
+  holdWhy: 'Why it’s kept',
+  holdAccountGone:
+    'The account this came from has been deleted. We’re keeping this conversation only because of the hold.',
+  hold: 'Keep for a legal reason',
+  liftHold: 'Lift the hold',
+  holdDialogTitle: 'Keep this conversation for a legal reason?',
+  holdDialogBody:
+    'It won’t be cleared out in July, erased on request, or erased when the person deletes their account, until an admin lifts the hold. Its images can’t be deleted while it’s kept.',
+  holdNote: 'Why it’s being kept',
+  /** The note's help; the period is the record's keep, from core's settings. */
+  holdNoteHelp: (keep: string) =>
+    `Only staff can see this note. Say who it’s from and what it’s kept for, like the request or case. We keep the note for ${keep} after the hold is lifted.`,
+  holdConfirm: 'Keep it',
+  liftTitle: 'Lift the hold?',
+  liftBody: 'It goes back to the usual rules: the July clear-out, and an erase if someone asks.',
+  liftConfirm: 'Lift the hold',
+  liftEraseTitle: 'Lift the hold and erase this conversation?',
+  liftEraseBody:
+    'The account it came from has been deleted, so lifting the hold erases it for good, with its messages and images. This can’t be undone.',
+  liftEraseConfirm: 'Lift and erase',
+  /** The done toasts. */
+  held: 'Kept for a legal reason.',
+  lifted: 'Hold lifted.',
+  liftedErased: 'Hold lifted. The conversation is being erased.',
+  /** Coined: what a refused hold's or lift's toast says was not done. */
+  theHold: 'Keeping the conversation',
+  theLift: 'Lifting the hold',
   /** The plan's: a reply of ours that bounced back. */
   bounced: 'The reply to this address bounced.',
   /** Coined: an out-of-office or other auto-reply. */

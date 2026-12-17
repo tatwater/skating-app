@@ -12,7 +12,8 @@
  * or one that calls `eraseTicket(`. Each is in exactly one list below, by `file:function`:
  *
  * - **`THE_ERASE`**: the shared erase itself, whose code must take a ticket's messages with their
- *   images (`eraseImagesOf(`) and its ledger rows (`inboundOfTicket(`) before it deletes the ticket;
+ *   images (`eraseImagesOf(`) and its ledger rows (`inboundOfTicket(`) before it deletes the ticket,
+ *   and refuse a ticket kept for a legal reason (`isLegallyHeld(`, D458) before any of that;
  * - **`ERASES_THROUGH_IT`**: deletes tickets by calling `eraseTicket(`, and must also call
  *   `leaveErasedTickets(` (whose own code must call `leaveMember(`);
  * - **`OWN_WAY`**: deletes tickets another way, each with why that is safe and what it does instead.
@@ -40,7 +41,8 @@ const ERASES_THROUGH_IT: Record<string, string> = {
     'subject and each address they are known by), or what one Erase in the console takes ' +
     '(`lib/supportErase`)',
   'supportClear.ts:clearPass':
-    'the July clear: resolved tickets before the season’s cutoff, an appeal still standing held',
+    'the July clear: resolved tickets before the season’s cutoff, an appeal still standing held, ' +
+    'a conversation kept for a legal reason passed by',
 };
 
 /** Deleters of tickets that don't use the shared erase, with why that is safe. */
@@ -83,6 +85,8 @@ function missingOf(list: 'erase' | 'through' | 'own', body: string): string[] {
           ['eraseImagesOf', /\beraseImagesOf\(/],
           ['inboundOfTicket', /\binboundOfTicket\(/],
           ['a delete', /\.delete\(/],
+          // The backstop (D458): a ticket kept for a legal reason is refused before anything goes.
+          ['the legal-hold backstop', /\bisLegallyHeld\(/],
         ]
       : list === 'through'
         ? [['leaveErasedTickets', /\bleaveErasedTickets\(/]]
@@ -127,6 +131,7 @@ test('the scan finds a ticket deleter in any quote, by a call of the erase, and 
   // An erase that skips the ledger is missing it.
   const skipsLedger = [
     'export async function eraseTicket(ctx, ticket, erase) {',
+    "  if (isLegallyHeld(ticket)) throw new Error('held');",
     '  for (const m of messages) { await eraseImagesOf(ctx, m); await ctx.db.delete(m._id); }',
     '  await ctx.db.delete(ticket._id);',
     '}',

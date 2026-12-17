@@ -60,6 +60,7 @@ import type {
   RulingView,
   SupportMessageView,
   TicketEmailView,
+  TicketHoldView,
   TicketRelatedFlagView,
   TicketView,
 } from '../inbox';
@@ -103,7 +104,7 @@ import {
 } from './requestDecisions';
 import { ACCOUNT_MATCH_READ, accountForEmail } from './supportAccountMatch';
 import { SUPPORT_IMAGE_LANE } from './supportEmailImages';
-import { repliesFixedNewest, ticketOrigin } from './supportLookups';
+import { currentHoldRecord, repliesFixedNewest, ticketOrigin } from './supportLookups';
 import {
   answersComeBackIn,
   type FixedHistory,
@@ -1399,6 +1400,7 @@ export async function rowLabel(
         newAnswerAt: t ? newAnswerAt(t) : null,
         repliedAt: t ? repliedAt(t) : null,
         bouncedAt: t ? bouncedAt(t) : null,
+        legalHold: t?.legalHold !== undefined,
         // An emailed ticket's subject and who it is from, as the email said (B06): never a person.
         email:
           t && ticketOrigin(t) === 'email'
@@ -1751,6 +1753,7 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
         email: emailed ? await ticketEmailOf(r, t) : null,
         newAnswerAt: newAnswerAt(t),
         repliedAt: repliedAt(t),
+        legalHold: await ticketHoldOf(r, t),
       };
       const thread = await ticketThread(r, t);
       const related = await ticketRelated(r, t.userId);
@@ -1780,10 +1783,39 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
           ownAddress: emailed && viewer ? ownAddressRefusal(viewer, t) : null,
           replyOwnDomain: replyOwnDomainRefusal(t, filer),
           keptImages: thread.messages.some((msg) => (msg.inbound?.images.length ?? 0) > 0),
+          legalHold: t.legalHold ?? null,
         },
       };
     }
   }
+}
+
+/**
+ * **A ticket's legal hold, as the item shows it** (B06, D458): its record (`currentHoldRecord`) and
+ * who placed it, read before the thread fills the budget — both required, as an attribution is.
+ * `null` for a ticket with no hold, read for nothing.
+ */
+async function ticketHoldOf(
+  r: InboxReader,
+  t: Doc<'supportTickets'>,
+): Promise<TicketHoldView | null> {
+  if (t.legalHold === undefined) return null;
+  if (!r.budget.affordsRead('supportLegalHold')) {
+    throw new OverBudget('inbox item: a legal hold’s record past the item’s budget');
+  }
+  const hold = await r.once(
+    `hold:${t._id}`,
+    async () =>
+      (await r.budget.measured('supportLegalHold', () => currentHoldRecord(r.ctx, t._id))) ?? null,
+  );
+  const by = await r.must<'profiles'>('profile', hold?.placedBy);
+  return {
+    state: t.legalHold,
+    placedAt: hold?.placedAt ?? null,
+    placedBy: personRef(by),
+    note: hold?.note ?? null,
+    accountGoneAt: hold?.accountGoneAt ?? null,
+  };
 }
 
 /** The account hint's one read (`accountForEmail`): its profiles at most, by the sender's key. */

@@ -114,10 +114,11 @@ export const RETENTION_COUNTS: Readonly<Record<RetentionJob, CronCountSpec>> = {
   // B06: resolved support conversations past the July cutoff, erased whole; an appeal still standing
   // is held (counted, never erased) until its suspension or ban lifts. First, every conversation an
   // erase marked (an admin's, or this clear's own) and whose passes stopped part-way is finished
-  // (`finished`).
+  // (`finished`). A conversation kept for a legal reason is passed by, counted (`legalHolds`, D458);
+  // a lifted hold's record past its keep is cleared (`holdRecords`).
   'clear old support conversations': {
-    keys: ['erased', 'held', 'finished', 'passes'],
-    changed: ['erased', 'finished'],
+    keys: ['erased', 'held', 'legalHolds', 'finished', 'holdRecords', 'passes'],
+    changed: ['erased', 'finished', 'holdRecords'],
   },
   'expire bounties': { keys: ['expired', 'passes'], changed: ['expired'] },
   'expire access alerts': { keys: ['expired', 'seasonExpired', 'passes'], changed: ['expired'] },

@@ -12034,7 +12034,13 @@ now promises:
   with the start of its history gone (found by Greptile on the PR, 2026-12-16). It stays resolved,
   so the next pass finishes it, counted once as erased; if the chain dies, the next day's run does.
 
-**Related:** D33, D62, D438, D453, D455, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §10.2.
+**Amended by [D458](#d458--an-admin-keeps-a-support-conversation-for-a-legal-reason-and-no-erase-takes-it-while-its-kept-b06) (2026-12-16).** A conversation an admin keeps for a legal reason is
+passed by — before anything else is asked of it, counted as `legalHolds` — and each run also clears a
+page of lifted holds' records six years past their lift (`holdRecords`). The account erase leaves a
+held conversation as it is, and a pass that stops part-way through a ticket marks it, so no hold
+lands on one already partly erased.
+
+**Related:** D33, D62, D438, D453, D455, D458, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §10.2.
 
 ## D435 — Feedback is a category on the existing ticket path, signed-in only (B06)
 
@@ -12656,7 +12662,12 @@ when asked, and only when the sender check proved the address sent it. An open c
 appeal is erasable because a person asking outranks the clock, but an admin never erases one without
 saying so, and the history says who did.
 
-**Related:** D429, D430, D434, D441, D450, D454, D455,
+**Amended by [D458](#d458--an-admin-keeps-a-support-conversation-for-a-legal-reason-and-no-erase-takes-it-while-its-kept-b06) (2026-12-16).** A press on a conversation kept for a legal reason is
+refused (`support_conversation_held`), and an address's Erase reads only its conversations with no
+hold, at the index, so it leaves every held one, with its ledger rows; its confirm and its audit row
+say how many it left (`othersKept`).
+
+**Related:** D429, D430, D434, D441, D450, D454, D455, D458,
 [`phase-B06`](./phases/B06-support-email-and-feedback.md) §10.3, §12.4.
 
 ## D454 — A bounced reply says so on its row, and never counts as waiting (B06)
@@ -12708,3 +12719,54 @@ person's account question an appeal, and missed a banned person's emailed one, w
 ban leaves them.
 
 **Related:** D37, D434, D438, D453, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §4.
+
+## D458 — An admin keeps a support conversation for a legal reason, and no erase takes it while it's kept (B06)
+
+**Decided (2026-12-16, the founder's rule and his answers L1–L8).** An admin can keep one support
+conversation for a legal reason — a legal claim, or a request we're required to answer — with a
+required note saying why (at most 500 characters), audit-logged. Moderators read the hold and its
+note; only an admin places or lifts one, and never on a conversation from their own address.
+
+- **While it's kept**, nothing erases it: the July clear passes it by, an Erase on it is refused, an
+  address's Erase leaves it and says so in its confirm and its history (L6, not refused), its images
+  can't be deleted, admins included (L4), and the person's account deletion leaves it as it is.
+- **It keeps exactly what it has** (L1): no original email, nothing re-fetched. Past the account, an
+  emailed one still has its sender line; an app one shows the deleted account, so the place dialog
+  asks the admin to say who it's from and why.
+- **Past its account it is a closed record** (L3): the account erase stamps it `accountGone`; no reply
+  can be sent, mail aimed at it is read as mail to a conversation no longer here (a person's opens a
+  new one, a bounce or an auto-reply is dropped), and notes, resolve and reopen still work.
+- **Lifting** puts it back under the usual rules. Lifted past its account, it is erased at once
+  (L2), through the one-conversation erase: the lift dialog says so, and its yes stands in for the
+  open and kept-appeal yeses an Erase asks for.
+- **The record** (L5): who placed it and when, the note, who lifted it and when live on the hold's
+  own row, kept six years after the lift (one setting), then cleared by the daily support clear. The
+  audit rows keep who and when for good, under fixed reasons, and never the note.
+- **The person is told only by the notice** (L7, L8): the privacy notice says a conversation may be
+  kept for a legal reason and what that means — the hold's record (who placed it, when, the reason,
+  and who the conversation was with, since the note may name them) for six years after the lift, and
+  the staff log's who and when for good, never the reason; their export carries a held conversation
+  as any other, with no mark.
+
+**As built.** `supportTickets.legalHold` (`held` | `accountGone`) with two indexes every erase door
+reads through, `eq` on the hold's absence — `by_from_email_hold_created` and
+`by_clerk_user_hold_created` — since the shared erase deletes as it reads, with no cursor, and a held
+ticket read and skipped would stop it for good. The account erase stamps each `held` ticket its
+doors would reach (which moves it out of the range that read it, so the stage converges) and counts
+it as `kept`. `eraseTicket` throws on a held ticket, the backstop. The note lives in
+`supportLegalHolds`, off the app-sized ticket row. The verbs are `supportHold.place` and
+`supportHold.lift`, through the Inbox's one rule (`hold`, `liftHold`; capability
+`inbox.support.hold`). Settings in core's `LEGAL_HOLD_SETTINGS`.
+
+**Not yet:** the six-year keep and the notice's sentence want a legal read before production. A
+hold reaches only the conversations the account's doors can see: an emailed one from an address the
+account never went by stays `held` after the deletion, and a lift then puts it back under the usual
+rules rather than erasing it at once.
+
+**Why:** a legal claim or a required request can need a conversation that the July clear, an erase
+on request or an account deletion would otherwise take. A hold on the one conversation, by an admin,
+with a reason on record and a lift that puts everything back, keeps only what we'd already kept, for
+only as long as the reason lasts.
+
+**Related:** D62, D428, D430, D434, D438, D453, D455,
+[`phase-B06`](./phases/B06-support-email-and-feedback.md) §15.

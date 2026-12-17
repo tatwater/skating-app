@@ -20,6 +20,7 @@ import {
   flaggedBy,
   GONE_CHIP,
   LANE_LABELS,
+  LEGAL_HOLD_CHIP,
   lookalikeChip,
   NEW_ANSWER,
   NO_CANDIDATE,
@@ -244,6 +245,8 @@ function openFacts(row: InboxRowView): Pick<RowView, 'chips' | 'title' | 'sub'> 
       };
     case 'ticket': {
       const chips: RowChip[] = [{ label: TICKET_CHIP[row.category], tone: 'default' }];
+      // Kept for a legal reason (D458); read as truthy: a backend a deploy behind serves none.
+      if (row.legalHold === true) chips.push({ label: LEGAL_HOLD_CHIP, tone: 'warn' });
       // Read nullish: a backend a deploy behind serves no `email` at all.
       if (row.email != null) {
         // An emailed ticket: its subject, else its words' first line (as an app ticket's), and

@@ -896,7 +896,9 @@ describe('the July clear of support conversations (D434)', () => {
       expect(RETENTION_COUNTS[CLEAR_SUPPORT_JOB].keys).toEqual([
         'erased',
         'held',
+        'legalHolds',
         'finished',
+        'holdRecords',
         'passes',
       ]);
     } finally {

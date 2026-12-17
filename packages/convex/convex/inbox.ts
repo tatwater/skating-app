@@ -112,7 +112,9 @@ export type InboxVerb =
   | 'resolve'
   | 'reopen'
   | 'deleteImage'
-  | 'erase';
+  | 'erase'
+  | 'hold'
+  | 'liftHold';
 
 /**
  * For each verb the item's handler draws: `null` — the viewer may; a sentence — the write's own
@@ -603,6 +605,23 @@ export type TicketView = {
    * (`lib/supportWaiting.repliedAt`). The list row carries the same.
    */
   repliedAt: number | null;
+  /** Kept for a legal reason (B06, D458): the hold and its note, to staff; `null` with none. */
+  legalHold: TicketHoldView | null;
+};
+
+/**
+ * **A conversation's legal hold, as staff see it** (B06, D458): who placed it and when, the admin's
+ * note saying why, and, once the account it came from was deleted while it was kept, when that was
+ * (`accountGone`: a closed record that takes no reply and no mail). Staff-only, behind
+ * `inbox.support.read`; never in the audit log, a log line or an analytics event.
+ */
+export type TicketHoldView = {
+  state: 'held' | 'accountGone';
+  placedAt: number | null;
+  placedBy: PersonRefView | null;
+  /** The note; `null` only for a hold whose record is missing. */
+  note: string | null;
+  accountGoneAt: number | null;
 };
 
 /**
@@ -1021,6 +1040,8 @@ export type InboxRowView = RowBase &
          * `lib/supportWaiting.bouncedAt`); else `null`. The row says it in place of `repliedAt`.
          */
         bouncedAt: number | null;
+        /** Kept for a legal reason (B06, D458): the row's chip. Read from the ticket row. */
+        legalHold: boolean;
       }
   );
 

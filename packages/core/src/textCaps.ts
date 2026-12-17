@@ -38,6 +38,12 @@ export const MAX_REQUEST_NOTE_LENGTH = 280;
 export const MAX_SUPPORT_NOTE_LENGTH = 2_000;
 
 /**
+ * Why an admin keeps a support conversation for a legal reason (B06, D458): staff-only, who it's from
+ * and what it's kept for, in a few sentences. The one prose field of a hold's record.
+ */
+export const MAX_LEGAL_HOLD_NOTE_LENGTH = 500;
+
+/**
  * A support ticket's body, as the person wrote it (trimmed) — enough for a real report, capped so it
  * stays an inbox row, not an essay. A Feedback ticket holds the stricter {@link MAX_FEEDBACK_LENGTH}.
  */

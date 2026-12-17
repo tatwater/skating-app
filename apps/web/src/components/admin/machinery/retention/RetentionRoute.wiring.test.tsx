@@ -12,6 +12,7 @@ import { FAMILY_SUMMARY } from '../family/familyFixtures';
 import {
   DELETIONS,
   DELETIONS_NO_PEOPLE,
+  LEGAL_HOLDS,
   NOW,
   RETENTION_DAYS,
   RETENTION_TODAY,
@@ -178,6 +179,34 @@ describe('the reads', () => {
     expect(detail().querySelector('[data-slot="deletions"]')).toBeNull();
     expect(detail().querySelector('[data-slot="stat-waiting"]')).toBeNull();
     expect(document.body).not.toHaveTextContent(R.DELETIONS_FAILED);
+  });
+
+  it('legal holds are never asked for a viewer who can’t hold', () => {
+    h.can = (c) => c !== 'inbox.support.hold';
+    h.search = { job: 'clear old support conversations' };
+    mount();
+    expect(asked('supportHold:list')).toEqual([]);
+  });
+
+  it('an admin’s legal holds are drawn under the support clear-out', () => {
+    h.answers['supportHold:list'] = () => LEGAL_HOLDS;
+    h.search = { job: 'clear old support conversations' };
+    mount();
+    expect(asked('supportHold:list')).not.toEqual([]);
+    expect(slot('legal-holds', detail())).toHaveTextContent(R.LEGAL_HOLDS);
+  });
+
+  it('a server one deploy older has no legal holds to read: their toast, and the rest of the page stands', () => {
+    // The web ships minutes before its backend; an older server has no `supportHold.list`, which
+    // the read layer hands back as a failed read.
+    h.answers['supportHold:list'] = () => FAILED_READ;
+    h.search = { job: 'clear old support conversations' };
+    mount();
+    expect(toasts).toHaveBeenCalledWith(expect.objectContaining({ title: R.HOLDS_FAILED }));
+    expect(detail()).toHaveAttribute('data-job', 'clear old support conversations');
+    expect(detail().querySelector('[data-slot="legal-holds"]')).toBeNull();
+    expect(slot('family-actions', detail())).toHaveAccessibleName(R.BAR_NOUN);
+    expect(document.body).not.toHaveTextContent(R.HOLDS_FAILED);
   });
 
   it('the waiting read’s failure is its own toast', () => {

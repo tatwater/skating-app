@@ -202,6 +202,9 @@ export const DOWN_CHIP: Readonly<Record<'hidden' | 'removed', string>> = {
   removed: 'removed',
 };
 
+/** A support conversation kept for a legal reason, as its row's chip (a draft for the copy pass). */
+export const LEGAL_HOLD_CHIP = 'Legal hold';
+
 /** A ticket's category as a row's chip. */
 export const TICKET_CHIP: Readonly<Record<Doc<'supportTickets'>['category'], string>> = {
   account: 'account',

@@ -5,11 +5,13 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { Button } from '@/components/kit/button';
 import { useRole } from '@/lib/useRole';
+import { inboxHref } from '../../inbox/inboxSearch';
 import { isFailed, type Loadable, loaded, read, useConsoleReadSet } from '../../reads/consoleReads';
 import { useFailureToast } from '../crons/CronRunsDrawer';
 import { FamilyPage } from '../family/FamilyPage';
 import type { FamilySearch } from '../family/familySearch';
 import { useMachineryReadClock, usePacedRead } from '../readClock';
+import type { LegalHoldsRead } from './LegalHolds';
 import type { RetentionDeletionsRead, RetentionWaitingRead } from './retentionModel';
 import { retentionSpecOf } from './retentionSpec';
 import * as R from './retentionWords';
@@ -53,10 +55,16 @@ export function RetentionRoute() {
 
   const [askWaiting, setAskWaiting] = useState(true);
   const [askDeletions, setAskDeletions] = useState(true);
+  // Legal holds, an admin's: live (a hold placed or lifted shows at once), never asked by anyone else.
+  const canHold = can('inbox.support.hold');
   const { reads } = useConsoleReadSet({
     waiting: canRead && askWaiting ? read(api.machineryRetention.waiting, { now }) : null,
     deletions: canRead && askDeletions ? read(api.machineryRetention.deletions, { now }) : null,
+    holds: canRead && canHold ? read(api.supportHold.list, {}) : null,
   });
+  const holdsAsked = reads.holds as Loadable<LegalHoldsRead>;
+  useFailureToast(isFailed(holdsAsked) ? holdsAsked : null, R.HOLDS_FAILED, 'retention-holds');
+  const holds = isFailed(holdsAsked) ? undefined : loaded(holdsAsked);
   const waitingAsked = reads.waiting as Loadable<RetentionWaitingRead>;
   const deletionsAsked = reads.deletions as Loadable<RetentionDeletionsRead>;
   useFailureToast(
@@ -85,9 +93,32 @@ export function RetentionRoute() {
     ),
     [navigate],
   );
+  const holdLink = useCallback(
+    (ticketId: string) => (
+      <Button
+        variant="link"
+        size="xs"
+        data-slot="legal-hold-open"
+        onClick={() =>
+          void navigate({
+            href: inboxHref({
+              lane: 'all',
+              facet: 'all',
+              filter: null,
+              item: `ticket:${ticketId}`,
+              from: null,
+            }),
+          })
+        }
+      >
+        {R.HOLD_OPEN}
+      </Button>
+    ),
+    [navigate],
+  );
   const spec = useMemo(
-    () => retentionSpecOf({ waiting, deletions, leaving }),
-    [waiting, deletions, leaving],
+    () => retentionSpecOf({ waiting, deletions, leaving, holds, holdLink }),
+    [waiting, deletions, leaving, holds, holdLink],
   );
 
   const go = useCallback(

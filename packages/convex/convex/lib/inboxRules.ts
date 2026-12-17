@@ -26,6 +26,7 @@ import {
   type Capability,
   coveredFraction,
   type InboxItemKind,
+  type LegalHoldState,
   MERGE_SUGGEST_SHARE,
   mergedModeratorLists,
   type RequestKind,
@@ -212,6 +213,9 @@ export function capabilitiesFor(
       return ['inbox.support'];
     case 'erase':
       return ['inbox.support', 'inbox.support.erase'];
+    case 'hold':
+    case 'liftHold':
+      return ['inbox.support', 'inbox.support.hold'];
   }
 }
 
@@ -292,6 +296,12 @@ export type InboxRuleFacts = {
    * *Delete* (`support.deleteImage`) is drawn, on an open ticket or a resolved one.
    */
   keptImages?: boolean;
+  /**
+   * A support ticket kept for a legal reason (B06, D458): `held`, or `accountGone` once its
+   * account's deletion passed it by; `null` or absent with none. *Keep* or *Lift* is drawn by it,
+   * and it refuses *Erase* and *Delete* (and, past its account, *Reply*).
+   */
+  legalHold?: LegalHoldState | null;
 };
 
 /**
@@ -343,8 +353,15 @@ export function verbsOf(
       const verbs: InboxVerb[] =
         item.status === 'decided' ? ['reopen'] : ['reply', 'note', 'resolve'];
       // Deleting an image decides nothing, so it is drawn on a resolved ticket too; so is Erase
-      // (`supportErase`), an admin's, which takes the whole conversation.
-      return [...verbs, ...(facts.keptImages === true ? ['deleteImage' as const] : []), 'erase'];
+      // (`supportErase`), an admin's, which takes the whole conversation; and so is a legal hold's
+      // lever (`supportHold`, D458): *Keep* with none, *Lift* on one.
+      const hold: InboxVerb = facts.legalHold ? 'liftHold' : 'hold';
+      return [
+        ...verbs,
+        ...(facts.keptImages === true ? ['deleteImage' as const] : []),
+        'erase',
+        hold,
+      ];
     }
   }
 }
@@ -391,7 +408,16 @@ const KIND_VERBS: Record<InboxItemKind, ReadonlySet<InboxVerb>> = {
   request: new Set(['approve', 'decline', 'sameAs', 'lookUpAgain']),
   place: new Set(['approve', 'decline', 'sameAs', 'lookUpAgain']),
   drawn: new Set(['approveDrawn', 'rejectDrawn', 'mergeDrawn']),
-  ticket: new Set(['reply', 'note', 'resolve', 'reopen', 'deleteImage', 'erase']),
+  ticket: new Set([
+    'reply',
+    'note',
+    'resolve',
+    'reopen',
+    'deleteImage',
+    'erase',
+    'hold',
+    'liftHold',
+  ]),
 };
 
 /** What a verb outside an item's choices is told (a write that would act on the wrong kind of thing). */
@@ -509,12 +535,21 @@ export function whoRefusal(
     if (refused !== null && cap === 'inbox.support.erase' && !hasCapability(viewer, cap)) {
       return SUPPORT_STAFF_REFUSAL_MESSAGES.support_erase_admin_only;
     }
+    // And a legal hold's (D458), the same way.
+    if (refused !== null && cap === 'inbox.support.hold' && !hasCapability(viewer, cap)) {
+      return SUPPORT_STAFF_REFUSAL_MESSAGES.support_hold_admin_only;
+    }
     if (refused !== null) return refused;
   }
-  // A ticket's *Reopen* is for a decided one; deleting an emailed image decides nothing (B06-6), and
-  // an Erase takes the conversation whatever its state.
+  // A ticket's *Reopen* is for a decided one; deleting an emailed image decides nothing (B06-6), an
+  // Erase takes the conversation whatever its state, and a legal hold keeps it whatever its state.
   const decidedOk =
-    item.kind === 'ticket' && (verb === 'reopen' || verb === 'deleteImage' || verb === 'erase');
+    item.kind === 'ticket' &&
+    (verb === 'reopen' ||
+      verb === 'deleteImage' ||
+      verb === 'erase' ||
+      verb === 'hold' ||
+      verb === 'liftHold');
   if (item.status === 'decided' && !decidedOk) return DECIDED_REFUSAL;
   if (item.status === 'open' && verb === 'reopen') return 'This ticket is still open.';
   if (filed) return OWN_FILING_REFUSAL;
@@ -564,14 +599,37 @@ export function preconditionRefusal(verb: InboxVerb, facts: InboxRuleFacts): str
       if (facts.mergeUnmerging) return UNMERGING_REFUSAL;
       return facts.mergeListsRefusal ?? null;
     // A ticket's verbs (B06), in the writes' order: the viewer's own address, then a reply's address.
+    // Past its account, a conversation kept for a legal reason is a closed record (D458).
     case 'reply':
-      return facts.ownAddress ?? facts.replyOwnDomain ?? null;
+      return (
+        facts.ownAddress ??
+        (facts.legalHold === 'accountGone'
+          ? SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_account_gone
+          : null) ??
+        facts.replyOwnDomain ??
+        null
+      );
     case 'note':
     case 'resolve':
     case 'reopen':
+      return facts.ownAddress ?? null;
+    // Kept for a legal reason (D458): no Erase, and no image deleted, admins' included.
     case 'deleteImage':
     case 'erase':
-      return facts.ownAddress ?? null;
+      return (
+        facts.ownAddress ??
+        (facts.legalHold ? SUPPORT_STAFF_REFUSAL_MESSAGES.support_conversation_held : null)
+      );
+    case 'hold':
+      return (
+        facts.ownAddress ??
+        (facts.legalHold ? SUPPORT_STAFF_REFUSAL_MESSAGES.support_hold_already : null)
+      );
+    case 'liftHold':
+      return (
+        facts.ownAddress ??
+        (facts.legalHold ? null : SUPPORT_STAFF_REFUSAL_MESSAGES.support_hold_not_held)
+      );
     default:
       return null;
   }

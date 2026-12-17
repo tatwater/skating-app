@@ -30,6 +30,8 @@ import { TICKET_WORDS as W } from './ticketWords';
  * no undo, and the message then lists the image as deleted by staff. An admin's *Erase*
  * (`supportErase.erase`, behind its confirm) goes the same way, and a landed one says how many
  * conversations went in a toast of its own: it has no undo, and the item is gone from the Inbox.
+ * An admin's legal hold (`supportHold.place`, `supportHold.lift`, each behind its confirm) goes the
+ * same way: a refusal in the server's words, a landed one said in a toast (neither has an undo).
  */
 
 type TicketArgs = { ticketId: Id<'supportTickets'> };
@@ -39,6 +41,8 @@ type MessageIdArgs = { messageId: Id<'supportMessages'> };
 type ImageIdArgs = { imageId: Id<'emailImages'> };
 /** What `supportErase.erase` answers of what it took: how many conversations. */
 export type EraseAnswer = { conversations: number; capped: boolean };
+/** What `supportHold.lift` answers: whether the lift erased the conversation (its account gone). */
+export type HoldAnswer = { erased: boolean };
 
 /** What `support.reply` answers of the reply as it stands. */
 export type ReplyAnswer = WriteAnswer & {
@@ -56,6 +60,8 @@ export type TicketServer = {
   cancelReply: (args: MessageIdArgs) => Promise<WriteAnswer>;
   deleteImage: (args: ImageIdArgs) => Promise<unknown>;
   erase: (args: TicketArgs & EraseChoice) => Promise<EraseAnswer>;
+  placeHold: (args: TicketArgs & { note: string }) => Promise<HoldAnswer>;
+  liftHold: (args: TicketArgs & { confirmErase?: boolean }) => Promise<HoldAnswer>;
 };
 
 export function useTicketServer(): TicketServer {
@@ -67,9 +73,33 @@ export function useTicketServer(): TicketServer {
   const cancelReply = useMutation(api.support.cancelReply);
   const deleteImage = useMutation(api.support.deleteImage);
   const erase = useMutation(api.supportErase.erase);
+  const placeHold = useMutation(api.supportHold.place);
+  const liftHold = useMutation(api.supportHold.lift);
   return useMemo(
-    () => ({ reply, addNote, resolve, reopen, removeNote, cancelReply, deleteImage, erase }),
-    [reply, addNote, resolve, reopen, removeNote, cancelReply, deleteImage, erase],
+    () => ({
+      reply,
+      addNote,
+      resolve,
+      reopen,
+      removeNote,
+      cancelReply,
+      deleteImage,
+      erase,
+      placeHold,
+      liftHold,
+    }),
+    [
+      reply,
+      addNote,
+      resolve,
+      reopen,
+      removeNote,
+      cancelReply,
+      deleteImage,
+      erase,
+      placeHold,
+      liftHold,
+    ],
   );
 }
 
@@ -109,6 +139,19 @@ export const eraseRefusal = (subject: string) => (why: string) => ({
   description: notSavedWhat(W.theErase, why),
 });
 
+/** A refused hold or lift's toast: whose ticket, and what wasn't done — in the server's words. */
+export const holdRefusal = (subject: string, what: string) => (why: string) => ({
+  title: notSavedTitle(subject),
+  description: notSavedWhat(what, why),
+});
+
+/** A hold or a lift that landed, said once (neither has an undo). */
+export function sayHeld(title: string, manager?: ToastManager): void {
+  const options = { title, tone: 'lit' as const };
+  if (manager === undefined) toast(options);
+  else toast(options, manager);
+}
+
 /** An erase that landed: how many conversations went, said once (it has no undo). */
 export function sayErased(answer: EraseAnswer, manager?: ToastManager): void {
   const options = { title: W.erased(answer.conversations, answer.capped), tone: 'lit' as const };
@@ -145,6 +188,11 @@ export type TicketWrites = {
   erase: (choice: EraseChoice) => Promise<boolean>;
   /** Whether an erase is out. */
   erasing: boolean;
+  /** An admin's legal hold, with its note; and its lift, with the erase's yes past the account. */
+  placeHold: (note: string) => Promise<boolean>;
+  liftHold: (confirmErase: boolean) => Promise<boolean>;
+  /** Whether a hold or a lift is out. */
+  holding: boolean;
 };
 
 export function useTicketWrites(
@@ -273,6 +321,43 @@ export function useTicketWrites(
     },
     [server, subject, ticketId],
   );
+  const [holding, setHolding] = useState(false);
+  const holdOut = useRef(false);
+  /** One hold write at a time: a second press while one is out sends nothing. */
+  const holdWrite = useCallback(
+    async (what: string, write: () => Promise<HoldAnswer>, done: (a: HoldAnswer) => string) => {
+      if (holdOut.current) return false;
+      holdOut.current = true;
+      setHolding(true);
+      try {
+        const sent = await said(write, holdRefusal(subject, what));
+        if (sent.landed) sayHeld(done(sent.value));
+        return sent.landed;
+      } finally {
+        holdOut.current = false;
+        setHolding(false);
+      }
+    },
+    [subject],
+  );
+  const placeHold = useCallback(
+    (note: string) =>
+      holdWrite(
+        W.theHold,
+        () => server.placeHold({ ticketId, note }),
+        () => W.held,
+      ),
+    [holdWrite, server, ticketId],
+  );
+  const liftHold = useCallback(
+    (confirmErase: boolean) =>
+      holdWrite(
+        W.theLift,
+        () => server.liftHold({ ticketId, ...(confirmErase ? { confirmErase } : {}) }),
+        (a) => (a.erased ? W.liftedErased : W.lifted),
+      ),
+    [holdWrite, server, ticketId],
+  );
   return {
     reply,
     note,
@@ -285,5 +370,8 @@ export function useTicketWrites(
     deletingImage,
     erase,
     erasing,
+    placeHold,
+    liftHold,
+    holding,
   };
 }

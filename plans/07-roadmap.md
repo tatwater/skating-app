@@ -930,7 +930,7 @@ then conduct rules written into the terms.
 - ⚪ **The "Weather from here" ring label** on the map's weather sample rings — not built → B03 §2
 - ⚪ **The phone placing mode** — a full-screen map for shore put-ins and photo placement at phone width; the founder set the direction (2026-11-07), and until it's built both actions say "on a wider screen" → B03 §1.7
 - ⚪ **A console view of the consent records** — only a CLI lookup by account or email in the onboarding build (D297) → B03 §9.14
-- ⚪ **A legal hold on one record's purge**, and a minimum reading time before the terms' box unlocks → B03 §9.14
+- ⚪ **A legal hold on one record's purge**, and a minimum reading time before the terms' box unlocks → B03 §9.14 — the support conversation's hold (B06, D458) doesn't carry over as a skip: `consent.purgeDue` schedules its next page only after a full page that deleted something, so a page of held records would stall it; its fix is to take a held record out of `by_purge` (its `purgeAt` cleared while held), not to skip it
 - ⚪ **An in-app Privacy Notice page** — the link opens the repository's file → B03 §9.14
 - ⚪ **The phone's profile-photo step and the phone re-skin of the onboarding** — no avatar upload exists on mobile; the screens ship on the existing tokens (D298) → B03 §9.14
 - ⚪ **Product analytics on the phone** — the onboarding's events are web-only, as all product analytics are (`PRIVACY.md`) → B03 §9.14
@@ -1016,7 +1016,7 @@ the aerial on any lake and it is there in a second, with the months it was flown
 - **B05-2 scoped** (2026-11-29, the plan's §10.8–§10.21): the console's maps read the archive as one PMTiles source with the date index's credit over the view, the rack's winter row renamed *Winter satellite*, a blank URL hiding the row, and the whole USGS path deleted (~1,700–2,500 lines added, ~4,000 deleted, web only); built and proven on the pilot now, opened at once (the governor, at the integration) and merged once the full archive verifies, with `VITE_NAIP_PMTILES_URL` set on Vercel Production before the merge; the old lake editor loses its aerial (the founder's rule on retiring pages); the July check moves to B05-4; one founder question (F-13, how a date range sits under the switch). **Built and integrated** (2026-11-29, X, N and D, independently reviewed; merged with #210): the date line always one line under the switch (the founder's amended F-13), the rack 10.5rem only while it holds *Winter satellite* or *Summer aerial* (the governor), the USGS path deleted with a guard; D367–D368 minted (proposed as D366–D367)
 
 ## Phase B06 — One support lane: email in, replies threaded, and a Feedback button
-🟡 **In progress** 2026-12-14 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450 D453 D454 D455
+🟢 **Complete** 2026-12-16 · PRs #247, #249–#252, #255, #257–#259, #263, #264, #269 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450 D453 D454 D455 D458
 
 Every way of reaching the people who run Gli lands in the Inbox's Support lane, so no question sits
 in a personal mailbox. Email to the support address arrives through Resend Inbound as a signed
@@ -1025,8 +1025,9 @@ sender's address is treated as a hint and never as an identity. Staff replies ca
 reply address, so the person's answer joins the same ticket instead of opening another. A Feedback
 button in the skater web app files into the same lane through the existing ticket path. Automated
 and bulk mail never opens a ticket, Gli never answers an email by itself, and every conversation is
-cleared out at the July season switchover. *A skater, or anyone, writes in by email or from the app, and
-any staff member answers from one place.*
+cleared out at the July season switchover unless an admin keeps it for a legal reason, which no erase
+takes while the hold stands. *A skater, or anyone, writes in by email or from the app, and any staff
+member answers from one place.*
 
 #### Deferred
 - ⚪ **A staff reply's own id from the provider's `email.sent` event** — recorded, it would let a tokenless answer to a staff reply join by its chain; the per-ticket reply address already threads every answer to a staff reply, so it waits until real mail shows answers arriving without their token
@@ -1042,13 +1043,14 @@ any staff member answers from one place.*
 - ⚪ **A bounced reply's row can't say which reply bounced** — the bounce finds its ticket by the shared reply token and our replies don't keep their sent `Message-ID`, so a late bounce of an earlier reply is said against the newer one; recording the id would settle it (D454, and the `email.sent` row above)
 - ⚪ **A bounce from before the stamp has no row line** — tickets bounced before `lastBounceAt` existed say "Replied"; no backfill, since a bounce that old is in its thread (D454)
 - ⚪ **A faster test harness for the Convex shard** — CI stops at about 9.7 minutes (the founder's call, 2026-12-16); speeding up the harness's index reads would bring the Convex shard under its ~8.6-minute floor, and is optional and unscheduled
+- ⚪ **A legal hold on an emailed conversation the account never went by** — the account erase stamps only the held conversations its doors reach; one from an address no consent record or mirrored address named stays `held` after the deletion, and its lift puts it back under the usual rules rather than erasing it at once (D458)
 - ⚪ **The Retention ruler's support row on a phone** — "Resolved support tickets" overflows the Phone story's row (328 px of 297); "Tickets resolved before 1 June" fits, and the wording is on the founder's list
 
 #### Owed
 - The inbound webhook endpoint and its secret per deployment, and `SUPPORT_INBOUND_EMAIL` (the plan's §9.3)
 - One real support reply sent end to end (backlog row In1)
 - The founder's read of the privacy notice's support paragraphs, landed and re-pinned in B06-7b (the plan's §10.4, "As landed"), before production receives mail
-- A legal hold on a support conversation, its own PR after B06-7b (the founder's choice, 2026-12-16): an admin marks a conversation kept for a legal reason, with a note, audit-logged; the July clear skips it, Erase refuses it until the hold is lifted, and it survives the person's account deletion, with the notice saying so (the plan's §12.4, "Coming next")
+- A legal read of the legal hold's six-year keep of its record and of the privacy notice's sentences about it, before production receives mail (D458)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
 ⚪ **Scoped** 2026-12-13 · [plan](./phases/B07-web-launch.md)

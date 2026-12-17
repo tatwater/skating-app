@@ -166,6 +166,7 @@ export const ROB_APPEAL = {
     email: null,
     newAnswerAt: null,
     repliedAt: null,
+    legalHold: null,
   },
   messages: [MATT_NOTE],
   messagesCut: false,
@@ -525,6 +526,7 @@ export const SAM_EMAILED = {
     // Sam answered after Sarah's reply, and nobody has replied since.
     newAnswerAt: at(10, 13, 10, 30),
     repliedAt: null,
+    legalHold: null,
   },
   messages: [SAM_OPENING, SARAH_TO_SAM, SAM_ANSWER],
   messageCount: 3,
@@ -937,3 +939,59 @@ export const IMAGES_BEFORE_FIELDS = (() => {
 
 /** As the Inbox's list read hands the item (the published variant). */
 export const asItem = (t: TicketItem) => t as unknown as InboxItemView;
+
+// ── A legal hold ──────────────────────────────────────────────────────────────────────────────
+
+/** The note an admin kept Sam's conversation with. */
+export const HOLD_NOTE = 'County records request 26-118. Keep until the case closes.';
+const SAM_HOLD = {
+  state: 'held' as const,
+  placedAt: at(10, 14, 9, 12),
+  placedBy: ref(TEAGAN),
+  note: HOLD_NOTE,
+  accountGoneAt: null,
+};
+/** An admin's view of Sam's email, not kept: Erase, and Keep for a legal reason. */
+export const SAM_HOLDABLE = {
+  ...SAM_EMAILED,
+  can: { ...OPEN_CAN, erase: null, hold: null },
+} as TicketItem;
+/** Kept: the panel, Lift the hold, and Erase refused (never said in place). */
+export const SAM_HELD = {
+  ...SAM_EMAILED,
+  ticket: { ...SAM_EMAILED.ticket, legalHold: SAM_HOLD },
+  can: {
+    ...OPEN_CAN,
+    erase: 'This conversation is kept for a legal reason. An admin has to lift the hold first.',
+    liftHold: null,
+  },
+} as TicketItem;
+/** Kept by an admin no longer here: the byline names nobody. */
+export const SAM_HELD_FORMER_ADMIN = {
+  ...SAM_HELD,
+  ticket: { ...SAM_HELD.ticket, legalHold: { ...SAM_HOLD, placedBy: null } },
+} as TicketItem;
+/** Kept past its account: a closed record — no reply, and the lift erases it. */
+export const SAM_HELD_GONE = {
+  ...SAM_EMAILED,
+  ticket: {
+    ...SAM_EMAILED.ticket,
+    legalHold: { ...SAM_HOLD, state: 'accountGone' as const, accountGoneAt: at(10, 15, 3, 0) },
+  },
+  can: {
+    reply: 'The account this came from has been deleted, so we can’t reply here.',
+    note: null,
+    resolve: null,
+    erase: 'This conversation is kept for a legal reason. An admin has to lift the hold first.',
+    liftHold: null,
+  },
+} as TicketItem;
+/** A moderator's view of the kept conversation: the panel and its note, and no lever. */
+export const SAM_HELD_MODERATOR = {
+  ...SAM_HELD,
+  can: {
+    ...OPEN_CAN,
+    erase: 'Only admins can erase a conversation.',
+    liftHold: 'Only admins can place or lift a legal hold.',
+  },
+} as TicketItem;

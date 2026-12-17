@@ -7,7 +7,11 @@
  * same sentence.
  */
 
-import { MAX_FEEDBACK_LENGTH, MAX_SUPPORT_BODY_LENGTH } from './textCaps';
+import {
+  MAX_FEEDBACK_LENGTH,
+  MAX_LEGAL_HOLD_NOTE_LENGTH,
+  MAX_SUPPORT_BODY_LENGTH,
+} from './textCaps';
 
 /**
  * - `support_rate_limited` — five tickets in the last hour from this account, every door together
@@ -60,6 +64,18 @@ export const SUPPORT_REFUSAL_MESSAGES: Readonly<Record<SupportRefusalCode, strin
  * - `support_erase_changed` — an Erase whose set holds an open conversation, or an appeal the July
  *   clear would keep, without the confirm saying so: what the confirm showed changed before the
  *   press (a reopen, a suspension), or the set was too large to check. Nothing is erased.
+ * - `support_hold_admin_only` — a legal hold placed or lifted by a staff member who isn't an admin
+ *   (`inbox.support.hold`, D458).
+ * - `support_conversation_held` — an Erase of, or an image deleted from, a conversation kept for a
+ *   legal reason: an admin lifts the hold first.
+ * - `support_hold_note_required` / `support_hold_note_too_long` — a hold placed without a note
+ *   saying why, or with one past `LEGAL_HOLD_SETTINGS.noteMax`.
+ * - `support_hold_already` / `support_hold_not_held` — a hold placed on a conversation already kept,
+ *   or lifted from one that isn't (a stale tab).
+ * - `support_hold_changed` — a lift whose account has gone since the dialog was drawn, so the lift
+ *   would now erase the conversation without the dialog having said so. Nothing changes.
+ * - `support_conversation_account_gone` — a reply on a conversation kept past its account's
+ *   deletion: a closed record, so nothing is sent.
  */
 export const SUPPORT_STAFF_REFUSAL_CODES = [
   'support_own_address',
@@ -72,6 +88,14 @@ export const SUPPORT_STAFF_REFUSAL_CODES = [
   'support_conversation_erasing',
   'support_erase_address_unconfirmed',
   'support_erase_changed',
+  'support_hold_admin_only',
+  'support_conversation_held',
+  'support_hold_note_required',
+  'support_hold_note_too_long',
+  'support_hold_already',
+  'support_hold_not_held',
+  'support_hold_changed',
+  'support_conversation_account_gone',
 ] as const;
 export type SupportStaffRefusalCode = (typeof SUPPORT_STAFF_REFUSAL_CODES)[number];
 
@@ -106,4 +130,14 @@ export const SUPPORT_STAFF_REFUSAL_MESSAGES: Readonly<Record<SupportStaffRefusal
   support_erase_address_unconfirmed:
     'We couldn’t confirm who sent this, so only this conversation can be erased.',
   support_erase_changed: 'This changed while you were looking. Check it and try again.',
+  support_hold_admin_only: 'Only admins can place or lift a legal hold.',
+  support_conversation_held:
+    'This conversation is kept for a legal reason. An admin has to lift the hold first.',
+  support_hold_note_required: 'Add a note saying why it’s being kept.',
+  support_hold_note_too_long: `That note’s a bit long. Could you trim it to ${MAX_LEGAL_HOLD_NOTE_LENGTH.toLocaleString('en-US')} characters?`,
+  support_hold_already: 'This conversation is already being kept.',
+  support_hold_not_held: 'This conversation isn’t being kept.',
+  support_hold_changed: 'This changed while you were looking. Check it and try again.',
+  support_conversation_account_gone:
+    'The account this came from has been deleted, so we can’t reply here.',
 };

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import type { FamilyPageSpec } from '../family/familyModel';
 import { AccountDeletions } from './AccountDeletions';
+import { LegalHolds, type LegalHoldsRead } from './LegalHolds';
 import { RetentionRuler } from './RetentionRuler';
 import {
   BAR_COUNT,
@@ -25,6 +26,10 @@ import * as R from './retentionWords';
 export type RetentionSpecInputs = RetentionReads & {
   /** *Leaving →*, the router's link to People's lane (drawn only where the read `seesPeople`). */
   leaving?: ReactNode;
+  /** *Legal holds* under the support clear-out: an admin's read, absent or `null` for anyone else. */
+  holds?: LegalHoldsRead | undefined;
+  /** *Open →* a held conversation's Inbox item. */
+  holdLink?: (ticketId: string) => ReactNode;
 };
 
 /** The ruler: one band for every spec, so a read's answer doesn't redraw it. */
@@ -47,7 +52,11 @@ export function retentionSpecOf(inputs: RetentionSpecInputs): FamilyPageSpec<Ret
     barCountOf: (job) => BAR_COUNT[job],
     statsOf: (job, at) => statsOf(job, at, reads),
     sectionsOf: (job, at) =>
-      job === 'finalize account deletions' ? (
+      job === 'clear old support conversations' ? (
+        inputs.holds != null && inputs.holdLink !== undefined ? (
+          <LegalHolds view={inputs.holds} linkOf={inputs.holdLink} timeZone={at.timeZone} />
+        ) : null
+      ) : job === 'finalize account deletions' ? (
         <AccountDeletions
           view={
             reads.deletions === undefined

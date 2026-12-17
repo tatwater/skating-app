@@ -50,13 +50,18 @@ import { profileEmailKeyOf } from './profileEmail';
 import { DOC_MAX, ReadBudget, ROW_MAX } from './readBudget';
 import { isSeedProfile } from './seedPeople';
 import { eraseImagesOf, IMAGE_ERASE_COST } from './supportEmailImages';
+import { stampAccountGone } from './supportHold';
 import {
+  erasableFromEmail,
+  erasableOfClerkUser,
+  heldFromEmail,
+  heldOfClerkUser,
   inboundFromAddress,
   inboundOfTicket,
   isErasing,
+  isLegallyHeld,
   type LedgerMark,
   ticketOrigin,
-  ticketsFromEmail,
 } from './supportLookups';
 
 // ── The words ──────────────────────────────────────────────────────────────────────────────────
@@ -87,6 +92,8 @@ export const SUPPORT_REASONS = {
   reopen_ticket: 'Reopened',
   delete_support_image: 'Deleted an emailed image',
   erase_support_conversation: 'Erased a support conversation',
+  hold_support_conversation: 'Kept a support conversation for a legal reason',
+  lift_support_hold: 'Lifted a legal hold on a support conversation',
 } as const;
 
 /** A sent reply's undo: it went, and nothing calls an email back (D284). */
@@ -823,6 +830,10 @@ export function eraseHasRoom(erase: TicketErase): boolean {
   return erase.room > 0 && erase.budget.affords(2 * ERASE_TICKET + ERASE_MESSAGE + MESSAGE_ERASE);
 }
 
+/** What {@link eraseTicket} throws if a door ever hands it a ticket kept for a legal reason. */
+export const LEGAL_HOLD_ERASE_ERROR =
+  'eraseTicket: this conversation is kept for a legal reason; no erase may take it';
+
 /**
  * **One ticket's erase, everything on it first** (D62's bucket 1; B06): its messages, every kind
  * (notes, replies, every answer emailed in), each with its kept images (`eraseImagesOf`, in the same
@@ -835,13 +846,17 @@ export function eraseHasRoom(erase: TicketErase): boolean {
  *
  * The ticket has been read and charged by the caller, after {@link eraseHasRoom}. Returns `true` when
  * the ticket is gone, `false` when rows are left on it (or no room for its own delete): the pass
- * stops there, and the next finishes it.
+ * stops there, and the next finishes it. **Throws on a ticket kept for a legal reason** (D458): every
+ * door reads only tickets with no hold, so one here is a bug, and nothing on it is touched.
  */
 export async function eraseTicket(
   ctx: MutationCtx,
   ticket: Doc<'supportTickets'>,
   erase: TicketErase,
 ): Promise<boolean> {
+  // The backstop (D458): no door reads a held ticket, so reaching one here is a bug — refused before
+  // anything on it is touched.
+  if (isLegallyHeld(ticket)) throw new Error(LEGAL_HOLD_ERASE_ERROR);
   const { budget } = erase;
   /** How many rows costing `cost` each (read, then deleted) fit, past a probe of one more and `reserve`. */
   const fitting = (cost: number, probe: number, reserve: number) =>
@@ -925,10 +940,18 @@ export async function leaveErasedTickets(ctx: MutationCtx, erase: TicketErase): 
  * ledger's record of each email (`supportInbound`, its sender's address). Two doors:
  *
  * - the tickets they filed from the app, by their Clerk subject (an emailed ticket has none, D430);
- * - **emailed tickets whose sender is one of `addresses`** (§10.3), through `by_from_email_created`
- *   with `eq` on each address in `emailKeyOf` form (`ticketsFromEmail`: never an app ticket, which
- *   sits in that index under `undefined`). Erasing on an address that was never verified is the
- *   accepted direction: the worst case is that a forged email goes.
+ * - **emailed tickets whose sender is one of `addresses`** (§10.3), through
+ *   `by_from_email_hold_created` with `eq` on each address in `emailKeyOf` form
+ *   (`erasableFromEmail`: never an app ticket, which sits in that index under `undefined`). Erasing
+ *   on an address that was never verified is the accepted direction: the worst case is that a forged
+ *   email goes.
+ *
+ * **A conversation kept for a legal reason is never erased here** (D458): both doors read only the
+ * tickets with no hold, at the index (`erasableOfClerkUser`, `erasableFromEmail`), and each `held`
+ * one either door would have reached is first stamped `accountGone` and left exactly as it is
+ * (`stampHeld`), counted as `kept`: from then on it is a closed record that takes no reply and no
+ * mail, erased if its hold is lifted. Its ledger rows still go with the address's below — they are
+ * the record of its mail, not part of the conversation.
  *
  * Then, once every ticket is gone, **the ledger's rows from each of `addresses`**, ticket or none
  * (`inboundFromAddress`: `by_from_received`, `eq` on the address): mail set aside at the door
@@ -939,9 +962,10 @@ export async function leaveErasedTickets(ctx: MutationCtx, erase: TicketErase): 
  * `size` rows at most, and {@link SUPPORT_ERASE_BUDGET} read at most, each ticket by
  * {@link eraseTicket}, and "more" until every ticket of every door, and every ledger row of every
  * address, is gone. Deleting as it reads, each pass starts again at the first row left, so no cursor
- * is carried between passes and one never goes stale. A pass always deletes at
+ * is carried between passes and one never goes stale. A pass always deletes or stamps at
  * least one row while any is left (a fresh budget holds a ticket and dozens of messages), so the
- * stage converges. A reply still settling goes with its row; its send finds nothing and sends
+ * stage converges. A ticket a pass stopped part-way through is marked as being erased
+ * (`markUnfinished`), so nothing — a hold included — lands on it before the next pass finishes it. A reply still settling goes with its row; its send finds nothing and sends
  * nothing. Each deleted ticket leaves its Inbox item ({@link leaveErasedTickets}). The audit rows
  * stay (D62: the trail survives), holding only the verbs' default reasons and the messages' ids.
  */
@@ -950,19 +974,53 @@ export async function eraseTicketsOf(
   clerkUserId: string,
   size: number,
   addresses: readonly string[] = [],
-): Promise<{ deleted: number; more: boolean }> {
+): Promise<{ deleted: number; more: boolean; kept: number }> {
   const unique = [...new Set(addresses)];
-  return erasePass(ctx, ticketErase(size), {
+  const erase = ticketErase(size);
+  // Kept for a legal reason (D458): each held ticket either door would reach is stamped first and
+  // left as it is, counted as `kept`. The stamp takes it out of the `held` read, so this converges.
+  const stamped = await stampHeld(ctx, erase, [
+    (n) => heldOfClerkUser(ctx, clerkUserId, 'held', n),
+    ...unique.map((address) => (n: number) => heldFromEmail(ctx, address, 'held', n)),
+  ]);
+  if (stamped.more) return { deleted: 0, more: true, kept: stamped.kept };
+  // Then every ticket with no hold, through the doors that never read a held one.
+  const { deleted, more } = await erasePass(ctx, erase, {
     doors: [
-      (n) =>
-        ctx.db
-          .query('supportTickets')
-          .withIndex('by_clerk_user_created', (q) => q.eq('clerkUserId', clerkUserId))
-          .take(n),
-      ...unique.map((address) => (n: number) => ticketsFromEmail(ctx, address, { limit: n })),
+      (n) => erasableOfClerkUser(ctx, clerkUserId, n),
+      ...unique.map((address) => (n: number) => erasableFromEmail(ctx, address, { limit: n })),
     ],
     addresses: unique,
   });
+  return { deleted, more, kept: stamped.kept };
+}
+
+/** A held ticket's stamp at its worst: the ticket read and written, and its record read and written. */
+const STAMP_COST = 2 * ERASE_TICKET + 2 * ROW_MAX.supportLegalHold;
+
+/**
+ * **The account erase's stamp of the held tickets it reaches** (B06, D458): each door's `held` tickets
+ * (`eq` on the subject or address and on `held`), one at a time, stamped `accountGone`
+ * (`lib/supportHold.stampAccountGone`). Each stamp moves its ticket out of the range that read it, so
+ * the next read finds the next one and no cursor is carried. `more` when the budget ran out first
+ * (the next pass goes on); `kept`, how many it stamped.
+ */
+async function stampHeld(
+  ctx: MutationCtx,
+  erase: TicketErase,
+  doors: readonly ((n: number) => Promise<Doc<'supportTickets'>[]>)[],
+): Promise<{ kept: number; more: boolean }> {
+  let kept = 0;
+  for (const next of doors) {
+    for (;;) {
+      if (!erase.budget.affords(STAMP_COST)) return { kept, more: true };
+      const [ticket] = await erase.budget.take('supportTicket', 1, next);
+      if (ticket === undefined) break;
+      await stampAccountGone(ctx, ticket, erase.now, erase.budget);
+      kept++;
+    }
+  }
+  return { kept, more: false };
 }
 
 /** Where one erase pass finds its tickets, and which addresses' ledger rows go once they are gone. */
@@ -1023,6 +1081,9 @@ export async function erasePass(
       if (ticket === undefined) break; // this door is done
       if (reached !== undefined) await reached(ticket);
       if (!(await eraseTicket(ctx, ticket, erase))) {
+        // Part of it may be gone: marked in this transaction (already, for an admin's press), so it
+        // takes no mail, no staff write and no legal hold before the next pass finishes it.
+        await markUnfinished(ctx, ticket, erase);
         more = true;
         break pass;
       }

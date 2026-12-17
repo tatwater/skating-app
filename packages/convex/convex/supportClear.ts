@@ -7,6 +7,10 @@
  * `ticketDeleters` holds every deleter of a ticket to).
  *
  * - **An open ticket is never erased by the clock**: only `status: 'resolved'` is read.
+ * - **A conversation kept for a legal reason is passed by** (D458), before anything else is asked of
+ *   it, and counted as `legalHolds` (only by the pass that moves past its page, as appeals are). It
+ *   stays resolved and in the range, so each run reads it again until its hold is lifted; a page of
+ *   held ones costs no more than a page of appeals.
  * - **An appeal is held** (`lib/supportAppeal`, the one definition the Appeals lane lists by): kept,
  *   and counted as `held`, while the suspension or ban stands. Nothing is stored about the hold, so
  *   once it lifts (or the account is deleted) the next daily run takes it, from before the same
@@ -22,6 +26,8 @@
  *   conversation rather than reopening one missing the start of its history, and nothing holds it
  *   now. It stays resolved, so the next pass finishes it, counted once as `erased`; if the chain
  *   dies, the next day's July pass reaches it first, or the stray finish below after its hour.
+ * - **A lifted hold's record past its keep is cleared** (D458): each pass deletes one bounded page of
+ *   them (`lib/supportHold.purgeLiftedHolds`), counted as `holdRecords`.
  * - A continuation carries the run's clock (`now`, so its cutoff and every hold are read at one
  *   instant), the page it is on, and its tick (D376: its counts go to that tick's run).
  *
@@ -54,6 +60,8 @@ import { internalMutation, type MutationCtx } from './_generated/server';
 import { addToTickRun, errorText, nestedLimits } from './cronRuns';
 import { DOC_MAX } from './lib/readBudget';
 import { APPEAL_PROFILE_READS, heldByTheClear } from './lib/supportAppeal';
+import { purgeLiftedHolds } from './lib/supportHold';
+import { isLegallyHeld } from './lib/supportLookups';
 import {
   eraseHasRoom,
   erasePass,
@@ -135,7 +143,13 @@ function held(ctx: MutationCtx, ticket: Doc<'supportTickets'>, erase: TicketEras
 export async function clearPass(
   ctx: MutationCtx,
   { now, cursor }: { now: number; cursor: string | null },
-): Promise<{ erased: number; held: number; next: string | null; more: boolean }> {
+): Promise<{
+  erased: number;
+  held: number;
+  legalHolds: number;
+  next: string | null;
+  more: boolean;
+}> {
   const cutoff = supportClearCutoff(now);
   const erase = ticketErase(CLEAR_ROWS, now);
   const page = await erase.budget.page('supportTicket', CLEAR_PAGE, (n) =>
@@ -148,8 +162,14 @@ export async function clearPass(
   );
   let erased = 0;
   let heldHere = 0;
+  let legalHere = 0;
   let finished = true;
   for (const ticket of page.page) {
+    // Kept for a legal reason (D458): passed by before anything is read for it.
+    if (isLegallyHeld(ticket)) {
+      legalHere++;
+      continue;
+    }
     // The hold is asked first: an appeal is never erased, whatever room is left.
     if (!holdHasRoom(erase)) {
       finished = false;
@@ -173,10 +193,11 @@ export async function clearPass(
     erased++;
   }
   await leaveErasedTickets(ctx, erase);
-  if (!finished) return { erased, held: 0, next: cursor, more: true };
+  if (!finished) return { erased, held: 0, legalHolds: 0, next: cursor, more: true };
   return {
     erased,
     held: heldHere,
+    legalHolds: legalHere,
     next: page.isDone ? null : page.continueCursor,
     more: !page.isDone,
   };
@@ -274,9 +295,9 @@ export const strays = internalMutation({
 
 /**
  * **The cron, and each July continuation** (core's `RETENTION_COUNTS`: `erased`, `held`,
- * `finished`, `passes`). The tick closes a stray pass the last run still owed that died
- * (`settleCutOffPass`), schedules {@link strays} when a stopped erase is waiting, and runs its July
- * pass inline whatever the strays do. The tick reports its own pass, keeping the stray pass it owes;
+ * `legalHolds`, `finished`, `holdRecords`, `passes`). The tick closes a stray pass the last run still
+ * owed that died (`settleCutOffPass`), schedules {@link strays} when a stopped erase is waiting, and
+ * runs its July pass inline whatever the strays do. The tick reports its own pass, keeping the stray pass it owes;
  * a continuation adds its pass to the tick's run. While a July pass leaves work, the next is
  * scheduled with the same clock.
  */
@@ -284,7 +305,9 @@ export const strays = internalMutation({
 type ClearResult = {
   erased: number;
   held: number;
+  legalHolds: number;
   finished: number;
+  holdRecords: number;
   truncated: boolean;
   cutoff: number;
   cronReport?: ReturnType<typeof cronReportOf>;
@@ -314,6 +337,9 @@ export const clear = internalMutation({
       }
     }
     const pass = await clearPass(ctx, { now, cursor: args.cursor ?? null });
+    // A page of lifted holds' records past their keep (D458); a run that leaves some has them taken
+    // by its continuations, or the next day's.
+    const records = await purgeLiftedHolds(ctx, now);
     if (pass.more) {
       await ctx.scheduler.runAfter(0, internal.supportClear.clear, {
         now,
@@ -321,7 +347,13 @@ export const clear = internalMutation({
         tickAt,
       });
     }
-    const counts = { erased: pass.erased, held: pass.held, finished: 0 };
+    const counts = {
+      erased: pass.erased,
+      held: pass.held,
+      legalHolds: pass.legalHolds,
+      finished: 0,
+      holdRecords: records.cleared,
+    };
     const result = { ...counts, truncated: pass.more, cutoff };
     if (!tick) {
       await addToTickRun(ctx, CLEAR_SUPPORT_JOB, tickAt, { ...counts, passes: 1 });

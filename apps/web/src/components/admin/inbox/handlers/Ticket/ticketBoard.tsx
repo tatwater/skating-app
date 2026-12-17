@@ -18,8 +18,11 @@ import { TICKET_WORDS as W } from './ticketWords';
 import {
   type EraseAnswer,
   eraseRefusal,
+  type HoldAnswer,
+  holdRefusal,
   imageDeleteRefusal,
   sayErased,
+  sayHeld,
   type TicketAct,
 } from './useTicketWrites';
 
@@ -31,7 +34,7 @@ import {
 
 /** What a story's writes record: which lever, and what it sent. */
 export type StoryWrite = {
-  act: TicketAct | 'deleteImage' | 'erase';
+  act: TicketAct | 'deleteImage' | 'erase' | 'placeHold' | 'liftHold';
   text?: string;
   messageId?: string;
   imageId?: string;
@@ -50,6 +53,15 @@ export type StoryDeleteImage = (imageId: string) => Promise<unknown>;
 export type StoryErase = {
   scope?: EraseScope | null | undefined;
   erase?: (choice: EraseChoice) => Promise<EraseAnswer>;
+};
+
+/**
+ * A story's `supportHold`: the place and the lift — each lands by default; a story that refuses
+ * throws as the server does (a coded `ConvexError` in its words), and the handler's toast says it.
+ */
+export type StoryHold = {
+  place?: (note: string) => Promise<HoldAnswer>;
+  lift?: (confirmErase: boolean) => Promise<HoldAnswer>;
 };
 
 /** A story's default scope: the ticket alone, open as it is, and no kept appeal. */
@@ -72,6 +84,7 @@ function Bound({
   clock = TICKET_NOW,
   deleteImage,
   erase,
+  hold,
 }: {
   item: TicketItem;
   now: number;
@@ -82,7 +95,27 @@ function Bound({
   clock?: number;
   deleteImage?: StoryDeleteImage;
   erase?: StoryErase;
+  hold?: StoryHold;
 }) {
+  const [holding, setHolding] = useState(false);
+  const holdWrite = async (
+    act: 'placeHold' | 'liftHold',
+    what: string,
+    write: () => Promise<HoldAnswer>,
+    done: (a: HoldAnswer) => string,
+  ) => {
+    setHolding(true);
+    const sent = await said(
+      async () => {
+        await onWrite({ act });
+        return write();
+      },
+      holdRefusal(W.subject(askerShown(item)), what),
+    );
+    if (sent.landed) sayHeld(done(sent.value));
+    setHolding(false);
+    return sent.landed;
+  };
   const [eraseOpen, setEraseOpen] = useState(false);
   const [erasing, setErasing] = useState(false);
   const scope = 'scope' in (erase ?? {}) ? erase?.scope : storyEraseScope(item);
@@ -164,6 +197,23 @@ function Bound({
         onErase: (choice) => void onErase(choice),
         erasing,
       }}
+      hold={{
+        onPlace: (note) =>
+          holdWrite(
+            'placeHold',
+            W.theHold,
+            async () => (await hold?.place?.(note)) ?? { erased: false },
+            () => W.held,
+          ),
+        onLift: (confirmErase) =>
+          holdWrite(
+            'liftHold',
+            W.theLift,
+            async () => (await hold?.lift?.(confirmErase)) ?? { erased: confirmErase },
+            (a) => (a.erased ? W.liftedErased : W.lifted),
+          ),
+        busy: holding,
+      }}
       pending={pending}
       pane={pane}
       narrow={narrow}
@@ -183,6 +233,7 @@ export function StoryTicketInspector({
   imageSource = NO_IMAGE_SOURCE,
   deleteImage,
   erase,
+  hold,
 }: {
   item: TicketItem;
   onWrite: (write: StoryWrite) => Promise<boolean>;
@@ -195,6 +246,7 @@ export function StoryTicketInspector({
   imageSource?: EmailImageSource;
   deleteImage?: StoryDeleteImage;
   erase?: StoryErase;
+  hold?: StoryHold;
 }) {
   const pane = useRef<HTMLElement | null>(null);
   return (
@@ -220,6 +272,7 @@ export function StoryTicketInspector({
             {...(clock !== undefined && { clock })}
             {...(deleteImage !== undefined && { deleteImage })}
             {...(erase !== undefined && { erase })}
+            {...(hold !== undefined && { hold })}
           />
         </InspectorProvider>
       </section>

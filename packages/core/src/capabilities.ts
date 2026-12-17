@@ -129,6 +129,12 @@ export const CAPABILITIES = {
     'admin',
     'Erase a support conversation for good, with its messages and kept images, when the person asks.',
   ),
+  // Keeping a conversation for a legal reason, and lifting that, is an admin's (D458): while it's
+  // kept, nothing clears or erases it, its images stay, and the person's account deletion leaves it.
+  'inbox.support.hold': write(
+    'admin',
+    'Keep a support conversation for a legal reason, with a note saying why, and lift that hold.',
+  ),
 
   // ── Reports and other content ─────────────────────────────────────────────────────────────────
   'content.read': read('moderator', 'Edit history and hidden content, read in full (D205, D225).'),

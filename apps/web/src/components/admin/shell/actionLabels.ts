@@ -115,6 +115,9 @@ const VERB: Record<AuditAction, string> = {
   delete_support_image: 'Deleted an emailed image on {t}',
   // B06: a conversation erased for good. The ticket is gone, so the label names none.
   erase_support_conversation: 'Erased a support conversation',
+  // B06 (D458): a legal hold placed and lifted. The row never carries the note.
+  hold_support_conversation: 'Kept {t} for a legal reason',
+  lift_support_hold: 'Lifted the legal hold on {t}',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted the file of {t}',
   // The skater's own button, quoted: "open" alone would read as the alert reopened, when their word
@@ -214,6 +217,8 @@ type EraseMeta = {
   othersOpen?: unknown;
   othersHeldAppeals?: unknown;
   othersBeyondBound?: unknown;
+  othersKept?: unknown;
+  othersKeptCapped?: unknown;
 };
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
@@ -239,13 +244,19 @@ export function eraseWords(
       ? 'Erased an open support conversation'
       : plain;
   if (m.scope !== 'address' || typeof m.conversations !== 'number') return head;
+  // The address's conversations kept for a legal reason, which it left (a draft) — said whether or
+  // not any others went with the one pressed.
+  const kept =
+    typeof m.othersKept === 'number' && m.othersKept > 0
+      ? `; ${m.othersKept}${m.othersKeptCapped === true ? '+' : ''} kept for a legal reason ${plural(m.othersKept, 'was', 'were')} left`
+      : '';
   // Past the bound the count is a floor, said as the confirm said it: the address's others read
   // reached 50 (`ERASE_AHEAD`), so "50+ others", never one fewer for the conversation pressed.
   const others = m.capped === true ? m.conversations : Math.max(0, m.conversations - 1);
-  if (others === 0 && m.capped !== true) return head;
+  if (others === 0 && m.capped !== true) return head + kept;
   const count = `${others}${m.capped === true ? '+' : ''}`;
   let line = `${head}, and ${count} ${plural(others, 'other', 'others')} from the address`;
-  if (m.othersBeyondBound === true) return `${line}, more than could be checked first`;
+  if (m.othersBeyondBound === true) return `${line}, more than could be checked first${kept}`;
   const parts: string[] = [];
   if (typeof m.othersOpen === 'number' && m.othersOpen > 0) parts.push(`${m.othersOpen} open`);
   if (typeof m.othersHeldAppeals === 'number' && m.othersHeldAppeals > 0) {
@@ -254,7 +265,18 @@ export function eraseWords(
     );
   }
   if (parts.length > 0) line += ` (${parts.join(', ')})`;
-  return line;
+  return line + kept;
+}
+
+/**
+ * **A legal hold's lift, from what its row records** (a draft): a lift past the account erased the
+ * conversation (`erased`), and says so after the verb's own words.
+ */
+export function liftWords(metadata: unknown, plain: string): string {
+  const m = (typeof metadata === 'object' && metadata !== null ? metadata : {}) as {
+    erased?: unknown;
+  };
+  return m.erased === true ? `${plain}; its account was gone, so it was erased` : plain;
 }
 
 /**
@@ -269,6 +291,9 @@ export function rowLabel(row: {
 }): string {
   if (isInboundReopen(row)) return INBOUND_REOPEN_WORDS;
   if (row.action === 'erase_support_conversation') return eraseWords(row.metadata);
+  if (row.action === 'lift_support_hold') {
+    return liftWords(row.metadata, actionLabel(row.action, row.targetType));
+  }
   return actionLabel(row.action, row.targetType);
 }
 

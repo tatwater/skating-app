@@ -504,6 +504,18 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: never,
     capability: 'inbox.support.erase',
   },
+  // B06 (D458): a legal hold, placed and lifted. Each is undone by the other lever on the
+  // conversation, which asks for its own note or its own confirmation; never by an undo.
+  hold_support_conversation: {
+    undo: { kind: 'none', why: 'Lift the hold from the conversation instead.' },
+    takesAway: never,
+    capability: 'inbox.support.hold',
+  },
+  lift_support_hold: {
+    undo: { kind: 'none', why: 'Place the hold again from the conversation.' },
+    takesAway: never,
+    capability: 'inbox.support.hold',
+  },
 
   // ── Photos (B01-5e) ────────────────────────────────────────────────────────────────────────────
   // The purge is permanent (§11's *Permanent* row): the bytes are gone, and the removal's dialog says

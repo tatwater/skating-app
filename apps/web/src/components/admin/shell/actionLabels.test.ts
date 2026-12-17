@@ -5,6 +5,7 @@ import {
   eraseWords,
   INBOUND_REOPEN_WORDS,
   isInboundReopen,
+  liftWords,
   rowLabel,
 } from './actionLabels';
 
@@ -160,6 +161,28 @@ describe('an Erase, by what its row recorded', () => {
     expect(eraseWords({ ...address, conversations: 1 })).toBe('Erased a support conversation');
   });
 
+  it('says what it left kept for a legal reason, when the pressed one went alone too', () => {
+    const address = { scope: 'address', pressedOpen: false, pressedHeldAppeal: false };
+    // Only the one pressed went: every other from the address was kept.
+    expect(eraseWords({ ...address, conversations: 1, othersKept: 1 })).toBe(
+      'Erased a support conversation; 1 kept for a legal reason was left',
+    );
+    expect(eraseWords({ ...address, conversations: 1, othersKept: 3 })).toBe(
+      'Erased a support conversation; 3 kept for a legal reason were left',
+    );
+    expect(
+      eraseWords({ ...address, conversations: 1, othersKept: 50, othersKeptCapped: true }),
+    ).toBe('Erased a support conversation; 50+ kept for a legal reason were left');
+    // With others gone too, after them.
+    expect(eraseWords({ ...address, conversations: 2, othersKept: 2 })).toBe(
+      'Erased a support conversation, and 1 other from the address; 2 kept for a legal reason were left',
+    );
+    // One pressed alone, without the address: nothing of the address is said.
+    expect(eraseWords({ scope: 'one', conversations: 1, othersKept: 2 })).toBe(
+      'Erased a support conversation',
+    );
+  });
+
   it('reads a row from before the record, or a malformed one, as the plain verb', () => {
     expect(eraseWords(undefined)).toBe('Erased a support conversation');
     expect(eraseWords(null)).toBe('Erased a support conversation');
@@ -179,5 +202,55 @@ describe('an Erase, by what its row recorded', () => {
         metadata: { scope: 'one', conversations: 1, pressedOpen: true, pressedHeldAppeal: false },
       }),
     ).toBe('Erased an open support conversation');
+  });
+});
+
+describe('a legal hold, by what its row recorded', () => {
+  it('names the hold placed and lifted, and a lift that erased the conversation', () => {
+    expect(
+      rowLabel({ action: 'hold_support_conversation', targetType: 'supportTicket', actor: null }),
+    ).toBe('Kept a support ticket for a legal reason');
+    const lift = {
+      action: 'lift_support_hold' as const,
+      targetType: 'supportTicket' as const,
+      actor: null,
+    };
+    expect(rowLabel({ ...lift, metadata: { reasonDefaulted: true } })).toBe(
+      'Lifted the legal hold on a support ticket',
+    );
+    expect(rowLabel({ ...lift, metadata: { reasonDefaulted: true, erased: true } })).toBe(
+      'Lifted the legal hold on a support ticket; its account was gone, so it was erased',
+    );
+    expect(liftWords(null, 'Lifted legal hold')).toBe('Lifted legal hold');
+  });
+
+  it('says how many conversations an address’s Erase left kept', () => {
+    const address = {
+      scope: 'address',
+      conversations: 3,
+      pressedOpen: false,
+      pressedHeldAppeal: false,
+      othersOpen: 0,
+      othersHeldAppeals: 0,
+    };
+    expect(eraseWords({ ...address, othersKept: 2 })).toBe(
+      'Erased a support conversation, and 2 others from the address; 2 kept for a legal reason were left',
+    );
+    expect(eraseWords({ ...address, othersKept: 1 })).toMatch(
+      /; 1 kept for a legal reason was left$/,
+    );
+    expect(eraseWords({ ...address, othersKept: 50, othersKeptCapped: true })).toMatch(
+      /; 50\+ kept for a legal reason were left$/,
+    );
+    expect(
+      eraseWords({
+        scope: 'address',
+        conversations: 51,
+        capped: true,
+        pressedOpen: false,
+        othersBeyondBound: true,
+        othersKept: 1,
+      }),
+    ).toMatch(/more than could be checked first; 1 kept for a legal reason was left$/);
   });
 });

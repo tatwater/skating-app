@@ -56,6 +56,7 @@ import {
   eraseWords,
   INBOUND_REOPEN_WORDS,
   isInboundReopen,
+  liftWords,
 } from '../shell/actionLabels';
 
 import { type Count, DAY, feedWhen, sumCounts } from './overviewModel';
@@ -763,6 +764,8 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   reopen_ticket: 'Reopened ticket',
   delete_support_image: 'Deleted emailed image',
   erase_support_conversation: 'Erased support conversation',
+  hold_support_conversation: 'Kept support conversation for a legal reason',
+  lift_support_hold: 'Lifted legal hold',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted photo file',
   author_resolve_access_alert: 'Said “It’s open” on their pinned alert',
@@ -907,7 +910,9 @@ export function feedFromActions(rows: readonly ActionRow[]): FeedRow[] {
         ? INBOUND_REOPEN_WORDS
         : row.action === 'erase_support_conversation'
           ? eraseWords(row.metadata, actionWords(row.action))
-          : actionWords(row.action),
+          : row.action === 'lift_support_hold'
+            ? liftWords(row.metadata, actionWords(row.action))
+            : actionWords(row.action),
       target: {
         type: row.targetType,
         id: row.targetId,

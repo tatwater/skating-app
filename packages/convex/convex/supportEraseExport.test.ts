@@ -479,7 +479,7 @@ describe('account deletion erases the ledger’s rows from the account’s addre
       dropWhy: undefined,
     });
     const out = await w.t.run((ctx) => eraseTicketsOf(ctx, 'nobody', 10, ['sam@example.test']));
-    expect(out).toEqual({ deleted: 1, more: false });
+    expect(out).toEqual({ deleted: 1, more: false, kept: 0 });
     expect(await w.t.run((ctx) => ctx.db.get(id))).toBeNull();
   });
 
@@ -820,7 +820,7 @@ describe('the erase is bounded', () => {
       }),
     );
     const out = await w.t.run((ctx) => eraseTicketsOf(ctx, 'nobody', 50, ['', '   ']));
-    expect(out).toEqual({ deleted: 0, more: false });
+    expect(out).toEqual({ deleted: 0, more: false, kept: 0 });
     expect((await w.t.run((ctx) => ctx.db.get(app)))?._id).toBe(app);
     expect((await w.t.run((ctx) => ctx.db.get(senderless)))?._id).toBe(senderless);
   });
@@ -852,8 +852,8 @@ describe('the erase is bounded', () => {
     }
     for (const pass of passes) expect(pass.deleted).toBeLessThanOrEqual(size);
     expect(passes).toEqual([
-      { deleted: 4, more: true },
-      { deleted: 2, more: false },
+      { deleted: 4, more: true, kept: 0 },
+      { deleted: 2, more: false, kept: 0 },
     ]);
     expect(
       await w.t.run(async (ctx) => (await ctx.db.query('supportInbound').collect()).length),
