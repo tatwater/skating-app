@@ -46,6 +46,11 @@ yarn-debug.log*
 # board): screenshots for the founder's pick, regenerable, never the source of truth.
 /apps/web/.pass-dress/
 
+# Deployment snapshots, exports and their partial writes (B07): they hold everyone's data, and the
+# deployment-data commands refuse to write inside the repository. Nothing tracked is a zip.
+*.zip
+*.partial
+
 # OS / editor
 .DS_Store
 .idea/

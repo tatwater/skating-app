@@ -6,6 +6,7 @@
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { runCensus } from './census';
+import { inputPath, outputPath } from './paths';
 import { comparePreflight, formatPreflight, readDeployment } from './preflight';
 import { runRefresh } from './refresh';
 import { formatCensus, formatRefresh, formatSeed, formatVerify } from './report';
@@ -44,6 +45,15 @@ function list(value: string | undefined): string[] {
     : [];
 }
 
+/** A list option whose names must each appear once: a repeated one stops, named. */
+function distinct(value: string | undefined, flag: string): string[] | undefined {
+  if (!value) return undefined;
+  const names = list(value);
+  const twice = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+  if (twice.length > 0) throw new Stop(`--${flag} names ${twice.join(', ')} more than once`);
+  return names;
+}
+
 function need(values: Record<string, unknown>, name: string): string {
   const v = values[name];
   if (typeof v !== 'string' || v === '') throw new Stop(`--${name} is required\n${USAGE}`);
@@ -64,7 +74,7 @@ async function target(values: Record<string, unknown>): Promise<TableNumbers> {
       throw new Stop('give --target-tables or --target-empty, not both');
     return new Map();
   }
-  return loadTableNumbers(need(values, 'target-tables'));
+  return loadTableNumbers(await inputPath(need(values, 'target-tables'), 'table list'));
 }
 
 /** Writes a new file through the zip writer; the partial file goes if anything stops. */
@@ -114,16 +124,19 @@ export async function main(
   const started = Date.now();
   switch (command) {
     case 'tables': {
+      const outPath = outputPath(need(values, 'out'));
       const numbers = await readTableNumbers(sourceFromEnv(need(values, 'url')));
-      await writeFile(need(values, 'out'), formatTableNumbers(numbers), {
-        flag: 'wx',
-        mode: 0o644,
-      });
+      await writeFile(outPath, formatTableNumbers(numbers), { flag: 'wx', mode: 0o644 }).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === 'EEXIST') throw new Stop(`refused: ${outPath} already exists`);
+          throw error;
+        },
+      );
       print(`${numbers.size} tables written`);
       return 0;
     }
     case 'census': {
-      const report = await runCensus(need(values, 'snapshot'), {
+      const report = await runCensus(await inputPath(need(values, 'snapshot'), 'snapshot'), {
         founder: need(values, 'founder'),
         repoint: list(values.repoint),
       });
@@ -143,8 +156,9 @@ export async function main(
         target: await target(values),
         ...(founderClerk ? { founderClerkUserId: founderClerk } : {}),
       };
-      const report = await withZip(need(values, 'out'), (out) =>
-        runSeed(need(values, 'snapshot'), options, out),
+      const snapshot = await inputPath(need(values, 'snapshot'), 'snapshot');
+      const report = await withZip(outputPath(need(values, 'out')), (out) =>
+        runSeed(snapshot, options, out),
       );
       for (const line of formatSeed(report)) print(line);
       print(`seed written in ${Math.round((Date.now() - started) / 1000)} s`);
@@ -152,10 +166,12 @@ export async function main(
     }
     case 'refresh': {
       const source = sourceFromEnv(need(values, 'url'));
-      const numbers = await loadTableNumbers(need(values, 'target-tables'));
-      const only = values.tables ? list(values.tables) : undefined;
+      const numbers = await loadTableNumbers(
+        await inputPath(need(values, 'target-tables'), 'table list'),
+      );
+      const only = distinct(values.tables, 'tables');
       const staff = list(values.staff);
-      const report = await withZip(need(values, 'out'), (out) =>
+      const report = await withZip(outputPath(need(values, 'out')), (out) =>
         runRefresh(source, numbers, out, { ...(only ? { only } : {}), staff }),
       );
       for (const line of formatRefresh(report)) print(line);
@@ -163,13 +179,15 @@ export async function main(
       return 0;
     }
     case 'verify': {
-      const tables = values.tables ? list(values.tables) : undefined;
+      const tables = distinct(values.tables, 'tables');
       const seedSet = values['seed-set'] === true;
       const refreshSet = values['refresh-set'] === true;
       if ([tables !== undefined, seedSet, refreshSet].filter(Boolean).length > 1) {
         throw new Stop('give one of --tables, --seed-set or --refresh-set');
       }
-      const result = await verifyZips(need(values, 'expected'), need(values, 'actual'), {
+      const expected = await inputPath(need(values, 'expected'), 'export');
+      const actual = await inputPath(need(values, 'actual'), 'export');
+      const result = await verifyZips(expected, actual, {
         ...(tables ? { tables } : {}),
         ...(seedSet ? { set: 'seed' as const } : refreshSet ? { set: 'refresh' as const } : {}),
       });

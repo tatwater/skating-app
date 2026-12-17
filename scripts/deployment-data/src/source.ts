@@ -28,12 +28,24 @@ export interface Source {
   /** A deploy key (or a local backend's admin key); never printed. */
   key: string;
   fetch?: typeof fetch;
+  /** How a retry waits; a test passes its own. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const TABLE_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
 /** A name in a deployment's mapping: its own tables, and system tables such as `_file_storage`. */
 const MAPPED_NAME = /^_?[A-Za-z][A-Za-z0-9_]*$/;
 const ATTEMPTS = 4;
+
+/** The longest a `Retry-After` is honored, in seconds; a longer one waits this long. */
+const RETRY_AFTER_CAP_S = 30;
+
+/** The wait before attempt `next`: the server's `Retry-After` (seconds, capped) or a backoff. */
+export function retryWait(next: number, retryAfter: string | null): number {
+  const seconds = retryAfter === null ? Number.NaN : Number(retryAfter);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds, RETRY_AFTER_CAP_S) * 1000;
+  return 250 * 2 ** next;
+}
 
 function sourceUrl(source: Source): string {
   let url: URL;
@@ -51,9 +63,13 @@ function sourceUrl(source: Source): string {
 
 async function post(source: Source, path: string, body: unknown, what: string): Promise<unknown> {
   const fetcher = source.fetch ?? fetch;
+  const sleep = source.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const origin = sourceUrl(source);
   let lastStatus = 'no answer';
+  let wait = 0;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    // Waits only between attempts, never after the last.
+    if (attempt > 1) await sleep(wait);
     let response: Response;
     try {
       response = await fetcher(`${origin}${path}`, {
@@ -63,7 +79,7 @@ async function post(source: Source, path: string, body: unknown, what: string): 
       });
     } catch {
       lastStatus = 'a network error';
-      await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
+      wait = retryWait(attempt, null);
       continue;
     }
     const text = await response.text();
@@ -83,7 +99,7 @@ async function post(source: Source, path: string, body: unknown, what: string): 
     }
     lastStatus = `HTTP ${response.status}${code}`;
     if (response.status < 500 && response.status !== 429) break;
-    await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
+    wait = retryWait(attempt, response.status === 429 ? response.headers.get('Retry-After') : null);
   }
   throw new Stop(`${what}: the source refused (${lastStatus})`);
 }

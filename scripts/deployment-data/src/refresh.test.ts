@@ -6,7 +6,7 @@ import { parseRow } from './json';
 import { runRefresh } from './refresh';
 import { formatRefresh } from './report';
 import { openSnapshot, rowsOf } from './snapshot';
-import { readTableNumbers, type Source, syncTable } from './source';
+import { readTableNumbers, retryWait, type Source, syncTable } from './source';
 import { Stop } from './stop';
 import { loadTableNumbers } from './tableNumbers';
 import { float, idOf, libraryRow, NUMBERS, row, tempDir, writeSnapshot } from './testing';
@@ -528,6 +528,35 @@ describe('the source', () => {
     expect(error.message).toBe('reading regionStats: the source refused (a network error)');
     expect(error.message).not.toContain('secret');
   }, 30_000);
+
+  test('waits only between attempts, and as long as a 429 asks, within a cap', async () => {
+    const waits: number[] = [];
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+    };
+    const { source, calls } = fakeSource({}, { status: [0, 0, 0, 0] });
+    await expect(syncTable({ ...source, sleep }, 'regionStats', sink)).rejects.toThrow(
+      'a network error',
+    );
+    expect(calls).toHaveLength(4);
+    expect(waits).toEqual([500, 1000, 2000]);
+    expect(retryWait(1, '5')).toBe(5000);
+    expect(retryWait(1, '3600')).toBe(30_000);
+    expect(retryWait(2, 'soon')).toBe(1000);
+    // A 429's Retry-After is read from its answer.
+    const limited = fakeSource({ regionStats: [] }, { status: [429] });
+    const slow = limited.source.fetch as typeof fetch;
+    limited.source.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const answer = await slow(url, init);
+      if (answer.status !== 429) return answer;
+      return new Response(await answer.text(), { status: 429, headers: { 'Retry-After': '7' } });
+    }) as typeof fetch;
+    waits.length = 0;
+    await expect(
+      syncTable({ ...limited.source, sleep }, 'regionStats', sink),
+    ).resolves.toMatchObject({ exists: true });
+    expect(waits).toEqual([7000]);
+  });
 
   test('a URL that is not one stops at once, before any request', async () => {
     const { source, calls } = fakeSource({ regionStats: [] });

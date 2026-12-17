@@ -199,7 +199,13 @@ export class ZipWriter {
         await existing.close();
         throw new Stop(`refused: ${path} already exists`);
       },
-      () => open(partial, 'wx', 0o600),
+      () =>
+        open(partial, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== 'EEXIST') throw error;
+          throw new Stop(
+            `refused: ${partial} is left from an earlier run; delete it once you've checked no other run is writing it`,
+          );
+        }),
     );
     return new ZipWriter(fh, path, partial);
   }

@@ -130,6 +130,40 @@ describe('the commands', () => {
     expect((await run('nope')).code).toBe(1);
   });
 
+  test('inputs and outputs: a missing input named, an output in the repository or a leftover partial refused, a table named twice', async () => {
+    await expect(
+      run('census', '--snapshot', join(dir, 'missing.zip'), '--founder', F),
+    ).rejects.toThrow(`no snapshot at ${join(dir, 'missing.zip')}`);
+    const snap = await writeSnapshot(join(dir, 'paths.zip'), {
+      rows: { profiles: [row('profiles', 1, { role: 'admin', clerkUserId: 'u' })] },
+    });
+    // pnpm runs the command in this package's folder; a relative output would land in the repository.
+    await expect(
+      run('seed', '--snapshot', snap, '--out', 'seed.zip', '--founder', F, '--target-empty'),
+    ).rejects.toThrow('is inside the repository');
+    const out = join(dir, 'left.zip');
+    await writeFile(`${out}.partial`, '');
+    await expect(
+      run('seed', '--snapshot', snap, '--out', out, '--founder', F, '--target-empty'),
+    ).rejects.toThrow(
+      `refused: ${out}.partial is left from an earlier run; delete it once you've checked no other run is writing it`,
+    );
+    await expect(
+      run(
+        'verify',
+        '--expected',
+        snap,
+        '--actual',
+        snap,
+        '--tables',
+        'profiles,regionStats,profiles',
+      ),
+    ).rejects.toThrow('--tables names profiles more than once');
+    await expect(
+      run('verify', '--expected', snap, '--actual', join(dir, 'nope.zip')),
+    ).rejects.toThrow(`no export at ${join(dir, 'nope.zip')}`);
+  });
+
   test('a command that reads a deployment wants its key from the environment', async () => {
     const saved = process.env.REFRESH_SOURCE_KEY;
     delete process.env.REFRESH_SOURCE_KEY;
