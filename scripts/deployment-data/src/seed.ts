@@ -4,8 +4,9 @@
  * (§2.5). Every table the snapshot lists stays listed with its number, so production's table numbers
  * are dev's; a table that doesn't cross is written empty.
  *
- * Two reads of the snapshot: the first learns what the rules need (profiles, the audit rows, the
- * drawn bodies and their bays, the groups, any pending mail), the second writes. Each row is parsed
+ * Two reads of the snapshot: the first learns what the rules need (profiles, the groups, whether dev
+ * was quiet, the drawn bodies and their bays, every row the write drops that an audit row can be
+ * about, the audit rows, and the library's counts the dropped bodies added), the second writes. Each row is parsed
  * once to read it and written back as read unless something in it changes (`json.ts`).
  *
  * It stops, naming tables, fields and counts — never a row — on: a layout it doesn't know; a table
@@ -451,8 +452,8 @@ function chunkOf(value: unknown): { chunk: string } | null {
 
 /**
  * Runs the seed over a snapshot: writes the seed ZIP when `out` is given, and reports in either case.
- * `stopOnFindings` false is the census: unknown profiles, dangling references and pending mail are
- * reported rather than refused.
+ * `stopOnFindings` false is the census: unknown profiles, dangling references and a dev that wasn't
+ * quiet are reported rather than refused.
  */
 export async function runSeed(
   snapshotPath: string,

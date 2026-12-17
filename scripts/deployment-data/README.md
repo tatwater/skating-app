@@ -9,6 +9,13 @@ and the census that check them, and the environment preflight. Every table's rul
 file, refusing a path that exists. Imports and exports are the Convex CLI's, run by the founder (or
 B07-5's workflow) on the files these commands write.
 
+**Files stay outside the repository.** A snapshot, a seed and an export hold everyone's data. A
+relative path is taken from where the command was run (pnpm's `INIT_CWD`; `pnpm --filter` itself runs
+in this package's folder), an output inside the repository is refused, and the root `.gitignore`
+ignores `*.zip` and `*.partial` too. A missing input stops naming the path it looked for, and a
+`.partial` left by a stopped run stops the next one, named: delete it once no other run is writing
+it. When the launch is done, delete every snapshot and export and check they are gone (B07 §3.6).
+
 **Output is counts only.** B07-5 runs the refresh in a public repository's workflow, so no command
 prints a row, a name, an email or an id. The one exception is a profile id in a crossing row that is
 neither the founder's nor one to re-point: the census lists each (it is the founder's call), and the
@@ -16,20 +23,36 @@ seed stops naming it.
 
 ## Commands, in the order the launch runs them
 
-Run from the repository root with `pnpm --filter @skating/deployment-data <command> -- …`.
+Run with `pnpm --filter @skating/deployment-data <command> -- …` from the folder that holds the
+files (outside the repository), with `--dir <the repository>` if pnpm can't find the workspace from
+there.
+
+**The Convex CLI by hand** (`export`, `import`, `env`): unset `CONVEX_DEPLOY_KEY`,
+`CONVEX_DEPLOYMENT_TOKEN`, `CONVEX_DEPLOYMENT`, `CONVEX_SELF_HOSTED_URL` and
+`CONVEX_SELF_HOSTED_ADMIN_KEY` for the day (check by name only: `env | grep -o '^CONVEX_[A-Z_]*='`
+prints nothing), run it from a folder with no `.env.local` or `.env`, and name the deployment with
+`--deployment <its own name>`. `export` and `import` print a dashboard link naming the deployment
+that answered; a line starting *Ignoring `--prod`* means the CLI chose another: stop.
 
 1. **Preflight** (§3.1): the variables a tier needs against the names set on a deployment.
 
    ```sh
-   pnpm --filter @skating/deployment-data preflight -- --tier production --prod
-   pnpm --filter @skating/deployment-data preflight -- --tier dev --deployment dev
-   pnpm --filter @skating/deployment-data preflight -- --tier production --prod --launch
+   pnpm --filter @skating/deployment-data preflight -- --tier production --deployment <production's name>
+   pnpm --filter @skating/deployment-data preflight -- --tier dev --deployment <dev's name>
+   pnpm --filter @skating/deployment-data preflight -- --tier production --deployment <production's name> --launch
    ```
 
-   It runs `convex env list --names-only` from `packages/convex` and reads only lines that are names;
-   no value reaches it. The CLI runs without `REFRESH_SOURCE_KEY`, `CONVEX_DEPLOY_KEY`,
-   `CONVEX_DEPLOYMENT` and the self-hosted pair in its environment, since a deploy key there makes it
-   ignore `--prod`. Every variable has a level on each tier, and all three lists always print:
+   The deployment is named by its own name (`happy-animal-123`, as the dashboard shows it); `--prod`,
+   `prod`, `dev`, `local` and `team:project` references are refused, since the CLI resolves those
+   against a project, an env file or a key. The CLI runs from an empty temporary folder (a
+   `package.json` naming convex, no env file) without `REFRESH_SOURCE_KEY`, `CONVEX_DEPLOY_KEY`,
+   `CONVEX_DEPLOYMENT_TOKEN`, `CONVEX_DEPLOYMENT` and the self-hosted pair in its environment. It is
+   asked first for `DEPLOYMENT_DATA_PREFLIGHT_PROBE`, a name never set: its *not found (on <type>
+   deployment <name>)* must name the deployment given and the tier's type (`prod` for production),
+   and the report opens with `checked <type> deployment <name>`. An *Ignoring `--…`* line, another
+   name or type, or a probe that is set stops the run (the probe's value is never shown). Then
+   `convex env list --names-only`, read only as lines that are names; no value reaches it. Every
+   variable has a level on each tier, and all three lists always print:
 
    - **required**: an unset one fails the run;
    - **owed by launch**: listed as still owed, and fails only under `--launch`, production's last
@@ -46,11 +69,11 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
    can't make (Clerk's delivery stays on while `AUTH_FROM_EMAIL` is unset). The list is
    `src/variables.ts`; `packages/guards` holds it equal to what the backend reads.
 
-2. **Snapshot of dev** (§3.2.6), after the quiesce and clean-up of §3.2: `convex export --path
-   dev.zip` without `--include-file-storage`. The filter stops on `_components/` (delete the dead
-   components first) and on `_storage/`.
+2. **Snapshot of dev** (§3.2.5), after the quiesce, clean-up and experiments of §3.2: `convex
+   export --deployment <dev's name> --path dev.zip` without `--include-file-storage`. The filter
+   stops on `_components/` (delete the dead components first) and on `_storage/`.
 
-3. **Census** (§3.2.4), over the snapshot:
+3. **Census** (§3.2.6), over the snapshot:
 
    ```sh
    pnpm --filter @skating/deployment-data census -- --snapshot dev.zip --founder <id> --repoint <id,id>
@@ -58,10 +81,12 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
 
    Every profile reference a crossing row would carry, grouped by profile; any id but the founder's
    and the staff he re-points is listed with its role on dev, and every field that would still name
-   a row that won't cross is listed with its count. Exits 2 while anything would stop the seed (an
-   unknown id, a reference to a row that won't cross, a pending group message). The seed's own stop
-   lists every unknown id and every such field in one message too, so one run tells the operator
-   everything.
+   a row that won't cross is listed with its count, and so is each §3.2 condition the snapshot
+   shows (`not quiet (§3.2): <what>: <n>`: pending group mail, running imports, attempts still
+   cutting, imagery mail queued, undrained library and geo queues, unmerge locks). Exits 2 while
+   anything would stop the seed. The seed's own stops list every unknown id, every such field and
+   every condition in one message each, so one run tells the operator everything. Re-point ids are
+   numbered by their place in `--repoint`, never shown; one given twice stops.
 
 4. **Seed** (§3.3):
 
@@ -71,9 +96,11 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
    ```
 
    `--target-empty` before production's first deploy; otherwise `--target-tables <file>` from the
-   `tables` command. `--founder-clerk <subject>` writes production's Clerk subject onto his row if it is
-   known. Then the founder runs `convex import --prod seed.zip` and, **before the first deploy**,
-   `convex export --prod --path prod.zip`, and:
+   `tables` command. `--founder-clerk <subject>` writes production's Clerk subject onto his row: make
+   his user on production's Clerk first, so it is known (§3.1). Besides the per-table counts it
+   prints how many drawn bodies stay on dev and how many library counts it moved for them. Then the
+   founder runs `convex import --deployment <production's name> seed.zip` and, **before the first
+   deploy**, `convex export --deployment <production's name> --path prod.zip`, and:
 
 5. **Verify** (§3.3.3): `verify -- --expected seed.zip --actual prod.zip` compares every table's rows,
    ids, creation times, content (key order aside, numbers as written) and table number, so it also
@@ -91,10 +118,19 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
 
    ```sh
    pnpm --filter @skating/deployment-data refresh -- \
-     --url <production url> --target-tables dev.zip --out refresh.zip
+     --url <production url> --target-tables dev.zip --out refresh.zip --staff <id,id>
    ```
 
-   A refresh-set table missing from dev's list stops the run, named.
+   `--staff` names production's staff profiles (the founder's, each moderator's) whose drawn bodies
+   come to dev. Anyone else's drawing stays on production with its bays and every row naming either
+   at the top level (a put-in loses only the bay), and the library's counts lose its share; without
+   `--staff` every drawing stays. Pass tasks, legacy report put-ins and the backfill run are dropped
+   on every refresh too. `waterBodies`, `waterBodySubAreas` and `bodyLibraryRows` are read first;
+   asked for alone, a table that needs one reads it without writing it (`read for what they drop,
+   not written: …`). Each table's line adds `N by rule`, `N with a dropped drawing`, `N dropped`
+   and `N changed`; then the drawings left off, the library counts adjusted, and each field deeper in
+   a row that still names a dropped drawing (written as production holds it). A refresh-set table
+   missing from dev's list stops the run, named, and so does a table named twice in `--tables`.
 
    Then `convex import --replace refresh.zip` on dev. Only the refresh set is ever asked for: the
    allowlist is checked in the function that builds each request, and an answer naming another table
@@ -128,6 +164,17 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
 - At size: a 113 MB `weatherDays` (172,000 rows, 40 MB zipped). Seed 3 s, 212 MB peak; import into an
   empty backend, schema push and `verify` equal (13 s, 238 MB). Refresh of the 63 tables over the sync
   endpoint 14 s, 758 MB peak (each sync page is parsed whole); `import --replace` and `verify` equal.
+
+**The review round** (same day): an unkind fixture (pass tasks, a place name on a skater's drawing,
+a derived put-in and the backfill run, each with audit rows; a drawing staff had accepted; a chunked
+audit snapshot; library counts including the drawing; the founder's new fields; home paths in a run's
+notes, failures and error) through a real export: census clean, seed 42 of 81 rows, every audit row
+about a dropped row kept off, 24 counts moved or dropped, all 153 tables equal after import and a
+schema push. A snapshot with §3.2's conditions, and one with an id cut across two parts, each stopped
+in one message. A refresh with `--staff` left the skater's drawing, its bay and rows, the pass tasks
+and the derived marker on production; imported with `--replace` into the seeded backend, all 63
+tables equal and the seed-only tables untouched. A relative `--out` from the package folder was
+refused as inside the repository; from the files' folder it landed there.
 
 Not proven here: the sync endpoint and the table mapping on a **cloud** deployment with a view-only
 key (the rehearsal of 2026-12-15 read cloud pages with an admin key), and a refresh while production

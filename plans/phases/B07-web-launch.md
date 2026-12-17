@@ -125,7 +125,9 @@ Tables on dev that are no longer in the schema are deleted before the snapshot (
 | rebuild | 5: `bodySummaryRefreshes`, `imageryUnreadable`, `weatherAlerts`, `weatherCache`, `weatherForecastCache` |
 | leave | 80: every person's table, every table of this deployment's machinery, and eleven tables added since the rehearsal that hold people's data or this deployment's state: `authEmails`, `sentEmails`, `emailImages`, `emailImageTotals`, `erasureHolds`, `erasureHoldBackfill`, `groupShares`, `groupMailDeletes`, `supportLegalHolds`, `cronDayCounts`, `geometryWalks` |
 
-**Row rules** (applied by the filter at the seed; the refresh copies carry tables whole):
+**Row rules.** Each applies at the seed alone, or at the seed and on every refresh; a refresh copies
+every other carry table whole. The rulings say which (`rows.on`, `transform.on`), and a rule that
+reads what only the seed knows throws on a refresh rather than dropping every row.
 
 - `profiles`: the founder's row only, scrubbed (§2.4).
 - `moderationActions`: rows whose `targetType` is a corpus or ledger target (`waterbody`,
@@ -133,30 +135,50 @@ Tables on dev that are no longer in the schema are deleted before the snapshot (
   `parkingArea`, `imagerySeason`, `importRun`, `ledgerInvoice`, `ledgerRate`), not `via: seed-inbox`
   and not acted by an Inbox-seed profile; and `skatingGroup` rows whose group carries (§2.5). Every
   people target (`report`, `post`, `comment`, `photo`, `user`, `contentFlag`, `hazard`,
-  `hazardRecurrence`, `accessAlert`, `waterBodyRequest`, `supportTicket`) and `cronJob` stays.
+  `hazardRecurrence`, `accessAlert`, `waterBodyRequest`, `supportTicket`) and `cronJob` stays. So
+  does every audit row about a row the seed drops, in any table an audit row can target: a pass
+  task, a place name on a dropped drawing, a derived put-in, the dropped backfill run, a dropped
+  drawing and its bays and features. The filter derives that set from the row rules, cascades and
+  dropping transforms themselves (`AUDIT_TARGET_TABLES`), so a new rule can't miss it.
 - `auditSnapshots` and `auditBodyLinks`: rows whose `actionId` carries; never a body merge's change
   set (it holds copies of moved reports, favorites, hazards and asks). A pre-seed merge then can't be
   undone on production, and its undo refuses with the existing `PREDATES` error.
 - `waterBodyRequests`: `origin: seed` rows only (machine-found bay asks filed in a staffer's name).
-- `waterBodies`: no `source: user` body drawn by anyone but carried staff (on 2026-12-15 all nine
-  were Inbox-seed fakes), and with them every carried row whose `waterBodyId` names one. Clearing the
-  Inbox seed on dev before the snapshot (§3.2) does this through the app's own writers; the filter
-  checks it.
-- `putIns`: not the legacy `source: derived` + `status: visible` rows (none on 2026-12-15).
-- `corpusTasks`: not the Pre-Season Pass's `pattern` and `candidate` tasks (they stay with
-  `hazardRecurrence` and `corpusPasses`, which are leave).
+- `waterBodies`, **at the seed and on every refresh** (D464): no `source: user` body drawn by anyone
+  but carried staff, accepted into the corpus or not. A person's drawing is a shape from their GPS
+  path, the name they typed, and who drew it. Carried staff are the founder and the re-pointed staff
+  at the seed (on 2026-12-15 all nine drawings on dev were Inbox-seed fakes), and on a refresh the
+  production staff the workflow names with `--staff`. With a drawing go its bays and every row that
+  names either at the top level (`waterBodyId`, `subAreaId`); a put-in keeps its body's place and
+  loses only the bay. A reference deeper in a row (a geo link's neighbor, a task's paired body, a
+  place name's candidates) stops the seed; on a refresh it is counted and written as production
+  holds it. One row rule, `noForeignDrawnBodies`, so a founder's ruling otherwise is one switch.
+  Clearing the Inbox seed on dev before the snapshot (§3.2) does the seed's share through the app's
+  own writers; the filter checks it.
+- `putIns`, at the seed and on every refresh: not the legacy `source: derived` + `status: visible`
+  rows (none on 2026-12-15).
+- `corpusTasks`, at the seed and on every refresh: not the Pre-Season Pass's `pattern` and
+  `candidate` tasks (they stay with `hazardRecurrence` and `corpusPasses`, which are leave). On dev,
+  `import --replace` deletes dev's own pass tasks with the rest of `corpusTasks`, so after a refresh
+  dev's pass holds counts and no tasks (§5).
 
 **Transforms:**
 
 - `importRuns`, on the seed and every refresh: drop the `body-summary-refresh-backfill` run
   (`SUMMARY_BACKFILL_CAMPAIGN`). Its `succeeded` row tells the hourly tick that the full summary walk
-  is done, so carrying it would stop each deployment's own walk. Shorten the laptop home path in
-  `stages[].command` to `~`.
+  is done, so carrying it would stop each deployment's own walk. Shorten a laptop home path to `~`
+  in every text a run kept: its stages (command, input, output, detail), notes, failures and error.
 - `corpusTaskJobRuns`, on the seed and every refresh: set `cursor` to null on any row with `done:
   false`. A pagination cursor belongs to one deployment; the rehearsal's carried one threw "Failed
   to parse cursor" in the repair cron on both sides.
-- `putIns.subAreaId`: cleared where it names a bay that didn't carry (one on 2026-12-15, an
-  Inbox-seed bay).
+- `putIns`, on the seed and every refresh: `subAreaId` cleared where it names a bay that didn't
+  carry (one on 2026-12-15, an Inbox-seed bay), and `originReportId` always cleared. A moderator's
+  suppression of a legacy marker (`source: derived`, `status: hidden`) crosses with its coordinate,
+  which is the suppression, and the moderator's id; the report it came from stays.
+- `bodyLibraryCounts`, on the seed and every refresh: each count less the dropped drawings' share
+  (their library rows' footprint, by the library's own `footprintOf` and count addresses); a count
+  left at zero goes. No job recounts the tallies from scratch (each write moves them by its own
+  delta, and `repairDrift` doesn't fix an overcount), so the filter makes them right as they cross.
 
 Decided on the table map's evidence, and recorded in D464: imagery attempts and import runs carry
 (their log lines in `runEvents` stay); the ledger's invoices, rates and months carry, and the usage
@@ -185,7 +207,7 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
 - **What a refresh deletes on dev:** rows dev made itself in a refreshed table (on the rehearsal, 9
   drawn bodies and their derived rows), which leaves dev's own reports, favorites and audit rows
   pointing at nothing. Dev's readers must tolerate a missing body or actor; the console page warns
-  (§5).
+  (§5). Since B07-1b's review, production's own people's drawings don't come either (§2.1).
 - **Table numbers:** a table that exists on one side only collides by number with a different table
   on the other ("New table … has IDs that conflict with existing table …"), and the import stops. So
   dev's orphans are deleted before the snapshot, and each refresh stops and names any dev table that
@@ -222,6 +244,19 @@ fixtures, never against dev or production:
 - **Table numbers:** `import --replace` moves a table whose number differs to the incoming number and
   keeps its ids. Only an incoming number that belongs to *another* table on the target stops a run,
   and the filter names both before the import does.
+- **The review round's proof** (the same day, after an independent review of the filter): a fixture
+  built to be unkind (pass tasks, a place name on a skater's drawing, a derived put-in, the backfill
+  run, and a drawing staff had accepted, each with audit rows; a chunked audit snapshot naming a
+  re-pointed staffer; library counts that included the drawing; the founder's group-reply, lapse and
+  reconcile state; home paths in a run's notes, failures and error), loaded into a local backend and
+  exported. The census came back clean, and the seed kept 42 of 81 rows: none of the six actions
+  about dropped rows nor their snapshots and links, 24 library counts moved or dropped, the chunked snapshot re-pointed inside its
+  part. Imported into an empty backend with the schema pushed over it, all 153 tables verified
+  equal. Snapshots with every §3.2 condition, or with an id cut across two parts, stopped in one
+  message. A refresh of the 63 tables from a schema-valid copy of the fixture with `--staff` left
+  the skater's drawing and its bay, rows, pass tasks and derived marker on production, and imported
+  with `--replace` into the seeded backend, where all 63 verified equal to the ZIP and the six
+  seed-only tables were untouched.
 - **Staff a refresh names:** after a refresh, dev's corpus, imagery, run and ledger rows can name
   production's staff, whose profiles dev doesn't hold. Every reader of those fields shows no one,
   *Someone*, or the day alone rather than throwing; the two that showed an empty name (the Imagery
@@ -352,7 +387,9 @@ fixtures, never against dev or production:
 
 Only the founder's dev profile carries, with its id, scrubbed: its terms acceptance and
 know-before-you-go fields, `welcomeStep`, `travelBase.expiryJobId`, `emailUnsubscribeSecret`,
-`profileImageUrl`, `clerkUpdatedAt` and `moderatedByUserId` cleared; its role, grants
+`profileImageUrl`, `clerkUpdatedAt`, `moderatedByUserId`, a group-reply address awaiting confirmation
+(`groupReplyPendingEmail`, `groupReplyPendingAt`), the lapse sweep's retry state (`lapseAttempts`,
+`lapseErrorClass`, `lapseParkedAt`, `lapseRetriedAt`) and `photoReconcileStartedAt` cleared; its role, grants
 (`canEditLedger`, `canRunExpensive`), home, cached isochrones, preferences and `username` kept. Its
 `clerkUserId` is re-pointed to the production Clerk id **before** his first acceptance there:
 `consent.acceptTerms` looks the profile up by subject, and an unknown subject inserts a second
@@ -384,7 +421,7 @@ The fields, read from the schema on 2026-12-17:
 | `moderationActions` (seed-only) | `actorId`, `undoTopActorId`, and inside `metadata` (typed `any`): `publicAccess.decidedByUserId`, on four carried `waterbody` rows on 2026-12-15 |
 | `auditBodyLinks` (seed-only) | `actor` (#268: a profile id or `machine`) |
 | `waterBodyRequests` (seed-only) | `requesterId`, `decidedByUserId` |
-| `auditSnapshots` (seed-only) | `payload` (typed `any`; no rows on dev on 2026-12-15) |
+| `auditSnapshots` (seed-only) | `payload` (typed `any`; no rows on dev on 2026-12-15). A long one is split into parts (`{ chunk, of }`, `lib/audit.ts`): the filter reads the parts joined, re-points each id inside the part that holds it, and stops on a missing part or an id cut across two |
 | `profiles` (seed-only) | `moderatedByUserId` (cleared on the founder's row) |
 
 That is 35 typed fields and two `any` fields. No carried table holds a profile id in a field typed
@@ -409,7 +446,8 @@ on production. On 2026-12-17 dev held 4 archived messages, all unmatched, none f
   `null`.
 - **Pending fetches:** a `pending` row's fetch is a scheduled job, and scheduled jobs don't carry, so
   it would sit pending on production for good. The snapshot is taken only once no row is `pending`,
-  and the filter refuses a snapshot that holds one rather than guess.
+  and the filter refuses a snapshot that holds one rather than guess (with §3.2's other conditions,
+  in one stop).
 - **The member address** (`GROUP_MEMBER_EMAIL`) is held by exactly one deployment: it moves from dev
   to production at the cutover and is unset on dev the same day, with the inbound webhook for
   `post.skate.report` pointed at production.
@@ -426,7 +464,22 @@ on production. On 2026-12-17 dev held 4 archived messages, all unmatched, none f
 
 The cutover is a runbook the founder walks with the thread. B07-5 writes it out in
 `docs/deployment-and-release.md`, whose present list still describes a full import (its top note
-says this section supersedes it). The order, each step checked before the next:
+says this section supersedes it). The order, each step checked before the next.
+
+**Every Convex command run by hand that day** (`export`, `import`, `env`) names its deployment and
+shows which one answered, since a key or an env file can choose another than the one meant:
+
+- **Unset for the day:** `CONVEX_DEPLOY_KEY`, `CONVEX_DEPLOYMENT_TOKEN`, `CONVEX_DEPLOYMENT`,
+  `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY`. Check by name only:
+  `env | grep -o '^CONVEX_[A-Z_]*='` prints nothing.
+- **Run from a folder outside the repository** with no `.env.local` or `.env` (the CLI reads either
+  from the folder it runs in), holding the snapshots and exports, and name the deployment with
+  `--deployment <its own name>`, never `--prod`.
+- **See which answered:** `export` and `import` print a dashboard link that names the deployment;
+  `env` prints `(on <type> deployment <name>)` when a variable isn't found. A line starting
+  *Ignoring `--prod`* means the CLI chose another deployment: stop there. The package's preflight
+  does all of this itself.
+- **A dev deploy is announced before it happens**, and never made to make a snapshot fit.
 
 ### §3.1 — Before the day
 
@@ -437,6 +490,9 @@ says this section supersedes it). The order, each step checked before the next:
    sign-up protection); a Google Cloud project holding only `skate.report` addresses with its own
    Photos client; production's own read-only Cloudflare analytics token (dev's is set, Ma124); a
    production PostHog project if wanted; the favicon and share image.
+   - **The founder's user on production's Clerk, made first** (from the Clerk dashboard, by his
+     address), so its subject is known before the seed: the filter re-points his row to it with
+     `--founder-clerk` (§2.4, §3.3), and his first sign-in finds his own profile.
 2. Dev's own R2 bucket and Fly app made, not yet set on dev's deployment: dev keeps writing
    production's until the cutover (§2.3). The names guard is already deployed with B07-1a, which set
    `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before it merged.
@@ -456,9 +512,12 @@ says this section supersedes it). The order, each step checked before the next:
      deploy token scoped to dev's app alone, and `FLY_APP` and `R2_BUCKET` naming dev's own (set at
      §3.4 step 1, not before).
 3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
-   and never `DEV_WRITES_SHARED_DATA`. The preflight (`scripts/deployment-data`, §13) compares the
-   names set on a deployment with each name's level on its tier, and never reads a value. It prints
-   every list each run:
+   and never `DEV_WRITES_SHARED_DATA`. The preflight (`scripts/deployment-data`, §13; `preflight --
+   --tier production --deployment <production's name>`) compares the names set on a deployment with
+   each name's level on its tier, and never reads a value. It takes the deployment by its own name
+   only, runs the CLI from an empty folder without any variable that chooses a deployment, and
+   opens with the deployment that answered (`checked prod deployment <name>`), stopping if it isn't
+   the one named or of the tier's type. It prints every list each run:
    - **required** — an unset one fails it;
    - **owed by launch** — listed as still owed, and fails only under `--launch`, production's last
      check before the doors open (§3.6); `--launch` on dev stops;
@@ -482,33 +541,41 @@ says this section supersedes it). The order, each step checked before the next:
    mid-phase; no live geo-mark lease; no `groupMail` row `pending` (§2.5); and the link backfills
    done, so the carried `auditBodyLinks` hold their actors (`auditLinks:backfillActors` was owed
    after #268's deploy and its run wasn't confirmed on 2026-12-17; it pages itself, 200 links a page,
-   and is run once if it hasn't been).
+   and is run once if it hasn't been). The census and the seed refuse a snapshot that shows any of
+   the first seven, each with its count, in one message.
 2. **The clean-up:** delete dev's two orphan tables, `bodyGeoIndexState` (0 rows on 2026-12-16) and
    `follows` (0), and the dead components `geospatial` and `adminAreasGeo` (retired from the code in
    July; nothing reads them). Not `cronDayCounts` or `geometryWalks`: both are live since #266.
 3. **Clear the Inbox seed** (`inboxSeed:clear`), then check that no seed profile is left and no
    corpus-target audit row is `via: seed-inbox`.
-4. **The census** (`census -- --snapshot dev.zip --founder <id> --repoint <ids>`): every field in
-   §2.4, grouped by profile; any id but the founder's and the staff he re-points is the founder's
-   call. It also lists every field that would still name a row that won't cross, each with its
-   count, and exits 2 on either, so one run says everything that would stop the seed.
-5. **Experiments:** test invoices and rates, the newest `seasonWatchSettings` version (the highest
-   governs), test `seasonFieldDates`, imagery resets and pass overrides, and names that say "Test".
-6. **The snapshot:** `convex export` of dev (read-only), without `--include-file-storage`: the
-   filter stops on `_storage/` and on `_components/`. Then the Inbox seed re-applied on dev
-   (`scripts/seed-inbox`).
+4. **Experiments:** test invoices and rates, the newest `seasonWatchSettings` version (the highest
+   governs), test `seasonFieldDates`, imagery resets and pass overrides, and names that say "Test",
+   cleaned up on dev, so none is in the snapshot.
+5. **The snapshot:** `convex export --deployment <dev's name> --path <a folder outside the
+   repository>/dev.zip` (read-only), without `--include-file-storage`: the filter stops on
+   `_storage/` and on `_components/`.
+6. **The census on the snapshot** (`census -- --snapshot <folder>/dev.zip --founder <id> --repoint
+   <ids>`): every field in §2.4, grouped by profile; any id but the founder's and the staff he
+   re-points is the founder's call. It also lists every field that would still name a row that
+   won't cross, and every §3.2 condition the snapshot shows, each with its count, and exits 2 on any,
+   so one run says everything that would stop the seed. Anything it finds is settled on dev, and
+   steps 5 and 6 run again.
+7. **The Inbox seed re-applied** on dev (`scripts/seed-inbox`), once the census is clean.
 
 ### §3.3 — The seed (before the first deploy)
 
 1. The filter builds the seed ZIP from the snapshot (§2.1, §2.4, §2.5): carry and seed-only tables
    with their row rules and transforms, every other table empty, the full `_tables` list (`seed --
-   --snapshot dev.zip --out seed.zip --founder <id> --repoint <ids> --target-empty`, with
-   `--founder-clerk <subject>` once production's Clerk subject is known). It prints counts only, never
-   overwrites a file, and stops on what the census reports, listing every finding in one message.
+   --snapshot <folder>/dev.zip --out <folder>/seed.zip --founder <id> --repoint <ids>
+   --founder-clerk <subject> --target-empty`, the subject from the user made in §3.1). It prints
+   counts only, never overwrites a file, and stops on what the census reports, listing every
+   finding in one message. A relative path is taken from where the command was run, and an output
+   inside the repository is refused: the snapshot and the seed hold everyone's data (the root
+   `.gitignore` ignores `*.zip` and `*.partial` as well).
 2. `convex import` into the empty production deployment. Seeding before the first deploy means the
    deploy then checks every carried row against the schema, and no cron runs on an empty production.
-3. **Counts, and more:** `convex export --prod` before the first deploy, then `verify -- --expected
-   seed.zip --actual prod.zip`: every table's rows, ids, creation times, content (numbers as written)
+3. **Counts, and more:** `convex export --deployment <production's name>` before the first deploy,
+   then `verify -- --expected <folder>/seed.zip --actual <folder>/prod.zip`: every table's rows, ids, creation times, content (numbers as written)
    and number, so every table the seed left empty is shown empty too. Exit 1 on any difference.
    After the deploy, production's crons write tables of their own; compare then with `--seed-set`.
 4. **The fallback,** if the edited ZIP is ever refused: a full import, then every leave table and
@@ -530,7 +597,8 @@ says this section supersedes it). The order, each step checked before the next:
 2. The first production deploy, from the approved workflow (§4).
 3. **Rebuilds** (times from §2.2): `waterBodies:backfillCells`
    (about 10 minutes), then `bodyLibrary:backfillAll` (about 27 minutes) and
-   `bodyLibrary:repairDrift`; `waterBodies:sweepAllBodySummaries` (20 s; the hourly tick also runs
+   `bodyLibrary:repairDrift` (the library's counts already lost the dropped drawings' share at the
+   seed, §2.1); `waterBodies:sweepAllBodySummaries` (20 s; the hourly tick also runs
    it, since the dropped run row leaves no `succeeded` walk); `corpusTaskJobs:repair`; the People
    backfills (`peopleJobs:backfillRows`, `backfillFlagSubjects`, `backfillUndoChains`,
    `backfillVerdicts`, `backfillWithdrawals`), so People stops reading *pending*; and
@@ -572,8 +640,11 @@ people.
 4. Tiles on `tiles.gliapp.co`.
 5. Sentry and PostHog tagged by environment and release.
 6. Google's verification submitted (`docs/google-oauth-verification.md`).
-7. **The last check before the doors open:** `preflight -- --tier production --prod --launch`, which
-   fails on anything still owed by launch.
+7. **The last check before the doors open:** `preflight -- --tier production --deployment
+   <production's name> --launch`, which fails on anything still owed by launch.
+8. **The snapshots and exports deleted:** `dev.zip`, `seed.zip`, `prod.zip` and any `*.partial`
+   beside them, from the folder they were written to; then `ls` there shows none, and `git status
+   --ignored` in the repository lists no `.zip`. Each held everyone's data.
 
 ## §4 — Deploys
 
@@ -616,6 +687,27 @@ people.
     dev's own list, the `_tables` of a dev export, or `tables` run with dev's key. A refresh-set table
     dev's list lacks stops the run, named; so does a production number that belongs to another table
     on dev, naming both.
+  - **People's drawings stay on production** (§2.1, D464). The workflow names production's staff
+    with `--staff <the founder's id, each moderator's>`; anyone else's drawing, and every row that
+    names it or its bays at the top level, stays off dev, and the library's counts lose their
+    share. Without `--staff`, every drawing stays off, the founder's own included. What dev loses
+    by it: every body a production skater drew, **those staff have since accepted into the corpus
+    included**, with their bays, put-ins, features, landmarks, place-name placements, corpus tasks,
+    library rows, geometry facts, links and pins, cells, shapes, outlines, map rows and weather
+    links. Staff can't see or try curation on those bodies on dev. Rows deeper in other bodies that
+    name one (a geo link's neighbor, a task's paired body, a place name's candidates) come as
+    production holds them, counted in the run's output: dev's readers meet a body that isn't there,
+    as they already must (§2.2).
+  - **The Pre-Season Pass on dev after a refresh.** Production's `pattern` and `candidate` tasks never
+    come, and `import --replace` deletes dev's own with the rest of `corpusTasks`, so dev's pass
+    row keeps its counts (`total`, `decided`) with no tasks behind them, and a decision made on dev's
+    pass is lost. No table holds a task's id, so the pass's readers find its tasks by index and find
+    none; none was found to throw (`corpusPass.ts`, `corpusPasses.ts`, read, not run). Dev's own
+    audit rows about those tasks stay, naming tasks that are gone; their undo wasn't checked. A rebuild
+    restores it: delete dev's `corpusPasses` row for the season, then `corpusPasses:startNow` with
+    the season and `dryRun: false`, which recomputes `hazardRecurrence` from dev's own hazards and
+    files the tasks again (an open pass's row makes the rollover do nothing, so the row goes first);
+    `corpusTaskJobs:repair` settles `corpusTaskCounts`.
   - **After a refresh, dev's rows can name production's staff**, who aren't on dev; the console shows
     no one in their place (§2.2), never an error. The page shows the last run (when, and each table's count before
   and after) and warns that a refresh overwrites curation made on dev and deletes bodies drawn there.
@@ -811,10 +903,18 @@ B07-1a) and Ma281 (B07-3).
   doesn't carry unless it is listed as allowed to dangle; every `_storage` field sits in a leave
   table; every row rule names a predicate the filter exports.
 - The filter: fixtures for each row rule, transform and re-point (§2.4), the walk of the `any`
-  fields, the pending-row refusal (§2.5) and the table-number check; counts only in its output; the
-  census and the seed listing every unknown profile and every field naming a row that won't cross in
-  one run; the refresh's allowlist checked where each request is built, its key's name, and its
-  table numbers from a dev export without a mapping call; `verify` on every table.
+  fields and of chunked audit snapshots (a missing part, an id cut across two), §3.2's conditions in
+  one stop (§2.5's pending rows among them) and the table-number check; counts only in its output;
+  the census and the seed listing every unknown profile and every field naming a row that won't
+  cross in one run, a may-dangle edge excused only on the refresh checked at the seed; audit rows
+  about every row the seed drops kept off, and a property test that nothing crossing names a row
+  that didn't, audit targets, place names and string ids included; the library's counts less the
+  dropped drawings' share, checked against the library's own tally; on the refresh, people's
+  drawings and their rows left off with `--staff`, the context tables read first or read alone, and
+  a rule that reads seed-only context failing loudly; the refresh's allowlist checked where each
+  request is built, its key's name, its retries, and its table numbers from a dev export without a
+  mapping call; paths taken from where the command ran, an output in the repository refused, a
+  missing input and a leftover partial named; `verify` on every table.
 - The cron marks: every registered job carries one, the 16 named; the dispatcher on each kind of
   deployment (production, dev until the cutover, dev after it, a rehearsal with dev's variables, no
   tier, an unknown or contradicted one) skips the production-only ones unrecorded; every press and
@@ -839,13 +939,16 @@ B07-1a) and Ma281 (B07-3).
   production.
 - The preflight: each level on each tier (required fails; owed by launch fails only under
   `--launch`, on production alone; optional never fails), dev's bucket and app by the switch, the
-  switch failing production, no value ever read or printed, and the CLI's child run without any key
-  that would choose its deployment. `packages/guards` holds its list equal to what the backend reads
+  switch failing production, no value ever read or printed, the deployment named by its own name
+  (`--prod` and `prod` refused), the CLI's child run from an empty folder without any variable
+  that would choose its deployment, and the deployment that answered, by the CLI's own words, the
+  one named and of the tier's type. `packages/guards` holds its list equal to what the backend reads
   and to § 2a.
 - Dev's console after a refresh: the two Machinery renders that named an absent staffer say so in
   words (a unit test and stories).
 - The seed itself was proven on throwaway deployments (§2.2), since `convex-test` can't stand in
-  for an import; any change to the filter is proven the same way before cutover day.
+  for an import; any change to the filter is proven the same way before cutover day (the review
+  round's, §2.2).
 
 ## §14 — Slicing
 

@@ -1,7 +1,7 @@
 /**
  * What the commands print: counts, table names and field names. B07-5's logs are public, so nothing
  * here prints a row, a name, an email or an id — except the census and the seed's stop, which name an
- * unknown profile id (the founder's call, §3.2.4), and those only.
+ * unknown profile id (the founder's call, §3.2.6), and those only.
  */
 
 import type { RefreshReport } from './refresh';
@@ -42,7 +42,7 @@ export function formatSeed(report: SeedReport): string[] {
 }
 
 /**
- * The census (§3.2.4): every profile reference in a crossing row, grouped by profile. The founder and
+ * The census (§3.2.6): every profile reference in a crossing row, grouped by profile. The founder and
  * the staff to re-point are named by their part; any other id is printed with its role on dev, since
  * each is the founder's call.
  */

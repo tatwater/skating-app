@@ -24,7 +24,7 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
   tables    --url <deployment url> --out <file.json>
             The deployment's table numbers. Key from REFRESH_SOURCE_KEY.
   census    --snapshot <dev.zip> --founder <profile id> [--repoint <id,id>]
-            Every profile reference that would cross, grouped by profile (§3.2.4).
+            Every profile reference that would cross, grouped by profile (§3.2.6).
   seed      --snapshot <dev.zip> --out <seed.zip> --founder <profile id> [--repoint <id,id>]
             [--founder-clerk <production subject>] (--target-tables <file> | --target-empty)
   refresh   --url <source url> --target-tables <file> --out <refresh.zip> [--tables <a,b>]
