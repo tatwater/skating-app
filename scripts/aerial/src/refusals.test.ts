@@ -47,6 +47,7 @@ import {
   shardKeys,
 } from './keys';
 import { REFUSAL_IDS, type RefusalId, StageRefusal } from './refusals';
+import { RunTargetRefusal } from './runTarget';
 import { runAssembleStage } from './stage/assembleStage';
 import { runCleanupStage } from './stage/cleanupStage';
 import { type FoliageSources, runFoliageStage } from './stage/foliageRun';
@@ -445,6 +446,15 @@ const CASES: Record<RefusalId, Case[]> = {
         w.deployment = PROD;
       },
       (w) => select(w, [CAMPAIGN]),
+    ),
+  ],
+  'target.unconfirmed': [
+    stage(
+      'a build against a deployment that states no tier',
+      (w) => {
+        w.deployment = new RunTargetRefusal('target.unconfirmed', 'it states no tier');
+      },
+      (w) => verify(w),
     ),
   ],
   'target.notDev': [

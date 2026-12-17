@@ -79,8 +79,6 @@ export function loadAccess(args: string[]): void {
   if (!stage || !inputPath || !(stage in STAGES)) usage();
   const spec = STAGES[stage];
 
-  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'access' });
-
   const rows = readFileSync(inputPath, 'utf8')
     .split('\n')
     .map((line) => line.trim())
@@ -90,6 +88,9 @@ export function loadAccess(args: string[]): void {
     process.stderr.write(`[access] nothing to load: ${inputPath} is empty.\n`);
     return;
   }
+
+  // The file is read first (an empty one needs no deployment); nothing is called before this.
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'access' });
 
   const logger = new RunLogger({
     kind: spec.kind,

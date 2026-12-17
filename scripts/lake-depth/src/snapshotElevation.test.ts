@@ -70,6 +70,8 @@ globalThis.fetch = async (url, { signal }) => {
       join(dir, 'pnpm'),
       `#!/bin/sh
 [ "$2" = "@skating/convex" ] && [ "$5" = run ] || exit 1
+# The deployment says what it is before the first call: dev, here.
+[ "$6" = deployment:current ] && { printf '{"tier":"dev"}\\n'; exit 0; }
 printf '%s\\n' "$7" >> "\${0%/*}/run-log.ndjson"
 printf '"fixture-run"\\n'
 `,

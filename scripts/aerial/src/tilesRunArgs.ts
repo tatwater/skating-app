@@ -10,8 +10,13 @@
 
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { resolveDeployment } from '@skating/run-log';
-import { checkRunTarget, type DeploymentTarget, RunTargetRefusal } from './runTarget';
+import { convexRun } from '@skating/run-log';
+import {
+  checkRunTarget,
+  confirmedTarget,
+  type DeploymentTarget,
+  RunTargetRefusal,
+} from './runTarget';
 import { parseStageArgs, StageArgsError, stagesToRun } from './stages';
 
 export interface RunArgsIo {
@@ -23,7 +28,8 @@ export interface RunArgsIo {
 const defaultIo: RunArgsIo = {
   out: (l) => process.stdout.write(`${l}\n`),
   err: (l) => process.stderr.write(`${l}\n`),
-  target: resolveDeployment,
+  // The deployment that answers, asked what it is (`runTarget.ts`): never a label alone.
+  target: () => confirmedTarget(convexRun),
 };
 
 export function main(argv: readonly string[], io: RunArgsIo = defaultIo): number {

@@ -881,7 +881,14 @@ describe('spawn.sh assemble', () => {
 
 function runAerial(
   args: string[],
-  opts: { failOn?: string; deployment?: string; pipe?: boolean; envFile?: string } = {},
+  opts: {
+    failOn?: string;
+    deployment?: string;
+    pipe?: boolean;
+    envFile?: string;
+    /** What `deployment:current` answers (`none`: a deployment that states no tier). */
+    tier?: string;
+  } = {},
 ) {
   const dir = tmp();
   const b = join(dir, 'bin');
@@ -891,6 +898,7 @@ function runAerial(
     b,
     'pnpm',
     `if [ "$1" = "--silent" ] && [ "$2" = "exec" ]; then shift 2; exec $TSX_REAL "\${@:2}"; fi
+case "$*" in *"convex run deployment:current"*) [ "\${FAKE_TIER:-dev}" = none ] && { echo '{"tier":null}'; exit 0; }; printf '{"tier":"%s"}\\n' "\${FAKE_TIER:-dev}"; exit 0 ;; esac
 echo "$*" >> "$CALLS"
 echo "ran $3"
 if [ -n "\${FAIL_ON:-}" ] && [ "$3" = "$FAIL_ON" ]; then echo "boom: $3 failed" >&2; printf 'last words' >&2; exit 3; fi
@@ -915,6 +923,7 @@ if [ -n "\${FAIL_ON:-}" ] && [ "$3" = "$FAIL_ON" ]; then echo "boom: $3 failed" 
       AERIAL_ENV_FILE: opts.envFile ?? join(dir, 'no-env-file'),
       CONVEX_DEPLOYMENT: opts.deployment ?? 'dev:quick-fox-123',
       ...(opts.failOn !== undefined && { FAIL_ON: opts.failOn }),
+      ...(opts.tier !== undefined && { FAKE_TIER: opts.tier }),
     },
   });
   closeSync(out);
@@ -989,6 +998,23 @@ describe('run-aerial.sh', () => {
 
   test('no campaign is a usage error', () => {
     expect(runAerial([]).status).toBe(64);
+  });
+
+  test('a build is refused before anything runs or logs unless dev says it is dev', () => {
+    for (const [tier, why] of [
+      ['none', /states no tier.*DEPLOYMENT_TIER/],
+      ['production', /says it is production/],
+    ] as const) {
+      const run = runAerial(['naip-20261212', '--stage', 'tiles'], { tier });
+      expect(run.status).toBe(64);
+      expect(run.out).toMatch(why);
+      expect(run.calls).toEqual([]);
+      expect(run.log).toEqual([]);
+    }
+    // A dry run writes no row, so it asks nothing.
+    expect(
+      runAerial(['naip-20261212', '--stage', 'tiles', '--dry-run'], { tier: 'none' }).status,
+    ).toBe(0);
   });
 
   test('loads scripts/aerial/.env.local before the target check, and never prints it', () => {

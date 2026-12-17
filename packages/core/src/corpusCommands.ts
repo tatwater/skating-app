@@ -8,7 +8,9 @@
  * comes out. `run-corpus.sh` has no resume flag (Ma58), so a resume is every remaining pass typed
  * out, each exactly as the script would run it under the campaign's flags; a guard in
  * `packages/guards` (`runCorpusCommands.test.ts`) reads the script and holds every command here to
- * it. Never `--prod`: the script doesn't plumb it, and every command here is dev's.
+ * it. A campaign run with `--prod` (B07-5) gets `--prod` on every command, the by-hand passes
+ * included, so a pasted one reaches the deployment the campaign did — and, like the script, proves it
+ * before its first write; one without it reaches dev, proven the same way.
  *
  * **Every command is pasted into a terminal**, so shell safety is part of being right: a word is
  * quoted unless it is plain ({@link shellWord}), a campaign id or run id must be plain outright, and
@@ -156,6 +158,8 @@ export const CORPUS_FLAG_EFFECTS: Readonly<Record<string, readonly CorpusPassNam
   '--mentions=': ['landmarks'],
   '--without-corpus': ['landmarks', 'load-landmarks', 'load-landmark-names'],
   '--skip-landmarks': ['landmarks', 'load-landmarks', 'load-landmark-names'],
+  // Every pass's command (and the by-hand passes', which aren't mapped here: they read no other flag).
+  '--prod': [...CORPUS_SCRIPT_PASSES],
 };
 
 /** Flags the script accepts that change no pass's command. None today. */
@@ -171,6 +175,8 @@ export interface CorpusFlags {
   mentions: string | null;
   withoutCorpus: boolean;
   skipLandmarks: boolean;
+  /** `--prod`: every pass reaches production, proven first (B07-5). */
+  prod: boolean;
 }
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; reason: string };
@@ -193,6 +199,7 @@ export function parseCorpusFlags(flags: readonly string[]): Parsed<CorpusFlags> 
     mentions: null,
     withoutCorpus: false,
     skipLandmarks: false,
+    prod: false,
   };
   for (const flag of flags) {
     if (!PRINTABLE.test(flag)) {
@@ -202,6 +209,7 @@ export function parseCorpusFlags(flags: readonly string[]): Parsed<CorpusFlags> 
     else if (flag === '--apply-sub-areas') out.applySubAreas = true;
     else if (flag === '--without-corpus') out.withoutCorpus = true;
     else if (flag === '--skip-landmarks') out.skipLandmarks = true;
+    else if (flag === '--prod') out.prod = true;
     else if (flag.startsWith('--actor=')) out.actor = flag.slice('--actor='.length);
     else if (flag.startsWith('--mentions=')) out.mentions = flag.slice('--mentions='.length);
     else return { ok: false, reason: `The script doesn’t know its flag ${shellWord(flag)}.` };
@@ -237,13 +245,17 @@ export function corpusSkipOf(pass: CorpusPassName, flags: CorpusFlags): string |
 
 /**
  * A pass's arguments after `pnpm --filter <package> <verb>`, as the script passes them;
- * `campaignId` `null` for a pass run on its own.
+ * `campaignId` `null` for a pass run on its own. `--prod` last, as the script appends it.
  */
 export function corpusPassArgs(
   pass: CorpusPassName,
   flags: CorpusFlags,
   campaignId: string | null,
 ): string[] {
+  return [...passArgs(pass, flags, campaignId), ...(flags.prod ? ['--prod'] : [])];
+}
+
+function passArgs(pass: CorpusPassName, flags: CorpusFlags, campaignId: string | null): string[] {
   const campaign = campaignId === null ? [] : [`--campaign=${campaignId}`];
   const refresh = flags.refresh ? ['--refresh'] : [];
   switch (pass) {
@@ -426,12 +438,29 @@ const NO_FLAGS: CorpusFlags = {
   mentions: null,
   withoutCorpus: false,
   skipLandmarks: false,
+  prod: false,
 };
 
-/** The passes whose command reads no flag: they can be printed for a reconstructed campaign. */
+/**
+ * A by-hand pass reads no flag but `--prod`: the campaign's, so it reaches the same deployment. A
+ * record with no flags predates `--prod` (B07-5), so its campaign was dev's.
+ */
+const handFlags = (flags: readonly string[] | null): CorpusFlags => ({
+  ...NO_FLAGS,
+  prod: flags?.includes('--prod') === true,
+});
+
+/**
+ * The passes whose command reads no flag: they can be printed for a reconstructed campaign. `--prod`
+ * doesn't count: a reconstructed campaign's flags were never recorded, which predates `--prod`
+ * (B07-5), so it ran on dev and its commands carry none.
+ */
 const FLAG_FREE: ReadonlySet<CorpusPassName> = new Set(
   [...CORPUS_SCRIPT_PASSES, ...CORPUS_HAND_PASSES].filter(
-    (p) => !Object.values(CORPUS_FLAG_EFFECTS).some((passes) => passes.includes(p)),
+    (p) =>
+      !Object.entries(CORPUS_FLAG_EFFECTS).some(
+        ([flag, passes]) => flag !== '--prod' && passes.includes(p),
+      ),
   ),
 );
 
@@ -517,9 +546,10 @@ export function corpusResumeCommands(
 
   // The by-hand passes not yet done: what the script's last lines print (`handPassesLeft`).
   const required = (pass: CorpusPassName) => stateOf(pass) === 'required';
+  const handWith = handFlags(campaign.flags);
   const hand = handPassesLeft(passes).map((pass) => ({
-    comment: commentOf(pass, NO_FLAGS, required(pass)),
-    command: passLine(pass, NO_FLAGS, campaign.campaignId, undefined),
+    comment: commentOf(pass, handWith, required(pass)),
+    command: passLine(pass, handWith, campaign.campaignId, undefined),
   }));
 
   const commands = [...script, ...hand];
@@ -605,7 +635,8 @@ export function corpusPassCommand(
   if (idIssue !== null) return refuse(idIssue);
   let flags = NO_FLAGS;
   if (isHandPass(pass)) {
-    // A by-hand pass reads no flag: the campaign's id is all it needs.
+    // A by-hand pass reads no flag but the campaign's `--prod`: its id is all else it needs.
+    flags = handFlags(campaign.flags);
   } else if (campaign.flags === null) {
     if (!FLAG_FREE.has(pass)) return refuse(NOT_RECORDED);
   } else {

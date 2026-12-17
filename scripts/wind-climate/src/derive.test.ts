@@ -24,6 +24,7 @@ function serveCorpus(
   reply = { updated: targets.length, malformed: 0, missing: 0 },
 ) {
   call.mockImplementation((name) => {
+    if (name === 'deployment:current') return { tier: 'dev' };
     if (name === 'waterBodies:listNeedingWindRose') {
       return { targets, scanned: targets.length, cursor: 'last', isDone: true };
     }
@@ -76,11 +77,38 @@ describe('derive wind climate from the archive', () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it('asks the deployment what it is before reading the corpus, and reads it there with --prod', () => {
+    serveCorpus([]);
+    const said = (tier: string | null) =>
+      call.mockImplementationOnce((name) => {
+        expect(name).toBe('deployment:current');
+        return { tier };
+      });
+    // Production without --prod (a key in the shell, say), and no tier at all: nothing read.
+    said('production');
+    expect(deriveWindClimate([], directory)).toBe(1);
+    said(null);
+    expect(deriveWindClimate([], directory)).toBe(1);
+    expect(call.mock.calls.map(([name]) => name)).toEqual([
+      'deployment:current',
+      'deployment:current',
+    ]);
+    // With --prod, production proven: every call after carries it.
+    call.mockClear();
+    said('production');
+    expect(deriveWindClimate(['--prod'], directory)).toBe(0);
+    expect(call.mock.calls.length).toBeGreaterThan(1);
+    for (const [, , options] of call.mock.calls) expect(options).toMatchObject({ prod: true });
+  });
+
   it('names a missing cell and stops before opening a receipt or writing data', () => {
     serveCorpus([fixtureBody]);
     writeFileSync(join(directory, cellKey), 'This is not a cell directory');
     expect(deriveWindClimate([], directory)).toBe(1);
-    expect(call.mock.calls.map(([name]) => name)).toEqual(['waterBodies:listNeedingWindRose']);
+    expect(call.mock.calls.map(([name]) => name)).toEqual([
+      'deployment:current',
+      'waterBodies:listNeedingWindRose',
+    ]);
     expect(process.stderr.write).toHaveBeenCalledWith(expect.stringContaining(`e.g. ${cellKey}`));
   });
 

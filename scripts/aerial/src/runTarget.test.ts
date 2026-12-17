@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import {
   checkRunTarget,
+  confirmedTarget,
   type DeploymentTarget,
   isLocalTarget,
   RunTargetRefusal,
@@ -69,5 +70,66 @@ describe('where a stage’s run rows may go', () => {
         return !(ok('p') && ok(null));
       }),
     );
+  });
+});
+
+describe('the target, asked what it is (confirmedTarget)', () => {
+  /** A runner whose `deployment:current` answers `tier`, or throws `fails`; it records every call. */
+  const runner = (answer: { tier?: string | null } | Error) => {
+    const calls: { fn: string; prod: boolean }[] = [];
+    const run = (fn: string, _args: unknown, options: { prod?: boolean } = {}) => {
+      calls.push({ fn, prod: options.prod === true });
+      if (answer instanceof Error) throw answer;
+      return answer as never;
+    };
+    return { run, calls };
+  };
+  const named = (label: string) => () => target(label);
+
+  test('dev that says dev: a build target, asked once, never with --prod', () => {
+    const { run, calls } = runner({ tier: 'dev' });
+    const got = confirmedTarget(run, named('dev:quick-fox-123'));
+    expect(got).toEqual(target('dev:quick-fox-123'));
+    expect(() => checkRunTarget(null, got)).not.toThrow();
+    expect(calls).toEqual([{ fn: 'deployment:current', prod: false }]);
+  });
+
+  test('a local backend that says dev stays local: a pilot’s target, never a build’s', () => {
+    const { run } = runner({ tier: 'dev' });
+    const got = confirmedTarget(run, named('local:local-skating'));
+    expect(() => checkRunTarget('champlain', got)).not.toThrow();
+    expect(() => checkRunTarget(null, got)).toThrow(/dev only/);
+  });
+
+  test('a deployment that states no tier, or never answers, is refused with what to set', () => {
+    for (const answer of [{ tier: null }, {}, new Error('Could not find function')]) {
+      const { run } = runner(answer);
+      let thrown: unknown;
+      try {
+        confirmedTarget(run, named('dev:quick-fox-123'));
+      } catch (e) {
+        thrown = e;
+      }
+      expect(thrown).toBeInstanceOf(RunTargetRefusal);
+      expect((thrown as RunTargetRefusal).id).toBe('target.unconfirmed');
+      expect((thrown as Error).message).toMatch(/DEPLOYMENT_TIER|deployment:current/);
+    }
+  });
+
+  test('a dev label that answers production is refused as prod', () => {
+    const { run } = runner({ tier: 'production' });
+    expect(() => confirmedTarget(run, named('dev:quick-fox-123'))).toThrow(/production/);
+    try {
+      confirmedTarget(run, named('dev:quick-fox-123'));
+    } catch (e) {
+      expect((e as RunTargetRefusal).id).toBe('target.prod');
+    }
+  });
+
+  test('a prod label is returned unasked, for checkRunTarget to refuse', () => {
+    const { run, calls } = runner({ tier: 'production' });
+    const got = confirmedTarget(run, named('prod:steady-owl-1'));
+    expect(() => checkRunTarget(null, got)).toThrow(/dev only.*prod/);
+    expect(calls).toEqual([]);
   });
 });

@@ -58,6 +58,8 @@ vi.mock('@skating/run-log', async (importActual) => {
     RunLogger: RecordingLogger,
     resolveDeployment: () => ({ label: 'dev:fake', isDev: true, isProd: false }),
     convexRun: (fn: string, args: Record<string, unknown>) => {
+      // Each loader asks the deployment what it is before its first call: dev, here.
+      if (fn === 'deployment:current') return { tier: 'dev' };
       world.steps.push(['call', fn]);
       return world.answer(fn, args);
     },

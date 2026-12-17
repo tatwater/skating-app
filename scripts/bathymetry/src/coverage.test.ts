@@ -75,6 +75,8 @@ function serve(d: Deployment): void {
     const n = seen.get(fn) ?? 0;
     seen.set(fn, n + 1);
     if (d.failing?.fn === fn && d.failing.at === n) throw new Error(`${fn} refused`);
+    // The push asks the deployment what it is before anything else: dev.
+    if (fn === 'deployment:current') return { tier: 'dev' };
     if (fn === 'importRuns:start') return 'run1';
     if (fn === 'runEvents:append')
       return { stop: false, markedFailed: false, stored: 1, dropped: 0 };
