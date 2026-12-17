@@ -26,7 +26,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { STRONG_WIND_MIN_MPS } from '@skating/core';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { type ConvexCaller, convexRun, RunLogger, tryOpenTarget } from '@skating/run-log';
 import { responsePath } from './archive';
 import { collectWindTargets } from './targets';
 import { accumulateCsv, climateFromAccumulator, emptyAccumulator, WTK_YEARS } from './wtk';
@@ -38,21 +38,17 @@ const RAW_DIR = resolve(HERE, '../.raw');
 const WRITE_BATCH_SIZE = 100;
 
 export function deriveWindClimate(args: string[], archiveDirectory = RAW_DIR): number {
-  const allowNonDev = args.includes('--prod');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
   const importFloorOnly = args.includes('--import-floor');
   const minMps =
     Number(args.find((a) => a.startsWith('--min-mps='))?.slice('--min-mps='.length)) ||
     STRONG_WIND_MIN_MPS;
 
-  const target = resolveDeployment();
-  process.stderr.write(`[derive] target deployment: ${target.label}\n`);
-  if (!target.isDev && !allowNonDev) {
-    process.stderr.write(
-      '[derive] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
+  const opened = tryOpenTarget(convexRun, { prod: args.includes('--prod'), tag: 'derive' });
+  if (opened === null) {
     return 1;
   }
+  const { call, target } = opened;
   if (!existsSync(archiveDirectory)) {
     process.stderr.write(
       `[derive] no archive at ${archiveDirectory}.\n` +
@@ -63,7 +59,7 @@ export function deriveWindClimate(args: string[], archiveDirectory = RAW_DIR): n
     return 1;
   }
 
-  const { cells, scanned, belowFloor, bodies } = collectWindTargets(importFloorOnly);
+  const { cells, scanned, belowFloor, bodies } = collectWindTargets(importFloorOnly, call);
 
   const archived = new Set(
     readdirSync(archiveDirectory, { withFileTypes: true })
@@ -92,7 +88,7 @@ export function deriveWindClimate(args: string[], archiveDirectory = RAW_DIR): n
     label: `winter wind roses + sustained wind (derive @ ${minMps} m/s)`,
     campaignId,
     target,
-    call: convexRun,
+    call,
     stages: [
       {
         name: 'archive · read',
@@ -117,7 +113,7 @@ export function deriveWindClimate(args: string[], archiveDirectory = RAW_DIR): n
     cells,
     minMps,
   );
-  const totals = writeWindClimate(updates, logger);
+  const totals = writeWindClimate(call, updates, logger);
 
   const rate = bodies > 0 ? ((totals.updated / bodies) * 100).toFixed(1) : '0.0';
   process.stderr.write(
@@ -212,10 +208,10 @@ function readArchivedCell(archiveDirectory: string, cellKey: string, minMps: num
   return { climate: climateFromAccumulator(accumulator), missingYearCount };
 }
 
-function writeWindClimate(updates: WindClimateUpdate[], logger: RunLogger) {
+function writeWindClimate(call: ConvexCaller, updates: WindClimateUpdate[], logger: RunLogger) {
   const totals = { updated: 0, malformed: 0, missing: 0 };
   for (let offset = 0; offset < updates.length; offset += WRITE_BATCH_SIZE) {
-    const result = convexRun<typeof totals>('waterBodies:importWindRoses', {
+    const result = call<typeof totals>('waterBodies:importWindRoses', {
       roses: updates.slice(offset, offset + WRITE_BATCH_SIZE),
     });
     totals.updated += result.updated;

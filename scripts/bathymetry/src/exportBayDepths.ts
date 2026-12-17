@@ -27,7 +27,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { type BayDepth, bayDepths, type ExportedBay } from './bayDepths';
 import { readJoin } from './join';
 import { readAllLakes } from './lakeSources';
@@ -68,12 +68,16 @@ async function main(): Promise<void> {
   const dry = args.includes('--dry');
   const outPath = flag(args, 'out') ?? DEFAULT_OUT;
 
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'export-bay-depths',
+  });
   const logger = new RunLogger({
     kind: 'lake_depth',
     label: `bay max depth, clipped from the bathymetry archives${dry ? ' (dry run)' : ''}`,
     campaignId: flag(args, 'campaign'),
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       {
         name: 'bays · export',
@@ -98,7 +102,7 @@ async function main(): Promise<void> {
   try {
     log('exporting live bays…');
     const exportedAt = Date.now();
-    const bays = convexRun<ExportedBay[]>('subAreas:exportForDepths', {});
+    const bays = call<ExportedBay[]>('subAreas:exportForDepths', {});
     log(`${bays.length} live bays on ${new Set(bays.map((b) => b.waterBodyId)).size} parents`);
 
     log('reading every archived lake…');
@@ -134,7 +138,7 @@ async function main(): Promise<void> {
     const refused: { subAreaKey: string; reason: string }[] = [];
     for (let i = 0; i < depths.length; i += LOAD_BATCH) {
       const batch: BayDepth[] = depths.slice(i, i + LOAD_BATCH);
-      const result = convexRun<{
+      const result = call<{
         written: number;
         refused: { subAreaKey: string; reason: string }[];
       }>('subAreas:setDerivedDepth', {

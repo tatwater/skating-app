@@ -55,6 +55,7 @@ export function useLoaderHarness(call: Call, { beforeEach, afterEach, vi }: Hook
     vi.stubEnv('CONVEX_DEPLOY_KEY', undefined);
     vi.stubEnv('RUN_CORPUS_PASS', undefined);
     vi.stubEnv('RUN_CORPUS_PARENT', undefined);
+    vi.stubEnv('RUN_TARGET_TIER', undefined);
     vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     vi.spyOn(process, 'exit').mockImplementation(((code?: number | string | null) => {
       throw new Exited(code);
@@ -85,17 +86,23 @@ export interface Server {
   msPerBatch?: number;
   /** A logger call that throws (the bookkeeping unreachable, the write fine). */
   failing?: string;
+  /** What the deployment says it is. */
+  tier?: 'production' | 'dev' | null;
 }
 
-/** Answer the logger's calls as a deployment does, and the loader's write by `answer`. */
+/**
+ * Answer the logger's calls as a deployment does, and the loader's write by `answer`. The deployment
+ * says it is `tier` (`dev` by default) when asked (`deployment:current`).
+ */
 export function serve(
   call: Call,
   harness: Harness,
-  { mutation, answer, msPerBatch = 1_000, failing }: Server,
+  { mutation, answer, msPerBatch = 1_000, failing, tier = 'dev' }: Server,
 ): void {
   let batch = 0;
   call.mockImplementation(((fn: string, args: unknown) => {
     if (fn === failing) throw new Error(`${fn} unreachable`);
+    if (fn === 'deployment:current') return { tier };
     if (fn === 'importRuns:start') return 'run1';
     if (fn === mutation) {
       harness.tick(msPerBatch);

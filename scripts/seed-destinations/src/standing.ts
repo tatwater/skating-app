@@ -23,7 +23,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { type CandidateBody, type Destination, matchAll } from './match';
 import { dedupeDestinations, gazetteerToDestinations, keepIdsFor } from './standingSeed';
 
@@ -51,11 +51,16 @@ async function main() {
     `[standing] keep list: ${shortlist.length} shortlist + ${gazetteer.length} gazetteer → ${destinations.length} distinct\n`,
   );
 
+  // A dry run reads the corpus, so it proves its target too; the apply writes where it read.
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'standing',
+  });
   const bodies: CandidateBody[] = [];
   let cursor: string | undefined;
   let isDone = false;
   while (!isDone) {
-    const page = convexRun<{ bodies: CandidateBody[]; cursor: string; isDone: boolean }>(
+    const page = call<{ bodies: CandidateBody[]; cursor: string; isDone: boolean }>(
       'waterBodies:listNamedForSeeding',
       cursor ? { cursor } : {},
     );
@@ -83,8 +88,8 @@ async function main() {
         ...(campaignId ? { campaignId } : {}),
         // Every stored body, not by state (D218).
         scope: { pass: 'seed', complete: true },
-        target: resolveDeployment(),
-        call: convexRun,
+        target,
+        call,
       })
     : null;
   logger?.start();
@@ -95,7 +100,7 @@ async function main() {
   let seedDone = false;
   try {
     while (!seedDone) {
-      const page = convexRun<{
+      const page = call<{
         scanned: number;
         demoted: number;
         kept: Record<string, number>;

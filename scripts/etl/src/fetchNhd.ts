@@ -24,7 +24,7 @@ import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync }
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { consolePagePath, convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { consolePagePath, convexRun, openTarget, RunLogger } from '@skating/run-log';
 import {
   buildNhdManifest,
   NHD_RUN_TABLE_HEADER,
@@ -155,7 +155,7 @@ async function main(): Promise<void> {
         })
       : NHD_SOURCES;
 
-  const target = resolveDeployment();
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'nhd' });
   const manifests: NhdManifest[] = [];
   let failed = 0;
 
@@ -165,7 +165,7 @@ async function main(): Promise<void> {
       label: `nhd-hr-${source.state.toLowerCase()} archive`,
       campaignId,
       target,
-      call: convexRun,
+      call,
       stages: [
         {
           name: 'fetch',

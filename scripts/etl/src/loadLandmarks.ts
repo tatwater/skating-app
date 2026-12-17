@@ -17,7 +17,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import {
   acceptsLoad,
   applyRefusal,
@@ -87,15 +87,10 @@ function main(): void {
     process.stderr.write(`[landmarks] ${summaryPath}: ${refusal}\n`);
     process.exit(1);
   }
-  const target = resolveDeployment();
-  process.stderr.write(`[landmarks] target deployment: ${target.label}\n`);
-  // Dev first, as every loader here: a non-dev target needs the operator to say so.
-  if (!target.isDev && !args.includes('--prod')) {
-    process.stderr.write(
-      '[landmarks] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
-    process.exit(1);
-  }
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'landmarks',
+  });
 
   const lines = readFileSync(inputPath, 'utf8')
     .split('\n')
@@ -109,7 +104,7 @@ function main(): void {
     label: 'Named landmarks — OSM + GNIS + the corpus (D202)',
     campaignId,
     target,
-    call: convexRun,
+    call,
     stages: [],
     // What the match it loads covered (D218).
     scope: landmarkLoadScope(summary),
@@ -153,8 +148,8 @@ function main(): void {
   let consecutive = 0;
   for (const [i, batch] of batches.entries()) {
     try {
-      const call = () =>
-        convexRun<BatchResult>('landmarks:importBatch', {
+      const importBatch = () =>
+        call<BatchResult>('landmarks:importBatch', {
           bodies: batch,
           ...(campaignId !== undefined ? { campaignId } : {}),
           ...matchedAtOf(summary),
@@ -165,7 +160,7 @@ function main(): void {
         });
       // A first attempt that committed before the CLI failed shows its writes as `unchanged` on the
       // retry: counted, so the run says its numbers may under-report rather than do so quietly.
-      const counts = withOneRetry(call, () => batchesRetried++);
+      const counts = withOneRetry(importBatch, () => batchesRetried++);
       for (const key of Object.keys(totals) as (keyof Counts)[]) totals[key] += counts[key] ?? 0;
       for (const shortfall of counts.shortfalls ?? []) shortfalls.add(shortfall);
       for (const note of counts.notes ?? []) if (named.length < MAX_NOTES) named.push(note);
@@ -214,7 +209,7 @@ function main(): void {
   const notes: string[] = named.map(({ key, reason }) => `${key}: ${reason}`);
   if (sources !== undefined && acceptsLoad({ apply, lines, failedBatches })) {
     const accept = () =>
-      convexRun<{ accepted: boolean; shortfalls: string[] }>('landmarks:acceptCompleteLoad', {
+      call<{ accepted: boolean; shortfalls: string[] }>('landmarks:acceptCompleteLoad', {
         sources,
         ...(campaignId !== undefined ? { campaignId } : {}),
         ...(acceptSourceDrop ? { acceptSourceDrop } : {}),

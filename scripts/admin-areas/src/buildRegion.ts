@@ -62,7 +62,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import bbox from '@turf/bbox';
 import buffer from '@turf/buffer';
 import difference from '@turf/difference';
@@ -660,14 +660,18 @@ function main(logger: RunLogger): void {
 }
 
 const runLogEnabled = !process.argv.includes('--no-run-log');
+// The row's deployment, opened and proven only when there is a row: the region itself is offline.
+const opened = runLogEnabled
+  ? openTarget(convexRun, { prod: process.argv.includes('--prod'), tag: 'region' })
+  : null;
 const logger = new RunLogger({
   kind: 'region_masks',
   label: 'Region masks — TIGER states and counties, the corpus clip and the map mask',
   campaignId: process.argv.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length),
-  target: resolveDeployment(),
+  target: opened?.target ?? { label: 'none (--no-run-log)', isDev: false, isProd: false },
   // Every state the corpus covers, whole (D218): the masks are never built for a subset.
   scope: { pass: 'derived', states: [...STATE_CODES].sort(), complete: true },
-  call: runLogEnabled ? convexRun : () => undefined as never,
+  call: opened?.call ?? (() => undefined as never),
   stages: [
     {
       name: 'build',

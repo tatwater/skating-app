@@ -16,7 +16,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, type RunAs, resolveDeployment } from '@skating/run-log';
+import {
+  type ConvexCaller,
+  convexRun,
+  type RunAs,
+  resolveDeployment,
+  tryOpenTarget,
+} from '@skating/run-log';
 import { nodeVersionRefusal, parseArgs } from './args';
 import { applyAndReport, clearAndReport } from './report';
 import { type Call, describePlan, errorLine, planSeed, runLogName, tally } from './seed';
@@ -24,9 +30,14 @@ import { uploader } from './upload';
 
 const say = (line: string) => process.stderr.write(`[seed-inbox] ${line}\n`);
 
-/** `convex run` through `@skating/run-log`: a failed call throws the server's own sentence. */
-const call: Call = <T>(fn: string, args: unknown, runAs?: RunAs): T =>
-  convexRun<T>(fn, args, runAs !== undefined ? { runAs } : {});
+/**
+ * `convex run` through the deployment the run opened and proved (`tryOpenTarget`, dev only): a
+ * failed call throws the server's own sentence.
+ */
+const callThrough =
+  (opened: ConvexCaller): Call =>
+  <T>(fn: string, args: unknown, runAs?: RunAs): T =>
+    opened<T>(fn, args, runAs !== undefined ? { runAs } : {});
 
 function writeLog(mode: string, record: unknown): string {
   const dir = new URL('../runs/', import.meta.url);
@@ -57,6 +68,10 @@ async function main(): Promise<number> {
     say(parsed.message);
     return 2;
   }
+  // Dev only, whatever the mode: the deployment must say it is dev before the first call.
+  const opened = tryOpenTarget(convexRun, { prod: false, tag: 'seed-inbox' });
+  if (opened === null) return 2;
+  const call = callThrough(opened.call);
   say(`target ${target.label} · ${parsed.mode}`);
   const out = { say, writeLog, target: target.label };
   switch (parsed.mode) {

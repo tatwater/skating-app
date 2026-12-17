@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import type { TransformSummary } from './landmarkLines';
 import { landmarkLoadScope } from './runScopes';
 
@@ -41,15 +41,10 @@ function main(): void {
   const apply = args.includes('--apply');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
   const inputPath = args.find((a) => !a.startsWith('--')) ?? DEFAULT_INPUT;
-  const target = resolveDeployment();
-  process.stderr.write(`[landmark-names] target deployment: ${target.label}\n`);
-  // Dev first, as every loader here: a non-dev target needs the operator to say so.
-  if (!target.isDev && !args.includes('--prod')) {
-    process.stderr.write(
-      '[landmark-names] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
-    process.exit(1);
-  }
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'landmark-names',
+  });
   const names = readFileSync(inputPath, 'utf8')
     .split('\n')
     .filter((line) => line.trim().length > 0)
@@ -60,7 +55,7 @@ function main(): void {
     label: 'Corpus place names no landmark took — the moderator queue (D202)',
     campaignId,
     target,
-    call: convexRun,
+    call,
     stages: [],
     // What the match that left these names covered (D218), from its summary beside them.
     scope: landmarkLoadScope(readSummary(join(dirname(inputPath), 'summary.json'))),
@@ -71,7 +66,7 @@ function main(): void {
   const totals: Counts = { created: 0, refreshed: 0, unchanged: 0, decidedHeld: 0 };
   try {
     for (let i = 0; i < names.length; i += BATCH) {
-      const counts = convexRun<Counts>('corpusPlaceNames:importBatch', {
+      const counts = call<Counts>('corpusPlaceNames:importBatch', {
         names: names.slice(i, i + BATCH),
         ...(campaignId !== undefined ? { campaignId } : {}),
         dryRun: !apply,

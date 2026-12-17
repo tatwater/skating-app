@@ -25,7 +25,7 @@
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { loadMergeProvenance } from './mergeProvenance';
 
 /** One line of `sub-areas.ndjson`, as `masterList.ts` emits it. */
@@ -83,8 +83,7 @@ function main(): void {
     process.exit(1);
   }
 
-  const target = resolveDeployment();
-  process.stderr.write(`[etl] target deployment: ${target.label}\n`);
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'etl' });
 
   const rows: SubAreaRow[] = readFileSync(inputPath, 'utf8')
     .split('\n')
@@ -109,7 +108,7 @@ function main(): void {
     stages: found?.manifest.stages ?? [],
     // The bays the merge emitted cover what the merge did (D218); with no manifest, not recorded.
     ...(found?.manifest.scope !== undefined && { scope: found.manifest.scope }),
-    call: convexRun,
+    call,
     dryRun: !apply,
     notes: [
       'Bays the merge found a parent for. Parent resolved by catalog id, outline clipped to it.',
@@ -131,7 +130,7 @@ function main(): void {
     // exceptionally large lake can exceed the mutation's 1-second budget however small the batch is.
     // Aborting on that throws away the other 111 bays to report one; recording it does not.
     try {
-      const result = convexRun<{
+      const result = call<{
         created: number;
         refused: number;
         results: { name: string; ok: boolean; reason?: string; parent?: string }[];

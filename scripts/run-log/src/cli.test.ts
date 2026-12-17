@@ -12,12 +12,15 @@ const execute = vi.mocked(runTeed);
 const ran = (stdout: string) => ({ status: 0, stdout, stderr: '' });
 const receipt = { kind: 'r2_mirror', label: 'fixture receipt' };
 
+/** Every call after the first, which asks the deployment what it is. */
 function calls() {
-  return execute.mock.calls.map(([command, args]) => {
+  const all = execute.mock.calls.map(([command, args]) => {
     expect(command).toBe('pnpm');
     expect(args?.slice(0, 5)).toEqual(['--filter', '@skating/convex', 'exec', 'convex', 'run']);
-    return [args?.[5], JSON.parse(args?.[6] ?? '')];
+    return [args?.[5], JSON.parse(args?.[6] ?? ''), ...(args?.slice(7) ?? [])];
   });
+  expect(all[0]?.slice(0, 2)).toEqual(['deployment:current', {}]);
+  return all.slice(1);
 }
 
 beforeEach(() => {
@@ -25,7 +28,11 @@ beforeEach(() => {
   vi.stubEnv('CONVEX_DEPLOYMENT', 'dev:receipt-fixture');
   vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   vi.mocked(readFileSync).mockClear();
-  execute.mockReset().mockReturnValueOnce(ran('"fixture-row"\n')).mockReturnValue(ran(''));
+  execute
+    .mockReset()
+    .mockReturnValueOnce(ran('{"tier":"dev"}\n'))
+    .mockReturnValueOnce(ran('"fixture-row"\n'))
+    .mockReturnValue(ran(''));
 });
 
 afterEach(() => {
@@ -73,7 +80,6 @@ describe('record command', () => {
       error: 'fixture failure',
       stages: [{ name: 'mirror' }],
     });
-    vi.stubEnv('CONVEX_DEPLOYMENT', 'prod:fixture-only');
     expect(recordFromCommandLine(['--ignored', input])).toBe(0);
     expect(readFileSync).not.toHaveBeenCalled();
     expect(calls()).toEqual([
@@ -88,6 +94,28 @@ describe('record command', () => {
       ],
       ['importRuns:finish', { runId: 'fixture-row', status: 'failed', error: 'fixture failure' }],
       ['importRuns:restamp', { runId: 'fixture-row', startedAt, finishedAt: startedAt }],
+    ]);
+  });
+
+  it('files a receipt on production only with --prod, proven first; a refusal files none and fails nothing', () => {
+    const input = JSON.stringify(receipt);
+    vi.stubEnv('CONVEX_DEPLOYMENT', 'prod:fixture-only');
+    expect(recordFromCommandLine([input])).toBe(0);
+    expect(execute).not.toHaveBeenCalled();
+    expect(process.stderr.write).toHaveBeenCalledWith(
+      '[run-log] could not record the run (the work itself is unaffected): refusing: prod:fixture-only names production; re-run with --prod if that is meant\n',
+    );
+    execute
+      .mockReset()
+      .mockReturnValueOnce(ran('{"tier":"production"}\n'))
+      .mockReturnValueOnce(ran('"fixture-row"\n'))
+      .mockReturnValue(ran(''));
+    expect(recordFromCommandLine([input, '--prod'])).toBe(0);
+    expect(execute.mock.calls[0]?.[1]?.slice(5)).toEqual(['deployment:current', '{}', '--prod']);
+    expect(calls()[0]).toEqual([
+      'importRuns:start',
+      { ...receipt, deployment: 'prod (convex run --prod)', isProd: true, stages: [] },
+      '--prod',
     ]);
   });
 

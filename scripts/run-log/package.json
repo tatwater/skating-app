@@ -15,7 +15,8 @@
     "test:watch": "vitest",
     "record": "tsx src/cli.ts",
     "campaign": "tsx src/campaign.ts",
-    "backfill-archives": "tsx src/backfillArchives.ts"
+    "backfill-archives": "tsx src/backfillArchives.ts",
+    "confirm-target": "tsx src/confirmTarget.ts"
   },
   "dependencies": {
     "@skating/core": "workspace:*"

@@ -33,7 +33,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import {
   CURRENT_3DHP_RELEASE,
   type EdhCoverage,
@@ -169,12 +169,16 @@ async function main(): Promise<void> {
     new Date().toISOString().slice(0, 10);
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.split('=')[1];
 
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'measure3dhp',
+  });
   const logger = new RunLogger({
     kind: 'raw_archive',
     label: '3dhp EDH coverage',
     campaignId,
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     dryRun,
     notes: [
       'Expected to read zero for our states for some years. A series that starts at zero is only legible if somebody recorded the zeroes.',
@@ -208,7 +212,7 @@ async function main(): Promise<void> {
       return;
     }
 
-    convexRun('analytics:recordCatalogSnapshot', {
+    call('analytics:recordCatalogSnapshot', {
       metric: METRIC,
       date,
       scalar: archive.share,

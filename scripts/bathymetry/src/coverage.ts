@@ -57,7 +57,7 @@ import {
   searchDayOf,
   searchDayProblem,
 } from '@skating/core';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { type ConvexCaller, convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { readManifest } from './cache';
 import { sourcesForState } from './sources';
 import type { RawManifest } from './types';
@@ -202,7 +202,11 @@ type CatalogsAnswer = {
   rest: string[];
 };
 
-function resolveCatalogs(ids: readonly string[], beat: (label: string) => void): Resolved {
+function resolveCatalogs(
+  call: ConvexCaller,
+  ids: readonly string[],
+  beat: (label: string) => void,
+): Resolved {
   const out: Resolved = {
     wanted: [],
     unmatched: [],
@@ -215,7 +219,7 @@ function resolveCatalogs(ids: readonly string[], beat: (label: string) => void):
   for (const chunk of inBatches(ids, CONTOUR_CATALOG_LOOKUP_MAX)) {
     let pending = chunk;
     while (pending.length > 0) {
-      const answer = convexRun<CatalogsAnswer>('contourCoverage:catalogs', {
+      const answer = call<CatalogsAnswer>('contourCoverage:catalogs', {
         externalIds: pending,
       });
       out.calls++;
@@ -244,11 +248,11 @@ function resolveCatalogs(ids: readonly string[], beat: (label: string) => void):
 
 type PageAnswer = { rows: CoverageRef[]; isDone: boolean; continueCursor: string };
 
-function currentRows(): CoverageRef[] {
+function currentRows(call: ConvexCaller): CoverageRef[] {
   const rows: CoverageRef[] = [];
   let cursor: string | null = null;
   for (;;) {
-    const page: PageAnswer = convexRun<PageAnswer>('contourCoverage:page', { cursor });
+    const page: PageAnswer = call<PageAnswer>('contourCoverage:page', { cursor });
     rows.push(...page.rows);
     if (page.isDone) return rows;
     cursor = page.continueCursor;
@@ -274,7 +278,6 @@ export async function loadCoverage(
   contoursFile: string = CONTOURS_FILE,
   manifestOf: (key: string) => Pick<RawManifest, 'fetchedAt'> | undefined = readManifest,
 ): Promise<void> {
-  const allowNonDev = args.includes('--prod');
   const dryRun = args.includes('--dry-run');
   const allowEmpty = args.includes('--allow-empty');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
@@ -331,12 +334,12 @@ export async function loadCoverage(
     process.exit(1);
   }
 
-  const target = resolveDeployment();
-  say(`target deployment: ${target.label}${dryRun ? ' (dry run: reads only)' : ''}`);
-  if (!target.isDev && !allowNonDev) {
-    say('refusing: target is not a dev deployment. Confirm, then re-run with --prod.');
-    process.exit(1);
-  }
+  // A dry run reads, so it proves its target too; every call after goes where this one went.
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'coverage',
+  });
+  if (dryRun) say('dry run: reads only');
 
   // Run history (A06c §6.2).
   const logger = new RunLogger({
@@ -344,7 +347,7 @@ export async function loadCoverage(
     label: 'bathymetry coverage (A06c §4.2 hasContours)',
     campaignId,
     target,
-    call: convexRun,
+    call,
     ...(dryRun ? { dryRun: true } : {}),
     stages: [
       {
@@ -367,7 +370,7 @@ export async function loadCoverage(
   let toClear = 0;
   try {
     // 1. Which catalog holds each id.
-    const resolved = resolveCatalogs(ids, (label) => logger.beat(label));
+    const resolved = resolveCatalogs(call, ids, (label) => logger.beat(label));
     const matched = ids.length - resolved.unmatched.length;
     logger.count('matchedOsm', resolved.perCatalog.osm);
     logger.count('matchedNhd', resolved.perCatalog.nhd);
@@ -422,7 +425,7 @@ export async function loadCoverage(
     }
 
     // 2. The difference from what the table holds.
-    const current = currentRows();
+    const current = currentRows(call);
     const plan = planCoverageRefresh(current, resolved.wanted);
     toInsert = plan.insert.length;
     toClear = plan.clear.length;
@@ -465,7 +468,7 @@ export async function loadCoverage(
     // 3. What was searched: true whatever happens next, and recorded once.
     phase = 'searches';
     if (searches.length > 0) {
-      const r = convexRun<{ recorded: number; already: number }>('contourCoverage:recordSearches', {
+      const r = call<{ recorded: number; already: number }>('contourCoverage:recordSearches', {
         searched: searches,
       });
       logger.count('searchesRecorded', r.recorded);
@@ -480,13 +483,13 @@ export async function loadCoverage(
     const total = adds.length + clears.length;
     let n = 0;
     for (const rows of adds) {
-      inserted += convexRun<{ inserted: number }>('contourCoverage:add', { rows }).inserted;
+      inserted += call<{ inserted: number }>('contourCoverage:add', { rows }).inserted;
       logger.count('inserted', inserted);
       logger.beat(`batch ${++n} of ${total} (adds)`);
     }
     phase = 'clear';
     for (const rows of clears) {
-      cleared += convexRun<{ cleared: number }>('contourCoverage:clear', { rows }).cleared;
+      cleared += call<{ cleared: number }>('contourCoverage:clear', { rows }).cleared;
       logger.count('cleared', cleared);
       logger.beat(`batch ${++n} of ${total} (clears)`);
     }

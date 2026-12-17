@@ -36,7 +36,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { type ConvexCaller, convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { type ElevationArchiveEntry, elevationDeltas, resolutionBands } from './elevationArchive';
 import { coordinateKey } from './epqs';
 
@@ -96,6 +96,7 @@ function readArchive(): Map<string, ElevationArchiveEntry> {
 
 /** Every page of the corpus this pass is in scope for. */
 function* pages(
+  call: ConvexCaller,
   refresh: boolean,
   importFloorOnly: boolean,
 ): Generator<{
@@ -105,7 +106,7 @@ function* pages(
 }> {
   let cursor: string | undefined;
   for (;;) {
-    const page = convexRun<{
+    const page = call<{
       targets: Target[];
       scanned: number;
       belowFloor?: number;
@@ -123,11 +124,15 @@ function* pages(
 }
 
 /** D101's comparison: what the swap does to the rows already stamped. Writes nothing. */
-function compare(archive: Map<string, ElevationArchiveEntry>, importFloorOnly: boolean): void {
+function compare(
+  call: ConvexCaller,
+  archive: Map<string, ElevationArchiveEntry>,
+  importFloorOnly: boolean,
+): void {
   const stored: { elevationM: number; lat: number; lng: number; source: string }[] = [];
   let scanned = 0;
   // `refresh` so bodies that already carry a reading are returned — they are the whole subject.
-  for (const page of pages(true, importFloorOnly)) {
+  for (const page of pages(call, true, importFloorOnly)) {
     scanned += page.scanned;
     for (const t of page.targets) {
       if (t.storedElevationM === undefined) continue;
@@ -182,7 +187,6 @@ function compare(archive: Map<string, ElevationArchiveEntry>, importFloorOnly: b
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const allowNonDev = args.includes('--prod');
   const refresh = args.includes('--refresh');
   const comparing = args.includes('--compare');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
@@ -196,14 +200,10 @@ async function main(): Promise<void> {
    */
   const importFloorOnly = args.includes('--import-floor');
 
-  const target = resolveDeployment();
-  process.stderr.write(`[elevation] target deployment: ${target.label}\n`);
-  if (!target.isDev && !allowNonDev) {
-    process.stderr.write(
-      '[elevation] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
-    process.exit(1);
-  }
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'elevation',
+  });
 
   const archive = readArchive();
   process.stderr.write(
@@ -212,7 +212,7 @@ async function main(): Promise<void> {
   );
 
   if (comparing) {
-    compare(archive, importFloorOnly);
+    compare(call, archive, importFloorOnly);
     return;
   }
 
@@ -221,7 +221,7 @@ async function main(): Promise<void> {
     label: refresh ? '3DEP elevation (refresh)' : '3DEP elevation',
     campaignId,
     target,
-    call: convexRun,
+    call,
     stages: [
       {
         name: 'archive · read',
@@ -264,7 +264,7 @@ async function main(): Promise<void> {
   let pageCount = 0;
 
   try {
-    for (const page of pages(refresh, importFloorOnly)) {
+    for (const page of pages(call, refresh, importFloorOnly)) {
       totals.scanned += page.scanned;
       totals.belowFloor += page.belowFloor;
       pageCount++;
@@ -296,7 +296,7 @@ async function main(): Promise<void> {
       }
 
       for (let i = 0; i < records.length; i += WRITE_BATCH_SIZE) {
-        const result = convexRun<{
+        const result = call<{
           updated: number;
           operatorHeld: number;
           implausible: number;

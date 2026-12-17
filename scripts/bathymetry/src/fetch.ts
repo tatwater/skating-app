@@ -19,7 +19,7 @@
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { ArchiveTransferInterrupted } from '@skating/archive-io';
-import { consolePagePath, convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { consolePagePath, convexRun, openTarget, RunLogger } from '@skating/run-log';
 import {
   countUrl,
   descriptorUrl,
@@ -204,7 +204,10 @@ async function main(): Promise<void> {
   // re-fetch lands as the newest entry in that source's own history rather than as a stranger.
   // Per-source rather than per-invocation because that is the unit that succeeds or fails: these are
   // five independent state agencies, and "the snapshot failed" is never true of all of them at once.
-  const target = resolveDeployment();
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'bathymetry',
+  });
   let failed = 0;
   for (const source of todo) {
     const logger = new RunLogger({
@@ -212,7 +215,7 @@ async function main(): Promise<void> {
       label: `${source.key} archive`,
       campaignId,
       target,
-      call: convexRun,
+      call,
       stages: [
         {
           name: 'fetch',

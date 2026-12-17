@@ -4,6 +4,8 @@
  * campaign whole: what it was asked (its flags), what it planned (the passes in order, a skipped one
  * with why), where it is, and how it ended. Each pass's own row points at it (`RUN_CORPUS_PARENT`).
  *
+ * Each verb takes `--prod` (before any `--`) to reach production, and proves its target first.
+ *
  *   pnpm --silent --filter @skating/run-log campaign open <campaignId> --plan=<pass,…> \
  *       [--hand=<pass,…>] [--skipped=<pass>:<why>]… [-- <the script's flags>…]
  *       → prints the new row's id on stdout, and nothing else
@@ -24,7 +26,7 @@ import type { ConvexCaller, RunEventLine } from './runLogger';
 
 import process from 'node:process';
 import { convexRun } from './convexRun';
-import { resolveDeployment } from './deployment';
+import { resolveTarget } from './deploymentTier';
 import { eventText, RUN_LOG_CALL_TIMEOUT_MS, readDirectives } from './runLogger';
 
 /** A planned pass, as the campaign row stores it. */
@@ -217,11 +219,31 @@ export function campaignFromCommandLine(args: readonly string[], deps: CampaignD
   return 2;
 }
 
+/**
+ * The command line's own `--prod` (before any `--`: what follows is the campaign's flags, which may
+ * carry one too), and the rest.
+ */
+export function ownProd(args: readonly string[]): { prod: boolean; rest: string[] } {
+  const cut = args.indexOf('--');
+  const own = cut < 0 ? [...args] : args.slice(0, cut);
+  const tail = cut < 0 ? [] : args.slice(cut);
+  return { prod: own.includes('--prod'), rest: [...own.filter((a) => a !== '--prod'), ...tail] };
+}
+
 if (import.meta.main) {
-  process.exitCode = campaignFromCommandLine(process.argv.slice(2), {
-    call: convexRun,
-    target: resolveDeployment,
-    out: (text) => process.stdout.write(text),
-    warn: (text) => process.stderr.write(text),
-  });
+  const { prod, rest } = ownProd(process.argv.slice(2));
+  // Each verb reaches the deployment `--prod` chooses, proven first (and held to the campaign's
+  // `RUN_TARGET_TIER`); a refusal leaves the campaign without its row, never stops it.
+  const opened = resolveTarget(convexRun, prod);
+  if (opened.ok) {
+    process.exitCode = campaignFromCommandLine(rest, {
+      call: opened.opened.call,
+      target: () => opened.opened.target,
+      out: (text) => process.stdout.write(text),
+      warn: (text) => process.stderr.write(text),
+    });
+  } else {
+    process.stderr.write(`[run-log] campaign: ${opened.why} (the campaign itself is unaffected)\n`);
+    process.exitCode = 0;
+  }
 }

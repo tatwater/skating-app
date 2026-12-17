@@ -12,11 +12,21 @@ export {
 export { CONVEX_RUN_TIMEOUT_MS, ConvexRunTimeout, convexRun } from './convexRun';
 export { resolveDeployment } from './deployment';
 export {
+  type Asked,
+  askTier,
+  type CallOptions,
+  type ConvexRunner,
   type CurrentDeployment,
   callerFor,
   confirmTier,
+  type DeploymentTier,
+  type OpenedTarget,
+  openTarget,
   prodTarget,
+  resolveTarget,
+  TARGET_TIER_VARIABLE,
   tierRefusal,
+  tryOpenTarget,
 } from './deploymentTier';
 export { LadderTally, ladderOf } from './ladderTally';
 export {

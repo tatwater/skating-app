@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
+import { convexRun, openTarget } from '@skating/run-log';
 import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { SCRATCH_ROOT } from './cache';
 import { type Drawn, interpolate, lakeId, publishedContours } from './contour';
@@ -110,11 +111,13 @@ async function resolvePolygons(
   }
 
   log(`[bathymetry] resolving ${candidates.length} lake(s) against the corpus…`);
+  // Opened (and proven) only when the cache can't answer: a cached run reaches no deployment.
+  const { call } = openTarget(convexRun, { prod: process.argv.includes('--prod'), tag: 'samples' });
   const { matches, rejects } = await joinInBatches(
     candidates,
     // Optimistic, and split automatically when a lake like Champlain trips the 16 MB read cap.
     8,
-    async (batch) => runJoinQuery(batch),
+    async (batch) => runJoinQuery(call, batch),
     (done, total) => log(`  ${done}/${total}`),
   );
 

@@ -13,7 +13,7 @@
 
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import { convexRun, LadderTally, RunLogger, resolveDeployment } from '@skating/run-log';
+import { type ConvexCaller, convexRun, LadderTally, openTarget, RunLogger } from '@skating/run-log';
 
 /**
  * Batch size.
@@ -81,8 +81,8 @@ function chunk<T>(items: T[], size: number): T[][] {
   return batches;
 }
 
-function runImport(lakes: unknown[]): MatchResult {
-  const parsed = convexRun<unknown>('waterBodies:matchAndImportDepths', { lakes });
+function runImport(call: ConvexCaller, lakes: unknown[]): MatchResult {
+  const parsed = call<unknown>('waterBodies:matchAndImportDepths', { lakes });
   if (
     typeof parsed !== 'object' ||
     parsed === null ||
@@ -95,7 +95,6 @@ function runImport(lakes: unknown[]): MatchResult {
 
 /** The load, from its arguments (the CLI's `argv` after the script). Exported for its test. */
 export function loadLakeDepths(args: string[]): void {
-  const allowNonDev = args.includes('--prod');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
   const batchArg = Number(args.find((a) => a.startsWith('--batch='))?.slice('--batch='.length));
   const batchSize =
@@ -109,14 +108,10 @@ export function loadLakeDepths(args: string[]): void {
     process.exit(1);
   }
 
-  const target = resolveDeployment();
-  process.stderr.write(`[lake-depth] target deployment: ${target.label}\n`);
-  if (!target.isDev && !allowNonDev) {
-    process.stderr.write(
-      '[lake-depth] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
-    process.exit(1);
-  }
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'lake-depth',
+  });
 
   const lakes = readFileSync(inputPath, 'utf8')
     .split('\n')
@@ -152,7 +147,7 @@ export function loadLakeDepths(args: string[]): void {
     label: 'lake depth join (HydroLAKES / GLOBathy / LAGOS-US / ALSC)',
     campaignId,
     target,
-    call: convexRun,
+    call,
     stages: [
       {
         name: 'match',
@@ -172,7 +167,7 @@ export function loadLakeDepths(args: string[]): void {
 
   for (const [index, batch] of batches.entries()) {
     try {
-      const result = runImport(batch);
+      const result = runImport(call, batch);
       totals.updated += result.updated;
       totals.unmatched += result.unmatched;
       totals.matchedByProximity += result.matchedByProximity ?? 0;

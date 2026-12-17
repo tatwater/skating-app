@@ -26,7 +26,7 @@ import { Agent, request } from 'node:https';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import {
   ALSC_BASE,
   ALSC_COUNTIES,
@@ -235,12 +235,13 @@ async function main(): Promise<void> {
     Number(args.find((a) => a.startsWith('--delay-ms='))?.slice('--delay-ms='.length)) ||
     DEFAULT_DELAY_MS;
 
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'alsc' });
   const logger = new RunLogger({
     kind: 'lake_depth',
     label: 'ALSC 1984–87 morphometry (archive)',
     campaignId: args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length),
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       {
         name: 'alsc · enumerate',

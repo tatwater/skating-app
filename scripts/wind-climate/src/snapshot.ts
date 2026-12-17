@@ -31,7 +31,7 @@ import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { Effect } from 'effect';
 import {
   type ArchivedResponse,
@@ -121,8 +121,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  // The deployment the corpus is read from, and the row written to, proven before either.
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'wind' });
   // Bodies sharing a grid cell would otherwise cost separate requests for identical data.
-  const { cells, scanned, belowFloor, bodies } = collectWindTargets(importFloorOnly);
+  const { cells, scanned, belowFloor, bodies } = collectWindTargets(importFloorOnly, call);
   const have = refresh ? new Set<string>() : archivedPaths();
   let wanted = missingResponses([...cells.keys()], WTK_YEARS, have);
   if (Number.isFinite(limit) && limit > 0) wanted = wanted.slice(0, limit);
@@ -163,8 +165,8 @@ async function main(): Promise<void> {
     kind: 'wind_climate',
     label: 'WTK response archive (snapshot)',
     campaignId,
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       {
         name: 'qualify',

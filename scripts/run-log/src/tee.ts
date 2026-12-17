@@ -131,7 +131,7 @@ export interface Teed {
 export function runTeed(
   command: string,
   args: readonly string[],
-  options: { timeoutMs?: number; shielded?: boolean } = {},
+  options: { timeoutMs?: number; shielded?: boolean; maxBufferBytes?: number } = {},
 ): Teed {
   const asked = options.timeoutMs ?? 0;
   const limit = Number.isFinite(asked) && asked > 0 && asked <= MAX_TIMER_MS ? Math.ceil(asked) : 0;
@@ -147,7 +147,7 @@ export function runTeed(
     {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'inherit', 'pipe'],
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: options.maxBufferBytes ?? 64 * 1024 * 1024,
       ...(limit > 0 && { timeout: limit + TEE_GRACE_MS, killSignal: 'SIGKILL' as const }),
       // Shielded, the tee starts in a process group of its own, so the terminal's signal never
       // reaches it — not even in the moment before its own handlers are installed.
