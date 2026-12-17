@@ -479,6 +479,81 @@ describe('postSheetOnWeb — a limit holds the Post (B07-2)', () => {
   });
 });
 
+describe('postSheetOnWeb — a failure inside the server (B07)', () => {
+  const serverError = () => new Error('[Request ID: 0123abcd] Server Error');
+  function ticked(): PostSheet {
+    const post = filled();
+    const first = post.reports[0] as NonNullable<(typeof post.reports)[0]>;
+    return {
+      ...post,
+      reports: [
+        {
+          ...first,
+          sheet: sheetReducer(first.sheet, {
+            type: 'answerPassed',
+            hazardId: 'hz-1',
+            verdict: 'still_there',
+          }),
+        },
+      ],
+    };
+  }
+
+  it('tries again, spaced out, and posts once the server answers; the votes go at the first failure', async () => {
+    vi.useFakeTimers();
+    try {
+      let creates = 0;
+      const { client, find } = recorder({
+        'posts:create': () => {
+          creates++;
+          if (creates < 3) throw serverError();
+          return { postId: 'post-1', reportIds: ['rep-1'] };
+        },
+      });
+      const sending = postSheetOnWeb(client, ticked(), NOW);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(creates).toBe(1);
+      // The hazard vote does not wait on the retries (D3).
+      expect(find('hazardConfirmations:confirm')).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(creates).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(creates).toBe(2);
+      await vi.advanceTimersByTimeAsync(20_000);
+      const outcome = await sending;
+      expect(outcome).toEqual({ kind: 'posted', postId: 'post-1', reportId: 'rep-1' });
+      expect(creates).toBe(3);
+      // Filed once, not again on the landing.
+      expect(find('hazardConfirmations:confirm')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('comes back with its words after the third failure in a row, the Post kept to send again', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, find } = recorder({
+        'posts:create': () => {
+          throw serverError();
+        },
+      });
+      const sending = postSheetOnWeb(client, ticked(), NOW);
+      await vi.advanceTimersByTimeAsync(25_000);
+      const outcome = await sending;
+      expect(find('posts:create')).toHaveLength(3);
+      expect(outcome.kind).toBe('refused');
+      if (outcome.kind !== 'refused') return;
+      expect(outcome.message).toMatch(/couldn.t be sent as it is/);
+      expect(outcome.refusal).toBeUndefined();
+      expect(outcome.draft.serverFailures).toBe(3);
+      expect(find('hazardConfirmations:confirm')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('saveSheetEditOnWeb', () => {
   it('refuses a sheet that is not an edit', async () => {
     const { client } = recorder();

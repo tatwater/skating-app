@@ -1567,7 +1567,16 @@ describe('heldWakeDelayMs — when a drain wakes for Posts a limit held (B07-2)'
   });
 });
 
-import { postServerFailureWords, SERVER_FAILURE_MESSAGE, serverFailureIn } from './draftQueue';
+import {
+  isDue,
+  nextRetryAt,
+  postServerFailureWords,
+  SERVER_FAILURE_MESSAGE,
+  SERVER_FAILURE_TRIES,
+  SERVER_RETRY_WAITS_MS,
+  serverFailureIn,
+  serverRetryAt,
+} from './draftQueue';
 import { POST_MAX_PHOTOS } from './post';
 import { REPORT_MAX_PHOTOS } from './report';
 
@@ -1623,17 +1632,49 @@ describe('a failure inside the server (B07)', () => {
     expect(serverFailureIn(answered)).toBe(false);
   });
 
-  it('parks: never retried forever, and told in a person’s words', () => {
+  it('is never retried forever, and told in a person’s words', () => {
     expect(classifyFlushError(serverFailure())).toBe('permanent');
     expect(flushErrorMessage(serverFailure())).toBe(SERVER_FAILURE_MESSAGE);
     expect(SERVER_FAILURE_MESSAGE).not.toMatch(/Request ID|Server Error/);
   });
 
-  it('a Post that fails so parks, its pins go on their own, and the resend bundles them', async () => {
+  it('is tried three times in all, spaced out, then parked', () => {
+    expect(SERVER_FAILURE_TRIES).toBe(3);
+    expect(serverRetryAt(1, NOW)).toBe(NOW + (SERVER_RETRY_WAITS_MS[0] as number));
+    expect(serverRetryAt(2, NOW)).toBe(NOW + (SERVER_RETRY_WAITS_MS[1] as number));
+    expect(serverRetryAt(3, NOW)).toBeNull();
+    expect(isDue({}, NOW)).toBe(true);
+    expect(isDue({ retryAt: NOW + 1 }, NOW)).toBe(false);
+    expect(isDue({ retryAt: NOW }, NOW)).toBe(true);
+  });
+
+  /** Flush until the draft parks or lands, each try at the time the last one asked for. */
+  async function untilSettled(draft: PostDraft, effects: PostFlushEffects) {
+    const tries: PostFlushResult[] = [];
+    let d = draft;
+    let at = NOW;
+    for (;;) {
+      const res = await flushPost(d, effects, at);
+      tries.push(res);
+      if (res.ok || res.retryAt === undefined) return tries;
+      // Not before its time: a drain in between passes it over.
+      expect(flushablePosts([res.draft], res.retryAt - 1)).toEqual([]);
+      expect(flushablePosts([res.draft], res.retryAt)).toEqual([res.draft]);
+      expect(nextRetryAt([res.draft])).toBe(res.retryAt);
+      d = res.draft;
+      at = res.retryAt;
+    }
+  }
+
+  it('a Post the server keeps failing: pins go at the first failure, the Post parks at the third', async () => {
     const draft = draftWith({}, seenOpen('r1'));
     const pinCalls: Parameters<NonNullable<PostFlushEffects['fileSightingPins']>>[0][] = [];
+    let creates = 0;
     const failing = makeEffects({
-      createPost: async () => {
+      createPost: async (input) => {
+        creates++;
+        // The second and third tries bundle the pins sent at the first, by id.
+        if (creates > 1) expect(input.reports[0]?.attachHazardIds).toEqual(['pin-1']);
         throw serverFailure();
       },
       fileSightingPins: async (input) => {
@@ -1641,12 +1682,17 @@ describe('a failure inside the server (B07)', () => {
         return ['pin-1'];
       },
     });
-    const res = await flushPost(draft, failing.effects, NOW);
-    expect(res).toMatchObject({
-      ok: false,
-      kind: 'permanent',
-      message: postServerFailureWords({ sent: 1, failed: 0 }),
-    });
+    const tries = await untilSettled(draft, failing.effects);
+    expect(creates).toBe(SERVER_FAILURE_TRIES);
+    expect(tries.map((t) => (t.ok ? 'ok' : t.kind))).toEqual([
+      'transient',
+      'transient',
+      'permanent',
+    ]);
+    // Pending between tries — not sent, so still editable — and waiting its turn.
+    expect(tries[0]).toMatchObject({ draft: { status: 'pending', serverFailures: 1 } });
+    expect(postCreateSent(tries[0]?.draft)).toBe(false);
+    // The pins went once, at the first failure.
     expect(pinCalls).toEqual([
       {
         waterBodyId: 'wb-1',
@@ -1656,9 +1702,17 @@ describe('a failure inside the server (B07)', () => {
         coveredBy: [],
       },
     ]);
-    const parked = res.ok ? null : res.draft;
-    expect(parked?.status).toBe('error');
+    const last = tries.at(-1);
+    expect(last).toMatchObject({
+      ok: false,
+      kind: 'permanent',
+      message: postServerFailureWords({ sent: 0, failed: 0 }),
+    });
+    const parked = last?.ok ? null : last?.draft;
+    expect(parked).toMatchObject({ status: 'error', serverFailures: SERVER_FAILURE_TRIES });
+    expect(parked?.retryAt).toBeUndefined();
     expect(parked?.reports[0]?.sentPinIds).toEqual(['pin-1']);
+    expect(nextRetryAt([parked as PostDraft])).toBeNull();
 
     // The resend (smaller now, say) carries the pins by id, and does not send them again.
     const resend = makeEffects({
@@ -1673,6 +1727,21 @@ describe('a failure inside the server (B07)', () => {
     );
     expect(sent.ok).toBe(true);
     expect(resend.calls.reports[0]?.attachHazardIds).toEqual(['pin-1']);
+  });
+
+  it('one internal error costs nothing: the next try goes through', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    let creates = 0;
+    const once = makeEffects({
+      createPost: async () => {
+        creates++;
+        if (creates === 1) throw serverFailure();
+        return { postId: 'post-1', reportIds: ['rep-1'] };
+      },
+      fileSightingPins: async () => ['pin-1'],
+    });
+    const tries = await untilSettled(draft, once.effects);
+    expect(tries.map((t) => t.ok)).toEqual([false, true]);
   });
 
   it('only a Report whose sightings pin, and none for a person who may not post hazards', async () => {
@@ -1699,24 +1768,30 @@ describe('a failure inside the server (B07)', () => {
       undefined,
     ]);
     asked = 0;
-    const restricted = await flushPost(draft, effects(false), NOW);
+    const restricted = await untilSettled(draft, effects(false));
     expect(asked).toBe(0);
-    expect(restricted).toMatchObject({ message: postServerFailureWords({ sent: 0, failed: 0 }) });
+    expect(restricted.at(-1)).toMatchObject({
+      message: postServerFailureWords({ sent: 0, failed: 0 }),
+    });
   });
 
-  it('pins that cannot go either are said so, never implied on the map (D3)', async () => {
+  it('pins that cannot go either are tried again with the Post, and said so, never implied on the map (D3)', async () => {
     const draft = draftWith({}, seenOpen('r1'));
+    let pinTries = 0;
     const { effects } = makeEffects({
       createPost: async () => {
         throw serverFailure();
       },
       fileSightingPins: async () => {
+        pinTries++;
         throw serverFailure();
       },
     });
-    const res = await flushPost(draft, effects, NOW);
-    expect(res).toMatchObject({ message: postServerFailureWords({ sent: 0, failed: 1 }) });
-    expect(res.ok ? null : res.draft.reports[0]?.sentPinIds).toBeUndefined();
+    const tries = await untilSettled(draft, effects);
+    expect(pinTries).toBe(SERVER_FAILURE_TRIES);
+    const last = tries.at(-1);
+    expect(last).toMatchObject({ message: postServerFailureWords({ sent: 0, failed: 1 }) });
+    expect(last?.ok ? null : last?.draft.reports[0]?.sentPinIds).toBeUndefined();
     expect(postServerFailureWords({ sent: 0, failed: 1 })).toMatch(/isn't on the map yet/);
     expect(postServerFailureWords({ sent: 2, failed: 0 })).toMatch(/is on the map now/);
     expect(postServerFailureWords({ sent: 0, failed: 0 })).not.toMatch(/map/);
@@ -1729,12 +1804,24 @@ describe('a failure inside the server (B07)', () => {
         throw serverFailure();
       },
     });
-    const res = await flushPost(draft, effects, NOW);
-    expect(res).toMatchObject({
+    const tries = await untilSettled(draft, effects);
+    expect(tries.at(-1)).toMatchObject({
       ok: false,
       kind: 'permanent',
       message: postServerFailureWords({ sent: 0, failed: 0 }),
     });
+  });
+
+  it('nextRetryAt reads only what is waiting', () => {
+    expect(
+      nextRetryAt([
+        { status: 'pending', retryAt: NOW + 9 },
+        { status: 'pending', retryAt: NOW + 3 },
+        { status: 'error', retryAt: NOW + 1 },
+        { status: 'pending' },
+      ]),
+    ).toBe(NOW + 3);
+    expect(nextRetryAt([])).toBeNull();
   });
 });
 

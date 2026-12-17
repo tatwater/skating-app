@@ -2,6 +2,9 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   applyDraftMapClick,
+  CAPTURE_OFFLINE_WORDS,
+  type CapturedHazardOutcome,
+  capturedHazardOutcome,
   classifyFlushError,
   createQueuedConfirmation,
   createQueuedHazard,
@@ -13,7 +16,6 @@ import {
   draftToShape,
   duplicateNudge,
   findDuplicateCandidate,
-  flushErrorMessage,
   HAZARD_BUFFER_STEPS_M,
   HAZARD_DEFAULT_BUFFER_M,
   HAZARD_TYPE_LABELS,
@@ -23,14 +25,13 @@ import {
   type HazardType,
   isPassageMarker,
   type LatLng,
-  limitRefusalIn,
   offersShoreBand,
-  photosLeftOutWords,
   photosNearPoint,
   pointDraftForType,
   relativeWhen,
   resizeDraft,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
+  serverFailureIn,
   shoreBandRefusalText,
   stepSize,
   switchDraftKind,
@@ -46,12 +47,13 @@ import { Image, Modal, Pressable } from 'react-native';
 import { Button, H4, Paragraph, ScrollView, Text, useTheme, XStack, YStack } from 'tamagui';
 import { cachedBodyPolygon } from '../lib/bodyCache';
 import { deleteDraftPhotoFiles, persistDraftPhoto } from '../lib/draftPhotos';
-import { saveHazardItem } from '../lib/draftStore';
+import { deleteHazardItem, getHazardItem, saveHazardItem } from '../lib/draftStore';
+import { sendCapturedHazard } from '../lib/flushService';
 import { takeHazardPrefill } from '../lib/hazardPrefill';
 import { useSheet } from '../lib/sheetStore';
 import { useIsLeaving } from './LeavingNotice';
 import { useMapSelection } from './MapSelectionContext';
-import { pickPhotos, processPhoto, uploadToStorage } from './photoPipeline';
+import { pickPhotos, processPhoto } from './photoPipeline';
 import { useToast } from './Toast';
 
 /**
@@ -81,11 +83,8 @@ export function HazardCapture() {
   // A pending deletion closes hazard authoring (D62 amendment). Checked before anything else so the
   // button never appears — being handed a draw tool and refused at submit is the failure this avoids.
   const leaving = useIsLeaving();
-  const createHazard = useMutation(api.hazards.create);
   const confirmHazard = useMutation(api.hazardConfirmations.confirm);
-  const generateUploadUrl = useMutation(api.photos.generateUploadUrl);
   const showToast = useToast();
-  const createPhoto = useMutation(api.photos.create);
   const deletePhoto = useMutation(api.photos.remove);
   const removeBlob = useMutation(api.photos.removeBlob);
   const {
@@ -170,10 +169,8 @@ export function HazardCapture() {
   const [shoreArcLength, setShoreArcLength] = useState<number | null>(null);
   const [photos, setPhotos] = useState<DraftPhoto[]>([]);
   /**
-   * The live photo list, mirrored into a ref so `post()`'s failure branches read the *checkpoints*
-   * `uploadPhotos` recorded (storage ids / photo-row ids), not the stale closure. The permanent branch
-   * needs them to reclaim what already uploaded; the transient branch hands them to the queue so the
-   * flush *resumes* the upload instead of re-sending from disk and orphaning the first set.
+   * The live photo list, mirrored into a ref so `post()` hands the queue the files as they stand,
+   * not a stale closure's list (the queue's flush uploads them, B07).
    */
   const photosRef = useRef<DraftPhoto[]>([]);
   photosRef.current = photos;
@@ -418,16 +415,17 @@ export function HazardCapture() {
   }
 
   /**
-   * Post it, or queue it if there's no signal.
+   * Post it — through the queue, so it is on the phone before it is sent (B07).
    *
    * There is deliberately **no "save for later" button**: on the ice, "am I online?" is not a
    * question the skater should have to answer, and a hazard that didn't get filed because someone
    * picked the wrong button is a hazard the next skater doesn't see. So Done always means Done — a
-   * transient failure falls through to the offline queue and flushes on reconnect, and only a real
-   * server rejection (a minor trying to post, a removed lake) surfaces as an error worth reading.
+   * dropped connection or a failure inside the server leaves it in the queue to send, and only a
+   * real server rejection (a minor trying to post, a removed lake) surfaces as an error worth
+   * reading.
    *
-   * The key is minted here, at capture, and travels with the queued item: that's what makes a
-   * lost-ack retry return the original pin instead of dropping a second one beside it.
+   * The key is minted at capture, and travels with the queued item: that's what makes a lost-ack
+   * retry return the original pin instead of dropping a second one beside it.
    */
   async function addPhotos() {
     setAddingPhotos(true);
@@ -466,70 +464,12 @@ export function HazardCapture() {
   }
 
   /**
-   * Upload the persisted photos and return their ids, **checkpointing each step into `photos` state**
-   * (storage id, then row id) exactly as the offline flush does. Throws like any other network call —
-   * but the partial progress it recorded survives in `photosRef`, so the failure branches in `post()`
-   * can either reclaim it (permanent) or hand it to the queue to resume (transient) instead of
-   * re-uploading from disk and stranding the first set. Mirrors web's `usePhotoDrafts.uploadAll`.
+   * Reclaim what a refused send uploaded (the queue's flush checkpoints each id on its item): a
+   * created row (row + both blobs) or, for a partial upload, the bare blobs that never got a row —
+   * so nothing is stranded server-side. Best-effort; mirrors `usePhotoDrafts.reclaim`.
    */
-  async function uploadPhotos(): Promise<{ ids: Id<'photos'>[]; leftOff: DraftPhoto[] }> {
-    const checkpoint = (id: string, patch: Partial<DraftPhoto>) =>
-      setPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
-    const ids: Id<'photos'>[] = [];
-    // A photo limit never holds the hazard (B07-2, D3): from the first refusal the rest are left
-    // off, and the hazard posts without them (the queue's flush does the same).
-    const leftOff: DraftPhoto[] = [];
-    for (const photo of photosRef.current) {
-      if (photo.photoId) {
-        ids.push(photo.photoId as Id<'photos'>);
-        continue;
-      }
-      if (leftOff.length > 0) {
-        leftOff.push(photo);
-        continue;
-      }
-      let landed: Partial<DraftPhoto> = {};
-      try {
-        let fullStorageId = photo.fullStorageId;
-        if (fullStorageId === undefined) {
-          fullStorageId = await generateUploadUrl({ purpose: 'hazard' }).then((url) =>
-            uploadToStorage(url, photo.fullUri),
-          );
-          checkpoint(photo.id, { fullStorageId });
-          landed = { fullStorageId };
-        }
-        let thumbStorageId = photo.thumbStorageId;
-        if (thumbStorageId === undefined) {
-          thumbStorageId = await generateUploadUrl({ purpose: 'hazard' }).then((url) =>
-            uploadToStorage(url, photo.thumbUri),
-          );
-          checkpoint(photo.id, { thumbStorageId });
-        }
-        const photoId = await createPhoto({
-          storageId: fullStorageId as Id<'_storage'>,
-          thumbStorageId: thumbStorageId as Id<'_storage'>,
-          placeOnMap: false,
-          // Its uploads were granted for a hazard (B07-2), so the row is a hazard's.
-          purpose: 'hazard',
-        });
-        checkpoint(photo.id, { photoId });
-        ids.push(photoId);
-      } catch (e) {
-        if (limitRefusalIn(e) === null) throw e;
-        leftOff.push({ ...photo, ...landed });
-      }
-    }
-    return { ids, leftOff };
-  }
-
-  /**
-   * Reclaim whatever `uploadPhotos` managed to upload before a *permanent* failure, so nothing is
-   * stranded server-side: a created row (row + both blobs) or, for a partial upload, the bare blobs
-   * that never got a row. Checkpoints are then cleared so a subsequent retry re-uploads fresh rather
-   * than re-attaching the rows we just deleted. Best-effort; mirrors `usePhotoDrafts.reclaim`.
-   */
-  function reclaimUploadedPhotos() {
-    for (const p of photosRef.current) {
+  function reclaimUploads(uploaded: readonly DraftPhoto[]) {
+    for (const p of uploaded) {
       if (p.photoId) {
         void deletePhoto({ photoId: p.photoId as Id<'photos'> }).catch(() => {});
       } else {
@@ -539,14 +479,6 @@ export function HazardCapture() {
           void removeBlob({ storageId: p.thumbStorageId as Id<'_storage'> }).catch(() => {});
       }
     }
-    setPhotos((prev) =>
-      prev.map((p) => ({
-        ...p,
-        fullStorageId: undefined,
-        thumbStorageId: undefined,
-        photoId: undefined,
-      })),
-    );
   }
 
   /**
@@ -601,76 +533,59 @@ export function HazardCapture() {
 
     setSaving(true);
     setError(null);
-    const idempotencyKey = randomUUID();
-    // Whether the create went out: once it has, a lost answer may be a hazard already up, so the
-    // queue replays its key without uploading the photos it went without (B07-2).
-    let createSent = false;
+    // **Saved on the phone before anything is sent** (B07, D3): the hazard goes into the queue
+    // first and is sent through the queue's own flush, so closing the app at any point leaves it
+    // there to send, and a failure inside the server is tried again on the queue's rule rather than
+    // costing the person their pin. The key is minted here, at capture, and travels with the item:
+    // a lost-ack retry returns the original pin instead of dropping a second one beside it.
+    const item = createQueuedHazard({
+      id: randomUUID(),
+      idempotencyKey: randomUUID(),
+      now: Date.now(),
+      type: hazardDraftType,
+      shape,
+      waterBodyId: capturedBodyId,
+      // The persisted photo files: the queue's flush uploads them, checkpointing each id.
+      photos: photosRef.current,
+      // And the dismissal, which is the decision most likely to be made offline and the one that
+      // must not be lost: without it the flush would hand this pin to auto-merge with nothing
+      // recording that the skater already looked at the other one and said it was different.
+      ...(dismissed ? { dismissedDuplicateOf: dismissed } : {}),
+    });
     try {
-      const { ids: photoIds, leftOff } = await uploadPhotos();
-      createSent = true;
-      await createHazard({
-        waterBodyId: capturedBodyId as Id<'waterBodies'>,
-        idempotencyKey,
-        ...(photoIds.length > 0 ? { photoIds } : {}),
-        type: hazardDraftType,
-        geometryKind: shape.geometryKind,
-        geometry: shape.geometry,
-        ...(shape.radiusMeters !== undefined ? { radiusMeters: shape.radiusMeters } : {}),
-        ...(shape.bufferMeters !== undefined ? { bufferMeters: shape.bufferMeters } : {}),
-        // Rides along so auto-merge can't overrule a person who was standing on the ice looking at it.
-        ...(dismissed ? { dismissedDuplicateOf: dismissed as Id<'hazards'> } : {}),
-      });
-      // The halves of a left-off photo that landed belong to nothing now.
-      for (const p of leftOff) {
-        for (const storageId of [p.fullStorageId, p.thumbStorageId]) {
-          if (storageId !== undefined)
-            void removeBlob({ storageId: storageId as Id<'_storage'> }).catch(() => {});
-        }
-      }
-      // The upload succeeded, so the persisted copies are now dead weight. `reset()` frees them.
-      reset();
-      if (leftOff.length > 0) {
-        // What a limit left off, in the app's toast (D268).
-        showToast(photosLeftOutWords('hazard', leftOff.length));
-      } else {
-        // A brief toast, never a blocking modal — the skater may be moving.
-        setToast('Hazard posted. Thanks.');
-        setTimeout(() => setToast(null), 3000);
-      }
-      returnToSheet();
-    } catch (e) {
-      if (classifyFlushError(e) === 'permanent') {
-        // A real rejection (a minor posting, a removed lake) — retrying won't help, so reclaim the
-        // photo rows/blobs this attempt uploaded rather than orphan them, and leave the draft up with
-        // the reason so the skater can read it and Cancel (which frees the files).
-        reclaimUploadedPhotos();
-        setError(flushErrorMessage(e));
-        setSaving(false);
+      const result = await sendCapturedHazard(item);
+      // `null`: a drain had it already, or it waits its turn — either way it is in the queue.
+      const outcome: CapturedHazardOutcome =
+        result === null
+          ? { kind: 'kept', words: CAPTURE_OFFLINE_WORDS }
+          : capturedHazardOutcome(result);
+      if (outcome.kind === 'refused') {
+        // A real rejection (a minor posting, a removed lake) — retrying won't help. The queue's
+        // copy goes, with what its flush uploaded; the draft stays up with the reason so the skater
+        // can read it and Cancel (which frees the files, still the capture's).
+        const parked = getHazardItem(item.id);
+        if (parked?.kind === 'hazard') reclaimUploads(parked.photos);
+        deleteHazardItem(item.id);
+        setError(outcome.message);
         return;
       }
-      const now = Date.now();
-      saveHazardItem(
-        createQueuedHazard({
-          id: randomUUID(),
-          idempotencyKey,
-          now,
-          type: hazardDraftType,
-          shape,
-          waterBodyId: capturedBodyId,
-          // Hand over the *checkpointed* photos: any blob/row already uploaded above carries its id, so
-          // the flush resumes from there instead of re-uploading from disk and orphaning the first set.
-          photos: photosRef.current,
-          // And the dismissal, which is the decision most likely to be made offline and the one that
-          // must not be lost: without it the flush would hand this pin to auto-merge with nothing
-          // recording that the skater already looked at the other one and said it was different.
-          ...(dismissed ? { dismissedDuplicateOf: dismissed } : {}),
-          createSent,
-        }),
-      );
-      // The queue owns the files now — reset draft state WITHOUT freeing them.
+      // Posted or kept, the queue owns the files now: a posted hazard's flush freed them, a kept
+      // one sends them. Reset the draft state WITHOUT freeing them.
       resetDraftState();
-      setToast('Saved — it’ll post when you’re back in signal.');
-      setTimeout(() => setToast(null), 4000);
+      if (outcome.kind === 'posted') {
+        if (outcome.notice !== undefined) {
+          // What a limit left off, in the app's toast (D268).
+          showToast(outcome.notice);
+        } else {
+          // A brief toast, never a blocking modal — the skater may be moving.
+          setToast('Hazard posted. Thanks.');
+          setTimeout(() => setToast(null), 3000);
+        }
+      } else {
+        // Kept on the phone, and never words that say others can see it (D3).
+        setToast(outcome.words);
+        setTimeout(() => setToast(null), 5000);
+      }
       returnToSheet();
     } finally {
       setSaving(false);
@@ -698,7 +613,9 @@ export function HazardCapture() {
       setToast('Confirmed. Thanks — that helps more than a second pin.');
       setTimeout(() => setToast(null), 3000);
     } catch (e) {
-      if (classifyFlushError(e) === 'permanent') {
+      // A failure inside the server is queued like a dropped connection, and tried again on the
+      // queue's rule (B07): the vote is not lost to one internal error.
+      if (classifyFlushError(e) === 'permanent' && !serverFailureIn(e)) {
         setNudge(null);
         setError(
           e instanceof ConvexError

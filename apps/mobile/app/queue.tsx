@@ -8,6 +8,7 @@ import {
   isHeldDraft,
   POST_SENT_COPY,
   type PostDraft,
+  parkedByServerFailures,
   postCreateSent,
   postDraftLabel,
   reportDraftEndTime,
@@ -31,8 +32,16 @@ import { doorHref } from '../src/lib/sheetDoors';
  */
 export default function QueueScreen() {
   const router = useRouter();
-  const { drafts, hazardItems, pendingCount, refresh, flushNow, removeDraft, removeHazardItem } =
-    useOfflineDrafts();
+  const {
+    drafts,
+    hazardItems,
+    pendingCount,
+    refresh,
+    flushNow,
+    removeDraft,
+    removeHazardItem,
+    resendHazard,
+  } = useOfflineDrafts();
   const offline = useNetInfo().isConnected === false;
   useFocusEffect(
     useCallback(() => {
@@ -68,7 +77,12 @@ export default function QueueScreen() {
             </Paragraph>
           ) : null}
           {hazardItems.map((item) => (
-            <HazardItemRow key={item.id} item={item} onDelete={() => removeHazardItem(item.id)} />
+            <HazardItemRow
+              key={item.id}
+              item={item}
+              onDelete={() => removeHazardItem(item.id)}
+              onResend={() => void resendHazard(item.id)}
+            />
           ))}
           {queued.map((draft) => (
             <DraftRow
@@ -148,9 +162,18 @@ function DraftRow({
  * A queued on-ice hazard or confirmation (Phase 09a). No edit affordance — a hazard is immutable once
  * captured — but it must be *visible and deletable*, so a permanent rejection on flush (a removed
  * lake, a minor, an unresolvable location) is something the skater can see and clear rather than a
- * silent, unrecoverable row that also never frees its photo files.
+ * silent, unrecoverable row that also never frees its photo files. One the server failed on three
+ * times (B07) is not refused — it can be sent again from here.
  */
-function HazardItemRow({ item, onDelete }: { item: HazardQueueItem; onDelete: () => void }) {
+function HazardItemRow({
+  item,
+  onDelete,
+  onResend,
+}: {
+  item: HazardQueueItem;
+  onDelete: () => void;
+  onResend: () => void;
+}) {
   const pending = isHazardItemFlushable(item);
   const title = item.kind === 'hazard' ? hazardTypeLabel(item.type) : 'Hazard confirmation';
   return (
@@ -179,6 +202,11 @@ function HazardItemRow({ item, onDelete }: { item: HazardQueueItem; onDelete: ()
         <Button size="sm" variant="quiet" onPress={onDelete}>
           Delete
         </Button>
+        {parkedByServerFailures(item) ? (
+          <Button size="sm" onPress={onResend}>
+            Send again
+          </Button>
+        ) : null}
       </XStack>
     </YStack>
   );

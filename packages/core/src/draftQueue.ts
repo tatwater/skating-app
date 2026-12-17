@@ -189,6 +189,10 @@ export interface PostDraft {
   /** Flush checkpoint: the server Post id, once created, and its Reports' ids in the author's order. */
   postId?: string;
   reportIds?: string[];
+  /** How many times in a row the server failed on this Post (`serverRetryAt`, B07). */
+  serverFailures?: number;
+  /** Not to be sent again before this instant (`isDue`): the wait after a server failure (B07). */
+  retryAt?: number;
   /**
    * The web sheet's "Also share to N groups" choice (B08-3b), kept with a failed attempt so a retry,
    * a reconnect's resend or a reload shares the post as the author asked. Absent means no share.
@@ -403,9 +407,52 @@ export function postCreateSent(draft: PostDraft | null | undefined): boolean {
 export const POST_SENT_COPY =
   "This post was sent, but the answer didn't come back, so it may already be up. It can't take changes until it has landed — then edit it from its page.";
 
-/** The flushable subset of a queue, oldest first (capture order) — the reconnect-flush work list. */
-export function flushablePosts(drafts: readonly PostDraft[]): PostDraft[] {
-  return drafts.filter(isFlushable).sort((a, b) => a.createdAt - b.createdAt);
+/**
+ * The flushable subset of a queue, oldest first (capture order) — the reconnect-flush work list.
+ * Given `now`, only those due (`isDue`): one waiting out a server failure stays until its time.
+ */
+export function flushablePosts(drafts: readonly PostDraft[], now?: number): PostDraft[] {
+  return drafts
+    .filter((d) => isFlushable(d) && (now === undefined || isDue(d, now)))
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+// ── A failure inside the server: tried again, spaced out, then parked (B07) ────────────────────────
+
+/**
+ * The waits before the second and third tries of something the server failed on (B07): one
+ * internal error must not cost a person their send, and the same failure three times running is
+ * the work, not the moment — so the third parks it for the person, with its words.
+ */
+export const SERVER_RETRY_WAITS_MS = [5_000, 20_000] as const;
+
+/** How many times in all a server failure is tried before the item parks. */
+export const SERVER_FAILURE_TRIES = SERVER_RETRY_WAITS_MS.length + 1;
+
+/** When to try again after the `failures`-th server failure in a row, or `null`: park it. */
+export function serverRetryAt(failures: number, now: number): number | null {
+  const wait = SERVER_RETRY_WAITS_MS[failures - 1];
+  return wait === undefined ? null : now + wait;
+}
+
+/** A queued item waiting out a server failure is due once its time comes; any other, always. */
+export function isDue(item: { retryAt?: number }, now: number): boolean {
+  return item.retryAt === undefined || item.retryAt <= now;
+}
+
+/**
+ * The soonest instant a queued item waiting out a server failure is due, or `null` when none is:
+ * when the app should drain again without waiting for a reconnect or a foreground.
+ */
+export function nextRetryAt(
+  items: readonly { status: DraftStatus; retryAt?: number }[],
+): number | null {
+  let next: number | null = null;
+  for (const item of items) {
+    if (item.status === 'draft' || item.status === 'done' || item.status === 'error') continue;
+    if (item.retryAt !== undefined && (next === null || item.retryAt < next)) next = item.retryAt;
+  }
+  return next;
 }
 
 /** Every persistent photo file a Post draft owns (full + thumb per photo, every Report). */
@@ -612,6 +659,8 @@ export type PostFlushResult =
       message: string;
       /** A limit's refusal (B07-2): the draft waits, and the person hears this in a toast. */
       refusal?: LimitRefusal;
+      /** A server failure to be tried again (B07): not before this instant (`serverRetryAt`). */
+      retryAt?: number;
     };
 
 /**
@@ -949,10 +998,31 @@ export async function flushPost(
       // landed would have come back instead. The draft is not "sent": back to `pending`, editable,
       // and the create-only rules asked again on the retry (B07-2).
       if (limitRefusalIn(error) !== null) await save({ status: 'pending' });
-      // A failure inside the server (B07): the same Post fails the same way, so it parks — but
-      // what was seen goes now, each Report's pins on their own, and the draft bundles them.
+      // A failure inside the server (B07): what was seen goes at once, each Report's pins on their
+      // own (a pin already sent is not sent again), and the draft bundles them. The Post itself is
+      // tried again, spaced out, and parked with its words on the third failure in a row. The
+      // server's transaction rolled back, so no Post landed: the draft is `pending`, not sent.
       if (serverFailureIn(error)) {
         const pins = await sendPinsAlone(mayPostHazards);
+        const serverFailures = (d.serverFailures ?? 0) + 1;
+        const retryAt = serverRetryAt(serverFailures, now);
+        if (retryAt !== null) {
+          await save({
+            status: 'pending',
+            serverFailures,
+            retryAt,
+            errorMessage: undefined,
+            limitMessage: undefined,
+          });
+          return {
+            ok: false,
+            draft: d,
+            kind: 'transient',
+            message: SERVER_FAILURE_MESSAGE,
+            retryAt,
+          };
+        }
+        await save({ serverFailures, retryAt: undefined });
         throw new PermanentFlushError(postServerFailureWords(pins));
       }
       throw error;
