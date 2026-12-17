@@ -950,8 +950,9 @@ function Block({ block }: { block: HudBlock }) {
           <img
             src={block.src}
             alt={block.alt}
+            // A width and no height: a fixed height stays put while a phone shrinks the width, and
+            // the Gmail app drew a two-lake post's maps squeezed tall (2026-12-17).
             width={block.width}
-            height={block.height}
             style={{
               display: 'block',
               border: 0,

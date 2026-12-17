@@ -508,3 +508,6 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   with a point and when an edit moves it (the sheet re-sends its seeded point, the default included).
   The map draws a put-in only for a placed point, and so do the app's derived put-in clusters, which
   were piling pinless reports onto the lake's default point. No real reports existed, so no backfill.
+- **The map squeezed on a phone (2026-12-17).** The founder read the shared post in the Gmail app:
+  the map kept its 320-pixel height while the width shrank, so it drew tall. An email image now
+  carries a width and no height, with `height: auto`, so it keeps its shape at any width.

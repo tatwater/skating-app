@@ -37,6 +37,18 @@ describe('every email', () => {
 });
 
 describe('the layout', () => {
+  it('an image scales with its width and keeps its shape: no fixed height', async () => {
+    const r = await render(FIXTURES.groupPost);
+    const imgs = r.html.match(/<img[^>]*alt="Map of[^"]*"[^>]*>/g) ?? [];
+    expect(imgs.length).toBeGreaterThan(0);
+    for (const img of imgs) {
+      expect(img).toMatch(/width="\d+"/);
+      expect(img).not.toMatch(/\sheight="/);
+      expect(img).toMatch(/height:\s*auto/);
+      expect(img).toMatch(/width:\s*100%/);
+    }
+  });
+
   it('escapes a stranger’s words: a quote can’t become markup', async () => {
     const spec: HudSpec = {
       ...FIXTURES.safetyTicket,
