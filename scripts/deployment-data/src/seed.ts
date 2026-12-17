@@ -451,20 +451,25 @@ export async function runSeed(
     }
   }
 
-  if (stopOnFindings) {
+  // Every finding in one stop, each with its count, so one run tells the operator everything.
+  if (stopOnFindings && (report.unknownProfiles.size > 0 || report.dangling.size > 0)) {
+    const parts: string[] = [];
     if (report.unknownProfiles.size > 0) {
       const lines = [...report.unknownProfiles].map(
         ([id, fields]) =>
           `${id}, ${report.unknownRoles.get(id)} (${[...fields].map(([f, n]) => `${f} ${n}`).join(', ')})`,
       );
-      throw new Stop(
+      parts.push(
         `${report.unknownProfiles.size} profile id(s) in crossing rows are neither the founder's nor one to re-point:\n  ${lines.join('\n  ')}`,
       );
     }
     if (report.dangling.size > 0) {
-      const lines = [...report.dangling].map(([k, n]) => `${k}: ${n}`);
-      throw new Stop(`references to rows that didn't cross:\n  ${lines.join('\n  ')}`);
+      const lines = [...report.dangling].sort().map(([k, n]) => `${k}: ${n}`);
+      parts.push(
+        `${report.dangling.size} field(s) reference rows that didn't cross:\n  ${lines.join('\n  ')}`,
+      );
     }
+    throw new Stop(parts.join('\n'));
   }
 
   if (out) {

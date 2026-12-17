@@ -81,6 +81,30 @@ describe('the commands', () => {
     expect(reports.code).toBe(1);
   });
 
+  test('the census exits 2 on a reference to a row the seed drops, and names the field', async () => {
+    const K = idOf('profiles', 2);
+    const B3 = idOf('waterBodies', 3);
+    const snap = await writeSnapshot(join(dir, 'dangling.zip'), {
+      rows: {
+        profiles: [
+          row('profiles', 1, { role: 'admin', clerkUserId: 'u' }),
+          row('profiles', 2, { role: 'skater', clerkUserId: 'k' }),
+        ],
+        waterBodies: [row('waterBodies', 3, { source: 'user', createdByUserId: K })],
+        bodyGeoLinks: [row('bodyGeoLinks', 1, { waterBodyId: B3, neighborId: B3 })],
+        corpusTasks: [row('corpusTasks', 1, { kind: 'reason', pairedWaterBodyId: B3 })],
+      },
+    });
+    const census = await run('census', '--snapshot', snap, '--founder', F);
+    expect(census.code).toBe(2);
+    expect(census.lines).toContain(
+      'dangling after the filter: corpusTasks.pairedWaterBodyId → waterBodies: 1',
+    );
+    expect(census.lines.at(-1)).toMatch(
+      /^census: 0 unknown profile id\(s\), 1 dangling field\(s\)/,
+    );
+  });
+
   test('arguments are checked before anything runs', async () => {
     await expect(run('seed', '--snapshot', 'x')).rejects.toThrow('--founder is required');
     await expect(run('preflight', '--tier', 'staging', '--prod')).rejects.toThrow(
@@ -90,6 +114,9 @@ describe('the commands', () => {
     await expect(run('preflight', '--tier', 'dev', '--prod')).rejects.toThrow(
       '--prod is the production tier',
     );
+    await expect(
+      run('preflight', '--tier', 'dev', '--deployment', 'some-dev', '--launch'),
+    ).rejects.toThrow('--launch is production’s last check');
     await expect(run('seed', '--bogus')).rejects.toThrow();
     const help = await run();
     expect(help.code).toBe(0);
@@ -98,14 +125,14 @@ describe('the commands', () => {
   });
 
   test('a command that reads a deployment wants its key from the environment', async () => {
-    const saved = process.env.CONVEX_DEPLOY_KEY;
-    delete process.env.CONVEX_DEPLOY_KEY;
+    const saved = process.env.REFRESH_SOURCE_KEY;
+    delete process.env.REFRESH_SOURCE_KEY;
     try {
       await expect(
         run('tables', '--url', 'https://x.convex.cloud', '--out', join(dir, 'n.json')),
-      ).rejects.toThrow('CONVEX_DEPLOY_KEY is unset');
+      ).rejects.toThrow('REFRESH_SOURCE_KEY is unset');
     } finally {
-      if (saved !== undefined) process.env.CONVEX_DEPLOY_KEY = saved;
+      if (saved !== undefined) process.env.REFRESH_SOURCE_KEY = saved;
     }
     expect(await readFile(join(dir, 't.json'), 'utf8')).toContain('profiles');
   });

@@ -11,33 +11,96 @@ import {
 import { Stop } from './stop';
 import { PROVIDED, RUNBOOK_REMINDER, VARIABLES } from './variables';
 
-const required = (tier: 'production' | 'dev') =>
+const at = (tier: 'production' | 'dev', need: string) =>
   Object.entries(VARIABLES)
-    .filter(([, v]) => v[tier] === 'required')
+    .filter(([, v]) => v[tier] === need)
     .map(([k]) => k);
+const required = (tier: 'production' | 'dev') => at(tier, 'required');
 
 describe('the preflight', () => {
-  test('passes with every required name set, and prints the reminder', () => {
+  test('passes with every required name set, listing what is still owed and what is off', () => {
     for (const tier of ['production', 'dev'] as const) {
       const result = comparePreflight(required(tier), tier);
       const { lines, ok } = formatPreflight(result, tier);
       expect(ok).toBe(true);
+      expect(lines[0]).toBe(`required on ${tier}: 0 missing`);
+      expect(lines).toContain(`owed by launch: ${at(tier, 'launch').length} unset`);
+      expect(lines).toContain(
+        '  OWED     AUTH_FROM_EMAIL: the sender of sign-in codes in place of Clerk’s; set before Clerk’s delivery is turned off',
+      );
+      expect(lines).toContain(
+        '  OFF      EXPO_ACCESS_TOKEN: off without it: phone push with a token (the phone app waits for 2027)',
+      );
       expect(lines).toContain(`reminder ${RUNBOOK_REMINDER}`);
       expect(lines.at(-1)).toBe(`preflight passed for ${tier}`);
     }
+  });
+
+  test('with --launch, production fails on anything still owed, and passes once it is all set', () => {
+    const owed = formatPreflight(
+      comparePreflight(required('production'), 'production'),
+      'production',
+      {
+        launch: true,
+      },
+    );
+    expect(owed.ok).toBe(false);
+    expect(owed.lines).toContain('  MISSING  STRAVA_CLIENT_ID: Strava connections');
+    expect(owed.lines.at(-1)).toBe('preflight failed for production at launch');
+    const all = [...required('production'), ...at('production', 'launch')];
+    const ready = formatPreflight(comparePreflight(all, 'production'), 'production', {
+      launch: true,
+    });
+    expect(ready.ok).toBe(true);
+    expect(ready.lines.at(-1)).toBe('preflight passed for production at launch');
+    expect(() => formatPreflight(comparePreflight(all, 'dev'), 'dev', { launch: true })).toThrow(
+      '--launch is production’s last check',
+    );
+  });
+
+  test('the three levels hold the variables the launch plan names', () => {
+    expect(at('production', 'launch').sort()).toEqual(
+      [
+        'AUTH_FROM_EMAIL',
+        'GROUP_MEMBER_EMAIL',
+        'SUPPORT_REPLY_TO_EMAIL',
+        'R2_BUCKET',
+        'FLY_APP',
+        'FLY_REGION',
+        'CLOUDFLARE_ACCOUNT_ID',
+        'CLOUDFLARE_ANALYTICS_TOKEN',
+        'STRAVA_CLIENT_ID',
+        'STRAVA_CLIENT_SECRET',
+      ].sort(),
+    );
+    expect(at('production', 'optional').sort()).toEqual(
+      [
+        'EXPO_ACCESS_TOKEN',
+        'NAIP_MANIFEST_URL',
+        'OPEN_METEO_PROXY_KEY',
+        'OPEN_METEO_PROXY_URL',
+      ].sort(),
+    );
+    // On dev nothing is owed that production requires less of, but the bucket and app it names itself.
+    for (const name of at('dev', 'required')) {
+      expect(['required', 'launch'], name).toContain(VARIABLES[name]?.production);
+    }
+    for (const v of Object.values(VARIABLES)) expect(v.why.length).toBeGreaterThan(10);
   });
 
   test('fails on a missing required name or a knob that is set', () => {
     const names = required('production').filter((n) => n !== 'CLERK_SECRET_KEY');
     const missing = formatPreflight(comparePreflight(names, 'production'), 'production');
     expect(missing.ok).toBe(false);
-    expect(missing.lines[0]).toMatch(/^MISSING {2}CLERK_SECRET_KEY \(required on production\)/);
+    expect(missing.lines[1]).toMatch(/^ {2}MISSING {2}CLERK_SECRET_KEY: /);
     const knob = formatPreflight(
       comparePreflight([...required('dev'), 'FLY_API_URL'], 'dev'),
       'dev',
     );
     expect(knob.ok).toBe(false);
-    expect(knob.lines[0]).toMatch(/^SET {6}FLY_API_URL \(never set on dev\)/);
+    expect(knob.lines).toContain(
+      'SET      FLY_API_URL (never set on dev): replaces Fly’s hosts with a stand-in, for a throwaway backend only',
+    );
     expect(comparePreflight([], 'dev').missing.map((m) => m.name)).toContain('DEPLOYMENT_TIER');
     expect(comparePreflight([], 'production').missing.map((m) => m.name)).toContain(
       'DEPLOYMENT_TIER',
@@ -64,17 +127,7 @@ describe('the preflight', () => {
     expect(
       comparePreflight([...required('dev'), 'DEV_WRITES_SHARED_DATA'], 'dev').warnings,
     ).toEqual([]);
-  });
-
-  test('each variable says why, and production needs at least what dev does', () => {
-    const rank = { never: 0, optional: 1, unwanted: 1, required: 2 };
-    for (const [name, v] of Object.entries(VARIABLES)) {
-      expect(v.why.length, name).toBeGreaterThan(10);
-      if (v.dev !== 'unwanted' && v.production !== 'unwanted') {
-        expect(rank[v.production], name).toBeGreaterThanOrEqual(rank[v.dev]);
-      }
-      expect(PROVIDED.has(name)).toBe(false);
-    }
+    for (const name of Object.keys(VARIABLES)) expect(PROVIDED.has(name)).toBe(false);
   });
 });
 
@@ -133,12 +186,13 @@ describe('names from the CLI, and nothing else', () => {
     const env = childEnv({
       PATH: '/bin',
       CONVEX_DEPLOY_KEY: 'k',
+      REFRESH_SOURCE_KEY: 'r',
       CONVEX_DEPLOYMENT: 'd',
       CONVEX_SELF_HOSTED_URL: 'u',
       CONVEX_SELF_HOSTED_ADMIN_KEY: 'a',
     });
     expect(env).toEqual({ PATH: '/bin' });
-    expect(DEPLOYMENT_CHOOSERS).toHaveLength(4);
+    expect(DEPLOYMENT_CHOOSERS).toHaveLength(5);
   });
 
   test('the CLI is this package’s convex, run from the backend package', () => {
