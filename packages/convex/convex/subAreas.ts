@@ -349,6 +349,8 @@ export async function resolveReportSubAreas(
   report: {
     waterBodyId: Id<'waterBodies'>;
     point: LatLng;
+    /** Whether the author placed `point`; an unplaced one is the lake's default and names no bay. */
+    pointPlaced?: boolean;
     activityId?: Id<'gpsActivities'>;
   },
   candidates: readonly SubAreaCandidate<Doc<'waterBodySubAreas'>>[],
@@ -369,7 +371,9 @@ export async function resolveReportSubAreas(
     members = memberSubAreaIds(stamp)
       .map((id) => byId.get(id))
       .filter((bay): bay is Doc<'waterBodySubAreas'> => bay !== undefined);
-  } else {
+  } else if (report.pointPlaced === true) {
+    // A pin names the bay it's in. A pinless report's point is its lake's default, which says
+    // nothing about where on the lake they skated, so it names none (2026-12-17).
     const match = smallestContainingSubArea(report.point, candidates);
     if (match) members = [match];
   }

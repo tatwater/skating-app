@@ -116,6 +116,7 @@ async function seedReport(
       authorId,
       waterBodyId,
       point,
+      pointPlaced: true,
       skateEndTime: now,
       reportTime: now,
       source: 'native' as const,

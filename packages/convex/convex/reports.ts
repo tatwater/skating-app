@@ -682,6 +682,7 @@ export const update = mutation({
       {
         waterBodyId: existing.waterBodyId,
         point,
+        pointPlaced,
         ...(existing.activityId !== undefined ? { activityId: existing.activityId } : {}),
       },
       candidates,
