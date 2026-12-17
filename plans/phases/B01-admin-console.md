@@ -14460,18 +14460,31 @@ under a new sidebar group *All season*, for moderators and admins (`corpus.read`
 opens the same bar into an optional reason with *Unmerge* (⌘⏎) and *Cancel* (Esc), no modal); the
 hazard type on each pin, kept and folded; the count line under the title.
 
-- **Server.** `hazardMerges.ts`: `listPage` (one `.paginate()` of 10 `merge_hazards` rows on a new
+- **Server.** `hazardMerges.ts`: `listPage` (up to 10 `merge_hazards` rows on a new
   `moderationActions.by_action_time` index — verb, then the season's July-to-July range — newest
-  first; `maximumRowsRead` 40), `seasonCount` (at most 1,001 rows, a floor said *1,000+* past it),
-  `item` and `shapes` (the two pins' drawn and shown outlines, apart so a map that fails leaves the
-  pins named). Worst case a page: 10 audit rows, 20 hazards, 10 bodies (the weight: ten distinct
-  1 MiB lakes stay under a query's 16 MiB), 30 profiles, 10 index reads. The state tabs filter what
-  a page read, so a page can be short or empty; the list's load-ahead asks again on every page
-  landed, not on the rows' count. No corpus-wide scan; no backfill; the schema change is one index
-  (widen only).
+  first, after a position of `createdAt` and creation time, pinned pages and splits as the record
+  sheet's lists), `seasonCount` (at most 1,001 rows, a floor said *1,000+* past it), `item` and
+  `shapes` (the two pins' drawn and shown outlines, apart so a map that fails leaves the pins named).
+  **A page is bounded by bytes as well as rows**: every read goes through the request's read budget
+  (11 MiB beside the caller's profile), admitted at its worst case and charged what it weighs. A
+  hazard can reach the 1 MiB document limit (its stored union, clipped to the lake, is uncapped), so
+  a page of heavy pins ends before the first row it can't read whole — about five rows of 0.9 MB
+  pins, tested — and a pinned one says *SplitRequired* after its last row; the first row always
+  fits, so a page always moves on. A lake is named from its Bodies library row, never its 1 MiB
+  outline (a summary patch on the lake no longer re-runs the page). The state tabs filter what a
+  page read, so a page can be short or empty; the list's load-ahead asks again on every page landed,
+  not on the rows' count. No corpus-wide scan; no backfill; the schema change is one index (widen
+  only).
 - **The merge now records its overlap and its lake** (`overlap`, `waterBodyId` in the row's
-  metadata; core's `mergeOverlapOf`). A row from before says *overlap not recorded*, its lake read
-  from its pins; both pins erased, *A lake not on record*.
+  metadata; core's `mergeOverlapOf`). The row's lake is where its pins are now — a refile or a body
+  merge moves them, and the map draws them there — and the recorded lake only when both are erased,
+  followed through any body merge since; both erased with none recorded, *A lake not on record*; a
+  lake removed or merged away with no successor listed, *A lake no longer listed*.
+- **What an unmerge does is said from each pin's state.** A pin hidden, withdrawn, archived or
+  erased isn't drawn on its own, so *If it's unmerged*, the bar and the receipt say which pins are
+  drawn after and, when the folded pin isn't, that its outline comes off the map and the area only
+  it reached is no longer marked. A kept pin erased leaves the folded one inside nothing on the map;
+  *Unmerge* is offered, naming the merge by the row's kept id (the server allows it).
 - **`hazards.unmerge` takes the kept pin it was read with** (`survivorId`, optional, so the Body
   console's call is unchanged) and refuses in words: a pair already apart (*These two are already
   apart. Sarah unmerged them.*, naming who from the newest unmerge row), folded elsewhere since, or a

@@ -164,7 +164,13 @@ function page(props: Partial<HazardMergesViewProps> = {}) {
     timeZone: ZONE,
     linkFor: (path) => <a href={path}>{path}</a>,
   };
-  return render(<HazardMergesView {...base} {...props} />, { wrapper: KeysProvider });
+  const view = render(<HazardMergesView {...base} {...props} />, { wrapper: KeysProvider });
+  return {
+    ...view,
+    /** The same page with some props changed (another merge opened). */
+    again: (more: Partial<HazardMergesViewProps>) =>
+      view.rerender(<HazardMergesView {...base} {...props} {...more} />),
+  };
 }
 
 describe('the page', () => {
@@ -209,6 +215,29 @@ describe('the page', () => {
     pane.focus();
     fireEvent.keyDown(pane, { key: 'Escape', metaKey: true });
     expect(document.activeElement).toBe(pane);
+  });
+});
+
+describe('a send that lands once another merge is open', () => {
+  it('leaves that merge’s bar open over what was typed, and its focus alone', async () => {
+    let land: (ok: boolean) => void = () => {};
+    const onUnmerge = vi.fn(() => new Promise<boolean>((resolve) => (land = resolve)));
+    const view = page({ inspector: { kind: 'item', view: MASCOMA_THIN }, onUnmerge });
+    const pane = () => document.querySelector<HTMLElement>('[data-pane="detail"]') as HTMLElement;
+    fireEvent.click(within(pane()).getByRole('button', { name: /^Unmerge/ }));
+    fireEvent.click(within(pane()).getAllByRole('button', { name: /^Unmerge/ })[0] as Element);
+    expect(onUnmerge).toHaveBeenCalledTimes(1);
+    // Another merge opened before the answer, its bar opened over a reason.
+    view.again({ inspector: { kind: 'item', view: CRYSTAL_LEAD } });
+    fireEvent.click(within(pane()).getByRole('button', { name: /^Unmerge/ }));
+    const field = within(pane()).getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'Two leads' } });
+    field.focus();
+    expect(document.activeElement).toBe(field);
+    land(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect((within(pane()).getByRole('textbox') as HTMLInputElement).value).toBe('Two leads');
+    expect(document.activeElement).toBe(within(pane()).getByRole('textbox'));
   });
 });
 

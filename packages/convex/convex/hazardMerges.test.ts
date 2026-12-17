@@ -1,13 +1,14 @@
 import {
   AUTOMERGE_MIN_FOOTPRINT_IOU,
   DELETED_DISPLAY_NAME,
+  seasonEndMs,
   seasonOf,
   seasonStartMs,
 } from '@skating/core';
-import type { ConvexError } from 'convex/values';
+import { type ConvexError, getDocumentSize } from 'convex/values';
 import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
-import { api } from './_generated/api';
+import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { MERGE_COUNT_CAP, MERGE_PAGE_SIZE } from './hazardMerges';
 import { UNMERGE_APART, UNMERGE_GONE } from './hazards';
@@ -52,6 +53,13 @@ async function seedUser(t: T, subject: string, role: 'member' | 'moderator' | 'a
 }
 
 async function seedBody(t: T, name = 'Shelburne Pond') {
+  const id = await rawBody(t, name);
+  // Listed, as every body is: its library row carries the name the list reads.
+  await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId: id });
+  return id;
+}
+
+async function rawBody(t: T, name: string) {
   return t.run((ctx) =>
     ctx.db.insert('waterBodies', {
       name,
@@ -192,7 +200,7 @@ describe('hazardMerges.listPage', () => {
     expect(unmerged.rows.map((r) => r.actionId)).toEqual([b.actionId]);
     expect(unmerged.rows[0]?.state).toMatchObject({
       kind: 'unmerged',
-      by: { id: mod.id, name: 'Sarah Berman' },
+      by: { name: 'Sarah Berman' },
       at: expect.any(Number),
       reason: 'Two soft spots side by side, not one',
     });
@@ -279,7 +287,6 @@ describe('hazardMerges.listPage', () => {
     await t.run((ctx) => ctx.db.patch(sam.id, { deletionRequestedAt: Date.now() }));
     const row = (await page(mod.as)).rows[0];
     expect(row?.folded?.by).toEqual({
-      id: sam.id,
       name: DELETED_DISPLAY_NAME,
       handle: null,
       deleted: true,
@@ -306,6 +313,170 @@ describe('hazardMerges.listPage', () => {
     await expect(page(skater.as)).rejects.toThrow();
     await expect(
       skater.as.query(api.hazardMerges.seasonCount, { season: SEASON }),
+    ).rejects.toThrow();
+  });
+});
+
+describe('hazardMerges.listPage — the winter’s edges, the lake, and its weight', () => {
+  test('a winter holds a merge at its first instant and its last, never the next one’s first', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { kept, folded } = await seedMerge(t, lake);
+    const winter = SEASON - 2;
+    const at = [seasonStartMs(winter), seasonEndMs(winter) - 1, seasonEndMs(winter)];
+    const ids = await t.run(async (ctx) => {
+      const out: string[] = [];
+      for (const createdAt of at) {
+        out.push(
+          await ctx.db.insert('moderationActions', {
+            action: 'merge_hazards',
+            targetType: 'hazard',
+            targetId: folded,
+            reason: 'auto',
+            metadata: { survivorId: kept, automatic: true },
+            createdAt,
+          }),
+        );
+      }
+      return out;
+    });
+    const rows = (await page(mod.as, 'all', winter)).rows;
+    expect(rows.map((r) => r.actionId)).toEqual([ids[1], ids[0]]);
+    expect(rows.every((r) => r.season === winter)).toBe(true);
+    const next = (await page(mod.as, 'all', winter + 1)).rows;
+    expect(next.map((r) => r.actionId)).toEqual([ids[2]]);
+    expect(next[0]?.season).toBe(winter + 1);
+    expect(await mod.as.query(api.hazardMerges.seasonCount, { season: winter })).toEqual({
+      count: 2,
+      capped: false,
+    });
+    expect(await mod.as.query(api.hazardMerges.seasonCount, { season: winter + 1 })).toEqual({
+      count: 1,
+      capped: false,
+    });
+  });
+
+  test('the lake is where the pins are now: a refile moves the row with them, as the map', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const first = await seedBody(t, 'Mascoma Lake');
+    const second = await seedBody(t, 'Crystal Lake');
+    const { kept, folded, actionId } = await seedMerge(t, first);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(kept, { waterBodyId: second });
+      await ctx.db.patch(folded, { waterBodyId: second });
+    });
+    expect((await page(mod.as)).rows[0]?.lake).toEqual({ id: second, name: 'Crystal Lake' });
+    expect((await mod.as.query(api.hazardMerges.shapes, { actionId }))?.lakeId).toBe(second);
+  });
+
+  test('both pins erased: the row’s own lake, followed through a body merge since', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const first = await seedBody(t, 'Mascoma Lake');
+    const second = await seedBody(t, 'Crystal Lake');
+    const { kept, folded } = await seedMerge(t, first);
+    await t.run(async (ctx) => {
+      await ctx.db.delete(folded);
+      await ctx.db.delete(kept);
+      await ctx.db.patch(first, { mergedIntoId: second });
+    });
+    // The merged-away body is no longer listed: its library rows go with it.
+    await t.mutation(internal.bodyLibrary.refreshOne, { waterBodyId: first });
+    expect((await page(mod.as)).rows[0]?.lake).toEqual({ id: second, name: 'Crystal Lake' });
+  });
+
+  test('a lake no longer listed is named as none, never read whole for its name', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t, 'Mascoma Lake');
+    await seedMerge(t, lake);
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('bodyLibraryRows').collect())
+        await ctx.db.delete(row._id);
+    });
+    expect((await page(mod.as)).rows[0]?.lake).toEqual({ id: lake, name: null });
+  });
+
+  test('heavy pins: each page stops at what its budget reads, and the chain reads every row once', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const merges = [];
+    for (let i = 0; i < MERGE_PAGE_SIZE + 2; i++) merges.push(await seedMerge(t, lake, i * 500));
+    // Each pin's stored union near the document limit: six rings of 7,500 points.
+    const ring = (k: number) =>
+      Array.from({ length: 7_500 }, (_, j) => [0.4 + k * 1e-3 + j * 1e-8, 0.5 + j * 1e-8]);
+    const heavy = {
+      type: 'MultiPolygon' as const,
+      coordinates: [0, 1, 2, 3, 4, 5].map((k) => [[...ring(k), ring(k)[0] as number[]]]),
+    };
+    for (const m of merges) {
+      for (const id of [m.kept, m.folded]) {
+        await t.run((ctx) => ctx.db.patch(id, { clippedFootprint: heavy }));
+      }
+    }
+    const weight = await t.run(async (ctx) =>
+      getDocumentSize((await ctx.db.get(merges[0]?.kept as Id<'hazards'>)) as never),
+    );
+    expect(weight).toBeGreaterThan(850_000);
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    for (;;) {
+      const got = await page(mod.as, 'all', SEASON, cursor);
+      pages++;
+      expect(got.rows.length).toBeGreaterThan(0);
+      expect(got.rows.length).toBeLessThan(MERGE_PAGE_SIZE);
+      seen.push(...got.rows.map((r) => r.actionId));
+      if (got.isDone) break;
+      cursor = got.continueCursor;
+    }
+    expect(seen).toEqual(merges.map((m) => m.actionId).reverse());
+    expect(pages).toBeGreaterThan(2);
+
+    // Pinned to an end past what it can read, the first page says split, after its last row.
+    const last = merges[0]?.actionId as Id<'moderationActions'>;
+    const end = await t.run(async (ctx) => {
+      const row = await ctx.db.get(last);
+      return JSON.stringify({ key: row?.createdAt, ct: row?._creationTime });
+    });
+    const pinned = await mod.as.query(api.hazardMerges.listPage, {
+      season: SEASON,
+      state: 'all',
+      cursor: null,
+      endCursor: end,
+    });
+    expect(pinned).toMatchObject({ pageStatus: 'SplitRequired', continueCursor: end });
+    expect(typeof pinned.splitCursor).toBe('string');
+    expect(pinned.rows.length).toBeLessThan(MERGE_PAGE_SIZE);
+  });
+
+  test('a pinned page that holds every row up to its end keeps that end', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const a = await seedMerge(t, lake, 0);
+    await seedMerge(t, lake, 1000);
+    const first = await page(mod.as);
+    expect(first.isDone).toBe(true);
+    const end = await t.run(async (ctx) => {
+      const row = await ctx.db.get(a.actionId);
+      return JSON.stringify({ key: row?.createdAt, ct: row?._creationTime });
+    });
+    const pinned = await mod.as.query(api.hazardMerges.listPage, {
+      season: SEASON,
+      state: 'all',
+      cursor: null,
+      endCursor: end,
+    });
+    expect(pinned.rows).toHaveLength(2);
+    expect(pinned).toMatchObject({ isDone: false, continueCursor: end });
+    expect(pinned.pageStatus).toBeUndefined();
+    await expect(
+      mod.as.query(api.hazardMerges.listPage, { season: SEASON, state: 'all', cursor: 'junk' }),
     ).rejects.toThrow();
   });
 });
@@ -438,6 +609,18 @@ describe('Unmerge from the list, and its Undo', () => {
     // The re-merge is the operator's: the season still holds one automatic merge.
     expect((await page(mod.as)).rows.map((r) => r.actionId)).toEqual([actionId]);
     expect((await mod.as.query(api.hazardMerges.seasonCount, { season: SEASON })).count).toBe(1);
+  });
+
+  test('a kept pin erased: the folded pin can still be unmerged, named by the merge it was in', async () => {
+    const t = convexTest(schema, modules);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const lake = await seedBody(t);
+    const { kept, folded, actionId } = await seedMerge(t, lake);
+    await t.run((ctx) => ctx.db.delete(kept));
+    const row = (await page(mod.as)).rows[0];
+    expect(row).toMatchObject({ kept: null, keptId: kept, state: { kind: 'merged' } });
+    await mod.as.mutation(api.hazards.unmerge, { hazardId: folded, survivorId: kept, reason: 'x' });
+    expect((await mod.as.query(api.hazardMerges.item, { actionId }))?.state.kind).toBe('unmerged');
   });
 
   test('a press with no merge for the pin at all is refused as apart, no one named', async () => {

@@ -35,6 +35,7 @@ import {
   subAreaOf,
   typesLine,
   typeWord,
+  unmergeWhat,
   whenCell,
 } from './mergesModel';
 import {
@@ -168,6 +169,103 @@ describe('a merge’s words', () => {
     expect(canUnmerge(MASCOMA_THIN, false)).toBe(false);
     expect(canUnmerge(MASCOMA_DONE, true)).toBe(false);
     expect(canUnmerge(SUNAPEE_ERASED, true)).toBe(false);
+    // The kept pin erased: the folded one is inside a pin nobody sees, and can still come out.
+    expect(canUnmerge({ ...MASCOMA_THIN, kept: null }, true)).toBe(true);
+    expect(canUnmerge({ ...MASCOMA_THIN, kept: null, keptId: null }, true)).toBe(false);
+  });
+  it('names a lake no longer listed as such', () => {
+    expect(
+      lakeName({
+        ...MASCOMA_THIN,
+        lake: { ...(MASCOMA_THIN.lake as NonNullable<MergeView['lake']>), name: null },
+      }),
+    ).toBe('A lake no longer listed');
+  });
+});
+
+describe('what unmerging does, from each pin’s state', () => {
+  const thin = MASCOMA_THIN;
+  const kept = thin.kept as NonNullable<typeof thin.kept>;
+  const folded = thin.folded as NonNullable<typeof thin.folded>;
+  const LEFT = Date.UTC(2026, 10, 2, 17);
+  /** The states a pin can be in that keep it off the map on its own, and how each is said. */
+  const OFF = [
+    ['hidden', { hidden: true }, 'hidden by a moderator'],
+    ['withdrawn', { withdrawn: true }, 'withdrawn by its author'],
+    ['archived', { status: 'archived', leftLakeAt: LEFT }, 'off the map since 2 Nov'],
+    ['archived, no date', { status: 'archived', leftLakeAt: null }, 'archived'],
+  ] as const;
+  const values = (v: MergeView) => ifUnmerged(v, CURRENT, ZONE).map((f) => f.value);
+
+  it.each(OFF)(
+    'a folded pin %s: its outline comes off the map, and the words say so',
+    (_, off, why) => {
+      const view = { ...thin, folded: { ...folded, ...off } } as MergeView;
+      expect(values(view)).toEqual([
+        'Only Rob’s pin, its own outline',
+        `Pat’s outline comes off the map (their pin is ${why}): where only it reached is no longer marked`,
+        'Stay on Rob’s pin',
+        'Won’t be folded together again',
+      ]);
+      expect(receiptOf(view, CURRENT).description).toBe(
+        'Only Rob’s pin is on the map; Pat’s outline came off',
+      );
+      expect(unmergeWhat(view, CURRENT)).toBe(
+        'Only Rob’s pin stays on the map; Pat’s outline comes off. They won’t be folded again.',
+      );
+    },
+  );
+
+  it.each(OFF)('a kept pin %s: the folded pin goes on the map on its own', (_, off) => {
+    const view = { ...thin, kept: { ...kept, ...off } } as MergeView;
+    expect(values(view)).toEqual([
+      'Only Pat’s pin, its own outline',
+      'Nothing comes off: Pat’s outline goes on the map as Pat’s pin',
+      'Stay on Rob’s pin',
+      'Won’t be folded together again',
+    ]);
+    expect(receiptOf(view, CURRENT).description).toBe('Pat’s pin is back on the map');
+    expect(unmergeWhat(view, CURRENT)).toBe(
+      'Pat’s pin goes back on the map on its own, and they won’t be folded again.',
+    );
+    expect(pinNow(view, 'folded', CURRENT, ZONE)).toBe('Inside Rob’s pin, which isn’t on the map');
+  });
+
+  it('a kept pin erased: the folded pin is inside nothing on the map, and comes back alone', () => {
+    const view = { ...thin, kept: null } as MergeView;
+    expect(pinNow(view, 'folded', CURRENT, ZONE)).toBe('Inside an erased pin, so not on the map');
+    expect(values(view)).toEqual([
+      'Only Pat’s pin, its own outline',
+      'Nothing comes off: Pat’s outline goes on the map as Pat’s pin',
+      'Went with the erased pin',
+      'Won’t be folded together again',
+    ]);
+    expect(receiptOf(view, CURRENT).description).toBe('Pat’s pin is back on the map');
+  });
+
+  it('neither drawn: nothing on the map changes', () => {
+    const view = {
+      ...thin,
+      kept: { ...kept, hidden: true },
+      folded: { ...folded, withdrawn: true },
+    } as MergeView;
+    expect(values(view).slice(0, 2)).toEqual([
+      'Neither pin is drawn',
+      'Nothing on the map changes',
+    ]);
+    expect(receiptOf(view, CURRENT).description).toBe('Both pins stand apart on the record');
+    expect(unmergeWhat(view, CURRENT)).toBe(
+      'Neither pin is drawn after; they stand apart on the record and won’t be folded again.',
+    );
+  });
+
+  it('both drawn, and a past winter', () => {
+    expect(unmergeWhat(thin, CURRENT)).toBe(
+      'Both pins go back on the map, each its own, and won’t be folded again.',
+    );
+    expect(unmergeWhat(MASCOMA_RIDGE, CURRENT)).toBe(
+      'They stand apart on the record, and won’t be folded again.',
+    );
   });
 });
 

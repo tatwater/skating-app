@@ -45,7 +45,9 @@ export const overlapPct = (overlap: number | null): number | null =>
 export const lakeName = (view: MergeView): string =>
   view.lake === null || view.lake.name === ''
     ? W.lakeNotRecorded
-    : waterBodyDisplayName(view.lake.name);
+    : view.lake.name === null
+      ? W.lakeUnlisted
+      : waterBodyDisplayName(view.lake.name);
 
 /** The sub-area either pin was drawn in, when one was. */
 export const subAreaOf = (view: MergeView): string | null =>
@@ -108,9 +110,36 @@ export const isPast = (view: MergeView, current: Season): boolean => view.season
 /** Whether the pair stands apart now. */
 export const isApart = (view: MergeView): boolean => view.state.kind === 'unmerged';
 
-/** Whether Unmerge is offered: still merged, both pins on record, and the viewer may unmerge. */
+/**
+ * Whether Unmerge is offered: still merged, the folded pin on record (a kept pin erased since
+ * leaves it inside a pin nobody sees — unmerging brings it back), and the viewer may unmerge.
+ */
 export const canUnmerge = (view: MergeView, may: boolean): boolean =>
-  may && view.state.kind === 'merged' && view.kept !== null && view.folded !== null;
+  may && view.state.kind === 'merged' && view.folded !== null && view.keptId !== null;
+
+/**
+ * Whether a pin is drawn on the map standing on its own: on record, active, shown to skaters and not
+ * withdrawn. While merged, the kept pin draws the pair's union if it is; the folded pin draws nothing
+ * of its own.
+ */
+export const drawnAlone = (pin: MergePinView | null): boolean =>
+  pin !== null && pin.status === 'active' && !pin.hidden && !pin.withdrawn;
+
+/** Why a pin isn't drawn on its own, in words: hidden, withdrawn, off the map since, erased. */
+function offWhy(pin: MergePinView | null, timeZone?: string): string {
+  if (pin === null) return W.whyErased;
+  if (pin.withdrawn) return W.whyWithdrawn;
+  if (pin.hidden) return W.whyHidden;
+  return pin.leftLakeAt === null
+    ? W.whyArchived
+    : W.whyOffSince(dayMonth(pin.leftLakeAt, timeZone));
+}
+
+/** A pin's owner as the unmerge's words name them. */
+const ownerOf = (view: MergeView, which: 'kept' | 'folded'): string => {
+  const by = view[which]?.by ?? null;
+  return by === null ? (which === 'kept' ? W.theFirst : W.theSecond) : shortName(by);
+};
 
 /** Where a pin is drawn now, in words. */
 export function pinNow(
@@ -131,7 +160,11 @@ export function pinNow(
     return W.nowOffSince(dayMonth(pin.leftLakeAt, timeZone));
   }
   if (which === 'kept') return isApart(view) ? W.nowOwn : W.nowMerged;
-  return isApart(view) ? W.nowBack : W.nowInside(shortName(view.kept?.by ?? null));
+  if (isApart(view)) return W.nowBack;
+  // Inside a pin nobody sees: the kept one erased, or not drawn itself.
+  if (view.kept === null) return W.nowInsideErased;
+  if (!drawnAlone(view.kept)) return W.nowInsideUndrawn(ownerOf(view, 'kept'));
+  return W.nowInside(ownerOf(view, 'kept'));
 }
 
 /** A pin's facts, as its column lists them. */
@@ -172,26 +205,75 @@ export function drawnBy(view: MergeView): string {
 }
 
 /**
- * *If it's unmerged*: what pressing it does. This winter: both drawn again, nothing comes off, the
- * confirms stay, never folded again. A past winter: neither comes back (its pins left the map on
- * 1 July), recurrence counts the folded pin on its own, the confirms stay.
+ * What an unmerge does to the map this winter, from each pin's real state — never assumed: a pin
+ * hidden, withdrawn, archived or erased isn't drawn on its own, so its outline comes off (the kept
+ * one drew it as part of the union) or doesn't come back (the kept one wasn't drawn).
  */
-export function ifUnmerged(view: MergeView, current: Season): { label: string; value: string }[] {
-  const kept = shortName(view.kept?.by ?? null);
-  const folded = view.folded?.by == null ? W.theSecond : shortName(view.folded.by);
+function outcomeOf(view: MergeView): 'both' | 'kept' | 'folded' | 'neither' {
+  const kept = drawnAlone(view.kept);
+  const folded = drawnAlone(view.folded);
+  return kept && folded ? 'both' : kept ? 'kept' : folded ? 'folded' : 'neither';
+}
+
+/**
+ * *If it's unmerged*: what pressing it does, from each pin's state. This winter: which pins are
+ * drawn after, what comes off the map (the folded pin's outline, when its pin isn't drawn on its
+ * own — the area only it reached stops being marked) or goes on it, where the confirms are, never
+ * folded again. A past winter: neither comes back (its pins left the map on 1 July), recurrence
+ * counts the folded pin on its own, the confirms stay.
+ */
+export function ifUnmerged(
+  view: MergeView,
+  current: Season,
+  timeZone?: string,
+): { label: string; value: string }[] {
+  const kept = ownerOf(view, 'kept');
+  const folded = ownerOf(view, 'folded');
+  const confirms = {
+    label: W.confirmsKey,
+    value: view.kept === null ? W.ifConfirmsGone : W.ifConfirms(kept),
+  };
   if (isPast(view, current)) {
     return [
       { label: W.mapKey, value: W.ifMapPast(seasonEndDay(view.season)) },
       { label: W.recurrenceKey, value: W.ifRecurrence(folded) },
-      { label: W.confirmsKey, value: W.ifConfirms(kept) },
+      confirms,
     ];
   }
+  const outcome = outcomeOf(view);
+  const map =
+    outcome === 'both'
+      ? W.ifMap
+      : outcome === 'neither'
+        ? W.ifMapNone
+        : W.ifMapOne(outcome === 'kept' ? kept : folded);
+  const warning =
+    outcome === 'both'
+      ? W.ifWarning(folded)
+      : outcome === 'kept'
+        ? W.ifWarningOff(folded, offWhy(view.folded, timeZone))
+        : outcome === 'folded'
+          ? W.ifWarningOn(folded)
+          : W.ifWarningNone;
   return [
-    { label: W.mapKey, value: W.ifMap },
-    { label: W.warningKey, value: W.ifWarning(folded) },
-    { label: W.confirmsKey, value: W.ifConfirms(kept) },
+    { label: W.mapKey, value: map },
+    { label: W.warningKey, value: warning },
+    confirms,
     { label: W.againKey, value: W.ifAgain },
   ];
+}
+
+/** What the bar says the press does, in the same terms. */
+export function unmergeWhat(view: MergeView, current: Season): string {
+  if (isPast(view, current)) return W.whatPast;
+  const outcome = outcomeOf(view);
+  return outcome === 'both'
+    ? W.whatBoth
+    : outcome === 'neither'
+      ? W.whatNeither
+      : outcome === 'kept'
+        ? W.whatKeptOnly(ownerOf(view, 'kept'), ownerOf(view, 'folded'))
+        : W.whatFoldedOnly(ownerOf(view, 'folded'));
 }
 
 /** The receipt after an Unmerge: *Unmerged · Thin ice on Mascoma Lake*, and what it did. */
@@ -199,12 +281,21 @@ export function receiptOf(
   view: MergeView,
   current: Season,
 ): { title: string; description: string } {
+  const outcome = outcomeOf(view);
   return {
     title: W.receipt(
       view.kept === null ? typesLine(view) : typeWord(view.kept.type),
       lakeName(view),
     ),
-    description: isPast(view, current) ? W.receiptWhatPast : W.receiptWhat,
+    description: isPast(view, current)
+      ? W.receiptWhatPast
+      : outcome === 'both'
+        ? W.receiptWhat
+        : outcome === 'kept'
+          ? W.receiptKeptOnly(ownerOf(view, 'kept'), ownerOf(view, 'folded'))
+          : outcome === 'folded'
+            ? W.receiptFoldedOnly(ownerOf(view, 'folded'))
+            : W.receiptWhatPast,
   };
 }
 

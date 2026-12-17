@@ -1,5 +1,5 @@
 import type { Season } from '@skating/core';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { ActionBar } from '@/components/kit/action-bar';
 import { FactList } from '@/components/kit/fact-list';
@@ -27,6 +27,7 @@ import {
   pinFacts,
   subAreaOf,
   typeWord,
+  unmergeWhat,
 } from './mergesModel';
 import { MERGES_WORDS as W } from './mergesWords';
 import { ReasonBar } from './ReasonBar';
@@ -154,10 +155,21 @@ export function HazardMergeInspector({
     // Back to the pane, so its keys (U, Esc to the list) act again.
     pane.current?.focus();
   };
+  // The merge drawn now, read when a send answers: another may have been opened meanwhile — in this
+  // inspector, or in a new one that replaced it (`null` once this one is gone).
+  const shown = useRef<string | null>(view.actionId);
+  useEffect(() => {
+    shown.current = view.actionId;
+    return () => {
+      shown.current = null;
+    };
+  }, [view.actionId]);
   const send = async () => {
     if (open === null) return;
-    // Landed, the bar goes with the merge; refused, it stays open over what was typed.
-    if (await onUnmerge(open.reason)) close();
+    const sent = open.id;
+    // Landed, the bar goes with the merge; refused, it stays open over what was typed. An answer that
+    // lands once another merge is open leaves that one's bar and focus alone.
+    if ((await onUnmerge(open.reason)) && shown.current === sent) close();
   };
 
   const pct = overlapPct(view.overlap);
@@ -186,7 +198,7 @@ export function HazardMergeInspector({
       value={open.reason}
       onChange={(reason) => setDraft({ id: view.actionId, reason })}
       confirm={W.unmerge}
-      confirmWhat={W.whatConfirm}
+      confirmWhat={unmergeWhat(view, current)}
       onConfirm={() => void send()}
       cancel={W.cancel}
       onCancel={close}
@@ -204,7 +216,7 @@ export function HazardMergeInspector({
               id: 'unmerge',
               label: W.unmerge,
               hotkey: 'U',
-              what: W.whatUnmerge,
+              what: W.whatOpen(unmergeWhat(view, current)),
               onPress: () => setDraft({ id: view.actionId, reason: '' }),
               loading: pending,
               disabled: pending,
@@ -290,7 +302,7 @@ export function HazardMergeInspector({
           </Section>
         ) : state.kind === 'merged' && view.kept !== null && view.folded !== null ? (
           <Section title={W.ifUnmerged} data-slot="merge-if" className="gap-(--space-3)">
-            <FactList rows={ifUnmerged(view, current)} />
+            <FactList rows={ifUnmerged(view, current, timeZone)} />
           </Section>
         ) : null}
       </div>

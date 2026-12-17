@@ -16,17 +16,20 @@ export const CURRENT = 2026;
 const at = (y: number, mo: number, d: number, h: number, m: number) =>
   zonedInstant(y, mo, d, h * 60 + m, ZONE);
 
-const person = (id: string, name: string, handle: string | null = null): MergePersonView =>
-  ({ id, name, handle, deleted: false }) as MergePersonView;
-export const ROB = person('p_rob', 'Rob Tremblay', 'rtremblay');
-export const PAT = person('p_pat', 'Pat Lacasse', 'mascoma_pat');
-export const KATE = person('p_kate', 'Kate Donovan', 'kdonovan');
-export const LUC = person('p_luc', 'Luc Pelletier');
-export const JAMIE = person('p_jamie', 'Jamie Moreau', 'jm_ice');
-export const GONE = { ...person('p_gone', 'Deleted Skater'), deleted: true } as MergePersonView;
-export const SARAH = person('p_sarah', 'Sarah Berman');
-export const MATT = person('p_matt', 'Matt Steinberg');
-export const TEAGAN = person('p_teagan', 'Teagan');
+const person = (name: string, handle: string | null = null): MergePersonView => ({
+  name,
+  handle,
+  deleted: false,
+});
+export const ROB = person('Rob Tremblay', 'rtremblay');
+export const PAT = person('Pat Lacasse', 'mascoma_pat');
+export const KATE = person('Kate Donovan', 'kdonovan');
+export const LUC = person('Luc Pelletier');
+export const JAMIE = person('Jamie Moreau', 'jm_ice');
+export const GONE = { ...person('Deleted Skater'), deleted: true } as MergePersonView;
+export const SARAH = person('Sarah Berman');
+export const MATT = person('Matt Steinberg');
+export const TEAGAN = person('Teagan');
 
 const pin = (
   id: string,
@@ -54,8 +57,13 @@ export const MASCOMA_LAKE = lake('wb_mascoma', 'Mascoma Lake');
 const CRYSTAL = lake('wb_crystal', 'Crystal Lake');
 const SUNAPEE = lake('wb_sunapee', 'Lake Sunapee');
 
-const merge = (view: Omit<MergeView, 'actionId'> & { actionId: string }): MergeView =>
-  view as MergeView;
+const merge = (
+  view: Omit<MergeView, 'actionId' | 'keptId'> & { actionId: string; keptId?: string | null },
+): MergeView =>
+  ({
+    ...view,
+    keptId: view.keptId === undefined ? (view.kept?.hazardId ?? null) : view.keptId,
+  }) as MergeView;
 
 /** The board's open merge: thin ice on Mascoma's north basin, Pat's pin folded into Rob's. */
 export const MASCOMA_THIN = merge({

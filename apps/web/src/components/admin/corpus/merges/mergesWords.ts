@@ -37,6 +37,7 @@ export const MERGES_WORDS = {
   pinErased: 'Pin erased',
   confirms: (n: number) => `${n} ${n === 1 ? 'confirm' : 'confirms'}`,
   lakeNotRecorded: 'A lake not on record',
+  lakeUnlisted: 'A lake no longer listed',
   /** The list's end: every row in, or none. */
   endAll: (n: number) => `All ${n}`,
   endNone: 'None yet',
@@ -79,6 +80,8 @@ export const MERGES_WORDS = {
   nowMerged: 'On the map, both outlines as one',
   nowOwn: 'On the map, its own outline',
   nowInside: (name: string) => `Inside ${name}’s pin`,
+  nowInsideUndrawn: (name: string) => `Inside ${name}’s pin, which isn’t on the map`,
+  nowInsideErased: 'Inside an erased pin, so not on the map',
   nowBack: 'Back on the map as its own pin',
   nowOffSince: (day: string) => `Off the map since ${day}`,
   nowHidden: 'Hidden from skaters by a moderator',
@@ -87,8 +90,22 @@ export const MERGES_WORDS = {
   nothingLeft: 'Nothing left to unmerge',
   /** What an unmerge does, this winter and a past one. */
   ifMap: 'Both pins, each with its own outline',
+  ifMapOne: (name: string) => `Only ${name}’s pin, its own outline`,
+  ifMapNone: 'Neither pin is drawn',
   ifWarning: (name: string) => `Nothing comes off: ${name}’s outline comes back as ${name}’s pin`,
+  ifWarningOff: (name: string, why: string) =>
+    `${name}’s outline comes off the map (their pin is ${why}): where only it reached is no longer marked`,
+  ifWarningOn: (name: string) =>
+    `Nothing comes off: ${name}’s outline goes on the map as ${name}’s pin`,
+  ifWarningNone: 'Nothing on the map changes',
   ifConfirms: (name: string) => `Stay on ${name}’s pin`,
+  ifConfirmsGone: 'Went with the erased pin',
+  /** Why a pin isn't drawn on its own. */
+  whyHidden: 'hidden by a moderator',
+  whyWithdrawn: 'withdrawn by its author',
+  whyArchived: 'archived',
+  whyOffSince: (day: string) => `off the map since ${day}`,
+  whyErased: 'erased',
   ifAgain: 'Won’t be folded together again',
   ifMapPast: (day: string) => `Neither comes back: last season’s pins left it on ${day}`,
   ifRecurrence: (name: string) => `Counts ${name}’s pin on its own when it’s next computed`,
@@ -96,6 +113,7 @@ export const MERGES_WORDS = {
   nobody: 'Not on record',
   /** The second pin's owner, when no name is on record. */
   theSecond: 'the second',
+  theFirst: 'the first',
   unmergedByUnknown: 'Not on record',
   /** The map's legend. */
   legendKept: (name: string) => `Kept · ${name}’s pin`,
@@ -108,8 +126,16 @@ export const MERGES_WORDS = {
   legendErased: 'Folded in · erased, not drawn',
   /** The bar: Unmerge, then the reason and the confirm. */
   unmerge: 'Unmerge',
-  whatUnmerge: 'Open the reason and the confirm: both pins go back on the map, each its own.',
-  whatConfirm: 'Unmerge these two: both pins go back on the map, and they won’t be folded again.',
+  /** What the press does, from each pin's state; the bar says it before the reason opens and at the confirm. */
+  whatBoth: 'Both pins go back on the map, each its own, and won’t be folded again.',
+  whatKeptOnly: (kept: string, folded: string) =>
+    `Only ${kept}’s pin stays on the map; ${folded}’s outline comes off. They won’t be folded again.`,
+  whatFoldedOnly: (folded: string) =>
+    `${folded}’s pin goes back on the map on its own, and they won’t be folded again.`,
+  whatNeither:
+    'Neither pin is drawn after; they stand apart on the record and won’t be folded again.',
+  whatPast: 'They stand apart on the record, and won’t be folded again.',
+  whatOpen: (what: string) => `Open the reason and the confirm. ${what}`,
   cancel: 'Cancel',
   reasonLabel: 'Reason · optional · kept in the history',
   reasonPlaceholder: 'Why these are two hazards',
@@ -119,6 +145,9 @@ export const MERGES_WORDS = {
   /** The receipt. */
   receipt: (type: string, lake: string) => `Unmerged · ${type} on ${lake}`,
   receiptWhat: 'Both pins are back on the map',
+  receiptKeptOnly: (kept: string, folded: string) =>
+    `Only ${kept}’s pin is on the map; ${folded}’s outline came off`,
+  receiptFoldedOnly: (folded: string) => `${folded}’s pin is back on the map`,
   receiptWhatPast: 'Both pins stand apart on the record',
   notSavedWhat: 'The unmerge',
   /** Reads that failed: a toast each, with Try again. */

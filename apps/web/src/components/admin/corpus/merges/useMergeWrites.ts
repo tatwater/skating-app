@@ -45,8 +45,10 @@ export function useMergeWrites(
   const unmerge = useCallback(
     (reason: string): Promise<boolean> => {
       const folded = view?.folded ?? null;
-      const kept = view?.kept ?? null;
-      if (view === null || folded === null || kept === null) return Promise.resolve(false);
+      // The merge as the page read it: the kept pin's id from the row, so a kept pin erased since
+      // still names the merge the folded pin is in.
+      const keptId = view?.keptId ?? null;
+      if (view === null || folded === null || keptId === null) return Promise.resolve(false);
       const words = receiptOf(view, current);
       return run({
         act: 'unmerge',
@@ -54,7 +56,7 @@ export function useMergeWrites(
         write: async (): Promise<Landed> => {
           const answer = await server.unmerge({
             hazardId: folded.hazardId as Id<'hazards'>,
-            survivorId: kept.hazardId as Id<'hazards'>,
+            survivorId: keptId as Id<'hazards'>,
             // The history keeps a reason on every row: a blank one is said as none given.
             reason: reason.trim() === '' ? W.noReason : reason.trim(),
           });
