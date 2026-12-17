@@ -423,6 +423,22 @@ describe('the rollup in prune’s own tick', () => {
     expect(sweepOn(sat + DAY)).toMatchObject({ lateSpells: 1, lateMs: DAY });
   });
 
+  test('a production-only cron on a deployment that doesn’t write shared data is never counted (B07 §2.3)', async () => {
+    const t = harness();
+    await seedWeek(t);
+    const sweep = 'sweep water-body coverage'; // production-only; Saturdays at 05:00 UTC
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', { job: sweep, watchedSince: TODAY - 8 * DAY + 10 * HOUR }),
+    );
+    // Dev after the cutover: the job ticks nowhere here, so no day of it reads late.
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    vi.unstubAllEnvs();
+    const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
+    expect(days.length).toBeGreaterThan(0);
+    expect(days.flatMap((d) => d.jobs).filter((j) => j.job === sweep)).toEqual([]);
+  });
+
   test('a day with no tick row before it starts from the clock the live rule reads (Ma157)', async () => {
     const t = harness();
     const entry = {

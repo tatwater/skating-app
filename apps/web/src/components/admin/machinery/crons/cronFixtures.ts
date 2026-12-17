@@ -246,6 +246,19 @@ export const MORE_STATE_JOBS: { name: string; word: string; job: CronJobView; wo
       }),
       work: { parked: 20, failing: 1, capped: true },
     },
+    {
+      // A production-only job on a deployment that doesn't write shared data (B07 §2.3): the server
+      // sends only the mark, whatever its old heartbeat held, and the card says so plainly.
+      name: 'notRunHere',
+      word: 'notRunHere',
+      job: cronJob('sweep water-body coverage', {
+        schedule: { weekly: { dayOfWeek: 6, hourUTC: 5, minuteUTC: 0 } },
+        liveness: { state: 'notRunHere' },
+        inputs: { notRunHere: true },
+        facts: { failStreak: 4, lastFailedAt: at(5, 0, 0, 20) },
+        lastRun: failedRun('nrh', at(5, 0, 0, 20)),
+      }),
+    },
   ];
 
 // ── Ticks ────────────────────────────────────────────────────────────────────────────────────

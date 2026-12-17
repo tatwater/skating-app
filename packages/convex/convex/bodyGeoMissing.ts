@@ -16,6 +16,7 @@ import { addOrCarry, carriedAfterTick, carriedArg } from './cronRuns';
 import { markGeoStale } from './lib/bodyGeo';
 import { writeMissingWalk } from './lib/geometryWalks';
 import { recordFailure as recordJobFailure } from './lib/recurringWork';
+import { continuesHere } from './lib/sharedJobs';
 
 /**
  * **Bodies with no facts row at all** — a creation path the cell index's mark didn't see. One page of
@@ -39,6 +40,10 @@ export const repairMissing = internalMutation({
     carried: carriedArg,
   },
   handler: async (ctx, { cursor, tickAt: tickArg, carried }) => {
+    // A page schedules the next past the dispatcher (B07 §2.3): each asks, and stops quietly.
+    if (!continuesHere('find bodies missing geometry')) {
+      return { marked: 0, failed: 0, isDone: true };
+    }
     const page = await ctx.db
       .query('bodyLibraryRows')
       .withIndex('by_scope_name', (q) => q.eq('scope', '*'))

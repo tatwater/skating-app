@@ -481,6 +481,9 @@ describe('Open-Meteo through the Worker, and backing off (D355)', () => {
     vi.stubEnv('OPEN_METEO_PROXY_URL', PROXY);
     vi.stubEnv('OPEN_METEO_PROXY_KEY', KEY);
     vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
+    // Dev as it stands until the cutover (B07 §2.3): its tier, and still the shared-data writer.
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    vi.stubEnv('DEV_WRITES_SHARED_DATA', 'until-cutover');
   }
 
   /** A stand-in answering `reply(i, n)` for cell `i` on the `n`th request; records url and init. */

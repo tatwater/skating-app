@@ -39,6 +39,20 @@ export const NEEDS_A_HAND = 'Needs a hand';
 export const RETRYING_ON_ITS_OWN = 'Retrying on its own';
 /** A callout with nothing in it. */
 export const NONE = 'None';
+
+/**
+ * **Which deployment writes the shared data** (the weather archive, imagery and the corpus's
+ * upkeep), said under the head: production, dev until production takes over, or somewhere else —
+ * where this deployment's production-only jobs read *not run here*.
+ */
+export const SHARED_DATA = {
+  production:
+    'This deployment writes the shared data: weather, imagery and the corpus’s upkeep run here.',
+  devUntilCutover:
+    'This deployment writes the shared data until production takes over: weather, imagery and the corpus’s upkeep run here for now.',
+  elsewhere:
+    'This deployment doesn’t write the shared data: weather, imagery and the corpus’s upkeep run on production, so those jobs read not run here.',
+} as const;
 /** One word's share of a callout: *1 stalled*, *2 failed*, *1 failed its checks*. */
 export const calloutPart = (count: number, word: HealthWord) => healthWordCounted(count, word);
 

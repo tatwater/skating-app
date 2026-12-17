@@ -11,8 +11,8 @@
  * - the email's dev step (`lib/hudMail`): marked dev's unless the tier is `production`;
  * - group sharing (`lib/groupShares`): test groups only unless the tier is `production`;
  * - the Inbox seed (`lib/seedPeople`): runs only on an explicit `dev`;
- * - a run row's `isProd` (`standing.ts`, `regionStats.ts`, `waterBodies.ts`, `importRuns.start`):
- *   `true` only on `production`;
+ * - a run row's `isProd`, stamped by `importRuns.start` alone (a caller's own reading is accepted
+ *   and ignored): `true` only on `production`;
  * - the production-only crons and production's R2 bucket and Fly app names
  *   ({@link writesSharedData}): only where this deployment writes shared data.
  *

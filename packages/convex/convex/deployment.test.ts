@@ -151,25 +151,37 @@ describe('who writes shared data (the temporary switch until the cutover)', () =
 });
 
 describe('every run row’s isProd is the server’s tier, never its caller’s', () => {
+  /** The run row's `isProd`, or `'no run'` when the caller opened none. */
   async function runRowIsProd(
     tier: string | undefined,
     url: string,
     run: (t: ReturnType<typeof convexTest>) => Promise<unknown>,
-  ): Promise<boolean> {
+    devWrites?: string,
+  ): Promise<boolean | 'no run'> {
     vi.stubEnv('DEPLOYMENT_TIER', tier);
     vi.stubEnv('CONVEX_CLOUD_URL', url);
+    vi.stubEnv('DEV_WRITES_SHARED_DATA', devWrites);
     const t = convexTest(schema, modules);
     await run(t);
     const rows = await t.run((ctx) => ctx.db.query('importRuns').collect());
+    if (rows.length === 0) return 'no run';
     expect(rows).toHaveLength(1);
     return (rows[0] as { isProd: boolean }).isProd;
   }
 
+  test('standing.runStandingRollover: production-only, so a walk opens a run only where shared data is written', async () => {
+    const run = (t: ReturnType<typeof convexTest>) =>
+      t.action(internal.standing.runStandingRollover, { season: 2029 });
+    expect(await runRowIsProd('production', PROD_URL, run)).toBe(true);
+    // Dev until the cutover writes shared data, and is still not production.
+    expect(await runRowIsProd('dev', DEV_URL, run, DEV_WRITES_VALUE)).toBe(false);
+    expect(await runRowIsProd('dev', DEV_URL, run)).toBe('no run');
+    expect(await runRowIsProd(undefined, PROD_URL, run)).toBe('no run');
+    expect(await runRowIsProd('prod', PROD_URL, run)).toBe('no run');
+    expect(await runRowIsProd('production', DEV_URL, run)).toBe('no run');
+  });
+
   const CALLERS: [string, (t: ReturnType<typeof convexTest>) => Promise<unknown>][] = [
-    [
-      'standing.runStandingRollover',
-      (t) => t.action(internal.standing.runStandingRollover, { season: 2029 }),
-    ],
     ['regionStats.recompute', (t) => t.action(internal.regionStats.recompute, {})],
     [
       'waterBodies.sweepAllBodySummaries',

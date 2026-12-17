@@ -79,6 +79,12 @@ export type CronSchedule =
 
 export type CronLiveness =
   /**
+   * Not run on this deployment (B07 §2.3, D465): a production-only job where the deployment doesn't
+   * write shared data. Its dispatcher skips it unrecorded, so it is never late, stalled, failed or
+   * killed here, whatever an old heartbeat says.
+   */
+  | { state: 'notRunHere' }
+  /**
    * No tick recorded since recording began. With `since` (when recording began for this cron,
    * `watchedSince`), `nextAt` is its first due time after that and `overdue` says whether that time
    * and its grace have passed — `late`, then `stalled` by the same thresholds a ticking cron's quiet
@@ -107,6 +113,11 @@ export type CronLiveness =
 
 /** What the rule reads of a heartbeat (`cronHeartbeats`), and of its registry entry. */
 export interface CronLivenessInput {
+  /**
+   * The job doesn't run on this deployment (B07 §2.3): the read sets it from the registry's mark and
+   * the deployment (`machineryCrons.cronLivenessInputOf`). It wins over every other fact.
+   */
+  notRunHere?: boolean;
   lastTickAt?: number;
   lastOutcome?: CronOutcome;
   runningSince?: number;
@@ -201,6 +212,8 @@ export function cronLiveness(
   schedule: CronSchedule,
   now: number,
 ): CronLiveness {
+  // Not run here: nothing it recorded, or failed to, says anything about this deployment.
+  if (hb.notRunHere === true) return { state: 'notRunHere' };
   // A `runningSince` older than the last tick was left by a finish that didn't clear it: no run.
   if (finite(hb.runningSince) && !(finite(hb.lastTickAt) && hb.runningSince < hb.lastTickAt)) {
     const since = hb.runningSince;

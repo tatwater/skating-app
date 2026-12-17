@@ -13,10 +13,12 @@ import {
   healthWeekFixture,
   LEDGER_LIMITS_ONLY,
   LEDGER_PRICES_ONLY,
+  NOT_HERE_SUMMARY,
   NOTHING_SUMMARY,
   OK_LANES,
   OK_SUMMARY,
   OK_WEEK,
+  PRODUCTION_ONLY,
   SWEEP_UNRUN_SUMMARY,
 } from './healthFixtures';
 
@@ -246,6 +248,34 @@ export const AllOk: Story = {
   },
 };
 export const AllOkLight: Story = { ...AllOk, globals: LIGHT };
+
+/**
+ * **A deployment that doesn't write the shared data** (B07 §2.3: dev after the cutover): its
+ * production-only jobs read *not run here* in *Every job*, none of them late, failed or stalled, and
+ * nothing needs a look; the head's note says where the shared data is written.
+ */
+export const NotRunHere: Story = {
+  args: { summary: NOT_HERE_SUMMARY, lanes: OK_LANES, week: OK_WEEK },
+  play: async ({ canvasElement }) => {
+    await expect(slots(canvasElement, 'health-look-row')).toHaveLength(0);
+    await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent('None');
+    await expect(slot(canvasElement, 'health-retrying')).toHaveTextContent('None');
+    await expect(slot(canvasElement, 'health-shared-data')).toHaveTextContent(
+      'This deployment doesn’t write the shared data',
+    );
+    const rows = slots(canvasElement, 'health-job-row');
+    for (const job of PRODUCTION_ONLY) {
+      const row = rows.find((r) => r.dataset.job === job);
+      if (row === undefined) continue;
+      await expect(slot(row, 'health-job-word')).toHaveTextContent('not run here');
+      await expect(row).not.toHaveTextContent(/Late|Failed|Stalled/);
+    }
+    await expect(
+      rows.filter((r) => r.textContent?.includes('not run here')).length,
+    ).toBeGreaterThan(0);
+  },
+};
+export const NotRunHereLight: Story = { ...NotRunHere, globals: LIGHT };
 
 /**
  * **A summer aerial build that refused** (D370): Health's row for it says *Refused*, as the build page

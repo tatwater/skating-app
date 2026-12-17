@@ -76,6 +76,7 @@ import {
   winterDetail,
   winterTally as winterTallyValidator,
 } from './lib/seasonWatchValidators';
+import { continuesHere } from './lib/sharedJobs';
 
 type NamedSiteLow = Infer<typeof namedSiteLow>;
 
@@ -512,7 +513,12 @@ async function fetchDailyLows(ctx: ActionCtx, sites: readonly GateSite[]) {
  */
 type SeasonWatchResult =
   | {
-      skipped: 'before the floor' | 'already recorded' | 'no sites' | 'no observations';
+      skipped:
+        | 'before the floor'
+        | 'already recorded'
+        | 'no sites'
+        | 'no observations'
+        | 'not run here';
       season: string;
       opensOn?: string;
     }
@@ -541,6 +547,9 @@ export async function maybeCheckSeasonOpenHandler(
 ): Promise<SeasonWatchResult> {
   const nowMs = Date.now();
   const season = archiveSeasonAt(nowMs);
+  // A same-day retry books itself past the dispatcher (B07 §2.3): it asks too.
+  if (!continuesHere('watch for the imagery season to open'))
+    return { skipped: 'not run here', season };
   let result: SeasonWatchResult;
   try {
     result = await tick(ctx, nowMs);

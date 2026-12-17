@@ -152,10 +152,13 @@ export function cronAtOf(
   const tick =
     liveness.state === 'running' || liveness.state === 'killed'
       ? liveness.since
-      : liveness.state === 'never'
+      : liveness.state === 'never' || liveness.state === 'notRunHere'
         ? null
         : liveness.lastTickAt;
   switch (word) {
+    // Not run on this deployment (B07 §2.3): no time belongs to it here.
+    case 'notRunHere':
+      return null;
     case 'notRecorded':
     case 'waitingOnYou':
       return tick;
@@ -189,7 +192,8 @@ export function cronNextAt(
   liveness: CronLiveness,
   now: number,
 ): number | null {
-  if ('every' in schedule) return null;
+  // Not run on this deployment (B07 §2.3): no next run here to promise.
+  if ('every' in schedule || liveness.state === 'notRunHere') return null;
   const fromRule = 'nextAt' in liveness ? (liveness.nextAt ?? null) : null;
   // A due time already past (the job is late) is no next run to promise; name the one after now.
   if (fromRule !== null && fromRule > now) return fromRule;

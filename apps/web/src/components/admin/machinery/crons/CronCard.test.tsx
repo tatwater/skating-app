@@ -167,6 +167,13 @@ describe('the one state rule, on the card', () => {
     ],
     ['late', 'late', 'warn', 'Late', 'Every 6 hours · last 00:40'],
     ['notRecorded', 'notRecorded', 'hollow', 'Not recorded yet', 'Every 6 hours'],
+    [
+      'notRunHere',
+      'notRunHere',
+      'hollow',
+      'Not run here',
+      'Saturdays at 01:00 EDT · runs only on the deployment that writes shared data, and this one doesn’t',
+    ],
   ])('%s reads %s, %s', (name, state, tone, when, sub) => {
     expect(draw(name)).toEqual({ state, tone, when, sub });
   });

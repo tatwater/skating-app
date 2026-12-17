@@ -54,6 +54,7 @@ import {
   CRON_JOBS,
   CRON_RETENTION,
   type CronJobEntry,
+  cronRunsHere,
   cronScheduleOf,
   SEASON_CRON_RETENTION,
 } from './cronJobs';
@@ -339,6 +340,9 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
   const work: FamilyDayWork[] = [];
   let recorded = false;
   for (const entry of CRON_JOBS) {
+    // A job not run on this deployment (B07 §2.3) ticks nowhere here: its days are never counted,
+    // so no missed tick reads late on the week's strip.
+    if (!cronRunsHere(entry)) continue;
     const rows = await ctx.db
       .query('cronTicks')
       .withIndex('by_job_bucket', (q) =>

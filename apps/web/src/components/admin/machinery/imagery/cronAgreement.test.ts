@@ -153,6 +153,8 @@ describe('one word for each state, on every page', () => {
       ok: 'On time',
       waitingOnYou: 'Waiting on you',
       notRecorded: 'Not recorded yet',
+      // A production-only job on a deployment that doesn't write shared data (B07 §2.3).
+      notRunHere: 'Not run here',
     });
     for (const w of words) {
       expect(HEALTH_WORD_TITLE[w]).not.toMatch(/\b(ice|safe|skate|frozen|clear)/i);

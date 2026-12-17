@@ -498,6 +498,47 @@ export const SWEEP_UNRUN_SUMMARY: HealthSummaryView = {
   })(),
 };
 
+/**
+ * The jobs the registry marks production-only (B07 §2.3): the weather archive, imagery, the
+ * corpus's upkeep and the standing pass. A fixture's copy; `sharedJobs.test.ts` pins the real list.
+ */
+export const PRODUCTION_ONLY = [
+  'sweep water-body coverage',
+  'reconcile weather cell registry',
+  'append daily weather archive',
+  'append daily bay weather archive',
+  'repair weather archive gaps',
+  'demote inactive bodies at the rollover',
+  'watch for the imagery season to open',
+  'poll for new satellite imagery',
+  'pump live satellite imagery',
+  'rebuild the live imagery index',
+  'repair bodies library drift',
+  'repair corpus tasks drift',
+  'compute body geometry facts',
+  'retry parked body geometry',
+  'repair body geometry drift',
+  'find bodies missing geometry',
+] as const;
+
+/**
+ * **Dev after the cutover** (B07 §2.3): every cron on time but the production-only ones, which this
+ * deployment no longer runs — the server sends only their mark, so they read *not run here*, never
+ * late, failed or stalled, whatever their old heartbeats hold; and the head says who writes.
+ */
+export const NOT_HERE_SUMMARY: HealthSummaryView = {
+  ...OK_SUMMARY,
+  sharedData: 'elsewhere',
+  ...(() => {
+    const crons = OK_SUMMARY.crons.map((c) =>
+      (PRODUCTION_ONLY as readonly string[]).includes(c.job)
+        ? settled(healthCron(c.job, { schedule: c.schedule, inputs: { notRunHere: true } }))
+        : c,
+    );
+    return { crons, counts: healthCounts(crons.map((c) => c.verdict)) };
+  })(),
+};
+
 // ── The Cost ledger's totals, as the frame hands them to Health (B01-8f-2) ─────────────────────
 
 /** Typed limits and no price: the meters drawn against their limits, no dollar anywhere. */

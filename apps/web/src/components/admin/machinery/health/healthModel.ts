@@ -195,6 +195,8 @@ export type HealthPageView = {
   byHand: number;
   /** The head's one zone note: *Times in EST* (the bars are UTC days, and say so themselves). */
   zone: string;
+  /** Which deployment writes the shared data, in words (`null` from an older answer). */
+  sharedData: string | null;
   /** The callouts' counts: every red and amber row of *Needs a look* (crons and laptop runs). */
   counts: HealthSummaryView['counts'];
   callouts: { red: CalloutPart[]; amber: CalloutPart[] };
@@ -437,6 +439,7 @@ function laptopDetail(run: LaptopRun, now: number, timeZone?: string): string {
     case 'ok':
     case 'waitingOnYou':
     case 'notRecorded':
+    case 'notRunHere':
       return H.laptopLate(when);
   }
 }
@@ -879,6 +882,8 @@ export function healthPageOf(inputs: HealthPageInputs): HealthPageView {
   return {
     cronCount: inputs.summary.crons.length,
     zone: zoneNote(inputs.now, inputs.timeZone),
+    sharedData:
+      inputs.summary.sharedData === undefined ? null : H.SHARED_DATA[inputs.summary.sharedData],
     byHand: laptop.length + owedRowsOf(inputs).length,
     // The frame's one count (the rail badge's, the Health lane's, the Overview card's).
     counts: machineryCounts(inputs.summary) ?? { needsHand: 0, retrying: 0 },

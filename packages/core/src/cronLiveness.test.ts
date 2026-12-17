@@ -46,6 +46,7 @@ const SIX: CronSchedule = { sixHourly: { hourUTC: 2, minuteUTC: 5 } };
 
 /** The ladder over time, best first: what a clock moving forward may only climb. */
 const LADDER: Record<CronLiveness['state'], number> = {
+  notRunHere: 0,
   never: 0,
   running: 0,
   ok: 0,

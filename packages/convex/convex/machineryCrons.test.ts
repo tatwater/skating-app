@@ -801,7 +801,11 @@ describe('the rule’s inputs carry who started a run under way (Ma27 (b))', () 
   const hb = (fields: Partial<Doc<'cronHeartbeats'>>) =>
     ({ job: 'x', ...fields }) as Doc<'cronHeartbeats'>;
   test('the trigger with its stamp, never without one; the rule doesn’t read it', () => {
-    const entry = { record: 'every' as const, schedule: { every: { minutes: 3 } } };
+    const entry = {
+      record: 'every' as const,
+      schedule: { every: { minutes: 3 } },
+      runsOn: 'both' as const,
+    };
     const pressed = hb({
       runningSince: 5,
       runningTrigger: 'manual',

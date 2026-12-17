@@ -43,6 +43,7 @@ import { cronHealth, NO_WORK, worstHealth } from './lib/cronJobState';
 import { flyConfigFromEnv } from './lib/fly';
 import { clearBackoff, jobRow } from './lib/imageryPump';
 import { r2ConfigFromEnv } from './lib/r2';
+import { refuseUnlessHere } from './lib/sharedJobs';
 import { literals } from './lib/validators';
 import { type CronJobView, cronJobViews, personOf } from './machineryCrons';
 import type { PersonView, RunEventView } from './machineryRuns';
@@ -617,6 +618,8 @@ export async function startImageryImpl(
   actor: Doc<'profiles'>,
   args: { season: string },
 ): Promise<ImageryReceipt> {
+  // Imagery is production-only (B07 §2.3): starting it where it can't run is refused first.
+  refuseUnlessHere(IMAGERY_CRON_JOBS.poll);
   const row = await watchRow(ctx, args.season, NO_WATCH);
   const state = imageryStateOf(row);
   if (state === 'ended') throw new ConvexError(WATCH_ENDED(args.season));
@@ -686,6 +689,7 @@ export async function pollNowImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
 ): Promise<ImageryReceipt> {
+  refuseUnlessHere(IMAGERY_CRON_JOBS.poll);
   const now = Date.now();
   const season = archiveSeasonAt(now);
   const row = await seasonRowFor(ctx, season);

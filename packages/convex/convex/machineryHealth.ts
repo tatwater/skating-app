@@ -61,6 +61,7 @@ import {
   type CronPipeline,
   type CronRecordMode,
   cronJob,
+  cronRunsHere,
   cronScheduleOf,
   HEALTH_RUNNABLE,
   type HealthRunnableJob,
@@ -82,7 +83,9 @@ import {
   HEALTH_WORK_CAP as WORK_CAP,
   workOf,
 } from './lib/cronJobState';
+import { type SharedDataWriter, sharedDataWriter } from './lib/deployment';
 import type { FailingJob } from './lib/enums';
+import { NOT_RUN_HERE, refuseUnlessHere } from './lib/sharedJobs';
 import { literals } from './lib/validators';
 import {
   chainViewOf,
@@ -158,6 +161,13 @@ export type HealthSummaryView = {
   running: { job: string; since: number }[];
   /** Core's `healthCounts` over the crons' verdicts: *Needs a hand* (red), *Retrying on its own* (amber). */
   counts: { needsHand: number; retrying: number };
+  /**
+   * Which deployment writes the shared data (B07 §2.3, `lib/deployment`'s `sharedDataWriter`):
+   * `production`, `devUntilCutover` (this dev deployment, until production takes over), or
+   * `elsewhere` (not this one: its production-only crons read *not run here*). Optional so an older
+   * answer still draws.
+   */
+  sharedData?: SharedDataWriter;
   /**
    * The newest corpus run Machinery lists (a laptop campaign or a by-hand pass), asked for with
    * `corpus: true` — the Overview's card, which reads no lanes; `null` when not asked or nothing is
@@ -415,6 +425,7 @@ export const summary = query({
       answeredAt: now,
       crons,
       running,
+      sharedData: sharedDataWriter(),
       counts: healthCounts(crons.map((c) => c.verdict)),
       corpus: args.corpus === true ? await listedViewOf(ctx, 'corpus', now) : null,
       enrichment: args.corpus === true ? await listedViewOf(ctx, 'enrichment', now) : null,
@@ -728,6 +739,8 @@ export async function runNowRefusal(
 ): Promise<{ refusal: string } | { parked: number | null }> {
   const entry = cronJob(job);
   if (entry === null) throw new Error(`machineryHealth: "${job}" is not in the registry`);
+  // Not run on this deployment (B07 §2.3): before anything is read.
+  if (!cronRunsHere(entry)) return { refusal: NOT_RUN_HERE };
   const hb = await heartbeatOf(ctx, job);
   const schedule = cronScheduleOf(entry.schedule);
   // Only `running` is read here, which a moved schedule never changes: no records read (Ma250).
@@ -771,6 +784,8 @@ export async function runNowImpl(
   actor: Doc<'profiles'>,
   job: HealthRunnableJob,
 ): Promise<HealthReceipt> {
+  // A production-only job where this deployment doesn't write shared data (B07 §2.3): refused first.
+  refuseUnlessHere(job);
   const now = Date.now();
   const judged = await runNowRefusal(ctx, job, now);
   if ('refusal' in judged) throw new ConvexError(judged.refusal);

@@ -76,6 +76,7 @@ import {
   runItem,
 } from './lib/recurringWork';
 import { type DormantEntryInput, writeDormantPage } from './lib/rolloverDormant';
+import { continuesHere, STOPPED_HERE_LINE } from './lib/sharedJobs';
 import {
   activateBody,
   anyFavorite,
@@ -1212,6 +1213,20 @@ export const runStandingRollover = internalAction({
       dormantPages: tally.dormantPages,
     });
     const given = cont?.runId ?? opened;
+    // The walk continues itself past the dispatcher (B07 §2.3). Where this deployment no longer
+    // writes shared data its run is closed `failed`, saying why — never `succeeded`, which would tell
+    // the July check the pass is done — and the deployment that does write takes the pass.
+    if (!continuesHere('demote inactive bodies at the rollover')) {
+      if (given !== undefined) {
+        await ctx.runMutation(internal.importRuns.finish, {
+          runId: given,
+          status: 'failed',
+          error: STOPPED_HERE_LINE,
+          applied,
+        });
+      }
+      return { ...result(), stopped: true };
+    }
     // A run closed since this walk was scheduled (marked failed; closed as dead and started again)
     // is not walked on: its successor, if any, is the one walking.
     if (

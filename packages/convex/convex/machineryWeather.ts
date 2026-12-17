@@ -69,6 +69,7 @@ import { composed, writeAudit } from './lib/audit';
 import { requireCapability, requireHeld } from './lib/auth';
 import { type CronWork, cronHealth, cronWorkOf, workOf, worstHealth } from './lib/cronJobState';
 import type { FAILING_JOBS } from './lib/enums';
+import { NOT_RUN_HERE, refuseUnlessHere } from './lib/sharedJobs';
 import { literals } from './lib/validators';
 import {
   type CronJobView,
@@ -554,6 +555,8 @@ async function expectedCostOf(
  * `runNowRefusal`).
  */
 function refusalOf(f: CronFacts, gate: WeatherGate, now: number): string | null {
+  // Not run on this deployment (B07 §2.3): the press `runNow` refuses first, so the tooltip says so.
+  if (f.view.liveness.state === 'notRunHere') return NOT_RUN_HERE;
   if (f.job === 'reconcile weather cell registry') return WALK_RUNS_ITSELF;
   if (!(WEATHER_RUNNABLE as readonly string[]).includes(f.job)) return WATCH_RUNS_ITSELF;
   if ((WEATHER_SEASON_GATED as readonly string[]).includes(f.job) && !gate.open) {
@@ -848,6 +851,8 @@ export async function runNowImpl(
   actor: Doc<'profiles'>,
   job: WeatherRunnableJob,
 ): Promise<WeatherReceipt> {
+  // A production-only job where this deployment doesn't write shared data (B07 §2.3): refused first.
+  refuseUnlessHere(job);
   const now = Date.now();
   const gate = await gateOf(ctx, now);
   const f = await cronFactsOf(ctx, job, now);

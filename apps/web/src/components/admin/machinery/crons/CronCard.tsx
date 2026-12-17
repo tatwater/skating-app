@@ -259,6 +259,8 @@ export function healthLine(
     return HEALTH_LINES.neverRan(reading.state === 'stalled');
   }
   switch (reading.state) {
+    case 'notRunHere':
+      return HEALTH_LINES.notRunHere;
     case 'retrying':
       if (streak > 0) return HEALTH_LINES.retrying(streak, killed);
       // No streak and nothing failing: a chained run that closed failed, or was cut off, after its

@@ -131,6 +131,7 @@ import {
   r2ConfigFromEnv,
 } from './lib/r2';
 import { composeImageryAlert } from './lib/seasonWatchEmails';
+import { refuseUnlessHere } from './lib/sharedJobs';
 import { geoJson, literals } from './lib/validators';
 
 /** The most granules one poll may queue — a spend guard, not a throttle. */
@@ -2296,6 +2297,8 @@ export async function retryFailedImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
 ): Promise<{ actionId: Id<'moderationActions'>; requeued: number }> {
+  // The pump is production-only (B07 §2.3): refused first where it can't run.
+  refuseUnlessHere(IMAGERY_CRON_JOBS.pump);
   const now = Date.now();
   const season = archiveSeasonAt(now);
   const ledger = new Ledger(ctx);
@@ -2339,6 +2342,7 @@ export async function tryAgainNowImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
 ): Promise<{ actionId: Id<'moderationActions'> }> {
+  refuseUnlessHere(IMAGERY_CRON_JOBS.pump);
   const now = Date.now();
   const pump = await jobRow(ctx, 'pump');
   const index = await jobRow(ctx, 'index');

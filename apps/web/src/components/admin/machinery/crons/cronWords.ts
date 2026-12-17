@@ -49,6 +49,11 @@ export const HEALTH_LINES = {
    */
   neverRan: (stalled: boolean) =>
     `hasn’t run since recording began${stalled ? ' · needs a person' : ''}`,
+  /**
+   * A production-only job on a deployment that doesn't write shared data (B07 §2.3, *not run here*):
+   * it runs on the one that does, so nothing here is late or wrong.
+   */
+  notRunHere: 'runs only on the deployment that writes shared data, and this one doesn’t',
 } as const;
 
 /** "twice", "3 times". */

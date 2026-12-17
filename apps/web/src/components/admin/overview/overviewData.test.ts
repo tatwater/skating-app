@@ -323,6 +323,23 @@ describe('machinery and cost', () => {
       ),
     });
     expect(running?.moreAllOk).toBe(true);
+    // A job this deployment doesn't run (B07 §2.3) is no trouble: never late or failed, drawn last
+    // as *not run here*, and it doesn't spoil *all ok*.
+    const away = machineryFromSummary({
+      ...HEALTH_SUMMARY_QUIET,
+      crons: HEALTH_SUMMARY_QUIET.crons.map((c, i) =>
+        i < 10
+          ? {
+              ...c,
+              inputs: { notRunHere: true },
+              verdict: { word: 'notRunHere', tone: 'quiet' },
+            }
+          : c,
+      ),
+    });
+    expect(away?.moreAllOk).toBe(true);
+    expect(away?.jobs.map((j) => j.state)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok']);
+    expect(machineryNeedsHand(away)).toBe(0);
   });
 
   it('dates each row as the cron cards do, at the summary’s instant', () => {
