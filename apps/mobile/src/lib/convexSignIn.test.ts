@@ -109,6 +109,9 @@ function mount() {
       m.clerk = auth;
       act(() => view?.update(tree()));
     },
+    unmount() {
+      act(() => view?.unmount());
+    },
   };
 }
 
@@ -163,6 +166,11 @@ describe('useAuthForConvex + useConvexSignIn on the phone', () => {
     expect(client.setAuths).toHaveLength(3);
     act(() => client.answer(true));
     expect(last()).toBe('confirmed');
+    // Gone from the tree, it stops listening: a later retry reaches nothing.
+    app.unmount();
+    const before = reads.length;
+    act(() => retryConvexSignIn());
+    expect(reads).toHaveLength(before);
   });
 });
 

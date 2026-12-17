@@ -55,18 +55,14 @@ export function useAuthForConvex(): ClerkAuth {
   return fresh ? ({ ...auth, isLoaded: false, isSignedIn: undefined } as ClerkAuth) : auth;
 }
 
-/** Whether the socket is up: the same read as the web's, which has a server render to keep closed. */
+/** Whether the socket is up: the web's read, less the server render the phone doesn't have. */
 function useSocketConnected(): boolean {
   const convex = useConvex();
   const subscribe = useCallback(
     (onChange: () => void) => convex.subscribeToConnectionState(() => onChange()),
     [convex],
   );
-  return useSyncExternalStore(
-    subscribe,
-    () => convex.connectionState().isWebSocketConnected,
-    () => false,
-  );
+  return useSyncExternalStore(subscribe, () => convex.connectionState().isWebSocketConnected);
 }
 
 /** What Convex says about the current sign-in, for `resolveEntryRoute`. Mounted once, at the root. */

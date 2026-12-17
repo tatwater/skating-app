@@ -18,6 +18,8 @@ vi.mock('@tanstack/react-router', () => ({
     select({ location: { pathname: mocks.pathname }, matches: [] }),
 }));
 vi.mock('@/lib/sheetOwner', () => ({ useSheetOwnerBinding: vi.fn() }));
+// Convex accepted the sign-in (`AuthGate.test.tsx` holds the refusal).
+vi.mock('@/lib/convexSignIn', () => ({ useConvexSignIn: () => 'confirmed' }));
 vi.mock('@/components/skater/OfflineBoundary', () => ({
   FirstLoadSplash: () => <p>splash</p>,
   FirstLoadHold: ({ children }: { children: unknown }) => children,

@@ -2,6 +2,7 @@ import type { ConvexSignIn } from '@skating/core';
 import { act, render } from '@testing-library/react';
 import { useConvexAuth } from 'convex/react';
 import { ConvexProviderWithClerk } from 'convex/react-clerk';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -117,6 +118,9 @@ function mount(useAuth: typeof useAuthForConvex | typeof useClerkAsIs) {
     clerk(auth: Auth) {
       m.clerk = auth;
       view.rerender(tree());
+    },
+    unmount() {
+      view.unmount();
     },
   };
 }
@@ -239,6 +243,26 @@ describe('useAuthForConvex + useConvexSignIn', () => {
     expect(client.setAuths).toHaveLength(3);
     act(() => client.answer(true));
     expect(last()?.read).toBe('confirmed');
+    // Gone from the tree, it stops listening: a later retry reaches nothing.
+    app.unmount();
+    const before = reads.length;
+    act(() => retryConvexSignIn());
+    expect(reads).toHaveLength(before);
+  });
+
+  it('reads the socket as down on the server, without asking the client for it', () => {
+    // The server has no socket, and asking for one would open it: the read must not touch it.
+    const ask = vi.spyOn(client, 'connectionState').mockImplementation(() => {
+      throw new Error('asked on the server');
+    });
+    m.clerk = signedIn('sess_1');
+    renderToString(
+      <ConvexProviderWithClerk client={client as never} useAuth={useAuthForConvex as never}>
+        <Probe />
+      </ConvexProviderWithClerk>,
+    );
+    expect(ask).not.toHaveBeenCalled();
+    expect(last()?.read).toBe('settling');
   });
 
   it('settles nothing after a sign-out, and starts the next sign-in afresh', () => {
