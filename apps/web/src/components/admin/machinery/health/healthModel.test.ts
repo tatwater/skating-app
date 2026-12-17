@@ -434,6 +434,10 @@ describe('a row’s words and where it goes', () => {
         'rollovers',
         'analytics',
         'retention',
+        'privacy',
+        'lists',
+        'people',
+        'geometry',
       ].includes(healthFamilyOf(job) as string);
       expect(link.kind).toBe(built ? 'page' : 'drawer');
     }
@@ -510,7 +514,7 @@ describe('the family grouping', () => {
     );
   });
 
-  it('all 57 crons in eleven families; only Weather, Imagery, Notifications, Rollovers, Analytics and Retention link a page', () => {
+  it('all 57 crons in eleven families; every family but Health’s own upkeep links a page', () => {
     const families = familiesOf(inputs(), laptopRunsOf(inputs()));
     expect(families).toHaveLength(12);
     // 57 crons, the two laptop runs, and the three by-hand passes the campaign owes.
@@ -522,6 +526,10 @@ describe('the family grouping', () => {
       ['rollovers', '/admin/machinery/rollovers'],
       ['analytics', '/admin/machinery/analytics'],
       ['retention', '/admin/machinery/retention'],
+      ['privacy', '/admin/machinery/privacy'],
+      ['lists', '/admin/machinery/lists'],
+      ['people', '/admin/machinery/people'],
+      ['geometry', '/admin/machinery/geometry'],
     ]);
     const corpus = families[0]?.rows[0];
     expect(corpus).toMatchObject({ schedule: 'By hand', lastAt: at(13, 31) });

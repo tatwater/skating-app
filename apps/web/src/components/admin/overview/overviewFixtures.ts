@@ -113,7 +113,7 @@ const TROUBLE: Record<string, Partial<HealthSummaryCron>> = {
 };
 
 /**
- * `machineryHealth.summary` as board 1.1's card reads it at noon: all 56 crons in the registry's
+ * `machineryHealth.summary` as board 1.1's card reads it at noon: every cron in the registry's
  * order, three that need a hand (stalled, failed three times running, parked work), three amber
  * (late, retrying, retried), the pump running, the rest on time.
  */

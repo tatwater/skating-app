@@ -439,6 +439,11 @@ describe('where rows go', () => {
       'Rollovers→',
       'Analytics→',
       'Retention→',
+      // The four last families' pages (B01-8i).
+      'Privacy→',
+      'Lists→',
+      'People→',
+      'Geometry→',
     ]);
   });
 });

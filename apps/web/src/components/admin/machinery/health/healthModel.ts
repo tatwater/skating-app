@@ -190,7 +190,7 @@ export type CalloutPart = { word: HealthWord; count: number };
 
 /** The page, drawn. */
 export type HealthPageView = {
-  /** *53 crons on Convex · N by hand*: the laptop's runs and the by-hand passes owed. */
+  /** *57 crons on Convex · N by hand*: the laptop's runs and the by-hand passes owed. */
   cronCount: number;
   byHand: number;
   /** The head's one zone note: *Times in EST* (the bars are UTC days, and say so themselves). */

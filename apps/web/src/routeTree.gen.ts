@@ -50,10 +50,14 @@ import { Route as AdminMachineryAerialRouteImport } from './routes/admin.machine
 import { Route as AdminMachineryAnalyticsRouteImport } from './routes/admin.machinery.analytics'
 import { Route as AdminMachineryCorpusRouteImport } from './routes/admin.machinery.corpus'
 import { Route as AdminMachineryEnrichmentRouteImport } from './routes/admin.machinery.enrichment'
+import { Route as AdminMachineryGeometryRouteImport } from './routes/admin.machinery.geometry'
 import { Route as AdminMachineryHealthRouteImport } from './routes/admin.machinery.health'
 import { Route as AdminMachineryImageryRouteImport } from './routes/admin.machinery.imagery'
 import { Route as AdminMachineryLedgerRouteImport } from './routes/admin.machinery.ledger'
+import { Route as AdminMachineryListsRouteImport } from './routes/admin.machinery.lists'
 import { Route as AdminMachineryNotificationsRouteImport } from './routes/admin.machinery.notifications'
+import { Route as AdminMachineryPeopleRouteImport } from './routes/admin.machinery.people'
+import { Route as AdminMachineryPrivacyRouteImport } from './routes/admin.machinery.privacy'
 import { Route as AdminMachineryRetentionRouteImport } from './routes/admin.machinery.retention'
 import { Route as AdminMachineryRolloversRouteImport } from './routes/admin.machinery.rollovers'
 import { Route as AdminMachineryWeatherRouteImport } from './routes/admin.machinery.weather'
@@ -270,6 +274,11 @@ const AdminMachineryEnrichmentRoute =
     path: '/enrichment',
     getParentRoute: () => AdminMachineryRoute,
   } as any)
+const AdminMachineryGeometryRoute = AdminMachineryGeometryRouteImport.update({
+  id: '/geometry',
+  path: '/geometry',
+  getParentRoute: () => AdminMachineryRoute,
+} as any)
 const AdminMachineryHealthRoute = AdminMachineryHealthRouteImport.update({
   id: '/health',
   path: '/health',
@@ -285,12 +294,27 @@ const AdminMachineryLedgerRoute = AdminMachineryLedgerRouteImport.update({
   path: '/ledger',
   getParentRoute: () => AdminMachineryRoute,
 } as any)
+const AdminMachineryListsRoute = AdminMachineryListsRouteImport.update({
+  id: '/lists',
+  path: '/lists',
+  getParentRoute: () => AdminMachineryRoute,
+} as any)
 const AdminMachineryNotificationsRoute =
   AdminMachineryNotificationsRouteImport.update({
     id: '/notifications',
     path: '/notifications',
     getParentRoute: () => AdminMachineryRoute,
   } as any)
+const AdminMachineryPeopleRoute = AdminMachineryPeopleRouteImport.update({
+  id: '/people',
+  path: '/people',
+  getParentRoute: () => AdminMachineryRoute,
+} as any)
+const AdminMachineryPrivacyRoute = AdminMachineryPrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => AdminMachineryRoute,
+} as any)
 const AdminMachineryRetentionRoute = AdminMachineryRetentionRouteImport.update({
   id: '/retention',
   path: '/retention',
@@ -381,10 +405,14 @@ export interface FileRoutesByFullPath {
   '/admin/machinery/analytics': typeof AdminMachineryAnalyticsRoute
   '/admin/machinery/corpus': typeof AdminMachineryCorpusRoute
   '/admin/machinery/enrichment': typeof AdminMachineryEnrichmentRoute
+  '/admin/machinery/geometry': typeof AdminMachineryGeometryRoute
   '/admin/machinery/health': typeof AdminMachineryHealthRoute
   '/admin/machinery/imagery': typeof AdminMachineryImageryRoute
   '/admin/machinery/ledger': typeof AdminMachineryLedgerRoute
+  '/admin/machinery/lists': typeof AdminMachineryListsRoute
   '/admin/machinery/notifications': typeof AdminMachineryNotificationsRoute
+  '/admin/machinery/people': typeof AdminMachineryPeopleRoute
+  '/admin/machinery/privacy': typeof AdminMachineryPrivacyRoute
   '/admin/machinery/retention': typeof AdminMachineryRetentionRoute
   '/admin/machinery/rollovers': typeof AdminMachineryRolloversRoute
   '/admin/machinery/weather': typeof AdminMachineryWeatherRoute
@@ -434,10 +462,14 @@ export interface FileRoutesByTo {
   '/admin/machinery/analytics': typeof AdminMachineryAnalyticsRoute
   '/admin/machinery/corpus': typeof AdminMachineryCorpusRoute
   '/admin/machinery/enrichment': typeof AdminMachineryEnrichmentRoute
+  '/admin/machinery/geometry': typeof AdminMachineryGeometryRoute
   '/admin/machinery/health': typeof AdminMachineryHealthRoute
   '/admin/machinery/imagery': typeof AdminMachineryImageryRoute
   '/admin/machinery/ledger': typeof AdminMachineryLedgerRoute
+  '/admin/machinery/lists': typeof AdminMachineryListsRoute
   '/admin/machinery/notifications': typeof AdminMachineryNotificationsRoute
+  '/admin/machinery/people': typeof AdminMachineryPeopleRoute
+  '/admin/machinery/privacy': typeof AdminMachineryPrivacyRoute
   '/admin/machinery/retention': typeof AdminMachineryRetentionRoute
   '/admin/machinery/rollovers': typeof AdminMachineryRolloversRoute
   '/admin/machinery/weather': typeof AdminMachineryWeatherRoute
@@ -492,10 +524,14 @@ export interface FileRoutesById {
   '/admin/machinery/analytics': typeof AdminMachineryAnalyticsRoute
   '/admin/machinery/corpus': typeof AdminMachineryCorpusRoute
   '/admin/machinery/enrichment': typeof AdminMachineryEnrichmentRoute
+  '/admin/machinery/geometry': typeof AdminMachineryGeometryRoute
   '/admin/machinery/health': typeof AdminMachineryHealthRoute
   '/admin/machinery/imagery': typeof AdminMachineryImageryRoute
   '/admin/machinery/ledger': typeof AdminMachineryLedgerRoute
+  '/admin/machinery/lists': typeof AdminMachineryListsRoute
   '/admin/machinery/notifications': typeof AdminMachineryNotificationsRoute
+  '/admin/machinery/people': typeof AdminMachineryPeopleRoute
+  '/admin/machinery/privacy': typeof AdminMachineryPrivacyRoute
   '/admin/machinery/retention': typeof AdminMachineryRetentionRoute
   '/admin/machinery/rollovers': typeof AdminMachineryRolloversRoute
   '/admin/machinery/weather': typeof AdminMachineryWeatherRoute
@@ -550,10 +586,14 @@ export interface FileRouteTypes {
     | '/admin/machinery/analytics'
     | '/admin/machinery/corpus'
     | '/admin/machinery/enrichment'
+    | '/admin/machinery/geometry'
     | '/admin/machinery/health'
     | '/admin/machinery/imagery'
     | '/admin/machinery/ledger'
+    | '/admin/machinery/lists'
     | '/admin/machinery/notifications'
+    | '/admin/machinery/people'
+    | '/admin/machinery/privacy'
     | '/admin/machinery/retention'
     | '/admin/machinery/rollovers'
     | '/admin/machinery/weather'
@@ -603,10 +643,14 @@ export interface FileRouteTypes {
     | '/admin/machinery/analytics'
     | '/admin/machinery/corpus'
     | '/admin/machinery/enrichment'
+    | '/admin/machinery/geometry'
     | '/admin/machinery/health'
     | '/admin/machinery/imagery'
     | '/admin/machinery/ledger'
+    | '/admin/machinery/lists'
     | '/admin/machinery/notifications'
+    | '/admin/machinery/people'
+    | '/admin/machinery/privacy'
     | '/admin/machinery/retention'
     | '/admin/machinery/rollovers'
     | '/admin/machinery/weather'
@@ -660,10 +704,14 @@ export interface FileRouteTypes {
     | '/admin/machinery/analytics'
     | '/admin/machinery/corpus'
     | '/admin/machinery/enrichment'
+    | '/admin/machinery/geometry'
     | '/admin/machinery/health'
     | '/admin/machinery/imagery'
     | '/admin/machinery/ledger'
+    | '/admin/machinery/lists'
     | '/admin/machinery/notifications'
+    | '/admin/machinery/people'
+    | '/admin/machinery/privacy'
     | '/admin/machinery/retention'
     | '/admin/machinery/rollovers'
     | '/admin/machinery/weather'
@@ -983,6 +1031,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMachineryEnrichmentRouteImport
       parentRoute: typeof AdminMachineryRoute
     }
+    '/admin/machinery/geometry': {
+      id: '/admin/machinery/geometry'
+      path: '/geometry'
+      fullPath: '/admin/machinery/geometry'
+      preLoaderRoute: typeof AdminMachineryGeometryRouteImport
+      parentRoute: typeof AdminMachineryRoute
+    }
     '/admin/machinery/health': {
       id: '/admin/machinery/health'
       path: '/health'
@@ -1004,11 +1059,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminMachineryLedgerRouteImport
       parentRoute: typeof AdminMachineryRoute
     }
+    '/admin/machinery/lists': {
+      id: '/admin/machinery/lists'
+      path: '/lists'
+      fullPath: '/admin/machinery/lists'
+      preLoaderRoute: typeof AdminMachineryListsRouteImport
+      parentRoute: typeof AdminMachineryRoute
+    }
     '/admin/machinery/notifications': {
       id: '/admin/machinery/notifications'
       path: '/notifications'
       fullPath: '/admin/machinery/notifications'
       preLoaderRoute: typeof AdminMachineryNotificationsRouteImport
+      parentRoute: typeof AdminMachineryRoute
+    }
+    '/admin/machinery/people': {
+      id: '/admin/machinery/people'
+      path: '/people'
+      fullPath: '/admin/machinery/people'
+      preLoaderRoute: typeof AdminMachineryPeopleRouteImport
+      parentRoute: typeof AdminMachineryRoute
+    }
+    '/admin/machinery/privacy': {
+      id: '/admin/machinery/privacy'
+      path: '/privacy'
+      fullPath: '/admin/machinery/privacy'
+      preLoaderRoute: typeof AdminMachineryPrivacyRouteImport
       parentRoute: typeof AdminMachineryRoute
     }
     '/admin/machinery/retention': {
@@ -1128,10 +1204,14 @@ interface AdminMachineryRouteChildren {
   AdminMachineryAnalyticsRoute: typeof AdminMachineryAnalyticsRoute
   AdminMachineryCorpusRoute: typeof AdminMachineryCorpusRoute
   AdminMachineryEnrichmentRoute: typeof AdminMachineryEnrichmentRoute
+  AdminMachineryGeometryRoute: typeof AdminMachineryGeometryRoute
   AdminMachineryHealthRoute: typeof AdminMachineryHealthRoute
   AdminMachineryImageryRoute: typeof AdminMachineryImageryRoute
   AdminMachineryLedgerRoute: typeof AdminMachineryLedgerRoute
+  AdminMachineryListsRoute: typeof AdminMachineryListsRoute
   AdminMachineryNotificationsRoute: typeof AdminMachineryNotificationsRoute
+  AdminMachineryPeopleRoute: typeof AdminMachineryPeopleRoute
+  AdminMachineryPrivacyRoute: typeof AdminMachineryPrivacyRoute
   AdminMachineryRetentionRoute: typeof AdminMachineryRetentionRoute
   AdminMachineryRolloversRoute: typeof AdminMachineryRolloversRoute
   AdminMachineryWeatherRoute: typeof AdminMachineryWeatherRoute
@@ -1143,10 +1223,14 @@ const AdminMachineryRouteChildren: AdminMachineryRouteChildren = {
   AdminMachineryAnalyticsRoute: AdminMachineryAnalyticsRoute,
   AdminMachineryCorpusRoute: AdminMachineryCorpusRoute,
   AdminMachineryEnrichmentRoute: AdminMachineryEnrichmentRoute,
+  AdminMachineryGeometryRoute: AdminMachineryGeometryRoute,
   AdminMachineryHealthRoute: AdminMachineryHealthRoute,
   AdminMachineryImageryRoute: AdminMachineryImageryRoute,
   AdminMachineryLedgerRoute: AdminMachineryLedgerRoute,
+  AdminMachineryListsRoute: AdminMachineryListsRoute,
   AdminMachineryNotificationsRoute: AdminMachineryNotificationsRoute,
+  AdminMachineryPeopleRoute: AdminMachineryPeopleRoute,
+  AdminMachineryPrivacyRoute: AdminMachineryPrivacyRoute,
   AdminMachineryRetentionRoute: AdminMachineryRetentionRoute,
   AdminMachineryRolloversRoute: AdminMachineryRolloversRoute,
   AdminMachineryWeatherRoute: AdminMachineryWeatherRoute,
@@ -1235,15 +1319,11 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-
 import type { startInstance } from './start.ts'
-
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
-
     router: Awaited<ReturnType<typeof getRouter>>
-
     config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }

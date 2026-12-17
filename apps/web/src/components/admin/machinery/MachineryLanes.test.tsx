@@ -139,6 +139,25 @@ describe('the sidebar’s Retention lane', () => {
     expect(laneOfFamily('notifications')).toBe('notifications');
     expect(laneOfFamily('analytics')).toBe('analytics');
     expect(laneOfFamily('rollovers')).toBe('rollovers');
-    expect(laneOfFamily('people')).toBe('health');
+    for (const family of ['privacy', 'lists', 'people', 'geometry']) {
+      expect(laneOfFamily(family)).toBe(family);
+    }
+    expect(laneOfFamily('health')).toBe('health');
+    expect(laneOfFamily('not a family')).toBe('health');
+  });
+
+  it('draws the four last families’ lanes after Retention, in the boards’ order, each named', () => {
+    const { container, unmount } = render(
+      <MachineryLanes tails={{}} selected="privacy" now={ARRIVED} />,
+    );
+    const names = [...container.querySelectorAll('[data-slot="lane"]')].map(
+      (l) => l.textContent ?? '',
+    );
+    const at = (name: string) => names.findIndex((n) => n.startsWith(name));
+    expect(at('Retention')).toBeGreaterThanOrEqual(0);
+    expect([at('Privacy'), at('Lists'), at('People'), at('Geometry')]).toEqual(
+      [1, 2, 3, 4].map((i) => at('Retention') + i),
+    );
+    unmount();
   });
 });

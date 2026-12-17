@@ -32,6 +32,11 @@ export const ROLLOVERS_LANE = 'Rollovers';
 export const ANALYTICS_LANE = 'Analytics';
 /** The Retention lane (B01-8g-1): a cron family's page on the scaffold. */
 export const RETENTION_LANE = 'Retention';
+/** The four last families' lanes (B01-8i), each a cron family's page on the scaffold. */
+export const PRIVACY_LANE = 'Privacy';
+export const LISTS_LANE = 'Lists';
+export const PEOPLE_LANE = 'People';
+export const GEOMETRY_LANE = 'Geometry';
 /** The Summer aerial lane (B05-3): a build's own entry, beside Imagery. */
 export const SUMMER_AERIAL = 'Summer aerial';
 /** The Corpus lane, and the list's page word. */
@@ -331,3 +336,20 @@ export const retryingOnTheirOwnWords = (n: number) =>
 export const SCHEDULE_ONLY = 'Runs on schedule only';
 export const scheduleOnlyLine = (why: string | null) =>
   why === null || why.length === 0 ? SCHEDULE_ONLY : `${SCHEDULE_ONLY} · ${why}`;
+
+/**
+ * **A recorded error class in plain words** (B01-8i): the classes the jobs keep on parked and failing
+ * work (`eraseErrorClass`, a queue row's `errorClass`, `jobFailures.errorClass`), never a message —
+ * each its one line; an unknown class reads as itself.
+ */
+export const ERROR_CLASS_LINE: Readonly<Record<string, string>> = {
+  OverBudget: 'Ran past its read limit',
+  TypeError: 'A code error',
+  RangeError: 'A value out of range',
+  ReferenceError: 'A code error',
+  ConvexError: 'The server turned it down',
+  Error: 'An error',
+  BytesMissing: 'A stored file is missing',
+};
+export const errorClassLine = (cls: string): string =>
+  Object.hasOwn(ERROR_CLASS_LINE, cls) ? (ERROR_CLASS_LINE[cls] as string) : cls;

@@ -141,7 +141,11 @@ export type FamilyPageSpec<Job extends string = string> = {
 export type FamilyBarTone = 'ok' | 'amber' | 'red' | 'none';
 
 /** One bar of a row's week. */
-export type FamilyBar = { day: number; value: number; tone: FamilyBarTone };
+/**
+ * One day's bar. `partial` marks today when counting started or restarted during it
+ * (`machineryFamily.today`'s `recorded: false`): its value is a floor, not the day's whole count.
+ */
+export type FamilyBar = { day: number; value: number; tone: FamilyBarTone; partial?: true };
 
 /** One row of the list pane, as the scaffold draws it. */
 export type FamilyCronRowView = {
@@ -223,7 +227,7 @@ export function weekBarsOf(
       }
       const value = today.work.find((w) => w.job === job)?.counts[key] ?? 0;
       const tone = verdict.tone === 'red' ? 'red' : verdict.tone === 'amber' ? 'amber' : 'ok';
-      bars.push({ day, value, tone });
+      bars.push({ day, value, tone, ...(today.recorded === false && { partial: true as const }) });
       continue;
     }
     const rolled = days?.find((d) => d.day === day);
