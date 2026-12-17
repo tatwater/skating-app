@@ -133,7 +133,7 @@ export function StillMap({
 }
 
 /** The given width, or its box's own, measured (and re-measured as the pane changes). */
-function MeasuredWidth({
+export function MeasuredWidth({
   width,
   children,
 }: {

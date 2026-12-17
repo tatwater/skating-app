@@ -68,6 +68,8 @@ const INVENTORY: Record<string, string> = {
     'useDecisionRunner (admin/actions): said, naming the lake',
   'components/admin/corpus/handlers/Refits/useRefitWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the bay',
+  'components/admin/corpus/merges/useMergeWrites.ts':
+    'useDecisionRunner (admin/actions): said, naming the lake',
   'components/admin/inbox/handlers/Access/useAccessWrites.ts': 'said, naming the body',
   'components/admin/inbox/handlers/Drawn/useDrawnWrites.ts':
     'useDecisionRunner (admin/actions): said, naming the body',

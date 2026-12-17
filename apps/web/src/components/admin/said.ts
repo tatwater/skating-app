@@ -31,6 +31,19 @@ function errorText(err: unknown): string {
   return 'Something went wrong — check your connection and try again.';
 }
 
+/**
+ * A refusal because the page was overtaken — a colleague got there first, or what it acts on is
+ * gone since — rather than a failure: the server marks it `code: 'overtaken'`, and its toast takes
+ * the amber of a warning, not the red.
+ */
+export const OVERTAKEN = 'overtaken';
+
+function isOvertaken(err: unknown): boolean {
+  if (!(err instanceof ConvexError)) return false;
+  const data = err.data as { code?: unknown } | string | null;
+  return typeof data === 'object' && data !== null && data.code === OVERTAKEN;
+}
+
 /** What a write tells its caller: whether it landed. A refusal's words went to its toast. */
 export type Said<T> = { landed: true; value: T } | { landed: false; why?: never };
 
@@ -44,14 +57,17 @@ export type RefusalWords = {
   description?: string;
   id?: string;
   action?: ToastAction;
+  /** The page was overtaken, not wrong (`OVERTAKEN`): amber, not red. */
+  tone?: 'bad' | 'warn';
 };
 
 /**
- * Says a refusal: a toast in the failure's tone that never times out (its *Dismiss* closes it), with
- * no Undo — a refusal changed nothing, so there is nothing to undo.
+ * Says a refusal: a toast in the failure's tone (a warning's, when the page was overtaken) that never
+ * times out (its *Dismiss* closes it), with no Undo — a refusal changed nothing, so there is nothing
+ * to undo.
  */
 export function sayRefusal(
-  { title, description, id, action }: RefusalWords,
+  { title, description, id, action, tone = 'bad' }: RefusalWords,
   /** The toast queue: the app's one, unless a story or a test draws its own. */
   manager?: ToastManager,
 ): void {
@@ -60,7 +76,7 @@ export function sayRefusal(
     ...(description !== undefined && description !== '' && { description }),
     ...(id !== undefined && { id }),
     ...(action !== undefined && { action }),
-    tone: 'bad' as const,
+    tone,
     timeout: 0,
   };
   if (manager === undefined) toast(options);
@@ -103,7 +119,7 @@ export async function said<T>(
     return { landed: true, value: await write() };
   } catch (err) {
     if (passOn?.(err) === true) throw err;
-    sayRefusal(words(errorText(err)), manager);
+    sayRefusal({ ...words(errorText(err)), ...(isOvertaken(err) && { tone: 'warn' }) }, manager);
     return { landed: false };
   }
 }

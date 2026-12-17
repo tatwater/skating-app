@@ -43,7 +43,20 @@ export const OUTLINE_STYLES: Readonly<Record<MapOutlineStyle, StrokeSpec>> = {
   // Not ours yet (the Inbox's catalog candidate, a skater's drawing): the bright ink, dashed, a step
   // heavier than the shore it is weighed against. No fill: the shore under it stays readable.
   candidate: { fill: null, line: 'fg', width: 1.5, dash: [3, 2] },
+  // A hazard merge's two pins, told apart by line, not color: the kept pin (or each, once apart)
+  // solid in the bright ink, the folded pin dashed in the quiet one (the boards' 5 3 at 1.2 px).
+  pin: { fill: null, line: 'fg', width: 1.4, dash: null },
+  pinFolded: { fill: null, line: 'fg2', width: 1.2, dash: [4, 2.5] },
+  // Where a hazard is drawn now: the hazard red as a wash (the field dots' red — it means what it
+  // says), with no line — a zero-width stroke, so the pins' own drawings are the only lines.
+  hazardArea: { fill: 'bad-wash', line: 'bad-wash', width: 0, dash: null },
 };
+
+/**
+ * A legend row for something the map does not draw (a pin erased since): a faint dotted rule, its row
+ * dimmed. No layer paints from it — it is the legend's alone.
+ */
+export const NOT_DRAWN_STYLE: StrokeSpec = { fill: null, line: 'fg3', width: 1.2, dash: [1.25, 2] };
 
 export const LINE_STYLES: Readonly<Record<MapLineStyle, StrokeSpec>> = {
   divider: { fill: null, line: 'fg2', width: HAIR, dash: [2, 3] },

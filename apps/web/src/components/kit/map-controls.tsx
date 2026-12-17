@@ -542,8 +542,9 @@ function MapHoverPlate({
 
 /**
  * **The legend plate**: a map's legend — what each line on the map is, one
- * row each: a 22 px stroke drawn exactly as the map draws that line (its ink, width and dash), and
- * its name in spaced caps (B01's Inbox boards 2.3 and 2.5, the boards' `.plate .lg`). It sits in a
+ * row each: a 22 px stroke drawn exactly as the map draws that line (its ink, width and dash) — or,
+ * for an area shaded with no line, a plate in its fill — and its name in spaced caps; a row for
+ * something the map does not draw is dimmed (B01's Inbox boards 2.3 and 2.5, the boards' `.plate .lg`). It sits in a
  * corner of the map on the map plate's ground, so the map shows through it as through the hover
  * plate and the zoom pair.
  *
@@ -560,6 +561,13 @@ type MapLegendItem = {
   width: number;
   /** Its dash, px (`[4, 3]`); solid without one. */
   dash?: readonly number[] | null;
+  /**
+   * An area's fill, as a CSS color: the swatch is a plate in it rather than a stroke (a map that
+   * shades an area with no line of its own).
+   */
+  fill?: string | null;
+  /** A row for something the map does not draw (a pin erased since): its words dimmed. */
+  dim?: boolean;
 };
 
 type MapLegendProps = Omit<ComponentProps<'div'>, 'children'> & {
@@ -587,9 +595,11 @@ function MapLegend({ items, className, ...props }: MapLegendProps) {
             // biome-ignore lint/suspicious/noArrayIndexKey: positional, fixed
             key={i}
             data-slot="map-legend-item"
+            data-dim={item.dim ? '' : undefined}
             className={cn(
               'inline-flex min-w-0 items-center gap-(--space-2)',
-              'text-kick leading-none font-medium tracking-head text-fg2 uppercase',
+              'text-kick leading-none font-medium tracking-head uppercase',
+              item.dim ? 'text-fg3' : 'text-fg2',
             )}
           >
             <svg
@@ -600,13 +610,17 @@ function MapLegend({ items, className, ...props }: MapLegendProps) {
               viewBox="0 0 22 8"
               className="block shrink-0"
             >
-              <path
-                d="M1 4 H21"
-                fill="none"
-                stroke={item.ink}
-                strokeWidth={item.width}
-                strokeDasharray={item.dash ? item.dash.join(' ') : undefined}
-              />
+              {item.fill ? (
+                <rect x={1} y={1} width={20} height={6} fill={item.fill} />
+              ) : (
+                <path
+                  d="M1 4 H21"
+                  fill="none"
+                  stroke={item.ink}
+                  strokeWidth={item.width}
+                  strokeDasharray={item.dash ? item.dash.join(' ') : undefined}
+                />
+              )}
             </svg>
             <span className="min-w-0 truncate">{item.label}</span>
           </li>

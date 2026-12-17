@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { clampPageSize, LIBRARY_PAGE_SIZE } from '@skating/core';
+import { clampPageSize, LIBRARY_PAGE_SIZE, seasonOf } from '@skating/core';
 import { Link, useNavigate, useRouterState, useSearch } from '@tanstack/react-router';
 import { type PaginationStatus, usePaginatedQuery } from 'convex/react';
 import {
@@ -16,6 +16,8 @@ import {
 import { ReadBoundary } from '@/components/kit/read-boundary';
 import { useRole } from '@/lib/useRole';
 import { CorpusTaskRoute } from '../corpus/CorpusTaskRoute';
+import { HazardMergesRoute } from '../corpus/merges/HazardMergesRoute';
+import { mergesQueryOf } from '../corpus/merges/mergesSearch';
 import { taskQueryOf } from '../corpus/taskSearch';
 import { useCorpusSidebar } from '../corpus/useCorpusSidebar';
 import { searchFor as inboxSearchFor } from '../inbox/inboxSearch';
@@ -105,6 +107,9 @@ export function BodiesRoute(props: BodiesRouteProps) {
   // (`CorpusTaskRoute`); every other lane is the library's.
   const task = taskQueryOf(search);
   if (task !== null) return <CorpusTaskRoute query={task} />;
+  // *All season*'s Hazard merges (`?lane=hazard-merges`): the season's merges and their inspector.
+  const merges = mergesQueryOf(search, seasonOf(Date.now()));
+  if (merges !== null) return <HazardMergesRoute query={merges} />;
   return <LibraryRoute search={search} {...props} />;
 }
 

@@ -24,6 +24,24 @@ describe('MapLegend', () => {
     expect(container.querySelector('[data-slot="plate"]')).toHaveAttribute('data-variant', 'plate');
   });
 
+  it('draws an area as a plate in its fill, and dims a row the map does not draw', () => {
+    const { container } = render(
+      <MapLegend
+        items={[
+          { label: 'Shaded', ink: 'var(--bad-wash)', width: 0, fill: 'var(--bad-wash)' },
+          { label: 'Not drawn', ink: 'var(--fg3)', width: 1.2, dash: [1.5, 2.4], dim: true },
+        ]}
+      />,
+    );
+    const rows = [...container.querySelectorAll('[data-slot="map-legend-item"]')];
+    expect(rows[0]?.querySelector('rect')).toHaveAttribute('fill', 'var(--bad-wash)');
+    expect(rows[0]?.querySelector('path')).toBeNull();
+    expect(rows[0]).not.toHaveAttribute('data-dim');
+    expect(rows[1]).toHaveAttribute('data-dim', '');
+    expect(rows[1]).toHaveClass('text-fg3');
+    expect(rows[1]?.querySelector('path')).toHaveAttribute('stroke-dasharray', '1.5 2.4');
+  });
+
   it('draws nothing with nothing to name', () => {
     expect(render(<MapLegend items={[]} />).container).toBeEmptyDOMElement();
   });

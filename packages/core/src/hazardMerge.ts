@@ -162,6 +162,19 @@ export function shouldAutoMerge(
 }
 
 /**
+ * **How much two pins' footprints share**, as the bar measures it — intersection over union, 0 to 1
+ * — or `null` when either has no usable footprint. Recorded on an automatic merge's audit row, so
+ * the console can say how far past {@link AUTOMERGE_MIN_FOOTPRINT_IOU} a merge was (Corpus's Hazard
+ * merges). The same footprints {@link shouldAutoMerge} reads, so the figure is the one it judged.
+ */
+export function mergeOverlapOf(a: ClusterableHazard, b: ClusterableHazard): number | null {
+  const footA = hazardFootprintOf(a);
+  const footB = hazardFootprintOf(b);
+  if (!footA || !footB) return null;
+  return Math.min(1, Math.max(0, polygonIoU(footA, footB)));
+}
+
+/**
  * Which of two mergeable pins survives: the **earliest** `firstReportedAt`, ties broken by id.
  *
  * It is the first sighting, so it is the honest date for the merged pin to carry — and it is the date

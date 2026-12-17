@@ -17,6 +17,7 @@ import {
   hazardFootprintOf,
   MERGE_CHAIN_MAX_HOPS,
   type MergeCandidate,
+  mergeOverlapOf,
   mergeSurvivorOf,
   polygonUnion,
   seasonOf,
@@ -173,7 +174,7 @@ export async function refreshMergedFootprint(
  * was drawn, which is the only thing a merge never edits — and is what makes `unmerge` reversible in
  * the geometry as well as in the row.
  */
-function drawnFootprintOf(hazard: Doc<'hazards'>): Polygon | MultiPolygon | null {
+export function drawnFootprintOf(hazard: Doc<'hazards'>): Polygon | MultiPolygon | null {
   const { clippedFootprint: _stored, ...drawn } = toCandidate(hazard);
   return hazardFootprintOf(drawn);
 }
@@ -190,7 +191,22 @@ export async function mergeHazards(
   ctx: MutationCtx,
   survivor: Doc<'hazards'>,
   loser: Doc<'hazards'>,
-  { actorId, reason }: { actorId?: Id<'profiles'>; reason: string },
+  {
+    actorId,
+    reason,
+    overlap,
+    triggerId,
+  }: {
+    actorId?: Id<'profiles'>;
+    reason: string;
+    /** The footprints' overlap the bar judged (0–1), when the machine merged. */
+    overlap?: number | null;
+    /**
+     * The pin whose drawing set the merge off (the one just created), when the machine merged — the
+     * earlier sighting survives, so it may be either pin (an offline report can arrive older).
+     */
+    triggerId?: Id<'hazards'>;
+  },
 ): Promise<void> {
   // Merged away: when it left the lake as its own pin, stamped once (B01-3b).
   await ctx.db.patch(loser._id, {
@@ -213,7 +229,15 @@ export async function mergeHazards(
     targetType: 'hazard',
     targetId: loser._id,
     reason,
-    metadata: { survivorId: survivor._id, automatic: actorId === undefined },
+    // The lake both were on and the overlap the bar judged (Corpus's Hazard merges, Co2): what the
+    // season's list says of a merge even once a pin is erased. Rows from before carry neither.
+    metadata: {
+      survivorId: survivor._id,
+      automatic: actorId === undefined,
+      waterBodyId: loser.waterBodyId,
+      ...(typeof overlap === 'number' ? { overlap } : {}),
+      ...(triggerId !== undefined ? { triggerId } : {}),
+    },
     createdAt: Date.now(),
   });
   // A folded pin's Promotion candidates task leaves at once (B01-7d, GR36: eager where the write is
@@ -490,6 +514,8 @@ export async function tryAutoMerge(
     const loser = survivorIsOther ? fresh : other;
     await mergeHazards(ctx, survivor, loser, {
       reason: 'Footprints overlap above the automatic-merge bar (D80).',
+      overlap: mergeOverlapOf(candidate, toCandidate(other)),
+      triggerId: hazardId,
     });
     return { survivorId: survivor._id, mergedLoserId: loser._id };
   }

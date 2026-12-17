@@ -18,7 +18,15 @@ vi.mock('@/components/kit/toast', async (original) => ({
 }));
 
 import { api } from '@skating/convex/api';
-import { NOT_SAVED, Refused, said, sayRefusal, useRefusalClears, useSaidMutation } from './said';
+import {
+  NOT_SAVED,
+  OVERTAKEN,
+  Refused,
+  said,
+  sayRefusal,
+  useRefusalClears,
+  useSaidMutation,
+} from './said';
 
 beforeEach(() => {
   mocks.answer = null;
@@ -62,6 +70,21 @@ describe('said — the one write helper', () => {
       ]);
     },
   );
+
+  it('a page overtaken (a colleague first, a pin gone since) is said in the warning’s amber', async () => {
+    const answer = await said(async () => {
+      throw new ConvexError({ code: OVERTAKEN, message: 'These two are already apart.' });
+    }, words);
+    expect(answer).toEqual({ landed: false });
+    expect(mocks.toasts).toEqual([
+      {
+        title: 'Not saved · Mascoma Lake',
+        description: 'These two are already apart.',
+        tone: 'warn',
+        timeout: 0,
+      },
+    ]);
+  });
 
   it('a throw it is told to pass on (a list that moved, for its queue) goes back untouched, unsaid', async () => {
     const moved = new ConvexError({ code: 'list_changed', current: [] });

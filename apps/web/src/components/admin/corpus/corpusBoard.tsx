@@ -146,6 +146,55 @@ export function CorpusBoard({
   const [query, setQuery] = useState(initialQuery);
   const item = query.item === null ? null : itemFor(query.item);
   return (
+    <CorpusBoardShell className={className} status={status}>
+      <CorpusTaskView
+        sidebar={
+          <CorpusLanes
+            lanes={sidebarLanes(lanes, LANE_COUNTS)}
+            {...(groupShapes !== undefined && { groupShapes })}
+            selected={query.lane.id}
+            // A task lane opens fresh, as the route opens it (a library lane has no board here).
+            onSelect={(id) => {
+              const lane = anyTaskLaneById(id);
+              if (lane !== null) setQuery({ lane, tab: null, item: null, q: '', order: 'desc' });
+            }}
+          />
+        }
+        query={query}
+        onQueryChange={setQuery}
+        lanes={lanes}
+        list={listFor(query)}
+        tail={tail}
+        {...(tabCounts !== undefined && { tabCounts })}
+        inspector={
+          query.item === null
+            ? { kind: 'none' }
+            : item === null
+              ? { kind: 'missing' }
+              : { kind: 'item', item, phase: item.decided === null ? 'live' : 'onOpen' }
+        }
+        onOpenItem={(id) => setQuery({ ...query, item: id })}
+        onCloseItem={() => setQuery({ ...query, item: null })}
+        now={now}
+        timeZone={STORY_ZONE}
+        linkFor={(path) => <a href={path}>{path}</a>}
+        registry={registry}
+      />
+    </CorpusBoardShell>
+  );
+}
+
+/** The console's frame around a Corpus page, as the boards draw it (the rail, the top bar, the status). */
+export function CorpusBoardShell({
+  className = 'h-[56.25rem] w-[90rem]',
+  status = [<span key="campaign">Last campaign 12 Oct</span>],
+  children,
+}: {
+  className?: string;
+  status?: readonly ReactNode[];
+  children: ReactNode;
+}) {
+  return (
     <AppShell
       className={className}
       railHead={
@@ -211,39 +260,7 @@ export function CorpusBoard({
       ]}
       lamp={<OverviewLamp state="live" />}
     >
-      <CorpusTaskView
-        sidebar={
-          <CorpusLanes
-            lanes={sidebarLanes(lanes, LANE_COUNTS)}
-            {...(groupShapes !== undefined && { groupShapes })}
-            selected={query.lane.id}
-            // A task lane opens fresh, as the route opens it (a library lane has no board here).
-            onSelect={(id) => {
-              const lane = anyTaskLaneById(id);
-              if (lane !== null) setQuery({ lane, tab: null, item: null, q: '', order: 'desc' });
-            }}
-          />
-        }
-        query={query}
-        onQueryChange={setQuery}
-        lanes={lanes}
-        list={listFor(query)}
-        tail={tail}
-        {...(tabCounts !== undefined && { tabCounts })}
-        inspector={
-          query.item === null
-            ? { kind: 'none' }
-            : item === null
-              ? { kind: 'missing' }
-              : { kind: 'item', item, phase: item.decided === null ? 'live' : 'onOpen' }
-        }
-        onOpenItem={(id) => setQuery({ ...query, item: id })}
-        onCloseItem={() => setQuery({ ...query, item: null })}
-        now={now}
-        timeZone={STORY_ZONE}
-        linkFor={(path) => <a href={path}>{path}</a>}
-        registry={registry}
-      />
+      {children}
     </AppShell>
   );
 }

@@ -79,8 +79,11 @@ describe('glLayers', () => {
 });
 
 describe('the palette', () => {
-  it('keeps color rationed: nothing on the map paints in ice, amber or red', () => {
-    const specs = [...Object.values(OUTLINE_STYLES), ...Object.values(LINE_STYLES), LIT_STYLE];
+  it('keeps color rationed: nothing on the map paints in ice, amber or red but a hazard', () => {
+    // A hazard's area is the hazard red, as its field dots are: the map's one use of it.
+    const { hazardArea, ...rest } = OUTLINE_STYLES;
+    expect(hazardArea.fill).toBe('bad-wash');
+    const specs = [...Object.values(rest), ...Object.values(LINE_STYLES), LIT_STYLE];
     for (const s of specs) {
       for (const t of [s.line, s.fill]) {
         if (t === null) continue;
@@ -181,6 +184,16 @@ describe('the layer contract — one order for the frame and every tab’s scene
   ])('%s lands over the body’s opaque fill', (_kind, id) => {
     expect(at(id)).toBeGreaterThan(at('body-console-fill-body'));
     expect(at(id)).toBeGreaterThan(at('body-console-fill-footprint'));
+  });
+
+  it('fills every style with a fill, a hazard’s area over the water and under the pins’ lines', () => {
+    expect(ids.filter((id) => id.startsWith('body-console-fill-'))).toEqual([
+      'body-console-fill-footprint',
+      'body-console-fill-body',
+      'body-console-fill-hazardArea',
+    ]);
+    expect(at('body-console-outline-pin')).toBeGreaterThan(at('body-console-fill-hazardArea'));
+    expect(at('body-console-outline-pinFolded')).toBeLessThan(at('body-console-outline-pin'));
   });
 
   it('a footprint’s fill shares the fills band, under every line and field', () => {
