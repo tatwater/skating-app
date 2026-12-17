@@ -6,7 +6,10 @@
  *
  * `auditLinks:backfill` — the whole log, oldest first, chaining itself page by page. Resumable (pass
  * the cursor it logs) and idempotent (a row already linked is skipped). Until it finishes, a body's
- * History holds only the rows linked so far.
+ * History holds only the rows linked so far. It passes over the content kinds (hazards, patterns,
+ * Reports, Posts, comments, photos, access alerts) and counts them in `content`: those are
+ * `backfillContent`'s, which reads a Post's members against its budget and never links one short
+ * unsaid.
  *
  * `auditLinks:backfillContent` — the rows on hazards, patterns, Reports, Posts, comments, photos and
  * access alerts (Bo44), which `writeAudit` linked to no body before. One target kind at a time, each
@@ -25,7 +28,13 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation } from './_generated/server';
 import type { ModerationTargetType } from './lib/audit';
-import { bodiesOfTarget, LOT_LINK_CAP, linkAuditRow, recordedBodyOf } from './lib/bodyLibrary';
+import {
+  bodiesOfTarget,
+  isContentTarget,
+  LOT_LINK_CAP,
+  linkAuditRow,
+  recordedBodyOf,
+} from './lib/bodyLibrary';
 import { literals } from './lib/validators';
 
 /** Audit rows one page links at most. */
@@ -43,7 +52,8 @@ const PAGE_BYTES = 2 * MiB;
  * One page of the audit log, oldest first: each row linked to every body it concerns (the resolver
  * the library refresh uses). A row whose target can't be resolved is skipped and counted, never
  * blocking the page; a page that runs low on read budget stops before its writes and is re-run at
- * half the size from the same cursor (linking is idempotent, so no row is skipped or doubled).
+ * half the size from the same cursor (linking is idempotent, so no row is skipped or doubled). A row
+ * on a content kind is passed over and counted (`content`): `backfillContent` links those.
  */
 export const backfill = internalMutation({
   args: {
@@ -65,7 +75,13 @@ export const backfill = internalMutation({
       bodies: Awaited<ReturnType<typeof bodiesOfTarget>>['bodies'];
     }[] = [];
     let unresolved = 0;
+    let content = 0;
     for (const row of page.page) {
+      // `backfillContent`'s: passed over here, counted.
+      if (isContentTarget(row.targetType)) {
+        content++;
+        continue;
+      }
       const m = await ctx.meta.getTransactionMetrics();
       if (m.bytesRead.remaining < BYTES_RESERVE && size > 1) {
         await ctx.scheduler.runAfter(0, internal.auditLinks.backfill, {
@@ -73,16 +89,16 @@ export const backfill = internalMutation({
           pageSize: Math.floor(size / 2),
           chain,
         });
-        return { linked: 0, unresolved: 0, isDone: false, rerunAt: Math.floor(size / 2) };
+        return {
+          linked: 0,
+          unresolved: 0,
+          content: 0,
+          isDone: false,
+          rerunAt: Math.floor(size / 2),
+        };
       }
       try {
-        const { bodies } = await bodiesOfTarget(
-          ctx,
-          row.targetType,
-          row.targetId,
-          LOT_LINK_CAP,
-          row.metadata,
-        );
+        const { bodies } = await bodiesOfTarget(ctx, row.targetType, row.targetId, LOT_LINK_CAP);
         resolved.push({ row, bodies });
       } catch (err) {
         unresolved++;
@@ -115,6 +131,7 @@ export const backfill = internalMutation({
     return {
       linked,
       unresolved,
+      content,
       isDone: page.isDone,
       continueCursor: page.continueCursor,
       rerunAt: null,
@@ -158,6 +175,8 @@ const contentTotalsV = v.object({
   linked: v.number(),
   alreadyLinked: v.number(),
   noBody: v.number(),
+  /** Rows linked short: a Post whose members a page of one couldn't all read (logged, never seen). */
+  partial: v.optional(v.number()),
 });
 type ContentTotals = Infer<typeof contentTotalsV>;
 const NO_CONTENT_TOTALS: ContentTotals = { rows: 0, linked: 0, alreadyLinked: 0, noBody: 0 };
@@ -167,13 +186,17 @@ const NO_CONTENT_TOTALS: ContentTotals = { rows: 0, linked: 0, alreadyLinked: 0,
  * `writeAudit` links them now — the body the row recorded (`recordedBodyOf`) or its target's as it
  * stands. One `.paginate()` over the kind's `by_target` range, bounded at {@link PAGE} rows and
  * {@link PAGE_BYTES}; each row resolved only while the transaction can afford that kind's worst
- * ({@link RESOLVE_WORST}). A page that can't afford its next row links what it has and is re-run at
- * half the size from the same cursor (linking is idempotent: a row linked already is counted as
- * such, never doubled); a page of one always fits. A row whose target is gone and recorded no body
- * (or a hazard's photo, which has no back-link) is counted in `noBody`, never guessed.
+ * ({@link RESOLVE_WORST}). A row it can't afford, or a Post whose members it couldn't all read, stops
+ * the page: what it linked stays linked, and the page is re-run at half the size from the same cursor,
+ * passing over (`skip`) the rows it already counted — so no row is counted twice, and none is passed
+ * by. A page of one always runs whole. Linking writes only the links a row lacks: a row linked short
+ * before (a writer's spent transaction) gets the rest, counted in `linked`; one already whole is
+ * `alreadyLinked`. A row whose target is gone and recorded no body (or a hazard's photo, which has no
+ * back-link) is counted in `noBody`, never guessed.
  *
  * Chains itself page by page and kind by kind while `chain` holds, carrying its totals, and logs
- * them when the last kind ends. `pageSize` is a test seam (clamped).
+ * them when the last kind ends. `pageSize` and `stopAfter` (rows resolved before this execution acts
+ * as if its budget ran out; not carried on) are test seams.
  */
 export const backfillContent = internalMutation({
   args: {
@@ -182,8 +205,13 @@ export const backfillContent = internalMutation({
     pageSize: v.optional(v.number()),
     chain: v.optional(v.boolean()),
     totals: v.optional(contentTotalsV),
+    skip: v.optional(v.number()),
+    stopAfter: v.optional(v.number()),
   },
-  handler: async (ctx, { kind = CONTENT_KINDS[0], cursor, pageSize, chain = true, totals }) => {
+  handler: async (
+    ctx,
+    { kind = CONTENT_KINDS[0], cursor, pageSize, chain = true, totals, skip = 0, stopAfter },
+  ) => {
     const size =
       pageSize !== undefined && Number.isFinite(pageSize)
         ? Math.min(PAGE, Math.max(1, Math.floor(pageSize)))
@@ -193,22 +221,39 @@ export const backfillContent = internalMutation({
       .query('moderationActions')
       .withIndex('by_target', (q) => q.eq('targetType', kind))
       .paginate({ cursor: cursor ?? null, numItems: size, maximumBytesRead: PAGE_BYTES });
-    let stopped = false;
-    for (const row of page.page) {
+    // Where this execution stopped short in the page (its first row not counted), or `null`.
+    let stoppedAt: number | null = null;
+    let resolved = 0;
+    for (const [i, row] of page.page.entries()) {
+      if (i < skip) continue;
       const needs = recordedBodyOf(ctx, row.metadata) === null ? RESOLVE_WORST[kind] : 0;
       const m = await ctx.meta.getTransactionMetrics();
-      if (m.bytesRead.remaining < needs + LINK_RESERVE && size > 1) {
-        stopped = true;
+      const spent =
+        m.bytesRead.remaining < needs + LINK_RESERVE ||
+        (stopAfter !== undefined && resolved >= stopAfter);
+      if (spent && size > 1) {
+        stoppedAt = i;
         break;
       }
-      run.rows++;
-      const { bodies } = await bodiesOfTarget(
+      const { bodies, partial } = await bodiesOfTarget(
         ctx,
         row.targetType,
         row.targetId,
         LOT_LINK_CAP,
         row.metadata,
       );
+      resolved++;
+      if (partial === true && size > 1) {
+        stoppedAt = i;
+        break;
+      }
+      run.rows++;
+      if (partial === true) {
+        run.partial = (run.partial ?? 0) + 1;
+        console.warn(
+          `auditLinks.backfillContent: audit row ${row._id} on a post linked short (read budget)`,
+        );
+      }
       if (bodies.length === 0) {
         run.noBody++;
         continue;
@@ -228,26 +273,22 @@ export const backfillContent = internalMutation({
       if (written === 0) run.alreadyLinked++;
       else run.linked += written;
     }
-    if (stopped) {
-      // What this page linked stays linked; the re-run reads those rows again and counts them, so
-      // the totals carried on are the ones this page started with (a row it linked is counted by
-      // the re-run as linked already).
+    if (stoppedAt !== null) {
+      // The rows before `stoppedAt` are linked and counted in `run`: the re-run reads the same rows
+      // from the same cursor and passes over that many, so each is counted once.
       const rerunAt = Math.floor(size / 2);
       await ctx.scheduler.runAfter(0, internal.auditLinks.backfillContent, {
         kind,
         ...(cursor !== undefined ? { cursor } : {}),
         pageSize: rerunAt,
         chain,
-        ...(totals !== undefined ? { totals } : {}),
+        totals: run,
+        skip: stoppedAt,
       });
-      return {
-        kind,
-        ...(totals ?? NO_CONTENT_TOTALS),
-        isDone: false,
-        continueCursor: cursor ?? null,
-        rerunAt,
-      };
+      return { kind, ...run, isDone: false, continueCursor: cursor ?? null, rerunAt };
     }
+    // A re-run's page smaller than what it passes over: the rest are passed over on the next page.
+    const skipOn = Math.max(0, skip - page.page.length);
     const next = CONTENT_KINDS[CONTENT_KINDS.indexOf(kind) + 1];
     if (chain && !page.isDone) {
       await ctx.scheduler.runAfter(0, internal.auditLinks.backfillContent, {
@@ -255,6 +296,7 @@ export const backfillContent = internalMutation({
         cursor: page.continueCursor,
         chain,
         totals: run,
+        ...(skipOn > 0 ? { skip: skipOn } : {}),
       });
     } else if (chain && next !== undefined) {
       await ctx.scheduler.runAfter(0, internal.auditLinks.backfillContent, {
@@ -265,7 +307,8 @@ export const backfillContent = internalMutation({
     } else if (chain) {
       console.log(
         `auditLinks.backfillContent: done — ${run.rows} rows, ${run.linked} links written, ` +
-          `${run.alreadyLinked} rows linked already, ${run.noBody} with no body to link`,
+          `${run.alreadyLinked} rows linked already, ${run.noBody} with no body to link, ` +
+          `${run.partial ?? 0} linked short`,
       );
     }
     return {

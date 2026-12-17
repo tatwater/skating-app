@@ -784,6 +784,10 @@ const LINK_ONLY: ReadonlySet<ModerationTargetType> = new Set([
 export const refreshesTheBody = (targetType: ModerationTargetType): boolean =>
   !LINK_ONLY.has(targetType);
 
+/** Whether a target kind is one `auditLinks:backfillContent` links (and the whole-log one leaves). */
+export const isContentTarget = (targetType: ModerationTargetType): boolean =>
+  LINK_ONLY.has(targetType);
+
 /**
  * Read budget a resolution keeps back before reading a Post's member Reports, each priced at a
  * document's worst: the writer's own transaction is already part spent, and a link is never worth
@@ -840,7 +844,12 @@ export async function bodiesOfTarget(
   targetId: string,
   lotCap: number = LOT_BODY_CAP,
   metadata?: unknown,
-): Promise<{ bodies: Id<'waterBodies'>[]; changes: boolean }> {
+): Promise<{
+  bodies: Id<'waterBodies'>[];
+  changes: boolean;
+  /** A Post whose members weren't all read (the transaction's budget): `bodies` may lack some. */
+  partial?: true;
+}> {
   const changes = CHANGES_THE_BODY.has(targetType);
   const one = (id: Id<'waterBodies'> | undefined | null) => ({
     bodies: id ? [id] : [],
@@ -942,6 +951,8 @@ export async function bodiesOfTarget(
       return {
         bodies: [...new Set(bodies.filter((b): b is Id<'waterBodies'> => b != null))],
         changes,
+        // A member the budget couldn't reach: its body may be missing (said, never guessed).
+        ...(bodies.includes(undefined) ? { partial: true as const } : {}),
       };
     }
     default:
@@ -1023,13 +1034,18 @@ export async function noteAuditedAction(
 ): Promise<void> {
   // Linked to every body it concerns (to the link cap); refreshed for the first of them only, and
   // only for a target the library counts (`refreshesTheBody`: a Report's row is linked, not refreshed).
-  const { bodies: concerned, changes } = await bodiesOfTarget(
-    ctx,
-    entry.targetType,
-    entry.targetId,
-    LOT_LINK_CAP,
-    entry.metadata,
-  );
+  const {
+    bodies: concerned,
+    changes,
+    partial,
+  } = await bodiesOfTarget(ctx, entry.targetType, entry.targetId, LOT_LINK_CAP, entry.metadata);
+  if (partial === true) {
+    // The writer's transaction was too spent to read every member of a Post: the row is linked to
+    // the bodies read, and `auditLinks:backfillContent` writes the rest (it writes only links missing).
+    console.warn(
+      `bodyLibrary.noteAuditedAction: audit row ${entry.actionId ?? '(none)'} on a post left some members' bodies unlinked (read budget); auditLinks:backfillContent links them`,
+    );
+  }
   if (entry.actionId !== undefined && entry.action !== undefined) {
     await linkAuditRow(
       ctx,

@@ -31703,10 +31703,12 @@ Built on branch `b01/body-followups` from the founder's yes of 2026-12-16 (D457'
 - **Linked, never refreshing.** The library counts none of these (a Report's own write and
   moderation recompute the body already), so `refreshesTheBody` keeps them out of the audit hook's
   refresh: a Post's takedown, which audits every member, adds links and no refresh.
-- **What isn't linked, on purpose.** An erased Post's, comment's or photo's `erase` row: the erasure
-  keeps no body for them, and the record sheet shows staff none, so History adds none
-  (`noBody`). A hazard's photo: no row points from a photo to its pin. A flag on a Report or a hazard
-  stays unlinked, as before (only a flag on the body is one of its asks).
+- **What isn't linked, by default** (the coordinator's acceptance of these as the defaults,
+  2026-12-17; the founder can reverse any): an erased Post's, comment's or photo's `erase` row stays
+  unlinked — the erasure keeps no body for them and the record sheet shows staff none, so History
+  adds none (`noBody`); recording one at the erasure, as Pe25 does for a Report, is the way back.
+  Flags on a Report or a hazard stay unlinked, as before (only a flag on the body is one of its
+  asks), and a hazard's photo stays unlinked (no row points from a photo to its pin): both later.
 - **#272 (group shares)** writes no audit row about a post or a body: only `set_posting_permission`
   on a person (the *Sharing to groups* switch). Nothing to link.
 - **The What filter.** *Hazards* is offered on a body again (`BODY_HISTORY_OFFERED` is every kind).
@@ -31724,23 +31726,33 @@ Built on branch `b01/body-followups` from the founder's yes of 2026-12-16 (D457'
 - **The backfill** (`auditLinks:backfillContent`): one target kind at a time over its own `by_target`
   range, one `.paginate()` per execution, at most 100 audit rows and 2 MiB a page; each row resolved
   only while the transaction affords that kind's worst (1 MiB a target, 2 MiB a comment or photo,
-  15 MiB a Post with its members and reserve), else the page links what it has and runs again at half
-  the size from the same cursor (a page of one always fits). Idempotent: a row linked already is
-  counted as such. It chains page by page and kind by kind, and logs its totals at the end: rows,
-  links written, rows linked already, and rows with no body to link (a gone target that recorded
-  none), never guessed. The whole-log `auditLinks:backfill` now reads the recorded body too, and
-  pages to 2 MiB as well as 100 rows.
+  15 MiB a Post with its members and reserve). A row it can't afford, or a Post whose members it
+  couldn't all read, stops the page: what it linked stays linked, and the page runs again at half the
+  size from the same cursor, passing over (`skip`) the rows it already counted, so no row is counted
+  twice or passed by (a page of one always runs whole, and a Post it still links short there is
+  counted in `partial` and logged). Linking writes only the links a row lacks, so a row a writer
+  linked short gets the rest. It chains page by page and kind by kind, and logs its totals at the
+  end: rows, links written, rows linked already, rows with no body to link (a gone target that
+  recorded none, never guessed), rows linked short.
+- **The whole-log `auditLinks:backfill` passes the content kinds over**, counted in `content`: it
+  could link a Post short when its budget ran low, without saying so, and these are
+  `backfillContent`'s. It now also pages to 2 MiB as well as 100 rows.
+- **A writer too spent for a Post's members.** The audit hook links what it read and logs the row's
+  id (`noteAuditedAction`, a warning), so a re-run of `backfillContent` writes the missing links.
 - **Worst case.** A page is 100 rows and 2 MiB; its row resolutions read at most what's left of
   16 MiB past half a MiB, each sized before it starts; writes are one link per body (a Post's at
   most ten, a lot photo's at most 64). The number of executions is the content rows' count over
   100, plus a halving per page that meets a heavy Post.
 - **Tests:** `auditLinksContent.test.ts` (each kind's body, the recorded body first, an erased
   target, a refile and a body merge, no refresh, a skater refused, the backfill's links and totals,
-  idempotence, paging and the whole-log backfill); core's `historyFilter.test.ts` (the groups and
+  idempotence, paging, a page stopped and re-run at half — twice, once with the re-run's page passed
+  over whole — with the logged totals, a row linked short getting only its missing links, a writer's
+  spent meter logging the row, and the whole-log backfill passing them over); core's `historyFilter.test.ts` (the groups and
   *Hazards* offered); the web's `BodyHistoryFilter.test.tsx` (each kind's words, *Hazards* offered)
   and `bodySearch.test.ts`; the *Admin/History/Filters* stories (two hazard rows, a *Hazards* story).
-  Not tested: a backfill page halving for a heavy Post (it would need ~14 MiB of rows in the
-  harness).
+  The halving is driven by a test seam (`stopAfter`) and the spent writer by a stubbed meter: the
+  harness doesn't meter an inline handler, and real ~1 MiB rows would need ~14 MiB of fixtures. Not
+  tested: a backfill page stopped by a Post read short (the same stop as the budget's).
 
 ## Ruled out
 

@@ -6,7 +6,7 @@
 
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
@@ -591,14 +591,135 @@ describe('the backfill', () => {
     expect(last.isDone).toBe(true);
   });
 
-  test('the whole-log backfill links them too, reading the body a row recorded', async () => {
+  test('the whole-log backfill passes the content kinds over, counted, for backfillContent', async () => {
     const t = harness();
     const w = await seed(t);
     const rows = await oldRows(t, w);
-    await t.mutation(internal.auditLinks.backfill, {});
-    await t.finishAllScheduledFunctions(() => {});
-    expect(await linksOf(t, rows.post)).toEqual([w.a, w.b].sort());
-    expect(await linksOf(t, rows.recorded)).toEqual([w.b]);
-    expect(await linksOf(t, rows.gone)).toEqual([]);
+    const out = await t.mutation(internal.auditLinks.backfill, { chain: false });
+    expect(out.content).toBe(10);
+    expect(out.linked).toBe(0);
+    for (const id of Object.values(rows)) expect(await linksOf(t, id)).toEqual([]);
+  });
+
+  /** `n` Report rows on B's live Report, old and bare. */
+  const reportRows = (t: T, w: World, n: number) =>
+    t.run(async (ctx) => {
+      const ids: Id<'moderationActions'>[] = [];
+      for (let i = 0; i < n; i++) {
+        ids.push(
+          await ctx.db.insert('moderationActions', {
+            actorId: w.mod,
+            action: 'hide',
+            targetType: 'report',
+            targetId: w.rb,
+            reason: 'an older action',
+            createdAt: NOW - 1000 + i,
+          }),
+        );
+      }
+      return ids;
+    });
+
+  test.each([
+    // Stopped after one row of four: the re-run's page of two passes over the one counted.
+    { pageSize: 4, stopAfter: 1 },
+    // Stopped after five of eight: the re-run's page of four is passed over whole, and the next page
+    // passes over the fifth.
+    { pageSize: 8, stopAfter: 5 },
+  ])(
+    'a page out of budget re-runs at half from its cursor, nothing skipped or counted twice (%o)',
+    async ({ pageSize, stopAfter }) => {
+      const t = harness();
+      const w = await seed(t);
+      const ids = await reportRows(t, w, 11);
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      try {
+        const first = await t.mutation(internal.auditLinks.backfillContent, {
+          kind: 'report',
+          pageSize,
+          stopAfter,
+        });
+        expect(first.rerunAt).toBe(pageSize / 2);
+        expect(first.rows).toBe(stopAfter);
+        await t.finishAllScheduledFunctions(() => {});
+        for (const id of ids) expect(await linksOf(t, id)).toEqual([w.b]);
+        const done = log.mock.calls.map((c) => String(c[0])).find((l) => l.includes('done'));
+        expect(done).toBe(
+          'auditLinks.backfillContent: done — 11 rows, 11 links written, 0 rows linked already, ' +
+            '0 with no body to link, 0 linked short',
+        );
+      } finally {
+        log.mockRestore();
+      }
+    },
+  );
+
+  test('a row linked short gets only its missing links, counted as written', async () => {
+    const t = harness();
+    const w = await seed(t);
+    const row = await t.run(async (ctx) => {
+      const id = await ctx.db.insert('moderationActions', {
+        actorId: w.mod,
+        action: 'hide',
+        targetType: 'post',
+        targetId: w.post,
+        reason: 'r',
+        createdAt: NOW,
+      });
+      // As a writer's spent transaction would leave it: linked to A, its member on B unread.
+      await ctx.db.insert('auditBodyLinks', {
+        actionId: id,
+        waterBodyId: w.a,
+        action: 'hide',
+        self: false,
+        createdAt: NOW,
+        actor: w.mod,
+        targetType: 'post',
+      });
+      return id;
+    });
+    const out = await t.mutation(internal.auditLinks.backfillContent, {
+      kind: 'post',
+      chain: false,
+    });
+    expect(out).toMatchObject({ rows: 1, linked: 1, alreadyLinked: 0 });
+    expect(await linksOf(t, row)).toEqual([w.a, w.b].sort());
+  });
+});
+
+describe('a writer too spent to read a Post’s members', () => {
+  test('links what it read and logs the row for backfillContent, which writes the rest', async () => {
+    const t = harness();
+    const w = await seed(t);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const actionId = await t.run(async (ctx) => {
+        // An inline handler isn't metered by the harness: its meter is set to what a writer near
+        // the end of its read budget would see (less than the members' reserve and one more).
+        vi.spyOn(ctx.meta, 'getTransactionMetrics').mockResolvedValue({
+          bytesRead: { used: 0, remaining: 4.5 * 1024 * 1024 },
+        } as Awaited<ReturnType<typeof ctx.meta.getTransactionMetrics>>);
+        return writeAudit(ctx, {
+          actorId: w.mod,
+          action: 'hide',
+          targetType: 'post',
+          targetId: w.post,
+          reason: 'r',
+          createdAt: NOW,
+        });
+      });
+      expect(await linksOf(t, actionId)).toEqual([]);
+      expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toContain(
+        `audit row ${actionId} on a post left some members`,
+      );
+      const out = await t.mutation(internal.auditLinks.backfillContent, {
+        kind: 'post',
+        chain: false,
+      });
+      expect(out).toMatchObject({ rows: 1, linked: 2 });
+      expect(await linksOf(t, actionId)).toEqual([w.a, w.b].sort());
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
