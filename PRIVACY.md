@@ -123,10 +123,10 @@ anyone under 18, and an account cannot be created for one.
   content — for a hazard, its type and how many photos it had, never your description or where it
   was; for a comment, only whether it was a reply. We **do not** send report text, comment or note
   text, coordinates, or your email or name. Alongside those, the analytics tool records the buttons
-  and links you click and the page addresses you visit, which includes the **on-screen label** of
-  what you clicked — so the name of a lake or a town can appear there. **People's names and
-  @handles are deliberately excluded** from that, yours and everyone else's, as are profile
-  pictures; and web addresses have anything after the `?` removed before they are sent. All of it
+  and links you tap and the page addresses you visit — what kind of thing you tapped and where it
+  sits on the page, **never the words on it** or anything else it says, so nothing you or anyone
+  else wrote goes with it. In those addresses, a person's @handle is replaced with a placeholder
+  and anything after the `?` is removed before they are sent. All of it
   is tied to the ID your account has with our sign-in provider, never to your name or email.
   PostHog keeps it in the US. Signing out stops it. When your account's deletion is final, we ask
   PostHog to delete everything it holds under that ID. Crashes and errors are **not** sent to the
@@ -237,7 +237,9 @@ We use these services to run the app; they process data on our behalf:
 Vercel (hosts the website, and like any web host sees the IP address and page of each request),
 Convex (database & file storage), Clerk (authentication, and the IP address in the record of
 your acceptance), Cloudflare (map tiles and the
-satellite-imagery archive), OpenRouteService (drive-time and walking routes), Geoapify (address
+satellite-imagery archive, and the check Clerk runs when you create an account to make sure you're
+a person), GitHub (the map's lettering and icons load from the Protomaps project's pages on GitHub,
+so GitHub sees your IP address when the map draws), OpenRouteService (drive-time and walking routes), Geoapify (address
 suggestions when you type a home address), Open-Meteo and
 the US National Weather Service (weather), Sentry (crash/error), PostHog (website usage
 analytics, only if you say yes), Resend (sign-in codes, email notifications, the copy
@@ -295,7 +297,12 @@ the one where you live or work (in the UK, the Information Commissioner's Office
   agreed to, and your uploaded photos, along with your settings and answers, your notifications,
   the bounties you posted, who you've blocked, your shares to the groups, the days you opened the
   app, the emails we sent you, and your phones registered for push, without their push tokens) and
-  **delete your account** at any time. While your account is suspended or banned the app won't do
+  **delete your account** at any time. A few things aren't in the export, and you can ask us for
+  any of them at **support@skate.report**: our moderators' records of decisions about your account
+  or your posts; email you sent us directly (see below); messages you sent to the skating groups,
+  which we hold only in the groups' archive; and short-lived working records, like a sign-in code
+  note, a photo upload or a connection to another service that's still in progress, or a
+  notification waiting to go out. While your account is suspended or banned the app won't do
   either (or cancel a deletion you'd already asked for), so write to **support@skate.report** and
   we'll do it for you.
 - **Deleting one thing you posted** — a report, a post or a comment — takes it out of the app
