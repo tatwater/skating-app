@@ -313,7 +313,9 @@ the one where you live or work (in the UK, the Information Commissioner's Office
   themselves are in the export until they're erased); our record of your account's deletion while
   it runs; and short-lived working records, like a sign-in code note, a photo upload or a
   connection to another service that's still in progress, a photo of yours waiting to be deleted,
-  or a notification waiting to go out. While your account is suspended or banned the app won't do
+  or a notification waiting to go out. Usage analytics aren't in it either: what PostHog recorded,
+  if you said yes, is held by PostHog rather than in Gli, so write to **support@skate.report** to
+  ask for it. While your account is suspended or banned the app won't do
   either (or cancel a deletion you'd already asked for), so write to **support@skate.report** and
   we'll do it for you.
 - **Deleting one thing you posted** — a report, a post or a comment — takes it out of the app
