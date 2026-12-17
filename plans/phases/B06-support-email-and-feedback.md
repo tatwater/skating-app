@@ -2793,6 +2793,37 @@ since the legal hold above comes after it.
 - *The fixtures.* One line, `supportEmailReceived: false`, beside each full prefs literal's
   `moderatorDecision` (263 lines in 252 files); false is what each test read before.
 
+**What the follow-ups found, 2026-12-16 (after #270).** Two things the dev sign-in break of
+2026-12-16 taught, built in one PR on the founder's ask:
+
+- *A sign-in Convex refuses no longer reads as a new account.* Dev's Convex had a placeholder Clerk
+  issuer, so it refused every token; Clerk still said "signed in", `profiles.current` answered as
+  nobody, and the shared entry rule sent existing people to *Create your account*. The rule now takes
+  what Convex says about the sign-in (core's `readConvexSignIn`) and answers `signInFailed` for a
+  refused session — a screen with *Try again* and *Sign out* in both apps, one Sentry event each time
+  it opens — and a null profile means "no row" only once Convex has confirmed the session. Read
+  against Convex 1.50's own source, and tested against its real provider with a stand-in client:
+  - *A fresh load* reports loading until the server confirms; Clerk loading resets it to loading.
+  - *A token refresh* keeps `isAuthenticated` true (it flags `isRefreshing`) and only drops it when
+    Convex gives up, so a loaded app is never swapped for the screen; while Convex settles, a profile
+    already in hand routes as it did.
+  - *An in-app sign-in or sign-up* is the trap: the provider keeps the last sign-out's `false` until
+    the server answers, which is a refusal's exact shape. Each app's `useAuthForConvex` (handed to
+    `ConvexProviderWithClerk`) reports Clerk as loading for one render at each new session, so Convex
+    starts from loading; the same switch is how *Try again* asks for a new token, with no reload.
+  - *Offline*, Convex re-asks Clerk for a token about every minute, gets none, and reports the session
+    failed. A "no" therefore counts only with the socket up, and a first one gets a quiet retry (a
+    laptop waking reconnects before a fresh token is asked for); offline at start stays the existing
+    offline hold. Before this, a long enough sleep could also have ended on *Create your account*.
+  - *A sign-out* is Clerk's to answer, and the receipt hold keeps its precedence over a refusal.
+- *Offline codegen can't reach a real deployment.* CI's four codegen lines, copied by hand into a
+  folder holding dev's `.env.local`, are what wrote the placeholder issuer to dev. `pnpm
+  codegen:check` (`packages/convex/scripts/codegen-check.mjs`) is now the only way to run them, and
+  CI calls it: it refuses before any `convex` command if an env file or the environment could aim
+  the CLI at a real deployment, checks again after `init`, and stops before the push unless
+  `env set` says it wrote to an anonymous or local one. A guard holds that CI runs it and nothing
+  else sets the issuer raw.
+
 ---
 
 ## §13 — Draft roadmap entry
