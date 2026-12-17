@@ -114,7 +114,8 @@ test('one audit-reason cap: AUDIT_REASON_MAX, nowhere a second', () => {
   // write's reason, never the note. A Cost Ledger note is its invoice's or rate version's row's
   // (B01-8f): the audit row carries the write's reason, the note only in its metadata. A legal
   // hold's note is its `supportLegalHolds` row's (D458): its audit row carries the default reason
-  // and never the note, not even in its metadata.
+  // and never the note, not even in its metadata. A Report chip's note is its `reports` row's (B07):
+  // no audit row carries it.
   const notReasons = new Set([
     'FLAG_NOTE_MAX_CHARS',
     'ACCESS_ALERT_NOTE_MAX_CHARS',
@@ -128,6 +129,7 @@ test('one audit-reason cap: AUDIT_REASON_MAX, nowhere a second', () => {
     'MAX_BODY_FEATURE_NOTE_LENGTH',
     'LEDGER_NOTE_MAX',
     'MAX_LEGAL_HOLD_NOTE_LENGTH',
+    'REPORT_CHIP_NOTE_MAX_CHARS',
   ]);
   expect(found.filter((name) => !notReasons.has(name)).sort()).toEqual(['AUDIT_REASON_MAX']);
   // An exemption whose cap is gone would let a new cap under that name past unseen.
