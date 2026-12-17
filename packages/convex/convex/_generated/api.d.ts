@@ -73,6 +73,7 @@ import type * as groupShareSend from "../groupShareSend.js";
 import type * as groupShares from "../groupShares.js";
 import type * as hazardConfirmations from "../hazardConfirmations.js";
 import type * as hazardMerges from "../hazardMerges.js";
+import type * as hazardTakedowns from "../hazardTakedowns.js";
 import type * as hazardWeather from "../hazardWeather.js";
 import type * as hazardWithdrawal from "../hazardWithdrawal.js";
 import type * as hazards from "../hazards.js";
@@ -441,6 +442,7 @@ declare const fullApi: ApiFromModules<{
   groupShares: typeof groupShares;
   hazardConfirmations: typeof hazardConfirmations;
   hazardMerges: typeof hazardMerges;
+  hazardTakedowns: typeof hazardTakedowns;
   hazardWeather: typeof hazardWeather;
   hazardWithdrawal: typeof hazardWithdrawal;
   hazards: typeof hazards;

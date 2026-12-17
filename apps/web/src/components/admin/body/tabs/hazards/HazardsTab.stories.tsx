@@ -16,9 +16,10 @@ import {
   MASCOMA_WINTERS,
   PAST_WINTERS,
   SEASON,
+  TAKEN_DOWN_PAGE,
   WATCH_OPENED,
 } from './hazardsFixtures';
-import { archivedRows, hazardRows, wintersFrom, winterWindow } from './hazardsModel';
+import { archivedRows, hazardRows, takenDownRows, wintersFrom, winterWindow } from './hazardsModel';
 
 /**
  * Board 5.4.7, Body › Hazards' inspector on the Body row's pinned day (14 Oct 2026), at the
@@ -284,5 +285,76 @@ export const MergedReports: Story = {
       await expect(within(q).getByText('1 more waits for next July’s pass')).toBeVisible();
       await expect(block.scrollWidth).toBeLessThanOrEqual(block.clientWidth + 1);
     }
+  },
+};
+
+/**
+ * **The pins taken down** (Bo45) under a winter's reports, opened: one withdrawn by its author (its
+ * erasure due, never restored), one removed and one hidden by a moderator, each with the reason and
+ * *Restore*. Each says it is not on the map; the section's count is the lake's reports alone. Dark
+ * beside light.
+ */
+export const TakenDown: Story = {
+  name: 'Taken down, Restore',
+  args: {
+    hazards: hazardRows(FEB_HAZARDS, FEB_NOW),
+    archived: archivedRows(FEB_ARCHIVED),
+    takenDown: takenDownRows(TAKEN_DOWN_PAGE),
+    onRestore: fn(async () => true),
+  },
+  play: async ({ canvasElement, args }) => {
+    for (const q of canvasElement.querySelectorAll<HTMLElement>('[data-theme-scope]')) {
+      const scope = within(q);
+      await userEvent.click(scope.getByRole('button', { name: /Taken down this winter/ }));
+      const group = must(q.querySelector<HTMLElement>('[data-slot="taken-down"]'));
+      await waitFor(() => expect(within(group).getAllByText('Not on the map')).toHaveLength(3));
+      await expect(
+        within(group).getByText('Not on the map for skaters, and not counted under On the lake.'),
+      ).toBeVisible();
+      await expect(within(group).getAllByRole('button', { name: /^Restore / })).toHaveLength(2);
+      await expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth + 1);
+    }
+    const first = within(quad(canvasElement)).getAllByRole('button', { name: /^Restore / })[0];
+    await userEvent.click(must(first));
+    await expect(args.onRestore).toHaveBeenCalledWith('h-down-removed');
+  },
+};
+
+/**
+ * A quiet winter with pins taken down, the read stopped short: the count a floor, the line under
+ * the rows; and a past winter's, which names its winter and offers no Restore.
+ */
+export const TakenDownCapped: Story = {
+  name: 'Taken down, capped',
+  args: {
+    takenDown: { ...takenDownRows(TAKEN_DOWN_PAGE), capped: true },
+    onRestore: fn(async () => true),
+  },
+  play: async ({ canvasElement }) => {
+    const q = within(quad(canvasElement));
+    await expect(q.getByText('No hazard reports yet')).toBeVisible();
+    const trigger = q.getByRole('button', { name: /Taken down this winter/ });
+    await expect(trigger).toHaveTextContent('3+');
+    await userEvent.click(trigger);
+    await waitFor(() =>
+      expect(
+        q.getByText(
+          'The newest 3 are listed. More were taken down this winter; History has every decision.',
+        ),
+      ).toBeVisible(),
+    );
+  },
+};
+
+/** The taken-down read failed: said in its place with Try again, never drawn as none. */
+export const TakenDownFailed: Story = {
+  name: 'Taken down, failed',
+  args: { takenDown: 'error' },
+  play: async ({ canvasElement, args }) => {
+    const q = within(quad(canvasElement));
+    await expect(q.getByText('The taken-down pins couldn’t be read')).toBeVisible();
+    await expect(q.queryByRole('button', { name: /Taken down/ })).toBeNull();
+    await userEvent.click(must(q.getAllByRole('button', { name: 'Try again' })[0]));
+    await expect(args.onRetry).toHaveBeenCalled();
   },
 };

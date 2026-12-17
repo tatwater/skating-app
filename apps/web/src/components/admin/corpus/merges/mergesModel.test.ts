@@ -33,6 +33,7 @@ import {
   shortName,
   stateCell,
   subAreaOf,
+  townOf,
   typesLine,
   typeWord,
   unmergeWhat,
@@ -128,6 +129,14 @@ describe('a merge’s words', () => {
     expect(lakeName({ ...MASCOMA_THIN, lake: null })).toBe('A lake not on record');
     expect(subAreaOf(MASCOMA_THIN)).toBe('North basin');
     expect(subAreaOf(CRYSTAL_LEAD)).toBeNull();
+  });
+  it('names the town the hazard is in as *Enfield, NH*, or none (Co43)', () => {
+    expect(townOf(MASCOMA_THIN)).toBe('Enfield, NH');
+    // A list row carries no town; the item says none when no town holds the point.
+    expect(townOf(CRYSTAL_LEAD)).toBeNull();
+    expect(townOf({ ...MASCOMA_THIN, town: null })).toBeNull();
+    expect(townOf({ ...MASCOMA_THIN, town: { name: 'Enfield', state: '' } })).toBe('Enfield');
+    expect(townOf({ ...MASCOMA_THIN, town: { name: ' ', state: 'NH' } })).toBeNull();
   });
   it('says both types when the pins differ', () => {
     expect(typesLine(MASCOMA_THIN)).toBe('Thin ice');

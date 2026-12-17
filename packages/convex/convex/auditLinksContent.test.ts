@@ -4,6 +4,7 @@
  * refreshing the library for them, and backfilled for the rows written before.
  */
 
+import { seasonOf } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test, vi } from 'vitest';
@@ -318,6 +319,39 @@ describe('linked at the write', () => {
     expect(
       (await mod.query(api.bodyConsole.history, { waterBodyId: w.a, group: 'record' })).entries,
     ).toEqual([]);
+  });
+
+  test('a takedown and a Restore from the Hazards tab’s taken-down group are in the body’s History', async () => {
+    const t = harness();
+    const w = await seed(t);
+    const mod = t.withIdentity({ subject: 'content-mod' });
+    await mod.mutation(api.moderation.setModerationStatus, {
+      targetType: 'hazard',
+      targetId: w.pin,
+      status: 'removed',
+      reason: 'Not ice',
+    });
+    const down = await mod.query(api.hazardTakedowns.listForBody, {
+      waterBodyId: w.a,
+      season: seasonOf(NOW),
+    });
+    expect(down.rows.map((r) => r.hazardId)).toEqual([w.pin]);
+    expect(down.rows[0]?.restore).toMatchObject({ ok: true });
+    // The group's Restore is the record write, to visible.
+    await mod.mutation(api.moderation.setModerationStatus, {
+      targetType: 'hazard',
+      targetId: w.pin,
+      status: 'visible',
+      reason: 'It was ice after all',
+    });
+    const hazards = await mod.query(api.bodyConsole.history, {
+      waterBodyId: w.a,
+      group: 'hazards',
+    });
+    expect(hazards.entries.map((e) => [e.action, e.targetId])).toEqual([
+      ['restore', w.pin],
+      ['remove', w.pin],
+    ]);
   });
 
   test('a Post’s row is on each of its bodies; an alert’s on its body under Access', async () => {

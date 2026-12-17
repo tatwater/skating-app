@@ -243,6 +243,8 @@ export const ROW_MAX = {
   // A boundary's cell row (`adminAreaCells`): an id, three numbers and its level, which its one writer
   // (`syncAdminAreaCells`) copies from the boundary's literal — about 120 bytes, so 1 KiB (B01-3p).
   areaCell: 1024,
+  // A boundary (`adminAreas`): its polygon is uncapped, so the document limit (Co43, `townAtPoint`).
+  adminArea: DOC_MAX,
   // The season watch (A06i): a season's record (its email queue and the names it copies, uncapped), a
   // settings version (roster names and a note, uncapped) and a site's stored lows (its name, uncapped).
   seasonRecord: DOC_MAX,

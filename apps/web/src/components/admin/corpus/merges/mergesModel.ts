@@ -20,12 +20,19 @@ import { MERGES_WORDS as W } from './mergesWords';
  * would do (this winter, a past one), and whether Unmerge is offered. Times in the viewer's zone.
  */
 
-/** One merge, as `hazardMerges.item` and each row of `listPage` answer it. */
-export type MergeView = NonNullable<FunctionReturnType<typeof api.hazardMerges.item>>;
-export type MergePinView = NonNullable<MergeView['kept']>;
-export type MergePersonView = NonNullable<MergePinView['by']>;
 /** A page of the list. */
 export type MergePage = FunctionReturnType<typeof api.hazardMerges.listPage>;
+/** The town `hazardMerges.item` resolves for the open merge. */
+export type MergeTown = NonNullable<
+  NonNullable<FunctionReturnType<typeof api.hazardMerges.item>>['town']
+>;
+/**
+ * One merge, as each row of `listPage` and `hazardMerges.item` answer it — the item adds the town
+ * the hazard is in (`null` when none), which a list row never carries.
+ */
+export type MergeView = MergePage['rows'][number] & { town?: MergeTown | null };
+export type MergePinView = NonNullable<MergeView['kept']>;
+export type MergePersonView = NonNullable<MergePinView['by']>;
 /** The map's read. */
 export type MergeShapes = NonNullable<FunctionReturnType<typeof api.hazardMerges.shapes>>;
 
@@ -48,6 +55,17 @@ export const lakeName = (view: MergeView): string =>
     : view.lake.name === null
       ? W.lakeUnlisted
       : waterBodyDisplayName(view.lake.name);
+
+/**
+ * The town the hazard's center is in, as the where line says it (*Enfield, NH*): the kept pin's own
+ * drawing, or the folded pin's once the kept one is erased (the server's choice) — never the lake's
+ * town. `null` when the item names none, or this is a list row.
+ */
+export const townOf = (view: MergeView): string | null => {
+  const town = view.town ?? null;
+  if (town === null || town.name.trim() === '') return null;
+  return town.state.trim() === '' ? town.name : `${town.name}, ${town.state}`;
+};
 
 /** The sub-area either pin was drawn in, when one was. */
 export const subAreaOf = (view: MergeView): string | null =>

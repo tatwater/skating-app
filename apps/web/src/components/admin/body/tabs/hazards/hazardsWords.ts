@@ -250,6 +250,52 @@ export const FOLD_WORDS = {
 } as const;
 
 /**
+ * **The pins taken down** (Bo45): what a moderator hid or removed, and what its author withdrew, for
+ * staff. None of it is on the map for skaters, and none is counted among the reports on the lake. A
+ * takedown is a decision about a report — that it shouldn't be shown — never a word about the ice:
+ * nothing here says a hazard is gone or the lake clear (D3; {@link LAKE_CLAIM}).
+ */
+export const TAKEDOWN_WORDS = {
+  /** The group's name, by the winter on screen. */
+  group: (current: boolean, season: Season): string =>
+    current ? 'Taken down this winter' : `Taken down in ${seasonWord(season)}`,
+  /** The group's count, a floor when the read stopped short. */
+  count: (n: number, capped: boolean): string => (capped ? `${n}+` : `${n}`),
+  /** Under the group's head: why none of it is above. */
+  offMap: 'Not on the map for skaters, and not counted under On the lake.',
+  /** When the read stopped short of every one. */
+  capped: (n: number, current: boolean): string =>
+    `The newest ${n} are listed. More were taken down ${current ? 'this winter' : 'that winter'}; History has every decision.`,
+  /** Each row's tag. */
+  notOnMap: 'Not on the map',
+  /** Who drew it: *Reported 12 Jan 2027 by Sam*. */
+  reported: (day: string, by: string | null): string =>
+    by === null ? `Reported ${day}` : `Reported ${day} by ${by}`,
+  /** A moderator's decision: *Hidden by Avery 3 Feb 2027*, its who or when left out when unknown. */
+  decision: (kind: 'hidden' | 'removed', day: string | null, by: string | null): string => {
+    const verb = kind === 'hidden' ? 'Hidden' : 'Removed';
+    if (day === null && by === null) return `${verb} · who and when aren’t on record`;
+    return [verb, by === null ? null : `by ${by}`, day].filter((p) => p !== null).join(' ');
+  },
+  /** Its author took it back: *Withdrawn by Sam, its author, 3 Feb 2027*. */
+  withdrawn: (day: string, by: string | null): string =>
+    by === null ? `Withdrawn by its author ${day}` : `Withdrawn by ${by}, its author, ${day}`,
+  /** When a withdrawn pin is erased, or that nothing has set the day. */
+  erased: (day: string | null): string =>
+    day === null ? 'No erasure date set while something holds it' : `Erased ${day}`,
+  /** A decision's reason, as the moderator wrote it. */
+  reason: (reason: string): string => `“${reason}”`,
+  /** A pin archived by skaters' votes before or after it was taken down. */
+  archived: 'Also archived by skaters’ votes',
+  restore: 'Restore',
+  /** *Restore*'s name for a reader: which pin it puts back. */
+  restoreLabel: (pin: string): string => `Restore ${pin}`,
+  failed: 'The taken-down pins couldn’t be read',
+  what: 'The restore',
+  receipt: 'Pin restored',
+} as const;
+
+/**
  * Words that would make a reported crossing read as a recommendation — that the ridge is safe,
  * passable or fine to cross here. A crossing is a report that someone crossed there, with its age,
  * and nothing more (D3; `ridge_crossing` is a passage marker, never an all-clear).

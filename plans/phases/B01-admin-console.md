@@ -14294,7 +14294,7 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo42 | `bathymetryCoverage` withheld *Bathy* from the 36 contoured lakes the corpus holds from NHD: the rows match the current archive's 2,287 lakes, but the loader filed every one under `osm` (§5.4 *What Bo42 found*) | `scripts/bathymetry` `coverage`, `contourCoverage.ts`, `lib/contourCoverage.ts` | in PR #218 (D371); the dev run waits on the founder’s go, after the deploy · on the prod cutover list (`docs/deployment-and-release.md`, *Prod cutover — outstanding*, 2026-12-10) | ops-or-data | S | The coverage run on dev (the bathymetry README's *Coverage* runbook) |
 | Bo43 | A click on a mark on the console map lights its item only on Access (a lot opens its card); every other tab's marks answer hover alone, where the boards light the mark's row on a click on every tab | `map/BodyMapPane.tsx` `picks`; `frame/BodyConsoleRoute.tsx` (passes picks on Access only) | open: later (the founder, 2026-12-12) | missing | S | A `picks` per tab (put-ins, hazards, names, landmarks) wired to each tab's lit row |
 | Bo44 | A body's History holds no hazard, pattern, Report, post, comment, photo or access-alert row: `bodiesOfTarget` links none of them, so *Hazards* isn't offered on a body and *The record* and *Access* hold only what is linked | `lib/bodyLibrary.ts` `bodiesOfTarget`; core `historyFilter.ts` `BODY_HISTORY_OFFERED` | built on `b01/body-followups` (2026-12-17; *A body's follow-ups*), not merged | missing | M | `auditLinks:backfillContent` on dev after the deploy |
-| Bo45 | The Hazards tab doesn't show staff the pins taken down | Body console Hazards tab | open: yes, as a follow-up (the founder, 2026-12-16, D457) | missing | S | The taken-down pins, read for staff, drawn as the tab's removed rows |
+| Bo45 | The Hazards tab doesn't show staff the pins taken down | Body console Hazards tab | built on `b01/body-followups` (2026-12-17; *A body's follow-ups*), not merged | missing | S | `convex dev --once` on dev after merge (one new index) |
 | Bo46 | A body's History made of audit rows near a document's weight (~1 MB) fails to load past about nine rows a page: each row is read for the page and again for its undo state (measured on a throwaway local backend, 2026-12-12) | `bodyConsole.ts` `historyPage`; `lib/undo.ts` `undoStates` | open | performance | M | Size the page by the rows' real weight, or read each row once for both; not designed, and not checked against dev's data |
 
 #### The People rows
@@ -14456,7 +14456,7 @@ build, Co26–Co31 from 7c's and Co32–Co37 from 7d's (*What the build found (B
 | Co40 | **A decision's `shown` guards the value shown, not the evidence.** `settleReason` records the body's evidence as it stands at the write (`evidenceOf`), so a catalog load that adds a spelling or class claim while a task is open, the shown name or class unchanged, is settled with the decision the person made before it — and D306 never asks it again. Its client twin: a mention load that makes a spelling *suggested* while a task is open moves the default lever from *Keep* to *Display … instead* under the person, the shown name unchanged | Found 2026-11-30 (loose ends, review) | the founder (2026-11-30, D372): compare what the task held when the decision was drawn | nothing | closed — `refreshedAt` doesn't move on every evidence change (a class token, a spelling differing in case only), and moves on a rank change that is no evidence, so the guard compares the evidence itself: `corpusTasks.item` serves `evidence` (`lib/corpusRules`' `drawnEvidenceOf`, the very fingerprint the settle records — a pair's on both bodies), and `decideName`, `decideClass`, `notABay` and `decideDuplicate` take it **required**; a task whose evidence moved is refused before any write (*This task has new information. Look again, then decide.*, a toast). By class: the lanes that settle on D306 evidence have it (Names, Classes, Orphan bays' *Not a bay*, Duplicates); the folds (`makeBay`, `bayToLandmark`, `foldIntoBay`) merge the bay away and settle nothing; Chord re-fits, Recurrence, Promotion and Place names record no D306 evidence. The Names and Classes inspectors hold the evidence and the pick they opened on (`drawnOn.ts`): new evidence, or a mention load that moves the default lever, draws no lever until a new pick (*This task has new information. Pick again.*); a pick the person made holds through a moved default, never through new evidence. Duplicates sends the item's evidence with no such baseline |
 | Co41 | **A refused decision could give the wrong reason.** In Name conflicts on a body with three or more spellings, after a Body console rename, the lane's precondition answered before `shown` (*No catalog gives this body another name to show.*), though nothing was written; #221 kept the order so that a lost race still said *Decided by …* | Found 2026-11-30 (loose ends, review) | a build | nothing | closed — one order in `lib/corpusRules` for every lever of these lanes: the capability, the lock (*Decided by …*), the body gone, then what the lever was drawn against (`Drawn`: the name or class shown, then the task's evidence), then the lane's precondition, then the argument; table-tested state by state |
 | Co42 | **A class *Keep* didn't pin the class against a later campaign, as a name *Keep*'s `keptName` pins the name.** The import set `type: existing.moderatorClass ?? item.type`; a Keep writes no moderator's class, so a campaign whose ranking picked another class from the same claims moved the class while the question read as settled (D306: never asked again). Proven by a failing `convex-test` on main: Keep on *Lake or pond*, a campaign with the same claims ranking *Wetland* → `type: wetland`, the task `decided · kept`, `settledHeld: 1` | Found 2026-11-30 (an old branch's review, checked against main) | a build | nothing | closed — a class Keep's settle records `keptClass` (`reviewSettled`, optional, widen only); `honorSettled` returns it while the body still has that class, and the import writes `moderatorClass ?? keptClass ?? item.type` (the catalogs' ranking still kept as `baseClass`). Its undo, new claims, or a Body console reclass since drop the pin as they drop `keptName`'s |
-| Co43 | **What board *Corpus · Hazard merges* draws that Co2's build doesn't, and the founder's rulings of 2026-12-16:** Undo asks for a reason (the boards draw it instant; re-merging takes a pin off the map, as everywhere in the console) — accepted; the list's *Filter ▾* (a lake or type filter would read every row's pins; the state tabs are the only filter) — accepted, left out; the town in the inspector's where line (*Enfield, NH*: no read serves a lake's town cheaply) — open, for later; the sorted arrow on *Merged* — not ruled, not built (the list is newest first only, so the arrow would sort nothing) | *What the build found (Co2)* | the founder (the town, when a cheap read exists; the arrow) | nothing | open: the town and the arrow |
+| Co43 | **What board *Corpus · Hazard merges* draws that Co2's build doesn't, and the founder's rulings of 2026-12-16:** Undo asks for a reason (the boards draw it instant; re-merging takes a pin off the map, as everywhere in the console) — accepted; the list's *Filter ▾* (a lake or type filter would read every row's pins; the state tabs are the only filter) — accepted, left out; the town in the inspector's where line (*Enfield, NH*) — built (the founder, 2026-12-17: the town the hazard's center is in, on `b01/body-followups`, *A body's follow-ups*); the sorted arrow on *Merged* — not ruled, not built (the list is newest first only, so the arrow would sort nothing) | *What the build found (Co2)*; *A body's follow-ups* | the founder (the arrow) | nothing | open: the arrow |
 
 **What the build found (Co2)** (`b01/corpus-hazard-merges`, 2026-12-16): Corpus's *Hazard merges*,
 under a new sidebar group *All season*, for moderators and admins (`corpus.read`; *Unmerge* with
@@ -31754,6 +31754,49 @@ Built on branch `b01/body-followups` from the founder's yes of 2026-12-16 (D457'
   harness doesn't meter an inline handler, and real ~1 MiB rows would need ~14 MiB of fixtures. Not
   tested: a backfill page stopped by a Post read short (the same stop as the budget's).
 
+#### The pins taken down, on the Hazards tab (Bo45)
+
+- **What staff see.** The Hazards tab gains a group, *Taken down this winter* (*Taken down in* a
+  named winter for an earlier one), collapsed at first: the winter's pins a moderator hid or removed,
+  and those their author withdrew that aren't erased yet, newest first. Each row says *Not on the
+  map*, who drew it and when, and the decision that holds it down (or the withdrawal and when it is
+  erased); the group's own line says none of it is on the map for skaters or counted under *On the
+  lake*, and its count is its own, never the live count's. A pin skaters' votes archived says so,
+  and stays archived when restored. Nothing in the group says a hazard is gone or the body clear
+  (`LAKE_CLAIM`, fast-checked).
+- **The read** (`hazardTakedowns.listForBody`): `content.read`; who decided and why only with
+  `audit.read`. One range per status (hidden, removed) on a new index,
+  `hazards.by_water_body_moderation_first_reported` (every field required; widen only, so
+  `convex dev --once` is the only step on dev), at most 20 rows kept and 21 read a range. The ranges
+  share half the request's budget, the rows' verdicts, audit rows and people the other half. A read
+  cut short says *N+* and a line that History has every decision.
+- **Restore** where `recordCan` offers it, the record sheet's own rule: the record write to visible
+  (`setModerationStatus`), current winter only. Its receipt's Undo takes the pin down again. Both
+  write an audit row on the hazard, so (Bo44) each is in the body's History under *Hazards*
+  (`auditLinksContent.test.ts`).
+
+#### The hazard's town on Hazard Merges (Co43)
+
+- **Built, from the founder's ruling of 2026-12-17:** the inspector's where line names the town
+  containing the hazard's center (*Mascoma Lake · North basin · Enfield, NH*), never the body's town.
+  The center is core's `hazardCenterPoint`, on the kept pin's own drawing, or the folded pin's when
+  the kept one is erased. It is resolved only on `hazardMerges.item`, by `adminAreas.townAtPoint`,
+  within the request's budget; nothing is stored and there is no backfill. No point, or no town
+  holding it, and the town is left out of the line.
+- **Still open:** the sorted arrow on *Merged* (the list is newest first only).
+
+#### What the build found (Bo45, Co43)
+
+- `adminArea` joins `ROW_MAX` (a town row carries its uncapped boundary), so a town lookup is priced
+  at its worst before it reads.
+- `findContainingArea` takes its reads through a hook, so the merges inspector charges them to its
+  request's budget; every caller without a budget reads as before.
+
+#### The copy rule on the new group
+
+Staff copy on the new group says *body*, never *lake*, except where it repeats a label already on
+the tab: its line names the *On the lake* section by that label (*Not on the map for skaters, and
+not counted under On the lake.*), rather than the build's *the reports on the lake*.
 ## Ruled out
 
 - **A second app or a separate deployment for admin** — D37 stands; the Convex function is the
