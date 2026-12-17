@@ -231,7 +231,8 @@ export function CommentThread({
   onRemove,
   renderActions,
 }: {
-  nodes: CommentNodeData[];
+  /** `undefined` while the thread is unknown: no "No comments yet" until the read answers. */
+  nodes: CommentNodeData[] | undefined;
   canComment: boolean;
   onCreate: (body: string, parentId?: string) => Promise<void>;
   onEdit: (commentId: string, body: string) => Promise<void>;
@@ -247,7 +248,7 @@ export function CommentThread({
           onSubmit={(body) => onCreate(body)}
         />
       ) : null}
-      {nodes.length === 0 ? (
+      {nodes === undefined ? null : nodes.length === 0 ? (
         <Text color="foregroundMuted">No comments yet.</Text>
       ) : (
         nodes.map((node) => (
@@ -290,7 +291,8 @@ export function Comments({ reportId }: { reportId: string }) {
         Comments
       </Text>
       <CommentThread
-        nodes={nodes ?? []}
+        // Unknown is never "none" (B07-2).
+        nodes={nodes}
         canComment={canComment}
         onCreate={async (body, parentId) => {
           // A refusal rethrows, so the composer keeps what was written.

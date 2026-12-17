@@ -105,6 +105,14 @@ describe('CommentThreadView', () => {
     );
   });
 
+  it('a thread not read yet has no count and never says "No comments yet" (B07-2)', () => {
+    view({ nodes: undefined });
+    expect(screen.queryByText('No comments yet.')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Comments' }).parentElement).not.toHaveTextContent(
+      '0',
+    );
+  });
+
   it('replies under a top-level comment only', async () => {
     const props = view();
     const replyButtons = screen.getAllByRole('button', { name: 'Reply' });
@@ -212,8 +220,9 @@ describe('Comments', () => {
     expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull();
   });
 
-  it('renders an empty thread while it loads', () => {
+  it('says nothing about comments while it loads: unknown is never "none" (B07-2)', () => {
     render(<Comments reportId="r1" now={now} />);
-    expect(screen.getByText('No comments yet.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Comments' })).toBeInTheDocument();
+    expect(screen.queryByText('No comments yet.')).toBeNull();
   });
 });

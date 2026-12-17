@@ -130,7 +130,8 @@ export function rowSilhouette(
 export function buildInViewModel(
   rows: readonly MapRow[] | null,
   favoriteIds: ReadonlySet<string>,
-  cards: readonly { waterBodyId: string; skateEndTime: number }[],
+  /** `undefined` until the read answers: the rows then say nothing about reports. */
+  cards: readonly { waterBodyId: string; skateEndTime: number }[] | undefined,
   now: number,
   outlineOf: OutlineLookup,
 ): InViewModel {
@@ -147,7 +148,7 @@ export function buildInViewModel(
         favorite: row.isFavorite,
         inactive,
         trailing: inViewTrailing(
-          cards.filter((c) => c.waterBodyId === row.id).map((c) => c.skateEndTime),
+          cards?.filter((c) => c.waterBodyId === row.id).map((c) => c.skateEndTime),
           { now, inactive },
         ),
         silhouette: rowSilhouette(row, outlineOf),
@@ -181,7 +182,8 @@ export function InViewList() {
     useSignedInArgs(ids.length > 0 ? { waterBodyIds: ids as Id<'waterBodies'>[] } : 'skip'),
   );
   const model = useMemo(
-    () => buildInViewModel(bodies, favoriteIds, cards ?? [], Date.now(), outlineOf),
+    // Unknown is never "none" (B07-2): no "No recent reports" until the read answers.
+    () => buildInViewModel(bodies, favoriteIds, cards, Date.now(), outlineOf),
     [bodies, favoriteIds, cards, outlineOf],
   );
   return (

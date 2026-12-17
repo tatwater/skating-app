@@ -1,6 +1,6 @@
 /**
- * **A report, its photos and a person's name are for signed-in readers** (B07-2, the founder's
- * ruling on Q16). Every public query whose walk (`limitReach`'s graph) reads report content, a post
+ * **A report, its photos and a person's name are for signed-in readers** (B07-2, D467: the
+ * founder's ruling). Every public query whose walk (`limitReach`'s graph) reads report content, a post
  * or a comment, a photo's address or a person's name either answers a signed-out call empty
  * (`gated`, checked: its handler asks `signedOut(ctx)`) or carries a written reason to stay open. A
  * new one with neither fails here. A hazard read stays open but answers a signed-out caller without
@@ -13,16 +13,30 @@
  * to say the caller is signed in (`useSignedInArgs` / `useSignedInQueries`), so the empty answer a
  * loading token gets never draws as "no reports yet".
  *
- * **What it can't see**: `limitReach`'s blind spots, a private read under a name the pattern misses
- * (a new table, a field renamed), and a client subscription built some other way. In
- * `@skating/guards`: it reads the convex package's and both apps' sources (D236).
+ * Unknown is never "none": a client default that turns a gated read's `undefined` into an empty
+ * list, a zero or a null (`?? []`, `?? 0`, `?? null`) is listed here with why it says nothing.
+ *
+ * **What it can't see**: `limitReach`'s blind spots; a private read under a name the pattern misses
+ * (a new table, a field renamed, a person read by `username` or a bio rather than their name or
+ * avatar); what a gate's signed-out branch returns (it checks the query branches on `signedOut`,
+ * not that the branch is empty or unnamed — the convex suite's tests do that); a client
+ * subscription built some other way (a wrapper hook, a query reference passed in a prop); and a
+ * default written another way (`|| []`, `?.length ?? 0` on a member, a destructuring default, a
+ * child component that defaults its own prop). In `@skating/guards`: it reads the convex package's
+ * and both apps' sources (D236).
  */
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { buildGraph } from './limitReach';
-import { clientProblems, type ReadRule, readProblems } from './signedInReads';
+import {
+  clientDefaults,
+  clientProblems,
+  gates,
+  type ReadRule,
+  readProblems,
+} from './signedInReads';
 
 const hazardPhotos = {
   open: 'Hazard photos: an empty answer could read as "no hazards" (D3). The founder rules on these.',
@@ -157,5 +171,60 @@ describe('the clients wait for sign-in before reading a gated query', () => {
     expect(
       clientProblems('a.ts', 'await convex.query(api.reports.get, { reportId })', one),
     ).toEqual([]);
+  });
+});
+
+describe('a gated read the clients default draws no claim (B07-2)', () => {
+  const gated = new Set(
+    Object.entries(RULES)
+      .filter(([, rule]) => rule === 'gated')
+      .map(([id]) => id.replace('.ts#', '.')),
+  );
+
+  /** Keyed `file#name`: the defaults that draw nothing in the read's place, and why. */
+  const SILENT: Readonly<Record<string, string>> = {
+    'apps/mobile/src/components/ProfileSearch.tsx#results':
+      'Drawn only once `loaded` (the read answered): the default is never reached.',
+    'apps/mobile/src/components/ReportDetail.tsx#photos':
+      'Photo pins on the map: none drawn until the read answers, and nothing said.',
+    'apps/web/src/components/skater/GlobalSearch.tsx#cards':
+      'A row’s "3 reports · today" is left off until the read answers; no "none" is said.',
+    'apps/web/src/components/skater/GlobalSearch.tsx#skaters':
+      'Read only once `settled`, which waits for this answer.',
+    'apps/web/src/components/skater/panels/BountyPanel.tsx#open':
+      'Whether the viewer already asked too: unknown offers the ask, which the server dedups.',
+    'apps/web/src/components/skater/panels/ReportPanel.tsx#photos':
+      'The photo strip is left out until the read answers; nothing said.',
+    'apps/web/src/components/skater/sheet/useSheetBody.ts#recent':
+      'The sheet’s peer suggestions are left out until the read answers; nothing said.',
+  };
+
+  test('each default of a gated read is one that says nothing', () => {
+    const found = ['apps/web/src', 'apps/mobile/src', 'apps/mobile/app'].flatMap((dir) =>
+      clientSources(join(REPO, dir)).flatMap((p) =>
+        clientDefaults(relative(REPO, p), readFileSync(p, 'utf8'), gated),
+      ),
+    );
+    expect(found.sort()).toEqual(Object.keys(SILENT).sort());
+  });
+
+  test('finds a default, through a cast too, and leaves an ungated read alone', () => {
+    const one = new Set(['comments.listByReport']);
+    const read = 'const nodes = useQuery(api.comments.listByReport, useSignedInArgs(a));';
+    expect(clientDefaults('a.tsx', `${read} draw(nodes ?? []);`, one)).toEqual(['a.tsx#nodes']);
+    expect(clientDefaults('a.tsx', `${read} draw((nodes as X[] | undefined) ?? 0);`, one)).toEqual([
+      'a.tsx#nodes',
+    ]);
+    expect(clientDefaults('a.tsx', `${read} draw(nodes);`, one)).toEqual([]);
+    expect(clientDefaults('a.tsx', 'const n = useQuery(api.x.y, {}); n ?? [];', one)).toEqual([]);
+  });
+
+  test('a gate is a branch on `signedOut`, not a mention', () => {
+    expect(gates('if (await signedOut(ctx)) return [];')).toBe(true);
+    expect(gates('return (await signedOut(ctx)) ? {} : who;')).toBe(true);
+    expect(gates('const anonymous = await signedOut(ctx); const a = anonymous || x;')).toBe(true);
+    expect(gates('const anonymous = await signedOut(ctx); if (!anonymous) read();')).toBe(true);
+    expect(gates('const anonymous = await signedOut(ctx); return read();')).toBe(false);
+    expect(gates('await signedOut(ctx); return read();')).toBe(false);
   });
 });

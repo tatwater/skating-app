@@ -1,6 +1,6 @@
 /**
- * **Reports, their photos and people's names are for signed-in readers** (B07-2, the founder's
- * ruling on Q16). A public query that serves a report, a post or a comment on one, a report photo's
+ * **Reports, their photos and people's names are for signed-in readers** (B07-2, D467: the
+ * founder's ruling). A public query that serves a report, a post or a comment on one, a report photo's
  * address, or a person's name or avatar answers a caller with no identity with its empty answer:
  * nothing, never a refusal, because a client asks before its sign-in token has loaded. The clients
  * skip these queries until Convex says the caller is signed in, so their empty answer never draws.

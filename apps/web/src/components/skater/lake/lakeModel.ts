@@ -147,7 +147,9 @@ export function inViewSubLine(lake: {
 /** The row's right side: the latest day's count over its day, or a quiet note. */
 export type InViewTrailing =
   | { kind: 'reports'; count: string; when: string }
-  | { kind: 'note'; text: string };
+  | { kind: 'note'; text: string }
+  /** The reports aren't known yet (loading, or not signed in): the row says nothing about them. */
+  | { kind: 'none' };
 
 /** The calendar day of `ms` in `timeZone`, as a sortable key. */
 function dayKey(ms: number, timeZone?: string): string {
@@ -157,13 +159,15 @@ function dayKey(ms: number, timeZone?: string): string {
 /**
  * "3 reports / Today", "1 report / Tuesday" from the reports skated there in the last few days; an
  * inactive body says so; otherwise "No recent reports" — the read covers days, not the season, so it
- * can't know "yet", and silence here is never a statement about the ice.
+ * can't know "yet", and silence here is never a statement about the ice. `undefined` — the read
+ * hasn't answered — says nothing: unknown is never "none" (B07-2).
  */
 export function inViewTrailing(
-  skateEndTimes: readonly number[],
+  skateEndTimes: readonly number[] | undefined,
   { now, inactive, timeZone }: { now: number; inactive: boolean; timeZone?: string },
 ): InViewTrailing {
   if (inactive) return { kind: 'note', text: 'Inactive' };
+  if (skateEndTimes === undefined) return { kind: 'none' };
   if (skateEndTimes.length === 0) return { kind: 'note', text: 'No recent reports' };
   const latest = Math.max(...skateEndTimes);
   const day = dayKey(latest, timeZone);

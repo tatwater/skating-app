@@ -86,9 +86,9 @@ export function LakeRow({
             <span className="text-assist font-medium text-fg1">{row.trailing.count}</span>
             <span className="text-assist text-fg3">{row.trailing.when}</span>
           </>
-        ) : (
+        ) : row.trailing.kind === 'note' ? (
           <span className="text-assist text-fg3">{row.trailing.text}</span>
-        )}
+        ) : null}
       </span>
     </a>
   );

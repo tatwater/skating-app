@@ -126,6 +126,14 @@ describe('the In view list', () => {
     });
   });
 
+  it('says nothing about reports it doesn’t know yet: unknown is never "none" (B07-2)', () => {
+    expect(inViewTrailing(undefined, { now: NOW, inactive: false })).toEqual({ kind: 'none' });
+    expect(inViewTrailing(undefined, { now: NOW, inactive: true })).toEqual({
+      kind: 'note',
+      text: 'Inactive',
+    });
+  });
+
   it('counts bounties as bounties and lakes as lakes', () => {
     expect(openBountiesLine(1)).toBe('1 open bounty');
     expect(openBountiesLine(3)).toBe('3 open bounties');

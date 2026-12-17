@@ -1,5 +1,5 @@
 /**
- * **Which public queries serve what only a signed-in reader may read** (B07-2, Q16): a report, a
+ * **Which public queries serve what only a signed-in reader may read** (B07-2, D467): a report, a
  * post or a comment on one, a photo's address, a person's name or avatar. The guard
  * (`signedInReads.test.ts`) walks `limitReach`'s call graph from every public `query`.
  *
@@ -20,8 +20,29 @@ const NAME_READ = /\.(?:displayName|profileImageUrl)\b/;
 /** Throws for a caller with no identity, so a signed-out call never reaches the read. */
 const SIGNED_IN_ALREADY = /\brequire(?:Capability|Role|Profile|Contributor)\(/;
 
-/** The gate (`lib/signedIn` in convex): the query's own text asks whether the caller is signed out. */
-const GATE = /\bawait signedOut\(ctx\)/;
+/**
+ * The gate (`lib/signedIn` in convex): the query's own text **branches on** whether the caller is
+ * signed out — `if (await signedOut(ctx))`, `(await signedOut(ctx)) ? … : …`, or its answer held in a name the text then tests
+ * (`anonymous || …`, `anonymous ? … : …`, `if (anonymous)`). A bare mention, or an answer held and
+ * never read, is not a gate.
+ */
+export function gates(text: string): boolean {
+  if (
+    /\bif \(\s*await signedOut\(ctx\)\s*\)|\(\s*await signedOut\(ctx\)\s*\)\s*(?:\?|&&|\|\|)/.test(
+      text,
+    )
+  )
+    return true;
+  for (const m of text.matchAll(/\b(?:const|let) (\w+) = await signedOut\(ctx\);/g)) {
+    const name = m[1] as string;
+    const rest = text.slice((m.index ?? 0) + m[0].length);
+    const tested = new RegExp(
+      `\\bif \\(\\s*!?${name}\\b|(?<![\\w.])!?${name}\\s*(?:\\|\\||&&|\\?(?!\\.))`,
+    );
+    if (tested.test(rest)) return true;
+  }
+  return false;
+}
 
 /** Reads the caller's own profile, so a caller with none (signed out) is answered nothing of anyone's. */
 const OWN = /\bgetCurrentProfile\(ctx\)/;
@@ -82,9 +103,10 @@ export function readProblems(
           'signed-out call empty (`if (await signedOut(ctx)) return …`, convex/lib/signedIn.ts) ' +
           'and mark it gated, or write why it may stay open.',
       );
-    } else if ((rule === 'gated' || 'unnamed' in rule) && !GATE.test(text)) {
+    } else if ((rule === 'gated' || 'unnamed' in rule) && !gates(text)) {
       problems.push(
-        `${id} is marked ${rule === 'gated' ? 'gated' : 'unnamed'}, but its handler never asks \`signedOut(ctx)\`.`,
+        `${id} is marked ${rule === 'gated' ? 'gated' : 'unnamed'}, but its handler never branches ` +
+          'on `signedOut(ctx)`.',
       );
     } else if (typeof rule === 'object' && 'own' in rule && !OWN.test(text)) {
       problems.push(
@@ -134,4 +156,24 @@ export function clientProblems(file: string, text: string, gated: ReadonlySet<st
     }
   }
   return problems;
+}
+
+/**
+ * **Unknown is never "none"** (B07-2): a gated read answers nothing until Convex says the caller is
+ * signed in, so a default that turns that `undefined` into an empty list, a zero or a null draws a
+ * claim the read never made ("No comments yet", "No recent reports"). Each `name ?? []`, `?? 0` or
+ * `?? null` (and `(name ?? []).…`) of a name a gated `useQuery`/`usePaginatedQuery` result was held
+ * in, by `file#name` — the guard holds the ones that draw no claim, each with why.
+ */
+export function clientDefaults(file: string, text: string, gated: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\bconst (\w+) = useQuery\(\s*api\.(\w+)\.(\w+)\b/g)) {
+    if (!gated.has(`${m[2]}.${m[3]}`)) continue;
+    const name = m[1] as string;
+    const defaulted = new RegExp(
+      `(?<![\\w.])${name}(?:\\s+as\\s+[^?]+?)?\\s*\\?\\?\\s*(?:\\[\\]|0\\b|null\\b|\\{\\})`,
+    );
+    if (defaulted.test(text)) out.push(`${file}#${name}`);
+  }
+  return out;
 }
