@@ -3,16 +3,32 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { convexReact, fakes, resetFakes } from '../testMocks';
-import { panelRouter, resetPanelFakes } from './panelTestMocks';
+import { panelRouter, polyfillAnimate, resetPanelFakes } from './panelTestMocks';
 
 vi.mock('convex/react', () => convexReact);
 vi.mock('@tanstack/react-router', () => panelRouter);
+const m = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock('@/components/kit/toast', async (original) => ({
+  ...(await original<typeof import('@/components/kit/toast')>()),
+  toast: m.toast,
+}));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
 
-import { type CommentNodeData, Comments, CommentThreadView } from './CommentThread';
+import { type CommentNodeData, Comments, CommentThreadView, DeleteComment } from './CommentThread';
+import { DELETE_OWN_POST_WORDS } from './deleteWords';
+
+// The armed action's dots ask jsdom for Web Animations.
+polyfillAnimate();
+
+/** The kit's destructive action: the first press arms it, the second deletes. */
+async function confirmDelete() {
+  const action = await screen.findByRole('button', { name: /Delete comment/ });
+  await userEvent.click(action);
+  await userEvent.click(screen.getByRole('button', { name: /Delete comment/ }));
+}
 
 const now = new Date(2027, 0, 16, 12, 0).getTime();
 const author = (name: string, username = name.toLowerCase().replace(' ', '')) => ({
@@ -134,6 +150,8 @@ describe('CommentThreadView', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(props.onEdit).toHaveBeenCalledWith('c2', 'Smaller today.');
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(props.onRemove).not.toHaveBeenCalled(); // asked first
+    await confirmDelete();
     expect(props.onRemove).toHaveBeenCalledWith('c2');
   });
 
@@ -201,7 +219,9 @@ describe('Comments', () => {
     expect(fakes.capture).toHaveBeenCalledWith('comment_created', { is_reply: true });
 
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await confirmDelete();
     expect(fakes.mutations.get('comments:remove')).toHaveBeenCalledWith({ commentId: 'c2' });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Edit your comment' }), '!');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -224,5 +244,44 @@ describe('Comments', () => {
     render(<Comments reportId="r1" now={now} />);
     expect(screen.getByRole('heading', { name: 'Comments' })).toBeInTheDocument();
     expect(screen.queryByText('No comments yet.')).toBeNull();
+  });
+});
+
+describe('DeleteComment', () => {
+  beforeEach(() => m.toast.mockReset());
+
+  it('asks first, in the words a report’s delete uses, and Cancel keeps the comment', async () => {
+    const onDelete = vi.fn(() => Promise.resolve());
+    render(<DeleteComment onDelete={onDelete} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete this comment?' });
+    expect(dialog).toHaveTextContent(DELETE_OWN_POST_WORDS);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it('closes once the delete lands', async () => {
+    const onDelete = vi.fn(() => Promise.resolve());
+    render(<DeleteComment onDelete={onDelete} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await confirmDelete();
+    expect(onDelete).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(m.toast).not.toHaveBeenCalled();
+  });
+
+  it('toasts a refusal and stays open to try again', async () => {
+    const onDelete = vi.fn(() => Promise.reject(new Error('offline')));
+    render(<DeleteComment onDelete={onDelete} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await confirmDelete();
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Not deleted', tone: 'bad' }),
+      ),
+    );
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Delete comment/ })).toBeEnabled();
   });
 });

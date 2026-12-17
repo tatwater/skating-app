@@ -17,14 +17,28 @@ import { useAnalytics } from '@/lib/analytics';
 import { useRole } from '@/lib/useRole';
 import { limitToasted } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '../../kit/alert-dialog';
 import { Avatar } from '../../kit/avatar';
 import { Button } from '../../kit/button';
 import { SectionSlug } from '../../kit/section-slug';
 import { Textarea } from '../../kit/textarea';
+import { toast } from '../../kit/toast';
 import { ModeratorActions } from '../../ModeratorActions';
 import { PersonName } from '../../PersonName';
+import { DELETE_COMMENT_TITLE, DELETE_OWN_POST_WORDS } from './deleteWords';
 import { FlagDialog } from './FlagDialog';
 import { ageLabel } from './panelTime';
+import { writeError } from './RatingsRow';
 
 /** A comment's author as the server sends it (`publicAuthor`). */
 export interface CommentAuthor {
@@ -215,13 +229,7 @@ function CommentRow({
                   <Button size="xs" data-attr="comment-edit" onClick={() => setEditing((e) => !e)}>
                     Edit
                   </Button>
-                  <Button
-                    size="xs"
-                    data-attr="comment-delete"
-                    onClick={() => void onRemove(node.id)}
-                  >
-                    Delete
-                  </Button>
+                  <DeleteComment onDelete={() => onRemove(node.id)} />
                 </>
               )}
               {renderActions?.(node)}
@@ -354,6 +362,54 @@ function Compose({
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * A comment's *Delete*, asked first (Ma281): it can't be brought back, so the same confirmation a
+ * report's *Delete* asks. A refusal is a toast, and the dialog stays open to try again (D268); a
+ * delete that lands closes it, and the comment leaves the thread.
+ */
+export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger data-attr="comment-delete" render={<Button size="xs" />}>
+        Delete
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{DELETE_COMMENT_TITLE}</AlertDialogTitle>
+          <AlertDialogDescription>{DELETE_OWN_POST_WORDS}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel />
+          <AlertDialogAction
+            destructive
+            loading={busy}
+            data-attr="comment-delete-confirm"
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onDelete();
+                setOpen(false);
+              } catch (err) {
+                toast({
+                  title: 'Not deleted',
+                  description: writeError(err, 'Check your connection and try again.'),
+                  tone: 'bad',
+                });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Delete comment
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
