@@ -262,6 +262,7 @@ import type * as lib_seasonWatchEmails from "../lib/seasonWatchEmails.js";
 import type * as lib_seasonWatchValidators from "../lib/seasonWatchValidators.js";
 import type * as lib_seedPeople from "../lib/seedPeople.js";
 import type * as lib_sentEmails from "../lib/sentEmails.js";
+import type * as lib_sharedJobs from "../lib/sharedJobs.js";
 import type * as lib_sightingHazards from "../lib/sightingHazards.js";
 import type * as lib_signInDays from "../lib/signInDays.js";
 import type * as lib_staffAlerts from "../lib/staffAlerts.js";
@@ -633,6 +634,7 @@ declare const fullApi: ApiFromModules<{
   "lib/seasonWatchValidators": typeof lib_seasonWatchValidators;
   "lib/seedPeople": typeof lib_seedPeople;
   "lib/sentEmails": typeof lib_sentEmails;
+  "lib/sharedJobs": typeof lib_sharedJobs;
   "lib/sightingHazards": typeof lib_sightingHazards;
   "lib/signInDays": typeof lib_signInDays;
   "lib/staffAlerts": typeof lib_staffAlerts;
