@@ -15,6 +15,7 @@ import {
   createQueuedConfirmation,
   type DraftPhoto,
   flushErrorMessage,
+  limitRefusalIn,
   POST_SENT_COPY,
   type PostSheet,
   photoUploadCoord,
@@ -116,7 +117,8 @@ export type PostOutcome =
 /**
  * *Post*: queue the Post and flush now. With signal the result is the live Report's id; without,
  * the draft waits on the *Waiting to send* screen. A server refusal at flush parks the draft with
- * the server's sentence, which is returned so the sheet can show it in place.
+ * the server's sentence, which is returned so the sheet can show it in place. A limit's refusal
+ * (B07-2) is not a parking: the draft waits in the queue, and the drain toasts the limit's words.
  */
 export async function postSheet(post: PostSheet, now: number): Promise<PostOutcome> {
   const busy = () =>
@@ -228,6 +230,8 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
     void flushDrafts();
     return reportId;
   } catch (error) {
+    // A limit's refusal goes up as it came, for the sheet to toast in its own words (D268).
+    if (limitRefusalIn(error) !== null) throw error;
     throw new Error(flushErrorMessage(error));
   }
 }

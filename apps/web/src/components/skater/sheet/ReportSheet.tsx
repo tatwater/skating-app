@@ -35,6 +35,7 @@ import { INK_PRIMARY } from '@/components/skater/styles';
 import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { useFeatureFlag } from '@/lib/featureFlags';
+import { toastLimitRefusal, toastRefusal } from '@/lib/limitToast';
 import { useShareDay } from '@/lib/shareDay';
 import { postSheetOnWeb, type ShareAnswer, saveSheetEditOnWeb } from '@/lib/sheetActions';
 import { addSheetPhoto } from '@/lib/sheetPhotos';
@@ -213,10 +214,14 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
     (result: SheetSendResult) => {
       if (result.kind === 'skipped') return;
       if (result.kind === 'refused') {
-        setMessage(result.message);
+        // A limit's refusal is a toast in its own words (D268), and the sheet keeps the Post.
+        if (result.refusal !== undefined) toastRefusal(result.refusal);
+        else setMessage(result.message);
         return;
       }
       capture('report_posted', { report_count: post.reports.length });
+      // Photos a limit left off a Post that went anyway, because it files a hazard (B07-2).
+      if (result.notice !== undefined) toast({ title: result.notice });
       // The post stands either way; a share that couldn't start says why (D268: a toast).
       const share = shareAnswer.current;
       shareAnswer.current = null;
@@ -259,6 +264,7 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
         capture('report_updated');
         exits.onDone(reportId);
       } catch (error) {
+        if (toastLimitRefusal(error)) return;
         setMessage(error instanceof Error ? error.message : String(error));
       } finally {
         setSaving(false);

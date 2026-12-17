@@ -22,7 +22,9 @@ import {
   type HazardType,
   isPassageMarker,
   type LatLng,
+  limitRefusalIn,
   offersShoreBand,
+  photosLeftOutWords,
   photosNearPoint,
   pointDraftForType,
   relativeWhen,
@@ -49,7 +51,7 @@ import { useSheet } from '../lib/sheetStore';
 import { useIsLeaving } from './LeavingNotice';
 import { useMapSelection } from './MapSelectionContext';
 import { pickPhotos, processPhoto, uploadToStorage } from './photoPipeline';
-import { useLimitToast } from './Toast';
+import { useToast } from './Toast';
 
 /**
  * On-ice hazard capture (Phase 09a, D51 §Mobile) — the FAB, the type sheet, and the adjust bar.
@@ -81,7 +83,7 @@ export function HazardCapture() {
   const createHazard = useMutation(api.hazards.create);
   const confirmHazard = useMutation(api.hazardConfirmations.confirm);
   const generateUploadUrl = useMutation(api.photos.generateUploadUrl);
-  const limitToast = useLimitToast();
+  const showToast = useToast();
   const createPhoto = useMutation(api.photos.create);
   const deletePhoto = useMutation(api.photos.remove);
   const removeBlob = useMutation(api.photos.removeBlob);
@@ -469,38 +471,52 @@ export function HazardCapture() {
    * can either reclaim it (permanent) or hand it to the queue to resume (transient) instead of
    * re-uploading from disk and stranding the first set. Mirrors web's `usePhotoDrafts.uploadAll`.
    */
-  async function uploadPhotos(): Promise<Id<'photos'>[]> {
+  async function uploadPhotos(): Promise<{ ids: Id<'photos'>[]; leftOff: DraftPhoto[] }> {
     const checkpoint = (id: string, patch: Partial<DraftPhoto>) =>
       setPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
     const ids: Id<'photos'>[] = [];
+    // A photo limit never holds the hazard (B07-2, D3): from the first refusal the rest are left
+    // off, and the hazard posts without them (the queue's flush does the same).
+    const leftOff: DraftPhoto[] = [];
     for (const photo of photosRef.current) {
       if (photo.photoId) {
         ids.push(photo.photoId as Id<'photos'>);
         continue;
       }
-      let fullStorageId = photo.fullStorageId;
-      if (fullStorageId === undefined) {
-        fullStorageId = await generateUploadUrl({ purpose: 'hazard' }).then((url) =>
-          uploadToStorage(url, photo.fullUri),
-        );
-        checkpoint(photo.id, { fullStorageId });
+      if (leftOff.length > 0) {
+        leftOff.push(photo);
+        continue;
       }
-      let thumbStorageId = photo.thumbStorageId;
-      if (thumbStorageId === undefined) {
-        thumbStorageId = await generateUploadUrl({ purpose: 'hazard' }).then((url) =>
-          uploadToStorage(url, photo.thumbUri),
-        );
-        checkpoint(photo.id, { thumbStorageId });
+      let landed: Partial<DraftPhoto> = {};
+      try {
+        let fullStorageId = photo.fullStorageId;
+        if (fullStorageId === undefined) {
+          fullStorageId = await generateUploadUrl({ purpose: 'hazard' }).then((url) =>
+            uploadToStorage(url, photo.fullUri),
+          );
+          checkpoint(photo.id, { fullStorageId });
+          landed = { fullStorageId };
+        }
+        let thumbStorageId = photo.thumbStorageId;
+        if (thumbStorageId === undefined) {
+          thumbStorageId = await generateUploadUrl({ purpose: 'hazard' }).then((url) =>
+            uploadToStorage(url, photo.thumbUri),
+          );
+          checkpoint(photo.id, { thumbStorageId });
+        }
+        const photoId = await createPhoto({
+          storageId: fullStorageId as Id<'_storage'>,
+          thumbStorageId: thumbStorageId as Id<'_storage'>,
+          placeOnMap: false,
+        });
+        checkpoint(photo.id, { photoId });
+        ids.push(photoId);
+      } catch (e) {
+        if (limitRefusalIn(e) === null) throw e;
+        leftOff.push({ ...photo, ...landed });
       }
-      const photoId = await createPhoto({
-        storageId: fullStorageId as Id<'_storage'>,
-        thumbStorageId: thumbStorageId as Id<'_storage'>,
-        placeOnMap: false,
-      });
-      checkpoint(photo.id, { photoId });
-      ids.push(photoId);
     }
-    return ids;
+    return { ids, leftOff };
   }
 
   /**
@@ -584,7 +600,7 @@ export function HazardCapture() {
     setError(null);
     const idempotencyKey = randomUUID();
     try {
-      const photoIds = await uploadPhotos();
+      const { ids: photoIds, leftOff } = await uploadPhotos();
       await createHazard({
         waterBodyId: capturedBodyId as Id<'waterBodies'>,
         idempotencyKey,
@@ -597,19 +613,25 @@ export function HazardCapture() {
         // Rides along so auto-merge can't overrule a person who was standing on the ice looking at it.
         ...(dismissed ? { dismissedDuplicateOf: dismissed as Id<'hazards'> } : {}),
       });
+      // The halves of a left-off photo that landed belong to nothing now.
+      for (const p of leftOff) {
+        for (const storageId of [p.fullStorageId, p.thumbStorageId]) {
+          if (storageId !== undefined)
+            void removeBlob({ storageId: storageId as Id<'_storage'> }).catch(() => {});
+        }
+      }
       // The upload succeeded, so the persisted copies are now dead weight. `reset()` frees them.
       reset();
-      // A brief toast, never a blocking modal — the skater may be moving.
-      setToast('Hazard posted. Thanks.');
-      setTimeout(() => setToast(null), 3000);
+      if (leftOff.length > 0) {
+        // What a limit left off, in the app's toast (D268).
+        showToast(photosLeftOutWords('hazard', leftOff.length));
+      } else {
+        // A brief toast, never a blocking modal — the skater may be moving.
+        setToast('Hazard posted. Thanks.');
+        setTimeout(() => setToast(null), 3000);
+      }
       returnToSheet();
     } catch (e) {
-      // A photo limit's refusal (B07-2): the draft and the photos already sent stay as they are, so
-      // posting again later resumes where this stopped. Hazards themselves are never limited.
-      if (limitToast(e)) {
-        setSaving(false);
-        return;
-      }
       if (classifyFlushError(e) === 'permanent') {
         // A real rejection (a minor posting, a removed lake) — retrying won't help, so reclaim the
         // photo rows/blobs this attempt uploaded rather than orphan them, and leave the draft up with

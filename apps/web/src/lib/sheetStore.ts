@@ -53,6 +53,7 @@
 import {
   type DraftPhoto,
   isFlushable,
+  type LimitRefusal,
   type PostDraft,
   type PostSheet,
   postCreateSent,
@@ -96,8 +97,8 @@ export type SheetResendState = 'none' | 'waiting' | 'sending';
 
 /** What a send function answers — `postSheetOnWeb`'s outcome, without the store importing Convex. */
 export type SheetSendOutcome =
-  | { kind: 'posted'; postId: string; reportId: string }
-  | { kind: 'refused'; message: string; draft: PostDraft };
+  | { kind: 'posted'; postId: string; reportId: string; notice?: string }
+  | { kind: 'refused'; message: string; draft: PostDraft; refusal?: LimitRefusal };
 
 /** Runs the send: the sheet as it stands, and the attempt to resume from. */
 export type SheetSender = (
@@ -115,8 +116,9 @@ export type SheetSender = (
  * in flight.
  */
 export type SheetSendResult =
-  | { kind: 'posted'; postId: string; reportId: string; stillOpen: boolean }
-  | { kind: 'refused'; message: string }
+  | { kind: 'posted'; postId: string; reportId: string; stillOpen: boolean; notice?: string }
+  /** `refusal`: a limit's (B07-2), for a toast in its own words while the sheet keeps the Post. */
+  | { kind: 'refused'; message: string; refusal?: LimitRefusal }
   | { kind: 'skipped' };
 
 /** What `restoreStoredSheet` finds: the sheet with its photos back, and how many could not come. */
@@ -666,12 +668,22 @@ export async function sendSheet(send: SheetSender): Promise<SheetSendResult> {
       if (readRecord()?.sheet.draftId === post.draftId) clearStoredSheet();
       emit();
     }
-    return { kind: 'posted', postId: outcome.postId, reportId: outcome.reportId, stillOpen };
+    return {
+      kind: 'posted',
+      postId: outcome.postId,
+      reportId: outcome.reportId,
+      stillOpen,
+      ...(outcome.notice !== undefined ? { notice: outcome.notice } : {}),
+    };
   }
   if (!stillOpen) emit();
   else if (changedElsewhere) keepAfterElsewhere(outcome.draft);
   else setSheetAttempt(outcome.draft);
-  return { kind: 'refused', message: outcome.message };
+  return {
+    kind: 'refused',
+    message: outcome.message,
+    ...(outcome.refusal !== undefined ? { refusal: outcome.refusal } : {}),
+  };
 }
 
 /**

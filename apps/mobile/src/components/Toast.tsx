@@ -14,6 +14,8 @@ import { Paragraph, YStack } from 'tamagui';
 import {
   dismissToast,
   EMPTY_TOASTS,
+  limitToastKey,
+  onAnnouncedToast,
   pushToast,
   TOAST_MS,
   type ToastQueue,
@@ -28,7 +30,8 @@ import {
  * inverted pair, so it reads as something on top of the page in either theme) until the re-skin.
  */
 
-type Show = (message: string) => void;
+/** Show `message`; a `key` keeps one toast per key (a limit's, say) rather than one per call. */
+type Show = (message: string, key?: string) => void;
 
 const ToastContext = createContext<Show | null>(null);
 
@@ -49,7 +52,8 @@ export function useLimitToast(): (error: unknown) => boolean {
     (error: unknown) => {
       const refusal = limitRefusalIn(error);
       if (refusal === null) return false;
-      show(refusal.message);
+      // One toast per limit, as on the web: a screen's refused calls say it once.
+      show(refusal.message, limitToastKey(refusal.limit));
       return true;
     },
     [show],
@@ -61,10 +65,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const nextId = useRef(1);
   const insets = useSafeAreaInsets();
 
-  const show = useCallback<Show>((message) => {
+  const show = useCallback<Show>((message, key) => {
     const id = nextId.current++;
-    setQueue((q) => pushToast(q, { id, message }));
+    setQueue((q) => pushToast(q, { id, message, ...(key !== undefined ? { key } : {}) }));
   }, []);
+  // The queue's drain and other code with no hook (B07-2).
+  useEffect(() => onAnnouncedToast(show), [show]);
 
   const current = queue.current;
   useEffect(() => {

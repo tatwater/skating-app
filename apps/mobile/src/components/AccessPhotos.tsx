@@ -37,6 +37,7 @@ export function AccessPhotos({
   const photos = useQuery(api.accessPoints.listPhotos, { targetType, ...target });
   const generateUploadUrl = useMutation(api.photos.generateUploadUrl);
   const createPhoto = useMutation(api.photos.create);
+  const removeBlob = useMutation(api.photos.removeBlob);
   const attach = useMutation(api.accessPoints.attachPhoto);
   const detach = useMutation(api.accessPoints.detachPhoto);
   const [busy, setBusy] = useState(false);
@@ -60,9 +61,17 @@ export function AccessPhotos({
         const storageId = await generateUploadUrl({}).then((url) =>
           uploadToStorage(url, processed.fullUri),
         );
-        const thumbStorageId = await generateUploadUrl({}).then((url) =>
-          uploadToStorage(url, processed.thumbUri),
-        );
+        let thumbStorageId: string;
+        try {
+          thumbStorageId = await generateUploadUrl({}).then((url) =>
+            uploadToStorage(url, processed.thumbUri),
+          );
+        } catch (err) {
+          // The thumbnail refused (the hour's photos spent, B07-2): free the full image already
+          // sent, as the hazard path does, rather than leave a file no photo row names.
+          void removeBlob({ storageId: storageId as Id<'_storage'> }).catch(() => {});
+          throw err;
+        }
         const photoId = await createPhoto({
           storageId: storageId as Id<'_storage'>,
           thumbStorageId: thumbStorageId as Id<'_storage'>,

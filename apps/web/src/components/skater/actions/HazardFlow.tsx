@@ -6,6 +6,7 @@ import {
   type HazardShape,
   type HazardType,
   type LatLng,
+  photosLeftOutWords,
   relativeWhen,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
@@ -15,6 +16,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useAnalytics } from '@/lib/analytics';
 import { type HazardDraft, useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { toastLimitRefusal } from '../../../lib/limitToast';
+import { toast } from '../../kit/toast';
 import { HazardFlowView, type NudgeView } from './HazardFlowView';
 import {
   applyAreaRing,
@@ -191,7 +193,7 @@ export function HazardFlow({
     setSubmitting(true);
     setError(null);
     try {
-      const photoIds = await uploadHazardPhotos(photoFiles, {
+      const { ids: photoIds, leftOff } = await uploadHazardPhotos(photoFiles, {
         // A hazard's photos count under their own limit (B07-2), never behind other photos.
         generateUploadUrl: () => generateUploadUrl({ purpose: 'hazard' }),
         createPhoto,
@@ -215,9 +217,11 @@ export function HazardFlow({
         geometry_kind: shape.geometryKind,
         photo_count: photoIds.length,
       });
+      // Photos a limit left off: the hazard went without them, and the person hears so (D3, D268).
+      if (leftOff > 0) toast({ title: photosLeftOutWords('hazard', leftOff) });
       finish({ outcome: 'filed', hazardId: String(hazardId) }, current.draftId);
     } catch (e) {
-      // A photo limit's refusal (B07-2) is a toast that says when; the draft stays as it is.
+      // Any limit's refusal is a toast in its own words (D268); the draft stays as it is.
       if (toastLimitRefusal(e)) return;
       setError(messageOf(e, 'Couldn’t save that hazard. Check your connection and try again.'));
     } finally {

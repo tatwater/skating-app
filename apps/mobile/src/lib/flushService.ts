@@ -51,6 +51,7 @@ import {
   saveHazardItem,
   saveTrack,
 } from './draftStore';
+import { announceToast, limitToastKey } from './toastQueue';
 
 /**
  * Map one core report input to `posts.create`'s inline Report args (branded Convex ids reapplied).
@@ -90,6 +91,9 @@ function effects(): PostFlushEffects {
     uploadPhoto: async (uri) => {
       const url = await convex.mutation(api.photos.generateUploadUrl, {});
       return uploadToStorage(url, uri);
+    },
+    removeBlob: async (storageId) => {
+      await convex.mutation(api.photos.removeBlob, { storageId: storageId as Id<'_storage'> });
     },
     createPhotoRow: async ({ storageId, thumbStorageId, placeOnMap, coord }) =>
       convex.mutation(api.photos.create, {
@@ -253,6 +257,7 @@ function hazardEffects(): HazardFlushEffects {
       const url = await convex.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
       return uploadToStorage(url, uri);
     },
+    removeBlob: shared.removeBlob,
     createPhotoRow: shared.createPhotoRow,
     createHazard: async (input) =>
       convex.mutation(api.hazards.create, {
@@ -378,6 +383,13 @@ async function drainOnce(now: number): Promise<void> {
       if (!fresh || !isFlushable(fresh)) continue;
       const result = await flushPost(fresh, eff, now);
       rememberResult(id, result);
+      // What the person should hear from a drain with no screen of its own (B07-2, D268): a limit
+      // that holds a Post in the queue, once per limit, and the photos a limit left off a Post that
+      // went anyway because it files a hazard.
+      if (!result.ok && result.refusal !== undefined) {
+        announceToast(result.refusal.message, limitToastKey(result.refusal.limit));
+      }
+      if (result.ok && result.notice !== undefined) announceToast(result.notice);
       if (result.ok) {
         deleteDraftPhotoFiles(postDraftPhotoUris(result.draft));
         deleteDraft(result.draft.id);
@@ -456,6 +468,8 @@ async function flushHazardNow(id: string): Promise<{ hazardId?: string } | null>
   if (!fresh || !isHazardItemFlushable(fresh)) return null;
   const result = await flushHazardItem(fresh, hazardEffects(), Date.now());
   if (!result.ok) return null;
+  // The hazard went without photos a limit held back (B07-2, D3): say so.
+  if (result.notice !== undefined) announceToast(result.notice);
   if (result.item.kind === 'hazard') {
     deleteDraftPhotoFiles(result.item.photos.flatMap((p) => [p.fullUri, p.thumbUri]));
   }

@@ -1,4 +1,4 @@
-import { type PostDraft, type PostSheet, sheetReducer } from '@skating/core';
+import { limitRefusal, type PostDraft, type PostSheet, sheetReducer } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
@@ -699,6 +699,51 @@ describe('the rest of the paths', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('The server said no.');
     expect(h.capture).toHaveBeenCalledWith('report_post_retried', { offline: false });
+  });
+
+  it('a limit holding the Post is a toast in its own words; no line on the sheet (B07-2)', async () => {
+    const post = withEnd(withLake(openSheet()));
+    const refusal = limitRefusal('report', Date.now() + 3_600_000, Date.now());
+    h.post.mockResolvedValue({
+      kind: 'refused',
+      message: refusal.message,
+      draft: failed(post),
+      refusal,
+    });
+    setSheet(post);
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenCalledWith({
+        title: refusal.message,
+        tone: 'bad',
+        id: 'limit:report',
+      }),
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(exits.onDone).not.toHaveBeenCalled();
+  });
+
+  it('a Post that went with photos left off says so in a toast (B07-2)', async () => {
+    const post = withEnd(withLake(openSheet()));
+    h.post.mockResolvedValue({
+      kind: 'posted',
+      postId: 'p1',
+      reportId: 'rep-2',
+      notice: 'Your post is up. One photo didn’t go with it.',
+    });
+    setSheet(post);
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() =>
+      expect(toasts.toast).toHaveBeenCalledWith({
+        title: 'Your post is up. One photo didn’t go with it.',
+      }),
+    );
   });
 
   it('resends on the way back online, and counts it', async () => {
