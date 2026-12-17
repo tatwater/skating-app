@@ -6,11 +6,13 @@
  *
  * **People's drawings stay off dev** (D464), as at the seed: a `source: user` body drawn by anyone
  * but the production staff named with `staff` is dropped, and with it every row that names it or its
- * bays at the top level; a put-in only loses the bay. So `waterBodies`, `waterBodySubAreas` and
- * `bodyLibraryRows` are read first, and `bodyLibraryCounts` lose the dropped bodies' share. A table
- * that needs one of those and wasn't asked for reads it for what it drops, without writing it. A
- * reference deeper in a row to a dropped drawing is counted, not refused: it is production's own
- * state, and the import leaves it as it is.
+ * bays at the top level; a put-in only loses the bay. **Nothing that crosses names a row that
+ * didn't** (the ruling of 2026-12-17): a reference deeper in a row to any dropped row is treated as
+ * the rulings say (`references.ts`): the row goes, its list loses the entry, or the field goes; one
+ * they give no treatment stops the run, every such field named with its count, once the whole set is
+ * read. So each table is read after the tables its drops depend on (`readOrder`); one that wasn't
+ * asked for is read for what it drops, without writing it. The Bodies library's counts and the
+ * Corpus queue's lose what the dropped rows stood in.
  *
  * Each table is read whole into a private temporary file before its entry is written, because a sync
  * can deliver a later version of a row it already sent; the file is read back once, skipping what was
@@ -27,12 +29,12 @@ import { appendFile, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removedCountDeltas } from '@skating/convex/libraryCounts';
-import schema from '@skating/convex/schema';
 import { REFRESH_TABLES, rulingOf, type TableRuling } from '@skating/convex/tableRulings';
-import { fieldPaths, type ValidatorJson } from '@skating/convex/validatorPaths';
+import { TASK_COUNTED_TABLES, taskCountKeysOf } from '@skating/convex/taskCounts';
 import { tableNumberOf } from './ids';
-import { parseLossless, parseRow, type Row, stringifyRow, valuesAt } from './json';
-import { adjustedCount, countText } from './libraryCountRows';
+import { parseLossless, parseRow, type Row, stringifyRow } from './json';
+import { adjustedCount, adjustedTaskCount, countText } from './libraryCountRows';
+import { cleanRow, hitsOf, readOrder, referencesOf, tally } from './references';
 import {
   cascades,
   type RefreshContext,
@@ -58,7 +60,7 @@ export interface RefreshCount {
   dropped: number;
   /** Dropped by the table's row rule. */
   byRule: number;
-  /** Dropped with a person's drawing or its bay. */
+  /** Dropped with a row the refresh dropped: a person's drawing, its bay, or a row naming one. */
   cascaded: number;
 }
 
@@ -69,10 +71,14 @@ export interface RefreshReport {
   droppedBays: number;
   /** How many production staff were named, whose drawings carry. */
   staff: number;
-  /** Fields deeper in a written row that still name a dropped drawing or bay: `table.field` → n. */
-  dangling: Map<string, number>;
+  /** Rows dropped for a reference to a dropped row, by `table.field`. */
+  referenceDrops: Map<string, number>;
+  /** Rows whose references to dropped rows were cleaned or unset, by `table.field`. */
+  referenceCleans: Map<string, number>;
   /** Count rows of the Bodies library moved or dropped to take the dropped bodies' rows out. */
   libraryCountsAdjusted: number;
+  /** Count rows of the Corpus queue moved to take the dropped tasks and place names out. */
+  taskCountsAdjusted: number;
   /** Tables read only for what they drop, not written. */
   readForContext: string[];
 }
@@ -86,48 +92,6 @@ export interface RefreshOptions {
 }
 
 const ID = /"_id":"([0-9a-z]{31,37})"/;
-
-const tables = schema.tables as unknown as Record<string, { validator: { json: ValidatorJson } }>;
-
-/** The tables read before the rest, in this order: each tells the next what it drops. */
-const CONTEXT_TABLES = ['waterBodies', 'waterBodySubAreas', 'bodyLibraryRows'] as const;
-
-/** A table's top-level id fields, and every path in it to a body or a bay. */
-function shapeOf(table: string) {
-  const paths = fieldPaths(tables[table]?.validator.json ?? { type: 'missing' });
-  const top = new Set(paths.filter((p) => !p.path.includes('.') && !p.path.includes('[')));
-  return {
-    namesBody: [...top].some((p) => p.path === 'waterBodyId'),
-    namesBay: [...top].some((p) => p.path === 'subAreaId'),
-    deep: paths.flatMap((p) =>
-      p.kind === 'id' &&
-      (p.table === 'waterBodies' || p.table === 'waterBodySubAreas') &&
-      p.path !== 'waterBodyId' &&
-      p.path !== 'subAreaId'
-        ? [{ path: p.path, table: p.table }]
-        : [],
-    ),
-  };
-}
-
-/** The context tables a set of tables needs read first. */
-function contextFor(names: readonly string[]): Set<string> {
-  const need = new Set<string>();
-  for (const t of names) {
-    const s = shapeOf(t);
-    if (t !== 'waterBodies' && (s.namesBody || s.namesBay || s.deep.length > 0))
-      need.add('waterBodies');
-    if (t !== 'waterBodySubAreas' && (s.namesBay || s.deep.length > 0)) {
-      need.add('waterBodies');
-      need.add('waterBodySubAreas');
-    }
-    if (t === 'bodyLibraryCounts') {
-      need.add('waterBodies');
-      need.add('bodyLibraryRows');
-    }
-  }
-  return need;
-}
 
 /** A table read into a temporary file, with the later versions of rows held aside. */
 class TableBuffer {
@@ -185,12 +149,77 @@ class TableBuffer {
 
 interface Run {
   ctx: SeedContext & RefreshContext;
+  /** Every row dropped so far, by table; the drawings and bays are the context's own sets. */
+  dropped: Map<string, Set<string>>;
   libraryRows: Map<string, Row[]>;
   libraryDeltas: Map<string, number> | null;
+  /** What the dropped tasks and place names took out of each Corpus queue count. */
+  taskDeltas: Map<string, number>;
+  /** Fields naming a dropped row that the rulings give no treatment, with their counts. */
+  stops: Map<string, number>;
   report: RefreshReport;
 }
 
-/** One table's rows through the refresh's rules and transforms, counting as it goes. */
+/** Why a row doesn't cross, by its count's name; null when it does. */
+type Gone = 'byRule' | 'cascaded' | 'dropped' | null;
+
+interface Decision {
+  gone: Gone;
+  /** The reference that took the row with it. */
+  field: string | null;
+  /** The row as it is to be written, when something changed it. */
+  row: Row | null;
+  /** The fields cleaned, when the row crosses. */
+  cleaned: readonly string[];
+  stop: readonly string[];
+}
+
+/** What becomes of one row: the rule, the cascade, a reference, the transform, then the clean. */
+function decide(table: string, ruling: TableRuling, line: string, plain: Row, run: Run): Decision {
+  const { ctx } = run;
+  const rule = ruling.rows?.on === 'both' ? ROW_RULES[ruling.rows.name] : undefined;
+  const transform = ruling.transform?.on === 'both' ? TRANSFORMS[ruling.transform.name] : undefined;
+  const none = { field: null, row: null, cleaned: [], stop: [] };
+  if (rule && !rule(plain, ctx)) return { ...none, gone: 'byRule' };
+  if (cascades(table, plain, ctx)) return { ...none, gone: 'cascaded' };
+  const hits = hitsOf(table, plain, run.dropped, 'refresh');
+  if (hits.drop !== null) return { ...none, gone: 'cascaded', field: hits.drop };
+  let row: Row | null = null;
+  if (transform) {
+    const lossless = parseLossless(line, table);
+    const result = transform(lossless, ctx);
+    if (result === 'dropped') return { ...none, gone: 'dropped' };
+    if (result === 'changed') row = lossless;
+  }
+  if (hits.clean.length > 0) {
+    row ??= parseLossless(line, table);
+    cleanRow(table, row, run.dropped, hits.clean, 'refresh');
+  }
+  return { gone: null, field: null, row, cleaned: hits.clean, stop: hits.stop };
+}
+
+/** A row that doesn't cross: kept for what references it, and for the counts it stood in. */
+function noteDropped(table: string, plain: Row, run: Run): void {
+  let ids = run.dropped.get(table);
+  if (ids === undefined) {
+    ids = new Set();
+    run.dropped.set(table, ids);
+  }
+  ids.add(plain._id as string);
+  if (table === 'bodyLibraryRows') {
+    const body = plain.waterBodyId as string;
+    run.libraryRows.set(body, [...(run.libraryRows.get(body) ?? []), plain]);
+  }
+  if ((TASK_COUNTED_TABLES as readonly string[]).includes(table)) {
+    const keys = taskCountKeysOf(table as (typeof TASK_COUNTED_TABLES)[number], plain as never);
+    for (const key of keys) run.taskDeltas.set(key, (run.taskDeltas.get(key) ?? 0) - 1);
+  }
+}
+
+/**
+ * One table's rows through the refresh's rules, references and transforms, counting as it goes. A
+ * table read only for what it drops (`written` false) records its drops and none of its findings.
+ */
 async function* filtered(
   table: string,
   ruling: TableRuling,
@@ -198,38 +227,21 @@ async function* filtered(
   count: RefreshCount,
   numbers: Set<number>,
   run: Run,
+  written: boolean,
 ): AsyncGenerator<string> {
-  const rule = ruling.rows?.on === 'both' ? ROW_RULES[ruling.rows.name] : undefined;
-  const transform = ruling.transform?.on === 'both' ? TRANSFORMS[ruling.transform.name] : undefined;
-  const { ctx } = run;
-  const shape = shapeOf(table);
   for await (const line of rows) {
     const plain = parseRow(line, table);
-    if (rule && !rule(plain, ctx)) {
-      count.byRule++;
+    const d = decide(table, ruling, line, plain, run);
+    if (d.gone !== null) {
+      noteDropped(table, plain, run);
+      count[d.gone]++;
+      if (written && d.field !== null) tally(run.report.referenceDrops, d.field);
       continue;
     }
-    if (cascades(table, plain, ctx)) {
-      if (table === 'bodyLibraryRows') {
-        const body = plain.waterBodyId as string;
-        run.libraryRows.set(body, [...(run.libraryRows.get(body) ?? []), plain]);
-      }
-      count.cascaded++;
-      continue;
-    }
-    let text = line;
-    let row: Row | null = null;
-    if (transform) {
-      row = parseLossless(line, table);
-      const result = transform(row, ctx);
-      if (result === 'dropped') {
-        count.dropped++;
-        continue;
-      }
-      if (result === 'changed') {
-        count.transformed++;
-        text = stringifyRow(row);
-      } else row = null;
+    let row = d.row;
+    if (written) {
+      for (const field of d.cleaned) tally(run.report.referenceCleans, field);
+      for (const field of d.stop) tally(run.stops, field);
     }
     if (table === 'bodyLibraryCounts' && run.libraryDeltas) {
       const next = adjustedCount(plain, run.libraryDeltas);
@@ -241,25 +253,23 @@ async function* filtered(
         }
         row ??= parseLossless(line, table);
         row.count = countText(next);
-        text = stringifyRow(row);
-        count.transformed++;
       }
     }
-    for (const p of shape.deep) {
-      const dropped = p.table === 'waterBodies' ? ctx.droppedBodies : ctx.droppedBays;
-      for (const v of valuesAt(row ?? plain, p.path)) {
-        if (typeof v === 'string' && dropped.has(v)) {
-          const key = `${table}.${p.path}`;
-          run.report.dangling.set(key, (run.report.dangling.get(key) ?? 0) + 1);
-        }
+    if (table === 'corpusTaskCounts') {
+      const next = adjustedTaskCount(plain, run.taskDeltas);
+      if (next !== 'same') {
+        run.report.taskCountsAdjusted++;
+        row ??= parseLossless(line, table);
+        row.count = countText(next);
       }
     }
-    const id = ID.exec(line)?.[1];
-    const number = id === undefined ? null : tableNumberOf(id);
+    if (row !== null) count.transformed++;
+    const id = plain._id as string;
+    const number = tableNumberOf(id);
     if (number === null) throw new Stop(`${table}: a row whose id isn't a Convex id`);
     numbers.add(number);
     count.rows++;
-    yield `${text}\n`;
+    yield `${row === null ? line : stringifyRow(row)}\n`;
   }
 }
 
@@ -269,24 +279,21 @@ async function drain(rows: AsyncIterable<string>): Promise<void> {
 }
 
 /**
- * What a context table drops, read before its rows are written, so a row deeper in the same table
- * (a body merged into a dropped one) is counted against the whole set: the people's drawings the
- * `waterBodies` rule drops (none if it isn't ruled `both`), and their bays.
+ * A table that names its own rows (a body merged into another, a run's parent) learns what it drops
+ * before its rows are written, so a reference to a later row is judged against the whole set.
  */
-async function readDrops(table: string, rows: AsyncIterable<string>, run: Run): Promise<void> {
-  const { ctx } = run;
+async function readOwnDrops(table: string, rows: AsyncIterable<string>, run: Run): Promise<void> {
+  if (!referencesOf(table, 'refresh').some((r) => r.target === table)) return;
   const ruling = rulingOf(table) as TableRuling;
-  const rule = ruling.rows?.on === 'both' ? ROW_RULES[ruling.rows.name] : undefined;
-  if (table === 'waterBodies' && rule) {
-    for await (const line of rows) {
-      const b = parseRow(line, table);
-      if (!rule(b, ctx)) ctx.droppedBodies.add(b._id as string);
-    }
-  }
-  if (table === 'waterBodySubAreas' && ctx.droppedBodies.size > 0) {
-    for await (const line of rows) {
-      const bay = parseRow(line, table);
-      if (ctx.droppedBodies.has(bay.waterBodyId as string)) ctx.droppedBays.add(bay._id as string);
+  for await (const line of rows) {
+    const plain = parseRow(line, table);
+    if (decide(table, ruling, line, plain, run).gone !== null) {
+      let ids = run.dropped.get(table);
+      if (ids === undefined) {
+        ids = new Set();
+        run.dropped.set(table, ids);
+      }
+      ids.add(plain._id as string);
     }
   }
 }
@@ -313,22 +320,27 @@ export async function runRefresh(
     throw new Stop('--staff takes production profile ids, comma-separated');
   }
   const asked = new Set(names);
-  const context = contextFor(names);
-  const order = [
-    ...CONTEXT_TABLES.filter((t) => asked.has(t) || context.has(t)),
-    ...names.filter((t) => !(CONTEXT_TABLES as readonly string[]).includes(t)),
-  ];
+  const order = readOrder(names, 'refresh');
+  const ctx = refreshContext(staff);
   const run: Run = {
-    ctx: refreshContext(staff),
+    ctx,
+    dropped: new Map([
+      ['waterBodies', ctx.droppedBodies],
+      ['waterBodySubAreas', ctx.droppedBays],
+    ]),
     libraryRows: new Map(),
     libraryDeltas: null,
+    taskDeltas: new Map(),
+    stops: new Map(),
     report: {
       tables: new Map(),
       droppedBodies: 0,
       droppedBays: 0,
       staff: staff.length,
-      dangling: new Map(),
+      referenceDrops: new Map(),
+      referenceCleans: new Map(),
       libraryCountsAdjusted: 0,
+      taskCountsAdjusted: 0,
       readForContext: order.filter((t) => !asked.has(t)),
     },
   };
@@ -355,9 +367,9 @@ export async function runRefresh(
           ...run.libraryRows.values(),
         ] as unknown as Parameters<typeof removedCountDeltas>[0]);
       }
-      await readDrops(table, buffer.rows(), run);
+      await readOwnDrops(table, buffer.rows(), run);
       const numbers = new Set<number>();
-      const rows = filtered(table, ruling, buffer.rows(), count, numbers, run);
+      const rows = filtered(table, ruling, buffer.rows(), count, numbers, run, asked.has(table));
       if (!asked.has(table)) {
         await drain(rows);
         await rm(join(dir, `${table}.jsonl`), { force: true });
@@ -379,6 +391,13 @@ export async function runRefresh(
     }
   } finally {
     await rm(dir, { recursive: true, force: true });
+  }
+  // Every finding in one stop, each with its count, once the whole set is read.
+  if (run.stops.size > 0) {
+    const lines = [...run.stops].sort().map(([field, n]) => `${field}: ${n}`);
+    throw new Stop(
+      `${run.stops.size} field(s) name a row the refresh dropped, and the rulings give them no treatment (B07 §2.1):\n  ${lines.join('\n  ')}`,
+    );
   }
   run.report.droppedBodies = run.ctx.droppedBodies.size;
   run.report.droppedBays = run.ctx.droppedBays.size;

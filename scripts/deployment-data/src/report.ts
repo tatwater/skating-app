@@ -38,6 +38,13 @@ export function formatSeed(report: SeedReport): string[] {
     `drawn bodies left on dev: ${report.droppedBodies} (their bays ${report.droppedBays}); Inbox-seed profiles: ${report.seedProfiles}`,
   );
   lines.push(`library counts adjusted for the dropped bodies: ${report.libraryCountsAdjusted}`);
+  lines.push(`Corpus queue counts adjusted for the dropped tasks: ${report.taskCountsAdjusted}`);
+  for (const [field, n] of report.referenceDrops) {
+    lines.push(`dropped for naming a dropped row: ${field}: ${n}`);
+  }
+  for (const [field, n] of report.referenceCleans) {
+    lines.push(`cleaned of a dropped row: ${field}: ${n}`);
+  }
   return lines;
 }
 
@@ -90,7 +97,7 @@ export function formatRefresh(report: RefreshReport): string[] {
     rows += c.rows;
     const said = [
       c.byRule ? `${c.byRule} by rule` : '',
-      c.cascaded ? `${c.cascaded} with a dropped drawing` : '',
+      c.cascaded ? `${c.cascaded} with a dropped row` : '',
       c.dropped ? `${c.dropped} dropped` : '',
       c.transformed ? `${c.transformed} changed` : '',
     ].filter(Boolean);
@@ -105,8 +112,12 @@ export function formatRefresh(report: RefreshReport): string[] {
     `people's drawings left off dev: ${report.droppedBodies} (their bays ${report.droppedBays}); staff named: ${report.staff}`,
   );
   lines.push(`library counts adjusted for the dropped drawings: ${report.libraryCountsAdjusted}`);
-  for (const [field, n] of report.dangling) {
-    lines.push(`still naming a dropped drawing, written as production holds it: ${field}: ${n}`);
+  lines.push(`Corpus queue counts adjusted for the dropped tasks: ${report.taskCountsAdjusted}`);
+  for (const [field, n] of report.referenceDrops) {
+    lines.push(`dropped for naming a dropped row: ${field}: ${n}`);
+  }
+  for (const [field, n] of report.referenceCleans) {
+    lines.push(`cleaned of a dropped row: ${field}: ${n}`);
   }
   lines.push(`${report.tables.size} tables, ${rows} rows`);
   return lines;

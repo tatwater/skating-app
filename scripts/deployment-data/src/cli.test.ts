@@ -92,13 +92,18 @@ describe('the commands', () => {
         ],
         waterBodies: [row('waterBodies', 3, { source: 'user', createdByUserId: K })],
         bodyGeoLinks: [row('bodyGeoLinks', 1, { waterBodyId: B3, neighborId: B3 })],
-        corpusTasks: [row('corpusTasks', 1, { kind: 'reason', pairedWaterBodyId: B3 })],
+        seasonWatchSettings: [
+          row('seasonWatchSettings', 1, {
+            sentinels: [{ waterBodyId: B3, name: 'x' }],
+            pinned: [],
+          }),
+        ],
       },
     });
     const census = await run('census', '--snapshot', snap, '--founder', F);
     expect(census.code).toBe(2);
     expect(census.lines).toContain(
-      'dangling after the filter: corpusTasks.pairedWaterBodyId → waterBodies: 1',
+      'dangling after the filter: seasonWatchSettings.sentinels[].waterBodyId → waterBodies: 1',
     );
     expect(census.lines.at(-1)).toMatch(
       /^census: 0 unknown profile id\(s\), 1 dangling field\(s\)/,

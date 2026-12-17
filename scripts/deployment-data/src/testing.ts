@@ -7,6 +7,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import schema from '@skating/convex/schema';
+import { taskCountKeysOf } from '@skating/convex/taskCounts';
+import fc from 'fast-check';
 import { encodeId } from './ids';
 import { TABLES_ENTRY, UNIFORM_SCHEMA } from './snapshot';
 import { ZipWriter } from './zip';
@@ -121,4 +123,101 @@ export function libraryRow(
     awaitingEnrichment: false,
     missing: [],
   });
+}
+
+/** What the reference properties draw for each body: rows about it that name other bodies deeper in. */
+export const drawnReferences = fc.record({
+  neighbors: fc.array(fc.nat(7), { maxLength: 3 }),
+  pair: fc.option(fc.nat(7), { nil: null }),
+  candidates: fc.array(fc.nat(7), { maxLength: 3 }),
+  placed: fc.boolean(),
+  duplicates: fc.array(fc.nat(7), { maxLength: 2 }),
+  holders: fc.array(fc.nat(7), { maxLength: 2 }),
+  skip: fc.boolean(),
+});
+export type DrawnReferences = typeof drawnReferences extends fc.Arbitrary<infer T> ? T : never;
+
+/**
+ * The fields of body `i` and the rows about it that name other bodies (`bodies`, drawn by index): a
+ * neighbor link and the facts listing them, an open duplicate pair, a place name with candidates, a
+ * duplicate flag, bay holders and a mark box. Rows numbered from `n`.
+ */
+export function referencesAbout(
+  bodies: readonly string[],
+  i: number,
+  refs: DrawnReferences,
+  n: number,
+): { body: Record<string, unknown>; rows: Record<string, Record<string, unknown>[]> } {
+  const self = bodies[i] as string;
+  const pick = (j: number) => bodies[j % bodies.length] as string;
+  const box = { minLat: 1, minLng: 2, maxLat: 3, maxLng: 4 };
+  const duplicates = refs.duplicates.map(pick);
+  return {
+    body: {
+      ...(duplicates.length > 0
+        ? {
+            duplicateCandidateIds: duplicates,
+            dedupEvidence: duplicates.map((otherId) => ({ otherId, reason: 'create-overlap' })),
+          }
+        : {}),
+      ...(refs.holders.length > 0
+        ? { bayHolders: refs.holders.map((j) => ({ waterBodyId: pick(j), share: 0.5 })) }
+        : {}),
+    },
+    rows: {
+      bodyGeoLinks: refs.neighbors.map((j, k) =>
+        row('bodyGeoLinks', n + k, { waterBodyId: self, neighborId: pick(j), neighborStamp: 's' }),
+      ),
+      bodyGeoFacts: [
+        row('bodyGeoFacts', n, {
+          waterBodyId: self,
+          neighbors: refs.neighbors.map((j) => ({ waterBodyId: pick(j), name: 'n', ring: [] })),
+        }),
+      ],
+      corpusTasks:
+        refs.pair === null
+          ? []
+          : [
+              row('corpusTasks', n, {
+                kind: 'reason',
+                lane: 'duplicates',
+                facet: 'suspected',
+                status: 'open',
+                waterBodyId: self,
+                pairedWaterBodyId: pick(refs.pair),
+              }),
+            ],
+      corpusPlaceNames: [
+        row('corpusPlaceNames', n, {
+          name: `Place ${n}`,
+          status: refs.placed ? 'placed' : 'open',
+          ...(refs.candidates.length > 0
+            ? {
+                candidateBodyIds: refs.candidates.map(pick),
+                candidateLabels: refs.candidates.map((j) => `Lake ${j}`),
+              }
+            : {}),
+        }),
+      ],
+      bodyGeoMarkQueue: refs.skip
+        ? [row('bodyGeoMarkQueue', n, { all: [{ ...box, skip: self }] })]
+        : [],
+    },
+  };
+}
+
+/** The Corpus queue's count rows for these tasks and place names, as their writer keeps them. */
+export function taskCountRows(
+  tasks: readonly Record<string, unknown>[],
+  names: readonly Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const tally = new Map<string, number>();
+  const add = (keys: string[]) => {
+    for (const k of keys) tally.set(k, (tally.get(k) ?? 0) + 1);
+  };
+  for (const t of tasks) add(taskCountKeysOf('corpusTasks', t as never));
+  for (const p of names) add(taskCountKeysOf('corpusPlaceNames', p as never));
+  return [...tally].map(([key, count], k) =>
+    row('corpusTaskCounts', k + 1, { key, count: float(`${count}.0`) }),
+  );
 }

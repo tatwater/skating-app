@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { countAddressOf, removedCountDeltas } from '@skating/convex/libraryCounts';
 import { SEED_TABLES } from '@skating/convex/tableRulings';
+import { TASK_COUNTED_TABLES, taskCountKeysOf } from '@skating/convex/taskCounts';
 import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { runCensus } from './census';
@@ -12,12 +13,15 @@ import { repointRow, runSeed, type SeedOptions } from './seed';
 import { openSnapshot, rowsOf } from './snapshot';
 import { Stop } from './stop';
 import {
+  drawnReferences,
   float,
   idOf,
   libraryRow,
   NUMBERS,
+  referencesAbout,
   row,
   SCHEMA_TABLES,
+  taskCountRows,
   tempDir,
   writeSnapshot,
 } from './testing';
@@ -339,7 +343,7 @@ describe('the seed', () => {
     expect(report.seedProfiles).toBe(1);
     expect(report.unknownProfiles.size).toBe(0);
     expect(report.dangling.size).toBe(0);
-    expect(formatSeed(report).at(-3)).toMatch(/tables listed/);
+    expect(formatSeed(report).some((l) => /tables listed/.test(l))).toBe(true);
   });
 
   test('lists every table with its number, a schema for each, and the README', async () => {
@@ -404,6 +408,7 @@ describe('the seed', () => {
 
   test('stops on references to rows that did not cross, listing every field and every unknown id in one run', async () => {
     const spec = fixture({
+      // A reference the rulings treat never stops: these go with the dropped drawing.
       corpusTasks: [
         row('corpusTasks', 9, { kind: 'reason', waterBodyId: B1, pairedWaterBodyId: B3 }),
         row('corpusTasks', 10, { kind: 'reason', waterBodyId: B4, pairedWaterBodyId: B3 }),
@@ -413,6 +418,13 @@ describe('the seed', () => {
       // An action id the rulings excuse only on the refresh is checked here: at the seed its action
       // crosses, unless it is about something else entirely.
       importRuns: [row('importRuns', 2, { campaignId: 'c1', markedFailed: { actionId: A2 } })],
+      // One they give no treatment does: a watched site that is a skater's drawing.
+      seasonWatchSettings: [
+        row('seasonWatchSettings', 1, {
+          sentinels: [{ waterBodyId: B3, name: 'x' }],
+          pinned: [{ waterBodyId: B3, name: 'x' }],
+        }),
+      ],
     });
     const error = (await seed(spec).catch((e: unknown) => e)) as Error;
     expect(error).toBeInstanceOf(Stop);
@@ -421,9 +433,9 @@ describe('the seed', () => {
         "1 profile id(s) in crossing rows are neither the founder's nor one to re-point:",
         `  ${U}, admin (bodyFeatures.addedByUserId 1)`,
         "3 field(s) reference rows that didn't cross:",
-        '  bodyGeoLinks.neighborId → waterBodies: 1',
-        '  corpusTasks.pairedWaterBodyId → waterBodies: 2',
         '  importRuns.markedFailed.actionId → moderationActions: 1',
+        '  seasonWatchSettings.pinned[].waterBodyId → waterBodies: 1',
+        '  seasonWatchSettings.sentinels[].waterBodyId → waterBodies: 1',
       ].join('\n'),
     );
   });
@@ -637,12 +649,13 @@ describe('the seed', () => {
 
 describe('the census', () => {
   test('groups every crossing profile reference by profile, and names only the unknown', async () => {
-    const spec = fixture();
+    const spec = fixture({
+      seasonWatchSettings: [
+        row('seasonWatchSettings', 1, { sentinels: [{ waterBodyId: B3, name: 'x' }], pinned: [] }),
+      ],
+    });
     spec.bodyFeatures = [row('bodyFeatures', 9, { waterBodyId: B1, addedByUserId: U })];
     spec.groupMail = [row('groupMail', 9, { groupId: G1, status: 'pending' })];
-    spec.corpusTasks = [
-      row('corpusTasks', 9, { kind: 'reason', waterBodyId: B1, pairedWaterBodyId: B3 }),
-    ];
     const snapshot = await writeSnapshot(path(), { rows: spec });
     const report = await runCensus(snapshot, { founder: F, repoint: [S] });
     const lines = formatCensus(report, F, [S]);
@@ -651,7 +664,7 @@ describe('the census', () => {
     expect(text).toContain('re-point 1 (as given)');
     expect(text).toContain(`${U}, admin on dev: the founder's call: 1 reference(s)`);
     expect(text).toContain(
-      'dangling after the filter: corpusTasks.pairedWaterBodyId → waterBodies: 1',
+      'dangling after the filter: seasonWatchSettings.sentinels[].waterBodyId → waterBodies: 1',
     );
     expect(text).toContain(
       'not quiet (§3.2): groupMail rows pending: 1; the seed refuses until it is settled',
@@ -794,6 +807,9 @@ describe('the reference closure (property)', () => {
             features: fc.nat(2),
             placeName: fc.boolean(),
             tasks: fc.array(fc.constantFrom('reason', 'pattern', 'candidate'), { maxLength: 2 }),
+            refs: drawnReferences,
+            // An audit row about this body whose snapshot copies another.
+            mentions: fc.option(fc.nat(7), { nil: null }),
           }),
           { minLength: 1, maxLength: 6 },
         ),
@@ -807,13 +823,20 @@ describe('the reference closure (property)', () => {
             'corpusTasks',
             'corpusPlaceNames',
             'auditBodyLinks',
+            'bodyGeoLinks',
+            'bodyGeoFacts',
           ])
             spec[t as keyof typeof spec] = [];
           const rows = spec as unknown as Record<string, Record<string, unknown>[]>;
           let k = 100;
           const bays: string[] = [];
           // Each row an audit row can be about gets one, with its body link and its snapshot.
-          const audited = (targetType: string, targetId: string, body: string) => {
+          const audited = (
+            targetType: string,
+            targetId: string,
+            body: string,
+            more: Record<string, unknown> = {},
+          ) => {
             const n = ++k;
             const action = idOf('moderationActions', n);
             rows.moderationActions?.push(
@@ -823,7 +846,10 @@ describe('the reference closure (property)', () => {
               row('auditBodyLinks', n, { actionId: action, waterBodyId: body, actor: S }),
             );
             rows.auditSnapshots?.push(
-              row('auditSnapshots', n, { actionId: action, payload: { about: targetId, by: S } }),
+              row('auditSnapshots', n, {
+                actionId: action,
+                payload: { about: targetId, by: S, ...more },
+              }),
             );
           };
           const add = (table: string, targetType: string, body: string, fields: object) => {
@@ -832,16 +858,25 @@ describe('the reference closure (property)', () => {
             audited(targetType, idOf(table, n), body);
             return idOf(table, n);
           };
+          const bodyIds = bodies.map((_, i) => idOf('waterBodies', 100 + i));
           bodies.forEach((b, i) => {
             const body = idOf('waterBodies', 100 + i);
+            const about = referencesAbout(bodyIds, i, b.refs, 1000 + i * 10);
             rows.waterBodies?.push(
-              row(
-                'waterBodies',
-                100 + i,
-                b.drawnBy ? { source: 'user', createdByUserId: b.drawnBy } : { source: 'osm' },
-              ),
+              row('waterBodies', 100 + i, {
+                ...(b.drawnBy ? { source: 'user', createdByUserId: b.drawnBy } : { source: 'osm' }),
+                ...about.body,
+              }),
             );
+            // The mark queue is drained before a snapshot (the seed refuses one that isn't).
+            for (const [t, r] of Object.entries(about.rows)) {
+              if (t !== 'bodyGeoMarkQueue') rows[t]?.push(...r);
+            }
             audited('waterbody', body, body);
+            if (b.mentions !== null) {
+              const other = bodyIds[b.mentions % bodyIds.length] as string;
+              audited('waterbody', body, body, { other, otherName: 'A copied name' });
+            }
             for (let j = 0; j < b.bays; j++) {
               bays.push(
                 add('waterBodySubAreas', 'waterBodySubArea', body, {
@@ -873,6 +908,10 @@ describe('the reference closure (property)', () => {
             for (const kind of b.tasks)
               add('corpusTasks', 'corpusTask', body, { kind, waterBodyId: body });
           });
+          rows.corpusTaskCounts = taskCountRows(
+            rows.corpusTasks ?? [],
+            rows.corpusPlaceNames ?? [],
+          );
           const { outPath } = await seed(spec, options());
           const out = await openSnapshot(outPath);
           const present = new Set<string>();
@@ -889,6 +928,19 @@ describe('the reference closure (property)', () => {
           for (const r of written) {
             for (const id of idsIn(r)) expect(present.has(id), `${id} in ${r._id}`).toBe(true);
             expect(JSON.stringify(r)).not.toContain(K);
+          }
+          // Each Corpus queue count is the tally of the open tasks and place names that crossed.
+          const tally = new Map<string, number>();
+          for (const t of TASK_COUNTED_TABLES) {
+            for await (const l of rowsOf(out, t)) {
+              for (const key of taskCountKeysOf(t, parseRow(l, t) as never)) {
+                tally.set(key, (tally.get(key) ?? 0) + 1);
+              }
+            }
+          }
+          for await (const l of rowsOf(out, 'corpusTaskCounts')) {
+            const c = parseRow(l, 'c');
+            expect(c.count, c.key as string).toBe(tally.get(c.key as string) ?? 0);
           }
           // A skater's drawing never crosses; staff and catalog bodies always do (the fixture's own
           // three of four among them).

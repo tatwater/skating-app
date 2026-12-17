@@ -9,13 +9,18 @@
  * about, the audit rows, and the library's counts the dropped bodies added), the second writes. Each row is parsed
  * once to read it and written back as read unless something in it changes (`json.ts`).
  *
+ * **Nothing that crosses names a row that didn't** (the ruling of 2026-12-17): beyond the cascade, a
+ * reference to a dropped row is treated as the rulings say (`references.ts`), the same at the seed and
+ * on every refresh: the row goes, its list loses the entry, or the field goes. The first read learns
+ * every drop such a treatment, or a count, depends on.
+ *
  * It stops, naming tables, fields and counts — never a row — on: a layout it doesn't know; a table
  * the schema doesn't hold, or a schema table the snapshot lacks; a table number the target uses for
  * another table; dev not quiet (§3.2: every condition, each with its count, in one stop); a chunked
  * audit snapshot it can't read whole; a profile id in a crossing row that is neither the founder's
  * nor one to re-point (with that id, the only id it ever prints); and a reference, after the filter,
- * to a row that didn't cross. The census (`census.ts`) runs the same pass without an output and
- * reports instead of stopping.
+ * to a row that didn't cross (one the rulings give no treatment). The census (`census.ts`) runs the
+ * same pass without an output and reports instead of stopping.
  *
  * **What an audit row may be about.** An audit row crosses only while its target does: every row a
  * row rule, a cascade or a transform drops in a table an audit row can target
@@ -33,6 +38,7 @@ import {
   SEED_TABLES,
   type TableRuling,
 } from '@skating/convex/tableRulings';
+import { TASK_COUNTED_TABLES, taskCountKeysOf } from '@skating/convex/taskCounts';
 import { fieldPaths, type ValidatorJson } from '@skating/convex/validatorPaths';
 import { tableNumberOf } from './ids';
 import { ID_IN_TEXT } from './idsInText';
@@ -45,7 +51,8 @@ import {
   stringifyRow,
   valuesAt,
 } from './json';
-import { adjustedCount, countText } from './libraryCountRows';
+import { adjustedCount, adjustedTaskCount, countText } from './libraryCountRows';
+import { cleanRow, type Dropped, dependsOn, hitsOf, readOrder, tally } from './references';
 import {
   auditRowCarries,
   cascades,
@@ -84,7 +91,7 @@ export interface TableCount {
   rowsOut: number;
   /** Left out by the table's row rule. */
   byRule: number;
-  /** Left out because they name a dropped body or bay. */
+  /** Left out because they name a dropped body or bay, or name a dropped row where it takes them. */
   cascaded: number;
   /** Left out by a transform (the summary-backfill run). */
   byTransform: number;
@@ -110,6 +117,12 @@ export interface SeedReport {
   notQuiet: Map<string, number>;
   /** Count rows of the Bodies library moved or dropped to take the dropped bodies' rows out. */
   libraryCountsAdjusted: number;
+  /** Count rows of the Corpus queue moved to take the dropped tasks and place names out. */
+  taskCountsAdjusted: number;
+  /** Rows dropped for a reference to a dropped row, by `table.field` (`references.ts`). */
+  referenceDrops: Map<string, number>;
+  /** Rows whose references to dropped rows were cleaned or unset, by `table.field`. */
+  referenceCleans: Map<string, number>;
   droppedBodies: number;
   droppedBays: number;
   seedProfiles: number;
@@ -157,16 +170,21 @@ const QUIET = {
   geoMarkQueue: 'bodyGeoMarkQueue rows (not drained)',
 } as const;
 
-/** Whether the write would drop this row: its row rule, a cascade, or a transform that drops it. */
+/**
+ * Whether the write would drop this row: its row rule, a cascade, a reference to a dropped row that
+ * takes it (`references.ts`), or a transform that drops it.
+ */
 export function dropsAtSeed(
   table: string,
   ruling: TableRuling,
   line: string,
   row: Row,
   ctx: SeedContext,
+  dropped: Dropped,
 ): boolean {
   if (ruling.rows && !ROW_RULES[ruling.rows.name](row, ctx)) return true;
   if (cascades(table, row, ctx)) return true;
+  if (hitsOf(table, row, dropped, 'seed').drop !== null) return true;
   if (ruling.transform) {
     return TRANSFORMS[ruling.transform.name](parseLossless(line, table), ctx) === 'dropped';
   }
@@ -202,6 +220,10 @@ export async function readContext(
   notQuiet: Map<string, number>;
   roles: ReadonlyMap<string, string>;
   libraryDeltas: Map<string, number>;
+  /** Every row the write drops in a table another row's drop or count depends on, by table. */
+  dropped: Dropped;
+  /** What the dropped tasks and place names took out of each Corpus queue count. */
+  taskDeltas: Map<string, number>;
 }> {
   const role = new Map<string, string>();
   const seedProfiles = new Set<string>();
@@ -271,6 +293,37 @@ export async function readContext(
       : {}),
   };
 
+  // Every row the write drops in a table that another row's fate or a count depends on, by the
+  // write's own functions, each table after those its own drops depend on.
+  const dropped = new Map<string, Set<string>>([
+    ['waterBodies', droppedBodies],
+    ['waterBodySubAreas', droppedBays],
+  ]);
+  const needed = new Set<string>();
+  for (const t of SEED_TABLES) for (const d of dependsOn(t, 'seed')) needed.add(d);
+  const libraryRows = new Map<string, Row[]>();
+  const taskDeltas = new Map<string, number>();
+  const counted = new Set<string>(TASK_COUNTED_TABLES);
+  for (const table of readOrder([...needed].sort(), 'seed')) {
+    if (dropped.has(table)) continue;
+    const ruling = rulingOf(table) as TableRuling;
+    const ids = new Set<string>();
+    dropped.set(table, ids);
+    for await (const line of rowsOf(snapshot, table)) {
+      const r = parseRow(line, table);
+      if (!dropsAtSeed(table, ruling, line, r, ctx, dropped)) continue;
+      ids.add(r._id as string);
+      if (table === 'bodyLibraryRows') {
+        const body = r.waterBodyId as string;
+        libraryRows.set(body, [...(libraryRows.get(body) ?? []), r]);
+      }
+      if (counted.has(table)) {
+        const keys = taskCountKeysOf(table as (typeof TASK_COUNTED_TABLES)[number], r as never);
+        for (const key of keys) taskDeltas.set(key, (taskDeltas.get(key) ?? 0) - 1);
+      }
+    }
+  }
+
   // Every row the write would drop in a table an audit row can be about, by the write's own rules:
   // its audit rows stay with it. Derived from the rulings, so a new row rule can't be missed.
   const droppedTargets = new Set<string>();
@@ -278,33 +331,48 @@ export async function readContext(
     Object.values(AUDIT_TARGET_TABLES).filter((t): t is NonNullable<typeof t> => t !== null),
   );
   for (const table of auditTables) {
+    const known = dropped.get(table);
+    if (known) {
+      for (const id of known) droppedTargets.add(id);
+      continue;
+    }
     const ruling = rulingOf(table) as TableRuling;
     for await (const line of rowsOf(snapshot, table)) {
       const r = parseRow(line, table);
-      if (dropsAtSeed(table, ruling, line, r, ctx)) droppedTargets.add(r._id as string);
+      if (dropsAtSeed(table, ruling, line, r, ctx, dropped)) droppedTargets.add(r._id as string);
     }
   }
 
+  // An audit row whose metadata or snapshot names a dropped row stays too: a snapshot is a copy of
+  // what it was about (a name, an outline), and the row it names isn't there to read it against.
+  const allGone = new Set([...droppedTargets, ...[...dropped.values()].flatMap((d) => [...d])]);
+  const goneAnywhere = (value: unknown) => {
+    const chunk = chunkOf(value);
+    const ids =
+      chunk === null
+        ? stringsIn(value)
+        : [...chunk.chunk.matchAll(ID_IN_TEXT)].map((m) => m[1] as string);
+    return ids.some((id) => allGone.has(id));
+  };
   const keptActions = ctx.keptActions as Set<string>;
   const mergeActions = ctx.mergeActions as Set<string>;
   for await (const line of rowsOf(snapshot, 'moderationActions')) {
     const a = parseRow(line, 'moderationActions');
     if (!auditRowCarries(a, { seedProfiles, carriedGroups })) continue;
-    if (droppedTargets.has(a.targetId as string)) continue;
+    if (droppedTargets.has(a.targetId as string) || goneAnywhere(a.metadata)) continue;
     keptActions.add(a._id as string);
     if (a.action === RULE_CONSTANTS.mergeAction) mergeActions.add(a._id as string);
   }
-
-  // The dropped bodies' library rows come out of the library's counts as they cross.
-  const libraryRows = new Map<string, Row[]>();
-  if (droppedBodies.size > 0) {
-    for await (const line of rowsOf(snapshot, 'bodyLibraryRows')) {
-      const r = parseRow(line, 'bodyLibraryRows');
-      const body = r.waterBodyId as string;
-      if (!droppedBodies.has(body)) continue;
-      libraryRows.set(body, [...(libraryRows.get(body) ?? []), r]);
+  for await (const line of rowsOf(snapshot, 'auditSnapshots')) {
+    const snap = parseRow(line, 'auditSnapshots');
+    const action = snap.actionId as string;
+    if (keptActions.has(action) && goneAnywhere(snap.payload)) {
+      keptActions.delete(action);
+      mergeActions.delete(action);
     }
   }
+
+  // The dropped bodies' library rows come out of the library's counts as they cross.
   const libraryDeltas = removedCountDeltas([...libraryRows.values()] as unknown as Parameters<
     typeof removedCountDeltas
   >[0]);
@@ -314,6 +382,8 @@ export async function readContext(
     notQuiet,
     roles: new Map([...role].map(([id, r]) => [id, seedProfiles.has(id) ? 'seed' : r])),
     libraryDeltas,
+    dropped,
+    taskDeltas,
   };
 }
 
@@ -444,6 +514,19 @@ export function repointRow(
 }
 
 /** An audit snapshot's part, `{ chunk, of }`, or null for any other value. */
+/** Every string in a value, keys included. */
+function stringsIn(value: unknown, out: string[] = []): string[] {
+  if (typeof value === 'string') out.push(value);
+  else if (Array.isArray(value)) for (const v of value) stringsIn(v, out);
+  else if (value !== null && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      out.push(k);
+      stringsIn(v, out);
+    }
+  }
+  return out;
+}
+
 function chunkOf(value: unknown): { chunk: string } | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
   const v = value as { chunk?: unknown; of?: unknown };
@@ -466,7 +549,10 @@ export async function runSeed(
   checkNumbers(snapshot.tables, options.target);
   const profilesNumber = snapshot.tables.find((t) => t.name === 'profiles')?.number as number;
 
-  const { ctx, notQuiet, roles, libraryDeltas } = await readContext(snapshot, options);
+  const { ctx, notQuiet, roles, libraryDeltas, dropped, taskDeltas } = await readContext(
+    snapshot,
+    options,
+  );
   if (notQuiet.size > 0 && stopOnFindings) {
     const lines = [...notQuiet].map(([what, n]) => `${what}: ${n}`);
     throw new Stop(
@@ -484,6 +570,9 @@ export async function runSeed(
     profileRefs: new Map(),
     notQuiet,
     libraryCountsAdjusted: 0,
+    taskCountsAdjusted: 0,
+    referenceDrops: new Map(),
+    referenceCleans: new Map(),
     droppedBodies: ctx.droppedBodies.size,
     droppedBays: ctx.droppedBays.size,
     seedProfiles: ctx.seedProfiles.size,
@@ -548,6 +637,14 @@ export async function runSeed(
           count.cascaded++;
           continue;
         }
+        // A reference to a dropped row: the row goes, or the reference is cleaned once the row is
+        // parsed to be changed. One with no treatment crosses and is found by the check below.
+        const hits = hitsOf(name, row, dropped, 'seed');
+        if (hits.drop !== null) {
+          count.cascaded++;
+          tally(report.referenceDrops, hits.drop);
+          continue;
+        }
         // A row is written as it was read unless a transform or a re-point changes it; then it is
         // parsed again with its numbers kept, changed, and written from that (json.ts).
         const transform = ruling.transform;
@@ -561,7 +658,7 @@ export async function runSeed(
           false,
         );
         let changed = needsRepoint;
-        if (transform || needsRepoint) {
+        if (transform || needsRepoint || hits.clean.length > 0) {
           row = parseLossless(line, name);
           if (transform) {
             const result = TRANSFORMS[transform.name](row, ctx);
@@ -573,6 +670,12 @@ export async function runSeed(
               count.transformed++;
               changed = true;
             }
+          }
+          if (hits.clean.length > 0) {
+            cleanRow(name, row, dropped, hits.clean, 'seed');
+            for (const field of hits.clean) tally(report.referenceCleans, field);
+            if (!changed) count.transformed++;
+            changed = true;
           }
         }
         repointRow(
@@ -600,6 +703,18 @@ export async function runSeed(
             row.count = countText(next);
             changed = true;
             count.transformed++;
+          }
+        }
+        if (name === 'corpusTaskCounts') {
+          const next = adjustedTaskCount(parseRow(line, name), taskDeltas);
+          if (next !== 'same') {
+            report.taskCountsAdjusted++;
+            if (!changed) {
+              row = parseLossless(line, name);
+              count.transformed++;
+            }
+            row.count = countText(next);
+            changed = true;
           }
         }
         const text = changed ? stringifyRow(row) : line;

@@ -1,7 +1,10 @@
 import { join } from 'node:path';
 import { removedCountDeltas } from '@skating/convex/libraryCounts';
 import { REFRESH_TABLES, TABLE_RULINGS } from '@skating/convex/tableRulings';
+import { TASK_COUNTED_TABLES, taskCountKeysOf } from '@skating/convex/taskCounts';
+import fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { tableNumberOf } from './ids';
 import { parseRow } from './json';
 import { runRefresh } from './refresh';
 import { formatRefresh } from './report';
@@ -9,7 +12,18 @@ import { openSnapshot, rowsOf } from './snapshot';
 import { readTableNumbers, retryWait, type Source, syncTable } from './source';
 import { Stop } from './stop';
 import { loadTableNumbers } from './tableNumbers';
-import { float, idOf, libraryRow, NUMBERS, row, tempDir, writeSnapshot } from './testing';
+import {
+  drawnReferences,
+  float,
+  idOf,
+  libraryRow,
+  NUMBERS,
+  referencesAbout,
+  row,
+  taskCountRows,
+  tempDir,
+  writeSnapshot,
+} from './testing';
 import { ZipWriter } from './zip';
 
 let dir: string;
@@ -407,8 +421,10 @@ describe('people’s drawings on the refresh (D464)', () => {
     expect(p1).not.toHaveProperty('subAreaId');
     expect(p4).not.toHaveProperty('originReportId');
     expect(p4?.subAreaId).toBe(BAY1);
-    // Pre-season pass tasks never come; a task on the dropped body goes with it.
-    expect(await ids(outPath, 'corpusTasks')).toEqual([idOf('corpusTasks', 4)]);
+    // Pre-season pass tasks never come; a task on the dropped body goes with it, and so does a pair
+    // whose second body is the dropped one. A link to it as a neighbor goes too.
+    expect(await ids(outPath, 'corpusTasks')).toEqual([]);
+    expect(await ids(outPath, 'bodyGeoLinks')).toEqual([]);
     // The library loses the dropped body's rows and its share of every count.
     expect(
       (await lines(outPath, 'bodyLibraryRows')).map((l) => parseRow(l, 'r').waterBodyId),
@@ -432,24 +448,187 @@ describe('people’s drawings on the refresh (D464)', () => {
       cascaded: 1,
       transformed: 2,
     });
-    expect(report.tables.get('corpusTasks')).toMatchObject({ rows: 1, byRule: 2, cascaded: 1 });
+    expect(report.tables.get('corpusTasks')).toMatchObject({ rows: 0, byRule: 2, cascaded: 2 });
     expect(report.libraryCountsAdjusted).toBe(
       removedCountDeltas([b3Library as unknown as Rows]).size,
     );
-    // Deeper references to it are production's own state: counted, written as they are.
-    expect([...report.dangling]).toEqual([
+    expect([...report.referenceDrops]).toEqual([
       ['bodyGeoLinks.neighborId', 1],
       ['corpusTasks.pairedWaterBodyId', 1],
     ]);
     const text = formatRefresh(report);
     expect(text).toContain("people's drawings left off dev: 1 (their bays 1); staff named: 1");
-    expect(text).toContain(
-      'still naming a dropped drawing, written as production holds it: bodyGeoLinks.neighborId: 1',
-    );
+    expect(text).toContain('dropped for naming a dropped row: bodyGeoLinks.neighborId: 1');
     expect(text.find((l) => l.startsWith('putIns'))).toMatch(
-      /rows, 1 by rule, 1 with a dropped drawing, 2 changed$/,
+      /rows, 1 by rule, 1 with a dropped row, 2 changed$/,
     );
     expect(text.join('\n')).not.toContain(K);
+  });
+
+  test('nothing that crosses names a row that didn’t: a reference to one drops its row, or is cleaned', async () => {
+    const prod = production();
+    const box = { minLat: 1, minLng: 2, maxLat: 3, maxLng: 4 };
+    const tasks = [
+      // Open tasks, each counted in its lane and tab: the pair with the dropped body goes.
+      row('corpusTasks', 5, {
+        kind: 'reason',
+        lane: 'duplicates',
+        facet: 'suspected',
+        status: 'open',
+        waterBodyId: B1,
+        pairedWaterBodyId: B3,
+      }),
+      row('corpusTasks', 6, {
+        kind: 'reason',
+        lane: 'duplicates',
+        facet: 'suspected',
+        status: 'open',
+        waterBodyId: B1,
+        pairedWaterBodyId: B2,
+      }),
+      // A pass task never comes, and its count goes with it.
+      row('corpusTasks', 7, {
+        kind: 'pattern',
+        lane: 'recurrence',
+        facet: 'twoOrMore',
+        status: 'open',
+        waterBodyId: B1,
+      }),
+    ];
+    const names = [
+      row('corpusPlaceNames', 1, {
+        status: 'open',
+        candidateBodyIds: [B3],
+        candidateLabels: ['x'],
+      }),
+      row('corpusPlaceNames', 2, {
+        status: 'open',
+        candidateBodyIds: [B3, B1],
+        candidateLabels: ['x', 'y'],
+      }),
+      row('corpusPlaceNames', 3, {
+        status: 'placed',
+        candidateBodyIds: [B3],
+        candidateLabels: ['x'],
+      }),
+    ];
+    const counts = [
+      row('corpusTaskCounts', 1, { key: 'open:duplicates', count: float('2.0') }),
+      row('corpusTaskCounts', 2, { key: 'open:duplicates:suspected', count: float('2.0') }),
+      row('corpusTaskCounts', 3, { key: 'open:recurrence', count: float('1.0') }),
+      row('corpusTaskCounts', 4, { key: 'open:placeNames', count: float('2.0') }),
+      row('corpusTaskCounts', 5, { key: 'open:classConflicts', count: float('4.0') }),
+    ];
+    const { source } = fakeSource({
+      ...prod,
+      waterBodies: [
+        row('waterBodies', 1, {
+          source: 'osm',
+          duplicateCandidateIds: [B3],
+          dedupEvidence: [{ otherId: B3, reason: 'create-overlap' }],
+        }),
+        ...prod.waterBodies.slice(1),
+      ],
+      corpusTasks: tasks,
+      corpusPlaceNames: names,
+      corpusTaskCounts: counts,
+      bodyLandmarks: [],
+      bodyGeoFacts: [
+        row('bodyGeoFacts', 1, {
+          waterBodyId: B1,
+          neighbors: [
+            { waterBodyId: B3, name: 'x', ring: [] },
+            { waterBodyId: B2, name: 'y', ring: [] },
+          ],
+        }),
+      ],
+      bodyGeoMarkQueue: [row('bodyGeoMarkQueue', 1, { all: [{ ...box, skip: B3 }] })],
+      // A hold on a derived marker, which never comes.
+      lotLinkHolds: [
+        row('lotLinkHolds', 1, {
+          parkingAreaId: idOf('parkingAreas', 1),
+          putInId: idOf('putIns', 3),
+        }),
+      ],
+    });
+    const asked = [
+      'waterBodies',
+      'corpusTasks',
+      'corpusPlaceNames',
+      'corpusTaskCounts',
+      'bodyGeoFacts',
+      'bodyGeoMarkQueue',
+      'lotLinkHolds',
+    ];
+    const { outPath, report } = await refresh(source, asked, TARGET, [ST]);
+    // A place name's landmark, a hold's put-in and a landmark's bay are read for what they drop.
+    expect(report.readForContext).toEqual(['waterBodySubAreas', 'bodyLandmarks', 'putIns']);
+    const [b1] = (await lines(outPath, 'waterBodies')).map((l) => parseRow(l, 'b'));
+    expect(b1).not.toHaveProperty('duplicateCandidateIds');
+    expect(b1).not.toHaveProperty('dedupEvidence');
+    expect(await ids(outPath, 'corpusTasks')).toEqual([idOf('corpusTasks', 6)]);
+    const placeNames = (await lines(outPath, 'corpusPlaceNames')).map((l) => parseRow(l, 'p'));
+    expect(placeNames).toMatchObject([
+      { candidateBodyIds: [B1], candidateLabels: ['y'] },
+      { status: 'placed' },
+    ]);
+    expect(placeNames[1]).not.toHaveProperty('candidateBodyIds');
+    const facts = parseRow((await lines(outPath, 'bodyGeoFacts'))[0] as string, 'f');
+    expect((facts.neighbors as Value[]).map((n) => n.waterBodyId)).toEqual([B2]);
+    // The box about the dropped drawing goes whole: it is the drawing's padded extent.
+    expect(parseRow((await lines(outPath, 'bodyGeoMarkQueue'))[0] as string, 'q').all).toEqual([]);
+    expect(await ids(outPath, 'lotLinkHolds')).toEqual([]);
+    // The queue's counts lose what the dropped tasks and the dropped place name stood in, written as
+    // the export writes a float; a count nothing dropped from is written as it came.
+    expect(await lines(outPath, 'corpusTaskCounts')).toEqual([
+      expect.stringContaining('"key":"open:duplicates","count":1.0'),
+      expect.stringContaining('"key":"open:duplicates:suspected","count":1.0'),
+      expect.stringContaining('"key":"open:recurrence","count":0.0'),
+      expect.stringContaining('"key":"open:placeNames","count":1.0'),
+      expect.stringContaining('"key":"open:classConflicts","count":4.0'),
+    ]);
+    expect(report.taskCountsAdjusted).toBe(4);
+    expect([...report.referenceDrops].sort()).toEqual([
+      ['corpusPlaceNames.candidateBodyIds[]', 1],
+      ['corpusTasks.pairedWaterBodyId', 1],
+      ['lotLinkHolds.putInId', 1],
+    ]);
+    expect([...report.referenceCleans].sort()).toEqual([
+      ['bodyGeoFacts.neighbors[].waterBodyId', 1],
+      ['bodyGeoMarkQueue.all[].skip', 1],
+      ['corpusPlaceNames.candidateBodyIds[]', 2],
+      ['waterBodies.dedupEvidence[].otherId', 1],
+      ['waterBodies.duplicateCandidateIds[]', 1],
+    ]);
+    const text = formatRefresh(report);
+    expect(text).toContain('Corpus queue counts adjusted for the dropped tasks: 4');
+    expect(text).toContain('cleaned of a dropped row: bodyGeoFacts.neighbors[].waterBodyId: 1');
+  });
+
+  test('a reference to a dropped row that the rulings give no treatment stops the run, every field named', async () => {
+    const prod = production();
+    const site = { waterBodyId: B3, name: 'x' };
+    const { source } = fakeSource({
+      ...prod,
+      waterBodies: [
+        ...prod.waterBodies,
+        row('waterBodies', 4, { source: 'osm', mergedIntoId: B3 }),
+      ],
+      seasonWatchSettings: [row('seasonWatchSettings', 1, { sentinels: [site], pinned: [site] })],
+    });
+    const error = (await refresh(source, ['waterBodies', 'seasonWatchSettings'], TARGET, [
+      ST,
+    ]).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(Stop);
+    expect(error.message).toBe(
+      [
+        '3 field(s) name a row the refresh dropped, and the rulings give them no treatment (B07 §2.1):',
+        '  seasonWatchSettings.pinned[].waterBodyId: 1',
+        '  seasonWatchSettings.sentinels[].waterBodyId: 1',
+        '  waterBodies.mergedIntoId: 1',
+      ].join('\n'),
+    );
+    expect(error.message).not.toContain(B3);
   });
 
   test('without --staff every drawing stays on production', async () => {
@@ -490,6 +669,149 @@ describe('people’s drawings on the refresh (D464)', () => {
     }
     expect(calls).toHaveLength(0);
   });
+});
+
+describe('the reference closure on the refresh (property)', () => {
+  const ST = idOf('profiles', 2);
+  const K = idOf('profiles', 3);
+  /** Every id-shaped string anywhere in a value. */
+  function idsIn(value: unknown, out: string[] = []): string[] {
+    if (typeof value === 'string') {
+      if (tableNumberOf(value) !== null) out.push(value);
+    } else if (Array.isArray(value)) {
+      for (const v of value) idsIn(v, out);
+    } else if (value !== null && typeof value === 'object') {
+      for (const v of Object.values(value)) idsIn(v, out);
+    }
+    return out;
+  }
+  const WRITTEN = [
+    'waterBodies',
+    'waterBodySubAreas',
+    'putIns',
+    'lotLinkHolds',
+    'bodyNameLists',
+    'bodyGeoLinks',
+    'bodyGeoFacts',
+    'bodyGeoMarkQueue',
+    'corpusTasks',
+    'corpusPlaceNames',
+    'corpusTaskCounts',
+  ];
+
+  test('whatever production holds, nothing that crosses names a row that did not, and the queue’s counts stay true', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(
+          fc.record({
+            drawnBy: fc.constantFrom(null, ST, K),
+            bays: fc.nat(2),
+            putIns: fc.array(fc.constantFrom('osm', 'derived'), { maxLength: 2 }),
+            hold: fc.option(fc.nat(7), { nil: null }),
+            pass: fc.boolean(),
+            refs: drawnReferences,
+          }),
+          { minLength: 1, maxLength: 6 },
+        ),
+        async (drawn) => {
+          const rows: Record<string, Record<string, unknown>[]> = Object.fromEntries(
+            WRITTEN.map((t) => [t, []]),
+          );
+          const push = (more: Record<string, Record<string, unknown>[]>) => {
+            for (const [t, r] of Object.entries(more)) rows[t]?.push(...r);
+          };
+          const bodies = drawn.map((_, i) => idOf('waterBodies', 100 + i));
+          const putIns: string[] = [];
+          drawn.forEach((b, i) => {
+            const n = 100 + i * 10;
+            const about = referencesAbout(bodies, i, b.refs, n);
+            rows.waterBodies?.push(
+              row('waterBodies', 100 + i, {
+                ...(b.drawnBy ? { source: 'user', createdByUserId: b.drawnBy } : { source: 'osm' }),
+                ...about.body,
+              }),
+            );
+            push(about.rows);
+            const bays: string[] = [];
+            for (let j = 0; j < b.bays; j++) {
+              bays.push(idOf('waterBodySubAreas', n + j));
+              rows.waterBodySubAreas?.push(
+                row('waterBodySubAreas', n + j, { waterBodyId: bodies[i] }),
+              );
+            }
+            rows.bodyNameLists?.push(
+              row('bodyNameLists', n, {
+                waterBodyId: bodies[i],
+                capped: false,
+                landmarks: [],
+                bays: bays.map((id) => ({ id, names: ['Bay'] })),
+              }),
+            );
+            b.putIns.forEach((source, j) => {
+              putIns.push(idOf('putIns', n + j));
+              rows.putIns?.push(
+                row('putIns', n + j, { waterBodyId: bodies[i], source, status: 'visible' }),
+              );
+            });
+            if (b.hold !== null && putIns.length > 0) {
+              rows.lotLinkHolds?.push(
+                row('lotLinkHolds', n, {
+                  parkingAreaId: idOf('parkingAreas', 1),
+                  putInId: putIns[b.hold % putIns.length],
+                }),
+              );
+            }
+            if (b.pass) {
+              rows.corpusTasks?.push(
+                row('corpusTasks', n + 1, {
+                  kind: 'pattern',
+                  lane: 'recurrence',
+                  facet: 'twoOrMore',
+                  status: 'open',
+                  waterBodyId: bodies[i],
+                }),
+              );
+            }
+          });
+          rows.corpusTaskCounts = taskCountRows(
+            rows.corpusTasks ?? [],
+            rows.corpusPlaceNames ?? [],
+          );
+          const { source } = fakeSource({ ...rows, bodyLandmarks: [] });
+          const { outPath } = await refresh(source, WRITTEN, TARGET, [ST]);
+
+          const out: Record<string, Record<string, unknown>[]> = {};
+          const present = new Set<string>();
+          for (const t of WRITTEN) {
+            out[t] = (await lines(outPath, t)).map((l) => parseRow(l, t));
+            for (const r of out[t] ?? []) present.add(r._id as string);
+          }
+          // Every id in a crossing row that names a row of the refreshed tables names one that crossed.
+          const written = new Set(WRITTEN.map((t) => NUMBERS.get(t)));
+          for (const r of Object.values(out).flat()) {
+            for (const id of idsIn(r)) {
+              if (written.has(tableNumberOf(id) as number)) {
+                expect(present.has(id), `${id} in ${r._id}`).toBe(true);
+              }
+            }
+            expect(JSON.stringify(r)).not.toContain(K);
+          }
+          // Each Corpus queue count is the tally of the open tasks and place names that crossed.
+          const tally = new Map<string, number>();
+          for (const t of TASK_COUNTED_TABLES) {
+            for (const r of out[t] ?? []) {
+              for (const k of taskCountKeysOf(t, r as never)) tally.set(k, (tally.get(k) ?? 0) + 1);
+            }
+          }
+          for (const c of out.corpusTaskCounts ?? []) {
+            expect(c.count, c.key as string).toBe(tally.get(c.key as string) ?? 0);
+          }
+          expect(out.waterBodies).toHaveLength(drawn.filter((b) => b.drawnBy !== K).length);
+        },
+      ),
+      { numRuns: 25 },
+    );
+  }, 90_000);
 });
 
 describe('the source', () => {

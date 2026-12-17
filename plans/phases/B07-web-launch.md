@@ -150,9 +150,32 @@ reads what only the seed knows throws on a refresh rather than dropping every ro
   at the seed (on 2026-12-15 all nine drawings on dev were Inbox-seed fakes), and on a refresh the
   production staff the workflow names with `--staff`. With a drawing go its bays and every row that
   names either at the top level (`waterBodyId`, `subAreaId`); a put-in keeps its body's place and
-  loses only the bay. A reference deeper in a row (a geo link's neighbor, a task's paired body, a
-  place name's candidates) stops the seed; on a refresh it is counted and written as production
-  holds it. One row rule, `noForeignDrawnBodies`, so a founder's ruling otherwise is one switch.
+  loses only the bay. One row rule, `noForeignDrawnBodies`, so a founder's ruling otherwise is one
+  switch.
+- **Nothing that crosses names a row that didn't**, at the seed and on every refresh alike (ruled
+  2026-12-17, `ON_A_DROPPED_ROW` in the rulings, `references.ts` in the filter). A reference to any
+  dropped row deeper than the cascade's top-level fields is treated one of two ways. *The row goes*:
+  a geo link whose neighbor is gone, a duplicate-pair task whose second body is gone (the Corpus
+  queue's counts lose it), a lot-link hold on a put-in that is gone, a dormant-list page whose run is
+  gone. *The list loses the whole entry*, with anything it copied from the dropped row: a geo fact's
+  neighbor (its name and ring with it), a bay holder, a duplicate partner and its evidence, a name
+  list's landmark or bay, a mark-queue box (the drawing's padded extent), and a place name's
+  candidate with its label (an open place name left with no candidate goes; a decided one stays).
+  Any other such reference **stops the run**, each field named with its count, because cleaning it
+  would change what the row says: a body or landmark merged into a dropped one
+  (`waterBodies.mergedIntoId`, `bodyLandmarks.mergedIntoId`), a place name placed as a dropped
+  landmark (`corpusPlaceNames.landmarkId`), a run whose parent is dropped
+  (`importRuns.parentRunId`), the season watch's roster and records (`seasonWatchSettings`
+  sentinels and pinned, `imageryIngestSeasons` and its superseded copies: sentinels, opening,
+  nudge sites, frozen, queued mail) and a dormant-list entry (`rolloverDormantPages.entries`). Each
+  is the founder's call if it ever fires. At the seed, an audit row whose metadata or snapshot names
+  a dropped row stays on dev with its snapshots and links, since a snapshot is a copy of what it was
+  about.
+- **What else could carry a dropped drawing's content** was checked table by table (2026-12-17):
+  catalog ids (`absorbedFeatures`, `duplicateOf`) and claims hold no drawing; a pair task's search
+  text holds both names, and the pair goes; the Bodies library, map rows, pins and summaries are
+  per body and cascade; `regionStats` and `weatherCells.bodyCount` hold counts only. None else
+  holds a copy.
   Clearing the Inbox seed on dev before the snapshot (§3.2) does the seed's share through the app's
   own writers; the filter checks it.
 - `putIns`, at the seed and on every refresh: not the legacy `source: derived` + `status: visible`
@@ -695,9 +718,8 @@ people.
     included**, with their bays, put-ins, features, landmarks, place-name placements, corpus tasks,
     library rows, geometry facts, links and pins, cells, shapes, outlines, map rows and weather
     links. Staff can't see or try curation on those bodies on dev. Rows deeper in other bodies that
-    name one (a geo link's neighbor, a task's paired body, a place name's candidates) come as
-    production holds them, counted in the run's output: dev's readers meet a body that isn't there,
-    as they already must (§2.2).
+    name one are dropped or cleaned as at the seed (§2.1), and the run prints each field with its
+    count; a reference the rulings give no treatment stops it.
   - **The Pre-Season Pass on dev after a refresh.** Production's `pattern` and `candidate` tasks never
     come, and `import --replace` deletes dev's own with the rest of `corpusTasks`, so dev's pass
     row keeps its counts (`total`, `decided`) with no tasks behind them, and a decision made on dev's
@@ -707,7 +729,8 @@ people.
     restores it: delete dev's `corpusPasses` row for the season, then `corpusPasses:startNow` with
     the season and `dryRun: false`, which recomputes `hazardRecurrence` from dev's own hazards and
     files the tasks again (an open pass's row makes the rollover do nothing, so the row goes first);
-    `corpusTaskJobs:repair` settles `corpusTaskCounts`.
+    `corpusTaskJobs:repair` confirms `corpusTaskCounts` (the refresh already took the pass tasks'
+    share out). **Decisions made on dev's pass tasks are lost**; nothing brings them back.
   - **After a refresh, dev's rows can name production's staff**, who aren't on dev; the console shows
     no one in their place (§2.2), never an error. The page shows the last run (when, and each table's count before
   and after) and warns that a refresh overwrites curation made on dev and deletes bodies drawn there.
@@ -909,9 +932,14 @@ B07-1a) and Ma281 (B07-3).
   cross in one run, a may-dangle edge excused only on the refresh checked at the seed; audit rows
   about every row the seed drops kept off, and a property test that nothing crossing names a row
   that didn't, audit targets, place names and string ids included; the library's counts less the
-  dropped drawings' share, checked against the library's own tally; on the refresh, people's
-  drawings and their rows left off with `--staff`, the context tables read first or read alone, and
-  a rule that reads seed-only context failing loudly; the refresh's allowlist checked where each
+  dropped drawings' share, checked against the library's own tally; every treated reference to a
+  dropped row checked against the schema, and each treatment (row dropped, entry cleaned with its
+  label, an open place name dropped and a decided one kept, a stop naming every untreated field);
+  the Corpus queue's counts less the dropped tasks and place names; a property test on the refresh
+  as on the seed that nothing crossing names a row that didn't and that every queue count equals the
+  tally of what crossed; on the refresh, people's drawings and their rows left off with `--staff`,
+  each table read after the tables its drops depend on, or read alone for them, and a rule that
+  reads seed-only context failing loudly; the refresh's allowlist checked where each
   request is built, its key's name, its retries, and its table numbers from a dev export without a
   mapping call; paths taken from where the command ran, an output in the repository refused, a
   missing input and a leftover partial named; `verify` on every table.

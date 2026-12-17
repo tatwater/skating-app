@@ -125,12 +125,23 @@ that answered; a line starting *Ignoring `--prod`* means the CLI chose another: 
    come to dev. Anyone else's drawing stays on production with its bays and every row naming either
    at the top level (a put-in loses only the bay), and the library's counts lose its share; without
    `--staff` every drawing stays. Pass tasks, legacy report put-ins and the backfill run are dropped
-   on every refresh too. `waterBodies`, `waterBodySubAreas` and `bodyLibraryRows` are read first;
-   asked for alone, a table that needs one reads it without writing it (`read for what they drop,
-   not written: …`). Each table's line adds `N by rule`, `N with a dropped drawing`, `N dropped`
-   and `N changed`; then the drawings left off, the library counts adjusted, and each field deeper in
-   a row that still names a dropped drawing (written as production holds it). A refresh-set table
-   missing from dev's list stops the run, named, and so does a table named twice in `--tables`.
+   on every refresh too. Nothing that crosses names a row that didn't: a reference deeper in a row
+   to a dropped row drops that row or loses its list entry, as at the seed (plan §2.1), and one the
+   rulings give no treatment stops the run once the set is read, every such field named with its
+   count. Each table is read after the tables its drops depend on; asked for alone, a table reads
+   those without writing them (`read for what they drop, not written: …`). Each table's line adds
+   `N by rule`, `N with a dropped row`, `N dropped` and `N changed`; then the drawings left off, the
+   library and Corpus queue counts adjusted, and each field that dropped or cleaned rows, with its
+   count. A refresh-set table missing from dev's list stops the run, named, and so does a table
+   named twice in `--tables`.
+
+   **Dev's Pre-Season Pass after a refresh.** Production's pass tasks never come and the import
+   deletes dev's own, so dev's pass row keeps its counts with no tasks behind them. **Decisions made
+   on dev's pass tasks are lost.** To bring the pass back on dev, in this order: delete dev's
+   `corpusPasses` row for the season (an open row makes the rollover do nothing); run
+   `corpusPasses:startNow` with `{ "season": <season>, "dryRun": false }`, which recomputes
+   `hazardRecurrence` from dev's own hazards and files the tasks again; then
+   `corpusTaskJobs:repair`, which confirms `corpusTaskCounts`.
 
    Then `convex import --replace refresh.zip` on dev. Only the refresh set is ever asked for: the
    allowlist is checked in the function that builds each request, and an answer naming another table
