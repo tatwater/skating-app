@@ -26,7 +26,7 @@ Newsfeed/profile remain placeholders deep-dived in their own later-phase PRs.
   **not** errors, which are
   Sentry's alone: PostHog's exception capture would never pass through `redactSentryEvent`, so one
   error would reach two processors with two privacy postures (D235). `lib/analytics.ts` is the
-  typed event contract — ten events, countable properties only, no content and no ids;
+  typed event contract — countable properties only, no content and no ids;
   `lib/analyticsClient.ts` owns the SDK — not even downloaded until the profile holds a yes to the
   current wording, then opted in and bound to Clerk's `userId` (and nothing else); a no, a
   sign-out or an account switch stops it and clears what it kept — and `components/Analytics.tsx`
