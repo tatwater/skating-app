@@ -1,5 +1,5 @@
 /**
- * **Sharing a post to the skating groups** (B08 §8, §17; D446, D451, D456, D457, D459, D460): the app's calls —
+ * **Sharing a post to the skating groups** (B08 §8, §17; D446, D451, D457, D459, D460, D461): the app's calls —
  * share, cancel, and the two reads the screens draw from — and the send's internal steps (claim,
  * maps, finish, release, watch). The rules are `lib/groupShares.ts`'s; the send itself is
  * `groupShareSend.send` (Node, for the map's rasterizer).

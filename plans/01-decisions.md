@@ -12769,7 +12769,7 @@ Built in B08-3b. The proof: a two-lake map about 34 KB, drawn in about 50 ms aft
 skater put in. Drawing on the server keeps D3's caution and the put-in rule where the code can test
 them.
 
-**Related:** D3, D451, D456, [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.
+**Related:** D3, D451, D461, [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.
 
 ## D458 — An admin keeps a support conversation for a legal reason, and no erase takes it while it's kept (B06)
 
@@ -12837,7 +12837,7 @@ Built in B08-3b.
 **Why:** the archive is for what the groups say, and a copy of our own email says nothing new; its id
 alone is enough to keep it from coming back.
 
-**Related:** D447, D451, D456, [`phase-B08`](./phases/B08-email-redesign.md) §9, §17.
+**Related:** D447, D451, D461, [`phase-B08`](./phases/B08-email-redesign.md) §9, §17.
 
 ## D460 — The group reply address starts as the sign-in address and changes by a code to a second address on the account (B08, settles D442)
 
@@ -12860,7 +12860,7 @@ Built in B08-3b.
 **Why:** a group member's reply belongs in the skater's own inbox, and an address they proved they
 read is the only one Gli should put on their behalf in front of a group.
 
-**Related:** D26, D442, D444, D451, D456, [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.
+**Related:** D26, D442, D444, D451, D461, [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.
 
 ## D461 — A share waits ten minutes, is checked again as it goes, and a skater shares three posts a day (B08)
 

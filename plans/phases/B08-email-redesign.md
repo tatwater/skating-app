@@ -157,7 +157,7 @@ whose bounty switch is on, after the recent reporters, deduplicated, no cap. The
 say which reason applies ("You reported there recently" or "You live nearby"). The recipient query
 reuses the digest's, so it stays bounded the same way.
 
-## §8 — Sharing a post to a group (D442, D446, D451, D456, D457, D460)
+## §8 — Sharing a post to a group (D442, D446, D451, D457, D460, D461)
 
 - **Groups** are a small staff-edited list: name, address, states, and a dev-test flag. All four
   groups are entered at launch, from core's one list (`SKATING_GROUPS`, D452), which the lake page's
@@ -170,7 +170,7 @@ reuses the digest's, so it stays bounded the same way.
   option. It's offered on the skater's own post and in the New Report sheet's footer, one box for the
   whole post, unticked each time the sheet opens.
 - **The undo window.** A share waits 10 minutes; the skater can cancel until the send claims it; a
-  post flagged, hidden or deleted in that time doesn't go, and an edit goes out edited (D456).
+  post flagged, hidden or deleted in that time doesn't go, and an edit goes out edited (D461).
 - **Limits.** Not suspended, banned or barred from posting reports, at most 3 posts shared a day (US
   Eastern), own posts only, and a per-person *Can share to groups* switch on the person's console page.
 - **The email.** From "Name via Gli" at the member address, reply-to the group reply address,
