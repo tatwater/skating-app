@@ -35,6 +35,8 @@ vi.mock('convex/react', () => ({
     getFunctionName(ref) === 'consent:watchAnchor' ? null : mocks.profile,
 }));
 vi.mock('../lib/sheetOwner', () => ({ useSheetOwnerBinding: vi.fn() }));
+// Convex accepted the sign-in (`AuthGate.test.tsx` holds the refusal).
+vi.mock('../lib/convexSignIn', () => ({ useConvexSignIn: () => 'confirmed' }));
 vi.mock('./AppShell', () => ({
   AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));

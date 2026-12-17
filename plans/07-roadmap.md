@@ -1016,7 +1016,7 @@ the aerial on any lake and it is there in a second, with the months it was flown
 - **B05-2 scoped** (2026-11-29, the plan's §10.8–§10.21): the console's maps read the archive as one PMTiles source with the date index's credit over the view, the rack's winter row renamed *Winter satellite*, a blank URL hiding the row, and the whole USGS path deleted (~1,700–2,500 lines added, ~4,000 deleted, web only); built and proven on the pilot now, opened at once (the governor, at the integration) and merged once the full archive verifies, with `VITE_NAIP_PMTILES_URL` set on Vercel Production before the merge; the old lake editor loses its aerial (the founder's rule on retiring pages); the July check moves to B05-4; one founder question (F-13, how a date range sits under the switch). **Built and integrated** (2026-11-29, X, N and D, independently reviewed; merged with #210): the date line always one line under the switch (the founder's amended F-13), the rack 10.5rem only while it holds *Winter satellite* or *Summer aerial* (the governor), the USGS path deleted with a guard; D367–D368 minted (proposed as D366–D367)
 
 ## Phase B06 — One support lane: email in, replies threaded, and a Feedback button
-🟢 **Complete** 2026-12-16 · PRs #247, #249–#252, #255, #257–#259, #263, #264, #269 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450 D453 D454 D455 D458
+🟢 **Complete** 2026-12-16 · PRs #247, #249–#252, #255, #257–#259, #263, #264, #269, #270 · [plan](./phases/B06-support-email-and-feedback.md) · D428 D429 D430 D431 D432 D433 D434 D435 D436 D437 D438 D439 D440 D441 D449 D450 D453 D454 D455 D458
 
 Every way of reaching the people who run Gli lands in the Inbox's Support lane, so no question sits
 in a personal mailbox. Email to the support address arrives through Resend Inbound as a signed
@@ -1044,6 +1044,7 @@ member answers from one place.*
 - ⚪ **A bounce from before the stamp has no row line** — tickets bounced before `lastBounceAt` existed say "Replied"; no backfill, since a bounce that old is in its thread (D454)
 - ⚪ **A faster test harness for the Convex shard** — CI stops at about 9.7 minutes (the founder's call, 2026-12-16); speeding up the harness's index reads would bring the Convex shard under its ~8.6-minute floor, and is optional and unscheduled
 - ⚪ **A legal hold on an emailed conversation the account never went by** — the account erase stamps only the held conversations its doors reach; one from an address no consent record or mirrored address named stays `held` after the deletion, and its lift puts it back under the usual rules rather than erasing it at once (D458)
+- ⚪ **A sign-in Convex refuses on the phone, seen on a device** — the screen and the gate are built and tested, but no Android build has shown it yet (the founder, 2026-12-16: not Android yet)
 - ⚪ **The Retention ruler's support row on a phone** — "Resolved support tickets" overflows the Phone story's row (328 px of 297); "Tickets resolved before 1 June" fits, and the wording is on the founder's list
 
 #### Owed
@@ -1051,6 +1052,7 @@ member answers from one place.*
 - One real support reply sent end to end (backlog row In1)
 - The founder's read of the privacy notice's support paragraphs, landed and re-pinned in B06-7b (the plan's §10.4, "As landed"), before production receives mail
 - A legal read of the legal hold's six-year keep of its record and of the privacy notice's sentences about it, before production receives mail (D458)
+- The founder's pass on the sign-in failure screen's draft words (`SIGN_IN_FAILED_COPY` in core)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
 ⚪ **Scoped** 2026-12-13 · [plan](./phases/B07-web-launch.md)

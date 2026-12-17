@@ -6,6 +6,7 @@ import { useQuery } from 'convex/react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { authZoneTarget } from '../lib/authZone';
 import { type BootZone, bootCookieString, readBootZone } from '../lib/boot';
+import { useConvexSignIn } from '../lib/convexSignIn';
 import { useEntryStore } from '../lib/entryHold';
 import { useSheetOwnerBinding } from '../lib/sheetOwner';
 import { useEntryNow } from '../lib/useEntryNow';
@@ -13,6 +14,7 @@ import { AppShell } from './AppShell';
 import { isConsolePath, usesOldShell } from './admin/shell/consoleNav';
 import { BootScreen } from './skater/BootScreen';
 import { FirstLoadHold, FirstLoadSplash } from './skater/OfflineBoundary';
+import { SignInFailedScreen } from './skater/SignInFailedScreen';
 
 /**
  * The *From Google Photos* consent pop-up's landing page. It answers its opener itself and closes,
@@ -59,12 +61,18 @@ export { usesOldShell };
  * answers. The full-screen hold on *every* document load is the thing being fixed: it wipes the
  * app away and puts it back, which reads as a restart rather than as a page loading. Both holds
  * sit inside `FirstLoadHold`, so either one becomes the offline screen when the socket never opens.
+ *
+ * **A sign-in Convex refuses** (`signInFailed`, `lib/convexSignIn`) draws its own screen where the
+ * page would be, with no redirect and no boot cookie, so *Try again* that works lands on the page the
+ * person asked for and the next load holds as before. The Google Photos callback stays bare.
  */
 export function AuthGate({ children }: { children: ReactNode }) {
   // Read once, at the first render on each side: the server reads the request's cookie and the
   // browser reads `document.cookie`, so the first client render matches the server's exactly.
   const [booted] = useState<BootZone | null>(readBootZone);
   const { isLoaded, isSignedIn } = useAuth();
+  // Clerk's "signed in" is not Convex's: a session Convex refuses answers every query as nobody.
+  const convex = useConvexSignIn();
   const profile = useQuery(api.profiles.current, isSignedIn ? {} : 'skip');
   // The Ice Watch's opening, the season rule's second input (B03 §9.3). Ungated on the server, but
   // only asked once someone is signed in: a signed-out visitor never waits on it.
@@ -79,6 +87,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     // The rule reads only the opening instant; `undefined` is still loading, `null` no season.
     watch: watch === undefined ? undefined : watch === null ? null : { openedAt: watch.openedAt },
     hold,
+    convex,
     now,
   });
   // The report sheet is the signed-in author's; a change of account drops it (PR #77 review).
@@ -112,7 +121,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // every settled answer, not only the first, so signing out doesn't leave a cookie that would
   // draw the skater shell at a signed-out visitor.
   useEffect(() => {
-    if (route === 'loading') return;
+    // A refused sign-in settles nothing: the next load should hold as this session last settled.
+    if (route === 'loading' || route === 'signInFailed') return;
     // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is missing from Firefox, and this cookie must be readable by the server on the next request
     document.cookie = bootCookieString(route);
   }, [route]);
@@ -133,6 +143,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
       <FirstLoadSplash />
     );
   }
+  // At the URL asked for: no redirect, so a retry that works lands on the page the person wanted.
+  if (route === 'signInFailed') return <SignInFailedScreen />;
   if (route === 'app' && usesOldShell(pathname) && !notFound) {
     return <AppShell>{children}</AppShell>;
   }

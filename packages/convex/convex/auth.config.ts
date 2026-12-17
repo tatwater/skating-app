@@ -4,8 +4,10 @@
  * (the Clerk user id we store as `profiles.clerkUserId`).
  *
  * `CLERK_JWT_ISSUER_DOMAIN` is the Clerk instance's Frontend API URL (e.g.
- * https://your-app.clerk.accounts.dev). Set it as a Convex deployment env var:
- *   npx convex env set CLERK_JWT_ISSUER_DOMAIN <url>
+ * https://your-app.clerk.accounts.dev), a Convex environment variable on each deployment (the
+ * dashboard's Settings → Environment Variables). A wrong value refuses every sign-in, so it is never
+ * set from a script or a copied command; the offline codegen check gives its throwaway backend a
+ * placeholder through `pnpm codegen:check`, which refuses to touch a real deployment.
  * `applicationID: 'convex'` must match the Clerk JWT template named "convex".
  *
  * This file is deployment config, not a function module — it is excluded from

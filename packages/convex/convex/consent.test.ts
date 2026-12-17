@@ -1042,6 +1042,7 @@ describe('a record whose hash is not in the ledger', () => {
       resolveEntryRoute({
         isLoaded: true,
         isSignedIn: true,
+        convex: 'confirmed',
         profile: await as.query(api.profiles.current, {}),
         watch: await as.query(api.consent.watchAnchor, {}),
         now: T0,
@@ -1149,7 +1150,14 @@ describe('a reading never outlives the acceptance it was for', () => {
     const profile = await as.query(api.profiles.current, {});
     expect(profile?.termsVersion).toBe(TERMS.version);
     expect(
-      resolveEntryRoute({ isLoaded: true, isSignedIn: true, profile, watch: null, now: T0 }),
+      resolveEntryRoute({
+        isLoaded: true,
+        isSignedIn: true,
+        convex: 'confirmed',
+        profile,
+        watch: null,
+        now: T0,
+      }),
     ).toBe('account');
 
     // The re-introduction finds no reading from the earlier visit: it must read the terms again.

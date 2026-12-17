@@ -2793,6 +2793,68 @@ since the legal hold above comes after it.
 - *The fixtures.* One line, `supportEmailReceived: false`, beside each full prefs literal's
   `moderatorDecision` (263 lines in 252 files); false is what each test read before.
 
+**What the follow-ups found, 2026-12-16 (after #270).** Two things the dev sign-in break of
+2026-12-16 taught, built in one PR on the founder's ask:
+
+- *A sign-in Convex refuses no longer reads as a new account.* Dev's Convex had a placeholder Clerk
+  issuer, so it refused every token; Clerk still said "signed in", `profiles.current` answered as
+  nobody, and the shared entry rule sent existing people to *Create your account*. The rule now takes
+  what Convex says about the sign-in (core's `readConvexSignIn`) and answers `signInFailed` for a
+  refused session — a screen with *Try again* and *Sign out* in both apps, one Sentry event each time
+  it opens — and a null profile means "no row" only once Convex has confirmed the session. Read
+  against Convex 1.50's own source, and tested against its real provider with a stand-in client:
+  - *A fresh load* reports loading until the server confirms; Clerk loading resets it to loading.
+  - *A token refresh* keeps `isAuthenticated` true (it flags `isRefreshing`) and only drops it when
+    Convex gives up, so a loaded app is never swapped for the screen; while Convex settles, a profile
+    already in hand routes as it did.
+  - *An in-app sign-in or sign-up* is the trap: the provider keeps the last sign-out's `false` until
+    the server answers, which is a refusal's exact shape. Each app's `useAuthForConvex` (handed to
+    `ConvexProviderWithClerk`) reports Clerk as loading for one render at each new session, so Convex
+    starts from loading; the same switch is how *Try again* asks for a new token, with no reload.
+  - *Offline*, Convex re-asks Clerk for a token about every minute, gets none, and reports the session
+    failed. A "no" therefore counts only with the socket up, and a first one gets a quiet retry (a
+    laptop waking reconnects before a fresh token is asked for); offline at start stays the existing
+    offline hold. Before this, a long enough sleep could also have ended on *Create your account*.
+  - *A sign-out* is Clerk's to answer, and the receipt hold keeps its precedence over a refusal.
+  - *What a refusal looks like on the wire*, recorded against dev (the coordinator's review) and on a
+    throwaway anonymous local backend with made-up tokens: a token the backend won't take gets no
+    `AuthError` and no answer at all. The backend closes the socket with 1006, no message, 40–200 ms
+    after each `Authenticate`; the client reconnects on its backoff (dev: after about 1.3, 1.7, 5.4,
+    10.8, 20.8 and 15.7 s) and sends the token again, for good; Convex's `onChange` never fires, so
+    `useConvexAuth` stays `isLoading: true`. The first build read that as `settling` and would have
+    held the splash forever. So the read also counts the socket's drops since the attempt (or retry)
+    began, while Convex hasn't confirmed, from the client's own connection state (`connectionCount`
+    and up/down, never elapsed time), and calls the fourth a refusal
+    (`CONVEX_SILENT_DROPS_BEFORE_REFUSED` in core says why four: the first screen shows about 9–11 s
+    in). After a press of *Try again* one drop is enough (`CONVEX_SILENT_DROPS_AFTER_TRY_AGAIN`):
+    Convex's backoff isn't reset by a retry (about 8, 16, 16, 16 s), so four more would hold the
+    splash for about a minute, and the backend has already shown the pattern. The gate's quiet retry
+    keeps the count of four. A confirmation drops the count, so drops over a long healthy session
+    never add up to the screen. Offline, or on one slow connection, the count stays at 0; the drop
+    path takes no quiet retry, since the drops already were the retries. A link that drops four
+    times before its first answer may see the screen; it leaves by itself the moment Convex
+    confirms. A token Clerk can't give (none at all) is the other shape:
+    Convex reports `false` at once and the socket then opens, so the "no" and its quiet retry apply.
+  - *Why dev offered Create your account*, reproduced on a local backend: `profiles.current` is
+    subscribed on the socket, which opens before the provider's `setAuth` has a token to send. The
+    query went out at 30 ms on the first open and the server answered it as nobody (`null`) at 57 ms;
+    the token went out at 1.5 s and the socket dropped then and four more times, with no answer, and
+    the `null` was never replaced. Sent the other way round (token first), the query is never
+    answered at all. The old rule read that standing `null` as "no row". Now a null counts only once
+    Convex confirms, and the drops end on the failure screen; a hook test replays the sequence.
+- *Offline codegen can't reach a real deployment.* CI's four codegen lines, copied by hand into a
+  folder holding dev's `.env.local`, are what wrote the placeholder issuer to dev. `pnpm
+  codegen:check` (`packages/convex/scripts/codegen-check.mjs`) is now the only way to run them, and
+  CI calls it: it refuses before any `convex` command if an env file or the environment could aim
+  the CLI at a real deployment, or if an env-file line mentioning one of those variables isn't a
+  plain assignment it can read; checks again after `init`; and stops before the push unless
+  `env set` says it wrote to an anonymous one. "Anonymous" is the CLI's own rule (the name after the
+  last `:` starts with `anonymous-`, the type isn't `prod`, `dev` or `preview`), since the review
+  found `anonymous:<real name>` reaches the real deployment; `local:` is refused too. It removes
+  the `.env.local`, `.convex/` and `convex/tsconfig.json` it created, and never deletes what was
+  there first; a `.env.local` that was there first must name an anonymous deployment, since `init`
+  writes into it. A guard holds that CI runs it and nothing else sets the issuer raw.
+
 ---
 
 ## §13 — Draft roadmap entry

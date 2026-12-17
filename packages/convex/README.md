@@ -103,10 +103,36 @@ files that deploy.
 
 **Nothing regenerates them for you, and that is the point.** The one way they go stale is
 adding or changing a Convex function without running `convex dev`; if nothing imports the
-new function yet, typecheck still passes. CI closes that: it provisions a throwaway local
-backend (`CONVEX_AGENT_MODE=anonymous` — no account, login or deploy key), pushes the
-functions, and fails on `git diff --exit-code -- convex/_generated`. So after touching
-`convex/*.ts`, run `pnpm convex-dev --once` from the repo root and commit what it writes.
+new function yet, typecheck still passes. CI closes that with `pnpm codegen:check` (below).
+So after touching `convex/*.ts`, run `pnpm convex-dev --once` from the repo root and commit
+what it writes — or, with no deployment to hand, `pnpm codegen:check` here and commit what it
+leaves in `_generated/`.
+
+### `pnpm codegen:check` — the only way to run offline codegen
+
+`scripts/codegen-check.mjs` provisions a throwaway **anonymous** local backend
+(`CONVEX_AGENT_MODE=anonymous` — no account, login or deploy key), gives it a placeholder
+Clerk issuer, pushes the functions (which proves they compile and deploy), and fails if what
+the CLI generated differs from what is committed. CI runs exactly this.
+
+**Never run its steps by hand.** In a folder whose `.env.local` names a real deployment,
+`convex init` keeps that deployment, and the placeholder issuer and the push go to it — that
+is how dev's Clerk issuer was overwritten on 2026-12-16 and every dev sign-in was refused. So
+the script refuses before any `convex` command if `.env.local` or `.env` here sets
+`CONVEX_DEPLOYMENT` to anything but an anonymous deployment, or sets a deploy key, deployment
+token or self-hosted URL or key; if any of those is set in the environment; or if a line in
+either file mentions one of them and isn't a plain `NAME=value` assignment it can read (colon
+syntax, a lone carriage return, a multiline quote), since the CLI's own parser might read it
+differently. "Anonymous" is the CLI's rule, not the prefix's: the name after the last `:` must
+start with `anonymous-`, and the type before it must not be `prod`, `dev` or `preview` — so
+`anonymous:<a real name>` is that real deployment and is refused. `local:` deployments are refused
+too. After `init` it checks the folder again, and then requires `env set`'s own output to say it
+wrote to an anonymous deployment; that last check runs after the write, so it is a backstop, not
+the guard. It names the variable, never its value, and shows every `convex` command's output.
+
+It removes what it created itself — `.env.local`, `.convex/` and the `convex/tsconfig.json` the
+CLI writes — whether it passes or refuses, and never deletes what was there first. A `.env.local`
+that was there first must name an anonymous deployment, since `init` writes into it.
 
 ### `scripts/codegen.mjs` — an offline stand-in, run only by hand
 
@@ -132,5 +158,6 @@ When a `convex.config.ts` exists the script also emits the loosely-typed compone
 pnpm --filter @skating/convex test         # Vitest (convex-test) + coverage, against committed _generated
 pnpm --filter @skating/convex check-types  # tsc --noEmit, against committed _generated
 pnpm --filter @skating/convex codegen      # OFFLINE stand-in only — see above; do not commit its output
+pnpm --filter @skating/convex codegen:check # throwaway anonymous backend: push, regenerate, diff (CI's check)
 pnpm convex-dev --once                     # (repo root) the real codegen: push + regenerate, then commit
 ```

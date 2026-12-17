@@ -25,6 +25,7 @@ export type EntryGroup =
   | 'know-before-you-go'
   | 'welcome'
   | 'app'
+  | 'sign-in-failed'
   | null;
 
 /** The groups a receipt can be held on: the two that record an acceptance. */
@@ -51,6 +52,8 @@ export function entryGroup(route: EntryRoute, heldOn: ReceiptGroup | null): Entr
       return 'welcome';
     case 'app':
       return 'app';
+    case 'signInFailed':
+      return 'sign-in-failed';
   }
 }
 

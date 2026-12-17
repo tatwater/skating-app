@@ -31,11 +31,12 @@ import { getCookie } from '@tanstack/react-start/server';
 export const BOOT_COOKIE = 'gli-boot';
 
 /**
- * A settled zone: every `EntryRoute` but `loading`, which is the absence of an answer. A cookie
+ * A settled zone: every `EntryRoute` but `loading`, which is the absence of an answer, and
+ * `signInFailed`, which is a fault on our side rather than a zone to draw the next load as. A cookie
  * from before the way in was rebuilt (`onboarding`, `reack`) names no zone and reads as a cold
  * start, as any unknown value does.
  */
-export type BootZone = Exclude<EntryRoute, 'loading'>;
+export type BootZone = Exclude<EntryRoute, 'loading' | 'signInFailed'>;
 
 const BOOT_ZONES: ReadonlySet<string> = new Set<BootZone>([
   'auth',
