@@ -72,7 +72,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   const [booted] = useState<BootZone | null>(readBootZone);
   const { isLoaded, isSignedIn } = useAuth();
   // Clerk's "signed in" is not Convex's: a session Convex refuses answers every query as nobody.
-  const convex = useConvexSignIn(isSignedIn);
+  const convex = useConvexSignIn();
   const profile = useQuery(api.profiles.current, isSignedIn ? {} : 'skip');
   // The Ice Watch's opening, the season rule's second input (B03 §9.3). Ungated on the server, but
   // only asked once someone is signed in: a signed-out visitor never waits on it.

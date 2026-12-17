@@ -90,7 +90,8 @@ export type EntryRoute =
  * - `settling` — no final word yet: the first answer is on its way, a token is being re-asked for, the
  *   socket is down (a refusal heard offline is the token fetch failing, not the server saying no), or
  *   the one quiet retry a first refusal gets is under way.
- * - `refused` — the backend, reachable, said no, and said it again after a retry.
+ * - `refused` — the backend, reachable, said no and said it again after a retry; or it never answers
+ *   and keeps dropping the socket on each try (`CONVEX_SILENT_DROPS_BEFORE_REFUSED`).
  */
 export type ConvexSignIn = 'settling' | 'confirmed' | 'refused';
 
@@ -102,6 +103,43 @@ export const SIGN_IN_FAILED_COPY = {
   retry: 'Try again',
   signOut: 'Sign out',
 } as const;
+
+/**
+ * How many times the socket may drop, while Convex still hasn't answered this sign-in (or this
+ * retry), before the silence counts as a refusal.
+ *
+ * **Why a count, and why 4.** A token the backend won't take gets no answer at all: the backend
+ * closes the socket (1006, no message) 40–200 ms after each `Authenticate`, the client reconnects on
+ * its backoff, sends the token again, and is dropped again — for good, with `isLoading` never leaving
+ * `true`. Recorded against dev on 2026-12-16 (a made-up issuer, and the real issuer with a bad
+ * signature), the reconnects came after about 1.3, 1.7, 5.4, 10.8, 20.8 and 15.7 s; a throwaway
+ * local backend does the same (1.5, 2.3, 4.9, 7.5, 13.9 s). So the 4th drop lands about 8–9 s in.
+ * Fewer would catch a flaky first connection; more would leave a person on the loading screen for
+ * 20 s and then 40.
+ *
+ * It counts drops of a socket that opened, never time: offline, or on a link that never connects, the
+ * socket doesn't open, the count stays at 0, and the existing offline hold is what shows. A link that
+ * drops four times before its first answer (a train tunnel) may see the failure screen; that is
+ * accepted only because the screen leaves by itself the moment Convex confirms.
+ */
+export const CONVEX_SILENT_DROPS_BEFORE_REFUSED = 4;
+
+/** A snapshot of the client's socket: whether it is up, and how many times it has ever opened. */
+export interface SocketSnapshot {
+  connected: boolean;
+  /** Convex's `connectionState().connectionCount`: it only ever grows. */
+  opens: number;
+}
+
+/**
+ * How many times the socket has dropped between two snapshots. Every open but a still-open last one
+ * has dropped, so it is the opens in between, plus one if the socket was up at the start, minus one
+ * if it is up now. Read from snapshots rather than counted from events, so a render that skips a
+ * change can't lose one.
+ */
+export function socketDropsSince(from: SocketSnapshot, to: SocketSnapshot): number {
+  return Math.max(0, to.opens - from.opens + (from.connected ? 1 : 0) - (to.connected ? 1 : 0));
+}
 
 /**
  * Reads `useConvexAuth()` (`isLoading`, `isAuthenticated`) and the socket into a {@link ConvexSignIn}.
@@ -120,7 +158,13 @@ export const SIGN_IN_FAILED_COPY = {
  * - **A refresh is never a refusal.** Convex keeps `isAuthenticated: true` while it re-asks for a
  *   token (its `isRefreshing`) and only drops it when it has given up.
  *
- * A first refusal is retried once, quietly (`retried`: false until the gate has spent it, reset
+ * - **A token the backend won't take gets no answer at all.** The backend drops the socket after
+ *   each try and Convex stays "loading" for good (`CONVEX_SILENT_DROPS_BEFORE_REFUSED` has the
+ *   recording). So while Convex is silent, `drops` — the socket's drops since this attempt began
+ *   (`socketDropsSince`) — reaching that count is a refusal too. No quiet retry there: the drops
+ *   already were the retries, and a second round would only double the wait.
+ *
+ * A first "no" is retried once, quietly (`retried`: false until the gate has spent it, reset
  * when Convex confirms or Clerk signs out): a laptop waking from sleep reconnects before Convex has
  * asked Clerk for a fresh token, and that should come back on its own, not as a failure screen.
  */
@@ -129,14 +173,18 @@ export function readConvexSignIn({
   isAuthenticated,
   isConnected,
   retried,
+  drops,
 }: {
   isLoading: boolean;
   isAuthenticated: boolean;
   isConnected: boolean;
   retried: boolean;
+  /** The socket's drops since this sign-in attempt (or retry) began. */
+  drops: number;
 }): ConvexSignIn {
   if (isAuthenticated) return 'confirmed';
-  if (isLoading || !isConnected || !retried) return 'settling';
+  if (isLoading) return drops >= CONVEX_SILENT_DROPS_BEFORE_REFUSED ? 'refused' : 'settling';
+  if (!isConnected || !retried) return 'settling';
   return 'refused';
 }
 

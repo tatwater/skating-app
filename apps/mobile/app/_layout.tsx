@@ -51,7 +51,7 @@ initSentry();
 function RootNavigator() {
   const { isLoaded, isSignedIn } = useAuth();
   // Clerk's "signed in" is not Convex's: a session Convex refuses answers every query as nobody.
-  const convex = useConvexSignIn(isSignedIn);
+  const convex = useConvexSignIn();
   // Skip until Clerk confirms a session — unauthenticated the queries would just be null.
   const profile = useQuery(api.profiles.current, isSignedIn ? {} : 'skip');
   const anchor = useQuery(api.consent.watchAnchor, isSignedIn ? {} : 'skip');

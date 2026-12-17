@@ -1,4 +1,9 @@
-import type { ConvexSignIn } from '@skating/core';
+import {
+  type ConvexSignIn,
+  type EntryRoute,
+  resolveEntryRoute,
+  CONVEX_SILENT_DROPS_BEFORE_REFUSED as SILENT,
+} from '@skating/core';
 import { act, render } from '@testing-library/react';
 import { useConvexAuth } from 'convex/react';
 import { ConvexProviderWithClerk } from 'convex/react-clerk';
@@ -11,8 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  * side of the handshake. Clerk is the stand-in here, its `useAuth` a value the test moves.
  *
  * Every moment the gate has to get right is a test: a sign-in or sign-up inside the app, a fresh
- * load, a refusal (and its quiet retry), a token refresh mid-session, a "no" heard offline, a
- * sign-out, and *Try again*. Each records every state the gate read, so a single frame of a wrong
+ * load, a refusal (and its quiet retry), a refusal the server answers only by dropping the socket,
+ * a token refresh mid-session, a "no" heard offline, a sign-out, and *Try again*. Each records every state the gate read, so a single frame of a wrong
  * answer fails it, not only the last one.
  */
 
@@ -28,6 +33,8 @@ type Auth = {
 
 const m = vi.hoisted(() => ({
   clerk: undefined as unknown as Auth,
+  /** What `profiles.current` has answered, for the route the gate would draw. */
+  profile: undefined as null | undefined,
   sentry: false,
   capture: vi.fn(),
 }));
@@ -62,15 +69,27 @@ class FakeClient {
   clearAuth() {
     this.clears += 1;
   }
+  /** Convex's `connectionCount`: the socket starts up, so it has opened once. */
+  opens = 1;
   connectionState() {
-    return { isWebSocketConnected: this.connected };
+    return { isWebSocketConnected: this.connected, connectionCount: this.opens };
   }
   subscribeToConnectionState(cb: () => void) {
     this.listeners.add(cb);
     return () => this.listeners.delete(cb);
   }
   setConnected(on: boolean) {
+    if (on && !this.connected) this.opens += 1;
     this.connected = on;
+    for (const cb of this.listeners) cb();
+  }
+  /** Starts with the socket down and never yet opened: a fresh load, or no network at all. */
+  neverOpened() {
+    this.connected = false;
+    this.opens = 0;
+  }
+  /** A reconnect attempt that doesn't get through: the client tells its listeners, nothing changes. */
+  failToConnect() {
     for (const cb of this.listeners) cb();
   }
   /** The server answers the latest token. */
@@ -97,12 +116,25 @@ const signedIn = (sessionId: string): Auth => ({ ...SIGNED_OUT, isSignedIn: true
 const useClerkAsIs = () => m.clerk;
 
 let client: FakeClient;
-let reads: { read: ConvexSignIn; isLoading: boolean; isAuthenticated: boolean }[];
+let reads: {
+  read: ConvexSignIn;
+  route: EntryRoute;
+  isLoading: boolean;
+  isAuthenticated: boolean;
+}[];
 
 function Probe() {
-  const read = useConvexSignIn(m.clerk.isSignedIn);
+  const read = useConvexSignIn();
   const raw = useConvexAuth();
-  reads.push({ read, isLoading: raw.isLoading, isAuthenticated: raw.isAuthenticated });
+  const route = resolveEntryRoute({
+    isLoaded: m.clerk.isLoaded,
+    isSignedIn: m.clerk.isSignedIn,
+    profile: m.profile,
+    watch: null,
+    convex: read,
+    now: 0,
+  });
+  reads.push({ read, route, isLoading: raw.isLoading, isAuthenticated: raw.isAuthenticated });
   return null;
 }
 
@@ -132,6 +164,7 @@ beforeEach(() => {
   client = new FakeClient();
   reads = [];
   m.clerk = SIGNED_OUT;
+  m.profile = undefined;
   m.sentry = false;
   m.capture.mockReset();
 });
@@ -279,6 +312,104 @@ describe('useAuthForConvex + useConvexSignIn', () => {
     expect(since(before).every((r) => r === 'settling')).toBe(true);
     act(() => client.answer(true));
     expect(last()?.read).toBe('confirmed');
+  });
+});
+
+/**
+ * What dev did with a token it wouldn't take (recorded 2026-12-16): the socket opens, the token goes
+ * out, and the backend closes it (1006, no message) within 200 ms — on every reconnect, with no
+ * answer ever. Convex stays "loading" throughout. `drops` closes, with a reopen between each.
+ */
+function replayRefusal(drops: number) {
+  for (let i = 0; i < drops; i += 1) {
+    if (!client.connected) act(() => client.setConnected(true));
+    act(() => client.setConnected(false));
+  }
+}
+
+describe('a refusal the server answers only by dropping the socket', () => {
+  it('ends on the failure screen at the fourth drop, with no quiet retry doubling the wait', () => {
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    const before = reads.length;
+    replayRefusal(SILENT - 1);
+    act(() => client.setConnected(true));
+    expect(since(before).every((r) => r === 'settling')).toBe(true);
+    replayRefusal(1);
+    expect(last()?.read).toBe('refused');
+    expect(reads.at(-1)?.isLoading).toBe(true);
+    // The drops were the retries: one token, never a second round of them.
+    expect(client.setAuths).toHaveLength(1);
+  });
+
+  it('leaves the screen by itself the moment Convex confirms', () => {
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    replayRefusal(SILENT);
+    expect(reads.at(-1)?.read).toBe('refused');
+    act(() => client.setConnected(true));
+    act(() => client.answer(true));
+    expect(reads.at(-1)?.read).toBe('confirmed');
+  });
+
+  it('never reaches it offline from the start, however long the client keeps trying', () => {
+    client.neverOpened();
+    m.clerk = { ...SIGNED_OUT, isLoaded: false, isSignedIn: undefined };
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    for (let i = 0; i < SILENT * 5; i += 1) act(() => client.failToConnect());
+    expect(reads.every((r) => r.read === 'settling')).toBe(true);
+    // The network comes back, and Convex confirms.
+    act(() => client.setConnected(true));
+    act(() => client.answer(true));
+    expect(reads.at(-1)?.read).toBe('confirmed');
+  });
+
+  it('never reaches it on a slow single connection', () => {
+    client.neverOpened();
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    act(() => client.setConnected(true));
+    for (let i = 0; i < SILENT * 5; i += 1) act(() => client.failToConnect());
+    expect(reads.every((r) => r.read === 'settling')).toBe(true);
+    act(() => client.answer(true));
+    expect(reads.at(-1)?.read).toBe('confirmed');
+  });
+
+  it('counts a fresh load from its first open', () => {
+    client.neverOpened();
+    m.clerk = { ...SIGNED_OUT, isLoaded: false, isSignedIn: undefined };
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    replayRefusal(SILENT - 1);
+    expect(reads.every((r) => r.read === 'settling')).toBe(true);
+    replayRefusal(1);
+    expect(reads.at(-1)?.read).toBe('refused');
+  });
+
+  it('starts the count over on Try again', () => {
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    replayRefusal(SILENT);
+    expect(reads.at(-1)?.read).toBe('refused');
+    act(() => retryConvexSignIn());
+    expect(reads.at(-1)?.read).toBe('settling');
+    expect(client.setAuths).toHaveLength(2);
+    replayRefusal(SILENT - 1);
+    expect(reads.at(-1)?.read).toBe('settling');
+    replayRefusal(1);
+    expect(reads.at(-1)?.read).toBe('refused');
+  });
+
+  it('never shows Create your account for the anonymous null answered before the token, and ends on the screen', () => {
+    // The query subscribed on the open socket before the token went out: the server answered it as
+    // nobody, and that `null` stays, since the drops leave no answer to replace it.
+    m.profile = null;
+    const app = mount(useAuthForConvex);
+    app.clerk(signedIn('sess_1'));
+    replayRefusal(SILENT);
+    expect(reads.map((r) => r.route)).not.toContain('account');
+    expect(reads.at(-1)?.route).toBe('signInFailed');
   });
 });
 

@@ -8,6 +8,8 @@ import {
   MAX_TIMER_DELAY_MS,
   readConvexSignIn,
   resolveEntryRoute,
+  CONVEX_SILENT_DROPS_BEFORE_REFUSED as SILENT,
+  socketDropsSince,
 } from './entryRoute';
 import { KNOW_BEFORE_YOU_GO_EARLY_MS, knowBeforeYouGoDue } from './knowBeforeYouGoSeason';
 import { TERMS } from './legal/terms';
@@ -240,8 +242,13 @@ describe('the Convex sign-in, row by row', () => {
 });
 
 describe('readConvexSignIn', () => {
-  const read = (isLoading: boolean, isAuthenticated: boolean, isConnected = true, retried = true) =>
-    readConvexSignIn({ isLoading, isAuthenticated, isConnected, retried });
+  const read = (
+    isLoading: boolean,
+    isAuthenticated: boolean,
+    isConnected = true,
+    retried = true,
+    drops = 0,
+  ) => readConvexSignIn({ isLoading, isAuthenticated, isConnected, retried, drops });
 
   it('is confirmed whenever Convex says authenticated, refreshing or not', () => {
     expect(read(false, true)).toBe('confirmed');
@@ -254,6 +261,15 @@ describe('readConvexSignIn', () => {
 
   it('doesn’t believe a "no" heard with the socket down: that’s a token fetch failing offline', () => {
     expect(read(false, false, false)).toBe('settling');
+  });
+
+  it('calls a silence refused once the socket has dropped enough times, and not before', () => {
+    expect(SILENT).toBe(4);
+    expect(read(true, false, true, false, SILENT - 1)).toBe('settling');
+    expect(read(true, false, true, false, SILENT)).toBe('refused');
+    expect(read(true, false, false, false, SILENT + 3)).toBe('refused');
+    // An answer ends it, however many drops came first.
+    expect(read(false, true, true, false, SILENT + 3)).toBe('confirmed');
   });
 
   it('gives a first "no" its quiet retry before calling it refused', () => {
@@ -472,18 +488,78 @@ describe('the Convex sign-in, properties', () => {
     );
   });
 
-  it('only shows the failure once the socket is up, Convex has answered no, and the retry is spent', () => {
+  it('only shows the failure on a spent "no" heard online, or on enough silent drops', () => {
     fc.assert(
-      fc.property(fc.boolean(), fc.boolean(), fc.boolean(), fc.boolean(), (l, a, c, t) => {
-        const read = readConvexSignIn({
-          isLoading: l,
-          isAuthenticated: a,
-          isConnected: c,
-          retried: t,
-        });
-        if (read === 'refused') return !l && !a && c && t;
-        if (read === 'confirmed') return a;
-        return !a;
+      fc.property(
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.boolean(),
+        fc.nat(20),
+        (l, a, c, t, drops) => {
+          const read = readConvexSignIn({
+            isLoading: l,
+            isAuthenticated: a,
+            isConnected: c,
+            retried: t,
+            drops,
+          });
+          if (read === 'refused') return !a && (l ? drops >= SILENT : c && t);
+          if (read === 'confirmed') return a;
+          return !a;
+        },
+      ),
+    );
+  });
+
+  it('never calls a socket that never opened, or opened once and stayed, refused while silent', () => {
+    // Offline from the start, or a slow link with one connection: no drops, so the hold stays.
+    fc.assert(
+      fc.property(fc.boolean(), fc.boolean(), (c, t) => {
+        const offline = socketDropsSince(
+          { connected: false, opens: 0 },
+          { connected: false, opens: 0 },
+        );
+        const slow = socketDropsSince(
+          { connected: false, opens: 0 },
+          { connected: true, opens: 1 },
+        );
+        return [offline, slow].every(
+          (drops) =>
+            readConvexSignIn({
+              isLoading: true,
+              isAuthenticated: false,
+              isConnected: c,
+              retried: t,
+              drops,
+            }) === 'settling',
+        );
+      }),
+    );
+  });
+});
+
+describe('socketDropsSince', () => {
+  it('counts the drops in the recorded refusal, from an open socket and from a closed one', () => {
+    // An in-app sign-in: the socket was already up when the token went out.
+    const up = { connected: true, opens: 1 };
+    expect(socketDropsSince(up, up)).toBe(0);
+    expect(socketDropsSince(up, { connected: false, opens: 1 })).toBe(1);
+    expect(socketDropsSince(up, { connected: true, opens: 2 })).toBe(1);
+    expect(socketDropsSince(up, { connected: false, opens: 4 })).toBe(4);
+    // A fresh load: nothing open yet.
+    const down = { connected: false, opens: 0 };
+    expect(socketDropsSince(down, { connected: true, opens: 1 })).toBe(0);
+    expect(socketDropsSince(down, { connected: false, opens: 4 })).toBe(4);
+  });
+
+  it('never goes below zero, and only grows as opens do', () => {
+    fc.assert(
+      fc.property(fc.boolean(), fc.boolean(), fc.nat(50), fc.nat(50), (c0, c1, o0, more) => {
+        const from = { connected: c0, opens: o0 };
+        const to = { connected: c1, opens: o0 + more };
+        const d = socketDropsSince(from, to);
+        return d >= 0 && socketDropsSince(from, { connected: c1, opens: o0 + more + 1 }) >= d;
       }),
     );
   });
