@@ -31591,7 +31591,9 @@ and re-ran at 100, then 45 and 30 (4.5 MB and 3.0 MB). Without the guard that pa
   The imports ask before they link, one indexed point read per link they would make:
   `linkParkingToBody` makes no guessed link a lot holds off (`linksHeld` on the parking import), and
   `matchAndImportPutIns` leaves a held launch's lot and walk as the staffer left them (`parkingHeld`,
-  noted), without the lot's guessed link to that launch's body. An edit holds at most 64 links, one
+  noted), without the lot's guessed link to that launch's body. A launch on a body held off its paired
+  lot, a new one included, gets neither the lot nor its walk (`parkingHeld`, noted; Greptile on #268
+  after the rebase: the skater app reads a put-in's own lot). An edit holds at most 64 links, one
   small row each.
 - **Taking a body out of a lot's *Serves* takes that body's put-ins off the lot too** (Greptile on
   #268). The skater app reads a put-in's own lot (`accessForBody`), so a put-in on a body the lot no

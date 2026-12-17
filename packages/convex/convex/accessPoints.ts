@@ -595,6 +595,15 @@ export const matchAndImportPutIns = internalMutation({
             key: candidate.externalId,
             reason: `paired lot ${parkingExternalId} was removed from the map — not linked`,
           });
+        } else if (lot !== null && (await lotLinkHold(ctx, lot._id, { waterBodyId })) !== null) {
+          // A staffer took this body out of the lot's Serves: its put-ins came off the lot with it,
+          // a new one included — no lot and no walk from it, as the skater app reads a put-in's own.
+          walkFromLot = false;
+          parkingHeld++;
+          notes.push({
+            key: candidate.externalId,
+            reason: `a moderator took this body off lot ${parkingExternalId} — not linked again`,
+          });
         } else if (lot) {
           parkingAreaId = lot._id;
           parkingLinked++;

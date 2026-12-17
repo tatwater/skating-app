@@ -998,6 +998,38 @@ describe('a body taken out of a lot’s Serves', () => {
     expect((await t.run((ctx) => ctx.db.get(putIns[1])))?.parkingAreaId).toBeUndefined();
   });
 
+  test('a new put-in on that body imported later is left off the lot too, with no walk from it', async () => {
+    const s = await seeded();
+    const { t, b, lotId } = s;
+    await takeOutB(s);
+    const imported = await t.mutation(internal.accessPoints.matchAndImportPutIns, {
+      putIns: [
+        {
+          externalId: 'node/new-launch',
+          name: 'New launch',
+          point: { lat: 44.0902, lng: -72 },
+          parkingExternalId: 'way/lot-1',
+          approachMeters: 150,
+          approachRouted: true,
+        },
+      ],
+    });
+    expect(imported.parkingHeld).toBe(1);
+    expect(imported.parkingLinked).toBe(0);
+    const launch = await t.run((ctx) =>
+      ctx.db
+        .query('putIns')
+        .withIndex('by_external_id', (q) => q.eq('externalId', 'node/new-launch'))
+        .unique(),
+    );
+    expect(launch?.waterBodyId).toBe(b);
+    expect(launch?.parkingAreaId).toBeUndefined();
+    expect(launch?.approachMeters).toBeUndefined();
+    // The skater's access for that body still offers no lot.
+    const access = await t.query(api.accessPoints.accessForBody, { waterBodyId: b });
+    expect(access.parking.map((p) => p.id)).not.toContain(lotId);
+  });
+
   test('its undo gives each walk back exactly, links the body again and releases the holds', async () => {
     const s = await seeded();
     const { t, mod, b, lotId, putIns } = s;
