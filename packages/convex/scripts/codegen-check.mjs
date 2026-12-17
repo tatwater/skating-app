@@ -32,6 +32,8 @@
  *   return as a line break) is refused rather than guessed at.
  * - **Any of those names set in the environment** — even an anonymous one: a shell variable outranks
  *   the files, and this run picks its own.
+ * - **A `.env.local` already here that names no deployment.** It is the file `init` writes into, so
+ *   one that was here first must name an anonymous deployment by the rule above.
  *
  * The `env set` output's own "(on anonymous deployment anonymous-…)" is checked too, but only as a
  * last word: by then the write has happened, which is why the checks before it are the ones that
@@ -39,7 +41,8 @@
  * transcript is forever. Every `convex` command's own output is shown as it runs.
  *
  * It leaves nothing behind it didn't find: the `.env.local`, the `.convex/` backend state and the
- * `convex/tsconfig.json` the CLI creates are removed once the run ends, pass or fail.
+ * `convex/tsconfig.json` the CLI creates are removed once the run ends, pass or fail. It never
+ * deletes what was there first.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -128,6 +131,17 @@ function checkBeforeAnything(env) {
   for (const file of ENV_FILES) {
     const path = join(root, file);
     if (existsSync(path)) checkFile(path, `packages/convex/${file}`);
+  }
+  // A `.env.local` already here is the file `init` writes into: unless it names an anonymous
+  // deployment, the CLI would pick one and write it there, beside whatever else the file holds.
+  const local = join(root, '.env.local');
+  if (existsSync(local)) {
+    const where = 'packages/convex/.env.local';
+    if (!readWatched(local, where).some(([name]) => name === DEPLOYMENT)) {
+      throw new Refusal(
+        `${where} is already here and names no ${DEPLOYMENT}, so \`convex init\` would write into it. Move it aside first.`,
+      );
+    }
   }
 }
 

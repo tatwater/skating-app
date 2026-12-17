@@ -170,6 +170,19 @@ describe('codegen-check refuses a real deployment before any convex command', ()
   });
 
   test.each([
+    ['empty', ''],
+    ['holding other lines', 'CONVEX_URL=http://127.0.0.1:3210\n# a note\n'],
+  ])('a .env.local already here that names no deployment: %s', (_, content) => {
+    writeFileSync(join(pkg, '.env.local'), content);
+    const { status, out, calls } = runScript(envWith());
+    expect(status).toBe(2);
+    expect(calls).toEqual([]);
+    expect(out).toContain('CONVEX_DEPLOYMENT');
+    // Refused, and never deleted: it was there first.
+    expect(readFileSync(join(pkg, '.env.local'), 'utf8')).toBe(content);
+  });
+
+  test.each([
     ['CONVEX_DEPLOYMENT', FAKE.cloud],
     ['CONVEX_DEPLOYMENT', 'anonymous:anonymous-agent'],
     ['CONVEX_DEPLOY_KEY', FAKE.key],

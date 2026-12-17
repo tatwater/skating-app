@@ -2846,8 +2846,9 @@ since the legal hold above comes after it.
   `env set` says it wrote to an anonymous one. "Anonymous" is the CLI's own rule (the name after the
   last `:` starts with `anonymous-`, the type isn't `prod`, `dev` or `preview`), since the review
   found `anonymous:<real name>` reaches the real deployment; `local:` is refused too. It removes
-  the `.env.local`, `.convex/` and `convex/tsconfig.json` it created, and nothing that was already
-  there. A guard holds that CI runs it and nothing else sets the issuer raw.
+  the `.env.local`, `.convex/` and `convex/tsconfig.json` it created, and never deletes what was
+  there first; a `.env.local` that was there first must name an anonymous deployment, since `init`
+  writes into it. A guard holds that CI runs it and nothing else sets the issuer raw.
 
 ---
 

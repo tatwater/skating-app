@@ -131,7 +131,8 @@ wrote to an anonymous deployment; that last check runs after the write, so it is
 the guard. It names the variable, never its value, and shows every `convex` command's output.
 
 It removes what it created itself — `.env.local`, `.convex/` and the `convex/tsconfig.json` the
-CLI writes — whether it passes or refuses, and leaves alone any of those that were already there.
+CLI writes — whether it passes or refuses, and never deletes what was there first. A `.env.local`
+that was there first must name an anonymous deployment, since `init` writes into it.
 
 ### `scripts/codegen.mjs` — an offline stand-in, run only by hand
 
