@@ -8,7 +8,8 @@ import { SUPPORT_EMAIL } from '@/lib/links';
  *
  * D3 holds here as everywhere: nothing may say or imply that any ice is safe, skateable or ready,
  * or predict it. The home page says what skaters share and asks people to check the ice themselves.
- * The deletion words say only what `PRIVACY.md`'s *Retention, deletion, and export* says.
+ * The deletion words say what the code does (`requestDeletion`, `accountDeletion.ts`): the email
+ * leaves the profile at once but is kept, with the sign-in, until the deletion is final.
  */
 
 export const SITE_NAME = 'Gli';
@@ -41,10 +42,11 @@ export const FOOTER = {
 export const SUPPORT = {
   kicker: 'Support',
   title: 'Get help',
-  intro: `Write to us at ${SUPPORT_EMAIL}. A person reads every message.`,
+  intro: `Write to us at ${SUPPORT_EMAIL}. A person reads what you send.`,
   signedInHeading: 'If you can sign in',
   signedIn:
     'Open Settings and choose Contact support. Writing from the app tells us which account it’s about.',
+  stuck: `If you can’t get to Settings, or the app won’t let you, email ${SUPPORT_EMAIL} from your account’s address.`,
   signedOutHeading: 'If you can’t sign in',
   signedOut: `Email ${SUPPORT_EMAIL} from the address on your account and tell us what’s going on. We may write back to check it’s you before we change anything.`,
   dataHeading: 'Your data',
@@ -60,13 +62,14 @@ export const DELETE_ACCOUNT = {
   title: 'Delete your account',
   howHeading: 'How',
   how: 'Sign in, open Settings, choose Data and account, and press Delete my account.',
+  stuck: `If you can’t get to Settings, or the app won’t let you, email ${SUPPORT_EMAIL} from your account’s address and ask us to delete it.`,
   noSignIn: `Can’t sign in? Email ${SUPPORT_EMAIL} from the address on your account and ask us to delete it. We may write back first to check it’s yours.`,
   exportFirst:
     'Want a copy of your data first? You can export it from the same place in Settings, before or after you ask.',
   whatHeading: 'What happens',
   what: [
-    'Right away, your name, photo, bio, town, home location and email are erased and your profile disappears from the app. Every bounty you posted, open ones included, is removed too. Canceling doesn’t bring any of that back.',
-    'For 30 days your sign-in still works, so you can change your mind about the account itself. After that the deletion is final: your date of birth, connected-account tokens, notifications, favorites and unpublished recordings are erased, and your login is removed.',
+    'Right away, your name, photo, bio, town and home location are erased and your profile disappears from the app. Every bounty you posted, open ones included, is removed too. Canceling doesn’t bring any of that back.',
+    'For 30 days your sign-in still works, so you can change your mind about the account itself, and your email stays on file with it. After that the deletion is final: your email, date of birth, connected-account tokens, notifications, favorites and unpublished recordings are erased, and your login is removed.',
     'Your past reports, comments, hazard reports and published skate paths stay, so the community’s record isn’t lost. They show as “Deleted skater” and are detached from you, though they stay linked to one placeholder for your old account, so they could still be recognized as one person’s.',
     'The text you wrote in them, like notes, comments and captions, comes off on a rolling 30-day clock, and anything still up is cleared when the deletion is final, so none of it stays public more than 30 days after you ask.',
     'The record of what you agreed to is kept apart, with the name, email and date of birth it had, for six years after the deletion is final, and then deleted.',

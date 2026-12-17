@@ -144,9 +144,13 @@ describe('SupportView', () => {
     expect(screen.getByRole('heading', { level: 1, name: SUPPORT.title })).toBeInTheDocument();
     const main = within(screen.getByRole('main'));
     const mails = main.getAllByRole('link', { name: SUPPORT_EMAIL });
-    expect(mails).toHaveLength(2);
+    expect(mails).toHaveLength(3);
     for (const a of mails) expect(a).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
     expect(main.getByText(SUPPORT.signedIn)).toBeInTheDocument();
+    // Signed in but kept from Settings (suspended, or held on a step): the address is the way.
+    expect(
+      main.getByText(/If you can’t get to Settings, or the app won’t let you/),
+    ).toHaveTextContent(SUPPORT.stuck);
     fireEvent.click(main.getByRole('link', { name: SUPPORT.data.link }));
     expect(onNavigate).toHaveBeenCalledWith('/delete-account');
     const text = screen.getByRole('main').textContent ?? '';
@@ -162,6 +166,12 @@ describe('DeleteAccountView', () => {
       screen.getByRole('heading', { level: 1, name: DELETE_ACCOUNT.title }),
     ).toBeInTheDocument();
     expect(screen.getByText(DELETE_ACCOUNT.how)).toBeInTheDocument();
+    const stuck = screen.getByText(/If you can’t get to Settings, or the app won’t let you/);
+    expect(stuck).toHaveTextContent(DELETE_ACCOUNT.stuck);
+    expect(within(stuck).getByRole('link', { name: SUPPORT_EMAIL })).toHaveAttribute(
+      'href',
+      `mailto:${SUPPORT_EMAIL}`,
+    );
     expect(
       within(screen.getByRole('main'))
         .getAllByRole('listitem')

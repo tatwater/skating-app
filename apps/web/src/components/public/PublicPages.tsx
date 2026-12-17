@@ -84,6 +84,9 @@ export function SupportView({ signedIn, onNavigate }: PageProps) {
         </p>
         <h2 className={PROSE_HEADING}>{SUPPORT.signedInHeading}</h2>
         <p className={PROSE}>{SUPPORT.signedIn}</p>
+        <p className={PROSE}>
+          <WithAddress text={SUPPORT.stuck} />
+        </p>
         <h2 className={PROSE_HEADING}>{SUPPORT.signedOutHeading}</h2>
         <p className={PROSE}>
           <WithAddress text={SUPPORT.signedOut} />
@@ -101,7 +104,7 @@ export function SupportView({ signedIn, onNavigate }: PageProps) {
   );
 }
 
-/** `/delete-account`: how, signed in or not, and what happens, as `PRIVACY.md` says it. */
+/** `/delete-account`: how, signed in or not, and what happens, as `requestDeletion` does it. */
 export function DeleteAccountView({ signedIn, onNavigate }: PageProps) {
   return (
     <PublicFrame signedIn={signedIn} onNavigate={onNavigate}>
@@ -109,6 +112,9 @@ export function DeleteAccountView({ signedIn, onNavigate }: PageProps) {
       <div className="flex flex-col gap-(--space-3)">
         <h2 className={PROSE_HEADING}>{DELETE_ACCOUNT.howHeading}</h2>
         <p className={PROSE}>{DELETE_ACCOUNT.how}</p>
+        <p className={PROSE}>
+          <WithAddress text={DELETE_ACCOUNT.stuck} />
+        </p>
         <p className={PROSE}>
           <WithAddress text={DELETE_ACCOUNT.noSignIn} />
         </p>
