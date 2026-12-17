@@ -48,6 +48,7 @@ import {
   healthVerdict,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
+  ROLLOVER_STANDING_JOB,
   type RunListing,
   runHealth,
   runNowDueSoonRefusal,
@@ -62,6 +63,7 @@ import {
   type CronPipeline,
   type CronRecordMode,
   cronJob,
+  cronJobRunsHere,
   cronRunsHere,
   cronScheduleOf,
   HEALTH_RUNNABLE,
@@ -723,6 +725,15 @@ async function parkedFor(ctx: QueryCtx, sources: readonly ParkedSource[]): Promi
   let n = 0;
   for (const source of sources) {
     if (n > WORK_CAP) break;
+    // The rollover's bodies are retried only where the rollover runs (B07 §2.3): elsewhere they're
+    // nothing a press would retry, so they never make a press look worth it.
+    if (
+      'failing' in source &&
+      source.failing === 'standingRollover' &&
+      !cronJobRunsHere(ROLLOVER_STANDING_JOB)
+    ) {
+      continue;
+    }
     const w =
       'failing' in source
         ? await failingWorkOf(ctx, source.failing)

@@ -26,7 +26,7 @@ import {
   STOPPED_HERE_LINE,
 } from './lib/sharedJobs';
 import { cronLivenessInputOf } from './machineryCrons';
-import { runNowImpl as healthRunNow } from './machineryHealth';
+import { runNowImpl as healthRunNow, NOTHING_PARKED } from './machineryHealth';
 import { pollNowImpl, startImageryImpl } from './machineryImagery';
 import { runNowImpl as weatherRunNow } from './machineryWeather';
 import schema from './schema';
@@ -307,6 +307,102 @@ describe('a deployment with no tier needs a hand', () => {
     stub(NOT_WRITING);
     const set = await admin.query(api.machineryHealth.summary, { now: T0 });
     expect(set.counts.needsHand).toBe(set.crons.filter((c) => c.verdict.tone === 'red').length);
+  });
+});
+
+/** A body as the corpus holds one, the least it needs. */
+const GONE_BODY = {
+  name: 'Test Lake',
+  searchText: 'Test Lake',
+  type: 'lakePond' as const,
+  source: 'osm' as const,
+  externalId: 'way/1',
+  polygon: {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [-72.01, 43.99],
+        [-71.99, 43.99],
+        [-71.99, 44.01],
+        [-72.01, 44.01],
+        [-72.01, 43.99],
+      ],
+    ],
+  },
+  bbox: { minLat: 43.99, minLng: -72.01, maxLat: 44.01, maxLng: -71.99 },
+  centroid: { lat: 44, lng: -72 },
+  dedupStatus: 'clean' as const,
+  createdAt: T0,
+};
+
+describe('the rollover’s bodies are retried only where the rollover runs', () => {
+  /** One body the July walk couldn't decide, failing — the daily retry's to try again. */
+  const seedFailing = (t: T) =>
+    t.run(async (ctx) => {
+      // A body since removed: a retry clears its row, so a row still standing was never tried.
+      const gone = await ctx.db.insert('waterBodies', GONE_BODY);
+      await ctx.db.delete(gone);
+      await ctx.db.insert('jobFailures', {
+        job: 'standingRollover',
+        key: gone,
+        scope: '2027',
+        attempts: 1,
+        errorClass: 'Error',
+        firstFailedAt: T0 - DAY,
+        lastFailedAt: T0 - DAY,
+      });
+    });
+  const failing = (t: T) =>
+    t.run((ctx) =>
+      ctx.db
+        .query('jobFailures')
+        .withIndex('by_job_key', (q) => q.eq('job', 'standingRollover'))
+        .collect(),
+    );
+
+  test('the daily retry passes the lane over, its rows left as they stood', async () => {
+    stub(NOT_WRITING);
+    const t = harness();
+    await seedFailing(t);
+    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toEqual({
+      freed: 0,
+      failed: 0,
+      more: false,
+    });
+    expect(await failing(t)).toHaveLength(1);
+  });
+
+  test('where the deployment writes shared data, the same row is tried', async () => {
+    const t = harness();
+    await seedFailing(t);
+    expect(await t.mutation(internal.recurringJobs.retryParkedDaily, {})).toEqual({
+      freed: 1,
+      failed: 0,
+      more: false,
+    });
+    expect(await failing(t)).toEqual([]);
+  });
+
+  test('Run now on the daily retry: those rows make no press worth it, and a run passes them over', async () => {
+    const actor = {} as Doc<'profiles'>;
+    stub(NOT_WRITING);
+    const t = harness();
+    await seedFailing(t);
+    await expect(
+      t.run((ctx) => healthRunNow(ctx, actor, 'retry parked recurring work')),
+    ).rejects.toThrow(NOTHING_PARKED);
+    // The press's own run, through the dispatcher, as a manual tick: the row stands.
+    await t.mutation(internal.cronRuns.tickMutation, {
+      job: 'retry parked recurring work',
+      trigger: 'manual',
+    });
+    expect(await failing(t)).toHaveLength(1);
+    // Where it runs, the same row is worth a press.
+    vi.unstubAllEnvs();
+    stub({ DEPLOYMENT_TIER: 'production' });
+    await expect(
+      t.run((ctx) => healthRunNow(ctx, actor, 'retry parked recurring work')),
+    ).resolves.toMatchObject({ actionId: expect.anything() });
   });
 });
 
