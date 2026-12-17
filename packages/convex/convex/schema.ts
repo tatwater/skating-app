@@ -390,8 +390,9 @@ export default defineSchema({
      * **Whether the website may record how this person uses it** (B07-4, D468): their answer, when
      * they gave it, and which wording it answered (core's `ANALYTICS_CONSENT_VERSION`). Absent ⇒ never
      * asked, which is off: PostHog starts only on a `yes` to the current wording (core's
-     * `analyticsAllowed`). Written only by `analyticsConsent.set`; cleared by the tombstone; in the
-     * export with the rest of the profile. Not indexed.
+     * `analyticsAllowed`). Set only by `analyticsConsent.set`; cleared by `requestDeletion` (so a
+     * cancel asks again) and by the tombstone; in the export with the rest of the profile. Not
+     * indexed.
      */
     analyticsConsent: v.optional(
       v.object({

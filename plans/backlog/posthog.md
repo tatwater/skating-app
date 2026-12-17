@@ -15,7 +15,8 @@ things that currently ship dark behind constants.
   type. Countable shape only: no report text, no note, no lake name, no coordinate, no id, and
   nothing that reads as a claim about the ice (D3).
 - **Identity** — the Clerk `userId` and nothing else; resets on sign-out and before an account
-  switch (`components/PostHogIdentity.tsx`).
+  switch (`lib/analyticsClient.ts`, driven by `components/Analytics.tsx`; since B07-4 only after a
+  skater's yes).
 - **No exception capture.** Sentry owns errors (D29). PostHog's own capture is an independent
   `window.onerror` hook that never passes through `redactSentryEvent`, so it would have sent
   messages Sentry redacts — a duplicate *and* a weaker one. Pinned `capture_exceptions: false`,
