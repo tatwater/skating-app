@@ -12,11 +12,12 @@
  * (weekly, at a quiet hour), and only events captured before the request. Every event after it is
  * impossible from Gli: the account can't sign in, and the website sends nothing without a yes.
  *
- * **The key** is `POSTHOG_PERSONS_KEY`: a PostHog *project secret API key* (`phs_…`), scoped to this
- * one project and to `person:write` alone — the narrowest credential PostHog offers for this, and the
- * only person action such a key may take is this bulk delete. **Unset, the step is owed, not done and
- * not failed**: the row stays `owed`, the deletion finishes as before, and `sendOwed` sends every owed
- * row once the key is set. Registered in `plans/05-accounts-and-credentials.md` § 2a.
+ * **The key** is `POSTHOG_PERSONS_KEY`: a PostHog *project secret API key* (`phs_…`), scoped to the
+ * deployment's own project (`POSTHOG_PROJECT_ID`) and to `person:write` alone — the narrowest
+ * credential PostHog offers for this, and the only person action such a key may take is this bulk
+ * delete. **Either one unset, the step is owed, not done and not failed**: the row stays `owed`, the
+ * deletion finishes as before, and `sendOwed` sends every owed row once both are set. Both are
+ * registered in `plans/05-accounts-and-credentials.md` § 2a.
  *
  * **The record** is `analyticsErasures`: a row is written by the tombstone (in its own transaction, so
  * a lost scheduler tick still leaves the work findable), and deleted the moment PostHog takes the
@@ -40,11 +41,16 @@ import { analyticsEraseFailedAlert } from './lib/staffAlerts';
 export const POSTHOG_APP_HOST = 'https://us.posthog.com';
 
 /**
- * The one PostHog project every deployment's website sends to (D235: production, preview and local
- * share it, each event stamped with its environment). A public identifier, not a credential: the key
- * is bound to this project anyway, and refuses any other.
+ * **Which PostHog project, per deployment**: `POSTHOG_PROJECT_ID`, beside the key, with no default.
+ * Dev's website sends to one project and production's gets its own at the cutover, so a constant
+ * here would, on production, ask dev's project to delete a person it never held, hear success, and
+ * leave the real data where it is. A numeric id, as PostHog's URLs show it; anything else reads as
+ * unset. Registered in `plans/05-accounts-and-credentials.md` § 2a.
  */
-export const POSTHOG_PROJECT_ID = '717021';
+export function postHogProjectId(): string | null {
+  const id = process.env.POSTHOG_PROJECT_ID?.trim() ?? '';
+  return /^\d+$/.test(id) ? id : null;
+}
 
 /** Backoff between retries, the Clerk delete's (`clerkAdmin`); its length is the retry budget. */
 export const RETRY_DELAYS_MS = [30_000, 5 * 60_000, 30 * 60_000];
@@ -87,17 +93,18 @@ function isRetryableStatus(status: number): boolean {
 }
 
 /** **One request to PostHog**: the person and their events, by distinct id. Never throws. */
-export async function requestPersonDelete(key: string, distinctId: string): Promise<PostHogAnswer> {
+export async function requestPersonDelete(
+  key: string,
+  projectId: string,
+  distinctId: string,
+): Promise<PostHogAnswer> {
   try {
-    const res = await fetch(
-      `${POSTHOG_APP_HOST}/api/projects/${POSTHOG_PROJECT_ID}/persons/bulk_delete/`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ distinct_ids: [distinctId], delete_events: true }),
-        signal: AbortSignal.timeout(POSTHOG_TIMEOUT_MS),
-      },
-    );
+    const res = await fetch(`${POSTHOG_APP_HOST}/api/projects/${projectId}/persons/bulk_delete/`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ distinct_ids: [distinctId], delete_events: true }),
+      signal: AbortSignal.timeout(POSTHOG_TIMEOUT_MS),
+    });
     if (!res.ok) {
       return {
         ok: false,
@@ -133,15 +140,16 @@ export const send = internalAction({
     if (row === null || row.state !== 'pending') return;
 
     const key = process.env.POSTHOG_PERSONS_KEY;
-    if (!key) {
+    const projectId = postHogProjectId();
+    if (!key || projectId === null) {
       console.warn(
-        'POSTHOG_PERSONS_KEY not set — a deleted account’s analytics are owed to PostHog (analyticsErasure:sendOwed sends them once it is set)',
+        `${!key ? 'POSTHOG_PERSONS_KEY' : 'POSTHOG_PROJECT_ID'} not set — a deleted account’s analytics are owed to PostHog (analyticsErasure:sendOwed sends them once both are set)`,
       );
       await ctx.runMutation(internal.analyticsErasure.settle, { erasureId, outcome: 'owed' });
       return;
     }
 
-    const answer = await requestPersonDelete(key, row.distinctId);
+    const answer = await requestPersonDelete(key, projectId, row.distinctId);
     if (answer.ok) {
       await ctx.runMutation(internal.analyticsErasure.settle, { erasureId, outcome: 'done' });
       return;

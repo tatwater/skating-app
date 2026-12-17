@@ -345,7 +345,7 @@ export function analyticsEraseFailedAlert(input: {
           {
             label: 'To fix',
             value:
-              'In PostHog, find the person by this ID and delete them with their events. Or fix the key and run analyticsErasure:sendOwed from the Convex dashboard, which tries again.',
+              'In this deployment’s PostHog project, find the person by this ID and delete them with their events. Or fix the key or the project id and run analyticsErasure:sendOwed from the Convex dashboard, which tries again.',
           },
         ],
       },

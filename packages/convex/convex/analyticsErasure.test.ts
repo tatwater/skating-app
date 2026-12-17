@@ -9,7 +9,6 @@ import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import {
   OWED_PER_RUN,
-  POSTHOG_PROJECT_ID,
   queueAnalyticsErasure,
   RETRY_DELAYS_MS,
   requestPersonDelete,
@@ -70,11 +69,9 @@ describe('queueAnalyticsErasure', () => {
 describe('requestPersonDelete', () => {
   test('asks for the person and their events, by distinct id, with the key as a bearer token', async () => {
     const fetchMock = stubFetch(accepted);
-    expect(await requestPersonDelete('phs_test', 'user_abc')).toEqual({ ok: true });
+    expect(await requestPersonDelete('phs_test', '4242', 'user_abc')).toEqual({ ok: true });
     const [url, init] = fetchMock.mock.calls[0] ?? [];
-    expect(url).toBe(
-      `https://us.posthog.com/api/projects/${POSTHOG_PROJECT_ID}/persons/bulk_delete/`,
-    );
+    expect(url).toBe('https://us.posthog.com/api/projects/4242/persons/bulk_delete/');
     expect(init?.method).toBe('POST');
     expect(init?.headers).toMatchObject({ Authorization: 'Bearer phs_test' });
     expect(JSON.parse(String(init?.body))).toEqual({
@@ -90,12 +87,15 @@ describe('requestPersonDelete', () => {
           status: 202,
         }),
     );
-    expect(await requestPersonDelete('k', 'id')).toMatchObject({ ok: false, retryable: true });
+    expect(await requestPersonDelete('k', '4242', 'id')).toMatchObject({
+      ok: false,
+      retryable: true,
+    });
   });
 
   test('a 2xx with no readable body is taken', async () => {
     stubFetch(() => new Response('not json', { status: 202 }));
-    expect(await requestPersonDelete('k', 'id')).toEqual({ ok: true });
+    expect(await requestPersonDelete('k', '4242', 'id')).toEqual({ ok: true });
   });
 
   test.each([
@@ -109,7 +109,7 @@ describe('requestPersonDelete', () => {
     [404, false],
   ])('status %i is retryable: %s', async (status, retryable) => {
     stubFetch(() => new Response('x', { status }));
-    const answer = await requestPersonDelete('k', 'id');
+    const answer = await requestPersonDelete('k', '4242', 'id');
     expect(answer).toMatchObject({ ok: false, retryable });
     if (!answer.ok) expect(answer.failure).toMatch(String(status));
   });
@@ -121,7 +121,7 @@ describe('requestPersonDelete', () => {
         throw new Error('The operation timed out.');
       }),
     );
-    expect(await requestPersonDelete('k', 'id')).toEqual({
+    expect(await requestPersonDelete('k', '4242', 'id')).toEqual({
       ok: false,
       failure: 'The operation timed out.',
       retryable: true,
@@ -132,12 +132,23 @@ describe('requestPersonDelete', () => {
         throw 'odd';
       }),
     );
-    expect(await requestPersonDelete('k', 'id')).toMatchObject({ failure: 'odd' });
+    expect(await requestPersonDelete('k', '4242', 'id')).toMatchObject({ failure: 'odd' });
   });
 });
 
 describe('analyticsErasure.send', () => {
-  test('with no key set, the step is owed — nothing sent, not done, not failed', async () => {
+  test.each([
+    ['no key and no project', {}],
+    ['a project but no key', { POSTHOG_PROJECT_ID: '4242' }],
+    ['a key but no project', { POSTHOG_PERSONS_KEY: 'phs_test' }],
+    [
+      'a key and a project id that is not one',
+      { POSTHOG_PERSONS_KEY: 'phs_test', POSTHOG_PROJECT_ID: 'prod' },
+    ],
+  ])('with %s, the step is owed — nothing sent, not done, not failed', async (_label, vars) => {
+    vi.stubEnv('POSTHOG_PERSONS_KEY', '');
+    vi.stubEnv('POSTHOG_PROJECT_ID', '');
+    for (const [name, value] of Object.entries(vars)) vi.stubEnv(name, value);
     const t = convexTest(schema, modules);
     const id = await queued(t);
     const fetchMock = stubFetch(accepted);
@@ -147,9 +158,22 @@ describe('analyticsErasure.send', () => {
     expect(row).toMatchObject({ state: 'owed', attempts: 0 });
   });
 
+  test('sends to the project this deployment names, never a built-in one', async () => {
+    vi.stubEnv('POSTHOG_PERSONS_KEY', 'phs_test');
+    vi.stubEnv('POSTHOG_PROJECT_ID', ' 98765 ');
+    const t = convexTest(schema, modules);
+    const id = await queued(t);
+    const fetchMock = stubFetch(accepted);
+    await t.action(internal.analyticsErasure.send, { erasureId: id });
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      'https://us.posthog.com/api/projects/98765/persons/bulk_delete/',
+    );
+  });
+
   test('taken by PostHog, the row is gone: the work is over', async () => {
     const t = convexTest(schema, modules);
     vi.stubEnv('POSTHOG_PERSONS_KEY', 'phs_test');
+    vi.stubEnv('POSTHOG_PROJECT_ID', '4242');
     const id = await queued(t);
     stubFetch(accepted);
     await t.action(internal.analyticsErasure.send, { erasureId: id });
@@ -159,6 +183,7 @@ describe('analyticsErasure.send', () => {
   test('a blip is retried on the schedule, and the row says what happened', async () => {
     const t = convexTest(schema, modules);
     vi.stubEnv('POSTHOG_PERSONS_KEY', 'phs_test');
+    vi.stubEnv('POSTHOG_PROJECT_ID', '4242');
     const id = await queued(t);
     stubFetch(() => new Response('down', { status: 503, statusText: 'Service Unavailable' }));
     await t.action(internal.analyticsErasure.send, { erasureId: id });
@@ -182,6 +207,7 @@ describe('analyticsErasure.send', () => {
   test('past the retry budget, the row is failed and staff are emailed the id and the fix', async () => {
     const t = convexTest(schema, modules);
     vi.stubEnv('POSTHOG_PERSONS_KEY', 'phs_test');
+    vi.stubEnv('POSTHOG_PROJECT_ID', '4242');
     const id = await queued(t);
     await t.run((ctx) => ctx.db.patch(id, { attempts: RETRY_DELAYS_MS.length }));
     stubFetch(() => new Response('down', { status: 502 }));
@@ -209,6 +235,7 @@ describe('analyticsErasure.send', () => {
   test('a permanent refusal (a bad key) fails at once rather than retrying', async () => {
     const t = convexTest(schema, modules);
     vi.stubEnv('POSTHOG_PERSONS_KEY', 'phs_wrong');
+    vi.stubEnv('POSTHOG_PROJECT_ID', '4242');
     const id = await queued(t);
     stubFetch(() => new Response('nope', { status: 401, statusText: 'Unauthorized' }));
     await t.action(internal.analyticsErasure.send, { erasureId: id });
@@ -222,6 +249,7 @@ describe('analyticsErasure.send', () => {
   test('a row already sent, or parked, is left alone', async () => {
     const t = convexTest(schema, modules);
     vi.stubEnv('POSTHOG_PERSONS_KEY', 'phs_test');
+    vi.stubEnv('POSTHOG_PROJECT_ID', '4242');
     const id = await queued(t);
     const fetchMock = stubFetch(accepted);
     await t.run((ctx) => ctx.db.patch(id, { state: 'owed' }));
