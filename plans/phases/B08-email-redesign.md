@@ -502,3 +502,9 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   renderer was bundled without its WebAssembly file, without a word. `packages/convex`'s
   `postinstall` now links each external package into place, a guard in `packages/guards` fails CI
   when the link is missing, and the send's log line carries the error's words, not just its name.
+- **A put-in only where the skater put one (2026-12-17).** The second live share drew its maps, and
+  showed a put-in on a report that had none: a pinless report stores its lake's default point, and
+  the map drew it. The founder chose to record it: `reports.pointPlaced` is set when a report comes
+  with a point and when an edit moves it (the sheet re-sends its seeded point, the default included).
+  The map draws a put-in only for a placed point, and so do the app's derived put-in clusters, which
+  were piling pinless reports onto the lake's default point. No real reports existed, so no backfill.

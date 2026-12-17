@@ -354,6 +354,8 @@ export async function createReportRow(
     authorId: profile._id,
     waterBodyId: body._id, // the resolved survivor, not the (possibly merged) requested id
     point,
+    // Only a point the author gave is a put-in; the lake's default stands in for the geo index.
+    ...(n.point !== undefined ? { pointPlaced: true } : {}),
     skateEndTime: n.skateEndTime,
     ...(n.skateStartTime !== undefined ? { skateStartTime: n.skateStartTime } : {}),
     ...(place !== undefined ? { place } : {}),

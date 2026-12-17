@@ -656,6 +656,12 @@ export const update = mutation({
     // Re-resolve the point-derived place (Phase 05) from the final point — an edited put-in pin moves
     // the location label with it. `place` is cleared to undefined when the new point resolves nowhere.
     const point = n.point ?? existing.point;
+    // The sheet re-sends the point it was seeded with, the lake's default included, so a point is
+    // newly placed only when it moved; a placed one stays placed.
+    const pointPlaced =
+      existing.pointPlaced === true ||
+      (n.point !== undefined &&
+        (n.point.lat !== existing.point.lat || n.point.lng !== existing.point.lng));
     const place = await resolvePlaceForCoord(ctx, point);
     // Moving the put-in pin can move the report into (or out of) a bay, so the membership is
     // re-resolved alongside `place` — through the same rule as create, so an activity-sourced
@@ -700,6 +706,7 @@ export const update = mutation({
 
     await ctx.db.patch(args.reportId, {
       point,
+      pointPlaced: pointPlaced ? true : undefined,
       // Last-write-wins like the pin it names: the sheet re-sends the put-in it shows, and clearing
       // the put-in is an edit like any other.
       putInId,

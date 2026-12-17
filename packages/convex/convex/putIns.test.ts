@@ -11,6 +11,8 @@ import schema from './schema';
  * so a fixture stays about what its test is about.
  */
 const OBSERVED = { suitability: 'experienced_only' as const, surfaceTags: ['glass' as const] };
+/** A put-in pin the skater placed, at the test lake's default point (so the snapping reads the same). */
+const PIN = { lat: 0.5, lng: 0.5 };
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -110,14 +112,16 @@ describe('putIns.listForBody', () => {
     const t = convexTestWithGeo();
     const id = await seedBody(t);
     const asUser = await seedUser(t, 'clerk_a');
-    // Two reports at the centroid (default point) cluster into one marker.
+    // Two reports pinned at the same spot cluster into one marker.
     await asUser.mutation(api.reports.create, {
       ...OBSERVED,
+      point: PIN,
       waterBodyId: id,
       skateEndTime: SKATE_TIME,
     });
     await asUser.mutation(api.reports.create, {
       ...OBSERVED,
+      point: PIN,
       waterBodyId: id,
       skateEndTime: SKATE_TIME + 1,
     });
@@ -132,6 +136,16 @@ describe('putIns.listForBody', () => {
     expect(onEdge).toBe(true);
   });
 
+  test('a report without a put-in pin derives no marker: its point is only the lake’s default', async () => {
+    const t = convexTestWithGeo();
+    const id = await seedBody(t);
+    const asUser = await seedUser(t, 'clerk_a');
+    for (const at of [SKATE_TIME, SKATE_TIME + 1]) {
+      await asUser.mutation(api.reports.create, { ...OBSERVED, waterBodyId: id, skateEndTime: at });
+    }
+    expect(await t.query(api.putIns.listForBody, { waterBodyId: id })).toEqual([]);
+  });
+
   // The A05a trap, asserted rather than commented: put-ins derive from reports, and reports are the
   // most thoroughly season-scoped read in the app. A bound added here would narrow access points to
   // this winter's with no error and no empty state — losing exactly what the exemption protects.
@@ -141,6 +155,7 @@ describe('putIns.listForBody', () => {
     const asUser = await seedUser(t, 'clerk_a');
     const reportId = await asUser.mutation(api.reports.create, {
       ...OBSERVED,
+      point: PIN,
       waterBodyId: id,
       skateEndTime: SKATE_TIME,
     });
@@ -161,6 +176,7 @@ describe('putIns.listForBody', () => {
     const asUser = await seedUser(t, 'clerk_a');
     await asUser.mutation(api.reports.create, {
       ...OBSERVED,
+      point: PIN,
       waterBodyId: id,
       skateEndTime: SKATE_TIME,
       showPutIn: false,
@@ -175,6 +191,7 @@ describe('putIns.listForBody', () => {
     const asMod = await seedUser(t, 'clerk_mod', 'moderator');
     await asUser.mutation(api.reports.create, {
       ...OBSERVED,
+      point: PIN,
       waterBodyId: id,
       skateEndTime: SKATE_TIME,
     });
@@ -196,6 +213,7 @@ describe('putIns.listForBody', () => {
     const asMod = await seedUser(t, 'clerk_mod', 'moderator');
     await asUser.mutation(api.reports.create, {
       ...OBSERVED,
+      point: PIN,
       waterBodyId: id,
       skateEndTime: SKATE_TIME,
     });
@@ -249,6 +267,7 @@ describe('which launches are stored rows', () => {
     const asUser = await seedUser(t, 'clerk_a');
     await asUser.mutation(api.reports.create, {
       ...OBSERVED,
+      point: PIN,
       waterBodyId: id,
       skateEndTime: SKATE_TIME,
     });

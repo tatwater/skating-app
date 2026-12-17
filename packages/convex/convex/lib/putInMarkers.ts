@@ -171,7 +171,10 @@ export async function putInMarkersForBody(
           .order('desc')
           .take(PUTIN_REPORT_SCAN_LIMIT);
   const points = reports
-    .filter((r) => r.moderationStatus === 'visible' && r.showPutIn !== false)
+    // A pinless report's point is its lake's default, no put-in: only a placed point counts.
+    .filter(
+      (r) => r.moderationStatus === 'visible' && r.showPutIn !== false && r.pointPlaced === true,
+    )
     // Carry the skate time along so each cluster can say when its access point was last used. A
     // departed skater's report still counts here — it is kept and redacted (D62 second amendment),
     // so their put-in survives by the ordinary derivation rather than by a special case.

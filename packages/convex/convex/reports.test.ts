@@ -1199,6 +1199,50 @@ describe('reports.update (author-only LWW, D25)', () => {
     return { asAuthor, reportId };
   }
 
+  /**
+   * Only a point the author gave is a put-in (B08-3b's live test): a pinless report stores its
+   * lake's default point, and the edit sheet re-sends whatever it was seeded with.
+   */
+  test('a placed point is recorded at create and when an edit moves it; the default re-sent is not', async () => {
+    const t = convexTestWithGeo();
+    const { asAuthor, reportId } = await seedReport(t);
+    const read = () => t.run((ctx) => ctx.db.get(reportId));
+    const before = await read();
+    expect(before).not.toHaveProperty('pointPlaced');
+    const fallback = before?.point as { lat: number; lng: number };
+
+    // The sheet re-sends the default it was seeded with: still not a put-in.
+    await asAuthor.mutation(api.reports.update, {
+      reportId,
+      skateEndTime: SKATE_TIME,
+      notes: 'ok',
+      point: fallback,
+    });
+    expect((await read())?.pointPlaced).toBeUndefined();
+
+    // Moved, it's placed; an edit that sends no point after that keeps it placed.
+    const moved = { lat: fallback.lat + 0.001, lng: fallback.lng };
+    await asAuthor.mutation(api.reports.update, {
+      reportId,
+      skateEndTime: SKATE_TIME,
+      notes: 'ok',
+      point: moved,
+    });
+    expect(await read()).toMatchObject({ point: moved, pointPlaced: true });
+    await asAuthor.mutation(api.reports.update, { reportId, skateEndTime: SKATE_TIME, notes: 'k' });
+    expect(await read()).toMatchObject({ point: moved, pointPlaced: true });
+
+    // A report posted with its pin is placed from the start.
+    const { id } = await seedBody(t, 'osm/2');
+    const pinned = await asAuthor.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: id,
+      skateEndTime: SKATE_TIME,
+      point: moved,
+    });
+    expect((await t.run((ctx) => ctx.db.get(pinned)))?.pointPlaced).toBe(true);
+  });
+
   test('a non-author cannot edit', async () => {
     const t = convexTestWithGeo();
     const { reportId } = await seedReport(t);

@@ -502,7 +502,8 @@ async function sectionFor(
   const input: Omit<ShareMapInput, 'outline'> = {
     subArea: await subAreaRing(ctx, report.subAreaId),
     track,
-    putIn: shown ? [report.point.lng, report.point.lat] : null,
+    // A put-in only where the skater put one: a pinless report's point is the lake's default.
+    putIn: shown && report.pointPlaced === true ? [report.point.lng, report.point.lat] : null,
     hazards: hazards.map((h) => h.at),
     photos: pins,
   };
