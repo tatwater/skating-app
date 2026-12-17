@@ -64,7 +64,6 @@ import {
   HARD_FREEZE_NIGHT_F,
   isActive,
   isCompleteDay,
-  isLimitRefusal,
   type LocalHourlyWeather,
   localDateToDayMs,
   localDayMsAt,
@@ -3533,13 +3532,17 @@ export interface WeatherDaysResult {
   chain: ColdChain;
 }
 
-/** Whether `gate` lets the fetch go; a limit's refusal is `false` (the caller has rows to show). */
+/**
+ * Whether `gate` lets the fetch go. Any refusal it gives is `false`, since the caller has rows to show:
+ * a limit's, the ceiling's, or a signed-in caller with no profile yet to count the fetch against (the
+ * limiter's `Not authenticated`), who still sees what the archive holds. Anything else is thrown.
+ */
 async function passesOrHeld(gate: () => Promise<void>): Promise<boolean> {
   try {
     await gate();
     return true;
   } catch (err) {
-    if (err instanceof ConvexError && isLimitRefusal(err.data)) return false;
+    if (err instanceof ConvexError) return false;
     throw err;
   }
 }

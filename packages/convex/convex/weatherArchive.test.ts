@@ -2277,6 +2277,25 @@ describe('weatherArchive: a person’s fetch is limited; what is held still show
     expect(held?.days.map((d) => d.dayMs)).toEqual(first?.days.map((d) => d.dayMs));
   });
 
+  test('a signed-in caller with no profile yet still sees what is held, and asks Open-Meteo for nothing', async () => {
+    const t = convexTest(schema, modules);
+    const waterBodyId = await seedBody(t);
+    const fetchMock = vi.fn(async () => okJson(unixResponse(recentDates(9).slice(0, 5))));
+    vi.stubGlobal('fetch', fetchMock);
+    const first = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 7,
+    });
+    expect(first?.days.length).toBeGreaterThan(0);
+    const calls = fetchMock.mock.calls.length;
+    // No profile behind this identity: nothing to count a fetch against, so none is made.
+    const held = await t
+      .withIdentity({ subject: 'mid-onboarding' })
+      .action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 7 });
+    expect(fetchMock.mock.calls.length).toBe(calls);
+    expect(held?.days.map((d) => d.dayMs)).toEqual(first?.days.map((d) => d.dayMs));
+  });
+
   test('past the limit, a cell with nothing held is refused before Open-Meteo is asked', async () => {
     const t = convexTest(schema, modules);
     const waterBodyId = await seedBody(t);
