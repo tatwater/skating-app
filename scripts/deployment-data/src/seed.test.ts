@@ -11,9 +11,11 @@ import { formatCensus, formatSeed } from './report';
 import { FOUNDER_CLEARED } from './rules';
 import {
   AUDIT_DANGLING,
+  incompleteAuditMessage,
   repointRow,
   runSeed,
   type SeedOptions,
+  seedFindings,
   settleQuiet,
   staffDrawingsMessage,
 } from './seed';
@@ -535,16 +537,18 @@ describe('the seed', () => {
     expect(await ids('corpusPlaceNames')).toEqual([]);
   });
 
-  test('a chunked audit snapshot is re-pointed inside its parts, and stops when it can’t be', async () => {
-    const text = JSON.stringify({ before: { decidedByUserId: S, note: 'x'.repeat(40) } });
-    const at = text.indexOf(S);
-    const parts = (cuts: number[], keep = cuts.length + 1) => {
+  test('a chunked audit snapshot is re-pointed whole, across its cuts, and one missing a part is a finding', async () => {
+    const text = JSON.stringify({
+      before: { decidedByUserId: S, by: F, note: 'x'.repeat(40) },
+      after: { hiddenBy: idOf('profiles', 5) },
+    });
+    const parts = (cuts: number[], keep = cuts.length + 1, action = A1, from0 = 50) => {
       const edges = [0, ...cuts, text.length];
       return edges.slice(0, -1).flatMap((from, i) =>
         i < keep
           ? [
-              row('auditSnapshots', 50 + i, {
-                actionId: A1,
+              row('auditSnapshots', from0 + i, {
+                actionId: action,
                 part: i,
                 payload: { chunk: text.slice(from, edges[i + 1]), of: edges.length - 1 },
               }),
@@ -552,22 +556,67 @@ describe('the seed', () => {
           : [],
       );
     };
-    // Cut well clear of the id: each part is re-pointed on its own, and the whole reads as before.
-    const clean = await seed(fixture({ auditSnapshots: parts([at + S.length + 5]) }));
-    const written = (await tableRows(clean.outPath, 'auditSnapshots')).map(
-      (l) => (parseRow(l, 'a').payload as { chunk: string }).chunk,
+    const chunksOf = async (zip: string) =>
+      (await tableRows(zip, 'auditSnapshots')).map(
+        (l) => (parseRow(l, 'a').payload as { chunk: string }).chunk,
+      );
+    const s = text.indexOf(S);
+    const f = text.indexOf(F);
+    const u = text.indexOf(idOf('profiles', 5));
+    const known = { repoint: [S, idOf('profiles', 5)] };
+    // A cut through a re-pointed id, one through the founder's, and one right after an id's opening
+    // quote: re-pointed whole, each part keeping its length.
+    for (const cuts of [[s + 3], [f + 5], [s], [s + 3, f + 5, u + 2]]) {
+      const { report, outPath } = await seed(
+        fixture({ auditSnapshots: parts(cuts) }),
+        options(known),
+      );
+      const written = await chunksOf(outPath);
+      expect(written.map((c) => c.length)).toEqual(
+        [...cuts, text.length].map((e, i, all) => e - (i === 0 ? 0 : (all[i - 1] as number))),
+      );
+      expect(JSON.parse(written.join(''))).toEqual({
+        before: { decidedByUserId: F, by: F, note: 'x'.repeat(40) },
+        after: { hiddenBy: F },
+      });
+      expect(report.chunked.splitRepointed).toBe(
+        cuts.filter((c) => c === s || c === s + 3 || c === u + 2).length,
+      );
+    }
+    // An id cut across two parts that the founder hasn't decided is reported, not refused.
+    const census = await runCensus(
+      await writeSnapshot(path(), { rows: fixture({ auditSnapshots: parts([u + 2]) }) }),
+      { founder: F, repoint: [S] },
     );
-    expect(JSON.parse(written.join(''))).toEqual({
-      before: { decidedByUserId: F, note: 'x'.repeat(40) },
+    expect(census.unknownProfiles.has(idOf('profiles', 5))).toBe(true);
+    expect(census.chunked).toEqual({ incomplete: 0, leftOnDev: 0, splitRepointed: 0 });
+
+    // A part missing: a census finding, a stop for the seed, and a way through that leaves the parts
+    // on dev, counted, and carries the action and its links, so the decisions naming it stay whole.
+    const gappy = () => {
+      const spec = fixture({ auditSnapshots: parts([s + 3], 1) });
+      spec.auditBodyLinks.push(
+        row('auditBodyLinks', 60, { actionId: A1, waterBodyId: B1, actor: S }),
+      );
+      return spec;
+    };
+    const found = await runCensus(await writeSnapshot(path(), { rows: gappy() }), {
+      founder: F,
+      repoint: [S],
     });
-    // Cut through the id, or lose a part: refused.
-    await expect(seed(fixture({ auditSnapshots: parts([at + 3]) }))).rejects.toThrow(
-      'auditSnapshots: 1 profile id(s) split across two parts of a chunked snapshot',
-    );
-    // Cut right after its opening quote: still split.
-    await expect(seed(fixture({ auditSnapshots: parts([at]) }))).rejects.toThrow('split');
-    await expect(seed(fixture({ auditSnapshots: parts([at + S.length + 5], 1) }))).rejects.toThrow(
-      'auditSnapshots: 1 chunked audit snapshot(s) missing a part',
+    expect(found.chunked).toEqual({ incomplete: 1, leftOnDev: 0, splitRepointed: 0 });
+    expect(seedFindings(found)).toBeGreaterThan(0);
+    expect(formatCensus(found, F, [S])).toContain(incompleteAuditMessage(found));
+    await expect(seed(gappy())).rejects.toThrow(incompleteAuditMessage(found));
+    const through = await seed(gappy(), options({ leaveIncompleteAudit: true }));
+    expect(through.report.chunked).toEqual({ incomplete: 1, leftOnDev: 1, splitRepointed: 0 });
+    const ids = async (t: string) =>
+      (await tableRows(through.outPath, t)).map((l) => parseRow(l, t)._id);
+    expect(await ids('moderationActions')).toContain(A1);
+    expect(await ids('auditSnapshots')).not.toContain(idOf('auditSnapshots', 50));
+    expect(await ids('auditBodyLinks')).toContain(idOf('auditBodyLinks', 60));
+    expect(formatSeed(through.report)).toContain(
+      'chunked audit snapshots: 0 profile id(s) re-pointed across a cut; 1 missing a part (1 left on dev with --leave-incomplete-audit, their actions carried)',
     );
   });
 

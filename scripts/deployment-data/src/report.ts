@@ -7,6 +7,8 @@
 import type { RefreshReport } from './refresh';
 import {
   AUDIT_DANGLING,
+  incompleteAudit,
+  incompleteAuditMessage,
   type SeedReport,
   seedFindings,
   settleQuiet,
@@ -18,6 +20,12 @@ import type { TableComparison } from './verify';
 const pad = (text: string | number, width: number) => String(text).padStart(width);
 
 const W = 32;
+
+/** The chunked audit snapshots: ids re-pointed across a cut, and any missing a part. */
+function chunkedLine(report: SeedReport): string {
+  const { incomplete, leftOnDev, splitRepointed } = report.chunked;
+  return `chunked audit snapshots: ${splitRepointed} profile id(s) re-pointed across a cut; ${incomplete} missing a part (${leftOnDev} left on dev with --leave-incomplete-audit, their actions carried)`;
+}
 
 /** The drawings left on dev, by the drawer's role there: counts only. */
 function drawingsLine(report: SeedReport): string {
@@ -51,6 +59,7 @@ export function formatSeed(report: SeedReport): string[] {
     `drawn bodies left on dev: ${report.droppedBodies} (their bays ${report.droppedBays}); Inbox-seed profiles: ${report.seedProfiles}`,
   );
   lines.push(drawingsLine(report));
+  lines.push(chunkedLine(report));
   lines.push(`library counts adjusted for the dropped bodies: ${report.libraryCountsAdjusted}`);
   lines.push(`Corpus queue counts adjusted for the dropped tasks: ${report.taskCountsAdjusted}`);
   for (const [field, n] of report.referenceDrops) {
@@ -102,6 +111,8 @@ export function formatCensus(
   if ([...report.dangling.keys()].some((k) => k.endsWith('→ moderationActions'))) {
     lines.push(AUDIT_DANGLING);
   }
+  lines.push(chunkedLine(report));
+  if (incompleteAudit(report) > 0) lines.push(incompleteAuditMessage(report));
   for (const [what, n] of report.notQuiet)
     lines.push(`not quiet (§3.2): ${what}: ${n}; ${settleQuiet(what)}`);
   lines.push(

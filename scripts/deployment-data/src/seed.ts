@@ -85,6 +85,11 @@ export interface SeedOptions {
    * stops on any (the census reports them).
    */
   leaveStaffDrawings?: boolean;
+  /**
+   * Leave on dev each audit action whose chunked snapshot is missing a part, with its snapshots and
+   * links, counted. Without it, the seed stops on any (the census reports them).
+   */
+  leaveIncompleteAudit?: boolean;
   /** The target's table numbers (production's, empty before its first deploy). */
   target: TableNumbers;
 }
@@ -137,6 +142,8 @@ export interface SeedReport {
   staffDrawings: { drawings: number; people: number };
   /** Whether those were accepted as lost (`leaveStaffDrawings`). */
   staffDrawingsLeft: boolean;
+  /** Chunked audit snapshots: missing a part, left on dev for it, and ids re-pointed across parts. */
+  chunked: { incomplete: number; leftOnDev: number; splitRepointed: number };
 }
 
 const tables = schema.tables as unknown as Record<string, { validator: { json: ValidatorJson } }>;
@@ -346,6 +353,7 @@ export async function readContext(
     seedProfiles,
     keptActions: new Set(),
     mergeActions: new Set(),
+    snapshotsLeftOnDev: new Set(),
     droppedBodies,
     droppedBays,
     carriedGroups,
@@ -450,59 +458,97 @@ export async function readContext(
   };
 }
 
+/** One part of a chunked snapshot, as the seed writes it: its text, and the ids that start in it. */
+export interface ChunkPlan {
+  text: string;
+  ids: string[];
+}
+
+/** What the read of the chunked snapshots found. */
+export interface ChunkFindings {
+  /** Part rows to rewrite, by id. */
+  parts: Map<string, ChunkPlan>;
+  /** Snapshots missing a part, of actions that would otherwise cross. */
+  incomplete: number;
+  /** Of those, the snapshots left on dev under `leaveIncompleteAudit`: their actions still cross. */
+  leftOnDev: number;
+  /** Profile ids cut across two parts and re-pointed whole. */
+  splitRepointed: number;
+}
+
 /**
- * A chunked audit snapshot (`lib/audit.ts`: a long payload split into `{ chunk, of }` parts) is read
- * whole for its profile ids: each is re-pointed inside the part that holds it. Stops on a snapshot
- * missing a part, or one with a profile id split across two parts, which no part could re-point.
+ * A chunked audit snapshot (`lib/audit.ts`: a long payload cut into `{ chunk, of }` parts of a fixed
+ * length) is read whole for its profile ids. Each is re-pointed in the joined text and the text is
+ * cut again where it was cut, which is lossless: a re-point swaps a profile id for the founder's, and
+ * every id of one table has one length. So an id cut across two parts is re-pointed like any other,
+ * and the founder's needs nothing. A snapshot missing a part can't be read whole: it is a finding,
+ * unless `leaveIncomplete` leaves its parts on dev, counted. Its action and links still cross, as a
+ * merge's do without their change set, so no decision naming the action is cut from it; the snapshot
+ * already fails to read on dev (`readSnapshot` throws on a missing part), and reads as none instead.
  */
-export async function checkChunkedSnapshots(
+export async function planChunkedSnapshots(
   snapshot: Snapshot,
-  ctx: Pick<SeedContext, 'keptActions' | 'mergeActions'>,
+  ctx: Pick<
+    SeedContext,
+    'keptActions' | 'mergeActions' | 'snapshotsLeftOnDev' | 'founder' | 'repoint'
+  >,
   profilesNumber: number,
-): Promise<void> {
-  const parts = new Map<string, Map<number, { chunk: string; of: number }>>();
+  leaveIncomplete: boolean,
+): Promise<ChunkFindings> {
+  const found = new Map<string, Map<number, { id: string; chunk: string; of: number }>>();
   for await (const line of rowsOf(snapshot, 'auditSnapshots')) {
     const r = parseRow(line, 'auditSnapshots');
     const action = r.actionId as string;
     if (!ctx.keptActions.has(action) || ctx.mergeActions.has(action)) continue;
-    const payload = r.payload as { chunk?: unknown; of?: unknown } | null;
-    if (payload === null || typeof payload !== 'object' || typeof payload.chunk !== 'string')
-      continue;
-    const mine = parts.get(action) ?? new Map();
-    mine.set(Number(r.part), { chunk: payload.chunk, of: Number(payload.of) });
-    parts.set(action, mine);
+    const payload = chunkOf(r.payload);
+    if (payload === null) continue;
+    const mine = found.get(action) ?? new Map();
+    mine.set(Number(r.part), {
+      id: r._id as string,
+      chunk: payload.chunk,
+      of: Number((r.payload as Row).of),
+    });
+    found.set(action, mine);
   }
-  let incomplete = 0;
-  let split = 0;
-  for (const mine of parts.values()) {
+  const out: ChunkFindings = { parts: new Map(), incomplete: 0, leftOnDev: 0, splitRepointed: 0 };
+  for (const [action, mine] of found) {
     const of = [...mine.values()][0]?.of ?? 0;
     const ordered = Array.from({ length: of }, (_, i) => mine.get(i));
     if (of < 1 || mine.size !== of || ordered.some((p) => p === undefined || p.of !== of)) {
-      incomplete++;
+      out.incomplete++;
+      if (leaveIncomplete) {
+        (ctx.snapshotsLeftOnDev as Set<string>).add(action);
+        out.leftOnDev++;
+      }
       continue;
     }
-    const chunks = ordered.map((p) => (p as { chunk: string }).chunk);
+    const parts = ordered as { id: string; chunk: string }[];
     const ends: number[] = [];
     let at = 0;
-    for (const c of chunks) {
-      at += c.length;
+    for (const p of parts) {
+      at += p.chunk.length;
       ends.push(at);
     }
-    const text = chunks.join('');
-    for (const m of text.matchAll(ID_IN_TEXT)) {
-      if (tableNumberOf(m[1] as string) !== profilesNumber) continue;
-      const start = m.index;
-      const end = start + m[0].length;
-      // Inside one part only if no part ends strictly between its opening and closing quotes.
-      if (ends.some((e) => e > start && e < end)) split++;
-    }
+    const text = parts.map((p) => p.chunk).join('');
+    const ids = parts.map(() => [] as string[]);
+    const rewritten = text.replace(ID_IN_TEXT, (whole, id: string, start: number) => {
+      if (tableNumberOf(id) !== profilesNumber) return whole;
+      const part = ends.findIndex((e) => e > start);
+      ids[part]?.push(id);
+      const to = ctx.repoint.has(id) ? ctx.founder : id;
+      if (to === id) return whole;
+      if (to.length !== id.length) throw new Error('profile ids of one table differ in length');
+      if (ends.some((e) => e > start && e < start + whole.length)) out.splitRepointed++;
+      return `"${to}"`;
+    });
+    let from = 0;
+    parts.forEach((p, i) => {
+      const to = ends[i] as number;
+      out.parts.set(p.id, { text: rewritten.slice(from, to), ids: ids[i] as string[] });
+      from = to;
+    });
   }
-  if (incomplete > 0 || split > 0) {
-    const said: string[] = [];
-    if (incomplete > 0) said.push(`${incomplete} chunked audit snapshot(s) missing a part`);
-    if (split > 0) said.push(`${split} profile id(s) split across two parts of a chunked snapshot`);
-    throw new Stop(`auditSnapshots: ${said.join('; ')}; the seed can’t re-point them`);
-  }
+  return out;
 }
 
 /** Checks the snapshot's tables against the schema: no orphan, none missing. */
@@ -535,6 +581,7 @@ export function repointRow(
   ctx: Pick<SeedContext, 'founder' | 'repoint'>,
   seen: (field: string, id: string, kind: 'founder' | 'repointed' | 'unknown') => void,
   apply: boolean,
+  chunks: ReadonlyMap<string, ChunkPlan> = new Map(),
 ): boolean {
   let changes = false;
   const visit = (field: string) => (value: string) => {
@@ -561,8 +608,19 @@ export function repointRow(
     const field = `${table}.${path}`;
     const chunk = chunkOf(row[path]);
     if (chunk !== null) {
-      // A part of a chunked snapshot: JSON text, whose ids are found inside it
-      // (`checkChunkedSnapshots` has refused any split across two parts).
+      // A part of a chunked snapshot: its ids were found in the whole snapshot, each counted in the
+      // part it starts in, and its text re-pointed there (`planChunkedSnapshots`). A part with no
+      // plan belongs to an action that doesn't cross.
+      const planned = chunks.get(row._id as string);
+      if (planned) {
+        for (const id of planned.ids) visit(field)(id);
+        // A part can change with no id starting in it: the tail of one cut across from the last part.
+        if (planned.text !== chunk.chunk) {
+          changes = true;
+          if (apply) (row[path] as Row).chunk = planned.text;
+        }
+        continue;
+      }
       const text = chunk.chunk.replace(ID_IN_TEXT, (whole, id: string) => {
         const to = visit(field)(id);
         return to === id ? whole : `"${to}"`;
@@ -614,10 +672,22 @@ export function staffDrawingsMessage(report: SeedReport): string {
   return `${drawings} drawing(s) by ${people} admin or moderator profile(s) on dev who aren't carried would stay on dev: production would start without them, their shapes and names, their bays and put-ins, and every row about them. Carry each such person with --repoint <their dev profile id> (their rows re-point to the founder), or accept the loss with --leave-staff-drawings.`;
 }
 
+/** Chunked audit snapshots missing a part that weren't left on dev. */
+export function incompleteAudit(report: SeedReport): number {
+  return report.chunked.incomplete - report.chunked.leftOnDev;
+}
+
+export function incompleteAuditMessage(report: SeedReport): string {
+  return `auditSnapshots: ${incompleteAudit(report)} chunked audit snapshot(s) missing a part, so it can't be read whole for its profile ids. If dev holds the missing part, the export was cut short: take the snapshot again. If dev lacks it too, nothing restores it, and dev already can't read it (an undo of that action fails there): run with --leave-incomplete-audit, which leaves those snapshots' parts on dev, counted in the output; each action and its links still cross, and the action reads as having no snapshot, as a merge does.`;
+}
+
 /** The findings that stop the seed and fail the census, quiet conditions aside. */
 export function seedFindings(report: SeedReport): number {
   return (
-    report.unknownProfiles.size + report.dangling.size + (staffDrawingsAtStake(report) ? 1 : 0)
+    report.unknownProfiles.size +
+    report.dangling.size +
+    (staffDrawingsAtStake(report) ? 1 : 0) +
+    (incompleteAudit(report) > 0 ? 1 : 0)
   );
 }
 
@@ -645,7 +715,12 @@ export async function runSeed(
       `dev wasn't quiet when the snapshot was taken (§3.2); settle each, then take it again:\n  ${lines.join('\n  ')}`,
     );
   }
-  await checkChunkedSnapshots(snapshot, ctx, profilesNumber);
+  const chunks = await planChunkedSnapshots(
+    snapshot,
+    ctx,
+    profilesNumber,
+    options.leaveIncompleteAudit === true,
+  );
 
   const report: SeedReport = {
     tables: new Map(),
@@ -665,6 +740,11 @@ export async function runSeed(
       people: staffDrawers.size,
     },
     staffDrawingsLeft: options.leaveStaffDrawings === true,
+    chunked: {
+      incomplete: chunks.incomplete,
+      leftOnDev: chunks.leftOnDev,
+      splitRepointed: chunks.splitRepointed,
+    },
     droppedBodies: ctx.droppedBodies.size,
     droppedBays: ctx.droppedBays.size,
     seedProfiles: ctx.seedProfiles.size,
@@ -748,6 +828,7 @@ export async function runSeed(
           ctx,
           () => undefined,
           false,
+          chunks.parts,
         );
         let changed = needsRepoint;
         if (transform || needsRepoint || hits.clean.length > 0) {
@@ -781,6 +862,7 @@ export async function runSeed(
             seen(field, id, kind);
           },
           needsRepoint,
+          chunks.parts,
         );
         if (name === 'bodyLibraryCounts') {
           // The dropped bodies' rows come out of the tallies; a count that reaches zero goes.
@@ -870,6 +952,7 @@ export async function runSeed(
       }
     }
     if (staffDrawingsAtStake(report)) parts.push(staffDrawingsMessage(report));
+    if (incompleteAudit(report) > 0) parts.push(incompleteAuditMessage(report));
     throw new Stop(parts.join('\n'));
   }
 

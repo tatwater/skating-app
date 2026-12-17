@@ -32,6 +32,8 @@ export interface SeedContext {
   keptActions: ReadonlySet<string>;
   /** Carried actions that are a body merge (their snapshot is the merge's change set). */
   mergeActions: ReadonlySet<string>;
+  /** Carried actions whose chunked snapshot is missing a part, left on dev (`--leave-incomplete-audit`). */
+  snapshotsLeftOnDev: ReadonlySet<string>;
   /** `source: user` bodies drawn by anyone but carried staff. */
   droppedBodies: ReadonlySet<string>;
   /** Bays of dropped bodies. */
@@ -54,6 +56,7 @@ const SEED_ONLY_CONTEXT = [
   'seedProfiles',
   'keptActions',
   'mergeActions',
+  'snapshotsLeftOnDev',
   'carriedGroups',
   'founderClerkUserId',
 ] as const;
@@ -121,7 +124,9 @@ export const ROW_RULES = {
   founderProfileOnly: (row, ctx) => row._id === ctx.founder,
   corpusAndLedgerAudit: (row, ctx) => ctx.keptActions.has(row._id as string),
   ofCarriedActionsNoMerge: (row, ctx) =>
-    ctx.keptActions.has(row.actionId as string) && !ctx.mergeActions.has(row.actionId as string),
+    ctx.keptActions.has(row.actionId as string) &&
+    !ctx.mergeActions.has(row.actionId as string) &&
+    !ctx.snapshotsLeftOnDev.has(row.actionId as string),
   ofCarriedActions: (row, ctx) => ctx.keptActions.has(row.actionId as string),
   machineFiledRequests: (row) => row.origin === 'seed',
   noForeignDrawnBodies: (row, ctx) => !isPersonsDrawing(row, ctx.carriedStaff),

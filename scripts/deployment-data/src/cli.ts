@@ -24,10 +24,11 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
   tables    --url <deployment url> --out <file.json>
             The deployment's table numbers. Key from REFRESH_SOURCE_KEY.
   census    --snapshot <dev.zip> --founder <profile id> [--repoint <id,id>] [--leave-staff-drawings]
+            [--leave-incomplete-audit]
             Every profile reference that would cross, grouped by profile, and every other
             finding the seed would stop on (§3.2.6). Exit 2 on any.
   seed      --snapshot <dev.zip> --out <seed.zip> --founder <profile id> [--repoint <id,id>]
-            [--leave-staff-drawings] (--target-tables <file> | --target-empty --founder-clerk
+            [--leave-staff-drawings] [--leave-incomplete-audit] (--target-tables <file> | --target-empty --founder-clerk
             <production subject>)
   refresh   --url <source url> --target-tables <file> --out <refresh.zip> [--tables <a,b>]
             [--staff <id,id>]  Key from REFRESH_SOURCE_KEY: production's view-only key.
@@ -101,6 +102,7 @@ const OPTIONS = {
   'target-tables': { type: 'string' },
   'target-empty': { type: 'boolean' },
   'leave-staff-drawings': { type: 'boolean' },
+  'leave-incomplete-audit': { type: 'boolean' },
   url: { type: 'string' },
   tables: { type: 'string' },
   staff: { type: 'string' },
@@ -143,6 +145,7 @@ export async function main(
         founder: need(values, 'founder'),
         repoint: list(values.repoint),
         leaveStaffDrawings: values['leave-staff-drawings'] === true,
+        leaveIncompleteAudit: values['leave-incomplete-audit'] === true,
       });
       for (const line of formatCensus(report, need(values, 'founder'), list(values.repoint)))
         print(line);
@@ -162,6 +165,7 @@ export async function main(
         repoint: list(values.repoint),
         target: await target(values),
         leaveStaffDrawings: values['leave-staff-drawings'] === true,
+        leaveIncompleteAudit: values['leave-incomplete-audit'] === true,
         ...(founderClerk ? { founderClerkUserId: founderClerk } : {}),
       };
       const snapshot = await inputPath(need(values, 'snapshot'), 'snapshot');
