@@ -624,6 +624,19 @@ export class ReadBudget {
     return true;
   }
 
+  /**
+   * Bytes kept back now for a step still to come — a page's first row, read after its range — so the
+   * reads in between can't spend them; {@link ReadBudget.release} hands them back for that step.
+   */
+  setAside(bytes: number): void {
+    this.spend(bytes);
+  }
+
+  /** Bytes {@link ReadBudget.setAside} kept back, handed back. */
+  release(bytes: number): void {
+    this.left += bytes;
+  }
+
   /** A patch or delete of a row already read: charged as a second touch of it. */
   touch(kind: RowKind): void {
     this.charge(kind);
@@ -649,6 +662,28 @@ export class ReadBudget {
     }
     return result;
   }
+}
+
+/**
+ * **A page always moves on.** Its first row is read whole — every stage, by itself — before any other
+ * row is admitted (its worst case fits what the page's rows leave of the budget — the record's
+ * `recordRounds.test.ts` and History's `historyWeight.test.ts` hold that), so a page that says it
+ * isn't done has returned a row or moved its cursor, whatever its other rows weigh; the rest follow
+ * with what is left. `shape` answers the leading run of `some` it read whole; `head` says `some` is
+ * the page's first row alone (a page may answer it where it would cut a later row: History's undo
+ * says "check elsewhere" for its head rather than end before it).
+ */
+export async function headFirst<R, S>(
+  rows: readonly R[],
+  shape: (some: readonly R[], head: boolean) => Promise<S[]>,
+): Promise<S[]> {
+  if (rows.length === 0) return [];
+  const head = await shape(rows.slice(0, 1), true);
+  if (head.length === 0) {
+    // A plan error, never a data condition.
+    throw new OverBudget('a page’s first row did not fit what its rows left of the budget');
+  }
+  return rows.length === 1 ? head : [...head, ...(await shape(rows.slice(1), false))];
 }
 
 /**

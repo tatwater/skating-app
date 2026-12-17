@@ -41,6 +41,11 @@ import {
  * the first page's last row down, and the next page is re-read from the new edge, so that row is on
  * one page, never on none. While a page re-reads, its rows hold — minus any the page above now shows.
  * A *Who* the server couldn't read as anyone's (a hand-edited link) is dropped from the filter.
+ *
+ * **A page ends by weight, not by count.** The server stops a page before its read limit, so a page
+ * of heavy rows is shorter than the limit asked, and a filter that spent its allowance finding
+ * nothing answers an empty page — each still `capped`, with a `next`. Neither is the list's end nor
+ * "nothing matches": the list stays capped (the foot says how many it shows) and *Older* reads on.
  */
 
 type AnyQuery = FunctionReference<'query'>;

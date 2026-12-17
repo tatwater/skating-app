@@ -14295,7 +14295,8 @@ Row ids: `Bo` is Bodies, `Pe` is People, `Sh` is shared or engine.
 | Bo43 | A click on a mark on the console map lights its item only on Access (a lot opens its card); every other tab's marks answer hover alone, where the boards light the mark's row on a click on every tab | `map/BodyMapPane.tsx` `picks`; `frame/BodyConsoleRoute.tsx` (passes picks on Access only) | open: later (the founder, 2026-12-12) | missing | S | A `picks` per tab (put-ins, hazards, names, landmarks) wired to each tab's lit row |
 | Bo44 | A body's History holds no hazard, pattern, Report, post, comment, photo or access-alert row: `bodiesOfTarget` links none of them, so *Hazards* isn't offered on a body and *The record* and *Access* hold only what is linked | `lib/bodyLibrary.ts` `bodiesOfTarget`; core `historyFilter.ts` `BODY_HISTORY_OFFERED` | built on `b01/body-followups` (2026-12-17; *A body's follow-ups*), not merged | missing | M | `auditLinks:backfillContent` on dev after the deploy |
 | Bo45 | The Hazards tab doesn't show staff the pins taken down | Body console Hazards tab | built on `b01/body-followups` (2026-12-17; *A body's follow-ups*), not merged | missing | S | `convex dev --once` on dev after merge (one new index) |
-| Bo46 | A body's History made of audit rows near a document's weight (~1 MB) fails to load past about nine rows a page: each row is read for the page and again for its undo state (measured on a throwaway local backend, 2026-12-12) | `bodyConsole.ts` `historyPage`; `lib/undo.ts` `undoStates` | open | performance | M | Size the page by the rows' real weight, or read each row once for both; not designed, and not checked against dev's data |
+| Bo46 | A body's History made of audit rows near a document's weight (~1 MB) fails to load past about nine rows a page: each row is read for the page and again for its undo state (measured on a throwaway local backend, 2026-12-12) | `bodyConsole.ts` `historyPage`; `lib/undo.ts` `undoStates` | built on `b01/body-followups` (2026-12-17; *A body's follow-ups*), not merged | performance | M | — |
+| Bo47 | Four other lists still read audit rows without charging them to the request's budget, as History did before Bo46: the Overview's feed (`moderation.listActions`), a person's Decisions (`decisionsPage`), the cost ledger's history, and the record's Reversed list | `moderation.ts`, `people.ts`, the ledger's reads, `contentRecord.ts` | open: later | performance | M | Each read through the budget as History now is (`undoStatesWithin`, `headFirst`); not designed |
 
 #### The People rows
 
@@ -31679,9 +31680,10 @@ tree). The decision this branch minted as D456 is D457: the Machinery pages took
 - A click on a mark lights its item only on Access; on every other tab a mark answers hover alone
   (register Bo43, later by the founder's ruling).
 
-### A body's follow-ups (Bo44, Bo45, Bo46; 2026-12-17)
+### A body's follow-ups (Bo44, Bo45, Bo46, Co43; 2026-12-17)
 
-Built on branch `b01/body-followups` from the founder's yes of 2026-12-16 (D457's follow-ups).
+Built on branch `b01/body-followups` from the founder's yes of 2026-12-16 (D457's follow-ups), with
+Bo46 and the town Co43 left open.
 
 #### A body's hazards, posts and alerts in its History (Bo44)
 
@@ -31784,6 +31786,24 @@ Built on branch `b01/body-followups` from the founder's yes of 2026-12-16 (D457'
   within the request's budget; nothing is stored and there is no backfill. No point, or no town
   holding it, and the town is left out of the line.
 - **Still open:** the sorted arrow on *Merged* (the list is newest first only).
+
+#### History by what its rows weigh (Bo46)
+
+- **Each audit row read once.** A body's History and a person's read each row once for the page and
+  its undo state together, and end a page by what its rows really weigh, not by a count. A page
+  always moves on, a burst of rows at one instant included, and an undo state the page can't read
+  whole ends the page there rather than offering a wrong one.
+- **Within the request's budget.** Undo states are read within it (`undoStatesWithin`, which marks a
+  row it couldn't reach `CUT`), the first row alone first (`headFirst`, now in `lib/readBudget`), so
+  a page is never empty. A body's History keeps 8 MiB back; a person's keeps about 3 MiB for its
+  first row.
+- **The cost.** More read rounds: 50 light rows take 8 to 19, the worst page 29. A page of ~1 MiB
+  rows is short: about 8 on a body, about 2 on a person.
+- **With Bo44:** a body's History of heavy rows on its hazards, Reports and post pages every row
+  once, in order, with the undo the engine gives each row alone, unfiltered and under *Hazards* and
+  *The record* (`historyWeight.test.ts`).
+- **Left for later** (register Bo47): four other lists read audit rows uncharged — the Overview's
+  feed, a person's Decisions, the cost ledger's history and the record's Reversed list.
 
 #### What the build found (Bo45, Co43)
 
