@@ -28,8 +28,20 @@ import { TICKET_WORDS as W } from './ticketWords';
  * list's length; the dock reads `replyFrom` and `replyBlocked`, never the environment.
  */
 
-/** The ticket item as the server serves it. */
-export type TicketItem = Extract<InboxItemView, { kind: 'ticket' }>;
+type ServerTicketItem = Extract<InboxItemView, { kind: 'ticket' }>;
+type ServerTicket = ServerTicketItem['ticket'];
+
+/**
+ * The ticket item as the server serves it — with `ticket.legalHold` optional: the web ships minutes
+ * before its backend, and a server one deploy older sends no such key. Read only through
+ * {@link holdOf}, where absent is no hold.
+ */
+export type TicketItem = Omit<ServerTicketItem, 'ticket'> & {
+  ticket: Omit<ServerTicket, 'legalHold'> & { legalHold?: ServerTicket['legalHold'] };
+};
+
+/** The conversation's legal hold, or `null`: none, or a server too old to say (absent). */
+export const holdOf = (item: Pick<TicketItem, 'ticket'>) => item.ticket.legalHold ?? null;
 
 /** A person as the thread names them (the server's `PersonRefView`). */
 export type TicketPerson = NonNullable<TicketItem['ticket']['resolvedBy']>;

@@ -143,6 +143,20 @@ describe('a ticket, through the route and the view', () => {
     expect(inspector().querySelector('[data-slot="ticket-note"][data-staff]')).not.toBeNull();
   });
 
+  it('opens a ticket from a server one deploy older, with no legal hold on the item: no panel, no lever', () => {
+    // The web ships minutes before its backend: the older item has no `legalHold` and no hold verbs.
+    const { legalHold: _gone, ...older } = SAM_ERASABLE.ticket;
+    const { hold: _h, liftHold: _l, ...can } = SAM_ERASABLE.can as Record<string, string | null>;
+    open({ ...SAM_ERASABLE, ticket: older, can } as TicketItem);
+    mount();
+    expect(inspector().querySelector('[data-slot="ticket-handler"]')).not.toBeNull();
+    // The thread and the side draw: the person's words, and the Erase lever below where the hold sits.
+    expect(within(inspector()).getByText(/Can you help me get back in\?/)).toBeVisible();
+    expect(inspector().querySelector('[data-slot="ticket-erase"]')).not.toBeNull();
+    expect(inspector().querySelector('[data-slot="ticket-hold-panel"]')).toBeNull();
+    expect(inspector().querySelector('[data-slot="ticket-hold-place"]')).toBeNull();
+  });
+
   it('Send reply calls support.reply with the ticket’s id and the trimmed words, then clears them', async () => {
     open(ROB_APPEAL);
     mount();

@@ -56,6 +56,7 @@ import {
   excerptWords,
   headAge,
   headTitle,
+  holdOf,
   leversOf,
   MAX_SIGNOFF_LENGTH,
   peopleTarget,
@@ -218,7 +219,7 @@ export function TicketView(props: TicketViewProps) {
           {props.hold !== undefined && (
             <TicketHold
               {...props.hold}
-              hold={item.ticket.legalHold}
+              hold={holdOf(item)}
               canPlace={levers.hold}
               canLift={levers.liftHold}
               timeZone={props.timeZone}
