@@ -237,6 +237,44 @@ export const EraseAddress: Story = {
   },
 };
 
+/**
+ * The confirm's boxes sit in its body: inset from the dialog's edge, in line with the title, and
+ * clear of the rules above and below them. In both themes.
+ */
+export const EraseChoicesInset: Story = {
+  render: () => (
+    <Frame
+      item={SAM_ERASABLE}
+      erase={{ scope: ADDRESS, erase: async () => ({ conversations: 3, capped: false }) }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    const dialog = await openConfirm(canvasElement);
+    await userEvent.click(await waitFor(() => must(slot(dialog, 'ticket-erase-address'))));
+    await waitFor(() => {
+      const edge = dialog.getBoundingClientRect();
+      const title = must(slot(dialog, 'alert-dialog-title')).getBoundingClientRect();
+      const head = must(slot(dialog, 'alert-dialog-header')).getBoundingClientRect();
+      const foot = must(slot(dialog, 'dialog-footer')).getBoundingClientRect();
+      const rows = [
+        'ticket-erase-address',
+        'ticket-erase-confirm-open',
+        'ticket-erase-confirm-held',
+      ].map((name) => must(slot(dialog, name)).getBoundingClientRect());
+      for (const row of rows) {
+        expect(row.left).toBeGreaterThan(edge.left + 8);
+        expect(row.left).toBeCloseTo(title.left, 0);
+      }
+      expect(must(rows[0]).top).toBeGreaterThan(head.bottom + 8);
+      expect(must(rows[2]).bottom).toBeLessThan(foot.top - 8);
+    });
+  },
+};
+export const EraseChoicesInsetLight: Story = {
+  ...EraseChoicesInset,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
 /** Ticked and unticked again: the boxes it asked for go, and the one alone is erased. */
 export const EraseAddressUnticked: Story = {
   render: () => <Frame item={SAM_ERASABLE} erase={{ scope: ADDRESS, erase: pressed }} />,

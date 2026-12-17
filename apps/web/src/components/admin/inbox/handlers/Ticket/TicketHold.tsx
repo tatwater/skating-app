@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
+  AlertDialogBody,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -133,20 +134,22 @@ export function TicketHold({
             <AlertDialogTitle>{W.holdDialogTitle}</AlertDialogTitle>
             <AlertDialogDescription>{W.holdDialogBody}</AlertDialogDescription>
           </AlertDialogHeader>
-          <Field>
-            <FieldLabel>{W.holdNote}</FieldLabel>
-            <Textarea
-              data-slot="ticket-hold-note-input"
-              rows={4}
-              maxLength={MAX_LEGAL_HOLD_NOTE_LENGTH}
-              value={note}
-              disabled={busy}
-              onChange={(e) => setNote(e.target.value)}
-            />
-            <FieldDescription>
-              {W.holdNoteHelp(LEGAL_HOLD_SETTINGS.keepAfterLiftWords)}
-            </FieldDescription>
-          </Field>
+          <AlertDialogBody>
+            <Field>
+              <FieldLabel>{W.holdNote}</FieldLabel>
+              <Textarea
+                data-slot="ticket-hold-note-input"
+                rows={4}
+                maxLength={MAX_LEGAL_HOLD_NOTE_LENGTH}
+                value={note}
+                disabled={busy}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <FieldDescription>
+                {W.holdNoteHelp(LEGAL_HOLD_SETTINGS.keepAfterLiftWords)}
+              </FieldDescription>
+            </Field>
+          </AlertDialogBody>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy} />
             <AlertDialogAction

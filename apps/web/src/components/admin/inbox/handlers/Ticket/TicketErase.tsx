@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import {
   AlertDialog,
   AlertDialogAction,
+  AlertDialogBody,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -144,7 +145,7 @@ export function TicketErase({ open, onOpenChange, scope, onErase, erasing }: Tic
             </AlertDialogDescription>
           </AlertDialogHeader>
           {scope != null && (others !== null || needs.open || needs.held) && (
-            <div data-slot="ticket-erase-choices" className="flex flex-col gap-(--space-3)">
+            <AlertDialogBody data-slot="ticket-erase-choices">
               {others !== null && (
                 <CheckboxRow
                   data-slot="ticket-erase-address"
@@ -179,7 +180,7 @@ export function TicketErase({ open, onOpenChange, scope, onErase, erasing }: Tic
                   onCheckedChange={(checked) => setAckHeld(checked)}
                 />
               )}
-            </div>
+            </AlertDialogBody>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={erasing} />

@@ -127,6 +127,38 @@ export const PlaceDialog: Story = {
   },
 };
 
+/**
+ * The note's field sits in the dialog's body: inset from its edge, in line with the title, and clear
+ * of the rules above and below it. In both themes.
+ */
+export const PlaceDialogInset: Story = {
+  render: () => <Frame item={SAM_HOLDABLE} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await openPlace(canvasElement);
+    await waitFor(() => {
+      const edge = dialog.getBoundingClientRect();
+      const title = must(slot(dialog, 'alert-dialog-title')).getBoundingClientRect();
+      const head = must(slot(dialog, 'alert-dialog-header')).getBoundingClientRect();
+      const foot = must(slot(dialog, 'dialog-footer')).getBoundingClientRect();
+      const field = must(slot(dialog, 'field')).getBoundingClientRect();
+      const input = within(dialog)
+        .getByRole('textbox', { name: W.holdNote })
+        .getBoundingClientRect();
+      for (const left of [field.left, input.left]) {
+        expect(left).toBeGreaterThan(edge.left + 8);
+        expect(left).toBeCloseTo(title.left, 0);
+      }
+      expect(input.right).toBeLessThan(edge.right - 8);
+      expect(field.top).toBeGreaterThan(head.bottom + 8);
+      expect(field.bottom).toBeLessThan(foot.top - 8);
+    });
+  },
+};
+export const PlaceDialogInsetLight: Story = {
+  ...PlaceDialogInset,
+  globals: { surface: 'admin', mode: 'light' },
+};
+
 /** A note too long: refused in a toast, the dialog stays open with the words, to trim. */
 export const PlaceRefusedTooLong: Story = {
   render: () => (
