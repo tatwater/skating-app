@@ -68,7 +68,9 @@ describe('openWebDoor', () => {
       }),
     } as unknown as ConvexReactClient;
     const post = await openWebDoor(convex, { edit: 'rep-1' }, undefined, NOW);
-    expect(post?.mode).toEqual({ kind: 'edit', reportId: 'rep-1', postId: 'post-1' });
+    expect(post?.mode).toMatchObject({ kind: 'edit', reportId: 'rep-1', postId: 'post-1' });
+    // What the published Report already holds rides with the edit, so a cap never traps it (B07).
+    expect(post?.mode).toMatchObject({ held: { iceTypes: 1, notes: 6 } });
     expect(post?.title).toBe('Morey');
     expect(post?.reports[0]?.sheet.scalars.notes).toBe('Glass.');
   });
