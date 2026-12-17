@@ -42,7 +42,7 @@ export const walkDay = (dayWord: string) =>
 export const walkUnderWay = (page: number) => `Walking · page ${n0(page)}`;
 /** A walk cut short because this deployment stopped writing the shared data (B07 §2.3). */
 export const walkStopped = (page: number) =>
-  `Stopped at page ${n0(page)} · it doesn’t run here now`;
+  `Stopped after page ${n0(page)} · it doesn’t run here now`;
 export const NO_WALK_YET = 'No walk yet';
 export const BODIES = 'bodies';
 export const UNKNOWN = '—';

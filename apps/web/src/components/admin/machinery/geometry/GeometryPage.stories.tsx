@@ -168,7 +168,7 @@ export const MissingWalk: Story = {
 export const MissingWalkLight: Story = { ...MissingWalk, ...light };
 
 /**
- * A walk the switch cut short (B07 §2.3): *Stopped at page 12*, in the stat and the head — never
+ * A walk the switch cut short (B07 §2.3): *Stopped after page 12*, in the stat and the head — never
  * *Walking*, never *Nothing missing*.
  */
 export const MissingWalkStopped: Story = {
@@ -176,7 +176,7 @@ export const MissingWalkStopped: Story = {
   play: async ({ canvasElement }) => {
     const detail = detailOf(canvasElement);
     await expect(slot(detail, 'stat-walk')).toHaveTextContent(
-      /Stopped at page 12 · it doesn’t run here now.*6,000 checked · 12 pages/,
+      /Stopped after page 12 · it doesn’t run here now.*6,000 checked · 12 pages/,
     );
     await expect(canvasElement).not.toHaveTextContent(/Walking · page/);
     await expect(slot(detail, 'stat-walk')).not.toHaveTextContent('Nothing missing');

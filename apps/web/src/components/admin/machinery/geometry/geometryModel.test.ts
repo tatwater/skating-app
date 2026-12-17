@@ -320,7 +320,7 @@ describe('the tiles', () => {
       reads({ ...OVERVIEW, walk: { ...w, done: false, stopped: true, pages: 2 } }),
     );
     expect(stopped?.value).toBe(G.walkStopped(2));
-    expect(G.walkStopped(2)).toBe('Stopped at page 2 · it doesn’t run here now');
+    expect(G.walkStopped(2)).toBe('Stopped after page 2 · it doesn’t run here now');
     expect(none).toMatchObject({ value: G.NONE_FOUND_YET });
     expect(statsOf(MISSING, contextOf(MISSING), reads({ ...OVERVIEW, walk: null }))).toEqual([
       expect.objectContaining({ key: 'walk', value: G.UNKNOWN }),

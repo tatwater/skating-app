@@ -487,7 +487,8 @@ describe('the continuations stop, doing nothing', () => {
     stub(NOT_WRITING);
     await t.mutation(internal.bodyGeoMissing.repairMissing, { cursor: 'x', tickAt: T0 });
     const walk = await t.run((ctx) => ctx.db.query('geometryWalks').first());
-    expect(walk).toMatchObject({ done: false, stopped: true, pages: 3, checked: 400, missing: 1 });
+    // Two pages were read; the stop reads none, so two it stays.
+    expect(walk).toMatchObject({ done: false, stopped: true, pages: 2, checked: 400, missing: 1 });
     // A part walk is never the last that found any.
     expect(walk?.lastFoundAt).toBeUndefined();
     // The next walk's first page, where it runs again, clears the mark.
