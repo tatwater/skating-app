@@ -511,3 +511,8 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
 - **The map squeezed on a phone (2026-12-17).** The founder read the shared post in the Gmail app:
   the map kept its 320-pixel height while the width shrank, so it drew tall. An email image now
   carries a width and no height, with `height: auto`, so it keeps its shape at any width.
+- **A pinless report names no bay (2026-12-17).** The third live share's pinless Mascoma report was
+  stamped with a bay from its lake's default point, so its section (and the app) could name a part
+  of the lake the skater never gave. A bay now comes only from a placed point or a track (and the
+  chips the skater locates themselves). Its `place` is kept: for a pinless report it's the lake's
+  own location, and the per-state counts read its state.

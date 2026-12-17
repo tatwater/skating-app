@@ -210,6 +210,7 @@ const seedReport = (
       authorId,
       waterBodyId,
       point,
+      pointPlaced: true,
       skateEndTime: NOW - 1_800_000,
       reportTime: NOW,
       source: 'native' as const,

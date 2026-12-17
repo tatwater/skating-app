@@ -117,12 +117,14 @@ async function seedReport(
   authorId: Id<'profiles'>,
   point: { lat: number; lng: number },
   skateEndTime = Date.now(),
+  placed = true,
 ) {
   return t.run((ctx) =>
     ctx.db.insert('reports', {
       authorId,
       waterBodyId,
       point,
+      ...(placed ? { pointPlaced: true } : {}),
       skateEndTime,
       reportTime: skateEndTime,
       source: 'native' as const,
@@ -276,6 +278,55 @@ describe('the membership stamp', () => {
 
     expect((await t.run((ctx) => ctx.db.get(inside)))?.subAreaName).toBe('Malletts Bay');
     expect((await t.run((ctx) => ctx.db.get(outside)))?.subAreaName).toBeUndefined();
+  });
+
+  test('a pinless report names no bay, though its lake’s default point sits in one; a pin there does', async () => {
+    const t = harness();
+    const body = await seedBody(t);
+    const mod = await seedUser(t, 'mod', 'moderator');
+    const author = await seedUser(t, 'author');
+    // Both at the lake's default point (its `centroid`): one pinned there, one with no pin.
+    const at = { lat: 44.5, lng: -73.0 };
+    const pinned = await seedReport(t, body, author.id, at);
+    const pinless = await seedReport(t, body, author.id, at, Date.now(), false);
+
+    await mod.as.mutation(api.subAreas.create, {
+      waterBodyId: body,
+      name: 'Malletts Bay',
+      polygon: rect(-73.2, 44.4, -72.9, 44.6),
+    });
+    await settle(t);
+
+    expect((await t.run((ctx) => ctx.db.get(pinned)))?.subAreaName).toBe('Malletts Bay');
+    expect((await t.run((ctx) => ctx.db.get(pinless)))?.subAreaName).toBeUndefined();
+
+    // And at the write: a pinless report posted now takes no bay; one pinned inside takes it.
+    const OBSERVED = { suitability: 'experienced_only' as const, surfaceTags: ['glass' as const] };
+    const fresh = await author.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: body,
+      skateEndTime: Date.now() - 60_000,
+    });
+    const placed = await author.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: body,
+      skateEndTime: Date.now() - 60_000,
+      point: at,
+    });
+    expect((await t.run((ctx) => ctx.db.get(fresh)))?.subAreaName).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(placed)))?.subAreaName).toBe('Malletts Bay');
+    // The edit sheet re-sends the default: still no bay. A pin moved into the bay names it.
+    const edit = (point: { lat: number; lng: number }) =>
+      author.as.mutation(api.reports.update, {
+        ...OBSERVED,
+        reportId: fresh,
+        skateEndTime: Date.now() - 60_000,
+        point,
+      });
+    await edit(at);
+    expect((await t.run((ctx) => ctx.db.get(fresh)))?.subAreaName).toBeUndefined();
+    await edit({ lat: 44.45, lng: -73.05 });
+    expect((await t.run((ctx) => ctx.db.get(fresh)))?.subAreaName).toBe('Malletts Bay');
   });
 
   test('a point in two overlapping bays takes the smaller one (Decision 9)', async () => {

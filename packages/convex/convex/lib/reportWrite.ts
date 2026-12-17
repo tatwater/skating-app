@@ -325,7 +325,7 @@ export async function createReportRow(
   const place = await resolvePlaceForCoord(ctx, point);
   // And the named bays, if this lake has any (A02/D60, widened in A09/D175) — the same
   // maintain-on-write shape as `place`. A pin-only report takes the smallest bay containing its
-  // point; an activity-sourced one takes **every bay its track crossed**, majority first, because
+  // pin (a pinless one, whose point is the lake's default, takes none); an activity-sourced one takes **every bay its track crossed**, majority first, because
   // its `point` is the GPS start (the put-in) and stamping it with the bay you launched from,
   // whatever you skated, was the bug this fixes. Costs one `by_parent` read on a body already in
   // hand, and returns immediately for the ~25k bodies with no sub-areas.
@@ -344,6 +344,7 @@ export async function createReportRow(
     {
       waterBodyId: body._id,
       point,
+      pointPlaced: n.point !== undefined,
       ...(args.activityId !== undefined ? { activityId: args.activityId } : {}),
     },
     candidates,

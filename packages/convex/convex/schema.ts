@@ -3289,8 +3289,10 @@ export default defineSchema({
     /**
      * Whether the author placed `point` (a put-in pin, or a GPS start), set `true` at create when
      * the report came with a point and on an edit that moves it. **Absent means `point` is the
-     * lake's default** (`waterBodies.centroid`), which is no put-in: the share map draws no put-in
-     * for it and the derived put-in clusters leave it out (B08-3b's live test, 2026-12-17). Rows
+     * lake's default** (`waterBodies.centroid`), which is no put-in and on no bay: the share map draws
+     * no put-in for it, the derived put-in clusters leave it out, and it takes no bay membership
+     * (B08-3b's live test, 2026-12-17). Its `place` is still stamped from it: that's the lake's own
+     * location, and the per-state counts read its state. Rows
      * from before it existed read as unplaced; none were real reports.
      */
     pointPlaced: v.optional(v.boolean()),
