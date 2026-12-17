@@ -7229,7 +7229,8 @@ export default defineSchema({
     attempts: v.optional(v.number()),
     groupIds: v.optional(v.array(v.id('skatingGroups'))),
     replyTo: v.optional(v.string()),
-    maps: v.optional(v.array(v.object({ reportId: v.id('reports'), storageId: v.id('_storage') }))),
+    // Each report's map PNG; a `_storage` id, kept as a string as every stored file's is here.
+    maps: v.optional(v.array(v.object({ reportId: v.id('reports'), storageId: v.string() }))),
   })
     .index('by_post', ['postId'])
     .index('by_author', ['authorId'])

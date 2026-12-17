@@ -1,5 +1,5 @@
 /**
- * **Sharing a post to the skating groups** (B08-3b; D451, D456–D459): the sheet's "Post and share"
+ * **Sharing a post to the skating groups** (B08-3b; D451, D456, D457, D459, D460): the sheet's "Post and share"
  * and the post's own share, the ten-minute window (cancel, an edit that goes out, a flag or a hide
  * that stops it), the day's three, the switch, the dev allowlist, the send (sender, reply-to, one
  * email per group, the send log, the stored map), the watch, and what a deletion takes with it.
@@ -13,7 +13,7 @@ import { GROUP_SHARE_WINDOW_MS, groupShareDayOf } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { DEV_HOST } from './lib/deployment';
 import {
   GROUP_SHARE_SEND_LIMIT_MS,
@@ -264,6 +264,7 @@ describe('post and share', () => {
     expect(row).toMatchObject({ status: 'waiting', authorId: w.pat.id, day: groupShareDayOf(NOW) });
     const view = await w.pat.as.query(api.groupShares.forPost, { postId: created.postId });
     expect(view?.share).toMatchObject({ status: 'waiting', cancelable: true });
+    expect(view?.lakes).toBe(2);
     expect(view?.offer).toMatchObject({
       left: 2,
       states: ['NH'],
@@ -304,7 +305,9 @@ describe('post and share', () => {
       status: 'sent',
       groupNames: ['NHNordicSkating'],
       cancelable: false,
+      replyTo: expect.stringContaining('@'),
     });
+    expect(after?.share).not.toHaveProperty('unsure');
     // Logs carry outcomes only.
     expect(logged.join('\n')).not.toMatch(/@|Pat|Mascoma/);
   });
@@ -584,6 +587,10 @@ describe('the send and its watch', () => {
     const [row] = await shares(w.t);
     expect(row).toMatchObject({ status: 'failed', failedWhy: 'outcomeUnknown' });
     expect(row?.maps).toHaveLength(1);
+    const { postId } = row as Doc<'groupShares'>;
+    const view = await w.pat.as.query(api.groupShares.forPost, { postId });
+    expect(view?.share).toMatchObject({ status: 'failed', unsure: true });
+    expect(view?.share).not.toHaveProperty('replyTo');
   });
 
   test('no send claimed it: the watch sends again, then gives up', async () => {

@@ -1,5 +1,5 @@
 /**
- * **Sharing a post to the skating groups** (B08 §8, §17; D446, D451, D456–D459): the one writer of
+ * **Sharing a post to the skating groups** (B08 §8, §17; D446, D451, D456, D457, D459, D460): the one writer of
  * `groupShares`. The rules themselves (the window, the day's three, which groups, the words) are
  * core's (`groupShare.ts`, `shareMap.ts`); this file reads the database for them.
  *
@@ -581,9 +581,26 @@ function claimStands(
 }
 
 /** Delete every map a share holds and clear the list. */
+/**
+ * **The one delete of a share's map files**: PNGs the send drew, never a photo's (the guards'
+ * `photoDeleters` list says so). Every path that lets a map go comes through here.
+ */
+export async function deleteShareMapFiles(
+  ctx: MutationCtx,
+  maps: ReadonlyArray<{ storageId: string }>,
+): Promise<void> {
+  for (const map of maps) await deleteStoredBlob(ctx, map.storageId as Id<'_storage'>);
+}
+
 async function dropMaps(ctx: MutationCtx, share: Doc<'groupShares'>): Promise<void> {
-  for (const map of share.maps ?? []) await deleteStoredBlob(ctx, map.storageId);
+  await deleteShareMapFiles(ctx, share.maps ?? []);
   if (share.maps !== undefined) await ctx.db.patch(share._id, { maps: undefined });
+}
+
+/** **A share, gone**: its maps' files, then its row (the post's erase and the account's). */
+export async function deleteShare(ctx: MutationCtx, share: Doc<'groupShares'>): Promise<void> {
+  await deleteShareMapFiles(ctx, share.maps ?? []);
+  await ctx.db.delete(share._id);
 }
 
 /**
@@ -598,7 +615,7 @@ export async function attachMaps(
 ): Promise<boolean> {
   const share = await ctx.db.get(shareId);
   if (!claimStands(share, claimedAt) || share.status !== 'waiting') {
-    for (const map of maps) await deleteStoredBlob(ctx, map.storageId);
+    await deleteShareMapFiles(ctx, maps);
     return false;
   }
   await ctx.db.patch(shareId, { maps: [...(share.maps ?? []), ...maps] });
@@ -695,6 +712,10 @@ export interface ShareView {
   cancelable: boolean;
   /** The groups' names it went to (sent only). */
   groupNames?: string[];
+  /** The reply address it went out with (sent only). */
+  replyTo?: string;
+  /** Failed with no answer from the mail service: it may have gone out after all. */
+  unsure?: boolean;
 }
 
 /** The offer: which groups, which states, how many left, where replies go, and whether they may. */
@@ -733,6 +754,8 @@ export async function shareViewOf(ctx: QueryCtx, share: Doc<'groupShares'>): Pro
     cancelable: share.status === 'waiting' && share.claimedAt === undefined,
   };
   if (share.sentAt !== undefined) view.sentAt = share.sentAt;
+  if (share.status === 'sent' && share.replyTo !== undefined) view.replyTo = share.replyTo;
+  if (share.status === 'failed' && share.failedWhy === 'outcomeUnknown') view.unsure = true;
   if (share.status === 'sent' && share.groupIds) {
     const names: string[] = [];
     for (const id of share.groupIds) {

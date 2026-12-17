@@ -165,7 +165,7 @@ export type AcceptGroupMailArgs = Infer<ReturnType<typeof v.object<typeof accept
 export type AcceptGroupMailOutcome = 'duplicate' | 'capped' | 'pending' | 'echo';
 
 /**
- * **Gli's own posts coming back** (B08-3b, D458): a group sends a member's post to every member,
+ * **Gli's own posts coming back** (B08-3b, D459): a group sends a member's post to every member,
  * Gli included, so each shared post returns through the archive. One is recognized by its sender:
  * its `From` (accept) or its original sender (`X-Original-Sender`, read at the fetch, which a group
  * that rewrites `From` keeps) being this deployment's own member address. Nothing of it is kept but

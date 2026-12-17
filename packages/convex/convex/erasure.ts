@@ -62,6 +62,7 @@ import {
   unparkOnProgress,
   withdrawnAtOf,
 } from './lib/eraseClock';
+import { deleteShare } from './lib/groupShares';
 import { flagSource, leaveMember, requestSource } from './lib/inboxItems';
 import { chainedLease, handOn, LEASE_ARG, LEASE_READS, VERDICTS_DONE } from './lib/peopleRuns';
 import { deletePhotoAndBlobs } from './lib/photoOrphans';
@@ -78,7 +79,6 @@ import {
   TX_CALLS,
   traced,
 } from './lib/readBudget';
-import { deleteStoredBlob } from './lib/storageBlobs';
 import { literals } from './lib/validators';
 import {
   dropWithdrawal,
@@ -1733,10 +1733,7 @@ async function erasePost(ctx: MutationCtx, tick: Tick, post: Doc<'posts'>): Prom
         .query('groupShares')
         .withIndex('by_post', (q) => q.eq('postId', post._id))
         .take(n),
-    async (share) => {
-      for (const map of share.maps ?? []) await deleteStoredBlob(ctx, map.storageId);
-      await ctx.db.delete(share._id);
-    },
+    (share) => deleteShare(ctx, share),
   );
   if (!shares) return false;
   tick.reads.touch('post');

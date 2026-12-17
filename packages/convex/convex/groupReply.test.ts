@@ -1,5 +1,5 @@
 /**
- * **The group reply address** (B08-3b; D459): it starts as the sign-in address, stored as nothing;
+ * **The group reply address** (B08-3b; D460): it starts as the sign-in address, stored as nothing;
  * a change is checked (one address, not another account's), held pending, and stored only once Clerk
  * says the skater confirmed it by code; the sign-in address puts it back. Clerk's user read is
  * stubbed; nothing else is reached.
@@ -91,7 +91,11 @@ describe('the group reply address', () => {
     expect(await w.pat.query(api.groupReply.current, {})).toEqual({
       address: 'pat@example.test',
       chosen: false,
+      sharing: false,
     });
+    vi.stubEnv('GROUP_MEMBER_EMAIL', 'groups@post.example.test');
+    expect(await w.pat.query(api.groupReply.current, {})).toMatchObject({ sharing: true });
+    vi.stubEnv('GROUP_MEMBER_EMAIL', '');
     expect((await w.profile())?.groupReplyEmail).toBeUndefined();
     expect(await w.t.query(api.groupReply.current, {})).toBeNull();
   });
@@ -120,6 +124,7 @@ describe('the group reply address', () => {
     expect(await w.pat.query(api.groupReply.current, {})).toEqual({
       address: 'pat.groups@example.test',
       chosen: true,
+      sharing: false,
     });
     // A second confirm has nothing pending.
     await expect(w.pat.action(api.groupReply.confirm, {})).rejects.toThrow(

@@ -204,7 +204,7 @@ describe('a report’s words', () => {
         windSpeedKph: 13,
         windDir: 'NW',
         sky: 'overcast',
-        source: 'manual',
+        source: 'user',
       },
       putIn: 'Shaker Bridge launch, Enfield',
       hazardTypes: ['pressure_ridge', 'pressure_ridge'],

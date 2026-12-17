@@ -1,5 +1,5 @@
 /**
- * **Sharing a post to the skating groups** (B08 §8, §17; D446, D451, D456–D459): the app's calls —
+ * **Sharing a post to the skating groups** (B08 §8, §17; D446, D451, D456, D457, D459, D460): the app's calls —
  * share, cancel, and the two reads the screens draw from — and the send's internal steps (claim,
  * maps, finish, release, watch). The rules are `lib/groupShares.ts`'s; the send itself is
  * `groupShareSend.send` (Node, for the map's rasterizer).
@@ -101,7 +101,7 @@ export const forPost = query({
   handler: async (
     ctx,
     { postId },
-  ): Promise<{ share: ShareView | null; offer: ShareOffer | null } | null> => {
+  ): Promise<{ share: ShareView | null; offer: ShareOffer | null; lakes: number } | null> => {
     const profile = await getCurrentProfile(ctx);
     if (!profile) return null;
     const post = await ctx.db.get(postId);
@@ -116,7 +116,7 @@ export const forPost = query({
       Date.now(),
     );
     if (!share && !offer) return null;
-    return { share, offer };
+    return { share, offer, lakes: new Set(reports.map((r) => r.waterBodyId)).size };
   },
 });
 

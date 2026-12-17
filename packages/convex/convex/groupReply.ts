@@ -1,5 +1,5 @@
 /**
- * **The group reply address** (B08 §8, §17; D442, D451, D459): where replies to a skater's shared
+ * **The group reply address** (B08 §8, §17; D442, D451, D460): where replies to a skater's shared
  * posts go. It starts as "use my sign-in address", stored as nothing at all (`groupReplyEmail`
  * absent), so a change of sign-in address carries it along. Changing it adds the new address to the
  * skater's Clerk account as a secondary one, confirmed by a code — the web app drives Clerk
@@ -23,6 +23,7 @@ import { action, internalMutation, internalQuery, mutation, query } from './_gen
 import { getCurrentProfile, requireContributor } from './lib/auth';
 import { GROUP_REPLY_PENDING_MS } from './lib/authEmail';
 import { clerkAddressVerified } from './lib/clerkEmail';
+import { sharingConfigured } from './lib/groupShares';
 import { profileEmailKeyOf } from './lib/profileEmail';
 
 /** The words a skater reads for each refusal (always a toast). */
@@ -33,15 +34,21 @@ export const GROUP_REPLY_WORDS = {
   noPending: 'Start again: enter the address you want replies to go to.',
 } as const;
 
-/** Where replies go now: the chosen address, else the sign-in one, and which it is. */
+/**
+ * Where replies go now: the chosen address, else the sign-in one, and which it is. `sharing`: whether
+ * sharing to the groups is on at all (Settings shows the row only then).
+ */
 export const current = query({
   args: {},
-  handler: async (ctx): Promise<{ address: string | null; chosen: boolean } | null> => {
+  handler: async (
+    ctx,
+  ): Promise<{ address: string | null; chosen: boolean; sharing: boolean } | null> => {
     const profile = await getCurrentProfile(ctx);
     if (!profile) return null;
+    const sharing = sharingConfigured();
     const chosen = profile.groupReplyEmail?.trim();
-    if (chosen) return { address: chosen, chosen: true };
-    return { address: profile.email?.trim() || null, chosen: false };
+    if (chosen) return { address: chosen, chosen: true, sharing };
+    return { address: profile.email?.trim() || null, chosen: false, sharing };
   },
 });
 

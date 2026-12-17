@@ -90,6 +90,7 @@ import {
   sealDeletionRecord,
 } from './lib/deletionRecords';
 import { reclaimExportBlob } from './lib/exportBundles';
+import { deleteShareMapFiles } from './lib/groupShares';
 import { refreshPersonRow } from './lib/peopleRows';
 import { deletePhotoAndBlobs, referencedPhotoIds } from './lib/photoOrphans';
 import { deletionRequestEmailFields, profileEmailKeyOf } from './lib/profileEmail';
@@ -103,7 +104,6 @@ import {
   saveLap,
 } from './lib/recurringWork';
 import { isSeedProfile } from './lib/seedPeople';
-import { deleteStoredBlob } from './lib/storageBlobs';
 import { eraseTicketsOf } from './lib/supportThread';
 
 /**
@@ -778,9 +778,7 @@ async function erasePrivate(
       .query('groupShares')
       .withIndex('by_author', (q) => q.eq('authorId', userId))
       .take(size);
-    for (const share of shares) {
-      for (const map of share.maps ?? []) await deleteStoredBlob(ctx, map.storageId);
-    }
+    for (const share of shares) await deleteShareMapFiles(ctx, share.maps ?? []);
     await drain(shares);
   }
   // A *From Google Photos* in flight holds a live one-hour token (A10-8, D207).
