@@ -48,6 +48,7 @@ import * as clerkReconcile from './clerkReconcile';
 import * as hazardWeather from './hazardWeather';
 import * as imageryIngest from './imageryIngest';
 import * as imageryLive from './imageryLive';
+import { DRIFT_EVERY_MINUTES } from './lib/bodyLibrary';
 import { type DeploymentEnv, writesSharedData } from './lib/deployment';
 import * as waterBodies from './waterBodies';
 import * as weatherAlerts from './weatherAlerts';
@@ -139,10 +140,11 @@ export const SEASON_CRON_RETENTION: CronRetention = { tickDays: 35, runDays: 200
 export type CronRecordMode = 'every' | 'sparse';
 
 /**
- * The five crons that tick every one to three minutes (the notification flush, the bodies library
- * drain, and the bodies library, inbox and corpus tasks drift repairs: most of the day's ticks). The
- * founder's ruling on fork 1 (2026-11-27) records them sparsely: their failures and work as they
- * happen, their quiet ticks once an hour. The imagery pump (every 3 minutes) is not in it: its quiet
+ * The three crons that tick every one to four minutes (the notification flush, the bodies library
+ * drain and its drift repair: most of the day's ticks). The founder's ruling on fork 1 (2026-11-27)
+ * records them sparsely: their failures and work as they happen, their quiet ticks once an hour. The
+ * Inbox and Corpus tasks drift repairs were two more until they went hourly (Ma91, D465): every tick
+ * of an hourly cron is its hour's first, so they record every tick. The imagery pump (every 3 minutes) is not in it: its quiet
  * ticks are its runs drawer's folded *quiet checks* line.
  */
 export const FREQUENT_CRON_RECORD: CronRecordMode = 'sparse';
@@ -1152,10 +1154,13 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     retention: CRON_RETENTION,
     record: 'every',
   },
-  /** The drift repair: the oldest-refreshed rows, a few a tick — the corpus about every four days. */
+  /**
+   * The drift repair: the oldest-refreshed rows, a few a tick — the corpus once every seven days, the
+   * batch sized to the corpus (`lib/bodyLibrary`'s `driftBatchFor`; Ma76, Ma91, D465).
+   */
   {
     name: 'repair bodies library drift',
-    schedule: { every: { minutes: 2 } },
+    schedule: { every: { minutes: DRIFT_EVERY_MINUTES } },
     kind: 'mutation',
     fn: internal.bodyLibrary.repairDrift,
     args: {},
@@ -1169,17 +1174,18 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   /**
    * The drift repair: the oldest-refreshed open items, a few a tick, each re-derived from its members and
    * their sources; and the backfill's failures retried. Nothing a moderator does depends on it.
+   * Hourly (Ma91, D465): every tick is its hour's first, so every tick is recorded.
    */
   {
     name: 'repair inbox items drift',
-    schedule: { every: { minutes: 3 } },
+    schedule: { every: { hours: 1 } },
     kind: 'mutation',
     fn: internal.inboxItems.repair,
     args: {},
     pipeline: 'inbox',
     runsOn: 'both',
     retention: CRON_RETENTION,
-    record: FREQUENT_CRON_RECORD,
+    record: 'every',
   },
 
   // ── The Corpus tasks (B01-7a) ──
@@ -1187,17 +1193,18 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
    * The drift repair: the oldest-refreshed open tasks and a lap over every body with a review reason,
    * each body re-synced from its fields, and each lane's counts recounted; and the backfill's failures
    * retried. The net for a write that skipped the one writer; its fixes and failures show on Machinery.
+   * Hourly (Ma91, D465): every tick is its hour's first, so every tick is recorded.
    */
   {
     name: 'repair corpus tasks drift',
-    schedule: { every: { minutes: 3 } },
+    schedule: { every: { hours: 1 } },
     kind: 'mutation',
     fn: internal.corpusTaskJobs.repair,
     args: {},
     pipeline: 'corpus',
     runsOn: 'production',
     retention: CRON_RETENTION,
-    record: FREQUENT_CRON_RECORD,
+    record: 'every',
   },
 
   // ── People (B01 §5.7) ──

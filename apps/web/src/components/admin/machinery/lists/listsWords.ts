@@ -37,7 +37,7 @@ export const bodiesUnit = (n: number, capped = false) => (n === 1 && !capped ? B
 export const DRAINS_TEN = 'Drains 10 a minute';
 export const KEEP_LAST_FACTS = 'Their rows keep their last facts';
 export const A_LAP = 'a lap';
-export const libraryLapSub = (bodies: string) => `${bodies} bodies · 10 every 2 minutes`;
+export const libraryLapSub = (bodies: string) => `${bodies} bodies · a lap every 7 days`;
 export const NO_ROWS_YET = 'No rows yet';
 export const ROWS = 'rows';
 export const ROW = 'row';
@@ -95,9 +95,9 @@ export const scheduleOnlyReason = (
       ? 'It drains ten a minute on its own. Parked bodies are tried again daily, with the other parked work.'
       : `It drains ten a minute on its own. Parked bodies are tried again daily at ${dailyRetry}, with the other parked work.`,
   'turn the bodies library season': 'Outside early July it reads nothing.',
-  'repair bodies library drift': 'It runs every 2 minutes on its own.',
-  'repair inbox items drift': 'It runs every 3 minutes on its own.',
-  'repair corpus tasks drift': 'It runs every 3 minutes on its own.',
+  'repair bodies library drift': 'It runs every 4 minutes on its own.',
+  'repair inbox items drift': 'It runs hourly on its own.',
+  'repair corpus tasks drift': 'It runs hourly on its own.',
 });
 
 // ── The runs table ──────────────────────────────────────────────────────────────────────────────

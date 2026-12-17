@@ -279,7 +279,7 @@ export type EnrichmentHeadView = {
   listed: number | null;
   /**
    * Bodies counted under the current coverage version so far (its `counted` key, all lanes but
-   * Removed). Short of `listed` while the drift repair fills the counts (about four days after a
+   * Removed). Short of `listed` while the drift repair fills the counts (about seven days after a
    * deploy or a version bump): the page reads *Counting · N of M bodies so far*.
    */
   counted: number | null;

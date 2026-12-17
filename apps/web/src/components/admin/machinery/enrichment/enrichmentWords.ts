@@ -44,13 +44,13 @@ export const WAITING_LINK = 'See them in Bodies →';
 /** A figure held back while the counts fill: never a partial count drawn as the corpus's. */
 export const COUNTING_VALUE = '—';
 export const COUNTING_SUB = 'Counting';
-/** The note under the head while the counts fill (about four days after the deploy). */
+/** The note under the head while the counts fill (about a week after the deploy: the drift lap). */
 export const countingNote = (counted: number, listed: number) =>
-  `Counting · ${n(counted)} of ${n(listed)} bodies so far. The figures appear once every body is counted, in about four days.`;
+  `Counting · ${n(counted)} of ${n(listed)} bodies so far. The figures appear once every body is counted, in about a week.`;
 /** No counts at all yet (nothing read, or the counts' first fill hasn't begun). */
 export const NOT_COUNTED_SUB = 'Not counted yet';
 export const NOT_COUNTED_NOTE =
-  'Nothing is counted yet. The figures fill in over about four days as every body is read again.';
+  'Nothing is counted yet. The figures fill in over about a week as every body is read again.';
 export const HEAD_FAILED = 'The coverage counts didn’t load';
 
 // ── The topics (the list's chip, the run's kicker) ──────────────────────────────────────────

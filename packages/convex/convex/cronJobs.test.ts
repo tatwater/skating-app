@@ -66,6 +66,10 @@ const registered = (crons as unknown as { crons: Record<string, Registration> })
  * - The two rollover checks moved to fixed UTC times (D412, B01-8h-2): *recompute hazard
  *   recurrence at the rollover* 03:00, *demote inactive bodies at the rollover* 03:05; each was
  *   `{ type: 'interval', hours: 24 }`.
+ * - The drift repairs' cadence (Ma76, Ma91, D465, B07-1): *repair bodies library drift* was
+ *   `{ type: 'interval', minutes: 2 }`, now every 4 minutes (its batch sized to a seven-day lap);
+ *   *repair inbox items drift* and *repair corpus tasks drift* were `{ type: 'interval', minutes: 3 }`,
+ *   now hourly.
  * - The last row, *prune cron records*, is new: the backbone's own retention sweep (D347),
  *   registered as an entry like any other; *purge support email ledger* (B06-2), *clear group
  *   archive* (B08-3a) and *clear old support conversations* (B06) sit just above it — 56 in all.
@@ -269,9 +273,10 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     {},
   ],
   ['turn the bodies library season', 'bodyLibrary:turnSeason', { type: 'interval', hours: 1 }, {}],
-  ['repair bodies library drift', 'bodyLibrary:repairDrift', { type: 'interval', minutes: 2 }, {}],
-  ['repair inbox items drift', 'inboxItems:repair', { type: 'interval', minutes: 3 }, {}],
-  ['repair corpus tasks drift', 'corpusTaskJobs:repair', { type: 'interval', minutes: 3 }, {}],
+  // ⚠ Every 4 minutes (was 2) and hourly (were 3 minutes): Ma76, Ma91, D465.
+  ['repair bodies library drift', 'bodyLibrary:repairDrift', { type: 'interval', minutes: 4 }, {}],
+  ['repair inbox items drift', 'inboxItems:repair', { type: 'interval', hours: 1 }, {}],
+  ['repair corpus tasks drift', 'corpusTaskJobs:repair', { type: 'interval', hours: 1 }, {}],
   [
     'reset lapsed suspensions',
     'peopleJobs:sweepLapsedSuspensions',
@@ -349,13 +354,14 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
 const MUTATION_DISPATCHER = getFunctionName(internal.cronRuns.tickMutation);
 const ACTION_DISPATCHER = getFunctionName(internal.cronRuns.tickAction);
 
-/** The five crons that tick every one to three minutes, recorded sparsely (fork 1, option c). */
+/**
+ * The three crons that tick every one to four minutes, recorded sparsely (fork 1, option c); the
+ * Inbox and Corpus tasks repairs left the list when they went hourly (D465).
+ */
 const FREQUENT = [
   'flush notification queue',
   'drain the bodies library queue',
   'repair bodies library drift',
-  'repair inbox items drift',
-  'repair corpus tasks drift',
 ];
 
 describe('the registry is the crons as they were', () => {
@@ -427,7 +433,7 @@ describe('what each entry carries', () => {
     ]);
   });
 
-  test('the five frequent crons record sparsely; every other cron records every tick', () => {
+  test('the three frequent crons record sparsely; every other cron records every tick', () => {
     expect(FREQUENT_CRON_RECORD).toBe('sparse');
     for (const entry of CRON_JOBS) {
       expect(entry.record, entry.name).toBe(FREQUENT.includes(entry.name) ? 'sparse' : 'every');

@@ -556,6 +556,58 @@ describe('kept current at the writes', () => {
     expect((await rowsOf(t, id))[0]?.refreshedAt).toBe(NOW + 2 * DAY);
   });
 
+  test('the drift repair’s lap: seven days at 24,961 bodies, held as the corpus grows (Ma76, Ma91)', () => {
+    const { driftBatchFor, driftLapDays, DRIFT_BATCH_MAX, DRIFT_BATCH_MIN, DRIFT_EVERY_MINUTES } =
+      libraryLib;
+    expect(DRIFT_EVERY_MINUTES).toBe(4);
+    expect(driftBatchFor(24_961)).toBe(10);
+    expect(driftLapDays(24_961)).toBeCloseTo(6.93, 2);
+    expect(driftBatchFor(30_000)).toBe(12);
+    expect(driftBatchFor(50_400)).toBe(20);
+    // Past 50,400 the batch holds at its cap and the lap stretches, slowly.
+    expect(driftBatchFor(60_000)).toBe(DRIFT_BATCH_MAX);
+    expect(driftLapDays(60_000)).toBeCloseTo(8.33, 2);
+    // Counts not filled yet, a tiny corpus, or a nonsense count: the floor.
+    for (const n of [0, -5, 12, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(driftBatchFor(n)).toBe(DRIFT_BATCH_MIN);
+    }
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 2_000_000 }), (bodies) => {
+        const batch = driftBatchFor(bodies);
+        expect(Number.isInteger(batch)).toBe(true);
+        expect(batch).toBeGreaterThanOrEqual(DRIFT_BATCH_MIN);
+        expect(batch).toBeLessThanOrEqual(DRIFT_BATCH_MAX);
+        // Within the cap, a lap never takes longer than seven days; and the batch never shrinks as
+        // the corpus grows.
+        if (bodies <= 50_400) expect(driftLapDays(bodies)).toBeLessThanOrEqual(7);
+        expect(driftBatchFor(bodies + 1)).toBeGreaterThanOrEqual(batch);
+      }),
+    );
+  });
+
+  test('the drift repair takes the batch its corpus count asks for', async () => {
+    const t = harness();
+    const ids: Id<'waterBodies'>[] = [];
+    for (let i = 0; i < 12; i++) ids.push(await seedBody(t, { name: `Lap ${i}` }));
+    await backfill(t);
+    vi.setSystemTime(NOW + 2 * DAY);
+    // Twelve bodies: the floor, ten a tick.
+    expect(await t.mutation(internal.bodyLibrary.repairDrift, {})).toMatchObject({ refreshed: 10 });
+    // A corpus counted at 30,000: twelve a tick (the two left, and the ten re-read past a day).
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('bodyLibraryCounts')
+        .withIndex('by_lane_scope_key', (q) =>
+          q.eq('lane', 'all').eq('scope', '*').eq('key', 'total'),
+        )
+        .first();
+      if (row === null) throw new Error('no count row');
+      await ctx.db.patch(row._id, { count: 30_000 });
+    });
+    vi.setSystemTime(NOW + 4 * DAY);
+    expect(await t.mutation(internal.bodyLibrary.repairDrift, {})).toMatchObject({ refreshed: 12 });
+  });
+
   test('Changed is backfilled from the audit log: a moderator on a bay counts, the machine does not', async () => {
     const t = harness();
     const mod = await seedUser(t);

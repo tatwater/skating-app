@@ -7531,7 +7531,7 @@ export default defineSchema({
     /**
      * The version of the coverage count keys this row was counted under (D352, core's
      * `COVERAGE_VERSION`): absent on a row from before B01-8d-2, whose footprint then claims none of
-     * them. The next refresh (any write, or the drift repair within about four days) stamps it, and
+     * them. The next refresh (any write, or the drift repair within about seven days) stamps it, and
      * the count deltas add the row's coverage keys once.
      */
     coverageV: v.optional(v.number()),

@@ -19,7 +19,7 @@ import * as W from './enrichmentWords';
  * - **Waiting**: the active bodies still awaiting elevation, wind or depth, with a link to the Bodies
  *   library with *Awaiting enrichment* applied.
  *
- * **While the counts fill** (about four days after the deploy) the four coverage figures are held
+ * **While the counts fill** (about a week after the deploy, the drift repair's lap) the four coverage figures are held
  * back, never drawn from a partial count, and a note says *Counting · N of M bodies so far*. Every
  * figure is a body with a record *on file*, never a word about the water (D3).
  */

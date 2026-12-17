@@ -105,7 +105,7 @@ const weekly = (dayOfWeek: number, hourUTC: number, minuteUTC: number): CronSche
   weekly: { dayOfWeek, hourUTC, minuteUTC },
 });
 
-/** Every cron's schedule, and the five recorded sparsely. */
+/** Every cron's schedule, and the three recorded sparsely. */
 export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
   'refresh hazard weather': every(HOUR),
   'reconcile weather cell registry': weekly(0, 5, 0),
@@ -151,9 +151,9 @@ export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
   'purge due consent records': daily(10, 40),
   'drain the bodies library queue': every(MIN),
   'turn the bodies library season': every(HOUR),
-  'repair bodies library drift': every(2 * MIN),
-  'repair inbox items drift': every(3 * MIN),
-  'repair corpus tasks drift': every(3 * MIN),
+  'repair bodies library drift': every(4 * MIN),
+  'repair inbox items drift': every(HOUR),
+  'repair corpus tasks drift': every(HOUR),
   'reset lapsed suspensions': every(15 * MIN),
   'retry parked suspension resets': daily(9, 50),
   'repair people rows drift': every(10 * MIN),
@@ -166,13 +166,11 @@ export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
   'prune cron records': daily(10, 50),
 };
 
-/** The five crons recorded sparsely (one quiet tick an hour). */
+/** The three crons recorded sparsely (one quiet tick an hour). */
 export const FIXTURE_SPARSE: ReadonlySet<string> = new Set([
   'flush notification queue',
   'drain the bodies library queue',
   'repair bodies library drift',
-  'repair inbox items drift',
-  'repair corpus tasks drift',
 ]);
 
 /** The schedule's last due time at or before `now` (an interval's: two-fifths of a period ago). */

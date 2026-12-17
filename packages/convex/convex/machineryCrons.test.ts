@@ -201,9 +201,9 @@ describe('jobs', () => {
         entry.record === 'sparse' ? { quietFloorMs: CRON_SPARSE_QUIET_FLOOR_MS } : {},
       );
     }
-    // The five crons that tick every one to three minutes are the sparse ones (the founder's fork 1).
+    // The three crons that tick every one to four minutes are the sparse ones (the founder's fork 1).
     expect(FREQUENT_CRON_RECORD).toBe('sparse');
-    expect(views.filter((j) => j.record === 'sparse')).toHaveLength(5);
+    expect(views.filter((j) => j.record === 'sparse')).toHaveLength(3);
     expect(views[0]?.title).toBe('Flush notification queue');
   });
 
