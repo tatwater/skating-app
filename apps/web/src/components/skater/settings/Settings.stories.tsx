@@ -658,7 +658,6 @@ function DataLive({ pending, initialOn = false }: { pending: boolean; initialOn?
       deletionRequestedAt={pending ? new Date(2027, 0, 13).getTime() : undefined}
       exportBusy={false}
       deleteBusy={false}
-      failed={null}
       onExport={() => {}}
       onDelete={() => {}}
       onCancelDeletion={() => {}}
@@ -705,7 +704,8 @@ export const UsageAnalyticsPhone: Story = {
   render: () => (
     <SkaterPair height="52.75rem">
       {() => (
-        <div className="h-full w-[24.375rem] overflow-hidden px-4 py-5">
+        // The pane column's own spacing (`SettingsFrame`'s section), at a phone's width.
+        <div className="flex h-full w-[24.375rem] flex-col gap-(--space-8) overflow-hidden px-4 py-5">
           <DataLive pending={false} initialOn />
         </div>
       )}

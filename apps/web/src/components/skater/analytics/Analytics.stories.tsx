@@ -73,7 +73,7 @@ async function equalWeight(root: HTMLElement) {
 
 /** The welcome's ask, on a desk, dark. */
 export const StepDesk: Story = {
-  ...stageGlobals('dark'),
+  globals: stageGlobals('dark'),
   render: () => <Step />,
   play: async ({ canvasElement }) => {
     onAnswer.mockClear();
@@ -86,7 +86,7 @@ export const StepDesk: Story = {
 };
 
 export const StepDeskLight: Story = {
-  ...stageGlobals('light'),
+  globals: stageGlobals('light'),
   render: () => <Step />,
   play: async ({ canvasElement }) => {
     onAnswer.mockClear();
@@ -99,18 +99,18 @@ export const StepDeskLight: Story = {
 
 /** On a phone: the two answers share the foot, still side by side and the same size. */
 export const StepPhone: Story = {
-  ...stageGlobals('dark'),
+  globals: stageGlobals('dark'),
   render: () => <Step phone />,
   play: async ({ canvasElement }) => {
     await equalWeight(canvasElement);
   },
 };
 
-export const StepPhoneLight: Story = { ...StepPhone, ...stageGlobals('light') };
+export const StepPhoneLight: Story = { ...StepPhone, globals: stageGlobals('light') };
 
 /** A yes saving: it shows it is busy, and No waits. */
 export const StepSaving: Story = {
-  ...stageGlobals('dark'),
+  globals: stageGlobals('dark'),
   render: () => <Step busy="yes" />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);

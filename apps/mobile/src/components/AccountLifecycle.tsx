@@ -52,10 +52,11 @@ function DataExport() {
   return (
     <YStack gap="2">
       <Paragraph color="foregroundMuted" fontSize={13}>
-        Download everything we hold about you as a JSON file — your profile, reports, comments,
-        hazards, recorded tracks and your photos. We'll email you a link when it's ready, and list
+        Download a copy of your data as a JSON file — your profile and settings, reports, comments,
+        hazards, recorded tracks, photos and more. We'll email you a link when it's ready, and list
         it here too. Links expire after {DATA_EXPORT_TTL_DAYS} days — including if you delete your
-        account in the meantime.
+        account in the meantime. A few records aren't in it; the Privacy Notice says which, and you
+        can ask us for them at support@skate.report.
       </Paragraph>
       <Button
         size="md"

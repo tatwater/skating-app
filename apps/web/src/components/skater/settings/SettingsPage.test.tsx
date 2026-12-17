@@ -53,7 +53,7 @@ vi.mock('@/lib/sheetStore', () => ({
 
 import { NO_OTHER_TABS, setUnsavedChannelForTests } from '@/lib/unsavedElsewhere';
 import { resetGeocoderSession } from './geocoder';
-import { SettingsPage } from './SettingsPage';
+import { DATA_CANT_ACT, SettingsPage } from './SettingsPage';
 
 const PREFS = {
   activityDetected: true,
@@ -860,9 +860,40 @@ describe('data and account', () => {
     page('data');
     expect(screen.getByText('February 12, 2027')).toBeInTheDocument();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion' })));
-    expect(screen.getByRole('alert')).toHaveTextContent('didn’t go through');
+    // A refusal is a toast (D268), never a line in the pane.
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'That didn’t go through. Try again.',
+      tone: 'bad',
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion' })));
     expect(cancel).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refused export or deletion is a toast, and a suspended account is told to write to us', async () => {
+    mutation('dataExport:requestExport')
+      .mockRejectedValueOnce(new Error('network'))
+      .mockRejectedValueOnce(new ConvexError('Account is suspended'));
+    mutation('accountDeletion:requestDeletion').mockRejectedValueOnce(
+      new ConvexError('Account is suspended'),
+    );
+    page('data');
+    const exportButton = () => screen.getByRole('button', { name: 'Export my data' });
+    await act(async () => fireEvent.click(exportButton()));
+    expect(m.toast).toHaveBeenLastCalledWith({
+      title: 'Your export didn’t start. Try again in a moment.',
+      tone: 'bad',
+    });
+    await act(async () => fireEvent.click(exportButton()));
+    expect(m.toast).toHaveBeenLastCalledWith({ title: DATA_CANT_ACT, tone: 'bad' });
+    expect(DATA_CANT_ACT).toContain('support@skate.report');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete my account' }));
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, delete my account' })),
+    );
+    expect(m.toast).toHaveBeenLastCalledWith({ title: DATA_CANT_ACT, tone: 'bad' });
+    expect(m.toast).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('usage analytics: off until a yes, and a switch that saves the answer either way', async () => {

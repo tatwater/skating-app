@@ -10,9 +10,10 @@ import {
 } from '@skating/core';
 import { type ReactNode, useState } from 'react';
 
+import { SUPPORT_EMAIL } from '@/lib/links';
+
 import { Button, buttonVariants } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
-import { FormLine } from '../auth/SystemStage';
 import { INK_PRIMARY } from '../styles';
 import { Actions, BlockText, PaneHead, ToggleRow } from './SettingsParts';
 
@@ -78,7 +79,6 @@ export function DataSection({
   deletionRequestedAt,
   exportBusy,
   deleteBusy,
-  failed,
   onExport,
   onDelete,
   onCancelDeletion,
@@ -90,7 +90,6 @@ export function DataSection({
   deletionRequestedAt: number | undefined;
   exportBusy: boolean;
   deleteBusy: boolean;
-  failed: string | null;
   onExport: () => void;
   onDelete: () => void;
   onCancelDeletion: () => void;
@@ -102,10 +101,11 @@ export function DataSection({
   const exportBlock = (
     <Section title="Export my data">
       <BlockText muted>
-        Download everything we hold about you as a JSON file — your profile, reports, comments,
-        hazards, recorded tracks, and your photos. We’ll email you a link when it’s ready, and list
+        Download a copy of your data as a JSON file — your profile and settings, reports, comments,
+        hazards, recorded tracks, photos and more. We’ll email you a link when it’s ready, and list
         it here too. Links expire after {DATA_EXPORT_TTL_DAYS} days — including if you delete your
-        account in the meantime.
+        account in the meantime. A few records aren’t in it; the Privacy Notice says which, and you
+        can ask us for them at {SUPPORT_EMAIL}.
       </BlockText>
       <Actions>
         <Button
@@ -128,7 +128,7 @@ export function DataSection({
             return (
               <li
                 key={row.exportId}
-                className="flex min-h-[3rem] items-center gap-(--space-3_5) border-0 border-line border-b border-solid text-fg1 text-row"
+                className="flex min-h-[3rem] flex-wrap items-center gap-x-(--space-3_5) gap-y-(--space-2) border-0 border-line border-b border-solid py-(--space-2) text-fg1 text-row"
               >
                 <span className="w-[7.5rem] flex-none font-(family-name:--family-mono) text-fg2 text-mono-sm">
                   {shortDate(row.requestedAt)}
@@ -174,7 +174,6 @@ export function DataSection({
             Canceling keeps the account and stops the deletion. It <b>can’t</b> bring back your
             profile or the words already deleted — you’d set your profile up again from scratch.
           </p>
-          {failed && <FormLine>{failed}</FormLine>}
           <Actions>
             <Button
               variant="primary"
@@ -234,7 +233,6 @@ export function DataSection({
             account — but your profile stays empty and you’d set it up again from scratch. Export
             your data first if you want a copy.
           </p>
-          {failed && <FormLine>{failed}</FormLine>}
           {confirming ? (
             <Actions className="justify-between">
               <Button onClick={() => setConfirming(false)} disabled={deleteBusy}>
