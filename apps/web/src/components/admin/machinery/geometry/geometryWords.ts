@@ -47,13 +47,24 @@ export const UNKNOWN = '—';
 // ── The rows ───────────────────────────────────────────────────────────────────────────────────
 
 /** The day counter's: a UTC day, labeled as the console labels one. */
-export const computedToday = (n: number) => `${n0(n)} computed today, UTC`;
+export const computedToday = (n: number, partial = false) =>
+  `${partial ? 'at least ' : ''}${n0(n)} computed today, UTC`;
 export const NOTHING_PARKED = 'nothing parked';
 export const triedAt = (tried: number, time: string, freed: number) =>
   `tried ${n0(tried)} at ${time}, freed ${n0(freed)}`;
-export const behindToday = (n: number) => `${n0(n)} behind today, UTC`;
+export const behindToday = (n: number, partial = false) =>
+  `${partial ? 'at least ' : ''}${n0(n)} behind today, UTC`;
 export const NONE_MISSING = 'none missing';
 export const missingFound = (n: number) => `${n0(n)} missing`;
+/** Bodies the walk's check failed on: skipped, so never counted as present. */
+export const notChecked = (n: number) => `${n0(n)} not checked`;
+/** A finished walk's row: what it found, and what it couldn't check (never *none missing* then). */
+export const walkFound = (missing: number, failed: number) =>
+  failed === 0
+    ? missing === 0
+      ? NONE_MISSING
+      : missingFound(missing)
+    : `${missing === 0 ? 'none found' : missingFound(missing)} · ${notChecked(failed)}`;
 
 // ── The detail ─────────────────────────────────────────────────────────────────────────────────
 
@@ -74,7 +85,12 @@ export const NONE_FOUND_YET = 'None yet';
 export const STAT_LAST_WALK = 'Last walk';
 export const walkChecked = (checked: number, pages: number) =>
   `${n0(checked)} checked · ${plural(pages, 'page', 'pages')}`;
-export const walkMissing = (n: number) => (n === 0 ? 'Nothing missing' : `${n0(n)} missing`);
+export const walkMissing = (n: number, failed = 0) =>
+  failed === 0
+    ? n === 0
+      ? 'Nothing missing'
+      : `${n0(n)} missing`
+    : `${n === 0 ? 'None found' : `${n0(n)} missing`} · ${notChecked(failed)}`;
 
 export const FACTS_HOLD = 'What a body’s facts hold';
 export const FACTS_ROWS: readonly { label: string; value: string }[] = [

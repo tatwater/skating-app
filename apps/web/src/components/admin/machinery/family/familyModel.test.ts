@@ -225,6 +225,30 @@ describe('the bars', () => {
     );
     expect(bars.at(-1)).toEqual({ day: DAY_MS, value: 0, tone: 'none' });
   });
+  test('today counted since a start or restart today is partial: its value a floor', () => {
+    const today = {
+      day: DAY_MS,
+      work: [{ job: 'expire bounties', runs: 1, worked: 1, capped: false, counts: { expired: 4 } }],
+    };
+    const whole = weekBarsOf(
+      'expire bounties',
+      'expired',
+      FAMILY_DAYS.days,
+      today,
+      healthVerdict('ok'),
+      NOW,
+    );
+    expect(whole.at(-1)).toEqual({ day: DAY_MS, value: 4, tone: 'ok' });
+    const partial = weekBarsOf(
+      'expire bounties',
+      'expired',
+      FAMILY_DAYS.days,
+      { ...today, recorded: false },
+      healthVerdict('ok'),
+      NOW,
+    );
+    expect(partial.at(-1)).toEqual({ day: DAY_MS, value: 4, tone: 'ok', partial: true });
+  });
   test('a day’s trouble is red when a failure stayed, a tick was killed or it stalled', () => {
     const base = { job: 'x', failed: 0, killed: 0, recovered: 0, stalledSpells: 0 };
     expect(troubleTone({ ...base, failed: 1, recovered: 1 })).toBe('amber');

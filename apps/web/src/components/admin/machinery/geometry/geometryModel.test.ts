@@ -98,6 +98,29 @@ describe('the rows’ sub-lines', () => {
     ).toBeNull();
   });
 
+  it('today a floor when counting started or restarted today: *at least N*', () => {
+    const spec = geometrySpecOf({ overview: OVERVIEW, parked: PARKED });
+    const partialToday = { ...GEOMETRY_TODAY, today: { ...GEOMETRY_TODAY.today, recorded: false } };
+    const crons = familyCronsOf(
+      spec,
+      GEOMETRY_SUMMARY.crons,
+      GEOMETRY_DAYS,
+      partialToday,
+      NOW,
+      ZONE,
+    );
+    const at = (job: GeometryJob) => {
+      const c = crons.find((x) => x.job === job);
+      if (c === undefined) throw new Error(`no ${job}`);
+      return c;
+    };
+    expect(subLineOf(COMPUTE, at(COMPUTE), reads(OVERVIEW))).toBe(G.computedToday(6, true));
+    expect(G.computedToday(6, true)).toBe('at least 6 computed today, UTC');
+    expect(subLineOf(DRIFT, at(DRIFT), reads(OVERVIEW))).toMatch(
+      /^at least \d+ behind today, UTC$/,
+    );
+  });
+
   it('the retry: nothing parked, or what its last run tried and freed', () => {
     expect(subLineOf(RETRY, contextOf(RETRY), reads(OVERVIEW))).toBe(G.NOTHING_PARKED);
     expect(subLineOf(RETRY, contextOf(RETRY), reads(PARKED_OVERVIEW))).toMatch(
@@ -127,6 +150,21 @@ describe('the rows’ sub-lines', () => {
       subLineOf(MISSING, at, reads({ ...OVERVIEW, walk: { ...walk, done: false, pages: 7 } })),
     ).toBe(G.walkUnderWay(7));
     expect(subLineOf(MISSING, at, reads({ ...OVERVIEW, walk: null }))).toBeNull();
+  });
+
+  it('the walk: a check that failed is skipped, so never *none missing*', () => {
+    const at = contextOf(MISSING);
+    const walk = OVERVIEW.walk as NonNullable<GeometryOverviewRead['walk']>;
+    const failed = { ...OVERVIEW, walk: { ...walk, missing: 0, failed: 2 } };
+    expect(subLineOf(MISSING, at, reads(failed))).toBe('none found · 2 not checked');
+    expect(
+      subLineOf(MISSING, at, reads({ ...OVERVIEW, walk: { ...walk, missing: 3, failed: 1 } })),
+    ).toBe('3 missing · 1 not checked');
+    expect(byKey(statsOf(MISSING, at, reads(failed)), 'walk').value).toBe(
+      'None found · 2 not checked',
+    );
+    expect(G.walkMissing(4, 1)).toBe('4 missing · 1 not checked');
+    expect(byKey(headStatsOf(failed, NOW, ZONE), 'missing').sub).toMatch(/ · 2 not checked$/);
   });
 });
 

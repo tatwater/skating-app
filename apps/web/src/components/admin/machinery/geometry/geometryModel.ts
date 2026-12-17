@@ -77,12 +77,16 @@ export function runColumnsOf(job: GeometryJob): { key: string; label: string }[]
   }
 }
 
-/** Today's bar (the row's {@link BAR_COUNT}, its last day), or `null` while the day reads aren't in. */
-function todayOf(at: FamilyCronContext & { bars?: readonly { value: number }[] }) {
+/**
+ * Today's bar (the row's {@link BAR_COUNT}, its last day), or `null` while the day reads aren't in:
+ * `partial` when counting started or restarted today, so the count is a floor (*at least N*).
+ */
+function todayOf(
+  at: FamilyCronContext & { bars?: readonly { value: number; partial?: true }[] },
+): { n: number; partial: boolean } | null {
   if (!at.counted) return null;
-  const bars = at.bars;
-  if (bars !== undefined && bars.length > 0) return bars[bars.length - 1]?.value ?? 0;
-  return null;
+  const today = at.bars?.at(-1);
+  return today === undefined ? null : { n: today.value, partial: today.partial === true };
 }
 
 /** The parked count the overview read, or `null` while it isn't in. */
@@ -97,14 +101,14 @@ export function parkedCountOf(
 /** A row's sub-line after its schedule (*6 computed today*, *nothing parked*), or `null`. */
 export function subLineOf(
   job: GeometryJob,
-  at: FamilyCronContext & { bars?: readonly { value: number }[] },
+  at: FamilyCronContext & { bars?: readonly { value: number; partial?: true }[] },
   reads: GeometryReads,
 ): string | null {
   switch (job) {
     case 'compute body geometry facts': {
       if (at.verdict.word === 'running') return null;
-      const n = todayOf(at);
-      return n === null ? null : G.computedToday(n);
+      const today = todayOf(at);
+      return today === null ? null : G.computedToday(today.n, today.partial);
     }
     case 'retry parked body geometry': {
       const parked = parkedCountOf(reads);
@@ -119,14 +123,15 @@ export function subLineOf(
       );
     }
     case 'repair body geometry drift': {
-      const n = todayOf(at);
-      return n === null ? null : G.behindToday(n);
+      const today = todayOf(at);
+      return today === null ? null : G.behindToday(today.n, today.partial);
     }
     default: {
       const walk = reads.overview?.walk ?? null;
       if (walk === null) return null;
       if (!walk.done) return G.walkUnderWay(walk.pages);
-      return walk.missing === 0 ? G.NONE_MISSING : G.missingFound(walk.missing);
+      // A check that failed is skipped, not cleared: a walk with failures never reads *none missing*.
+      return G.walkFound(walk.missing, walk.failed);
     }
   }
 }
@@ -212,7 +217,11 @@ export function headStatsOf(
           label: G.HEAD_MISSING,
           value: n0(walk.missing),
           unit: G.FOUND,
-          sub: walk.done ? walkWhen(walk.startedAt, now, timeZone) : G.walkUnderWay(walk.pages),
+          sub: !walk.done
+            ? G.walkUnderWay(walk.pages)
+            : walk.failed > 0
+              ? `${walkWhen(walk.startedAt, now, timeZone)} · ${G.notChecked(walk.failed)}`
+              : walkWhen(walk.startedAt, now, timeZone),
         },
   ];
 }
@@ -308,7 +317,7 @@ export function statsOf(
         {
           key: 'walk',
           label: G.STAT_LAST_WALK,
-          value: walk.done ? G.walkMissing(walk.missing) : G.walkUnderWay(walk.pages),
+          value: walk.done ? G.walkMissing(walk.missing, walk.failed) : G.walkUnderWay(walk.pages),
           sub: G.walkChecked(walk.checked, walk.pages),
         },
         walk.lastFoundAt === null
