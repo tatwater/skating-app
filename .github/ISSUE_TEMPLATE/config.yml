@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/tatwater/skating-app/security/advisories/new
+    about: Privately, please, never in a public issue. SECURITY.md has the details.
+  - name: A dangerously wrong ice report
+    url: https://skate.report
+    about: Flag it in the app, where moderators see it quickly. An issue here is public and slow.

@@ -77,8 +77,8 @@ pnpm format           # Biome --write
 
 Review `pnpm outdated -r` and `pnpm audit` weekly. Treat the day as a review slot, not a deadline
 to upgrade. Triage advisories promptly, and prefer releases that are at least three days old for
-routine upgrades. The [workspace policy](./pnpm-workspace.yaml) enforces a 24-hour minimum even in
-frozen CI installs. For an urgent fix, document any exception and scope it to the exact version.
+routine upgrades. The [workspace policy](./pnpm-workspace.yaml) enforces that three-day minimum,
+even in frozen CI installs. For an urgent fix, document any exception and scope it to the exact version.
 
 - Group packages that must move together. Keep major, authentication, and native upgrades
   separate from routine patches. Skim release notes for patches; read the migration guide for
@@ -224,13 +224,19 @@ every write in the job shares the same timestamp.
   and CI won't catch it.
 - Describe the *why*, not just the *what*. If the PR closes a phase, its roadmap entry and phase doc
   land in the same PR.
-- By contributing, you agree your contributions are licensed under the project's
-  [AGPL-3.0 license](./LICENSE) (plus the [store distribution
-  exception](./LICENSE-EXCEPTIONS.md)).
+
+## Licensing of contributions
+
+By submitting a contribution to this repository — a pull request, a patch, or any other change —
+you agree that it is licensed under the [GNU Affero General Public License, version 3](./LICENSE),
+together with the additional permission in [`LICENSE-EXCEPTIONS.md`](./LICENSE-EXCEPTIONS.md), on
+the same terms as the rest of the project, and you confirm that you have the right to license it
+that way. You keep the copyright in your contribution.
 
 ## Security & safety issues
 
-- For a **security vulnerability**, please **do not open a public issue** — email the
-  maintainer at support@skate.report instead.
+- For a **security vulnerability**, please **do not open a public issue** — report it privately,
+  as [`SECURITY.md`](./SECURITY.md) describes (GitHub's private vulnerability reporting, or
+  support@skate.report).
 - For a **dangerously false ice report** in a running deployment, use the in-app
   flag/report tools (that's what they're for).

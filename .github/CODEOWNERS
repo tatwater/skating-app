@@ -1,0 +1,4 @@
+# Everything in this repository is the maintainer's: GitHub asks the owner to review a pull request
+# that touches it. The ruleset on main doesn't require an owner's review, since a single owner can't
+# approve their own pull requests (docs/deploy-settings.md).
+* @tatwater

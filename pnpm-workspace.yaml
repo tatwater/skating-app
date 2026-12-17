@@ -7,9 +7,10 @@ packages:
 # hoisting can otherwise make undeclared imports work.
 nodeLinker: hoisted
 
-# Verify new resolutions and existing lockfile entries, including in CI.
-# For an urgent fix, review and exempt only the exact package@version.
-minimumReleaseAge: 1440
+# Verify new resolutions and existing lockfile entries, including in CI: a release must be three
+# days old (4320 minutes) before it installs. For an urgent fix, review and exempt only the exact
+# package@version.
+minimumReleaseAge: 4320
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 trustLockfile: false
