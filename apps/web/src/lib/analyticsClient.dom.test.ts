@@ -456,7 +456,11 @@ describe('what a tap sends', () => {
     const taps = (await sentEvents()).filter((e) => e.event === '$autocapture');
     // The instruments see the other tap; the switch's is never sent.
     expect(taps.length).toBe(1);
-    const tapped = (taps[0]?.properties?.$elements as { tag_name: string; nth_child: number }[])[0];
+    const elements = (taps[0]?.properties?.$elements ?? []) as {
+      tag_name: string;
+      nth_child: number;
+    }[];
+    const tapped = elements[0];
     // The second of main's children: the other button, not the switch's block.
     expect(tapped).toMatchObject({ tag_name: 'button', nth_child: 2 });
   });
