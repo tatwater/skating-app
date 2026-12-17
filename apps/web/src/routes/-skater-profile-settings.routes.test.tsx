@@ -11,6 +11,8 @@ const m = vi.hoisted(() => ({
   stats: undefined as unknown,
   settings: vi.fn(),
   profile: vi.fn(),
+  // How many times the skater layout's module was loaded (it loads on demand, `lib/skaterChunks`).
+  layoutLoads: 0,
 }));
 
 vi.mock('@tanstack/react-router', async (actual) => ({
@@ -22,6 +24,10 @@ vi.mock('@tanstack/react-router', async (actual) => ({
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => ({ isSignedIn: m.signedIn }) }));
 vi.mock('convex/react', () => ({ useQuery: () => m.stats }));
+vi.mock('../components/skater/SkaterLayout', async (actual) => {
+  m.layoutLoads++;
+  return actual();
+});
 vi.mock('../components/skater/SkaterShell', () => ({
   SkaterShell: ({ children }: { children: ReactNode }) => <div data-testid="shell">{children}</div>,
 }));
@@ -139,23 +145,7 @@ describe('/u/$username', () => {
 });
 
 describe('the skater layout', () => {
-  it('validates the root search and mounts the shell', async () => {
-    expect(SkaterRoute.options.validateSearch).toBeDefined();
-    const Layout = component(SkaterRoute);
-    // The layout's code arrives on demand (`lib/skaterChunks`); here it's loaded first, as the gate
-    // warms it for a signed-in skater, so the layout draws in one pass.
-    await SkaterLayout.preload?.();
-    render(
-      <EntryRouteContext value="app">
-        <Layout />
-      </EntryRouteContext>,
-    );
-    const shell = await screen.findByTestId('shell');
-    expect(shell).toContainElement(screen.getByTestId('outlet'));
-    expect(shell).toContainElement(screen.getByTestId('report-sheet-host'));
-  });
-
-  it('is the public home page for a signed-out visitor, with none of the skater app', () => {
+  it('is the public home page for a signed-out visitor, with none of the skater app', async () => {
     const Layout = component(SkaterRoute);
     render(
       <EntryRouteContext value="auth">
@@ -165,8 +155,30 @@ describe('the skater layout', () => {
     expect(screen.getByRole('heading', { level: 1, name: HOME.title })).toBeInTheDocument();
     expect(screen.queryByTestId('shell')).not.toBeInTheDocument();
     expect(screen.queryByTestId('outlet')).not.toBeInTheDocument();
+    // Not drawn, and not downloaded either: once every import the render started has settled, the
+    // layout's module was never loaded. (This test runs before the signed-in one below, which is
+    // the first to load it.)
+    await vi.dynamicImportSettled();
+    expect(m.layoutLoads).toBe(0);
     fireEvent.click(screen.getAllByRole('link', { name: 'Sign in' })[0] as HTMLElement);
     expect(m.push).toHaveBeenCalledWith('/sign-in');
+  });
+
+  it('validates the root search and mounts the shell', async () => {
+    expect(SkaterRoute.options.validateSearch).toBeDefined();
+    const Layout = component(SkaterRoute);
+    // The layout's code arrives on demand (`lib/skaterChunks`); here it's loaded first, as the gate
+    // warms it for a signed-in skater, so the layout draws in one pass.
+    await SkaterLayout.preload?.();
+    expect(m.layoutLoads).toBe(1);
+    render(
+      <EntryRouteContext value="app">
+        <Layout />
+      </EntryRouteContext>,
+    );
+    const shell = await screen.findByTestId('shell');
+    expect(shell).toContainElement(screen.getByTestId('outlet'));
+    expect(shell).toContainElement(screen.getByTestId('report-sheet-host'));
   });
 });
 
