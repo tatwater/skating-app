@@ -195,8 +195,11 @@ export type HealthPageView = {
   byHand: number;
   /** The head's one zone note: *Times in EST* (the bars are UTC days, and say so themselves). */
   zone: string;
-  /** Which deployment writes the shared data, in words (`null` from an older answer). */
-  sharedData: string | null;
+  /**
+   * Which deployment writes the shared data, in words, and the note's tone: red only when the
+   * deployment states no tier. `null` from an older answer, or a state this tab doesn't know.
+   */
+  sharedData: { text: string; tone: 'default' | 'bad' } | null;
   /** The callouts' counts: every red and amber row of *Needs a look* (crons and laptop runs). */
   counts: HealthSummaryView['counts'];
   callouts: { red: CalloutPart[]; amber: CalloutPart[] };
@@ -874,6 +877,13 @@ export function lastRunWords(at: number | null, now: number, timeZone?: string):
 
 // ── The page ───────────────────────────────────────────────────────────────────────────────────
 
+/** The shared-data note: a server newer than this open tab may send a state it doesn't know. */
+function sharedDataOf(writer: string | undefined): HealthPageView['sharedData'] {
+  if (writer === undefined || !Object.hasOwn(H.SHARED_DATA, writer)) return null;
+  const text = H.SHARED_DATA[writer as keyof typeof H.SHARED_DATA];
+  return { text, tone: writer === 'noTier' ? 'bad' : 'default' };
+}
+
 /** The page at `now`. */
 export function healthPageOf(inputs: HealthPageInputs): HealthPageView {
   const laptop = laptopRunsOf(inputs);
@@ -882,8 +892,7 @@ export function healthPageOf(inputs: HealthPageInputs): HealthPageView {
   return {
     cronCount: inputs.summary.crons.length,
     zone: zoneNote(inputs.now, inputs.timeZone),
-    sharedData:
-      inputs.summary.sharedData === undefined ? null : H.SHARED_DATA[inputs.summary.sharedData],
+    sharedData: sharedDataOf(inputs.summary.sharedData),
     byHand: laptop.length + owedRowsOf(inputs).length,
     // The frame's one count (the rail badge's, the Health lane's, the Overview card's).
     counts: machineryCounts(inputs.summary) ?? { needsHand: 0, retrying: 0 },

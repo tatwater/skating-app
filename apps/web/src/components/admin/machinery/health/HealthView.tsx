@@ -102,7 +102,9 @@ export function HealthView({
             <HealthHead view={page.view} />
             <div className="flex min-w-0 flex-col gap-(--space-8) px-gutter pt-(--space-5) pb-(--space-8)">
               {page.view.sharedData !== null && (
-                <Note data-slot="health-shared-data">{page.view.sharedData}</Note>
+                <Note data-slot="health-shared-data" tone={page.view.sharedData.tone}>
+                  {page.view.sharedData.text}
+                </Note>
               )}
               <div
                 className={cn(

@@ -233,7 +233,8 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   `DEPLOYMENT_TIER` before B07-1's code is deployed, and unset at the cutover — the same moment dev's
   own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy (§3.1, §3.4). Its code is
   deleted in B07's last PR after the cutover (§14). Machinery's Health says which deployment writes
-  the shared data, in a line under its head; the web app reads the tier and the writer through one
+  the shared data, in a line under its head — red when the deployment states no tier, since then
+  nothing writes it and weather and imagery stop quietly; the web app reads the tier and the writer through one
   public query, `deployment.current` (no sign-in: B07-2's sign-in guard must let it through, and
   B07-3's banner draws from it).
 - **Crons that fetch, spend or write shared data run on production only.** Each entry in
@@ -263,7 +264,9 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   with one plain line, the standing walk's run closes `failed` (never `succeeded`, so the July check
   retries on the deployment that writes). The Bodies library, Corpus tasks and geometry drift
   repairs' function bodies are not gated, because the post-refresh rebuilds on dev run them by
-  hand; only their ticks are.
+  hand; only their ticks are. The week's rollup judges a production-only job by its own ticks: a day
+  it didn't tick here is skipped, and the cutover's day keeps its failures but never its silence
+  after the switch.
 - **The drift repairs' cadence** (Ma76, Ma91; the founder's ruling): the Bodies library repair laps
   the corpus every 7 days, about 2.1 GB of database I/O a month, against about 3.7 GB measured at
   its present lap of about four days; the Corpus tasks repair runs hourly; both on production only.
@@ -276,7 +279,9 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
 - **Dev keeps its keys,** under names of its own: its own R2 bucket and its own Fly app. A `dev/`
   prefix in the shared bucket is not enough: dev's pump would destroy production's Machines and
   overwrite the public index. A guard refuses production's bucket and app names on any deployment
-  where the deployment doesn't write shared data. Today `R2_BUCKET` and `FLY_APP` both **default**
+  where the deployment doesn't write shared data, and on any that states `production` from a host
+  other than production's own, so a rehearsal or local backend running production's crons never
+  reaches its Machines or index. Today `R2_BUCKET` and `FLY_APP` both **default**
   to `skating-imagery`, the name production keeps, when unset; the guard refuses the default too,
   however it is cased. It sits in `lib/r2`'s and `lib/fly`'s config readers, before anything is
   signed, listed, written, started or destroyed; `imageryLive`'s `configured()` is the one gate the

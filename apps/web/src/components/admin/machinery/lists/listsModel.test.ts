@@ -1,4 +1,4 @@
-import { LISTS_COUNTS, LISTS_JOBS, type ListsJob } from '@skating/core';
+import { healthVerdict, LISTS_COUNTS, LISTS_JOBS, type ListsJob } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -119,6 +119,16 @@ describe('the spec', () => {
     expect(quiet.kind === 'scheduleOnly' && quiet.reason).toBe(
       'It drains ten a minute on its own.',
     );
+  });
+
+  it('a drift repair this deployment doesn’t run promises no schedule (B07 §2.3)', () => {
+    const at = stateOf('repair bodies library drift');
+    const notHere = { ...at, verdict: healthVerdict('notRunHere') };
+    for (const job of ['repair bodies library drift', 'repair corpus tasks drift'] as const) {
+      const action = spec.actionOf(job, notHere);
+      expect(action).toEqual({ kind: 'scheduleOnly', reason: L.NOT_RUN_HERE_REASON });
+      expect(action.kind === 'scheduleOnly' && action.reason).not.toMatch(/on its own/);
+    }
   });
 
   it('with bodies parked, the drain’s reason names the daily retry, on the viewer’s clock', () => {

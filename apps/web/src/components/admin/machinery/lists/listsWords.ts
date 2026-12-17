@@ -100,6 +100,10 @@ export const scheduleOnlyReason = (
   'repair corpus tasks drift': 'It runs hourly on its own.',
 });
 
+/** Why a cron not run on this deployment has no button: never a promise that it runs on its own. */
+export const NOT_RUN_HERE_REASON =
+  'It runs only on the deployment that writes shared data, and this one doesn’t.';
+
 // ── The runs table ──────────────────────────────────────────────────────────────────────────────
 
 export const COUNT_LABEL: Readonly<Record<string, string>> = {

@@ -639,6 +639,24 @@ describe('the by-hand passes a campaign owes (On your machine)', () => {
   });
 });
 
+describe('who writes the shared data (B07 §2.3)', () => {
+  it('says each state, red only for no tier, and nothing for an older or newer server', () => {
+    const of = (sharedData: unknown) =>
+      healthPageOf(
+        inputs({ summary: { ...healthSummaryFixture(), sharedData } as HealthSummaryView }),
+      ).sharedData;
+    expect(of('production')).toEqual({ text: H.SHARED_DATA.production, tone: 'default' });
+    expect(of('devUntilCutover')).toEqual({ text: H.SHARED_DATA.devUntilCutover, tone: 'default' });
+    expect(of('elsewhere')).toEqual({ text: H.SHARED_DATA.elsewhere, tone: 'default' });
+    expect(of('noTier')).toEqual({ text: H.SHARED_DATA.noTier, tone: 'bad' });
+    expect(of(undefined)).toBeNull();
+    // A server newer than this open tab: no blank note, and nothing read off the prototype.
+    expect(of('stagingOnly')).toBeNull();
+    expect(of('toString')).toBeNull();
+    for (const text of Object.values(H.SHARED_DATA)) expect(d3Banned(text)).toBeNull();
+  });
+});
+
 describe('the zones', () => {
   it('names the viewer’s zone once in the head, by the instant (EDT in October, EST in January)', () => {
     expect(healthPageOf(inputs()).zone).toBe('Times in EDT');

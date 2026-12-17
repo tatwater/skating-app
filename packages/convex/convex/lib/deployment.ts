@@ -13,8 +13,9 @@
  * - the Inbox seed (`lib/seedPeople`): runs only on an explicit `dev`;
  * - a run row's `isProd`, stamped by `importRuns.start` alone (a caller's own reading is accepted
  *   and ignored): `true` only on `production`;
- * - the production-only crons and production's R2 bucket and Fly app names
- *   ({@link writesSharedData}): only where this deployment writes shared data.
+ * - the production-only crons ({@link writesSharedData}): only where this deployment writes shared
+ *   data; production's R2 bucket and Fly app names ({@link refusedProductionNames}): only there and
+ *   on a writer's own host.
  *
  * **The host is a contradiction check, never the answer.** `production` stated on dev's own host, or
  * `dev` stated on production's, is refused loudly: treated as no tier, logged by name, never by value.
@@ -167,16 +168,17 @@ export function writesSharedData(env: DeploymentEnv = process.env): boolean {
 
 /**
  * **Who writes shared data, as this deployment says it** (Machinery's line): `production` (it is
- * production), `devUntilCutover` (it is dev, by the temporary variable), or `elsewhere` (it doesn't:
- * production does).
+ * production), `devUntilCutover` (it is dev, by the temporary variable), `elsewhere` (it doesn't:
+ * production does), or `noTier` (it states no tier, so it doesn't either — a mistake to fix, never a
+ * quiet state: on dev before the cutover it stops weather and imagery).
  */
-export type SharedDataWriter = 'production' | 'devUntilCutover' | 'elsewhere';
+export type SharedDataWriter = 'production' | 'devUntilCutover' | 'elsewhere' | 'noTier';
 
 /**
  * **Production's R2 bucket and Fly app**: one name for both, and what `R2_BUCKET` and `FLY_APP`
- * default to when unset. Off a deployment that writes shared data the name is refused — set or
- * defaulted — before anything is written, a Machine started or one destroyed (`lib/r2`'s and
- * `lib/fly`'s configs), so dev can keep its keys under names of its own.
+ * default to when unset. Off a deployment that writes shared data, or off a writer's own host, the
+ * name is refused — set or defaulted — before anything is written, a Machine started or one
+ * destroyed (`lib/r2`'s and `lib/fly`'s configs), so dev can keep its keys under names of its own.
  */
 export const PRODUCTION_IMAGERY_NAME = 'skating-imagery';
 
@@ -186,20 +188,33 @@ export function isProductionImageryName(name: string): boolean {
 }
 
 /**
+ * Whether this deployment may use production's bucket and app: it writes shared data *and* runs on a
+ * writer's own host — production's for `production` (dev's is already required for dev's branch). A
+ * rehearsal or local backend stating `production` runs production's crons against its own tables,
+ * but never reaches production's Machines or imagery index.
+ */
+function mayUseProductionNames(env: DeploymentEnv): boolean {
+  if (!writesSharedData(env)) return false;
+  return deploymentTier(env) === 'dev' || isProdHost(env.CONVEX_CLOUD_URL);
+}
+
+/**
  * The variables naming production's bucket or app (`names`: variable → its value, the default
- * included) that this deployment may not use: none where it writes shared data. Names only.
+ * included) that this deployment may not use: none on a writer's own host
+ * ({@link mayUseProductionNames}). Names only.
  */
 export function refusedProductionNames(
   names: Readonly<Record<string, string>>,
   env: DeploymentEnv = process.env,
 ): string[] {
-  if (writesSharedData(env)) return [];
+  if (mayUseProductionNames(env)) return [];
   return Object.entries(names)
     .filter(([, value]) => isProductionImageryName(value))
     .map(([variable]) => variable);
 }
 
 export function sharedDataWriter(env: DeploymentEnv = process.env): SharedDataWriter {
+  if (deploymentTier(env) === null) return 'noTier';
   if (!writesSharedData(env)) return 'elsewhere';
   return deploymentTier(env) === 'production' ? 'production' : 'devUntilCutover';
 }

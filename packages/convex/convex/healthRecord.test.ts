@@ -423,7 +423,7 @@ describe('the rollup in prune’s own tick', () => {
     expect(sweepOn(sat + DAY)).toMatchObject({ lateSpells: 1, lateMs: DAY });
   });
 
-  test('a production-only cron on a deployment that doesn’t write shared data is never counted (B07 §2.3)', async () => {
+  test('a production-only cron on a deployment that doesn’t write shared data is never counted on a day it didn’t tick (B07 §2.3)', async () => {
     const t = harness();
     await seedWeek(t);
     const sweep = 'sweep water-body coverage'; // production-only; Saturdays at 05:00 UTC
@@ -437,6 +437,41 @@ describe('the rollup in prune’s own tick', () => {
     const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
     expect(days.length).toBeGreaterThan(0);
     expect(days.flatMap((d) => d.jobs).filter((j) => j.job === sweep)).toEqual([]);
+  });
+
+  test('a production-only cron’s last day here keeps its failures, never its silence after the switch (B07 §2.3)', async () => {
+    const pump = IMAGERY_CRON_JOBS.pump;
+    const day = TODAY - 2 * DAY;
+    const ticks: { at: number; code: number }[] = [];
+    // It ran until noon (a failure at 06:00 among them), then the deployment stopped writing.
+    for (let at = day; at < day + 12 * HOUR; at += 5 * MINUTE) {
+      ticks.push({ at, code: at === day + 6 * HOUR ? FAILED : OK });
+    }
+    const rolled = async (tier: string) => {
+      const t = harness();
+      await seedWeek(t);
+      await seedTicks(t, pump, ticks);
+      vi.stubEnv('DEPLOYMENT_TIER', tier);
+      await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+      vi.unstubAllEnvs();
+      const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
+      return (back: number) =>
+        days.find((d) => d.day === TODAY - back * DAY)?.jobs.find((j) => j.job === pump);
+    };
+    // Where it still runs, the afternoon's silence is a stall.
+    const here = await rolled('production');
+    expect(here(2)?.stalledSpells ?? 0).toBeGreaterThan(0);
+    // Where it no longer runs: the failure kept, the silence not counted, later days skipped.
+    const there = await rolled('dev');
+    expect(there(2)).toMatchObject({
+      failed: 1,
+      lateSpells: 0,
+      lateMs: 0,
+      stalledSpells: 0,
+      stalledMs: 0,
+    });
+    expect(there(1)).toBeUndefined();
+    expect(there(3)).toBeUndefined();
   });
 
   test('a day with no tick row before it starts from the clock the live rule reads (Ma157)', async () => {

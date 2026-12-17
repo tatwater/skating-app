@@ -18,6 +18,7 @@ afterEach(() => vi.unstubAllGlobals());
 const env = {
   // Production: the one deployment that may name production's bucket (B07 §2.3).
   DEPLOYMENT_TIER: 'production',
+  CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
   IMAGERY_ARCHIVE_URL: 'https://imagery.example.com/',
   R2_ACCESS_KEY_ID: 'id',
   R2_SECRET_ACCESS_KEY: 'secret',
@@ -59,6 +60,12 @@ describe('r2ConfigFromEnv', () => {
     // No tier, or an unknown one, is not a writer either.
     expect(r2ConfigFromEnv({ ...env, DEPLOYMENT_TIER: undefined })).toEqual(refused);
     expect(r2ConfigFromEnv({ ...env, DEPLOYMENT_TIER: 'staging' })).toEqual(refused);
+    // A rehearsal or local backend stating production runs production's crons on its own tables,
+    // never against production's bucket: the name needs production's own host.
+    expect(
+      r2ConfigFromEnv({ ...env, CONVEX_CLOUD_URL: 'https://happy-otter-123.convex.cloud' }),
+    ).toEqual(refused);
+    expect(r2ConfigFromEnv({ ...env, CONVEX_CLOUD_URL: undefined })).toEqual(refused);
     // Its own bucket is fine anywhere.
     const own = r2ConfigFromEnv({ ...dev, R2_BUCKET: 'skating-imagery-dev' });
     expect(own.ok && own.config.bucket).toBe('skating-imagery-dev');

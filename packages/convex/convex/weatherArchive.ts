@@ -2676,6 +2676,10 @@ export const refetchPartialDays = internalAction({
     cronRun: v.optional(cronRunArg),
   },
   handler: async (ctx, { tier, cells, cronRun }): Promise<{ done: boolean; refetched: number }> => {
+    // The gap repair's follow-on chain stops where shared data isn't written, as the walk does.
+    if (await chainStopsHere(ctx, 'repair weather archive gaps', cronRun?.runId)) {
+      return { done: true, refetched: 0 };
+    }
     const now = Date.now();
     const toMs = todayKey(now) - DAY_MS;
     const fromMs = toMs - (GAP_SWEEP_DAYS - 1) * DAY_MS;

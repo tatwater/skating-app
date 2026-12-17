@@ -111,6 +111,10 @@ export function listsSpecOf(inputs: ListsSpecInputs): FamilyPageSpec<ListsJob> {
         at === undefined ? null : dailyRetryClock(reads.dailyRetry, at.now, at.timeZone);
       // The daily retry is named only while bodies are parked, as the board's two bars read.
       const parked = (reads.head?.queue.parked.count ?? 0) > 0 || (at?.cron.facts.parked ?? 0) > 0;
+      // A drift repair this deployment doesn't run (B07 §2.3) runs nowhere here on its own.
+      if (at?.verdict.word === 'notRunHere') {
+        return { kind: 'scheduleOnly', reason: L.NOT_RUN_HERE_REASON };
+      }
       return { kind: 'scheduleOnly', reason: L.scheduleOnlyReason(clock, parked)[job] };
     },
     band: (crons) => (

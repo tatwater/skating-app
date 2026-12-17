@@ -13,6 +13,7 @@ import {
   isProduction,
   PROD_HOST,
   readTier,
+  refusedProductionNames,
   resetTierLog,
   sharedDataWriter,
   TIER_REFUSED_LOG,
@@ -142,11 +143,44 @@ describe('who writes shared data (the temporary switch until the cutover)', () =
     expect(sharedDataWriter(env('dev', OTHER_URL, DEV_WRITES_VALUE))).toBe('elsewhere');
   });
 
-  test('no tier never writes shared data, the switch or not', () => {
+  test('no tier never writes shared data, the switch or not, and says so as its own state', () => {
     for (const tier of [undefined, '', 'prod', 'staging']) {
       expect(writesSharedData(env(tier, DEV_URL, DEV_WRITES_VALUE))).toBe(false);
+      // Not "elsewhere": a missing tier is a mistake Health flags, not production's turn.
+      expect(sharedDataWriter(env(tier, DEV_URL, DEV_WRITES_VALUE))).toBe('noTier');
     }
     expect(writesSharedData(env('production', DEV_URL, DEV_WRITES_VALUE))).toBe(false);
+    expect(sharedDataWriter(env('production', DEV_URL, DEV_WRITES_VALUE))).toBe('noTier');
+  });
+
+  test('production’s bucket and app only on a writer’s own host', () => {
+    const names = { R2_BUCKET: 'skating-imagery', FLY_APP: 'Skating-Imagery ' };
+    const both = ['R2_BUCKET', 'FLY_APP'];
+    fc.assert(
+      fc.property(
+        fc.constantFrom(undefined, '', 'production', 'dev', 'staging'),
+        fc.constantFrom(
+          undefined,
+          DEV_URL,
+          PROD_URL,
+          OTHER_URL,
+          LOOK_ALIKE,
+          'http://127.0.0.1:3210',
+        ),
+        fc.constantFrom(undefined, '', DEV_WRITES_VALUE, 'true'),
+        (tier, url, writes) => {
+          const e = env(tier, url, writes);
+          const allowed =
+            (tier === 'production' && url === PROD_URL) ||
+            (tier === 'dev' && url === DEV_URL && writes === DEV_WRITES_VALUE);
+          expect(refusedProductionNames(names, e)).toEqual(allowed ? [] : both);
+          // A writer that may not use them is a rehearsal stating production, never dev or no tier.
+          if (writesSharedData(e) && !allowed) expect(tier).toBe('production');
+          // Its own names are never refused.
+          expect(refusedProductionNames({ R2_BUCKET: 'skating-imagery-dev' }, e)).toEqual([]);
+        },
+      ),
+    );
   });
 });
 

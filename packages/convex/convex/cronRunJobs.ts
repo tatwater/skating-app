@@ -315,6 +315,12 @@ export function dayWorkOf(
   return { job, worked, runs: summed.length, counts, capped: runs.length > cap };
 }
 
+/** A day's count with its late and stalled spells dropped: `null` when nothing else is left. */
+export function withoutSilence(job: DayJob): DayJob | null {
+  if (job.failed + job.killed === 0) return null;
+  return { ...job, lateSpells: 0, lateMs: 0, stalledSpells: 0, stalledMs: 0 };
+}
+
 /** The ticks of a job's rows, unpacked to instants. */
 function ticksOf(rows: readonly Doc<'cronTicks'>[]): { at: number; code: number }[] {
   const out: { at: number; code: number }[] = [];
@@ -340,15 +346,18 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
   const work: FamilyDayWork[] = [];
   let recorded = false;
   for (const entry of CRON_JOBS) {
-    // A job not run on this deployment (B07 §2.3) ticks nowhere here: its days are never counted,
-    // so no missed tick reads late on the week's strip.
-    if (!cronRunsHere(entry)) continue;
     const rows = await ctx.db
       .query('cronTicks')
       .withIndex('by_job_bucket', (q) =>
         q.eq('job', entry.name).gte('bucketStart', day).lt('bucketStart', end),
       )
       .take(ROLLUP_ROWS_PER_JOB);
+    // A job not run on this deployment (B07 §2.3) is judged by what it did, never by what it
+    // missed: a day with no tick of its own is skipped, and a day it ran on (the cutover's, or one a
+    // late rollup reaches back to) keeps its failures and its work but no late or stalled spell —
+    // its silence after the switch is the switch, not a fault.
+    const runsHere = cronRunsHere(entry);
+    if (!runsHere && rows.length === 0) continue;
     const prior = await ctx.db
       .query('cronTicks')
       .withIndex('by_job_bucket', (q) => q.eq('job', entry.name).lt('bucketStart', day))
@@ -375,7 +384,8 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
       !RECOVERS_ONLY_BY_WORK.has(entry.name),
       hb?.scheduleChangedAt ?? null,
     );
-    if (counted !== null) jobs.push(counted);
+    const judged = runsHere || counted === null ? counted : withoutSilence(counted);
+    if (judged !== null) jobs.push(judged);
     // A family page's cron: what it changed that day, in `work` — never `jobs` (D376).
     const spec = ROLLUP_COUNTED.get(entry.name);
     if (spec !== undefined) {

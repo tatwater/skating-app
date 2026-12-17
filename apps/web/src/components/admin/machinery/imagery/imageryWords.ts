@@ -168,7 +168,7 @@ export const NOT_RUN_HERE =
   'Imagery runs only on the deployment that writes the shared data, and this one doesn’t, so nothing is cut here.';
 /** Production's bucket or Fly app named, or defaulted, off a shared-data writer (B07 §2.3). */
 export const PRODUCTION_NAMES =
-  'This deployment’s bucket or Fly app is production’s (unset, both default to it), so imagery is off here. Give it a bucket and a Fly app of its own to test imagery.';
+  'This deployment’s bucket or Fly app is production’s, set to it or left unset (both default to it), so imagery is off here. Give it a bucket and a Fly app of its own to test imagery.';
 
 // ── The waiting head ────────────────────────────────────────────────────────────────────────────
 

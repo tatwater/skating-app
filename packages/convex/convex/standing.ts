@@ -1213,9 +1213,17 @@ export const runStandingRollover = internalAction({
       dormantPages: tally.dormantPages,
     });
     const given = cont?.runId ?? opened;
+    // A run closed since this walk was scheduled (marked failed; closed as dead and started again)
+    // is not walked on, nor rewritten: its successor, if any, is the one walking.
+    if (
+      given !== undefined &&
+      !(await ctx.runQuery(internal.standing.walkIsOpen, { runId: given }))
+    ) {
+      return { ...result(), stopped: true };
+    }
     // The walk continues itself past the dispatcher (B07 §2.3). Where this deployment no longer
-    // writes shared data its run is closed `failed`, saying why — never `succeeded`, which would tell
-    // the July check the pass is done — and the deployment that does write takes the pass.
+    // writes shared data its open run is closed `failed`, saying why — never `succeeded`, which would
+    // tell the July check the pass is done — and the deployment that does write takes the pass.
     if (!continuesHere('demote inactive bodies at the rollover')) {
       if (given !== undefined) {
         await ctx.runMutation(internal.importRuns.finish, {
@@ -1225,14 +1233,6 @@ export const runStandingRollover = internalAction({
           applied,
         });
       }
-      return { ...result(), stopped: true };
-    }
-    // A run closed since this walk was scheduled (marked failed; closed as dead and started again)
-    // is not walked on: its successor, if any, is the one walking.
-    if (
-      given !== undefined &&
-      !(await ctx.runQuery(internal.standing.walkIsOpen, { runId: given }))
-    ) {
       return { ...result(), stopped: true };
     }
     const runId =

@@ -41,6 +41,8 @@ const IMAGE = 'registry.fly.io/skating-imagery:deployment-2';
 const MIN = 60_000;
 const DAY = 86_400_000;
 const ENV = {
+  // Production's own host: the one place production's bucket and app are used (B07 §2.3).
+  CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
   IMAGERY_ARCHIVE_URL: ARCHIVE,
   R2_ACCESS_KEY_ID: 'id',
   R2_SECRET_ACCESS_KEY: 'secret',

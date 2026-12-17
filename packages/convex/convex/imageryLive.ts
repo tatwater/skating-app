@@ -997,7 +997,8 @@ export function configured(): Configured {
 
 /** Why imagery is off when this deployment names production's bucket or app (names only). */
 export function productionNamesDetail(names: readonly string[]): string {
-  return `The live imagery job is off here: this deployment doesn't write the shared data, and ${names.join(' and ')} ${names.length === 1 ? 'names' : 'name'} production's (unset, ${names.length === 1 ? 'it defaults' : 'they default'} to it). Give this deployment a bucket and a Fly app of its own to test imagery here.`;
+  const one = names.length === 1;
+  return `The live imagery job is off here: ${names.join(' and ')} ${one ? 'names' : 'name'} production's, set to it or left unset (${one ? 'it defaults' : 'they default'} to it), and only the deployment that writes the shared data may use ${one ? 'it' : 'them'}. Give this deployment a bucket and a Fly app of its own to test imagery here.`;
 }
 
 /** `S2C_19TEM_20251101_0_L2A` → `S2C_19TEM_20251101`; `S1A_…_<start>_…` → `S1A_<start>`. */

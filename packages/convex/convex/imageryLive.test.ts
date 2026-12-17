@@ -32,6 +32,8 @@ const ARCHIVE = 'https://imagery.example.com';
 const ENDPOINT = 'https://acct.r2.cloudflarestorage.com';
 
 const ENV = {
+  // Production's own host: the one place production's bucket and app are used (B07 §2.3).
+  CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
   IMAGERY_ARCHIVE_URL: ARCHIVE,
   R2_ACCESS_KEY_ID: 'id',
   R2_SECRET_ACCESS_KEY: 'secret',

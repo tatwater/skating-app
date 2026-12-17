@@ -456,7 +456,7 @@ export const NotRunHere: Story = {
       'Imagery runs only on the deployment that writes the shared data',
     );
     await expect(slot(canvasElement, 'imagery-unconfigured')).toHaveTextContent(
-      'production’s (unset, both default to it)',
+      'production’s, set to it or left unset',
     );
     const panel = slot(canvasElement, 'start-panel');
     await expect(panel).toHaveTextContent(

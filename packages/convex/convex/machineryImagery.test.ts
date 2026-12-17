@@ -487,6 +487,7 @@ describe('the page', () => {
       R2_ENDPOINT: 'https://e',
       FLY_API_TOKEN: 't',
       FLY_IMAGE: 'img',
+      CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
     }))
       vi.stubEnv(k, v);
     await openSeason(t, { imageryStartedAt: NOW - 86_400_000, imageryStartedBy: admin.id });
@@ -557,6 +558,7 @@ describe('the page', () => {
       R2_ENDPOINT: 'https://e',
       FLY_API_TOKEN: 't',
       FLY_IMAGE: 'img',
+      CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
     }))
       vi.stubEnv(k, v);
     // Dev after the cutover with the defaults: production's names, and imagery doesn't run here.

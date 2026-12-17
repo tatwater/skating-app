@@ -13,6 +13,7 @@ import {
   healthWeekFixture,
   LEDGER_LIMITS_ONLY,
   LEDGER_PRICES_ONLY,
+  NO_TIER_SUMMARY,
   NOT_HERE_SUMMARY,
   NOTHING_SUMMARY,
   OK_LANES,
@@ -276,6 +277,25 @@ export const NotRunHere: Story = {
   },
 };
 export const NotRunHereLight: Story = { ...NotRunHere, globals: LIGHT };
+
+/**
+ * **A deployment that states no tier** (B07 §2.3): its production-only jobs read *not run here* as
+ * on dev after the cutover, but the head's note is red and names the variable, so a missing or
+ * misspelled `DEPLOYMENT_TIER` can't pass for production's turn.
+ */
+export const NoTier: Story = {
+  args: { summary: NO_TIER_SUMMARY, lanes: OK_LANES, week: OK_WEEK },
+  play: async ({ canvasElement }) => {
+    const note = slot(canvasElement, 'health-shared-data');
+    await expect(note).toHaveTextContent('DEPLOYMENT_TIER is missing');
+    await expect(note.dataset.tone).toBe('bad');
+    const rows = slots(canvasElement, 'health-job-row');
+    await expect(
+      rows.filter((r) => r.textContent?.includes('not run here')).length,
+    ).toBeGreaterThan(0);
+  },
+};
+export const NoTierLight: Story = { ...NoTier, globals: LIGHT };
 
 /**
  * **A summer aerial build that refused** (D370): Health's row for it says *Refused*, as the build page

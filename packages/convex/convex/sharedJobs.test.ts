@@ -330,6 +330,26 @@ describe('the continuations stop, doing nothing', () => {
     ).resolves.toEqual({ marked: 0, failed: 0, isDone: true });
   });
 
+  test('a missing-geometry walk the switch cut mid-way is closed, never under way forever', async () => {
+    const t = harness();
+    await t.run((ctx) =>
+      ctx.db.insert('geometryWalks', {
+        kind: 'missing',
+        walkStartedAt: T0,
+        pages: 2,
+        checked: 400,
+        missing: 1,
+        failed: 0,
+        done: false,
+        updatedAt: T0,
+      }),
+    );
+    stub(NOT_WRITING);
+    await t.mutation(internal.bodyGeoMissing.repairMissing, { cursor: 'x', tickAt: T0 });
+    const walk = await t.run((ctx) => ctx.db.query('geometryWalks').first());
+    expect(walk).toMatchObject({ done: true, pages: 3, checked: 400, missing: 1 });
+  });
+
   test('the geometry computation and its parked retry', async () => {
     stub(NOT_WRITING);
     const t = harness();
@@ -378,6 +398,16 @@ describe('the continuations stop, doing nothing', () => {
         t.action(internal.weatherArchive.sweepWeatherDayGaps, {
           tier: 'filter',
           afterKey: 'k',
+          cronRun,
+        }),
+    ],
+    [
+      // The gap repair's follow-on refetches: queued before the switch, stopped after it.
+      'repair weather archive gaps',
+      (t: T, cronRun: { runId: never; step: number }) =>
+        t.action(internal.weatherArchive.refetchPartialDays, {
+          tier: 'filter',
+          cells: [{ cellKey: 'c', lat: 45, lng: -93, days: [T0 - 2 * 86_400_000] }],
           cronRun,
         }),
     ],
@@ -447,6 +477,35 @@ describe('the continuations stop, doing nothing', () => {
     expect(out).toMatchObject({ stopped: true });
     const run = await t.run((ctx) => ctx.db.get(runId));
     expect(run).toMatchObject({ status: 'failed', error: STOPPED_HERE_LINE });
+  });
+
+  test('a standing walk already closed is left as it was closed', async () => {
+    const t = harness();
+    const runId = await t.mutation(internal.importRuns.start, rolloverStartArgs(2027, true));
+    await t.mutation(internal.importRuns.finish, {
+      runId,
+      status: 'failed',
+      error: 'closed as dead',
+      applied: true,
+    });
+    const before = await t.run((ctx) => ctx.db.get(runId));
+    stub(NOT_WRITING);
+    await expect(
+      t.action(internal.standing.runStandingRollover, {
+        season: 2027,
+        apply: true,
+        cont: {
+          runId,
+          scanned: 0,
+          demoted: 0,
+          retained: 0,
+          failed: 0,
+          pages: 0,
+          retainedBy: {},
+        },
+      }),
+    ).resolves.toMatchObject({ stopped: true });
+    expect(await t.run((ctx) => ctx.db.get(runId))).toEqual(before);
   });
 });
 

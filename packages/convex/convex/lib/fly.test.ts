@@ -30,7 +30,10 @@ describe('flyConfigFromEnv', () => {
     expect(flyConfigFromEnv({})).toEqual({ ok: false, missing: ['FLY_API_TOKEN', 'FLY_IMAGE'] });
   });
   it('defaults the app and region to fan-out.sh’s', () => {
-    const prod = { DEPLOYMENT_TIER: 'production' };
+    const prod = {
+      DEPLOYMENT_TIER: 'production',
+      CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
+    };
     expect(flyConfigFromEnv({ ...prod, FLY_API_TOKEN: 't', FLY_IMAGE: 'i' })).toEqual({
       ok: true,
       config: { token: 't', image: 'i', app: 'skating-imagery', region: 'sjc' },
@@ -51,6 +54,7 @@ describe('flyConfigFromEnv', () => {
     expect(
       flyConfigFromEnv({
         DEPLOYMENT_TIER: 'production',
+        CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
         FLY_API_TOKEN: 't',
         FLY_IMAGE: 'i',
         FLY_API_URL: 'http://127.0.0.1:9/',
@@ -70,6 +74,17 @@ describe('flyConfigFromEnv', () => {
     expect(flyConfigFromEnv(dev)).toEqual(refused);
     expect(flyConfigFromEnv({ ...dev, FLY_APP: 'SKATING-IMAGERY' })).toEqual(refused);
     expect(flyConfigFromEnv({ ...dev, DEPLOYMENT_TIER: undefined })).toEqual(refused);
+    // Production stated anywhere but production's own host never reaches its Machines.
+    const rehearsal = { ...dev, DEPLOYMENT_TIER: 'production' };
+    expect(flyConfigFromEnv({ ...rehearsal, CONVEX_CLOUD_URL: 'http://127.0.0.1:3210' })).toEqual(
+      refused,
+    );
+    expect(
+      flyConfigFromEnv({
+        ...rehearsal,
+        CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
+      }),
+    ).toMatchObject({ ok: true, config: { app: 'skating-imagery' } });
     expect(flyConfigFromEnv({ ...dev, FLY_APP: 'skating-imagery-dev' })).toMatchObject({
       ok: true,
       config: { app: 'skating-imagery-dev' },
