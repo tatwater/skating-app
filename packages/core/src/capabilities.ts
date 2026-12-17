@@ -245,6 +245,18 @@ export const CAPABILITIES = {
     'Save threshold versions, reset a watch, field dates, history fill (D213).',
   ),
 
+  // ── Dev's copy of production (B07 §5) ─────────────────────────────────────────────────────────
+  // Every staff member may refresh dev from production: it overwrites only dev's copy, which is
+  // theirs to test on, and the server refuses it anywhere but dev.
+  'refresh.read': read(
+    'moderator',
+    "Dev's last refresh from production: when, who started it, how it went, each table's count.",
+  ),
+  'refresh.start': write(
+    'moderator',
+    "Start a refresh of dev from production. Dev only; it overwrites dev's curation, never a person's content.",
+  ),
+
   // ── Instruments ───────────────────────────────────────────────────────────────────────────────
   'instruments.calibration': read(
     'moderator',

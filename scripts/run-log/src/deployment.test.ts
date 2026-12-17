@@ -69,11 +69,38 @@ describe('resolveDeployment', () => {
     });
   });
 
-  it('treats a deploy key as non-dev — it points anywhere, so the guard fails closed', () => {
-    vi.stubEnv('CONVEX_DEPLOY_KEY', 'fixture-key');
-    const target = resolveDeployment(fakeConvexPackage('CONVEX_DEPLOYMENT=dev:agile-bee-397'));
-    expect(target.isDev).toBe(false);
-    expect(target.label).toContain('target unknown');
+  it('treats a deploy key that names no deployment as non-dev, so the guard fails closed', () => {
+    for (const key of [
+      'fixture-key',
+      'preview:team:project|secret',
+      'project:team:project|secret',
+      'dev:agile-bee-397',
+      'dev:Agile-bee-397|secret',
+      'staging:agile-bee-397|secret',
+    ]) {
+      vi.stubEnv('CONVEX_DEPLOY_KEY', key);
+      const target = resolveDeployment(fakeConvexPackage('CONVEX_DEPLOYMENT=dev:agile-bee-397'));
+      expect(target).toEqual({
+        label: 'CONVEX_DEPLOY_KEY (target unknown)',
+        isDev: false,
+        isProd: false,
+      });
+    }
+  });
+
+  it('reads a deployment’s own deploy key by its prefix, and never keeps the secret', () => {
+    vi.stubEnv('CONVEX_DEPLOY_KEY', 'dev:agile-bee-397|the-secret');
+    expect(resolveDeployment(fakeConvexPackage('CONVEX_DEPLOYMENT=prod:other'))).toEqual({
+      label: 'dev:agile-bee-397',
+      isDev: true,
+      isProd: false,
+    });
+    vi.stubEnv('CONVEX_DEPLOY_KEY', 'prod:diligent-guanaco-965|the-secret');
+    expect(resolveDeployment(fakeConvexPackage('CONVEX_DEPLOYMENT=dev:agile-bee-397'))).toEqual({
+      label: 'prod:diligent-guanaco-965',
+      isDev: false,
+      isProd: true,
+    });
   });
 
   it('treats an unreadable .env.local as unknown, which is also non-dev', () => {

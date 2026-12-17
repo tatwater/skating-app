@@ -53,6 +53,7 @@ export * from './d3Words';
 export * from './dedup';
 export * from './depthMatch';
 export * from './detailTabs';
+export * from './devRefresh';
 export * from './display';
 export * from './dob';
 export * from './dobFields';

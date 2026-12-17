@@ -31,6 +31,9 @@ import {
   DEDUP_REASONS,
   DELETION_STAGES,
   DEPTH_SOURCES,
+  DEV_REFRESH_SEED,
+  DEV_REFRESH_STATES,
+  DEV_REFRESH_STEPS,
   ELEVATION_SOURCES,
   GROUP_SHARE_FAILED_WHYS,
   GROUP_SHARE_STATUSES,
@@ -7795,6 +7798,40 @@ export default defineSchema({
     lastFound: v.optional(v.number()),
     updatedAt: v.number(),
   }).index('by_kind', ['kind']),
+
+  /**
+   * **Dev's refreshes from production** (B07 §5): one row per press of the console's Refresh, written
+   * by `devRefresh.ts` alone — the press inserts it `requested`, and the GitHub workflow it starts
+   * moves it through its steps with dev's deploy key, recording each refreshed table's count before
+   * and after (counts and table names only; the repository's logs are public). Dev only: every
+   * function that writes it refuses on any other tier, so production never holds a row. Never
+   * copied (a leave table): each deployment's own record.
+   */
+  devRefreshRuns: defineTable({
+    requestedBy: v.id('profiles'),
+    requestedAt: v.number(),
+    state: literals(DEV_REFRESH_STATES),
+    /** The step running, or the one it stopped on; absent until the workflow begins. */
+    step: v.optional(literals(DEV_REFRESH_STEPS)),
+    /** Every write moves it: a running row silent past `RUN_SILENT_MS` is taken as lost. */
+    updatedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+    /** The workflow run on GitHub (public, as the repository is). */
+    githubRunUrl: v.optional(v.string()),
+    /** The refresh set's tables, sorted, each with dev's count before and after. */
+    tables: v.array(
+      v.object({
+        table: v.string(),
+        before: v.optional(v.number()),
+        after: v.optional(v.number()),
+      }),
+    ),
+    /** Whether the Inbox's sample work was filed again afterwards. */
+    seed: v.optional(literals(DEV_REFRESH_SEED)),
+  })
+    .index('by_requested', ['requestedAt'])
+    // The banner's "last refreshed": the newest succeeded run. A finished row always has `finishedAt`.
+    .index('by_state_finished', ['state', 'finishedAt']),
 
   /**
    * **When an input of the geometry facts outside the bodies changed** (B01-3b) — today the places

@@ -57,6 +57,7 @@ import type * as cronRuns from "../cronRuns.js";
 import type * as crons from "../crons.js";
 import type * as dataExport from "../dataExport.js";
 import type * as deployment from "../deployment.js";
+import type * as devRefresh from "../devRefresh.js";
 import type * as emailImages from "../emailImages.js";
 import type * as emailImagesKeep from "../emailImagesKeep.js";
 import type * as erasure from "../erasure.js";
@@ -429,6 +430,7 @@ declare const fullApi: ApiFromModules<{
   crons: typeof crons;
   dataExport: typeof dataExport;
   deployment: typeof deployment;
+  devRefresh: typeof devRefresh;
   emailImages: typeof emailImages;
   emailImagesKeep: typeof emailImagesKeep;
   erasure: typeof erasure;

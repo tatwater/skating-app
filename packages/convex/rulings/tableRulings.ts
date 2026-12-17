@@ -270,6 +270,7 @@ export const TABLE_RULINGS = {
   cronDays: leave('this deployment’s cron trouble by day'),
   cronDayCounts: leave('this deployment’s cron counts by day'),
   geometryWalks: leave('this deployment’s geometry walk positions, rewritten by each tick'),
+  devRefreshRuns: leave('dev’s own record of its refreshes from production'),
   notificationDays: leave('this deployment’s notification counts'),
   staffEmails: leave('this deployment’s staff mail'),
   metricSnapshots: leave('this deployment’s charts, counting its own traffic'),

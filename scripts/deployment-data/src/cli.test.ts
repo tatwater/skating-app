@@ -1,8 +1,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { main } from './cli';
-import { idOf, row, tempDir, writeSnapshot } from './testing';
+import { idOf, NUMBERS, row, tempDir, writeSnapshot } from './testing';
 
 let dir: string;
 let cleanup: () => Promise<void>;
@@ -135,5 +135,86 @@ describe('the commands', () => {
       if (saved !== undefined) process.env.REFRESH_SOURCE_KEY = saved;
     }
     expect(await readFile(join(dir, 't.json'), 'utf8')).toContain('profiles');
+  });
+
+  test('counts writes each refresh-set table’s count, and prints only the totals', async () => {
+    vi.stubEnv('REFRESH_SOURCE_KEY', 'dev:agile-bee-397|secret');
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { args: { tableName: string } };
+      seen.push(body.args.tableName);
+      return new Response(JSON.stringify({ status: 'success', value: 2 }));
+    });
+    try {
+      const out = join(dir, 'counts.json');
+      const all = await run('counts', '--url', 'https://agile-bee-397.convex.cloud', '--out', out);
+      expect(all.code).toBe(0);
+      const written = JSON.parse(await readFile(out, 'utf8')) as Record<string, number>;
+      expect(Object.keys(written)).toEqual([...seen]);
+      expect(Object.keys(written)).toEqual([...Object.keys(written)].sort());
+      expect(all.lines).toEqual([`${seen.length} tables counted, ${2 * seen.length} rows`]);
+      expect(all.lines.join('\n')).not.toContain('secret');
+      const some = await run(
+        'counts',
+        '--url',
+        'https://agile-bee-397.convex.cloud',
+        '--out',
+        join(dir, 'some.json'),
+        '--tables',
+        'regionStats',
+      );
+      expect(some.lines).toEqual(['1 tables counted, 2 rows']);
+      // Never overwrites.
+      await expect(
+        run('counts', '--url', 'https://agile-bee-397.convex.cloud', '--out', out),
+      ).rejects.toThrow();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test('refresh --counts writes the rows each entry holds, for the import to be held to', async () => {
+    vi.stubEnv('REFRESH_SOURCE_KEY', 'prod:diligent-guanaco-965|secret');
+    const id = idOf('regionStats', 1);
+    const number = NUMBERS.get('regionStats') as number;
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (String(url).endsWith('/api/query')) {
+        return new Response(
+          JSON.stringify({ status: 'success', value: { [String(number)]: 'regionStats' } }),
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          truncates: [{ table: 'regionStats', component: null }],
+          values: [{ table: 'regionStats', component: '', deleted: false, value: { _id: id } }],
+          status: { type: 'upToDate' },
+        }),
+      );
+    });
+    try {
+      const tables = join(dir, 'dev-tables.json');
+      await run('tables', '--url', 'https://agile-bee-397.convex.cloud', '--out', tables);
+      const counts = join(dir, 'refresh-counts.json');
+      const done = await run(
+        'refresh',
+        '--url',
+        'https://diligent-guanaco-965.convex.cloud',
+        '--target-tables',
+        tables,
+        '--out',
+        join(dir, 'refresh.zip'),
+        '--tables',
+        'regionStats',
+        '--counts',
+        counts,
+      );
+      expect(done.code).toBe(0);
+      expect(JSON.parse(await readFile(counts, 'utf8'))).toEqual({ regionStats: 1 });
+      expect(done.lines.join('\n')).not.toContain(id);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 });

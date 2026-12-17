@@ -31,7 +31,7 @@ Legend: ✅ set up · ⬜ not yet · ❔ unknown · 🚫 deliberately not · �
 | **Google Play Console** 💰 $25 once | store distribution, Health Connect review | ⬜ **no account** (founder, 2026-09-17) | — | — | not needed for EAS internal distribution; needed before any Play track or Health Connect adapter |
 | **Google Cloud org + Firebase project** | FCM (Android push) | ✅ 2026-09-14 | (same project) | FCM V1 service-account key on EAS; `google-services.json` local + EAS file var | the org-policy override story is § 3b |
 | **Sentry** — org `teagan-atwater`, projects `skating-web` + mobile | crash / error | ✅ both | — | DSNs in client env (public); `SENTRY_AUTH_TOKEN` on Vercel + EAS for source maps | |
-| **GitHub** — the repo, Actions, Greptile app | CI, review | ✅ | — | Actions secret `FONTAWESOME_NPM_AUTH_TOKEN` | Greptile reviews are metered — one PR per phase |
+| **GitHub** — the repo, Actions, Greptile app | CI, review, the deploys and dev's refresh | ✅ | — | Actions secrets and variables (§ 2d) | Greptile reviews are metered — one PR per phase |
 | **FontAwesome Pro** 💰 one seat | icons | ✅ | — | npm token in `~/.npmrc` (local) + EAS envs + the Actions secret | [`docs/fontawesome-pro.md`](../docs/fontawesome-pro.md); the one recurring paid line item |
 | **Figma** | the design system | ✅ | — | — | exports via the SVG pipeline; no key in the repo |
 | **Resend** 💰 Pro — Gli's own team | transactional email out; support email in (Phase B06); the group archive's mail in (B08-3a) | ✅ dev, 2026-09-11; Pro since 2026-12-14 (no daily cap; a monthly quota, number unverified, that sent and received mail both count toward) | ⬜ prod needs its own keys | `RESEND_API_KEY` (Sending Access) + `RESEND_INBOUND_API_KEY` (All Access, the inbound ingests only: support's and the group archive's) + `RESEND_FROM_EMAIL` + `SUPPORT_FROM_EMAIL` + `SUPPORT_REPLY_TO_EMAIL` + `OPERATOR_ALERT_EMAIL` on Convex | three domains: `skate.report`, `updates.skate.report`, `post.skate.report`; the root and `post.` receive (§ 3d). Dev and prod share the one account |
@@ -133,6 +133,7 @@ is a Fly Machine variable, not a Convex one.
 | `OPEN_METEO_PROXY_KEY` | ⬜ owed — D355: the Worker's shared key (≥ 32 visible characters, `openssl rand -hex 32`), sent only to the Worker in `x-om-proxy-key`; the same value is the Worker's own secret of the same name (§ 2e). Alone, it routes nothing | ⬜ | **yes** |
 | `NWS_BASE_URL` | a knob, **never set on dev or prod** — B01-8c-1: replaces NWS's alerts host with a local stand-in, under the same loopback-and-local-deployment guard as `OPEN_METEO_BASE_URL` | never | no |
 | `CLOUDFLARE_ACCOUNT_ID` · `CLOUDFLARE_ANALYTICS_TOKEN` | ✅ both set on dev (read 2026-12-17: the R2 meter has rows for 16 days from 2026-12-02, the newest updated 2026-12-17T03:20Z) — B01-8f (D361, Ma124): the Cost Ledger's R2 meter. The founder creates an **account API token** in the Cloudflare dashboard (*My Profile › API Tokens › Create Custom Token*) with exactly one permission, **Account › Account Analytics › Read**, its *Account Resources* the one account that holds the R2 buckets, no zone, no other permission, no expiry or a long one; then sets both on dev. The meter reads `r2StorageAdaptiveGroups` from `https://api.cloudflare.com/client/v4/graphql` once a metrics-rollup tick (four a day). Unset or blank (either one): R2 is inert — no schedule, no row, no error. Rollback: unset either | ⬜ at cutover, if prod meters R2 | account id no · token **yes** (read-only) |
+| `REFRESH_DISPATCH_TOKEN` | ⬜ owed when refreshes are switched on — B07-5: a **fine-grained** GitHub token for this repository alone, with **Actions: read and write** and nothing else, no expiry past a year. Read by the server alone (`devRefresh.start`), which asks GitHub to run `refresh-dev.yml` on main with the press's row id; never sent to a browser, never logged. Unset: the Refresh page says it isn't set up and the press is off. Rollback: unset it | **never** — the preflight fails while it is set on production, and every refresh function refuses there regardless | **yes** |
 | `CONVEX_CLOUD_URL` · `CONVEX_SITE_URL` | provided by Convex | provided | no |
 
 ### 2b. Mobile — EAS environments (`development`, `preview`, `production`) and local `apps/mobile/.env.local`
@@ -166,10 +167,19 @@ is a Fly Machine variable, not a Convex one.
 | `VERCEL_ENV` | Vercel's own, already present — `vite.config.ts` reads it at build time and injects it as `VITE_DEPLOY_ENV`, which tags every analytics event (D235) |
 | `VITE_DEPLOY_ENV` | not set by hand: build-injected from `VERCEL_ENV`. Set it in local `.env` only to simulate a preview build |
 
-### 2d. GitHub Actions secrets
+### 2d. GitHub Actions secrets and variables
 
-`FONTAWESOME_NPM_AUTH_TOKEN` — the only one. CI pushes Convex functions to a throwaway local
-backend, so it needs no deployment credential.
+CI pushes Convex functions to a throwaway local backend, so it needs no deployment credential. The
+deploy and refresh workflows (B07-5, D466, D469) hold their keys in GitHub environments that only a
+run on main can enter; `docs/deploy-settings.md` sets each one, in order.
+
+| Name | Where | What |
+|---|---|---|
+| `FONTAWESOME_NPM_AUTH_TOKEN` | repository secret | the private icon registry, for every install |
+| `CONVEX_DEPLOY_KEY` | `dev` environment secret | dev's deploy key (`dev:agile-bee-397\|…`): the dev deploy and every refresh step that acts on dev. The workflows refuse any other prefix |
+| `CONVEX_DEPLOY_KEY` | `production` environment secret | production's deploy key (`prod:diligent-guanaco-965\|…`), behind the founder's approval |
+| `REFRESH_SOURCE_KEY` | `dev` environment secret | production's read key (`deployment:data:view`), given to the refresh's read step alone (§ 2e) |
+| `DEPLOY_DEV`, `DEPLOY_DEV_WEBSITE`, `DEPLOY_PRODUCTION`, `REFRESH_DEV`, `DEV_DEPLOY_HOLD` | repository variables | the switches and the campaign hold; not secrets, and the hold's text shows in public logs |
 
 ### 2e. Local-only and pipeline credentials (all gitignored)
 

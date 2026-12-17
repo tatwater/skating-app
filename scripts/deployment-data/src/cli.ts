@@ -5,13 +5,14 @@
 
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
+import { REFRESH_TABLES } from '@skating/convex/tableRulings';
 import { runCensus } from './census';
 import { comparePreflight, formatPreflight, readDeploymentNames } from './preflight';
 import { runRefresh } from './refresh';
 import { formatCensus, formatRefresh, formatSeed, formatVerify } from './report';
 import { runSeed } from './seed';
 import type { Source } from './source';
-import { readTableNumbers } from './source';
+import { readTableNumbers, readTableSizes } from './source';
 import { describeError, Stop } from './stop';
 import { formatTableNumbers, loadTableNumbers, type TableNumbers } from './tableNumbers';
 import type { Tier } from './variables';
@@ -22,12 +23,14 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
 
   tables    --url <deployment url> --out <file.json>
             The deployment's table numbers. Key from REFRESH_SOURCE_KEY.
+  counts    --url <deployment url> --out <file.json> [--tables <a,b>]
+            Each refresh-set table's row count. Key from REFRESH_SOURCE_KEY.
   census    --snapshot <dev.zip> --founder <profile id> [--repoint <id,id>]
             Every profile reference that would cross, grouped by profile (§3.2.4).
   seed      --snapshot <dev.zip> --out <seed.zip> --founder <profile id> [--repoint <id,id>]
             [--founder-clerk <production subject>] (--target-tables <file> | --target-empty)
   refresh   --url <source url> --target-tables <file> --out <refresh.zip> [--tables <a,b>]
-            Key from REFRESH_SOURCE_KEY: production's view-only key.
+            [--counts <file.json>]  Key from REFRESH_SOURCE_KEY: production's view-only key.
   verify    --expected <a.zip> --actual <b.zip> [--tables <a,b> | --seed-set | --refresh-set]
   preflight --tier <production|dev> (--prod | --deployment <name>) [--launch]
 `;
@@ -85,6 +88,7 @@ const OPTIONS = {
   'founder-clerk': { type: 'string' },
   'target-tables': { type: 'string' },
   'target-empty': { type: 'boolean' },
+  counts: { type: 'string' },
   url: { type: 'string' },
   tables: { type: 'string' },
   expected: { type: 'string' },
@@ -116,6 +120,18 @@ export async function main(
         mode: 0o644,
       });
       print(`${numbers.size} tables written`);
+      return 0;
+    }
+    case 'counts': {
+      const tables = values.tables ? list(values.tables) : [...REFRESH_TABLES].sort();
+      const sizes = await readTableSizes(sourceFromEnv(need(values, 'url')), tables);
+      await writeFile(need(values, 'out'), `${JSON.stringify(Object.fromEntries(sizes))}\n`, {
+        flag: 'wx',
+        mode: 0o644,
+      });
+      let rows = 0;
+      for (const n of sizes.values()) rows += n;
+      print(`${sizes.size} tables counted, ${rows} rows`);
       return 0;
     }
     case 'census': {
@@ -154,6 +170,11 @@ export async function main(
         runRefresh(source, numbers, out, only),
       );
       for (const line of formatRefresh(counts)) print(line);
+      // The rows each table's entry holds, for the workflow to hold dev's count to after the import.
+      if (values.counts !== undefined) {
+        const rows = Object.fromEntries([...counts].map(([table, c]) => [table, c.rows]));
+        await writeFile(values.counts, `${JSON.stringify(rows)}\n`, { flag: 'wx', mode: 0o644 });
+      }
       print(`refresh written in ${Math.round((Date.now() - started) / 1000)} s`);
       return 0;
     }
