@@ -214,6 +214,8 @@ function trackEffects(): TrackFlushEffects {
       // A duplicate is Strava telling us the skate is already on the account (a watch got there
       // first). Nothing to send, nothing to retry — that's an upload, not a failure.
       if (res.ok || res.reason === 'duplicate') return 'uploaded';
+      // Our own per-person limit (B07-2): Strava was never asked, so no try is used up.
+      if (res.reason === 'rate_limited') return 'held';
       if (res.reason !== undefined && PUSH_NOT_ATTEMPTED.has(res.reason)) return 'skipped';
       return res.reason !== undefined && PUSH_TERMINAL.has(res.reason) ? 'failed' : 'retry';
     },

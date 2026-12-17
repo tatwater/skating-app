@@ -42,11 +42,14 @@ export type StravaPushState = 'pending' | 'uploaded' | 'skipped' | 'failed';
  *  - `retry`    — a *temporary* refusal: a 5xx, a rate limit, an upload still processing when we
  *                 stopped polling, a dropped connection. Nothing is wrong with the skate, so it goes
  *                 back in the queue for a later drain, up to `MAX_STRAVA_PUSH_ATTEMPTS`.
+ *  - `held`     — our own per-person limit said "not now" (B07-2's `stravaPush`): Strava was never
+ *                 asked, so the attempt is handed back and the push waits for a later drain without
+ *                 using up one of its tries.
  *
  * `retry` is an outcome, never a stored state: it persists as `pending`, which is what
  * `isTrackFlushable` reads as "no answer yet".
  */
-export type StravaPushOutcome = 'uploaded' | 'skipped' | 'failed' | 'retry';
+export type StravaPushOutcome = 'uploaded' | 'skipped' | 'failed' | 'retry' | 'held';
 
 /**
  * How many times a requested push may be attempted before a temporary failure is treated as a final
@@ -303,15 +306,19 @@ export async function flushTrack(
           outcome = 'retry';
         }
         await save({
+          // Held by our own limit: Strava never saw it, so the try is handed back (B07-2).
+          ...(outcome === 'held' ? { stravaPushAttempts: attempt - 1 } : {}),
           stravaPushState:
-            outcome !== 'retry'
-              ? outcome
-              : // Back to `pending` so a later drain picks it up — until the cap, after which a
-                // temporary failure has to be called something, and `failed` is what the history UI
-                // offers a person the chance to override.
-                attempt >= MAX_STRAVA_PUSH_ATTEMPTS
-                ? 'failed'
-                : 'pending',
+            outcome === 'held'
+              ? 'pending'
+              : outcome !== 'retry'
+                ? outcome
+                : // Back to `pending` so a later drain picks it up — until the cap, after which a
+                  // temporary failure has to be called something, and `failed` is what the history UI
+                  // offers a person the chance to override.
+                  attempt >= MAX_STRAVA_PUSH_ATTEMPTS
+                  ? 'failed'
+                  : 'pending',
         });
       } else {
         await save({ stravaPushState: 'skipped' });
