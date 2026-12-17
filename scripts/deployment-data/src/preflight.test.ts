@@ -331,6 +331,10 @@ describe('names from the CLI, and nothing else', () => {
       const { code, stdout } = await runCli(['env', 'get', '--help'], dir);
       expect(code).toBe(0);
       expect(stdout).toContain('--deployment');
+      // With standard input given (set-variables' path), the CLI still runs and reads it.
+      const piped = await runCli(['env', 'set', '--help'], dir, 'A=\n');
+      expect(piped.code).toBe(0);
+      expect(piped.stdout).toContain('--force');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

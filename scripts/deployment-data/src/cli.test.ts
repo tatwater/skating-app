@@ -160,8 +160,8 @@ describe('the commands', () => {
         run('preflight', '--tier', 'production', '--deployment', deployment),
       ).rejects.toThrow('name the deployment by its own name');
     }
-    // export-data and import-data take the tier and a deployment's own name, like the preflight.
-    for (const command of ['export-data', 'import-data']) {
+    // The commands that reach a deployment take the tier and its own name, like the preflight.
+    for (const command of ['export-data', 'import-data', 'run-function', 'set-variables']) {
       await expect(run(command, '--tier', 'production', '--prod')).rejects.toThrow(
         '--prod is refused',
       );
@@ -181,6 +181,30 @@ describe('the commands', () => {
     await expect(
       run('import-data', '--tier', 'dev', '--deployment', 'x-y-1', '--file', join(dir, 'no.zip')),
     ).rejects.toThrow(`no file to import at ${join(dir, 'no.zip')}`);
+    // run-function: a function by its name and a JSON object, before the deployment is asked.
+    await expect(run('run-function', '--tier', 'dev', '--deployment', 'x-y-1')).rejects.toThrow(
+      '--function is required',
+    );
+    await expect(
+      run(
+        'run-function',
+        '--tier',
+        'dev',
+        '--deployment',
+        'x-y-1',
+        '--function',
+        'a:b',
+        '--args',
+        '[]',
+      ),
+    ).rejects.toThrow('--args must be a JSON object');
+    // set-variables: names are checked before any value is asked for, so a secret is never typed.
+    await expect(
+      run('set-variables', '--tier', 'dev', '--deployment', 'x-y-1', '--set', 'FLY_API_TOKEN'),
+    ).rejects.toThrow('FLY_API_TOKEN is a secret: set it on the deployment’s dashboard');
+    await expect(run('set-variables', '--tier', 'dev', '--deployment', 'x-y-1')).rejects.toThrow(
+      'give --set <NAME> or --unset <NAME>',
+    );
     // The refresh's --staff is required: ids, or none.
     const refresh = (...staff: string[]) =>
       run(

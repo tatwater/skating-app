@@ -135,9 +135,11 @@ const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 /** What a deployment tier is called in the CLI's own words. */
 const CLI_TYPE: Record<Tier, string> = { production: 'prod', dev: 'dev' };
 
+/** Runs the CLI with `args` in `cwd`; `input`, when given, is written to its standard input. */
 export type CliRunner = (
   args: readonly string[],
   cwd: string,
+  input?: string,
 ) => Promise<{ code: number; stdout: string; stderr: string }>;
 
 export function failure(what: string, code: number, stderr: string): Stop {
@@ -254,14 +256,18 @@ export function childEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 export function runCli(
   args: readonly string[],
   cwd: string,
+  input?: string,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const { bin } = convexCli();
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [bin, ...args], {
       cwd,
       env: childEnv(process.env),
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: 'pipe',
     });
+    // A value reaches the CLI on its standard input, never as an argument, so no process list shows
+    // it; without one the input is closed at once, as /dev/null would be.
+    child.stdin.end(input ?? '');
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d: Buffer) => (stdout += d.toString('utf8')));

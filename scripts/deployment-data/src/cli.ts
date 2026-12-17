@@ -1,11 +1,12 @@
 /**
  * The commands (see the README for their order). Each reads files or a deployment and writes a new
- * file, and none overwrites a file that exists; `import` alone writes to a deployment, the one it
- * names and proves (`convexData.ts`).
+ * file, and none overwrites a file that exists; `import-data`, `run-function` and `set-variables` write to
+ * a deployment, the one each names and proves (`convexData.ts`, `byHand.ts`).
  */
 
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
+import { checkNames, functionArgs, readValues, runFunction, setVariables } from './byHand';
 import { runCensus } from './census';
 import { exportDeployment, importDeployment } from './convexData';
 import { inputPath, outputPath } from './paths';
@@ -44,6 +45,13 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
   import-data --tier <production|dev> --deployment <name> --file <file.zip>
             convex import into the deployment named and proven: onto production a seed, into
             empty tables only; onto dev a refresh's ZIP, replacing the tables it lists.
+  run-function --tier <production|dev> --deployment <name> --function <module:export>
+            [--args <json object>]
+            convex run on the deployment named and proven; prints its result.
+  set-variables --tier <production|dev> --deployment <name> [--set <NAME>]… [--unset <NAME>]…
+            Sets and unsets in one change on the deployment named and proven; each value from a
+            hidden prompt, or one line each on standard input. Names only are printed; secrets
+            are refused (set them on the dashboard).
 `;
 
 function list(value: string | undefined): string[] {
@@ -147,11 +155,16 @@ const OPTIONS = {
   deployment: { type: 'string' },
   launch: { type: 'boolean' },
   file: { type: 'string' },
+  function: { type: 'string' },
+  args: { type: 'string' },
+  set: { type: 'string', multiple: true },
+  unset: { type: 'string', multiple: true },
 } as const;
 
 export async function main(
   argv: readonly string[],
   print: (line: string) => void,
+  stdin: NodeJS.ReadStream = process.stdin,
 ): Promise<number> {
   const [command, ...rest] = argv;
   const { values } = parseArgs({
@@ -253,6 +266,41 @@ export async function main(
       const done = await importDeployment(need(values, 'deployment'), tier, file, undefined, print);
       print(
         `imported into ${done.type} deployment ${done.name}: ${done.added ?? 'an unreported number of'} documents added`,
+      );
+      return 0;
+    }
+    case 'run-function': {
+      const tier = tierOf(values);
+      const fn = need(values, 'function');
+      const done = await runFunction(
+        need(values, 'deployment'),
+        tier,
+        fn,
+        functionArgs(values.args),
+        undefined,
+        print,
+      );
+      print(`ran ${fn} on ${done.type} deployment ${done.name}`);
+      if (done.result !== '') print(done.result);
+      return 0;
+    }
+    case 'set-variables': {
+      const tier = tierOf(values);
+      const deployment = need(values, 'deployment');
+      const set = values.set ?? [];
+      const unset = values.unset ?? [];
+      // Names are checked before any value is asked for: a secret is never typed here.
+      checkNames(set, unset, tier);
+      const valuesGiven = await readValues(set, stdin);
+      const done = await setVariables(
+        deployment,
+        tier,
+        { set: set.map((name, i) => ({ name, value: valuesGiven[i] as string })), unset },
+        undefined,
+        print,
+      );
+      print(
+        `changed ${done.type} deployment ${done.name}: set ${set.join(', ') || 'none'}; unset ${unset.join(', ') || 'none'}`,
       );
       return 0;
     }
