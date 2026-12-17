@@ -45,6 +45,7 @@ import {
   healthCounts,
   healthFamilyOf,
   healthTitleOf,
+  healthVerdict,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
   type RunListing,
@@ -159,7 +160,10 @@ export type HealthSummaryView = {
   crons: HealthCronView[];
   /** Crons running at `answeredAt` (an announcing action inside the action limit, an open chain). */
   running: { job: string; since: number }[];
-  /** Core's `healthCounts` over the crons' verdicts: *Needs a hand* (red), *Retrying on its own* (amber). */
+  /**
+   * Core's `healthCounts` over the crons' verdicts: *Needs a hand* (red), *Retrying on its own*
+   * (amber) — and a `noTier` deployment as one more needing a hand (B07 §2.3).
+   */
   counts: { needsHand: number; retrying: number };
   /**
    * Which deployment writes the shared data (B07 §2.3, `lib/deployment`'s `sharedDataWriter`):
@@ -422,12 +426,18 @@ export const summary = query({
         running.push({ job: entry.name, since: view.openRun.startedAt });
       }
     }
+    const sharedData = sharedDataWriter();
     return {
       answeredAt: now,
       crons,
       running,
-      sharedData: sharedDataWriter(),
-      counts: healthCounts(crons.map((c) => c.verdict)),
+      sharedData,
+      // A deployment with no tier is one item needing a hand (B07 §2.3): nothing that writes shared
+      // data runs, and every surface that counts from here (the rail, the Overview) shows it.
+      counts: healthCounts([
+        ...crons.map((c) => c.verdict),
+        ...(sharedData === 'noTier' ? [healthVerdict('noTier')] : []),
+      ]),
       corpus: args.corpus === true ? await listedViewOf(ctx, 'corpus', now) : null,
       enrichment: args.corpus === true ? await listedViewOf(ctx, 'enrichment', now) : null,
       aerial: args.corpus === true ? await listedViewOf(ctx, 'aerial', now) : null,

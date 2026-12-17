@@ -563,6 +563,7 @@ describe('the page', () => {
       vi.stubEnv(k, v);
     // Dev after the cutover with the defaults: production's names, and imagery doesn't run here.
     vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
     expect(await read()).toMatchObject({
       configured: false,
       unconfigured: 'productionNames',
@@ -571,7 +572,21 @@ describe('the page', () => {
     // Its own names: configured, and still not run here.
     vi.stubEnv('R2_BUCKET', 'skating-imagery-dev');
     vi.stubEnv('FLY_APP', 'skating-imagery-dev');
-    expect(await read()).toMatchObject({ configured: true, unconfigured: null, runsHere: false });
+    expect(await read()).toMatchObject({
+      configured: true,
+      unconfigured: null,
+      runsHere: false,
+      noTier: false,
+    });
+    // A name that would reshape a URL: its own reason, before production's names are judged.
+    vi.stubEnv('R2_BUCKET', 'skating-imagery/dev');
+    expect(await read()).toMatchObject({ configured: false, unconfigured: 'invalid' });
+    vi.stubEnv('R2_BUCKET', 'skating-imagery-dev');
+    // No tier — unset, or a tier its host contradicts: said as that, whatever the names.
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://diligent-guanaco-965.convex.cloud');
+    expect(await read()).toMatchObject({ noTier: true, runsHere: false });
+    vi.stubEnv('DEPLOYMENT_TIER', '');
+    expect(await read()).toMatchObject({ noTier: true, runsHere: false });
     vi.unstubAllEnvs();
   });
 

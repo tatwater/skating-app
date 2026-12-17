@@ -39,6 +39,7 @@ import {
   healthWeekFixture,
   LEDGER_LIMITS_ONLY,
   LEDGER_PRICES_ONLY,
+  NO_TIER_SUMMARY,
   OK_SUMMARY,
   OK_WEEK,
   OPEN_METEO_HISTORY,
@@ -60,6 +61,7 @@ import {
   lastRunWords,
   lastTickOf,
   type NeedsALookRow,
+  NO_TIER_KEY,
   needsALookOf,
   owedRowsOf,
   quotaDollarsOf,
@@ -654,6 +656,26 @@ describe('who writes the shared data (B07 §2.3)', () => {
     expect(of('stagingOnly')).toBeNull();
     expect(of('toString')).toBeNull();
     for (const text of Object.values(H.SHARED_DATA)) expect(d3Banned(text)).toBeNull();
+  });
+});
+
+describe('a deployment with no tier (B07 §2.3)', () => {
+  it('is one red row opening Imagery, counted with the crons, as the frame counts it', () => {
+    const page = healthPageOf(inputs({ summary: NO_TIER_SUMMARY, week: OK_WEEK }));
+    const row = page.needsALook.find((r) => r.key === NO_TIER_KEY);
+    expect(row).toMatchObject({
+      title: H.NO_TIER_TITLE,
+      detail: H.NO_TIER_DETAIL,
+      runNow: null,
+      link: { kind: 'page', family: 'imagery' },
+    });
+    expect(row?.verdict).toEqual(healthVerdict('noTier'));
+    expect(page.counts).toEqual({ needsHand: 1, retrying: 0 });
+    expect(page.counts).toEqual(machineryCounts(NO_TIER_SUMMARY));
+    expect(page.callouts.red).toEqual([expect.objectContaining({ count: 1 })]);
+    // Set, it's gone.
+    const set = healthPageOf(inputs({ summary: { ...NO_TIER_SUMMARY, sharedData: 'elsewhere' } }));
+    expect(set.needsALook.find((r) => r.key === NO_TIER_KEY)).toBeUndefined();
   });
 });
 

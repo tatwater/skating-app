@@ -138,6 +138,8 @@ describe('one word for each state, on every page', () => {
 
   test('the words say what each state means, never a word about the ice', () => {
     expect(HEALTH_WORD_TITLE).toEqual({
+      // The deployment's own word (B07 §2.3: no tier set), never a cron's.
+      noTier: 'No tier set',
       stalled: 'Stalled',
       cutOff: 'Cut off',
       failed: 'Failed',

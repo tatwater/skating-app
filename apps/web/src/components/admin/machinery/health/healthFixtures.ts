@@ -542,7 +542,12 @@ export const NOT_HERE_SUMMARY: HealthSummaryView = {
  * contradicted. Its production-only jobs read *not run here* as on dev after the cutover, but the
  * head's note is red: nothing writes the shared data until someone sets it.
  */
-export const NO_TIER_SUMMARY: HealthSummaryView = { ...NOT_HERE_SUMMARY, sharedData: 'noTier' };
+export const NO_TIER_SUMMARY: HealthSummaryView = {
+  ...NOT_HERE_SUMMARY,
+  sharedData: 'noTier',
+  // The server counts the missing tier as one item needing a hand.
+  counts: healthCounts([...NOT_HERE_SUMMARY.crons.map((c) => c.verdict), healthVerdict('noTier')]),
+};
 
 // ── The Cost ledger's totals, as the frame hands them to Health (B01-8f-2) ─────────────────────
 

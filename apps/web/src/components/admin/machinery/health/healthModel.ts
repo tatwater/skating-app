@@ -1,6 +1,7 @@
 import {
   cronSchedulePeriodMs,
   HEALTH_FAMILIES,
+  HEALTH_FAMILY_PATH,
   HEALTH_FAMILY_TITLE,
   HEALTH_HEARTBEAT_CELLS,
   HEALTH_RELIEVED_BY,
@@ -443,6 +444,7 @@ function laptopDetail(run: LaptopRun, now: number, timeZone?: string): string {
     case 'waitingOnYou':
     case 'notRecorded':
     case 'notRunHere':
+    case 'noTier':
       return H.laptopLate(when);
   }
 }
@@ -479,6 +481,23 @@ export function needsALookOf(inputs: HealthPageInputs): NeedsALookRow[] {
       detail: cronDetail(cron, reading, inputs),
       link: rowLinkOf(cron.job),
       runNow: reading.state === 'parked' && relief !== undefined ? relief : null,
+    });
+  }
+  // The deployment itself, stating no tier (B07 §2.3): one row, red, its own words. It is the
+  // summary's one count past the crons and laptop runs, so the callout and the rail agree.
+  if (inputs.summary.sharedData === 'noTier') {
+    rows.push({
+      key: NO_TIER_KEY,
+      title: H.NO_TIER_TITLE,
+      verdict: healthVerdict('noTier'),
+      since: null,
+      detail: H.NO_TIER_DETAIL,
+      link: {
+        kind: 'page',
+        family: 'imagery',
+        to: HEALTH_FAMILY_PATH.imagery ?? '/admin/machinery',
+      },
+      runNow: null,
     });
   }
   for (const run of laptopRunsOf(inputs)) {
@@ -883,6 +902,9 @@ function sharedDataOf(writer: string | undefined): HealthPageView['sharedData'] 
   const text = H.SHARED_DATA[writer as keyof typeof H.SHARED_DATA];
   return { text, tone: writer === 'noTier' ? 'bad' : 'default' };
 }
+
+/** *Needs a look*'s row for a deployment that states no tier: not a cron, so not a job's name. */
+export const NO_TIER_KEY = 'deployment tier';
 
 /** The page at `now`. */
 export function healthPageOf(inputs: HealthPageInputs): HealthPageView {

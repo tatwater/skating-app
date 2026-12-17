@@ -163,6 +163,15 @@ export const backingOffUntil = (time: string) =>
   `Fly or the bucket was failing, so the pump is waiting until ${time}`;
 export const UNCONFIGURED =
   'Fly and R2 aren’t set up on this deployment, so nothing can be cut until they are.';
+/**
+ * No tier, or a tier its host contradicts (B07 §2.3): every shared-data job is stopped, imagery
+ * with them. Said first — it's the cause, and the names note under it may be only its echo.
+ */
+export const NO_TIER =
+  'This deployment doesn’t know which tier it is, so imagery and the rest of the shared-data upkeep are stopped. Set DEPLOYMENT_TIER on it and they start on the next check.';
+/** A bucket, endpoint or Fly app that isn't a plain name (B07 §2.3) — named on Health, never shown. */
+export const INVALID_NAMES =
+  'One of this deployment’s imagery settings isn’t a plain name: a bucket or Fly app is lowercase letters, digits and hyphens, and the endpoint is just a scheme and a host. Imagery is off until it’s fixed.';
 /** Imagery's crons are production-only (B07 §2.3): said where this deployment doesn't write. */
 export const NOT_RUN_HERE =
   'Imagery runs only on the deployment that writes the shared data, and this one doesn’t, so nothing is cut here.';
@@ -241,6 +250,10 @@ export const START_NO_WATCH =
   'The ice watch hasn’t opened this season, so there’s nothing to look for yet.';
 export const START_UNCONFIGURED =
   'Fly and R2 aren’t set up on this deployment. Start it once they are.';
+export const START_NO_TIER =
+  'This deployment’s tier isn’t set, so imagery can’t start here until it is.';
+export const START_INVALID =
+  'One of the imagery settings isn’t a plain name. Start it once it’s fixed.';
 export const START_NOT_HERE =
   'Imagery starts on the deployment that writes the shared data, not this one.';
 export const WHAT_STARTING_DOES = 'What starting does, in order';

@@ -278,13 +278,17 @@ function StartPanel({
   const said =
     view.state === 'noWatch'
       ? W.START_NO_WATCH
-      : notHere
-        ? W.START_NOT_HERE
-        : !view.configured
-          ? W.START_UNCONFIGURED
-          : crossed
-            ? W.startCrossed(on === null ? '' : isoDayWords(on))
-            : W.START_WAITING;
+      : view.noTier === true
+        ? W.START_NO_TIER
+        : notHere
+          ? W.START_NOT_HERE
+          : !view.configured
+            ? view.unconfigured === 'invalid'
+              ? W.START_INVALID
+              : W.START_UNCONFIGURED
+            : crossed
+              ? W.startCrossed(on === null ? '' : isoDayWords(on))
+              : W.START_WAITING;
   return (
     <aside
       data-slot="start-panel"

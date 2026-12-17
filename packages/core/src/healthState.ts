@@ -41,8 +41,12 @@ export type HealthTone = (typeof HEALTH_TONES)[number];
  * run is *retried*), red as a failure is; `checksFailed` is a summer aerial build whose verify ran
  * every check and closed with its report, some check counting problems (core's
  * `aerialChecksVerdict`: never a cron's word, and a verify that crashed is *failed*), red too.
+ * `noTier` is the deployment's own reading, never a cron's: it states no tier (B07 §2.3), so nothing
+ * that writes shared data runs — the worst there is, ranked first and counted as one item needing a
+ * hand, so the rail and the Overview show it, not only Health.
  */
 export const HEALTH_WORDS = [
+  'noTier',
   'stalled',
   'cutOff',
   'failed',
@@ -62,6 +66,7 @@ export type HealthWord = (typeof HEALTH_WORDS)[number];
 
 /** Each word's tone: one table, so a word can't be drawn in two colors. */
 export const HEALTH_WORD_TONE: Readonly<Record<HealthWord, HealthTone>> = {
+  noTier: 'red',
   stalled: 'red',
   cutOff: 'red',
   failed: 'red',

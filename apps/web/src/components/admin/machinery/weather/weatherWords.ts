@@ -145,6 +145,7 @@ export const APPEND_WORDS = {
   waitingOnYou: 'Append waiting on you',
   notRecorded: 'Append not recorded yet',
   notRunHere: 'Append not run here',
+  noTier: 'Append stopped: no tier set',
 } as const satisfies Record<HealthWord, string>;
 export const BAY_WORDS = {
   running: 'bays running',
@@ -161,6 +162,7 @@ export const BAY_WORDS = {
   waitingOnYou: 'bays waiting on you',
   notRecorded: 'bays not recorded yet',
   notRunHere: 'bays not run here',
+  noTier: 'bays stopped: no tier set',
 } as const satisfies Record<HealthWord, string>;
 export const baysFailed = (n: number) => `${n.toLocaleString('en-US')} bays not fetched`;
 /** The season gate shut: the head's note (the server's own sentence for a refused press). */

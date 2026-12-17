@@ -41,6 +41,7 @@ import {
 } from './imageryLive';
 import { requireCapability, requireHeld } from './lib/auth';
 import { cronHealth, NO_WORK, worstHealth } from './lib/cronJobState';
+import { deploymentTier } from './lib/deployment';
 import { flyConfigFromEnv } from './lib/fly';
 import { clearBackoff, jobRow } from './lib/imageryPump';
 import { r2ConfigFromEnv } from './lib/r2';
@@ -126,11 +127,16 @@ export type ImageryPageView = {
   /** Whether Fly and R2 are configured on this deployment (names only, never values). */
   configured: boolean;
   /**
-   * Why not (B07 §2.3): `missing` — a variable unset; `productionNames` — production's bucket or
-   * app, set or defaulted, on a deployment that doesn't write shared data. `null` when configured;
-   * absent from an older answer.
+   * Why not (B07 §2.3): `missing` — a variable unset; `invalid` — a bucket, app or endpoint that
+   * isn't a plain name; `productionNames` — production's bucket or app, set or defaulted, on a
+   * deployment that doesn't write shared data. `null` when configured; absent from an older answer.
    */
-  unconfigured?: 'missing' | 'productionNames' | null;
+  unconfigured?: 'missing' | 'invalid' | 'productionNames' | null;
+  /**
+   * The deployment states no tier (B07 §2.3): imagery is stopped for that before anything else, and
+   * the page says so first. Absent from an older answer: read as `false`.
+   */
+  noTier?: boolean;
   /**
    * Whether imagery runs on this deployment at all (its crons are production-only, B07 §2.3):
    * `false` where it doesn't write shared data — the page says so and *Start* is off. Absent from an
@@ -495,7 +501,10 @@ export const page = query({
           ? null
           : (!fly.ok && fly.missing.length > 0) || (!r2.ok && r2.missing.length > 0)
             ? 'missing'
-            : 'productionNames',
+            : (!fly.ok && (fly.invalid ?? []).length > 0) || (!r2.ok && (r2.invalid ?? []).length > 0)
+              ? 'invalid'
+              : 'productionNames',
+      noTier: deploymentTier() === null,
       runsHere: cronJobRunsHere(IMAGERY_CRON_JOBS.poll),
       watch: await watchFactsOf(
         ctx,
