@@ -12,6 +12,7 @@ import {
   queueAnalyticsErasure,
   RETRY_DELAYS_MS,
   requestPersonDelete,
+  STUCK_AFTER_MS,
 } from './analyticsErasure';
 import schema from './schema';
 
@@ -52,9 +53,13 @@ describe('queueAnalyticsErasure', () => {
     const [row] = await rows(t);
     expect(row).toMatchObject({ distinctId: 'user_abc', state: 'pending', attempts: 0 });
     const jobs = await scheduled(t);
-    expect(jobs).toHaveLength(1);
-    expect(jobs[0]?.name).toContain('analyticsErasure');
-    expect(jobs[0]?.args[0]).toEqual({ erasureId: id });
+    // Its send now, and its watch for a send that dies untold.
+    expect(jobs.map((j) => j.name.split(':').at(-1)).sort()).toEqual(['send', 'watch']);
+    for (const job of jobs) expect(job.args[0]).toEqual({ erasureId: id });
+    const watch = jobs.find((j) => j.name.endsWith('watch'));
+    expect((watch?.scheduledTime ?? 0) - (watch?._creationTime ?? 0)).toBeGreaterThanOrEqual(
+      STUCK_AFTER_MS - 1000,
+    );
   });
 
   test('a second call for the same account leaves the first row be', async () => {
@@ -62,7 +67,7 @@ describe('queueAnalyticsErasure', () => {
     await queued(t);
     await t.run((ctx) => queueAnalyticsErasure(ctx, 'user_abc'));
     expect(await rows(t)).toHaveLength(1);
-    expect(await scheduled(t)).toHaveLength(1);
+    expect(await scheduled(t)).toHaveLength(2);
   });
 });
 
@@ -263,7 +268,7 @@ describe('analyticsErasure.send', () => {
     const t = convexTest(schema, modules);
     const id = await queued(t);
     await t.run((ctx) => ctx.db.delete(id));
-    await t.mutation(internal.analyticsErasure.settle, { erasureId: id, outcome: 'failed' });
+    await t.mutation(internal.analyticsErasure.settle, { erasureId: id, outcome: 'refused' });
     expect(await rows(t)).toHaveLength(0);
   });
 });
@@ -282,7 +287,8 @@ describe('analyticsErasure.sendOwed', () => {
     const before = (await scheduled(t)).length;
     expect(await t.mutation(internal.analyticsErasure.sendOwed, {})).toEqual({ queued: 2 });
     for (const row of await rows(t)) expect(row).toMatchObject({ state: 'pending', attempts: 0 });
-    expect((await scheduled(t)).length).toBe(before + 2);
+    // A send and a watch each.
+    expect((await scheduled(t)).length).toBe(before + 4);
   });
 
   test(`stops at ${OWED_PER_RUN} a run, and the next run takes the rest`, async () => {
@@ -302,5 +308,147 @@ describe('analyticsErasure.sendOwed', () => {
     });
     expect(await t.mutation(internal.analyticsErasure.sendOwed, {})).toEqual({ queued: 3 });
     expect(await t.mutation(internal.analyticsErasure.sendOwed, {})).toEqual({ queued: 0 });
+  });
+});
+
+/**
+ * **Nothing waits unseen** (B07-4 review): every consequence of a send — the retry, the alert —
+ * is written in the mutation that settles its row, a row left `pending` by a send that died is
+ * found by its watch, and a deployment without its key tells staff once, not once per deletion.
+ */
+describe('nothing waits unseen', () => {
+  const sends = async (t: T) => (await scheduled(t)).filter((j) => j.name.endsWith('send'));
+  const alerts = async (t: T) =>
+    (await scheduled(t)).filter((j) => j.name.includes('operatorAlerts'));
+
+  test('a refusal settles with its retry, or with its alert, in the same write', async () => {
+    const t = convexTest(schema, modules);
+    const id = await queued(t);
+    const before = (await sends(t)).length;
+    await t.mutation(internal.analyticsErasure.settle, {
+      erasureId: id,
+      outcome: 'refused',
+      failure: '503',
+      retryable: true,
+    });
+    expect((await sends(t)).length).toBe(before + 1);
+    expect(await alerts(t)).toHaveLength(0);
+    await t.run((ctx) => ctx.db.patch(id, { attempts: RETRY_DELAYS_MS.length }));
+    await t.mutation(internal.analyticsErasure.settle, {
+      erasureId: id,
+      outcome: 'refused',
+      failure: '503',
+      retryable: true,
+    });
+    expect((await rows(t))[0]).toMatchObject({ state: 'failed' });
+    expect(await alerts(t)).toHaveLength(1);
+    // Settled already: a late or repeated send changes nothing.
+    await t.mutation(internal.analyticsErasure.settle, { erasureId: id, outcome: 'done' });
+    expect(await rows(t)).toHaveLength(1);
+  });
+
+  test('a send that dies between its request and its settle is found by the watch', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.UTC(2026, 11, 17, 12));
+      const t = convexTest(schema, modules);
+      const id = await queued(t);
+      // The send asked PostHog and died: nothing settled, nothing scheduled after it.
+      vi.setSystemTime(Date.now() + STUCK_AFTER_MS);
+      await t.mutation(internal.analyticsErasure.watch, { erasureId: id });
+      expect((await rows(t))[0]).toMatchObject({
+        state: 'pending',
+        attempts: 1,
+        failure: 'a send never finished',
+      });
+      const jobs = (await scheduled(t)).filter((j) => j.state.kind === 'pending');
+      expect(jobs.some((j) => j.name.endsWith('send'))).toBe(true);
+      expect(jobs.filter((j) => j.name.endsWith('watch')).length).toBeGreaterThan(0);
+      // Out of tries, the watch fails it and tells staff.
+      await t.run((ctx) => ctx.db.patch(id, { attempts: RETRY_DELAYS_MS.length }));
+      vi.setSystemTime(Date.now() + STUCK_AFTER_MS);
+      await t.mutation(internal.analyticsErasure.watch, { erasureId: id });
+      expect((await rows(t))[0]).toMatchObject({ state: 'failed' });
+      expect(await alerts(t)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a row tried lately is watched again later, and a settled one ends the watch', async () => {
+    const t = convexTest(schema, modules);
+    const id = await queued(t);
+    const before = (await scheduled(t)).length;
+    await t.mutation(internal.analyticsErasure.watch, { erasureId: id });
+    expect((await rows(t))[0]).toMatchObject({ attempts: 0 });
+    expect((await scheduled(t)).length).toBe(before + 1);
+    await t.run((ctx) => ctx.db.patch(id, { state: 'owed' }));
+    await t.mutation(internal.analyticsErasure.watch, { erasureId: id });
+    expect((await scheduled(t)).length).toBe(before + 1);
+  });
+
+  test('sendOwed also takes a pending row too old to be waiting on anything', async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      await ctx.db.insert('analyticsErasures', {
+        distinctId: 'stuck',
+        requestedAt: now - STUCK_AFTER_MS - 1,
+        state: 'pending',
+        attempts: 1,
+      });
+      await ctx.db.insert('analyticsErasures', {
+        distinctId: 'retrying',
+        requestedAt: now - STUCK_AFTER_MS - 1,
+        lastTriedAt: now,
+        state: 'pending',
+        attempts: 1,
+      });
+      await ctx.db.insert('analyticsErasures', {
+        distinctId: 'fresh',
+        requestedAt: now,
+        state: 'pending',
+        attempts: 0,
+      });
+    });
+    expect(await t.mutation(internal.analyticsErasure.sendOwed, {})).toEqual({ queued: 1 });
+    expect((await rows(t)).find((r) => r.distinctId === 'stuck')).toMatchObject({ attempts: 0 });
+  });
+
+  test('without the key, staff hear once — not once per deletion', async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv('POSTHOG_PERSONS_KEY', '');
+    const first = await queued(t, 'a');
+    await t.run((ctx) => queueAnalyticsErasure(ctx, 'b'));
+    const second = (await rows(t)).find((r) => r.distinctId === 'b')
+      ?._id as Id<'analyticsErasures'>;
+    stubFetch(accepted);
+    await t.action(internal.analyticsErasure.send, { erasureId: first });
+    await t.action(internal.analyticsErasure.send, { erasureId: second });
+    expect((await rows(t)).map((r) => r.state)).toEqual(['owed', 'owed']);
+    const sent = await alerts(t);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.args[0]).toMatchObject({
+      kind: 'analyticsEraseFailed',
+      ref: 'analyticsErasures:owed',
+      hud: { meta: ['OWED'] },
+    });
+  });
+
+  test('an id PostHog never saw is done: found none, refused none', async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv('POSTHOG_PERSONS_KEY', 'phs_test');
+    vi.stubEnv('POSTHOG_PROJECT_ID', '4242');
+    const id = await queued(t);
+    stubFetch(
+      () =>
+        new Response(
+          JSON.stringify({ persons_found: 0, persons_deleted: 0, deletion_errors: [] }),
+          { status: 202 },
+        ),
+    );
+    await t.action(internal.analyticsErasure.send, { erasureId: id });
+    expect(await rows(t)).toHaveLength(0);
+    expect(await alerts(t)).toHaveLength(0);
   });
 });

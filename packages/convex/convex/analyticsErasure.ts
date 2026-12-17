@@ -35,7 +35,7 @@ import {
   internalQuery,
   type MutationCtx,
 } from './_generated/server';
-import { analyticsEraseFailedAlert } from './lib/staffAlerts';
+import { analyticsEraseFailedAlert, analyticsEraseOwedAlert } from './lib/staffAlerts';
 
 /** PostHog's US app host, where its private API lives (not the ingestion host). */
 export const POSTHOG_APP_HOST = 'https://us.posthog.com';
@@ -57,6 +57,14 @@ export const RETRY_DELAYS_MS = [30_000, 5 * 60_000, 30 * 60_000];
 
 /** How long one request may take: a hung request is a thrown fetch, so retried. */
 export const POSTHOG_TIMEOUT_MS = 20_000;
+
+/**
+ * **How long a `pending` row may sit untried** before it counts as lost: longer than the longest
+ * retry wait and a request's timeout together. A send that died between its request and its settle
+ * (an action is not retried) leaves its row `pending` with nothing scheduled; `watch`, scheduled
+ * with every row, finds it after this long and counts the lost try, so no erasure waits unseen.
+ */
+export const STUCK_AFTER_MS = 2 * 60 * 60_000;
 
 /** Rows `sendOwed` requeues in one run; run it again for more. */
 export const OWED_PER_RUN = 50;
@@ -82,6 +90,7 @@ export async function queueAnalyticsErasure(ctx: MutationCtx, distinctId: string
     attempts: 0,
   });
   await ctx.scheduler.runAfter(0, internal.analyticsErasure.send, { erasureId });
+  await ctx.scheduler.runAfter(STUCK_AFTER_MS, internal.analyticsErasure.watch, { erasureId });
 }
 
 /** What one request came to. */
@@ -129,7 +138,11 @@ export async function requestPersonDelete(
   }
 }
 
-/** Send one queued erasure, and settle its row by what PostHog said. */
+/**
+ * Send one queued erasure, and settle its row by what PostHog said. The action only asks; every
+ * consequence — the retry, the alert, the row's new state — is written by `settle` in one mutation,
+ * so an action that dies after its request leaves nothing half done (`watch` finds the row).
+ */
 export const send = internalAction({
   args: { erasureId: v.id('analyticsErasures') },
   handler: async (ctx, { erasureId }) => {
@@ -142,10 +155,15 @@ export const send = internalAction({
     const key = process.env.POSTHOG_PERSONS_KEY;
     const projectId = postHogProjectId();
     if (!key || projectId === null) {
+      const missing = !key ? 'POSTHOG_PERSONS_KEY' : 'POSTHOG_PROJECT_ID';
       console.warn(
-        `${!key ? 'POSTHOG_PERSONS_KEY' : 'POSTHOG_PROJECT_ID'} not set — a deleted account’s analytics are owed to PostHog (analyticsErasure:sendOwed sends them once both are set)`,
+        `${missing} not set — a deleted account’s analytics are owed to PostHog (analyticsErasure:sendOwed sends them once both are set)`,
       );
-      await ctx.runMutation(internal.analyticsErasure.settle, { erasureId, outcome: 'owed' });
+      await ctx.runMutation(internal.analyticsErasure.settle, {
+        erasureId,
+        outcome: 'owed',
+        missing,
+      });
       return;
     }
 
@@ -155,33 +173,12 @@ export const send = internalAction({
       return;
     }
     const failure = answer.failure.slice(0, FAILURE_MAX);
-    const delayMs = RETRY_DELAYS_MS[row.attempts];
-    if (answer.retryable && delayMs !== undefined) {
-      console.warn(
-        `PostHog delete failed (${failure}); retry ${row.attempts + 1}/${RETRY_DELAYS_MS.length}`,
-      );
-      await ctx.runMutation(internal.analyticsErasure.settle, {
-        erasureId,
-        outcome: 'retry',
-        failure,
-      });
-      await ctx.scheduler.runAfter(delayMs, internal.analyticsErasure.send, { erasureId });
-      return;
-    }
-    console.error(`PostHog delete gave up after ${row.attempts + 1} attempt(s): ${failure}`);
+    console.warn(`PostHog delete refused (${failure}), try ${row.attempts + 1}`);
     await ctx.runMutation(internal.analyticsErasure.settle, {
       erasureId,
-      outcome: 'failed',
+      outcome: 'refused',
       failure,
-    });
-    await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
-      hud: analyticsEraseFailedAlert({
-        distinctId: row.distinctId,
-        failure,
-        attempts: row.attempts + 1,
-      }),
-      kind: 'analyticsEraseFailed',
-      ref: `analyticsErasures:${erasureId}`,
+      retryable: answer.retryable,
     });
   },
 });
@@ -193,33 +190,88 @@ export const read = internalQuery({
 });
 
 /**
- * Settle a row by a send's outcome: `done` deletes it (the work is over); `owed` and `failed` park it
- * for `sendOwed`; `retry` counts the attempt and keeps it `pending` for the scheduled retry.
+ * **Settle a row by a send's outcome, with every consequence in the same write**: `done` deletes it
+ * (the work is over); `owed` parks it for `sendOwed` and, when it is the first row waiting so, emails
+ * staff once (every later one joins the same wait); `refused` counts the try and either schedules the
+ * next on `RETRY_DELAYS_MS` or, past the budget or on a permanent refusal, marks it `failed` and
+ * emails staff. Only a `pending` row is settled, so a late or repeated send changes nothing.
  */
 export const settle = internalMutation({
   args: {
     erasureId: v.id('analyticsErasures'),
-    outcome: v.union(v.literal('done'), v.literal('owed'), v.literal('retry'), v.literal('failed')),
+    outcome: v.union(v.literal('done'), v.literal('owed'), v.literal('refused')),
     failure: v.optional(v.string()),
+    retryable: v.optional(v.boolean()),
+    missing: v.optional(v.string()),
   },
-  handler: async (ctx, { erasureId, outcome, failure }) => {
+  handler: async (ctx, { erasureId, outcome, failure, retryable, missing }) => {
     const row = await ctx.db.get(erasureId);
-    if (row === null) return;
+    if (row === null || row.state !== 'pending') return;
     if (outcome === 'done') {
       await ctx.db.delete(erasureId);
       return;
     }
     if (outcome === 'owed') {
+      const alreadyWaiting = await ctx.db
+        .query('analyticsErasures')
+        .withIndex('by_state', (q) => q.eq('state', 'owed'))
+        .first();
       await ctx.db.patch(erasureId, { state: 'owed' });
+      if (alreadyWaiting === null) {
+        await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
+          hud: analyticsEraseOwedAlert({ missing: missing ?? 'POSTHOG_PERSONS_KEY' }),
+          kind: 'analyticsEraseFailed',
+          ref: 'analyticsErasures:owed',
+        });
+      }
       return;
     }
-    const now = Date.now();
-    await ctx.db.patch(erasureId, {
-      state: outcome === 'retry' ? 'pending' : 'failed',
-      attempts: row.attempts + 1,
-      lastTriedAt: now,
-      ...(failure !== undefined ? { failure } : {}),
-    });
+    await refuse(ctx, row, failure ?? 'refused', retryable ?? false);
+  },
+});
+
+/** Count a refused (or lost) try: the next one on the schedule, or `failed` and staff emailed. */
+async function refuse(
+  ctx: MutationCtx,
+  row: Doc<'analyticsErasures'>,
+  failure: string,
+  retryable: boolean,
+): Promise<void> {
+  const attempts = row.attempts + 1;
+  const delayMs = RETRY_DELAYS_MS[row.attempts];
+  const now = Date.now();
+  if (retryable && delayMs !== undefined) {
+    await ctx.db.patch(row._id, { state: 'pending', attempts, lastTriedAt: now, failure });
+    await ctx.scheduler.runAfter(delayMs, internal.analyticsErasure.send, { erasureId: row._id });
+    return;
+  }
+  await ctx.db.patch(row._id, { state: 'failed', attempts, lastTriedAt: now, failure });
+  await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
+    hud: analyticsEraseFailedAlert({ distinctId: row.distinctId, failure, attempts }),
+    kind: 'analyticsEraseFailed',
+    ref: `analyticsErasures:${row._id}`,
+  });
+}
+
+/**
+ * **The watch on a row** (scheduled with it, `STUCK_AFTER_MS` on): a row still `pending` and untried
+ * that long had its send die between request and settle — counted as a lost try, which retries or
+ * fails and emails staff like any other. A row tried more recently is watched again later; a row
+ * settled any other way ends the watch.
+ */
+export const watch = internalMutation({
+  args: { erasureId: v.id('analyticsErasures') },
+  handler: async (ctx, { erasureId }) => {
+    const row = await ctx.db.get(erasureId);
+    if (row === null || row.state !== 'pending') return;
+    const idle = Date.now() - (row.lastTriedAt ?? row.requestedAt);
+    let next = STUCK_AFTER_MS - idle;
+    if (idle >= STUCK_AFTER_MS) {
+      await refuse(ctx, row, 'a send never finished', true);
+      if ((await ctx.db.get(erasureId))?.state !== 'pending') return;
+      next = STUCK_AFTER_MS;
+    }
+    await ctx.scheduler.runAfter(next, internal.analyticsErasure.watch, { erasureId });
   },
 });
 
@@ -242,13 +294,33 @@ export const sendOwed = internalMutation({
         await requeue(ctx, row._id);
         queued++;
       }
-      if (queued >= OWED_PER_RUN) break;
+      if (queued >= OWED_PER_RUN) return { queued };
+    }
+    // And a `pending` row too old to be waiting on anything: a send that died untold.
+    const stuckBefore = Date.now() - STUCK_AFTER_MS;
+    const pending = await ctx.db
+      .query('analyticsErasures')
+      .withIndex('by_state', (q) => q.eq('state', 'pending').lt('requestedAt', stuckBefore))
+      .take(OWED_PER_RUN - queued);
+    for (const row of pending) {
+      if ((row.lastTriedAt ?? row.requestedAt) >= stuckBefore) continue;
+      // Its own watch is still running: a second would only double it.
+      await requeue(ctx, row._id, { watched: true });
+      queued++;
     }
     return { queued };
   },
 });
 
-async function requeue(ctx: MutationCtx, erasureId: Id<'analyticsErasures'>): Promise<void> {
-  await ctx.db.patch(erasureId, { state: 'pending', attempts: 0 });
+async function requeue(
+  ctx: MutationCtx,
+  erasureId: Id<'analyticsErasures'>,
+  { watched = false }: { watched?: boolean } = {},
+): Promise<void> {
+  // The idle clock restarts with the requeue, so the watch and the next run see a fresh row.
+  await ctx.db.patch(erasureId, { state: 'pending', attempts: 0, lastTriedAt: Date.now() });
   await ctx.scheduler.runAfter(0, internal.analyticsErasure.send, { erasureId });
+  if (!watched) {
+    await ctx.scheduler.runAfter(STUCK_AFTER_MS, internal.analyticsErasure.watch, { erasureId });
+  }
 }

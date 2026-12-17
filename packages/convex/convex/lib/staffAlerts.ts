@@ -354,6 +354,38 @@ export function analyticsEraseFailedAlert(input: {
   };
 }
 
+/**
+ * **Deletions owed to PostHog** (B07-4): an account's deletion finished, but this deployment has no
+ * PostHog key or project id to ask with, so the PostHog step waits. Sent once when the first such
+ * deletion is recorded, never one per deletion: every later one joins the same wait.
+ */
+export function analyticsEraseOwedAlert(input: { missing: string }): StaffContent {
+  return {
+    subject: 'Analytics deletions are waiting — set up the PostHog key',
+    channel: 'POSTHOG',
+    meta: ['OWED'],
+    title: 'Deletions are waiting to reach PostHog',
+    blocks: [
+      {
+        kind: 'lede',
+        text: 'An account was deleted, but Gli can’t ask PostHog to delete its usage events yet. Every deletion from now on waits with it.',
+      },
+      {
+        kind: 'facts',
+        rows: [
+          { label: 'Missing', value: input.missing, mono: true },
+          {
+            label: 'To fix',
+            value:
+              'Set POSTHOG_PERSONS_KEY and POSTHOG_PROJECT_ID on this deployment, then run analyticsErasure:sendOwed from the Convex dashboard until it queues none.',
+          },
+        ],
+      },
+    ],
+    button: { label: 'Open the console', path: '/admin' },
+  };
+}
+
 // ── Sign-in codes ──────────────────────────────────────────────────────────────────────────────
 
 /**

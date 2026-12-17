@@ -18,6 +18,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   analyticsEraseFailedAlert,
+  analyticsEraseOwedAlert,
   clerkFailedAlert,
   clerkLocksAlert,
   contradictionAlert,
@@ -343,6 +344,16 @@ describe('analyticsEraseFailedAlert', () => {
     expect(analyticsEraseFailedAlert({ distinctId: 'x', failure: 'f', attempts: 4 }).meta).toEqual([
       '4 TRIES',
     ]);
+  });
+});
+
+describe('analyticsEraseOwedAlert', () => {
+  it('says what is missing and how to send what waits', () => {
+    const alert = analyticsEraseOwedAlert({ missing: 'POSTHOG_PERSONS_KEY' });
+    expect(alert).toMatchObject({ channel: 'POSTHOG', meta: ['OWED'] });
+    const rows = blockOf(alert, 'facts').rows;
+    expect(rows[0]).toEqual({ label: 'Missing', value: 'POSTHOG_PERSONS_KEY', mono: true });
+    expect(rows[1]?.value).toMatch(/analyticsErasure:sendOwed/);
   });
 });
 
