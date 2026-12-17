@@ -70,54 +70,63 @@ describe('verify', () => {
     expect(lines.at(-1)).toBe('2 of 3 tables differ');
   });
 
-  test('with the refresh transforms, production’s rows match dev’s after a refresh', async () => {
-    const run = row('importRuns', 1, { stages: [{ command: 'x /Users/me/y' }] });
-    const backfill = row('importRuns', 2, {
-      campaignId: 'body-summary-refresh-backfill',
-      stages: [],
+  test('after a refresh, the refresh’s own ZIP against dev, by its tables and dev’s numbers; never a full export', async () => {
+    const stat = row('regionStats', 1);
+    const refreshed = { regionStats: [stat], putIns: [] };
+    // The refresh ZIP: the refresh set only, under dev's numbers.
+    const refreshZip = await writeSnapshot(path(), {
+      tables: ['regionStats', 'putIns'],
+      rows: refreshed,
     });
-    const prod = await writeSnapshot(path(), { tables, rows: { importRuns: [run, backfill] } });
+    // Dev after its import: every table, the refresh set's as the ZIP put them.
+    const all = [...tables, 'profiles', 'cronTicks'];
     const dev = await writeSnapshot(path(), {
-      tables,
-      rows: { importRuns: [{ ...run, stages: [{ command: 'x ~/y' }] }] },
+      tables: all,
+      rows: { ...refreshed, profiles: [row('profiles', 1)], cronTicks: [row('cronTicks', 1)] },
     });
-    expect((await verifyZips(prod, dev, { tables: ['importRuns'] })).get('importRuns')?.equal).toBe(
-      false,
+    const ok = await verifyZips(refreshZip, dev, { set: 'refresh' });
+    expect([...ok.keys()]).toEqual(['putIns', 'regionStats']);
+    expect([...ok.values()].every((c) => c.equal)).toBe(true);
+    // A dev job that wrote between the import and the export shows, as a difference.
+    const drifted = await writeSnapshot(path(), {
+      tables: all,
+      rows: { ...refreshed, regionStats: [{ ...stat, a: 2 }] },
+    });
+    expect(
+      (await verifyZips(refreshZip, drifted, { set: 'refresh' })).get('regionStats'),
+    ).toMatchObject({ contentDiffers: 1, equal: false });
+    // An empty table's number is compared too: the refresh lists it under dev's own.
+    const renumbered = await writeSnapshot(path(), {
+      tables: all,
+      numbers: new Map([...NUMBERS, ['putIns', 1]]),
+      rows: refreshed,
+    });
+    expect(
+      (await verifyZips(refreshZip, renumbered, { set: 'refresh' })).get('putIns')?.equal,
+    ).toBe(false);
+    // A full export (production's, or dev's) as the expected side is refused, saying what to give.
+    await expect(verifyZips(dev, refreshZip, { set: 'refresh' })).rejects.toThrow(
+      /holds 2 table\(s\) a refresh never writes \(cronTicks, profiles\): it isn't one\. After a refresh, give --expected the refresh's ZIP and --actual an export of dev taken right after its import\. No production export is needed\./,
     );
-    const withT = await verifyZips(prod, dev, { tables: ['importRuns'], set: 'refresh' });
-    expect(withT.get('importRuns')).toMatchObject({ rowsA: 1, rowsB: 1, equal: true });
+    const unlisted = await writeSnapshot(path(), {
+      tables: ['regionStats'],
+      omit: ['_tables/documents.jsonl'],
+      rows: { regionStats: [stat] },
+    });
+    await expect(verifyZips(unlisted, dev, { set: 'refresh' })).rejects.toThrow(
+      'has no tables list: it isn',
+    );
     // A table neither side holds is a typo, never a pass.
-    await expect(verifyZips(prod, dev, { tables: ['importRun', 'nope'] })).rejects.toThrow(
+    await expect(verifyZips(refreshZip, dev, { tables: ['importRun', 'nope'] })).rejects.toThrow(
       'neither export holds: importRun, nope',
     );
   });
 
-  test('the refresh set ignores an empty table’s number; the seed set skips what the seed leaves', async () => {
-    const all = [...tables, 'reports', 'cronTicks'];
-    const stat = row('regionStats', 1);
-    const prod = await writeSnapshot(path(), {
-      tables: all,
-      rows: { regionStats: [stat], cronTicks: [row('cronTicks', 1)] },
-    });
-    const dev = await writeSnapshot(path(), {
-      tables: all,
-      numbers: new Map([...NUMBERS, ['putIns', 1]]),
-      rows: { regionStats: [stat] },
-    });
-    const refresh = await verifyZips(prod, dev, {
-      tables: ['putIns', 'regionStats'],
-      set: 'refresh',
-    });
-    expect([...refresh.values()].every((c) => c.equal)).toBe(true);
-    const strict = await verifyZips(prod, dev, { tables: ['putIns'] });
-    expect(strict.get('putIns')?.equal).toBe(false);
+  test('the seed set skips what the seed leaves', async () => {
     const full = await writeSnapshot(path(), { rows: { cronTicks: [row('cronTicks', 1)] } });
     const seedSet = await verifyZips(full, full, { set: 'seed' });
     expect(seedSet.has('cronTicks')).toBe(false);
     expect(seedSet.has('regionStats')).toBe(true);
-    const refreshSet = await verifyZips(full, full, { set: 'refresh' });
-    expect(refreshSet.has('profiles')).toBe(false);
-    expect(refreshSet.size).toBe(63);
   });
 
   test('a ZIP without a tables list compares rows alone', async () => {

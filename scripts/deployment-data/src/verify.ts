@@ -7,15 +7,16 @@
  * - `tables`: the tables to compare; a name neither side holds stops the run (a typo never passes).
  * - `set: 'seed'`: the tables the seed carries — for an export taken after production's first deploy,
  *   whose crons have written tables the seed left empty.
- * - `set: 'refresh'`: the refresh set, with the expected side (production) through the refresh's
- *   transforms first, and an empty table's number not compared: the refresh lists an empty table under
- *   the target's own number, which may differ from production's and carries no row.
+ * - `set: 'refresh'`: after a refresh, the refresh's own ZIP (expected) against an export of dev taken
+ *   right after the import (actual), over the tables the refresh ZIP lists. The ZIP holds production's
+ *   rows already through the refresh's transforms, drops and cleaning, under dev's table numbers, so
+ *   rows and numbers compare as they are and no production export is needed. An expected side that
+ *   lists a table the refresh never writes is a full export, refused with what to compare instead.
  */
 
 import { createHash } from 'node:crypto';
-import { REFRESH_TABLES, rulingOf, SEED_TABLES } from '@skating/convex/tableRulings';
+import { REFRESH_TABLES, SEED_TABLES } from '@skating/convex/tableRulings';
 import { canonical, parseLossless } from './json';
-import { TRANSFORMS } from './rules';
 import { parseTablesList, TABLES_ENTRY } from './snapshot';
 import { Stop } from './stop';
 import { entryChunks, linesOf, readZipDirectory, type ZipEntry } from './zip';
@@ -61,6 +62,31 @@ function tablesOf(side: Side): string[] {
     .map((n) => n.slice(0, -'/documents.jsonl'.length));
 }
 
+function allTables(a: Side, b: Side): string[] {
+  return [...new Set([...tablesOf(a), ...tablesOf(b)])];
+}
+
+/** The tables a named set compares: the seed's, or those the refresh ZIP lists. */
+function chosenTables(expected: Side, set: 'seed' | 'refresh' | undefined): string[] | undefined {
+  if (set === 'seed') return [...SEED_TABLES];
+  if (set !== 'refresh') return undefined;
+  const refreshes = new Set<string>(REFRESH_TABLES);
+  const listed = [...expected.numbers.keys()];
+  const foreign = [...new Set([...listed, ...tablesOf(expected)])]
+    .filter((t) => !refreshes.has(t))
+    .sort();
+  if (listed.length === 0 || foreign.length > 0) {
+    throw new Stop(
+      `--refresh-set compares the refresh's own ZIP with dev, and ${expected.path} ${
+        listed.length === 0
+          ? 'has no tables list'
+          : `holds ${foreign.length} table(s) a refresh never writes (${foreign.slice(0, 3).join(', ')}${foreign.length > 3 ? ', …' : ''})`
+      }: it isn't one. After a refresh, give --expected the refresh's ZIP and --actual an export of dev taken right after its import. No production export is needed.`,
+    );
+  }
+  return listed;
+}
+
 /** Compares `a` (expected) with `b` (actual). */
 export async function verifyZips(
   aPath: string,
@@ -69,20 +95,16 @@ export async function verifyZips(
 ): Promise<Map<string, TableComparison>> {
   const a = await openSide(aPath);
   const b = await openSide(bPath);
-  const refresh = options.set === 'refresh';
-  const chosen =
-    options.tables ??
-    (options.set === undefined ? undefined : [...(refresh ? REFRESH_TABLES : SEED_TABLES)]);
-  const names = chosen ? [...chosen].sort() : [...new Set([...tablesOf(a), ...tablesOf(b)])].sort();
+  const chosen = chosenTables(a, options.set);
+  const names = [...(options.tables ?? chosen ?? allTables(a, b))].sort();
   const held = (side: Side, t: string) =>
     side.entries.has(`${t}/documents.jsonl`) || side.numbers.has(t);
   const absent = names.filter((t) => !held(a, t) && !held(b, t));
   if (absent.length > 0) throw new Stop(`neither export holds: ${absent.join(', ')}`);
   const out = new Map<string, TableComparison>();
   for (const table of names) {
-    const transform = refresh ? rulingOf(table)?.transform : undefined;
     const fromA = new Map<string, { created: string; hash: string }>();
-    for await (const r of rows(a, table, transform?.on === 'both' ? transform.name : undefined)) {
+    for await (const r of rows(a, table)) {
       fromA.set(r.id, r);
     }
     const c: TableComparison = {
@@ -97,7 +119,7 @@ export async function verifyZips(
       equal: false,
     };
     const matched = new Set<string>();
-    for await (const r of rows(b, table, undefined)) {
+    for await (const r of rows(b, table)) {
       c.rowsB++;
       const expected = fromA.get(r.id);
       if (!expected) {
@@ -114,7 +136,7 @@ export async function verifyZips(
       c.onlyB === 0 &&
       c.creationDiffers === 0 &&
       c.contentDiffers === 0 &&
-      (c.numberA === c.numberB || (refresh && c.rowsA === 0 && c.rowsB === 0));
+      c.numberA === c.numberB;
     out.set(table, c);
   }
   return out;
@@ -123,13 +145,11 @@ export async function verifyZips(
 async function* rows(
   side: Side,
   table: string,
-  transform: keyof typeof TRANSFORMS | undefined,
 ): AsyncGenerator<{ id: string; created: string; hash: string }> {
   const entry = side.entries.get(`${table}/documents.jsonl`);
   if (!entry) return;
   for await (const line of linesOf(entryChunks(side.path, entry))) {
     const row = parseLossless(line, table);
-    if (transform && TRANSFORMS[transform](row, null) === 'dropped') continue;
     if (typeof row._id !== 'string') throw new Stop(`${table}: a row without an id`);
     const text = canonical(row);
     yield {
