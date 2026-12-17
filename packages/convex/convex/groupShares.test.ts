@@ -21,6 +21,7 @@ import {
   GROUP_SHARE_SEND_LIMIT_MS,
   GROUP_SHARE_WATCH_MS,
   MAP_DELETE_LOUD_AFTER,
+  REPORT_MAP_SHARES,
   SHARE_REFUSAL_WORDS,
 } from './lib/groupShares';
 import schema from './schema';
@@ -1203,6 +1204,37 @@ describe('deletion', () => {
     await w.t.mutation(internal.groupShares.dropReportMaps, { postId, reportId: b });
     await w.t.mutation(internal.groupShares.dropReportMaps, { postId, reportId: a });
     expect((await w.t.run((ctx) => ctx.db.get(shareId)))?.maps).toBeUndefined();
+  });
+
+  test('an erased report’s map leaves a share past the first page of the post’s shares', async () => {
+    const w = await world();
+    const { postId, reportIds } = await post(w, { bodies: [w.mascoma] });
+    const [a] = reportIds as [Id<'reports'>];
+    const file = await w.t.run((ctx) => ctx.storage.store(new Blob(['a'])));
+    // A season of canceled shares first, then the one that went, with the map.
+    const late = await w.t.run(async (ctx) => {
+      const row = {
+        postId,
+        authorId: w.pat.id,
+        day: groupShareDayOf(NOW),
+        createdAt: NOW,
+        sendAfter: NOW,
+      };
+      for (let i = 0; i < REPORT_MAP_SHARES + 50; i++) {
+        await ctx.db.insert('groupShares', { ...row, status: 'canceled' as const });
+      }
+      return ctx.db.insert('groupShares', {
+        ...row,
+        status: 'sent' as const,
+        maps: [{ reportId: a, storageId: file }],
+      });
+    });
+    await w.t.mutation(internal.groupShares.dropReportMaps, { postId, reportId: a });
+    // The first page didn't reach it; the job goes on to the next.
+    expect((await w.t.run((ctx) => ctx.db.get(late)))?.maps).toHaveLength(1);
+    await runDue(w.t, NOW);
+    expect((await w.t.run((ctx) => ctx.db.get(late)))?.maps).toBeUndefined();
+    expect(await w.t.run((ctx) => ctx.storage.getUrl(file))).toBeNull();
   });
 
   test('an erased report’s map that storage refuses stays listed and is tried again', async () => {

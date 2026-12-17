@@ -22,7 +22,7 @@ import {
   cancelShare,
   claimShare,
   deleteOrphanMapFiles,
-  dropReportMaps as dropErasedReportMaps,
+  dropReportMapsPage,
   finishShare,
   GROUP_SHARE_WATCH_MS,
   latestShareOf,
@@ -197,17 +197,38 @@ export const outline = internalQuery({
   handler: (ctx, { waterBodyId }) => outlineOf(ctx, waterBodyId),
 });
 
-/** An erased report's maps, off every share of its post (`erasure.eraseReport` schedules it). */
+/**
+ * An erased report's maps, off every share of its post (`erasure.eraseReport` schedules it): a page
+ * of shares a run, going on until the last; then, if storage refused any file, the whole pass again
+ * later (`cursor` back to the start, `stayed` the refusals counted so far in this pass).
+ */
 export const dropReportMaps = internalMutation({
-  args: { postId: v.id('posts'), reportId: v.id('reports'), attempt: v.optional(v.number()) },
-  handler: async (ctx, { postId, reportId, attempt = 0 }) => {
-    const stayed = await dropErasedReportMaps(ctx, postId, reportId);
-    if (stayed === 0) return;
-    // Storage refused a file: the share still lists it, and this job tries it again.
+  args: {
+    postId: v.id('posts'),
+    reportId: v.id('reports'),
+    attempt: v.optional(v.number()),
+    cursor: v.optional(v.union(v.string(), v.null())),
+    stayed: v.optional(v.number()),
+  },
+  handler: async (ctx, { postId, reportId, attempt = 0, cursor = null, stayed = 0 }) => {
+    const page = await dropReportMapsPage(ctx, postId, reportId, cursor);
+    const refused = stayed + page.stayed;
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.groupShares.dropReportMaps, {
+        postId,
+        reportId,
+        attempt,
+        cursor: page.continueCursor,
+        stayed: refused,
+      });
+      return;
+    }
+    if (refused === 0) return;
+    // Storage refused a file: its share still lists it, and the pass runs again.
     // Never given up (a map whose report is gone must not stay served); loud once it's been days.
     if (attempt + 1 >= MAP_DELETE_LOUD_AFTER)
       console.error(
-        `group share: ${stayed} erased report map file(s) still not deleted; trying again`,
+        `group share: ${refused} erased report map file(s) still not deleted; trying again`,
       );
     await ctx.scheduler.runAfter(mapDeleteDelayMs(attempt), internal.groupShares.dropReportMaps, {
       postId,

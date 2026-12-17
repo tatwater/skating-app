@@ -453,7 +453,7 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   one storage won't delete then is handed to a job that tries again (its arguments the file's only
   pointer), as is one stored after its share was gone.
 - **Maps go with what they show.** An erased report's map leaves every share of its post (in a job
-  of its own, as the post's own re-derive is); one storage won't delete stays pointed at — kept on
+  of its own, as the post's own re-derive is, paging through all the post's shares, 200 a run); one storage won't delete stays pointed at — kept on
   the share, the report's job trying again (a minute, then four times longer each time, then every
   six hours until it goes, an error logged from the eighth try), the post's erase retrying it, the
   account's erase stopping its page for the finalize tick to re-drive — never dropped with its only

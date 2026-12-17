@@ -18,7 +18,7 @@
  *   send that dies never leaves a share waiting for good; an answer that never came is
  *   `outcomeUnknown`, never sent again).
  * - **Deletion**: a share's maps go with a failed share (here), with their report
- *   (`erasure.eraseReport`, {@link dropReportMaps}), with the post (`erasure.erasePost`) and with the
+ *   (`erasure.eraseReport`, {@link dropReportMapsPage}), with the post (`erasure.erasePost`) and with the
  *   author's account (`accountDeletion`'s erase stage). A file storage won't delete stays pointed at.
  *
  * Nothing here logs an address, a name or a subject: outcomes only.
@@ -754,23 +754,28 @@ export async function deleteShare(ctx: MutationCtx, share: Doc<'groupShares'>): 
 }
 
 /**
- * **An erased report's maps** (`erasure.eraseReport`): every share of its post drops the map drawn
- * of it, so a report gone from the app is gone from the email's picture too. The post's share rows
- * are few (one live at a time, the day's rows bounded); read at most {@link REPORT_MAP_SHARES}.
+ * **An erased report's maps** (`erasure.eraseReport`), a page of the post's shares at a time: every
+ * share of its post drops the map drawn of it, so a report gone from the app is gone from the
+ * email's picture too. A post's shares are usually few, but cancels and failures add rows over a
+ * season, so the job pages through them all ({@link REPORT_MAP_SHARES} a page) rather than trust a
+ * first page to hold them. Answers how many files storage refused on this page, and where to go on.
  */
 export const REPORT_MAP_SHARES = 200;
-export async function dropReportMaps(
+export async function dropReportMapsPage(
   ctx: MutationCtx,
   postId: Id<'posts'>,
   reportId: Id<'reports'>,
-): Promise<number> {
-  const shares = await ctx.db
+  cursor: string | null,
+): Promise<{ stayed: number; isDone: boolean; continueCursor: string }> {
+  const page = await ctx.db
     .query('groupShares')
     .withIndex('by_post', (q) => q.eq('postId', postId))
-    .take(REPORT_MAP_SHARES);
+    .paginate({ cursor, numItems: REPORT_MAP_SHARES });
   let stayed = 0;
-  for (const share of shares) stayed += await dropMaps(ctx, share, (m) => m.reportId === reportId);
-  return stayed;
+  for (const share of page.page) {
+    stayed += await dropMaps(ctx, share, (m) => m.reportId === reportId);
+  }
+  return { stayed, isDone: page.isDone, continueCursor: page.continueCursor };
 }
 
 /**
