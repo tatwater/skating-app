@@ -422,7 +422,8 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
 - **The switch** is like the other rights: absent means on, and an admin's switch-off applies to
   staff too (sharing is a skater's act, unlike flagging, D222). Switching it off fails a share still
   waiting.
-- **Bounds.** Three posts a day by US Eastern day, a canceled or failed share's slot given back; one
+- **Bounds.** No one under 18 shares (D41: a minor never broadcasts, as every other public surface
+  refuses them; checked at the start and again at the send). Three posts a day by US Eastern day, a canceled or failed share's slot given back; one
   live share per post (waiting or sent), shared again only after a cancel or a failure (the Report
   view's *Couldn't be shared* state offers no button, as the board draws it, so a second try is from
   the server's side only); and 20 share rows a person a day, canceled ones included, so cancel and

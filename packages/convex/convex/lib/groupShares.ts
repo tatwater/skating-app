@@ -35,6 +35,7 @@ import {
   groupShareSubject,
   type HazardType,
   holdsShareSlot,
+  isMinor,
   type LngLat,
   PUT_IN_CLIP_M,
   representativePoint,
@@ -84,14 +85,16 @@ export function sharingConfigured(): boolean {
 }
 
 /**
- * Whether `profile` may share at `now`: not on their way out, not locked out or suspended, not
- * barred from posting reports, and their switch not turned off by staff (`canShareToGroups`, absent
- * ⇒ on, as every posting right is).
+ * Whether `profile` may share at `now`: not on their way out, not locked out or suspended, not under
+ * 18 (D41: a minor never broadcasts, as every other public surface refuses them), not barred from
+ * posting reports, and their switch not turned off by staff (`canShareToGroups`, absent ⇒ on, as
+ * every posting right is).
  */
 export function mayShare(profile: Doc<'profiles'>, now: number): boolean {
   return (
     profile.deletionRequestedAt === undefined &&
     canActNow(profile, now) &&
+    !isMinor(profile.dateOfBirth, now) &&
     profile.canPostReports !== false &&
     profile.canShareToGroups !== false
   );

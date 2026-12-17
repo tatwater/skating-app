@@ -616,7 +616,7 @@ describe('the day’s three and the switch', () => {
     await w.pat.as.mutation(api.groupShares.share, { postId: next.postId });
   });
 
-  test('switched off, suspended or sharing unconfigured: refused with its words', async () => {
+  test('switched off, under 18, suspended or sharing unconfigured: refused with its words', async () => {
     const w = await world();
     const { postId } = await post(w);
     await w.t.run((ctx) => ctx.db.patch(w.pat.id, { canShareToGroups: false }));
@@ -627,6 +627,13 @@ describe('the day’s three and the switch', () => {
       (await w.pat.as.query(api.groupShares.sheetOffer, { waterBodyIds: [w.mascoma] }))?.allowed,
     ).toBe(false);
     await w.t.run((ctx) => ctx.db.patch(w.pat.id, { canShareToGroups: undefined }));
+    // Under 18 (D41): never broadcast, whatever else allows it.
+    const adultBirth = (await w.t.run((ctx) => ctx.db.get(w.pat.id)))?.dateOfBirth as number;
+    await w.t.run((ctx) => ctx.db.patch(w.pat.id, { dateOfBirth: Date.UTC(2010, 0, 1) }));
+    await expect(w.pat.as.mutation(api.groupShares.share, { postId })).rejects.toThrow(
+      SHARE_REFUSAL_WORDS.notAllowed,
+    );
+    await w.t.run((ctx) => ctx.db.patch(w.pat.id, { dateOfBirth: adultBirth }));
     vi.stubEnv('GROUP_MEMBER_EMAIL', '');
     await expect(w.pat.as.mutation(api.groupShares.share, { postId })).rejects.toThrow(
       SHARE_REFUSAL_WORDS.off,
