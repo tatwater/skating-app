@@ -219,6 +219,10 @@ export const RECOVERS_ONLY_BY_WORK: ReadonlySet<string> = new Set([IMAGERY_CRON_
  * a tick that did work counts a failure recovered — its quiet ticks inside a backoff are stored as
  * plain `ok` ticks, and a day of backing off must not read as a recovery that never happened.
  *
+ * `judgeTail` false (a production-only job on a deployment that doesn't write shared data, B07
+ * §2.3): the quiet from the last tick to the day's end is not judged — every gap between ticks
+ * still is, so a late or stalled spell before the switch keeps its count.
+ *
  * `scheduleChangedAt` (D407): when the cron's schedule was seen to change (the heartbeat's). The gap
  * from the last tick before it to the next tick is judged from the change, not from that tick: the
  * thresholds are the new schedule's, and the tick they would want from the old tick was due before
@@ -236,6 +240,7 @@ export function dayJobOf(
   ticks: readonly { at: number; code: number }[],
   quietRecovers = true,
   scheduleChangedAt: number | null = null,
+  judgeTail = true,
 ): DayJob | null {
   const end = day + DAY_MS;
   const inDay = ticks.filter((t) => t.at >= day && t.at < end).sort((a, b) => a.at - b.at);
@@ -263,6 +268,8 @@ export function dayJobOf(
   const changedAt = scheduleChangedAt === null ? null : Math.floor(scheduleChangedAt / 1000) * 1000;
   for (let i = 0; i < points.length; i++) {
     const next = i + 1 < points.length ? (points[i + 1] as number) : null;
+    // A job that no longer runs here: the quiet after its last tick is the switch, never a spell.
+    if (next === null && !judgeTail) continue;
     const b = next ?? end;
     // The gap across a change of schedule (its next tick, if any, at or after the change) is judged
     // from the change: the new schedule's first due time after it, never one before it.
@@ -315,12 +322,6 @@ export function dayWorkOf(
   return { job, worked, runs: summed.length, counts, capped: runs.length > cap };
 }
 
-/** A day's count with its late and stalled spells dropped: `null` when nothing else is left. */
-export function withoutSilence(job: DayJob): DayJob | null {
-  if (job.failed + job.killed === 0) return null;
-  return { ...job, lateSpells: 0, lateMs: 0, stalledSpells: 0, stalledMs: 0 };
-}
-
 /** The ticks of a job's rows, unpacked to instants. */
 function ticksOf(rows: readonly Doc<'cronTicks'>[]): { at: number; code: number }[] {
   const out: { at: number; code: number }[] = [];
@@ -354,8 +355,9 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
       .take(ROLLUP_ROWS_PER_JOB);
     // A job not run on this deployment (B07 §2.3) is judged by what it did, never by what it
     // missed: a day with no tick of its own is skipped, and a day it ran on (the cutover's, or one a
-    // late rollup reaches back to) keeps its failures and its work but no late or stalled spell —
-    // its silence after the switch is the switch, not a fault.
+    // late rollup reaches back to) keeps its failures, its work and every late or stalled spell
+    // between its ticks — only the quiet after its last tick goes uncounted: that silence is the
+    // switch, not a fault.
     const runsHere = cronRunsHere(entry);
     if (!runsHere && rows.length === 0) continue;
     const prior = await ctx.db
@@ -383,9 +385,9 @@ export async function rollupDay(ctx: MutationCtx, day: number, now: number): Pro
       ticksOf(rows),
       !RECOVERS_ONLY_BY_WORK.has(entry.name),
       hb?.scheduleChangedAt ?? null,
+      runsHere,
     );
-    const judged = runsHere || counted === null ? counted : withoutSilence(counted);
-    if (judged !== null) jobs.push(judged);
+    if (counted !== null) jobs.push(counted);
     // A family page's cron: what it changed that day, in `work` — never `jobs` (D376).
     const spec = ROLLUP_COUNTED.get(entry.name);
     if (spec !== undefined) {
