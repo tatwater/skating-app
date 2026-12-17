@@ -578,6 +578,24 @@ describe('the audit feed', () => {
     );
   });
 
+  it('says what an Erase of the address left kept for a legal reason, the one pressed alone too', () => {
+    const erase = (id: string, metadata: Record<string, unknown>) =>
+      row({ id, action: 'erase_support_conversation', targetType: 'supportTicket', metadata });
+    const base = { scope: 'address', pressedOpen: false, pressedHeldAppeal: false };
+    const [one, several, capped] = feedFromActions([
+      erase('a', { ...base, conversations: 1, othersKept: 1 }),
+      erase('b', { ...base, conversations: 1, othersKept: 4 }),
+      erase('c', { ...base, conversations: 1, othersKept: 50, othersKeptCapped: true }),
+    ]);
+    expect(one?.action).toBe('Erased support conversation; 1 kept for a legal reason was left');
+    expect(several?.action).toBe(
+      'Erased support conversation; 4 kept for a legal reason were left',
+    );
+    expect(capped?.action).toBe(
+      'Erased support conversation; 50+ kept for a legal reason were left',
+    );
+  });
+
   it('carries what a person made the write through, and nothing on a row without it', () => {
     const [scripted, plain] = feedFromActions([
       row({ via: 'seed-destinations' } as Partial<ActionRow>),

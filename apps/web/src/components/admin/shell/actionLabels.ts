@@ -244,17 +244,18 @@ export function eraseWords(
       ? 'Erased an open support conversation'
       : plain;
   if (m.scope !== 'address' || typeof m.conversations !== 'number') return head;
-  // Past the bound the count is a floor, said as the confirm said it: the address's others read
-  // reached 50 (`ERASE_AHEAD`), so "50+ others", never one fewer for the conversation pressed.
-  const others = m.capped === true ? m.conversations : Math.max(0, m.conversations - 1);
-  if (others === 0 && m.capped !== true) return head;
-  const count = `${others}${m.capped === true ? '+' : ''}`;
-  let line = `${head}, and ${count} ${plural(others, 'other', 'others')} from the address`;
-  // The address's conversations kept for a legal reason, which it left (a draft).
+  // The address's conversations kept for a legal reason, which it left (a draft) — said whether or
+  // not any others went with the one pressed.
   const kept =
     typeof m.othersKept === 'number' && m.othersKept > 0
       ? `; ${m.othersKept}${m.othersKeptCapped === true ? '+' : ''} kept for a legal reason ${plural(m.othersKept, 'was', 'were')} left`
       : '';
+  // Past the bound the count is a floor, said as the confirm said it: the address's others read
+  // reached 50 (`ERASE_AHEAD`), so "50+ others", never one fewer for the conversation pressed.
+  const others = m.capped === true ? m.conversations : Math.max(0, m.conversations - 1);
+  if (others === 0 && m.capped !== true) return head + kept;
+  const count = `${others}${m.capped === true ? '+' : ''}`;
+  let line = `${head}, and ${count} ${plural(others, 'other', 'others')} from the address`;
   if (m.othersBeyondBound === true) return `${line}, more than could be checked first${kept}`;
   const parts: string[] = [];
   if (typeof m.othersOpen === 'number' && m.othersOpen > 0) parts.push(`${m.othersOpen} open`);
