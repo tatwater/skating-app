@@ -320,6 +320,7 @@ describe('the fill through the drift repair', () => {
         authorId: author._id,
         waterBodyId: failing,
         point: { lat: 44, lng: -72 },
+        pointPlaced: true,
         skateEndTime: NOW - DAY,
         reportTime: NOW - DAY,
         source: 'native' as const,

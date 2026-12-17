@@ -3286,6 +3286,14 @@ export default defineSchema({
     authorId: v.id('profiles'),
     waterBodyId: v.id('waterBodies'),
     point: latLng, // representative point (geo index)
+    /**
+     * Whether the author placed `point` (a put-in pin, or a GPS start), set `true` at create when
+     * the report came with a point and on an edit that moves it. **Absent means `point` is the
+     * lake's default** (`waterBodies.centroid`), which is no put-in: the share map draws no put-in
+     * for it and the derived put-in clusters leave it out (B08-3b's live test, 2026-12-17). Rows
+     * from before it existed read as unplaced; none were real reports.
+     */
+    pointPlaced: v.optional(v.boolean()),
     // When the skater **left the ice** — the primary sort key everywhere (D28; Phase 05 rename of
     // `skateTime`). The freshest read of the ice is the one from whoever got off latest.
     skateEndTime: v.number(),

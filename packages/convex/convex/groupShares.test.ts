@@ -245,10 +245,19 @@ async function world() {
 type World = Awaited<ReturnType<typeof world>>;
 
 const REPORT = { suitability: 'experienced_only' as const, surfaceTags: ['glass' as const] };
+/** A put-in pin the skater placed, on the test lakes' water. */
+const PIN = { lat: 43.62, lng: -72.16 };
 
 async function post(
   w: World,
-  opts: { share?: boolean; bodies?: Id<'waterBodies'>[]; title?: string; key?: string } = {},
+  opts: {
+    share?: boolean;
+    bodies?: Id<'waterBodies'>[];
+    title?: string;
+    key?: string;
+    /** `false` posts without a put-in pin, so each report's point is its lake's default. */
+    pin?: boolean;
+  } = {},
 ) {
   const bodies = opts.bodies ?? [w.mascoma];
   return await w.pat.as.mutation(api.posts.create, {
@@ -257,6 +266,7 @@ async function post(
     reports: bodies.map((waterBodyId, i) => ({
       ...REPORT,
       waterBodyId,
+      ...(opts.pin === false ? {} : { point: PIN }),
       skateEndTime: NOW - (bodies.length - i) * 60 * MIN,
       skateStartTime: NOW - (bodies.length - i) * 60 * MIN - 30 * MIN,
       skateQuality: 'good' as const,
@@ -429,6 +439,16 @@ describe('post and share', () => {
     expect((await shares(w.t))[0]).toMatchObject({ status: 'sent' });
     expect((await shares(w.t))[0]?.maps).toBeUndefined();
     expect(logged.join('\n')).toContain('a map was not drawn Error: bad svg');
+  });
+
+  test('a report without a put-in pin draws none, so with nothing else on it there is no map', async () => {
+    const w = await world();
+    await post(w, { share: true, pin: false });
+    await runDue(w.t, NOW + 30 * MIN);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.html).not.toContain('Map of Mascoma Lake');
+    expect((await shares(w.t))[0]).toMatchObject({ status: 'sent' });
+    expect((await shares(w.t))[0]?.maps).toBeUndefined();
   });
 
   test('a map that won’t draw still names its hazards, in the facts', async () => {
@@ -854,6 +874,7 @@ describe('the claim’s map and facts', () => {
         ],
         putInId,
         point: { lat: 43.62, lng: -72.18 },
+        pointPlaced: true,
         place: { town: 'Enfield' } as Doc<'reports'>['place'],
         showPutIn,
       });

@@ -12905,6 +12905,9 @@ shared post's email carries a map of that report:
   whole lake.
 - **Privacy.** The track's ends are clipped as the app clips them, and the put-in is not drawn when the
   report hides it.
+- **Only a placed put-in** (the founder, 2026-12-17, after the live test). A report records whether its
+  author placed its point (a pin or a GPS start); a pinless one keeps its lake's default point, and
+  that is drawn as no put-in, here or in the app's derived put-in clusters.
 - **What's drawn.** The outline, the track, the put-in, the report's own hazards and numbered photo
   pins (seven-segment digits, so the renderer needs no font), in one light palette for both modes.
   The lake's and the put-in's names sit just outside the image, in the email's own text. A report
