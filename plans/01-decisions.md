@@ -12922,3 +12922,33 @@ skater put in. Drawing on the server keeps D3's caution and the put-in rule wher
 them.
 
 **Related:** D3, D451, D461, [`phase-B08`](./phases/B08-email-redesign.md) §8, §17.
+
+## D464 — Held back is its own small table, written by the erase clock's writer alone (B01, Ma284)
+
+**Decided (2026-12-17, Ma284's build; settles the register's sketch).** Privacy's *Held back* (the
+head's stat and *By kind*'s column) counts rows of `erasureHolds` (`targetType`, `targetId`), one per
+withdrawn item whose 30-day erasure is stopped because a standing verdict or an open flag keeps it:
+
+- **One writer.** `lib/eraseClock`'s `refreshClockOf` keeps the row in the same transaction that
+  sets or clears the clock, so the mirror can't drift from the clock. Every other clock writer
+  (`recordEraseFailure`, `unparkOnProgress`, `eraseComment`) acts only on an item that has no row.
+  Content deleted outside erasure (the Inbox seed's clear) drops its row through the same module
+  (`dropHeldRow`); erasure itself erases only an item whose clock ran, which has none. A guard
+  (`eraseClockWriters.test.ts`) fails on a new clock writer that doesn't keep the row, and on any
+  other file that names the table.
+- **What counts.** A Post still waiting on its Reports is not held back: its Reports are, each with
+  its own row, so an item is counted once. A parked item is not held; it is parked.
+- **Not counted until the backfill ends.** Existing held items get their rows from a chained
+  backfill (`erasureHolds:backfill`, one `.paginate()` a pass, bounded in rows and bytes, idempotent).
+  Until its run row reads `done`, the head returns `held: null` and the page reads *Not counted
+  yet*, never a short number.
+- **Widen only.** Two new tables; no field on an item changes, and what is erased, and when, is
+  unchanged (`erasureOutcome.test.ts`, written on the code before the change, passes unchanged).
+
+**Why not the sketch:** `contentWithdrawals` holds rows only for listed withdrawals while the author
+exists, so it misses emptied Posts and alerts; its `held` means a verdict only; its writers are not the
+clock's, so they'd need reordering and could drift; and an index on a new optional field sorts
+un-backfilled rows first, so they would read as held. A flag on the item itself would make the count
+read the heavy rows.
+
+**Related:** D248, D282, D456, [`phase-B01`](./phases/B01-admin-console.md) Privacy (6.11).
