@@ -54,7 +54,12 @@ import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type QueryCtx, query } from './_generated/server';
 import { GATE_EVENT_RETENTION_DAYS } from './analyticsRollup';
-import { auditTargetLabels, historyActorOf, targetKey } from './lib/auditReads';
+import {
+  auditTargetLabels,
+  auditTargetLabelsWithin,
+  historyActorOf,
+  targetKey,
+} from './lib/auditReads';
 import { hasCapability, isSuspendedNow, requireCapability } from './lib/auth';
 import { readVerdictCounts, VERDICT_COUNT_CAP } from './lib/contentVerdicts';
 import {
@@ -92,6 +97,7 @@ import { PEOPLE_BACKFILLS } from './lib/peopleRuns';
 import {
   CHARGED_QUERY_BUDGET,
   DOC_MAX,
+  headFirst,
   type ReadBudget,
   ROW_MAX,
   type RowKind,
@@ -103,7 +109,7 @@ import { trustClassFor } from './lib/reputation';
 import { readRoots, readTenure, tenureCappedOf } from './lib/staffTenure';
 import { startOfCurrentState } from './lib/stateSince';
 import { readTermsSet } from './lib/statusTerms';
-import { type UndoState, undoStates } from './lib/undo';
+import { CUT, type Cut, type UndoState, undoStates, undoStatesWithin } from './lib/undo';
 import { stands, undoneBy } from './lib/undoChains';
 import { historyCursorV, literals } from './lib/validators';
 
@@ -786,7 +792,11 @@ export interface PersonRef {
 
 async function personRef(ctx: QueryCtx, id: Id<'profiles'> | undefined): Promise<PersonRef | null> {
   if (id === undefined) return null;
-  const row = await personRowOf(ctx, id);
+  return personRefOf(id, await personRowOf(ctx, id));
+}
+
+/** A person as a row names them, from their People row (`null` names while it isn't built). */
+function personRefOf(id: Id<'profiles'>, row: Doc<'peopleRows'> | null): PersonRef {
   return {
     userId: id,
     displayName: row?.displayName ?? null,
@@ -1400,6 +1410,16 @@ const HISTORY_BYTES = 2 * DOC_MAX;
 const HISTORY_MAX = 100;
 /** Items a narrowed History reads per source past its page (the rows are kept in hand). */
 const HISTORY_FILTER_SCAN = 100;
+/**
+ * What a History page keeps for shaping its rows while its sources read their audit rows (Bo46): the
+ * first row's undoing row and its target's newest (audit rows, each up to a document), its content (a
+ * Report or hazard up to a document; a photo and its withdrawal row), the person rule's People row,
+ * its target's name (a person's People row: no row a person's History reads is on a body) and its
+ * actor's People row. Its refusal and a rowless person's profile aren't counted: past the budget, the
+ * first row says "check elsewhere" or "open the person" instead. What the first row doesn't really
+ * weigh is left for the rows after it.
+ */
+const HISTORY_KEEP = 3 * ROW_MAX.moderationAction + ROW_MAX.photo + 3 * ROW_MAX.personRow;
 
 const clampLimit = (limit: number | undefined) =>
   limit === undefined || !Number.isFinite(limit)
@@ -1460,32 +1480,53 @@ function shapeable(budget: ReadBudget, n: number, calls = 0, docs = 0): number {
 
 /**
  * Rows shaped at once, in page order, each counted ahead against the request's budget (≤ 100 rows:
- * it fits).
+ * it fits). With `within` (a History page, Bo46), every read the shaping makes is charged to the
+ * request's budget — the undo states (`undoStatesWithin`), the target names, the actors — and the
+ * answer is the leading run of `rows` the budget could shape whole: the page ends before the first
+ * row it had no room for. `head`: `rows` is the page's first row alone (`headFirst`).
  */
 export async function shapeRows(
   ctx: QueryCtx,
   viewer: Doc<'profiles'>,
   rows: readonly Doc<'moderationActions'>[],
   actors: Actors,
+  within?: { head: boolean },
 ): Promise<PersonActionRow[]> {
   const budget = queryBudget(ctx);
   // Every row's calls are counted before any starts (as many rows as fit; the caller says capped for
   // the rest).
   const n = shapeable(budget, rows.length);
   budget.reserveCalls(ROW_SHAPE_CALLS * n, ROW_SHAPE_DOCS * n);
-  const page = rows.slice(0, n);
-  // The page in a handful of rounds, not a few per row (B01-4c), as History and the feed take theirs
-  // (`moderation.listActions`): the undo states in one reading (`undoStates` — its refusal checks
-  // reserve their reads in page order, in waves), the target labels once per distinct target and the
-  // actors once per person, all at once. Only the undo states and a rowless person's label charge
-  // the budget, and the labels' charges wait for the undo states and start in page order
-  // (`auditTargetLabels`), so which rows the budget reaches never turns on settling order.
-  const undoing = undoStates(ctx, viewer, page);
-  const [labels, undos, named] = await Promise.all([
-    auditTargetLabels(ctx, page, undoing),
-    undoing,
-    Promise.all(page.map((row) => actorOf(ctx, row, actors))),
-  ]);
+  let page = rows.slice(0, n);
+  let labels: Map<string, string | null>;
+  let undos: (UndoState | Cut)[];
+  let named: (PersonRef | null)[];
+  if (within === undefined) {
+    // The page in a handful of rounds, not a few per row (B01-4c), as History and the feed take
+    // theirs (`moderation.listActions`): the undo states in one reading (`undoStates` — its refusal
+    // checks reserve their reads in page order, in waves), the target labels once per distinct target
+    // and the actors once per person, all at once. Only the undo states and a rowless person's label
+    // charge the budget, and the labels' charges wait for the undo states and start in page order
+    // (`auditTargetLabels`), so which rows the budget reaches never turns on settling order.
+    const undoing = undoStates(ctx, viewer, page);
+    [labels, undos, named] = await Promise.all([
+      auditTargetLabels(ctx, page, undoing),
+      undoing,
+      Promise.all(page.map((row) => actorOf(ctx, row, actors))),
+    ]);
+  } else {
+    // Step by step, each charged: the undo states, then the names, then the actors — each step in
+    // page order, so the run a page shows depends only on the data.
+    undos = await undoStatesWithin(ctx, viewer, page, { head: within.head });
+    const undone = undos.indexOf(CUT);
+    if (undone >= 0) page = page.slice(0, undone);
+    const named_ = await auditTargetLabelsWithin(ctx, page, budget);
+    labels = named_.labels;
+    page = page.slice(0, named_.cutAt);
+    const people = await actorsWithin(ctx, page, actors, budget);
+    page = page.slice(0, people.cutAt);
+    named = await Promise.all(page.map((row) => actorOf(ctx, row, actors)));
+  }
   return page.map((row, i) => {
     const label = labels.get(targetKey(row)) ?? null;
     return {
@@ -1505,6 +1546,38 @@ export async function shapeRows(
       undo: undos[i] as UndoState,
     };
   });
+}
+
+/**
+ * Each actor of `rows` not yet in `actors`, read from their People row in page order, in waves over
+ * `budget` (Bo46): `cutAt` is the first row whose actor the budget had no room for. Those read are
+ * put in `actors`, so the page's `actorOf` reads nothing more.
+ */
+async function actorsWithin(
+  ctx: QueryCtx,
+  rows: readonly Doc<'moderationActions'>[],
+  actors: Actors,
+  budget: ReadBudget,
+): Promise<{ cutAt: number }> {
+  const asked = new Map<Id<'profiles'>, number>();
+  rows.forEach((row, at) => {
+    const id = row.actorId;
+    if (id !== undefined && !actors.has(id) && !asked.has(id)) asked.set(id, at);
+  });
+  const items = [...asked];
+  const got = await budget.waves<(typeof items)[number], Doc<'peopleRows'> | null | Cut>(
+    items,
+    () => ({ bytes: ROW_MAX.personRow, reads: 1 }),
+    ([id], share) => share.read('personRow', () => personRowOf(ctx, id)),
+    () => CUT,
+  );
+  let cutAt = rows.length;
+  items.forEach(([id, at], k) => {
+    const row = got[k];
+    if (row === CUT) cutAt = Math.min(cutAt, at);
+    else actors.set(id, Promise.resolve(personRefOf(id, row ?? null)));
+  });
+  return { cutAt };
 }
 
 /** A row's actor, read once a page (the memo holds the read itself, so a repeat waits on it). */
@@ -1684,9 +1757,14 @@ export const history = query({
         ),
       });
     };
+    // An audit row a source reads (up to a document) leaves what shaping the page's first row needs
+    // (Bo46): past it, the source stops there, as at the budget's end.
+    const room = () => budget.affords(ROW_MAX.moderationAction + HISTORY_KEEP);
     const one = async (id: Id<'moderationActions'> | undefined) => {
       if (id === undefined) return [];
-      const row = await budget.measured('moderationAction', () => ctx.db.get(id));
+      const row = room()
+        ? await budget.measured('moderationAction', () => ctx.db.get(id))
+        : undefined;
       return row === undefined ? undefined : row === null ? [] : [row];
     };
 
@@ -1764,6 +1842,7 @@ export const history = query({
       );
       const verb = status === 'actioned' ? 'resolve_flag' : 'dismiss_flag';
       const decidingRow = async (flag: Doc<'contentFlags'>) => {
+        if (!room()) return undefined;
         const row = await budget.measured('moderationAction', () =>
           ctx.db
             .query('moderationActions')
@@ -1802,7 +1881,12 @@ export const history = query({
       sources.map((s) => ({ ...s, rows: s.rows.filter((r) => keep.has(r._id)) })),
       n,
     );
-    const shaped = await shapeRows(ctx, viewer, merged.rows, new Map());
+    // Shaped by what the rows really weigh, every read charged: the first row by itself, the rest
+    // with what is left, the page ending before the first row the budget can't shape whole.
+    const actors: Actors = new Map();
+    const shaped = await headFirst(merged.rows, (some, head) =>
+      shapeRows(ctx, viewer, some, actors, { head }),
+    );
     const capped = merged.capped || shaped.length < merged.rows.length;
     // The next page starts past the last row shown; a page that kept none starts past the instant
     // every source read to (the latest horizon), so *Older* always moves.

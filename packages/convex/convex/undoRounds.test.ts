@@ -258,15 +258,15 @@ async function measure(t: T, rows: number, landmarks = true) {
 }
 
 describe('History’s rounds (B01-3h)', () => {
-  test('a page of 50 costs the same few rounds as a page of 10', async () => {
+  test('a page of 50 costs a few rounds a wave of rows, never one per row (Bo46: by what they weigh)', async () => {
     const fifty = await measure(harness(), 50, false);
     const ten = await measure(harness(), 10, false);
     console.log(
       `History rounds (one target): 50 rows ${fifty.stats.rounds} rounds / ${fifty.stats.calls} calls; 10 rows ${ten.stats.rounds} / ${ten.stats.calls}`,
     );
     expect(fifty.page.entries).toHaveLength(50);
-    expect(fifty.stats.rounds).toBeLessThanOrEqual(PAGE_ROUNDS);
-    expect(fifty.stats.rounds).toBe(ten.stats.rounds);
+    expect(ten.stats.rounds).toBeLessThanOrEqual(HISTORY_PAGE_ROUNDS);
+    expect(fifty.stats.rounds).toBeLessThanOrEqual(historyRounds(50));
   });
 
   test('the worst page — 45 targets each asking its refusal — stays within its stated bound, every check made', async () => {
@@ -274,7 +274,7 @@ describe('History’s rounds (B01-3h)', () => {
     console.log(`History rounds (45 refusals): ${stats.rounds} rounds / ${stats.calls} calls`);
     // The landmark edits and the depth choice are each offered; the old boosts say why not.
     expect(page.entries.filter((e) => e.undo.state === 'available')).toHaveLength(46);
-    expect(stats.rounds).toBeLessThanOrEqual(WORST_PAGE_ROUNDS);
+    expect(stats.rounds).toBeLessThanOrEqual(HISTORY_WORST_ROUNDS);
   });
 
   test('the worst page with the body’s short list of names built: one more read, shared by every line (B01-3u)', async () => {
@@ -294,7 +294,7 @@ describe('History’s rounds (B01-3h)', () => {
     // Every landmark edit checked against the whole rule from the list, and offered (no clash).
     expect(page.entries.filter((e) => e.undo.state === 'available')).toHaveLength(46);
     // The list is read once a query — the first wave pays one round more, the rest share it.
-    expect(stats.rounds).toBeLessThanOrEqual(WORST_PAGE_ROUNDS + 1);
+    expect(stats.rounds).toBeLessThanOrEqual(HISTORY_WORST_ROUNDS + 1);
   });
 
   test('worst case across bodies: heavy refusal reads past the budget in one feed stay inside the budget; the overflow says "check elsewhere", never a throw', async () => {
@@ -1368,8 +1368,35 @@ describe('the person page’s flag labels’ rounds (B01-4c)', () => {
   });
 });
 
-/** The rounds a page of History costs when its rows share their targets (stated, B01-3h). */
+/** The rounds a page of uncharged undo states costs when its rows share their targets (stated, B01-3h). */
 const PAGE_ROUNDS = 8;
+
+/**
+ * **A body's History page by what its rows weigh** (Bo46): every read charged to the page's budget
+ * (11 MiB), admitted at its worst case — an audit row up to a document — and charged what it weighs,
+ * so at most a wave's worth of audit-row reads are in flight at once: {@link HISTORY_ROW_WAVE} rows
+ * (the rows keep three documents back for the steps after them), then {@link HISTORY_UNDO_WAVE}
+ * undoing rows. The first row is read whole by itself (`headFirst`), so a page of ten costs
+ * {@link HISTORY_PAGE_ROUNDS}, and each further wave of rows or of undoing rows a round. Before Bo46
+ * a page of 50 cost 8 rounds, and could read past the transaction's limit on rows near a document's
+ * weight.
+ */
+const HISTORY_UNDO_WAVE = Math.floor(CHARGED_QUERY_BUDGET / DOC_MAX);
+const HISTORY_ROW_WAVE = HISTORY_UNDO_WAVE - 3;
+const HISTORY_PAGE_ROUNDS = 10;
+const waves = (rows: number, wave: number) => Math.ceil(Math.max(0, rows - 1) / wave);
+const historyRounds = (rows: number) =>
+  HISTORY_PAGE_ROUNDS +
+  waves(rows, HISTORY_ROW_WAVE) -
+  waves(10, HISTORY_ROW_WAVE) +
+  waves(rows, HISTORY_UNDO_WAVE) -
+  waves(10, HISTORY_UNDO_WAVE);
+/**
+ * The worst History page: 46 refusals (45 distinct landmarks and the body), each reading a row of
+ * at most a document's weight, in waves over what the page's rows and undoing rows left — and the
+ * 45 landmarks' newest rows besides, in the undoing rows' waves.
+ */
+const HISTORY_WORST_ROUNDS = historyRounds(50) + 2 + Math.ceil(46 / 4);
 /**
  * The rounds the worst page costs: 46 refusals (45 distinct landmarks and the body), each reading a
  * row of at most a document's weight — `PAGE_ROUNDS` plus one per wave. The first wave reserves four

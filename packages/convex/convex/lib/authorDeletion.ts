@@ -8,7 +8,8 @@
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { authorOf } from './ownContent';
-import { photoWithdrawnAt } from './photoAccess';
+import { photoWithdrawalRow } from './photoAccess';
+import { ROW_MAX, type RowKind, type WaveCost } from './readBudget';
 
 type ContentDoc = Doc<'reports'> | Doc<'posts'> | Doc<'comments'> | Doc<'hazards'>;
 
@@ -44,33 +45,58 @@ export function authorDeletedAtOf(target: ContentDoc): number | undefined {
   return 'authorDeletedAt' in target ? target.authorDeletedAt : undefined;
 }
 
+/** What {@link contentFactsOn} reads a row through: as is, or charged to a page's budget. */
+export type FactsRead = <T>(kind: RowKind, get: () => Promise<T>) => Promise<T>;
+const asIs: FactsRead = (_kind, get) => get();
+
+/** The row kind {@link contentFactsOn} reads for a target type, or `null` when it reads nothing. */
+function contentKindOf(targetType: string): RowKind | null {
+  if (isWithdrawable(targetType)) return targetType;
+  return targetType === 'accessAlert' || targetType === 'photo' ? targetType : null;
+}
+
+/**
+ * What {@link contentFactsOn} reads at worst for a target type: its item, and for a photo the
+ * uploader's withdrawal row too (an audit row, up to the document limit). `null`: it reads nothing.
+ */
+export function contentFactsCost(targetType: string): WaveCost | null {
+  const kind = contentKindOf(targetType);
+  if (kind === null) return null;
+  return kind === 'photo'
+    ? { bytes: ROW_MAX.photo + ROW_MAX.moderationAction, reads: 2 }
+    : { bytes: ROW_MAX[kind], reads: 1 };
+}
+
 /**
  * An audit row's target as the undo engine weighs it, in one read: when its author deleted it
  * (`undefined` for a target no author can withdraw, or one they haven't), and who wrote it (`null`
- * for a target with no author, or gone) — a moderator never decides their own (D269).
+ * for a target with no author, or gone) — a moderator never decides their own (D269). Its reads go
+ * through `read` (a page charges them to its budget, at most {@link contentFactsCost}).
  */
 export async function contentFactsOn(
   ctx: QueryCtx,
   targetType: string,
   targetId: string,
+  read: FactsRead = asIs,
 ): Promise<{ authorDeletedAt: number | undefined; authorId: Id<'profiles'> | null }> {
   if (targetType === 'photo') {
     // A photo (B01-5e): its uploader is its author (D269), and their withdrawal of a held photo is on
     // its audit rows, not its document (`lib/photoAccess.photoWithdrawnAt`).
     const photoId = ctx.db.normalizeId('photos', targetId);
-    const photo = photoId ? await ctx.db.get(photoId) : null;
+    const photo = photoId ? await read('photo', () => ctx.db.get(photoId)) : null;
     if (!photo) return { authorDeletedAt: undefined, authorId: null };
-    const withdrawn = await photoWithdrawnAt(ctx, photo._id);
-    return { authorDeletedAt: withdrawn ?? undefined, authorId: photo.uploaderId };
+    const withdrawn = await read('moderationAction', () => photoWithdrawalRow(ctx, photo._id));
+    return { authorDeletedAt: withdrawn?.createdAt, authorId: photo.uploaderId };
   }
   const table = isWithdrawable(targetType)
     ? WITHDRAWABLE_TABLE[targetType]
     : targetType === 'accessAlert'
       ? 'accessAlerts'
       : null;
-  if (table === null) return { authorDeletedAt: undefined, authorId: null };
+  const kind = contentKindOf(targetType);
+  if (table === null || kind === null) return { authorDeletedAt: undefined, authorId: null };
   const id = ctx.db.normalizeId(table, targetId);
-  const target = id ? await ctx.db.get(id) : null;
+  const target = id ? await read(kind, () => ctx.db.get(id)) : null;
   if (!target) return { authorDeletedAt: undefined, authorId: null };
   return {
     authorDeletedAt: isWithdrawable(targetType)

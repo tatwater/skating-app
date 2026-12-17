@@ -40,7 +40,7 @@ import { projectPhoto } from './lib/photoFiles';
 import {
   CHARGED_QUERY_BUDGET,
   DOC_MAX,
-  OverBudget,
+  headFirst,
   ReadBudget,
   ROW_MAX,
   requestBudget,
@@ -345,25 +345,8 @@ function placeOf(
   };
 }
 
-/**
- * **A page always moves on.** Its first row is read whole — every stage, by itself — before any other
- * row is admitted (its worst case fits what the page's rows leave of the budget,
- * `recordRounds.test.ts` holds that), so a page that says `isDone: false` has returned a row or moved
- * its cursor, whatever its other rows weigh; the rest follow in waves with what is left, sharing what
- * the first already read (`PageCache`). `shape` answers the leading run of `some` it read whole.
- */
-export async function headFirst<R, S>(
-  rows: readonly R[],
-  shape: (some: readonly R[]) => Promise<S[]>,
-): Promise<S[]> {
-  if (rows.length === 0) return [];
-  const head = await shape(rows.slice(0, 1));
-  if (head.length === 0) {
-    // A plan error, never a data condition.
-    throw new OverBudget('record: a page’s first row did not fit what its rows left of the budget');
-  }
-  return rows.length === 1 ? head : [...head, ...(await shape(rows.slice(1)))];
-}
+/** A page's first row read whole by itself, then the rest (`lib/readBudget`; `recordRounds.test.ts`). */
+export { headFirst };
 
 /** A page's verdicts, read whole as far as the budget reaches, and named. */
 async function shapeVerdictPage(
