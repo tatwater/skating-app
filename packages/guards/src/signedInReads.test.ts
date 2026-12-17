@@ -2,27 +2,30 @@
  * **A report, its photos and a person's name are for signed-in readers** (B07-2, D467: the
  * founder's ruling). Every public query whose walk (`limitReach`'s graph) reads report content, a post
  * or a comment, a photo's address or a person's name either answers a signed-out call empty
- * (`gated`, checked: its handler asks `signedOut(ctx)`) or carries a written reason to stay open. A
- * new one with neither fails here. A hazard read stays open but answers a signed-out caller without
- * who (`unnamed`, checked the same way: never an empty hazard, D3); one that serves only the caller's
- * own rows says so (`own`, checked: it reads the caller's profile); and an `open` one may not reach a
- * name or avatar at all. Queries that already throw for a signed-out caller (a staff gate,
+ * (`gated`, checked: its handler branches on `signedOut(ctx)`) or carries a written reason to stay
+ * open. A new one with neither fails here. A hazard read stays open but answers a signed-out caller
+ * without who (`unnamed`, checked the same way: never an empty hazard, D3); one that serves only the
+ * caller's own rows says so (`own`, checked: it calls `getCurrentProfile(ctx)`); and an `open` one's
+ * walk may not reach a name or avatar at all. A rule whose query no longer serves a private read
+ * fails too. Queries that already throw for a signed-out caller (a staff gate,
  * `requireProfile`) pass on their own.
  *
  * The clients side: every subscription to a gated query on the web and the phone waits for Convex
  * to say the caller is signed in (`useSignedInArgs` / `useSignedInQueries`), so the empty answer a
  * loading token gets never draws as "no reports yet".
  *
- * Unknown is never "none": a client default that turns a gated read's `undefined` into an empty
- * list, a zero or a null (`?? []`, `?? 0`, `?? null`) is listed here with why it says nothing.
+ * Unknown is never "none": a client default that turns a gated `useQuery` result's `undefined` into
+ * an empty list, a zero, a null or an empty object (`?? []`, `?? 0`, `?? null`, `?? {}`) is listed
+ * here with why it says nothing.
  *
  * **What it can't see**: `limitReach`'s blind spots; a private read under a name the pattern misses
  * (a new table, a field renamed, a person read by `username` or a bio rather than their name or
  * avatar); what a gate's signed-out branch returns (it checks the query branches on `signedOut`,
  * not that the branch is empty or unnamed — the convex suite's tests do that); a client
- * subscription built some other way (a wrapper hook, a query reference passed in a prop); and a
- * default written another way (`|| []`, `?.length ?? 0` on a member, a destructuring default, a
- * child component that defaults its own prop). In `@skating/guards`: it reads the convex package's
+ * subscription built some other way (a wrapper hook, a query reference passed in a prop); a default
+ * written another way (`|| []`, `?.length ?? 0` on a member, a destructuring default, a child
+ * component that defaults its own prop) or on a paginated or `useQueries` read; and a person's
+ * profile id (`createdByUserId`), which it doesn't look for. In `@skating/guards`: it reads the convex package's
  * and both apps' sources (D236).
  */
 

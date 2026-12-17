@@ -5,9 +5,11 @@
  *
  * A node **serves a private read** when its own text reads the `reports`, `posts` or `comments`
  * table, fetches a report or a post by id, turns a stored file into an address
- * (`ctx.storage.getUrl(`), or reads a profile's `displayName` or `profileImageUrl`. An open one may
- * not reach a name or avatar at all, unless it withholds who from a signed-out caller. The walk is
- * reachability, as the limits guard's is: a read on a branch never taken still counts.
+ * (`ctx.storage.getUrl(`), or reads a profile's `displayName` or `profileImageUrl`. An `open` one fails
+ * if its walk reaches a name or avatar at all; one that withholds who from a signed-out caller is
+ * marked `unnamed` instead, and must branch on `signedOut(ctx)`. A person's profile id is not looked
+ * for (`createdByUserId` on a hazard list is withheld by hand, and checked by the convex suite). The
+ * walk is reachability, as the limits guard's is: a read on a branch never taken still counts.
  */
 
 import type { Node } from './limitReach';
@@ -48,10 +50,11 @@ export function gates(text: string): boolean {
 const OWN = /\bgetCurrentProfile\(ctx\)/;
 
 /**
- * - `gated`: answers a signed-out call empty (checked: it asks `signedOut(ctx)`);
+ * - `gated`: answers a signed-out call empty (checked: its handler branches on `signedOut(ctx)`,
+ *   {@link gates}; what the branch returns is the convex suite's to check);
  * - `unnamed`: answers a signed-out call in full, without who (checked the same way) — hazards (D3);
- * - `own`: only the caller's own rows (checked: it reads the caller's profile);
- * - `open`: stays open, and reaches no name or avatar (checked).
+ * - `own`: only the caller's own rows (checked: its handler calls `getCurrentProfile(ctx)`);
+ * - `open`: stays open, and its walk reaches no name or avatar (checked).
  */
 export type ReadRule = 'gated' | { unnamed: string } | { own: string } | { open: string };
 
@@ -160,10 +163,12 @@ export function clientProblems(file: string, text: string, gated: ReadonlySet<st
 
 /**
  * **Unknown is never "none"** (B07-2): a gated read answers nothing until Convex says the caller is
- * signed in, so a default that turns that `undefined` into an empty list, a zero or a null draws a
- * claim the read never made ("No comments yet", "No recent reports"). Each `name ?? []`, `?? 0` or
- * `?? null` (and `(name ?? []).…`) of a name a gated `useQuery`/`usePaginatedQuery` result was held
- * in, by `file#name` — the guard holds the ones that draw no claim, each with why.
+ * signed in, so a default that turns that `undefined` into an empty list, a zero, a null or an empty
+ * object draws a claim the read never made ("No comments yet", "No recent reports"). Found: a
+ * `const name = useQuery(api.<gated>…)` whose name the same file then defaults — `name ?? []`,
+ * `?? 0`, `?? null` or `?? {}`, a cast between allowed (`(name as T) ?? []`) — reported as
+ * `file#name`; the guard holds the ones that draw no claim, each with why. Not found: a paginated
+ * read, a `useQueries` record, a result destructured or renamed before the default.
  */
 export function clientDefaults(file: string, text: string, gated: ReadonlySet<string>): string[] {
   const out: string[] = [];

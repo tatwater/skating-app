@@ -1,11 +1,16 @@
 /**
  * **Every public function that reaches an outside service, sends mail or stores a file says how it is
  * bounded** (B07-2). A public mutation, action, HTTP action or HTTP route whose walk — its own
- * helpers, and every function it schedules or runs through `internal.`/`api.` — reaches a `fetch(`,
- * a send through Resend or a stored file declares one of: the per-person limit it takes (checked:
- * the limiter is called with that action somewhere on the walk), staff-only (checked: it gates on a
- * capability), an older bound of its own (checked: the bound's token is on the walk), or a written
- * exemption. A new one with none fails here, naming the path to the sink.
+ * helpers, and every function it schedules or runs through `internal.`/`api.` — reaches a `fetch(`
+ * (an outside service, or mail through Resend), a row in `notificationQueue` (mail a cron sends
+ * later) or a stored file (`ctx.storage.generateUploadUrl(` / `ctx.storage.store(`) declares one of:
+ * the per-person limit it takes (checked: `takeLimit(`, `takeLimitInAction(` or
+ * `internal.limits.take` with that action's quoted name appears in some node on the walk;
+ * `countLimit`, which never refuses, doesn't count), staff-only (checked: it, or a helper in its own
+ * file, calls `requireCapability(` or `requireRole(`), an older bound of its own (checked: the
+ * bound's token appears in the text of some node on the walk), or a written exemption (not
+ * checked: the reason is for a reader). A new one with none fails here, naming the path to the
+ * sink, and a rule whose function no longer reaches a sink fails too.
  *
  * **What it can't see** (`limitReach.ts` has the detail): a call through a value it can't name (a
  * handler looked up from a table built at runtime, a reference held in a variable), a re-export or

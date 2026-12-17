@@ -14,7 +14,8 @@
  * A node is a **sink** when its own text sends something out: `fetch(` (an outside service; in
  * `lib/resend.ts` it is mail), `ctx.storage.generateUploadUrl(` / `ctx.storage.store(` (a stored
  * file), or a row in `notificationQueue` (mail its cron sends later, off any person's walk). A node **declares a limit** when its own text calls the limiter (`takeLimit(`,
- * `takeLimitInAction(`, or the action-side mutation `internal.limits.take`) with a quoted action.
+ * `takeLimitInAction(`, or the action-side mutation `internal.limits.take`) with a quoted action;
+ * `countLimit(`, which counts and never refuses, is not a limit.
  *
  * **What it can't see**, said plainly in the guard's docblock too: a function passed through a
  * value it doesn't name (a table of handlers looked up by a key built at runtime, `ctx.runAction`
