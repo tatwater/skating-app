@@ -111,7 +111,9 @@ control. It is read from the pull request's own branch, so it's not a security b
     tag rule** → Ref type **Branch**, pattern `main` → **Add rule**.
   - **Environment secrets** → **Add environment secret**: name `CONVEX_DEPLOY_KEY`, the key from step 2.1.
   - No required reviewers: dev deploys on every merge.
-- **Why:** the key lives only in this environment, which only a run on main can enter.
+- **Why:** the key lives only in this environment, which only a run on main can enter. The branch
+  rule is what keeps a pull request out: a pull request's run is on its own ref, never `main`, so
+  even one that edited a workflow to ask for the environment is refused it.
 - **Check:** **Environments** lists `dev` with one secret and the branch rule `main`.
 
 ### 2.3 Switch dev on
@@ -125,7 +127,7 @@ control. It is read from the pull request's own branch, so it's not a security b
 ### 2.4 The campaign hold
 
 - **When a corpus or aerial campaign starts:** add the variable `DEV_DEPLOY_HOLD` with any text
-  (`campaign` will do; its text is never shown).
+  (`campaign` will do; the run's log shows it, and the log is public, so keep it plain).
 - **When it ends:** delete `DEV_DEPLOY_HOLD`, then **Actions** → **Deploy dev** → **Run workflow**
   (branch `main`), which deploys main's newest commit.
 - **Check:** while held, a merge's **Deploy dev** run is green and its summary reads *Held: nothing
@@ -189,7 +191,8 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
   - **Environment secrets:** `CONVEX_DEPLOY_KEY`, a key generated on the **production** deployment
     (`diligent-guanaco-965`) → **Settings** → **Deploy keys**. It begins
     `prod:diligent-guanaco-965|`; the workflow refuses any other.
-- **Why:** the production key lives only here, and nothing enters without your approval.
+- **Why:** the production key lives only here; nothing enters without your approval, and nothing
+  but a run on main can ask (the branch rule keeps every pull request out, as in step 2.2).
 - **Check:** **Environments** lists `production` with a required reviewer, one secret and the rule
   `main`.
 

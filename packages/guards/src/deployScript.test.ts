@@ -207,7 +207,7 @@ describe('the dev gate', () => {
       const text = d.lines.join(' ');
       expect(text).toContain('DEV_DEPLOY_HOLD');
       expect(text).toContain('Run workflow');
-      // The hold's own text is the founder's, and stays out of a public log.
+      // The hold's own text is the founder's, and stays out of the summary.
       expect(text).not.toContain('until Friday');
     }
     expect(script.decideDev({ ...on, hold: '   ' }).go).toBe(true);
