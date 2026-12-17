@@ -111,7 +111,8 @@ anyone under 18, and an account cannot be created for one.
   location fields (coordinates, your home location, and everything derived from it),
   your date of birth, bio, and connected-account credentials.
 - **Usage analytics (PostHog), on the website, only if you say yes** — after you sign in, the
-  website asks you once whether we may count how you use it. Until you say yes, and whenever you're
+  website asks whether we may count how you use it — once, and again only if what we're asking
+  changes. Until you say yes, and whenever you're
   signed out, the website doesn't load PostHog at all: nothing is sent to it and nothing of it is
   stored in your browser. Saying no costs you nothing, since every feature works the same either
   way. You can change your answer any time in Settings, under *Your data and account*: turning it
@@ -136,8 +137,9 @@ anyone under 18, and an account cannot be created for one.
   it is off in the app's own code rather than only in a setting. If it is ever turned
   on, this notice will be updated first; where it is used it will mask inputs and location data.
   The mobile app sends no product analytics at all.
-- **Sign-in code emails** — when you ask for a sign-in code, we keep a short note of it for about
-  **two days**: when it was asked for, what kind of email it was, and scrambled forms of your email
+- **Sign-in code emails** — when you ask for a sign-in code, we keep a short note of it for at
+  least **two days**, and clear it out as later codes are asked for, so it can stay longer when
+  few are: when it was asked for, what kind of email it was, and scrambled forms of your email
   address and your network's IP address that can be counted but not read back. It's there to stop
   anyone flooding an inbox with codes, and nothing else reads it.
 - **Emails we send you** — for each email Gli sends you (a sign-in code, a notification or digest,
@@ -279,15 +281,20 @@ The website keeps only what it needs in your browser, and nothing for advertisin
   in your browser's storage until you post or discard them, so a closed tab doesn't lose them.
   Your map view, layers and filters, and a copy of lake outlines (public map data), are kept there
   too, so the map comes back as you left it and loads faster.
+- **Your recent searches** — the last few lakes, areas and people you picked in search, so they're
+  at hand next time. They're tied to your account: someone else signing in on the same browser
+  doesn't see them.
 - **Usage analytics, only if you say yes** — PostHog's cookie and storage (their names start with
-  `ph_`), holding a random ID and your account's ID. Saying no, or signing out, clears them.
+  `ph_` or `__ph_`), holding a random ID and your account's ID. Saying no, or signing out, clears
+  them.
 
 ## Your rights, and complaints
 You can ask us for a copy of your data (or download it yourself, below), to correct it, to delete
 it, or to stop a use of it, and you can take back any consent you gave. Write to
 **support@skate.report**. That works whatever state your account is in. While it's suspended, the
 app won't let you do most of these yourself, though you can still change your answer on usage
-analytics in Settings and unsubscribe from our emails. A banned account can't sign in at all. Either
+analytics in Settings and unsubscribe from our emails. A banned account can't sign in again, though
+a browser still signed in stays signed in, and there you can still turn usage analytics off. Either
 way, write to us and we'll take care of the rest. If you think we've mishandled your data, please tell us first so we can
 put it right — and you also have the right to complain to a data protection authority, such as
 the one where you live or work (in the UK, the Information Commissioner's Office).
@@ -300,9 +307,11 @@ the one where you live or work (in the UK, the Information Commissioner's Office
   **delete your account** at any time. A few things aren't in the export, and you can ask us for
   any of them at **support@skate.report**: our moderators' records of decisions about your account
   or your posts; email you sent us directly (see below); messages you sent to the skating groups,
-  which we hold only in the groups' archive; and short-lived working records, like a sign-in code
-  note, a photo upload or a connection to another service that's still in progress, or a
-  notification waiting to go out. While your account is suspended or banned the app won't do
+  which we hold only in the groups' archive; the list we keep of things you deleted (the things
+  themselves are in the export until they're erased); our record of your account's deletion while
+  it runs; and short-lived working records, like a sign-in code note, a photo upload or a
+  connection to another service that's still in progress, a photo of yours waiting to be deleted,
+  or a notification waiting to go out. While your account is suspended or banned the app won't do
   either (or cancel a deletion you'd already asked for), so write to **support@skate.report** and
   we'll do it for you.
 - **Deleting one thing you posted** — a report, a post or a comment — takes it out of the app
@@ -312,9 +321,13 @@ the one where you live or work (in the UK, the Information Commissioner's Office
   moderator's decision stands, and erased only after. Until it is erased it is part of your data export.
 - When you ask to delete your account, your name, photo, bio, town and home location are
   **erased immediately** and your profile disappears from the app. Your email address comes off
-  your profile too, but two copies of it stay until the deletion is final: our sign-in provider
-  keeps it so you can still sign in, and we keep one, out of sight, only so we can find and erase
-  any support emails you sent us from it. Every bounty you posted
+  your profile too, but it stays in a few places until the deletion is final: our sign-in provider
+  keeps it so you can still sign in; we keep a copy of it, out of sight, only so we can
+  find and erase any support emails you sent us from it; the support messages you emailed us keep
+  the address they came from; and your shares to the skating groups keep the reply address each
+  went out with. All of those go when the deletion is final. Messages you sent to the skating
+  groups stay in the groups' own archives, and in ours until July, as described above. Every
+  bounty you posted
   — open ones included — is **removed** at the same time, since it is a standing request nobody
   is making any more. **Canceling does not bring any of that back.** Your sign-in stays usable
   for **30 days** so you can change your mind about the account itself; after that the deletion
