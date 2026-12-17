@@ -20,6 +20,10 @@ import { PROVIDED, RUNBOOK_REMINDER, type Tier, VARIABLES } from './variables';
 export interface PreflightResult {
   /** Required and unset: the preflight fails. */
   missing: { name: string; why: string }[];
+  /** Owed by launch and unset: listed, and a failure only with `--launch` on production. */
+  owed: { name: string; why: string }[];
+  /** Optional and unset: listed with what is off without it. */
+  off: { name: string; why: string }[];
   /** Set though it must never be: the preflight fails. */
   forbidden: { name: string; why: string }[];
   /** Set, allowed, but worth a look. */
@@ -30,32 +34,42 @@ export interface PreflightResult {
 /** Compares the names set on a deployment with what its tier needs. */
 export function comparePreflight(names: readonly string[], tier: Tier): PreflightResult {
   const set = new Set(names);
-  const missing: PreflightResult['missing'] = [];
-  const forbidden: PreflightResult['forbidden'] = [];
-  const warnings: string[] = [];
+  const result: PreflightResult = {
+    missing: [],
+    owed: [],
+    off: [],
+    forbidden: [],
+    warnings: [],
+    reminder: RUNBOOK_REMINDER,
+  };
   const groups = new Map<string, { set: string[]; unset: string[] }>();
   for (const [name, v] of Object.entries(VARIABLES)) {
     const need = v[tier];
-    if (need === 'required' && !set.has(name)) missing.push({ name, why: v.why });
-    if (need === 'never' && set.has(name)) forbidden.push({ name, why: v.why });
-    if (need === 'unwanted' && set.has(name)) warnings.push(`${name} is set on ${tier}: ${v.why}`);
+    const has = set.has(name);
+    if (need === 'required' && !has) result.missing.push({ name, why: v.why });
+    if (need === 'launch' && !has) result.owed.push({ name, why: v.why });
+    if (need === 'optional' && !has) result.off.push({ name, why: v.why });
+    if (need === 'never' && has) result.forbidden.push({ name, why: v.why });
+    if (need === 'unwanted' && has) result.warnings.push(`${name} is set on ${tier}: ${v.why}`);
     if (v.group) {
       const g = groups.get(v.group) ?? { set: [], unset: [] };
-      (set.has(name) ? g.set : g.unset).push(name);
+      (has ? g.set : g.unset).push(name);
       groups.set(v.group, g);
     }
   }
   for (const g of groups.values()) {
     if (g.set.length > 0 && g.unset.length > 0) {
-      warnings.push(`${g.set.join(', ')} set without ${g.unset.join(', ')}; they work together`);
+      result.warnings.push(
+        `${g.set.join(', ')} set without ${g.unset.join(', ')}; they work together`,
+      );
     }
   }
   for (const name of [...set].sort()) {
     if (!Object.hasOwn(VARIABLES, name) && !PROVIDED.has(name)) {
-      warnings.push(`${name} is set but the code reads no such variable`);
+      result.warnings.push(`${name} is set but the code reads no such variable`);
     }
   }
-  return { missing, forbidden, warnings, reminder: RUNBOOK_REMINDER };
+  return result;
 }
 
 /** A name as Convex allows one. */
@@ -108,11 +122,13 @@ export async function readDeploymentNames(
 }
 
 /**
- * Variables that choose a deployment ahead of the CLI's flags: with a deploy key in the environment,
- * CLI 1.50 ignores `--prod` (a warning on stderr) and lists the key's deployment. The child runs
- * without them, so the deployment checked is the one the flags name.
+ * Variables the child never sees. Those that choose a deployment ahead of the CLI's flags: with a
+ * deploy key in the environment, CLI 1.50 ignores `--prod` (a warning on stderr) and lists the key's
+ * deployment, so the child runs without them and the deployment checked is the one the flags name.
+ * And the refresh's read key, which no child process is ever given.
  */
 export const DEPLOYMENT_CHOOSERS: readonly string[] = [
+  'REFRESH_SOURCE_KEY',
   'CONVEX_DEPLOY_KEY',
   'CONVEX_DEPLOYMENT',
   'CONVEX_SELF_HOSTED_URL',
@@ -145,18 +161,36 @@ function runCli(
   });
 }
 
-/** The preflight's printed report: lines, and whether it passed. */
+/**
+ * The preflight's printed report: the three lists (required, owed by launch, optional), the
+ * never-set knobs, warnings and the reminder; and whether it passed. Required always fails; owed
+ * fails only with `launch`, which is production's alone.
+ */
 export function formatPreflight(
   result: PreflightResult,
   tier: Tier,
+  options: { launch?: boolean } = {},
 ): { lines: string[]; ok: boolean } {
+  if (options.launch && tier !== 'production') {
+    throw new Stop('--launch is production’s last check before launch');
+  }
+  const launch = options.launch === true;
   const lines: string[] = [];
-  for (const m of result.missing) lines.push(`MISSING  ${m.name} (required on ${tier}): ${m.why}`);
+  lines.push(`required on ${tier}: ${result.missing.length} missing`);
+  for (const m of result.missing) lines.push(`  MISSING  ${m.name}: ${m.why}`);
+  lines.push(`owed by launch: ${result.owed.length} unset${launch ? ' (checked: --launch)' : ''}`);
+  for (const o of result.owed)
+    lines.push(`  ${launch ? 'MISSING' : 'OWED   '}  ${o.name}: ${o.why}`);
+  lines.push(`optional: ${result.off.length} unset`);
+  for (const o of result.off) lines.push(`  OFF      ${o.name}: off without it: ${o.why}`);
   for (const f of result.forbidden)
     lines.push(`SET      ${f.name} (never set on ${tier}): ${f.why}`);
   for (const w of result.warnings) lines.push(`warning  ${w}`);
   lines.push(`reminder ${result.reminder}`);
-  const ok = result.missing.length === 0 && result.forbidden.length === 0;
-  lines.push(ok ? `preflight passed for ${tier}` : `preflight failed for ${tier}`);
+  const ok =
+    result.missing.length === 0 &&
+    result.forbidden.length === 0 &&
+    (!launch || result.owed.length === 0);
+  lines.push(`preflight ${ok ? 'passed' : 'failed'} for ${tier}${launch ? ' at launch' : ''}`);
   return { lines, ok };
 }

@@ -5,112 +5,176 @@
  * name to the register.
  *
  * - **required**: the preflight fails while it is unset;
- * - **optional**: fine either way;
+ * - **launch**: owed by the day the doors open. Listed as still owed while unset; the preflight fails
+ *   on it only with `--launch` on production, the last check before launch, and never on dev;
+ * - **optional**: listed while unset, with what is off without it; never fails;
  * - **never**: a stand-in for a proof on a throwaway backend; the preflight fails while it is set;
  * - **unwanted**: allowed, but the preflight warns while it is set.
  */
 
-export type Need = 'required' | 'optional' | 'never' | 'unwanted';
+export type Need = 'required' | 'launch' | 'optional' | 'never' | 'unwanted';
 export type Tier = 'production' | 'dev';
 
 export interface Variable {
   production: Need;
   dev: Need;
+  /** What it does; for an optional one, read as what is off without it. */
   why: string;
   /** Variables that only work together: the preflight warns when some of a group are set. */
   group?: string;
 }
 
-const both = (need: Need, why: string, group?: string): Variable => ({
-  production: need,
-  dev: need,
-  why,
-  ...(group ? { group } : {}),
-});
-const prodOnly = (why: string, group?: string): Variable => ({
-  production: 'required',
-  dev: 'optional',
+const v = (production: Need, dev: Need, why: string, group?: string): Variable => ({
+  production,
+  dev,
   why,
   ...(group ? { group } : {}),
 });
 
 export const VARIABLES: Readonly<Record<string, Variable>> = {
-  DEPLOYMENT_TIER: both('required', 'states the tier; a function that needs it refuses without it'),
-  DEV_WRITES_SHARED_DATA: {
-    production: 'unwanted',
-    dev: 'optional',
-    why: 'lets dev write shared data for a test; it means nothing on production',
-  },
-  CLERK_JWT_ISSUER_DOMAIN: both(
+  // Required everywhere.
+  DEPLOYMENT_TIER: v(
+    'required',
+    'required',
+    'states the tier; a function that needs it refuses without it',
+  ),
+  CLERK_JWT_ISSUER_DOMAIN: v(
+    'required',
     'required',
     'the Clerk instance whose sign-ins this deployment accepts',
   ),
-  CLERK_SECRET_KEY: both(
+  CLERK_SECRET_KEY: v(
+    'required',
     'required',
     'the Clerk sync, bans and account deletion call Clerk with it',
   ),
-  CLERK_WEBHOOK_SIGNING_SECRET: both(
+  CLERK_WEBHOOK_SIGNING_SECRET: v(
+    'required',
     'required',
     'verifies Clerk’s webhook (user changes, emails to send)',
   ),
-  WEB_APP_URL: both('required', 'the web app’s address, for links in email and OAuth returns'),
-  RESEND_API_KEY: both('required', 'sends every email this deployment sends'),
-  RESEND_FROM_EMAIL: both('required', 'the sender of notifications and staff mail'),
-  OPERATOR_ALERT_EMAIL: prodOnly('where operator alerts go'),
-  SUPPORT_FROM_EMAIL: prodOnly('the sender of support replies; unset, a reply reads failed'),
-  SUPPORT_INBOUND_EMAIL: prodOnly('the address whose mail becomes tickets; unset, none does'),
-  RESEND_INBOUND_API_KEY: prodOnly('fetches received email for support and the group archive'),
-  RESEND_WEBHOOK_SECRET: prodOnly('verifies Resend’s inbound webhook; unset, every delivery fails'),
-  SUPPORT_REPLY_TO_EMAIL: both(
-    'optional',
-    'the mailbox a skater’s answer to a support reply goes to',
+  WEB_APP_URL: v(
+    'required',
+    'required',
+    'the web app’s address, for links in email and OAuth returns',
   ),
-  AUTH_FROM_EMAIL: both(
-    'optional',
-    'the sender of sign-in codes in place of Clerk’s; set before Clerk’s delivery is turned off',
+  RESEND_API_KEY: v('required', 'required', 'sends every email this deployment sends'),
+  RESEND_FROM_EMAIL: v('required', 'required', 'the sender of notifications and staff mail'),
+
+  // Required on production; owed on dev.
+  OPERATOR_ALERT_EMAIL: v('required', 'launch', 'where operator alerts go'),
+  SUPPORT_FROM_EMAIL: v(
+    'required',
+    'launch',
+    'the sender of support replies; unset, a reply reads failed',
   ),
-  GROUP_MEMBER_EMAIL: both(
-    'optional',
-    'Gli’s group member address; one deployment holds it, moving to production at the cutover',
+  SUPPORT_INBOUND_EMAIL: v(
+    'required',
+    'launch',
+    'the address whose mail becomes tickets; unset, none does',
   ),
-  ORS_API_KEY: prodOnly('drive times and walking legs'),
-  GEOAPIFY_API_KEY: prodOnly('place search; unset, search is off'),
-  GOOGLE_PHOTOS_CLIENT_ID: prodOnly(
+  RESEND_INBOUND_API_KEY: v(
+    'required',
+    'launch',
+    'fetches received email for support and the group archive',
+  ),
+  RESEND_WEBHOOK_SECRET: v(
+    'required',
+    'launch',
+    'verifies Resend’s inbound webhook; unset, every delivery fails',
+  ),
+  ORS_API_KEY: v('required', 'launch', 'drive times and walking legs'),
+  GEOAPIFY_API_KEY: v('required', 'launch', 'place search; unset, search is off'),
+  GOOGLE_PHOTOS_CLIENT_ID: v(
+    'required',
+    'launch',
     'the Google Photos picker, which ships at launch',
     'googlePhotos',
   ),
-  GOOGLE_PHOTOS_CLIENT_SECRET: prodOnly('the Google Photos picker’s secret', 'googlePhotos'),
-  STRAVA_CLIENT_ID: both('optional', 'Strava connections', 'strava'),
-  STRAVA_CLIENT_SECRET: both('optional', 'Strava connections’ secret', 'strava'),
-  EXPO_ACCESS_TOKEN: both(
-    'optional',
-    'phone push, sent with it when set; the phone app waits for 2027',
+  GOOGLE_PHOTOS_CLIENT_SECRET: v(
+    'required',
+    'launch',
+    'the Google Photos picker’s secret',
+    'googlePhotos',
   ),
-  IMAGERY_ARCHIVE_URL: prodOnly('the public base imagery is read from', 'r2'),
-  R2_ACCESS_KEY_ID: prodOnly('writes the imagery index to R2', 'r2'),
-  R2_SECRET_ACCESS_KEY: prodOnly('writes the imagery index to R2', 'r2'),
-  R2_ENDPOINT: prodOnly('the R2 account’s endpoint', 'r2'),
-  R2_BUCKET: both(
-    'optional',
-    'the imagery bucket; production keeps the default, dev names its own',
+  IMAGERY_ARCHIVE_URL: v('required', 'launch', 'the public base imagery is read from', 'r2'),
+  R2_ACCESS_KEY_ID: v('required', 'launch', 'writes the imagery index to R2', 'r2'),
+  R2_SECRET_ACCESS_KEY: v('required', 'launch', 'writes the imagery index to R2', 'r2'),
+  R2_ENDPOINT: v('required', 'launch', 'the R2 account’s endpoint', 'r2'),
+  FLY_API_TOKEN: v('required', 'launch', 'starts the imagery cut Machines', 'fly'),
+  FLY_IMAGE: v('required', 'launch', 'the pinned cutter image', 'fly'),
+
+  // Owed by launch. The bucket and app are stated, never left to their defaults (production's
+  // names), so dev must name its own already.
+  R2_BUCKET: v('launch', 'required', 'the imagery bucket, stated: its default is production’s'),
+  FLY_APP: v('launch', 'required', 'the Fly app, stated: its default is production’s'),
+  FLY_REGION: v('launch', 'launch', 'the Fly region; defaults to sjc'),
+  AUTH_FROM_EMAIL: v(
+    'launch',
+    'launch',
+    'the sender of sign-in codes in place of Clerk’s; set before Clerk’s delivery is turned off',
   ),
-  FLY_API_TOKEN: prodOnly('starts the imagery cut Machines', 'fly'),
-  FLY_IMAGE: prodOnly('the pinned cutter image', 'fly'),
-  FLY_APP: both('optional', 'the Fly app; production keeps the default, dev names its own'),
-  FLY_REGION: both('optional', 'the Fly region; defaults to sjc'),
-  NAIP_MANIFEST_URL: both('optional', 'the published summer aerial’s manifest, for the July check'),
-  OPEN_METEO_PROXY_URL: both('optional', 'routes Open-Meteo through the Worker', 'openMeteoProxy'),
-  OPEN_METEO_PROXY_KEY: both('optional', 'the Worker’s shared key', 'openMeteoProxy'),
-  CLOUDFLARE_ACCOUNT_ID: both('optional', 'the Cost Ledger’s R2 meter', 'cloudflare'),
-  CLOUDFLARE_ANALYTICS_TOKEN: both(
+  GROUP_MEMBER_EMAIL: v(
+    'launch',
     'optional',
+    'Gli’s group member address; one deployment holds it, moving to production at the cutover',
+  ),
+  SUPPORT_REPLY_TO_EMAIL: v(
+    'launch',
+    'launch',
+    'the mailbox a skater’s answer to a support reply goes to',
+  ),
+  CLOUDFLARE_ACCOUNT_ID: v('launch', 'launch', 'the Cost Ledger’s R2 meter', 'cloudflare'),
+  CLOUDFLARE_ANALYTICS_TOKEN: v(
+    'launch',
+    'launch',
     'the R2 meter’s read-only analytics token',
     'cloudflare',
   ),
-  FLY_API_URL: both('never', 'replaces Fly’s hosts with a stand-in, for a throwaway backend only'),
-  IMAGERY_STAC_URL: both('never', 'replaces the imagery catalog, for a throwaway backend only'),
-  OPEN_METEO_BASE_URL: both('never', 'replaces Open-Meteo’s hosts, for a throwaway backend only'),
-  NWS_BASE_URL: both('never', 'replaces NWS’s alerts host, for a throwaway backend only'),
+  STRAVA_CLIENT_ID: v('launch', 'launch', 'Strava connections', 'strava'),
+  STRAVA_CLIENT_SECRET: v('launch', 'launch', 'Strava connections’ secret', 'strava'),
+
+  // Optional: `why` reads as what is off without it.
+  EXPO_ACCESS_TOKEN: v(
+    'optional',
+    'optional',
+    'phone push with a token (the phone app waits for 2027)',
+  ),
+  OPEN_METEO_PROXY_URL: v(
+    'optional',
+    'optional',
+    'Open-Meteo through the Worker; direct without it',
+    'openMeteoProxy',
+  ),
+  OPEN_METEO_PROXY_KEY: v('optional', 'optional', 'the Worker’s shared key', 'openMeteoProxy'),
+  NAIP_MANIFEST_URL: v(
+    'optional',
+    'optional',
+    'the July check against the published summer aerial',
+  ),
+
+  // Never on a real deployment, or unwanted on one.
+  DEV_WRITES_SHARED_DATA: v(
+    'unwanted',
+    'optional',
+    'lets dev write shared data for a test; it means nothing on production',
+  ),
+  FLY_API_URL: v(
+    'never',
+    'never',
+    'replaces Fly’s hosts with a stand-in, for a throwaway backend only',
+  ),
+  IMAGERY_STAC_URL: v(
+    'never',
+    'never',
+    'replaces the imagery catalog, for a throwaway backend only',
+  ),
+  OPEN_METEO_BASE_URL: v(
+    'never',
+    'never',
+    'replaces Open-Meteo’s hosts, for a throwaway backend only',
+  ),
+  NWS_BASE_URL: v('never', 'never', 'replaces NWS’s alerts host, for a throwaway backend only'),
 };
 
 /** Set by Convex itself on every deployment; never ours to set. */

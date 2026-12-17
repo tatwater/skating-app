@@ -21,15 +21,15 @@ import { ZipWriter } from './zip';
 const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [options]
 
   tables    --url <deployment url> --out <file.json>
-            The deployment's table numbers. Key from CONVEX_DEPLOY_KEY.
+            The deployment's table numbers. Key from REFRESH_SOURCE_KEY.
   census    --snapshot <dev.zip> --founder <profile id> [--repoint <id,id>]
             Every profile reference that would cross, grouped by profile (§3.2.4).
   seed      --snapshot <dev.zip> --out <seed.zip> --founder <profile id> [--repoint <id,id>]
             [--founder-clerk <production subject>] (--target-tables <file> | --target-empty)
   refresh   --url <source url> --target-tables <file> --out <refresh.zip> [--tables <a,b>]
-            Key from CONVEX_DEPLOY_KEY: the source's.
+            Key from REFRESH_SOURCE_KEY: production's view-only key.
   verify    --expected <a.zip> --actual <b.zip> [--tables <a,b> | --seed-set | --refresh-set]
-  preflight --tier <production|dev> (--prod | --deployment <name>)
+  preflight --tier <production|dev> (--prod | --deployment <name>) [--launch]
 `;
 
 function list(value: string | undefined): string[] {
@@ -48,8 +48,10 @@ function need(values: Record<string, unknown>, name: string): string {
 }
 
 function sourceFromEnv(url: string): Source {
-  const key = process.env.CONVEX_DEPLOY_KEY;
-  if (!key) throw new Stop('CONVEX_DEPLOY_KEY is unset: the deployment’s key is read from it');
+  // Its own name, never CONVEX_DEPLOY_KEY: the CLI prefers that over --prod, and the refresh job
+  // also imports into dev. Read here only; no child process is started with it.
+  const key = process.env.REFRESH_SOURCE_KEY;
+  if (!key) throw new Stop('REFRESH_SOURCE_KEY is unset: the deployment’s key is read from it');
   return { url, key };
 }
 
@@ -92,6 +94,7 @@ const OPTIONS = {
   tier: { type: 'string' },
   prod: { type: 'boolean' },
   deployment: { type: 'string' },
+  launch: { type: 'boolean' },
 } as const;
 
 export async function main(
@@ -177,9 +180,14 @@ export async function main(
       }
       if (values.prod === true && tier !== 'production')
         throw new Stop('--prod is the production tier');
+      if (values.launch === true && tier !== 'production') {
+        throw new Stop('--launch is production’s last check before launch');
+      }
       const targetArgs = values.prod ? ['--prod'] : ['--deployment', need(values, 'deployment')];
       const names = await readDeploymentNames(targetArgs);
-      const { lines, ok } = formatPreflight(comparePreflight(names, tier as Tier), tier as Tier);
+      const { lines, ok } = formatPreflight(comparePreflight(names, tier as Tier), tier as Tier, {
+        launch: values.launch === true,
+      });
       for (const line of lines) print(line);
       return ok ? 0 : 1;
     }

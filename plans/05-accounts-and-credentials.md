@@ -167,6 +167,7 @@ backend, so it needs no deployment credential.
 | --- | --- |
 | `~/.npmrc` | the FontAwesome token |
 | `packages/convex/.env.local` | `CONVEX_DEPLOYMENT` (which deployment the CLI targets); `CONVEX_DEPLOY_KEY` for loaders that run as admin and for `convex deploy` |
+| The refresh job's secret (B07-5) and the operator's shell | `REFRESH_SOURCE_KEY` — the key the refresh reads production with: `deployment:data:view` only. Read by `scripts/deployment-data`'s `refresh` and `tables` commands alone, never passed to a child process; never named `CONVEX_DEPLOY_KEY`, which the Convex CLI prefers over `--prod` in a job that also imports into dev |
 | `scripts/wind-climate/.env` | `WIND_TOOLKIT_API_KEY`, `WIND_TOOLKIT_EMAIL` |
 | `scripts/lake-depth/.env.local` → operator's shell | `SCRIPT_SENTRY_DSN` — optional public ingest DSN for `gli-data-scripts`; export it before running `snapshot-elevation` (D278). Not read by Convex, Vercel, or CI. |
 | `scripts/basemap/RCLONE_SETUP.md` + each `mirror-r2.sh`'s rclone remote | R2 API tokens (Object Read & Write, scoped per bucket) |

@@ -7,7 +7,8 @@ import { formatRefresh } from './report';
 import { openSnapshot, rowsOf } from './snapshot';
 import { readTableNumbers, type Source, syncTable } from './source';
 import { Stop } from './stop';
-import { float, idOf, NUMBERS, row, tempDir } from './testing';
+import { loadTableNumbers } from './tableNumbers';
+import { float, idOf, NUMBERS, row, tempDir, writeSnapshot } from './testing';
 import { ZipWriter } from './zip';
 
 let dir: string;
@@ -258,6 +259,27 @@ describe('the refresh', () => {
     ]);
   });
 
+  test('without the mapping, a dev export’s own list gives the target’s numbers, empty tables included', async () => {
+    // The safe source when `tables` is refused: `convex export` of dev, whose _tables lists every
+    // table with its number. The refresh calls no mapping itself.
+    const devExport = await writeSnapshot(path());
+    const { source, calls } = fakeSource({ regionStats: [row('regionStats', 1)], putIns: [] });
+    const { counts } = await refresh(
+      source,
+      ['putIns', 'regionStats'],
+      await loadTableNumbers(devExport),
+    );
+    expect(counts.get('putIns')).toMatchObject({
+      rows: 0,
+      numberFrom: 'target',
+      number: NUMBERS.get('putIns'),
+    });
+    expect(calls.every((c) => c.url.endsWith('/api/v1/data/sync'))).toBe(true);
+    // An empty table the list lacks stops, named, before any row is written.
+    const partial = new Map([...NUMBERS].filter(([t]) => t !== 'putIns'));
+    await expect(refresh(source, ['putIns'], partial)).rejects.toThrow('the target has no putIns');
+  });
+
   test('a table the target lacks, or the source lacks, stops naming it', async () => {
     const { source } = fakeSource({ regionStats: [] });
     const noTarget = new Map([...TARGET].filter(([t]) => t !== 'regionStats'));
@@ -368,6 +390,13 @@ describe('the source', () => {
         JSON.stringify({ truncates: [], values: [], status: { type: 'stale' }, pagination: {} }),
       )) as typeof fetch;
     await expect(syncTable(noCursor.source, 'regionStats', sink)).rejects.toThrow('no cursor');
+  });
+
+  test('a key the mapping refuses stops with the status alone', async () => {
+    const { source } = fakeSource({}, { status: [403] });
+    const error = (await readTableNumbers(source).catch((e: unknown) => e)) as Error;
+    expect(error.message).toBe('the table numbers: the source refused (HTTP 403 Unauthorized)');
+    expect(error.message).not.toContain('secret');
   });
 
   test('table numbers come from the deployment’s own mapping', async () => {

@@ -385,12 +385,26 @@ describe('the seed', () => {
     expect((await tableRows(outPath, 'auditSnapshots')).join('')).not.toContain('pond');
   });
 
-  test('stops on a reference to a row that did not cross', async () => {
-    const spec = fixture();
-    spec.corpusTasks = [
-      row('corpusTasks', 9, { kind: 'reason', waterBodyId: B1, pairedWaterBodyId: B3 }),
-    ];
-    await expect(seed(spec)).rejects.toThrow('corpusTasks.pairedWaterBodyId → waterBodies: 1');
+  test('stops on references to rows that did not cross, listing every field and every unknown id in one run', async () => {
+    const spec = fixture({
+      corpusTasks: [
+        row('corpusTasks', 9, { kind: 'reason', waterBodyId: B1, pairedWaterBodyId: B3 }),
+        row('corpusTasks', 10, { kind: 'reason', waterBodyId: B4, pairedWaterBodyId: B3 }),
+      ],
+      bodyGeoLinks: [row('bodyGeoLinks', 1, { waterBodyId: B1, neighborId: B3 })],
+      bodyFeatures: [row('bodyFeatures', 9, { waterBodyId: B1, addedByUserId: U })],
+    });
+    const error = (await seed(spec).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(Stop);
+    expect(error.message).toBe(
+      [
+        "1 profile id(s) in crossing rows are neither the founder's nor one to re-point:",
+        `  ${U}, admin (bodyFeatures.addedByUserId 1)`,
+        "2 field(s) reference rows that didn't cross:",
+        '  bodyGeoLinks.neighborId → waterBodies: 1',
+        '  corpusTasks.pairedWaterBodyId → waterBodies: 2',
+      ].join('\n'),
+    );
   });
 
   test('refuses a pending group message', async () => {

@@ -23,14 +23,23 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
    ```sh
    pnpm --filter @skating/deployment-data preflight -- --tier production --prod
    pnpm --filter @skating/deployment-data preflight -- --tier dev --deployment dev
+   pnpm --filter @skating/deployment-data preflight -- --tier production --prod --launch
    ```
 
    It runs `convex env list --names-only` from `packages/convex` and reads only lines that are names;
-   no value reaches it. The CLI runs without `CONVEX_DEPLOY_KEY`, `CONVEX_DEPLOYMENT` and the
-   self-hosted pair in its environment, since a deploy key there makes it ignore `--prod`. Fails on a required name that is unset or a proof-only knob that is set; warns
-   on a name the code doesn't read, a half-set pair, and `DEV_WRITES_SHARED_DATA` on production; and
-   always prints the one check it can't make (Clerk's delivery stays on while `AUTH_FROM_EMAIL` is
-   unset). The list is `src/variables.ts`; `packages/guards` holds it equal to what the backend reads.
+   no value reaches it. The CLI runs without `REFRESH_SOURCE_KEY`, `CONVEX_DEPLOY_KEY`,
+   `CONVEX_DEPLOYMENT` and the self-hosted pair in its environment, since a deploy key there makes it
+   ignore `--prod`. Every variable has a level on each tier, and all three lists always print:
+
+   - **required**: an unset one fails the run;
+   - **owed by launch**: listed as still owed, and fails only under `--launch`, production's last
+     check before the doors open (`--launch` on dev stops);
+   - **optional**: listed with what is off without it.
+
+   It also fails on a proof-only knob that is set; warns on a name the code doesn't read, a half-set
+   pair, and `DEV_WRITES_SHARED_DATA` on production; and always prints the one check it can't make
+   (Clerk's delivery stays on while `AUTH_FROM_EMAIL` is unset). The list is `src/variables.ts`;
+   `packages/guards` holds it equal to what the backend reads.
 
 2. **Snapshot of dev** (§3.2.6), after the quiesce and clean-up of §3.2: `convex export --path
    dev.zip` without `--include-file-storage`. The filter stops on `_components/` (delete the dead
@@ -43,8 +52,11 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
    ```
 
    Every profile reference a crossing row would carry, grouped by profile; any id but the founder's
-   and the staff he re-points is listed with its role on dev. Exits 2 while anything would stop the
-   seed (an unknown id, a reference to a row that won't cross, a pending group message).
+   and the staff he re-points is listed with its role on dev, and every field that would still name
+   a row that won't cross is listed with its count. Exits 2 while anything would stop the seed (an
+   unknown id, a reference to a row that won't cross, a pending group message). The seed's own stop
+   lists every unknown id and every such field in one message too, so one run tells the operator
+   everything.
 
 4. **Seed** (§3.3):
 
@@ -64,14 +76,20 @@ Run from the repository root with `pnpm --filter @skating/deployment-data <comma
    deploy production's crons write tables of their own; compare then with `--seed-set` (only the
    tables the seed carries). A table name in `--tables` that neither export holds stops the run.
 
-6. **Refresh** (§5, B07-5), with production's key in `CONVEX_DEPLOY_KEY` for the read and dev's for
-   `tables`:
+6. **Refresh** (§5, B07-5). The `tables` and `refresh` commands read a deployment's key from
+   `REFRESH_SOURCE_KEY` and nothing else, and never pass it to a child process. It is never named
+   `CONVEX_DEPLOY_KEY`: the Convex CLI prefers that over `--prod`, in a job that also imports into
+   dev. For the refresh it is production's read key (`deployment:data:view`); the refresh reads
+   production through `/api/v1/data/sync` alone and never asks it for its table numbers. An empty
+   table's number comes from dev's own list, either written by `tables` (dev's key, which calls
+   `getTableMapping`) or, with no mapping call at all, the `_tables` list of a dev `convex export`:
 
    ```sh
-   CONVEX_DEPLOY_KEY=<dev's> pnpm --filter @skating/deployment-data tables -- --url <dev url> --out dev-tables.json
-   CONVEX_DEPLOY_KEY=<production's> pnpm --filter @skating/deployment-data refresh -- \
-     --url <production url> --target-tables dev-tables.json --out refresh.zip
+   pnpm --filter @skating/deployment-data refresh -- \
+     --url <production url> --target-tables dev.zip --out refresh.zip
    ```
+
+   A refresh-set table missing from dev's list stops the run, named.
 
    Then `convex import --replace refresh.zip` on dev. Only the refresh set is ever asked for: the
    allowlist is checked in the function that builds each request, and an answer naming another table
