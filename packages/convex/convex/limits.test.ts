@@ -7,7 +7,14 @@
  * their own fixtures in those functions' suites.
  */
 
-import { CEILINGS, LIMIT_REFUSAL_CODE, LIMITS, type LimitAction } from '@skating/core';
+import {
+  CEILINGS,
+  LIMIT_REFUSAL_CODE,
+  LIMITS,
+  type LimitAction,
+  SIGHTINGS,
+  type Sighting,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -100,6 +107,13 @@ async function seedBody(t: T): Promise<Id<'waterBodies'>> {
       createdAt: T0,
     }),
   );
+}
+
+/** The id of a lake that is no longer there. */
+async function seedGone(t: T): Promise<Id<'waterBodies'>> {
+  const id = await seedBody(t);
+  await t.run((ctx) => ctx.db.delete(id));
+  return id;
 }
 
 async function meterAt(t: T, provider: string, count: number) {
@@ -368,6 +382,143 @@ describe('Reports: counted as reports, whichever way they are posted', () => {
         }),
       ),
     ).toMatchObject({ limit: 'report' });
+  });
+
+  test('a post that cannot file a hazard is decided before anything is written', async () => {
+    const t = convexTest(schema, modules);
+    const skater = await person(t, 'skater');
+    const waterBodyId = await seedBody(t);
+    await counted(t, skater.id, 'report', LIMITS.report.max);
+    // Nothing in it could pin, and its second Report names a lake that is not there: the late
+    // check would have met the missing lake first, after writing the first Report. Decided early,
+    // the limit answers, and no member was ever looked at.
+    const refused = await refusalOf(
+      skater.as.mutation(api.posts.create, {
+        idempotencyKey: 'early',
+        reports: [
+          {
+            ...REPORT,
+            waterBodyId,
+            skateEndTime: T0 - HOUR,
+            observedFrom: 'shore',
+            // A sighting with no place, and skim seen near shore (a place no pin can take).
+            sightings: [{ type: 'open' }, { type: 'skim', where: { sector: 'near_shore' } }],
+          },
+          { ...REPORT, waterBodyId: await seedGone(t), skateEndTime: T0 - 2 * HOUR },
+        ],
+      }),
+    );
+    expect(refused).toMatchObject({ code: LIMIT_REFUSAL_CODE, limit: 'report' });
+    expect(await t.run((ctx) => ctx.db.query('posts').collect())).toHaveLength(0);
+    expect(await t.run((ctx) => ctx.db.query('reports').collect())).toHaveLength(0);
+    expect(await stampsOf(t, skater.id, 'report')).toHaveLength(LIMITS.report.max);
+
+    // Under the limit it is counted once, early, not again after the members are written.
+    const under = await person(t, 'under');
+    await under.as.mutation(api.posts.create, {
+      idempotencyKey: 'counted-once',
+      reports: [
+        { ...REPORT, waterBodyId, skateEndTime: T0 - HOUR },
+        { ...REPORT, waterBodyId, skateEndTime: T0 - 2 * HOUR },
+      ],
+    });
+    expect(await stampsOf(t, under.id, 'report')).toHaveLength(2);
+  });
+
+  test('the early check never refuses a post the late check would let through (property)', async () => {
+    type Where = 'none' | 'wedge' | 'nearShore' | 'tap' | 'extent';
+    type Attach = 'none' | 'own' | 'theirs' | 'otherLake';
+    type Spec = {
+      restricted: boolean;
+      reports: { drawn: boolean; attach: Attach; sightings: { type: Sighting; where: Where }[] }[];
+    };
+    const whereOf = (w: Where) =>
+      w === 'none'
+        ? {}
+        : {
+            where:
+              w === 'wedge'
+                ? { sector: 'N' as const }
+                : w === 'nearShore'
+                  ? { sector: 'near_shore' as const }
+                  : w === 'extent'
+                    ? { extent: 'patches' as const }
+                    : { point: { coord: { lat: 0.6, lng: 0.6 }, radiusMeters: 30 } },
+          };
+    const spec = fc.record({
+      // Weighted toward the posts the early check is about: no pin drawn, no id to bundle.
+      restricted: fc.constantFrom(false, false, false, true),
+      reports: fc.array(
+        fc.record({
+          drawn: fc.constantFrom(false, false, false, false, true),
+          attach: fc.constantFrom<Attach>('none', 'none', 'none', 'own', 'theirs', 'otherLake'),
+          sightings: fc.array(
+            fc.record({
+              type: fc.constantFrom(...SIGHTINGS),
+              where: fc.constantFrom<Where>('none', 'wedge', 'nearShore', 'tap', 'extent'),
+            }),
+            { maxLength: 3 },
+          ),
+        }),
+        { minLength: 1, maxLength: 2 },
+      ),
+    });
+    /** Posts `s` for a fresh skater with `alreadyCounted` reports today, on a fresh world. */
+    async function outcome(s: Spec, alreadyCounted: number) {
+      const t = convexTest(schema, modules);
+      const skater = await person(t, 'skater');
+      const other = await person(t, 'other');
+      const waterBodyId = await seedBody(t);
+      const elsewhere = await seedBody(t);
+      const pin = (body: Id<'waterBodies'>, lng: number) => ({
+        waterBodyId: body,
+        type: 'open_water' as const,
+        geometryKind: 'point_radius' as const,
+        geometry: { type: 'Point' as const, coordinates: [lng, 0.3] },
+        radiusMeters: 40,
+      });
+      const ids = {
+        own: await skater.as.mutation(api.hazards.create, pin(waterBodyId, 0.7)),
+        theirs: await other.as.mutation(api.hazards.create, pin(waterBodyId, 0.3)),
+        otherLake: await skater.as.mutation(api.hazards.create, pin(elsewhere, 0.5)),
+      };
+      if (s.restricted) await t.run((ctx) => ctx.db.patch(skater.id, { canPostHazards: false }));
+      await counted(t, skater.id, 'report', alreadyCounted);
+      const reports = s.reports.map((r, i) => ({
+        ...REPORT,
+        waterBodyId,
+        skateEndTime: T0 - (i + 1) * HOUR,
+        observedFrom: 'shore' as const,
+        sightings: r.sightings.map((x) => ({ type: x.type, ...whereOf(x.where) })),
+        ...(r.drawn
+          ? {
+              hazards: [
+                { type: 'thin_ice' as const, geometryKind: 'polygon' as const, geometry: SQUARE },
+              ],
+            }
+          : {}),
+        ...(r.attach !== 'none' ? { attachHazardIds: [ids[r.attach]] } : {}),
+      }));
+      try {
+        await skater.as.mutation(api.posts.create, { idempotencyKey: 'p', reports });
+      } catch (e) {
+        const data = (e as { data?: { code?: unknown } }).data;
+        return data?.code === LIMIT_REFUSAL_CODE ? 'limited' : 'other';
+      }
+      const written = await t.run((ctx) => ctx.db.query('reports').collect());
+      return written.some((r) => r.hazardIdsCreated.length > 0) ? 'filed' : 'plain';
+    }
+    await fc.assert(
+      fc.asyncProperty(spec, async (s) => {
+        const free = await outcome(s, 0);
+        if (free === 'other') return; // refused for its own reasons (a restricted author's pin)
+        expect(free).not.toBe('limited');
+        // At the line, the late check lets through exactly the posts that filed a hazard; the early
+        // check must refuse none of them, and the late check still refuses the rest.
+        expect(await outcome(s, LIMITS.report.max)).toBe(free === 'filed' ? 'filed' : 'limited');
+      }),
+      { numRuns: 100 },
+    );
   });
 
   test('for any limiter state, a post with a hazard lands (property, D3)', async () => {
