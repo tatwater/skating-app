@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { main } from './cli';
 import { idOf, row, tempDir, writeSnapshot } from './testing';
@@ -217,21 +218,29 @@ describe('the commands', () => {
     const snap = await writeSnapshot(join(dir, 'paths.zip'), {
       rows: { profiles: [row('profiles', 1, { role: 'admin', clerkUserId: 'u' })] },
     });
-    // pnpm runs the command in this package's folder; a relative output would land in the repository.
-    await expect(
-      run(
-        'seed',
-        '--snapshot',
-        snap,
-        '--out',
-        'seed.zip',
-        '--founder',
-        F,
-        '--founder-clerk',
-        'user_prod',
-        '--target-empty',
-      ),
-    ).rejects.toThrow('is inside the repository');
+    // Run from inside the repository (here, this package's folder), a relative output would land in
+    // it. INIT_CWD is set for the check, so it holds wherever the suite itself was started from.
+    const saved = process.env.INIT_CWD;
+    process.env.INIT_CWD = fileURLToPath(new URL('..', import.meta.url));
+    try {
+      await expect(
+        run(
+          'seed',
+          '--snapshot',
+          snap,
+          '--out',
+          'seed.zip',
+          '--founder',
+          F,
+          '--founder-clerk',
+          'user_prod',
+          '--target-empty',
+        ),
+      ).rejects.toThrow('is inside the repository');
+    } finally {
+      if (saved === undefined) delete process.env.INIT_CWD;
+      else process.env.INIT_CWD = saved;
+    }
     const out = join(dir, 'left.zip');
     await writeFile(`${out}.partial`, '');
     await expect(

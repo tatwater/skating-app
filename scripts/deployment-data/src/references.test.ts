@@ -47,6 +47,19 @@ describe('which references are judged', () => {
     }
   });
 
+  test('a table reads for context only the tables its references point at', () => {
+    // Every deep path of these points at waterBodies: the bays are never read for them.
+    for (const t of ['bodyGeoFacts', 'bodyGeoLinks', 'corpusTasks']) {
+      expect(readOrder([t], 'refresh'), t).toEqual(['waterBodies', t]);
+    }
+    expect(readOrder(['bodyNameLists'], 'refresh')).toEqual([
+      'waterBodies',
+      'waterBodySubAreas',
+      'bodyLandmarks',
+      'bodyNameLists',
+    ]);
+  });
+
   test('the cascade’s own fields are the cascade’s; a field with no treatment stops', () => {
     expect(referencesOf('putIns', 'refresh').map((r) => r.path)).toEqual([]);
     expect(referencesOf('waterBodies', 'refresh').find((r) => r.path === 'mergedIntoId')?.on).toBe(

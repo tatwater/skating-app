@@ -629,6 +629,11 @@ describe('people’s drawings on the refresh (D464)', () => {
       ].join('\n'),
     );
     expect(error.message).not.toContain(B3);
+    // Read only for what it drops, the same table records none of its findings: putIns alone reads
+    // waterBodies for context, and neither stops nor counts its untreated field.
+    const alone = await refresh(source, ['putIns'], TARGET, [ST]);
+    expect(alone.report.readForContext).toEqual(['waterBodies', 'waterBodySubAreas']);
+    expect(alone.report.referenceDrops.size + alone.report.referenceCleans.size).toBe(0);
   });
 
   test('with --staff none every drawing stays on production', async () => {
