@@ -13070,7 +13070,9 @@ because the costly mistakes are a real group post or an unmarked email from a te
 > Preview environment builds `dev` for dev's address instead of main. Until the founder makes the
 > branch and switches it on (`DEPLOY_DEV_WEBSITE`), Vercel builds main by itself as before, and the
 > website can go live before its backend. Every workflow is inert until its switch is on; the rules
-> they keep are D469.
+> they keep are D469. The GitHub environments are `convex-production` and `convex-dev`: the
+> repository already holds Vercel's **Production** and **Preview**, and GitHub's environment names
+> ignore case.
 
 **Decided (2026-12-13 and 2026-12-15, the founder).**
 
@@ -13149,10 +13151,21 @@ able to read about, whether or not a feature reads it yet.
 - **CI passed.** Production deploys only a commit on main whose `CI` check, the job that gathers
   CI's shards and the one a ruleset requires, finished green for that exact commit. A commit main
   has since moved past may still go; one that never passed may not.
-- **Forward only.** Neither workflow deploys a commit older than, or off the line of, what its
-  branch (`production`, or dev's `dev`) already serves, and the branch moves forward or not at all.
-  Re-running an old run is refused rather than rolling the backend back, since it has no rollback.
-  Dev deploys main's newest commit only; a run for a commit main has moved past deploys nothing.
+- **Forward only, measured against what the backend runs.** Each deploy writes the commit it takes
+  into a small module (`lib/deployedCommit`, committed as `null`) from its `--cmd` step, before the
+  push, so the record lands with the code and needs no other write; `deployment.current` answers
+  it. The gate, and the backend step again just before it pushes, refuse a commit older than, or
+  off the line of, the one the backend answers. When the backend answers none (a hand push) or
+  doesn't answer, they measure against its branch (`production`, or dev's `dev`) and say so in the
+  summary. The branch moves forward or not at all. Dev deploys main's newest commit only; a run for
+  a commit main has moved past deploys nothing.
+- **No re-run deploys.** A re-run keeps the gate's outputs from its first attempt, so the backend
+  job refuses any run attempt above 1 before it deploys and says to start a new run. A re-run of a
+  failed branch move alone is fine: the backend isn't repeated.
+- **A refused branch move is said plainly.** If GitHub refuses the run's own token a move (past a
+  workflow change, say), the summary says the backend is deployed and the website isn't, and gives
+  the exact command that moves the branch by hand. The founder proves it on dev first; if it is
+  refused, a fine-grained token with Contents and Workflows write goes to the website jobs alone.
 - **Which deployment answered.** A deploy key's prefix names its deployment and the workflow refuses
   any other. Nothing else that could choose a deployment may be present: `CONVEX_DEPLOYMENT`,
   `CONVEX_DEPLOYMENT_TOKEN`, the self-hosted pair, or a `.env` or `.env.local` in the checkout. Then,
@@ -13162,9 +13175,12 @@ able to read about, whether or not a feature reads it yet.
   filter that masks the key and withholds a schema error's document; a refresh prints counts and
   table names only, every other command's output going to a file on the runner that is never
   printed or uploaded, and its ZIP never becomes an artifact and is deleted however the job ends.
-- **Off until switched on.** Each workflow reads a repository variable and does nothing without it;
-  a campaign's hold (`DEV_DEPLOY_HOLD`) stops dev's deploys and its refresh alike, and the two share
-  one lock so they never overlap.
+- **Off until switched on.** Each workflow reads a repository variable and does nothing without it.
+  A hold stops a deployment's workflows while a campaign loads it: `DEV_DEPLOY_HOLD` (a campaign on
+  dev, or the cutover) stops dev's deploys and its refresh alike, and the two share one lock so
+  they never overlap; `PRODUCTION_DEPLOY_HOLD` (a campaign against production, after the cutover)
+  stops the production workflow the same way. The keys live in the GitHub environments
+  `convex-dev` and `convex-production`, which only a run on main can enter.
 
 **Why:** the backend can't be rolled back, so what reaches a deployment has to have passed, has to
 be newer than what is there, and has to reach the deployment it was meant for: a stray `.env` or a

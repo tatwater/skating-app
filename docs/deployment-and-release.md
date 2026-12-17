@@ -33,9 +33,14 @@ learn whether merges deploy dev today, read the newest **Deploy dev** run's summ
 
 - **Production deploys only a commit that passed CI** on main: the `CI` check's own run, green, for
   that exact commit. A commit main has moved past may still go, if it passed.
-- **Forward only.** Neither workflow deploys a commit older than what its branch already serves, so
-  re-running an old run never rolls the backend back (it has no rollback). The `production` and
-  `dev` branches move forward or not at all.
+- **Forward only, against what the backend runs.** Each deploy records its commit in the code it
+  pushes, and `deployment.current` answers it. The gate, and the backend step again just before it
+  pushes, refuse a commit behind that one or off its line; when the backend says none (pushed by
+  hand) or doesn't answer, they measure against the website's branch instead and say so. The
+  backend has no rollback. The `production` and `dev` branches move forward or not at all.
+- **No re-run deploys.** A re-run keeps the gate's answer from its first attempt, so the backend job
+  refuses any re-run and says to start a new run. (**Re-run failed jobs** after a failed branch move
+  is fine: the backend job isn't repeated.)
 - **The logs are filtered.** The repository is public, and so are its run logs. A deploy's output
   passes a filter that masks the key and withholds a schema error's document; a refresh prints
   counts and table names only, and keeps every other command's output in a file on the runner that
@@ -47,11 +52,13 @@ learn whether merges deploy dev today, read the newest **Deploy dev** run's summ
   (`convex deploy --cmd`), and every refresh step asks dev (`devRefresh:answering`).
 - **One at a time on dev.** A dev deploy and a refresh share one lock, so they never overlap. GitHub
   keeps one waiting run per lock: a third run that queues behind a running one replaces the one
-  already waiting, which is then cancelled. If a dev deploy shows *cancelled* that way, start
+  already waiting, which is then canceled. If a dev deploy shows as canceled that way, start
   **Deploy dev** again by hand; a refresh shows *GitHub didn't start it* on its page, and is pressed
   again.
-- **A campaign holds dev.** While `DEV_DEPLOY_HOLD` is set, dev's deploys and its refresh end green
-  without touching dev (its summary shows the hold's text, so keep the text plain).
+- **A campaign holds its deployment.** While `DEV_DEPLOY_HOLD` is set (a campaign on dev, or the
+  cutover), dev's deploys and its refresh end green without touching dev; while
+  `PRODUCTION_DEPLOY_HOLD` is set (a campaign against production, after the cutover), so does
+  **Deploy production**. The summary shows the hold's text, so keep the text plain.
 
 CI (`.github/workflows/ci.yml`) lints, type-checks, tests, and pushes the Convex functions to a
 *throwaway local backend* to prove they compile and that `convex/_generated` is current. That is a
@@ -107,7 +114,7 @@ backfill → narrow**. Indexes on optional fields are not sparse: `undefined` so
 
 ### Production
 
-Only through **Deploy production** (GitHub → **Actions**), approved in the `production`
+Only through **Deploy production** (GitHub → **Actions**), approved in the `convex-production`
 environment. The run's summary says what it did, and the table at the end of
 [`deploy-settings.md`](./deploy-settings.md) says what to do when a step fails.
 
@@ -262,8 +269,8 @@ publishing a new archive is "upload, then change the URL in the three env places
 | `scripts/imagery` | seasonal satellite/aerial granules | R2 (Fly machines do the render; read the README's "Four ways to get this wrong" first) |
 
 After the cutover these run against production, which alone writes the shared data (D464); dev
-gets their output by refresh. A campaign is announced first, and `DEV_DEPLOY_HOLD` is set while it
-runs. Corpus loads can cost real Convex I/O: the A06d access-points load did 105 GB and disabled the
+gets their output by refresh. A campaign is announced first, and the hold of the deployment it
+loads is set while it runs: `PRODUCTION_DEPLOY_HOLD` after the cutover, `DEV_DEPLOY_HOLD` before. Corpus loads can cost real Convex I/O: the A06d access-points load did 105 GB and disabled the
 deployment. Always pass `marginMeters` to `listedBodiesNearCoord`, and run big loads `--batch=1`
 where the README says so.
 
@@ -285,17 +292,25 @@ workflow's steps, each in `.github/scripts/refresh.mjs`:
 | gate | none | off unless `REFRESH_DEV` is `on`; held by `DEV_DEPLOY_HOLD`; main only |
 | begin | dev's | picks up the run, only if it is the newest press and still waiting |
 | count | dev's | dev's table numbers (`tables`), and each refreshed table's count before (`counts`) |
-| read | production's read key, alone | `refresh` reads production's refresh set into a ZIP in the runner's temporary folder |
+| read | production's read key, alone | `refresh` reads production's refresh set (never a full export) into a ZIP in the runner's temporary folder, with `--staff` from the `convex-dev` environment's `REFRESH_STAFF_IDS` (`none` when unset) |
 | clear | dev's | clears the Inbox seed (`seed-inbox seed --clear --apply`), retried up to three times |
-| import | dev's | `convex import --replace -y` (never `--replace-all`), then each table's count after, held to the rows the ZIP wrote |
-| seed | dev's | files the Inbox seed again, as the person who pressed if they are an active admin on dev |
+| import | dev's | `convex import --replace -y` (never `--replace-all`), then what the ZIP wrote and each table's count after, both recorded; a difference is dev's own jobs at work and is shown, and the run goes on; it stops only when a table the copy filled is empty and isn't one dev's jobs drain |
+| seed | dev's | files the Inbox seed again, as the person who pressed if they are an active admin on dev (it says *failed* before it starts, so an early stop never reads as filed) |
 | rebuild | dev's | `backfill-cells`, `bodyLibrary:backfillAll`, `bodyLibrary:repairDrift`, `waterBodies:sweepAllBodySummaries`, `corpusTaskJobs:repair` |
-| finish | dev's | closes the run (succeeded, failed or cancelled) and deletes the ZIP and every file of the run |
+| finish | dev's | on every ending once begin ran: closes the run if it is running (succeeded only on begin's word; failed; or canceled, GitHub's word for a cancel and perhaps a timeout), and deletes the ZIP and every file of the run |
 
-The page shows the last run: when, who started it, its result, and each table's count before and
-after. The counts are dev's own: a refresh leaves out bodies people drew on production and
-production's pass tasks, so those tables can end up with fewer rows than production holds, and
-that is expected.
+The page shows the last run: when, who started it, its result, and each table's count before, what
+production's copy wrote (*Copied*), and after. The counts are dev's own: a refresh leaves out bodies
+people drew on production (but those of staff named in `REFRESH_STAFF_IDS`) and production's pass
+tasks, so those tables can end up with fewer rows than production holds, and that is expected. A
+table whose *After* differs from *Copied* is marked: dev's own jobs changed it in the moments after
+the import (a queue draining, a cache expiring), and the run still reads *Done*.
+
+**Checking a refresh by hand** compares the refresh ZIP with a fresh dev export, never a full
+export of production. *Waiting on B07-1b:* its package command for this lands there; this section
+takes it when it does. **Look, at the first real run:** whether a job stopped by its 90-minute limit
+reports `job.status` as `cancelled` or `failure`; the page's words (*Canceled or out of time*,
+*Stopped*) are true either way, and the run's own page on GitHub says which.
 
 **When it stops half way.** A rerun is always a new press: re-running the GitHub run finds its row
 no longer waiting and does nothing.
@@ -303,13 +318,14 @@ no longer waiting and does nothing.
 | Stopped at | Dev is left | The page says | Pressing again |
 |---|---|---|---|
 | never started (off, held, a dev deploy ahead of it, GitHub down) | unchanged | *GitHub didn't start it* after 15 minutes, with a link to the workflow's runs | starts a new run; the old one is closed |
-| begin or count | unchanged | *Stopped while counting dev's tables. Nothing on dev changed.* | a whole refresh |
+| begin or count | unchanged (a press older than 15 minutes is refused at begin, so this stays true) | *Stopped while counting dev's tables. Nothing on dev changed.* | a whole refresh |
 | read | unchanged; the partial ZIP is deleted | *Stopped while reading production…* | a whole refresh |
 | clear | its data unchanged; some or all of the Inbox seed gone | *…some or all of the Inbox's sample work is gone. Another refresh puts it back.* | clears what's left, then the whole refresh |
-| import | an import lands whole or not at all; tables with no count after still hold dev's copy; the seed is cleared | *…The Inbox's sample work was cleared first and isn't back…* | a whole refresh |
+| import | an import lands whole or not at all; the seed is cleared and the rebuilds didn't run (a stop here is a failed import, a failed count, or a filled table left empty) | *…The Inbox's sample work was cleared first and isn't back, and the rebuilds didn't run…* | a whole refresh |
 | seed (the step fails) | production's copy in; the seed partly filed; the rebuilds still run | *Done* in amber: *the Inbox's sample work didn't file whole* | clears and files it again with the rest |
 | seed (a moderator pressed) | production's copy in, no seed | *Done*: *wasn't filed again: that needs an admin's refresh* | an admin's press files it |
 | rebuild | production's copy in, the seed filed; the map cells or the library may lag | *…some rebuilds didn't finish…* | runs them all again; or run the one that failed by hand (below) |
+| canceled, or out of time | as at the step it reached | *Canceled or out of time while …* | a whole refresh |
 | the job dies without its last step | as at the step it reached | *It stopped answering while …* after two hours of silence | a whole refresh |
 
 **Reading a step's output.** The public log shows only counts; the rest of a step's output stays on
@@ -401,7 +417,38 @@ mkdir -m 700 ~/gli-cutover
 export CUTOVER=~/gli-cutover
 ```
 
-Step 3.4 deletes the folder and confirms it is gone.
+Step 3.5 deletes the folder and confirms it is gone.
+
+**Before the day:** [`deploy-settings.md`](./deploy-settings.md) Part 2 is done and `DEPLOY_DEV` is
+on (dev deploys itself from main), and Part 1 with it. The cutover's holds and checks assume both.
+
+**Before any `--prod` command** (steps 3.3, 3.4, 4.5 and 4.6), check that no deploy key can steer
+it. A `CONVEX_DEPLOY_KEY` outranks both `--prod` and `.env.local`, so a stray one sends a command
+somewhere else. By name only, never the value:
+
+```sh
+grep -o '^[A-Z_][A-Z0-9_]*=' packages/convex/.env.local
+if [ -n "${CONVEX_DEPLOY_KEY+set}" ]; then echo "CONVEX_DEPLOY_KEY is set in this shell"; else echo "CONVEX_DEPLOY_KEY not set"; fi
+```
+
+The first lists `CONVEX_DEPLOYMENT` and no `CONVEX_DEPLOY_KEY`; the second says *not set*. If
+either shows the key, take it out for the cutover (`unset CONVEX_DEPLOY_KEY` in the shell; in the
+file, move the line to a note outside the repository and put it back after step 4.6) and check
+again.
+
+**The freeze.** From the snapshot (step 2.5) until production takes over (step 4.4), dev's data is
+the seed's, so anything written there is lost: imagery stays paused, no campaign runs, and nobody
+curates on dev (no edits in the console, no review, no loads). `DEV_DEPLOY_HOLD`, set at step 2.1,
+holds dev's deploys longer, to step 5.6. The handover (step 4.1) follows the seed's import (step
+3.3) in the same sitting: never leave production seeded and dev still writing the shared data
+overnight. If the cutover is abandoned partway:
+
+| Stopped | What's true | To go back |
+|---|---|---|
+| before step 3.3 | production is empty; dev is as it was, without the Inbox seed if step 3.2 didn't run | delete the snapshots (step 3.5's command); put the Inbox seed back (step 3.2) if it isn't; delete `DEV_DEPLOY_HOLD` and run **Deploy dev**; resume imagery. A later try starts again at step 2.1 |
+| after step 3.3, before step 4.1 | production holds the seed and no functions; dev still writes the shared data | as above, and clear production's tables (the dashboard, each table, **Clear table**) so a later try imports into an empty production. Its snapshot is out of date by then: start again at step 2.1 |
+| after step 4.1, before step 4.4 | nothing writes the shared data: dev has handed over, production has no functions | go forward to step 4.4 if you can. Otherwise undo step 4.1 on dev in one step (`DEV_WRITES_SHARED_DATA` set again, `R2_BUCKET`, `FLY_APP` and `FLY_API_TOKEN` back to production's), then as in the row above |
+| after step 4.4 | production serves and writes the shared data | the cutover is done; what's left is steps 4.5 onward, each safe to run later |
 
 **The ordering rules, in one place** (each is a step below):
 
@@ -413,9 +460,10 @@ Step 3.4 deletes the folder and confirms it is gone.
 4. Production's `CONVEX_CLOUD_URL` is its own host, never a custom domain (step 1.5).
 5. Production's PostHog project id, its persons key, and the website's token all come from
    **production's own** PostHog project (steps 1.4 and 4.3).
-6. The snapshot is taken **before** the census, which reads it (steps 2.5 and 2.6), and the seed is
-   imported **before** the first deploy (step 3.2); the snapshots are deleted once verified
-   (step 3.4).
+6. The snapshot is taken **before** the census, which reads it (steps 2.5 and 2.6); the Inbox seed
+   comes back on dev only **after** the seed file is written (steps 3.1 and 3.2); the seed is
+   imported **before** the first deploy (step 3.3); the snapshots are deleted once verified
+   (step 3.5).
 7. Dev's address is moved to Preview **before** Vercel's production branch changes, and both before
    Vercel's Production variables become production's (step 4.3).
 8. The notice's hash window: the website follows its backend in the same run, without a pause
@@ -435,7 +483,10 @@ Step 3.4 deletes the folder and confirms it is gone.
 
 **1.2 The GitHub and Vercel settings that don't switch anything on.** *Founder.*
 - **Do:** [`deploy-settings.md`](./deploy-settings.md) Part 1 (the repository), and step 4.1 (the
-  `production` environment with its key). Leave `DEPLOY_PRODUCTION` off.
+  `convex-production` environment with its key). Leave `DEPLOY_PRODUCTION` off. Part 2 is already
+  done (the precondition above).
+- **Look:** whether a skipped production job already made `convex-production`, unprotected
+  (not confirmed); if it's listed, configure that one (deploy-settings 4.1 says how).
 - **Check:** each step's own check there.
 - **If it fails:** the checklist's step says how.
 
@@ -476,9 +527,10 @@ Step 3.4 deletes the folder and confirms it is gone.
 
 ### Step 2 — On dev, before the snapshot (announced: a deploy and writes on dev)
 
-**2.1 Quiesce.** *Both.*
+**2.1 Quiesce, and the freeze begins.** *Both.*
 - **Do:** no campaign (set `DEV_DEPLOY_HOLD`, [`deploy-settings.md`](./deploy-settings.md) 2.4, so
-  no merge deploys dev from here to step 4); imagery paused.
+  no merge deploys dev from here to step 5.6); imagery paused; tell anyone who curates that dev is
+  frozen from the snapshot until production takes over (*The freeze*, above).
 - **Check**, on dev's dashboard or by the thread's read-only queries: no running `importRuns` row; no
   open `imageryAttempts`; `imageryIngestSeasons.emailQueue` empty; `bodyLibraryQueue` and
   `bodyGeoMarkQueue` drained; no `waterBodies.unmergeActionId`; no `corpusTaskJobRuns` row
@@ -506,9 +558,11 @@ Step 3.4 deletes the folder and confirms it is gone.
 - **Check:** the thread's list comes back empty.
 - **If it fails:** a stray row carries to production; delete it there after step 3, by hand.
 
-**2.5 The snapshot.** *Founder.*
-- **Do:** `pnpm --filter @skating/convex exec convex export --path "$CUTOVER/dev.zip"` (read-only;
-  **without** `--include-file-storage`).
+**2.5 The snapshot.** *Founder.* From here, nothing on dev changes until step 4.4 (*The freeze*).
+- **Waiting on B07-1b:** a hand-run `convex export` fails from a folder whose `package.json` doesn't
+  name `convex` (CLI 1.50). B07-1b adds a package command for the export that names and proves
+  the deployment it reads; this step takes that command when it lands. Don't run a stand-in.
+- **Do:** the export of dev into `"$CUTOVER/dev.zip"`, read-only, **without** file storage.
 - **Check:** `ls -l "$CUTOVER"` shows `dev.zip`, not empty.
 - **If it fails:** take it again; the filter stops on `_storage/` and `_components/`, so a snapshot
   holding either is refused at step 2.6, never seeded.
@@ -523,11 +577,6 @@ Step 3.4 deletes the folder and confirms it is gone.
   cross, in one message. The founder decides each; a fix on dev means steps 2.5 and 2.6 again, with
   the old `dev.zip` deleted first (`rm "$CUTOVER/dev.zip"`; nothing overwrites a file).
 
-**2.7 The Inbox seed back on dev.** *Thread.*
-- **Do:** `CONVEX_RUN_AS=<an admin's Clerk user id> pnpm --filter @skating/seed-inbox seed --apply`.
-- **Check:** its last line reads `failed 0`.
-- **If it fails:** run it again; it files only what's missing.
-
 ### Step 3 — The seed (before the first deploy)
 
 **3.1 Build the seed.** *Thread.*
@@ -540,24 +589,39 @@ Step 3.4 deletes the folder and confirms it is gone.
 - **Check:** exit 0; it prints counts only.
 - **If it fails:** it stops on what the census reports, every finding in one message; back to 2.6.
 
-**3.2 Import it into the empty production.** *Founder.*
-- **Do:** `pnpm --filter @skating/convex exec convex import --prod "$CUTOVER/seed.zip"`.
-- **Check:** it reports the documents added; production has no functions yet, so no cron runs.
+**3.2 The Inbox seed back on dev.** *Thread.* Only now, with the seed file written: the seed is
+built from the snapshot, which never holds it.
+- **Do:** `CONVEX_RUN_AS=<an admin's Clerk user id> pnpm --filter @skating/seed-inbox seed --apply`.
+  It targets the deployment `convex run` would (dev, by `packages/convex/.env.local`) and refuses
+  any other before a call.
+- **Check:** its last line reads `failed 0`.
+- **If it fails:** run it again; it files only what's missing.
+
+**3.3 Import it into the empty production.** *Founder.* Run the `--prod` check above first.
+- **Waiting on B07-1b:** a hand-run `convex import` fails from a folder whose `package.json` doesn't
+  name `convex` (CLI 1.50). B07-1b adds a package command for the import that names and proves the
+  deployment it writes (production, empty); this step takes it when it lands. Don't run a
+  stand-in.
+- **Do:** that command, with `"$CUTOVER/seed.zip"`.
+- **Check:** it names production as the deployment written and reports the documents added;
+  production has no functions yet, so no cron runs.
 - **If it fails:** production is empty or holds the whole import, never part (an import lands whole
   or not at all). The fallback, if the edited ZIP is ever refused, is the plan's §3.3 step 4.
 
-**3.3 Verify, before the first deploy.** *Thread.*
-- **Do:**
+**3.4 Verify, before the first deploy.** *Thread.* Run the `--prod` check above first.
+- **Waiting on B07-1b** for the export of production into `"$CUTOVER/prod.zip"`, as at step 2.5
+  (this is the one full export of production, of a database that holds only the seed, before any
+  user). Then:
   ```sh
-  pnpm --filter @skating/convex exec convex export --prod --path "$CUTOVER/prod.zip"
   pnpm --filter @skating/deployment-data verify -- --expected "$CUTOVER/seed.zip" --actual "$CUTOVER/prod.zip"
   ```
-- **Check:** exit 0: every table's rows, ids, creation times, content and number match, so every
-  table the seed left empty is empty.
+- **Check:** the export names production as the deployment read; `verify` exits 0: every table's
+  rows, ids, creation times, content and number match, so every table the seed left empty is
+  empty. An export of dev by mistake fails here, by content.
 - **If it fails** (exit 1): it names each difference. Nothing has deployed: clear production's
   tables and import again, or stop and decide with the thread.
 
-**3.4 Delete the snapshots.** *Founder, the thread checking.*
+**3.5 Delete the snapshots.** *Founder, the thread checking.*
 - **Do:** `rm -rf "$CUTOVER"`. Not to the Trash: the files go for good.
 - **Check:** `ls "$CUTOVER"` answers *No such file or directory*, and
   `find ~ -name dev.zip -o -name seed.zip -o -name prod.zip` finds nothing (a copy made by hand
@@ -567,7 +631,8 @@ Step 3.4 deletes the folder and confirms it is gone.
 
 ### Step 4 — The first deploy, and the one-offs after it
 
-**4.1 Dev hands over the shared data, in one step.** *Founder.*
+**4.1 Dev hands over the shared data, in one step.** *Founder.* In the same sitting as step 3.3
+(*The freeze*).
 - **Do:** on dev's deployment, together: set `R2_BUCKET` and `FLY_APP` to dev's own and
   `FLY_API_TOKEN` to dev's app's token (step 1.3), and **unset `DEV_WRITES_SHARED_DATA`**. No deploy
   is needed.
@@ -585,13 +650,20 @@ Step 3.4 deletes the folder and confirms it is gone.
 - **If it fails:** wait longer and check again. Never step 4.3 before this checks out.
 
 **4.3 Vercel: the branches, then production's variables.** *Founder.*
-- **Do:** [`deploy-settings.md`](./deploy-settings.md) step 4.3: dev's address to Preview on its
+- **Do:** first compare the two environments' variable names, so Preview holds every name dev's
+  address will need once it serves from Preview (names only; this prints no values):
+  ```sh
+  pnpm dlx vercel env ls preview --scope teagan-atwaters-projects
+  pnpm dlx vercel env ls production --scope teagan-atwaters-projects
+  ```
+  Every name the Production list shows, Preview shows too, with dev's values; add any it lacks.
+  Then [`deploy-settings.md`](./deploy-settings.md) step 4.3: dev's address to Preview on its
   branch **before** the production branch becomes `production` (the branch doesn't exist yet, so
   nothing builds). Then **Settings** → **Environment Variables**, the **Production** environment:
   production's Convex and Clerk values, its tile URLs, and `VITE_POSTHOG_KEY` from **production's
   own** PostHog project, the project whose id is production's `POSTHOG_PROJECT_ID`.
-- **Check:** dev's address still loads dev, from a Preview build that holds dev's values; no
-  production deployment has built yet.
+- **Check:** the two lists match by name; no production deployment has built yet. Dev's address is
+  checked at step 5.6, once a dev deploy has built it from Preview.
 - **If it fails:** move dev's address back first. A Production variable left at dev's value would
   point `skate.report` at dev; a PostHog token from another project would keep a deleted account's
   analytics where the deletion never asks.
@@ -602,25 +674,44 @@ Step 3.4 deletes the folder and confirms it is gone.
   keeps the notice's hash window short.
 - **Check:** the summary reads *Backend deployed*, then *Created the `production` branch*; Vercel
   builds it; `skate.report` loads, and the thread reads its network tab: Convex is
-  `diligent-guanaco-965`, Clerk is the production instance, PostHog's token is production's.
-- **If it fails:** the checklist's table, *When something goes wrong*.
+  `diligent-guanaco-965`, Clerk is the production instance, PostHog's token is production's. The
+  freeze ends here: curation, campaigns and imagery now happen on production.
+- **Look:** that the gate's summary measured against *the commit production's backend reports*
+  (nothing is there yet, so it falls back to the branch and says so; that's expected the first time)
+  and that the next run measures against the backend's own commit.
+- **If it fails:** the checklist's table, *When something goes wrong*. If creating the branch is
+  refused, the summary gives the command that creates it by hand; run it.
 
-**4.5 The rebuilds.** *Thread, with the founder's word for each.*
+**4.5 The rebuilds.** *Thread, with the founder's word for each.* Run the `--prod` check above
+first, then ask production who it is:
+```sh
+pnpm --filter @skating/convex exec convex run --prod deployment:current '{}'
+```
+It must answer `"tier": "production"`; anything else (`"dev"`, `null`, or an error), stop.
 - **Do**, against production, in this order: `pnpm --filter @skating/etl backfill-cells --prod`
-  (about 10 minutes); then each with `pnpm --filter @skating/convex exec convex run --prod <name>
+  (about 10 minutes; `--prod` sends every call to production, and the command asks the deployment
+  that answers for its tier before it writes, refusing anything but production; without `--prod` it
+  refuses production); then each with `pnpm --filter @skating/convex exec convex run --prod <name>
   '{}'`: `bodyLibrary:backfillAll` (about 27 minutes) and
   `bodyLibrary:repairDrift`; `waterBodies:sweepAllBodySummaries`; `corpusTaskJobs:repair`; the
   People backfills (`peopleJobs:backfillRows`, `backfillFlagSubjects`, `backfillUndoChains`,
   `backfillVerdicts`, `backfillWithdrawals`); `profiles:backfillContributionCounts` and
   `reputation:backfillReputation` for the founder's row. Not `bodyGeo:backfillMapRows`.
-- **Check:** each returns; People stops reading *pending*; the Bodies library's count settles.
-- **If it fails:** each is safe to run again.
+- **Check:** `backfill-cells` prints `[cells] the deployment that answered says it is production`
+  before its first write, and production's Machinery shows a *prominence and map cells* run that
+  started just now, while dev's Machinery shows none; each `convex run` returns, and its log line
+  appears in production's dashboard **Logs**, not dev's. People stops reading *pending*; the Bodies
+  library's count settles.
+- **If it fails:** each is safe to run again. A rebuild that reached dev instead (its run on dev's
+  Machinery or Logs) changed only dev's own derived rows; run it again against production.
 
-**4.6 The one-offs.** *Thread.*
+**4.6 The one-offs.** *Thread.* The `--prod` check above, and `deployment:current` answering
+production, as at step 4.5; each with `convex run --prod`.
 - **Do:** `erasureHolds:backfill` until its run row reads `done`; `ledger:seedRates` only if no rates
   carried; `inboxItems:backfill` only if a carried body is pending review. Confirm the ledger grant
   carried on the founder's row. **Never** `ledgerMeters:backfillFly`.
-- **Check:** Privacy's *Held back* stops reading *Not counted yet*.
+- **Check:** production's Privacy page: *Held back* stops reading *Not counted yet*; the run row is
+  in production's `erasureHolds` run table, not dev's.
 - **If it fails:** run it again.
 
 ### Step 5 — People and services, and last
@@ -653,10 +744,16 @@ tagged by environment and release; Google's verification submitted
 - **If it fails:** it names what's still owed by launch.
 
 **5.6 Dev's refresh, and the hold lifted.** *Founder.*
-- **Do:** delete `DEV_DEPLOY_HOLD` and run **Deploy dev** by hand
-  ([`deploy-settings.md`](./deploy-settings.md) 2.4); then Part 5 there (the read key, the token,
-  `REFRESH_DEV`), and press **Refresh** on dev.
-- **Check:** the page shows the run done, each table counted before and after.
+- **Do:** `DEPLOY_DEV` must be on ([`deploy-settings.md`](./deploy-settings.md) Part 2). Delete
+  `DEV_DEPLOY_HOLD` and run **Deploy dev** by hand (deploy-settings 2.4); then deploy-settings 5.1
+  to 5.4 (the read key, the token, the optional staff list, `REFRESH_DEV`), and press **Refresh**
+  on dev.
+- **Check:** the **Deploy dev** run's summary reads *Backend deployed*, and dev's address
+  (`skating-app-eight.vercel.app`) loads dev from a Preview build that holds dev's values (its
+  network tab: Convex is `agile-bee-397`, Clerk is dev's instance). The Refresh page shows the run
+  done, each table counted before, copied and after.
+- **Look**, on the first refresh: whether a run stopped by its time limit reads `job.status` as
+  `cancelled` (the page then says *Canceled or out of time*) or as a failure; either is handled.
 - **If it fails:** the table in *Refreshing dev from production* above.
 
 After the cutover, one small PR removes `DEV_WRITES_SHARED_DATA` from the code (the plan's §14).

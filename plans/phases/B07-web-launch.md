@@ -587,13 +587,33 @@ people.
 - **As built (B07-5):** `deploy-production.yml`, `deploy-dev.yml` and `.github/scripts/deploy.mjs`,
   each **inert until its repository variable is on** (`DEPLOY_PRODUCTION`, `DEPLOY_DEV`,
   `DEPLOY_DEV_WEBSITE`); the founder applies them from `docs/deploy-settings.md`. The rules they
-  keep are D469: production takes only a commit whose `CI` check passed; neither moves backward;
-  the key's prefix names the deployment, nothing else that could choose one may be in the job (a
-  chooser variable, `CONVEX_DEPLOYMENT_TOKEN`, a `.env` or `.env.local`), and `convex deploy --cmd`
-  asks the deployment its own address before pushing; the log is filtered, the key masked and a
-  schema error's document withheld. `DEV_DEPLOY_HOLD` holds dev for a campaign. Dev's deploys and
-  its refresh share one lock (`deploy-dev`); GitHub keeps one waiting run per lock, so a third that
-  queues cancels the one waiting, which is started again by hand.
+  keep are D469: production takes only a commit whose `CI` check passed; the key's prefix names the
+  deployment, nothing else that could choose one may be in the job (a chooser variable,
+  `CONVEX_DEPLOYMENT_TOKEN`, a `.env` or `.env.local`), and `convex deploy --cmd` asks the
+  deployment its own address before pushing; the log is filtered, the key masked and a schema
+  error's document withheld. Dev's deploys and its refresh share one lock (`deploy-dev`); GitHub
+  keeps one waiting run per lock, so a third that queues cancels the one waiting, which is started
+  again by hand.
+  - **Neither moves backward, measured against the backend.** The `--cmd` step, which runs before
+    the push, also writes the commit being deployed into `packages/convex/convex/lib/deployedCommit.ts`
+    (committed as `null`), so the record lands with the code; `deployment.current` answers it as
+    `commit`. The gate and the backend step (again, just before it pushes) ask the deployment over
+    its public query endpoint and refuse a commit behind or off the line of that one; no answer,
+    or `null`, measures against the branch instead, and the summary says which it used.
+  - **A re-run never deploys.** A re-run keeps the gate's first outputs, so the backend job refuses
+    any run attempt above 1 and says to start a new run.
+  - **A refused branch move** (GitHub may refuse the run's own token a move past a workflow change;
+    unconfirmed) leaves a summary saying the backend is deployed and the website isn't, with the
+    `gh api` command that moves the branch by hand. `docs/deploy-settings.md` 3.1 has the founder
+    create `dev` just behind the workflows' landing so the first dev run proves it, and says what
+    follows a refusal: a fine-grained token with Contents and Workflows write, held only by the
+    website jobs.
+  - **The holds.** `DEV_DEPLOY_HOLD` holds dev for a campaign on dev and through the cutover;
+    `PRODUCTION_DEPLOY_HOLD` holds the production workflow for a campaign against production, which
+    is where campaigns run after the cutover.
+  - **The environments are `convex-dev` and `convex-production`**, named apart from Vercel's
+    **Production** and **Preview**, which the repository already holds (GitHub's names ignore
+    case).
 - **Packaging.** The share map's renderer (`@resvg/resvg-wasm`) is an external package: the Convex
   CLI ships it whole only when it finds it in `packages/convex/node_modules`, which
   `packages/convex`'s `postinstall` links (`convexExternalPackages.test.ts`). Both workflows do a
@@ -604,8 +624,8 @@ people.
   already accepted is never asked. Backend first stays right; the runbook notes the window.
 - **There is no rollback for the backend**, so schema changes keep to widen, deploy, backfill,
   narrow, and a deploy that would fail a campaign is still announced first.
-- The production deploy key lives in a protected GitHub environment that only the founder can
-  approve. CI runs in shards, and the one check a ruleset requires is still `CI`, the job that
+- The production deploy key lives in a protected GitHub environment (`convex-production`) that only
+  the founder can approve. CI runs in shards, and the one check a ruleset requires is still `CI`, the job that
   gathers them.
 
 ## §5 — Knowing which environment you are in
@@ -615,7 +635,8 @@ people.
   unknown, and whether this deployment writes shared data), showing when the last refresh ran. Dev also gets its own tab title and icon,
   `noindex`, and sign-up limited by an allowlist on the dev Clerk instance (the founder's setting).
 - **The refresh** (B07-5) is a console page on dev that any staff member can use. Its button starts
-  a GitHub Actions workflow through a fine-grained token (Actions: write) held on dev. The workflow
+  a GitHub Actions workflow through a fine-grained token (Actions: write) held on dev; that token
+  can do far more than start a refresh, as the token bullet below says. The workflow
   reads production one table at a time through Convex's data sync endpoint with a view-only key,
   only the refresh set (people's tables are never fetched); builds a refresh ZIP; clears the Inbox
   seed on dev; imports with `--replace`; re-applies the seed; and runs the post-refresh rebuilds
@@ -648,11 +669,26 @@ people.
     import's *Added N* and the seed's count lines are shown; every other output goes to a file on
     the runner. The ZIP is written by absolute path to the runner's temporary folder, never uploaded,
     and deleted with the run's files in the last step however the job ended.
-  - **Counts before and after** come from the CLI's own count query (`counts`, a new
-    `deployment-data` command, reading dev); after the import each table's count is held to the rows
-    the ZIP wrote (`refresh --counts`), and a mismatch fails the step. A refresh leaves out bodies
-    people drew on production and production's pass tasks, so those tables' counts after sit below
-    production's own; the page says that is expected.
+  - **Counts before, copied and after** come from the CLI's own count query (`counts`, a new
+    `deployment-data` command, reading dev) and the rows the ZIP wrote (`refresh --counts`). The
+    import is atomic, so once it succeeds a table whose count after differs from what it wrote was
+    changed by dev's own jobs in the moments since (a queue draining, a cache expiring): the
+    difference is recorded and shown, and the run goes on to the seed and the rebuilds and closes as
+    done. It stops only when a table the copy filled is empty afterward and isn't one dev's jobs
+    drain (`DRAINED_BY_DEV` in `refresh.mjs`). A refresh leaves out bodies people drew on production
+    and production's pass tasks, so those tables' counts after sit below production's own; the page
+    says that is expected.
+  - **Staff drawings, optional.** The read step passes `--staff`: the profile ids in the `convex-dev`
+    environment's `REFRESH_STAFF_IDS`, or `none` when it is unset; no other step sees it. Supplying
+    a list waits on the founder's word.
+  - **How a run closes.** The seed step records *failed* before it starts, so an early stop never
+    reads as filed. `begin` refuses a press older than the start wait, so a stop before the import
+    leaves dev unchanged. The last step runs whenever `begin` ran: a run is *succeeded* only on
+    `begin`'s word and a green job, *canceled* when GitHub reports it canceled (a cancel and,
+    perhaps, a timeout: the page says *Canceled or out of time*), and *failed* otherwise; a row no
+    longer running is left as it is.
+  - **No step fetches a full export of production.** Checking a refresh by hand compares its ZIP
+    with a fresh dev export (B07-1b's command).
   - **The seed is filed again as the person who pressed**, when they are an active admin on dev (its
     moderator acts need one); a moderator's refresh leaves it cleared, and the page says so before
     the press.
@@ -663,7 +699,12 @@ people.
   - **The banner's value:** `deployment.current` also answers `lastRefreshedAt`, the newest
     succeeded run's finish on dev and `null` elsewhere, for B07-3's *Last refreshed* slot.
   - **The token** (`REFRESH_DISPATCH_TOKEN`, fine-grained, Actions write only) is read by the server
-    alone; the preflight fails it on production.
+    alone; the preflight fails it on production. GitHub has nothing narrower, so it can do much more
+    than start a refresh: start any workflow by hand with any inputs (the deploys among them), re-run,
+    cancel or delete runs and their logs, delete artifacts and caches, turn workflows off or on,
+    approve a fork's run, change the OIDC subject template. It can't approve a deployment waiting in
+    `convex-production`, touch secrets or variables, or push. Its expiry is 30 days; revoking it is
+    deleting it on GitHub and unsetting it on dev (`docs/deploy-settings.md` 5.2).
 
 ## §6 — Per-person limits, and global ceilings
 
@@ -756,7 +797,7 @@ Applied by the founder, or on his word, never silently:
   reporting on.
 - Actions restricted to GitHub's and verified creators', pinned by commit; fork pull requests need
   approval for every outside contributor; workflow tokens stay read-only.
-- The `Production` environment requires his approval; `SECURITY.md`, `CODEOWNERS` and issue and
+- The `convex-production` environment requires his approval; `SECURITY.md`, `CODEOWNERS` and issue and
   pull request templates added; a line in `CONTRIBUTING.md` on the license contributions come under.
 - `greptile.json` limiting automatic reviews to listed authors, as a cost control and not a
   security boundary.

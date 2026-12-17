@@ -40,7 +40,7 @@ Read, in this order: `plans/README.md` (conventions), the phase doc, its `07-roa
 - **Tests and commits don't deploy; a merge deploys dev only once its switch is on.** The newest
   *Deploy dev* run's summary says which holds (`gh run list --workflow deploy-dev.yml`): *Off*, and
   nothing reaches dev until you run `convex dev --once` before using the app against it; *Held*, a
-  campaign is running (below); *Deploying* or *Superseded*, and each merge to main deploys dev,
+  campaign or the cutover is running (below); *Deploying* or *Superseded*, and each merge to main deploys dev,
   overwriting any branch pushed there by hand. `convex/_generated` is committed, so new `convex/`
   files need codegen before a push.
 - **Production deploys only from the approved *Deploy production* workflow** (D466, D469); never
@@ -55,7 +55,9 @@ Read, in this order: `plans/README.md` (conventions), the phase doc, its `07-roa
   fail one of its load batches, so no thread starts a campaign (corpus or aerial) without telling
   the founder first, and none deploys to dev by hand or presses Refresh while one runs
   (2026-11-29). The founder sets `DEV_DEPLOY_HOLD` for its length, which holds the dev deploy and
-  refresh workflows (`docs/deploy-settings.md` 2.4).
+  refresh workflows (`docs/deploy-settings.md` 2.4); it is set through the cutover too, from its
+  step 2.1 to 5.6. After the cutover campaigns run against production, and `PRODUCTION_DEPLOY_HOLD`
+  holds the *Deploy production* workflow the same way for a campaign's length.
 - **A Convex index on an optional field is not sparse** — `undefined` sorts first, so a bare
   `lte()` range matches every row lacking the field. Schema changes go widen → deploy → backfill →
   narrow; field names must be ASCII.

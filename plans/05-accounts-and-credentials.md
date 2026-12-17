@@ -133,7 +133,7 @@ is a Fly Machine variable, not a Convex one.
 | `OPEN_METEO_PROXY_KEY` | ⬜ owed — D355: the Worker's shared key (≥ 32 visible characters, `openssl rand -hex 32`), sent only to the Worker in `x-om-proxy-key`; the same value is the Worker's own secret of the same name (§ 2e). Alone, it routes nothing | ⬜ | **yes** |
 | `NWS_BASE_URL` | a knob, **never set on dev or prod** — B01-8c-1: replaces NWS's alerts host with a local stand-in, under the same loopback-and-local-deployment guard as `OPEN_METEO_BASE_URL` | never | no |
 | `CLOUDFLARE_ACCOUNT_ID` · `CLOUDFLARE_ANALYTICS_TOKEN` | ✅ both set on dev (read 2026-12-17: the R2 meter has rows for 16 days from 2026-12-02, the newest updated 2026-12-17T03:20Z) — B01-8f (D361, Ma124): the Cost Ledger's R2 meter. The founder creates an **account API token** in the Cloudflare dashboard (*My Profile › API Tokens › Create Custom Token*) with exactly one permission, **Account › Account Analytics › Read**, its *Account Resources* the one account that holds the R2 buckets, no zone, no other permission, no expiry or a long one; then sets both on dev. The meter reads `r2StorageAdaptiveGroups` from `https://api.cloudflare.com/client/v4/graphql` once a metrics-rollup tick (four a day). Unset or blank (either one): R2 is inert — no schedule, no row, no error. Rollback: unset either | ⬜ at cutover, if prod meters R2 | account id no · token **yes** (read-only) |
-| `REFRESH_DISPATCH_TOKEN` | ⬜ owed when refreshes are switched on — B07-5: a **fine-grained** GitHub token for this repository alone, with **Actions: read and write** and nothing else, no expiry past a year. Read by the server alone (`devRefresh.start`), which asks GitHub to run `refresh-dev.yml` on main with the press's row id; never sent to a browser, never logged. Unset: the Refresh page says it isn't set up and the press is off. Rollback: unset it | **never** — the preflight fails while it is set on production, and every refresh function refuses there regardless | **yes** |
+| `REFRESH_DISPATCH_TOKEN` | ⬜ owed when refreshes are switched on — B07-5: a **fine-grained** GitHub token for this repository alone, with **Actions: read and write** and nothing else, a 30-day expiry. GitHub has nothing narrower, so it can do far more than start a refresh: start any workflow by hand with any inputs, re-run, cancel or delete runs and their logs, delete artifacts and caches, turn workflows off or on, approve a fork's run; it can't approve a `convex-production` deployment, touch secrets or variables, or push (`docs/deploy-settings.md` 5.2, which says how to revoke it). Read by the server alone (`devRefresh.start`), which asks GitHub to run `refresh-dev.yml` on main with the press's row id; never sent to a browser, never logged. Unset: the Refresh page says it isn't set up and the press is off. Rollback: unset it | **never** — the preflight fails while it is set on production, and every refresh function refuses there regardless | **yes** |
 | `CONVEX_CLOUD_URL` · `CONVEX_SITE_URL` | provided by Convex | provided | no |
 
 ### 2b. Mobile — EAS environments (`development`, `preview`, `production`) and local `apps/mobile/.env.local`
@@ -175,11 +175,16 @@ run on main can enter; `docs/deploy-settings.md` sets each one, in order.
 
 | Name | Where | What |
 |---|---|---|
-| `FONTAWESOME_NPM_AUTH_TOKEN` | repository secret | the private icon registry, for every install |
-| `CONVEX_DEPLOY_KEY` | `dev` environment secret | dev's deploy key (`dev:agile-bee-397\|…`): the dev deploy and every refresh step that acts on dev. The workflows refuse any other prefix |
-| `CONVEX_DEPLOY_KEY` | `production` environment secret | production's deploy key (`prod:diligent-guanaco-965\|…`), behind the founder's approval |
-| `REFRESH_SOURCE_KEY` | `dev` environment secret | production's read key (`deployment:data:view`), given to the refresh's read step alone (§ 2e) |
-| `DEPLOY_DEV`, `DEPLOY_DEV_WEBSITE`, `DEPLOY_PRODUCTION`, `REFRESH_DEV`, `DEV_DEPLOY_HOLD` | repository variables | the switches and the campaign hold; not secrets, and the hold's text shows in public logs |
+| `FONTAWESOME_NPM_AUTH_TOKEN` | repository secret, and the same value as a Dependabot secret | the private icon registry, for every install; Dependabot's pull requests read only Dependabot secrets |
+| `CONVEX_DEPLOY_KEY` | `convex-dev` environment secret | dev's deploy key (`dev:agile-bee-397\|…`): the dev deploy and every refresh step that acts on dev. The workflows refuse any other prefix |
+| `CONVEX_DEPLOY_KEY` | `convex-production` environment secret | production's deploy key (`prod:diligent-guanaco-965\|…`), behind the founder's approval |
+| `REFRESH_SOURCE_KEY` | `convex-dev` environment secret | production's read key, made with `deployment:data:view` alone (its prefix can't show that), given to the refresh's read step alone (§ 2e) |
+| `REFRESH_STAFF_IDS` | `convex-dev` environment variable, optional | production profile ids whose drawn bodies a refresh brings to dev, or `none`; unset means `none`. Read by the refresh's read step alone; supplying a list waits on the founder |
+| `DEPLOY_DEV`, `DEPLOY_DEV_WEBSITE`, `DEPLOY_PRODUCTION`, `REFRESH_DEV`, `DEV_DEPLOY_HOLD`, `PRODUCTION_DEPLOY_HOLD` | repository variables | the switches and the two holds (a campaign on dev or the cutover; a campaign against production); not secrets, and a hold's text shows in public logs |
+
+The environments are named `convex-dev` and `convex-production`, apart from Vercel's **Production**
+and **Preview** environments that the repository already holds (GitHub's environment names ignore
+case).
 
 ### 2e. Local-only and pipeline credentials (all gitignored)
 
