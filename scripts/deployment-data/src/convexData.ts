@@ -76,8 +76,17 @@ export async function exportDeployment(
   });
 }
 
-/** What a file must be to go to a tier: a seed to production, a refresh's ZIP to dev. */
-export async function checkImportFile(file: string, tier: Tier): Promise<void> {
+/** What the file will write: its tables and rows, counted from the ZIP itself. */
+export interface ImportPlan {
+  tables: number;
+  rows: number;
+}
+
+/**
+ * What a file must be to go to a tier, a seed to production and a refresh's ZIP to dev, and what it
+ * holds.
+ */
+export async function checkImportFile(file: string, tier: Tier): Promise<ImportPlan> {
   const snapshot = await openSnapshot(file);
   if (tier === 'dev') {
     const refreshes = new Set<string>(REFRESH_TABLES);
@@ -90,34 +99,89 @@ export async function checkImportFile(file: string, tier: Tier): Promise<void> {
         `refused: ${file} lists ${foreign.length} table(s) a refresh never writes (${foreign.slice(0, 3).join(', ')}${foreign.length > 3 ? ', …' : ''}). An import onto dev replaces each table it lists, so it takes only a refresh's ZIP.`,
       );
     }
-    return;
+  } else {
+    if (!snapshot.tables.some((t) => t.name === 'profiles')) {
+      throw new Stop(`refused: ${file} has no profiles table, so it isn’t a seed`);
+    }
+    let profiles = 0;
+    for await (const _ of rowsOf(snapshot, 'profiles')) profiles++;
+    if (profiles > 1) {
+      throw new Stop(
+        `refused: ${file} holds ${profiles} profile rows; a seed holds the founder’s alone, so this isn’t one. Production takes only the seed.`,
+      );
+    }
   }
-  if (!snapshot.tables.some((t) => t.name === 'profiles')) {
-    throw new Stop(`refused: ${file} has no profiles table, so it isn’t a seed`);
-  }
-  let profiles = 0;
-  for await (const _ of rowsOf(snapshot, 'profiles')) profiles++;
-  if (profiles > 1) {
-    throw new Stop(
-      `refused: ${file} holds ${profiles} profile rows; a seed holds the founder’s alone, so this isn’t one. Production takes only the seed.`,
-    );
-  }
+  let rows = 0;
+  for (const t of snapshot.tables) for await (const _ of rowsOf(snapshot, t.name)) rows++;
+  return { tables: snapshot.tables.length, rows };
 }
 
-/** Imports `file` into the deployment named: production only into empty tables, dev by replacing. */
+/** A name as the CLI lists a table. */
+const TABLE_NAME = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+/**
+ * How many tables the deployment lists (`convex data`), or null when the CLI can't say. Table names
+ * only; no row is read.
+ */
+export async function countTables(
+  deployment: string,
+  dir: string,
+  run: CliRunner,
+): Promise<number | null> {
+  const listed = await run(['data', '--deployment', deployment], dir).catch(() => null);
+  if (listed?.code !== 0 || /Ignoring `--/.test(listed.stderr)) return null;
+  const names = listed.stdout
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l !== '');
+  if (names.length === 0) return /no tables/.test(listed.stderr + listed.stdout) ? 0 : null;
+  return names.every((n) => TABLE_NAME.test(n)) ? names.length : null;
+}
+
+/** What a failed import onto production left there, in words the operator can act on. */
+function productionAfter(before: number | null, after: number | null): string {
+  if (after === 0) return 'Production is still empty: it lists no tables.';
+  if (after === null) {
+    return 'Whether production is still empty couldn’t be told: look at its dashboard before trying again.';
+  }
+  return `Production now lists ${after} table(s) (${before ?? 'an unknown number'} before the import), so it may not be empty: look at its dashboard, and clear every table before trying again (import-data onto production takes only empty tables).`;
+}
+
+/**
+ * Imports `file` into the deployment named: production only into empty tables, dev by replacing.
+ * Before it starts it prints what it is about to write (the deployment, the file, its tables and
+ * rows) and, on production, how many tables the deployment lists now; a failure on production says
+ * whether production is still empty.
+ */
 export async function importDeployment(
   deployment: string,
   tier: Tier,
   file: string,
   run: CliRunner = runCli,
+  print: (line: string) => void = () => undefined,
 ): Promise<{ type: string; name: string; added: number | null }> {
-  await checkImportFile(file, tier);
+  const plan = await checkImportFile(file, tier);
   return inCliFolder(async (dir) => {
     const proven = await proveDeployment(deployment, tier, dir, run);
-    const mode = tier === 'production' ? [] : ['--replace'];
+    const production = tier === 'production';
+    const before = production ? await countTables(deployment, dir, run) : null;
+    print(
+      `about to import into ${proven.type} deployment ${proven.name}: ${file}, ${plan.tables} table(s), ${plan.rows} row(s)${
+        production
+          ? `, into empty tables only; it lists ${before ?? 'an unknown number of'} table(s) now`
+          : ', replacing each table it lists'
+      }`,
+    );
+    const mode = production ? [] : ['--replace'];
     const done = await run(['import', '--deployment', deployment, ...mode, '--yes', file], dir);
     refuseIgnored(done.stderr);
-    if (done.code !== 0) throw failure('convex import', done.code, done.stderr);
+    if (done.code !== 0) {
+      const stop = failure('convex import', done.code, done.stderr);
+      if (production) {
+        stop.message = `${stop.message}\n${productionAfter(before, await countTables(deployment, dir, run))}`;
+      }
+      throw stop;
+    }
     const added = /Added (\d+) documents/.exec(done.stderr);
     return { ...proven, added: added ? Number(added[1]) : null };
   });

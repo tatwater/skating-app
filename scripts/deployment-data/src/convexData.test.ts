@@ -20,15 +20,20 @@ const notFound = (type: string, name: string) =>
  * A CLI that answers the probe as `type`/`name`, then does `then` for the export or import; records
  * every call with the files of the folder it ran in.
  */
+type Answer = { code: number; stdout: string; stderr: string };
+const noTables: Answer = { code: 0, stdout: '', stderr: 'There are no tables in the database.\n' };
+
 function fakeCli(
   type: string,
   name: string,
-  then: (args: readonly string[]) => Promise<{ code: number; stdout: string; stderr: string }>,
+  then: (args: readonly string[]) => Promise<Answer>,
+  data: () => Answer = () => noTables,
 ) {
   const seen: { args: readonly string[]; files: string[] }[] = [];
   const run: CliRunner = async (args, cwd) => {
     seen.push({ args, files: await readdir(cwd) });
     if (args[0] === 'env') return { code: 0, stdout: '', stderr: notFound(type, name) };
+    if (args[0] === 'data') return data();
     return then(args);
   };
   return { run, seen };
@@ -145,17 +150,26 @@ describe('import-data', () => {
     stderr: `✔ Added ${count} documents.\n`,
   });
 
-  test('onto production: proven, the default mode (empty tables only), a seed only', async () => {
+  test('onto production: proven, says what it will write, the default mode (empty tables only), a seed only', async () => {
     const file = await seedZip();
     const { run, seen } = fakeCli('prod', 'happy-animal-123', added(2));
-    expect(await importDeployment('happy-animal-123', 'production', file, run)).toEqual({
+    const said: string[] = [];
+    expect(
+      await importDeployment('happy-animal-123', 'production', file, run, (l) => said.push(l)),
+    ).toEqual({
       type: 'prod',
       name: 'happy-animal-123',
       added: 2,
     });
     expect(seen.map((s) => s.args)).toEqual([
       ['env', 'get', PROBE, '--deployment', 'happy-animal-123'],
+      ['data', '--deployment', 'happy-animal-123'],
       ['import', '--deployment', 'happy-animal-123', '--yes', file],
+    ]);
+    const tables = (await checkImportFile(file, 'production')).tables;
+    expect(tables).toBeGreaterThan(100);
+    expect(said).toEqual([
+      `about to import into prod deployment happy-animal-123: ${file}, ${tables} table(s), 2 row(s), into empty tables only; it lists 0 table(s) now`,
     ]);
     // A full export isn't a seed: refused before the CLI is asked anything.
     const full = await writeSnapshot(path(), {
@@ -172,10 +186,54 @@ describe('import-data', () => {
     expect(never.seen).toHaveLength(0);
   });
 
+  test('a failed import onto production says whether production is still empty', async () => {
+    const file = await seedZip();
+    const refused = async () => ({ code: 1, stdout: '', stderr: 'Error: upload failed\n' });
+    const listing = (...answers: Answer[]) => {
+      let i = 0;
+      return () => answers[Math.min(i++, answers.length - 1)] as Answer;
+    };
+    const tables = (n: number): Answer => ({
+      code: 0,
+      stdout: Array.from({ length: n }, (_, i) => `table${i}`).join('\n'),
+      stderr: '',
+    });
+    for (const [answers, says] of [
+      [[noTables], 'Production is still empty: it lists no tables.'],
+      [
+        [noTables, tables(3)],
+        'Production now lists 3 table(s) (0 before the import), so it may not be empty',
+      ],
+      [
+        [noTables, { code: 1, stdout: '', stderr: 'network' }],
+        'Whether production is still empty couldn’t be told',
+      ],
+      [
+        [{ code: 0, stdout: 'not a table!', stderr: '' }, tables(2)],
+        'Production now lists 2 table(s) (an unknown number before the import)',
+      ],
+      [[{ code: 0, stdout: '', stderr: '' }], 'couldn’t be told'],
+    ] as const) {
+      const cli = fakeCli('prod', 'happy-animal-123', refused, listing(...answers));
+      const error = (await importDeployment('happy-animal-123', 'production', file, cli.run).catch(
+        (e: unknown) => e,
+      )) as Error;
+      expect(error.message).toContain('convex import failed (exit 1): Error: upload failed');
+      expect(error.message).toContain(says);
+    }
+  });
+
   test('onto dev: proven, by replacing, a refresh’s ZIP only', async () => {
     const file = await refreshZip();
     const { run, seen } = fakeCli('dev', 'happy-animal-123', added(1));
-    expect((await importDeployment('happy-animal-123', 'dev', file, run)).added).toBe(1);
+    const said: string[] = [];
+    expect(
+      (await importDeployment('happy-animal-123', 'dev', file, run, (l) => said.push(l))).added,
+    ).toBe(1);
+    expect(said).toEqual([
+      `about to import into dev deployment happy-animal-123: ${file}, 2 table(s), 1 row(s), replacing each table it lists`,
+    ]);
+    expect(seen.map((s) => s.args[0])).not.toContain('data');
     expect(seen.map((s) => s.args).at(-1)).toEqual([
       'import',
       '--deployment',

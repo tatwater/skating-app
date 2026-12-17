@@ -43,7 +43,15 @@ the tier's type (the probe below); an *Ignoring `--…`* line from the CLI stops
   the CLI's default mode, which refuses any table holding rows, and only a seed (one profile row at
   most); onto dev with `--replace`, and only a refresh's ZIP (every table it lists in the refresh
   set), so a full export can never replace dev's own tables. Both pass `--yes`, the CLI's
-  confirmation, which a child without a terminal can't give otherwise.
+  confirmation, which a child without a terminal can't give otherwise. Before it writes, it prints
+  `about to import into <type> deployment <name>: <file>, <n> table(s), <n> row(s)`, and on
+  production how many tables production lists now. A failed import onto production ends by saying
+  whether production is still empty (*it lists no tables*) or may not be (*now lists N table(s)*:
+  clear every table before trying again), or that it couldn't tell.
+
+These two are for the commands the founder runs by hand. B07-5's workflow keeps its own import and
+export steps with dev's deploy key: both commands strip every deploy key, so in a job with no
+`convex login` they would have no credential.
 
 The functions run by hand on the day (`convex run` for the rebuilds) still name their deployment:
 unset the variables above for the day (check by name only: `env | grep -o '^CONVEX_[A-Z_]*='` prints
@@ -176,7 +184,8 @@ nothing), run from a folder with no `.env.local` or `.env`, and pass `--deployme
    table named twice in `--tables`. Only the refresh set is ever asked for: the allowlist is checked
    in the function that builds each request, and an answer naming another table stops the run.
 
-   Then, on dev, with the Inbox seed cleared first:
+   Then, on dev, with the Inbox seed cleared first (by hand as below; the workflow does the import
+   and export with its own steps and dev's deploy key):
 
    ```sh
    <cmd> import-data -- --tier dev --deployment <dev's name> --file refresh.zip
@@ -256,14 +265,17 @@ export taken after it equal on all 63 tables, and refused the snapshot as the ex
 `export-data` and `import-data` functions drove the real CLI on local backends (the probe answered by
 a stand-in, `--deployment` left out): an export moved into place, a second refused; a seed imported
 onto the production stand-in and refused the second time, the error reaching the operator; a
-refresh ZIP imported onto the dev stand-in. Their refusals ran as commands: a reference name, an
+refresh ZIP imported onto the dev stand-in. Each import printed its plan line first. A seed with a
+row the import can't parse failed on an empty backend, which then listed no tables (*Production is
+still empty*), so a failed import there was all or nothing; the seed refused a second time ended
+*Production now lists 153 table(s)*. Their refusals ran as commands: a reference name, an
 output in the repository or in a missing folder, `--prod`, a full export to either tier. Through
 `pnpm --filter`, any non-zero exit (the census's 2) reads as pnpm's 1.
 
 Not proven for `export-data` and `import-data`: the probe and `--deployment` against a **cloud**
-deployment (a local backend has no such name, and none was contacted), how the CLI signs in once the
-deploy keys are stripped (`convex login` by hand; B07-5's workflow has none), and whether the
-production import's confirmation differs on a cloud production deployment.
+deployment (a local backend has no such name, and none was contacted), the sign-in by hand
+(`convex login`), whether the production import's confirmation differs on a cloud production
+deployment, and whether a cloud import is all or nothing as the local one was.
 
 Not proven here: the sync endpoint and the table mapping on a **cloud** deployment with a view-only
 key (the rehearsal of 2026-12-15 read cloud pages with an admin key), and a refresh while production

@@ -250,7 +250,7 @@ export async function main(
     case 'import-data': {
       const tier = tierOf(values);
       const file = await inputPath(need(values, 'file'), 'file to import');
-      const done = await importDeployment(need(values, 'deployment'), tier, file);
+      const done = await importDeployment(need(values, 'deployment'), tier, file, undefined, print);
       print(
         `imported into ${done.type} deployment ${done.name}: ${done.added ?? 'an unreported number of'} documents added`,
       );

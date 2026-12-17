@@ -495,7 +495,11 @@ preflight does: from an empty temporary folder, without any variable that choose
 with `--deployment <its own name>` (never `--prod`), and only once the deployment that answers is
 proven, by the CLI's own words, to be the one named and of the tier's type. An output inside the
 repository is refused. `import-data` takes only a seed onto production, into empty tables, and only
-a refresh's ZIP onto dev, replacing the tables it lists. The commands are run from the folder that
+a refresh's ZIP onto dev, replacing the tables it lists. Before it writes, it prints the deployment,
+the file, and the file's tables and rows (and, on production, how many tables production lists);
+a failed import onto production says whether production is still empty (it lists no tables) or
+may not be, and then to clear every table before trying again. These commands are for the founder's
+hand; B07-5's workflow keeps its own import step with dev's deploy key (§5). The commands are run from the folder that
 holds the files, outside the repository: `pnpm --dir <the repository> --filter
 @skating/deployment-data <command> -- …`.
 
@@ -755,9 +759,9 @@ people.
   a GitHub Actions workflow through a fine-grained token (Actions: write) held on dev. The workflow
   reads production one table at a time through Convex's data sync endpoint with a view-only key,
   only the refresh set (people's tables are never fetched); builds a refresh ZIP; clears the Inbox
-  seed on dev; imports the ZIP with `import-data -- --tier dev` (by replacing, and only a refresh's
-  ZIP); exports dev at once with `export-data -- --tier dev` and checks it with `verify --
-  --expected refresh.zip --actual dev-after.zip --refresh-set`; re-applies the seed; and runs the
+  seed on dev; imports the ZIP into dev by replacing, with its own import step and dev's deploy key;
+  exports dev at once the same way and checks it with `verify -- --expected refresh.zip --actual
+  dev-after.zip --refresh-set`; re-applies the seed; and runs the
   post-refresh rebuilds (§3.4's third step and the transforms of §2.1). No step reads a full export
   of production: the refresh ZIP is production's side, already through the transforms, drops and
   cleaning, under dev's numbers, and `verify --refresh-set` refuses an expected side listing any
@@ -773,10 +777,10 @@ people.
   - **The read key is `REFRESH_SOURCE_KEY`**, read by the refresh alone and never passed to a child
     process; never `CONVEX_DEPLOY_KEY`, which the Convex CLI prefers over `--prod` in a job that also
     imports into dev (`05` § 2e).
-  - **How the workflow's `import-data` and `export-data` sign in is B07-5's to settle.** Both strip
-    every deployment-choosing variable from the CLI's environment, a deploy key included, so a job
-    with no `convex login` has no credential left but the CLI's account token
-    (`CONVEX_OVERRIDE_ACCESS_TOKEN`, which the CLI reads and the commands don't strip). Not tried.
+  - **The workflow keeps its own import and export steps, with dev's deploy key**, which can reach
+    dev alone; `import-data` and `export-data` are for the commands the founder runs by hand (§3).
+    Both strip every deployment-choosing variable, a deploy key included, so in a job with no
+    `convex login` they would have no credential; nothing here depends on another way in.
   - **It never asks production for its table numbers** (§2.2). An empty table's number comes from
     dev's own list, the `_tables` of a dev export, or `tables` run with dev's key. A refresh-set table
     dev's list lacks stops the run, named; so does a production number that belongs to another table
@@ -1016,8 +1020,9 @@ B07-1a) and Ma281 (B07-3).
   reads seed-only context failing loudly; the refresh's allowlist checked where each
   request is built, its key's name, its retries, and its table numbers from a dev export without a
   mapping call; `--staff` required, as profile ids or `none`; paths taken from where the command ran
-  (`INIT_CWD`), an output in the repository refused (in any letter case), and one whose folder is
-  missing, a missing input and a leftover partial named; `verify` on every table, and
+  (`INIT_CWD`), an output in the repository refused (in any letter case, in a `..`-named folder, in
+  the main checkout or any worktree of it, or a checkout of the project it sits in), and one whose
+  folder is missing, a missing input and a leftover partial named; `verify` on every table, and
   `--refresh-set` comparing the refresh's own ZIP with dev and refusing a full export; drawings left
   on dev counted by the drawer's role, uncarried staff's stopping the seed unless left with
   `--leave-staff-drawings`; a chunked snapshot re-pointed across its cuts, and one missing a part a
@@ -1026,7 +1031,8 @@ B07-1a) and Ma281 (B07-3).
   read or written (another name, another type, an *Ignoring* line, an unprovable name each stop
   with nothing asked after), the export's partial moved into place or removed, an existing output or
   partial refused, production's import in the empty-tables mode and only for a seed, dev's by
-  replacing and only for a refresh's ZIP, the CLI's errors redacted.
+  replacing and only for a refresh's ZIP, the plan line printed before any write, a failure on
+  production saying whether production is still empty, the CLI's errors redacted.
 - The cron marks: every registered job carries one, the 16 named; the dispatcher on each kind of
   deployment (production, dev until the cutover, dev after it, a rehearsal with dev's variables, no
   tier, an unknown or contradicted one) skips the production-only ones unrecorded; every press and
