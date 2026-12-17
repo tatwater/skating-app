@@ -139,7 +139,7 @@ async function rolledDay(t: T, day: number): Promise<Doc<'cronDays'> | null> {
 // ─── The rollup's work (D376) ───────────────────────────────────────────────────────────────────
 
 describe('the counted crons', () => {
-  test('are every family page’s counted crons, flattened: Retention’s thirteen, Notifications’ two, Analytics’ five, and the four day-counted families’', () => {
+  test('are every family page’s counted crons, flattened: Retention’s seventeen, Notifications’ two, Analytics’ five, and the four day-counted families’', () => {
     const notifications = ['retry parked notifications', 'prompt unreported skates'];
     expect([...ROLLUP_COUNTED.keys()].sort()).toEqual(
       [
