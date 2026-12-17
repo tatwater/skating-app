@@ -8,15 +8,17 @@ import * as R from './retentionWords';
 
 /** `supportHold.list`'s answer: `null` to anyone not an admin. */
 export type LegalHoldsRead = FunctionReturnType<typeof api.supportHold.list>;
-type HoldRow = NonNullable<LegalHoldsRead>['rows'][number];
+type HoldList = NonNullable<LegalHoldsRead>['standing'];
+type HoldRow = HoldList['rows'][number];
 
 /**
- * **Legal holds**, under the support clear-out (an admin's): every hold placed on a support
- * conversation, newest first, standing or lifted and not yet cleared — who placed it and when, the
- * note saying why, whether its account is gone, who lifted it and when (and whether that erased it),
- * and *Open →* the conversation while it still exists. "50+" past the read's bound. Drawn only from an
- * answer (`null` to anyone else draws nothing); the notes are staff's own words and never leave the
- * page.
+ * **Legal holds**, under the support clear-out (an admin's): every standing hold on a support
+ * conversation, newest first, then **Lifted holds**, the most recently lifted whose records aren't
+ * cleared yet, drawn only when there are some. Each says who placed it and when, the note saying why,
+ * whether its account is gone, who lifted it and when (and whether that erased it), and *Open →* the
+ * conversation while it still exists. Each list is read to its own bound, its count "50+" past it, so
+ * a standing hold never drops off behind lifted ones. Drawn only from an answer (`null` to anyone
+ * else draws nothing); the notes are staff's own words and never leave the page.
  */
 export function LegalHolds({
   view,
@@ -31,24 +33,48 @@ export function LegalHolds({
   className?: string;
 }) {
   return (
-    <Section
-      data-slot="legal-holds"
-      title={R.LEGAL_HOLDS}
-      count={{ count: view.rows.length, capped: view.capped }}
-      {...(className !== undefined && { className })}
-    >
-      {view.rows.length === 0 ? (
-        <p data-slot="legal-holds-none" className="m-0 text-assist text-fg3">
-          {R.LEGAL_HOLDS_NONE}
-        </p>
-      ) : (
-        <ul className="m-0 flex list-none flex-col gap-(--space-3) p-0">
-          {view.rows.map((row) => (
-            <HoldLine key={row.holdId} row={row} linkOf={linkOf} timeZone={timeZone} />
-          ))}
-        </ul>
+    <div className={cn('flex flex-col gap-(--space-6)', className)}>
+      <Section
+        data-slot="legal-holds"
+        title={R.LEGAL_HOLDS}
+        count={{ count: view.standing.rows.length, capped: view.standing.capped }}
+      >
+        {view.standing.rows.length === 0 ? (
+          <p data-slot="legal-holds-none" className="m-0 text-assist text-fg3">
+            {R.LEGAL_HOLDS_NONE}
+          </p>
+        ) : (
+          <HoldLines list={view.standing} linkOf={linkOf} timeZone={timeZone} />
+        )}
+      </Section>
+      {view.lifted.rows.length > 0 && (
+        <Section
+          data-slot="lifted-holds"
+          title={R.LIFTED_HOLDS}
+          count={{ count: view.lifted.rows.length, capped: view.lifted.capped }}
+        >
+          <HoldLines list={view.lifted} linkOf={linkOf} timeZone={timeZone} />
+        </Section>
       )}
-    </Section>
+    </div>
+  );
+}
+
+function HoldLines({
+  list,
+  linkOf,
+  timeZone,
+}: {
+  list: HoldList;
+  linkOf: (ticketId: string) => ReactNode;
+  timeZone?: string | undefined;
+}) {
+  return (
+    <ul className="m-0 flex list-none flex-col gap-(--space-3) p-0">
+      {list.rows.map((row) => (
+        <HoldLine key={row.holdId} row={row} linkOf={linkOf} timeZone={timeZone} />
+      ))}
+    </ul>
   );
 }
 

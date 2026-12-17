@@ -309,6 +309,8 @@ export const RULER_THING: Readonly<Record<string, string>> = {
 
 export const LEGAL_HOLDS = 'Legal holds';
 export const LEGAL_HOLDS_NONE = 'No conversation is being kept for a legal reason.';
+/** The lifted ones whose records aren't cleared yet, most recently lifted first. */
+export const LIFTED_HOLDS = 'Lifted holds';
 /** Who placed a hold and when: "Kept by Sam Lee · 16 Dec 09:12". */
 export const holdPlaced = (by: string | null, at: string) =>
   `Kept by ${by ?? 'a former staffer'} · ${at}`;

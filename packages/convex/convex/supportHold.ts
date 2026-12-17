@@ -159,21 +159,33 @@ export type LegalHoldListRow = {
   erasedOnLift: boolean;
 };
 
+/** One kind of hold on Machinery's list, read to its bound: `capped` past it (the page says "50+"). */
+export type LegalHoldList = { rows: LegalHoldListRow[]; capped: boolean };
+
 /**
- * **Every legal hold, newest placed first** (`by_placed_at`), standing or lifted and not yet
- * cleared, at most `LEGAL_HOLD_SETTINGS.listBound` (`capped` past it: the page says "50+"). `null` to
- * a staffer who isn't an admin. Who placed and lifted each is a display name (a deleted staffer's is
- * the tombstone's); the conversation's id only while it still exists and isn't being erased.
+ * **Machinery's legal holds**: every standing hold, newest first, then the most recently lifted ones
+ * not yet cleared, each read to `LEGAL_HOLD_SETTINGS.listBound` on its own (`by_lifted_at`: `eq` on
+ * no lift for the standing, `gte(0)` for the lifted), so a standing hold never drops off behind newer
+ * lifted records. `null` to a staffer who isn't an admin. Who placed and lifted each is a display
+ * name (`null` for a profile no longer there); the conversation's id only while it still exists and
+ * isn't being erased.
  */
 export const list = query({
   args: {},
-  handler: async (ctx): Promise<{ rows: LegalHoldListRow[]; capped: boolean } | null> => {
+  handler: async (ctx): Promise<{ standing: LegalHoldList; lifted: LegalHoldList } | null> => {
     const viewer = await requireCapability(ctx, 'inbox.support.read');
     if (!hasCapability(viewer, 'inbox.support.hold')) return null;
     const bound = LEGAL_HOLD_SETTINGS.listBound;
-    const holds = await ctx.db
+    // Both reads bounded: `liftedAt` is optional, so the index is not sparse; `eq(undefined)` is the
+    // standing ones and `gte(0)` the lifted, never a bare range.
+    const standing = await ctx.db
       .query('supportLegalHolds')
-      .withIndex('by_placed_at')
+      .withIndex('by_lifted_at', (q) => q.eq('liftedAt', undefined))
+      .order('desc')
+      .take(bound + 1);
+    const lifted = await ctx.db
+      .query('supportLegalHolds')
+      .withIndex('by_lifted_at', (q) => q.gte('liftedAt', 0))
       .order('desc')
       .take(bound + 1);
     // Staff are few: each name read once.
@@ -187,23 +199,26 @@ export const list = query({
       }
       return hit;
     };
-    const rows: LegalHoldListRow[] = [];
-    for (const h of holds.slice(0, bound)) {
-      const ticket = await ctx.db.get(h.ticketId);
-      rows.push({
-        holdId: h._id,
-        // A conversation being erased (a lift past its account) is as good as gone.
-        ticketId: ticket !== null && !isErasing(ticket) ? h.ticketId : null,
-        origin: h.origin,
-        placedAt: h.placedAt,
-        placedBy: await nameOf(h.placedBy),
-        note: h.note,
-        accountGoneAt: h.accountGoneAt ?? null,
-        liftedAt: h.liftedAt ?? null,
-        liftedBy: await nameOf(h.liftedBy),
-        erasedOnLift: h.erasedOnLift === true,
-      });
-    }
-    return { rows, capped: holds.length > bound };
+    const listOf = async (holds: Doc<'supportLegalHolds'>[]): Promise<LegalHoldList> => {
+      const rows: LegalHoldListRow[] = [];
+      for (const h of holds.slice(0, bound)) {
+        const ticket = await ctx.db.get(h.ticketId);
+        rows.push({
+          holdId: h._id,
+          // A conversation being erased (a lift past its account) is as good as gone.
+          ticketId: ticket !== null && !isErasing(ticket) ? h.ticketId : null,
+          origin: h.origin,
+          placedAt: h.placedAt,
+          placedBy: await nameOf(h.placedBy),
+          note: h.note,
+          accountGoneAt: h.accountGoneAt ?? null,
+          liftedAt: h.liftedAt ?? null,
+          liftedBy: await nameOf(h.liftedBy),
+          erasedOnLift: h.erasedOnLift === true,
+        });
+      }
+      return { rows, capped: holds.length > bound };
+    };
+    return { standing: await listOf(standing), lifted: await listOf(lifted) };
   },
 });

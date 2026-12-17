@@ -12,7 +12,11 @@
 
 import { MAX_LEGAL_HOLD_NOTE_LENGTH } from './textCaps';
 
-/** A year, as the record's keep is counted: 365.25 days, so six of them land on the same date. */
+/**
+ * A year, as the record's keep is counted: 365.25 days, the calendar's average. Six of them are
+ * 2,191.5 days, and six calendar years are 2,191 or 2,192 (one leap day or two), so the record goes
+ * within half a day of the lift's date six years on, either side of it.
+ */
 const YEAR_MS = 365.25 * 24 * 60 * 60 * 1000;
 
 export const LEGAL_HOLD_SETTINGS = {
@@ -22,7 +26,10 @@ export const LEGAL_HOLD_SETTINGS = {
   keepAfterLiftMs: 6 * YEAR_MS,
   /** The words the console uses for {@link keepAfterLiftMs}: change both together. */
   keepAfterLiftWords: 'six years',
-  /** How many holds Machinery's list reads, newest placed first; past it, "50+". */
+  /**
+   * How many holds Machinery's list reads of each kind — the standing ones, then the most recently
+   * lifted — past which that kind says "50+".
+   */
   listBound: 50,
   /** How many lifted records one pass of the clear-out deletes at most. */
   purgePage: 100,

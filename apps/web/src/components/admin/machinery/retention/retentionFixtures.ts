@@ -205,34 +205,55 @@ export const DELETIONS_EMPTY: RetentionDeletionsRead = {
   finalized: { count: { n: 0, capped: false }, records: [] },
 };
 
+type HoldRow = NonNullable<LegalHoldsRead>['standing']['rows'][number];
+
+/** A standing hold, past its account. */
+const HOLD_STANDING: HoldRow = {
+  holdId: 'hold_b' as never,
+  ticketId: 'ticket_b' as never,
+  origin: 'email',
+  placedAt: Date.UTC(2026, 9, 12, 13, 5),
+  placedBy: 'Teagan',
+  note: 'County records request 26-118. Keep until the case closes.',
+  accountGoneAt: Date.UTC(2026, 9, 13, 8, 0),
+  liftedAt: null,
+  liftedBy: null,
+  erasedOnLift: false,
+};
+/** A lifted hold, whose lift erased its conversation. */
+const HOLD_LIFTED: HoldRow = {
+  holdId: 'hold_a' as never,
+  ticketId: null,
+  origin: 'app',
+  placedAt: Date.UTC(2026, 5, 2, 15, 30),
+  placedBy: 'Matt',
+  note: 'Insurance claim about the June fall, kept for the adjuster.',
+  accountGoneAt: Date.UTC(2026, 6, 20, 9, 0),
+  liftedAt: Date.UTC(2026, 8, 30, 16, 45),
+  liftedBy: 'Teagan',
+  erasedOnLift: true,
+};
+
 /** *Legal holds* (an admin's read): one standing past its account, one lifted that erased it. */
 export const LEGAL_HOLDS: NonNullable<LegalHoldsRead> = {
-  capped: false,
-  rows: [
-    {
-      holdId: 'hold_b' as never,
-      ticketId: 'ticket_b' as never,
-      origin: 'email',
-      placedAt: Date.UTC(2026, 9, 12, 13, 5),
-      placedBy: 'Teagan',
-      note: 'County records request 26-118. Keep until the case closes.',
-      accountGoneAt: Date.UTC(2026, 9, 13, 8, 0),
-      liftedAt: null,
-      liftedBy: null,
-      erasedOnLift: false,
-    },
-    {
-      holdId: 'hold_a' as never,
-      ticketId: null,
-      origin: 'app',
-      placedAt: Date.UTC(2026, 5, 2, 15, 30),
-      placedBy: 'Matt',
-      note: 'Insurance claim about the June fall, kept for the adjuster.',
-      accountGoneAt: Date.UTC(2026, 6, 20, 9, 0),
-      liftedAt: Date.UTC(2026, 8, 30, 16, 45),
-      liftedBy: 'Teagan',
-      erasedOnLift: true,
-    },
-  ],
+  standing: { capped: false, rows: [HOLD_STANDING] },
+  lifted: { capped: false, rows: [HOLD_LIFTED] },
 };
-export const LEGAL_HOLDS_NONE: NonNullable<LegalHoldsRead> = { capped: false, rows: [] };
+export const LEGAL_HOLDS_NONE: NonNullable<LegalHoldsRead> = {
+  standing: { capped: false, rows: [] },
+  lifted: { capped: false, rows: [] },
+};
+/** Past both bounds: fifty standing and fifty lifted, each read stopped short ("50+"). */
+export const LEGAL_HOLDS_CAPPED: NonNullable<LegalHoldsRead> = {
+  standing: {
+    capped: true,
+    rows: Array.from({ length: 50 }, (_, i) => ({
+      ...HOLD_STANDING,
+      holdId: `hold_s${i}` as never,
+    })),
+  },
+  lifted: {
+    capped: true,
+    rows: Array.from({ length: 50 }, (_, i) => ({ ...HOLD_LIFTED, holdId: `hold_l${i}` as never })),
+  },
+};

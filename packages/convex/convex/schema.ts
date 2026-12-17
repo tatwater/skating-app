@@ -5075,9 +5075,8 @@ export default defineSchema({
   })
     // A ticket's current hold: `eq` on the ticket and `liftedAt: undefined` (not sparse).
     .index('by_ticket_lifted', ['ticketId', 'liftedAt'])
-    // Machinery's list, newest first, read to a bound.
-    .index('by_placed_at', ['placedAt'])
-    // The clear's purge: lifted ones only, read with a lower bound (`gte(0)`), never bare.
+    // Not sparse (`liftedAt` is optional): Machinery's list reads the standing ones with
+    // `eq(undefined)` and the lifted ones with `gte(0)`, the clear's purge with both bounds; never bare.
     .index('by_lifted_at', ['liftedAt']),
 
   /**

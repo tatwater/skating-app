@@ -42,6 +42,7 @@ const PREFS = {
   nearbyReportDigest: false,
   greatReportNearby: false,
   moderatorDecision: false,
+  supportEmailReceived: false,
 };
 
 const coded = (code: SupportStaffRefusalCode) => ({ code, message: SAYS[code] });
@@ -431,61 +432,87 @@ describe('lifting a legal hold', () => {
 });
 
 describe('Machinery’s list of legal holds', () => {
-  test('admin-only, newest placed first, with whether the conversation is still here', async () => {
+  test('admin-only: standing ones newest first, then the lifted, with whether each conversation is still here', async () => {
     const w = await world();
     const a = await w.ticket();
     const b = await w.emailed();
+    const c = await w.ticket();
     await w.place(a);
     vi.setSystemTime(NOW + 1000);
     await w.place(b, 'Second');
+    vi.setSystemTime(NOW + 2000);
+    await w.place(c, 'Third');
     await w.lift(a);
     expect(await w.mod.as.query(api.supportHold.list, {})).toBeNull();
     const list = await w.admin.as.query(api.supportHold.list, {});
     expect(list).toMatchObject({
-      capped: false,
-      rows: [
-        {
-          ticketId: b,
-          origin: 'email',
-          note: 'Second',
-          placedBy: 'admin Test-Person',
-          liftedAt: null,
-        },
-        {
-          ticketId: a,
-          origin: 'app',
-          note: NOTE,
-          liftedAt: expect.any(Number),
-          liftedBy: 'admin Test-Person',
-          erasedOnLift: false,
-        },
-      ],
+      standing: {
+        capped: false,
+        rows: [
+          { ticketId: c, note: 'Third', liftedAt: null },
+          {
+            ticketId: b,
+            origin: 'email',
+            note: 'Second',
+            placedBy: 'admin Test-Person',
+            liftedAt: null,
+          },
+        ],
+      },
+      lifted: {
+        capped: false,
+        rows: [
+          {
+            ticketId: a,
+            origin: 'app',
+            note: NOTE,
+            liftedAt: expect.any(Number),
+            liftedBy: 'admin Test-Person',
+            erasedOnLift: false,
+          },
+        ],
+      },
     });
     await w.t.run((ctx) => ctx.db.patch(b, { erasingAt: Date.now() }));
     await w.t.run((ctx) => ctx.db.delete(a));
     const after = await w.admin.as.query(api.supportHold.list, {});
-    expect(after?.rows.map((r) => r.ticketId)).toEqual([null, null]);
+    expect(after?.standing.rows.map((r) => r.ticketId)).toEqual([c, null]);
+    expect(after?.lifted.rows.map((r) => r.ticketId)).toEqual([null]);
   });
 
-  test('past its bound it says so', async () => {
+  test('a standing hold stays listed behind more lifted records than the bound, and each list says when it is past it', async () => {
     const w = await world();
     const id = await w.ticket();
-    await w.t.run(async (ctx) => {
-      for (let i = 0; i <= LEGAL_HOLD_SETTINGS.listBound; i++) {
-        await ctx.db.insert('supportLegalHolds', {
-          ticketId: id,
-          origin: 'app',
-          placedAt: NOW - i,
-          placedBy: w.admin.id,
-          note: `n${i}`,
-          liftedAt: NOW,
-          liftedBy: w.admin.id,
-        });
-      }
+    const bound = LEGAL_HOLD_SETTINGS.listBound;
+    const row = (i: number, lifted: boolean) => ({
+      ticketId: id,
+      origin: 'app' as const,
+      placedAt: NOW - 10_000 + i,
+      placedBy: w.admin.id,
+      note: `${lifted ? 'l' : 's'}${i}`,
+      ...(lifted ? { liftedAt: NOW - 10_000 + i, liftedBy: w.admin.id } : {}),
     });
-    const list = await w.admin.as.query(api.supportHold.list, {});
-    expect(list?.capped).toBe(true);
-    expect(list?.rows).toHaveLength(LEGAL_HOLD_SETTINGS.listBound);
-    expect(list?.rows[0]?.note).toBe('n0');
+    // The oldest standing one, placed before them all; then more lifted ones, all placed later.
+    await w.t.run((ctx) => ctx.db.insert('supportLegalHolds', row(-1, false)));
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i <= bound; i++) await ctx.db.insert('supportLegalHolds', row(i, true));
+    });
+    const one = await w.admin.as.query(api.supportHold.list, {});
+    expect(one?.standing).toEqual({
+      capped: false,
+      rows: [expect.objectContaining({ note: 's-1' })],
+    });
+    expect(one?.lifted.capped).toBe(true);
+    expect(one?.lifted.rows).toHaveLength(bound);
+    // The most recently lifted first.
+    expect(one?.lifted.rows[0]?.note).toBe(`l${bound}`);
+    // Past the bound of standing ones too, it says so of them.
+    await w.t.run(async (ctx) => {
+      for (let i = 0; i < bound; i++) await ctx.db.insert('supportLegalHolds', row(i, false));
+    });
+    const both = await w.admin.as.query(api.supportHold.list, {});
+    expect(both?.standing.capped).toBe(true);
+    expect(both?.standing.rows).toHaveLength(bound);
+    expect(both?.standing.rows[0]?.note).toBe(`s${bound - 1}`);
   });
 });
