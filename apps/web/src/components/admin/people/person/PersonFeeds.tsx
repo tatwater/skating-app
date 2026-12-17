@@ -477,6 +477,7 @@ export function HistoryBlock({
             groups={controls.groups}
             who={controls.who.people}
             machine={controls.who.machine}
+            whoCapped={controls.who.capped === true}
             onChange={controls.setFilter}
           />
         ) : (

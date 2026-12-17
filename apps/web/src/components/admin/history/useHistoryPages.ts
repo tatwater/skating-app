@@ -85,8 +85,11 @@ export interface HistoryPages<Row> {
 /** What a History block takes from its wiring, when the page passes one. */
 export type HistoryControls<Row> = HistoryPages<Row> & {
   groups: readonly HistoryGroup[];
-  /** The staff the Who row offers, and whether the machine has acted. */
-  who: { people: readonly { id: string; name: string }[]; machine: boolean };
+  /**
+   * The staff the Who row offers, and whether the machine has acted; `capped` when the read stopped
+   * before everyone who has (the row says so).
+   */
+  who: { people: readonly { id: string; name: string }[]; machine: boolean; capped?: boolean };
   /** The panel is open: the page may read who has acted only then. */
   panelOpen: boolean;
   setPanelOpen: (open: boolean) => void;

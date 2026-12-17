@@ -355,6 +355,7 @@ describe('the lot card', () => {
     });
     const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
     expect(card?.expected.waterBodyIds).toHaveLength(55);
+    expect(card?.bodiesCapped).toBe(false);
     // Built on what the card read, the compare matches: taking five bodies out saves.
     const saved = await mod.as.mutation(api.accessPoints.setOfficialParking, {
       parkingAreaId: lotId,
@@ -388,6 +389,25 @@ describe('the lot card', () => {
       state: 'unavailable',
       why: 'This lot serves more bodies than undo can check. Edit it by hand.',
     });
+    // Past what the card reads, it says the lot serves more than it lists.
+    const past = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    expect(past?.bodies).toHaveLength(64);
+    expect(past?.bodiesCapped).toBe(true);
+  });
+
+  test('says when a lot has more live alerts than the card lists', async () => {
+    const { t, mod, lotId, alertId } = await seeded();
+    const card = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    expect(card?.alertsCapped).toBe(false);
+    await t.run(async (ctx) => {
+      const one = await ctx.db.get(alertId);
+      if (one === null) throw new Error('missing');
+      const { _id, _creationTime, ...row } = one;
+      for (let i = 0; i < 50; i++) await ctx.db.insert('accessAlerts', row);
+    });
+    const more = await mod.as.query(api.accessPoints.lotCard, { parkingAreaId: lotId });
+    expect(more?.alerts).toHaveLength(50);
+    expect(more?.alertsCapped).toBe(true);
   });
 
   test('reads within the transaction’s bytes however much its put-ins and people weigh', async () => {
@@ -665,6 +685,25 @@ describe('a lot taken off the map', () => {
     expect(await offer(restore)).toEqual({ state: 'available', needsReason: true });
     await mod.as.mutation(api.undo.run, { actionId: restore._id, reason: 'it was right' });
     expect((await t.run((ctx) => ctx.db.get(lotId)))?.status).toBe('hidden');
+  });
+
+  test('its row and its undo’s show on a body it doesn’t serve whose put-in it walked from', async () => {
+    const { t, mod, lotId, putIns } = await seeded();
+    // A launch on a third body, linked to this lot by hand: the lot doesn't serve that body.
+    const c = await body(t, 'Goose Pond', 44.2);
+    await t.run((ctx) => ctx.db.patch(putIns[1], { waterBodyId: c }));
+    const shows = async (actionId: Id<'moderationActions'>) =>
+      (await mod.as.query(api.bodyConsole.history, { waterBodyId: c })).entries.some(
+        (e) => e.id === actionId,
+      );
+    await mod.as.mutation(api.accessPoints.removeLot, { parkingAreaId: lotId, reason: 'sold' });
+    const removal = await newestOn(t, lotId);
+    expect(await shows(removal._id)).toBe(true);
+    await mod.as.mutation(api.undo.run, { actionId: removal._id });
+    const restore = await newestOn(t, lotId);
+    expect(restore.action).toBe('restore');
+    expect((await t.run((ctx) => ctx.db.get(putIns[1])))?.parkingAreaId).toBe(lotId);
+    expect(await shows(restore._id)).toBe(true);
   });
 
   test('a put-in linked elsewhere meanwhile keeps its new lot when the old one comes back', async () => {

@@ -45,18 +45,26 @@ export function usePersonHistoryControls(
   });
   const baseRows = base === undefined || base === null || isFailed(base) ? null : base.rows;
   const viewRows = pages.view === undefined || isFailed(pages.view) ? null : pages.view.rows;
+  const more = pages.older !== null;
   const who = useMemo(
-    () => staffOf([...(baseRows ?? []), ...(viewRows ?? [])]),
-    [baseRows, viewRows],
+    () => staffOf([...(baseRows ?? []), ...(viewRows ?? [])], more),
+    [baseRows, viewRows, more],
   );
   if (base === null) return null;
   return { ...pages, groups: PERSON_HISTORY_GROUPS, who, panelOpen, setPanelOpen };
 }
 
-/** The staff the rows name, by name, and whether a row has no person on it (the machine's). */
-export function staffOf(rows: readonly Pick<ActionRow, 'actor'>[]): {
+/**
+ * The staff the rows name, by name, and whether a row has no person on it (the machine's). `more`
+ * when an *Older* page is still unread: it may name others, so the list is `capped`.
+ */
+export function staffOf(
+  rows: readonly Pick<ActionRow, 'actor'>[],
+  more = false,
+): {
   people: { id: string; name: string }[];
   machine: boolean;
+  capped: boolean;
 } {
   const people = new Map<string, string>();
   let machine = false;
@@ -69,5 +77,6 @@ export function staffOf(rows: readonly Pick<ActionRow, 'actor'>[]): {
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     machine,
+    capped: more,
   };
 }

@@ -122,6 +122,7 @@ export function HistoryFilterPanel({
   groups,
   who,
   machine,
+  whoCapped = false,
   onChange,
 }: {
   id?: string;
@@ -131,6 +132,8 @@ export function HistoryFilterPanel({
   who: readonly WhoChoice[];
   /** Whether the machine has acted (its choice is drawn only then, or while it's the filter). */
   machine: boolean;
+  /** The staff were read short of everyone who has acted: the row says not everyone is listed. */
+  whoCapped?: boolean;
   onChange: (next: HistoryFilter) => void;
 }) {
   const set = (patch: Partial<HistoryFilter>) => onChange({ ...filter, ...patch });
@@ -210,6 +213,11 @@ export function HistoryFilterPanel({
             </Choice>
           )}
         </Choices>
+        {whoCapped && (
+          <span data-slot="history-who-capped" className="text-assist leading-list text-fg3">
+            {HISTORY_WORDS.whoCapped}
+          </span>
+        )}
       </PanelRow>
     </div>
   );

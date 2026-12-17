@@ -1259,6 +1259,37 @@ export function lotEditUndoRefusalOf(
  * `setOfficialParking`'s body — also what undoing a lot's removal runs (D313), so a lot put back is
  * created as a placed one is, its lake links asserted again.
  */
+/**
+ * Link a lot's audit row to bodies the audit hook can't reach through the lot's links as they stand
+ * once it's written: a body an edit took out of *Serves*, or the body of a put-in that lost or got
+ * back its walk without being served by the lot (one linked by hand). Each shows the change in its
+ * History, and *Who* there names the actor. Idempotent: a body the hook linked already is skipped.
+ */
+async function linkLotRowToBodies(
+  ctx: MutationCtx,
+  row: {
+    actionId: Id<'moderationActions'>;
+    action: 'set_parking_area' | 'remove' | 'restore';
+    lotId: Id<'parkingAreas'>;
+    actorId: Id<'profiles'>;
+    createdAt: number;
+  },
+  bodies: Iterable<Id<'waterBodies'>>,
+): Promise<void> {
+  await linkAuditRow(
+    ctx,
+    {
+      actionId: row.actionId,
+      action: row.action,
+      targetType: 'parkingArea',
+      targetId: row.lotId,
+      createdAt: row.createdAt,
+      actorId: row.actorId,
+    },
+    [...bodies],
+  );
+}
+
 export async function setOfficialParkingImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
@@ -1412,16 +1443,15 @@ export async function setOfficialParkingImpl(
     createdAt: now,
   });
   // The audit hook linked the row to the bodies the lot serves now; a body this edit took out is
-  // linked too, so the change shows in its History (at most `MAX_LOT_LAKES` links, one small row each).
-  await linkAuditRow(
+  // linked too (its put-ins are on it), so the change shows in its History.
+  await linkLotRowToBodies(
     ctx,
     {
       actionId,
       action: 'set_parking_area',
-      targetType: 'parkingArea',
-      targetId: parkingAreaId,
-      createdAt: now,
+      lotId: parkingAreaId,
       actorId: actor._id,
+      createdAt: now,
     },
     unlinked,
   );
@@ -1705,6 +1735,12 @@ export async function removeLotImpl(
   await writeSnapshot(ctx, actionId, snapshot);
   const bodies = new Set<Id<'waterBodies'>>(links.map((l) => l.waterBodyId));
   for (const p of putIns) bodies.add(p.waterBodyId);
+  // A put-in linked to this lot by hand may sit on a body the lot doesn't serve: its walk went too.
+  await linkLotRowToBodies(
+    ctx,
+    { actionId, action: 'remove', lotId: lot._id, actorId: actor._id, createdAt: now },
+    bodies,
+  );
   for (const waterBodyId of bodies) {
     await recomputeAccessKind(ctx, waterBodyId);
     await refreshBodyLibrary(ctx, waterBodyId);
@@ -1788,7 +1824,7 @@ export async function restoreLotImpl(
   }
   const walked = await restorePutInWalks(ctx, lot, kept.putIns, current);
   for (const id of walked.bodies) bodies.add(id);
-  await writeAudit(ctx, {
+  const actionId = await writeAudit(ctx, {
     actorId: actor._id,
     action: 'restore',
     targetType: 'parkingArea',
@@ -1797,6 +1833,12 @@ export async function restoreLotImpl(
     metadata: { putIns: walked.walks, prev: { status: 'hidden' } },
     createdAt: at,
   });
+  // Every body it gave a link or a walk back to, as its removal's row reached them.
+  await linkLotRowToBodies(
+    ctx,
+    { actionId, action: 'restore', lotId: lot._id, actorId: actor._id, createdAt: at },
+    bodies,
+  );
   for (const waterBodyId of bodies) {
     await recomputeAccessKind(ctx, waterBodyId);
     await refreshBodyLibrary(ctx, waterBodyId);
@@ -1894,11 +1936,13 @@ export const lotCard = query({
           .first()
       : null;
     const newest = await newestLotRow(ctx, lot._id);
-    // As the edit reads them (`MAX_ACCESS_ROWS_PER_BODY`), so `expected` is the state it compares.
-    const links = await ctx.db
+    // As the edit reads them (`MAX_ACCESS_ROWS_PER_BODY`), so `expected` is the state it compares;
+    // one more says the lot serves more than the card lists (`bodiesCapped`).
+    const linksRead = await ctx.db
       .query('parkingAreaBodies')
       .withIndex('by_parking_area', (q) => q.eq('parkingAreaId', lot._id))
-      .take(MAX_ACCESS_ROWS_PER_BODY);
+      .take(MAX_ACCESS_ROWS_PER_BODY + 1);
+    const links = linksRead.slice(0, MAX_ACCESS_ROWS_PER_BODY);
     // A put-in's name and catalog id are uncapped: its rows read as they really weigh, to
     // {@link LOT_CARD_BYTES} (one page), and `putInsCapped` past it as past the count.
     const putInPage = await ctx.db
@@ -1908,6 +1952,8 @@ export const lotCard = query({
     const putInRows = putInPage.page;
     const now = Date.now();
     const live: Doc<'accessAlerts'>[] = [];
+    // One past the cap per status: a full page may hide live alerts behind it (`alertsCapped`).
+    let alertsCapped = false;
     for (const status of ['official', 'active'] as const) {
       const rows = await ctx.db
         .query('accessAlerts')
@@ -1915,9 +1961,15 @@ export const lotCard = query({
           q.eq('parkingAreaId', lot._id).eq('status', status),
         )
         .order('desc')
-        .take(LOT_CARD_ROWS);
-      live.push(...rows.filter((a) => status === 'official' || (a.expiresAt ?? 0) > now));
+        .take(LOT_CARD_ROWS + 1);
+      if (rows.length > LOT_CARD_ROWS) alertsCapped = true;
+      live.push(
+        ...rows
+          .slice(0, LOT_CARD_ROWS)
+          .filter((a) => status === 'official' || (a.expiresAt ?? 0) > now),
+      );
     }
+    if (live.length > LOT_CARD_ROWS) alertsCapped = true;
     const shownAlerts = live.slice(0, LOT_CARD_ROWS);
     // Each body's library name and each person once, bounded in bytes (a library row's name and a
     // profile are uncapped): one past the read limit reads as not on record.
@@ -1985,9 +2037,11 @@ export const lotCard = query({
           ? null
           : { at: edit.createdAt, by: personOf.get(edit.actorId) ?? null },
       bodies,
+      bodiesCapped: linksRead.length > MAX_ACCESS_ROWS_PER_BODY,
       putIns,
       putInsCapped: putInRows.length > LOT_CARD_ROWS || !putInPage.isDone,
       alerts,
+      alertsCapped,
       expected: {
         ...lotStateOf(lot, links),
         asOf: newest?.createdAt ?? null,

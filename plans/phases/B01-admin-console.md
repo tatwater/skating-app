@@ -31644,6 +31644,19 @@ catalog id (B01-3h), so a lot row is small. A lot edit or removal still reads it
 (at most 101): a put-in's walk is capped and its name is an OSM name, and a read past the limit
 would refuse the write whole.
 
+**Every body a lot write changes shows it in its History, and every short read says so** (Greptile
+on #268's rebased head, then a sweep for siblings). The audit hook links a lot's row to the bodies
+the lot serves when the row is written, so a body an edit took out of *Serves* (links deleted
+first) and the body of a put-in linked to the lot by hand that the lot doesn't serve both missed
+the change. The edit, the removal and its restore now link their row to each of those bodies too
+(the removal already wrote its row before deleting links; the edit's undo runs the edit). The
+links backfill only adds, and `backfillActors` only stamps, so neither drops them; rows written on
+dev before the merge keep their old reach. On the reading side, every `capped` these reads return
+is drawn, an empty list included: the town picker (near and matches), *Who* on a body's History
+(and on a person's, while an *Older* page may name more staff), and the lot card's *Serves*
+(`bodiesCapped`, past the 64 links the edit compares) and alerts (`alertsCapped`), beside its
+put-ins' *More exist*. A pin whose pinner wasn't read leaves the name off and claims nothing.
+
 **Merge order.** This branch was stacked on the Machinery pages, which sat on the People record
 links (`b01/people-record-links`); all three merged first (#265–#267), and it rebased onto main,
 its one conflict the decisions log's order (D456, D457, D458). Those links gave the person route

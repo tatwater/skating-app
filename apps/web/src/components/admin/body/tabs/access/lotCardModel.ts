@@ -34,6 +34,8 @@ export type LotCardData = {
   fee: boolean | null;
   edited: { at: number; by: LotPerson } | null;
   bodies: { id: string; name: string | null; inferred: boolean }[];
+  /** The lot serves more bodies than the card read. */
+  bodiesCapped: boolean;
   putIns: {
     id: string;
     name: string | null;
@@ -51,6 +53,8 @@ export type LotCardData = {
     official: boolean;
     author: LotPerson;
   }[];
+  /** More live alerts may be on the lot than the card read. */
+  alertsCapped: boolean;
   expected: LotExpected;
 };
 
@@ -89,6 +93,8 @@ export const LOT_WORDS = {
   manyServed:
     'Taking a body out stops the lot serving that body only, and the put-ins on that body lose this lot and their walk from it. The lot stays.',
   addBody: 'Adding a body to a lot comes with the body picker.',
+  moreServed: 'It serves more bodies than fit here.',
+  more: 'More exist',
   official: 'This lot is official. An import leaves its details alone.',
   becomesOfficial: 'Saving makes this lot official: an import then leaves its details alone.',
   takesOne: 'It comes off the map everywhere',

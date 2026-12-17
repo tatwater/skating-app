@@ -279,6 +279,7 @@ export const HISTORY_WORDS = {
   tryAgain: 'Try again',
   anyone: 'Anyone',
   machine: 'The machine',
+  whoCapped: 'Not everyone who made a change here is listed.',
   everything: 'Everything',
   rangeFrom: 'From',
   rangeTo: 'To',

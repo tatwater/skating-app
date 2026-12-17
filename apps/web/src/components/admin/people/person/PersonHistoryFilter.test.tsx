@@ -1,7 +1,7 @@
 import { PERSON_HISTORY_GROUPS } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { NO_FILTER } from '../../history/historyFilter';
+import { HISTORY_WORDS, NO_FILTER } from '../../history/historyFilter';
 import { type HistoryControls, PersonHistoryControls } from '../../history/useHistoryPages';
 import { stubLayout } from '../list/testLayout';
 import { HistoryBlock } from './PersonFeeds';
@@ -89,6 +89,19 @@ describe('a person’s History, filtered', () => {
       screen.getByText('No changes in this person’s History by the machine.'),
     ).toBeInTheDocument();
     unmount();
+    // A capped page with no match still reads on.
+    const onEmpty = vi.fn();
+    const empty = draw(
+      controls({
+        filter: { ...NO_FILTER, who: 'machine' },
+        on: true,
+        view: { rows: [], capped: true },
+        older: onEmpty,
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    expect(onEmpty).toHaveBeenCalled();
+    empty.unmount();
     const older = vi.fn();
     draw(controls({ view: { rows: ROWS, capped: true }, older }));
     fireEvent.click(screen.getByRole('button', { name: 'Older' }));
@@ -120,6 +133,13 @@ describe('who has acted on a person', () => {
         { id: 'u1', name: 'teagan' },
       ],
       machine: true,
+      capped: false,
     });
+  });
+
+  it('is capped while an Older page may name more, and the panel says not everyone is listed', () => {
+    expect(staffOf([], true).capped).toBe(true);
+    draw(controls({ panelOpen: true, who: staffOf(ROWS, true) }));
+    expect(screen.getByText(HISTORY_WORDS.whoCapped)).toBeInTheDocument();
   });
 });

@@ -356,9 +356,13 @@ function LotCardOpen({
             <Field
               label="Serves"
               hint={
-                editable &&
-                draft.waterBodyIds.length > 1 && (
-                  <span className={HINT}>{LOT_WORDS.manyServed}</span>
+                editable && draft.waterBodyIds.length > 1 ? (
+                  <span className={HINT}>
+                    {lot.bodiesCapped && `${LOT_WORDS.moreServed} `}
+                    {LOT_WORDS.manyServed}
+                  </span>
+                ) : (
+                  lot.bodiesCapped && <span className={HINT}>{LOT_WORDS.moreServed}</span>
                 )
               }
             >
@@ -465,7 +469,7 @@ function PutInRows({
       title={title}
       count={lot.putIns.length}
       data-slot="lot-put-ins"
-      end={lot.putInsCapped ? <span className={HINT}>More exist</span> : undefined}
+      end={lot.putInsCapped ? <span className={HINT}>{LOT_WORDS.more}</span> : undefined}
     >
       {lot.putIns.length === 0 ? (
         <span className={HINT}>None walks from this lot</span>
@@ -529,8 +533,13 @@ function RemoveBody({
         <span className="text-assist leading-list text-fg2">{takes.line}</span>
       </div>
       <PutInRows title="Put-ins left with no lot" lot={lot} line={(p) => leftLine(p, bodyId)} />
-      {lot.alerts.length > 0 && (
-        <Section title="Alerts on this lot" count={lot.alerts.length} data-slot="lot-alerts">
+      {(lot.alerts.length > 0 || lot.alertsCapped) && (
+        <Section
+          title="Alerts on this lot"
+          count={lot.alerts.length}
+          data-slot="lot-alerts"
+          end={lot.alertsCapped ? <span className={HINT}>{LOT_WORDS.more}</span> : undefined}
+        >
           <ul className="m-0 flex list-none flex-col p-0">
             {lot.alerts.map((a) => (
               <li

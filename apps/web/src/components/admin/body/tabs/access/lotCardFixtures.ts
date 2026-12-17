@@ -40,8 +40,10 @@ export const OSM_LOT: LotCardData = {
       atLeast: true,
     },
   ],
+  bodiesCapped: false,
   putInsCapped: false,
   alerts: [],
+  alertsCapped: false,
   expected: {
     name: null,
     amenities: ['toilets'],

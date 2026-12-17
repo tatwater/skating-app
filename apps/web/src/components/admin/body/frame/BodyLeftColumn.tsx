@@ -362,6 +362,7 @@ function FilteredHistory({
           groups={controls.groups}
           who={who.people}
           machine={who.machine}
+          whoCapped={who.capped === true}
           onChange={setFilter}
         />
       ) : (

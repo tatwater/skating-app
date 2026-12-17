@@ -57,7 +57,7 @@ export function useBodyHistoryControls(bodyId: string): HistoryControls<HistoryA
   return {
     ...pages,
     groups: BODY_HISTORY_OFFERED,
-    who: { people, machine: who?.machine ?? false },
+    who: { people, machine: who?.machine ?? false, capped: who?.capped === true },
     panelOpen,
     setPanelOpen,
   };

@@ -1,7 +1,7 @@
 import { BODY_HISTORY_GROUPS } from '@skating/core';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { type HistoryFilter, NO_FILTER } from '../../history/historyFilter';
+import { HISTORY_WORDS, type HistoryFilter, NO_FILTER } from '../../history/historyFilter';
 import { BodyHistoryControls, type HistoryControls } from '../../history/useHistoryPages';
 import { stubJsdomAnimations } from '../tabs/jsdomStubs';
 import { BodyHistorySection } from './BodyLeftColumn';
@@ -95,6 +95,18 @@ describe('History, filtered', () => {
     );
     expect(screen.getByRole('group', { name: 'What' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'The machine' })).toBeInTheDocument();
+    expect(screen.queryByText(HISTORY_WORDS.whoCapped)).toBeNull();
+  });
+
+  it('says under Who when the staff were read short of everyone', () => {
+    draw(
+      controls({
+        panelOpen: true,
+        who: { people: [{ id: 'u1', name: 'Teagan Atwater' }], machine: false, capped: true },
+      }),
+    );
+    expect(screen.getByText(HISTORY_WORDS.whoCapped)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Teagan/ })).toBeInTheDocument();
   });
 
   it('closed with a filter on: N of M, one line saying what’s on, and Clear', () => {
@@ -116,6 +128,14 @@ describe('History, filtered', () => {
       screen.getByText('No Access changes in this body’s History in the last 30 days.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear the filter' })).toBeInTheDocument();
+  });
+
+  it('nothing matches on a capped page: Older still reads on for a match', () => {
+    const older = vi.fn();
+    const filter: HistoryFilter = { ...NO_FILTER, what: 'access' };
+    draw(controls({ filter, on: true, view: { rows: [], capped: true }, older }));
+    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    expect(older).toHaveBeenCalled();
   });
 
   it('capped: Latest N, never a total, and Older', () => {

@@ -222,6 +222,25 @@ describe('LotCard', () => {
     expect(onRemove).toHaveBeenCalledWith('Gated since September', OFFICIAL_LOT.expected);
   });
 
+  it('says when the lot serves more bodies, or has more alerts, than it lists', async () => {
+    const { unmount } = card({ lot: { ...OSM_LOT, bodiesCapped: true } });
+    // One body served: the line stands alone; several, it leads the take-out note.
+    expect(
+      within(screen.getByRole('region', { name: 'Back to access' })).getByText(
+        LOT_WORDS.moreServed,
+      ),
+    ).toBeTruthy();
+    unmount();
+    card({ lot: { ...OFFICIAL_LOT, bodiesCapped: true, alertsCapped: true, alerts: [] } });
+    const c = screen.getByRole('region', { name: 'Back to access' });
+    expect(within(c).getByText(`${LOT_WORDS.moreServed} ${LOT_WORDS.manyServed}`)).toBeTruthy();
+    // The removal lists the alerts it read, and says more exist even when it read none live.
+    await userEvent.click(within(c).getByRole('button', { name: 'Remove lot' }));
+    const alerts = c.querySelector<HTMLElement>('[data-slot="lot-alerts"]');
+    expect(alerts).not.toBeNull();
+    expect(within(alerts as HTMLElement).getByText(LOT_WORDS.more)).toBeTruthy();
+  });
+
   it('removes on ⌘⏎, and Cancel goes back to the edit', async () => {
     const onRemove = vi.fn(async () => true);
     card({ onRemove });
