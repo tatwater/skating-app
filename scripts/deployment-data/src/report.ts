@@ -1,0 +1,118 @@
+/**
+ * What the commands print: counts, table names and field names. B07-5's logs are public, so nothing
+ * here prints a row, a name, an email or an id — except the census and the seed's stop, which name an
+ * unknown profile id (the founder's call, §3.2.4), and those only.
+ */
+
+import type { RefreshCount } from './refresh';
+import type { SeedReport } from './seed';
+import type { TableComparison } from './verify';
+
+const pad = (text: string | number, width: number) => String(text).padStart(width);
+
+/** The seed's per-table counts, with a total line. */
+export function formatSeed(report: SeedReport): string[] {
+  const lines = [
+    `${'table'.padEnd(28)} ${'ruling'.padEnd(8)} ${pad('in', 8)} ${pad('out', 8)} ${pad('rule', 7)} ${pad('cascade', 7)} ${pad('dropped', 7)} ${pad('changed', 7)} ${pad('re-point', 8)}`,
+  ];
+  let rowsIn = 0;
+  let rowsOut = 0;
+  for (const [name, c] of report.tables) {
+    rowsIn += c.rowsIn;
+    rowsOut += c.rowsOut;
+    lines.push(
+      `${name.padEnd(28)} ${c.ruling.padEnd(8)} ${pad(c.rowsIn, 8)} ${pad(c.rowsOut, 8)} ${pad(c.byRule, 7)} ${pad(c.cascaded, 7)} ${pad(c.byTransform, 7)} ${pad(c.transformed, 7)} ${pad(c.repointed, 8)}`,
+    );
+  }
+  lines.push(`${report.tables.size} tables listed; ${rowsIn} rows in, ${rowsOut} out`);
+  lines.push(
+    `drawn bodies left on dev: ${report.droppedBodies} (their bays ${report.droppedBays}); Inbox-seed profiles: ${report.seedProfiles}`,
+  );
+  return lines;
+}
+
+/**
+ * The census (§3.2.4): every profile reference in a crossing row, grouped by profile. The founder and
+ * the staff to re-point are named by their part; any other id is printed with its role on dev, since
+ * each is the founder's call.
+ */
+export function formatCensus(
+  report: SeedReport,
+  founder: string,
+  repoint: readonly string[],
+): string[] {
+  const lines: string[] = [];
+  const label = (id: string) => {
+    if (id === founder) return 'the founder';
+    const k = repoint.indexOf(id);
+    if (k >= 0) return `re-point ${k + 1} (as given)`;
+    return `${id}, ${report.unknownRoles.get(id) ?? 'absent'} on dev: the founder's call`;
+  };
+  const order = [...report.byProfile.keys()].sort((a, b) => rank(a) - rank(b));
+  function rank(id: string): number {
+    if (id === founder) return 0;
+    return repoint.includes(id) ? 1 : 2;
+  }
+  for (const id of order) {
+    const fields = report.byProfile.get(id) as Map<string, number>;
+    const total = [...fields.values()].reduce((a, b) => a + b, 0);
+    lines.push(`${label(id)}: ${total} reference(s)`);
+    for (const [field, n] of [...fields].sort()) lines.push(`  ${field.padEnd(48)} ${pad(n, 7)}`);
+  }
+  if (order.length === 0) lines.push('no profile reference in a crossing row');
+  for (const [k, n] of report.dangling) lines.push(`dangling after the filter: ${k}: ${n}`);
+  if (report.pendingGroupMail > 0) {
+    lines.push(
+      `groupMail: ${report.pendingGroupMail} pending message(s); the seed refuses until none is`,
+    );
+  }
+  lines.push(
+    report.unknownProfiles.size === 0 && report.dangling.size === 0 && report.pendingGroupMail === 0
+      ? 'census clean: the seed would run with these ids'
+      : `census: ${report.unknownProfiles.size} unknown profile id(s), ${report.dangling.size} dangling field(s)`,
+  );
+  return lines;
+}
+
+export function formatRefresh(counts: ReadonlyMap<string, RefreshCount>): string[] {
+  const lines = [
+    `${'table'.padEnd(28)} ${pad('rows', 9)} ${pad('pages', 6)} ${pad('number', 7)} from`,
+  ];
+  let rows = 0;
+  for (const [name, c] of counts) {
+    rows += c.rows;
+    lines.push(
+      `${name.padEnd(28)} ${pad(c.rows, 9)} ${pad(c.pages, 6)} ${pad(c.number, 7)} ${c.numberFrom}${c.dropped ? `, ${c.dropped} dropped` : ''}${c.transformed ? `, ${c.transformed} changed` : ''}`,
+    );
+  }
+  lines.push(`${counts.size} tables, ${rows} rows`);
+  return lines;
+}
+
+export function formatVerify(rows: readonly (TableComparison & { table: string })[]): {
+  lines: string[];
+  ok: boolean;
+} {
+  const lines: string[] = [];
+  let ok = true;
+  for (const c of rows) {
+    if (c.equal) continue;
+    ok = false;
+    const parts = [
+      c.rowsA !== c.rowsB ? `rows ${c.rowsA} vs ${c.rowsB}` : '',
+      c.onlyA ? `${c.onlyA} only in the first` : '',
+      c.onlyB ? `${c.onlyB} only in the second` : '',
+      c.creationDiffers ? `${c.creationDiffers} creation time(s) differ` : '',
+      c.contentDiffers ? `${c.contentDiffers} row(s) differ` : '',
+      c.numberA !== c.numberB ? `number ${c.numberA ?? 'none'} vs ${c.numberB ?? 'none'}` : '',
+    ].filter(Boolean);
+    lines.push(`${c.table}: ${parts.join('; ')}`);
+  }
+  const total = rows.reduce((n, c) => n + c.rowsA, 0);
+  lines.push(
+    ok
+      ? `${rows.length} tables equal (${total} rows)`
+      : `${lines.length} of ${rows.length} tables differ`,
+  );
+  return { lines, ok };
+}
