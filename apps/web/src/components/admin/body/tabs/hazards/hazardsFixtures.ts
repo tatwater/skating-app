@@ -8,6 +8,7 @@ import {
   type FeatureInput,
   featureRows,
   type HazardInput,
+  type TakenDownPage,
   type Winters,
   wintersFrom,
   winterWindow,
@@ -288,4 +289,62 @@ export const MASCOMA_MAP_DATA: HazardsMapData = {
   current: 2025,
   hazards: [],
   features: MASCOMA_FEATURES.map((f) => ({ ...f, geometryKind: f.geometryKind })),
+};
+
+/** People a taken-down row names (Bo45). */
+const SAM = { name: 'Sam Rivera', handle: 'sam', deleted: false };
+const AVERY = { name: 'Avery Chen', handle: 'avery', deleted: false };
+const GONE = { name: 'Deleted Skater', handle: null, deleted: true };
+
+/**
+ * Three pins taken down this winter on Mascoma (Bo45), newest first, as `hazardTakedowns.listForBody`
+ * answers: one withdrawn by its author (its erasure due), one removed and one hidden by Avery, each
+ * with a reason. Restore is offered on the two a moderator took down; a withdrawn pin never comes
+ * back.
+ */
+export const TAKEN_DOWN_PAGE: TakenDownPage = {
+  capped: false,
+  rows: [
+    {
+      hazardId: 'h-down-withdrawn',
+      type: 'thin_ice',
+      subArea: 'North basin',
+      reportedAt: BODY_NOW - 2 * 86_400_000,
+      reportedBy: SAM,
+      status: 'active',
+      withdrawnAt: BODY_NOW - 1 * 86_400_000,
+      eraseAt: BODY_NOW + 29 * 86_400_000,
+      decision: null,
+      restore: { ok: false },
+    },
+    {
+      hazardId: 'h-down-removed',
+      type: 'open_water',
+      subArea: null,
+      reportedAt: BODY_NOW - 4 * 86_400_000,
+      reportedBy: GONE,
+      status: 'active',
+      withdrawnAt: null,
+      eraseAt: null,
+      decision: {
+        kind: 'removed',
+        at: BODY_NOW - 3 * 86_400_000,
+        by: AVERY,
+        reason: 'Posted twice from the same phone',
+      },
+      restore: { ok: true },
+    },
+    {
+      hazardId: 'h-down-hidden',
+      type: 'pressure_ridge',
+      subArea: 'Shaker Bridge',
+      reportedAt: BODY_NOW - 6 * 86_400_000,
+      reportedBy: SAM,
+      status: 'archived',
+      withdrawnAt: null,
+      eraseAt: null,
+      decision: { kind: 'hidden', at: BODY_NOW - 5 * 86_400_000, by: AVERY, reason: 'Test pin' },
+      restore: { ok: true },
+    },
+  ],
 };

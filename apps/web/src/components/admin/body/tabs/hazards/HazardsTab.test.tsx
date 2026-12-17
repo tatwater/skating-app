@@ -48,7 +48,13 @@ import { resetConsoleReads } from '@/components/admin/reads/consoleReads';
 import { viewerZone } from '@/lib/viewerZone';
 import { BodyTabHost } from '../../frame/BodyConsoleRoute';
 import { HAZARDS_TAB, HazardsTab } from './HazardsTab';
-import { dailyFrom, FEB_ARCHIVED, FEB_HAZARDS, MASCOMA_FEATURES } from './hazardsFixtures';
+import {
+  dailyFrom,
+  FEB_ARCHIVED,
+  FEB_HAZARDS,
+  MASCOMA_FEATURES,
+  TAKEN_DOWN_PAGE,
+} from './hazardsFixtures';
 import { axisIndex, dailyClock, winterWindow } from './hazardsModel';
 import { CROSSING_CLAIM } from './hazardsWords';
 
@@ -676,5 +682,101 @@ describe('the lit hazard’s merged reports, wired (B01-7d, GR47)', () => {
     render(<HazardsTab bodyId={BODY} lit="hazard:h-ridge" onLitChange={vi.fn()} />);
     expect(screen.getByText('Merged with 1 other report')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Unmerge/ })).toBeNull();
+  });
+});
+
+describe('HazardsTab — the pins taken down (Bo45)', () => {
+  const opened = async () =>
+    userEvent.click(await screen.findByRole('button', { name: /Taken down this winter/ }));
+
+  it('is read only by staff who read hidden content, for the winter on screen', () => {
+    render(<HazardsTab bodyId={BODY} />);
+    expect(convex.calls.some((c) => c.name === 'hazardTakedowns:listForBody')).toBe(false);
+    expect(screen.queryByText(/Taken down/)).toBeNull();
+    cleanup();
+    role.caps = new Set(['body.read', 'content.read']);
+    convex.results.set('hazardTakedowns:listForBody', TAKEN_DOWN_PAGE);
+    render(<HazardsTab bodyId={BODY} />);
+    const call = convex.calls.find((c) => c.name === 'hazardTakedowns:listForBody');
+    expect(call?.args).toEqual({ waterBodyId: BODY, season: seasonOf(Date.now()) });
+    expect(screen.getByRole('button', { name: /Taken down this winter/ })).toHaveTextContent('3');
+  });
+
+  it('Restore is the record sheet’s write, no reason asked, announced to Undo', async () => {
+    role.caps = new Set(['body.read', 'content.read', 'content.moderate']);
+    convex.results.set('hazardTakedowns:listForBody', TAKEN_DOWN_PAGE);
+    convex.mutations.set(
+      'moderation:setModerationStatus',
+      vi.fn(async () => ({
+        targetId: 'h-down-removed',
+        actionId: 'a-restore',
+        undoable: true,
+        undoNeedsReason: true,
+      })),
+    );
+    render(<HazardsTab bodyId={BODY} />);
+    await opened();
+    // The withdrawn pin never comes back: two of three offer it.
+    const buttons = screen.getAllByRole('button', { name: /^Restore / });
+    expect(buttons).toHaveLength(2);
+    await userEvent.click(buttons[0] as HTMLElement);
+    await waitFor(() => expect(undo.announce).toHaveBeenCalled());
+    expect(convex.mutations.get('moderation:setModerationStatus')).toHaveBeenCalledWith({
+      targetType: 'hazard',
+      targetId: 'h-down-removed',
+      status: 'visible',
+    });
+    expect(undo.announce).toHaveBeenCalledWith({
+      title: 'Pin restored',
+      target: { targetType: 'hazard', targetId: 'h-down-removed' },
+      actionId: 'a-restore',
+      undoNeedsReason: true,
+    });
+  });
+
+  it('a viewer who reads but can’t moderate sees the pins and no Restore', async () => {
+    role.caps = new Set(['body.read', 'content.read']);
+    convex.results.set('hazardTakedowns:listForBody', TAKEN_DOWN_PAGE);
+    render(<HazardsTab bodyId={BODY} />);
+    await opened();
+    expect(screen.getAllByText('Not on the map')).toHaveLength(3);
+    expect(screen.queryAllByRole('button', { name: /^Restore / })).toHaveLength(0);
+  });
+
+  it('a refused restore is a toast naming what failed, and nothing is announced', async () => {
+    toasts.length = 0;
+    role.caps = new Set(['body.read', 'content.read', 'content.moderate']);
+    convex.results.set('hazardTakedowns:listForBody', TAKEN_DOWN_PAGE);
+    convex.mutations.set(
+      'moderation:setModerationStatus',
+      vi.fn(async () => {
+        throw new ConvexError('This is already up.');
+      }),
+    );
+    render(<HazardsTab bodyId={BODY} />);
+    await opened();
+    await userEvent.click(screen.getAllByRole('button', { name: /^Restore / })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(toasts).toEqual([
+        expect.objectContaining({ description: 'The restore: This is already up.', tone: 'bad' }),
+      ]),
+    );
+    expect(undo.announce).not.toHaveBeenCalled();
+  });
+
+  it('a failed read is a toast with Try again, and its words in place', async () => {
+    toasts.length = 0;
+    role.caps = new Set(['body.read', 'content.read']);
+    convex.results.set('hazardTakedowns:listForBody', new Error('boom'));
+    render(<HazardsTab bodyId={BODY} />);
+    expect(screen.getByText('The taken-down pins couldn’t be read')).toBeVisible();
+    await waitFor(() =>
+      expect(toasts).toEqual([
+        expect.objectContaining({
+          title: 'The taken-down pins couldn’t be read',
+          action: expect.objectContaining({ label: 'Try again' }),
+        }),
+      ]),
+    );
   });
 });
