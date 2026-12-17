@@ -5,16 +5,19 @@ from a snapshot of dev once, the refresh that copies production's refresh set on
 and the census that check them, and the environment preflight. Every table's ruling lives in
 `packages/convex/rulings/tableRulings.ts`; this package applies it.
 
-**Nothing here writes to a deployment.** Each command reads a file or a deployment and writes a new
-file, refusing a path that exists. Imports and exports are the Convex CLI's, run by the founder (or
-B07-5's workflow) on the files these commands write.
+**Only `import-data` writes to a deployment**, and only to the one it names and proves. Every other
+command reads a file or a deployment and writes a new file, refusing a path that exists.
 
-**Files stay outside the repository.** A snapshot, a seed and an export hold everyone's data. A
-relative path is taken from where the command was run (pnpm's `INIT_CWD`; `pnpm --filter` itself runs
-in this package's folder), an output inside the repository is refused, and the root `.gitignore`
-ignores `*.zip` and `*.partial` too. A missing input stops naming the path it looked for, and a
-`.partial` left by a stopped run stops the next one, named: delete it once no other run is writing
-it. When the launch is done, delete every snapshot and export and check they are gone (B07 §3.6).
+**Files stay outside the repository.** A snapshot, a seed and an export hold everyone's data. Run
+every command from the folder that holds the files, outside the repository, as `pnpm --dir <the
+repository> --filter @skating/deployment-data <command> -- …`: pnpm can't find the workspace from
+outside it without `--dir`, and it keeps that folder as `INIT_CWD`, from which a relative path is
+taken (`pnpm --filter` itself runs in this package's folder). An output inside the repository is
+refused, in whatever letter case it is reached, and so is one whose folder doesn't exist, before any
+work; the root `.gitignore` ignores `*.zip` and `*.partial` too. A missing input stops naming the
+path it looked for, and a `.partial` (or an export's `.partial.zip`) left by a stopped run stops the
+next one, named: delete it once no other run is writing it. When the launch is done, delete every
+snapshot and export and check they are gone (B07 §3.6).
 
 **Output is counts only.** B07-5 runs the refresh in a public repository's workflow, so no command
 prints a row, a name, an email or an id. The one exception is a profile id in a crossing row that is
@@ -23,23 +26,35 @@ seed stops naming it.
 
 ## Commands, in the order the launch runs them
 
-Run with `pnpm --filter @skating/deployment-data <command> -- …` from the folder that holds the
-files (outside the repository), with `--dir <the repository>` if pnpm can't find the workspace from
-there.
+Below, `<cmd>` is `pnpm --dir <the repository> --filter @skating/deployment-data`, run from the
+files' folder.
 
-**The Convex CLI by hand** (`export`, `import`, `env`): unset `CONVEX_DEPLOY_KEY`,
-`CONVEX_DEPLOYMENT_TOKEN`, `CONVEX_DEPLOYMENT`, `CONVEX_SELF_HOSTED_URL` and
-`CONVEX_SELF_HOSTED_ADMIN_KEY` for the day (check by name only: `env | grep -o '^CONVEX_[A-Z_]*='`
-prints nothing), run it from a folder with no `.env.local` or `.env`, and name the deployment with
-`--deployment <its own name>`. `export` and `import` print a dashboard link naming the deployment
-that answered; a line starting *Ignoring `--prod`* means the CLI chose another: stop.
+**Exports and imports go through `export-data` and `import-data`**, never the Convex CLI by hand.
+Each runs the CLI as the preflight does: from an empty temporary folder (a `package.json` naming
+convex, no env file), without `REFRESH_SOURCE_KEY`, `CONVEX_DEPLOY_KEY`, `CONVEX_DEPLOYMENT_TOKEN`,
+`CONVEX_DEPLOYMENT` or the self-hosted pair in its environment, with `--deployment <its own name>`.
+Before anything is read or written, the deployment that answers is proven to be the one named and of
+the tier's type (the probe below); an *Ignoring `--…`* line from the CLI stops the run.
+
+- `export-data -- --tier <production|dev> --deployment <name> --out <file.zip>`: without file
+  storage, into `<file>.partial.zip`, moved into place when the CLI has finished (removed if it
+  fails). An existing output or partial is refused first.
+- `import-data -- --tier <production|dev> --deployment <name> --file <file.zip>`: onto production in
+  the CLI's default mode, which refuses any table holding rows, and only a seed (one profile row at
+  most); onto dev with `--replace`, and only a refresh's ZIP (every table it lists in the refresh
+  set), so a full export can never replace dev's own tables. Both pass `--yes`, the CLI's
+  confirmation, which a child without a terminal can't give otherwise.
+
+The functions run by hand on the day (`convex run` for the rebuilds) still name their deployment:
+unset the variables above for the day (check by name only: `env | grep -o '^CONVEX_[A-Z_]*='` prints
+nothing), run from a folder with no `.env.local` or `.env`, and pass `--deployment <its own name>`.
 
 1. **Preflight** (§3.1): the variables a tier needs against the names set on a deployment.
 
    ```sh
-   pnpm --filter @skating/deployment-data preflight -- --tier production --deployment <production's name>
-   pnpm --filter @skating/deployment-data preflight -- --tier dev --deployment <dev's name>
-   pnpm --filter @skating/deployment-data preflight -- --tier production --deployment <production's name> --launch
+   <cmd> preflight -- --tier production --deployment <production's name>
+   <cmd> preflight -- --tier dev --deployment <dev's name>
+   <cmd> preflight -- --tier production --deployment <production's name> --launch
    ```
 
    The deployment is named by its own name (`happy-animal-123`, as the dashboard shows it); `--prod`,
@@ -69,71 +84,116 @@ that answered; a line starting *Ignoring `--prod`* means the CLI chose another: 
    can't make (Clerk's delivery stays on while `AUTH_FROM_EMAIL` is unset). The list is
    `src/variables.ts`; `packages/guards` holds it equal to what the backend reads.
 
-2. **Snapshot of dev** (§3.2.5), after the quiesce, clean-up and experiments of §3.2: `convex
-   export --deployment <dev's name> --path dev.zip` without `--include-file-storage`. The filter
-   stops on `_components/` (delete the dead components first) and on `_storage/`.
+2. **Snapshot of dev** (§3.2.5), after the quiesce, clean-up and experiments of §3.2; it starts the
+   freeze on dev that the first production deploy ends (§3):
+
+   ```sh
+   <cmd> export-data -- --tier dev --deployment <dev's name> --out dev.zip
+   ```
+
+   The filter stops on `_components/` (delete the dead components first) and on `_storage/`.
 
 3. **Census** (§3.2.6), over the snapshot:
 
    ```sh
-   pnpm --filter @skating/deployment-data census -- --snapshot dev.zip --founder <id> --repoint <id,id>
+   <cmd> census -- --snapshot dev.zip --founder <id> --repoint <id,id>
    ```
 
-   Every profile reference a crossing row would carry, grouped by profile; any id but the founder's
-   and the staff he re-points is listed with its role on dev, and every field that would still name
-   a row that won't cross is listed with its count, and so is each §3.2 condition the snapshot
-   shows (`not quiet (§3.2): <what>: <n>`: pending group mail, running imports, attempts still
-   cutting, imagery mail queued, undrained library and geo queues, unmerge locks). Exits 2 while
-   anything would stop the seed. The seed's own stops list every unknown id, every such field and
-   every condition in one message each, so one run tells the operator everything. Re-point ids are
-   numbered by their place in `--repoint`, never shown; one given twice stops.
+   Everything that would stop the seed, in one run, and exit 2 on any:
+
+   - every profile reference a crossing row would carry, grouped by profile; any id but the
+     founder's and the staff he re-points is listed with its role on dev. Re-point ids are numbered
+     by their place in `--repoint`, never shown; one given twice stops;
+   - every field that would still name a row that won't cross, with its count;
+   - each §3.2 condition the snapshot shows, with its count and how to settle it (`not quiet (§3.2):
+     <what>: <n>; <how>`): pending group mail, running imports, attempts still cutting, imagery mail
+     queued, undrained library and geo-mark queues (a mark queue row is also its chain's lease),
+     unmerge locks, and Corpus job runs mid-phase;
+   - **drawings left on dev**, by the drawer's role there (counts only). One by an admin or moderator
+     who isn't carried is a finding: production would start without it and every row about it.
+     Carry that person (`--repoint`), or accept the loss with `--leave-staff-drawings` on both the
+     census and the seed;
+   - **chunked audit snapshots**: an id cut across two parts is re-pointed whole (the founder's
+     needs nothing), and counted. One missing a part can't be read for its profile ids and is a
+     finding: if dev holds the part, the export was cut short, so take the snapshot again; if dev
+     lacks it too (dev can't read that snapshot either), pass `--leave-incomplete-audit` to both
+     commands, which leaves its parts on dev, counted, and carries its action and links (the action
+     then reads as having no snapshot, as a merge's does).
 
 4. **Seed** (§3.3):
 
    ```sh
-   pnpm --filter @skating/deployment-data seed -- --snapshot dev.zip --out seed.zip \
-     --founder <id> --repoint <id,id> --target-empty
+   <cmd> seed -- --snapshot dev.zip --out seed.zip \
+     --founder <id> --repoint <id,id> --founder-clerk <subject> --target-empty
    ```
 
-   `--target-empty` before production's first deploy; otherwise `--target-tables <file>` from the
-   `tables` command. `--founder-clerk <subject>` writes production's Clerk subject onto his row: make
-   his user on production's Clerk first, so it is known (§3.1). Besides the per-table counts it
-   prints how many drawn bodies stay on dev and how many library counts it moved for them. Then the
-   founder runs `convex import --deployment <production's name> seed.zip` and, **before the first
-   deploy**, `convex export --deployment <production's name> --path prod.zip`, and:
+   `--target-empty` before production's first deploy, and it needs `--founder-clerk`, the subject of
+   his user on production's Clerk, made first (§3.1), which the seed writes onto his row; otherwise
+   `--target-tables <file>` from the `tables` command. Besides the per-table counts it prints the
+   drawings left on dev by the drawer's role, the library and Corpus queue counts it moved for them,
+   each field that dropped or cleaned rows, and the chunked snapshots' line. Then:
 
-5. **Verify** (§3.3.3): `verify -- --expected seed.zip --actual prod.zip` compares every table's rows,
-   ids, creation times, content (key order aside, numbers as written) and table number, so it also
-   shows that every table the seed left empty is empty. Exit 1 on any difference. After the first
-   deploy production's crons write tables of their own; compare then with `--seed-set` (only the
-   tables the seed carries). A table name in `--tables` that neither export holds stops the run.
+   ```sh
+   <cmd> import-data -- --tier production --deployment <production's name> --file seed.zip
+   <cmd> export-data -- --tier production --deployment <production's name> --out prod.zip
+   ```
+
+   both **before the first deploy**, and:
+
+5. **Verify** (§3.3.3): `<cmd> verify -- --expected seed.zip --actual prod.zip` compares every
+   table's rows, ids, creation times, content (key order aside, numbers as written) and table number,
+   so it also shows that every table the seed left empty is empty. Exit 1 on any difference. After
+   the first deploy production's crons write tables of their own; compare then with `--seed-set`
+   (only the tables the seed carries). A table name in `--tables` that neither export holds stops
+   the run. Then the Inbox seed is re-applied on dev (`scripts/seed-inbox`): only now, with the seed
+   file written.
 
 6. **Refresh** (§5, B07-5). The `tables` and `refresh` commands read a deployment's key from
    `REFRESH_SOURCE_KEY` and nothing else, and never pass it to a child process. It is never named
-   `CONVEX_DEPLOY_KEY`: the Convex CLI prefers that over `--prod`, in a job that also imports into
-   dev. For the refresh it is production's read key (`deployment:data:view`); the refresh reads
+   `CONVEX_DEPLOY_KEY`: the Convex CLI prefers that over `--deployment`, in a job that also imports
+   into dev. For the refresh it is production's read key (`deployment:data:view`); the refresh reads
    production through `/api/v1/data/sync` alone and never asks it for its table numbers. An empty
    table's number comes from dev's own list, either written by `tables` (dev's key, which calls
-   `getTableMapping`) or, with no mapping call at all, the `_tables` list of a dev `convex export`:
+   `getTableMapping`) or, with no mapping call at all, the `_tables` list of a dev export:
 
    ```sh
-   pnpm --filter @skating/deployment-data refresh -- \
-     --url <production url> --target-tables dev.zip --out refresh.zip --staff <id,id>
+   <cmd> refresh -- --url <production url> --target-tables dev.zip --out refresh.zip --staff <id,id>
    ```
 
-   `--staff` names production's staff profiles (the founder's, each moderator's) whose drawn bodies
-   come to dev. Anyone else's drawing stays on production with its bays and every row naming either
-   at the top level (a put-in loses only the bay), and the library's counts lose its share; without
-   `--staff` every drawing stays. Pass tasks, legacy report put-ins and the backfill run are dropped
-   on every refresh too. Nothing that crosses names a row that didn't: a reference deeper in a row
-   to a dropped row drops that row or loses its list entry, as at the seed (plan §2.1), and one the
-   rulings give no treatment stops the run once the set is read, every such field named with its
-   count. Each table is read after the tables its drops depend on; asked for alone, a table reads
-   those without writing them (`read for what they drop, not written: …`). Each table's line adds
-   `N by rule`, `N with a dropped row`, `N dropped` and `N changed`; then the drawings left off, the
-   library and Corpus queue counts adjusted, and each field that dropped or cleaned rows, with its
-   count. A refresh-set table missing from dev's list stops the run, named, and so does a table
-   named twice in `--tables`.
+   `--staff` is required: production's staff profile ids (the founder's, each moderator's), each
+   checked as an id from the profiles table, whose drawn bodies come to dev; `--staff none` keeps
+   every drawing on production, and leaving it out stops the run. Anyone else's drawing stays on
+   production with its bays and every row naming either at the top level (a put-in loses only the
+   bay), and the library's counts lose its share. Pass tasks, legacy report put-ins and the backfill
+   run are dropped on every refresh too. Nothing that crosses names a row that didn't: a reference
+   deeper in a row to a dropped row drops that row or loses its list entry, as at the seed (plan
+   §2.1), and one the rulings give no treatment stops the run once the set is read, every such field
+   named with its count. Each table is read after the tables its drops depend on; asked for alone, a
+   table reads those without writing them (`read for what they drop, not written: …`). Each table's
+   line adds `N by rule`, `N with a dropped row`, `N dropped` and `N changed`; then the drawings left
+   off, the library and Corpus queue counts adjusted, and each field that dropped or cleaned rows,
+   with its count. A refresh-set table missing from dev's list stops the run, named, and so does a
+   table named twice in `--tables`. Only the refresh set is ever asked for: the allowlist is checked
+   in the function that builds each request, and an answer naming another table stops the run.
+
+   Then, on dev, with the Inbox seed cleared first:
+
+   ```sh
+   <cmd> import-data -- --tier dev --deployment <dev's name> --file refresh.zip
+   <cmd> export-data -- --tier dev --deployment <dev's name> --out dev-after.zip
+   <cmd> verify -- --expected refresh.zip --actual dev-after.zip --refresh-set
+   ```
+
+   The refresh ZIP is production's side, already through the transforms, drops and cleaning and
+   under dev's numbers, so `--refresh-set` compares it with dev as it is, over the tables it lists,
+   numbers included. No step needs a full export of production, and an expected side that lists a
+   table a refresh never writes (any full export) is refused with what to give instead. Take the dev
+   export right after the import, before the Inbox seed and the rebuilds; then the only tables that
+   may differ are those dev's own running jobs write in between: the weather caches and alerts
+   (`weatherCache`, `weatherForecastCache`, `weatherAlerts`, and the hourly hazard-weather refresh),
+   `waterBodies` (body summaries swept as they come due) and the Bodies library's tables
+   (`bodyLibraryQueue`, `bodyLibraryRows`, `bodyLibraryCounts`, as its queue drains). Any other
+   difference is a failed import.
 
    **Dev's Pre-Season Pass after a refresh.** Production's pass tasks never come and the import
    deletes dev's own, so dev's pass row keeps its counts with no tasks behind them. **Decisions made
@@ -142,12 +202,6 @@ that answered; a line starting *Ignoring `--prod`* means the CLI chose another: 
    `corpusPasses:startNow` with `{ "season": <season>, "dryRun": false }`, which recomputes
    `hazardRecurrence` from dev's own hazards and files the tasks again; then
    `corpusTaskJobs:repair`, which confirms `corpusTaskCounts`.
-
-   Then `convex import --replace refresh.zip` on dev. Only the refresh set is ever asked for: the
-   allowlist is checked in the function that builds each request, and an answer naming another table
-   stops the run. `verify -- --expected prod.zip --actual dev.zip --refresh-set` compares production
-   with dev afterwards: the refresh set, production's rows through the refresh's transforms, and an
-   empty table's number left out (the refresh lists it under dev's own number).
 
 ## What the files look like (read from a local backend's export, 2026-12-17)
 
@@ -186,6 +240,30 @@ in one message. A refresh with `--staff` left the skater's drawing, its bay and 
 and the derived marker on production; imported with `--replace` into the seeded backend, all 63
 tables equal and the seed-only tables untouched. A relative `--out` from the package folder was
 refused as inside the repository; from the files' folder it landed there.
+
+**The third round** (same day, at this README's commit), every command run from the files' folder
+as `pnpm --dir <repo> --filter …`: a fixture adding a pair task and a geometry link to the skater's
+drawing, a duplicate candidate naming it, and a finished Corpus job run, through a real export. The
+census was clean (exit 0); its variants each failed it in one run: an id cut across two parts
+re-pointed (`1 profile id(s) re-pointed across a cut`, clean), a missing part (clean with
+`--leave-incomplete-audit`), an uncarried admin's drawing (clean with `--leave-staff-drawings`), and
+three conditions not quiet, each with how to settle it. The seed (42 of 83 rows; the pair task and
+the link dropped, the candidate list cleaned) imported in the CLI's default mode with `--yes` into an
+empty backend, a schema push validated it, and `verify` found all 153 tables equal; the same import
+again was refused (*Table auditBodyLinks already exists*). The refresh stopped without `--staff`;
+with it, imported with `--replace --yes`, `verify --refresh-set` found the refresh ZIP and a dev
+export taken after it equal on all 63 tables, and refused the snapshot as the expected side. The
+`export-data` and `import-data` functions drove the real CLI on local backends (the probe answered by
+a stand-in, `--deployment` left out): an export moved into place, a second refused; a seed imported
+onto the production stand-in and refused the second time, the error reaching the operator; a
+refresh ZIP imported onto the dev stand-in. Their refusals ran as commands: a reference name, an
+output in the repository or in a missing folder, `--prod`, a full export to either tier. Through
+`pnpm --filter`, any non-zero exit (the census's 2) reads as pnpm's 1.
+
+Not proven for `export-data` and `import-data`: the probe and `--deployment` against a **cloud**
+deployment (a local backend has no such name, and none was contacted), how the CLI signs in once the
+deploy keys are stripped (`convex login` by hand; B07-5's workflow has none), and whether the
+production import's confirmation differs on a cloud production deployment.
 
 Not proven here: the sync endpoint and the table mapping on a **cloud** deployment with a view-only
 key (the rehearsal of 2026-12-15 read cloud pages with an admin key), and a refresh while production
