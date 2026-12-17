@@ -2816,6 +2816,12 @@ since the legal hold above comes after it.
     laptop waking reconnects before a fresh token is asked for); offline at start stays the existing
     offline hold. Before this, a long enough sleep could also have ended on *Create your account*.
   - *A sign-out* is Clerk's to answer, and the receipt hold keeps its precedence over a refusal.
+  - *What a live backend does* (a throwaway anonymous one, made-up tokens): a token Clerk can't give
+    reports `false` at once and the socket then opens, so that refusal reaches the screen. A token
+    the backend refuses gets no `AuthError` there: the backend drops the socket (1006) and the client
+    reconnects for good without ever reporting, so that shape stays on the loading hold, as before.
+    Dev's break showed the other shape (queries answering as nobody, which needs Convex's give-up
+    path and a live socket); the cloud's refusal couldn't be reproduced offline.
 - *Offline codegen can't reach a real deployment.* CI's four codegen lines, copied by hand into a
   folder holding dev's `.env.local`, are what wrote the placeholder issuer to dev. `pnpm
   codegen:check` (`packages/convex/scripts/codegen-check.mjs`) is now the only way to run them, and
