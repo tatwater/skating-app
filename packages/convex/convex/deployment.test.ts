@@ -261,7 +261,7 @@ describe('every run row’s isProd is the server’s tier, never its caller’s'
 });
 
 describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
-  test('anyone may ask, signed in or not; it answers the tier and who writes shared data', async () => {
+  test('anyone may ask, signed in or not; it answers the tier, who writes shared data, and the commit (null in the repository)', async () => {
     const t = convexTest(schema, modules);
     vi.stubEnv('DEPLOYMENT_TIER', 'production');
     vi.stubEnv('CONVEX_CLOUD_URL', PROD_URL);
@@ -269,6 +269,7 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
       tier: 'production',
       writesSharedData: true,
       lastRefreshedAt: null,
+      commit: null,
     });
     vi.stubEnv('DEPLOYMENT_TIER', 'dev');
     vi.stubEnv('CONVEX_CLOUD_URL', DEV_URL);
@@ -277,18 +278,21 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
       tier: 'dev',
       writesSharedData: true,
       lastRefreshedAt: null,
+      commit: null,
     });
     vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
     expect(await t.query(api.deployment.current, {})).toEqual({
       tier: 'dev',
       writesSharedData: false,
       lastRefreshedAt: null,
+      commit: null,
     });
     vi.stubEnv('DEPLOYMENT_TIER', 'production');
     expect(await t.query(api.deployment.current, {})).toEqual({
       tier: null,
       writesSharedData: false,
       lastRefreshedAt: null,
+      commit: null,
     });
   });
 });

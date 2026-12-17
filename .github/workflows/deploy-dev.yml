@@ -10,9 +10,12 @@ name: Deploy dev
 #   to catch up: delete the variable, then run this workflow by hand from main, which deploys main's
 #   newest commit.
 # - A run whose commit main has already moved past deploys nothing: the newer commit's run does.
-# - The backend job runs in the `dev` environment, which holds dev's deploy key. The key reaches one
-#   step; that step refuses a key that isn't dev's own, and checks that the external packages are
-#   linked, before `convex deploy` runs.
+# - Forward only: the gate, and the backend step again, measure the commit against the one dev's
+#   backend says it runs (`deployment:current`), or the `dev` branch when it says none, and refuse
+#   an older one. A re-run of the backend is refused: it keeps the gate's old answer.
+# - The backend job runs in the `convex-dev` environment, which holds dev's deploy key. The key
+#   reaches one step; that step refuses a key that isn't dev's own, and checks that the external
+#   packages are linked, before `convex deploy` runs.
 # - The website job runs only after the backend succeeded, only while DEPLOY_DEV_WEBSITE is `on`, and
 #   moves the `dev` branch forward only. Until then Vercel builds main itself, so the website can go
 #   live before the backend (`docs/deploy-settings.md` has the switch-over).
@@ -73,7 +76,7 @@ jobs:
     needs: gate
     if: ${{ needs.gate.outputs.go == 'true' }}
     runs-on: ubuntu-latest
-    environment: dev
+    environment: convex-dev
     permissions:
       contents: read
     steps:
@@ -90,6 +93,8 @@ jobs:
       - name: Deploy to dev's Convex deployment
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           SHA: ${{ needs.gate.outputs.sha }}
           LARGE_INDEX_OK: ${{ inputs.large_index_ok }}
         run: node .github/scripts/deploy.mjs backend dev

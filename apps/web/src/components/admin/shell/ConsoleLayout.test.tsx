@@ -177,7 +177,9 @@ describe('dev’s Refresh page', () => {
   const tier = (t: 'dev' | 'production' | null | undefined) =>
     mocks.results.set(
       'deployment:current',
-      t === undefined ? undefined : { tier: t, writesSharedData: false, lastRefreshedAt: null },
+      t === undefined
+        ? undefined
+        : { tier: t, writesSharedData: false, lastRefreshedAt: null, commit: null },
     );
 
   it('is on the rail for any staff member on dev, after the modes, current on its page', () => {

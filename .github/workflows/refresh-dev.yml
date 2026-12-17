@@ -12,7 +12,8 @@ name: Refresh dev
 # - Production is read first, by a step holding production's view-only key and no other; dev is
 #   changed only once that read is whole. Every step that writes holds dev's deploy key, checked as
 #   dev's own before anything runs. No step holds both, and no job here can reach production's
-#   deploy key: it lives only in the `production` environment, which this workflow never names.
+#   deploy key: it lives only in the `convex-production` environment, which this workflow never
+#   names.
 # - The log and the run summary hold counts and table names only; the ZIP stays on the runner and is
 #   never uploaded.
 #
@@ -65,7 +66,7 @@ jobs:
     if: ${{ needs.gate.outputs.go == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    environment: dev
+    environment: convex-dev
     permissions:
       contents: read
     steps:

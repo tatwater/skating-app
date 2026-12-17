@@ -7,12 +7,15 @@
  *
  * - **Off until switched on, and held during a campaign**, with a summary that says so and a run
  *   that ends green (a merge never leaves a red run on main).
- * - **Production only from main, only a commit that passed CI, never older than what serves** (the
- *   backend has no rollback), and the same commit again allowed (finishing a failed website step).
+ * - **Production only from main, only a commit that passed CI, never older than what the backend
+ *   runs** (by its own word, `deployment:current`; the branch when it gives none: the backend has no
+ *   rollback), the same commit again allowed (finishing a failed website step), and **no re-run**:
+ *   a re-run keeps the gate's old answer. Each deploy records its commit in the code it pushes.
  * - **A swapped key can't deploy**: dev's key refused for production and production's for dev,
  *   before `convex deploy` is reached; no part of the secret in a message.
  * - **Logs carry no key and no customer data**: a schema failure's document dump withheld.
- * - **The website moves forward only**, and a move that can't says where it leaves the two sites.
+ * - **The website moves forward only**, and a move that can't says where it leaves the two sites,
+ *   and, when GitHub refused the write, the command that moves it by hand.
  *
  * Here rather than beside the script because it reads the repository's `.github/`, which only this
  * uncached package may do (D236).
@@ -43,7 +46,9 @@ type Decision = {
   title: string;
   lines: string[];
 };
-type Target = { key: string; branch: string; switchName: string };
+type Target = { key: string; branch: string; switchName: string; environment: string };
+type Held = { answered: boolean; commit: string | null };
+type ReadCommit = (target: string) => Promise<Held>;
 const script = (await import(resolve(REPO, '.github/scripts/deploy.mjs'))) as {
   TARGETS: Record<'production' | 'dev', Target & Record<string, string>>;
   CI_CHECK: string;
@@ -59,10 +64,34 @@ const script = (await import(resolve(REPO, '.github/scripts/deploy.mjs'))) as {
   decideDev: (input: Record<string, string | null | undefined>) => Decision;
   decideProduction: (input: {
     switchValue?: string;
+    hold?: string;
     ref: string;
     commit?: string;
     api: Api;
+    readCommit?: ReadCommit;
   }) => Promise<Decision>;
+  measureDev: (d: Decision, deps: { api: Api; readCommit: ReadCommit }) => Promise<Decision>;
+  readDeployedCommit: (
+    target: string,
+    fetchImpl?: (url: string, init: RequestInit) => Promise<Response>,
+  ) => Promise<Held>;
+  measureAgainst: (input: {
+    target: string;
+    sha: string;
+    api: Api;
+    readCommit: ReadCommit;
+  }) => Promise<{ ok: boolean; lines: string[] }>;
+  COMMIT_MODULE: string;
+  COMMIT_LINE_NULL: string;
+  commitLine: (sha: string) => string;
+  writeDeployedCommit: (sha: string, root?: string) => { ok: true } | { ok: false; why: string };
+  RERUN_REFUSAL: string;
+  handMoveCommand: (
+    repo: string | undefined,
+    branch: string,
+    sha: string,
+    byHand: string,
+  ) => string;
   checkDeployKey: (key: string | undefined, expected: string) => { ok: boolean; why: string };
   makeRedactor: (secret?: string) => {
     line: (t: string) => string | null;
@@ -71,6 +100,7 @@ const script = (await import(resolve(REPO, '.github/scripts/deploy.mjs'))) as {
   lineSplitter: (onLine: (l: string) => void) => { push: (c: string) => void; flush: () => void };
   planBackend: (input: {
     target: string;
+    attempt?: string;
     key?: string;
     missing: string[];
     env: Record<string, string | undefined>;
@@ -87,13 +117,27 @@ const script = (await import(resolve(REPO, '.github/scripts/deploy.mjs'))) as {
     url: string | undefined,
   ) => { ok: true } | { ok: false; why: string };
   ANSWERED_URL: string;
-  moveBranch: (api: Api, branch: string, sha: string) => Promise<{ ok: boolean; lines: string[] }>;
+  moveBranch: (
+    api: Api,
+    branch: string,
+    sha: string,
+  ) => Promise<{ ok: boolean; lines: string[]; byHand?: string }>;
   main: (
     argv: string[],
     env: Record<string, string | undefined>,
-    deps?: { api?: Api; envFiles?: () => string[] },
+    deps?: { api?: Api; envFiles?: () => string[]; readCommit?: ReadCommit; root?: string },
   ) => Promise<number>;
 };
+
+// No test reaches the network: a call the test didn't stand in for throws.
+beforeEach(() => {
+  vi.stubGlobal('fetch', async () => {
+    throw new Error('no network in this test');
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const A = 'a'.repeat(40);
 const B = 'b'.repeat(40);
@@ -157,6 +201,12 @@ function fakeGitHub(opts: {
   const writes = () => calls.filter((c) => c.method !== 'GET');
   return { api, calls, writes, branches };
 }
+
+/** A backend that says it runs `commit`; `silent` for one that doesn't answer at all. */
+const runs =
+  (commit: string | null): ReadCommit =>
+  async () => ({ answered: true, commit });
+const silent: ReadCommit = async () => ({ answered: false, commit: null });
 
 const ci = (
   conclusion: string,
@@ -261,8 +311,13 @@ describe('the production gate', () => {
       checks: { [A]: [ci('success')], [B]: [ci('success')], [C]: [ci('success')] },
       ...extra,
     });
-  const decide = (gh: ReturnType<typeof fakeGitHub>, commit = '', switchValue = 'on', ref = MAIN) =>
-    script.decideProduction({ switchValue, ref, commit, api: gh.api });
+  const decide = (
+    gh: ReturnType<typeof fakeGitHub>,
+    commit = '',
+    switchValue = 'on',
+    ref = MAIN,
+    readCommit: ReadCommit = silent,
+  ) => script.decideProduction({ switchValue, ref, commit, api: gh.api, readCommit });
 
   test('off unless the switch is `on`: green, and not a call to GitHub', async () => {
     const gh = repo();
@@ -321,7 +376,71 @@ describe('the production gate', () => {
     expect(again.lines.join(' ')).toContain('already at this commit');
     const first = await decide(repo({ branches: { main: C } }));
     expect(first).toMatchObject({ go: true, sha: C });
-    expect(first.lines.join(' ')).toContain('first production deploy');
+    expect(first.lines.join(' ')).toContain('first deploy from here');
+    expect(first.lines.join(' ')).toContain('convex-production');
+  });
+
+  test('measured against what the backend runs, by its own word, when it says: the branch can lag', async () => {
+    // The branch lags at A (its move failed), but the backend runs C: B is older, and refused.
+    const gh = repo({ branches: { main: C, production: A } });
+    const older = await decide(gh, B, 'on', MAIN, runs(C));
+    expect(older).toMatchObject({ go: false, fail: true, title: 'Refused: older than production' });
+    expect(older.lines.join(' ')).toContain("production's backend runs `ccccccc`");
+    // The backend runs B and the branch lags at A: C goes, said against the backend.
+    const newer = await decide(
+      repo({ branches: { main: C, production: A } }),
+      '',
+      'on',
+      MAIN,
+      runs(B),
+    );
+    expect(newer).toMatchObject({ go: true, sha: C });
+    expect(newer.lines.join(' ')).toContain("production's backend runs `bbbbbbb`");
+    // The same commit the backend runs: allowed, whatever the branch says.
+    const same = await decide(
+      repo({ branches: { main: C, production: A } }),
+      '',
+      'on',
+      MAIN,
+      runs(C),
+    );
+    expect(same).toMatchObject({ go: true, sha: C });
+    expect(same.lines.join(' ')).toContain('already runs');
+  });
+
+  test('a backend that answers without a commit, or not at all, falls back to the branch and says so', async () => {
+    for (const [read, said] of [
+      [runs(null), "didn't say which commit it runs"],
+      [silent, "didn't answer"],
+    ] as const) {
+      const ok = await decide(repo(), '', 'on', MAIN, read);
+      expect(ok).toMatchObject({ go: true, sha: C });
+      expect(ok.lines.join(' ')).toContain(said);
+      expect(ok.lines.join(' ')).toContain('measured against the `production` branch instead');
+      const refused = await decide(
+        repo({ branches: { main: C, production: C } }),
+        B,
+        'on',
+        MAIN,
+        read,
+      );
+      expect(refused).toMatchObject({ go: false, fail: true });
+    }
+  });
+
+  test('held, green, while PRODUCTION_DEPLOY_HOLD is set to anything; nothing read from GitHub', async () => {
+    const gh = repo();
+    const held = await script.decideProduction({
+      switchValue: 'on',
+      hold: 'campaign',
+      ref: MAIN,
+      api: gh.api,
+      readCommit: silent,
+    });
+    expect(held).toMatchObject({ go: false, fail: false, title: 'Held: nothing deployed' });
+    expect(held.lines.join(' ')).toContain('PRODUCTION_DEPLOY_HOLD');
+    expect(gh.calls).toEqual([]);
+    expect(script.TARGETS.production.holdName).toBe('PRODUCTION_DEPLOY_HOLD');
   });
 
   test('the gate never writes', async () => {
@@ -361,6 +480,17 @@ describe('the deploy key', () => {
     expect(script.checkDeployKey('sk_live_123|abc', expected).why).toContain('not a deploy key');
   });
 
+  test('a re-run is refused before anything else: it keeps the gate’s old answer', () => {
+    const base = { target: 'dev', key: DEV_KEY, missing: [], env: {}, envFiles: [], sha: A };
+    expect(script.planBackend({ ...base, attempt: '1' }).ok).toBe(true);
+    expect(script.planBackend({ ...base, attempt: undefined }).ok).toBe(true);
+    for (const attempt of ['2', '3', 'x']) {
+      const r = script.planBackend({ ...base, attempt });
+      expect(r).toEqual({ ok: false, why: script.RERUN_REFUSAL });
+    }
+    expect(script.RERUN_REFUSAL).toContain('Start a new run');
+  });
+
   test('nothing reaches `convex deploy` until the key is the target’s and the links are there', () => {
     const base = {
       target: 'production',
@@ -382,7 +512,7 @@ describe('the deploy key', () => {
         `${A} from GitHub Actions (https://x/1)`,
         '--cmd',
         expect.stringMatching(
-          /^node ".*\/\.github\/scripts\/deploy\.mjs" confirm-answered production$/,
+          /^node ".*\/\.github\/scripts\/deploy\.mjs" confirm-answered production a{40}$/,
         ),
         '--cmd-url-env-var-name',
         script.ANSWERED_URL,
@@ -464,28 +594,176 @@ describe('which deployment answered', () => {
     }
   });
 
-  test('the step `convex deploy --cmd` runs: green for the target, red and said otherwise', async () => {
+  test('the step `convex deploy --cmd` runs: green for the target with its commit recorded, red and said otherwise', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'answered-'));
     const file = join(dir, 'summary.md');
+    // A copy of the module in a stand-in checkout: the test never writes the repository's own.
+    const module = join(dir, script.COMMIT_MODULE);
+    mkdirSync(join(module, '..'), { recursive: true });
+    writeFileSync(module, readFileSync(join(REPO, script.COMMIT_MODULE), 'utf8'));
+    const deps = { root: dir };
     try {
       const log = vi.spyOn(console, 'log').mockImplementation(() => {});
       expect(
-        await script.main(['confirm-answered', 'dev'], {
-          [script.ANSWERED_URL]: 'https://agile-bee-397.convex.cloud',
-          GITHUB_STEP_SUMMARY: file,
-        }),
+        await script.main(
+          ['confirm-answered', 'dev', A],
+          {
+            [script.ANSWERED_URL]: 'https://agile-bee-397.convex.cloud',
+            GITHUB_STEP_SUMMARY: file,
+          },
+          deps,
+        ),
       ).toBe(0);
       log.mockRestore();
+      expect(readFileSync(module, 'utf8')).toContain(script.commitLine(A));
+      // Another deployment answering: refused, and nothing recorded.
+      writeFileSync(module, readFileSync(join(REPO, script.COMMIT_MODULE), 'utf8'));
       expect(
-        await script.main(['confirm-answered', 'dev'], {
-          [script.ANSWERED_URL]: 'https://diligent-guanaco-965.convex.cloud',
-          GITHUB_STEP_SUMMARY: file,
-        }),
+        await script.main(
+          ['confirm-answered', 'dev', A],
+          {
+            [script.ANSWERED_URL]: 'https://diligent-guanaco-965.convex.cloud',
+            GITHUB_STEP_SUMMARY: file,
+          },
+          deps,
+        ),
+      ).toBe(1);
+      expect(readFileSync(module, 'utf8')).toContain(script.COMMIT_LINE_NULL);
+      // The right deployment, but no commit to record: refused before the push.
+      expect(
+        await script.main(
+          ['confirm-answered', 'dev'],
+          {
+            [script.ANSWERED_URL]: 'https://agile-bee-397.convex.cloud',
+            GITHUB_STEP_SUMMARY: file,
+          },
+          deps,
+        ),
       ).toBe(1);
       expect(readFileSync(file, 'utf8')).toContain('Refused before anything was pushed');
+      expect(readFileSync(file, 'utf8')).toContain('no commit to record');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('the commit the backend runs', () => {
+  test('the repository’s module holds null, on its one line, so a push by hand records nothing', () => {
+    const text = readFileSync(join(REPO, script.COMMIT_MODULE), 'utf8');
+    expect(text.split(script.COMMIT_LINE_NULL)).toHaveLength(2);
+    expect(text).not.toMatch(/DEPLOYED_COMMIT: string \| null = '/);
+  });
+
+  test('a deploy records its commit in place of the null line, and refuses a module it can’t', () => {
+    const root = mkdtempSync(join(tmpdir(), 'commit-module-'));
+    const module = join(root, script.COMMIT_MODULE);
+    try {
+      expect(script.writeDeployedCommit(A, root)).toMatchObject({
+        ok: false,
+        why: expect.stringContaining('missing'),
+      });
+      mkdirSync(join(module, '..'), { recursive: true });
+      const original = readFileSync(join(REPO, script.COMMIT_MODULE), 'utf8');
+      writeFileSync(module, original);
+      for (const sha of ['', 'abc', `${A}0`, "a'; process.exit(1); '"]) {
+        expect(script.writeDeployedCommit(sha, root).ok, sha).toBe(false);
+      }
+      expect(readFileSync(module, 'utf8')).toBe(original);
+      expect(script.writeDeployedCommit(A, root)).toEqual({ ok: true });
+      expect(readFileSync(module, 'utf8')).toBe(
+        original.replace(script.COMMIT_LINE_NULL, script.commitLine(A)),
+      );
+      // Already written once (or edited): the null line isn't there, so it's refused, not doubled.
+      expect(script.writeDeployedCommit(B, root).ok).toBe(false);
+      writeFileSync(module, `${original}\n${script.COMMIT_LINE_NULL}\n`);
+      expect(script.writeDeployedCommit(A, root).ok).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test('read from the target’s own host, by its public query, and nothing else counted as an answer', async () => {
+    const seen: { url: string; init: RequestInit }[] = [];
+    const answer = (status: number, body: string) => async (url: string, init: RequestInit) => {
+      seen.push({ url, init });
+      return new Response(body, { status });
+    };
+    const ok = (value: unknown) => JSON.stringify({ status: 'success', value });
+    expect(
+      await script.readDeployedCommit('dev', answer(200, ok({ tier: 'dev', commit: A }))),
+    ).toEqual({
+      answered: true,
+      commit: A,
+    });
+    expect(seen[0]?.url).toBe('https://agile-bee-397.convex.cloud/api/query');
+    expect(JSON.parse(String(seen[0]?.init.body))).toEqual({
+      path: 'deployment:current',
+      args: {},
+      format: 'json',
+    });
+    await script.readDeployedCommit('production', answer(200, ok({ commit: null })));
+    expect(seen[1]?.url).toBe('https://diligent-guanaco-965.convex.cloud/api/query');
+    for (const [value, commit] of [
+      [{ commit: null }, null],
+      [{ tier: 'dev' }, null],
+      [{ commit: 'abc1234' }, null],
+      [{ commit: A.toUpperCase() }, null],
+    ] as const) {
+      expect(await script.readDeployedCommit('dev', answer(200, ok(value)))).toEqual({
+        answered: true,
+        commit,
+      });
+    }
+    for (const fetchImpl of [
+      answer(404, 'no such function'),
+      answer(200, JSON.stringify({ status: 'error', errorMessage: 'x' })),
+      answer(200, '<html>'),
+      async () => {
+        throw new Error('offline');
+      },
+    ]) {
+      expect(await script.readDeployedCommit('dev', fetchImpl)).toEqual({
+        answered: false,
+        commit: null,
+      });
+    }
+    expect(await script.readDeployedCommit('staging', answer(200, ok({ commit: A })))).toEqual({
+      answered: false,
+      commit: null,
+    });
+  });
+
+  test('dev’s gate is measured against dev’s backend: refused red when main is behind it, else said', async () => {
+    const go: Decision = {
+      go: true,
+      sha: B,
+      website: false,
+      fail: false,
+      title: 'Deploying',
+      lines: [],
+    };
+    const gh = fakeGitHub({
+      branches: { main: B },
+      ancestry: [
+        [A, B],
+        [B, C],
+        [A, C],
+      ],
+    });
+    expect(await script.measureDev(go, { api: gh.api, readCommit: runs(C) })).toMatchObject({
+      go: false,
+      fail: true,
+      title: "Refused: older than dev's backend",
+    });
+    const ahead = await script.measureDev(go, { api: gh.api, readCommit: runs(A) });
+    expect(ahead).toMatchObject({ go: true, sha: B });
+    expect(ahead.lines.join(' ')).toContain("dev's backend runs `aaaaaaa`");
+    const off: Decision = { go: false, fail: false, title: 'Off', lines: [] };
+    expect(await script.measureDev(off, { api: gh.api, readCommit: runs(C) })).toBe(off);
+    // No word from the backend, and no dev branch yet: the first deploy from here.
+    const first = await script.measureDev(go, { api: gh.api, readCommit: silent });
+    expect(first.lines.join(' ')).toContain("the `dev` branch doesn't exist yet");
   });
 });
 
@@ -591,11 +869,18 @@ describe('the website branch', () => {
     }
   });
 
-  test('an API refusal is an error that names the step, not the token', async () => {
+  test('an API refusal names the step, not the token, and the form of the command by hand', async () => {
     const gh = fakeGitHub({ branches: { production: B }, ancestry: [[B, C]], failWrites: true });
-    await expect(script.moveBranch(gh.api, 'production', C)).rejects.toThrow(
-      'GitHub answered 422 to moving the production branch',
-    );
+    expect(await script.moveBranch(gh.api, 'production', C)).toEqual({
+      ok: false,
+      byHand: 'move',
+      lines: ['GitHub answered 422 to moving the production branch.'],
+    });
+    const none = fakeGitHub({ branches: {}, failWrites: true });
+    expect(await script.moveBranch(none.api, 'production', C)).toMatchObject({
+      ok: false,
+      byHand: 'create',
+    });
   });
 });
 
@@ -668,7 +953,7 @@ describe('the steps, end to end with a fake GitHub', () => {
     const code = await script.main(
       ['gate-dev'],
       { ...env, SWITCH: 'on', WEBSITE: 'on', EVENT: 'push', REF: MAIN, SHA: A },
-      gh,
+      { ...gh, readCommit: silent },
     );
     expect(code).toBe(0);
     expect(outputs()).toEqual({ go: 'true', sha: A, website: 'true' });
@@ -676,11 +961,21 @@ describe('the steps, end to end with a fake GitHub', () => {
 
   test('production’s gate refuses red, and an API failure stops the step red', async () => {
     const gh = fakeGitHub({ branches: { main: C }, checks: {} });
-    expect(await script.main(['gate-production'], { ...env, SWITCH: 'on', REF: MAIN }, gh)).toBe(1);
+    expect(
+      await script.main(
+        ['gate-production'],
+        { ...env, SWITCH: 'on', REF: MAIN },
+        { ...gh, readCommit: silent },
+      ),
+    ).toBe(1);
     expect(outputs().go).toBe('false');
     const broken: Api = async () => ({ status: 500, json: null });
     expect(
-      await script.main(['gate-production'], { ...env, SWITCH: 'on', REF: MAIN }, { api: broken }),
+      await script.main(
+        ['gate-production'],
+        { ...env, SWITCH: 'on', REF: MAIN },
+        { api: broken, readCommit: silent },
+      ),
     ).toBe(1);
     expect(summary()).toContain('## Stopped');
   });
@@ -744,7 +1039,7 @@ describe('the steps, end to end with a fake GitHub', () => {
         GITHUB_SERVER_URL: 'https://github.com',
         GITHUB_REPOSITORY: 'o/r',
       },
-      { envFiles: () => [] },
+      { envFiles: () => [], readCommit: silent, api: fakeGitHub({ branches: {} }).api },
     );
     expect(code).toBe(0);
     const ran = JSON.parse(readFileSync(record, 'utf8'));
@@ -755,7 +1050,7 @@ describe('the steps, end to end with a fake GitHub', () => {
       '--message',
       `${A} from GitHub Actions (https://github.com/o/r/actions/runs/42)`,
       '--cmd',
-      `node ${JSON.stringify(join(REPO, '.github/scripts/deploy.mjs'))} confirm-answered production`,
+      `node ${JSON.stringify(join(REPO, '.github/scripts/deploy.mjs'))} confirm-answered production ${A}`,
       '--cmd-url-env-var-name',
       'DEPLOY_ANSWERED_URL',
       '--skip-large-indexes-check',
@@ -777,11 +1072,34 @@ describe('the steps, end to end with a fake GitHub', () => {
     const code = await script.main(
       ['backend', 'dev'],
       { ...env, PATH: path, CONVEX_DEPLOY_KEY: DEV_KEY, SHA: A },
-      { envFiles: () => [] },
+      { envFiles: () => [], readCommit: runs(A), api: fakeGitHub({ branches: {} }).api },
     );
     expect(code).toBe(3);
     expect(summary()).toContain('## Backend deploy failed');
     expect(summary()).toContain("the website wasn't moved");
+    expect(summary()).toContain('start a new run');
+  });
+
+  test('a re-run, or a commit behind what the backend now runs, stops before the CLI runs', async () => {
+    const { path, record } = fakeCli(0);
+    const gh = fakeGitHub({ branches: {}, ancestry: [[A, B]] });
+    const rerun = await script.main(
+      ['backend', 'dev'],
+      { ...env, PATH: path, CONVEX_DEPLOY_KEY: DEV_KEY, SHA: B, GITHUB_RUN_ATTEMPT: '2' },
+      { envFiles: () => [], readCommit: runs(A), api: gh.api },
+    );
+    expect(rerun).toBe(1);
+    expect(summary()).toContain('this is a re-run');
+    // A deploy of B landed after the gate passed A: A is now behind, and refused.
+    const behind = await script.main(
+      ['backend', 'dev'],
+      { ...env, PATH: path, CONVEX_DEPLOY_KEY: DEV_KEY, SHA: A, GITHUB_RUN_ATTEMPT: '1' },
+      { envFiles: () => [], readCommit: runs(B), api: gh.api },
+    );
+    expect(behind).toBe(1);
+    expect(summary()).toContain("dev's backend runs `bbbbbbb`");
+    expect(() => readFileSync(record)).toThrow();
+    expect(gh.writes()).toEqual([]);
   });
 
   test('a token or an env file that could pick the deployment stops the push before the CLI runs', async () => {
@@ -803,6 +1121,28 @@ describe('the steps, end to end with a fake GitHub', () => {
     }
   });
 
+  test('a move GitHub refuses says the backend is live and the website isn’t, and gives the command', async () => {
+    for (const [branches, verb] of [
+      [{ dev: A }, `gh api --method PATCH repos/o/r/git/refs/heads/dev -f sha=${B} -F force=false`],
+      [{}, `gh api --method POST repos/o/r/git/refs -f ref=refs/heads/dev -f sha=${B}`],
+    ] as const) {
+      writeFileSync(env.GITHUB_STEP_SUMMARY as string, '');
+      const refused = fakeGitHub({ branches, ancestry: [[A, B]], failWrites: true });
+      expect(
+        await script.main(['move-branch', 'dev'], { ...env, SHA: B, REPO: 'o/r' }, refused),
+      ).toBe(1);
+      const text = summary();
+      expect(text).toContain('GitHub answered 422');
+      expect(text).toContain(
+        "The backend is deployed: `bbbbbbb` is live on dev's Convex deployment.",
+      );
+      expect(text).toContain("The website isn't");
+      expect(text).toContain(verb);
+      expect(text).toContain('.github/workflows');
+    }
+    expect(script.handMoveCommand('$(x)', 'dev', B, 'move')).toContain('repos/OWNER/REPO/');
+  });
+
   test('the website step moves the branch, and a refusal says where the two sites stand', async () => {
     const gh = fakeGitHub({ branches: { production: A }, ancestry: [[A, B]] });
     expect(await script.main(['move-branch', 'production'], { ...env, SHA: B }, gh)).toBe(0);
@@ -817,7 +1157,7 @@ describe('the steps, end to end with a fake GitHub', () => {
     expect(await script.main(['move-branch', 'production'], { ...env, SHA: B }, failed)).toBe(1);
     const text = summary();
     expect(text).toContain('## Website not moved');
-    expect(text).toContain('the website still serves the previous commit');
+    expect(text).toContain('it still serves the previous commit');
     expect(text).toContain('Re-run failed jobs');
     expect(await script.main(['move-branch', 'staging'], { ...env, SHA: B }, gh)).toBe(1);
     expect(await script.main(['nonsense'], env, gh)).toBe(1);

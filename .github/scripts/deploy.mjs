@@ -3,15 +3,19 @@
  * this file and nothing else, one subcommand a step:
  *
  * - `gate-production` / `gate-dev` decide whether a run deploys, and which commit. They read only
- *   repository variables and GitHub's API, hold no key, and write the run summary that says what
- *   happened — off, held, superseded or refused — so a run that deploys nothing still says why.
- * - `backend <target>` checks that the deploy key is the target's own, that nothing else could pick
- *   the deployment (a chooser variable, a `.env` or `.env.local`), and that the external packages
- *   are linked, then runs `convex deploy`, passing its output through a filter: the repository is
- *   public, and so are its logs.
- * - `confirm-answered <target>` is run by `convex deploy --cmd` after the CLI has asked the
- *   deployment for its own address and before it pushes: it stops the deploy unless that address
- *   is the target's.
+ *   repository variables, GitHub's API and the target's public `deployment:current`, hold no key,
+ *   and write the run summary that says what happened — off, held, superseded or refused — so a run
+ *   that deploys nothing still says why.
+ * - `backend <target>` refuses a re-run (a re-run keeps the gate's old answer), checks that the
+ *   deploy key is the target's own, that nothing else could pick the deployment (a chooser
+ *   variable, a `.env` or `.env.local`), and that the external packages are linked, measures the
+ *   commit again against what the backend runs now, then runs `convex deploy`, passing its output
+ *   through a filter: the repository is public, and so are its logs.
+ * - `confirm-answered <target> <sha>` is run by `convex deploy --cmd` after the CLI has asked the
+ *   deployment for its own address and before it bundles and pushes: it stops the deploy unless
+ *   that address is the target's, then records the commit in `convex/lib/deployedCommit.ts` (on
+ *   the runner only), so the code that lands carries the commit it came from and
+ *   `deployment:current` answers it.
  * - `move-branch <target>` moves the branch Vercel builds the website from (`production`, or dev's
  *   `dev`) to the commit the backend took — forward only, never back — so GitHub holds no Vercel
  *   token.
@@ -22,7 +26,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -38,12 +42,16 @@ export const TARGETS = {
   production: {
     key: 'prod:diligent-guanaco-965',
     branch: 'production',
+    // GitHub's environment, named apart from Vercel's own Production and Preview (names ignore case).
+    environment: 'convex-production',
     switchName: 'DEPLOY_PRODUCTION',
+    holdName: 'PRODUCTION_DEPLOY_HOLD',
     workflow: 'Deploy production',
   },
   dev: {
     key: 'dev:agile-bee-397',
     branch: 'dev',
+    environment: 'convex-dev',
     switchName: 'DEPLOY_DEV',
     websiteSwitchName: 'DEPLOY_DEV_WEBSITE',
     holdName: 'DEV_DEPLOY_HOLD',
@@ -139,6 +147,160 @@ export async function ciPassed(api, sha) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// What the backend runs
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * **The commit a deployment's code came from**, as the deployment itself says: its public
+ * `deployment:current`, over Convex's HTTP query API (no key; the answer is no secret). The deploy
+ * records the commit in the bundle before it pushes (`confirm-answered`), so the record lands with
+ * the code. `answered: false` when the deployment didn't answer (no functions yet, or unreachable);
+ * a `commit` of `null` when it answered without one (pushed by hand, or before it recorded one).
+ *
+ * @param {string} target
+ * @param {typeof fetch} [fetchImpl]
+ * @returns {Promise<{ answered: boolean, commit: string | null }>}
+ */
+export async function readDeployedCommit(target, fetchImpl = fetch) {
+  const host = targetHost(target);
+  if (host === '') return { answered: false, commit: null };
+  try {
+    const res = await fetchImpl(`https://${host}/api/query`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ path: 'deployment:current', args: {}, format: 'json' }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return { answered: false, commit: null };
+    const json = await res.json();
+    if (json?.status !== 'success') return { answered: false, commit: null };
+    const commit = json.value?.commit;
+    return {
+      answered: true,
+      commit: typeof commit === 'string' && FULL_SHA.test(commit) ? commit : null,
+    };
+  } catch {
+    return { answered: false, commit: null };
+  }
+}
+
+/**
+ * **Forward only, against what the backend really runs.** The commit the target's backend says it
+ * runs; when it says none, the branch its website is built from, and the summary says which was
+ * used. A commit older than that, or off its line, is refused: the backend has no rollback. The
+ * same commit again is allowed (a run whose website step failed is finished that way).
+ *
+ * @param {{ target: string, sha: string, api: ReturnType<typeof githubApi>, readCommit: typeof readDeployedCommit }} input
+ * @returns {Promise<{ ok: boolean, lines: string[] }>}
+ */
+export async function measureAgainst({ target, sha, api, readCommit }) {
+  const t = TARGETS[target];
+  const noRollback =
+    'The backend has no rollback, so this workflow never deploys an older commit over a newer one.';
+  const older = (status) => (status === 'behind' ? 'older' : 'not a descendant of it');
+  const held = await readCommit(target);
+  if (held.commit) {
+    if (held.commit === sha) {
+      return {
+        ok: true,
+        lines: [
+          `${target}'s backend already runs \`${short(sha)}\`: it is deployed again (the same code, so nothing changes).`,
+        ],
+      };
+    }
+    const against = await compare(api, held.commit, sha);
+    if (against === 'behind' || against === 'diverged') {
+      return {
+        ok: false,
+        lines: [
+          `${target}'s backend runs \`${short(held.commit)}\`, and \`${short(sha)}\` is ${older(against)}.`,
+          noRollback,
+        ],
+      };
+    }
+    return {
+      ok: true,
+      lines: [`${target}'s backend runs \`${short(held.commit)}\`; \`${short(sha)}\` is newer.`],
+    };
+  }
+  const why = held.answered
+    ? `${target}'s backend didn't say which commit it runs (it was pushed by hand, or before it recorded one)`
+    : `${target}'s backend didn't answer`;
+  const tip = await branchTip(api, t.branch);
+  if (tip === null) {
+    return {
+      ok: true,
+      lines: [
+        `${why}, and the \`${t.branch}\` branch doesn't exist yet: nothing to measure against, so this is the first deploy from here.`,
+      ],
+    };
+  }
+  if (tip === sha) {
+    return {
+      ok: true,
+      lines: [
+        `${why}; measured against the \`${t.branch}\` branch instead, which is already at this commit.`,
+      ],
+    };
+  }
+  const against = await compare(api, tip, sha);
+  if (against === 'behind' || against === 'diverged') {
+    return {
+      ok: false,
+      lines: [
+        `${why}; measured against the \`${t.branch}\` branch instead, which is at \`${short(tip)}\`, and \`${short(sha)}\` is ${older(against)}.`,
+        noRollback,
+      ],
+    };
+  }
+  return {
+    ok: true,
+    lines: [
+      `${why}; measured against the \`${t.branch}\` branch instead: \`${short(sha)}\` is newer than its \`${short(tip)}\`.`,
+    ],
+  };
+}
+
+/** The committed module a deploy records its commit in; it holds `null` in the repository. */
+export const COMMIT_MODULE = 'packages/convex/convex/lib/deployedCommit.ts';
+/** The one line the module holds in the repository, and the line a deploy writes in its place. */
+export const COMMIT_LINE_NULL = 'export const DEPLOYED_COMMIT: string | null = null;';
+export const commitLine = (sha) => `export const DEPLOYED_COMMIT: string | null = '${sha}';`;
+
+/**
+ * Records `sha` in the checkout's copy of {@link COMMIT_MODULE}, before the CLI bundles: the one
+ * null line becomes the commit, and the file is read back. Refused unless `sha` is a full commit and
+ * the module holds its null line exactly once, so a changed module stops the deploy rather than
+ * deploying without the record.
+ *
+ * @returns {{ ok: true } | { ok: false, why: string }}
+ */
+export function writeDeployedCommit(sha, root = REPO_ROOT) {
+  if (!FULL_SHA.test(sha ?? '')) return { ok: false, why: 'no commit to record' };
+  const file = join(root, COMMIT_MODULE);
+  let text;
+  try {
+    text = readFileSync(file, 'utf8');
+  } catch {
+    return { ok: false, why: `${COMMIT_MODULE} is missing` };
+  }
+  if (text.split(COMMIT_LINE_NULL).length !== 2) {
+    return {
+      ok: false,
+      why: `${COMMIT_MODULE} doesn't hold its one null line, so the commit can't be recorded`,
+    };
+  }
+  writeFileSync(file, text.replace(COMMIT_LINE_NULL, commitLine(sha)));
+  return readFileSync(file, 'utf8').includes(commitLine(sha))
+    ? { ok: true }
+    : { ok: false, why: `${COMMIT_MODULE} didn't read back with the commit` };
+}
+
+/** What a re-run is told: it keeps the gate's old answer, so it never deploys. */
+export const RERUN_REFUSAL =
+  "this is a re-run, and a re-run keeps the gate's answer from the first attempt, which may be out of date. Start a new run instead (Actions, then the workflow, then **Run workflow**), whose gate measures again";
+
+// ---------------------------------------------------------------------------------------------
 // The gates
 // ---------------------------------------------------------------------------------------------
 
@@ -229,14 +391,23 @@ export function decideDev({ switchValue, hold, websiteValue, event, ref, sha, ma
 
 /**
  * Production's gate. The commit is the one asked for (a full sha) or main's newest; it must be on
- * main, have passed CI, and be no older than what the `production` branch serves — the backend has
- * no rollback, so a rerun of an old run never takes it back. The same commit again is allowed: that
- * is how a run whose website step failed is finished.
+ * main, have passed CI, and be no older than what production's backend runs ({@link measureAgainst}:
+ * the backend's own word, or the `production` branch when it gives none) — the backend has no
+ * rollback, so a rerun of an old run never takes it back. The same commit again is allowed: that
+ * is how a run whose website step failed is finished. Held, green, while `PRODUCTION_DEPLOY_HOLD`
+ * is set (a campaign running against production, or the cutover).
  *
- * @param {{ switchValue?: string, ref: string, commit?: string, api: ReturnType<typeof githubApi> }} input
+ * @param {{ switchValue?: string, hold?: string, ref: string, commit?: string, api: ReturnType<typeof githubApi>, readCommit?: typeof readDeployedCommit }} input
  * @returns {Promise<Decision>}
  */
-export async function decideProduction({ switchValue, ref, commit, api }) {
+export async function decideProduction({
+  switchValue,
+  hold,
+  ref,
+  commit,
+  api,
+  readCommit = readDeployedCommit,
+}) {
   const t = TARGETS.production;
   const refuse = (title, ...lines) => ({ go: false, fail: true, title, lines });
   if (switchValue !== 'on') {
@@ -246,6 +417,17 @@ export async function decideProduction({ switchValue, ref, commit, api }) {
       title: 'Off: nothing deployed',
       lines: [
         `Production deploys are off: the repository variable \`${t.switchName}\` isn't \`on\`. Nothing was deployed.`,
+      ],
+    };
+  }
+  if ((hold ?? '').trim() !== '') {
+    return {
+      go: false,
+      fail: false,
+      title: 'Held: nothing deployed',
+      lines: [
+        `Production deploys are held: the repository variable \`${t.holdName}\` is set, which means a campaign is running against production (or the cutover is under way) and a deploy now could fail its load batches. Nothing was deployed.`,
+        `When it ends, delete \`${t.holdName}\` and start **${t.workflow}** again.`,
       ],
     };
   }
@@ -271,31 +453,42 @@ export async function decideProduction({ switchValue, ref, commit, api }) {
   if (!ci.passed) {
     return refuse('Refused: CI', `\`${short(sha)}\` hasn't passed CI: ${ci.why}.`);
   }
-  const live = await branchTip(api, t.branch);
-  const lines = [`\`${short(sha)}\` is on main and ${ci.why}.`];
-  if (live === null) {
-    lines.push(
-      `The \`${t.branch}\` branch doesn't exist yet: this is the first production deploy.`,
-    );
-  } else {
-    const against = await compare(api, live, sha);
-    if (against === 'behind' || against === 'diverged') {
-      return refuse(
-        'Refused: older than production',
-        `The \`${t.branch}\` branch is at \`${short(live)}\`, and \`${short(sha)}\` is ${against === 'behind' ? 'older' : 'not a descendant of it'}.`,
-        'The backend has no rollback, so this workflow never deploys an older commit over a newer one.',
-      );
-    }
-    lines.push(
-      against === 'identical'
-        ? `The \`${t.branch}\` branch is already at this commit: the backend is deployed again (the same code, so nothing changes) and the branch stays.`
-        : `The \`${t.branch}\` branch moves from \`${short(live)}\` once the backend is deployed.`,
-    );
+  const measured = await measureAgainst({ target: 'production', sha, api, readCommit });
+  if (!measured.ok) return refuse('Refused: older than production', ...measured.lines);
+  return {
+    go: true,
+    sha,
+    fail: false,
+    title: `Deploying \`${short(sha)}\` to production`,
+    lines: [
+      `\`${short(sha)}\` is on main and ${ci.why}.`,
+      ...measured.lines,
+      `The backend waits for approval in the \`${t.environment}\` environment, then deploys; the website follows only if it succeeded, by moving the \`${t.branch}\` branch forward.`,
+    ],
+  };
+}
+
+/**
+ * Dev's gate, its last word: a decision to deploy is measured against what dev's backend runs
+ * ({@link measureAgainst}), and refused, red, if main's newest is behind it or off its line (main
+ * rewritten). Any other decision passes through unread.
+ *
+ * @param {Decision} decision
+ * @param {{ api: ReturnType<typeof githubApi>, readCommit: typeof readDeployedCommit }} deps
+ * @returns {Promise<Decision>}
+ */
+export async function measureDev(decision, { api, readCommit }) {
+  if (!decision.go || !decision.sha) return decision;
+  const measured = await measureAgainst({ target: 'dev', sha: decision.sha, api, readCommit });
+  if (!measured.ok) {
+    return {
+      go: false,
+      fail: true,
+      title: "Refused: older than dev's backend",
+      lines: measured.lines,
+    };
   }
-  lines.push(
-    'The backend waits for approval in the `production` environment, then deploys; the website follows only if it succeeded.',
-  );
-  return { go: true, sha, fail: false, title: `Deploying \`${short(sha)}\` to production`, lines };
+  return { ...decision, lines: [...decision.lines, ...measured.lines] };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -457,13 +650,28 @@ export function confirmAnswered(target, url) {
 
 /**
  * The checks before a push, in order, and the CLI's arguments. Pure, so the test can hold the
- * order: nothing reaches `convex deploy` until the key is the target's and the links are there.
+ * order: nothing reaches `convex deploy` on a re-run, or until the key is the target's and the
+ * links are there.
  *
  * @returns {{ ok: true, args: string[] } | { ok: false, why: string }}
  */
-export function planBackend({ target, key, missing, env, envFiles, sha, runUrl, largeIndexOk }) {
+export function planBackend({
+  target,
+  attempt,
+  key,
+  missing,
+  env,
+  envFiles,
+  sha,
+  runUrl,
+  largeIndexOk,
+}) {
   const t = TARGETS[target];
   if (!t) return { ok: false, why: `no target "${target}"` };
+  // A re-run carries the gate's answer from its first attempt; only a new run measures again.
+  if (attempt !== undefined && attempt !== '' && attempt !== '1') {
+    return { ok: false, why: RERUN_REFUSAL };
+  }
   const keyCheck = checkDeployKey(key, t.key);
   if (!keyCheck.ok) return { ok: false, why: keyCheck.why };
   const chooser = chooserRefusal(env, envFiles);
@@ -481,9 +689,10 @@ export function planBackend({ target, key, missing, env, envFiles, sha, runUrl, 
     'deploy',
     '--message',
     `${sha} from GitHub Actions${runUrl ? ` (${runUrl})` : ''}`,
-    // Before the push: the CLI asks the deployment its address, and this stops it unless it's the target's.
+    // Before the bundle and the push: the CLI asks the deployment its address, and this stops it
+    // unless it's the target's, then records the commit in the code about to be bundled.
     '--cmd',
-    `node ${JSON.stringify(join(REPO_ROOT, '.github/scripts/deploy.mjs'))} confirm-answered ${target}`,
+    `node ${JSON.stringify(join(REPO_ROOT, '.github/scripts/deploy.mjs'))} confirm-answered ${target} ${sha}`,
     '--cmd-url-env-var-name',
     ANSWERED_URL,
   ];
@@ -491,7 +700,8 @@ export function planBackend({ target, key, missing, env, envFiles, sha, runUrl, 
   return { ok: true, args };
 }
 
-async function runBackend(target, env, summary, envFiles = envFilesFound) {
+async function runBackend(target, env, summary, deps) {
+  const envFiles = deps.envFiles ?? envFilesFound;
   const t = TARGETS[target];
   const convexRoot = join(REPO_ROOT, 'packages/convex');
   const { missingExternalPackages } = await import(
@@ -502,6 +712,7 @@ async function runBackend(target, env, summary, envFiles = envFilesFound) {
     : '';
   const plan = planBackend({
     target,
+    attempt: env.GITHUB_RUN_ATTEMPT,
     key: env.CONVEX_DEPLOY_KEY,
     missing: missingExternalPackages(convexRoot),
     env,
@@ -514,12 +725,27 @@ async function runBackend(target, env, summary, envFiles = envFilesFound) {
     summary(`## Backend not deployed`, `Refused before anything was pushed: ${plan.why}.`);
     return 1;
   }
+  // Measured again here: the gate's answer may be old (production waits for an approval), and a
+  // deploy may have landed since.
+  const measured = await measureAgainst({
+    target,
+    sha: env.SHA ?? '',
+    api: deps.api,
+    readCommit: deps.readCommit ?? readDeployedCommit,
+  });
+  if (!measured.ok) {
+    summary(`## Backend not deployed`, 'Refused before anything was pushed.', ...measured.lines);
+    return 1;
+  }
+  console.log(measured.lines.join('\n'));
   console.log(`Deploying ${short(env.SHA)} to ${t.key.split(':')[1]} (${target}).`);
   const redactor = makeRedactor(env.CONVEX_DEPLOY_KEY);
   const code = await new Promise((done) => {
+    // The CLI gets the key, never the run's GitHub token.
+    const { GH_TOKEN: _token, ...childEnv } = env;
     const child = spawn('pnpm', plan.args, {
       cwd: convexRoot,
-      env: { ...env, CI: 'true' },
+      env: { ...childEnv, CI: 'true' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     const pipe = (stream, write) => {
@@ -547,7 +773,7 @@ async function runBackend(target, env, summary, envFiles = envFilesFound) {
     summary(
       `## Backend deploy failed`,
       `\`convex deploy\` exited ${code}. Convex applies a push only when it completes, so the backend should still be on its previous code; the website wasn't moved. The log above says why${notice ? ' (part of it withheld)' : ''}.`,
-      'Once the cause is fixed, run the workflow again.',
+      `Once the cause is fixed, start a new run (Actions → ${t.workflow} → Run workflow); a re-run of this one is refused.`,
     );
   }
   return code;
@@ -559,18 +785,22 @@ async function runBackend(target, env, summary, envFiles = envFilesFound) {
 
 /**
  * Move `branch` to `sha`, forward only: create it if it doesn't exist, leave it if it's there, and
- * refuse if it is at a newer or unrelated commit (someone moved it; a person decides).
+ * refuse if it is at a newer or unrelated commit (someone moved it; a person decides). A write
+ * GitHub refuses answers `byHand`, the form of the command a person runs instead.
  *
- * @returns {Promise<{ ok: boolean, lines: string[] }>}
+ * @returns {Promise<{ ok: boolean, lines: string[], byHand?: 'create' | 'move' }>}
  */
 export async function moveBranch(api, branch, sha) {
   const tip = await branchTip(api, branch);
   if (tip === null) {
-    expectStatus(
-      await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha }),
-      [201],
-      `creating the ${branch} branch`,
-    );
+    const created = await api('POST', '/git/refs', { ref: `refs/heads/${branch}`, sha });
+    if (created.status !== 201) {
+      return {
+        ok: false,
+        byHand: 'create',
+        lines: [`GitHub answered ${created.status} to creating the ${branch} branch.`],
+      };
+    }
     return { ok: true, lines: [`Created the \`${branch}\` branch at \`${short(sha)}\`.`] };
   }
   if (tip === sha) {
@@ -589,17 +819,31 @@ export async function moveBranch(api, branch, sha) {
       ],
     };
   }
-  expectStatus(
-    await api('PATCH', `/git/refs/heads/${branch}`, { sha, force: false }),
-    [200],
-    `moving the ${branch} branch`,
-  );
+  const patched = await api('PATCH', `/git/refs/heads/${branch}`, { sha, force: false });
+  if (patched.status !== 200) {
+    return {
+      ok: false,
+      byHand: 'move',
+      lines: [`GitHub answered ${patched.status} to moving the ${branch} branch.`],
+    };
+  }
   return {
     ok: true,
     lines: [
       `Moved the \`${branch}\` branch from \`${short(tip)}\` to \`${short(sha)}\`; Vercel builds the website from it now.`,
     ],
   };
+}
+
+/**
+ * The command a person runs to do the move GitHub refused this run's token: `gh`, signed in as
+ * them, forward only (never forced). The repository and commit are public.
+ */
+export function handMoveCommand(repo, branch, sha, byHand) {
+  const r = /^[\w.-]+\/[\w.-]+$/.test(repo ?? '') ? repo : 'OWNER/REPO';
+  return byHand === 'create'
+    ? `gh api --method POST repos/${r}/git/refs -f ref=refs/heads/${branch} -f sha=${sha}`
+    : `gh api --method PATCH repos/${r}/git/refs/heads/${branch} -f sha=${sha} -F force=false`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -628,10 +872,11 @@ function setOutputs(env, outputs) {
  *
  * @param {string[]} argv
  * @param {Record<string, string | undefined>} env
- * @param {{ api?: ReturnType<typeof githubApi>, envFiles?: () => string[] }} [deps]
+ * @param {{ api?: ReturnType<typeof githubApi>, envFiles?: () => string[], readCommit?: typeof readDeployedCommit, root?: string }} [deps]
  */
 export async function main(argv, env, deps = {}) {
-  const [command, target] = argv;
+  const [command, target, commitArg] = argv;
+  const readCommit = deps.readCommit ?? readDeployedCommit;
   const summary = summaryWriter(env);
   const api =
     deps.api ?? githubApi({ token: env.GH_TOKEN ?? '', repo: env.REPO ?? '', fetchImpl: fetch });
@@ -650,36 +895,54 @@ export async function main(argv, env, deps = {}) {
         const mainTip =
           env.SWITCH === 'on' && !(env.HOLD ?? '').trim() ? await branchTip(api, 'main') : '';
         return report(
-          decideDev({
-            switchValue: env.SWITCH,
-            hold: env.HOLD,
-            websiteValue: env.WEBSITE,
-            event: env.EVENT ?? '',
-            ref: env.REF ?? '',
-            sha: env.SHA ?? '',
-            mainTip,
-          }),
+          await measureDev(
+            decideDev({
+              switchValue: env.SWITCH,
+              hold: env.HOLD,
+              websiteValue: env.WEBSITE,
+              event: env.EVENT ?? '',
+              ref: env.REF ?? '',
+              sha: env.SHA ?? '',
+              mainTip,
+            }),
+            { api, readCommit },
+          ),
         );
       }
       case 'gate-production':
         return report(
           await decideProduction({
             switchValue: env.SWITCH,
+            hold: env.HOLD,
             ref: env.REF ?? '',
             commit: env.COMMIT,
             api,
+            readCommit,
           }),
         );
       case 'backend':
-        return await runBackend(target ?? '', env, summary, deps.envFiles);
+        return await runBackend(target ?? '', env, summary, { ...deps, api, readCommit });
       case 'confirm-answered': {
         const answered = confirmAnswered(target ?? '', env[ANSWERED_URL]);
-        if (answered.ok) {
-          console.log(`The deployment that answered is ${target}'s; pushing.`);
-          return 0;
+        if (!answered.ok) {
+          summary(
+            '## Backend not deployed',
+            `Refused before anything was pushed: ${answered.why}.`,
+          );
+          return 1;
         }
-        summary('## Backend not deployed', `Refused before anything was pushed: ${answered.why}.`);
-        return 1;
+        const recorded = writeDeployedCommit(commitArg ?? '', deps.root);
+        if (!recorded.ok) {
+          summary(
+            '## Backend not deployed',
+            `Refused before anything was pushed: ${recorded.why}.`,
+          );
+          return 1;
+        }
+        console.log(
+          `The deployment that answered is ${target}'s; \`${short(commitArg ?? '')}\` is recorded in the code it takes; pushing.`,
+        );
+        return 0;
       }
       case 'move-branch': {
         const t = TARGETS[target ?? ''];
@@ -701,10 +964,23 @@ export async function main(argv, env, deps = {}) {
           );
           return 0;
         }
+        const where = `The backend is deployed: \`${short(env.SHA ?? '')}\` is live on ${target}'s Convex deployment. The website isn't: it still serves the previous commit.`;
+        if (moved.byHand) {
+          summary(
+            '## Website not moved',
+            ...moved.lines,
+            where,
+            `GitHub may refuse this run's token a branch move past a commit that changes \`.github/workflows\`. Move the branch by hand, from a machine where \`gh\` is signed in as you (forward only, never forced):`,
+            `\`\`\`sh\n${handMoveCommand(env.REPO, t.branch, env.SHA ?? '', moved.byHand)}\n\`\`\``,
+            "Then check that Vercel builds it. If GitHub refused for that reason, `docs/deploy-settings.md` step 3.1 says what to change so it doesn't happen again.",
+          );
+          return 1;
+        }
         summary(
           '## Website not moved',
           ...moved.lines,
-          `The backend is already on \`${short(env.SHA ?? '')}\`; the website still serves the previous commit. Once the cause is fixed, use **Re-run failed jobs** on this run: the backend step is not repeated, and the branch moves.`,
+          where,
+          'Once the cause is fixed, use **Re-run failed jobs** on this run: the backend step is not repeated, and the branch moves.',
         );
         return 1;
       }

@@ -9,20 +9,25 @@
  * - **No deploy key reachable from a pull request**: no workflow runs on the triggers that carry a
  *   fork's code with the repository's secrets (`pull_request_target`, `workflow_run`, comments);
  *   the deploy key is named only in the two deploy workflows, which run only on a push to main or by
- *   hand; only their backend jobs enter an environment; the key reaches one step's `env` there, never
- *   a job's or the workflow's; and no workflow hands its secrets on wholesale.
+ *   hand; only their backend jobs enter an environment (`convex-production`, `convex-dev`: named
+ *   apart from Vercel's own Production and Preview, as names ignore case); the key reaches one
+ *   step's `env` there, never a job's or the workflow's; and no workflow hands its secrets on
+ *   wholesale.
  * - **Backend before website**: the website job needs the backend job and has no condition that
  *   would run it after a failure or a skip; only the backend job deploys and only the website job
  *   moves a branch.
  * - **One deploy per target, never cancelled halfway**: a concurrency group per workflow, never
  *   `cancel-in-progress`.
- * - **No injection**: no `${{ … }}` inside a deploy workflow's scripts — inputs and variables reach
- *   the script through `env`.
+ * - **No injection**: no `${{ … }}` inside a deploy workflow's scripts, or the setup action's —
+ *   inputs and variables reach the script through `env`.
+ * - **Each gate reads its own hold**: dev's `DEV_DEPLOY_HOLD`, production's `PRODUCTION_DEPLOY_HOLD`;
+ *   the backend steps get the run's own read-only token, to measure the commit again.
  * - **A fresh install that runs `postinstall`** before the backend deploys, by the setup action.
  * - **The refresh can't write production, or leak** (B07 §5): `refresh-dev.yml` runs only by hand,
- *   only its one job enters an environment (`dev`); dev's deploy key reaches only that job's step
- *   envs, production's read key exactly one step, never beside a deploy key; it shares dev's lock;
- *   and nothing it makes is uploaded.
+ *   only its one job enters an environment (`convex-dev`); dev's deploy key reaches only that job's
+ *   step envs, production's read key exactly one step, never beside a deploy key, and the staff
+ *   list only that step; it shares dev's lock; no step uploads, caches or sends what it makes; and
+ *   its close runs on every ending once `begin` has run.
  *
  * A lint over the files' YAML, not a run of GitHub Actions. The script the steps run is held by
  * `deployScript.test.ts`.
@@ -78,6 +83,13 @@ const REFRESH_DEV_STEPS = ['begin', 'count', 'clear', 'import', 'seed', 'rebuild
 const DEPLOYS = { 'deploy-production.yml': 'production', 'deploy-dev.yml': 'dev' } as const;
 type DeployFile = keyof typeof DEPLOYS;
 const DEPLOY_FILES = Object.keys(DEPLOYS) as DeployFile[];
+/**
+ * The GitHub environment each target's key lives in. Not `production` or `dev`: the repository
+ * already holds Vercel's Production and Preview environments, and GitHub's names ignore case.
+ */
+const ENVIRONMENTS = { production: 'convex-production', dev: 'convex-dev' } as const;
+/** Each gate's campaign hold. */
+const HOLDS = { production: 'PRODUCTION_DEPLOY_HOLD', dev: 'DEV_DEPLOY_HOLD' } as const;
 
 const triggers = (w: Workflow): string[] =>
   typeof w.on === 'string' ? [w.on] : Array.isArray(w.on) ? w.on : Object.keys(w.on ?? {});
@@ -216,7 +228,7 @@ describe('no deploy key is reachable from a pull request', () => {
             // Dev's key, in the refresh's one job, in dev's environment, for a step that acts on dev.
             refreshNamed++;
             expect(id, f).toBe('refresh');
-            expect(envName(job), f).toBe('dev');
+            expect(envName(job), f).toBe(ENVIRONMENTS.dev);
             const step_ = /^node \.github\/scripts\/refresh\.mjs ([a-z]+)$/.exec(step.run ?? '');
             expect(REFRESH_DEV_STEPS, `${f}: ${step.name}`).toContain(step_?.[1]);
             continue;
@@ -224,7 +236,7 @@ describe('no deploy key is reachable from a pull request', () => {
           named++;
           expect(DEPLOY_FILES as string[], `${f} names the deploy key`).toContain(f);
           expect(id, f).toBe('backend');
-          expect(envName(job), f).toBe(DEPLOYS[f as DeployFile]);
+          expect(envName(job), f).toBe(ENVIRONMENTS[DEPLOYS[f as DeployFile]]);
         }
       }
       // And the text agrees with the parse: one mention per deploy workflow, the step's; one per
@@ -269,15 +281,24 @@ describe('no deploy key is reachable from a pull request', () => {
     }
     expect(entered.sort()).toEqual(
       [
-        'deploy-dev.yml:backend:dev',
-        'deploy-production.yml:backend:production',
-        'refresh-dev.yml:refresh:dev',
+        'deploy-dev.yml:backend:convex-dev',
+        'deploy-production.yml:backend:convex-production',
+        'refresh-dev.yml:refresh:convex-dev',
       ].sort(),
     );
+    // Never Vercel's names, in any case: GitHub's environment names ignore case.
+    for (const e of entered) {
+      expect(e.split(':')[2]?.toLowerCase(), e).not.toMatch(/^(production|preview|development)$/);
+    }
   });
 
-  test('the composite setup action reads no secret itself', () => {
-    expect(readFileSync(SETUP, 'utf8')).not.toMatch(/\$\{\{[^}]*secrets\./);
+  test('the composite setup action reads no secret itself, and puts no expression inside a script', () => {
+    const text = readFileSync(SETUP, 'utf8');
+    expect(text).not.toMatch(/\$\{\{[^}]*secrets\./);
+    const action = parse(text) as { runs: { steps: Step[] } };
+    const scripts = action.runs.steps.flatMap((s) => (s.run === undefined ? [] : [s.run]));
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const run of scripts) expect(run).not.toContain('${{');
   });
 });
 
@@ -337,6 +358,18 @@ describe.each(DEPLOY_FILES)('%s: backend before website, one at a time', (f) => 
       ref: '${{ needs.gate.outputs.sha }}',
       'persist-credentials': false,
     });
+  });
+
+  test('the gate reads its own hold; the backend step gets the run’s token to measure again', () => {
+    const gateEnv = w.jobs.gate?.steps?.at(-1)?.env ?? {};
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+    expect(gateEnv.HOLD).toBe(`\${{ vars.${HOLDS[target]} }}`);
+    const backendEnv = (w.jobs.backend?.steps ?? []).find((s) =>
+      (s.run ?? '').includes('deploy.mjs backend'),
+    )?.env;
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+    expect(backendEnv?.GH_TOKEN).toBe('${{ github.token }}');
+    expect(w.jobs.backend?.permissions).toEqual({ contents: 'read' });
   });
 
   test('one run at a time per target, and none cancelled by another', () => {
@@ -427,7 +460,7 @@ describe('refresh-dev.yml: the gate, then dev, read before written', () => {
     expect(steps[1]?.uses).toBe('./.github/actions/setup');
   });
 
-  test('nothing it makes leaves the runner: no artifact, no cache, no upload', () => {
+  test('no step uploads an artifact, writes a cache, makes a release or sends anything with curl', () => {
     expect(TEXT[REFRESH]).not.toMatch(/upload-artifact|actions\/cache|gh release|curl /);
   });
 
