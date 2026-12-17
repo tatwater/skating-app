@@ -2816,19 +2816,38 @@ since the legal hold above comes after it.
     laptop waking reconnects before a fresh token is asked for); offline at start stays the existing
     offline hold. Before this, a long enough sleep could also have ended on *Create your account*.
   - *A sign-out* is Clerk's to answer, and the receipt hold keeps its precedence over a refusal.
-  - *What a live backend does* (a throwaway anonymous one, made-up tokens): a token Clerk can't give
-    reports `false` at once and the socket then opens, so that refusal reaches the screen. A token
-    the backend refuses gets no `AuthError` there: the backend drops the socket (1006) and the client
-    reconnects for good without ever reporting, so that shape stays on the loading hold, as before.
-    Dev's break showed the other shape (queries answering as nobody, which needs Convex's give-up
-    path and a live socket); the cloud's refusal couldn't be reproduced offline.
+  - *What a refusal looks like on the wire*, recorded against dev (the coordinator's review) and on a
+    throwaway anonymous local backend with made-up tokens: a token the backend won't take gets no
+    `AuthError` and no answer at all. The backend closes the socket with 1006, no message, 40–200 ms
+    after each `Authenticate`; the client reconnects on its backoff (dev: after about 1.3, 1.7, 5.4,
+    10.8, 20.8 and 15.7 s) and sends the token again, for good; Convex's `onChange` never fires, so
+    `useConvexAuth` stays `isLoading: true`. The first build read that as `settling` and would have
+    held the splash forever. So the read also counts the socket's drops since the attempt (or retry)
+    began, from the client's own connection state (`connectionCount` and up/down, never elapsed
+    time), and calls the fourth a refusal (`CONVEX_SILENT_DROPS_BEFORE_REFUSED` in core says why
+    four: about 8–9 s in on both recordings). Offline, or on one slow connection, the count stays at
+    0; *Try again* starts it over; the drop path takes no quiet retry, since the drops already were
+    the retries. A link that drops four times before its first answer may see the screen; it leaves
+    by itself the moment Convex confirms. A token Clerk can't give (none at all) is the other shape:
+    Convex reports `false` at once and the socket then opens, so the "no" and its quiet retry apply.
+  - *Why dev offered Create your account*, reproduced on a local backend: `profiles.current` is
+    subscribed on the socket, which opens before the provider's `setAuth` has a token to send. The
+    query went out at 30 ms on the first open and the server answered it as nobody (`null`) at 57 ms;
+    the token went out at 1.5 s and the socket dropped then and four more times, with no answer, and
+    the `null` was never replaced. Sent the other way round (token first), the query is never
+    answered at all. The old rule read that standing `null` as "no row". Now a null counts only once
+    Convex confirms, and the drops end on the failure screen; a hook test replays the sequence.
 - *Offline codegen can't reach a real deployment.* CI's four codegen lines, copied by hand into a
   folder holding dev's `.env.local`, are what wrote the placeholder issuer to dev. `pnpm
   codegen:check` (`packages/convex/scripts/codegen-check.mjs`) is now the only way to run them, and
   CI calls it: it refuses before any `convex` command if an env file or the environment could aim
-  the CLI at a real deployment, checks again after `init`, and stops before the push unless
-  `env set` says it wrote to an anonymous or local one. A guard holds that CI runs it and nothing
-  else sets the issuer raw.
+  the CLI at a real deployment, or if an env-file line mentioning one of those variables isn't a
+  plain assignment it can read; checks again after `init`; and stops before the push unless
+  `env set` says it wrote to an anonymous one. "Anonymous" is the CLI's own rule (the name after the
+  last `:` starts with `anonymous-`, the type isn't `prod`, `dev` or `preview`), since the review
+  found `anonymous:<real name>` reaches the real deployment; `local:` is refused too. It removes
+  the `.env.local`, `.convex/` and `convex/tsconfig.json` it created, and nothing that was already
+  there. A guard holds that CI runs it and nothing else sets the issuer raw.
 
 ---
 

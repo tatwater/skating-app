@@ -125,7 +125,7 @@ either file mentions one of them and isn't a plain `NAME=value` assignment it ca
 syntax, a lone carriage return, a multiline quote), since the CLI's own parser might read it
 differently. "Anonymous" is the CLI's rule, not the prefix's: the name after the last `:` must
 start with `anonymous-`, and the type before it must not be `prod`, `dev` or `preview` — so
-`anonymous:agile-bee-397` is a real deployment and is refused. `local:` deployments are refused
+`anonymous:<a real name>` is that real deployment and is refused. `local:` deployments are refused
 too. After `init` it checks the folder again, and then requires `env set`'s own output to say it
 wrote to an anonymous deployment; that last check runs after the write, so it is a backstop, not
 the guard. It names the variable, never its value, and shows every `convex` command's output.
