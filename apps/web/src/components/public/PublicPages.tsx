@@ -1,4 +1,5 @@
 import type { MarkdownBlock } from '@skating/core';
+import { Fragment } from 'react';
 
 import { SUPPORT_EMAIL, SUPPORT_MAILTO } from '@/lib/links';
 
@@ -54,18 +55,21 @@ export function TermsView(frame: PageProps) {
   );
 }
 
-/** A line that names the support address, drawn as a link to write to it. */
+/** A line that names the support address, each mention drawn as a link to write to it. */
 function WithAddress({ text }: { text: string }) {
-  const [before, after] = text.split(SUPPORT_EMAIL);
-  if (after === undefined) return <>{text}</>;
-  return (
-    <>
-      {before}
-      <a href={SUPPORT_MAILTO} className={TEXT_LINK}>
-        {SUPPORT_EMAIL}
-      </a>
-      {after}
-    </>
+  const parts = text.split(SUPPORT_EMAIL);
+  return parts.map((part, i) =>
+    i === 0 ? (
+      part
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: a mention is its place in the sentence
+      <Fragment key={i}>
+        <a href={SUPPORT_MAILTO} className={TEXT_LINK}>
+          {SUPPORT_EMAIL}
+        </a>
+        {part}
+      </Fragment>
+    ),
   );
 }
 

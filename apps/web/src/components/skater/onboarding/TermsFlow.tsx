@@ -77,9 +77,7 @@ interface Opening {
  * can't fix it, so nothing here re-arms after it.
  *    The events count only an acceptance this call recorded (`repeat` says when it didn't).
  * 4. The receipt's button lets go, and the gate takes it from there. *Start the questions* opens
- *    them on the first one: the receipt has just said what comes next. `onFinished` hears it too,
- *    for a page whose path stays open once the skater is through (`/terms`, which is also the
- *    terms to read), so it can send them on itself.
+ *    them on the first one: the receipt has just said what comes next.
  */
 export function TermsFlow({
   account,
@@ -87,7 +85,6 @@ export function TermsFlow({
   email,
   onBackToAccount,
   onSignOut,
-  onFinished,
 }: {
   /** The Account step's values for a new or re-introduced account; `null` for an existing one. */
   account: AccountDraft | null;
@@ -97,8 +94,6 @@ export function TermsFlow({
   /** A refusal of the Account step's fields: back to it (the store keeps the fields as typed). */
   onBackToAccount: () => void;
   onSignOut: () => void;
-  /** The receipt's button was pressed, after the hold is let go; `questionsDue` as it said. */
-  onFinished?: (questionsDue: boolean) => void;
 }) {
   const analytics = useAnalytics();
   const { sessionId } = useAuth();
@@ -361,10 +356,7 @@ export function TermsFlow({
         line={line}
         questionsDue={due}
         email={email}
-        onContinue={() => {
-          finishReceipt(due);
-          onFinished?.(due);
-        }}
+        onContinue={() => finishReceipt(due)}
         onSignOut={onSignOut}
       />
     );

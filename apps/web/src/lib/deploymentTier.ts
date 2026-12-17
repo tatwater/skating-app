@@ -21,11 +21,12 @@ export type DeploymentTier = 'production' | 'dev';
 export type ShownTier = DeploymentTier | 'unknown';
 
 /**
- * The public query B07-1 adds (D465). Named here, once: when its generated reference lands, this
- * is the line to point at it. Until then the backend answers "no such function", which reads as
- * `unknown`, so every deployment is marked as dev — true of every deployment there is today.
+ * The public query B07-1 adds (D465, `packages/convex/convex/deployment.ts`): `{ tier, writesSharedData }`,
+ * `tier` being `production`, `dev`, or `null` when the deployment has none it can trust. Asked by
+ * name over HTTP, so this works before and after the generated reference lands; until a backend
+ * has the query it answers "no such function", which reads as `unknown`.
  */
-export const TIER_QUERY = 'deployment:tier';
+export const TIER_QUERY = 'deployment:current';
 
 /** How long the server waits for the answer before marking the page as dev and moving on. */
 export const TIER_TIMEOUT_MS = 1_500;
@@ -39,8 +40,8 @@ export function isProductionTier(tier: ShownTier): boolean {
 }
 
 /**
- * The tier in a query's answer: the bare word, or an object carrying it as `tier` (so a richer
- * answer, with the last refresh beside it, reads the same). Anything else is `unknown`.
+ * The tier in the query's answer: the object's `tier` (or a bare word). A `null` tier, or anything
+ * else this file doesn't know, is `unknown`.
  */
 export function readTier(value: unknown): ShownTier {
   const word =

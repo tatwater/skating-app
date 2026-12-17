@@ -70,7 +70,7 @@ export function authZoneTarget(route: EntryRoute, pathname: string): string | nu
     }
     case 'app':
       // Through: the auth pages and the way in no longer apply — send home. `/terms` stays, as the
-      // terms to read; the Terms step sends its own skater on when they finish (`TermsPage`).
+      // terms to read; a visit that was the Terms step is sent on by the gate (`AuthGate`).
       return AUTH_PATHS.has(pathname) ||
         (WAY_IN_PATHS.has(pathname) && pathname !== ENTRY_PATHS.terms)
         ? '/'

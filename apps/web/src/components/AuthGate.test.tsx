@@ -566,6 +566,17 @@ describe('the receipt hold', () => {
     expect(screen.getByText('page')).toBeInTheDocument();
   });
 
+  it('sends a skater with nothing due home when the receipt’s button is pressed', () => {
+    holdForReceipt();
+    recordReceipt();
+    mocks.profile = PROVISIONED;
+    mocks.pathname = '/terms';
+    render(<AuthGate>page</AuthGate>);
+    expect(mocks.push).not.toHaveBeenCalled();
+    act(() => finishReceipt(false));
+    expect(mocks.push).toHaveBeenCalledWith('/');
+  });
+
   it('lets go when the receipt’s button is pressed, and the route takes over', () => {
     holdForReceipt();
     recordReceipt();
@@ -685,14 +696,41 @@ describe('the public pages', () => {
     expect(mocks.push).not.toHaveBeenCalled();
   });
 
-  it('holds while the finished Terms step is still drawn, so it never turns into the reading', () => {
+  it('sends a skater on once the Terms step is through, and holds while it is still drawn', () => {
     mocks.auth = { isLoaded: true, isSignedIn: true };
+    mocks.profile = { ...PROVISIONED, termsVersion: undefined };
+    mocks.pathname = '/terms';
+    const { rerender } = render(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    expect(mocks.push).not.toHaveBeenCalled();
+    // Accepted (here, or in another tab): through, still at /terms — the step, not the reading.
     mocks.profile = PROVISIONED;
+    rerender(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenCalledWith('/');
+    expect(screen.queryByText('page')).not.toBeInTheDocument();
+    // On the way out, the step is still drawn: held, and nothing pushed again.
+    mocks.push.mockClear();
     mocks.pathname = '/';
     mocks.drawn = '/terms';
-    render(<AuthGate>page</AuthGate>);
+    rerender(<AuthGate>page</AuthGate>);
     expect(screen.queryByText('page')).not.toBeInTheDocument();
     expect(mocks.push).not.toHaveBeenCalled();
+    mocks.drawn = null;
+    rerender(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    // And a later visit to /terms is the reading.
+    mocks.pathname = '/terms';
+    rerender(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('never holds a visitor leaving the terms to read', () => {
+    mocks.pathname = '/privacy';
+    mocks.drawn = '/terms';
+    render(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    expect(screen.queryByText('splash')).not.toBeInTheDocument();
   });
 });
 
@@ -723,6 +761,30 @@ describe('a signed-out deep link', () => {
     mocks.pathname = '/sign-up';
     render(<AuthGate>page</AuthGate>);
     expect(mocks.push).toHaveBeenLastCalledWith('/');
+  });
+
+  it('never comes back to a page the app only sends home again (an old /reack bookmark)', () => {
+    mocks.pathname = '/reack';
+    render(<AuthGate>page</AuthGate>).unmount();
+    mocks.auth = { isLoaded: true, isSignedIn: true };
+    mocks.profile = PROVISIONED;
+    mocks.pathname = '/sign-in';
+    render(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/');
+  });
+
+  it('comes back after a sign-in that ends in a full page load at home', () => {
+    mocks.pathname = '/report/rep1';
+    render(<AuthGate>page</AuthGate>).unmount();
+    mocks.auth = { isLoaded: true, isSignedIn: true };
+    mocks.profile = PROVISIONED;
+    mocks.pathname = '/';
+    const { rerender } = render(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/report/rep1');
+    // Once per load: home again later is home.
+    mocks.push.mockClear();
+    rerender(<AuthGate>page</AuthGate>);
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   it('sends a skater who came in from the home page to the map', () => {

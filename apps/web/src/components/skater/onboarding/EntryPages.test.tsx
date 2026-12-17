@@ -390,26 +390,11 @@ describe('/terms', () => {
     fakes.queries.set('consent:latestTermsReceipt', { email: null, copy: 'not_sent' });
     holdForReceipt();
     recordReceipt();
-    const onFinished = vi.fn();
-    render(<TermsPage onFinished={onFinished} />);
+    render(<TermsPage />);
     expect(screen.getByText(/We couldn’t email you a copy/)).toBeInTheDocument();
     expect(screen.queryByText('Next: Know Before You Go')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Continue' }));
     expect(useEntryStore.getState().hold).toBeNull();
-    // The route sends the skater on (`/terms` stays open once they're through).
-    expect(onFinished).toHaveBeenCalledWith(false);
-  });
-
-  it('tells the route the questions are due when they are', async () => {
-    const user = userEvent.setup();
-    fakes.queries.set('profiles:current', { ...LIVE, knowBeforeYouGoAt: undefined });
-    fakes.queries.set('consent:latestTermsReceipt', { email: null, copy: 'pending' });
-    holdForReceipt();
-    recordReceipt();
-    const onFinished = vi.fn();
-    render(<TermsPage onFinished={onFinished} />);
-    await user.click(screen.getByRole('button', { name: 'Start the questions' }));
-    expect(onFinished).toHaveBeenCalledWith(true);
   });
 
   it('says nothing about the copy while it is pending with no address yet', () => {

@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   push: vi.fn(),
-  termsPage: vi.fn(),
 }));
 
 vi.mock('@tanstack/react-router', async (actual) => ({
@@ -14,15 +13,11 @@ vi.mock('@tanstack/react-router', async (actual) => ({
 }));
 // The Terms step has its own suite (`TermsFlow.test.tsx`); here, only which page `/terms` draws.
 vi.mock('../components/skater/onboarding/EntryPages', () => ({
-  TermsPage: (props: { onFinished?: (due: boolean) => void }) => {
-    m.termsPage(props);
-    return <p>the Terms step</p>;
-  },
+  TermsPage: () => <p>the Terms step</p>,
 }));
 
 import { DELETE_ACCOUNT, FOOTER, HOME, SUPPORT } from '../components/public/publicWords';
 import { EntryRouteContext } from '../lib/entryRouteContext';
-import { rememberReturnPath } from '../lib/returnPath';
 import { Route as DeleteAccountRoute } from './delete-account';
 import { Route as PrivacyRoute } from './privacy';
 import { Route as SupportRoute } from './support';
@@ -41,15 +36,6 @@ function renderAt(route: { options: { component?: unknown } }, entry: EntryRoute
 }
 
 const header = () => within(screen.getByRole('banner'));
-
-/** The `onFinished` the route handed the Terms step. */
-function finished(): (due: boolean) => void {
-  const props = m.termsPage.mock.calls[0]?.[0] as
-    | { onFinished?: (due: boolean) => void }
-    | undefined;
-  if (!props?.onFinished) throw new Error('the Terms step was drawn without onFinished');
-  return props.onFinished;
-}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -101,22 +87,5 @@ describe('/terms on the way in', () => {
     renderAt(TermsRoute, entry);
     expect(screen.getByText('the Terms step')).toBeInTheDocument();
     expect(screen.queryByRole('banner')).toBeNull();
-  });
-
-  it('sends a skater who’s through on to the page they were going to, or the map', () => {
-    renderAt(TermsRoute, 'receipt');
-    const onFinished = finished();
-    rememberReturnPath('/report/r1');
-    onFinished(false);
-    expect(m.push).toHaveBeenLastCalledWith('/report/r1');
-    onFinished(false);
-    expect(m.push).toHaveBeenLastCalledWith('/');
-  });
-
-  it('leaves a skater with the questions due to the gate', () => {
-    renderAt(TermsRoute, 'receipt');
-    const onFinished = finished();
-    onFinished(true);
-    expect(m.push).not.toHaveBeenCalled();
   });
 });

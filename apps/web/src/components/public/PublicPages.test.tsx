@@ -111,6 +111,11 @@ describe('MarkdownDocument', () => {
           { kind: 'code', text: 'code' },
           { kind: 'link', href: 'https://example.org', children: [{ kind: 'text', text: 'out' }] },
           { kind: 'link', href: '#part', children: [{ kind: 'text', text: 'in' }] },
+          {
+            kind: 'link',
+            href: 'mailto:support@skate.report',
+            children: [{ kind: 'text', text: 'write' }],
+          },
         ],
       },
       { kind: 'list', items: [[{ kind: 'text', text: 'one' }], [{ kind: 'text', text: 'two' }]] },
@@ -126,6 +131,8 @@ describe('MarkdownDocument', () => {
     expect(out).toHaveAttribute('rel', 'noreferrer');
     expect(out).toHaveTextContent('(opens in a new tab)');
     expect(screen.getByRole('link', { name: 'in' })).not.toHaveAttribute('target');
+    // A mail link opens the mail app, not an empty tab.
+    expect(screen.getByRole('link', { name: 'write' })).not.toHaveAttribute('target');
     expect(screen.getAllByRole('listitem')).toHaveLength(2);
   });
 });

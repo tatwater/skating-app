@@ -31,7 +31,11 @@ function SkaterRoute() {
   return (
     <Suspense fallback={<BootScreen pathname={pathname} />}>
       <SkaterLayout>
-        <Outlet />
+        {/* A page whose code is still on its way (Explore, loaded on demand) leaves its column
+            empty a moment, never the shell and the map. */}
+        <Suspense fallback={null}>
+          <Outlet />
+        </Suspense>
       </SkaterLayout>
     </Suspense>
   );

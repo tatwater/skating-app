@@ -24,7 +24,8 @@ describe('readTier', () => {
   it.each([
     ['production', 'production'],
     ['dev', 'dev'],
-    [{ tier: 'production', refreshedAt: 1 }, 'production'],
+    [{ tier: 'production', writesSharedData: true }, 'production'],
+    [{ tier: null, writesSharedData: false }, 'unknown'],
     [{ tier: 'dev' }, 'dev'],
     ['prod', 'unknown'],
     ['Production', 'unknown'],
@@ -43,11 +44,15 @@ describe('readTier', () => {
 
 describe('fetchTier', () => {
   it('asks the deployment’s public query over HTTP', async () => {
-    const fetchImpl = answering({ status: 'success', value: 'production' });
+    const fetchImpl = answering({
+      status: 'success',
+      value: { tier: 'production', writesSharedData: true },
+    });
     expect(await fetchTier(URL_, fetchImpl)).toBe('production');
     const [url, init] = fetchImpl.mock.calls[0] ?? [];
     expect(String(url)).toBe(`${URL_}/api/query`);
     expect(JSON.parse(String(init?.body))).toEqual({ path: TIER_QUERY, args: {}, format: 'json' });
+    expect(TIER_QUERY).toBe('deployment:current');
   });
 
   it.each([

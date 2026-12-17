@@ -28,6 +28,16 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
     'geolocation=(self), camera=(self), microphone=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), browsing-topics=()',
 };
 
+import { convexSiteOf } from './convexSite';
+import { isProductionTier, type ShownTier } from './deploymentTier';
+
+/**
+ * Where the basemap comes from when no archive of our own is configured: the Protomaps build the
+ * map falls back to (`waterMap.DEMO_PMTILES_URL`; a test holds the two together). Named here, not
+ * imported, so the server's headers don't pull the map's style code into the server bundle.
+ */
+export const DEMO_BASEMAP_ORIGIN = 'https://build.protomaps.com';
+
 /** What the policy is built from: the deployment's own configuration, as the app reads it. */
 export interface PolicyHosts {
   /** Clerk's publishable key; its Frontend API host is encoded inside it. */
@@ -35,7 +45,10 @@ export interface PolicyHosts {
   convexUrl: string;
   sentryDsn: string;
   posthogHost: string;
-  /** Every map archive the app reads: basemap, world, bathymetry, imagery, summer aerial. */
+  /**
+   * Every map archive the app reads: basemap, world, bathymetry, imagery, summer aerial. The first
+   * is the basemap; blank, the map falls back to {@link DEMO_BASEMAP_ORIGIN}.
+   */
   tileUrls: readonly string[];
 }
 
@@ -91,9 +104,12 @@ export function contentSecurityPolicy(hosts: PolicyHosts): string {
   const clerkOrigin = clerk ? `https://${clerk}` : null;
   const convex = originOf(hosts.convexUrl);
   const convexSocket = convex ? convex.replace(/^http/, 'ws') : null;
+  // The deployment's HTTP routes: the console's emailed images, the email image proxy.
+  const convexSite = convexSiteOf(hosts.convexUrl);
   const sentry = originOf(hosts.sentryDsn);
   const posthog = originOf(hosts.posthogHost);
   const tiles = hosts.tileUrls.map(originOf);
+  if (!hosts.tileUrls[0]) tiles.push(DEMO_BASEMAP_ORIGIN);
 
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
@@ -112,8 +128,11 @@ export function contentSecurityPolicy(hosts: PolicyHosts): string {
       "'self'",
       convex,
       convexSocket,
+      convexSite,
       clerkOrigin,
       'https://*.protect.clerk.com:*',
+      // Clerk's development instances report usage.
+      'https://clerk-telemetry.com',
       sentry,
       posthog,
       posthogAssets(hosts.posthogHost),
@@ -121,7 +140,15 @@ export function contentSecurityPolicy(hosts: PolicyHosts): string {
       // The map's fonts and the basemap's labels (`@protomaps/basemaps`).
       'https://protomaps.github.io',
     ]),
-    'img-src': present(["'self'", 'data:', 'blob:', 'https://img.clerk.com', convex, ...tiles]),
+    'img-src': present([
+      "'self'",
+      'data:',
+      'blob:',
+      'https://img.clerk.com',
+      convex,
+      convexSite,
+      ...tiles,
+    ]),
     'style-src': ["'self'", "'unsafe-inline'"],
     'font-src': ["'self'", 'data:'],
     'worker-src': ["'self'", 'blob:'],
@@ -134,4 +161,15 @@ export function contentSecurityPolicy(hosts: PolicyHosts): string {
   return Object.entries(directives)
     .map(([name, values]) => `${name} ${values.join(' ')}`)
     .join('; ');
+}
+
+/**
+ * The headers each page's response carries for this deployment (`start.ts`): `noindex` on
+ * anything that isn't production — an unknown tier included — and the report-only policy.
+ */
+export function pageResponseHeaders(tier: ShownTier, hosts: PolicyHosts): Record<string, string> {
+  return {
+    ...(isProductionTier(tier) ? {} : { 'X-Robots-Tag': 'noindex, nofollow' }),
+    'Content-Security-Policy-Report-Only': contentSecurityPolicy(hosts),
+  };
 }

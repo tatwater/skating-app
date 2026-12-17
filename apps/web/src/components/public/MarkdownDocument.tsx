@@ -109,7 +109,8 @@ function Inline({ parts }: { parts: readonly MarkdownInline[] }): ReactNode {
           </code>
         );
       case 'link': {
-        const external = !part.href.startsWith('#') && !part.href.startsWith('/');
+        // Off the site: a new tab. An anchor, a path or a `mailto` stays in this one.
+        const external = part.href.startsWith('https:');
         return (
           <a
             // biome-ignore lint/suspicious/noArrayIndexKey: a span is its place in the sentence

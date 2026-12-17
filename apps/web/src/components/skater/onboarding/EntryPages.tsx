@@ -119,11 +119,8 @@ export function OnboardingPage({
   );
 }
 
-/**
- * `/terms` (boards 10.3–10.5 for an existing account): the Terms step alone, no counter.
- * `onFinished` is the route's, which sends the skater on (`routes/terms.tsx`).
- */
-export function TermsPage({ onFinished }: { onFinished?: (questionsDue: boolean) => void } = {}) {
+/** `/terms` (boards 10.3–10.5 for an existing account): the Terms step alone, no counter. */
+export function TermsPage() {
   const email = useEmail();
   const signOut = useSignOut();
   return (
@@ -133,7 +130,6 @@ export function TermsPage({ onFinished }: { onFinished?: (questionsDue: boolean)
       email={email}
       onBackToAccount={() => {}}
       onSignOut={() => void signOut()}
-      {...(onFinished !== undefined ? { onFinished } : {})}
     />
   );
 }

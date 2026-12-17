@@ -70,7 +70,10 @@ export default defineConfig({
   // routes, the console and the map library keep their own chunks, loaded when they're used.
   // Measured on a production build: signed-out home 135 → 6 scripts, map 172 → 43, console
   // 195 → 66, bytes flat. A wider grouping (shared or per-area) was tried and rejected: each one
-  // either merged console code into startup or made the console page heavier.
+  // either merged console code into startup or made the console page heavier. Rolldown suggests
+  // `strictExecutionOrder` alongside the non-recursive option in case it leaves chunks importing
+  // each other in a cycle; this build's chunk graph has none (checked on the built assets), and
+  // the three pages above load without an error, so it isn't set — re-check if the groups change.
   environments: {
     client: {
       build: {

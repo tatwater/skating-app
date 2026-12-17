@@ -5,9 +5,9 @@ import {
 } from '@sentry/tanstackstart-react';
 import { createMiddleware, createStart } from '@tanstack/react-start';
 import { setResponseHeader } from '@tanstack/react-start/server';
-import { isProductionTier, serverTier } from './lib/deploymentTier';
+import { serverTier } from './lib/deploymentTier';
 import { env } from './lib/env';
-import { contentSecurityPolicy } from './lib/securityHeaders';
+import { pageResponseHeaders } from './lib/securityHeaders';
 
 /**
  * The per-deployment headers on every page (B07 §5, §7.1): `noindex` on anything that isn't
@@ -17,25 +17,20 @@ import { contentSecurityPolicy } from './lib/securityHeaders';
  */
 const pageHeaders = createMiddleware({ type: 'request' }).server(async ({ next, handlerType }) => {
   if (handlerType === 'router') {
-    if (!isProductionTier(await serverTier(env.convexUrl))) {
-      setResponseHeader('X-Robots-Tag', 'noindex, nofollow');
-    }
-    setResponseHeader(
-      'Content-Security-Policy-Report-Only',
-      contentSecurityPolicy({
-        clerkPublishableKey: process.env.CLERK_PUBLISHABLE_KEY,
-        convexUrl: env.convexUrl,
-        sentryDsn: env.sentryDsn,
-        posthogHost: env.posthogHost,
-        tileUrls: [
-          env.pmtilesUrl,
-          env.worldPmtilesUrl,
-          env.bathymetryPmtilesUrl,
-          env.imageryArchiveUrl,
-          env.naipPmtilesUrl,
-        ],
-      }),
-    );
+    const headers = pageResponseHeaders(await serverTier(env.convexUrl), {
+      clerkPublishableKey: process.env.CLERK_PUBLISHABLE_KEY,
+      convexUrl: env.convexUrl,
+      sentryDsn: env.sentryDsn,
+      posthogHost: env.posthogHost,
+      tileUrls: [
+        env.pmtilesUrl,
+        env.worldPmtilesUrl,
+        env.bathymetryPmtilesUrl,
+        env.imageryArchiveUrl,
+        env.naipPmtilesUrl,
+      ],
+    });
+    for (const [name, value] of Object.entries(headers)) setResponseHeader(name, value);
   }
   return next();
 });

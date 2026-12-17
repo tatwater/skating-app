@@ -69,6 +69,17 @@ export { usesOldShell };
  * page would be, with no redirect and no boot cookie, so *Try again* that works lands on the page the
  * person asked for and the next load holds as before. The Google Photos callback stays bare.
  */
+/**
+ * The remembered page (`lib/returnPath`), if it's one a skater through the way in can open: a path
+ * the gate would only send home again (an old `/reack` bookmark) is home, never a loop.
+ */
+function takeAppReturnPath(): string | null {
+  const back = takeReturnPath();
+  if (back === null) return null;
+  const path = back.replace(/[?#].*$/, '');
+  return authZoneTarget('app', path) === null && path !== ENTRY_PATHS.terms ? back : null;
+}
+
 export function AuthGate({ children }: { children: ReactNode }) {
   // Read once, at the first render on each side: the server reads the request's cookie and the
   // browser reads `document.cookie`, so the first client render matches the server's exactly.
@@ -116,14 +127,23 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // A 404 under an old-shell prefix (`/admin/nope`, `/u/a/b`) is still the 404: one shell, its own.
   const notFound = useRouterState({ select: isNotFound });
   const bare = pathname === GOOGLE_PHOTOS_CALLBACK;
-  const target = bare ? null : authZoneTarget(route, pathname);
+  // `/terms` is the Terms step on the way in and the terms to read otherwise. A visit that was the
+  // step stays the step's until it leaves `/terms`: once through, the gate sends the skater on as it
+  // always did (whether the receipt's button, another tab's acceptance or anything else got them
+  // through), and the reading never draws on the step's way out. Set during render, from the route
+  // as it settles (React's derived-state pattern), so the same render that turns `app` redirects.
+  const [termsStep, setTermsStep] = useState(false);
+  const onStep = route === 'terms' || route === 'receipt';
+  const offTerms = pathname !== ENTRY_PATHS.terms && drawn !== ENTRY_PATHS.terms;
+  if (onStep && !termsStep) setTermsStep(true);
+  if (!onStep && offTerms && termsStep) setTermsStep(false);
+  const zoneTarget = (path: string): string | null =>
+    route === 'app' && path === ENTRY_PATHS.terms && (termsStep || onStep)
+      ? '/'
+      : authZoneTarget(route, path);
+  const target = bare ? null : zoneTarget(pathname);
   // The push keys off `location` alone (it never pushes twice); the hold also covers the page left.
-  // Leaving `/terms` holds too: once the Terms step is through, the same path is the terms to read,
-  // and the step it just finished must not turn into that on its way out (`TermsPage`).
-  const leaving =
-    !bare &&
-    drawn !== pathname &&
-    (authZoneTarget(route, drawn) !== null || drawn === ENTRY_PATHS.terms);
+  const leaving = !bare && drawn !== pathname && zoneTarget(drawn) !== null;
 
   // The page a visitor comes back to, taken once per trip home: a second run of the same effect
   // (React's development double-run) must send them to the same place, not to the map.
@@ -138,13 +158,25 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (route === 'auth') rememberReturnPath(href || pathname);
     let to = target;
     if (route === 'app' && target === '/') {
-      returning.current ??= takeReturnPath() ?? '/';
+      returning.current ??= takeAppReturnPath() ?? '/';
       to = returning.current;
     }
     // `history.push` takes a plain path string, sidestepping typed-route friction for a
     // computed redirect target.
     router.history.push(to);
   }, [target, pathname, href, route, router]);
+
+  // A sign-in that finishes with a full page load (Clerk's cookie refresh in Safari lands on `/`
+  // by `window.location`) never passes the redirect above; the page they were going to is taken
+  // here instead, the first time this load settles in the app at home.
+  const arrived = useRef(false);
+  useEffect(() => {
+    if (route !== 'app' || arrived.current) return;
+    arrived.current = true;
+    if (target !== null || pathname !== '/') return;
+    const back = takeAppReturnPath();
+    if (back) router.history.push(back);
+  }, [route, target, pathname, router]);
 
   // Remember the zone this session settled in, for the *next* document load's hold. Written on
   // every settled answer, not only the first, so signing out doesn't leave a cookie that would
