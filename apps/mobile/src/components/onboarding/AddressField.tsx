@@ -17,6 +17,7 @@ import {
   splitAddress,
 } from '../../lib/addressLookup';
 import { Input } from '../ThemedInputs';
+import { useToast } from '../Toast';
 import { FieldHint, FieldLabel, FieldProblem } from './OnboardingFrame';
 
 /**
@@ -52,6 +53,9 @@ export function AddressField({
   const suggest = useAction(api.geocode.suggest);
   const suggestRef = useRef(suggest);
   suggestRef.current = suggest;
+  const show = useToast();
+  const showRef = useRef(show);
+  showRef.current = show;
   const [lookup, setLookup] = useState<AddressLookup>({ state: 'unknown' });
   const [closed, setClosed] = useState(false);
 
@@ -61,6 +65,7 @@ export function AddressField({
     const made = createAddressLookup({
       suggest: (args) => suggestRef.current(args),
       onChange: setLookup,
+      onRefusal: (message) => showRef.current(message),
     });
     controller.current = made;
     setLookup(made.current());

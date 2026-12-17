@@ -15,7 +15,12 @@
  * back as `unavailable`, for the client to show, and "Use my current location" is still there.
  */
 
-import { isValidCoord, isValidTownLabel, normalizeTownLabel } from '@skating/core';
+import {
+  isValidCoord,
+  isValidTownLabel,
+  type LimitRefusal,
+  normalizeTownLabel,
+} from '@skating/core';
 
 export interface GeocodeSuggestion {
   label: string;
@@ -41,6 +46,11 @@ export type GeocodeResult =
       /** `off`: the provider's key isn't set. `quota`: try again later. `error`: anything else. */
       reason: 'off' | 'quota' | 'error';
       suggestions: [];
+      /**
+       * With `quota`, when it was our own limit or ceiling (B07-2) rather than the provider's: the
+       * refusal, whose words the field toasts once.
+       */
+      refusal?: LimitRefusal;
     };
 
 /** Below this a query matches half of New England and spends quota saying so. */
@@ -131,12 +141,12 @@ export function geoapifyTown(result: {
 }
 
 /**
- * Asked just before a request would be sent (B07-2): `false` holds it back, answered `quota` — the
- * shared day's ceiling, or the person's own limit — exactly as the provider's own refusal is, so the
- * field offers "Use my current location" and asks nothing more this session. A text too short to
- * send, or no key, never asks it, so they cost nothing.
+ * Asked just before a request would be sent (B07-2): a refusal holds it back, answered `quota` — the
+ * shared day's ceiling, or the person's own limit — as the provider's own refusal is, so the field
+ * offers "Use my current location" and asks nothing more this session; the refusal rides along for
+ * its words. A text too short to send, or no key, never asks it, so they cost nothing.
  */
-export type BeforeSend = () => Promise<boolean>;
+export type BeforeSend = () => Promise<LimitRefusal | null>;
 
 /** One lookup through an adapter: the bounds, the refusals and the no-logging rule live here. */
 export async function suggestWith(
@@ -155,9 +165,8 @@ export async function suggestWith(
   if (trimmed.length < GEOCODE_MIN_CHARS) {
     return { status: 'ok', suggestions: [], attribution: adapter.attribution };
   }
-  if (beforeSend !== undefined && !(await beforeSend())) {
-    return { status: 'unavailable', reason: 'quota', suggestions: [] };
-  }
+  const refusal = beforeSend === undefined ? null : await beforeSend();
+  if (refusal !== null) return { status: 'unavailable', reason: 'quota', suggestions: [], refusal };
   try {
     const res = await fetch(request.url, { headers: request.headers });
     if (res.status === 403 || res.status === 429) {

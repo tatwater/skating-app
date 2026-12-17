@@ -1,4 +1,6 @@
+import type { LimitRefusal } from '@skating/core';
 import { useEffect, useRef, useState } from 'react';
+import { toastRefusal } from '../../../lib/limitToast';
 
 /**
  * The typed-address half of setting a home (7.18), over `geocode.suggest`. The rules that keep a
@@ -9,7 +11,8 @@ import { useEffect, useRef, useState } from 'react';
  *   quota saying so (the server's own floor; asking below it is a wasted round trip).
  * - **A quota refusal stops the session.** Once the provider says `quota`, nothing calls it again
  *   until the page reloads: hammering a limit risks the account, which every skater shares.
- *   "Use my current location" stays.
+ *   "Use my current location" stays. When it was our own limit or ceiling, its words are a toast,
+ *   once (B07-2).
  * - **`off` is learned once** — the provider's key isn't set on the deployment — and the field
  *   gives way to the fallback for the rest of the session. The first ask is an empty text, which the server answers
  *   without calling any provider.
@@ -32,7 +35,13 @@ export interface AddressSuggestion {
 /** `geocode.suggest`'s answer, as the client reads it. */
 export type SuggestResult =
   | { status: 'ok'; suggestions: AddressSuggestion[]; attribution: string }
-  | { status: 'unavailable'; reason: 'off' | 'quota' | 'error'; suggestions: [] };
+  | {
+      status: 'unavailable';
+      reason: 'off' | 'quota' | 'error';
+      suggestions: [];
+      /** Our own limit or ceiling (B07-2), not the provider's: its words, toasted once. */
+      refusal?: LimitRefusal;
+    };
 
 export type SuggestFn = (args: { text: string }) => Promise<SuggestResult>;
 
@@ -74,6 +83,8 @@ function settle(
       : { state: 'idle', attribution: result.attribution };
   }
   if (result.reason === 'off' || result.reason === 'quota') {
+    // A refusal in its own words is a toast (D268), once: the latch holds every later keystroke.
+    if (latch === null && result.refusal !== undefined) toastRefusal(result.refusal);
     latch = result.reason;
     return { state: result.reason };
   }

@@ -138,7 +138,10 @@ describe('geocode.suggest: the person’s limit and the Geoapify ceiling (B07-2)
     );
     expect(
       await t.withIdentity({ subject: 'skater' }).action(api.geocode.suggest, { text: ADDRESS }),
-    ).toEqual(quota);
+    ).toMatchObject({
+      ...quota,
+      refusal: { code: 'rate_limited', limit: 'addressSuggest' },
+    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -158,7 +161,7 @@ describe('geocode.suggest: the person’s limit and the Geoapify ceiling (B07-2)
     );
     expect(
       await t.withIdentity({ subject: 'skater' }).action(api.geocode.suggest, { text: ADDRESS }),
-    ).toEqual(quota);
+    ).toMatchObject({ ...quota, refusal: { code: 'rate_limited', limit: 'geoapify' } });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await suggestions(t)).toHaveLength(0);
   });

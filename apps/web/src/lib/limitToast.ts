@@ -5,16 +5,21 @@
  * the call puts the server's words in a toast as well, and the piece's own handling still runs.
  */
 
-import { limitRefusalIn } from '@skating/core';
+import { type LimitRefusal, limitRefusalIn } from '@skating/core';
 import { toast } from '../components/kit/toast';
+
+/** Toast a refusal the server answered with rather than threw (the address field's). */
+export function toastRefusal(refusal: LimitRefusal): void {
+  // One toast per limit, updated in place: a lake page's forecast and history refused together say
+  // it once.
+  toast({ title: refusal.message, tone: 'bad', id: `limit:${refusal.limit}` });
+}
 
 /** Toast a limit's refusal; `true` when `error` was one. */
 export function toastLimitRefusal(error: unknown): boolean {
   const refusal = limitRefusalIn(error);
   if (refusal === null) return false;
-  // One toast per limit, updated in place: a lake page's forecast and history refused together say
-  // it once.
-  toast({ title: refusal.message, tone: 'bad', id: `limit:${refusal.limit}` });
+  toastRefusal(refusal);
   return true;
 }
 

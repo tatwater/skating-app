@@ -27,7 +27,7 @@ function activeGeocoder(): GeocoderAdapter {
 /**
  * Signed in, then — only for a text that would really be sent — the day's Geoapify ceiling and the
  * person's 100 a day (B07-2), and the request counted on the meter just before it goes, so the
- * ceiling reads every one. Either refusal answers `quota`, the field's own "try later".
+ * ceiling reads every one. Either refusal answers `quota`, the field's own "try later", carrying its words for the toast.
  */
 export const suggest = action({
   args: { text: v.string() },
@@ -35,11 +35,12 @@ export const suggest = action({
     // Signed-in only: the quota is a shared pool, and this is the one thing standing in front of it.
     if (!(await ctx.auth.getUserIdentity())) throw new ConvexError('Not signed in');
     return suggestWith(activeGeocoder(), text, async () => {
-      if ((await ceilingRefusalInAction(ctx, 'geoapify')) !== null) return false;
+      const ceiling = await ceilingRefusalInAction(ctx, 'geoapify');
+      if (ceiling !== null) return ceiling;
       const refusal = await ctx.runMutation(internal.limits.take, { action: 'addressSuggest' });
-      if (refusal !== null) return false;
+      if (refusal !== null) return refusal;
       await meterGeoapify(ctx);
-      return true;
+      return null;
     });
   },
 });
