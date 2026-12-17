@@ -7,7 +7,7 @@ import { stubLayout } from '../list/testLayout';
 import { HistoryBlock } from './PersonFeeds';
 import { NOW, ROB_HISTORY } from './personFixtures';
 import type { ActionRow } from './personModel';
-import { staffOf } from './usePersonHistoryControls';
+import { staffOf, whoMayBeMore } from './usePersonHistoryControls';
 
 /**
  * A person's History with its controls (board *5.4 Body | History | Filters*, its person half):
@@ -135,6 +135,15 @@ describe('who has acted on a person', () => {
       machine: true,
       capped: false,
     });
+  });
+
+  it('may be missing someone while an Older page is unread, or under a filter while History reads short', () => {
+    expect(whoMayBeMore(true, false, false)).toBe(true);
+    // A filtered view at its end still misses staff on the unfiltered History's unread rows.
+    expect(whoMayBeMore(false, true, true)).toBe(true);
+    // Unfiltered and read to the end: everyone is listed, though the first page was capped.
+    expect(whoMayBeMore(false, false, true)).toBe(false);
+    expect(whoMayBeMore(false, true, false)).toBe(false);
   });
 
   it('is capped while an Older page may name more, and the panel says not everyone is listed', () => {

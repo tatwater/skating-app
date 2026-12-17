@@ -43,15 +43,29 @@ export function usePersonHistoryControls(
     timeZone: viewerZone(),
     failedId: `person-history:${userId}`,
   });
-  const baseRows = base === undefined || base === null || isFailed(base) ? null : base.rows;
+  const baseRead = base === undefined || base === null || isFailed(base) ? null : base;
+  const baseRows = baseRead?.rows ?? null;
   const viewRows = pages.view === undefined || isFailed(pages.view) ? null : pages.view.rows;
-  const more = pages.older !== null;
+  const more = whoMayBeMore(pages.older !== null, pages.on, baseRead?.capped === true);
   const who = useMemo(
     () => staffOf([...(baseRows ?? []), ...(viewRows ?? [])], more),
     [baseRows, viewRows, more],
   );
   if (base === null) return null;
   return { ...pages, groups: PERSON_HISTORY_GROUPS, who, panelOpen, setPanelOpen };
+}
+
+/**
+ * Whether Who may be missing someone: an *Older* page is still unread, or — under a filter, whose
+ * rows name only who made the changes it keeps — the unfiltered History read short of its end, so
+ * staff on its older rows were never seen, even once the filtered pages run out.
+ */
+export function whoMayBeMore(
+  olderUnread: boolean,
+  filtered: boolean,
+  baseCapped: boolean,
+): boolean {
+  return olderUnread || (filtered && baseCapped);
 }
 
 /**

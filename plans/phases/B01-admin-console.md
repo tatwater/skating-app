@@ -31653,7 +31653,8 @@ the change. The edit, the removal and its restore now link their row to each of 
 links backfill only adds, and `backfillActors` only stamps, so neither drops them; rows written on
 dev before the merge keep their old reach. On the reading side, every `capped` these reads return
 is drawn, an empty list included: the town picker (near and matches), *Who* on a body's History
-(and on a person's, while an *Older* page may name more staff), and the lot card's *Serves*
+(and on a person's, while an *Older* page may name more staff, or under a filter while the
+unfiltered History read short), and the lot card's *Serves*
 (`bodiesCapped`, past the 64 links the edit compares) and alerts (`alertsCapped`), beside its
 put-ins' *More exist*. A pin whose pinner wasn't read leaves the name off and claims nothing.
 
