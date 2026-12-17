@@ -19,14 +19,13 @@
  * are in `waterBodies.importReconciliation`, both tested.
  */
 
-import { spawnSync } from 'node:child_process';
 import { createReadStream, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { findCollapsedDuplicates, type ReconcileOutcome } from '@skating/core';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { type ConvexCaller, convexRun, openTarget, RunLogger } from '@skating/run-log';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAPPING = join(HERE, '..', '.scratch', 'reconcile.ndjson');
@@ -45,23 +44,12 @@ function log(message: string): void {
   process.stderr.write(`[load-reconcile] ${message}\n`);
 }
 
-function runMutation(payload: unknown): { idWritten: number; flagged: number; missing: number } {
-  const res = spawnSync(
-    'pnpm',
-    [
-      '--filter',
-      '@skating/convex',
-      'exec',
-      'convex',
-      'run',
-      'waterBodies:importReconciliation',
-      JSON.stringify(payload),
-    ],
-    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, cwd: join(HERE, '..', '..', '..') },
-  );
-  if (res.status !== 0) throw new Error(`convex run failed: ${res.stderr?.slice(0, 500)}`);
-  const text = res.stdout ?? '';
-  return JSON.parse(text.slice(text.indexOf('{')));
+/** The import, through the deployment `main` opened (and proved) — never a `convex run` of its own. */
+function runMutation(
+  call: ConvexCaller,
+  payload: unknown,
+): { idWritten: number; flagged: number; missing: number } {
+  return call('waterBodies:importReconciliation', payload);
 }
 
 async function main(): Promise<void> {
@@ -95,12 +83,16 @@ async function main(): Promise<void> {
     `  in a collapsed group ${inGroup.size.toLocaleString()} across ${groups.length} groups → dedup queue, NO id`,
   );
 
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'load-reconcile',
+  });
   const logger = new RunLogger({
     kind: 'raw_archive',
     label: 'load reconciliation (nhdId + dedup flags)',
     campaignId,
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     dryRun,
     notes: [
       'A collapsed group receives the dedup queue rather than the nhdId: writing one id to two rows is the corrupt state resolveUpsert refuses to work with.',
@@ -121,7 +113,7 @@ async function main(): Promise<void> {
     let missing = 0;
     for (let i = 0; i < oneToOne.length; i += batchSize) {
       const chunk = oneToOne.slice(i, i + batchSize);
-      const res = runMutation({ matches: chunk.map((m) => ({ key: m.key, nhdId: m.id })) });
+      const res = runMutation(call, { matches: chunk.map((m) => ({ key: m.key, nhdId: m.id })) });
       written += res.idWritten;
       missing += res.missing;
       if (i % (batchSize * 10) === 0) {
@@ -134,7 +126,7 @@ async function main(): Promise<void> {
     let flagged = 0;
     for (let i = 0; i < groups.length; i += 25) {
       const chunk = groups.slice(i, i + 25);
-      const res = runMutation({ duplicateGroups: chunk.map((g) => g.keys) });
+      const res = runMutation(call, { duplicateGroups: chunk.map((g) => g.keys) });
       flagged += res.flagged;
     }
 

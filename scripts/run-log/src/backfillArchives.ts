@@ -14,6 +14,7 @@
  * Skips receipts already present in the recent run history by `(kind, label, startedAt)`.
  */
 
+import type { OpenedTarget } from './deploymentTier';
 import type { ExtractManifest } from './provenance';
 import type { RunCount, RunStage } from './types';
 
@@ -21,7 +22,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { convexRun } from './convexRun';
-import { resolveDeployment } from './deployment';
+import { resolveTarget } from './deploymentTier';
 import { extractStage } from './provenance';
 import { writeRunReceipt } from './runReceipt';
 
@@ -77,16 +78,25 @@ function archiveRunKey(run: ArchiveRunKey): string {
 
 export function backfillArchives(args: string[], archives = ARCHIVES): number {
   const dryRun = args.includes('--dry-run');
-  const allowNonDev = args.includes('--prod');
+  const prod = args.includes('--prod');
 
-  const target = resolveDeployment();
-  process.stderr.write(`[backfill] target deployment: ${target.label}\n`);
-  if (!target.isDev && !allowNonDev) {
-    process.stderr.write('[backfill] refusing: not a dev deployment. Re-run with --prod.\n');
-    return 1;
+  // A dry run reads nothing from a deployment, so it opens none; a real one proves its target
+  // before its first read, and every call after goes where that proof went.
+  let opened: OpenedTarget | null = null;
+  if (!dryRun) {
+    const result = resolveTarget(convexRun, prod);
+    if (!result.ok) {
+      process.stderr.write(`[backfill] ${result.why}.\n`);
+      return 1;
+    }
+    opened = result.opened;
+    process.stderr.write(
+      `[backfill] the deployment that answered says it is ${opened.tier} (${opened.target.label}).\n`,
+    );
   }
 
-  const existing = dryRun ? [] : convexRun<ArchiveRunKey[]>('importRuns:listForBackfill', {});
+  const existing =
+    opened === null ? [] : opened.call<ArchiveRunKey[]>('importRuns:listForBackfill', {});
   const seen = new Set(existing.map(archiveRunKey));
 
   let receiptCount = 0;
@@ -100,7 +110,7 @@ export function backfillArchives(args: string[], archives = ARCHIVES): number {
         continue;
       }
 
-      if (dryRun) {
+      if (opened === null) {
         process.stderr.write(
           `[backfill] would record ${run.kind} "${run.label}" @ ${new Date(run.startedAt).toISOString()}\n`,
         );
@@ -110,7 +120,7 @@ export function backfillArchives(args: string[], archives = ARCHIVES): number {
 
       // Unlike the receipt CLI, a failed write is a failure of the backfill itself. Don't catch
       // it or mark the row as seen until all three calls, including the restamp, succeed.
-      writeRunReceipt(run, target, convexRun);
+      writeRunReceipt(run, opened.target, opened.call);
       seen.add(dedupeKey);
       receiptCount++;
       process.stderr.write(`[backfill] recorded ${run.kind} "${run.label}"\n`);

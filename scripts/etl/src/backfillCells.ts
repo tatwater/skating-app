@@ -21,10 +21,10 @@
  * doesn't (`rankVerdict`: the drift repair reaches it; nothing a re-run would change).
  *
  * **Which deployment** (B07-5): without `--prod`, wherever the key or `packages/convex/.env.local`
- * points, and never production. With `--prod`, every call (the run row's among them) goes to
- * `convex run --prod`, the project's production deployment. Either way, before any write it asks
- * the deployment that answers what it is (`deployment:current`) and stops on a mismatch, and its
- * first line names the tier that answered. (`--prod` once only lifted the guard: the calls still
+ * points, and only a deployment that says it is dev. With `--prod`, every call (the run row's among
+ * them) goes to `convex run --prod`, the project's production deployment. Either way, before any
+ * write it asks the deployment that answers what it is (`deployment:current`, run-log's
+ * `openTarget`) and stops on a mismatch or no tier, and its first line names the tier that answered. (`--prod` once only lifted the guard: the calls still
  * went to dev.)
  *
  * Thin subprocess + loop; excluded from coverage. The rule is `waterBodies.backfillCells`', tested
@@ -32,15 +32,7 @@
  */
 
 import process from 'node:process';
-import {
-  type ConvexCaller,
-  callerFor,
-  confirmTier,
-  convexRun,
-  prodTarget,
-  RunLogger,
-  resolveDeployment,
-} from '@skating/run-log';
+import { type ConvexCaller, convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { rankVerdict } from './rankCheck';
 import { BACKFILL_CELLS_SCOPE } from './runScopes';
 
@@ -64,25 +56,8 @@ const PROGRESS_EVERY = 10;
 
 function main(): void {
   const args = process.argv.slice(2);
-  const prod = args.includes('--prod');
-  const target = prod ? prodTarget() : resolveDeployment();
-  process.stderr.write(`[cells] target deployment: ${target.label}\n`);
-  if (!target.isDev && !prod) {
-    process.stderr.write(
-      '[cells] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
-    process.exit(1);
-  }
   // Every call goes where `--prod` says; the deployment that answers must agree before any write.
-  const call = callerFor(convexRun, prod);
-  const refusal = confirmTier(call, prod);
-  if (refusal !== null) {
-    process.stderr.write(`[cells] ${refusal}.\n`);
-    process.exit(1);
-  }
-  process.stderr.write(
-    `[cells] the deployment that answered says it is ${prod ? 'production' : 'not production'}.\n`,
-  );
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'cells' });
   const logger = new RunLogger({
     kind: 'prominence_backfill',
     label: 'prominence and map cells, re-derived after the load',

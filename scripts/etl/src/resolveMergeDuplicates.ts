@@ -26,7 +26,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_FILE = join(HERE, '..', '.scratch', 'merge', 'unresolved.ndjson');
@@ -80,7 +80,10 @@ async function main(): Promise<void> {
       };
     });
 
-  const target = resolveDeployment();
+  const { call, target } = openTarget(convexRun, {
+    prod: process.argv.includes('--prod'),
+    tag: 'resolve',
+  });
   process.stderr.write(
     `[resolve] ${records.length} unresolved record(s) from ${file}\n` +
       `[resolve] target ${target.label}${apply ? '' : ' — DRY RUN, nothing will be deleted'}\n`,
@@ -91,7 +94,7 @@ async function main(): Promise<void> {
     label: 'A07a — merge verdicts the load declined',
     campaignId,
     target,
-    call: convexRun,
+    call,
     // A dry run's row says it wrote nothing, and invalidates nothing (`dedup_resolve` otherwise
     // schedules a weather-cell reconcile, a walk of the corpus, for deletions that never happened).
     dryRun: !apply,
@@ -104,7 +107,7 @@ async function main(): Promise<void> {
 
   for (let i = 0; i < records.length; i += BATCH) {
     const batch = records.slice(i, i + BATCH);
-    const result = convexRun<{
+    const result = call<{
       deletedCount: number;
       alreadyResolved: number;
       deleted: { name: string; externalId?: string; acres: number; survivor: string }[];

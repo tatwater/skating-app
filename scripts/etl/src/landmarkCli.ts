@@ -43,7 +43,13 @@ import { basename, join } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import {
+  type ConvexCaller,
+  convexRun,
+  type OpenedTarget,
+  openTarget,
+  RunLogger,
+} from '@skating/run-log';
 import type { Feature } from 'geojson';
 import { EXTRACT_SOURCES } from './archive';
 import { osmLandmarkExportArgs, osmLandmarkFilterArgs } from './extract';
@@ -99,7 +105,7 @@ async function readLines(path: string, onLine: (line: string) => void): Promise<
 }
 
 /** Page every listed body's outline out of the deployment, once, into the cache. */
-function exportBodies(): void {
+function exportBodies(call: ConvexCaller): void {
   mkdirSync(SCRATCH, { recursive: true });
   // When the export *began* reading: a merge after this may have moved a lake's landmarks onto a
   // survivor whose page was already read, so this — not when the file landed — is what the run was
@@ -109,7 +115,7 @@ function exportBodies(): void {
   let cursor: string | undefined;
   let pages = 0;
   for (;;) {
-    const page = convexRun<{ bodies: unknown[]; cursor: string; isDone: boolean }>(
+    const page = call<{ bodies: unknown[]; cursor: string; isDone: boolean }>(
       'landmarks:listBodyGeometry',
       cursor === undefined ? {} : { cursor },
     );
@@ -244,13 +250,22 @@ async function main(): Promise<void> {
     );
   }
 
+  // The deployment is opened, and proven, before its first call: at once when the run keeps a row,
+  // or only when the outlines must be exported when it doesn't (a cached, row-less match reaches no
+  // deployment at all).
+  const runLog = !args.includes('--no-run-log');
+  let opened: OpenedTarget | undefined;
+  const open = () => {
+    opened ??= openTarget(convexRun, { prod: args.includes('--prod'), tag: 'landmarks' });
+    return opened;
+  };
   const logger = new RunLogger({
     kind: 'landmark_match',
     label: `Landmark match — OSM + GNIS onto the listed bodies${mentionsPath ? ', with the corpus' : ''} (D202)`,
     campaignId: flag(args, 'campaign'),
-    target: resolveDeployment(),
+    target: runLog ? open().target : { label: 'none (--no-run-log)', isDev: false, isProd: false },
     scope: landmarkMatchScope(selected, ALL_STATES),
-    call: args.includes('--no-run-log') ? () => undefined as never : convexRun,
+    call: runLog ? open().call : () => undefined as never,
     stages: [
       {
         name: 'match',
@@ -262,7 +277,7 @@ async function main(): Promise<void> {
     ],
     notes: ['Read-only against Convex: this pass writes only .scratch/landmarks/.'],
   });
-  if (!args.includes('--no-run-log')) logger.start();
+  if (runLog) logger.start();
   activeLogger = logger;
 
   mkdirSync(SCRATCH, { recursive: true });
@@ -274,7 +289,7 @@ async function main(): Promise<void> {
       complete,
     })
   ) {
-    exportBodies();
+    exportBodies(open().call);
   }
   const bodies = await loadBodies();
   const index = new BodyIndex(bodies);

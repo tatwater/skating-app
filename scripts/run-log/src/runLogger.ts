@@ -48,6 +48,7 @@
  */
 
 import type { DeploymentTarget } from './deployment';
+import type { CallOptions } from './deploymentTier';
 import type {
   ImportRunCoverage,
   ImportRunKind,
@@ -138,11 +139,7 @@ const labeled = (dryRun: boolean, notes: string[] | undefined): string[] | undef
  * How the logger reaches Convex. Injectable so the logic is testable without a deployment. The logger
  * passes each call its time limit (`convexRun` honors it; a stand-in may ignore it).
  */
-export type ConvexCaller = <T>(
-  functionName: string,
-  args: unknown,
-  options?: { timeoutMs?: number; shielded?: boolean },
-) => T;
+export type ConvexCaller = <T>(functionName: string, args: unknown, options?: CallOptions) => T;
 
 /**
  * Where the logger hears the process end (`exit`), and takes the signals that arrive while it closes

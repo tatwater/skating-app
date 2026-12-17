@@ -41,7 +41,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, resolveDeployment } from '@skating/run-log';
+import { type ConvexCaller, convexRun, openTarget } from '@skating/run-log';
 import { identifyUrl, judgeReadings, MIN_SURFACE_ELEVATION_M, parseIdentify } from './demIdentify';
 import { coordinateKey } from './epqs';
 
@@ -91,10 +91,10 @@ function suspectKeys(): Set<string> {
 }
 
 /** Page the corpus for bodies that HOLD an elevation — `refresh` is what returns stamped rows. */
-function* storedElevations(): Generator<{ targets: Target[]; scanned: number }> {
+function* storedElevations(call: ConvexCaller): Generator<{ targets: Target[]; scanned: number }> {
   let cursor: string | undefined;
   for (;;) {
-    const page = convexRun<{
+    const page = call<{
       targets: Target[];
       scanned: number;
       cursor: string;
@@ -149,7 +149,6 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const apply = args.includes('--apply');
   const all = args.includes('--all');
-  const allowNonDev = args.includes('--prod');
   /**
    * `--min-area=<sqm>` — only re-check bodies at least this big.
    *
@@ -169,14 +168,7 @@ async function main(): Promise<void> {
   const concurrency =
     Number(args.find((a) => a.startsWith('--concurrency='))?.slice('--concurrency='.length)) || 8;
 
-  const target = resolveDeployment();
-  process.stderr.write(`[sweep] target deployment: ${target.label}\n`);
-  if (!target.isDev && !allowNonDev) {
-    process.stderr.write(
-      '[sweep] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
-    process.exit(1);
-  }
+  const { call } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'sweep' });
 
   const suspects = all ? null : suspectKeys();
   process.stderr.write(
@@ -197,7 +189,7 @@ async function main(): Promise<void> {
   let stored = 0;
   let areaUnknown = 0;
   const areaFloor = Number.isFinite(minAreaSqM) && minAreaSqM > 0 ? minAreaSqM : null;
-  for (const page of storedElevations()) {
+  for (const page of storedElevations(call)) {
     scanned += page.scanned;
     stored += page.targets.length;
     for (const t of page.targets) {
@@ -288,7 +280,7 @@ async function main(): Promise<void> {
   let retracted = 0;
   let operatorHeld = 0;
   for (let i = 0; i < retract.length; i += WRITE_BATCH_SIZE) {
-    const result = convexRun<{ retracted: number; operatorHeld: number }>(
+    const result = call<{ retracted: number; operatorHeld: number }>(
       'waterBodies:retractElevations',
       {
         waterBodyIds: retract.slice(i, i + WRITE_BATCH_SIZE).map((t) => t.waterBodyId),

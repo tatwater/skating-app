@@ -34,7 +34,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, type OpenedTarget, openTarget, RunLogger } from '@skating/run-log';
 import {
   checksumState,
   DEPTH_SOURCES,
@@ -297,8 +297,10 @@ async function main(): Promise<void> {
     if (files.length === 0) {
       throw new Error('--adopt needs at least one --file=<path> (repeat it for companion files)');
     }
+    // The row's deployment, proven before the work, so a refusal costs no download.
+    const opened = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'lake-depth' });
     const manifest = adopt(adoptKey, files, flag(args, 'license'), flag(args, 'url'));
-    recordRun(adoptKey, manifest);
+    recordRun(opened, adoptKey, manifest);
     return;
   }
 
@@ -308,6 +310,7 @@ async function main(): Promise<void> {
     keys.length > 0 ? DEPTH_SOURCES.filter((s) => keys.includes(s.key)) : DEPTH_SOURCES;
   if (selected.length === 0) throw new Error(`no source matches: ${keys.join(', ')}`);
 
+  const opened = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'lake-depth' });
   let failed = 0;
   for (const source of selected) {
     if (source.fetch.kind === 'manual' && keys.length === 0) {
@@ -318,11 +321,11 @@ async function main(): Promise<void> {
     }
     try {
       const manifest = await archiveOne(source, refresh);
-      recordRun(source.key, manifest);
+      recordRun(opened, source.key, manifest);
     } catch (err) {
       failed++;
       log(`✗ ${source.key}: ${(err as Error).message}`);
-      recordRun(source.key, undefined, (err as Error).message);
+      recordRun(opened, source.key, undefined, (err as Error).message);
     }
   }
 
@@ -338,13 +341,18 @@ async function main(): Promise<void> {
  * condition. A separate flag could disagree with it, and then the row would be wrong about the one
  * thing it exists to record.
  */
-function recordRun(key: string, manifest: DepthManifest | undefined, error?: string): void {
+function recordRun(
+  { call, target }: OpenedTarget,
+  key: string,
+  manifest: DepthManifest | undefined,
+  error?: string,
+): void {
   const source = DEPTH_SOURCES.find((s) => s.key === key);
   const logger = new RunLogger({
     kind: 'raw_archive',
     label: `${key} archive`,
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       {
         name: 'fetch',

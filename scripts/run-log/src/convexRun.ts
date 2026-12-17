@@ -62,6 +62,9 @@ export class ConvexRunTimeout extends Error {
  * `.env.local` points (B07-5). A caller confirms the deployment that answers first
  * (`deploymentTier.ts`).
  *
+ * **`options.maxBufferBytes`** raises the 64 MB a call's answer may fill (a query that sends
+ * whole shorelines back).
+ *
  * **`options.timeoutMs`** bounds the call ({@link CONVEX_RUN_TIMEOUT_MS} when absent): past it the
  * call is stopped and throws {@link ConvexRunTimeout}. **`options.shielded`** keeps a signal to this
  * process's group from reaching the CLI (`runTeed`).
@@ -69,7 +72,13 @@ export class ConvexRunTimeout extends Error {
 export function convexRun<T>(
   functionName: string,
   args: unknown,
-  options: { runAs?: RunAs; timeoutMs?: number; shielded?: boolean; prod?: boolean } = {},
+  options: {
+    runAs?: RunAs;
+    timeoutMs?: number;
+    shielded?: boolean;
+    prod?: boolean;
+    maxBufferBytes?: number;
+  } = {},
 ): T {
   const identity = identityArgs(options.runAs);
   const timeoutMs = options.timeoutMs ?? CONVEX_RUN_TIMEOUT_MS;
@@ -86,7 +95,11 @@ export function convexRun<T>(
       ...identity,
       ...(options.prod === true ? ['--prod'] : []),
     ],
-    { timeoutMs, ...(options.shielded === true && { shielded: true }) },
+    {
+      timeoutMs,
+      ...(options.shielded === true && { shielded: true }),
+      ...(options.maxBufferBytes !== undefined && { maxBufferBytes: options.maxBufferBytes }),
+    },
   );
   if (res.timedOut) throw new ConvexRunTimeout(functionName, timeoutMs);
   if (res.error) throw res.error;

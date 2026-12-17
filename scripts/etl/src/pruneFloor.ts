@@ -35,7 +35,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import { MIN_SURFACE_AREA_ACRES } from '@skating/core';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { floorPruneScope } from './runScopes';
 
 /**
@@ -117,16 +117,8 @@ function summarize(counts: Record<string, number>): string {
 function main(): void {
   const args = process.argv.slice(2);
   const apply = args.includes('--apply');
-  const allowNonDev = args.includes('--prod');
 
-  const target = resolveDeployment();
-  process.stderr.write(`[prune] target deployment: ${target.label}\n`);
-  if (!target.isDev && !allowNonDev) {
-    process.stderr.write(
-      '[prune] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
-    process.exit(1);
-  }
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'prune' });
   process.stderr.write(
     apply
       ? `[prune] APPLYING the ${MIN_SURFACE_AREA_ACRES}-acre floor — unnamed bodies under it will be set DORMANT.\n`
@@ -150,7 +142,7 @@ function main(): void {
     campaignId: args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length),
     target,
     scope: floorPruneScope(saved !== undefined),
-    call: convexRun,
+    call,
     // A dry run's row says it wrote nothing, and reconciles nothing.
     dryRun: !apply,
     stages: [
@@ -185,7 +177,7 @@ function main(): void {
   while (!done) {
     let page: PrunedPage;
     try {
-      page = convexRun<PrunedPage>('waterBodies:pruneBelowAreaFloor', {
+      page = call<PrunedPage>('waterBodies:pruneBelowAreaFloor', {
         cursor,
         batchSize: BATCH_SIZE,
         apply,

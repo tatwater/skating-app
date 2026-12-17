@@ -40,13 +40,7 @@ import {
   type ReconcileOutcome,
   reconcileOne,
 } from '@skating/core';
-import {
-  convexRun,
-  DropLedger,
-  formatLedger,
-  RunLogger,
-  resolveDeployment,
-} from '@skating/run-log';
+import { convexRun, DropLedger, formatLedger, openTarget, RunLogger } from '@skating/run-log';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { NHD_SOURCES, nhdArchiveKey, normalizeGnisId, normalizeNhdId } from './nhdArchive';
 
@@ -424,12 +418,16 @@ async function main(): Promise<void> {
   const doAudit = args.includes('--audit') || !only;
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.split('=')[1];
 
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'reconcile',
+  });
   const logger = new RunLogger({
     kind: 'raw_archive',
     label: 'reconcile OSM ↔ NHD',
     campaignId,
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     notes: [
       'Read-only against Convex. Produces a mapping for review; a separate loader applies it.',
     ],

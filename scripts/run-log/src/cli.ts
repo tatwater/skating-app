@@ -14,7 +14,7 @@
  *
  * Both file a receipt for a finished run, rather than observing a process as it runs.
  *
- *   pnpm --filter @skating/run-log record '<json>'
+ *   pnpm --filter @skating/run-log record '<json>' [--prod]
  *   echo '<json>' | pnpm --filter @skating/run-log record
  *
  * The JSON is `{ kind, label, status, startedAt?, finishedAt?, campaignId?, counts?, stages?,
@@ -28,7 +28,7 @@ import type { RunReceipt } from './runReceipt';
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { convexRun } from './convexRun';
-import { resolveDeployment } from './deployment';
+import { resolveTarget } from './deploymentTier';
 import { writeRunReceipt } from './runReceipt';
 
 export function recordFromCommandLine(args: string[]): number {
@@ -49,11 +49,14 @@ export function recordFromCommandLine(args: string[]): number {
     return 1;
   }
 
-  const target = resolveDeployment();
   // Keep input errors outside the best-effort boundary for receipt writes.
   const { kind, label } = payload;
   try {
-    const runId = writeRunReceipt(payload, target, convexRun);
+    // The receipt goes where `--prod` says, proven first; a refusal is a receipt not filed, never a
+    // failure of the work it books.
+    const opened = resolveTarget(convexRun, args.includes('--prod'));
+    if (!opened.ok) throw new Error(opened.why);
+    const runId = writeRunReceipt(payload, opened.opened.target, opened.opened.call);
     process.stderr.write(`[run-log] recorded ${kind} "${label}" (${runId})\n`);
   } catch (error) {
     // Same rule as the class: bookkeeping never breaks the thing it books. A mirror push that

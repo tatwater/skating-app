@@ -62,9 +62,9 @@ import {
   DropLedger,
   expectAcceptance,
   formatLedger,
+  openTarget,
   RunLogger,
   type RunStage,
-  resolveDeployment,
 } from '@skating/run-log';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { nhdExtractArgs, osmExportArgs, osmFilterArgs, threeDhpExtractArgs } from './extract';
@@ -523,14 +523,18 @@ async function main(): Promise<void> {
     absent.map((s) => s.name),
   );
 
+  // The row's deployment, opened and proven only when there is a row: the merge itself is offline.
+  const opened = runLogEnabled
+    ? openTarget(convexRun, { prod: process.argv.includes('--prod'), tag: 'merge' })
+    : null;
   const logger = new RunLogger({
     kind: 'corpus_merge',
     label: 'A07a master list — three catalogs, one filter',
     campaignId,
-    target: resolveDeployment(),
+    target: opened?.target ?? { label: 'none (--no-run-log)', isDev: false, isProd: false },
     stages: sourceStages,
     scope,
-    call: runLogEnabled ? convexRun : () => undefined as never,
+    call: opened?.call ?? (() => undefined as never),
     notes: [
       'Read-only against Convex: this pass writes only .scratch/merge/.',
       `sources: OSM ${OSM_STATES.join('/')} · NHD ${NHD_SOURCES.length} states · 3DHP clip · GNIS`,

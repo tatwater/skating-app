@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.stubEnv('CONVEX_DEPLOYMENT', 'dev:backfill-fixture');
   vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   call.mockReset().mockImplementation((functionName) => {
+    if (functionName === 'deployment:current') return { tier: 'dev' };
     if (functionName === 'importRuns:listForBackfill') return [];
     if (functionName === 'importRuns:start') return 'fixture-row';
   });
@@ -76,14 +77,33 @@ describe('archive backfill command', () => {
     );
   });
 
-  it('refuses a deployment key with an unknown destination unless explicitly opted in', () => {
-    vi.stubEnv('CONVEX_DEPLOY_KEY', 'fixture-only');
-    expect(backfillArchives(['--dry-run'], [])).toBe(1);
+  it('proves its target before the first read, and reaches production only with --prod', () => {
+    expect(backfillArchives([], [])).toBe(0);
+    expect(call.mock.calls).toEqual([
+      ['deployment:current', {}],
+      ['importRuns:listForBackfill', {}],
+    ]);
+    call.mockClear();
+    expect(backfillArchives(['--prod'], [])).toBe(1);
     expect(process.stderr.write).toHaveBeenCalledWith(
-      '[backfill] refusing: not a dev deployment. Re-run with --prod.\n',
+      expect.stringMatching(/^\[backfill\] refusing: --prod was given, but .* says it is dev/),
     );
-    expect(backfillArchives(['--dry-run', '--prod'], [])).toBe(0);
-    expect(call).not.toHaveBeenCalled();
+    expect(call.mock.calls.map(([fn]) => fn)).toEqual(['deployment:current']);
+    call.mockClear();
+    call.mockImplementation((functionName) => {
+      if (functionName === 'deployment:current') return { tier: 'production' };
+      if (functionName === 'importRuns:listForBackfill') return [];
+    });
+    expect(backfillArchives(['--prod'], [])).toBe(0);
+    expect(call.mock.calls.map(([fn, , options]) => [fn, options])).toEqual([
+      ['deployment:current', { prod: true }],
+      ['importRuns:listForBackfill', { prod: true }],
+    ]);
+    call.mockClear();
+    expect(backfillArchives([], [])).toBe(1);
+    expect(process.stderr.write).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[backfill\] refusing: the deployment that answered is production/),
+    );
   });
 
   it('skips earlier receipts and duplicates in the same invocation, without changing filed times', () => {
@@ -102,10 +122,13 @@ describe('archive backfill command', () => {
     const source = writeManifest(osm.directory, 'a-vermont', manifest);
     writeManifest(duplicateArchive.directory, 'b-vermont', manifest);
     writeManifest(osm.directory, 'nh', { fetchedAt });
-    call.mockReturnValueOnce([{ kind: 'raw_archive', label: 'NH OSM extract archive', startedAt }]);
+    call
+      .mockReturnValueOnce({ tier: 'dev' })
+      .mockReturnValueOnce([{ kind: 'raw_archive', label: 'NH OSM extract archive', startedAt }]);
 
     expect(backfillArchives([], [osm, duplicateArchive])).toBe(0);
     expect(call.mock.calls).toEqual([
+      ['deployment:current', {}],
       ['importRuns:listForBackfill', {}],
       [
         'importRuns:start',
@@ -226,6 +249,7 @@ describe('archive backfill command', () => {
     const bathymetry = archive('bathymetry');
     writeManifest(bathymetry.directory, 'survey', { fetchedAt });
     call.mockImplementation((functionName) => {
+      if (functionName === 'deployment:current') return { tier: 'dev' };
       if (functionName === 'importRuns:listForBackfill') return [];
       if (functionName === 'importRuns:start') return 'fixture-row';
       if (functionName === 'importRuns:restamp') throw new Error('restamp unavailable');

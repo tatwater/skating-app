@@ -16,7 +16,13 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 
 import { isKnownStateCode, KNOWN_STATE_CODES } from '@skating/core';
-import { batchNdjson, convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import {
+  batchNdjson,
+  type ConvexCaller,
+  convexRun,
+  RunLogger,
+  tryOpenTarget,
+} from '@skating/run-log';
 
 /**
  * How many batches may fail back-to-back before the load gives up. Same reasoning as the water
@@ -25,8 +31,8 @@ import { batchNdjson, convexRun, RunLogger, resolveDeployment } from '@skating/r
  */
 const MAX_CONSECUTIVE_BATCH_FAILURES = 5;
 
-function runImport(areas: unknown[]): { inserted: number; updated: number } {
-  const parsed = convexRun<unknown>('adminAreas:importCanonical', { areas });
+function runImport(call: ConvexCaller, areas: unknown[]): { inserted: number; updated: number } {
+  const parsed = call<unknown>('adminAreas:importCanonical', { areas });
   if (
     typeof parsed !== 'object' ||
     parsed === null ||
@@ -39,7 +45,6 @@ function runImport(areas: unknown[]): { inserted: number; updated: number } {
 }
 
 export function loadAdminAreas(args: string[]): number {
-  const allowNonDev = args.includes('--prod');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
   const runLogEnabled = !args.includes('--no-run-log');
   // `--state=XX` is REQUIRED — it's the denormalized `state` code stamped onto every row.
@@ -62,14 +67,11 @@ export function loadAdminAreas(args: string[]): number {
     return 1;
   }
 
-  const target = resolveDeployment();
-  process.stderr.write(`[admin-areas] target deployment: ${target.label}\n`);
-  if (!target.isDev && !allowNonDev) {
-    process.stderr.write(
-      '[admin-areas] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
+  const opened = tryOpenTarget(convexRun, { prod: args.includes('--prod'), tag: 'admin-areas' });
+  if (opened === null) {
     return 1;
   }
+  const { call, target } = opened;
 
   const lines = readFileSync(inputPath, 'utf8')
     .split('\n')
@@ -92,13 +94,13 @@ export function loadAdminAreas(args: string[]): number {
     label: `${state} admin areas`,
     campaignId,
     target,
-    call: convexRun,
+    call,
     stages: [loadStage],
   });
   if (runLogEnabled) logger.start();
 
   const { inserted, updated, appliedBatchCount, failedBatchCount, skippedAreaCount, aborted } =
-    importBatches(batches, state, logger);
+    importBatches(call, batches, state, logger);
   logger.count('areasRead', lines.length);
   logger.count('batchesTotal', batches.length);
   logger.count('batchesApplied', appliedBatchCount);
@@ -146,7 +148,7 @@ export function loadAdminAreas(args: string[]): number {
   return 0;
 }
 
-function importBatches(batches: string[][], state: string, logger: RunLogger) {
+function importBatches(call: ConvexCaller, batches: string[][], state: string, logger: RunLogger) {
   let inserted = 0;
   let updated = 0;
   let appliedBatchCount = 0;
@@ -159,7 +161,7 @@ function importBatches(batches: string[][], state: string, logger: RunLogger) {
     try {
       // Stamp the state onto every row before sending (transform leaves it off).
       const areas = batch.map((line) => ({ ...JSON.parse(line), state }));
-      const result = runImport(areas);
+      const result = runImport(call, areas);
       inserted += result.inserted;
       updated += result.updated;
       appliedBatchCount++;

@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import {
   crosswalkStats,
   MIDAS_FIELDS,
@@ -62,12 +62,13 @@ async function main(): Promise<void> {
     return;
   }
 
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'midas' });
   const logger = new RunLogger({
     kind: 'raw_archive',
     label: 'Maine MIDAS → NHD crosswalk (archive)',
     campaignId: args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length),
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       {
         name: 'midas · query',

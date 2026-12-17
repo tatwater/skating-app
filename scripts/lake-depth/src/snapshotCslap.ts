@@ -21,7 +21,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import {
   CSLAP_FIELDS,
   CSLAP_PAGE_SIZE,
@@ -101,12 +101,13 @@ async function main(): Promise<void> {
     return;
   }
 
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'cslap' });
   const logger = new RunLogger({
     kind: 'lake_depth',
     label: 'CSLAP lake mean depth (archive)',
     campaignId: args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length),
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       {
         name: 'cslap · query',

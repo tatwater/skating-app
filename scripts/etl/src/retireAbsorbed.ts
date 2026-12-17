@@ -33,7 +33,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { type RetireResult, retireInBatches } from './retireBatches';
 import { RETIRE_ABSORBED_SCOPE } from './runScopes';
 
@@ -74,7 +74,7 @@ function main(): void {
     .filter((line) => line.trim().length > 0)
     .map((line) => JSON.parse(line) as Pair);
 
-  const target = resolveDeployment();
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'retire' });
   process.stderr.write(`[retire] target deployment: ${target.label}\n`);
   process.stderr.write(
     `[retire] ${pairs.length} absorbed pair(s) from the merge · ${apply ? 'APPLYING' : 'dry run (pass --apply)'}\n`,
@@ -92,7 +92,7 @@ function main(): void {
     campaignId,
     target,
     scope: RETIRE_ABSORBED_SCOPE,
-    call: convexRun,
+    call,
     // A dry run's row says it wrote nothing, and invalidates nothing (no weather-cell reconcile).
     dryRun: !apply,
     stages: [
@@ -114,7 +114,7 @@ function main(): void {
   const { scanned, retired, skipped, samples, skippedSamples } = retireInBatches(
     pairs.map((p) => ({ survivor: p.survivor, absorbed: p.absorbed })),
     { batch, apply, ...(campaignId ? { campaignId } : {}) },
-    (args) => convexRun<RetireResult>('waterBodies:retireAbsorbedBodies', { ...args }),
+    (args) => call<RetireResult>('waterBodies:retireAbsorbedBodies', { ...args }),
     (running) => {
       logger.count('retired', running.retired);
       logger.flush();

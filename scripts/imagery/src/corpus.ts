@@ -1,12 +1,13 @@
 /**
  * Paging the corpus out of Convex for the mask bake (A06e PR 2a).
  *
- * Subprocess boundary — `convexRun` shells to `pnpm exec convex run`, the same way every other ETL
+ * Subprocess boundary — `call` (the deployment `bake-masks` opened and proved) shells to
+ * `pnpm exec convex run`, the same way every other ETL
  * here reaches an `internalQuery`. Excluded from coverage on the usual rule: the decisions live in
  * `revealMasks.ts`, and what is left is a loop around a process boundary.
  */
 
-import { convexRun } from '@skating/run-log';
+import type { ConvexCaller } from '@skating/run-log';
 import type { MultiPolygon, Polygon } from 'geojson';
 
 import type { CorpusMaskRow } from './revealMasks';
@@ -37,6 +38,7 @@ export interface CorpusScanProgress {
  * memory at once is the difference between a bake that runs on a laptop and one that does not.
  */
 export async function* scanCorpusMasks(
+  call: ConvexCaller,
   batchSize: number,
   onProgress?: (progress: CorpusScanProgress) => void,
 ): AsyncGenerator<CorpusMaskRow> {
@@ -44,7 +46,7 @@ export async function* scanCorpusMasks(
   const progress: CorpusScanProgress = { pages: 0, scanned: 0, belowFloor: 0, unlisted: 0 };
 
   for (;;) {
-    const page = convexRun<MaskPage>('imageryMasks:listForImageryMask', {
+    const page = call<MaskPage>('imageryMasks:listForImageryMask', {
       ...(cursor === undefined ? {} : { cursor }),
       batchSize,
     });
@@ -98,6 +100,7 @@ export interface SubAreaScanProgress {
  * built the same way.
  */
 export async function* scanCorpusSubAreas(
+  call: ConvexCaller,
   batchSize: number,
   onProgress?: (progress: SubAreaScanProgress) => void,
 ): AsyncGenerator<CorpusSubAreaRow> {
@@ -105,7 +108,7 @@ export async function* scanCorpusSubAreas(
   const progress: SubAreaScanProgress = { scanned: 0, delisted: 0, parentUnavailable: 0 };
 
   for (;;) {
-    const page = convexRun<SubAreaPage>('imageryMasks:listSubAreasForImageryMask', {
+    const page = call<SubAreaPage>('imageryMasks:listSubAreasForImageryMask', {
       ...(cursor === undefined ? {} : { cursor }),
       batchSize,
     });

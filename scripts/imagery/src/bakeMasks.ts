@@ -40,6 +40,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 
 import { archiveSeasonLabel, currentSeason, SENTINEL_MASK_METERS } from '@skating/core';
+import { convexRun, openTarget } from '@skating/run-log';
 import { flag, has, SCRATCH } from './cli';
 import { scanCorpusMasks, scanCorpusSubAreas } from './corpus';
 import { emptyTally, maskFeatureFor, recordOutcome } from './revealMasks';
@@ -85,6 +86,8 @@ async function main(): Promise<void> {
   const subAreaFgbPath = suffixed(fgbPath, '-subareas.fgb');
 
   console.error(`[bake-masks] season ${label}, batch ${batchSize}`);
+  // The corpus is read from the deployment `--prod` chooses, proven before the first page.
+  const { call } = openTarget(convexRun, { prod: has('prod'), tag: 'bake-masks' });
 
   // `--limit` stops after N masks. For smoke-testing the pipeline end to end without a full corpus
   // scan — the artifact it produces covers a fraction of the region and must never be uploaded.
@@ -101,7 +104,7 @@ async function main(): Promise<void> {
   const waterFd = openSync(waterSeqPath, 'w');
   let tally = emptyTally();
   try {
-    for await (const row of scanCorpusMasks(batchSize, (p) => {
+    for await (const row of scanCorpusMasks(call, batchSize, (p) => {
       if (p.pages % 40 === 0) {
         console.error(
           `[bake-masks]   scanned ${p.scanned} (${p.belowFloor} below floor, ${p.unlisted} delisted)…`,
@@ -141,7 +144,7 @@ async function main(): Promise<void> {
   if (!Number.isFinite(limit)) {
     const subFd = openSync(subAreaSeqPath, 'w');
     try {
-      for await (const row of scanCorpusSubAreas(batchSize)) {
+      for await (const row of scanCorpusSubAreas(call, batchSize)) {
         writeSync(
           subFd,
           `${JSON.stringify({

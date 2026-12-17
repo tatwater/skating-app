@@ -32,7 +32,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join as pathJoin } from 'node:path';
 import process from 'node:process';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { SCRATCH_ROOT } from './cache';
 import { buildCorpusIndex, type CorpusIndex, coveringBody, readCorpusBodies } from './corpusIndex';
 import { type JoinCandidate, joinInBatches } from './joinQuery';
@@ -269,12 +269,16 @@ async function main(): Promise<void> {
   }
 
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'bathymetry',
+  });
   const logger = new RunLogger({
     kind: 'bathymetry_join',
     label: 'bathymetry join — archived lakes → corpus bodies',
     campaignId,
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       {
         name: 'resolve',
@@ -362,7 +366,7 @@ async function main(): Promise<void> {
   const { matches, rejects } = await joinInBatches(
     candidates,
     BATCH,
-    async (batch) => runJoinQuery(batch),
+    async (batch) => runJoinQuery(call, batch),
     (done, total) => {
       if (done % (BATCH * 10) < BATCH) log(`  ${done}/${total}`);
     },
@@ -401,7 +405,7 @@ async function main(): Promise<void> {
     const second = await joinInBatches(
       rekeyed.candidates,
       BATCH,
-      async (batch) => runJoinQuery(batch),
+      async (batch) => runJoinQuery(call, batch),
       (done, total) => {
         if (done % (BATCH * 10) < BATCH) log(`  re-key ${done}/${total}`);
       },
