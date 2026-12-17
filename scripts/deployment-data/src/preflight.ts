@@ -15,7 +15,14 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { redact, Stop } from './stop';
-import { DEV_SHARING_SWITCH, PROVIDED, RUNBOOK_REMINDER, type Tier, VARIABLES } from './variables';
+import {
+  DEV_SHARING_SWITCH,
+  PROVIDED,
+  RUNBOOK_REMINDER,
+  SHAPES_NOTE,
+  type Tier,
+  VARIABLES,
+} from './variables';
 
 export interface PreflightResult {
   /** Required and unset: the preflight fails. */
@@ -170,7 +177,8 @@ function runCli(
 
 /**
  * The preflight's printed report: the three lists (required, owed by launch, optional), and on dev
- * with its switch set what is owed at the handover; the never-set names, warnings and the reminder;
+ * with its switch set what is owed at the handover; the never-set names, warnings, the reminder,
+ * and the note that values are the running deployment's to judge;
  * and whether it passed. Required always fails; owed
  * fails only with `launch`, which is production's alone.
  */
@@ -201,6 +209,7 @@ export function formatPreflight(
     lines.push(`SET      ${f.name} (never set on ${tier}): ${f.why}`);
   for (const w of result.warnings) lines.push(`warning  ${w}`);
   lines.push(`reminder ${result.reminder}`);
+  lines.push(`note     ${SHAPES_NOTE}`);
   const ok =
     result.missing.length === 0 &&
     result.forbidden.length === 0 &&

@@ -22,13 +22,12 @@ const BACKEND = join(REPO, 'packages/convex/convex');
 const REGISTER = join(REPO, 'plans/05-accounts-and-credentials.md');
 
 /**
- * Names the preflight lists before the code reads them, each with the work that will. A name leaves
- * this list the day the code reads it: the test below fails until it does.
+ * Names § 2a registers that the backend quotes but never reads from its own environment, each with
+ * why: the scan finds them as quoted names, and the preflight has nothing to check on a deployment.
  */
-const PENDING: Record<string, string> = {
-  DEPLOYMENT_TIER: 'B07-1: the tier variable, read by lib/deployment.ts',
-  DEV_WRITES_SHARED_DATA: 'B07-1: the switch for dev writes to shared data',
-  NAIP_MANIFEST_URL: 'B05: the July check reads the published manifest',
+const NOT_CONVEX: Record<string, string> = {
+  CUT_EXPECTED_BUCKET:
+    'a Fly Machine env var the imagery pump passes each cut (lib/fly.ts), never a Convex one',
 };
 
 function walk(dir: string): string[] {
@@ -76,7 +75,7 @@ describe('the preflight lists exactly the variables the backend reads', () => {
 
   test('every variable the backend reads is in the preflight', () => {
     const missing = [...read]
-      .filter(([name]) => !listed.has(name) && !PROVIDED.has(name))
+      .filter(([name]) => !listed.has(name) && !PROVIDED.has(name) && !(name in NOT_CONVEX))
       .map(([name, where]) => `${name}  (read in ${[...where].join(', ')})`);
     expect(
       missing,
@@ -84,21 +83,20 @@ describe('the preflight lists exactly the variables the backend reads', () => {
     ).toEqual([]);
   });
 
-  test('every variable in the preflight is read by the backend, or pending with a reason', () => {
-    const unread = [...listed].filter((name) => !read.has(name) && PENDING[name] === undefined);
-    expect(
-      unread,
-      'drop it from the preflight, or list it as pending with the work that reads it',
-    ).toEqual([]);
-    const nowRead = Object.keys(PENDING).filter((name) => read.has(name));
-    expect(nowRead, 'the code reads it now: take it off the pending list').toEqual([]);
-    expect(Object.keys(PENDING).filter((name) => !listed.has(name))).toEqual([]);
+  test('every variable in the preflight is read by the backend', () => {
+    const unread = [...listed].filter((name) => !read.has(name));
+    expect(unread, 'drop it from the preflight: the backend no longer reads it').toEqual([]);
+    for (const name of Object.keys(NOT_CONVEX)) {
+      expect(listed.has(name), `${name} is not a Convex variable`).toBe(false);
+      expect(
+        read.has(name),
+        `${name}: drop it from NOT_CONVEX, the backend no longer quotes it`,
+      ).toBe(true);
+    }
   });
 
   test('every variable in the preflight is in the register’s § 2a', () => {
-    const unregistered = [...listed, ...PROVIDED].filter(
-      (name) => !register.has(name) && PENDING[name] === undefined,
-    );
+    const unregistered = [...listed, ...PROVIDED].filter((name) => !register.has(name));
     expect(unregistered, 'add a row to plans/05-accounts-and-credentials.md § 2a').toEqual([]);
   });
 

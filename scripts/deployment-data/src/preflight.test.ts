@@ -9,7 +9,7 @@ import {
   readDeploymentNames,
 } from './preflight';
 import { Stop } from './stop';
-import { PROVIDED, RUNBOOK_REMINDER, VARIABLES } from './variables';
+import { PROVIDED, RUNBOOK_REMINDER, SHAPES_NOTE, VARIABLES } from './variables';
 
 const at = (tier: 'production' | 'dev', need: string) =>
   Object.entries(VARIABLES)
@@ -32,6 +32,7 @@ describe('the preflight', () => {
         '  OFF      EXPO_ACCESS_TOKEN: off without it: phone push with a token (the phone app waits for 2027)',
       );
       expect(lines).toContain(`reminder ${RUNBOOK_REMINDER}`);
+      expect(lines).toContain(`note     ${SHAPES_NOTE}`);
       expect(lines.at(-1)).toBe(`preflight passed for ${tier}`);
     }
   });
@@ -74,12 +75,7 @@ describe('the preflight', () => {
       ].sort(),
     );
     expect(at('production', 'optional').sort()).toEqual(
-      [
-        'EXPO_ACCESS_TOKEN',
-        'NAIP_MANIFEST_URL',
-        'OPEN_METEO_PROXY_KEY',
-        'OPEN_METEO_PROXY_URL',
-      ].sort(),
+      ['EXPO_ACCESS_TOKEN', 'OPEN_METEO_PROXY_KEY', 'OPEN_METEO_PROXY_URL'].sort(),
     );
     // On dev nothing is owed that production requires less of, but the bucket and app it names itself.
     for (const name of at('dev', 'required')) {

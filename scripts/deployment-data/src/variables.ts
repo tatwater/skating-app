@@ -165,11 +165,8 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
     'openMeteoProxy',
   ),
   OPEN_METEO_PROXY_KEY: v('optional', 'optional', 'the Worker’s shared key', 'openMeteoProxy'),
-  NAIP_MANIFEST_URL: v(
-    'optional',
-    'optional',
-    'the July check against the published summer aerial',
-  ),
+  // NAIP_MANIFEST_URL (B05's July check) joins here as optional the day the backend reads it:
+  // packages/guards' preflightVariables fails until it does.
 
   // Never on a real deployment, or not on production.
   [DEV_SHARING_SWITCH]: v(
@@ -201,3 +198,10 @@ export const PROVIDED: ReadonlySet<string> = new Set(['CONVEX_CLOUD_URL', 'CONVE
 /** The one check the preflight can't make by name, printed every time. */
 export const RUNBOOK_REMINDER =
   'Not checkable by name: Clerk’s own delivery of sign-in emails must stay on for every template while AUTH_FROM_EMAIL is unset (B08 §15).';
+
+/**
+ * The preflight reads names, never values, so it can't tell a well-formed value from a bad one; the
+ * running deployment judges each value as it uses it (B07 §2.3), printed every time.
+ */
+export const SHAPES_NOTE =
+  'Names only: each value is checked by the running deployment as it is used (DEPLOYMENT_TIER, DEV_WRITES_SHARED_DATA, R2_ENDPOINT, R2_BUCKET, FLY_APP and the rest), and Machinery’s Health page names any that is wrong.';
