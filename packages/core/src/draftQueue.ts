@@ -32,8 +32,9 @@
 import { type AccessAlertTarget, isAccessCondition } from './accessAlert';
 import type { LatLng } from './geometry';
 import { photoUploadCoord } from './photo';
+import { postPhotosRefusal } from './post';
 import { type LimitRefusal, limitRefusalIn, photosLeftOutWords } from './rateLimits';
-import { type ReportInput, validateReportInput } from './report';
+import { type ReportInput, reportPhotosRefusal, validateReportInput } from './report';
 import { buildReportInput, formCreateRefusal, type ReportFormState } from './reportForm';
 import {
   type ReportSheetState,
@@ -147,6 +148,12 @@ export interface ReportDraft {
    * retry files the rest and never a second plank.
    */
   filedAccessReasons?: string[];
+  /**
+   * Flush checkpoint: the ids of this Report's sighting pins, sent to the map on their own when its
+   * Post failed inside the server (B07, D3). Present means sent; a later send bundles them by id,
+   * so the create files none of them twice.
+   */
+  sentPinIds?: string[];
 }
 
 /** A queued offline Post draft: the words, and the Reports, flushed as one `posts.create`. */
@@ -453,8 +460,31 @@ export function classifyFlushError(error: unknown): FlushErrorKind {
   // as it would after a dropped connection, rather than parking for a person to resend by hand.
   if (limitRefusalIn(error) !== null) return 'transient';
   if (error instanceof Error && error.name === 'ConvexError') return 'permanent';
+  // A failure inside the server (B07) comes back the same every time: parked, never retried forever.
+  if (serverFailureIn(error)) return 'permanent';
   return 'transient';
 }
+
+/** How a deployment reports a function it ran and that failed: behind its request id, always. */
+const SERVER_FAILURE = /\[Request ID: [^\]]+\] Server Error/;
+
+/**
+ * Whether `error` is a failure inside the server (B07) — a function that ran and was stopped by one
+ * of Convex's own limits (1 s, 16 MiB or 4,096 reads, a write past its size) or threw anything that
+ * is not a `ConvexError`. A deployment answers each with "Server Error" behind the request's id (a
+ * production one names nothing more), which a dropped connection never carries: it reached no
+ * function. Sent again unchanged, the same work fails the same way, so the queue parks it. A
+ * `ConvexError` carries the same words and is the server's own answer, so it is never one of these.
+ */
+export function serverFailureIn(error: unknown): boolean {
+  return (
+    error instanceof Error && error.name !== 'ConvexError' && SERVER_FAILURE.test(error.message)
+  );
+}
+
+/** What a parked item says when the server failed on it (B07): kept, and why, in a person's words. */
+export const SERVER_FAILURE_MESSAGE =
+  "This couldn't be sent as it is — it may be too much for one go. It's kept here, so you can try again or send less of it.";
 
 /**
  * The words a parked draft shows. A `ConvexError` carries its payload in `data` — a plain string,
@@ -463,6 +493,7 @@ export function classifyFlushError(error: unknown): FlushErrorKind {
  * for anyone to read. Everything else falls back to the error's message.
  */
 export function flushErrorMessage(error: unknown): string {
+  if (serverFailureIn(error)) return SERVER_FAILURE_MESSAGE;
   if (error instanceof Error && error.name === 'ConvexError' && 'data' in error) {
     const data = (error as { data?: unknown }).data;
     if (typeof data === 'string') return data;
@@ -522,6 +553,18 @@ export interface PostFlushEffects {
    * one `refused` parks it — only one the author deleted (`gone`) is dropped.
    */
   resolveHazardId?(localId: string): Promise<HazardRefResolution>;
+  /**
+   * File one Report's sighting pins on their own (`posts.fileSightingPins`, B07, D3), idempotent on
+   * `idempotencyKey`; returns the pins' ids. Asked only when the create failed inside the server.
+   * Absent, a Post that fails so keeps its pins with the draft until it sends.
+   */
+  fileSightingPins?(input: {
+    waterBodyId: string;
+    idempotencyKey: string;
+    observedFrom?: ReportInput['observedFrom'];
+    sightings: NonNullable<ReportInput['sightings']>;
+    coveredBy: string[];
+  }): Promise<string[]>;
   /** Create the Post with its Reports inline (`posts.create`, idempotent on the Post's key). */
   createPost(input: {
     idempotencyKey: string;
@@ -609,6 +652,28 @@ function replacePhoto(photos: readonly DraftPhoto[], updated: DraftPhoto): Draft
  * knows which leg to fix, and a first leg's photos are not uploaded for a Post a second leg was
  * always going to sink.
  */
+/** What `flushPost` sent on its own for a Post that failed inside the server (B07). */
+interface PinsAlone {
+  /** Pins that are on the map now. */
+  sent: number;
+  /** Reports whose pins could not go either. */
+  failed: number;
+}
+
+/**
+ * The words a Post that failed inside the server parks with (B07): kept, and what became of the
+ * open water and thin ice it marked — on the map on their own, or not yet (D3: never implied there
+ * when they are not).
+ */
+export function postServerFailureWords(pins: PinsAlone): string {
+  const kept =
+    "This post couldn't be sent as it is — it may be too much for one go. It's kept here, so you can try again or send less of it.";
+  if (pins.failed > 0)
+    return `${kept} The open water or thin ice you marked couldn't go on its own either, so it isn't on the map yet.`;
+  if (pins.sent > 0) return `${kept} The open water or thin ice you marked is on the map now.`;
+  return kept;
+}
+
 export async function flushPost(
   draft: PostDraft,
   effects: PostFlushEffects,
@@ -627,6 +692,36 @@ export async function flushPost(
     d.reports.length > 1 && report.bodyName ? `${report.bodyName}: ${message}` : message;
   /** The create was sent once already (see the create-only rules below). */
   const createSent = postCreateSent(draft);
+  /**
+   * Each Report's sighting pins, on their own (B07, D3), for a Post that failed inside the server:
+   * checkpointed onto the Report (`sentPinIds`), so a later send bundles them by id and files none
+   * twice. One that fails is counted, never thrown: the Post parks either way.
+   */
+  const sendPinsAlone = async (mayPostHazards: boolean): Promise<PinsAlone> => {
+    const pins: PinsAlone = { sent: 0, failed: 0 };
+    if (!effects.fileSightingPins || !mayPostHazards) return pins;
+    for (const original of d.reports) {
+      if (original.sentPinIds !== undefined || original.waterBodyId === undefined) continue;
+      const input = reportDraftInput(original, original.waterBodyId);
+      const sightings = input?.sightings ?? [];
+      if (!sightingsMakePins(sightings.filter((x) => typeof x !== 'string'))) continue;
+      const refs = original.hazardRefs ?? [];
+      try {
+        const ids = await effects.fileSightingPins({
+          waterBodyId: original.waterBodyId,
+          idempotencyKey: `${original.idempotencyKey}:pins`,
+          ...(input?.observedFrom !== undefined ? { observedFrom: input.observedFrom } : {}),
+          sightings,
+          coveredBy: refs.flatMap((ref) => (ref.hazardId !== undefined ? [ref.hazardId] : [])),
+        });
+        await saveReport({ ...original, sentPinIds: ids });
+        pins.sent += ids.length;
+      } catch {
+        pins.failed += 1;
+      }
+    }
+    return pins;
+  };
 
   try {
     if (d.reports.length === 0) throw new PermanentFlushError('This post has no report in it.');
@@ -714,6 +809,9 @@ export async function flushPost(
         r = { ...r, hazardRefs: refs };
         await saveReport(r);
       }
+      // The pins a server failure sent on their own (B07) go with the Report as bundled hazards.
+      for (const id of r.sentPinIds ?? [])
+        if (!attachHazardIds.includes(id)) attachHazardIds.push(id);
 
       // The create-only rules at flush too (A10 §9.4): a phone that comes back online after a week
       // must not post a stale report, and a draft the sheet never finished must not post half-made.
@@ -730,9 +828,19 @@ export async function flushPost(
       if (!createSent) {
         const refusal = formCreateRefusal(validation.normalized, attachHazardIds.length, now);
         if (refusal !== null) throw new PermanentFlushError(leg(r, refusal));
+        // The photo caps (B07), asked as the server asks them, before a photo is spent.
+        const photosRefusal = reportPhotosRefusal(r.photos.length);
+        if (photosRefusal !== null) throw new PermanentFlushError(leg(r, photosRefusal));
       }
 
       checked.push({ report: r, input, waterBodyId, attachHazardIds });
+    }
+
+    if (!createSent) {
+      const photosRefusal = postPhotosRefusal(
+        checked.reduce((n, { report }) => n + report.photos.length, 0),
+      );
+      if (photosRefusal !== null) throw new PermanentFlushError(photosRefusal);
     }
 
     // Pass two — the uploads and the track, each checkpointed; nothing here can refuse the Post,
@@ -841,6 +949,12 @@ export async function flushPost(
       // landed would have come back instead. The draft is not "sent": back to `pending`, editable,
       // and the create-only rules asked again on the retry (B07-2).
       if (limitRefusalIn(error) !== null) await save({ status: 'pending' });
+      // A failure inside the server (B07): the same Post fails the same way, so it parks — but
+      // what was seen goes now, each Report's pins on their own, and the draft bundles them.
+      if (serverFailureIn(error)) {
+        const pins = await sendPinsAlone(mayPostHazards);
+        throw new PermanentFlushError(postServerFailureWords(pins));
+      }
       throw error;
     }
     const { postId, reportIds } = created;

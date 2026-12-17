@@ -65,11 +65,14 @@ export async function deriveSightingHazards(
     sightings: readonly LocatedSighting[];
     drawn: readonly DrawnHazard[];
     authorId: Id<'profiles'>;
-    reportId: Id<'reports'>;
+    /** The Report that said them; absent for a Post's pins filed on their own (`posts.fileSightingPins`). */
+    reportId?: Id<'reports'>;
     now: number;
     budget?: number;
     /** Inside a Post: file on `body` as held, standing left to the Post (`insertHazard`'s `lake`). */
     inPost?: boolean;
+    /** Each pin's idempotency key, by the index of the sighting that implies it. */
+    keyOf?: (index: number) => string;
   },
 ): Promise<Id<'hazards'>[]> {
   const { body } = args;
@@ -104,7 +107,7 @@ export async function deriveSightingHazards(
   };
   const out: Id<'hazards'>[] = [];
   let written = 0;
-  for (const sighting of args.sightings) {
+  for (const [index, sighting] of args.sightings.entries()) {
     if (written >= budget) break;
     const derived = sightingHazardShape(sighting, geometry);
     if (!derived || drawnCoversDerived(derived, args.drawn)) continue;
@@ -119,6 +122,7 @@ export async function deriveSightingHazards(
           ? { radiusMeters: derived.shape.radiusMeters }
           : {}),
         description: `Seen, not skated: ${describeSighting(sighting, bayNames)}`,
+        ...(args.keyOf ? { idempotencyKey: args.keyOf(index) } : {}),
       },
       args.authorId,
       args.now,

@@ -1566,3 +1566,214 @@ describe('heldWakeDelayMs — when a drain wakes for Posts a limit held (B07-2)'
     expect(heldWakeDelayMs([NOW + 90 * 86_400_000], NOW)).toBe(2 ** 31 - 1);
   });
 });
+
+import { postServerFailureWords, SERVER_FAILURE_MESSAGE, serverFailureIn } from './draftQueue';
+import { POST_MAX_PHOTOS } from './post';
+import { REPORT_MAX_PHOTOS } from './report';
+
+/** What a deployment sends back when a function it ran fails (B07): a request id, "Server Error". */
+function serverFailure(detail = 'Function execution timed out (maximum duration: 1s)'): Error {
+  return new Error(`[CONVEX M(posts:create)] [Request ID: 4d756cbd] Server Error\n${detail}\n`);
+}
+
+/** A sheet Report that says it saw open water at the north end: a pin the Post would file. */
+function seenOpenSheet(): ReportSheetState {
+  return [
+    {
+      type: 'select' as const,
+      field: 'observedFrom' as const,
+      key: 'on_ice',
+      value: 'on_ice',
+    },
+    {
+      type: 'select' as const,
+      field: 'sightings' as const,
+      key: 'open',
+      value: { type: 'open', where: { sector: 'N' } },
+    },
+  ].reduce(sheetReducer, observedSheet());
+}
+
+function seenOpen(id: string, extra: Partial<ReportDraft> = {}): ReportDraft {
+  return {
+    ...createReportDraft({
+      id,
+      idempotencyKey: `rkey-${id}`,
+      sheet: seenOpenSheet(),
+      waterBodyId: 'wb-1',
+    }),
+    ...extra,
+  };
+}
+
+describe('a failure inside the server (B07)', () => {
+  it('is told from a dropped connection and from the server’s own answers', () => {
+    expect(serverFailureIn(serverFailure())).toBe(true);
+    // A production deployment names nothing more.
+    expect(serverFailureIn(new Error('[Request ID: abc] Server Error'))).toBe(true);
+    expect(serverFailureIn(new Error('Failed to fetch'))).toBe(false);
+    expect(serverFailureIn('[Request ID: abc] Server Error')).toBe(false);
+    // A ConvexError carries the same words, and is the server's answer: never one of these.
+    const answered = Object.assign(
+      new Error('[Request ID: abc] Server Error Uncaught ConvexError'),
+      {
+        name: 'ConvexError',
+      },
+    );
+    expect(serverFailureIn(answered)).toBe(false);
+  });
+
+  it('parks: never retried forever, and told in a person’s words', () => {
+    expect(classifyFlushError(serverFailure())).toBe('permanent');
+    expect(flushErrorMessage(serverFailure())).toBe(SERVER_FAILURE_MESSAGE);
+    expect(SERVER_FAILURE_MESSAGE).not.toMatch(/Request ID|Server Error/);
+  });
+
+  it('a Post that fails so parks, its pins go on their own, and the resend bundles them', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    const pinCalls: Parameters<NonNullable<PostFlushEffects['fileSightingPins']>>[0][] = [];
+    const failing = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async (input) => {
+        pinCalls.push(input);
+        return ['pin-1'];
+      },
+    });
+    const res = await flushPost(draft, failing.effects, NOW);
+    expect(res).toMatchObject({
+      ok: false,
+      kind: 'permanent',
+      message: postServerFailureWords({ sent: 1, failed: 0 }),
+    });
+    expect(pinCalls).toEqual([
+      {
+        waterBodyId: 'wb-1',
+        idempotencyKey: 'rkey-r1:pins',
+        observedFrom: 'on_ice',
+        sightings: [{ type: 'open', where: { sector: 'N' } }],
+        coveredBy: [],
+      },
+    ]);
+    const parked = res.ok ? null : res.draft;
+    expect(parked?.status).toBe('error');
+    expect(parked?.reports[0]?.sentPinIds).toEqual(['pin-1']);
+
+    // The resend (smaller now, say) carries the pins by id, and does not send them again.
+    const resend = makeEffects({
+      fileSightingPins: async () => {
+        throw new Error('not again');
+      },
+    });
+    const sent = await flushPost(
+      { ...(parked as PostDraft), status: 'pending' },
+      resend.effects,
+      NOW,
+    );
+    expect(sent.ok).toBe(true);
+    expect(resend.calls.reports[0]?.attachHazardIds).toEqual(['pin-1']);
+  });
+
+  it('only a Report whose sightings pin, and none for a person who may not post hazards', async () => {
+    const draft: PostDraft = {
+      ...draftWith(),
+      reports: [seenOpen('r1'), reportWith({ id: 'r2', idempotencyKey: 'rkey-2' })],
+    };
+    let asked = 0;
+    const effects = (canPostHazards: boolean) =>
+      makeEffects({
+        createPost: async () => {
+          throw serverFailure();
+        },
+        canPostHazards: async () => canPostHazards,
+        fileSightingPins: async () => {
+          asked++;
+          return ['pin-1'];
+        },
+      }).effects;
+    const res = await flushPost(draft, effects(true), NOW);
+    expect(asked).toBe(1);
+    expect(res.ok ? null : res.draft.reports.map((r) => r.sentPinIds)).toEqual([
+      ['pin-1'],
+      undefined,
+    ]);
+    asked = 0;
+    const restricted = await flushPost(draft, effects(false), NOW);
+    expect(asked).toBe(0);
+    expect(restricted).toMatchObject({ message: postServerFailureWords({ sent: 0, failed: 0 }) });
+  });
+
+  it('pins that cannot go either are said so, never implied on the map (D3)', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    const { effects } = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => {
+        throw serverFailure();
+      },
+    });
+    const res = await flushPost(draft, effects, NOW);
+    expect(res).toMatchObject({ message: postServerFailureWords({ sent: 0, failed: 1 }) });
+    expect(res.ok ? null : res.draft.reports[0]?.sentPinIds).toBeUndefined();
+    expect(postServerFailureWords({ sent: 0, failed: 1 })).toMatch(/isn't on the map yet/);
+    expect(postServerFailureWords({ sent: 2, failed: 0 })).toMatch(/is on the map now/);
+    expect(postServerFailureWords({ sent: 0, failed: 0 })).not.toMatch(/map/);
+  });
+
+  it('without the effect, a Post that fails so still parks with its words', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    const { effects } = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+    });
+    const res = await flushPost(draft, effects, NOW);
+    expect(res).toMatchObject({
+      ok: false,
+      kind: 'permanent',
+      message: postServerFailureWords({ sent: 0, failed: 0 }),
+    });
+  });
+});
+
+describe('the photo caps at flush (B07)', () => {
+  const many = (n: number, prefix: string) =>
+    Array.from({ length: n }, (_, i) => photo(`${prefix}${i}`));
+
+  it('a Report past its cap parks before a photo is spent', async () => {
+    const draft = draftWith({}, { photos: many(REPORT_MAX_PHOTOS + 1, 'p') });
+    const { effects, calls } = makeEffects();
+    const res = await flushPost(draft, effects, NOW);
+    expect(res).toMatchObject({ ok: false, kind: 'permanent' });
+    expect(res.ok ? '' : res.message).toMatch(`keep it to ${REPORT_MAX_PHOTOS} or fewer`);
+    expect(calls.uploads).toEqual([]);
+  });
+
+  it('a Post past its whole cap parks before a photo is spent; one at it sends', async () => {
+    const per = POST_MAX_PHOTOS / 4;
+    const reports = (extra: number) =>
+      [0, 1, 2, 3].map((i) =>
+        reportWith({
+          id: `r${i}`,
+          idempotencyKey: `rkey-${i}`,
+          photos: many(per + (i === 0 ? extra : 0), `r${i}p`),
+        }),
+      );
+    const over = makeEffects();
+    const refused = await flushPost({ ...draftWith(), reports: reports(1) }, over.effects, NOW);
+    expect(refused.ok ? '' : refused.message).toMatch('more than one post can carry');
+    expect(over.calls.uploads).toEqual([]);
+    const at = makeEffects();
+    expect((await flushPost({ ...draftWith(), reports: reports(0) }, at.effects, NOW)).ok).toBe(
+      true,
+    );
+  });
+
+  it('a draft whose create was sent is left to the server, cap or not', async () => {
+    const draft = draftWith({ status: 'creating' }, { photos: many(REPORT_MAX_PHOTOS + 1, 'p') });
+    const { effects } = makeEffects();
+    expect((await flushPost(draft, effects, NOW)).ok).toBe(true);
+  });
+});

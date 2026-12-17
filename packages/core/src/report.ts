@@ -187,6 +187,35 @@ export interface NormalizedReport {
  */
 export const REPORT_NOTES_MAX_CHARS = 5_000;
 
+// The caps on a Report's lists (B07). No client sets any: the sheet takes as many places, readings
+// and photos as a person adds. Each is set far past a real day on the ice — a handful of chips, two
+// or three readings, a dozen photos — and at what `posts.create` was proven to carry with every
+// member of a full Post at every cap at once, on a throwaway backend (Convex's 1 s, 16 MiB and
+// 4,096-read limits). One rule for every writer: the create, an edit, and the queue before it
+// spends a photo, so a draft past a cap waits with the reason rather than failing at the end.
+
+/** The most chips one located field (sightings, ice types, surface tags) may carry. */
+export const REPORT_MAX_CHIPS_PER_FIELD = 50;
+
+/** The longest one chip's note may be, trimmed. Only older forms wrote one; a sentence or two. */
+export const REPORT_CHIP_NOTE_MAX_CHARS = 1_000;
+
+/** The most thickness readings one Report may carry. */
+export const REPORT_MAX_READINGS = 50;
+
+/** The most photos one Report may carry. A Post's whole set is capped too (`POST_MAX_PHOTOS`). */
+export const REPORT_MAX_PHOTOS = 100;
+
+/** "are 120 …; keep it to 50 or fewer" — the words every count cap refuses with. */
+function tooMany(count: number, max: number, what: string): string {
+  return `${count.toLocaleString('en-US')} ${what} is more than one report can carry; keep it to ${max.toLocaleString('en-US')} or fewer`;
+}
+
+/** Why a Report's photos are too many, or `null` — the server's create and edit, and the queue. */
+export function reportPhotosRefusal(count: number): string | null {
+  return count > REPORT_MAX_PHOTOS ? tooMany(count, REPORT_MAX_PHOTOS, 'photos') : null;
+}
+
 export interface ReportValidationError {
   field: string;
   message: string;
@@ -388,6 +417,10 @@ function validateChips<T extends string>(
   errors: ReportValidationError[],
 ): { type: T; where?: Where; note?: string }[] {
   const out: { type: T; where?: Where; note?: string }[] = [];
+  if (chips.length > REPORT_MAX_CHIPS_PER_FIELD) {
+    errors.push({ field, message: tooMany(chips.length, REPORT_MAX_CHIPS_PER_FIELD, 'places') });
+    return out;
+  }
   for (const [i, chip] of chips.entries()) {
     const path = `${field}[${i}]`;
     const before = errors.length;
@@ -397,10 +430,16 @@ function validateChips<T extends string>(
     if (located.where !== undefined) {
       where = validateWhere(located.where, `${path}.where`, errors) ?? undefined;
     }
+    const note = located.note?.trim();
+    if (note && note.length > REPORT_CHIP_NOTE_MAX_CHARS) {
+      errors.push({
+        field: `${path}.note`,
+        message: `is ${note.length.toLocaleString('en-US')} characters; shorten it to ${REPORT_CHIP_NOTE_MAX_CHARS.toLocaleString('en-US')} or fewer`,
+      });
+    }
     if (errors.length > before) continue;
     const normalized: { type: T; where?: Where; note?: string } = { type: located.type };
     if (where !== undefined) normalized.where = where;
-    const note = located.note?.trim();
     if (note) normalized.note = note;
     out.push(normalized);
   }
@@ -550,6 +589,11 @@ export function validateReportInput(
     const readings = input.iceThickness.readings;
     if (!Array.isArray(readings)) {
       errors.push({ field: 'iceThickness.readings', message: 'must be a list of readings' });
+    } else if (readings.length > REPORT_MAX_READINGS) {
+      errors.push({
+        field: 'iceThickness.readings',
+        message: tooMany(readings.length, REPORT_MAX_READINGS, 'readings'),
+      });
     } else {
       for (const [i, reading] of readings.entries()) {
         const normalized = validateReading(reading, `iceThickness.readings[${i}]`, errors);

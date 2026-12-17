@@ -9,6 +9,7 @@ import {
   disputedNote,
   expiredCrossingNote,
   FOOTPRINT_IS_APPROXIMATE,
+  flushErrorMessage,
   formatSeason,
   freshnessLabel,
   type HazardVerdict,
@@ -22,7 +23,6 @@ import {
   verdictLabel,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
-import { ConvexError } from 'convex/values';
 import { randomUUID } from 'expo-crypto';
 import * as Location from 'expo-location';
 import { useEffect, useRef, useState } from 'react';
@@ -194,13 +194,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
       setDone(verdict);
     } catch (e) {
       if (classifyFlushError(e) === 'permanent') {
-        setError(
-          e instanceof ConvexError
-            ? String(e.data)
-            : e instanceof Error
-              ? e.message
-              : 'Couldn’t record that.',
-        );
+        setError(flushErrorMessage(e));
         setConfirming(false);
         setPendingHealed(false);
         return;

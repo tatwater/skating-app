@@ -21,10 +21,13 @@ import {
   feedSectionForTime,
   feedSectionWindows,
   isBrowsableSeason,
+  isMinor,
   type PostCardData,
+  SIGHTINGS,
   seasonEndMs,
   seasonOf,
   seasonStartMs,
+  validateReportInput,
 } from '@skating/core';
 import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
@@ -32,7 +35,10 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
 import { startAndSchedule } from './groupShares';
-import { requireContributor, requireProfile } from './lib/auth';
+import { HAZARD_MAX_PER_REPORT } from './hazards';
+import { assertCanPostHazards, requireContributor, requireProfile } from './lib/auth';
+import { resolveSurvivor } from './lib/bodies';
+import { recomputeBodySummary } from './lib/bodySummary';
 import {
   bodyInfoFor,
   loadFeedViewer,
@@ -41,9 +47,14 @@ import {
   toPostCard,
 } from './lib/feedCards';
 import { latestShareOf } from './lib/groupShares';
+import { resolveHazardSurvivor } from './lib/hazardMerge';
+import { isListed } from './lib/listing';
 import { refreshPostSearchText } from './lib/postSync';
-import { createPost, editPostWords, postArgs } from './lib/reportWrite';
+import { createPost, editPostWords, postArgs, reportContent } from './lib/reportWrite';
+import { deriveSightingHazards, drawnHazardOf } from './lib/sightingHazards';
 import { NO_PAGE, signedOut } from './lib/signedIn';
+import { activateOnEvidence } from './lib/standing';
+import { chipInput } from './lib/validators';
 import { authorRemovePost } from './moderation';
 
 /**
@@ -117,6 +128,104 @@ export const update = mutation({
     const profile = await requireContributor(ctx);
     await editPostWords(ctx, postId, { title, body }, profile, Date.now());
     return postId;
+  },
+});
+
+/** The idempotency key of the pin a Post's `index`-th sighting implies, filed on its own. */
+export function sightingPinKey(key: string, index: number): string {
+  return `${key}#${index}`;
+}
+
+/**
+ * One Report's sighting pins on their own (B07, D3): the open water and skim its located sightings
+ * imply, filed as the Post would have filed them but without the Post. The queue sends this when
+ * `create` failed inside the server — a Post too heavy for one transaction — so what a person saw
+ * reaches the map while their draft waits; the draft then bundles the pins by id, and a later
+ * create skips each one it bundles (`drawnCoversDerived`), so nothing is pinned twice.
+ *
+ * The rules are a hazard's: never limited (D3), refused to a minor and to a person whose hazard
+ * posting is restricted. One key per Report; each pin keyed by its sighting's index, so a retry
+ * returns the pins the first try filed. `coveredBy` is the Report's bundled hazards — the author's
+ * own pins on this lake, the rest ignored — and a pin they cover is not filed again.
+ */
+export const fileSightingPins = mutation({
+  args: {
+    waterBodyId: v.id('waterBodies'),
+    idempotencyKey: v.string(),
+    observedFrom: reportContent.observedFrom,
+    sightings: v.array(chipInput(SIGHTINGS)),
+    coveredBy: v.optional(v.array(v.id('hazards'))),
+  },
+  handler: async (ctx, args): Promise<Id<'hazards'>[]> => {
+    const profile = await requireContributor(ctx);
+    const now = Date.now();
+    // The sightings as a Report's (located, capped, and seen from where they could be), before any read.
+    const result = validateReportInput(
+      {
+        waterBodyId: args.waterBodyId,
+        skateEndTime: now,
+        ...(args.observedFrom !== undefined ? { observedFrom: args.observedFrom } : {}),
+        sightings: args.sightings,
+      },
+      { now },
+    );
+    if (!result.ok) {
+      throw new ConvexError({
+        code: 'invalid_report',
+        errors: result.errors.map((e) => `${e.field}: ${e.message}`),
+      });
+    }
+    const coveredBy = [...new Set(args.coveredBy ?? [])];
+    if (coveredBy.length > HAZARD_MAX_PER_REPORT) {
+      throw new ConvexError('Too many hazards for one report');
+    }
+
+    // A retry returns what the first try filed: the pins under this key, through any merge since.
+    const replayed: Id<'hazards'>[] = [];
+    for (const index of args.sightings.keys()) {
+      const pin = await ctx.db
+        .query('hazards')
+        .withIndex('by_idempotency_key', (q) =>
+          q.eq('idempotencyKey', sightingPinKey(args.idempotencyKey, index)),
+        )
+        .unique();
+      if (!pin) continue;
+      if (pin.createdByUserId !== profile._id) throw new ConvexError('Idempotency key conflict');
+      const survivor = (await resolveHazardSurvivor(ctx, pin._id))?._id ?? pin._id;
+      if (!replayed.includes(survivor)) replayed.push(survivor);
+    }
+    if (replayed.length > 0) return replayed;
+
+    if (isMinor(profile.dateOfBirth, now)) {
+      throw new ConvexError('Users under 18 cannot post hazards');
+    }
+    assertCanPostHazards(profile);
+    const body = await resolveSurvivor(ctx, args.waterBodyId);
+    if (!body || !isListed(body)) throw new ConvexError('Water body not found');
+
+    const covered = await Promise.all(coveredBy.map((id) => ctx.db.get(id)));
+    const drawn = covered.flatMap((h) =>
+      h && h.createdByUserId === profile._id && h.waterBodyId === body._id
+        ? [drawnHazardOf(h)]
+        : [],
+    );
+    const pins = await deriveSightingHazards(ctx, {
+      body,
+      sightings: result.normalized.sightings ?? [],
+      drawn,
+      authorId: profile._id,
+      now,
+      budget: HAZARD_MAX_PER_REPORT - coveredBy.length,
+      // The lake is held: it wakes once, and its card is recomputed once, below.
+      inPost: true,
+      keyOf: (index) => sightingPinKey(args.idempotencyKey, index),
+    });
+    if (pins.length > 0) {
+      await activateOnEvidence(ctx, body._id, 'hazard', body);
+      // No library fact counts hazards: the summary only (B01-3b), as `hazards.create` does.
+      await recomputeBodySummary(ctx, body._id, now, undefined, false);
+    }
+    return pins;
   },
 });
 

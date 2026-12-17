@@ -36,7 +36,9 @@ import {
   POST_MAX_REPORTS,
   PRECIP_TYPES,
   postPhotoIds,
+  postPhotosRefusal,
   type ReportInput,
+  reportPhotosRefusal,
   reportsAgree,
   SIGHTINGS,
   SKATE_END_PRECISIONS,
@@ -332,6 +334,10 @@ export async function createReportRow(
   postId: Id<'posts'>,
   lakes: PostLakes,
 ): Promise<{ reportId: Id<'reports'>; hazardCount: number; inserted: Doc<'reports'> }> {
+  // The Report's photos are capped (B07) before any of them is read.
+  const photosRefusal = reportPhotosRefusal(new Set(args.photoIds ?? []).size);
+  if (photosRefusal !== null) throw new ConvexError(photosRefusal);
+
   // A per-Report key names one Report, ever (Phase 02a §6.2/D30). A retry of a whole Post is caught
   // by the Post's key before this runs; a Report key that already exists here is a second Post
   // trying to claim a Report the first one wrote, and is refused rather than shared.
@@ -674,6 +680,12 @@ export async function createPost(
   if (args.reports.length > POST_MAX_REPORTS) {
     throw new ConvexError(`A post can carry at most ${POST_MAX_REPORTS} reports`);
   }
+  // And its photos, all of which this one transaction reads and links (B07): each Report's set is
+  // capped in `createReportRow`, the whole here, both before anything is read for them.
+  const photosRefusal = postPhotosRefusal(
+    args.reports.reduce((n, report) => n + new Set(report.photoIds ?? []).size, 0),
+  );
+  if (photosRefusal !== null) throw new ConvexError(photosRefusal);
 
   const post = validatePostInput({ title: args.title, body: args.body });
   if (!post.ok) {

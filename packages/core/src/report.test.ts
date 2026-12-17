@@ -1,12 +1,18 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { POST_MAX_PHOTOS, postPhotosRefusal } from './post';
 import {
   isValidThicknessReading,
   locatedNamedSpots,
   locatedSubAreaIds,
   minimumSetGaps,
+  REPORT_CHIP_NOTE_MAX_CHARS,
+  REPORT_MAX_CHIPS_PER_FIELD,
+  REPORT_MAX_PHOTOS,
+  REPORT_MAX_READINGS,
   REPORT_NOTES_MAX_CHARS,
   type ReportInput,
+  reportPhotosRefusal,
   SIGHTING_FROM_ICE_MESSAGE,
   SKATE_TIME_FUTURE_TOLERANCE_MS,
   sightingAllowedFrom,
@@ -753,5 +759,51 @@ describe('locatedNamedSpots (D202)', () => {
       { name: 'Long Point', coord: at },
       { name: 'Long Point', coord: across },
     ]);
+  });
+});
+
+describe('the caps on a Report’s lists (B07)', () => {
+  const glass = (n: number, note?: string) =>
+    Array.from({ length: n }, () => ({ type: 'glass' as const, ...(note ? { note } : {}) }));
+  const readings = (n: number) =>
+    Array.from({ length: n }, () => ({ method: 'measured' as const, valueCm: 10 }));
+
+  it('takes every list at its cap', () => {
+    const result = validateReportInput(
+      base({
+        surfaceTags: glass(REPORT_MAX_CHIPS_PER_FIELD, 'x'.repeat(REPORT_CHIP_NOTE_MAX_CHARS)),
+        iceThickness: { readings: readings(REPORT_MAX_READINGS) },
+      }),
+      CTX,
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it('refuses one past, naming the field', () => {
+    expect(fieldsOf(base({ surfaceTags: glass(REPORT_MAX_CHIPS_PER_FIELD + 1) }))).toEqual([
+      'surfaceTags',
+    ]);
+    expect(
+      fieldsOf(base({ surfaceTags: glass(1, 'x'.repeat(REPORT_CHIP_NOTE_MAX_CHARS + 1)) })),
+    ).toEqual(['surfaceTags[0].note']);
+    expect(
+      fieldsOf(base({ iceThickness: { readings: readings(REPORT_MAX_READINGS + 1) } })),
+    ).toEqual(['iceThickness.readings']);
+  });
+
+  it('a chip note is measured trimmed', () => {
+    const padded = ` ${'x'.repeat(REPORT_CHIP_NOTE_MAX_CHARS)} `;
+    expect(validateReportInput(base({ surfaceTags: glass(1, padded) }), CTX).ok).toBe(true);
+  });
+
+  it('photos: at the cap is fine, one past says how many to keep', () => {
+    expect(reportPhotosRefusal(REPORT_MAX_PHOTOS)).toBeNull();
+    expect(reportPhotosRefusal(REPORT_MAX_PHOTOS + 1)).toBe(
+      '101 photos is more than one report can carry; keep it to 100 or fewer',
+    );
+    expect(postPhotosRefusal(POST_MAX_PHOTOS)).toBeNull();
+    expect(postPhotosRefusal(POST_MAX_PHOTOS + 1)).toBe(
+      '301 photos is more than one post can carry; keep it to 300 or fewer',
+    );
   });
 });

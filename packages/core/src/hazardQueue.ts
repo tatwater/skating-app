@@ -20,7 +20,7 @@
  */
 
 import type { DraftPhoto, DraftStatus, FlushErrorKind } from './draftQueue';
-import { classifyFlushError, PermanentFlushError } from './draftQueue';
+import { classifyFlushError, flushErrorMessage, PermanentFlushError } from './draftQueue';
 import type { LatLng } from './geometry';
 import { type HazardShape, isValidHazardShape } from './hazardGeometry';
 import type { HazardVerdict } from './hazardLifecycle';
@@ -423,7 +423,7 @@ export async function flushHazardItem(
     };
   } catch (error) {
     const kind = classifyFlushError(error);
-    const message = error instanceof Error ? error.message : String(error);
+    const message = flushErrorMessage(error);
     // A hazard create sent and never answered stays `creating`: the one fact the retry reads to
     // leave its unsent photos off (`createSent`). Still flushable.
     const sentUnanswered = current.kind === 'hazard' && current.status === 'creating';

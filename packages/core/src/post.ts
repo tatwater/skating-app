@@ -27,6 +27,20 @@ import type { ReportValidationError } from './report';
  */
 export const POST_MAX_REPORTS = 10;
 
+/**
+ * How many photos one Post may carry across its Reports (B07) — each one is read and linked inside
+ * `posts.create`'s one transaction, so the whole set is bounded, not only each Report's
+ * (`REPORT_MAX_PHOTOS`). Far past a real day's set; what a full Post was proven to carry.
+ */
+export const POST_MAX_PHOTOS = 300;
+
+/** Why a Post's photos are too many, or `null` — the server's create and the queue ask the same. */
+export function postPhotosRefusal(count: number): string | null {
+  return count > POST_MAX_PHOTOS
+    ? `${count.toLocaleString('en-US')} photos is more than one post can carry; keep it to ${POST_MAX_PHOTOS.toLocaleString('en-US')} or fewer`
+    : null;
+}
+
 /** The subject-line habit — "Crystal Lake, Enfield 12/6" — is short; this is generous for it. */
 export const POST_TITLE_MAX_CHARS = 120;
 

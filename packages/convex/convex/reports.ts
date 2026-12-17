@@ -23,6 +23,7 @@ import {
   RECOMMENDED_MIN_PHOTOS,
   RECOMMENDED_RECENCY_HOURS,
   type RecommendableReport,
+  reportPhotosRefusal,
   resolveSeason,
   type Season,
   type Sighting,
@@ -647,6 +648,13 @@ export const update = mutation({
     const n = result.normalized;
     // An edit records the new length (the old one stays counted: the record is of writes).
     await recordTextLength(ctx, 'report_notes', n.notes, now);
+
+    // An edit's photos are capped as a create's are (B07). Only the Report's own set: the edit reads
+    // and links only these, so the Post's whole-set cap (a create's one transaction) is not asked.
+    if (args.photoIds !== undefined) {
+      const photosRefusal = reportPhotosRefusal(new Set(args.photoIds).size);
+      if (photosRefusal !== null) throw new ConvexError(photosRefusal);
+    }
 
     // An author can't drop evidence by editing (D248, B01-5e): a photo the edit leaves out that is
     // moderated, flagged or under a decision stays on the report, after the ones sent.

@@ -13,6 +13,7 @@ import {
   draftToShape,
   duplicateNudge,
   findDuplicateCandidate,
+  flushErrorMessage,
   HAZARD_BUFFER_STEPS_M,
   HAZARD_DEFAULT_BUFFER_M,
   HAZARD_TYPE_LABELS,
@@ -643,13 +644,7 @@ export function HazardCapture() {
         // photo rows/blobs this attempt uploaded rather than orphan them, and leave the draft up with
         // the reason so the skater can read it and Cancel (which frees the files).
         reclaimUploadedPhotos();
-        setError(
-          e instanceof ConvexError
-            ? String(e.data)
-            : e instanceof Error
-              ? e.message
-              : 'Couldn’t post that hazard.',
-        );
+        setError(flushErrorMessage(e));
         setSaving(false);
         return;
       }

@@ -105,6 +105,13 @@ function effects(): PostFlushEffects {
         placeOnMap,
         coord,
       }),
+    // A Post that failed inside the server (B07, D3): each Report's sighting pins go on their own.
+    fileSightingPins: async ({ waterBodyId, coveredBy, ...rest }) =>
+      convex.mutation(api.posts.fileSightingPins, {
+        ...rest,
+        waterBodyId: waterBodyId as Id<'waterBodies'>,
+        coveredBy: coveredBy as Id<'hazards'>[],
+      }),
     // One `posts.create` for the whole Post (A10 §9.1 / D186) — the Post's key and each Report's.
     createPost: async (input) =>
       convex.mutation(api.posts.create, {

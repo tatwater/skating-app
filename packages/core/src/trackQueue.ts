@@ -23,7 +23,7 @@
  */
 
 import type { DraftStatus, FlushErrorKind } from './draftQueue';
-import { classifyFlushError, PermanentFlushError } from './draftQueue';
+import { classifyFlushError, flushErrorMessage, PermanentFlushError } from './draftQueue';
 import type { LatLng } from './geometry';
 import { processTrack, type TrackPoint, trackStats } from './track';
 
@@ -328,7 +328,7 @@ export async function flushTrack(
     return { ok: true, track: t, activityId };
   } catch (error) {
     const kind = classifyFlushError(error);
-    const message = error instanceof Error ? error.message : String(error);
+    const message = flushErrorMessage(error);
     await save({
       status: kind === 'permanent' ? 'error' : 'pending',
       errorMessage: kind === 'permanent' ? message : undefined,

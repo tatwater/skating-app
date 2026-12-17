@@ -29,6 +29,7 @@ import {
   type LimitRefusal,
   limitRefusalIn,
   type PostDraft,
+  type PostFlushEffects,
   type PostSheet,
   photoUploadCoord,
   postCreateSent,
@@ -106,6 +107,8 @@ export async function postSheetOnWeb(
                 photos: r.photos.map(
                   (photo) => prior.photos.find((p) => p.id === photo.id) ?? photo,
                 ),
+                // The pins a server failure sent on their own (B07): the resend bundles them.
+                ...(prior.sentPinIds !== undefined ? { sentPinIds: prior.sentPinIds } : {}),
               };
             }),
           };
@@ -211,6 +214,17 @@ function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
         thumbStorageId: input.thumbStorageId as Id<'_storage'>,
         placeOnMap: input.placeOnMap,
         ...(input.coord !== undefined ? { coord: input.coord } : {}),
+      }),
+    // A Post that failed inside the server (B07, D3): each Report's sighting pins go on their own.
+    fileSightingPins: async ({
+      waterBodyId,
+      coveredBy,
+      ...rest
+    }: Parameters<NonNullable<PostFlushEffects['fileSightingPins']>>[0]) =>
+      convex.mutation(api.posts.fileSightingPins, {
+        ...rest,
+        waterBodyId: waterBodyId as Id<'waterBodies'>,
+        coveredBy: coveredBy as Id<'hazards'>[],
       }),
     createPost: async (input: Parameters<typeof toCreateArgs>[0]) => {
       const created = await convex.mutation(api.posts.create, {
