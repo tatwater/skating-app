@@ -163,6 +163,21 @@ describe('nextMissingWalk', () => {
     expect(nextMissingWalk(walk, page({ tickAt: 2_000 }))).toBeNull();
   });
 
+  test('a walk the switch stops is never done and never the last that found any; the next walk clears it (B07 §2.3)', () => {
+    let walk = nextMissingWalk(null, page({ first: true, missing: 2 }));
+    walk = nextMissingWalk(walk, page({ checked: 0, stopped: true }));
+    expect(walk).toMatchObject({ pages: 2, missing: 2, done: false, stopped: true });
+    expect(walk?.lastFoundAt).toBeUndefined();
+    // Even a stopping page that says it's the last: stopped is never done.
+    expect(nextMissingWalk(walk, page({ stopped: true, isDone: true }))).toMatchObject({
+      done: false,
+      stopped: true,
+    });
+    const next = nextMissingWalk(walk, page({ tickAt: 9_000, first: true }));
+    expect(next?.stopped).toBeUndefined();
+    expect(next).toMatchObject({ walkStartedAt: 9_000, pages: 1 });
+  });
+
   test('read back from a row: nothing before the first walk', () => {
     expect(missingWalkOf(null)).toBeNull();
     const row = { _id: 'x', _creationTime: 0, kind: 'missing', updatedAt: 0 } as never;
@@ -175,5 +190,8 @@ describe('nextMissingWalk', () => {
       failed: 0,
       done: false,
     });
+    expect(
+      missingWalkOf({ ...(row as object), walkStartedAt: 7, stopped: true } as never),
+    ).toMatchObject({ stopped: true, done: false });
   });
 });

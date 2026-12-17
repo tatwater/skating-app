@@ -129,11 +129,19 @@ export function subLineOf(
     default: {
       const walk = reads.overview?.walk ?? null;
       if (walk === null) return null;
-      if (!walk.done) return G.walkUnderWay(walk.pages);
+      if (!walk.done) return unfinishedWalk(walk);
       // A check that failed is skipped, not cleared: a walk with failures never reads *none missing*.
       return G.walkFound(walk.missing, walk.failed);
     }
   }
+}
+
+/**
+ * A walk that isn't done: still walking, or stopped where the deployment stopped writing the shared
+ * data (B07 §2.3) — never under way forever. An older server's answer has no `stopped`: walking.
+ */
+function unfinishedWalk(walk: { pages: number; stopped?: boolean }): string {
+  return walk.stopped === true ? G.walkStopped(walk.pages) : G.walkUnderWay(walk.pages);
 }
 
 // ── The head ───────────────────────────────────────────────────────────────────────────────────
@@ -218,7 +226,7 @@ export function headStatsOf(
           value: n0(walk.missing),
           unit: G.FOUND,
           sub: !walk.done
-            ? G.walkUnderWay(walk.pages)
+            ? unfinishedWalk(walk)
             : walk.failed > 0
               ? `${walkWhen(walk.startedAt, now, timeZone)} · ${G.notChecked(walk.failed)}`
               : walkWhen(walk.startedAt, now, timeZone),
@@ -317,7 +325,7 @@ export function statsOf(
         {
           key: 'walk',
           label: G.STAT_LAST_WALK,
-          value: walk.done ? G.walkMissing(walk.missing, walk.failed) : G.walkUnderWay(walk.pages),
+          value: walk.done ? G.walkMissing(walk.missing, walk.failed) : unfinishedWalk(walk),
           sub: G.walkChecked(walk.checked, walk.pages),
         },
         walk.lastFoundAt === null

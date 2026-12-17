@@ -470,7 +470,7 @@ describe('the continuations stop, doing nothing', () => {
     ).resolves.toEqual({ marked: 0, failed: 0, isDone: true });
   });
 
-  test('a missing-geometry walk the switch cut mid-way is closed, never under way forever', async () => {
+  test('a missing-geometry walk the switch cut mid-way is stopped: never done, never under way forever', async () => {
     const t = harness();
     await t.run((ctx) =>
       ctx.db.insert('geometryWalks', {
@@ -487,7 +487,15 @@ describe('the continuations stop, doing nothing', () => {
     stub(NOT_WRITING);
     await t.mutation(internal.bodyGeoMissing.repairMissing, { cursor: 'x', tickAt: T0 });
     const walk = await t.run((ctx) => ctx.db.query('geometryWalks').first());
-    expect(walk).toMatchObject({ done: true, pages: 3, checked: 400, missing: 1 });
+    expect(walk).toMatchObject({ done: false, stopped: true, pages: 3, checked: 400, missing: 1 });
+    // A part walk is never the last that found any.
+    expect(walk?.lastFoundAt).toBeUndefined();
+    // The next walk's first page, where it runs again, clears the mark.
+    vi.unstubAllEnvs();
+    await t.mutation(internal.bodyGeoMissing.repairMissing, {});
+    const next = await t.run((ctx) => ctx.db.query('geometryWalks').first());
+    expect(next?.stopped).toBeUndefined();
+    expect(next?.pages).toBe(1);
   });
 
   test('the geometry computation and its parked retry', async () => {

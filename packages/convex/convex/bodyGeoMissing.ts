@@ -41,12 +41,13 @@ export const repairMissing = internalMutation({
   },
   handler: async (ctx, { cursor, tickAt: tickArg, carried }) => {
     // A page schedules the next past the dispatcher (B07 §2.3): each asks, and stops quietly. A walk
-    // the switch cut mid-way is closed with what it checked, so the page never reads it under way
-    // forever on a deployment that will not walk again.
+    // the switch cut mid-way is marked stopped with what it checked — never done, so the page doesn't
+    // read a part walk as a finished one, and never under way forever on a deployment that will not
+    // walk again.
     if (!continuesHere('find bodies missing geometry')) {
       if (cursor !== undefined && tickArg !== undefined) {
-        const closing = { checked: 0, missing: 0, failed: 0, isDone: true };
-        await writeMissingWalk(ctx, { tickAt: tickArg, first: false, ...closing }, Date.now());
+        const stopping = { checked: 0, missing: 0, failed: 0, isDone: false, stopped: true };
+        await writeMissingWalk(ctx, { tickAt: tickArg, first: false, ...stopping }, Date.now());
       }
       return { marked: 0, failed: 0, isDone: true };
     }

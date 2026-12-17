@@ -19,6 +19,7 @@ import {
   RETRY_RUNNING_SUMMARY,
   RUNNING_OVERVIEW,
   RUNNING_SUMMARY,
+  STOPPED_WALK_OVERVIEW,
   UNRECORDED_SUMMARY,
 } from './geometryFixtures';
 import * as G from './geometryWords';
@@ -165,6 +166,22 @@ export const MissingWalk: Story = {
   },
 };
 export const MissingWalkLight: Story = { ...MissingWalk, ...light };
+
+/**
+ * A walk the switch cut short (B07 §2.3): *Stopped at page 12*, in the stat and the head — never
+ * *Walking*, never *Nothing missing*.
+ */
+export const MissingWalkStopped: Story = {
+  args: { initialJob: 'find bodies missing geometry', overview: STOPPED_WALK_OVERVIEW },
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'stat-walk')).toHaveTextContent(
+      /Stopped at page 12 · it doesn’t run here now.*6,000 checked · 12 pages/,
+    );
+    await expect(canvasElement).not.toHaveTextContent(/Walking · page/);
+    await expect(slot(detail, 'stat-walk')).not.toHaveTextContent('Nothing missing');
+  },
+};
 
 // ── The States board ───────────────────────────────────────────────────────────────────────────
 

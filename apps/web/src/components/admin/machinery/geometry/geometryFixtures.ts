@@ -250,6 +250,7 @@ export const OVERVIEW: GeometryOverviewRead = {
     missing: 0,
     failed: 0,
     done: true,
+    stopped: false,
     pageSize: 500,
     lastFoundAt: Date.UTC(2026, 8, 23, 5, 0),
     lastFound: 2,
@@ -273,6 +274,21 @@ export const OVERVIEW: GeometryOverviewRead = {
 };
 
 /** During a corpus load: 286 due, 200+ past the cap's floor is not reached. */
+/**
+ * A missing-row walk the switch cut short (B07 §2.3): this deployment stopped writing the shared
+ * data at page 12, so the walk is stopped there — never done, never still walking.
+ */
+export const STOPPED_WALK_OVERVIEW: GeometryOverviewRead = {
+  ...OVERVIEW,
+  walk: {
+    ...(OVERVIEW.walk as NonNullable<GeometryOverviewRead['walk']>),
+    pages: 12,
+    checked: 6_000,
+    done: false,
+    stopped: true,
+  },
+};
+
 export const RUNNING_OVERVIEW: GeometryOverviewRead = {
   ...OVERVIEW,
   due: { n: 200, capped: true },

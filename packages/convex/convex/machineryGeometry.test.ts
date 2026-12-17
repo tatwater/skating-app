@@ -323,6 +323,7 @@ describe('overview', () => {
       missing: 0,
       failed: 0,
       done: true,
+      stopped: false,
       pageSize: 500,
       lastFoundAt: T0 - 21 * 86_400_000,
       lastFound: 2,

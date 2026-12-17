@@ -149,6 +149,14 @@ describe('the rows’ sub-lines', () => {
     expect(
       subLineOf(MISSING, at, reads({ ...OVERVIEW, walk: { ...walk, done: false, pages: 7 } })),
     ).toBe(G.walkUnderWay(7));
+    // Cut short where the deployment stopped writing the shared data: stopped, never walking.
+    expect(
+      subLineOf(
+        MISSING,
+        at,
+        reads({ ...OVERVIEW, walk: { ...walk, done: false, stopped: true, pages: 7 } }),
+      ),
+    ).toBe(G.walkStopped(7));
     expect(subLineOf(MISSING, at, reads({ ...OVERVIEW, walk: null }))).toBeNull();
   });
 
@@ -225,6 +233,16 @@ describe('the head', () => {
         'missing',
       ).sub,
     ).toBe(G.walkUnderWay(3));
+    expect(
+      byKey(
+        headStatsOf(
+          { ...OVERVIEW, walk: { ...walk, done: false, stopped: true, pages: 3 } },
+          NOW,
+          ZONE,
+        ),
+        'missing',
+      ).sub,
+    ).toBe(G.walkStopped(3));
     expect(byKey(headStatsOf(OVERVIEW, NOW, ZONE), 'missing').sub).toMatch(/^This morning’s walk/);
     const afternoon = { ...walk, startedAt: Date.UTC(2026, 9, 14, 17, 0) };
     expect(
@@ -296,6 +314,13 @@ describe('the tiles', () => {
       }),
     );
     expect(under?.value).toBe(G.walkUnderWay(2));
+    const [stopped] = statsOf(
+      MISSING,
+      contextOf(MISSING),
+      reads({ ...OVERVIEW, walk: { ...w, done: false, stopped: true, pages: 2 } }),
+    );
+    expect(stopped?.value).toBe(G.walkStopped(2));
+    expect(G.walkStopped(2)).toBe('Stopped at page 2 · it doesn’t run here now');
     expect(none).toMatchObject({ value: G.NONE_FOUND_YET });
     expect(statsOf(MISSING, contextOf(MISSING), reads({ ...OVERVIEW, walk: null }))).toEqual([
       expect.objectContaining({ key: 'walk', value: G.UNKNOWN }),
