@@ -13065,6 +13065,12 @@ because the costly mistakes are a real group post or an unmarked email from a te
 **Related:** D343, D452, D464, Ma76, Ma91, [`phase-B07`](./phases/B07-web-launch.md) §2.3, §5.
 
 ## D466 — Production deploys only from an approved workflow, backend before website; dev deploys on every merge; one Vercel project (B07)
+> **Amended (2026-12-17, B07-5).** Dev's website, like production's, follows its backend by a branch:
+> the dev workflow moves a `dev` branch to the commit its backend took, forward only, and Vercel's
+> Preview environment builds `dev` for dev's address instead of main. Until the founder makes the
+> branch and switches it on (`DEPLOY_DEV_WEBSITE`), Vercel builds main by itself as before, and the
+> website can go live before its backend. Every workflow is inert until its switch is on; the rules
+> they keep are D469.
 
 **Decided (2026-12-13 and 2026-12-15, the founder).**
 
@@ -13084,7 +13090,7 @@ first keeps the website from calling functions that don't exist yet. One project
 strong preference over two. D231 says this for the store builds; it is minted in Phase B02's
 unpushed tree, and B02 reconciles the two when it lands.
 
-**Related:** D231 (Phase B02), D464, D465, [`phase-B07`](./phases/B07-web-launch.md) §4.
+**Related:** D231 (Phase B02), D464, D465, D469, [`phase-B07`](./phases/B07-web-launch.md) §4.
 
 ## D467 — One per-person limiter and a global ceiling per shared provider, never blocking a sign-in code; public reads need sign-in (B07)
 
@@ -13135,3 +13141,35 @@ first day rather than retrofitted. Under it, keeping a group's mail is something
 able to read about, whether or not a feature reads it yet.
 
 **Related:** D235, D447, D452, Q10, [`phase-B07`](./phases/B07-web-launch.md) §7.2.
+
+## D469 — A deploy takes only a commit that passed CI, never moves backward, confirms which deployment answered, and writes a public log with nothing in it but what is safe to print (B07)
+
+**Decided (2026-12-17, the governor, on B07-5's build; the founder holds the switches).**
+
+- **CI passed.** Production deploys only a commit on main whose `CI` check, the job that gathers
+  CI's shards and the one a ruleset requires, finished green for that exact commit. A commit main
+  has since moved past may still go; one that never passed may not.
+- **Forward only.** Neither workflow deploys a commit older than, or off the line of, what its
+  branch (`production`, or dev's `dev`) already serves, and the branch moves forward or not at all.
+  Re-running an old run is refused rather than rolling the backend back, since it has no rollback.
+  Dev deploys main's newest commit only; a run for a commit main has moved past deploys nothing.
+- **Which deployment answered.** A deploy key's prefix names its deployment and the workflow refuses
+  any other. Nothing else that could choose a deployment may be present: `CONVEX_DEPLOYMENT`,
+  `CONVEX_DEPLOYMENT_TOKEN`, the self-hosted pair, or a `.env` or `.env.local` in the checkout. Then,
+  before anything is written, the deployment is asked for its own address: `convex deploy --cmd`
+  stops the push on another, and every refresh step asks dev (`devRefresh:answering`).
+- **A filtered, public log.** The repository and its run logs are public. A deploy's output passes a
+  filter that masks the key and withholds a schema error's document; a refresh prints counts and
+  table names only, every other command's output going to a file on the runner that is never
+  printed or uploaded, and its ZIP never becomes an artifact and is deleted however the job ends.
+- **Off until switched on.** Each workflow reads a repository variable and does nothing without it;
+  a campaign's hold (`DEV_DEPLOY_HOLD`) stops dev's deploys and its refresh alike, and the two share
+  one lock so they never overlap.
+
+**Why:** the backend can't be rolled back, so what reaches a deployment has to have passed, has to
+be newer than what is there, and has to reach the deployment it was meant for: a stray `.env` or a
+token in the job's environment could otherwise send production's code, or a refresh's import, to
+another. A public log is read by anyone, so it carries only what anyone may read.
+
+**Related:** D236, D464, D465, D466, [`phase-B07`](./phases/B07-web-launch.md) §4, §5;
+`docs/deploy-settings.md`, `docs/deployment-and-release.md`.

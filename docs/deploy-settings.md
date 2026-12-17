@@ -1,7 +1,8 @@
 # Deploy and repository settings
 
 The settings that turn on the deploy workflows (`.github/workflows/deploy-production.yml` and
-`deploy-dev.yml`) and harden the public repository (B07 §4 and §9, D466). Nothing in the repository
+`deploy-dev.yml`), dev's refresh from production (`refresh-dev.yml`), and harden the public
+repository (B07 §4, §5 and §9, D466, D469). Nothing in the repository
 changes them; until they are set, a merge deploys nothing new.
 
 Follow the parts in order; within a part, the steps are in order too. Each step gives the screen,
@@ -17,6 +18,7 @@ values.
 | `DEPLOY_DEV_WEBSITE` | `on` | after the backend, dev's website, by the `dev` branch (Part 3) |
 | `DEV_DEPLOY_HOLD` | any text | holds dev deploys during a campaign; delete it to resume |
 | `DEPLOY_PRODUCTION` | `on` | the production workflow may deploy (still only by hand, with approval) |
+| `REFRESH_DEV` | `on` | the console's Refresh page on dev may start a refresh from production (Part 5); `DEV_DEPLOY_HOLD` holds it too |
 
 Any other value, or no variable, means off. An off or held run ends green and its summary says so.
 
@@ -223,13 +225,58 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
 
 ---
 
+## Part 5 — Dev refreshes from production (after the cutover)
+
+Production has to exist first: these come after Part 4, at the runbook's step 5.6
+([`deployment-and-release.md`](./deployment-and-release.md)). What a refresh does, and what each
+half-way stop leaves, is in that doc's *Refreshing dev from production*.
+
+### 5.1 Production's read key, in dev's environment
+
+- **Where:** the Convex dashboard → the **production** deployment (`diligent-guanaco-965`) →
+  **Settings** → **Deploy keys** → a new key with the one permission to read data
+  (`deployment:data:view`), nothing that writes. Then GitHub → **Settings** → **Environments** →
+  `dev` → **Add environment secret**: name `REFRESH_SOURCE_KEY`.
+- **Why:** the refresh reads production with this key alone, in the one step that reads; it begins
+  `prod:diligent-guanaco-965|`, and the workflow refuses any other. It lives in the `dev`
+  environment beside dev's deploy key, which only a run on main can enter.
+- **Check:** `dev` lists two secrets, `CONVEX_DEPLOY_KEY` and `REFRESH_SOURCE_KEY`.
+
+### 5.2 The token the page starts the workflow with
+
+- **Where:** GitHub → your avatar → **Settings** → **Developer settings** → **Fine-grained
+  tokens** → **Generate new token**: resource owner you, **Only select repositories** → this one,
+  **Repository permissions** → **Actions: Read and write** and nothing else, an expiry within a
+  year. Then the Convex dashboard → the **dev** deployment → **Settings** → **Environment
+  Variables** → `REFRESH_DISPATCH_TOKEN`.
+- **Why:** dev's server asks GitHub to start `refresh-dev.yml` with it, and nothing else reads it;
+  it is never sent to a browser. Never set it on production: the preflight fails there while it is
+  set.
+- **Check:** on dev's console, **Refresh** no longer says it isn't set up. Put the expiry in your
+  calendar: when it lapses the page's press is refused with GitHub's words.
+
+### 5.3 Switch refreshes on
+
+- **Where:** the variables: `REFRESH_DEV` = `on`.
+- **Why:** until then a press ends green on GitHub and changes nothing; the page says GitHub didn't
+  start it.
+- **Check:** press **Refresh** on dev (announce it as you would a dev deploy). The page follows the
+  run to *Done*, with each table counted before and after; **Actions** → **Refresh dev** shows the
+  run, its log counts and table names only.
+
+A refresh and a dev deploy share one lock and never overlap. GitHub keeps one waiting run per lock,
+so a third run that queues replaces the one already waiting: a dev deploy cancelled that way is
+started again by hand (**Deploy dev** → **Run workflow**); a refresh is pressed again.
+
+---
+
 ## When something goes wrong
 
 | What failed | The backend | The website | What to do |
 |---|---|---|---|
 | The gate refused (off, not main, CI not green, older than production) | unchanged | unchanged | the summary says which; fix it and run again |
 | Nobody approved | unchanged | unchanged | approve, or let the run expire |
-| The key or link check, or `convex deploy` | unchanged | unchanged | read the log; run again once fixed |
+| The key or link check, something else that could pick the deployment, the deployment that answered, or `convex deploy` | unchanged | unchanged | read the summary and the log; run again once fixed |
 | The branch move | **new** | old | **Re-run failed jobs**: the branch moves, the backend isn't repeated |
 | Vercel's build | new | old (the last good build serves) | fix and deploy again, or redeploy on Vercel |
 

@@ -581,7 +581,19 @@ people.
   the backend succeeded. Vercel's automatic production deploy is off; the workflow moves the
   `production` branch, so no Vercel token sits in GitHub.
 - **Dev** deploys on every merge to `main`, backend then website. A branch pushed to dev for testing
-  is overwritten by the next merge, and that is accepted.
+  is overwritten by the next merge, and that is accepted. Dev's website follows its backend the way
+  production's does: the workflow moves a `dev` branch, forward only, which Vercel's Preview
+  environment builds for dev's address (D466, amended).
+- **As built (B07-5):** `deploy-production.yml`, `deploy-dev.yml` and `.github/scripts/deploy.mjs`,
+  each **inert until its repository variable is on** (`DEPLOY_PRODUCTION`, `DEPLOY_DEV`,
+  `DEPLOY_DEV_WEBSITE`); the founder applies them from `docs/deploy-settings.md`. The rules they
+  keep are D469: production takes only a commit whose `CI` check passed; neither moves backward;
+  the key's prefix names the deployment, nothing else that could choose one may be in the job (a
+  chooser variable, `CONVEX_DEPLOYMENT_TOKEN`, a `.env` or `.env.local`), and `convex deploy --cmd`
+  asks the deployment its own address before pushing; the log is filtered, the key masked and a
+  schema error's document withheld. `DEV_DEPLOY_HOLD` holds dev for a campaign. Dev's deploys and
+  its refresh share one lock (`deploy-dev`); GitHub keeps one waiting run per lock, so a third that
+  queues cancels the one waiting, which is started again by hand.
 - **Packaging.** The share map's renderer (`@resvg/resvg-wasm`) is an external package: the Convex
   CLI ships it whole only when it finds it in `packages/convex/node_modules`, which
   `packages/convex`'s `postinstall` links (`convexExternalPackages.test.ts`). Both workflows do a
@@ -621,6 +633,37 @@ people.
   and after) and warns that a refresh overwrites curation made on dev and deletes bodies drawn there.
 - **Never on production.** The page's route is not registered there and the server refuses the
   call.
+- **As built (B07-5).** `refresh-dev.yml` runs `.github/scripts/refresh.mjs` one step at a time
+  (gate, begin, count, read, clear, import, seed, rebuild, finish), each recording its step on the
+  press's `devRefreshRuns` row so the page follows it; `docs/deployment-and-release.md` has the
+  steps, and what dev is left with when one stops.
+  - **Inert until switched on** (`REFRESH_DEV`), held by the campaign hold, main only, and dev's lock
+    shared with its deploys.
+  - **It can't target production.** Every step that writes holds dev's deploy key (refused unless it
+    begins `dev:agile-bee-397|`), refuses anything else that could choose a deployment, and first
+    asks the deployment that answers for its own host (`devRefresh:answering`), stopping unless it
+    is dev's; every `devRefresh` function refuses off dev besides. Production's read key reaches the
+    read step alone, which refuses a deploy key beside it, and never a command that writes.
+  - **Counts only, in public.** The `deployment-data` commands print counts and table names; the
+    import's *Added N* and the seed's count lines are shown; every other output goes to a file on
+    the runner. The ZIP is written by absolute path to the runner's temporary folder, never uploaded,
+    and deleted with the run's files in the last step however the job ended.
+  - **Counts before and after** come from the CLI's own count query (`counts`, a new
+    `deployment-data` command, reading dev); after the import each table's count is held to the rows
+    the ZIP wrote (`refresh --counts`), and a mismatch fails the step. A refresh leaves out bodies
+    people drew on production and production's pass tasks, so those tables' counts after sit below
+    production's own; the page says that is expected.
+  - **The seed is filed again as the person who pressed**, when they are an active admin on dev (its
+    moderator acts need one); a moderator's refresh leaves it cleared, and the page says so before
+    the press.
+  - **"Not registered on production", as built:** TanStack's route tree is one bundle for both, so
+    `/admin/refresh` exists in it; the rail draws the page only where `deployment.current` says the
+    tier is dev, the layout and the page send anyone elsewhere to the Overview, and every function
+    behind it refuses off dev.
+  - **The banner's value:** `deployment.current` also answers `lastRefreshedAt`, the newest
+    succeeded run's finish on dev and `null` elsewhere, for B07-3's *Last refreshed* slot.
+  - **The token** (`REFRESH_DISPATCH_TOKEN`, fine-grained, Actions write only) is read by the server
+    alone; the preflight fails it on production.
 
 ## §6 — Per-person limits, and global ceilings
 
@@ -722,6 +765,12 @@ Applied by the founder, or on his word, never silently:
 - **Not launch work:** letting `pnpm install` succeed without the FontAwesome Pro token, by an
   icons package with a free fallback. It needs a spike first.
 
+**As built (B07-5):** the files are in the repository (`SECURITY.md`, `.github/CODEOWNERS`, the
+templates, `greptile.json`, `minimumReleaseAge`, the license line), every action pinned by commit,
+and every workflow's token read-only unless a job names more. The settings themselves are the
+founder's, in order, in `docs/deploy-settings.md`; nothing in the repository changes them. The map
+glyphs, the `dev` branch and the license line's wording were put to the founder.
+
 ## §10 — What is confirmed, and what is not
 
 **Confirmed:** from the vendors' pages (2026-12-13), Convex Professional's included usage, backups
@@ -760,6 +809,11 @@ Minted 2026-12-17 in `01-decisions.md`:
 - **D468** — GDPR is supported at launch: consent after sign-in, PostHog off until yes; the notice
   gains its missing parts, the group archive and group sharing among them (amends D447); the lawyer
   review (Q10) no longer gates the web launch.
+
+Minted in B07-5's build: **D469** — a deploy takes only a commit that passed CI, never moves
+backward, confirms which deployment answered before it writes, and writes a public log with only
+what is safe to print. D466 amended the same day: dev's website follows its backend by a `dev`
+branch.
 
 ## §12 — The founder's answers
 
@@ -871,7 +925,9 @@ the tools that run beside it.
    gaps, deletion reaching PostHog, and the dormant `/rink` rewrite removed.
 5. **B07-5** — the deploy workflows, the refresh workflow with its console page (it lands with the
    workflow it starts), the repository files, and the runbook in `docs/deployment-and-release.md`
-   rewritten from §3.
+   rewritten from §3. Built in two parts on one branch: the deploys and the repository's files
+   (with the settings checklist, `docs/deploy-settings.md`), then the refresh, its page and the
+   runbook. Every workflow lands switched off; the founder turns each on from the checklist.
 
 Each PR is expected under the 5,000-line guide, except B07-1b: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after

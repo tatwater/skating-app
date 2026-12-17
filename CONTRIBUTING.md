@@ -159,7 +159,9 @@ pnpm --filter @skating/mobile start  # Metro for the Expo dev client; Android em
 Mobile is Android-first; an iOS build has never been made. Device builds go through EAS
 (`preview` profile, internal distribution) and are the maintainer's to cut —
 [`docs/deployment-and-release.md`](./docs/deployment-and-release.md) has the mechanics, including
-what merging does and does not deploy (short version: only the website).
+what merging does and does not deploy: the website always; dev's backend only once the maintainer
+switches its workflow on; production only from a workflow the maintainer starts and approves, never
+from a merge or a pull request.
 
 ### Data pipelines
 

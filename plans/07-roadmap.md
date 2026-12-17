@@ -1057,7 +1057,7 @@ member answers from one place.*
 - The founder's pass on the sign-in failure screen's draft words (`SIGN_IN_FAILED_COPY` in core)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
-🟡 **In progress** 2026-12-17 · PR #279 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468
+🟡 **In progress** 2026-12-17 · PR #279 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468 D469
 
 The web app opens to the public at `skate.report` on its own production backend, with the phone app
 deferred to early 2027. Production is seeded once from a filtered dev snapshot, proven on two
@@ -1083,7 +1083,8 @@ keeps building on dev without risking what they see.*
 - The cutover walked with the founder after B07-5 (the plan's §3): his items first, including the production Clerk instance, `gliapp.co` and the tiles' domain, and production's own Cloudflare token
 - `support@skate.report` receiving mail on production before the revised terms and privacy notice go live
 - Google's verification submitted once production is live (`docs/google-oauth-verification.md`)
-- The repository settings in the plan's §9, applied by the founder or on his word
+- The repository settings in the plan's §9 and the workflows' switches, applied by the founder from `docs/deploy-settings.md` (every deploy and the refresh land switched off)
+- The first real run of each workflow, which proves what no test can: the production read key's prefix and its reads of the sync and count endpoints, `convex run` with a deploy key on a runner, the dispatch token starting the refresh, and the import's time on dev
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
 🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462

@@ -37,16 +37,25 @@ Read, in this order: `plans/README.md` (conventions), the phase doc, its `07-roa
 ## Things that bite
 
 - **`pnpm`, never `npx`** — the root `devEngines` blocks npm, and the error doesn't say so.
-- **Tests and commits don't deploy.** Run `convex dev --once` before using the app against dev;
-  `convex/_generated` is committed, so new `convex/` files need codegen before a push.
-- **Prod has never been initialized.** Every "shipped" means dev. Don't `convex deploy` to prod.
+- **Tests and commits don't deploy; a merge deploys dev only once its switch is on.** The newest
+  *Deploy dev* run's summary says which holds (`gh run list --workflow deploy-dev.yml`): *Off*, and
+  nothing reaches dev until you run `convex dev --once` before using the app against it; *Held*, a
+  campaign is running (below); *Deploying* or *Superseded*, and each merge to main deploys dev,
+  overwriting any branch pushed there by hand. `convex/_generated` is committed, so new `convex/`
+  files need codegen before a push.
+- **Production deploys only from the approved *Deploy production* workflow** (D466, D469); never
+  `convex deploy` to prod by hand. The cutover's seed and one-offs follow its runbook
+  (`docs/deployment-and-release.md`); until the cutover prod has never been initialized, and every
+  "shipped" means dev.
 - **Offline codegen is `pnpm codegen:check` (in `packages/convex`), never CI's steps by hand.** On
   2026-12-16 those steps, run in a folder holding dev's `.env.local`, wrote a placeholder Clerk
   issuer to dev, and every dev sign-in was refused. The script refuses a real deployment before any
   `convex` command. A `.env.local` copied in for a dev deploy is deleted right after it.
-- **A campaign is announced before it starts.** A dev deploy mid-campaign can fail one of its load
-  batches, so no thread starts a campaign (corpus or aerial) without telling the founder first, and
-  none deploys to dev while one runs (2026-11-29).
+- **A campaign is announced before it starts.** A dev deploy or a refresh of dev mid-campaign can
+  fail one of its load batches, so no thread starts a campaign (corpus or aerial) without telling
+  the founder first, and none deploys to dev by hand or presses Refresh while one runs
+  (2026-11-29). The founder sets `DEV_DEPLOY_HOLD` for its length, which holds the dev deploy and
+  refresh workflows (`docs/deploy-settings.md` 2.4).
 - **A Convex index on an optional field is not sparse** — `undefined` sorts first, so a bare
   `lte()` range matches every row lacking the field. Schema changes go widen → deploy → backfill →
   narrow; field names must be ASCII.
