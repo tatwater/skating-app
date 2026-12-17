@@ -1,7 +1,8 @@
 /**
- * **Whether a press would spend past the plan trigger** (D158, B01-8c-2): Machinery › Weather's *Run
- * now* refuses a run whose expected Open-Meteo cost, on top of today's meter, would pass
- * {@link OPEN_METEO_PAID_TRIGGER_PER_DAY} — a filter append in season is ~3,650 weighted calls a
+ * **Whether a press would spend past the line runs by hand stop at** (D158, B01-8c-2, B07-2):
+ * Machinery › Weather's *Run now* refuses a run whose expected Open-Meteo cost, on top of today's
+ * meter, would pass {@link OPEN_METEO_REPAIR_LINE} (the plan trigger,
+ * {@link OPEN_METEO_PAID_TRIGGER_PER_DAY}, less the room left for people's own weather) — a filter append in season is ~3,650 weighted calls a
  * press, and one while a cold start may be under way is costed at up to ~5,150
  * (`appendCostBound`: the cold budget spreads a cold start's ~7,300 over three days, Ma40).
  *
@@ -17,6 +18,7 @@
 
 import { CRON_EARLY_TICK_SLACK_MS, type CronSchedule, cronNextDueAt } from './cronLiveness';
 import { OPEN_METEO_PAID_TRIGGER_PER_DAY } from './openMeteoQuota';
+import { OPEN_METEO_REPAIR_HEADROOM, OPEN_METEO_REPAIR_LINE } from './rateLimits';
 
 /** A whole number with thousands separators (`4,210`): no `Intl`, the same on every runtime. */
 export function formatCalls(n: number): string {
@@ -27,12 +29,14 @@ export function formatCalls(n: number): string {
 /**
  * The refusal for a press at today's meter (`todayWeighted`), or `null` when it may run.
  * `expectedWeighted` is what the run is expected to cost; `null` means the job spends no Open-Meteo
- * calls this rule judges (the NWS alerts, or the gap repair, whose own budget never passes the
- * trigger), so it is never refused here. A cost that can't be estimated is passed as 0: such a press
- * is refused only once the meter itself is past the trigger.
+ * calls this rule judges (the NWS alerts), so it is never refused here. A cost that can't be
+ * estimated is passed as 0 — and so is the gap repair's, whose own budget stops at the same line:
+ * such a press is refused only once the meter itself is past it.
  *
- * Refused when `todayWeighted + expectedWeighted` passes the trigger (strictly: reaching it exactly
- * is not passing it).
+ * Refused when `todayWeighted + expectedWeighted` passes {@link OPEN_METEO_REPAIR_LINE} (strictly:
+ * reaching it exactly is not passing it). A run by hand stops where the cron's repair does (B07-2):
+ * the last `OPEN_METEO_REPAIR_HEADROOM` of the day's trigger is the room people's own weather is
+ * read from, refused at the trigger itself. The crons' own appends are not judged here.
  */
 export function meterRunRefusal(
   todayWeighted: number,
@@ -41,14 +45,14 @@ export function meterRunRefusal(
   if (expectedWeighted === null) return null;
   const today = Number.isFinite(todayWeighted) ? Math.max(0, todayWeighted) : 0;
   const cost = Number.isFinite(expectedWeighted) ? Math.max(0, expectedWeighted) : 0;
-  if (!(today + cost > OPEN_METEO_PAID_TRIGGER_PER_DAY)) return null;
-  const limit = formatCalls(OPEN_METEO_PAID_TRIGGER_PER_DAY);
-  if (today > OPEN_METEO_PAID_TRIGGER_PER_DAY) {
-    // A meter just past the trigger (7,000.4) reads past it (7,001), never as the trigger itself.
-    const counted = formatCalls(Math.max(today, OPEN_METEO_PAID_TRIGGER_PER_DAY + 1));
-    return `Open-Meteo has already counted ${counted} weighted calls today, past the ${limit} a day we try to stay under.`;
+  if (!(today + cost > OPEN_METEO_REPAIR_LINE)) return null;
+  const why = `Runs by hand stop at ${formatCalls(OPEN_METEO_REPAIR_LINE)} of the ${formatCalls(OPEN_METEO_PAID_TRIGGER_PER_DAY)} a day we try to stay under, so the last ${formatCalls(OPEN_METEO_REPAIR_HEADROOM)} is left for people looking up weather.`;
+  if (today > OPEN_METEO_REPAIR_LINE) {
+    // A meter just past the line (6,000.4) reads past it (6,001), never as the line itself.
+    const counted = formatCalls(Math.max(today, OPEN_METEO_REPAIR_LINE + 1));
+    return `Open-Meteo has already counted ${counted} weighted calls today. ${why}`;
   }
-  return `Open-Meteo has counted ${formatCalls(today)} weighted calls today, and this run would add about ${formatCalls(Math.max(1, cost))}. That would pass the ${limit} a day we try to stay under.`;
+  return `Open-Meteo has counted ${formatCalls(today)} weighted calls today, and this run would add about ${formatCalls(Math.max(1, cost))}. ${why}`;
 }
 
 /**

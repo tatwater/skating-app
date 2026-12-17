@@ -218,11 +218,13 @@ export type WeatherRunView = CronRunView;
  * - **`expectedWeighted`**: what a press is expected to cost in weighted Open-Meteo calls (real, not
  *   ×10), the input of the meter's refusal: **the tooltip is `runNowRefusal ??
  *   meterRunRefusal(meterToday.weighted, expectedWeighted)`** (core), exactly what `runNow` throws
- *   against the meter it reads on the press. `null`: the cron spends nothing that rule judges (NWS
- *   alerts, the gap repair, the two with no *Run now*), or it is already refused. An append's is
+ *   against the meter it reads on the press — held to the repair line, 6,000 (B07-2). `null`: the
+ *   cron spends nothing that rule judges (NWS alerts, the two with no *Run now*), or it is already
+ *   refused. The gap repair's is 0: its own budget stops at the same line, so its press is refused
+ *   only once the meter is past it. An append's is
  *   its registry's cells (the filter tier's `cellCount`, else its last run's `cells`) at one
  *   request's weight for the days it will ask (three, or fourteen on a cold start, plus today); else
- *   its last run's weighted calls; else 0 (refused only once the meter itself is past 7,000).
+ *   its last run's weighted calls; else 0 (refused only once the meter itself is past 6,000).
  */
 export type WeatherCronView = Omit<CronJobView, 'job' | 'lastRun'> & {
   job: WeatherPageJob;
@@ -515,7 +517,8 @@ export function archiveRequestWeight(pastDays: number): number {
 
 /**
  * What a press of `f` is expected to cost (real weighted calls), or `null` for a cron the meter's
- * refusal never judges ({@link WEATHER_METERED}). See `WeatherCronView.expectedWeighted`.
+ * refusal never judges (not {@link WEATHER_METERED}, and not the gap repair, whose is 0). See
+ * `WeatherCronView.expectedWeighted`.
  */
 async function expectedCostOf(
   ctx: QueryCtx,
@@ -523,6 +526,9 @@ async function expectedCostOf(
   filterCells: number | null,
   now: number,
 ): Promise<number | null> {
+  // The gap repair budgets its own spend to the same line, so its press is judged at a cost of 0:
+  // refused once today's meter is already past the line runs by hand stop at (B07-2).
+  if (f.job === REPAIR_GAPS_JOB) return 0;
   if (!(WEATHER_METERED as readonly string[]).includes(f.job)) return null;
   const last = weightedOf(f.costed);
   if (f.job === 'refresh hazard weather') return last ?? 0;
@@ -893,8 +899,9 @@ export async function runNowImpl(
  * and the presser. One audit row (`run_cron` on `cronJob`, its id the job). Refused, thrown: a
  * season-gated cron while the season is shut ({@link ARCHIVE_SEASON_SHUT}); a run of the job still
  * going ({@link RUN_NOW_BUSY}); a fixed-time cron within half an hour of its next run, which would
- * then run twice ({@link RUN_NOW_DUE_SOON}, Ma51); a run whose expected cost would take today's meter past the plan
- * trigger (core's `meterRunRefusal`). No inverse.
+ * then run twice ({@link RUN_NOW_DUE_SOON}, Ma51); a run whose expected cost would take today's meter
+ * past the line runs by hand stop at, the plan trigger less the room left for people's own weather
+ * (core's `meterRunRefusal`, B07-2). The crons' own ticks are never judged by it. No inverse.
  */
 export const runNow = mutation({
   args: { job: literals(WEATHER_RUNNABLE) },
@@ -908,8 +915,9 @@ export const runNow = mutation({
 
 /**
  * *Repair gaps now*: `runNow` for the gap repair ({@link REPAIR_GAPS_JOB}), its refusals the same
- * (within half an hour of the repair's own fixed time, too). The meter's refusal never applies: the
- * repair's partial-day refetches are budgeted by the job itself, never past 7,000 on the day's meter.
+ * (within half an hour of the repair's own fixed time, too). The meter's refusal judges it at a cost
+ * of 0: the repair's partial-day refetches are budgeted by the job itself, never past the repair line
+ * (6,000) on the day's meter, so a press is refused only once the meter is already past that line.
  */
 export const repairGapsNow = mutation({
   args: {},
