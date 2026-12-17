@@ -28,6 +28,12 @@ export const GROUP_TITLE = {
 // ── The head's numbers ──────────────────────────────────────────────────────────────────────────
 
 export const HEAD_WAITING = 'Waiting out 30 days';
+export const HEAD_HELD = 'Held back';
+/** What keeps a held item from its erasure. */
+export const HELD_WHY = 'A decision or a flag keeps them';
+export const NOTHING_HELD = 'Nothing held back';
+/** Held back before its count can be trusted: the one-time fill of what came before hasn't finished. */
+export const NOT_COUNTED_YET = 'Not counted yet';
 export const HEAD_ERASED = 'Erased · 30 UTC days';
 export const HEAD_SETTLED = 'Photos settled · 30 UTC days';
 export const HEAD_CONSENT = 'Consent records';
@@ -137,6 +143,7 @@ export const BY_KIND = 'By kind';
 export const KIND = 'Kind';
 export const WAITING = 'Waiting';
 export const DUE_NOW = 'Due now';
+export const HELD = 'Held';
 export const NEXT_DUE = 'Next due';
 
 /** Each erasable kind, plural (*By kind*'s rows) and one (a parked item). */

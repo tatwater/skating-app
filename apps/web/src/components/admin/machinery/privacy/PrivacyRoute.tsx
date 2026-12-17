@@ -25,8 +25,9 @@ import * as P from './privacyWords';
  * the family scaffold (`../family/FamilyPage`, its reads its own: the console's one Health summary and
  * the two day reads) with Privacy's spec, built from the page's own three reads:
  *
- * - **`machineryPrivacy.head`** — per kind, what is waiting out its 30 days and what is due, the next
- *   due; the consent record's due purges, its first purge, and the readings past their 30 days;
+ * - **`machineryPrivacy.head`** — per kind, what is waiting out its 30 days, what is due and what a
+ *   decision or a flag holds back (or that it isn't counted yet), the next due; the consent record's
+ *   due purges, its first purge, and the readings past their 30 days;
  * - **`machineryPrivacy.settlements`** — the photo settlements owed, moving and parked;
  * - **`erasure.parked`** — the parked items and settlements, as the erasure lists them.
  *
