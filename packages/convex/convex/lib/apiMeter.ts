@@ -162,6 +162,24 @@ export async function meterOrs(ctx: Pick<ActionCtx, 'runMutation'>): Promise<voi
   }
 }
 
+/**
+ * The meter's provider key for ORS's walking directions (B07-2): one per `foot-hiking` leg the app
+ * asks for (`accessPoints.routeLinkedApproach`). ORS counts its quotas per endpoint, so these are not
+ * {@link ORS_PROVIDER}'s drive-time calls and never count toward that ceiling.
+ */
+export const ORS_DIRECTIONS_PROVIDER = 'ors-directions';
+
+/** Count one walking-directions request, as {@link meterOrs} counts a drive-time one. */
+export async function meterOrsDirections(ctx: MeterCtx): Promise<void> {
+  try {
+    await ctx.runMutation(internal.accessPoints.recordOrsDirectionsCallMutation, {
+      nowMs: Date.now(),
+    });
+  } catch (err) {
+    console.warn('externalApiCalls ORS directions metering failed (the request continues)', err);
+  }
+}
+
 // ─── The Cost Ledger's meters (B01-8f, D219, ruling 7) ──────────────────────────────────────────
 //
 // Each must never take its caller down: a lost count is a gap on a cost page; a thrown meter would fail

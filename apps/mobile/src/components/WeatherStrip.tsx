@@ -39,8 +39,9 @@ export function WeatherStrip(props: WeatherStripProps) {
         if (!canceled) setSummary(s);
       })
       .catch((error: unknown) => {
+        if (canceled) return;
         limitToast(error);
-        if (!canceled) setSummary(null);
+        setSummary(null);
       });
     return () => {
       canceled = true;

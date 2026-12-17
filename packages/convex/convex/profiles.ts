@@ -14,6 +14,7 @@ import {
   isKnownTimeZone,
   isLeaving,
   isMinor,
+  isTravelBaseActive,
   isValidBio,
   isValidCoord,
   isValidTownLabel,
@@ -527,7 +528,11 @@ export const setHome = mutation({
     // limit. Clearing one never asks, and is never refused: it is the private coordinate leaving.
     if (homeCoord !== undefined) await takeBaseChange(ctx, profile);
     await ctx.db.patch(profile._id, { homeCoord });
-    await ctx.scheduler.runAfter(0, internal.isochrones.recompute, { userId: profile._id });
+    // A clear while a travel base is in force moves no origin: the bands stay the base's until it
+    // ends (its own recompute), and redrawing them here would be an uncounted ORS call per tap.
+    if (homeCoord !== undefined || !isTravelBaseActive(profile.travelBase, Date.now())) {
+      await ctx.scheduler.runAfter(0, internal.isochrones.recompute, { userId: profile._id });
+    }
     return profile._id;
   },
 });

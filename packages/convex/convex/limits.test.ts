@@ -248,6 +248,11 @@ describe('photo uploads, comments, flags and exports', () => {
       limit: 'photoUpload',
     });
     expect(typeof (await mod.as.mutation(api.photos.generateUploadUrl, {}))).toBe('string');
+    // A hazard's photo counts apart (D3): the other photos spent never stand in front of it.
+    expect(
+      typeof (await skater.as.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' })),
+    ).toBe('string');
+    expect(await stampsOf(t, skater.id, 'hazardPhotoUpload')).toHaveLength(1);
   });
 
   test('a comment past the limit is refused before it is written', async () => {
@@ -315,18 +320,51 @@ describe('photo uploads, comments, flags and exports', () => {
 });
 
 describe('an export that failed', () => {
-  test('asking again after a failed one is free; after a delivered one it waits', async () => {
+  test('gives its count back, so asking again is free; a delivered one waits', async () => {
     const t = convexTest(schema, modules);
     const skater = await person(t, 'skater');
     const first = await skater.as.mutation(api.dataExport.requestExport, {});
-    await t.run((ctx) => ctx.db.patch(first, { status: 'failed' }));
+    expect(await stampsOf(t, skater.id, 'dataExport')).toHaveLength(1);
+    await t.mutation(internal.dataExport.finishExport, {
+      exportId: first,
+      userId: skater.id,
+      error: 'boom',
+    });
+    expect(await stampsOf(t, skater.id, 'dataExport')).toHaveLength(0);
+    // A late second failure on the same row gives nothing more back.
+    await t.mutation(internal.dataExport.finishExport, {
+      exportId: first,
+      userId: skater.id,
+      error: 'boom again',
+    });
     const second = await skater.as.mutation(api.dataExport.requestExport, {});
     expect(second).not.toEqual(first);
     expect(await stampsOf(t, skater.id, 'dataExport')).toHaveLength(1);
-    await t.run((ctx) => ctx.db.patch(second, { status: 'ready' }));
+    await t.mutation(internal.dataExport.finishExport, {
+      exportId: second,
+      userId: skater.id,
+      storageId: 'kg2bundle',
+      sizeBytes: 10,
+      photoCount: 0,
+      omittedPhotoCount: 0,
+    });
     expect(await refusalOf(skater.as.mutation(api.dataExport.requestExport, {}))).toMatchObject({
       limit: 'dataExport',
     });
+  });
+
+  test('stays free once its row is swept', async () => {
+    const t = convexTest(schema, modules);
+    const skater = await person(t, 'skater');
+    const first = await skater.as.mutation(api.dataExport.requestExport, {});
+    await t.mutation(internal.dataExport.finishExport, {
+      exportId: first,
+      userId: skater.id,
+      error: 'boom',
+    });
+    await t.run((ctx) => ctx.db.delete(first));
+    await skater.as.mutation(api.dataExport.requestExport, {});
+    expect(await stampsOf(t, skater.id, 'dataExport')).toHaveLength(1);
   });
 });
 
@@ -353,6 +391,17 @@ describe('a home or travel base: the person’s limit and the ORS ceiling', () =
     await skater.as.mutation(api.profiles.setHome, {});
     await skater.as.mutation(api.profiles.clearTravelBase, {});
     expect((await t.run((ctx) => ctx.db.get(skater.id)))?.homeCoord).toBeUndefined();
+  });
+
+  test('clearing a home under a travel base asks ORS for nothing', async () => {
+    const t = convexTest(schema, modules);
+    const skater = await person(t, 'skater');
+    await skater.as.mutation(api.profiles.setTravelBase, { lat: 44, lng: -72, until: T0 + DAY });
+    const before = (await scheduledNames(t)).filter((n) => n === 'isochrones:recompute').length;
+    for (let i = 0; i < 3; i++) await skater.as.mutation(api.profiles.setHome, {});
+    expect((await scheduledNames(t)).filter((n) => n === 'isochrones:recompute')).toHaveLength(
+      before,
+    );
   });
 
   test('past the day’s ORS ceiling a new place waits for tomorrow, and nothing is counted', async () => {
@@ -387,12 +436,20 @@ describe('the proposed limits on the mutation side', () => {
     expect(
       await refusalOf(
         skater.as.mutation(api.corpusRequests.create, {
-          kind: 'activate',
+          kind: 'takedown',
           coord: { lat: 0.5, lng: 0.5 },
           waterBodyId,
         }),
       ),
     ).toMatchObject({ limit: 'corpusRequest' });
+    // An ask that would be refused anyway still says why, not "try later".
+    await expect(
+      skater.as.mutation(api.corpusRequests.create, {
+        kind: 'activate',
+        coord: { lat: 0.5, lng: 0.5 },
+        waterBodyId,
+      }),
+    ).rejects.toThrow('already on the active map');
     expect(await t.run((ctx) => ctx.db.query('waterBodyRequests').collect())).toEqual([]);
   });
 

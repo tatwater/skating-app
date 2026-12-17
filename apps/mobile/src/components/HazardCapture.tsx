@@ -480,14 +480,14 @@ export function HazardCapture() {
       }
       let fullStorageId = photo.fullStorageId;
       if (fullStorageId === undefined) {
-        fullStorageId = await generateUploadUrl().then((url) =>
+        fullStorageId = await generateUploadUrl({ purpose: 'hazard' }).then((url) =>
           uploadToStorage(url, photo.fullUri),
         );
         checkpoint(photo.id, { fullStorageId });
       }
       let thumbStorageId = photo.thumbStorageId;
       if (thumbStorageId === undefined) {
-        thumbStorageId = await generateUploadUrl().then((url) =>
+        thumbStorageId = await generateUploadUrl({ purpose: 'hazard' }).then((url) =>
           uploadToStorage(url, photo.thumbUri),
         );
         checkpoint(photo.id, { thumbStorageId });

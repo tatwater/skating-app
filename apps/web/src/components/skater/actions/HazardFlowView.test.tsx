@@ -119,4 +119,22 @@ describe('the pieces under it', () => {
     ).rejects.toThrow('x');
     expect(deletePhoto).toHaveBeenCalledWith({ photoId: 'p1' });
   });
+
+  it('a thumbnail refused (the hour’s photos spent) frees the full image already sent', async () => {
+    const removeBlob = vi.fn().mockResolvedValue(null);
+    const refused = new Error('rate_limited');
+    const generateUploadUrl = vi
+      .fn()
+      .mockResolvedValueOnce('https://upload')
+      .mockRejectedValueOnce(refused);
+    await expect(
+      uploadHazardPhotos([new File(['a'], 'a.jpg')], {
+        generateUploadUrl,
+        createPhoto: vi.fn(),
+        deletePhoto: vi.fn(),
+        removeBlob,
+      }),
+    ).rejects.toBe(refused);
+    expect(removeBlob).toHaveBeenCalledWith({ storageId: 'storage_1' });
+  });
 });

@@ -55,15 +55,22 @@ import { latLng } from './lib/validators';
 
 /** Mint a one-time Convex storage upload URL for the optimized full image / thumb (auth'd). */
 export const generateUploadUrl = mutation({
-  args: {},
-  handler: async (ctx) => {
+  args: {
+    /**
+     * A hazard's photo (B07-2): counted under its own limit, so photos posted elsewhere never stand
+     * in front of a hazard (D3). Absent from older phone builds, which count under `photoUpload`.
+     */
+    purpose: v.optional(v.literal('hazard')),
+  },
+  handler: async (ctx, { purpose }) => {
     const profile = await requireContributor(ctx);
     // Minors are read-only (D41): don't even hand a minor an upload URL (they can't create the row).
     if (isMinor(profile.dateOfBirth, Date.now())) {
       throw new ConvexError('Minors cannot post');
     }
     // Each photo is two of these, its full image and its thumbnail (B07-2).
-    await takeLimit(ctx, profile, 'photoUpload');
+    if (purpose === 'hazard') await takeLimit(ctx, profile, 'hazardPhotoUpload');
+    else await takeLimit(ctx, profile, 'photoUpload');
     return ctx.storage.generateUploadUrl();
   },
 });

@@ -109,6 +109,7 @@ export function HazardFlow({
   const generateUploadUrl = useMutation(api.photos.generateUploadUrl);
   const createPhoto = useMutation(api.photos.create);
   const deletePhoto = useMutation(api.photos.remove);
+  const removeBlob = useMutation(api.photos.removeBlob);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [nudge, setNudge] = useState<NudgeView | null>(null);
@@ -191,9 +192,11 @@ export function HazardFlow({
     setError(null);
     try {
       const photoIds = await uploadHazardPhotos(photoFiles, {
-        generateUploadUrl,
+        // A hazard's photos count under their own limit (B07-2), never behind other photos.
+        generateUploadUrl: () => generateUploadUrl({ purpose: 'hazard' }),
         createPhoto,
         deletePhoto,
+        removeBlob,
       });
       const hazardId = await createHazard({
         waterBodyId: bodyId,

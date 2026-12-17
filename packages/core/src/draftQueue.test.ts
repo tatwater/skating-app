@@ -18,6 +18,7 @@ import {
   referencedHazardLocalIds,
   referencedTrackIds,
 } from './draftQueue';
+import { limitRefusal } from './rateLimits';
 import { emptyReportForm, type ReportFormState } from './reportForm';
 
 const NOW = Date.UTC(2026, 0, 10);
@@ -222,6 +223,14 @@ describe('classifyFlushError', () => {
   it('classifies a plain error / non-error as transient', () => {
     expect(classifyFlushError(new Error('network'))).toBe('transient');
     expect(classifyFlushError('boom')).toBe('transient');
+  });
+
+  it('a limit’s refusal is transient: the draft sends itself once the window clears (B07-2)', () => {
+    const e = Object.assign(new Error('rate_limited'), {
+      name: 'ConvexError',
+      data: limitRefusal('report', NOW + 3_600_000, NOW),
+    });
+    expect(classifyFlushError(e)).toBe('transient');
   });
 });
 

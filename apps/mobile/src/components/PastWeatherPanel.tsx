@@ -137,8 +137,9 @@ export function PastWeatherPanel({
         });
       })
       .catch((error: unknown) => {
+        if (canceled) return;
         limitToast(error);
-        if (!canceled) setState(emptyPanel(waterBodyId, false));
+        setState(emptyPanel(waterBodyId, false));
       });
     return () => {
       canceled = true;

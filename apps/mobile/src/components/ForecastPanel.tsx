@@ -81,8 +81,9 @@ export function ForecastPanel({
         if (!canceled) setState({ payload: p, forBody: waterBodyId, loading: false });
       })
       .catch((error: unknown) => {
+        if (canceled) return;
         limitToast(error);
-        if (!canceled) setState({ payload: null, forBody: waterBodyId, loading: false });
+        setState({ payload: null, forBody: waterBodyId, loading: false });
       });
     return () => {
       canceled = true;

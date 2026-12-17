@@ -54,6 +54,8 @@ export interface PhotoUploadDeps {
     placeOnMap: boolean;
   }) => Promise<Id<'photos'>>;
   deletePhoto: (args: { photoId: Id<'photos'> }) => Promise<unknown>;
+  /** Frees a file uploaded for a photo whose other half was refused (a limit, B07-2). */
+  removeBlob?: (args: { storageId: Id<'_storage'> }) => Promise<unknown>;
 }
 
 /**
@@ -68,12 +70,18 @@ export async function uploadHazardPhotos(
   try {
     for (const file of files) {
       const processed = await processPhoto(file);
-      const [storageId, thumbStorageId] = await Promise.all(
-        [processed.full, processed.thumb].map(async (blob) => {
-          const url = await deps.generateUploadUrl();
-          return (await uploadToStorage(url, blob)) as Id<'_storage'>;
-        }),
-      );
+      const upload = async (blob: Blob) =>
+        (await uploadToStorage(await deps.generateUploadUrl(), blob)) as Id<'_storage'>;
+      // One after the other: a thumbnail refused (the hour's photos spent, B07-2) frees the full
+      // image already sent, rather than leaving a file no photo row names.
+      const storageId = await upload(processed.full);
+      let thumbStorageId: Id<'_storage'>;
+      try {
+        thumbStorageId = await upload(processed.thumb);
+      } catch (error) {
+        void deps.removeBlob?.({ storageId }).catch(() => {});
+        throw error;
+      }
       made.push(
         await deps.createPhoto({
           storageId: storageId as Id<'_storage'>,

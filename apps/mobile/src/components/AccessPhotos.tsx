@@ -57,10 +57,10 @@ export function AccessPhotos({
         // The pipeline strips EXIF on re-encode; `placeOnMap: false` because an access photo's
         // location is the access point's, which we already know — there is nothing to opt into (D42).
         const processed = await processPhoto(asset);
-        const storageId = await generateUploadUrl().then((url) =>
+        const storageId = await generateUploadUrl({}).then((url) =>
           uploadToStorage(url, processed.fullUri),
         );
-        const thumbStorageId = await generateUploadUrl().then((url) =>
+        const thumbStorageId = await generateUploadUrl({}).then((url) =>
           uploadToStorage(url, processed.thumbUri),
         );
         const photoId = await createPhoto({

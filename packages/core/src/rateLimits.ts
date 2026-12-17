@@ -58,6 +58,12 @@ export const LIMITS = {
   dataExport: { max: 1, windowMs: DAY_MS },
 
   // ── Proposed, for a ruling ────────────────────────────────────────────────────────────────────
+  /**
+   * A hazard's photos, counted apart from every other photo so a skater who has posted a lot of
+   * photos can still put a picture on a hazard (D3: nothing stands in front of a hazard). The same
+   * sixty an hour; an old phone build that doesn't say "hazard" counts under `photoUpload`.
+   */
+  hazardPhotoUpload: { max: 120, windowMs: HOUR_MS },
   /** Asks for a lake or a bay: each admit asks the national catalog, and each is an Inbox item. */
   corpusRequest: { max: 20, windowMs: DAY_MS },
   /** Starting a Google Photos pick (one consent and one picker session at Google). */
@@ -81,6 +87,7 @@ export const LIMIT_ACTIONS = [
   'comment',
   'flag',
   'dataExport',
+  'hazardPhotoUpload',
   'corpusRequest',
   'googlePhotosPick',
   'googlePhotosFetch',
@@ -242,6 +249,8 @@ const PERSON_WORDS: Readonly<Record<LimitAction, (when: string) => string>> = {
   report: (when) =>
     `You've posted a lot of reports today. Your post is kept, and you can send it ${when}.`,
   photoUpload: (when) => `You've added a lot of photos this hour. You can add more ${when}.`,
+  hazardPhotoUpload: (when) =>
+    `You've added a lot of hazard photos this hour. Post the hazard without photos now, or with them ${when}.`,
   comment: (when) => `You've commented a lot this hour. You can comment again ${when}.`,
   flag: (when) => `You've flagged a lot today. You can flag again ${when}.`,
   dataExport: (when) => `You can ask for one export a day. The next one can start ${when}.`,

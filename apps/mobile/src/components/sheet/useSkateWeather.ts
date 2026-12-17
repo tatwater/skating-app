@@ -48,9 +48,10 @@ export function useSkateWeather(
         setHours({ key, hours: res ? placeHours(res.hours, timeZone) : [], failed: false });
       })
       .catch((error: unknown) => {
+        if (cancelled) return;
         limitToast(error);
         // No signal, most often: answered with nothing for now, and asked again on reconnect.
-        if (!cancelled) setHours({ key, hours: [], failed: true });
+        setHours({ key, hours: [], failed: true });
       });
     return () => {
       cancelled = true;

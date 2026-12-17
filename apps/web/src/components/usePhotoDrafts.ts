@@ -184,7 +184,7 @@ export function usePhotoDrafts(): PhotoDrafts {
         ): Promise<Id<'_storage'>> =>
           existing !== undefined
             ? Promise.resolve(existing)
-            : generateUploadUrl()
+            : generateUploadUrl({})
                 .then((url) => uploadToStorage(url, file))
                 .then((sid) => {
                   const id = sid as Id<'_storage'>;

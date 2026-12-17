@@ -32,6 +32,7 @@
 import { type AccessAlertTarget, isAccessCondition } from './accessAlert';
 import type { LatLng } from './geometry';
 import { photoUploadCoord } from './photo';
+import { limitRefusalIn } from './rateLimits';
 import { type ReportInput, validateReportInput } from './report';
 import { buildReportInput, formCreateRefusal, type ReportFormState } from './reportForm';
 import {
@@ -433,11 +434,14 @@ export class PermanentFlushError extends Error {
  * Classify a flush failure. A **permanent** failure won't fix itself on retry — our own
  * `PermanentFlushError` (invalid draft / unresolvable lake), or any `ConvexError` (server-side
  * validation, a removed lake, an idempotency-key conflict), duck-typed by name to avoid a
- * `convex/values` dependency in framework-free core. Everything else (network, `fetch`, timeout) is
- * **transient** — the reconnect flush will try again.
+ * `convex/values` dependency in framework-free core — except a limit's refusal (B07-2), which is
+ * **transient** like everything else (network, `fetch`, timeout): the next flush tries again.
  */
 export function classifyFlushError(error: unknown): FlushErrorKind {
   if (error instanceof PermanentFlushError) return 'permanent';
+  // A limit's refusal (B07-2) clears by itself when its window does: the draft waits and sends then,
+  // as it would after a dropped connection, rather than parking for a person to resend by hand.
+  if (limitRefusalIn(error) !== null) return 'transient';
   if (error instanceof Error && error.name === 'ConvexError') return 'permanent';
   return 'transient';
 }

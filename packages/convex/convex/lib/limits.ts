@@ -78,6 +78,21 @@ export async function tryTakeLimit(
   return null;
 }
 
+/**
+ * Give back the newest of `profileId`'s counts for `action`: for an act that failed on our side after
+ * it was counted, so the person can ask again at once. A staff member, never counted, has no row.
+ */
+export async function refundLimit(
+  ctx: MutationCtx,
+  profileId: Id<'profiles'>,
+  action: LimitAction,
+): Promise<void> {
+  const row = await limitRow(ctx, profileId, action);
+  if (!row || row.stamps.length === 0) return;
+  // Sorted on every write (core's `decideTake`), so the newest is last.
+  await ctx.db.patch(row._id, { stamps: row.stamps.slice(0, -1) });
+}
+
 /** {@link tryTakeLimit}, throwing its refusal (a coded `ConvexError` every client toasts). */
 export async function takeLimit(
   ctx: MutationCtx,

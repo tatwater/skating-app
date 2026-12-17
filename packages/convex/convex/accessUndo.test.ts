@@ -740,6 +740,9 @@ describe('a linked lot’s walk is routed by ORS foot-hiking (D313)', () => {
     });
     // A short walk keeps no line, as the ETL's parser decides.
     expect((await t.run((ctx) => ctx.db.get(putInId)))?.approachPath).toBeUndefined();
+    // Counted on its own meter: ORS's quotas are per endpoint, so never toward the drive-time ceiling.
+    const meters = await t.run((ctx) => ctx.db.query('externalApiCalls').collect());
+    expect(meters.map((m) => [m.provider, m.calls])).toEqual([['ors-directions', 1]]);
   });
 
   test('a hike-in’s line is kept, thinned to the path cap', async () => {

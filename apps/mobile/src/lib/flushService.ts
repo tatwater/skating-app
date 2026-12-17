@@ -246,7 +246,11 @@ function hazardEffects(): HazardFlushEffects {
   const shared = effects();
   return {
     resolveBody: shared.resolveBody,
-    uploadPhoto: shared.uploadPhoto,
+    // A hazard's photos count under their own limit (B07-2), never behind the skater's other photos.
+    uploadPhoto: async (uri) => {
+      const url = await convex.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
+      return uploadToStorage(url, uri);
+    },
     createPhotoRow: shared.createPhotoRow,
     createHazard: async (input) =>
       convex.mutation(api.hazards.create, {

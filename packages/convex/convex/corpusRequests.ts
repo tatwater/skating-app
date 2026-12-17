@@ -208,11 +208,6 @@ export const create = mutation({
       }
     }
 
-    // Asks a day, beside the open-ask caps (B07-2): a withdrawn ask frees its cap at once, and an
-    // admit asks the national catalog each time, so ask-and-withdraw needs a bound of its own. A
-    // refusal below (the water is known, a duplicate) rolls this back with it.
-    await takeLimit(ctx, profile, 'corpusRequest');
-
     if (kind === 'admit') {
       if (waterBodyId !== undefined) {
         throw new ConvexError('An admit request names a place, not a body');
@@ -228,6 +223,10 @@ export const create = mutation({
           standing: standingOf(body),
         });
       }
+      // Asks a day, beside the open-ask caps (B07-2): a withdrawn ask frees its cap at once, and an
+      // admit asks the national catalog each time, so ask-and-withdraw needs a bound of its own.
+      // Taken only once the ask will be filed, so a known water or a duplicate still says so.
+      await takeLimit(ctx, profile, 'corpusRequest');
       const requestId = await ctx.db.insert('waterBodyRequests', {
         kind,
         status: 'open',
@@ -267,6 +266,7 @@ export const create = mutation({
     );
     if (dupe) throw new ConvexError('You have already asked — it is with the moderators.');
 
+    await takeLimit(ctx, profile, 'corpusRequest');
     const requestId = await ctx.db.insert('waterBodyRequests', {
       kind,
       status: 'open',
