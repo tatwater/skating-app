@@ -591,7 +591,10 @@ shows which one answered, since a key or an env file can choose another than the
    <ids>`): every field in §2.4, grouped by profile; any id but the founder's and the staff he
    re-points is the founder's call. It also lists every field that would still name a row that
    won't cross, and every §3.2 condition the snapshot shows, each with its count, and exits 2 on any,
-   so one run says everything that would stop the seed. Anything it finds is settled on dev, and
+   so one run says everything that would stop the seed. **Drawings left on dev** are printed by
+   the drawer's role there (counts only); one by an admin or moderator who isn't carried fails the
+   census and stops the seed, since production would start without it and every row about it: carry
+   that person (`--repoint`), or accept the loss with `--leave-staff-drawings` on both commands. Anything it finds is settled on dev, and
    steps 5 and 6 run again.
 7. **The Inbox seed re-applied** on dev (`scripts/seed-inbox`), once the census is clean.
 

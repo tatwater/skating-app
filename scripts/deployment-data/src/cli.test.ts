@@ -36,13 +36,39 @@ describe('the commands', () => {
       out,
       '--founder',
       F,
+      '--founder-clerk',
+      'user_prod',
       '--target-empty',
     );
     expect(seeded.code).toBe(0);
     expect(seeded.lines.join('\n')).toMatch(/2 rows in, 2 out/);
     await expect(
-      run('seed', '--snapshot', snap, '--out', out, '--founder', F, '--target-empty'),
+      run(
+        'seed',
+        '--snapshot',
+        snap,
+        '--out',
+        out,
+        '--founder',
+        F,
+        '--founder-clerk',
+        'user_prod',
+        '--target-empty',
+      ),
     ).rejects.toThrow('already exists');
+    // Production's first seed needs the founder's production Clerk subject.
+    await expect(
+      run(
+        'seed',
+        '--snapshot',
+        snap,
+        '--out',
+        join(dir, 'y.zip'),
+        '--founder',
+        F,
+        '--target-empty',
+      ),
+    ).rejects.toThrow('--target-empty seeds production, which needs --founder-clerk');
     const tables = join(dir, 't.json');
     await writeFile(tables, '{"profiles": 10001}');
     await expect(
@@ -56,6 +82,8 @@ describe('the commands', () => {
         F,
         '--target-tables',
         tables,
+        '--founder-clerk',
+        'user_prod',
         '--target-empty',
       ),
     ).rejects.toThrow('not both');
@@ -70,7 +98,9 @@ describe('the commands', () => {
       '--tables',
       'regionStats,profiles',
     );
-    expect(differs.code).toBe(0);
+    // The founder's row now holds his production Clerk subject; the rest is as dev held it.
+    expect(differs.code).toBe(1);
+    expect(differs.lines).toEqual(['profiles: 1 row(s) differ', '1 of 2 tables differ']);
     const reports = await run(
       'verify',
       '--expected',
@@ -144,12 +174,34 @@ describe('the commands', () => {
     });
     // pnpm runs the command in this package's folder; a relative output would land in the repository.
     await expect(
-      run('seed', '--snapshot', snap, '--out', 'seed.zip', '--founder', F, '--target-empty'),
+      run(
+        'seed',
+        '--snapshot',
+        snap,
+        '--out',
+        'seed.zip',
+        '--founder',
+        F,
+        '--founder-clerk',
+        'user_prod',
+        '--target-empty',
+      ),
     ).rejects.toThrow('is inside the repository');
     const out = join(dir, 'left.zip');
     await writeFile(`${out}.partial`, '');
     await expect(
-      run('seed', '--snapshot', snap, '--out', out, '--founder', F, '--target-empty'),
+      run(
+        'seed',
+        '--snapshot',
+        snap,
+        '--out',
+        out,
+        '--founder',
+        F,
+        '--founder-clerk',
+        'user_prod',
+        '--target-empty',
+      ),
     ).rejects.toThrow(
       `refused: ${out}.partial is left from an earlier run; delete it once you've checked no other run is writing it`,
     );

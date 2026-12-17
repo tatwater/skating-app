@@ -80,6 +80,11 @@ export interface SeedOptions {
   repoint: readonly string[];
   /** Production's Clerk subject for the founder, if known; else his row is re-pointed by hand. */
   founderClerkUserId?: string;
+  /**
+   * Accept that drawings by an admin or moderator who isn't carried stay on dev. Without it, the seed
+   * stops on any (the census reports them).
+   */
+  leaveStaffDrawings?: boolean;
   /** The target's table numbers (production's, empty before its first deploy). */
   target: TableNumbers;
 }
@@ -126,6 +131,12 @@ export interface SeedReport {
   droppedBodies: number;
   droppedBays: number;
   seedProfiles: number;
+  /** The drawings left on dev, by their drawer's role there (`seed`, `absent` for no row). */
+  droppedByRole: Map<string, number>;
+  /** Of those, the drawings by an admin or moderator who isn't carried, and how many people. */
+  staffDrawings: { drawings: number; people: number };
+  /** Whether those were accepted as lost (`leaveStaffDrawings`). */
+  staffDrawingsLeft: boolean;
 }
 
 const tables = schema.tables as unknown as Record<string, { validator: { json: ValidatorJson } }>;
@@ -253,6 +264,9 @@ export async function readContext(
   ctx: SeedContext;
   notQuiet: Map<string, number>;
   roles: ReadonlyMap<string, string>;
+  /** The drawings left on dev, by their drawer's role, and the uncarried staff among the drawers. */
+  droppedByRole: Map<string, number>;
+  staffDrawers: Map<string, number>;
   libraryDeltas: Map<string, number>;
   /** Every row the write drops in a table another row's drop or count depends on, by table. */
   dropped: Dropped;
@@ -302,9 +316,19 @@ export async function readContext(
   }
 
   const droppedBodies = new Set<string>();
+  const droppedByRole = new Map<string, number>();
+  const staffDrawers = new Map<string, number>();
   for await (const line of rowsOf(snapshot, 'waterBodies')) {
     const b = parseRow(line, 'waterBodies');
-    if (isPersonsDrawing(b, carriedStaff)) droppedBodies.add(b._id as string);
+    if (isPersonsDrawing(b, carriedStaff)) {
+      droppedBodies.add(b._id as string);
+      const by = b.createdByUserId as string;
+      const said = seedProfiles.has(by) ? 'seed' : (role.get(by) ?? 'absent');
+      droppedByRole.set(said, (droppedByRole.get(said) ?? 0) + 1);
+      if (said === 'admin' || said === 'moderator') {
+        staffDrawers.set(by, (staffDrawers.get(by) ?? 0) + 1);
+      }
+    }
     if (b.unmergeActionId !== undefined) notice('unmergeLocks');
   }
   const droppedBays = new Set<string>();
@@ -418,6 +442,8 @@ export async function readContext(
     ctx,
     notQuiet,
     roles: new Map([...role].map(([id, r]) => [id, seedProfiles.has(id) ? 'seed' : r])),
+    droppedByRole,
+    staffDrawers,
     libraryDeltas,
     dropped,
     taskDeltas,
@@ -571,6 +597,31 @@ function chunkOf(value: unknown): { chunk: string } | null {
 }
 
 /**
+ * Why a crossing row can name an audit row that stays on dev, and how to settle it: the audit row is
+ * about a row that doesn't cross (a skater's drawing, an Inbox-seed row) or copies one in its
+ * metadata or snapshot, so it stays with that row, and the decision naming it can't cross whole.
+ */
+export const AUDIT_DANGLING =
+  'a field naming moderationActions names an audit row that stays on dev, because it is about a row that does not cross or copies one in its snapshot. Settle it on dev before the snapshot: clear the Inbox seed if the action was the seed’s (§3.2), or carry the drawing it is about (--repoint its drawer); else undo that decision on dev and make it again once nothing it copies stays behind.';
+
+/** Whether the census or the seed found drawings by uncarried staff and they weren't accepted as lost. */
+export function staffDrawingsAtStake(report: SeedReport): boolean {
+  return report.staffDrawings.drawings > 0 && !report.staffDrawingsLeft;
+}
+
+export function staffDrawingsMessage(report: SeedReport): string {
+  const { drawings, people } = report.staffDrawings;
+  return `${drawings} drawing(s) by ${people} admin or moderator profile(s) on dev who aren't carried would stay on dev: production would start without them, their shapes and names, their bays and put-ins, and every row about them. Carry each such person with --repoint <their dev profile id> (their rows re-point to the founder), or accept the loss with --leave-staff-drawings.`;
+}
+
+/** The findings that stop the seed and fail the census, quiet conditions aside. */
+export function seedFindings(report: SeedReport): number {
+  return (
+    report.unknownProfiles.size + report.dangling.size + (staffDrawingsAtStake(report) ? 1 : 0)
+  );
+}
+
+/**
  * Runs the seed over a snapshot: writes the seed ZIP when `out` is given, and reports in either case.
  * `stopOnFindings` false is the census: unknown profiles, dangling references and a dev that wasn't
  * quiet are reported rather than refused.
@@ -586,10 +637,8 @@ export async function runSeed(
   checkNumbers(snapshot.tables, options.target);
   const profilesNumber = snapshot.tables.find((t) => t.name === 'profiles')?.number as number;
 
-  const { ctx, notQuiet, roles, libraryDeltas, dropped, taskDeltas } = await readContext(
-    snapshot,
-    options,
-  );
+  const { ctx, notQuiet, roles, libraryDeltas, dropped, taskDeltas, droppedByRole, staffDrawers } =
+    await readContext(snapshot, options);
   if (notQuiet.size > 0 && stopOnFindings) {
     const lines = [...notQuiet].map(([what, n]) => `${what}: ${n}; ${settleQuiet(what)}`);
     throw new Stop(
@@ -610,6 +659,12 @@ export async function runSeed(
     taskCountsAdjusted: 0,
     referenceDrops: new Map(),
     referenceCleans: new Map(),
+    droppedByRole,
+    staffDrawings: {
+      drawings: [...staffDrawers.values()].reduce((a, b) => a + b, 0),
+      people: staffDrawers.size,
+    },
+    staffDrawingsLeft: options.leaveStaffDrawings === true,
     droppedBodies: ctx.droppedBodies.size,
     droppedBays: ctx.droppedBays.size,
     seedProfiles: ctx.seedProfiles.size,
@@ -794,7 +849,7 @@ export async function runSeed(
   }
 
   // Every finding in one stop, each with its count, so one run tells the operator everything.
-  if (stopOnFindings && (report.unknownProfiles.size > 0 || report.dangling.size > 0)) {
+  if (stopOnFindings && seedFindings(report) > 0) {
     const parts: string[] = [];
     if (report.unknownProfiles.size > 0) {
       const lines = [...report.unknownProfiles].map(
@@ -810,7 +865,11 @@ export async function runSeed(
       parts.push(
         `${report.dangling.size} field(s) reference rows that didn't cross:\n  ${lines.join('\n  ')}`,
       );
+      if ([...report.dangling.keys()].some((k) => k.endsWith('→ moderationActions'))) {
+        parts.push(AUDIT_DANGLING);
+      }
     }
+    if (staffDrawingsAtStake(report)) parts.push(staffDrawingsMessage(report));
     throw new Stop(parts.join('\n'));
   }
 

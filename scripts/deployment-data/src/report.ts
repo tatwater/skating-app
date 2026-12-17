@@ -5,12 +5,25 @@
  */
 
 import type { RefreshReport } from './refresh';
-import { type SeedReport, settleQuiet } from './seed';
+import {
+  AUDIT_DANGLING,
+  type SeedReport,
+  seedFindings,
+  settleQuiet,
+  staffDrawingsAtStake,
+  staffDrawingsMessage,
+} from './seed';
 import type { TableComparison } from './verify';
 
 const pad = (text: string | number, width: number) => String(text).padStart(width);
 
 const W = 32;
+
+/** The drawings left on dev, by the drawer's role there: counts only. */
+function drawingsLine(report: SeedReport): string {
+  const byRole = [...report.droppedByRole].sort().map(([role, n]) => `${role} ${n}`);
+  return `drawings left on dev, by the drawer's role there: ${byRole.length > 0 ? byRole.join(', ') : 'none'}`;
+}
 
 /** The seed's per-table counts for every table that held rows, with a total line. */
 export function formatSeed(report: SeedReport): string[] {
@@ -37,6 +50,7 @@ export function formatSeed(report: SeedReport): string[] {
   lines.push(
     `drawn bodies left on dev: ${report.droppedBodies} (their bays ${report.droppedBays}); Inbox-seed profiles: ${report.seedProfiles}`,
   );
+  lines.push(drawingsLine(report));
   lines.push(`library counts adjusted for the dropped bodies: ${report.libraryCountsAdjusted}`);
   lines.push(`Corpus queue counts adjusted for the dropped tasks: ${report.taskCountsAdjusted}`);
   for (const [field, n] of report.referenceDrops) {
@@ -78,12 +92,22 @@ export function formatCensus(
   }
   if (order.length === 0) lines.push('no profile reference in a crossing row');
   for (const [k, n] of report.dangling) lines.push(`dangling after the filter: ${k}: ${n}`);
+  lines.push(drawingsLine(report));
+  if (staffDrawingsAtStake(report)) lines.push(staffDrawingsMessage(report));
+  else if (report.staffDrawings.drawings > 0) {
+    lines.push(
+      `accepted as lost (--leave-staff-drawings): ${report.staffDrawings.drawings} drawing(s) by uncarried staff`,
+    );
+  }
+  if ([...report.dangling.keys()].some((k) => k.endsWith('→ moderationActions'))) {
+    lines.push(AUDIT_DANGLING);
+  }
   for (const [what, n] of report.notQuiet)
     lines.push(`not quiet (§3.2): ${what}: ${n}; ${settleQuiet(what)}`);
   lines.push(
-    report.unknownProfiles.size === 0 && report.dangling.size === 0 && report.notQuiet.size === 0
+    seedFindings(report) === 0 && report.notQuiet.size === 0
       ? 'census clean: the seed would run with these ids'
-      : `census: ${report.unknownProfiles.size} unknown profile id(s), ${report.dangling.size} dangling field(s), ${report.notQuiet.size} condition(s) not quiet`,
+      : `census: ${report.unknownProfiles.size} unknown profile id(s), ${report.dangling.size} dangling field(s), ${report.notQuiet.size} condition(s) not quiet, ${staffDrawingsAtStake(report) ? report.staffDrawings.people : 0} uncarried staff drawer(s)`,
   );
   return lines;
 }

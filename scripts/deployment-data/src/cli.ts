@@ -10,7 +10,7 @@ import { inputPath, outputPath } from './paths';
 import { comparePreflight, formatPreflight, readDeployment } from './preflight';
 import { runRefresh } from './refresh';
 import { formatCensus, formatRefresh, formatSeed, formatVerify } from './report';
-import { runSeed } from './seed';
+import { runSeed, seedFindings } from './seed';
 import type { Source } from './source';
 import { readTableNumbers } from './source';
 import { describeError, Stop } from './stop';
@@ -23,10 +23,12 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
 
   tables    --url <deployment url> --out <file.json>
             The deployment's table numbers. Key from REFRESH_SOURCE_KEY.
-  census    --snapshot <dev.zip> --founder <profile id> [--repoint <id,id>]
-            Every profile reference that would cross, grouped by profile (§3.2.6).
+  census    --snapshot <dev.zip> --founder <profile id> [--repoint <id,id>] [--leave-staff-drawings]
+            Every profile reference that would cross, grouped by profile, and every other
+            finding the seed would stop on (§3.2.6). Exit 2 on any.
   seed      --snapshot <dev.zip> --out <seed.zip> --founder <profile id> [--repoint <id,id>]
-            [--founder-clerk <production subject>] (--target-tables <file> | --target-empty)
+            [--leave-staff-drawings] (--target-tables <file> | --target-empty --founder-clerk
+            <production subject>)
   refresh   --url <source url> --target-tables <file> --out <refresh.zip> [--tables <a,b>]
             [--staff <id,id>]  Key from REFRESH_SOURCE_KEY: production's view-only key.
             --staff: production staff profile ids whose drawings come to dev; anyone
@@ -98,6 +100,7 @@ const OPTIONS = {
   'founder-clerk': { type: 'string' },
   'target-tables': { type: 'string' },
   'target-empty': { type: 'boolean' },
+  'leave-staff-drawings': { type: 'boolean' },
   url: { type: 'string' },
   tables: { type: 'string' },
   staff: { type: 'string' },
@@ -139,21 +142,26 @@ export async function main(
       const report = await runCensus(await inputPath(need(values, 'snapshot'), 'snapshot'), {
         founder: need(values, 'founder'),
         repoint: list(values.repoint),
+        leaveStaffDrawings: values['leave-staff-drawings'] === true,
       });
       for (const line of formatCensus(report, need(values, 'founder'), list(values.repoint)))
         print(line);
-      return report.unknownProfiles.size === 0 &&
-        report.dangling.size === 0 &&
-        report.notQuiet.size === 0
-        ? 0
-        : 2;
+      return seedFindings(report) === 0 && report.notQuiet.size === 0 ? 0 : 2;
     }
     case 'seed': {
       const founderClerk = values['founder-clerk'];
+      // Production's first seed re-points the founder's row to his production Clerk user; without
+      // it he couldn't sign in to the row that holds his grants.
+      if (values['target-empty'] === true && !founderClerk) {
+        throw new Stop(
+          '--target-empty seeds production, which needs --founder-clerk <the subject of his production Clerk user> (§3.1)',
+        );
+      }
       const options = {
         founder: need(values, 'founder'),
         repoint: list(values.repoint),
         target: await target(values),
+        leaveStaffDrawings: values['leave-staff-drawings'] === true,
         ...(founderClerk ? { founderClerkUserId: founderClerk } : {}),
       };
       const snapshot = await inputPath(need(values, 'snapshot'), 'snapshot');

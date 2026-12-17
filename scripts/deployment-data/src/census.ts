@@ -9,7 +9,7 @@ import { runSeed, type SeedReport } from './seed';
 
 export function runCensus(
   snapshotPath: string,
-  options: { founder: string; repoint: readonly string[] },
+  options: { founder: string; repoint: readonly string[]; leaveStaffDrawings?: boolean },
 ): Promise<SeedReport> {
   return runSeed(snapshotPath, { ...options, target: new Map() }, null, false);
 }

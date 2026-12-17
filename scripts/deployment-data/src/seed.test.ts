@@ -9,7 +9,14 @@ import { tableNumberOf } from './ids';
 import { parseRow } from './json';
 import { formatCensus, formatSeed } from './report';
 import { FOUNDER_CLEARED } from './rules';
-import { repointRow, runSeed, type SeedOptions, settleQuiet } from './seed';
+import {
+  AUDIT_DANGLING,
+  repointRow,
+  runSeed,
+  type SeedOptions,
+  settleQuiet,
+  staffDrawingsMessage,
+} from './seed';
 import { openSnapshot, rowsOf } from './snapshot';
 import { Stop } from './stop';
 import {
@@ -435,6 +442,7 @@ describe('the seed', () => {
         '  importRuns.markedFailed.actionId → moderationActions: 1',
         '  seasonWatchSettings.pinned[].waterBodyId → waterBodies: 1',
         '  seasonWatchSettings.sentinels[].waterBodyId → waterBodies: 1',
+        AUDIT_DANGLING,
       ].join('\n'),
     );
   });
@@ -657,6 +665,66 @@ describe('the seed', () => {
   });
 });
 
+describe('drawings left on dev', () => {
+  const drawn = () => {
+    const spec = fixture();
+    spec.waterBodies = [
+      ...(spec.waterBodies ?? []),
+      row('waterBodies', 10, { source: 'user', createdByUserId: U }),
+      row('waterBodies', 11, { source: 'user', createdByUserId: U }),
+      row('waterBodies', 12, { source: 'user', createdByUserId: Z }),
+      row('waterBodies', 13, { source: 'user', createdByUserId: idOf('profiles', 99) }),
+    ];
+    return spec;
+  };
+
+  test('are counted by the drawer’s role; staff who aren’t carried stop the seed and fail the census', async () => {
+    const snapshot = await writeSnapshot(path(), { rows: drawn() });
+    const report = await runCensus(snapshot, { founder: F, repoint: [S] });
+    expect([...report.droppedByRole].sort()).toEqual([
+      ['absent', 1],
+      ['admin', 2],
+      ['member', 1],
+      ['seed', 1],
+    ]);
+    expect(report.staffDrawings).toEqual({ drawings: 2, people: 1 });
+    const lines = formatCensus(report, F, [S]);
+    expect(lines).toContain(
+      "drawings left on dev, by the drawer's role there: absent 1, admin 2, member 1, seed 1",
+    );
+    expect(lines).toContain(staffDrawingsMessage(report));
+    expect(lines.join('\n')).not.toContain(U);
+    expect(lines.at(-1)).toMatch(/1 uncarried staff drawer\(s\)$/);
+
+    const error = (await seed(drawn()).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(Stop);
+    expect(error.message).toBe(staffDrawingsMessage(report));
+    expect(error.message).toContain('--repoint');
+    expect(error.message).toContain('--leave-staff-drawings');
+  });
+
+  test('carried, or accepted as lost, they no longer stop it', async () => {
+    const carried = await runCensus(await writeSnapshot(path(), { rows: drawn() }), {
+      founder: F,
+      repoint: [S, U],
+    });
+    expect(carried.staffDrawings).toEqual({ drawings: 0, people: 0 });
+    const left = await seed(drawn(), options({ leaveStaffDrawings: true }));
+    expect(left.report.staffDrawingsLeft).toBe(true);
+    expect(formatSeed(left.report)).toContain(
+      "drawings left on dev, by the drawer's role there: absent 1, admin 2, member 1, seed 1",
+    );
+    const census = await runCensus(await writeSnapshot(path(), { rows: drawn() }), {
+      founder: F,
+      repoint: [S],
+      leaveStaffDrawings: true,
+    });
+    expect(formatCensus(census, F, [S])).toContain(
+      'accepted as lost (--leave-staff-drawings): 2 drawing(s) by uncarried staff',
+    );
+  });
+});
+
 describe('the census', () => {
   test('groups every crossing profile reference by profile, and names only the unknown', async () => {
     const spec = fixture({
@@ -682,7 +750,7 @@ describe('the census', () => {
     expect(text).not.toContain(F);
     expect(text).not.toContain(S);
     expect(lines.at(-1)).toBe(
-      'census: 1 unknown profile id(s), 1 dangling field(s), 1 condition(s) not quiet',
+      'census: 1 unknown profile id(s), 1 dangling field(s), 1 condition(s) not quiet, 0 uncarried staff drawer(s)',
     );
 
     const clean = await runCensus(await writeSnapshot(path(), { rows: fixture() }), {
