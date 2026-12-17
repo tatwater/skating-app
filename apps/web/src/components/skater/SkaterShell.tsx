@@ -5,6 +5,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { type ReactNode, useEffect } from 'react';
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import { useOpenSync } from '../../lib/useOpenSync';
+import { AnalyticsAskCard } from './analytics/AnalyticsAskCard';
 import { SheetHostContext } from './chrome';
 import { FeedbackHost } from './feedback/FeedbackHost';
 import { useSearchOwnerBinding } from './GlobalSearch';
@@ -44,7 +45,13 @@ export function SkaterShell({
         <SkaterFrame
           topBar={phone ? null : <SkaterTopBar />}
           phoneChrome={<PhoneChrome live={phone} />}
-          overlay={<OfflineOverPage />}
+          overlay={
+            <>
+              <OfflineOverPage />
+              {/* Asked once, never in the way (B07-4): gone the moment it is answered. */}
+              <AnalyticsAskCard />
+            </>
+          }
         >
           {children}
         </SkaterFrame>

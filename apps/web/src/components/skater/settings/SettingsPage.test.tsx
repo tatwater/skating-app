@@ -1,4 +1,6 @@
 import {
+  ANALYTICS_CONSENT_COPY,
+  ANALYTICS_CONSENT_VERSION,
   CONSENT_RECORD_RETENTION,
   LOCATE_GIVE_UP_MS,
   MAX_SUPPORT_BODY_LENGTH,
@@ -861,6 +863,43 @@ describe('data and account', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('didn’t go through');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Cancel deletion' })));
     expect(cancel).toHaveBeenCalledTimes(2);
+  });
+
+  it('usage analytics: off until a yes, and a switch that saves the answer either way', async () => {
+    const set = mutation('analyticsConsent:set');
+    page('data');
+    const toggle = screen.getByRole('switch', { name: ANALYTICS_CONSENT_COPY.settingsLabel });
+    expect(toggle).not.toBeChecked();
+    await act(async () => fireEvent.click(toggle));
+    expect(set).toHaveBeenLastCalledWith({ answer: 'yes', version: ANALYTICS_CONSENT_VERSION });
+
+    fakes.queries.set(
+      'profiles:current',
+      me({ analyticsConsent: { answer: 'yes', at: 1, version: ANALYTICS_CONSENT_VERSION } }),
+    );
+    page('data');
+    const on = screen.getAllByRole('switch', { name: ANALYTICS_CONSENT_COPY.settingsLabel }).at(-1);
+    expect(on).toBeChecked();
+    // biome-ignore lint/style/noNonNullAssertion: found just above.
+    await act(async () => fireEvent.click(on!));
+    expect(set).toHaveBeenLastCalledWith({ answer: 'no', version: ANALYTICS_CONSENT_VERSION });
+  });
+
+  it('usage analytics: a refused change is a toast, and the switch goes back', async () => {
+    mutation('analyticsConsent:set').mockRejectedValueOnce(new Error('network'));
+    page('data');
+    const toggle = screen.getByRole('switch', { name: ANALYTICS_CONSENT_COPY.settingsLabel });
+    await act(async () => fireEvent.click(toggle));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({ title: ANALYTICS_CONSENT_COPY.notSaved, tone: 'bad' }),
+    );
+    expect(toggle).not.toBeChecked();
+  });
+
+  it('usage analytics: no switch while the account waits out its deletion', () => {
+    fakes.queries.set('profiles:current', me({ deletionRequestedAt: Date.now() }));
+    page('data');
+    expect(screen.queryByRole('switch', { name: ANALYTICS_CONSENT_COPY.settingsLabel })).toBeNull();
   });
 
   it('a building export holds the button', () => {

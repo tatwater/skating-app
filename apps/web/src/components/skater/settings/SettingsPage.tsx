@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  analyticsAllowed,
   DRIVE_TIME_BANDS,
   effectiveChannelPrefs,
   isLeaving,
@@ -16,6 +17,7 @@ import { useAnalytics } from '@/lib/analytics';
 import { APP_VERSION, supportContext } from '@/lib/supportContext';
 import { toastLimitRefusal } from '../../../lib/limitToast';
 import { Skeleton } from '../../kit/skeleton';
+import { useAnalyticsAnswer } from '../analytics/useAnalyticsAnswer';
 import { toastSaveRefusal } from '../onboarding/consentRefusal';
 import { toastSupportRefusal } from '../supportRefusal';
 import { AccountSection, type StravaState } from './AccountSection';
@@ -421,6 +423,9 @@ function Support() {
 }
 
 function Data({ profile }: { profile: Profile }) {
+  const { busy: answering, answer } = useAnalyticsAnswer();
+  // The switch moves at once and follows the profile once the answer lands (or a refusal's toast).
+  const [asked, setAsked] = useState<boolean | null>(null);
   const exports = useQuery(api.dataExport.myExports, {}) as ExportRow[] | undefined;
   const request = useMutation(api.dataExport.requestExport);
   const requestDeletion = useMutation(api.accountDeletion.requestDeletion);
@@ -443,6 +448,18 @@ function Data({ profile }: { profile: Profile }) {
 
   return (
     <DataSection
+      analytics={
+        profile.deletionRequestedAt === undefined
+          ? {
+              on: asked ?? analyticsAllowed(profile),
+              busy: answering !== null,
+              onChange: (on) => {
+                setAsked(on);
+                void answer(on ? 'yes' : 'no').finally(() => setAsked(null));
+              },
+            }
+          : undefined
+      }
       exports={exports ?? []}
       deletionRequestedAt={profile.deletionRequestedAt}
       exportBusy={exportBusy}

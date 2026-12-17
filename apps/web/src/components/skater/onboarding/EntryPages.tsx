@@ -1,6 +1,7 @@
 import { useAuth, useUser } from '@clerk/tanstack-react-start';
 import { api } from '@skating/convex/api';
 import {
+  analyticsAnswerDue,
   consentRefusalAction,
   KNOW_BEFORE_YOU_GO,
   KNOW_BEFORE_YOU_GO_NAME,
@@ -18,7 +19,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useAnalytics } from '@/lib/analytics';
 import { carryAccount, carryHomeTown, useEntryStore } from '@/lib/entryHold';
 import { useSignOut } from '@/lib/sheetOwner';
-
+import { AnalyticsStep } from '../analytics/AnalyticsAsk';
+import { useAnalyticsAnswer } from '../analytics/useAnalyticsAnswer';
 import { useLocateRead } from '../settings/currentPosition';
 import {
   type AddressSuggestion,
@@ -273,6 +275,8 @@ export function WelcomePage({
     if (current !== undefined && current !== asked) onStep(current, { replace: true });
   }, [current, asked, onStep]);
   if (!profile) return null;
+  // Asked once, first, before Home (B07-4): its own question, unnumbered, gone once answered.
+  if (analyticsAnswerDue(profile)) return <WelcomeAnalytics />;
   return shown === 'home' ? (
     <WelcomeHome />
   ) : (
@@ -281,6 +285,21 @@ export function WelcomePage({
       bio={profile.bio ?? ''}
       town={profile.homeTownLabel ?? ''}
       visibility={profile.profileVisibility}
+    />
+  );
+}
+
+/** Usage analytics (B07-4): Yes or No, saved to the profile; the page moves on when it lands. */
+function WelcomeAnalytics() {
+  const email = useEmail();
+  const signOut = useSignOut();
+  const { busy, answer } = useAnalyticsAnswer();
+  return (
+    <AnalyticsStep
+      busy={busy}
+      onAnswer={(value) => void answer(value)}
+      email={email}
+      onSignOut={() => void signOut()}
     />
   );
 }

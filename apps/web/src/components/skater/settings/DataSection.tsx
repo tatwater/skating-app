@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faDownload, faRotateLeft, faTrash } from '@fortawesome/sharp-light-svg-icons';
 import {
+  ANALYTICS_CONSENT_COPY,
   CONSENT_RECORD_RETENTION,
   DATA_EXPORT_TTL_DAYS,
   DELETION_GRACE_DAYS,
@@ -13,7 +14,7 @@ import { Button, buttonVariants } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
 import { FormLine } from '../auth/SystemStage';
 import { INK_PRIMARY } from '../styles';
-import { Actions, BlockText, PaneHead } from './SettingsParts';
+import { Actions, BlockText, PaneHead, ToggleRow } from './SettingsParts';
 
 export interface ExportRow {
   exportId: string;
@@ -57,6 +58,15 @@ export function exportLine(row: ExportRow): { status: string; detail: string | n
   return { status: 'Ready', detail: parts.join(' · ') };
 }
 
+/** The usage-analytics switch's state, as the pane gets it. */
+export interface AnalyticsSetting {
+  /** A yes to the current wording, right now. */
+  on: boolean;
+  /** A change is saving. */
+  busy: boolean;
+  onChange: (on: boolean) => void;
+}
+
 /**
  * Data and account (7.12–7.14, D33/D62): take a copy, or leave. Export comes first because the
  * person deleting an account is the one most likely to want their record. The delete copy leads
@@ -72,7 +82,10 @@ export function DataSection({
   onExport,
   onDelete,
   onCancelDeletion,
+  analytics,
 }: {
+  /** Usage analytics (B07-4): absent while the account waits out its deletion. */
+  analytics?: AnalyticsSetting;
   exports: ExportRow[];
   deletionRequestedAt: number | undefined;
   exportBusy: boolean;
@@ -185,6 +198,18 @@ export function DataSection({
       <PaneHead title="Your data and account">
         Take a copy of what you’ve given us, or leave.
       </PaneHead>
+      {analytics && (
+        <Section title={ANALYTICS_CONSENT_COPY.settingsTitle}>
+          <ToggleRow
+            label={ANALYTICS_CONSENT_COPY.settingsLabel}
+            explainer={ANALYTICS_CONSENT_COPY.settingsExplainer}
+            checked={analytics.on}
+            disabled={analytics.busy}
+            onCheckedChange={analytics.onChange}
+            dataAttr="settings-analytics"
+          />
+        </Section>
+      )}
       {exportBlock}
       <Section title="Delete my account">
         <DangerBox>
