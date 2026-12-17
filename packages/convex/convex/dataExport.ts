@@ -277,6 +277,73 @@ export const collect = internalQuery({
       .withIndex('by_profile', (q) => q.eq('profileId', userId))
       .take(ROW_CAP);
 
+    // The gaps B07-4 found (D468: the export holds everything it should). Each is the person's own
+    // record — what they asked for, chose, were sent, or did — read by their own index, newest first
+    // where a table grows with time.
+    //
+    // The bounties they posted: a standing ask, erased when they ask to delete the account.
+    const bounties = await ctx.db
+      .query('bounties')
+      .withIndex('by_requester_status', (q) => q.eq('requesterId', userId))
+      .take(ROW_CAP);
+    // Who they blocked: their own choice, named by the handle that person has now (never an id).
+    const blocks = await ctx.db
+      .query('blocks')
+      .withIndex('by_blocker', (q) => q.eq('blockerId', userId))
+      .take(ROW_CAP);
+    const blockedPeople = await Promise.all(
+      blocks.map(async (b) => ({
+        username: (await ctx.db.get(b.blockedId))?.username ?? null,
+        createdAt: b.createdAt,
+      })),
+    );
+    // What Gli told them, in the app and by push or email.
+    const notifications = await ctx.db
+      .query('notifications')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .order('desc')
+      .take(ROW_CAP);
+    // The days they opened the app (the Metrics' *Signed in* counts).
+    const signInDays = await ctx.db
+      .query('signInDays')
+      .withIndex('by_user_day', (q) => q.eq('userId', userId))
+      .order('desc')
+      .take(ROW_CAP);
+    // Their posts shared to the skating groups (B08-3b): which post, when, and what became of it.
+    const groupShares = await ctx.db
+      .query('groupShares')
+      .withIndex('by_author', (q) => q.eq('authorId', userId))
+      .take(ROW_CAP);
+    // The emails Gli sent them, as the send log keeps them for 90 days: what kind, when, and whether
+    // the mail service took it — never the words or the address.
+    const sentEmails = await ctx.db
+      .query('sentEmails')
+      .withIndex('by_profile', (q) => q.eq('profileId', userId))
+      .order('desc')
+      .take(ROW_CAP);
+    // A terms reading not yet accepted: when they opened the terms and reached their end.
+    const termsReadings = await ctx.db
+      .query('termsReadings')
+      .withIndex('by_clerk_version', (q) => q.eq('clerkUserId', profile.clerkUserId))
+      .take(ROW_CAP);
+    // The phones Gli can ring: which kind, and when — never the token, a live capability to push to
+    // the phone, by the OAuth tokens' rule above.
+    const pushTokens = await ctx.db
+      .query('pushTokens')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .take(ROW_CAP);
+    // Their attempts to post a bounty, and the gate's answer to each.
+    const bountyGateEvents = await ctx.db
+      .query('bountyGateEvents')
+      .withIndex('by_requester_created', (q) => q.eq('requesterId', userId))
+      .order('desc')
+      .take(ROW_CAP);
+    // The one counter a client reports (a report refused for a future skate time).
+    const clientSignals = await ctx.db
+      .query('clientSignalEvents')
+      .withIndex('by_user_created', (q) => q.eq('userId', userId))
+      .take(ROW_CAP);
+
     const {
       // Not exported: the Clerk subject is an internal identifier for a system the user already has
       // access to, and it's the join key an attacker would want most from a leaked bundle.
@@ -342,6 +409,36 @@ export const collect = internalQuery({
           identity,
         }),
       ),
+      bounties: bounties.map(({ requesterId: _r, ...b }) => b),
+      blockedPeople,
+      notifications: notifications.map(({ userId: _u, ...n }) => n),
+      signInDays: signInDays.map((d) => ({ day: d.day, firstAt: d.firstAt })),
+      // The reply address a share went out with is a delivery address (the profile's rule above),
+      // and its maps are files in storage: counted, not linked.
+      groupShares: groupShares.map(({ authorId: _a, replyTo: _to, maps, ...g }) => ({
+        ...g,
+        mapCount: maps?.length ?? 0,
+      })),
+      sentEmails: sentEmails.map((e) => ({
+        kind: e.kind,
+        refCode: e.refCode,
+        sentAt: e.sentAt,
+        outcome: e.outcome,
+      })),
+      termsReadings: termsReadings.map(({ clerkUserId: _s, ...r }) => r),
+      pushDevices: pushTokens.map((t) => ({
+        platform: t.platform,
+        ...(t.deviceName !== undefined ? { deviceName: t.deviceName } : {}),
+        createdAt: t.createdAt,
+        lastSeenAt: t.lastSeenAt,
+        ...(t.disabledAt !== undefined ? { disabledAt: t.disabledAt } : {}),
+      })),
+      bountyGateEvents: bountyGateEvents.map((e) => ({
+        waterBodyId: e.waterBodyId,
+        decision: e.decision,
+        createdAt: e.createdAt,
+      })),
+      clientSignals: clientSignals.map((c) => ({ signal: c.signal, createdAt: c.createdAt })),
       // The no-silent-caps rule: a person with more tickets, replies or emailed answers than one
       // bundle reads is told — a cut thread loses its answers with its replies (B06, D439).
       ...(support.capped ? { supportTicketsCapped: SUPPORT_TICKETS_CAPPED } : {}),

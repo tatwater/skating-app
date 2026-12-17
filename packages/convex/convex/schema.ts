@@ -14,6 +14,7 @@
 
 // ── B01-3: the Bodies library ──
 import {
+  ANALYTICS_ANSWERS,
   AUTH_EMAIL_KINDS,
   CLAIM_SOURCES,
   COLD_CHAIN_THRESHOLDS_F,
@@ -32,6 +33,7 @@ import {
   DELETION_STAGES,
   DEPTH_SOURCES,
   ELEVATION_SOURCES,
+  FEATURE_FLAGS,
   GROUP_SHARE_FAILED_WHYS,
   GROUP_SHARE_STATUSES,
   HAZARD_TYPES,
@@ -384,6 +386,20 @@ export default defineSchema({
     knowBeforeYouGoAt: v.optional(v.number()),
     knowBeforeYouGoVersion: v.optional(v.string()),
     welcomeStep: v.optional(welcomeStep),
+    /**
+     * **Whether the website may record how this person uses it** (B07-4, D468): their answer, when
+     * they gave it, and which wording it answered (core's `ANALYTICS_CONSENT_VERSION`). Absent ⇒ never
+     * asked, which is off: PostHog starts only on a `yes` to the current wording (core's
+     * `analyticsAllowed`). Written only by `analyticsConsent.set`; cleared by the tombstone; in the
+     * export with the rest of the profile. Not indexed.
+     */
+    analyticsConsent: v.optional(
+      v.object({
+        answer: literals(ANALYTICS_ANSWERS),
+        at: v.number(),
+        version: v.string(),
+      }),
+    ),
     reputationPoints: v.number(), // cosmetic/reputational only (D17); aggregated from `pointEvents` (D50, Phase 06)
     // Separate achievement currency for fulfilling bounties (D17 decision 11) — kept OUT of
     // `reputationPoints` so trust stays purely about report/hazard accuracy. Optional ⇒ migration-free;
@@ -7161,6 +7177,43 @@ export default defineSchema({
     .index('by_finished', ['finishedAt'])
     .index('by_keep_until', ['keepUntil']),
 
+  // ── B07-4: usage analytics' consent, and the flags that left PostHog (D468) ─────────────────
+
+  /**
+   * **The feature flags** (D240, moved off PostHog in B07-4): one row per flag staff have set,
+   * keyed by core's `FEATURE_FLAGS`. **No row is off**, which is what every flag evaluated to before
+   * the move. Written only by `featureFlags.set` (an internal mutation, run from the Convex dashboard,
+   * so a flag flips without a deploy); read by `featureFlags.current`. At most three rows.
+   */
+  featureFlags: defineTable({
+    key: literals(FEATURE_FLAGS),
+    enabled: v.boolean(),
+    updatedAt: v.number(),
+  }).index('by_key', ['key']),
+
+  /**
+   * **A deleted account's analytics, still to be deleted at PostHog** (B07-4): one row per account
+   * deletion, written by the tombstone beside the Clerk delete, and deleted the moment PostHog takes
+   * the request. So a row is work outstanding, never a record of work done.
+   *
+   * `distinctId` is the Clerk user id PostHog knew the person by — the one identifier left once the
+   * tombstone scrubs the profile, kept only until PostHog has it. `state`: `pending` while a send or
+   * its retry is scheduled; `owed` when there is no key to send with (`POSTHOG_PERSONS_KEY` unset):
+   * the erasure goes on, and `analyticsErasure.sendOwed` sends these once the key is set; `failed`
+   * when PostHog refused for good or the retries ran out (staff are emailed, and `sendOwed` tries
+   * again). `failure` is a status line, never a body. Rare (an account deletion) and small.
+   */
+  analyticsErasures: defineTable({
+    distinctId: v.string(),
+    requestedAt: v.number(),
+    state: v.union(v.literal('pending'), v.literal('owed'), v.literal('failed')),
+    attempts: v.number(),
+    lastTriedAt: v.optional(v.number()),
+    failure: v.optional(v.string()),
+  })
+    .index('by_distinct_id', ['distinctId'])
+    .index('by_state', ['state', 'requestedAt']),
+
   // ── B01-8g-2: Machinery › Notifications (D386–D391) ────────────────────────────────
 
   /**
@@ -7304,7 +7357,10 @@ export default defineSchema({
     keepUntil: v.number(),
   })
     .index('by_ref_code', ['refCode'])
-    .index('by_keep_until', ['keepUntil']),
+    .index('by_keep_until', ['keepUntil'])
+    // A person's own sends, for their data export (B07-4). `profileId` is optional, so the index is
+    // not sparse: read only with `eq` on a concrete profile id.
+    .index('by_profile', ['profileId', 'sentAt']),
 
   // ── B08-3b: a post shared to the skating groups ─────────────────────────────────────────────────
 

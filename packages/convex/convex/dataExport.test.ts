@@ -160,6 +160,140 @@ describe('collect — what a bundle carries', () => {
   });
 
   /**
+   * The gaps B07-4 closed: every table that holds this person's own record now reaches the bundle,
+   * each without what isn't theirs to carry — a push token (a live capability), a share's reply
+   * address, the email's address and words, another person's id. Another account's rows stay out.
+   */
+  test('carries what they asked for, chose, were sent and did — and the answer on analytics', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'exporter');
+    const other = await seedUser(t, 'someone');
+    const bodyId = await seedBody(t);
+    await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      skateEndTime: T0,
+      iceTypes: [{ type: 'black_ice' as const }],
+      surfaceTags: [],
+    });
+    const postId = (await t.run((ctx) => ctx.db.query('posts').first()))?._id as Id<'posts'>;
+    await t.run(async (ctx) => {
+      await ctx.db.patch(user.id, {
+        analyticsConsent: { answer: 'no', at: T0 - 5, version: '2026-12-17' },
+      });
+      for (const who of [user.id, other.id]) {
+        await ctx.db.insert('bounties', {
+          requesterId: who,
+          waterBodyId: bodyId,
+          windowHours: 24,
+          status: 'open',
+          rewardPoints: 5,
+          fulfillingReportIds: [],
+          createdAt: T0,
+          expiresAt: T0 + 86_400_000,
+        });
+        await ctx.db.insert('notifications', {
+          userId: who,
+          type: 'bounty_answered',
+          payload: { note: 'x' },
+          createdAt: T0,
+        });
+        await ctx.db.insert('signInDays', { userId: who, day: '2026-01-15', firstAt: T0 });
+        await ctx.db.insert('pushTokens', {
+          userId: who,
+          token: 'ExponentPushToken[secret]',
+          platform: 'android',
+          deviceName: 'Pixel',
+          createdAt: T0,
+          lastSeenAt: T0,
+        });
+        await ctx.db.insert('sentEmails', {
+          kind: 'bounty_answered',
+          refCode: who === user.id ? 'REF-MINE' : 'REF-THEIRS',
+          profileId: who,
+          sentAt: T0,
+          outcome: 'accepted',
+          resendId: 'resend_secret',
+          keepUntil: T0 + 90 * 86_400_000,
+        });
+        await ctx.db.insert('bountyGateEvents', {
+          waterBodyId: bodyId,
+          requesterId: who,
+          decision: 'allowed',
+          weatherReopened: false,
+          trustClass: 'internal',
+          createdAt: T0,
+        });
+        await ctx.db.insert('clientSignalEvents', {
+          userId: who,
+          signal: 'future_skate',
+          createdAt: T0,
+        });
+      }
+      await ctx.db.insert('blocks', { blockerId: user.id, blockedId: other.id, createdAt: T0 });
+      await ctx.db.insert('blocks', { blockerId: other.id, blockedId: user.id, createdAt: T0 });
+      await ctx.db.insert('groupShares', {
+        postId,
+        authorId: user.id,
+        status: 'sent',
+        day: T0,
+        createdAt: T0,
+        sendAfter: T0,
+        sentAt: T0 + 1,
+        replyTo: 'me@example.test',
+        maps: [
+          {
+            reportId: (await ctx.db.query('reports').first())?._id as Id<'reports'>,
+            storageId: 's',
+          },
+        ],
+      });
+      await ctx.db.insert('termsReadings', {
+        clerkUserId: 'clerk_exporter',
+        termsVersion: '2026-12-01',
+        openedAt: T0,
+        surface: 'web',
+      });
+    });
+
+    const data = await t.query(internal.dataExport.collect, { userId: user.id });
+
+    expect(data.profile.analyticsConsent).toEqual({
+      answer: 'no',
+      at: T0 - 5,
+      version: '2026-12-17',
+    });
+    expect(data.bounties).toHaveLength(1);
+    expect(data.bounties[0]).not.toHaveProperty('requesterId');
+    expect(data.blockedPeople).toEqual([{ username: 'someone', createdAt: T0 }]);
+    expect(data.notifications).toHaveLength(1);
+    expect(data.notifications[0]).not.toHaveProperty('userId');
+    expect(data.signInDays).toEqual([{ day: '2026-01-15', firstAt: T0 }]);
+    expect(data.groupShares).toHaveLength(1);
+    expect(data.groupShares[0]).toMatchObject({ status: 'sent', mapCount: 1 });
+    expect(data.groupShares[0]).not.toHaveProperty('replyTo');
+    expect(data.groupShares[0]).not.toHaveProperty('maps');
+    expect(data.sentEmails).toEqual([
+      { kind: 'bounty_answered', refCode: 'REF-MINE', sentAt: T0, outcome: 'accepted' },
+    ]);
+    expect(data.termsReadings).toHaveLength(1);
+    expect(data.termsReadings[0]).not.toHaveProperty('clerkUserId');
+    expect(data.pushDevices).toEqual([
+      { platform: 'android', deviceName: 'Pixel', createdAt: T0, lastSeenAt: T0 },
+    ]);
+    expect(data.bountyGateEvents).toEqual([
+      { waterBodyId: bodyId, decision: 'allowed', createdAt: T0 },
+    ]);
+    expect(data.clientSignals).toEqual([{ signal: 'future_skate', createdAt: T0 }]);
+
+    const text = JSON.stringify(data);
+    for (const secret of ['ExponentPushToken', 'resend_secret', 'me@example.test', 'REF-THEIRS']) {
+      expect(text).not.toContain(secret);
+    }
+    expect(text).not.toContain(other.id);
+  });
+
+  /**
    * The two omissions, as tests rather than comments. A downloadable copy of a live Strava token is a
    * credential sitting in a Downloads folder; the Clerk subject is the join key a leaked bundle would
    * make most use of. Neither is something the person needs back.

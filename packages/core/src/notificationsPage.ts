@@ -245,6 +245,8 @@ export const STAFF_EMAIL_KINDS = [
   'clerkLocks',
   'clerkFailed',
   'exportStuck',
+  // A deleted account's analytics that PostHog wouldn't take (B07-4): deleted by hand.
+  'analyticsEraseFailed',
   'imagery',
   'seasonWatch',
   // Sign-in codes past their hourly mark (B08, D444): a heads-up, never a block.

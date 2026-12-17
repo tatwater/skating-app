@@ -310,6 +310,50 @@ export function exportStuckAlert(input: {
   };
 }
 
+// ── A deleted account's analytics PostHog didn't take (B07-4) ─────────────────────────────────
+
+/**
+ * PostHog refused a deleted account's person-and-events delete for good, or the retries ran out. The
+ * account is already gone from Gli; what's left is its usage record at PostHog, under the id it was
+ * known by there (the Clerk user id), which is all this names.
+ */
+export function analyticsEraseFailedAlert(input: {
+  distinctId: string;
+  failure: string;
+  attempts: number;
+}): StaffContent {
+  const tries = `${input.attempts} ${input.attempts === 1 ? 'TRY' : 'TRIES'}`;
+  return {
+    subject: 'Analytics deletion failed — manual fix needed',
+    channel: 'POSTHOG',
+    meta: [tries],
+    title: "A deletion didn't reach PostHog",
+    blocks: [
+      {
+        kind: 'lede',
+        text: 'Gli deleted this account, but PostHog still holds its usage events.',
+      },
+      {
+        kind: 'facts',
+        rows: [
+          { label: 'PostHog ID', value: input.distinctId, mono: true },
+          {
+            label: 'Last error',
+            value: `${input.failure} · after ${tries.toLowerCase()}`,
+            mono: true,
+          },
+          {
+            label: 'To fix',
+            value:
+              'In PostHog, find the person by this ID and delete them with their events. Or fix the key and run analyticsErasure:sendOwed from the Convex dashboard, which tries again.',
+          },
+        ],
+      },
+    ],
+    button: { label: 'Open the console', path: '/admin' },
+  };
+}
+
 // ── Sign-in codes ──────────────────────────────────────────────────────────────────────────────
 
 /**

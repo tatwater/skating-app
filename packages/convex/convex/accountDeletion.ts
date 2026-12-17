@@ -79,6 +79,7 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id, TableNames } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, mutation } from './_generated/server';
+import { queueAnalyticsErasure } from './analyticsErasure';
 import { discardReadings } from './consent';
 import { requireProfile } from './lib/auth';
 import { redactAgedContent } from './lib/contentPurge';
@@ -209,6 +210,9 @@ export const requestDeletion = mutation({
       groupReplyPendingEmail: undefined,
       groupReplyPendingAt: undefined,
       emailUnsubscribeSecret: undefined,
+      // Their answer on usage analytics (B07-4): nothing is counted while they leave, and a cancel
+      // asks again with the rest of the re-introduction.
+      analyticsConsent: undefined,
       bio: undefined,
       homeTownLabel: undefined,
       homeCoord: undefined,
@@ -1139,7 +1143,8 @@ async function severConsent(
  * `by_clerk_user_id` and `by_username` are read with `.unique()` and a shared constant would break
  * authentication app-wide on the *second* deleted account.
  *
- * Ends by scheduling the Clerk delete, which is fire-and-forget by design: Convex is the security
+ * Ends by scheduling the Clerk delete and queuing the PostHog one (`analyticsErasure`), both
+ * fire-and-forget by design: Convex is the security
  * boundary (`requireProfile` already rejects `status: 'deleted'`), so a Clerk call that fails retries
  * and then pages a human rather than rolling back a deletion the user asked for.
  */
@@ -1183,6 +1188,8 @@ async function writeTombstone(ctx: MutationCtx, profile: Doc<'profiles'>): Promi
     knowBeforeYouGoAt: undefined,
     knowBeforeYouGoVersion: undefined,
     welcomeStep: undefined,
+    // Their answer on usage analytics (B07-4): nobody is left to have given it.
+    analyticsConsent: undefined,
     // A moderator's free-text reason for a past suspension or ban, denormalized onto the profile —
     // prose about this person, frequently naming another one ("repeatedly abusive to @someone in
     // comments"). It is on the same side of the D62 seam as everything else here, and it was missed
@@ -1198,6 +1205,9 @@ async function writeTombstone(ctx: MutationCtx, profile: Doc<'profiles'>): Promi
   await refreshPersonRow(ctx, profile._id);
 
   await ctx.scheduler.runAfter(0, internal.clerkAdmin.deleteUser, { clerkUserId });
+  // And their usage record at PostHog, by the id it knew them by (B07-4): queued here, in the
+  // tombstone's transaction, so a lost tick still leaves the work findable (`analyticsErasure`).
+  await queueAnalyticsErasure(ctx, clerkUserId);
 }
 
 /**
