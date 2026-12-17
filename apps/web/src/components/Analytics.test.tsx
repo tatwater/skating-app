@@ -9,8 +9,13 @@ const mocks = vi.hoisted(() => ({
   convex: { isLoading: false, isAuthenticated: false },
   profile: undefined as unknown,
   queryArgs: [] as unknown[],
-  start: vi.fn(async (_userId: string) => {}),
-  stop: vi.fn(),
+  startedFor: null as string | null,
+  start: vi.fn(async (userId: string) => {
+    mocks.startedFor = userId;
+  }),
+  stop: vi.fn(() => {
+    mocks.startedFor = null;
+  }),
 }));
 
 vi.mock('../lib/env', () => ({ env: { posthogKey: 'phc_test' }, isConfigured: mocks.configured }));
@@ -26,6 +31,7 @@ vi.mock('../lib/analyticsClient', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/analyticsClient')>()),
   startAnalytics: mocks.start,
   stopAnalytics: mocks.stop,
+  analyticsStartedFor: () => mocks.startedFor,
 }));
 
 const YES = { answer: 'yes' as const, at: 1, version: ANALYTICS_CONSENT_VERSION };
@@ -42,6 +48,7 @@ beforeEach(() => {
   mocks.convex = { isLoading: false, isAuthenticated: false };
   mocks.profile = undefined;
   mocks.queryArgs = [];
+  mocks.startedFor = null;
   mocks.start.mockClear();
   mocks.stop.mockClear();
 });
@@ -97,6 +104,22 @@ describe('AnalyticsBridge', () => {
     view.rerender(<AnalyticsBridge />);
     // Still off; nothing restarts.
     expect(mocks.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('another account signing in stops the one being counted at once, before its profile loads', () => {
+    signIn('user_a', { analyticsConsent: YES });
+    const view = render(<AnalyticsBridge />);
+    expect(mocks.start).toHaveBeenLastCalledWith('user_a');
+    // The switch: Clerk says user_b, while the profile is still loading.
+    mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_b' };
+    mocks.profile = undefined;
+    view.rerender(<AnalyticsBridge />);
+    expect(mocks.stop).toHaveBeenCalledTimes(1);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    // user_b's own yes arrives: counted under user_b.
+    mocks.profile = { analyticsConsent: YES, clerkUserId: 'user_b' };
+    view.rerender(<AnalyticsBridge />);
+    expect(mocks.start).toHaveBeenLastCalledWith('user_b');
   });
 
   it('does nothing at all in a build with no PostHog key', () => {

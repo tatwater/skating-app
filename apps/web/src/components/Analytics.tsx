@@ -2,7 +2,12 @@ import { useAuth } from '@clerk/tanstack-react-start';
 import { api } from '@skating/convex/api';
 import { useConvexAuth, useQuery } from 'convex/react';
 import { useEffect } from 'react';
-import { analyticsDecision, startAnalytics, stopAnalytics } from '../lib/analyticsClient';
+import {
+  analyticsDecision,
+  analyticsStartedFor,
+  startAnalytics,
+  stopAnalytics,
+} from '../lib/analyticsClient';
 import { isConfigured } from '../lib/env';
 
 /**
@@ -38,6 +43,7 @@ export function AnalyticsBridge() {
     userId,
     convexReady,
     profile,
+    startedFor: analyticsStartedFor(),
   });
   const on = decision.kind === 'on' ? decision.userId : null;
 

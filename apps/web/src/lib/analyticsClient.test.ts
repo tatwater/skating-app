@@ -27,6 +27,23 @@ describe('analyticsDecision', () => {
     });
   });
 
+  it('is off, never waiting, when another account is signed in than the one being counted', () => {
+    expect(analyticsDecision({ ...READY, profile: undefined, startedFor: 'user_0' })).toEqual({
+      kind: 'off',
+    });
+    expect(analyticsDecision({ ...READY, convexReady: false, startedFor: 'user_0' })).toEqual({
+      kind: 'off',
+    });
+    // The same account, still loading: wait, as before.
+    expect(analyticsDecision({ ...READY, profile: undefined, startedFor: 'user_1' })).toEqual({
+      kind: 'wait',
+    });
+    expect(analyticsDecision({ ...READY, startedFor: 'user_1' })).toEqual({
+      kind: 'on',
+      userId: 'user_1',
+    });
+  });
+
   it('touches nothing in a build with no key', () => {
     expect(analyticsDecision({ ...READY, configured: false })).toEqual({ kind: 'none' });
   });

@@ -199,14 +199,17 @@ export function DataSection({
       </PaneHead>
       {analytics && (
         <Section title={ANALYTICS_CONSENT_COPY.settingsTitle}>
-          <ToggleRow
-            label={ANALYTICS_CONSENT_COPY.settingsLabel}
-            explainer={ANALYTICS_CONSENT_COPY.settingsExplainer}
-            checked={analytics.on}
-            disabled={analytics.busy}
-            onCheckedChange={analytics.onChange}
-            dataAttr="settings-analytics"
-          />
+          {/* Never recorded as a tap: turning it off is no event, and turning it on is not one either. */}
+          <div className="ph-no-capture" data-slot="analytics-switch">
+            <ToggleRow
+              label={ANALYTICS_CONSENT_COPY.settingsLabel}
+              explainer={ANALYTICS_CONSENT_COPY.settingsExplainer}
+              checked={analytics.on}
+              disabled={analytics.busy}
+              onCheckedChange={analytics.onChange}
+              dataAttr="settings-analytics"
+            />
+          </div>
         </Section>
       )}
       {exportBlock}

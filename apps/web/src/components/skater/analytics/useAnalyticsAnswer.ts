@@ -8,6 +8,8 @@ import { useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useRef, useState } from 'react';
 
+import { allowAnalytics, withdrawAnalytics } from '@/lib/analyticsClient';
+
 import { toast } from '../../kit/toast';
 import type { AnswerBusy } from './AnalyticsAsk';
 
@@ -31,7 +33,9 @@ export function analyticsRefusalMessage(error: unknown): string {
  * a refusal is a toast. Resolves `true` when the answer saved.
  *
  * Nothing is counted for the answer itself: before a yes the SDK isn't loaded, and after a no it is
- * stopped. A yes starts it once the profile updates (`AnalyticsBridge`).
+ * stopped. A yes starts it once the profile updates (`AnalyticsBridge`). **A no stops first**:
+ * PostHog is stopped and cleared in this browser before the answer is sent, and stays stopped on
+ * this page if the save fails (the toast says so; the switch reads what is stored).
  */
 export function useAnalyticsAnswer(): {
   busy: AnswerBusy;
@@ -45,6 +49,8 @@ export function useAnalyticsAnswer(): {
     if (out.current) return false;
     out.current = true;
     setBusy(value);
+    if (value === 'no') withdrawAnalytics();
+    else allowAnalytics();
     try {
       await set({ answer: value, version: ANALYTICS_CONSENT_VERSION });
       return true;

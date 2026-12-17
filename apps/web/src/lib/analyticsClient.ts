@@ -41,10 +41,15 @@ export function analyticsDecision(input: {
   userId: string | null | undefined;
   convexReady: boolean;
   profile: (Parameters<typeof analyticsAllowed>[0] & { clerkUserId?: string }) | null | undefined;
+  /** The account this page last started counting ({@link analyticsStartedFor}), if any. */
+  startedFor?: string | null;
 }): AnalyticsDecision {
   if (!input.configured) return { kind: 'none' };
   if (!input.authLoaded) return { kind: 'wait' };
   if (!input.signedIn || !input.userId) return { kind: 'off' };
+  // Another account is signed in than the one being counted: stop now, never wait for the new
+  // account's profile while the old one's identity keeps collecting.
+  if (input.startedFor && input.startedFor !== input.userId) return { kind: 'off' };
   if (!input.convexReady || input.profile === undefined) return { kind: 'wait' };
   if (input.profile === null || !analyticsAllowed(input.profile)) return { kind: 'off' };
   // A profile still answering for the account signed in before (a switch in this tab): its yes is
@@ -88,20 +93,47 @@ let sdk: Promise<PostHog> | null = null;
 let wanted: string | null = null;
 /** The account the SDK was last told about on this page. */
 let identified: string | null = null;
+/**
+ * A no this page is saving, or failed to save: nothing starts again until a yes is asked for
+ * ({@link allowAnalytics}), whatever the stored answer still says.
+ */
+let held = false;
 
-/** Load and initialize the SDK, once. Only ever called on a yes. */
+/**
+ * Load and initialize the SDK, once. Only ever called on a yes. A load that fails (offline, a
+ * blocker) is not kept: the next start tries again.
+ */
 function loadSdk(): Promise<PostHog> {
-  sdk ??= import('posthog-js').then(({ default: posthog }) => {
-    posthog.init(env.posthogKey, posthogOptions);
-    return posthog;
-  });
+  if (sdk === null) {
+    const loading = import('posthog-js').then(({ default: posthog }) => {
+      posthog.init(env.posthogKey, posthogOptions);
+      return posthog;
+    });
+    sdk = loading;
+    loading.catch(() => {
+      if (sdk === loading) sdk = null;
+    });
+  }
   return sdk;
 }
 
-/** Count this account, from now: load if need be, opt in, identify. */
+/** The account this page is counting, or about to: `null` once stopped. */
+export function analyticsStartedFor(): string | null {
+  return wanted;
+}
+
+/** Count this account, from now: load if need be, opt in, identify. Never rejects. */
 export async function startAnalytics(userId: string): Promise<void> {
+  if (held) return;
   wanted = userId;
-  const posthog = await loadSdk();
+  let posthog: PostHog;
+  try {
+    posthog = await loadSdk();
+  } catch {
+    // The SDK didn't load: nothing was sent and nothing is stored; a later start tries again.
+    if (wanted === userId) wanted = null;
+    return;
+  }
   // A no, a sign-out or another account arrived while the SDK loaded: that decision wins.
   if (wanted !== userId) return;
   // Another account was counted in this browser: drop its identity before claiming this one, or
@@ -109,7 +141,8 @@ export async function startAnalytics(userId: string): Promise<void> {
   const someoneElse =
     (identified !== null && identified !== userId) ||
     (posthog._isIdentified() && posthog.get_distinct_id() !== userId);
-  if (someoneElse) posthog.reset();
+  // `true`: a new device id too, so the two people aren't tied together by one browser's id.
+  if (someoneElse) posthog.reset(true);
   if (!posthog.has_opted_in_capturing()) posthog.opt_in_capturing({ captureEventName: false });
   if (identified !== userId) {
     posthog.identify(userId);
@@ -123,16 +156,34 @@ export function stopAnalytics(): void {
   wanted = null;
   publish(null);
   if (sdk !== null) {
-    void sdk.then((posthog) => {
-      // A yes that came back while this settled has already re-opted in: leave it be.
-      if (wanted !== null) return;
-      posthog.opt_out_capturing();
-      posthog.reset();
-      identified = null;
-      sweepAnalyticsStorage();
-    });
+    sdk
+      .then((posthog) => {
+        // A yes that came back while this settled has already re-opted in: leave it be.
+        if (wanted !== null) return;
+        posthog.opt_out_capturing();
+        posthog.reset(true);
+        identified = null;
+        sweepAnalyticsStorage();
+      })
+      // A load that failed has nothing to stop.
+      .catch(() => {});
   }
   sweepAnalyticsStorage();
+}
+
+/**
+ * **A no, before it is saved**: stop and clear in this browser first, and stay stopped on this
+ * page even if the save fails — the stored yes is not a reason to start again until the person
+ * asks for a yes ({@link allowAnalytics}).
+ */
+export function withdrawAnalytics(): void {
+  held = true;
+  stopAnalytics();
+}
+
+/** **A yes, asked for**: lift a {@link withdrawAnalytics} hold; the stored answer starts it. */
+export function allowAnalytics(): void {
+  held = false;
 }
 
 /** Every key PostHog's browser SDK names starts with one of these. */
@@ -188,5 +239,6 @@ export function resetAnalyticsClientForTests(): void {
   sdk = null;
   wanted = null;
   identified = null;
+  held = false;
   listeners.clear();
 }

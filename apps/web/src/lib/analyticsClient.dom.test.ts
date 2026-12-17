@@ -206,11 +206,71 @@ describe('a yes', () => {
 
   it('a second account in the same browser is never merged into the first', async () => {
     const client = await freshModules();
-    await client.startAnalytics('user_a');
-    await client.startAnalytics('user_b');
     const { posthog } = client;
-    expect(posthog.get_distinct_id()).toBe('user_b');
+    await client.startAnalytics('person_one');
+    posthog.capture('report_posted', { report_count: 1 });
+    await settle();
+    const deviceOne = posthog.get_property('$device_id');
+    expect(deviceOne).toBeTruthy();
+    await client.startAnalytics('person_two');
+    posthog.capture('report_posted', { report_count: 2 });
+    await settle();
+    expect(posthog.get_distinct_id()).toBe('person_two');
     expect(posthog.has_opted_in_capturing()).toBe(true);
+
+    // What PostHog was told, event by event. A merge is an alias, a "merge dangerously", or an
+    // identify that names the earlier person as the anonymous one it absorbs: none of them.
+    const events = await sentEvents();
+    const names = events.map((e) => e.event);
+    expect(names).toContain('$identify');
+    expect(names).not.toContain('$create_alias');
+    expect(names).not.toContain('$merge_dangerously');
+    const asB = events.filter((e) => e.properties?.distinct_id === 'person_two');
+    expect(asB.length).toBeGreaterThan(0);
+    for (const event of asB) {
+      // Nothing sent as person_two carries person_one, in any property, nor person_one's device id:
+      // the reset gives the browser a new one, so the two people aren't tied to one device either.
+      expect(JSON.stringify(event)).not.toContain('person_one');
+      expect(event.properties?.$device_id).not.toBe(deviceOne);
+    }
+    const identifyB = events.find(
+      (e) => e.event === '$identify' && e.properties?.distinct_id === 'person_two',
+    );
+    expect(identifyB).toBeDefined();
+    expect(identifyB?.properties?.$anon_distinct_id).not.toBe('person_one');
+  });
+
+  it('a load that fails is not kept: the next start loads afresh, and nothing rejects unhandled', async () => {
+    vi.resetModules();
+    vi.doMock('posthog-js', () => {
+      throw new Error('blocked');
+    });
+    const client = await import('./analyticsClient');
+    await expect(client.startAnalytics('user_offline')).resolves.toBeUndefined();
+    expect(client.analyticsSdkRequested()).toBe(false);
+    expect(client.analyticsStartedFor()).toBeNull();
+    client.stopAnalytics();
+    vi.doUnmock('posthog-js');
+    await client.startAnalytics('user_offline');
+    const { default: posthog } = await import('posthog-js');
+    current = { posthog };
+    expect(client.analyticsSdkRequested()).toBe(true);
+    expect(posthog.get_distinct_id()).toBe('user_offline');
+  });
+
+  it('a withdrawn no holds: nothing starts again on this page until a yes is asked for', async () => {
+    const client = await freshModules();
+    await client.startAnalytics('user_held');
+    client.withdrawAnalytics();
+    await settle();
+    expect(stored()).toEqual(EMPTY);
+    // The stored answer still reads yes (the save failed): starting is refused.
+    await client.startAnalytics('user_held');
+    expect(client.posthog.has_opted_in_capturing()).toBe(false);
+    expect(client.analyticsStartedFor()).toBeNull();
+    client.allowAnalytics();
+    await client.startAnalytics('user_held');
+    expect(client.posthog.has_opted_in_capturing()).toBe(true);
   });
 
   it('a no that lands while the SDK loads wins: nothing is opted in or sent', async () => {
@@ -300,6 +360,31 @@ async function sentText(): Promise<string> {
   return parts.join('\n');
 }
 
+/** Every event sent, decoded: a batch's events, or a single one. */
+async function sentEvents(): Promise<
+  { event: string; properties?: Record<string, unknown> & { distinct_id?: string } }[]
+> {
+  const text = await sentText();
+  const out: { event: string; properties?: Record<string, unknown> }[] = [];
+  for (const part of text.split('\n')) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(part);
+    } catch {
+      continue;
+    }
+    const list = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && 'batch' in parsed
+        ? (parsed as { batch: unknown[] }).batch
+        : [parsed];
+    for (const e of list) {
+      if (e && typeof e === 'object' && 'event' in e) out.push(e as (typeof out)[number]);
+    }
+  }
+  return out;
+}
+
 /**
  * **What a tap sends: the element's shape, never its words (B07-4).** A page built of the places a
  * person's writing turns up on a clickable thing — a card's text and title, a label naming a post,
@@ -351,5 +436,28 @@ describe('what a tap sends', () => {
     expect(sent).toContain('/u/:username');
     // And nothing anyone wrote, in any property, in any request.
     expect(sent.toLowerCase()).not.toContain('secret');
+  });
+
+  it('a tap inside a ph-no-capture block (the analytics switch) is not recorded at all', async () => {
+    const client = await freshModules();
+    await client.startAnalytics('user_switch');
+    document.body.innerHTML = `
+      <main>
+        <div class="ph-no-capture"><button type="button" role="switch" data-attr="settings-analytics">Share usage analytics</button></div>
+        <button type="button" data-attr="elsewhere">Elsewhere</button>
+      </main>`;
+    document
+      .querySelector('[data-attr="settings-analytics"]')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    document
+      .querySelector('[data-attr="elsewhere"]')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    await settle();
+    const taps = (await sentEvents()).filter((e) => e.event === '$autocapture');
+    // The instruments see the other tap; the switch's is never sent.
+    expect(taps.length).toBe(1);
+    const tapped = (taps[0]?.properties?.$elements as { tag_name: string; nth_child: number }[])[0];
+    // The second of main's children: the other button, not the switch's block.
+    expect(tapped).toMatchObject({ tag_name: 'button', nth_child: 2 });
   });
 });

@@ -19,6 +19,13 @@ const m = vi.hoisted(() => ({
   toast: vi.fn(),
   user: null as unknown,
   draft: false,
+  order: [] as string[],
+}));
+
+vi.mock('@/lib/analyticsClient', async (load) => ({
+  ...(await load<typeof import('@/lib/analyticsClient')>()),
+  withdrawAnalytics: () => m.order.push('withdraw'),
+  allowAnalytics: () => m.order.push('allow'),
 }));
 
 vi.mock('convex/react', () => ({ ...convexReact, useAction: () => m.suggest }));
@@ -925,6 +932,35 @@ describe('data and account', () => {
       expect(m.toast).toHaveBeenCalledWith({ title: ANALYTICS_CONSENT_COPY.notSaved, tone: 'bad' }),
     );
     expect(toggle).not.toBeChecked();
+  });
+
+  it('usage analytics: a no stops this browser before it is sent, and a failed save leaves it stopped while the switch reads what is stored', async () => {
+    m.order = [];
+    const set = mutation('analyticsConsent:set');
+    set.mockImplementationOnce(async () => {
+      m.order.push('save');
+      throw new Error('network');
+    });
+    fakes.queries.set(
+      'profiles:current',
+      me({ analyticsConsent: { answer: 'yes', at: 1, version: ANALYTICS_CONSENT_VERSION } }),
+    );
+    page('data');
+    const toggle = screen.getByRole('switch', { name: ANALYTICS_CONSENT_COPY.settingsLabel });
+    await act(async () => fireEvent.click(toggle));
+    expect(m.order).toEqual(['withdraw', 'save']);
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({ title: ANALYTICS_CONSENT_COPY.notSaved, tone: 'bad' }),
+    );
+    // What is stored is still a yes, so the switch says so; nothing lifted the stop.
+    expect(toggle).toBeChecked();
+    expect(m.order).not.toContain('allow');
+  });
+
+  it('usage analytics: the switch is never recorded as a tap', () => {
+    page('data');
+    const toggle = screen.getByRole('switch', { name: ANALYTICS_CONSENT_COPY.settingsLabel });
+    expect(toggle.closest('.ph-no-capture')).not.toBeNull();
   });
 
   it('usage analytics: no switch while the account waits out its deletion', () => {
