@@ -193,8 +193,14 @@ export async function insertHazard(
   authorId: Id<'profiles'>,
   now: number,
   originReportId?: Id<'reports'>,
+  /**
+   * The listed survivor a Post already holds for this hazard's lake (`createPost` reads each lake
+   * once). Given, the hazard is filed on it without reading it again, and its standing is left to
+   * the Post, which settles it once a Report is written there.
+   */
+  lake?: Doc<'waterBodies'>,
 ): Promise<Id<'hazards'>> {
-  const body = await resolveSurvivor(ctx, args.waterBodyId);
+  const body = lake ?? (await resolveSurvivor(ctx, args.waterBodyId));
   if (!body || !isListed(body)) throw new ConvexError('Water body not found');
 
   const shape = toShape(args);
@@ -254,7 +260,8 @@ export async function insertHazard(
     createdAt: now,
   });
   // Standing (A07b): someone stood on this ice and marked something — a dormant body yields to it.
-  await activateOnEvidence(ctx, body._id, 'hazard');
+  // A Post's hazard leaves it to the Post's own settling, after its Report is written.
+  if (lake === undefined) await activateOnEvidence(ctx, body._id, 'hazard');
   return hazardId;
 }
 

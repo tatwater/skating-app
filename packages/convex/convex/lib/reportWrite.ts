@@ -261,6 +261,58 @@ const postValidator = v.object(postArgs);
 export type PostArgs = Infer<typeof postValidator>;
 
 /**
+ * **A Post's lakes, each read once** (B07-2 follow-up). Every Report used to read its lake about
+ * seven times — the survivor lookup, each pin it filed (twice), the standing check, the card's
+ * recompute and the notifications — and to recompute the lake's card, which reads up to 200 of its
+ * reports and 200 of its hazards: a ten-Report Post on one lake did all of that ten times, and on a
+ * large lake or a busy one that alone passed Convex's 16 MiB read limit. Now a Post resolves each
+ * lake once, settles its standing once (after its first Report is written, as the evidence hook
+ * wants), and recomputes its card once after every member is in.
+ */
+export class PostLakes {
+  /** Requested id → the listed survivor's id. */
+  private readonly survivorIds = new Map<string, Id<'waterBodies'>>();
+  /** Survivor id → the document as this Post last read it. */
+  private readonly held = new Map<string, Doc<'waterBodies'>>();
+  /** The survivors whose standing the Post has settled. */
+  private readonly settled = new Set<string>();
+
+  constructor(private readonly ctx: MutationCtx) {}
+
+  /** The listed survivor of `waterBodyId` (D36), read the first time it is asked for. */
+  async survivorOf(waterBodyId: Id<'waterBodies'>): Promise<Doc<'waterBodies'>> {
+    const known = this.survivorIds.get(waterBodyId);
+    const heldBody = known !== undefined ? this.held.get(known) : undefined;
+    if (heldBody) return heldBody;
+    const body = await resolveSurvivor(this.ctx, waterBodyId);
+    if (!body || !isListed(body)) throw new ConvexError('Water body not found');
+    this.survivorIds.set(waterBodyId, body._id);
+    if (!this.held.has(body._id)) this.held.set(body._id, body);
+    return this.held.get(body._id) as Doc<'waterBodies'>;
+  }
+
+  /**
+   * Standing (A07b): a report is evidence of use, and a dormant lake yields to it — once per Post,
+   * called after a Report is written there (the re-score's richness read sees it) and before its
+   * notifications, which push an *active* lake only. Returns the lake as it now stands.
+   */
+  async settle(body: Doc<'waterBodies'>): Promise<Doc<'waterBodies'>> {
+    if (this.settled.has(body._id)) return this.held.get(body._id) ?? body;
+    this.settled.add(body._id);
+    if (!(await activateOnEvidence(this.ctx, body._id, 'report', body))) return body;
+    const fresh = await this.ctx.db.get(body._id);
+    if (!fresh) return body;
+    this.held.set(body._id, fresh);
+    return fresh;
+  }
+
+  /** Every lake a Report of this Post went to — each card recomputed once, after the members. */
+  lakes(): Id<'waterBodies'>[] {
+    return [...this.held.keys()] as Id<'waterBodies'>[];
+  }
+}
+
+/**
  * Write one Report for `profile` (D3/D13/D41): re-validate via `@skating/core`; resolve a merged
  * target body to its survivor; set `point` from the put-in pin else the body centroid;
  * server-stamp `reportTime`; insert as a `native` / `activity`, `visible` report; file its hazards,
@@ -278,6 +330,7 @@ export async function createReportRow(
   args: InlineReportArgs,
   now: number,
   postId: Id<'posts'>,
+  lakes: PostLakes,
 ): Promise<{ reportId: Id<'reports'>; hazardCount: number; inserted: Doc<'reports'> }> {
   // A per-Report key names one Report, ever (Phase 02a §6.2/D30). A retry of a whole Post is caught
   // by the Post's key before this runs; a Report key that already exists here is a second Post
@@ -302,8 +355,7 @@ export async function createReportRow(
     throw new ConvexError('Too many hazards for one report');
   }
 
-  const body = await resolveSurvivor(ctx, args.waterBodyId);
-  if (!body || !isListed(body)) throw new ConvexError('Water body not found');
+  const body = await lakes.survivorOf(args.waterBodyId);
 
   const result = validateReportInput(toReportInput(args, args.waterBodyId), { now });
   if (!result.ok) {
@@ -413,6 +465,7 @@ export async function createReportRow(
       profile._id,
       now,
       reportId,
+      body,
     );
     const { survivorId } = await tryAutoMerge(ctx, hazardId);
     if (!createdHazardIds.includes(survivorId)) createdHazardIds.push(survivorId);
@@ -445,6 +498,7 @@ export async function createReportRow(
             HAZARD_MAX_PER_REPORT -
             (args.hazards?.length ?? 0) -
             (args.attachHazardIds?.length ?? 0),
+          inPost: true,
         });
   const hazardIdsCreated = [
     ...new Set([...createdHazardIds, ...derivedHazardIds, ...bundledHazardIds]),
@@ -480,16 +534,7 @@ export async function createReportRow(
   // without scanning their history (D13). Moderation transitions adjust it symmetrically.
   await bumpContributionCount(ctx, profile._id, 'reportCount', 1);
 
-  // And the body's map summary card (A06c §5). Recomputed rather than incremented — see
-  // `lib/bodySummary.ts`: the count is window- and season-scoped, so a ±1 would drift the moment a
-  // report aged out, and the D86 quality mean cannot be maintained incrementally at all.
-  // **`body._id`, not `args.waterBodyId`** — the same distinction the insert above already makes,
-  // for the same reason. An offline draft can carry a body id that was merged away before the
-  // queue flushed (D36, Phase 02a §6.2), and `resolveSurvivor` sends the report to the canonical lake.
-  // Recomputing the requested id would refresh the *loser's* card — a row nothing renders, since a
-  // merged body is unlisted — and leave the survivor, the card a skater is actually looking at,
-  // stale — and the sweep reads only cards time is due to change, so possibly for good.
-  await recomputeBodySummary(ctx, body._id);
+  // The lake's map card (A06c §5) is recomputed by `createPost`, once per lake after every member.
 
   // The landmarks it names grow in prominence; a spot it names that no map has is proposed (D202).
   await noteLandmarksNamed(ctx, namedLandmarks);
@@ -505,7 +550,8 @@ export async function createReportRow(
   // Standing (A07b): a report is evidence of use, and a dormant body yields to it — before the
   // notification fan-out below, which only pushes an *active* body. A `none` ruling or a removal
   // does not yield (the resident of a private lake skating it is not evidence the public may).
-  await activateOnEvidence(ctx, body._id, 'report');
+  // Settled once per lake per Post (`PostLakes.settle`).
+  const settled = await lakes.settle(body);
 
   // Reputation (D50): per-report author awards + retroactive corroboration (both authors, capped),
   // then a single badge recompute per affected author. Read the inserted doc once (photoIds /
@@ -523,7 +569,7 @@ export async function createReportRow(
 
   // Fan out Phase-04 notification candidates (favorites / nearby digest / great nearby) into the
   // coalescing queue — the cron flushes them (decision #4).
-  await enqueueReportNotifications(ctx, inserted);
+  await enqueueReportNotifications(ctx, inserted, settled);
 
   // Conditions auto-fill (Phase 10 / §7a): when the reporter left conditions blank, schedule a
   // post-insert action to pull the weather AT the skate time (a mutation can't fetch). A user-entered
@@ -660,6 +706,7 @@ export async function createPost(
 
   const reportIds: Id<'reports'>[] = [];
   const members: { photoIds: Id<'photos'>[]; skateEndTime: number }[] = [];
+  const lakes = new PostLakes(ctx);
   let filedHazard = false;
   for (const report of args.reports) {
     const { reportId, hazardCount, inserted } = await createReportRow(
@@ -668,6 +715,7 @@ export async function createPost(
       report,
       now,
       postId,
+      lakes,
     );
     assertMayPost(inserted, hazardCount, now);
     reportIds.push(reportId);
@@ -689,6 +737,13 @@ export async function createPost(
     if (filedHazard) await countLimit(ctx, profile, 'report', args.reports.length);
     else await takeLimit(ctx, profile, 'report', args.reports.length);
   }
+
+  // Each lake's map card (A06c §5), once, now every member is in — and after the limit, so a refused
+  // Post never pays for it. Recomputed rather than incremented (`lib/bodySummary.ts`: the count is
+  // window- and season-scoped, and the D86 quality mean can't be kept incrementally), and on the
+  // **survivor**: an offline draft can name a lake merged away before the queue flushed (D36), and
+  // the loser's card is a row nothing renders.
+  for (const lake of lakes.lakes()) await recomputeBodySummary(ctx, lake, now);
 
   await ctx.db.patch(postId, {
     reportIds,

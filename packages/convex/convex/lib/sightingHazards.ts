@@ -68,6 +68,8 @@ export async function deriveSightingHazards(
     reportId: Id<'reports'>;
     now: number;
     budget?: number;
+    /** Inside a Post: file on `body` as held, standing left to the Post (`insertHazard`'s `lake`). */
+    inPost?: boolean;
   },
 ): Promise<Id<'hazards'>[]> {
   const { body } = args;
@@ -121,6 +123,7 @@ export async function deriveSightingHazards(
       args.authorId,
       args.now,
       args.reportId,
+      args.inPost ? body : undefined,
     );
     written++;
     const { survivorId } = await tryAutoMerge(ctx, hazardId);
