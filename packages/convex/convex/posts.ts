@@ -72,8 +72,22 @@ export function legacyPostFor(report: Doc<'reports'>): Omit<Doc<'posts'>, '_id' 
 export const create = mutation({
   args: { ...postArgs, shareToGroups: v.optional(v.boolean()) },
   handler: async (ctx, { shareToGroups, ...args }) => {
+    // A retried create (the same key, a lost ack) is not a second press: the first try alone may
+    // start a share, so a share canceled in between (from another tab, say) never starts again.
+    const retried =
+      args.idempotencyKey !== undefined &&
+      (await ctx.db
+        .query('posts')
+        .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', args.idempotencyKey))
+        .unique()) !== null;
     const created = await createPost(ctx, args);
     if (shareToGroups !== true) return created;
+    if (retried) {
+      // The first try's outcome, as far as the post still has one: its share, if it still waits.
+      const latest = await latestShareOf(ctx, created.postId);
+      if (latest?.status !== 'waiting') return created;
+      return { ...created, share: { kind: 'started' as const, sendAfter: latest.sendAfter } };
+    }
     // "Post and share" (B08-3b, D451): the post stands whatever the share's answer; a refusal comes
     // back with its words for the toast, and the post opens on its share waiting otherwise.
     const profile = await requireContributor(ctx);
@@ -82,14 +96,6 @@ export const create = mutation({
     const started = await startAndSchedule(ctx, profile, post, Date.now());
     if (started.kind === 'started') {
       return { ...created, share: { kind: 'started' as const, sendAfter: started.sendAfter } };
-    }
-    // A retried create (the same key, a lost ack) finds the share its first try started: that is
-    // this press's own share, not a refusal to toast.
-    if (started.why === 'already') {
-      const latest = await latestShareOf(ctx, post._id);
-      if (latest?.status === 'waiting') {
-        return { ...created, share: { kind: 'started' as const, sendAfter: latest.sendAfter } };
-      }
     }
     return { ...created, share: { kind: 'refused' as const, message: started.message } };
   },

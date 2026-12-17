@@ -490,5 +490,8 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   the sheet, whose draft is kept.
 - **Stored files** are `_storage` ids kept as strings on the share, as every other stored file is.
 - **Mobile** has none of this yet (a B04 line).
+- **A retried post never starts a share.** Only the create that writes the post may start one; a
+  retry of it (the same key, its answer lost) reports the share only while it still waits, so a
+  share canceled in between, or refused the first time, stays that way.
 - **Decision numbers.** Main took D456 (B01-8i) and then D457 (B01's pins, lots and History filters)
   while this branch was open, so the share window is D461 and the share map D462.

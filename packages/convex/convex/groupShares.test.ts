@@ -360,6 +360,27 @@ describe('post and share', () => {
     expect(await shares(w.t)).toHaveLength(1);
   });
 
+  test('a retried "Post and share" never starts the share its author canceled in between', async () => {
+    const w = await world();
+    const first = await post(w, { share: true, key: 'k-cancel' });
+    await w.pat.as.mutation(api.groupShares.cancel, { postId: first.postId });
+    const again = await post(w, { share: true, key: 'k-cancel' });
+    expect(again.postId).toBe(first.postId);
+    expect(again).not.toHaveProperty('share');
+    expect((await shares(w.t)).map((s) => s.status)).toEqual(['canceled']);
+    await runDue(w.t, NOW + 30 * MIN);
+    expect(sent).toHaveLength(0);
+  });
+
+  test('a retried "Post and share" whose first try was refused starts nothing either', async () => {
+    const w = await world();
+    const first = await post(w, { share: true, key: 'k-refused', bodies: [w.george] });
+    expect(first).toMatchObject({ share: { kind: 'refused' } });
+    const again = await post(w, { share: true, key: 'k-refused', bodies: [w.george] });
+    expect(again).not.toHaveProperty('share');
+    expect(await shares(w.t)).toHaveLength(0);
+  });
+
   test('without the box ticked, nothing is shared', async () => {
     const w = await world();
     const created = await post(w);
