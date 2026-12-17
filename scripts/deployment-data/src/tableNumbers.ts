@@ -49,7 +49,7 @@ export function parseTableNumbers(text: string, where: string): TableNumbers {
   }
   const list: ListedTable[] = Object.entries(value).map(([name, number]) => {
     if (
-      !/^[A-Za-z][A-Za-z0-9_]*$/.test(name) ||
+      !/^_?[A-Za-z][A-Za-z0-9_]*$/.test(name) ||
       !Number.isInteger(number) ||
       (number as number) <= 0
     ) {

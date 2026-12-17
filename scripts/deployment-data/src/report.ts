@@ -10,21 +10,30 @@ import type { TableComparison } from './verify';
 
 const pad = (text: string | number, width: number) => String(text).padStart(width);
 
-/** The seed's per-table counts, with a total line. */
+const W = 32;
+
+/** The seed's per-table counts for every table that held rows, with a total line. */
 export function formatSeed(report: SeedReport): string[] {
   const lines = [
-    `${'table'.padEnd(28)} ${'ruling'.padEnd(8)} ${pad('in', 8)} ${pad('out', 8)} ${pad('rule', 7)} ${pad('cascade', 7)} ${pad('dropped', 7)} ${pad('changed', 7)} ${pad('re-point', 8)}`,
+    `${'table'.padEnd(W)} ${'ruling'.padEnd(8)} ${pad('in', 8)} ${pad('out', 8)} ${pad('rule', 7)} ${pad('cascade', 7)} ${pad('dropped', 7)} ${pad('changed', 7)} ${pad('re-point', 8)}`,
   ];
   let rowsIn = 0;
   let rowsOut = 0;
+  let empty = 0;
   for (const [name, c] of report.tables) {
     rowsIn += c.rowsIn;
     rowsOut += c.rowsOut;
+    if (c.rowsIn === 0) {
+      empty++;
+      continue;
+    }
     lines.push(
-      `${name.padEnd(28)} ${c.ruling.padEnd(8)} ${pad(c.rowsIn, 8)} ${pad(c.rowsOut, 8)} ${pad(c.byRule, 7)} ${pad(c.cascaded, 7)} ${pad(c.byTransform, 7)} ${pad(c.transformed, 7)} ${pad(c.repointed, 8)}`,
+      `${name.padEnd(W)} ${c.ruling.padEnd(8)} ${pad(c.rowsIn, 8)} ${pad(c.rowsOut, 8)} ${pad(c.byRule, 7)} ${pad(c.cascaded, 7)} ${pad(c.byTransform, 7)} ${pad(c.transformed, 7)} ${pad(c.repointed, 8)}`,
     );
   }
-  lines.push(`${report.tables.size} tables listed; ${rowsIn} rows in, ${rowsOut} out`);
+  lines.push(
+    `${report.tables.size} tables listed (${empty} empty in the snapshot); ${rowsIn} rows in, ${rowsOut} out`,
+  );
   lines.push(
     `drawn bodies left on dev: ${report.droppedBodies} (their bays ${report.droppedBays}); Inbox-seed profiles: ${report.seedProfiles}`,
   );
@@ -76,13 +85,13 @@ export function formatCensus(
 
 export function formatRefresh(counts: ReadonlyMap<string, RefreshCount>): string[] {
   const lines = [
-    `${'table'.padEnd(28)} ${pad('rows', 9)} ${pad('pages', 6)} ${pad('number', 7)} from`,
+    `${'table'.padEnd(W)} ${pad('rows', 9)} ${pad('pages', 6)} ${pad('number', 7)} from`,
   ];
   let rows = 0;
   for (const [name, c] of counts) {
     rows += c.rows;
     lines.push(
-      `${name.padEnd(28)} ${pad(c.rows, 9)} ${pad(c.pages, 6)} ${pad(c.number, 7)} ${c.numberFrom}${c.dropped ? `, ${c.dropped} dropped` : ''}${c.transformed ? `, ${c.transformed} changed` : ''}`,
+      `${name.padEnd(W)} ${pad(c.rows, 9)} ${pad(c.pages, 6)} ${pad(c.number, 7)} ${c.numberFrom}${c.dropped ? `, ${c.dropped} dropped` : ''}${c.transformed ? `, ${c.transformed} changed` : ''}`,
     );
   }
   lines.push(`${counts.size} tables, ${rows} rows`);

@@ -365,9 +365,16 @@ describe('the source', () => {
   test('table numbers come from the deployment’s own mapping', async () => {
     const { source, calls } = fakeSource(
       {},
-      { mapping: { status: 'success', value: { '10001': 'a', '10002': 'b' } } },
+      {
+        mapping: {
+          status: 'success',
+          value: { '540': '_file_storage', '10001': 'a', '10002': 'b' },
+        },
+      },
     );
+    // System tables are listed too: a number one holds is taken on the target.
     expect([...(await readTableNumbers(source))]).toEqual([
+      ['_file_storage', 540],
       ['a', 10_001],
       ['b', 10_002],
     ]);
