@@ -1335,11 +1335,16 @@ export async function flushPost(
     // each app sets one timer for it, so a held Post goes out when its window clears with the app
     // left open (`heldWakeDelayMs`: the phone's drain in `flushService`, the web sheet's resend in
     // `useResendOnReconnect`).
+    // An attempt that ends here sets no server wait, so it clears the last one (B07): a `retryAt`
+    // already past would otherwise read as due at once, and the phone's retry timer would drain
+    // again with no wait, over and over, while offline or while a limit holds the Post. A limit's
+    // window is the limit's own timer (`heldWakeDelayMs`), never the server ladder's.
     const sentUnanswered = d.status === 'creating' && d.postId === undefined;
     await save({
       status: kind === 'permanent' ? 'error' : sentUnanswered ? 'creating' : 'pending',
       errorMessage: kind === 'permanent' ? message : undefined,
       limitMessage: refusal !== null ? refusal.message : undefined,
+      retryAt: undefined,
     });
     return { ok: false, draft: d, kind, message, ...(refusal !== null ? { refusal } : {}) };
   }

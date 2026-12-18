@@ -568,9 +568,12 @@ export async function flushHazardItem(
     // A hazard create sent and never answered stays `creating`: the one fact the retry reads to
     // leave its unsent photos off (`createSent`). Still flushable.
     const sentUnanswered = current.kind === 'hazard' && current.status === 'creating';
+    // No server wait is set here, so the last one goes (B07): one already past would read as due at
+    // once, and the phone's retry timer would drain again with no wait for as long as it's offline.
     await save({
       status: kind === 'permanent' ? 'error' : sentUnanswered ? 'creating' : 'pending',
       errorMessage: kind === 'permanent' ? message : undefined,
+      retryAt: undefined,
     });
     return { ok: false, item: current, kind, message };
   }

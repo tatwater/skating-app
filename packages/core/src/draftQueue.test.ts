@@ -1891,6 +1891,44 @@ describe('a failure inside the server (B07)', () => {
     expect(res.ok ? 0 : res.retryAt).toBe(NOW + 40_000 + (SERVER_RETRY_WAITS_MS[0] as number));
   });
 
+  it('a try that ends offline or held by a limit clears the server wait, so no timer fires at once', async () => {
+    const failed = await flushPost(
+      draftWith({}, seenOpen('r1')),
+      makeEffects({
+        createPost: async () => {
+          throw serverFailure();
+        },
+        fileSightingPins: async () => [pinFor('r1')],
+      }).effects,
+      NOW,
+    );
+    const waiting = failed.ok ? null : failed.draft;
+    expect(waiting?.retryAt).toBe(NOW + (SERVER_RETRY_WAITS_MS[0] as number));
+    const due = (waiting?.retryAt ?? 0) + 1;
+    // A lost answer stays `creating` (it may have landed); a limit's refusal says it didn't.
+    for (const [error, status] of [
+      [new Error('Failed to fetch'), 'creating'],
+      [limitError(), 'pending'],
+    ] as const) {
+      const res = await flushPost(
+        waiting as PostDraft,
+        makeEffects({
+          createPost: async () => {
+            throw error;
+          },
+        }).effects,
+        due,
+      );
+      expect(res.ok).toBe(false);
+      if (res.ok) continue;
+      expect(res.draft.status).toBe(status);
+      expect(res.draft.retryAt).toBeUndefined();
+      expect(nextRetryAt([res.draft])).toBeNull();
+      // Not a server failure: the count stands where the last one left it.
+      expect(res.draft.serverFailures).toBe(1);
+    }
+  });
+
   it('an app killed while the pins go finds the draft editable, never "sent"', async () => {
     const draft = draftWith({}, seenOpen('r1'));
     let seen: PostDraft | undefined;

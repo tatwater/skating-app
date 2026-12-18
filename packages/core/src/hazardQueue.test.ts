@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { HAZARD_RETRY_WAITS_MS, SERVER_FAILURE_TRIES } from './draftQueue';
+import { HAZARD_RETRY_WAITS_MS, nextRetryAt, SERVER_FAILURE_TRIES } from './draftQueue';
 import type { LatLng } from './geometry';
 import { pointRadiusShape } from './hazardGeometry';
 import {
@@ -692,6 +692,29 @@ describe('a hazard the server fails on (B07, D3)', () => {
     });
     const res = await flushHazardItem(hazard(), eff, NOW);
     expect(res.ok ? 0 : res.retryAt).toBe(NOW + 30_000 + (HAZARD_RETRY_WAITS_MS[0] as number));
+  });
+
+  it('a try that ends offline clears the server wait, so no timer fires at once', async () => {
+    const failing = effects({
+      createHazard: vi.fn(async () => {
+        throw serverFailure();
+      }),
+    });
+    const first = await flushHazardItem(hazard(), failing.eff, NOW);
+    expect(first.ok ? undefined : first.item.retryAt).toBe(
+      NOW + (HAZARD_RETRY_WAITS_MS[0] as number),
+    );
+    const offline = effects({
+      createHazard: vi.fn(async () => {
+        throw new Error('Failed to fetch');
+      }),
+    });
+    const res = await flushHazardItem(first.item, offline.eff, NOW + 60_000);
+    expect(res).toMatchObject({ ok: false, kind: 'transient' });
+    // Sent and unanswered, so it may have landed: `creating`, as any lost answer.
+    expect(res.item).toMatchObject({ status: 'creating', serverFailures: 1 });
+    expect(res.item.retryAt).toBeUndefined();
+    expect(nextRetryAt([res.item])).toBeNull();
   });
 
   it('one internal error costs nothing: the next try goes through', async () => {
