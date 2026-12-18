@@ -13135,3 +13135,53 @@ first day rather than retrofitted. Under it, keeping a group's mail is something
 able to read about, whether or not a feature reads it yet.
 
 **Related:** D235, D447, D452, Q10, [`phase-B07`](./phases/B07-web-launch.md) §7.2.
+
+## D470 — The analytics ask docks below the page and never covers it, with a Not now that answers nothing for the visit (B07)
+
+**Decided (2026-12-18, as built in B07-4; the founder reviews it on the PR).**
+
+- **A new account** is asked as the first page of `/welcome`, after the terms.
+- **An account past the welcome** that was never asked, or answered older wording, sees the same
+  question as a strip docked at the foot of the page. The skater frame gives it room of its own, so
+  it never sits over the map's controls, a hazard mark or the end of a list.
+- **Not now** (a quiet ✕) answers nothing and keeps the strip away for the rest of that tab's visit;
+  it comes back on the next. It isn't shown to a banned account or one waiting out its deletion.
+- *Yes* and *No thanks* weigh the same: one button style, one size, neither preselected. A build
+  with no PostHog token never asks.
+
+**Why:** consent has to be as easy to refuse as to give, and a question that covers the map could
+hide a hazard. Docking keeps everything readable while it waits, and *Not now* lets someone get on
+with their visit without being pushed into an answer either way.
+
+**Related:** D3, D468, [`phase-B07`](./phases/B07-web-launch.md) §7.2.
+
+## D471 — Every finalized account deletion asks PostHog to delete the person, whatever their analytics answer was (B07)
+
+**Decided (2026-12-18, as built in B07-4; the founder reviews it on the PR).**
+
+- When a deletion is final, the tombstone queues a PostHog person delete by the Clerk id, with its
+  events, for every account: one that said yes, one that said no, and one never asked.
+- Unset PostHog names make it *owed*, never failed or done, and staff get one email;
+  `analyticsErasure:sendOwed` sends what is owed once they are set. A refusal past its retries is
+  *failed*, and staff are emailed.
+
+**Why:** an answer can change, an older build may have counted someone before it asked, and the
+record of a past yes goes with the account. Asking PostHog every time costs one request, and an id
+it never saw is simply nothing found.
+
+**Related:** D468, [`phase-B07`](./phases/B07-web-launch.md) §7.2, [`account-deletion`](../docs/account-deletion.md).
+
+## D472 — The feature flags live in Convex, and a missing or failing read falls back to each flag's default (B07)
+
+**Decided (2026-12-18, as built in B07-4; the founder reviews it on the PR).**
+
+- PostHog's three flags (`latest-text-search`, `latest-skater-filter`, `gpx-import`) become rows in
+  `featureFlags`, set by staff with `featureFlags:set`; no row is off.
+- The website reads them signed in. A read that is missing or throws, as when the website deploys
+  before the backend, gives each flag its default instead of taking a page down.
+- Each deployment keeps its own flags; none carries at the seed or on a refresh.
+
+**Why:** a feature can't depend on whether someone said yes to analytics, and a flag is never worth
+an error page.
+
+**Related:** D466, D468, [`phase-B07`](./phases/B07-web-launch.md) §7.2.
