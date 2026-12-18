@@ -191,6 +191,13 @@ describe('import-data', () => {
     await expect(checkImportFile(noProfiles, 'production')).rejects.toThrow(
       'has no profiles table, so it isn’t a seed',
     );
+    // One profile isn't enough: an export with rows where the seed writes none isn't a seed either.
+    const onePerson = await writeSnapshot(path(), {
+      rows: { profiles: [row('profiles', 1)], cronTicks: [row('cronTicks', 1)] },
+    });
+    await expect(
+      importDeployment('happy-animal-123', 'production', onePerson, never.run),
+    ).rejects.toThrow('holds rows in 1 table(s) the seed never fills (cronTicks)');
     expect(never.seen).toHaveLength(0);
   });
 

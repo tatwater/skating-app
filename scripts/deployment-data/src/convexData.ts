@@ -22,7 +22,7 @@
 
 import { link, rm, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { REFRESH_TABLES } from '@skating/convex/tableRulings';
+import { REFRESH_TABLES, SEED_TABLES } from '@skating/convex/tableRulings';
 import {
   ANSI,
   type CliRunner,
@@ -119,7 +119,21 @@ export async function checkImportFile(file: string, tier: Tier): Promise<ImportP
     }
   }
   let rows = 0;
-  for (const t of snapshot.tables) for await (const _ of rowsOf(snapshot, t.name)) rows++;
+  const outsideTheSeed: string[] = [];
+  for (const t of snapshot.tables) {
+    let held = 0;
+    for await (const _ of rowsOf(snapshot, t.name)) held++;
+    rows += held;
+    if (tier === 'production' && held > 0 && !SEED_TABLES.has(t.name)) outsideTheSeed.push(t.name);
+  }
+  // The seed writes rows only into the carry and seed-only tables, so a file with rows anywhere
+  // else (a dev export that happens to hold one profile, say) isn't a seed, however few its people.
+  if (outsideTheSeed.length > 0) {
+    outsideTheSeed.sort();
+    throw new Stop(
+      `refused: ${file} holds rows in ${outsideTheSeed.length} table(s) the seed never fills (${outsideTheSeed.slice(0, 3).join(', ')}${outsideTheSeed.length > 3 ? ', …' : ''}), so it isn't a seed. Production takes only the seed.`,
+    );
+  }
   return { tables: snapshot.tables.length, rows };
 }
 
