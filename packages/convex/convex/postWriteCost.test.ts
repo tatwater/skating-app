@@ -412,6 +412,47 @@ describe("a Report's sighting pins on their own", () => {
     expect(changed[0]).toEqual(again[0]);
   });
 
+  test('restricted after its pins went, the Report still posts: the pins stay up, unattached', async () => {
+    const t = world();
+    const me = await profileFor(t, 'skater');
+    const lake = await seedLake(t);
+    const as = t.withIdentity(ME);
+    const pins = idsOf(
+      await as.mutation(api.posts.fileSightingPins, {
+        waterBodyId: lake,
+        idempotencyKey: 'r1',
+        observedFrom: 'on_ice',
+        sightings: [OPEN_NORTH],
+      }),
+    );
+    await t.run((ctx) => ctx.db.patch(me, { canPostHazards: false }));
+    const { reportIds } = await as.mutation(api.posts.create, {
+      reports: [
+        report(lake, { idempotencyKey: 'r1', sightings: [OPEN_NORTH], attachHazardIds: pins }),
+      ],
+    });
+    const filed = await t.run((ctx) => ctx.db.get(reportIds[0] as Id<'reports'>));
+    expect(filed?.hazardIdsCreated ?? []).toEqual([]);
+    const [pin] = await hazardsOn(t, lake);
+    expect(pin).toMatchObject({ _id: pins[0], moderationStatus: 'visible' });
+    expect(pin?.originReportId).toBeUndefined();
+    // A hazard of their own still can't ride in on a Report.
+    await t.run((ctx) => ctx.db.patch(me, { canPostHazards: true }));
+    const drawn = await as.mutation(api.hazards.create, {
+      waterBodyId: lake,
+      type: 'drain_hole',
+      geometryKind: 'point_radius',
+      radiusMeters: 20,
+      geometry: { type: 'Point', coordinates: [0.47, 0.5] },
+    });
+    await t.run((ctx) => ctx.db.patch(me, { canPostHazards: false }));
+    await expect(
+      as.mutation(api.posts.create, {
+        reports: [report(lake, { idempotencyKey: 'r2', attachHazardIds: [drawn, ...pins] })],
+      }),
+    ).rejects.toThrow('Your hazard posting has been restricted');
+  });
+
   test('a hazard added later is never refused for pins the person cannot see: those go unattached', async () => {
     const t = world();
     await profileFor(t, 'skater');

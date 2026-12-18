@@ -350,6 +350,9 @@ async function sentSightingPins(
  *   here too.
  * - **Past the Report's room**: the pins go last, so a hazard the author added later never fails
  *   as "too many" for pins nobody sees in the sheet. What fits goes; the rest stays up unattached.
+ * - **Every one, when the author may no longer post hazards** (restricted after the pins went): the
+ *   Report posts without them rather than failing for good. The pins already up are untouched; a
+ *   moderator's restriction is not this write's to act on.
  */
 async function sentPinsToAttach(
   ctx: MutationCtx,
@@ -359,6 +362,7 @@ async function sentPinsToAttach(
     authorId: Id<'profiles'>;
     reportKey: string | undefined;
     room: number;
+    mayPostHazards: boolean;
   },
 ): Promise<Id<'hazards'>[]> {
   const { reportKey } = args;
@@ -378,12 +382,13 @@ async function sentPinsToAttach(
       continue;
     }
     const hazard = await ctx.db.get(id);
-    const stalePin =
+    const ownPin =
       hazard?.createdByUserId === args.authorId &&
-      hazard.idempotencyKey?.startsWith(prefix) === true &&
-      !args.sentPins.has(hazard.idempotencyKey);
-    if (!stalePin) kept.push(id);
+      hazard.idempotencyKey?.startsWith(prefix) === true;
+    if (!ownPin) kept.push(id);
+    // An own pin under a key no sighting has now is gone with its sighting: left off.
   }
+  if (!args.mayPostHazards) return kept;
   return [...kept, ...pins.slice(0, Math.max(0, args.room - kept.length))];
 }
 
@@ -441,6 +446,7 @@ export async function createReportRow(
     authorId: profile._id,
     reportKey: args.idempotencyKey,
     room: HAZARD_MAX_PER_REPORT - (args.hazards?.length ?? 0),
+    mayPostHazards: profile.canPostHazards !== false,
   });
 
   // Posting a hazard (drawn in-report or bundled) requires the hazard permission too, so the report
