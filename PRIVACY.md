@@ -1,6 +1,6 @@
 # Privacy notice
 
-**Last updated: 2026-12-17**
+**Last updated: 2026-12-18**
 
 This app helps ice skaters share peer reports about ice conditions. Because it's a
 location-based app, it necessarily handles some location data. This notice explains what
@@ -305,10 +305,11 @@ the one where you live or work (in the UK, the Information Commissioner's Office
 - You can **export your data** (a JSON bundle of your own content, the records of what you
   agreed to, and your uploaded photos, along with your settings and answers, your notifications,
   the bounties you posted, who you've blocked, your shares to the groups, the days you opened the
-  app, the emails we sent you, and your phones registered for push, without their push tokens) and
-  **delete your account** at any time. A few things aren't in the export, and you can ask us for
-  any of them at **support@skate.report**: our moderators' records of decisions about your account
-  or your posts; email you sent us directly (see below); messages you sent to the skating groups,
+  app, the emails we sent you, your phones registered for push, without their push tokens, and
+  what our moderators decided about your account or your posts and when, without who decided or who
+  flagged anything) and **delete your account** at any time. A few things aren't in the export, and
+  you can ask us for any of them at **support@skate.report**: the reasons our moderators wrote down
+  for those decisions; email you sent us directly (see below); messages you sent to the skating groups,
   which we hold only in the groups' archive; the list we keep of things you deleted (the things
   themselves are in the export until they're erased); our record of your account's deletion while
   it runs; and short-lived working records, like a sign-in code note, a photo upload or a

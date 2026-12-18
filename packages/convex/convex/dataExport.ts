@@ -65,11 +65,12 @@ const ROW_CAP = 5000;
 /**
  * **Per-table caps for `collectRecords`** (B07-4). Sized so the worst case of all of them together
  * fits one query by the harness's own counting (`vitest.config.ts`): rows read, with one more each to
- * tell a cap was reached, plus one `get` per blocked person — 13,511 documents and 1,107 index
+ * tell a cap was reached, plus one `get` per blocked person — 15,013 documents and 1,109 index
  * ranges at most, the 96 a function is charged to start included (the limits are 32,000 and 4,096),
- * and, at about half a kilobyte a row, near 7 MB of
+ * and, at about half a kilobyte a row, near 8 MB of
  * the 16 MiB read limit. Real accounts sit far below: notifications are purged each season, the send
- * log keeps 90 days, sign-in days two seasons. `dataExport.test.ts` builds an account at every cap.
+ * log keeps 90 days, sign-in days two seasons, and a moderator's decision is rare. `dataExport.test.ts`
+ * builds an account at every cap.
  */
 export const RECORD_CAPS = {
   bounties: 1000,
@@ -82,6 +83,9 @@ export const RECORD_CAPS = {
   pushDevices: 100,
   bountyGateEvents: 1000,
   clientSignals: 500,
+  // The moderation decisions (B07-4): verdicts on their content, and the audit rows on their account.
+  contentDecisions: 1000,
+  accountDecisions: 500,
 } as const;
 
 /**
@@ -319,6 +323,10 @@ export const collect = internalQuery({
       groupReplyPendingEmail: _groupReplyPendingEmail,
       // Nor which staff member moderated them (B07-4): another person's id, as on a flag's resolver.
       moderatedByUserId: _moderatedBy,
+      // Nor the reason a moderator wrote down for a suspension or ban (B07-4): staff's own words, never
+      // shown to the person, and free to name whoever flagged them. The decision itself and its dates
+      // are in `moderationDecisions`; the reason is one to ask support for.
+      statusReason: _statusReason,
       ...exportableProfile
     } = profile;
 
@@ -338,6 +346,23 @@ export const collect = internalQuery({
       // times kept (B07-4).
       accessAlerts: accessAlerts.map(
         ({ pinnedByUserId: _pinnedBy, retractedByUserId: _retractedBy, ...alert }) => alert,
+      ),
+      // A moderator's retraction of a live alert of theirs (B07-4): the one decision on their content
+      // that leaves no verdict row (`lib/contentVerdicts`), so it is read off the alert — retracted by
+      // someone not its author, who can only be a moderator. Merged with `collectRecords`' decisions.
+      moderationDecisions: accessAlerts.flatMap((a): ModerationDecision[] =>
+        a.retractedByUserId !== undefined &&
+        a.retractedByUserId !== userId &&
+        a.retractedAt !== undefined
+          ? [
+              {
+                decision: 'A moderator took down your access alert',
+                about: 'accessAlert',
+                id: a._id,
+                at: a.retractedAt,
+              },
+            ]
+          : [],
       ),
       accessAlertVotes: accessAlertVotes,
       accessPhotos: accessPhotos,
@@ -412,6 +437,12 @@ export const collect = internalQuery({
  * **Nobody else is in it** (B07-4): no other person's id, address or words. A notification is its
  * kind and its times, never its payload (which names whoever acted, by id); a blocked person is the
  * handle the reader can still see, or `null` once that account is leaving or gone.
+ *
+ * **What moderators decided about them** (B07-4, the founder's ruling): each decision on their
+ * account or their content, in words, with what it was about and when — never who decided, who
+ * flagged them, or the reason staff wrote down (it was never shown to them, and it can name a
+ * flagger). Their content's decisions come from `contentVerdicts`, their account's from the audit
+ * rows on it (`accountDecisionWords` says which count).
  */
 export const collectRecords = internalQuery({
   args: { userId: v.id('profiles') },
@@ -519,6 +550,26 @@ export const collectRecords = internalQuery({
         .take(RECORD_CAPS.clientSignals + 1),
     );
 
+    // Each hide, removal or retraction a moderator made on their content, standing or since reversed
+    // (`lib/contentVerdicts`): the standing first, then the ended, newest first within each.
+    const verdicts = capOf(
+      'contentDecisions',
+      await ctx.db
+        .query('contentVerdicts')
+        .withIndex('by_subject_standing', (q) => q.eq('subjectUserId', userId))
+        .order('desc')
+        .take(RECORD_CAPS.contentDecisions + 1),
+    );
+    // The audit rows on their account: suspensions, bans and lifts, posting rights, roles and grants.
+    const accountRows = capOf(
+      'accountDecisions',
+      await ctx.db
+        .query('moderationActions')
+        .withIndex('by_target_time', (q) => q.eq('targetType', 'user').eq('targetId', userId))
+        .order('desc')
+        .take(RECORD_CAPS.accountDecisions + 1),
+    );
+
     return {
       bounties: bounties.map(({ requesterId: _r, ...b }) => b),
       blockedPeople,
@@ -556,10 +607,161 @@ export const collectRecords = internalQuery({
         createdAt: e.createdAt,
       })),
       clientSignals: clientSignals.map((c) => ({ signal: c.signal, createdAt: c.createdAt })),
+      moderationDecisions: [...contentDecisions(verdicts), ...accountDecisions(accountRows)],
       ...(capped.length > 0 ? { recordsCapped: capped } : {}),
     };
   },
 });
+
+/**
+ * One decision a moderator made about the person or their content (B07-4): what was decided, in
+ * words; what it was about — `account`, or a kind of their content and its id as the bundle's own
+ * list of that kind carries it (`photos[].photoId`, every other list's `_id`); when; and, for a
+ * suspension, when it was set to end. Nothing else: no one's id, no reason, no note.
+ */
+export type ModerationDecision = {
+  decision: string;
+  about: 'account' | Doc<'contentVerdicts'>['targetType'];
+  id?: string;
+  at: number;
+  until?: number;
+};
+
+/** What the bundle says about `moderationDecisions` — what it holds and what it leaves out. */
+export const MODERATION_DECISIONS_NOTE =
+  'moderationDecisions lists what our moderators decided about your account and your posts, and when. It doesn’t say who decided or who flagged anything, and it leaves out the reasons moderators write down for their own records. You can ask us for those at support@skate.report.';
+
+const CONTENT_NOUN: Record<Doc<'contentVerdicts'>['targetType'], string> = {
+  report: 'report',
+  post: 'post',
+  comment: 'comment',
+  hazard: 'hazard',
+  accessAlert: 'access alert',
+  photo: 'photo',
+};
+
+/**
+ * Each verdict as a decision, and, where a moderator later reversed it, the reversal as one more.
+ *
+ * A verdict also ends when a later verdict on the same item replaces it (a hide that became a
+ * removal); that is not a reversal, and the later verdict is its own entry. It is told apart by the
+ * ending action being a verdict on the same item — always in this list when the earlier one is, since
+ * the read takes the standing first and then the ended newest first, and the later verdict is either
+ * standing or ended later.
+ */
+export function contentDecisions(verdicts: Doc<'contentVerdicts'>[]): ModerationDecision[] {
+  const minted = new Set(verdicts.map((v) => `${v.actionId}|${v.targetType}|${v.targetId}`));
+  return verdicts.flatMap((v) => {
+    const noun = CONTENT_NOUN[v.targetType];
+    const about = { about: v.targetType, id: v.targetId };
+    const taken: ModerationDecision = {
+      decision:
+        v.kind === 'hidden'
+          ? `A moderator hid your ${noun}`
+          : v.kind === 'removed'
+            ? `A moderator removed your ${noun}`
+            : `A moderator marked your ${noun} as wrong, after you’d taken it back`,
+      ...about,
+      at: v.at,
+    };
+    const replaced =
+      v.endedByActionId !== undefined &&
+      minted.has(`${v.endedByActionId}|${v.targetType}|${v.targetId}`);
+    if (v.endedAt === undefined || replaced) return [taken];
+    const undone =
+      v.kind === 'hidden'
+        ? `hiding your ${noun}`
+        : v.kind === 'removed'
+          ? `removing your ${noun}`
+          : `marking your ${noun} as wrong`;
+    return [taken, { decision: `A moderator reversed ${undone}`, ...about, at: v.endedAt }];
+  });
+}
+
+/** The audit rows on the account that are decisions about the person, in words; the rest left out. */
+export function accountDecisions(rows: Doc<'moderationActions'>[]): ModerationDecision[] {
+  return rows.flatMap((row) => {
+    const decision = accountDecisionWords(row);
+    if (decision === null) return [];
+    const until = row.action === 'suspend' ? meta(row).suspendedUntil : undefined;
+    return [
+      {
+        decision,
+        about: 'account' as const,
+        at: row.createdAt,
+        ...(typeof until === 'number' ? { until } : {}),
+      },
+    ];
+  });
+}
+
+const RIGHT_WORDS: Record<string, string> = {
+  reports: 'Posting reports',
+  hazards: 'Marking hazards',
+  comments: 'Commenting',
+  flagging: 'Flagging posts for moderators',
+  groups: 'Sharing to the skating groups',
+};
+
+const ROLE_WORDS: Record<string, string> = { moderator: 'a moderator', admin: 'an admin' };
+
+/**
+ * A decision on the account, in words — `null` for a row that isn't one about the person: a
+ * staffer's action on their own account (a test notification, the group archive's deletion), or a
+ * role change that changed nothing. Its reason and its metadata's ids never reach the words.
+ */
+export function accountDecisionWords(row: Doc<'moderationActions'>): string | null {
+  const m = meta(row);
+  switch (row.action) {
+    case 'suspend':
+      return 'Your account was suspended';
+    case 'ban':
+      return 'Your account was banned';
+    case 'unban': {
+      if (m.lapsed === true) return 'Your suspension ended';
+      const prev = (m.prev as { status?: string } | undefined)?.status;
+      if (prev === 'banned') return 'Your ban was lifted';
+      if (prev === 'suspended') return 'Your suspension was lifted';
+      return 'Your account was reinstated';
+    }
+    case 'set_posting_permission': {
+      if (m.permission === 'bounties') {
+        if (m.limit === 0) return 'Posting bounties was turned off for you';
+        if (typeof m.limit === 'number') return `Your limit on open bounties was set to ${m.limit}`;
+        return 'Your limit on open bounties went back to the usual one';
+      }
+      const right = typeof m.permission === 'string' ? RIGHT_WORDS[m.permission] : undefined;
+      if (right === undefined) return null;
+      return `${right} was turned ${m.allowed === true ? 'back on' : 'off'} for you`;
+    }
+    case 'grant_role': {
+      const role = typeof m.role === 'string' ? ROLE_WORDS[m.role] : undefined;
+      if (role === undefined) return null;
+      return m.priorRole === 'member' || m.priorRole === undefined
+        ? `You were made ${role}`
+        : `Your role was changed to ${role}`;
+    }
+    case 'revoke_role': {
+      const prior = typeof m.priorRole === 'string' ? ROLE_WORDS[m.priorRole] : undefined;
+      return prior === undefined ? null : `You stopped being ${prior}`;
+    }
+    case 'grant_ledger_editor':
+      return 'You were given access to edit the cost ledger';
+    case 'revoke_ledger_editor':
+      return 'Your access to edit the cost ledger was taken away';
+    case 'grant_expensive_runs':
+      return 'You were given access to start the expensive runs';
+    case 'revoke_expensive_runs':
+      return 'Your access to start the expensive runs was taken away';
+    default:
+      return null;
+  }
+}
+
+function meta(row: Doc<'moderationActions'>): Record<string, unknown> {
+  const m: unknown = row.metadata;
+  return typeof m === 'object' && m !== null ? (m as Record<string, unknown>) : {};
+}
 
 /** A blocked person as the reader can still see them: their handle, or `null` once leaving or gone. */
 function visibleHandle(person: Doc<'profiles'> | null): string | null {
@@ -753,6 +955,11 @@ export const buildExport = internalAction({
           : {}),
         ...data,
         ...records,
+        // Both reads' decisions in one list, newest first (B07-4).
+        moderationDecisionsNote: MODERATION_DECISIONS_NOTE,
+        moderationDecisions: [...data.moderationDecisions, ...records.moderationDecisions].sort(
+          (a, b) => b.at - a.at,
+        ),
         // No storage id leaves the server (B01-5e): one works like a key to the blob, so the bundle
         // carries each photo's bytes (`photoFiles`) and its facts, never the id the bytes live at.
         photos: data.photos.map(({ storageId: _id, ...photo }) => photo),

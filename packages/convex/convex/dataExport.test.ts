@@ -9,8 +9,14 @@ import { hudBytes, hudDay, hudWhen } from '@skating/email';
 import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
-import { RECORD_CAPS } from './dataExport';
+import type { Doc, Id } from './_generated/dataModel';
+import {
+  accountDecisions,
+  accountDecisionWords,
+  contentDecisions,
+  MODERATION_DECISIONS_NOTE,
+  RECORD_CAPS,
+} from './dataExport';
 import { retainOrphanedBundle } from './lib/exportBundles';
 import { profileEmailFields } from './lib/profileEmail';
 import schema from './schema';
@@ -392,6 +398,16 @@ describe('collect — what a bundle carries', () => {
     const user = await seedUser(t, 'heavy');
     const other = await seedUser(t, 'blocked');
     const bodyId = await seedBody(t);
+    // The one audit row every verdict below points at (no read follows it).
+    const verdictActionId = (await t.run((ctx) =>
+      ctx.db.insert('moderationActions', {
+        action: 'hide',
+        targetType: 'comment',
+        targetId: 'c0',
+        reason: 'r',
+        createdAt: T0,
+      }),
+    )) as Id<'moderationActions'>;
     const rows: Array<[string, (i: number) => Record<string, unknown>]> = [
       [
         'bounties',
@@ -457,6 +473,31 @@ describe('collect — what a bundle carries', () => {
         'clientSignalEvents',
         (i) => ({ userId: user.id, signal: 'future_skate', createdAt: T0 + i }),
       ],
+      [
+        'moderationActions',
+        (i) => ({
+          actorId: other.id,
+          action: 'set_posting_permission',
+          targetType: 'user',
+          targetId: user.id,
+          reason: `r${i}`,
+          metadata: { permission: 'comments', allowed: i % 2 === 0, prev: { allowed: true } },
+          createdAt: T0 + i,
+        }),
+      ],
+      [
+        'contentVerdicts',
+        (i) => ({
+          subjectUserId: user.id,
+          targetType: 'comment',
+          targetId: `c${i}`,
+          actionId: verdictActionId,
+          kind: 'hidden',
+          at: T0 + i,
+          standing: i % 2 === 0,
+          ...(i % 2 === 0 ? {} : { endedAt: T0 + i + 1 }),
+        }),
+      ],
     ];
     const capOf: Record<string, number> = {
       bounties: RECORD_CAPS.bounties,
@@ -468,13 +509,15 @@ describe('collect — what a bundle carries', () => {
       pushTokens: RECORD_CAPS.pushDevices,
       bountyGateEvents: RECORD_CAPS.bountyGateEvents,
       clientSignalEvents: RECORD_CAPS.clientSignals,
+      moderationActions: RECORD_CAPS.accountDecisions,
+      contentVerdicts: RECORD_CAPS.contentDecisions,
     };
     for (const [table, row] of rows) {
       const n = (capOf[table] ?? 0) + 1;
       for (let from = 0; from < n; from += 2000) {
         await t.run(async (ctx) => {
           for (let i = from; i < Math.min(n, from + 2000); i++) {
-            // biome-ignore lint/suspicious/noExplicitAny: one loop over nine tables' fixtures
+            // biome-ignore lint/suspicious/noExplicitAny: one loop over eleven tables' fixtures
             await ctx.db.insert(table as any, row(i) as any);
           }
         });
@@ -495,9 +538,287 @@ describe('collect — what a bundle carries', () => {
         'pushDevices',
         'bountyGateEvents',
         'clientSignals',
+        'contentDecisions',
+        'accountDecisions',
       ]),
     );
+    // Every account row is a decision; the verdicts read are the standing (every even one) and then
+    // the newest ended, and each ended one adds its reversal.
+    const standing = Math.ceil((RECORD_CAPS.contentDecisions + 1) / 2);
+    const ended = RECORD_CAPS.contentDecisions - standing;
+    expect(records.moderationDecisions).toHaveLength(
+      RECORD_CAPS.accountDecisions + standing + 2 * ended,
+    );
   }, 120_000);
+
+  /**
+   * **What moderators decided, and nobody behind it** (B07-4, the founder's ruling: "definitely
+   * better to keep the privacy of the moderators"). A moderator hides, restores and removes a comment
+   * someone flagged, takes a post down twice over, retracts a live access alert, suspends and lifts,
+   * and turns commenting off; an admin makes them a moderator and takes it back. The bundle lists
+   * each decision and when, and the moderator, the admin and the flagger leave no trace: no id,
+   * name, handle, or a word of the reasons and the flag's note.
+   */
+  test('moderation decisions are listed with their dates, and nobody who decided or flagged them', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'exporter');
+    const mod = await seedUser(t, 'modmarta');
+    const admin = await seedUser(t, 'adminabe');
+    const flagger = await seedUser(t, 'flaggerfay');
+    const bodyId = await seedBody(t);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(mod.id, { role: 'moderator', displayName: 'Marta Moderator' });
+      await ctx.db.patch(admin.id, { role: 'admin', displayName: 'Abe Admin' });
+      await ctx.db.patch(flagger.id, { displayName: 'Fay Flagger' });
+    });
+    const putInId = (await t.run((ctx) =>
+      ctx.db.insert('putIns', {
+        waterBodyId: bodyId,
+        coord: { lat: 0.5, lng: 0.5 },
+        source: 'osm' as const,
+        status: 'visible' as const,
+        createdAt: T0,
+      }),
+    )) as Id<'putIns'>;
+    const reportId = await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      skateEndTime: T0,
+      iceTypes: [{ type: 'black_ice' as const }],
+      surfaceTags: [],
+    });
+    const postId = (await t.run((ctx) => ctx.db.get(reportId)))?.postId as Id<'posts'>;
+    const commentId = await user.as.mutation(api.comments.create, { reportId, body: 'Rough.' });
+    const alertId = await user.as.mutation(api.accessAlerts.create, {
+      targetType: 'put_in' as const,
+      putInId,
+      reason: 'not_plowed' as const,
+    });
+    await flagger.as.mutation(api.contentFlags.flag, {
+      targetType: 'comment',
+      targetId: commentId,
+      reason: 'harassment',
+      note: 'FLAGNOTE they were rude to me at the launch',
+    });
+
+    let now = T0;
+    const step = () => {
+      now += 60_000;
+      vi.setSystemTime(now);
+      return now;
+    };
+    const set = (
+      targetType: 'comment' | 'post',
+      targetId: string,
+      status: 'visible' | 'hidden' | 'removed',
+    ) =>
+      mod.as.mutation(api.moderation.setModerationStatus, {
+        targetType,
+        targetId,
+        status,
+        reason: `MODNOTE ${status} because Fay Flagger asked`,
+      });
+    const hidAt = step();
+    await set('comment', commentId, 'hidden');
+    const restoredAt = step();
+    await set('comment', commentId, 'visible');
+    const removedAt = step();
+    await set('comment', commentId, 'removed');
+    const postHidAt = step();
+    await set('post', postId, 'hidden');
+    const postRemovedAt = step();
+    await set('post', postId, 'removed');
+    const retractedAt = step();
+    await mod.as.mutation(api.accessAlerts.retract, {
+      accessAlertId: alertId,
+      reason: 'MODNOTE never plowed, per Fay',
+    });
+    const grantedAt = step();
+    await admin.as.mutation(api.admin.grantRole, {
+      userId: user.id,
+      role: 'moderator',
+      reason: 'MODNOTE trusted',
+    });
+    const revokedAt = step();
+    await admin.as.mutation(api.admin.revokeRole, {
+      userId: user.id,
+      reason: 'MODNOTE stepped back',
+    });
+    const commentsOffAt = step();
+    await mod.as.mutation(api.moderation.setPostingPermission, {
+      userId: user.id,
+      permission: 'comments',
+      allowed: false,
+      reason: 'MODNOTE comments off after Fay',
+    });
+    const suspendedAt = step();
+    const until = suspendedAt + 7 * 86_400_000;
+    await mod.as.mutation(api.moderation.suspendUser, {
+      userId: user.id,
+      reason: 'MODNOTE cooling off',
+      suspendedUntil: until,
+    });
+    const liftedAt = step();
+    await mod.as.mutation(api.moderation.unbanUser, { userId: user.id, reason: 'MODNOTE appeal' });
+
+    const exportId = await user.as.mutation(api.dataExport.requestExport, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const row = await t.run((ctx) => ctx.db.get(exportId));
+    expect(row?.status).toBe('ready');
+    const text = await t.run(async (ctx) => {
+      const blob = await ctx.storage.get(row?.storageId as Id<'_storage'>);
+      return (blob as Blob).text();
+    });
+    const bundle = JSON.parse(text);
+
+    expect(bundle.moderationDecisionsNote).toBe(MODERATION_DECISIONS_NOTE);
+    expect(bundle.moderationDecisions).toEqual([
+      { decision: 'Your suspension was lifted', about: 'account', at: liftedAt },
+      { decision: 'Your account was suspended', about: 'account', at: suspendedAt, until },
+      { decision: 'Commenting was turned off for you', about: 'account', at: commentsOffAt },
+      { decision: 'You stopped being a moderator', about: 'account', at: revokedAt },
+      { decision: 'You were made a moderator', about: 'account', at: grantedAt },
+      {
+        decision: 'A moderator took down your access alert',
+        about: 'accessAlert',
+        id: alertId,
+        at: retractedAt,
+      },
+      // A hide that became a removal is two decisions, never a reversal between them.
+      { decision: 'A moderator removed your post', about: 'post', id: postId, at: postRemovedAt },
+      { decision: 'A moderator hid your post', about: 'post', id: postId, at: postHidAt },
+      {
+        decision: 'A moderator removed your comment',
+        about: 'comment',
+        id: commentId,
+        at: removedAt,
+      },
+      {
+        decision: 'A moderator reversed hiding your comment',
+        about: 'comment',
+        id: commentId,
+        at: restoredAt,
+      },
+      { decision: 'A moderator hid your comment', about: 'comment', id: commentId, at: hidAt },
+    ]);
+    // The ids it names are the ones the bundle's own lists carry.
+    expect(bundle.comments.map((c: { _id: string }) => c._id)).toContain(commentId);
+    expect(bundle.accessAlerts.map((a: { _id: string }) => a._id)).toContain(alertId);
+
+    for (const trace of [
+      mod.id,
+      admin.id,
+      flagger.id,
+      'modmarta',
+      'adminabe',
+      'flaggerfay',
+      'Marta Moderator',
+      'Abe Admin',
+      'Fay Flagger',
+      'MODNOTE',
+      'FLAGNOTE',
+    ]) {
+      expect(text).not.toContain(trace);
+    }
+  });
+
+  test('an account decision is in words, and a row that is not one about the person is left out', () => {
+    const row = (action: string, metadata?: Record<string, unknown>) =>
+      ({
+        action,
+        metadata,
+        targetType: 'user',
+        reason: 'x',
+        createdAt: T0,
+      }) as unknown as Doc<'moderationActions'>;
+    const words = (action: string, metadata?: Record<string, unknown>) =>
+      accountDecisionWords(row(action, metadata));
+    expect(words('ban')).toBe('Your account was banned');
+    expect(words('unban', { lapsed: true })).toBe('Your suspension ended');
+    expect(words('unban', { prev: { status: 'banned' } })).toBe('Your ban was lifted');
+    expect(words('unban')).toBe('Your account was reinstated');
+    expect(words('set_posting_permission', { permission: 'bounties', limit: 0 })).toBe(
+      'Posting bounties was turned off for you',
+    );
+    expect(words('set_posting_permission', { permission: 'bounties', limit: 2 })).toBe(
+      'Your limit on open bounties was set to 2',
+    );
+    expect(words('set_posting_permission', { permission: 'bounties', limit: null })).toBe(
+      'Your limit on open bounties went back to the usual one',
+    );
+    expect(words('set_posting_permission', { permission: 'reports', allowed: true })).toBe(
+      'Posting reports was turned back on for you',
+    );
+    expect(words('set_posting_permission', { permission: 'unknown', allowed: true })).toBeNull();
+    expect(words('grant_role', { role: 'admin', priorRole: 'moderator' })).toBe(
+      'Your role was changed to an admin',
+    );
+    expect(words('grant_role', { role: 'moderator' })).toBe('You were made a moderator');
+    expect(words('grant_role', { role: 'member' })).toBeNull();
+    expect(words('grant_role')).toBeNull();
+    expect(words('set_posting_permission')).toBeNull();
+    expect(words('revoke_role')).toBeNull();
+    expect(words('revoke_role', { priorRole: 'member' })).toBeNull();
+    expect(words('grant_ledger_editor')).toBe('You were given access to edit the cost ledger');
+    expect(words('revoke_ledger_editor')).toBe(
+      'Your access to edit the cost ledger was taken away',
+    );
+    expect(words('grant_expensive_runs')).toBe('You were given access to start the expensive runs');
+    expect(words('revoke_expensive_runs')).toBe(
+      'Your access to start the expensive runs was taken away',
+    );
+    // A staffer's action on their own account is not a decision about them.
+    expect(words('send_test_notification', { pushes: 1 })).toBeNull();
+    expect(words('delete_group_mail')).toBeNull();
+    expect(accountDecisions([row('delete_group_mail'), row('ban')])).toEqual([
+      { decision: 'Your account was banned', about: 'account', at: T0 },
+    ]);
+  });
+
+  test('a removal a moderator reversed reads as two decisions', () => {
+    const verdict = {
+      targetType: 'photo',
+      targetId: 'p1',
+      actionId: 'm1',
+      kind: 'removed',
+      at: T0,
+      standing: false,
+      endedAt: T0 + 5,
+      endedByActionId: 'm2',
+    } as unknown as Doc<'contentVerdicts'>;
+    expect(contentDecisions([verdict]).map((d) => d.decision)).toEqual([
+      'A moderator removed your photo',
+      'A moderator reversed removing your photo',
+    ]);
+  });
+
+  test('a verdict on an alert its author took back reads as marked wrong, and its reversal too', () => {
+    const verdict = {
+      subjectUserId: 'u',
+      targetType: 'accessAlert',
+      targetId: 'a1',
+      actionId: 'm1',
+      kind: 'retracted',
+      at: T0,
+      standing: false,
+      endedAt: T0 + 5,
+      endedByActionId: 'm2',
+    } as unknown as Doc<'contentVerdicts'>;
+    expect(contentDecisions([verdict])).toEqual([
+      {
+        decision: 'A moderator marked your access alert as wrong, after you’d taken it back',
+        about: 'accessAlert',
+        id: 'a1',
+        at: T0,
+      },
+      {
+        decision: 'A moderator reversed marking your access alert as wrong',
+        about: 'accessAlert',
+        id: 'a1',
+        at: T0 + 5,
+      },
+    ]);
+  });
 
   /**
    * The two omissions, as tests rather than comments. A downloadable copy of a live Strava token is a
