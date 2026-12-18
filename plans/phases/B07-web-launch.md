@@ -335,7 +335,7 @@ fixtures, never against dev or production:
   B07-3's banner draws from it).
 - **Crons that fetch, spend or write shared data run on production only.** Each entry in
   `cronJobs.ts` carries a required mark (`production` or `both`), and dev skips the production-only
-  ones where the deployment doesn't write shared data. The registry holds 57 crons on 2026-12-17.
+  ones where the deployment doesn't write shared data. The registry holds 58 crons on 2026-12-17.
   Production only, 16 (verified job by job in the build; none moved): the weather archive's four
   (*reconcile weather cell registry*, *append daily weather archive*, *append daily bay weather
   archive*, *repair weather archive gaps*); imagery's four (*watch for the imagery season to open*,
@@ -343,11 +343,11 @@ fixtures, never against dev or production:
   the corpus walks (*sweep water-body coverage*, *demote inactive bodies at the rollover*, and
   geometry's four: *compute body geometry facts*, *retry parked body geometry*, *repair body
   geometry drift*, *find bodies missing geometry*); and the drift repairs of the Bodies library and
-  the Corpus tasks. The other 41 run on both, because each works on its own deployment's rows:
+  the Corpus tasks. The other 42 run on both, because each works on its own deployment's rows:
   deletion, erasure and retention, the Clerk ban reconcile, notification delivery, hazard weather and
-  NWS alerts (they serve dev's own test content), the Inbox's and People's repairs, and the three
-  daily crons B06 and B08 added (*sweep email images*, *clear group archive*, *clear old support
-  conversations*).
+  NWS alerts (they serve dev's own test content), the Inbox's and People's repairs, the three daily
+  crons B06 and B08 added (*sweep email images*, *clear group archive*, *clear old support
+  conversations*), and B07-2's *prune person limits*.
 - **What a skipped job looks like.** The dispatcher skips a production-only tick before reading or
   writing anything: no heartbeat, tick or run, so it can never read late, failed or stalled. Core's
   liveness and health rules carry a quiet word, *not run here*, which Health, the Overview, the cron
