@@ -400,9 +400,11 @@ CI proves it compiles, not that it works. Check for a pre-created PR before `gh 
 
 ### What CI runs, and in how many pieces
 
-`ci.yml`'s own comments are the reference; this is the map. Every job runs side by side on its own
-runner except `coverage · Convex`, which starts when the last Convex shard ends, and `CI` is the one
-check that says the run passed (the one a ruleset requires, and the one production's gate reads).
+`ci.yml`'s own comments are the reference; this is the map. Two small jobs decide first: on a
+pull request `docs only?`, on a push to main `already tested?`. The jobs in the table's first seven
+rows then run side by side, each on its own runner, except `coverage · Convex`, which starts when
+the last Convex shard ends. `CI` runs last, every time, and is the one check that says the run
+passed (the one a ruleset requires, and the one production's gate reads).
 
 | Job | Runners | What it runs |
 |---|---|---|
@@ -413,11 +415,12 @@ check that says the run passed (the one a ruleset requires, and the one producti
 | `test · web stories i/2` | 2 | half of the story files each, in headless Chromium |
 | `test · everything else` | 1 | every other package's tests, `packages/guards` among them |
 | `web units in <zone> · i/2` | 6 | the web unit files again in three time zones, half each |
-| `docs only?` | 1 | on a pull request: whether it targets main and every file it changes is documentation; a `docs` label on one that doesn't fails here |
+| `docs only?` | 1 | on a pull request: whether it targets main and every file it changes is Markdown; a `docs` label on one that doesn't fails here |
 | `test · guards (docs only)` | 1 | `packages/guards` alone, in place of every job above, for a docs-only pull request |
 
-A pull request into main that changes only documentation (`plans/README.md`, *The docs lane*) runs
-the last two alone; every other run skips the guards-only job.
+A pull request into main that changes only Markdown (`plans/README.md`, *The docs lane*) runs the
+last two and `CI` alone; every other run skips the guards-only job. Its merge gets a full run on
+main: a push skips only on a green full run of the same tree, never a docs-only one.
 
 The shards are Vitest's own (`--shard=i/N`): each file lands in exactly one shard, by a hash of its
 path, so a new test file needs no list. To change a suite's N, change its matrix and its `/N`
@@ -568,11 +571,13 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
 - **Check:** the thread reads the Clerk instance's settings with him, line by line against this
   list, Restricted among them; the user's subject is noted for step 3.1. For the tiles, once the
   nameservers have moved, a ranged request to a tile archive on the new domain answers for each
-  origin, from a terminal (the URL is any archive's key on the domain):
+  origin, from a terminal. Set `ARCHIVE_KEY` on the block's first line to one archive's key on the
+  domain (the bands tile's, say), then paste the block:
   ```sh
-  curl -sI -H 'Origin: https://skate.report' -H 'Range: bytes=0-99' https://tiles.gliapp.co/<an archive's key>
-  curl -sI -H 'Origin: https://www.skate.report' -H 'Range: bytes=0-99' https://tiles.gliapp.co/<an archive's key>
-  curl -sI -H 'Origin: https://skating-app-eight.vercel.app' -H 'Range: bytes=0-99' https://tiles.gliapp.co/<an archive's key>
+  ARCHIVE_KEY=
+  curl -sI -H 'Origin: https://skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/$ARCHIVE_KEY"
+  curl -sI -H 'Origin: https://www.skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/$ARCHIVE_KEY"
+  curl -sI -H 'Origin: https://skating-app-eight.vercel.app' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/$ARCHIVE_KEY"
   ```
   Each answers a `2xx` status with an `access-control-allow-origin` line naming the origin it was
   sent. Every archive step 4.3 will point the website at passes the same check.

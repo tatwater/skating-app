@@ -31,24 +31,28 @@ concurrency:
 
 jobs:
   # The docs lane (plans/README.md, *The docs lane*): a pull request into main that changes only
-  # documentation runs the guards alone. Into main only, read from the pull request itself:
-  # `already-tested` takes any green pull_request run on a head as "this tree was tested", so a
-  # lane run must certify a commit of main plus documentation. A docs-only pull request stacked on a
-  # feature branch, green through the lane, could otherwise carry that branch's untested code to
-  # main through another pull request merged before its own full run. Then the files, never the
-  # label: every
-  # file's name and, for a rename, its old name too (a rename out of code into docs is not docs
-  # only), classified by `.github/scripts/docs-lane.mjs`. Any doubt is `false`, and the full run
-  # happens: an API error, no files, GitHub's 3,000-file cap on the list, a list that doesn't match
-  # the pull request's own count, or a head that moved while it read. And it fails, by name, when
-  # the pull request carries the `docs` label but doesn't take the lane (not docs only, or not into
-  # main): Greptile skips a pull request with that label, so it would skip a review that's owed. The
-  # pull request, its base and its labels are read live, not from the event, with two more tries a
-  # few seconds apart before a failed read fails the job (its labels unknown).
+  # Markdown runs the guards alone. Into main only, read from the pull request itself, so a lane run
+  # always means "a commit of main plus documentation"; it is a second line behind `already-tested`,
+  # which never counts a lane run as a test of a tree (below). Then the files, never the label:
+  # every file's name and, for a rename, its old name too (a rename out of code into docs is not
+  # docs only), classified by `.github/scripts/docs-lane.mjs`. Any doubt is `false`, and the full
+  # run happens: an API error after three tries, no files, GitHub's 3,000-file cap on the list, a
+  # list that doesn't match the pull request's own count, a head that moved while it read, or an
+  # answer from the script that isn't true or false.
+  #
+  # And it fails, by name, when the pull request carries the `docs` label (in any case: Greptile
+  # matches labels so) but doesn't take the lane, since Greptile skips a pull request with that
+  # label and so would skip a review that's owed. `why` keeps the reason for its message: `notmain`
+  # (another base), `notdocs` (something else changed, or nothing did), `uncertain` (the list
+  # couldn't be read or trusted: re-run). The pull request, its base and its labels are read live,
+  # not from the event; that read and the file list each get three tries, a few seconds apart, and
+  # an unreadable pull request fails the job (its labels unknown).
   #
   # The script comes from the pull request's merge checkout, so a pull request can edit it. That is
   # no weaker than today: a pull request can already edit this file, and only a merge by the founder
-  # puts either on main. The checkout is the one folder, and keeps no credentials.
+  # puts either on main. The checkout is the one folder, and keeps no credentials. GitHub runs this
+  # script under `bash -eo pipefail`; packages/guards ciScripts.test runs it the same way against a
+  # fake `gh`.
   changes:
     name: docs only?
     if: github.event_name == 'pull_request'
@@ -74,6 +78,7 @@ jobs:
         run: |
           set -u
           docs_only=false
+          why=notdocs
           pr=
           for try in 1 2 3; do
             if pr=$(gh api "repos/$REPO/pulls/$PR"); then break; fi
@@ -84,38 +89,57 @@ jobs:
             echo "::error::Couldn't read pull request #$PR in 3 tries, so its labels are unknown: re-run this job"
             exit 1
           fi
-          labels=$(jq -r '.labels[].name' <<<"$pr")
+          labels=$(jq -r '(.labels // [])[].name' <<<"$pr")
           base=$(jq -r '.base.ref' <<<"$pr")
           count=$(jq -r '.changed_files' <<<"$pr")
           before=$(jq -r '.head.sha' <<<"$pr")
           if [ "$base" != main ]; then
+            why=notmain
             echo "the pull request targets $base, not main, and the lane is only for main: running everything"
-          elif raw=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100") && files=$(jq -cs 'add // []' <<<"$raw"); then
-            listed=$(jq -r 'length' <<<"$files")
-            paths=$(jq -r '.[] | .filename, (.previous_filename // empty) | if test("[[:cntrl:]]") then "(a name with a control character)" else . end' <<<"$files")
-            after=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha) || after=
-            echo "files listed: $listed of $count; head $HEAD, read at $before and $after"
-            if [ "$listed" -gt 0 ] && [ "$listed" -lt 3000 ] && [ "$listed" = "$count" ] && [ "$before" = "$HEAD" ] && [ "$after" = "$HEAD" ]; then
-              docs_only=$(printf '%s\n' "$paths" | node .github/scripts/docs-lane.mjs classify)
-            else
-              echo "not certain of the list: running everything"
-            fi
           else
-            echo "couldn't list the files: running everything"
+            files=
+            for try in 1 2 3; do
+              if raw=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100") && files=$(jq -cs 'add // []' <<<"$raw"); then break; fi
+              files=
+              if [ "$try" -lt 3 ]; then echo "couldn't list the files (try $try of 3): trying again"; sleep 5; fi
+            done
+            if [ -z "$files" ]; then
+              why=uncertain
+              echo "couldn't list the files in 3 tries: running everything"
+            else
+              listed=$(jq -r 'length' <<<"$files")
+              paths=$(jq -r '.[] | .filename, (.previous_filename // empty) | if test("[[:cntrl:]]") then "(a name with a control character)" else . end' <<<"$files")
+              after=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha) || after=
+              echo "files listed: $listed of $count; head $HEAD, read at $before and $after"
+              if [ "$listed" = 0 ] && [ "$count" = 0 ]; then
+                echo "the pull request changes no file: nothing for the lane to vouch for, running everything"
+              elif [ "$listed" -gt 0 ] && [ "$listed" -lt 3000 ] && [ "$listed" = "$count" ] && [ "$before" = "$HEAD" ] && [ "$after" = "$HEAD" ]; then
+                answer=$(printf '%s\n' "$paths" | node .github/scripts/docs-lane.mjs classify) || answer=
+                if [ "$answer" = true ]; then
+                  docs_only=true
+                elif [ "$answer" != false ]; then
+                  why=uncertain
+                  echo "the lane's script gave no answer: running everything"
+                fi
+              else
+                why=uncertain
+                echo "not certain of the list: running everything"
+              fi
+            fi
           fi
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
           echo "docs_only=$docs_only"
-          if grep -qx docs <<<"$labels" && [ "$docs_only" != true ]; then
-            if [ "$base" != main ]; then
-              echo "::error::This pull request carries the docs label but targets $base, not main, and the docs lane is only for pull requests into main, so Greptile would skip a review it owes. Remove the label (CI runs again by itself)."
-            else
-              echo "::error::This pull request carries the docs label but isn't docs only (above), so Greptile would skip a review it owes. Remove the label (CI runs again by itself), or take the other changes out."
-            fi
+          if grep -qix docs <<<"$labels" && [ "$docs_only" != true ]; then
+            case "$why" in
+              notmain) echo "::error::This pull request carries the docs label but targets $base, not main, and the docs lane is only for pull requests into main, so Greptile would skip a review it owes. Remove the label (CI runs again by itself)." ;;
+              uncertain) echo "::error::This pull request carries the docs label, but CI couldn't decide whether it is docs only (above): re-run this job. Greptile skips it while the label is on, and CI can't vouch for that until it decides." ;;
+              *) echo "::error::This pull request carries the docs label but isn't docs only (above), so Greptile would skip a review it owes. Remove the label (CI runs again by itself), or take the other changes out." ;;
+            esac
             exit 1
           fi
 
   # The docs lane's one job: the guards, which read the repository's documents (an uncached task,
-  # so it always runs). Every other job below is skipped when it runs.
+  # so it always runs). Every other job but `CI` is skipped when it runs.
   docs-guards:
     name: test · guards (docs only)
     needs: changes
@@ -130,15 +154,17 @@ jobs:
       - name: Test the guards
         run: pnpm exec turbo run test --filter=@skating/guards
 
-  # A push to main whose tree is byte-for-byte a PR head that already passed this workflow skips the
-  # full run: a squash merge of an up-to-date branch is that tree, and its run tested it. "The same
-  # tree" is decided by git's own hashes — the pushed commit's tree id against the tree id of the
-  # head commit of the PR GitHub associates with it — and "passed" by this workflow's successful
-  # pull_request run on that head sha. Any doubt (no PR, a different tree, no green run, an API
-  # error) runs everything. Pull requests, the nightly run and a manual run never skip. A docs-lane
-  # run that passed is a successful pull_request run too, so a docs pull request merged from an
-  # up-to-date branch skips here: the guards ran on that exact tree, and the lane takes only pull
-  # requests into main, so that tree is a commit of main plus documentation.
+  # A push to main whose tree is byte-for-byte a PR head that already passed this workflow in full
+  # skips the full run: a squash merge of an up-to-date branch is that tree, and its run tested it.
+  # "The same tree" is decided by git's own hashes — the pushed commit's tree id against the tree id
+  # of the head commit of the PR GitHub associates with it — and "passed in full" by a successful
+  # pull_request run of this workflow on that head sha whose own jobs say it was a full one: the
+  # checks job (`CHECKS_JOB`) succeeded and the docs lane's job (`LANE_JOB`) was skipped. A lane run
+  # ran only the guards, so it never counts, and a merged docs pull request gets a full run here:
+  # its main commit may carry code an earlier merge's run never finished testing (a push cancels the
+  # push run before it). Any doubt (no PR, a different tree, no green full run, an API error) runs
+  # everything. Pull requests, the nightly run and a manual run never skip. packages/guards
+  # ciWorkflow.test pins the two names to the jobs' own, and ciScripts.test runs this script.
   already-tested:
     name: already tested?
     if: github.event_name == 'push'
@@ -156,6 +182,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
+          CHECKS_JOB: lint · Convex codegen · typecheck
+          LANE_JOB: test · guards (docs only)
         run: |
           set -u
           skip=false
@@ -163,17 +191,24 @@ jobs:
           head=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // empty' 2>/dev/null || true)
           if [ -n "$tree" ] && [ -n "$head" ]; then
             headTree=$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha 2>/dev/null || true)
-            passed=$(gh run list --repo "$REPO" --workflow ci.yml --event pull_request --commit "$head" --status success --json databaseId --jq length 2>/dev/null || echo 0)
-            echo "pushed tree $tree; PR head $head, tree ${headTree:-?}; green PR runs on it: $passed"
-            if [ "$headTree" = "$tree" ] && [ "${passed:-0}" -gt 0 ]; then skip=true; fi
+            runs=$(gh run list --repo "$REPO" --workflow ci.yml --event pull_request --commit "$head" --status success --json databaseId --jq '.[].databaseId' 2>/dev/null || true)
+            full=0
+            for id in $runs; do
+              jobs=$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs" 2>/dev/null || true)
+              ran=$(jq -s -r --arg checks "$CHECKS_JOB" --arg lane "$LANE_JOB" '[.[].jobs[]] | any(.name == $checks and .conclusion == "success") and any(.name == $lane and .conclusion == "skipped")' <<<"$jobs" 2>/dev/null || true)
+              if [ "$ran" = true ]; then full=$((full + 1)); fi
+            done
+            echo "pushed tree $tree; PR head $head, tree ${headTree:-?}; green full PR runs on it: $full of $(wc -w <<<"$runs")"
+            if [ "$headTree" = "$tree" ] && [ "$full" -gt 0 ]; then skip=true; fi
           else
             echo "no merged PR or no tree for $SHA: running everything"
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
           echo "skip=$skip"
 
-  # Every job below runs side by side — but `coverage · Convex`, which waits for the Convex shards —
-  # and each one honors both skips the same way: `needs: [already-tested, changes]` and this `if`.
+  # Every job below waits for the two deciding jobs, `already-tested` and `changes` (seconds each),
+  # then runs side by side — but `coverage · Convex`, which also waits for the Convex shards — and
+  # each one honors both skips the same way: `needs: [already-tested, changes]` and this `if`.
   # `already-tested` runs only on a push and `changes` only on a pull request; a skipped job's output
   # is empty, so the nightly run and a manual run run everything, and so does a pull request that
   # isn't docs only. The

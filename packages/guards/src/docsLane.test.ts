@@ -1,14 +1,19 @@
 /**
- * **The docs lane, held** (`plans/README.md`, *The docs lane*): a pull request that changes only
- * documentation costs no Greptile review and runs the guards alone in CI. Each test is a property a
- * future edit could quietly undo:
+ * **The docs lane, held** (`plans/README.md`, *The docs lane*): a pull request into main that
+ * changes only Markdown costs no Greptile review and runs the guards alone in CI. Each test is a
+ * property a future edit could quietly undo:
  *
- * - **The lane is exactly the agreed list**, so widening it is a reviewed change; a table of paths
- *   classifies as agreed, an odd path never counts, and a rename counts both its names.
- * - **The lane's promise holds**: no Markdown that a test or build outside the guards reads is in
- *   it. A scan of the code for Markdown readers must find exactly the readers listed here, and each
- *   file they read is excluded. (A lint, not a proof: a reader that builds its path without a `.md`
- *   literal gets past it.)
+ * - **The lane is exactly the agreed list**, Markdown alone, so widening it is a reviewed change; a
+ *   table of paths classifies as agreed, an odd path never counts, and a rename counts both its
+ *   names.
+ * - **The lane's promise holds, as far as a scan can see**: no Markdown that code outside the guards
+ *   reads is in it. The scan finds code that names a `.md` file and reads a file; it must find
+ *   exactly the readers listed here, and each file they read is excluded. It does not find a reader
+ *   driven by configuration (a linter, a formatter, a bundler's glob over a folder) or one that
+ *   builds its path without a `.md` literal: those are held by hand, and today the one such tool,
+ *   Biome, ignores Markdown (`biome.json`). A lint, not a proof.
+ * - **The workflow's two deciding scripts run** against a fake `gh` (`ciScripts.test.ts`); here,
+ *   their shape.
  * - **`changes` decides from the files, never the label**: on a pull request into main alone (its
  *   base read live), from GitHub's files list with each rename's old name, failing closed; the
  *   label only fails the run.
@@ -23,8 +28,9 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { parse } from 'yaml';
 
@@ -53,6 +59,7 @@ const lane = (await import(SCRIPT)) as {
   inLane: (path: unknown) => boolean;
   docsOnly: (paths: string[]) => boolean;
   pathsOf: (text: string) => string[];
+  isEntry: (argv1: string | undefined, self?: string) => boolean;
   verdict: (input: { needs: unknown; skip?: string; docsOnly?: string }) => Verdict;
   main: (
     argv: string[],
@@ -87,7 +94,7 @@ const CI = parse(readFileSync(resolve(REPO, '.github/workflows/ci.yml'), 'utf8')
 
 describe('the lane is exactly the agreed list', () => {
   test('its patterns, and the Markdown kept out of it', () => {
-    expect(lane.LANE).toEqual(['docs/**', 'plans/**', '**/*.md']);
+    expect(lane.LANE).toEqual(['**/*.md']);
     expect([...lane.EXCLUDED.keys()].sort()).toEqual(
       [
         'PRIVACY.md',
@@ -107,7 +114,6 @@ describe('the lane is exactly the agreed list', () => {
     // In the lane.
     ['docs/a.md', true],
     ['docs/deploy-settings.md', true],
-    ['docs/images/a.png', true],
     ['plans/phases/B07-web-launch.md', true],
     ['plans/README.md', true],
     ['CLAUDE.md', true],
@@ -121,7 +127,14 @@ describe('the lane is exactly the agreed list', () => {
     ['packages/core/src/imageClean/testing/README.md', false],
     ['packages/core/src/imageClean/testing/realFiles.md', false],
     ['scripts/aerial/README.md', false],
-    // Not documentation.
+    // Not Markdown, wherever it is: Biome checks it, and the lane never runs Biome.
+    ['docs/x.json', false],
+    ['plans/x.ts', false],
+    ['docs/images/a.png', false],
+    ['docs/ci.yml', false],
+    ['plans/sub/.gitmodules', false],
+    ['docs/a.MD', false],
+    ['docs/a.mdx', false],
     ['.github/workflows/ci.yml', false],
     ['.github/scripts/docs-lane.mjs', false],
     ['greptile.json', false],
@@ -172,9 +185,9 @@ describe('the lane is exactly the agreed list', () => {
   });
 
   test('a pattern of any other shape is refused, so the lane can’t widen by a typo', () => {
-    expect(lane.matches('docs/**', 'docs/a/b.md')).toBe(true);
-    expect(lane.matches('docs/**', 'docsx/a.md')).toBe(false);
     expect(lane.matches('**/*.md', 'a/b/c.md')).toBe(true);
+    expect(lane.matches('**/*.md', 'a/b/c.mdx')).toBe(false);
+    expect(() => lane.matches('docs/**', 'docs/a.md')).toThrow(/can't read/);
     expect(() => lane.matches('**', 'a')).toThrow(/can't read/);
     expect(() => lane.matches('docs/*.md', 'docs/a.md')).toThrow(/can't read/);
   });
@@ -183,7 +196,8 @@ describe('the lane is exactly the agreed list', () => {
 /**
  * Every file outside the guards whose code (comments aside) both reads files and names a `.md`
  * file, with the repository's Markdown it reads. An empty list is a name that isn't a file in the
- * repository.
+ * repository. What this scan can't see (a reader driven by configuration, or a path built without a
+ * `.md` literal) is in the header above.
  */
 const READERS: Record<string, string[]> = {
   'apps/web/src/components/public/privacyNotice.ts': ['PRIVACY.md'],
@@ -255,7 +269,7 @@ describe('`changes` decides from the files, never the label', () => {
     expect(Object.keys(steps.at(-1)?.env ?? {}).sort()).toEqual(['GH_TOKEN', 'HEAD', 'PR', 'REPO']);
     expect(run).not.toContain('${{');
     expect(run).not.toMatch(/\beval\b/);
-    expect(lines[0]).toBe('set -u');
+    expect(lines.slice(0, 3)).toEqual(['set -u', 'docs_only=false', 'why=notdocs']);
   });
 
   test('from the files list, paged, with each rename’s old name, classified by the script', () => {
@@ -264,62 +278,42 @@ describe('`changes` decides from the files, never the label', () => {
     // A name with a control character (a newline would split it in two) never reaches the script.
     expect(run).toContain('if test("[[:cntrl:]]") then "(a name with a control character)"');
     expect(run).toContain(
-      `docs_only=$(printf '%s\\n' "$paths" | node .github/scripts/docs-lane.mjs classify)`,
+      `answer=$(printf '%s\\n' "$paths" | node .github/scripts/docs-lane.mjs classify) || answer=`,
     );
-  });
-
-  test('fails closed: no files, the cap, a count that disagrees, or a head that moved', () => {
-    expect(lines[1]).toBe('docs_only=false');
     expect(run).toContain(
-      'if [ "$listed" -gt 0 ] && [ "$listed" -lt 3000 ] && [ "$listed" = "$count" ] && [ "$before" = "$HEAD" ] && [ "$after" = "$HEAD" ]; then',
+      '[ "$listed" -gt 0 ] && [ "$listed" -lt 3000 ] && [ "$listed" = "$count" ] && [ "$before" = "$HEAD" ] && [ "$after" = "$HEAD" ]; then',
     );
-    // `docs_only` is assigned twice: false first, then the script's answer, inside that `if`.
-    expect(lines.filter((l) => /^\s*docs_only=/.test(l))).toHaveLength(2);
+    // `docs_only` is false but in one place: the script's answer, exactly `true`.
+    expect(lines.filter((l) => /^\s*docs_only=/.test(l)).map((l) => l.trim())).toEqual([
+      'docs_only=false',
+      'docs_only=true',
+    ]);
   });
 
-  test('the label is read live, and only fails the run; it never decides docs_only', () => {
-    expect(run).toContain(`labels=$(jq -r '.labels[].name' <<<"$pr")`);
-    expect(JSON.stringify(CI)).not.toContain('github.event.pull_request.labels');
-    // `$labels` is read once, after the output is written: the check that fails a labeled
-    // pull request that doesn't take the lane, whichever reason it gives.
+  test('the base, the labels and the count come from the pull request read live, not the event', () => {
+    expect(run).toContain(`labels=$(jq -r '(.labels // [])[].name' <<<"$pr")`);
+    expect(run).toContain(`base=$(jq -r '.base.ref' <<<"$pr")`);
+    const text = JSON.stringify(CI);
+    expect(text).not.toContain('github.event.pull_request.labels');
+    expect(text).not.toMatch(/github\.base_ref|github\.event\.pull_request\.base/);
+  });
+
+  test('the label only fails the run, after the answer is written, case-insensitively', () => {
     const output = lines.findIndex((l) =>
       l.includes('echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"'),
     );
     const uses = lines.flatMap((l, i) => (l.includes('$labels') ? [i] : []));
     expect(output).toBeGreaterThan(0);
     expect(uses).toHaveLength(1);
-    const at = uses[0] as number;
-    expect(at).toBeGreaterThan(output);
-    expect(lines[at]).toBe('if grep -qx docs <<<"$labels" && [ "$docs_only" != true ]; then');
-    const end = lines.indexOf('fi', at);
-    const block = lines.slice(at + 1, end);
-    expect(block.at(-1)).toBe('  exit 1');
-    expect(block.filter((l) => l.includes('echo "::error::'))).toHaveLength(2);
-    // The base's own reason, when that is why.
-    expect(block.join('\n')).toContain('targets $base, not main');
-  });
-
-  test('only a pull request into main takes the lane, its base read from the pull request itself', () => {
-    expect(run).toContain(`base=$(jq -r '.base.ref' <<<"$pr")`);
-    expect(JSON.stringify(CI)).not.toMatch(/github\.base_ref|github\.event\.pull_request\.base/);
-    // The base is checked before the files are listed; any other base keeps docs_only false.
-    const check = lines.indexOf('if [ "$base" != main ]; then');
-    const list = lines.findIndex((l) => l.startsWith('elif raw=$(gh api --paginate '));
-    expect(check).toBeGreaterThan(0);
-    expect(list).toBe(check + 2);
-    expect(lines[check + 1]).toMatch(/^ {2}echo "the pull request targets \$base, not main/);
-  });
-
-  test('a pull request it can’t read is tried three times, then fails, since its labels are unknown', () => {
-    const start = lines.indexOf('for try in 1 2 3; do');
-    expect(start).toBeGreaterThan(0);
-    expect(lines[start + 1]).toBe('  if pr=$(gh api "repos/$REPO/pulls/$PR"); then break; fi');
-    expect(lines.slice(start, start + 6).join('\n')).toMatch(/sleep \d+/);
-    expect(lines.slice(start).join('\n')).toMatch(
-      /\ndone\nif \[ -z "\$pr" \]; then\n {2}echo "::error::[^\n]*"\n {2}exit 1\nfi\n/,
+    expect(uses[0]).toBeGreaterThan(output);
+    expect(lines[uses[0] as number]).toBe(
+      'if grep -qix docs <<<"$labels" && [ "$docs_only" != true ]; then',
     );
-    // The only reads of the pull request are the tries and the head's second look.
-    expect(run.match(/gh api "repos\/\$REPO\/pulls\/\$PR"/g)).toHaveLength(2);
+  });
+
+  test('each read gets three tries, and the sleep between them is the plain command', () => {
+    expect(lines.filter((l) => l.trim() === 'for try in 1 2 3; do')).toHaveLength(2);
+    expect(run.match(/; sleep 5; fi/g)).toHaveLength(2);
   });
 });
 
@@ -510,6 +504,32 @@ describe('the script’s two steps', () => {
     });
     expect(gather.status).toBe(1);
     expect(gather.stderr).toContain('::error::');
+  });
+});
+
+describe('the script knows it was started, through a symlink too', () => {
+  test('isEntry: its own path or a link to it, and nothing else', () => {
+    expect(lane.isEntry(SCRIPT)).toBe(true);
+    expect(lane.isEntry(undefined)).toBe(false);
+    expect(lane.isEntry('')).toBe(false);
+    expect(lane.isEntry(resolve(REPO, 'no/such/file.mjs'))).toBe(false);
+    expect(lane.isEntry(resolve(REPO, '.github/scripts/deploy.mjs'))).toBe(false);
+  });
+
+  test('started through a symlink, gather still decides: a failing run exits 1', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'docs-lane-link-'));
+    try {
+      const link = join(dir, 'docs-lane.mjs');
+      symlinkSync(SCRIPT, link);
+      const gather = spawnSync(process.execPath, [link, 'gather'], {
+        env: { NEEDS: JSON.stringify({ changes: { result: 'failure' } }), PATH: process.env.PATH },
+        encoding: 'utf8',
+      });
+      expect(gather.status).toBe(1);
+      expect(gather.stderr).toContain('::error::');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

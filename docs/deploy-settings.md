@@ -124,11 +124,11 @@ says the next CI run is green, you needn't wait for one: **Actions** → **CI** 
 `greptile.json` limits automatic reviews to pull requests you open, as a cost control, and skips a
 pull request labeled `docs` (its `disabledLabels`): the docs lane (`plans/README.md`, *The docs
 lane*). It is read from the pull request's own branch, so it's not a security boundary; CI fails a
-pull request labeled `docs` that changes anything but documentation, which keeps the label honest.
+pull request labeled `docs` that changes anything but Markdown, which keeps the label honest.
 
 - **Where:** the `docs` label, made once. From a terminal signed in to `gh`:
   ```sh
-  gh label create docs --description "Documentation only: no Greptile review, guards-only CI"
+  gh label create docs --description "Markdown only: no Greptile review, guards-only CI"
   ```
   Or on GitHub: the repository → **Pull requests** → **Labels** → **New label**: name `docs`, the
   description above → **Create label**. The repository's `documentation` label is GitHub's default
@@ -342,8 +342,8 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
   and drafts, sign-in and web push are bound to the origin, so it is hard to change after launch.
   Production's `WEB_APP_URL` is `https://skate.report` to match (the runbook's step 1.4).
 - **Why:** dev's deploys are held from the runbook's step 2.1 to 5.7, so the `dev` branch doesn't
-  move and no Preview build of it exists until one is made by hand; step 4.5's check and step 5.7's
-  **Refresh** press both need dev's console. The `dev` branch is where the last **Deploy dev** run
+  move and no Preview build of it exists until one is made by hand; the runbook's step 4.5 check and
+  the runbook's step 5.7 **Refresh** press both need dev's console. The `dev` branch is where the last **Deploy dev** run
   left it: the commit dev's held backend runs, or an older one, never a newer one (the workflow
   moves it only after the backend deploys). If it is `main` instead (Part 3 not done), check that
   no merge has landed since step 2.1, or the build is newer than dev's backend. In this order

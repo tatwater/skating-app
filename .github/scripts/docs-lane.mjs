@@ -1,6 +1,6 @@
 /**
- * **The docs lane** (`plans/README.md`, *The docs lane*): a pull request that changes only
- * documentation runs the guards alone in CI, and Greptile skips it by its `docs` label. CI's
+ * **The docs lane** (`plans/README.md`, *The docs lane*): a pull request into main that changes
+ * only Markdown runs the guards alone in CI, and Greptile skips it by its `docs` label. CI's
  * `ci.yml` runs this file in two places, one subcommand each:
  *
  * - `classify` reads the pull request's changed paths on stdin, one a line (each file's name and,
@@ -12,19 +12,22 @@
  *   result and what this run wanted of it, and exits 1 unless every job is what the run's mode
  *   wants.
  *
- * The lane's promise: no test outside `packages/guards` can change its result because of a file in
- * it. Every Markdown file is in it but the few a test or the web build reads (`EXCLUDED`);
- * `packages/guards`' `docsLane.test.ts` scans for Markdown readers outside the guards and holds
- * this list to them, and holds the patterns to the agreed list, so widening the lane is a reviewed
- * change. Plain Node, no dependencies: `changes` runs before any install.
+ * The lane's promise: no check outside `packages/guards` can change its result because of a file
+ * in it. The lane is Markdown alone (`*.md`, anywhere): the linter ignores Markdown (`biome.json`),
+ * and nothing else under `docs/` or `plans/` would be safe, since Biome checks JSON, scripts and
+ * the like wherever they are. Every Markdown file is in it but the few a test or the web build
+ * reads (`EXCLUDED`); `packages/guards`' `docsLane.test.ts` scans the code outside the guards for
+ * code that names a `.md` file and reads a file, and holds this list to what it finds (a reader set
+ * up by config, a linter's or a bundler's, gets past that scan). It holds the pattern to the agreed
+ * list too, so widening the lane is a reviewed change. Plain Node, no dependencies: `changes` runs
+ * before any install.
  */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-/** The lane, as patterns: a folder and everything under it (`x/**`), or a file ending anywhere (`**\/*.ext`). */
-export const LANE = ['docs/**', 'plans/**', '**/*.md'];
+/** The lane, as patterns, each a file ending anywhere (`**\/*.ext`): Markdown alone. */
+export const LANE = ['**/*.md'];
 
 /** Markdown that something other than the guards reads, so never in the lane, each with its reader. */
 export const EXCLUDED = new Map([
@@ -43,10 +46,8 @@ export const EXCLUDED = new Map([
   ['scripts/aerial/README.md', "the aerial package's src/readme.test.ts runs its commands"],
 ]);
 
-/** Whether one lane pattern matches a path. Only the two shapes `LANE` uses; any other is a mistake. */
+/** Whether one lane pattern matches a path. Only the shape `LANE` uses; any other is a mistake. */
 export function matches(pattern, path) {
-  const folder = /^([^*]+)\/\*\*$/.exec(pattern);
-  if (folder) return path.startsWith(`${folder[1]}/`);
   const ending = /^\*\*\/\*(\.[^*/]+)$/.exec(pattern);
   if (ending) {
     const name = path.slice(path.lastIndexOf('/') + 1);
@@ -178,7 +179,17 @@ export function main(argv, { env = {}, stdin = '', out = console.log, err = cons
   return 1;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** Whether this file is the one Node was started with, through any symlink. */
+export function isEntry(argv1, self = fileURLToPath(import.meta.url)) {
+  if (!argv1) return false;
+  try {
+    return realpathSync(argv1) === realpathSync(self);
+  } catch {
+    return false;
+  }
+}
+
+if (isEntry(process.argv[1])) {
   const stdin = process.argv[2] === 'classify' ? readFileSync(0, 'utf8') : '';
   process.exitCode = main(process.argv.slice(2), { env: process.env, stdin });
 }

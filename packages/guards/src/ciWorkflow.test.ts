@@ -140,6 +140,22 @@ test('every job honors the already-tested skip and the docs lane’s, the same w
   }
 });
 
+test('already-tested counts only a full run, by the two jobs’ own names', () => {
+  // A rename of either job would otherwise make every push run everything (the checks job never
+  // found) or, worse, match nothing it should: so the names it asks for are the jobs' own.
+  const env = JOBS['already-tested']?.steps?.[0]?.env ?? {};
+  expect(env.CHECKS_JOB).toBe(JOBS.checks?.name);
+  expect(env.LANE_JOB).toBe(JOBS['docs-guards']?.name);
+  expect(env.CHECKS_JOB).toBe('lint · Convex codegen · typecheck');
+  expect(env.LANE_JOB).toBe('test · guards (docs only)');
+  const run = scriptsOf('already-tested');
+  expect(run).toContain('gh api --paginate "repos/$REPO/actions/runs/$id/jobs"');
+  expect(run).toContain(
+    `any(.name == $checks and .conclusion == "success") and any(.name == $lane and .conclusion == "skipped")`,
+  );
+  expect(run).toContain('if [ "$headTree" = "$tree" ] && [ "$full" -gt 0 ]; then skip=true; fi');
+});
+
 test('the guards-only job runs in the docs lane alone, and runs the guards and nothing else', () => {
   const job = JOBS['docs-guards'];
   expect(needsOf('docs-guards')).toEqual(['changes']);
