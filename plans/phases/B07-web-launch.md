@@ -1000,6 +1000,57 @@ Both apps subscribe to a gated read only once Convex says the caller is signed i
   `img-src https://img.clerk.com`; `style-src 'unsafe-inline'`. `<div id="clerk-captcha">` stays
   until both instances are updated. The production instance starts on the new protection.
 
+**What the build found (B07-3, 2026-12-18).**
+
+- **The tier, until the backend answers.** The website asks `deployment:current` on the server and
+  only an explicit `production` goes unmarked; `dev`, a `null` tier or an unknown word is marked,
+  and a `null` tier on production's host is logged as an error. With no usable answer (a timeout,
+  an error, a non-200, or a backend without the query, which is the cutover's case), the tier comes
+  from the Convex host the website talks to: only `https://diligent-guanaco-965.convex.cloud`, with
+  no port, goes unmarked. This is how D465 behaves until the backend answers (the governor's
+  ruling: keep it); it can't let dev pass as production, since dev's website talks to dev's host.
+  An explicit `production` or `dev` is kept for the life of the server; anything else is asked
+  again after 30 seconds. Web keeps its own copy of the host, and `packages/guards`'
+  `productionHost.test.ts` holds it to `lib/deployment.ts`'s `PROD_HOST` and `isProdHost`.
+- **The dev strip** sits over the full-screen pages (sign-in and the way in) and under every
+  dialog, sheet, menu and toast. It first drew under sign-in; stories that ask the browser what is
+  painted now fail without the fix. It has room for the last refresh's time, which waits on
+  B07-5's refresh. Dev also gets a `[Dev]` tab title, an amber icon, and `noindex` in the head and
+  as an `X-Robots-Tag` header.
+- **The CSP is report-only,** built per deployment from its own hosts, with every Clerk host
+  listed above. It sends no reports anywhere yet.
+- **A visitor downloads none of the skater app.** The skater layout and Explore load on demand.
+  Cold loads of a local production build (`pnpm build`, then Nitro's node server, against dev's
+  Convex and Clerk), main before and B07-3 after:
+
+  | Page | Requests | Bytes | Same-origin JS requests |
+  |---|---|---|---|
+  | Signed-out `/` | 218 → 21 | 5,242,076 → 3,195,472 | 201 → 6 |
+  | Signed-in map `/` | 225 → 118 | 5,889,612 → 5,865,729 | 204 → 97 |
+  | Console `/admin/inbox` | 264 → 157 | 7,014,839 → 6,997,485 | 245 → 138 |
+
+  - main's signed-out `/` ends at `/sign-in`, so that row compares main's sign-in page with the
+    home page.
+  - Nitro's node server sends files uncompressed and Vercel compresses them: the signed-out home's
+    same-origin part is about 746 KB with brotli, and reading the page needs about 77 KB (the HTML,
+    the CSS and Saira).
+  - The numbers predate B07-3's last commits, which change the gate's return rules, words, focus,
+    the strip's stacking and tests, not the chunking.
+  - The startup chunk (about 2.4 MB before compression) has no dominant part. What could shrink
+    it after B07, each its own measured change: PostHog loaded after first paint (14.6%), core's
+    barrel kept out of startup, the console's word files moved back behind its routes, and Martian
+    Mono preloaded only where mono text is drawn.
+- **Back where you were after signing in.** A signed-out deep link comes back after sign-in,
+  including through a new account's steps, with 30 minutes from sign-in. A session that runs out,
+  or a sign-out in another tab, keeps the tab's page for the same Clerk user only; *Sign out*
+  pressed in the tab keeps nothing. Every address handed in goes through one check
+  (`lib/sitePath`): a plain path on this site, or the default.
+- **The open pages reach everyone.** `/support` and `/delete-account` open at any step, including
+  someone held on a step and a skater whose sign-in Convex refused.
+- **The deletion page follows the code:** the email leaves the profile at once but stays with the
+  sign-in until the deletion is final (`requestDeletion`'s `deletionEmailKey`). `PRIVACY.md`'s
+  matching line is B07-4's to correct.
+
 ### §7.2 — Privacy and consent (B07-4)
 
 - **Consent is asked after sign-in** (a welcome step) with a Settings switch, and PostHog stays off
