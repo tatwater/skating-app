@@ -651,7 +651,9 @@ describe('the seed', () => {
     expect(await ids('corpusPlaceNames')).toEqual([]);
   });
 
-  test('a chunked audit snapshot is re-pointed whole, across its cuts, and one missing a part is a finding', async () => {
+  describe('a chunked audit snapshot', () => {
+    // Eight seed and census passes over full fixtures, so each case is its own test: together they
+    // ran past the 20 s budget on CI's shared runner.
     const text = JSON.stringify({
       before: { decidedByUserId: S, by: F, note: 'x'.repeat(40) },
       after: { hiddenBy: idOf('profiles', 5) },
@@ -680,7 +682,12 @@ describe('the seed', () => {
     const known = { repoint: [S, idOf('profiles', 5)] };
     // A cut through a re-pointed id, one through the founder's, and one right after an id's opening
     // quote: re-pointed whole, each part keeping its length.
-    for (const cuts of [[s + 3], [f + 5], [s], [s + 3, f + 5, u + 2]]) {
+    test.each([
+      ['through a re-pointed id', [s + 3]],
+      ['through the founder’s id', [f + 5]],
+      ['right after an id’s opening quote', [s]],
+      ['in three places', [s + 3, f + 5, u + 2]],
+    ])('is re-pointed whole, across a cut %s', async (_, cuts) => {
       const { report, outPath } = await seed(
         fixture({ auditSnapshots: parts(cuts) }),
         options(known),
@@ -696,42 +703,46 @@ describe('the seed', () => {
       expect(report.chunked.splitRepointed).toBe(
         cuts.filter((c) => c === s || c === s + 3 || c === u + 2).length,
       );
-    }
-    // An id cut across two parts that the founder hasn't decided is reported, not refused.
-    const census = await runCensus(
-      await writeSnapshot(path(), { rows: fixture({ auditSnapshots: parts([u + 2]) }) }),
-      { founder: F, repoint: [S] },
-    );
-    expect(census.unknownProfiles.has(idOf('profiles', 5))).toBe(true);
-    expect(census.chunked).toEqual({ incomplete: 0, leftOnDev: 0, splitRepointed: 0 });
-
-    // A part missing: a census finding, a stop for the seed, and a way through that leaves the parts
-    // on dev, counted, and carries the action and its links, so the decisions naming it stay whole.
-    const gappy = () => {
-      const spec = fixture({ auditSnapshots: parts([s + 3], 1) });
-      spec.auditBodyLinks.push(
-        row('auditBodyLinks', 60, { actionId: A1, waterBodyId: B1, actor: S }),
-      );
-      return spec;
-    };
-    const found = await runCensus(await writeSnapshot(path(), { rows: gappy() }), {
-      founder: F,
-      repoint: [S],
     });
-    expect(found.chunked).toEqual({ incomplete: 1, leftOnDev: 0, splitRepointed: 0 });
-    expect(seedFindings(found)).toBeGreaterThan(0);
-    expect(formatCensus(found, F, [S])).toContain(incompleteAuditMessage(found));
-    await expect(seed(gappy())).rejects.toThrow(incompleteAuditMessage(found));
-    const through = await seed(gappy(), options({ leaveIncompleteAudit: true }));
-    expect(through.report.chunked).toEqual({ incomplete: 1, leftOnDev: 1, splitRepointed: 0 });
-    const ids = async (t: string) =>
-      (await tableRows(through.outPath, t)).map((l) => parseRow(l, t)._id);
-    expect(await ids('moderationActions')).toContain(A1);
-    expect(await ids('auditSnapshots')).not.toContain(idOf('auditSnapshots', 50));
-    expect(await ids('auditBodyLinks')).toContain(idOf('auditBodyLinks', 60));
-    expect(formatSeed(through.report)).toContain(
-      'chunked audit snapshots: 0 profile id(s) re-pointed across a cut; 1 missing a part (1 left on dev with --leave-incomplete-audit, their actions carried)',
-    );
+
+    test('with an id cut across two parts that the founder hasn’t decided is reported, not refused', async () => {
+      const census = await runCensus(
+        await writeSnapshot(path(), { rows: fixture({ auditSnapshots: parts([u + 2]) }) }),
+        { founder: F, repoint: [S] },
+      );
+      expect(census.unknownProfiles.has(idOf('profiles', 5))).toBe(true);
+      expect(census.chunked).toEqual({ incomplete: 0, leftOnDev: 0, splitRepointed: 0 });
+    });
+
+    test('missing a part is a finding', async () => {
+      // A part missing: a census finding, a stop for the seed, and a way through that leaves the parts
+      // on dev, counted, and carries the action and its links, so the decisions naming it stay whole.
+      const gappy = () => {
+        const spec = fixture({ auditSnapshots: parts([s + 3], 1) });
+        spec.auditBodyLinks.push(
+          row('auditBodyLinks', 60, { actionId: A1, waterBodyId: B1, actor: S }),
+        );
+        return spec;
+      };
+      const found = await runCensus(await writeSnapshot(path(), { rows: gappy() }), {
+        founder: F,
+        repoint: [S],
+      });
+      expect(found.chunked).toEqual({ incomplete: 1, leftOnDev: 0, splitRepointed: 0 });
+      expect(seedFindings(found)).toBeGreaterThan(0);
+      expect(formatCensus(found, F, [S])).toContain(incompleteAuditMessage(found));
+      await expect(seed(gappy())).rejects.toThrow(incompleteAuditMessage(found));
+      const through = await seed(gappy(), options({ leaveIncompleteAudit: true }));
+      expect(through.report.chunked).toEqual({ incomplete: 1, leftOnDev: 1, splitRepointed: 0 });
+      const ids = async (t: string) =>
+        (await tableRows(through.outPath, t)).map((l) => parseRow(l, t)._id);
+      expect(await ids('moderationActions')).toContain(A1);
+      expect(await ids('auditSnapshots')).not.toContain(idOf('auditSnapshots', 50));
+      expect(await ids('auditBodyLinks')).toContain(idOf('auditBodyLinks', 60));
+      expect(formatSeed(through.report)).toContain(
+        'chunked audit snapshots: 0 profile id(s) re-pointed across a cut; 1 missing a part (1 left on dev with --leave-incomplete-audit, their actions carried)',
+      );
+    });
   });
 
   test('takes the dropped drawings’ rows out of the library’s counts', async () => {
