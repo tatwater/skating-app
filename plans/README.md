@@ -113,6 +113,34 @@ which name things that existed under those names. (The plan that ran the pass,
 `features/phase-numbers.md`, was deleted when it shipped; its traps and sign-off checks are in the
 git history of PRs #60, #62, #64 and #65.)
 
+## The docs lane
+
+A pull request that changes only documentation costs no Greptile review, and CI runs only the guards
+for it: a couple of minutes instead of the full run.
+
+- **What qualifies:** every file it changes, and a renamed file's old name too, is under `docs/` or
+  `plans/`, or is a Markdown file (`*.md`) anywhere, `CLAUDE.md` and the root's included. Four
+  Markdown files are left out because a test or the web build outside `packages/guards` reads them:
+  `PRIVACY.md` (the `/privacy` page), `scripts/aerial/README.md`, and
+  `packages/core/src/imageClean/testing/README.md` and `realFiles.md`. Workflows, `greptile.json`,
+  JSON, code and anything else never qualify. The list is `.github/scripts/docs-lane.mjs`'s, and
+  `packages/guards`' `docsLane.test.ts` holds it, so widening it is a reviewed change.
+- **How to open one:** as a draft carrying the `docs` label, then mark it ready:
+  ```sh
+  gh pr create --draft --label docs --fill
+  gh pr ready
+  ```
+  Greptile reviews no draft, and skips a pull request labeled `docs` (`greptile.json`).
+- **What CI runs:** CI decides from the pull request's files, never the label. Docs only, it runs
+  the guards alone, and `CI` passes when they do; anything else runs everything.
+- **The `docs` label on a pull request that touches anything else fails CI,** by name, since it
+  would skip a review the code owes. Take the label off and CI runs again by itself.
+- **The founder merges,** as for any pull request.
+- **Not confirmed:** when Greptile reads the label. Its docs don't say, and `gh pr create --label`
+  makes the pull request and then adds the label in a second call, so a review could start before
+  the label is there; hence the draft. The first docs pull request after the lane landed is the
+  test: no Greptile review appears on it, before or after `gh pr ready`.
+
 ## Read in this order
 
 | # | Doc | What it covers |

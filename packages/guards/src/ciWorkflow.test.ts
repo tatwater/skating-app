@@ -15,6 +15,10 @@
  * a quarter of the suite and stay green — and the Convex merge expects that many reports and
  * checks the coverage thresholds over them.
  *
+ * And since the docs lane (2026-12-18): a pull request that changes only documentation runs the
+ * guards alone, so every heavy job also honors the lane's skip, the guards-only job runs only in the
+ * lane, and `CI`'s rule is `docs-lane.mjs gather` (the lane's own checks are `docsLane.test.ts`).
+ *
  * A lint over the workflow's text, not a run of GitHub Actions: the expressions are evaluated here
  * as GitHub would for the few operators they use.
  */
@@ -36,6 +40,8 @@ type Job = {
   strategy?: { matrix?: Record<string, unknown> };
   steps?: {
     name?: string;
+    uses?: string;
+    with?: Record<string, unknown>;
     run?: string;
     env?: Record<string, string>;
     'continue-on-error'?: unknown;
@@ -108,24 +114,43 @@ function needsOf(id: string): string[] {
 const scriptsOf = (id: string) =>
   (JOBS[id]?.steps ?? []).flatMap((s) => (s.run === undefined ? [] : [s.run])).join('\n');
 
-// biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
-const SKIP_IF = "${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}";
+const SKIP_IF =
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+  "${{ !cancelled() && needs.already-tested.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}";
 const FINAL = 'ci';
+/** The docs lane's two jobs: the decision, and the guards that run alone in the lane. */
+const LANE_JOBS = ['changes', 'docs-guards'];
 /** The one job that waits on another before it starts: the Convex merge, on the Convex shards. */
 const AFTER: Record<string, string[]> = { 'coverage-convex': ['test-convex'] };
 
-test('every job honors the already-tested skip, the same way', () => {
+test('every job honors the already-tested skip and the docs lane’s, the same way', () => {
   const ids = Object.keys(JOBS);
   // A floor: the split parsed (a parse that found nothing would pass anything), and the text's
   // job list is the parser's (the script checks below read the text).
-  expect(ids.length).toBeGreaterThanOrEqual(8);
+  expect(ids.length).toBeGreaterThanOrEqual(10);
   expect([...jobs().keys()]).toEqual(ids);
   for (const id of ids) {
-    if (id === 'already-tested' || id === FINAL) continue;
-    // Nothing else waits: a job that needed another would run after it, not beside it.
-    expect(needsOf(id).sort(), id).toEqual(['already-tested', ...(AFTER[id] ?? [])].sort());
+    if (id === 'already-tested' || id === FINAL || LANE_JOBS.includes(id)) continue;
+    // Nothing else waits: a job that needed another would run after it, not beside it. A job
+    // added later lands here too, so it can neither run in the lane nor be forgotten by it.
+    expect(needsOf(id).sort(), id).toEqual(
+      ['already-tested', 'changes', ...(AFTER[id] ?? [])].sort(),
+    );
     expect(JOBS[id]?.if, id).toBe(SKIP_IF);
   }
+});
+
+test('the guards-only job runs in the docs lane alone, and runs the guards and nothing else', () => {
+  const job = JOBS['docs-guards'];
+  expect(needsOf('docs-guards')).toEqual(['changes']);
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+  expect(job?.if).toBe("${{ !cancelled() && needs.changes.outputs.docs_only == 'true' }}");
+  expect(scriptsOf('docs-guards')).toBe('pnpm exec turbo run test --filter=@skating/guards');
+  expect(job?.steps?.[1]?.uses).toBe('./.github/actions/setup');
+  // `changes` runs on a pull request alone, so on a push, the nightly and a manual run the lane
+  // never opens: they behave exactly as before it.
+  expect(JOBS.changes?.if).toBe("github.event_name == 'pull_request'");
+  expect(needsOf('changes')).toEqual([]);
 });
 
 test('one final check passes only when every other job has, and depends on all of them', () => {
@@ -140,41 +165,39 @@ test('one final check passes only when every other job has, and depends on all o
       .filter((id) => id !== FINAL)
       .sort(),
   );
-  // Its one rule, pinned: on a run that did not skip, every job it needs but `already-tested` must
-  // be `success`; on a push `already-tested` matched, every one must be `skipped`. Anything else —
-  // a failure, a cancel, a skip for another reason — is red. Weaken any line and this fails.
+  // Its one rule is `docs-lane.mjs gather`, every job's result in and the run's two outputs beside
+  // them (its three green modes and its reds are `docsLane.test.ts`'s). The script is the only one
+  // folder of the checkout, which keeps no credentials.
   const steps = final?.steps ?? [];
-  expect(steps).toHaveLength(1);
-  expect(steps[0]?.env).toEqual({
+  expect(steps).toHaveLength(2);
+  expect(steps[0]?.uses).toMatch(/^actions\/checkout@/);
+  expect(steps[0]?.with).toEqual({
+    'persist-credentials': false,
+    'sparse-checkout': '.github/scripts',
+  });
+  expect(steps[1]?.env).toEqual({
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
     NEEDS: '${{ toJSON(needs) }}',
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
     SKIP: '${{ needs.already-tested.outputs.skip }}',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
+    DOCS_ONLY: '${{ needs.changes.outputs.docs_only }}',
   });
-  expect(steps[0]?.run).toBe(
-    [
-      'want=success',
-      'if [ "$SKIP" = "true" ]; then want=skipped; fi',
-      `bad=$(jq -r --arg want "$want" 'to_entries[] | select(.key != "already-tested") | select(.value.result != $want) | "\\(.key): \\(.value.result)"' <<<"$NEEDS")`,
-      `jq -r 'to_entries[] | "\\(.key): \\(.value.result)"' <<<"$NEEDS"`,
-      'if [ -n "$bad" ]; then',
-      `  echo "::error::Not every job is $want — $(tr '\\n' ' ' <<<"$bad")"`,
-      '  exit 1',
-      'fi',
-      '',
-    ].join('\n'),
-  );
+  expect(steps[1]?.run).toBe('node .github/scripts/docs-lane.mjs gather');
 });
 
 /** Every `turbo run test` the workflow runs: its package filters and the args passed to vitest. */
 function testRuns(): { job: string; filters: string[]; args: string }[] {
-  return [...jobs()].flatMap(([job, text]) =>
-    [...text.matchAll(/turbo run test((?: --filter=\S+)*)(?: -- (.+))?$/gm)].map((m) => ({
-      job,
-      filters: [...(m[1] ?? '').matchAll(/--filter='?([^'\s]+)'?/g)].map((f) => f[1] as string),
-      args: (m[2] ?? '').trim(),
-    })),
-  );
+  // The lane's guards-only run is the docs lane's alternative to the split, not a part of it.
+  return [...jobs()]
+    .filter(([job]) => job !== 'docs-guards')
+    .flatMap(([job, text]) =>
+      [...text.matchAll(/turbo run test((?: --filter=\S+)*)(?: -- (.+))?$/gm)].map((m) => ({
+        job,
+        filters: [...(m[1] ?? '').matchAll(/--filter='?([^'\s]+)'?/g)].map((f) => f[1] as string),
+        args: (m[2] ?? '').trim(),
+      })),
+    );
 }
 
 /** The `--project` a run's args name, or '' for none. */
@@ -290,6 +313,7 @@ test('the Convex shards’ coverage is checked once, merged: every shard’s rep
 
 /** The jobs that test something, and the merge: none of them may pass a failure. */
 const TESTING = [
+  'docs-guards',
   'checks',
   'test-convex',
   'coverage-convex',

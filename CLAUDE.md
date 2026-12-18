@@ -23,6 +23,7 @@ Read, in this order: `plans/README.md` (conventions), the phase doc, its `07-roa
 2. **Commit in whatever chunks make sense; bundle into the fewest sensible PRs.** Greptile reviews
    are metered. Keep a PR under ~5,000 lines / ~100 files unless there's a reason, and say the
    reason. Sub-workstreams are commits, not PRs, unless a review boundary genuinely wants its own.
+   A docs-only PR takes the docs lane: no review, guards-only CI (`plans/README.md`).
 3. **Check your own work before a PR opens:** `/code-review xhigh --fix`, `pnpm check-types`,
    the test suites, lint. The goal is one round from open to merge.
 4. **Fly without check-ins — except at forks.** No progress reports. Do stop and ask at a decision

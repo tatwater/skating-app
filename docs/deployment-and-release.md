@@ -413,6 +413,11 @@ check that says the run passed (the one a ruleset requires, and the one producti
 | `test · web stories i/2` | 2 | half of the story files each, in headless Chromium |
 | `test · everything else` | 1 | every other package's tests, `packages/guards` among them |
 | `web units in <zone> · i/2` | 6 | the web unit files again in three time zones, half each |
+| `docs only?` | 1 | on a pull request: whether every file it changes is documentation, and a `docs` label on one that isn't fails here |
+| `test · guards (docs only)` | 1 | `packages/guards` alone, in place of every job above, for a docs-only pull request |
+
+A pull request that changes only documentation (`plans/README.md`, *The docs lane*) runs the last
+two alone; every other run skips them.
 
 The shards are Vitest's own (`--shard=i/N`): each file lands in exactly one shard, by a hash of its
 path, so a new test file needs no list. To change a suite's N, change its matrix and its `/N`

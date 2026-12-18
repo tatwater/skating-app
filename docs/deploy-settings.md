@@ -119,11 +119,26 @@ says the next CI run is green, you needn't wait for one: **Actions** → **CI** 
 - **Check:** the ruleset lists both branches and both rules; once `dev` exists, `git push --force`
   to it, or deleting it, is refused.
 
-### 1.7 Greptile
+### 1.7 Greptile, and the `docs` label
 
-Nothing to set: `greptile.json` limits automatic reviews to pull requests you open, as a cost
-control. It is read from the pull request's own branch, so it's not a security boundary.
-*Check:* a pull request from anyone else gets no automatic review.
+`greptile.json` limits automatic reviews to pull requests you open, as a cost control, and skips a
+pull request labeled `docs` (its `disabledLabels`): the docs lane (`plans/README.md`, *The docs
+lane*). It is read from the pull request's own branch, so it's not a security boundary; CI fails a
+pull request labeled `docs` that changes anything but documentation, which keeps the label honest.
+
+- **Where:** the `docs` label, made once. From a terminal signed in to `gh`:
+  ```sh
+  gh label create docs --description "Documentation only: no Greptile review, guards-only CI"
+  ```
+  Or on GitHub: the repository → **Pull requests** → **Labels** → **New label**: name `docs`, the
+  description above → **Create label**. The repository's `documentation` label is GitHub's default
+  and does nothing here.
+- **Check:** `gh label list` shows `docs`; a pull request from anyone else gets no automatic review,
+  and the first docs pull request gets none either (the lane's own test, in `plans/README.md`).
+- **(Optional) Allow auto-merge:** **Settings** → **General** → *Pull Requests* → **Allow
+  auto-merge**: checked. It does something only once step 1.5's ruleset requires `CI`; then
+  `gh pr merge --auto --squash` right after `gh pr ready` merges a docs pull request when the
+  guards pass.
 
 ---
 
@@ -266,9 +281,12 @@ Before step 4.3, whether or not the rest of Part 3 was done. *(The founder's rul
   2026-12-18), and at step 4.3 dev's address moves to the Preview environment, where that protection
   would put dev behind a Vercel sign-in as well as its own. The app has its own sign-in, and dev's
   sign-up is by allowlist, so the second sign-in protects nothing. **What it opens:** a pull
-  request's preview address is then open to anyone who has it. Each preview talks to dev, so the
-  same allowlist holds there, and carries `noindex` (every response on a deployment that isn't
-  production does: `apps/web/src/lib/securityHeaders.ts`).
+  request's preview address is then open to anyone holding the link, and shows what dev's own
+  address shows today: the public pages, and a sign-in that dev's Clerk allowlist guards (each
+  preview talks to dev). Turning off Vercel's comment on the pull request wouldn't hide it, since
+  GitHub's public deployment records for the repository carry each preview's address. Every
+  response there carries `noindex` (as on every deployment that isn't production:
+  `apps/web/src/lib/securityHeaders.ts`), and Git Fork Protection (step 3.4) stays on.
 - **Not confirmed:** whether Vercel would in fact have protected a domain assigned to a Preview
   branch, as it does a preview's own address. Off, it doesn't matter.
 - **Check:** a pull request's preview address loads the app without a Vercel sign-in; on the dev
