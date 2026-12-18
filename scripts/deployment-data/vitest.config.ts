@@ -2,8 +2,10 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    // 20s, as in the other script packages: under turbo's parallel load a fast test can lose a race.
-    testTimeout: 20_000,
+    // 60s, past the other script packages' 20s: the seed's tests build full 153-table ZIPs, and on
+    // CI's "everything else" job, under turbo's parallel load, one that takes 0.7s here took over
+    // 20s (#280). The property tests keep their own 90s.
+    testTimeout: 60_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],
