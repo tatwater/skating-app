@@ -147,6 +147,42 @@ describe('createAddressLookup', () => {
     expect(second.lookup.current()).toEqual({ state: 'quota' });
   });
 
+  it('our own limit’s refusal is toasted in its words once; the provider’s quota stays quiet', async () => {
+    const refused: SuggestResult = {
+      status: 'unavailable',
+      reason: 'quota',
+      suggestions: [],
+      refusal: { message: 'You can search addresses again in about 3 hours.' },
+    };
+    const suggest = vi.fn(({ text }: { text: string }) => Promise.resolve(text ? refused : ok()));
+    const toasts: string[] = [];
+    const lookup = createAddressLookup({
+      suggest,
+      onChange: () => {},
+      onRefusal: (m) => toasts.push(m),
+    });
+    await vi.runAllTimersAsync();
+    lookup.setText('14 School');
+    await vi.runAllTimersAsync();
+    lookup.setText('14 School Street');
+    await vi.runAllTimersAsync();
+    expect(lookup.current()).toEqual({ state: 'quota' });
+    expect(toasts).toEqual(['You can search addresses again in about 3 hours.']);
+
+    resetGeocoderSession();
+    const quiet: string[] = [];
+    const plain = createAddressLookup({
+      suggest: ({ text }) => Promise.resolve(text ? unavailable('quota') : ok()),
+      onChange: () => {},
+      onRefusal: (m) => quiet.push(m),
+    });
+    await vi.runAllTimersAsync();
+    plain.setText('14 School');
+    await vi.runAllTimersAsync();
+    expect(plain.current()).toEqual({ state: 'quota' });
+    expect(quiet).toEqual([]);
+  });
+
   it('learns once that no provider is on', async () => {
     const { lookup } = setup(() => Promise.resolve(unavailable('off')));
     await vi.runAllTimersAsync();

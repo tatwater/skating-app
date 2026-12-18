@@ -40,7 +40,7 @@ const phone = { args: { className: 'h-[50rem] w-[22.5rem]' } } as const;
 export const BusyDay: Story = {
   play: async ({ canvasElement }) => {
     await expect(slot(canvasElement, 'page-word')).toHaveTextContent('Retention');
-    await expect(slot(canvasElement, 'family-kicker')).toHaveTextContent('17 crons · on Convex');
+    await expect(slot(canvasElement, 'family-kicker')).toHaveTextContent('18 crons · on Convex');
     await expect(slot(canvasElement, 'zone-note')).toHaveTextContent('Times in EDT');
     await expect(slot(canvasElement, 'family-needs-hand')).toHaveTextContent('1 needs a hand');
     await expect(slot(canvasElement, 'family-retrying')).toHaveTextContent(
@@ -63,9 +63,9 @@ export const BusyDay: Story = {
         document.getElementById(o.getAttribute('aria-describedby') ?? '')?.textContent ===
         'Deletes for good',
     );
-    await expect(deletes).toHaveLength(14);
+    await expect(deletes).toHaveLength(15);
     await expect(must(deletes[0])).toHaveTextContent(/^Sweep expired exports/);
-    await expect(must(deletes[5])).toHaveTextContent(/^Sweep orphan photos/);
+    await expect(must(deletes[6])).toHaveTextContent(/^Sweep orphan photos/);
     // The most urgent cron is the one shown: red, its streak across days.
     const detail = detailOf(canvasElement);
     await expect(detail).toHaveAttribute('data-job', 'sweep orphan photos');

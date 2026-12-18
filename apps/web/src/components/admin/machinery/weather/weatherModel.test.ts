@@ -955,8 +955,10 @@ describe('Run now’s tooltip', () => {
   test('the server’s refusal first, then the meter’s rule — the order runNow throws them in', () => {
     expect(runRefusal({ runNowRefusal: 'Busy.', expectedWeighted: 9_999 }, 6_999)).toBe('Busy.');
     expect(runRefusal(metered, 4_000)).toBe(meterRunRefusal(4_000, 3_651.6));
-    expect(runRefusal(metered, 4_000)).toContain('would pass the 7,000');
-    expect(runRefusal(metered, 3_000)).toBeNull();
+    expect(runRefusal(metered, 4_000)).toContain('Runs by hand stop at 6,000');
+    // Under D158's 7,000 but past the repair line runs by hand stop at (B07-2).
+    expect(runRefusal(metered, 3_000)).not.toBeNull();
+    expect(runRefusal(metered, 2_000)).toBeNull();
   });
 
   test('a cron the meter never judges, or a meter not yet read, is refused only by the server', () => {

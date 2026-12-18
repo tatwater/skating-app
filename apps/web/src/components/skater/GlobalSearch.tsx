@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { bucketQueryLength, type SearchOpenSurface, useAnalytics } from '@/lib/analytics';
 import { useChromeStore } from '@/stores/chromeStore';
 import { type RecentPick, useSearchStore } from '@/stores/searchStore';
-
+import { useSignedInArgs } from '../../lib/signedInArgs';
 import { useChromeKeys, useChromeOverlay } from './chrome';
 import { GlobalSearchView } from './GlobalSearchView';
 import { markWaterBodyOpenSource } from './lake/openSource';
@@ -166,20 +166,23 @@ export function GlobalSearch({
     api.waterBodies.searchByName,
     term ? { query: term, limit: MAX_SEARCH_ROWS } : 'skip',
   );
-  const skaters = useQuery(api.profiles.searchProfiles, term ? { query: term } : 'skip');
+  const skaters = useQuery(
+    api.profiles.searchProfiles,
+    useSignedInArgs(term ? { query: term } : 'skip'),
+  );
 
   const showRecents = open && term === null;
   // One read for every recent pick (B03 §11), not one per pick.
   const { sent, args: recentPicks } = useMemo(() => recentArgs(recents), [recents]);
   const recentRows = useQuery(
     api.search.resolveRecents,
-    showRecents && recentPicks.length > 0 ? { picks: recentPicks } : 'skip',
+    useSignedInArgs(showRecents && recentPicks.length > 0 ? { picks: recentPicks } : 'skip'),
   );
 
   const ids = term ? cardBodyIds(water ?? []) : showRecents ? recentBodyIds(recents) : [];
   const cards = useQuery(
     api.reports.recentCardsForBodies,
-    ids.length > 0 ? { waterBodyIds: ids as Id<'waterBodies'>[] } : 'skip',
+    useSignedInArgs(ids.length > 0 ? { waterBodyIds: ids as Id<'waterBodies'>[] } : 'skip'),
   ) as RecentCard[] | undefined;
 
   const now = Date.now();

@@ -5,6 +5,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { useState } from 'react';
 import { Button, Image, Text, XStack, YStack } from 'tamagui';
 import { pickPhotos, processPhoto, uploadToStorage } from './photoPipeline';
+import { useLimitToast } from './Toast';
 
 /**
  * Photos of an access point — the mobile half of web's `AccessPhotos` (A06d Workstream 4 / D88).
@@ -36,10 +37,12 @@ export function AccessPhotos({
   const photos = useQuery(api.accessPoints.listPhotos, { targetType, ...target });
   const generateUploadUrl = useMutation(api.photos.generateUploadUrl);
   const createPhoto = useMutation(api.photos.create);
+  const removeBlob = useMutation(api.photos.removeBlob);
   const attach = useMutation(api.accessPoints.attachPhoto);
   const detach = useMutation(api.accessPoints.detachPhoto);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const limitToast = useLimitToast();
 
   const existing = photos ?? [];
   const remaining = MAX_ACCESS_PHOTOS - existing.length;
@@ -55,12 +58,20 @@ export function AccessPhotos({
         // The pipeline strips EXIF on re-encode; `placeOnMap: false` because an access photo's
         // location is the access point's, which we already know — there is nothing to opt into (D42).
         const processed = await processPhoto(asset);
-        const storageId = await generateUploadUrl().then((url) =>
+        const storageId = await generateUploadUrl({}).then((url) =>
           uploadToStorage(url, processed.fullUri),
         );
-        const thumbStorageId = await generateUploadUrl().then((url) =>
-          uploadToStorage(url, processed.thumbUri),
-        );
+        let thumbStorageId: string;
+        try {
+          thumbStorageId = await generateUploadUrl({}).then((url) =>
+            uploadToStorage(url, processed.thumbUri),
+          );
+        } catch (err) {
+          // The thumbnail refused (the hour's photos spent, B07-2): free the full image already
+          // sent, as the hazard path does, rather than leave a file no photo row names.
+          void removeBlob({ storageId: storageId as Id<'_storage'> }).catch(() => {});
+          throw err;
+        }
         const photoId = await createPhoto({
           storageId: storageId as Id<'_storage'>,
           thumbStorageId: thumbStorageId as Id<'_storage'>,
@@ -69,7 +80,8 @@ export function AccessPhotos({
         await attach({ targetType, ...target, photoId });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Couldn’t add that photo.');
+      if (!limitToast(err))
+        setError(err instanceof Error ? err.message : 'Couldn’t add that photo.');
     } finally {
       setBusy(false);
     }

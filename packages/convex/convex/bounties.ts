@@ -34,11 +34,13 @@ import {
   isActive,
   isDriveTimeBand,
   isLeaving,
+  isLimitRefusal,
   isMinor,
   isTravelBaseActive,
   memberSubAreaIds,
   reportSuppressesBounty,
   viewerDriveTime,
+  type WeatherSinceSummary,
   weatherExplainsIceChange,
   withinDailyBountyLimit,
 } from '@skating/core';
@@ -69,10 +71,11 @@ import { awardPointEvent, checkAndAwardBadges, tallyThumbs, trustClassFor } from
 import { bodyWeatherCell } from './lib/sampling';
 import { takeCapped, takeCappedResult } from './lib/scan';
 import { seedSideOf } from './lib/seedPeople';
+import { signedOut } from './lib/signedIn';
 import { bbox, latLng } from './lib/validators';
 import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
 import { subAreaDriveCoordFor } from './subAreas';
-import { resolveWeatherSince } from './weather';
+import { personWeatherGate, resolveWeatherSince } from './weather';
 
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -428,6 +431,18 @@ export const bountyFreshnessInputs = internalQuery({
   },
 });
 
+/** The summary, or `null` (unknown) when the person's weather gate held the fetch back. */
+async function weatherOrUnknown(
+  fetch: () => Promise<WeatherSinceSummary | null>,
+): Promise<WeatherSinceSummary | null> {
+  try {
+    return await fetch();
+  } catch (err) {
+    if (err instanceof ConvexError && isLimitRefusal(err.data)) return null;
+    throw err;
+  }
+}
+
 /**
  * Post a bounty on a body (decision 7). An **action** (Phase 10 / §7c) so the freshness gate can consult
  * the weather: for each recent report it fetches the weather-since and asks whether that plausibly changed
@@ -464,8 +479,14 @@ export const create = action({
     // justify the reopen, so `createChecked` only honors the exemption when the timestamp still matches.
     const weatherReopenedReports: { reportId: Id<'reports'>; skateEndTime: number }[] = [];
     if (inputs.status === 'ok') {
+      // The asker's weather fetches are theirs (B07-2): gated like any weather they open. Held back —
+      // their day's lookups spent, or Open-Meteo's ceiling reached — a report's weather reads as
+      // unknown, which never reopens, exactly as a failed fetch does.
+      const gate = personWeatherGate(ctx);
       for (const r of inputs.reports) {
-        const summary = await resolveWeatherSince(ctx, inputs.cell, r.skateEndTime, now);
+        const summary = await weatherOrUnknown(() =>
+          resolveWeatherSince(ctx, inputs.cell, r.skateEndTime, now, undefined, gate),
+        );
         // Only trust the weather signal when we actually have data; a failed fetch (`null`) or empty
         // window ⇒ no reopen (fail-open — a fetch miss never opens a bounty, it just leaves the report
         // suppressing via recency × thumbs × trust in the mutation).
@@ -1014,6 +1035,7 @@ export const chainPages = {
 export const getDetail = query({
   args: { bountyId: v.id('bounties') },
   handler: async (ctx, { bountyId }) => {
+    if (await signedOut(ctx)) return null;
     const bounty = await ctx.db.get(bountyId);
     if (!bounty) return null;
     const now = Date.now();
@@ -1163,6 +1185,7 @@ export const answeredByMyReport = query({
 export const listForBody = query({
   args: { waterBodyId: v.id('waterBodies'), subAreaId: v.optional(v.id('waterBodySubAreas')) },
   handler: async (ctx, { waterBodyId, subAreaId }) => {
+    if (await signedOut(ctx)) return [];
     const now = Date.now();
     const body = await resolveSurvivor(ctx, waterBodyId);
     const open = (
@@ -1223,6 +1246,7 @@ export const listOpen = query({
     limit: v.optional(v.number()),
   },
   handler: async (ctx, { viewport, near, sortByHome, limit }) => {
+    if (await signedOut(ctx)) return [];
     const now = Date.now();
     // The coord we sort by: an explicit client coord wins; otherwise the viewer's private home (D11) when
     // they asked to sort near home. Distances are only *returned* for a client-supplied `near` (above).

@@ -161,8 +161,8 @@ const DAY_COUNTED = [...ROLLUP_COUNTED.keys()].filter(isDayCounted).length;
 const RUN_COUNTED = ROLLUP_COUNTED.size - DAY_COUNTED;
 
 /**
- * What must be left of the transaction before a day is rolled up: one day's worst read (57 jobs × 2
- * ranges and a heartbeat's point read, D407, ≤ 57 × 27 tick rows of ≤ ~3 KB, 200 import runs of ≤ ~8 KB; and since B01-8g, a run range
+ * What must be left of the transaction before a day is rolled up: one day's worst read (58 jobs × 2
+ * ranges and a heartbeat's point read, D407, ≤ 58 × 27 tick rows of ≤ ~3 KB, 200 import runs of ≤ ~8 KB; and since B01-8g, a run range
  * for each counted cron, ≤ {@link ROLLUP_RUNS_PER_JOB} + 1 rows of ≤ ~2 KB: 17 ranges, 833 rows,
  * ~1.7 MB for Retention; since B01-8i a day-counted cron's one counter row instead) with room to spare, and the pass after it (500 deletes, each a read). Below
  * it the tick stops rolling and says so; the next tick goes on from the newest day written.

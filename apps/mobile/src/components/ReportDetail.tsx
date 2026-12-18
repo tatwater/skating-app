@@ -26,6 +26,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Image, Pressable } from 'react-native';
 import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
 import { doorHref } from '../lib/sheetDoors';
+import { useSignedInArgs } from '../lib/signedInArgs';
 import { Comments } from './CommentThread';
 import { Badge, Chips, DetailLoading, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
@@ -44,20 +45,26 @@ import { WeatherStrip } from './WeatherStrip';
  */
 export function ReportDetail({ reportId }: { reportId: string }) {
   const router = useRouter();
-  const report = useQuery(api.reports.get, { reportId: reportId as Id<'reports'> });
+  const report = useQuery(
+    api.reports.get,
+    useSignedInArgs({ reportId: reportId as Id<'reports'> }),
+  );
   // The Post's words and its other lakes (A10 / D186); `null` until it loads or when not visible.
-  const post = useQuery(api.posts.getForReport, { reportId: reportId as Id<'reports'> });
+  const post = useQuery(
+    api.posts.getForReport,
+    useSignedInArgs({ reportId: reportId as Id<'reports'> }),
+  );
   const body = useQuery(api.waterBodies.get, report ? { waterBodyId: report.waterBodyId } : 'skip');
   // The author's own takedown (A10-3): soft, audited, the Post with the last Report (D186).
   const removeReport = useMutation(api.reports.remove);
   const [deleting, setDeleting] = useState(false);
   const authors = useQuery(
     api.profiles.publicByIds,
-    report ? { profileIds: [report.authorId] } : 'skip',
+    useSignedInArgs(report ? { profileIds: [report.authorId] } : 'skip'),
   );
   const photos = useQuery(
     api.photos.getUrls,
-    report && report.photoIds.length > 0 ? { reportId: report._id } : 'skip',
+    useSignedInArgs(report && report.photoIds.length > 0 ? { reportId: report._id } : 'skip'),
   );
   // The viewer's own blocks, to de-emphasize a blocked author's report line (D3). A block never
   // hides the report itself. Skipped when signed out (the query requires a profile).
@@ -74,7 +81,10 @@ export function ReportDetail({ reportId }: { reportId: string }) {
 
   // The recorded GPS path behind this report (Phase 08), when there is one — most reports have none
   // (D24), so this resolves to null and the layer stays empty.
-  const track = useQuery(api.gpsActivities.getForReport, { reportId: reportId as Id<'reports'> });
+  const track = useQuery(
+    api.gpsActivities.getForReport,
+    useSignedInArgs({ reportId: reportId as Id<'reports'> }),
+  );
 
   // Fly to the report's put-in point as soon as the report loads.
   useEffect(() => {

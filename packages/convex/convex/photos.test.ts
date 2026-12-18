@@ -2,7 +2,11 @@ import { convexTest } from 'convex-test';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { createPhotoAs } from './limits.testing';
 import schema from './schema';
+
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
 
 /**
  * D189's minimum set (A10-2: `posts.create` holds every new Report to it, and `reports.create` is
@@ -142,7 +146,7 @@ describe('photos.create (D42 coord gate)', () => {
     const storageId = await storeBlob(t);
     const thumbStorageId = await storeBlob(t);
 
-    const pinned = await asUser.mutation(api.photos.create, {
+    const pinned = await createPhotoAs(asUser, {
       storageId,
       thumbStorageId,
       coord: COORD,
@@ -157,7 +161,7 @@ describe('photos.create (D42 coord gate)', () => {
     const asUser = await seedUser(t, 'clerk_a');
     const storageId = await storeBlob(t);
 
-    const notPinned = await asUser.mutation(api.photos.create, {
+    const notPinned = await createPhotoAs(asUser, {
       storageId,
       thumbStorageId: await storeBlob(t),
       coord: COORD, // passed, but must be dropped server-side
@@ -172,7 +176,7 @@ describe('photos.create (D42 coord gate)', () => {
     const t = convexTest(schema, modules);
     const storageId = await storeBlob(t);
     await expect(
-      t.mutation(api.photos.create, {
+      createPhotoAs(t, {
         storageId,
         thumbStorageId: await storeBlob(t),
         placeOnMap: false,
@@ -188,7 +192,7 @@ describe('photos.getUrls (report-gated, D13/D42)', () => {
     const asUser = await seedUser(t, 'clerk_a');
     const storageId = await storeBlob(t);
     const thumbStorageId = await storeBlob(t);
-    const photoId = await asUser.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asUser, {
       storageId,
       thumbStorageId,
       caption: 'north bay',
@@ -209,7 +213,7 @@ describe('photos.getUrls (report-gated, D13/D42)', () => {
     const bodyId = await seedBody(t);
     const asAuthor = await seedUser(t, 'clerk_author');
     const storageId = await storeBlob(t);
-    const photoId = await asAuthor.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asAuthor, {
       storageId,
       thumbStorageId: await storeBlob(t),
       coord: COORD,
@@ -221,7 +225,7 @@ describe('photos.getUrls (report-gated, D13/D42)', () => {
     expect((await asAuthor.query(api.photos.getUrls, { reportId })).length).toBe(1);
     const asOther = await seedUser(t, 'clerk_other');
     expect((await asOther.query(api.photos.getUrls, { reportId })).length).toBe(1);
-    expect((await t.query(api.photos.getUrls, { reportId })).length).toBe(1);
+    expect((await t.withIdentity(READER).query(api.photos.getUrls, { reportId })).length).toBe(1);
   });
 
   test('returns [] for a hidden (moderated) report', async () => {
@@ -229,7 +233,7 @@ describe('photos.getUrls (report-gated, D13/D42)', () => {
     const bodyId = await seedBody(t);
     const asAuthor = await seedUser(t, 'clerk_author');
     const storageId = await storeBlob(t);
-    const photoId = await asAuthor.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asAuthor, {
       storageId,
       thumbStorageId: await storeBlob(t),
       placeOnMap: false,
@@ -244,7 +248,7 @@ describe('photos.getUrls (report-gated, D13/D42)', () => {
     const bodyId = await seedBody(t);
     const asUser = await seedUser(t, 'clerk_a');
     const storageId = await storeBlob(t);
-    const photoId = await asUser.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asUser, {
       storageId,
       thumbStorageId: await storeBlob(t),
       placeOnMap: false,
@@ -260,7 +264,7 @@ describe('photos.getUrls (report-gated, D13/D42)', () => {
     const bodyId = await seedBody(t);
     const asUser = await seedUser(t, 'clerk_a');
     const storageId = await storeBlob(t);
-    const photoId = await asUser.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asUser, {
       storageId,
       thumbStorageId: await storeBlob(t),
       placeOnMap: false,
@@ -279,7 +283,7 @@ describe('photos.remove (orphan cleanup)', () => {
     const asUser = await seedUser(t, 'clerk_a');
     const storageId = await storeBlob(t);
     const thumbStorageId = await storeBlob(t);
-    const photoId = await asUser.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asUser, {
       storageId,
       thumbStorageId,
       placeOnMap: false,
@@ -294,7 +298,7 @@ describe('photos.remove (orphan cleanup)', () => {
     const t = convexTest(schema, modules);
     const asOwner = await seedUser(t, 'clerk_owner');
     const storageId = await storeBlob(t);
-    const photoId = await asOwner.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asOwner, {
       storageId,
       thumbStorageId: await storeBlob(t),
       placeOnMap: false,
@@ -311,7 +315,7 @@ describe('photos.remove (orphan cleanup)', () => {
     const asUser = await seedUser(t, 'clerk_a');
     const storageId = await storeBlob(t);
     const thumbStorageId = await storeBlob(t);
-    const photoId = await asUser.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asUser, {
       storageId,
       thumbStorageId,
       placeOnMap: false,
@@ -327,7 +331,7 @@ describe('photos.remove (orphan cleanup)', () => {
     const t = convexTest(schema, modules);
     const asUser = await seedUser(t, 'clerk_a');
     const storageId = await storeBlob(t);
-    const photoId = await asUser.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asUser, {
       storageId,
       thumbStorageId: await storeBlob(t),
       placeOnMap: false,
@@ -342,7 +346,7 @@ describe('photos.remove (orphan cleanup)', () => {
     const t = convexTest(schema, modules);
     const asUser = await seedUser(t, 'clerk_a');
     const storageId = await storeBlob(t);
-    const photoId = await asUser.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asUser, {
       storageId,
       thumbStorageId: await storeBlob(t),
       placeOnMap: false,
@@ -406,7 +410,7 @@ describe('photos — minor gate (D41)', () => {
     await expect(asMinor.mutation(api.photos.generateUploadUrl, {})).rejects.toThrow(/minor/i);
     const storageId = await storeBlob(t);
     await expect(
-      asMinor.mutation(api.photos.create, {
+      createPhotoAs(asMinor, {
         storageId,
         thumbStorageId: await storeBlob(t),
         placeOnMap: false,

@@ -84,6 +84,7 @@ import {
   type Position,
   runIsolated,
 } from './lib/recurringWork';
+import { signedOut } from './lib/signedIn';
 import { activateOnEvidence } from './lib/standing';
 import { geoJson, literals } from './lib/validators';
 import { stampCandidates, trackSubAreaStamp } from './subAreas';
@@ -1058,6 +1059,7 @@ export interface ActivityPathView {
 export const getForReport = query({
   args: { reportId: v.id('reports') },
   handler: async (ctx, args): Promise<ActivityPathView | null> => {
+    if (await signedOut(ctx)) return null;
     const report = await ctx.db.get(args.reportId);
     if (!report || report.activityId === undefined) return null;
     // Resolved once and reused by both gates below — the moderation check and the clip ask the same

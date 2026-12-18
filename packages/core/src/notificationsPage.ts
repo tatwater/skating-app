@@ -227,7 +227,9 @@ export function receiptsOwedUntil(sentAt: number): number {
  * same once a day, no sender), and `supportImagesFull` that the room for kept images is used up
  * (B06-6, once a day on a throttle of its own); `supportImagesNearCap` and `supportImagesNearFull`
  * that the same two are near (core's `IMAGE_NEAR_SHARE` of each), images still being kept (each
- * once a day on a throttle apart from the full ones', and never after that cap's full one); `test` is *Send a test to me* (its pushes counted too).
+ * once a day on a throttle apart from the full ones', and never after that cap's full one);
+ * `quotaCeiling` that OpenRouteService, Geoapify or Open-Meteo reached its day's ceiling (B07-2, once
+ * a UTC day per service, its key in `ref`); `test` is *Send a test to me* (its pushes counted too).
  */
 export const STAFF_EMAIL_KINDS = [
   'supportTicket',
@@ -248,6 +250,8 @@ export const STAFF_EMAIL_KINDS = [
   // Sign-in codes past their hourly mark (B08, D444): a heads-up, never a block.
   'authCodes',
   'authSendFailing',
+  // A shared service's day reached its ceiling (B07-2): once a UTC day per service, every staff member.
+  'quotaCeiling',
   'test',
 ] as const;
 export type StaffEmailKind = (typeof STAFF_EMAIL_KINDS)[number];

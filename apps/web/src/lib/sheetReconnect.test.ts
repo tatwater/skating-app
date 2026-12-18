@@ -1,4 +1,9 @@
-import type { PostDraft, PostSheet } from '@skating/core';
+import {
+  HELD_WAKE_SLACK_MS,
+  type LimitRefusal,
+  type PostDraft,
+  type PostSheet,
+} from '@skating/core';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { whenSheetPhotosSettled } from './sheetPhotos';
@@ -6,8 +11,10 @@ import { useResendOnReconnect } from './sheetReconnect';
 import {
   bindSheetOwner,
   getSheet,
+  getSheetHeld,
   getSheetResend,
   resetSheetStoreForTests,
+  type SheetSender,
   type SheetSendOutcome,
   sendSheet,
   setSheet,
@@ -189,5 +196,101 @@ describe('resending on reconnect', () => {
       );
       expect(onResult).toHaveBeenCalledWith({ kind: 'refused', message: 'No connection.' });
     });
+  });
+});
+
+describe('a Post a limit held, with the tab left open and online', () => {
+  function refusalAt(retryAt: number | null): LimitRefusal {
+    return { code: 'rate_limited', message: 'You can send it soon.', limit: 'report', retryAt };
+  }
+
+  /** *Post* pressed and refused by a limit whose window clears at `retryAt`. */
+  async function pressPostHeld(retryAt: number | null): Promise<PostSheet> {
+    const post = openSheet();
+    setSheet(post);
+    await sendSheet(async (p) => ({
+      kind: 'refused',
+      message: 'You can send it soon.',
+      draft: attemptAt(p),
+      refusal: refusalAt(retryAt),
+    }));
+    return post;
+  }
+
+  /** Back to real time, running what the store queued meanwhile (its photo settling waits on it). */
+  async function realTimers() {
+    if (!vi.isFakeTimers()) return;
+    await vi.runOnlyPendingTimersAsync();
+    vi.useRealTimers();
+  }
+
+  afterEach(realTimers);
+
+  it('sends itself a little after the window the refusal named, and not before', async () => {
+    const post = await pressPostHeld(Date.now() + 60_000);
+    expect(getSheetHeld()).toMatchObject({ draftId: post.draftId });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const send = vi.fn(async (_post: PostSheet, _attempt: PostDraft | null) => POSTED);
+    const { onResult } = mount(send);
+    await vi.advanceTimersByTimeAsync(60_000 + HELD_WAKE_SLACK_MS - 1_000);
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    await realTimers();
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith({ ...POSTED, stillOpen: true }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[0]).toEqual(post);
+    expect(getSheetHeld()).toBeNull();
+  });
+
+  it('refused again, it waits for the next window the refusal names', async () => {
+    const post = await pressPostHeld(Date.now() + 1_000);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const send = vi
+      .fn<SheetSender>()
+      .mockResolvedValueOnce({
+        kind: 'refused',
+        message: 'You can send it soon.',
+        draft: attemptAt(post),
+        refusal: refusalAt(Date.now() + 30_000),
+      })
+      .mockResolvedValue(POSTED);
+    const { onResult } = mount(send);
+    await vi.advanceTimersByTimeAsync(1_000 + HELD_WAKE_SLACK_MS);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ kind: 'refused' }));
+    await vi.advanceTimersByTimeAsync(30_000 + HELD_WAKE_SLACK_MS);
+    expect(send).toHaveBeenCalledTimes(2);
+    await realTimers();
+    await waitFor(() => expect(onResult).toHaveBeenCalledWith({ ...POSTED, stillOpen: true }));
+  });
+
+  it('a Post changed after the refusal is the author’s to send: the wake sends nothing', async () => {
+    await pressPostHeld(Date.now() + 1_000);
+    updateSheet((p) => ({ ...p, title: 'Changed my mind' }));
+    expect(getSheetHeld()).toBeNull();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const send = vi.fn(async () => POSTED);
+    mount(send);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('a refusal that names no time sets no timer: nothing to wait for', async () => {
+    await pressPostHeld(null);
+    expect(getSheetHeld()).toBeNull();
+    expect(getSheetResend()).toBe('waiting');
+  });
+
+  it('offline when the window clears, it waits for the way back into online', async () => {
+    await pressPostHeld(Date.now() + 1_000);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const send = vi.fn(async () => POSTED);
+    const { go } = mount(send);
+    go('offline');
+    await vi.advanceTimersByTimeAsync(1_000 + HELD_WAKE_SLACK_MS);
+    expect(send).not.toHaveBeenCalled();
+    await realTimers();
+    go('online');
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
   });
 });

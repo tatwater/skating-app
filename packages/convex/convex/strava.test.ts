@@ -373,6 +373,27 @@ describe('connectionStatus / disconnect', () => {
 });
 
 describe('pushActivity (upload → poll)', () => {
+  test('past the day’s pushes, answers rate_limited before Strava is asked (B07-2)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    await seedConnection(t, user.id);
+    const activityId = await seedActivity(t, user.id);
+    await t.run((ctx) =>
+      ctx.db.insert('personLimits', {
+        profileId: user.id,
+        action: 'stravaPush',
+        stamps: Array.from({ length: 10 }, (_, i) => Date.now() - 1000 * (10 - i)),
+        expiresAt: Date.now() + 86_400_000,
+      }),
+    );
+    const calls = stubFetch([]);
+    const result = await user.as.action(api.strava.pushActivity, { activityId });
+    // Returned, not thrown, like every push failure: the phone's queue retries it later.
+    expect(result).toMatchObject({ ok: false, reason: 'rate_limited' });
+    expect(result.error).toMatch(/Strava/);
+    expect(calls).toEqual([]);
+  });
+
   test('uploads a GPX and returns the created activity id', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');

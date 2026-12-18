@@ -40,6 +40,7 @@ import { getCurrentProfile, requireProfile } from './lib/auth';
 import { clerkEmailForSubject } from './lib/clerkEmail';
 import { retainOrphanedBundle } from './lib/exportBundles';
 import { recipientZone, sendHud } from './lib/hudMail';
+import { refundLimit, takeLimit } from './lib/limits';
 import { recordSentEmail, sentOutcomeOf, sentSend } from './lib/sentEmails';
 import { deleteStoredBlob } from './lib/storageBlobs';
 import { answersComeBackIn, exportTicketsOf, supportInboundAddress } from './lib/supportThread';
@@ -88,8 +89,12 @@ export const requestExport = mutation({
       .collect();
     const building = existing.find((e) => e.status === 'building');
     if (building) return building._id;
-
     const now = Date.now();
+    // One a day (B07-2): the build re-reads the whole account and emails when it is ready. A build
+    // that fails gives its count back (`finishExport`): the page says "try again" under it, and the
+    // failure is ours, not the person's.
+    await takeLimit(ctx, profile, 'dataExport');
+
     const exportId = await ctx.db.insert('dataExports', {
       userId: profile._id,
       status: 'building',
@@ -427,6 +432,9 @@ export const finishExport = internalMutation({
         );
         return;
       }
+      // The day's export never arrived, so asking again is free (B07-2). Given back here, not judged
+      // from the rows when asked again: a failed row holding a blob is swept at once.
+      if (row.status === 'building') await refundLimit(ctx, row.userId, 'dataExport');
       await ctx.db.patch(exportId, {
         status: 'failed',
         error,

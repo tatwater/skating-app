@@ -581,6 +581,7 @@ export const TABLE_RULINGS = {
   blocks: leave('a person’s block'),
   dataExports: leave('a person’s export bundle, in this deployment’s storage'),
   clientSignalEvents: leave('per-person rate-limit bookkeeping'),
+  personLimits: leave('a person’s counted acts under a limit; each deployment counts its own'),
   signInDays: leave('a person’s sign-in days'),
   consolePresence: leave('staff presence, ephemeral'),
   pushTokens: leave('a person’s device'),

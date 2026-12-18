@@ -8,6 +8,9 @@ import { FAVORITE_SOURCES_CAP, legacyPostFor } from './posts';
 import { a10ShapePatch } from './reports';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 const modules = import.meta.glob('./**/*.*s');
 
 const T0 = Date.UTC(2026, 0, 10, 15);
@@ -737,7 +740,7 @@ describe('authors edit and delete what they shared (A10-3)', () => {
     // The Post's sort key follows its visible members, and the author's count moves.
     expect((await t.run((ctx) => ctx.db.get(postId)))?.latestSkateEndTime).toBe(T0);
     expect((await t.run((ctx) => ctx.db.get(author.id)))?.reportCount).toBe(1);
-    const cardA = await t.query(api.reports.listByWaterBody, {
+    const cardA = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
       waterBodyId: bodyA,
       paginationOpts: { numItems: 5, cursor: null },
     });
@@ -852,13 +855,13 @@ describe('posts.listFeed — a Post feed with per-Report filters (A10 §2.4)', (
         { ...FRESH, waterBodyId: bodyB, skateEndTime: T0, skateQuality: 'poor' },
       ],
     });
-    const whole = await t.query(api.posts.listFeed, ALL);
+    const whole = await t.withIdentity(READER).query(api.posts.listFeed, ALL);
     expect(whole.page).toHaveLength(1);
     expect(whole.page[0]).toMatchObject({ postId, title: 'Two lakes', omittedCount: 0 });
     expect(whole.page[0]?.reports.map((r) => r.reportId)).toEqual(reportIds);
     expect(whole.page[0]?.latestSkateEndTime).toBe(T0);
 
-    const narrowed = await t.query(api.posts.listFeed, {
+    const narrowed = await t.withIdentity(READER).query(api.posts.listFeed, {
       ...ALL,
       filters: { qualityFloor: 'good' },
     });
@@ -866,7 +869,7 @@ describe('posts.listFeed — a Post feed with per-Report filters (A10 §2.4)', (
     expect(narrowed.page[0]?.reports.map((r) => r.reportId)).toEqual([reportIds[0]]);
     expect(narrowed.page[0]?.omittedCount).toBe(1);
 
-    const none = await t.query(api.posts.listFeed, {
+    const none = await t.withIdentity(READER).query(api.posts.listFeed, {
       ...ALL,
       filters: { thicknessFloorCm: 1, qualityFloor: 'great', recencyHours: 1 },
     });
@@ -893,7 +896,7 @@ describe('posts.listFeed — a Post feed with per-Report filters (A10 §2.4)', (
       status: 'hidden',
       reason: 'wrong lake',
     });
-    const feed = await t.query(api.posts.listFeed, ALL);
+    const feed = await t.withIdentity(READER).query(api.posts.listFeed, ALL);
     expect(feed.page).toHaveLength(1);
     expect(feed.page[0]).toMatchObject({
       body: 'The prose survives a member going.',
@@ -978,7 +981,7 @@ describe('posts.listFavoritePosts — the favorites Latest lifts, read up front 
     const newer = await post(fav, T0 - 2000);
 
     expect(await viewer.as.query(api.posts.listFavoritePosts, {})).toEqual([]);
-    expect(await t.query(api.posts.listFavoritePosts, {})).toEqual([]);
+    expect(await t.withIdentity(READER).query(api.posts.listFavoritePosts, {})).toEqual([]);
 
     await viewer.as.mutation(api.waterBodyFavorites.toggle, { waterBodyId: fav });
     const cards = await viewer.as.query(api.posts.listFavoritePosts, {});
@@ -1237,7 +1240,9 @@ describe('posts.getForReport (A10 §12.1) — the words a Report was posted with
     });
     const [first, second] = reportIds;
     if (!first || !second) throw new Error('seed');
-    const forFirst = await t.query(api.posts.getForReport, { reportId: first });
+    const forFirst = await t
+      .withIdentity(READER)
+      .query(api.posts.getForReport, { reportId: first });
     expect(forFirst).toMatchObject({
       postId,
       title: 'Two lakes',
@@ -1251,9 +1256,13 @@ describe('posts.getForReport (A10 §12.1) — the words a Report was posted with
       status: 'hidden',
       reason: 'wrong lake',
     });
-    expect((await t.query(api.posts.getForReport, { reportId: first }))?.siblings).toEqual([]);
+    expect(
+      (await t.withIdentity(READER).query(api.posts.getForReport, { reportId: first }))?.siblings,
+    ).toEqual([]);
     // And the hidden Report's own id is not a handle to the Post's words.
-    expect(await t.query(api.posts.getForReport, { reportId: second })).toBeNull();
+    expect(
+      await t.withIdentity(READER).query(api.posts.getForReport, { reportId: second }),
+    ).toBeNull();
     // A hidden Post is null, words included.
     await mod.as.mutation(api.moderation.setModerationStatus, {
       targetType: 'post',
@@ -1261,7 +1270,9 @@ describe('posts.getForReport (A10 §12.1) — the words a Report was posted with
       status: 'hidden',
       reason: 'spam',
     });
-    expect(await t.query(api.posts.getForReport, { reportId: first })).toBeNull();
+    expect(
+      await t.withIdentity(READER).query(api.posts.getForReport, { reportId: first }),
+    ).toBeNull();
   });
 
   test('reports.get names the bays a chip’s where points at', async () => {
@@ -1301,7 +1312,7 @@ describe('posts.getForReport (A10 §12.1) — the words a Report was posted with
       skateEndTime: T0,
       iceTypes: [{ type: 'black_ice', where: { sector: 'N', subAreaId: bayId } }],
     });
-    const report = await t.query(api.reports.get, { reportId });
+    const report = await t.withIdentity(READER).query(api.reports.get, { reportId });
     expect(report?.bayNames).toEqual({ [bayId]: 'North Bay' });
   });
 });
@@ -1467,7 +1478,9 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
     });
     await post(author, waterBodyId, { title: 'The north basin' });
 
-    const found = await t.query(api.posts.searchFeed, { query: 'narrows', ...FIRST });
+    const found = await t
+      .withIdentity(READER)
+      .query(api.posts.searchFeed, { query: 'narrows', ...FIRST });
     expect(new Set(ids(found))).toEqual(
       new Set([inTitle.postId, inBody.postId, inNotes.postId, inChips.postId]),
     );
@@ -1478,7 +1491,9 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'clerk_author');
     await post(author, await seedBody(t), { title: 'Narrows' });
-    expect(await t.query(api.posts.searchFeed, { query: '   ', ...FIRST })).toEqual({
+    expect(
+      await t.withIdentity(READER).query(api.posts.searchFeed, { query: '   ', ...FIRST }),
+    ).toEqual({
       page: [],
       isDone: true,
       continueCursor: '',
@@ -1491,7 +1506,9 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
     const t = convexTest(schema, modules);
     const author = await seedUser(t, 'clerk_author');
     await post(author, await seedBody(t), { title: 'Narrows' });
-    expect(await t.query(api.posts.searchFeed, { query: 'zamboni', ...FIRST })).toMatchObject({
+    expect(
+      await t.withIdentity(READER).query(api.posts.searchFeed, { query: 'zamboni', ...FIRST }),
+    ).toMatchObject({
       page: [],
       isDone: true,
       matched: 0,
@@ -1512,7 +1529,7 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
       posted[hoursAgo] = postId;
     }
     const pageOf = (cursor: string | null) =>
-      t.query(api.posts.searchFeed, {
+      t.withIdentity(READER).query(api.posts.searchFeed, {
         query: 'narrows',
         paginationOpts: { numItems: 2, cursor },
       });
@@ -1535,19 +1552,19 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
       title: 'Narrows',
       skateEndTime: T0 - 3_600_000,
     });
-    const first = await t.query(api.posts.searchFeed, {
+    const first = await t.withIdentity(READER).query(api.posts.searchFeed, {
       query: 'narrows',
       paginationOpts: { numItems: 1, cursor: null },
     });
     expect(ids(first)).toEqual([newest.postId]);
     await author.as.mutation(api.posts.update, { postId: newest.postId, title: 'Renamed' });
-    const next = await t.query(api.posts.searchFeed, {
+    const next = await t.withIdentity(READER).query(api.posts.searchFeed, {
       query: 'narrows',
       paginationOpts: { numItems: 1, cursor: first.continueCursor },
     });
     expect(ids(next)).toEqual([older.postId]);
     // And a cursor past the end is the end, not the beginning.
-    const past = await t.query(api.posts.searchFeed, {
+    const past = await t.withIdentity(READER).query(api.posts.searchFeed, {
       query: 'narrows',
       paginationOpts: { numItems: 1, cursor: next.continueCursor },
     });
@@ -1571,7 +1588,7 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
         });
       }
     });
-    const found = await t.query(api.posts.searchFeed, {
+    const found = await t.withIdentity(READER).query(api.posts.searchFeed, {
       query: 'narrows',
       paginationOpts: { numItems: 5, cursor: null },
     });
@@ -1589,7 +1606,7 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
         { ...FRESH, waterBodyId, skateEndTime: T0, skateQuality: 'poor' },
       ],
     });
-    const found = await t.query(api.posts.searchFeed, {
+    const found = await t.withIdentity(READER).query(api.posts.searchFeed, {
       query: 'narrows',
       ...FIRST,
       filters: { qualityFloor: 'good' },
@@ -1618,7 +1635,8 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
           { ...FRESH, waterBodyId, skateEndTime: T0, notes: 'north basin was glass' },
         ],
       });
-      const search = (query: string) => t.query(api.posts.searchFeed, { query, ...FIRST });
+      const search = (query: string) =>
+        t.withIdentity(READER).query(api.posts.searchFeed, { query, ...FIRST });
       const setStatus = (status: 'hidden' | 'visible') =>
         mod.as.mutation(api.moderation.setModerationStatus, {
           targetType: 'report',
@@ -1650,7 +1668,11 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
         reason: 'x',
       });
       await author.as.mutation(api.posts.remove, { postId: removed.postId });
-      expect(ids(await t.query(api.posts.searchFeed, { query: 'narrows', ...FIRST }))).toEqual([]);
+      expect(
+        ids(
+          await t.withIdentity(READER).query(api.posts.searchFeed, { query: 'narrows', ...FIRST }),
+        ),
+      ).toEqual([]);
     });
 
     test('a Post on a body a takedown removed is dropped, as on the feed', async () => {
@@ -1661,7 +1683,11 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
       await t.run((ctx) =>
         ctx.db.patch(waterBodyId, { removedAt: T0, removalReason: 'landowner_request' }),
       );
-      expect(ids(await t.query(api.posts.searchFeed, { query: 'narrows', ...FIRST }))).toEqual([]);
+      expect(
+        ids(
+          await t.withIdentity(READER).query(api.posts.searchFeed, { query: 'narrows', ...FIRST }),
+        ),
+      ).toEqual([]);
     });
 
     test('a block never hides a report (D3): found both ways, and marked', async () => {
@@ -1685,9 +1711,11 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
       const author = await seedUser(t, 'clerk_author');
       const { postId } = await post(author, await seedBody(t), { title: 'Narrows' });
       await t.run((ctx) => ctx.db.patch(author.id, { profileVisibility: 'private' }));
-      expect(ids(await t.query(api.posts.searchFeed, { query: 'narrows', ...FIRST }))).toEqual([
-        postId,
-      ]);
+      expect(
+        ids(
+          await t.withIdentity(READER).query(api.posts.searchFeed, { query: 'narrows', ...FIRST }),
+        ),
+      ).toEqual([postId]);
     });
   });
 
@@ -1700,7 +1728,8 @@ describe('text search over Latest (B03 §11, board 4.9)', () => {
         title: 'Narrows',
         notes: 'marina side',
       });
-      const search = (query: string) => t.query(api.posts.searchFeed, { query, ...FIRST });
+      const search = (query: string) =>
+        t.withIdentity(READER).query(api.posts.searchFeed, { query, ...FIRST });
 
       await author.as.mutation(api.posts.update, { postId, title: 'Bridge' });
       expect(ids(await search('narrows'))).toEqual([]);
@@ -1822,7 +1851,7 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
     const t = convexTest(schema, modules);
     const { adas } = await twoSkaters(t);
     for (const skater of ['ada', ' ADA ']) {
-      const feed = await t.query(api.posts.listFeed, { ...FIRST, skater });
+      const feed = await t.withIdentity(READER).query(api.posts.listFeed, { ...FIRST, skater });
       expect(ids(feed)).toEqual([adas]);
       expect(feed).not.toHaveProperty('skaterUnavailable');
     }
@@ -1831,11 +1860,13 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
   test('without it the feed is what it was; blank is the same as absent', async () => {
     const t = convexTest(schema, modules);
     const { adas, bobs } = await twoSkaters(t);
-    const absent = await t.query(api.posts.listFeed, FIRST);
+    const absent = await t.withIdentity(READER).query(api.posts.listFeed, FIRST);
     expect(new Set(ids(absent))).toEqual(new Set([adas, bobs]));
     expect(absent).not.toHaveProperty('skaterUnavailable');
     expect(
-      Object.keys(await t.query(api.posts.listFeed, { ...FIRST, skater: '  ' })).sort(),
+      Object.keys(
+        await t.withIdentity(READER).query(api.posts.listFeed, { ...FIRST, skater: '  ' }),
+      ).sort(),
     ).toEqual(Object.keys(absent).sort());
   });
 
@@ -1843,12 +1874,12 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
     const t = convexTest(schema, modules);
     const { ada, write, adas } = await twoSkaters(t);
     const older = (await write(ada, T0 - 3_600_000)).postId;
-    const first = await t.query(api.posts.listFeed, {
+    const first = await t.withIdentity(READER).query(api.posts.listFeed, {
       skater: 'ada',
       paginationOpts: { numItems: 1, cursor: null },
     });
     expect(ids(first)).toEqual([adas]);
-    const second = await t.query(api.posts.listFeed, {
+    const second = await t.withIdentity(READER).query(api.posts.listFeed, {
       skater: 'ada',
       paginationOpts: { numItems: 1, cursor: first.continueCursor },
     });
@@ -1859,7 +1890,9 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
     const t = convexTest(schema, modules);
     const { ada, adas, waterBodyId } = await twoSkaters(t);
     await t.run((ctx) => ctx.db.patch(adas, { moderationStatus: 'hidden' }));
-    expect(ids(await t.query(api.posts.listFeed, { ...FIRST, skater: 'ada' }))).toEqual([]);
+    expect(
+      ids(await t.withIdentity(READER).query(api.posts.listFeed, { ...FIRST, skater: 'ada' })),
+    ).toEqual([]);
     const great = await ada.as.mutation(api.posts.create, {
       reports: [{ ...FRESH, waterBodyId, skateEndTime: T0, skateQuality: 'great' }],
     });
@@ -1868,7 +1901,7 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
     });
     expect(
       ids(
-        await t.query(api.posts.listFeed, {
+        await t.withIdentity(READER).query(api.posts.listFeed, {
           ...FIRST,
           skater: 'ada',
           filters: { qualityFloor: 'good' },
@@ -1883,9 +1916,9 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
     test('no such skater', async () => {
       const t = convexTest(schema, modules);
       await twoSkaters(t);
-      expect(await t.query(api.posts.listFeed, { ...FIRST, skater: 'nobody' })).toMatchObject(
-        unavailable,
-      );
+      expect(
+        await t.withIdentity(READER).query(api.posts.listFeed, { ...FIRST, skater: 'nobody' }),
+      ).toMatchObject(unavailable);
     });
 
     test('a private skater, to everyone but themselves, and their reports stay on the feed (D13)', async () => {
@@ -1923,7 +1956,9 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
       await t.run((ctx) => ctx.db.patch(ada.id, { deletionRequestedAt: T0 }));
       await t.run((ctx) => ctx.db.patch(bob.id, { status: 'deleted' }));
       for (const skater of ['ada', 'bob']) {
-        expect(await t.query(api.posts.listFeed, { ...FIRST, skater })).toMatchObject(unavailable);
+        expect(
+          await t.withIdentity(READER).query(api.posts.listFeed, { ...FIRST, skater }),
+        ).toMatchObject(unavailable);
       }
     });
 
@@ -1944,7 +1979,7 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
         }
       });
       const search = (skater: string) =>
-        t.query(api.posts.searchFeed, { query: 'narrows', skater, ...FIRST });
+        t.withIdentity(READER).query(api.posts.searchFeed, { query: 'narrows', skater, ...FIRST });
       expect(ids(await search('ada'))).toEqual([adas.postId]);
       expect(await search('nobody')).toMatchObject({ ...unavailable, matched: 0 });
     });
@@ -1968,7 +2003,9 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
 
     test('falls back to the newest season this skater posted in, and says so', async () => {
       const { t, postId } = await winterFixture('cal');
-      const feed = await t.query(api.posts.listFeed, { ...FIRST, skater: 'cal' });
+      const feed = await t
+        .withIdentity(READER)
+        .query(api.posts.listFeed, { ...FIRST, skater: 'cal' });
       expect(ids(feed)).toEqual([postId]);
       expect(feed.isPastSeason).toBe(true);
     });
@@ -1978,9 +2015,11 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
       const { postId: adas } = await ada.as.mutation(api.posts.create, {
         reports: [{ ...FRESH, waterBodyId, skateEndTime: T0 }],
       });
-      const current = await t.query(api.posts.listFeed, { ...FIRST, skater: 'ada' });
+      const current = await t
+        .withIdentity(READER)
+        .query(api.posts.listFeed, { ...FIRST, skater: 'ada' });
       expect(ids(current)).toEqual([adas]);
-      const browsed = await t.query(api.posts.listFeed, {
+      const browsed = await t.withIdentity(READER).query(api.posts.listFeed, {
         ...FIRST,
         skater: 'ada',
         season: current.season - 1,
@@ -1992,7 +2031,9 @@ describe('the skater filter on Latest (B03 §11, board 4.8)', () => {
       const t = convexTest(schema, modules);
       await twoSkaters(t);
       await seedUser(t, 'cal');
-      expect(await t.query(api.posts.listFeed, { ...FIRST, skater: 'cal' })).toMatchObject({
+      expect(
+        await t.withIdentity(READER).query(api.posts.listFeed, { ...FIRST, skater: 'cal' }),
+      ).toMatchObject({
         page: [],
         isPastSeason: false,
       });

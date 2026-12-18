@@ -48,6 +48,8 @@ const AUDIENCE_BEFORE: Readonly<Record<StaffEmailKind, Audience>> = {
   seasonWatch: 'staff',
   authCodes: 'founder',
   authSendFailing: 'founder',
+  // A ceiling reached (B07-2): the same fan-out, always recorded.
+  quotaCeiling: 'staff',
   test: 'presser',
 };
 

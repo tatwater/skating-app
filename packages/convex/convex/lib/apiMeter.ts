@@ -25,8 +25,16 @@
  * "are we hammering someone" questions that are about request rate rather than billing.
  */
 
+import {
+  CEILING_PROVIDERS,
+  CEILING_UNIT,
+  CEILINGS,
+  type CeilingProvider,
+  ceilingReached,
+} from '@skating/core';
 import { internal } from '../_generated/api';
 import type { ActionCtx, MutationCtx } from '../_generated/server';
+import { ceilingAlert } from './limits';
 
 const DAY_MS = 86_400_000;
 
@@ -73,20 +81,36 @@ export async function recordApiCall(
     .query('externalApiCalls')
     .withIndex('by_provider_day', (q) => q.eq('provider', provider).eq('dayMs', dayMs))
     .first();
+  const before = { calls: existing?.calls ?? 0, weightedCalls: existing?.weightedCalls ?? 0 };
+  const after = { calls: before.calls + 1, weightedCalls: before.weightedCalls + weightedCalls };
   if (existing) {
-    await ctx.db.patch(existing._id, {
-      calls: existing.calls + 1,
-      weightedCalls: existing.weightedCalls + weightedCalls,
-      updatedAt: nowMs,
-    });
-    return;
+    await ctx.db.patch(existing._id, { ...after, updatedAt: nowMs });
+  } else {
+    await ctx.db.insert('externalApiCalls', { provider, dayMs, ...after, updatedAt: nowMs });
   }
-  await ctx.db.insert('externalApiCalls', {
-    provider,
-    dayMs,
-    calls: 1,
-    weightedCalls,
-    updatedAt: nowMs,
+  await alertOnCrossing(ctx, provider, before, after);
+}
+
+/**
+ * **Staff hear when a ceiling is reached** (B07-2): the one call that takes the day's count from
+ * under a ceiling to it schedules the staff email, in the meter's own transaction — so it is sent
+ * once a UTC day per service, whoever made the call (a cron, a skater), and never twice: a day's row
+ * crosses once. Nothing is refused here; the refusals are the callers' (`lib/limits`).
+ */
+async function alertOnCrossing(
+  ctx: MutationCtx,
+  provider: string,
+  before: { calls: number; weightedCalls: number },
+  after: { calls: number; weightedCalls: number },
+): Promise<void> {
+  if (!(CEILING_PROVIDERS as readonly string[]).includes(provider)) return;
+  const ceilingOf = provider as CeilingProvider;
+  const unit = CEILING_UNIT[ceilingOf];
+  if (ceilingReached(ceilingOf, before[unit]) || !ceilingReached(ceilingOf, after[unit])) return;
+  await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
+    kind: 'quotaCeiling',
+    ref: `ceiling:${provider}`,
+    hud: ceilingAlert(ceilingOf, CEILINGS[ceilingOf]),
   });
 }
 
@@ -138,11 +162,49 @@ export async function meterOrs(ctx: Pick<ActionCtx, 'runMutation'>): Promise<voi
   }
 }
 
+/**
+ * The meter's provider key for ORS's walking directions (B07-2): one per `foot-hiking` leg the app
+ * asks for (`accessPoints.routeLinkedApproach`). ORS counts its quotas per endpoint, so these are not
+ * {@link ORS_PROVIDER}'s drive-time calls and never count toward that ceiling.
+ */
+export const ORS_DIRECTIONS_PROVIDER = 'ors-directions';
+
+/** Count one walking-directions request, as {@link meterOrs} counts a drive-time one. */
+export async function meterOrsDirections(ctx: MeterCtx): Promise<void> {
+  try {
+    await ctx.runMutation(internal.accessPoints.recordOrsDirectionsCallMutation, {
+      nowMs: Date.now(),
+    });
+  } catch (err) {
+    console.warn('externalApiCalls ORS directions metering failed (the request continues)', err);
+  }
+}
+
 // ─── The Cost Ledger's meters (B01-8f, D219, ruling 7) ──────────────────────────────────────────
 //
 // Each must never take its caller down: a lost count is a gap on a cost page; a thrown meter would fail
 // a send or a pump tick. So each swallows its own failure, loudly. Nothing here stores or computes a
 // dollar: the meters count base units, and the ledger prices them at read (D360).
+
+/**
+ * The meter's provider key for Geoapify (B07-2): one per address-suggestion request sent
+ * (`geocode.suggest`, the only caller), so its day's ceiling has a count to read. Not a Cost Ledger
+ * meter (the ledger reads its own keys, core's `LEDGER_METER_KEYS`).
+ */
+export const GEOAPIFY_PROVIDER = 'geoapify';
+
+/**
+ * Count one Geoapify request from inside the action, just before it is sent, as {@link meterOrs}
+ * counts ORS (the backing mutation is `geocode.recordGeoapifyCallMutation`). Swallows its own
+ * failure, loudly: a lost count is a gap, never a lost suggestion.
+ */
+export async function meterGeoapify(ctx: MeterCtx): Promise<void> {
+  try {
+    await ctx.runMutation(internal.geocode.recordGeoapifyCallMutation, { nowMs: Date.now() });
+  } catch (err) {
+    console.warn('externalApiCalls Geoapify metering failed (the request continues)', err);
+  }
+}
 
 /** Resend: one per email Resend accepted (`lib/resend.ts`' `sendEmailOutcome`). */
 export const RESEND_PROVIDER = 'resend';

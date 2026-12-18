@@ -7,6 +7,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/toolti
 import { useAnalytics } from '@/lib/analytics';
 import { nextPickStep } from '@/lib/googlePhotosPoll';
 import { addSheetPhoto, releaseSheetPhoto } from '@/lib/sheetPhotos';
+import { toastLimitRefusal } from '../../../lib/limitToast';
 import { StatusSquare } from './SheetPanel';
 import type { GooglePhotosSlotProps } from './sheetSlots';
 
@@ -18,6 +19,18 @@ const STATUS_RETRY_MS = 5_000;
 
 function release(drafts: readonly DraftPhoto[]): void {
   for (const d of drafts) releaseSheetPhoto(d.id);
+}
+
+/** The line under the button when some of a pick didn't come over; "the rest" only when some did. */
+export function missedWords(missed: number, added: number): string {
+  if (added === 0) {
+    return missed === 1
+      ? "That photo couldn't be brought over."
+      : `Those ${missed} photos couldn't be brought over.`;
+  }
+  return missed === 1
+    ? "One photo couldn't be brought over. The rest were added."
+    : `${missed} photos couldn't be brought over. The rest were added.`;
 }
 
 /**
@@ -122,7 +135,7 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
       setPhase('adding');
       const picked = await list({ state });
       let missed = 0;
-      for (const item of picked) {
+      for (const [index, item] of picked.entries()) {
         if (current.cancelled) break;
         // Each photo on its own: one Google won't hand over, or that won't decode, costs itself.
         try {
@@ -132,23 +145,24 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
           drafts.push(
             item.takenAtMs !== undefined ? { ...draft, takenAtMs: item.takenAtMs } : draft,
           );
-        } catch {
+        } catch (error) {
+          // A limit's refusal says when more can come (B07-2), and every photo after it would meet the
+          // same answer: stop asking, and count this one and the rest as missed.
+          if (toastLimitRefusal(error)) {
+            missed += picked.length - index;
+            break;
+          }
           missed += 1;
         }
       }
       if (current.cancelled) release(drafts);
       else {
         if (drafts.length > 0) onPhotos(drafts);
-        if (missed > 0) {
-          setError(
-            missed === 1
-              ? "One photo couldn't be brought over. The rest were added."
-              : `${missed} photos couldn't be brought over. The rest were added.`,
-          );
-        }
+        if (missed > 0) setError(missedWords(missed, drafts.length));
       }
       end(current);
-    } catch {
+    } catch (error) {
+      toastLimitRefusal(error);
       // What was already processed holds blobs nobody will add; let them go.
       release(drafts);
       if (!current.cancelled) setError("Couldn't bring those photos over from Google Photos.");

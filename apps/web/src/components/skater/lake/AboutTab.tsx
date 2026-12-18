@@ -21,7 +21,7 @@ import { Button } from '@/components/kit/button';
 import { Section } from '@/components/kit/section-slug';
 import { Textarea } from '@/components/kit/textarea';
 import { cn } from '@/lib/utils';
-
+import { limitToasted } from '../../../lib/limitToast';
 import { WindExposure } from '../../WindExposure';
 import { shapeRows } from './lakeModel';
 import { AccessRulingCard, ModeratorTools } from './ModeratorCard';
@@ -280,7 +280,8 @@ export function AboutTab({
   const pending = useQuery(api.waterBodies.pendingAccessReportCount, { waterBodyId });
   const mine = useQuery(api.contentFlags.myAccessFlags, {});
   const clusters = useQuery(api.recurrence.listForBody, { waterBodyId });
-  const flag = useMutation(api.contentFlags.flag);
+  // A limit's refusal is a toast too (B07-2), beside the form's own "Could not send that".
+  const flag = limitToasted(useMutation(api.contentFlags.flag));
 
   const depth = describeLakeDepth(body);
   const shape = shapeRows(body);

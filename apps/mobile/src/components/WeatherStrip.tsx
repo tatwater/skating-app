@@ -5,6 +5,7 @@ import { useAction } from 'convex/react';
 import { useEffect, useState } from 'react';
 import { Paragraph, Text } from 'tamagui';
 import { Section } from './detailUi';
+import { useLimitToast } from './Toast';
 
 /**
  * The weather-since strip (Phase 10 / §3 / D19). Fetches on mount via the `getWeatherSinceForBody`
@@ -23,6 +24,7 @@ export type WeatherStripProps = {
 export function WeatherStrip(props: WeatherStripProps) {
   const { label = 'Weather since', caveat } = props;
   const getWeather = useAction(api.weather.getWeatherSinceForBody);
+  const limitToast = useLimitToast();
   const [summary, setSummary] = useState<WeatherSinceSummary | null>(null);
   const reportId = 'reportId' in props ? props.reportId : undefined;
   const hazardId = 'hazardId' in props ? props.hazardId : undefined;
@@ -36,13 +38,15 @@ export function WeatherStrip(props: WeatherStripProps) {
       .then((s) => {
         if (!canceled) setSummary(s);
       })
-      .catch(() => {
-        if (!canceled) setSummary(null);
+      .catch((error: unknown) => {
+        if (canceled) return;
+        limitToast(error);
+        setSummary(null);
       });
     return () => {
       canceled = true;
     };
-  }, [getWeather, reportId, hazardId]);
+  }, [getWeather, reportId, hazardId, limitToast]);
 
   const line = summary ? formatWeatherSinceStrip(summary) : null;
   if (!line && !caveat) return null;

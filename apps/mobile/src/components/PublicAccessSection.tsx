@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import { Section } from './detailUi';
 import { TextArea } from './ThemedInputs';
+import { useLimitToast } from './Toast';
 
 /**
  * "No public access" — the report control and the ruling it leads to (A06f), the mobile half of web's
@@ -49,6 +50,7 @@ function PublicAccessForm({ body }: { body: Doc<'waterBodies'> }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const limitToast = useLimitToast();
 
   const verdict = body.publicAccess?.verdict;
   const settled = describePublicAccess(body.publicAccess);
@@ -71,7 +73,7 @@ function PublicAccessForm({ body }: { body: Doc<'waterBodies'> }) {
       setOpen(false);
       setNote('');
     } catch (err) {
-      setError(errorText(err));
+      if (!limitToast(err)) setError(errorText(err));
     } finally {
       setBusy(false);
     }

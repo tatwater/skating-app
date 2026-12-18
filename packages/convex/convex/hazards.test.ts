@@ -1,10 +1,19 @@
-import { seasonOf, seasonStartMs } from '@skating/core';
+import { LIMITS, seasonOf, seasonStartMs } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { boxOfPolygon, ellipse, writeWorld } from '../test/geoWorld';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import {
+  grantUpload,
+  MAX_UPLOAD_GRANTS,
+  spendUploadGrants,
+  UPLOAD_GRANT_LIFE_MS,
+  UPLOAD_GRANTS,
+} from './lib/limits';
+import { assertOwnedPhotos, HAZARD_PHOTO_ELSEWHERE } from './lib/photoAccess';
+import { UPLOADS_NOT_ORDINARY } from './photos';
 import schema from './schema';
 
 /**
@@ -1268,6 +1277,50 @@ describe('hazards.listForBody — cluster consensus', () => {
     expect(members.find((m) => m.description === 'right by the point')).toBeDefined();
   });
 
+  test('signed out, the same hazards in full, differing only in who (B07-2, D3)', async () => {
+    const t = harness();
+    const alex = await seedUser(t, 'alex');
+    const sam = await seedUser(t, 'sam');
+    const waterBodyId = await seedBody(t);
+    const first = await alex.as.mutation(api.hazards.create, createArgs(waterBodyId));
+    await sam.as.mutation(api.hazards.create, createArgs(waterBodyId, { geometry: eastOf(30) }));
+    await sam.as.mutation(api.hazardConfirmations.confirm, {
+      hazardId: first,
+      verdict: 'still_there',
+      via: 'proximity_alert',
+    });
+    const reads = (as: { query: typeof t.query }) =>
+      Promise.all([
+        as.query(api.hazards.get, { hazardId: first }),
+        as.query(api.hazards.listClusterMembers, { hazardId: first }),
+        as.query(api.hazardConfirmations.listForHazard, { hazardId: first }),
+        as.query(api.hazards.listForBody, { waterBodyId }),
+        as.query(api.hazards.listInViewport, {
+          viewport: { minLat: -90, minLng: -180, maxLat: 90, maxLng: 180 },
+        }),
+      ]);
+    const [inGet, inMembers, inVotes, inList, inView] = await reads(alex.as);
+    const [outGet, outMembers, outVotes, outList, outView] = await reads(t);
+    // Who, signed in: the reporter, every sighting's reporter, every confirmer.
+    expect(inGet).toMatchObject({ reporterName: 'alex', createdByUserId: alex.id });
+    expect(inMembers.map((m) => m.reporterName).sort()).toEqual(['alex', 'sam']);
+    expect(inVotes.map((v) => [v.displayName, v.userId])).toEqual([['sam', sam.id]]);
+    // Signed out: the same hazard, sightings, votes and map, without a name or a profile id.
+    const { createdByUserId: _id, reporterName: _name, ...hazard } = inGet ?? {};
+    expect(outGet).toEqual(hazard);
+    expect(outMembers).toEqual(inMembers.map(({ reporterName: _n, ...m }) => m));
+    expect(outVotes).toEqual(inVotes.map(({ displayName: _n, userId: _u, ...v }) => v));
+    // The map's lists: every hazard, in full, without its reporter's id, so one person's pins can't
+    // be linked across the map.
+    expect(inList.map((h) => h.createdByUserId).sort()).toEqual([alex.id, sam.id].sort());
+    expect(outList).toEqual(inList.map(({ createdByUserId: _who, ...h }) => h));
+    expect(inView.hazards).toHaveLength(inList.length);
+    expect(outView).toEqual({
+      ...inView,
+      hazards: inView.hazards.map(({ createdByUserId: _who, ...h }) => h),
+    });
+  });
+
   test('a lone hazard has no cluster members to list', async () => {
     const t = harness();
     const alex = await seedUser(t, 'alex');
@@ -2085,5 +2138,133 @@ describe('hazards.refileToFootprintBody', () => {
       subAreaId: cove,
       subAreaName: 'Shaker Cove',
     });
+  });
+});
+
+/**
+ * **A hazard's upload addresses make only a hazard's photos** (B07-2). A hazard's photos count under
+ * their own limit so other photos never stand in front of one; the purpose a file's addresses were
+ * granted under binds what its photo row can be, so claiming the hazard's limit never adds ordinary
+ * photos.
+ */
+describe('photos granted for a hazard', () => {
+  async function storedPair(t: ReturnType<typeof convexTest>) {
+    return {
+      storageId: await t.run((ctx) => ctx.storage.store(new Blob(['full']))),
+      thumbStorageId: await t.run((ctx) => ctx.storage.store(new Blob(['thumb']))),
+      placeOnMap: false,
+    };
+  }
+
+  test('an honest hazard with photos still posts when the ordinary photo limit is spent', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.insert('personLimits', {
+        profileId: author.id,
+        action: 'photoUpload',
+        stamps: Array.from({ length: LIMITS.photoUpload.max }, () => now),
+        expiresAt: now + LIMITS.photoUpload.windowMs,
+      }),
+    );
+    await expect(author.as.mutation(api.photos.generateUploadUrl, {})).rejects.toThrow();
+
+    await author.as.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
+    await author.as.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
+    const photoId = await author.as.mutation(api.photos.create, {
+      ...(await storedPair(t)),
+      purpose: 'hazard',
+    });
+    const hazardId = await author.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { photoIds: [photoId] }),
+    );
+
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.photoIds).toEqual([photoId]);
+    expect((await t.run((ctx) => ctx.db.get(photoId)))?.purpose).toBe('hazard');
+  });
+
+  test("a hazard's addresses can't make an ordinary photo", async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    await author.as.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
+    await author.as.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
+
+    await expect(author.as.mutation(api.photos.create, await storedPair(t))).rejects.toThrow(
+      UPLOADS_NOT_ORDINARY,
+    );
+  });
+
+  test('an ordinary photo spends two ordinary addresses, once', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    await author.as.mutation(api.photos.generateUploadUrl, {});
+    await author.as.mutation(api.photos.generateUploadUrl, {});
+    await author.as.mutation(api.photos.create, await storedPair(t));
+
+    await expect(author.as.mutation(api.photos.create, await storedPair(t))).rejects.toThrow(
+      UPLOADS_NOT_ORDINARY,
+    );
+  });
+
+  test("a hazard's photo goes only on a hazard; an ordinary photo goes on a hazard too", async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const hazardPhoto = await author.as.mutation(api.photos.create, {
+      ...(await storedPair(t)),
+      purpose: 'hazard',
+    });
+
+    await expect(
+      t.run((ctx) => assertOwnedPhotos(ctx, [hazardPhoto], author.id, { reportId: null })),
+    ).rejects.toThrow(HAZARD_PHOTO_ELSEWHERE);
+    await t.run((ctx) => assertOwnedPhotos(ctx, [hazardPhoto], author.id, undefined, true));
+
+    // An older phone build's hazard photo came from ordinary addresses: still a hazard's to hold.
+    const ordinary = await seedPhoto(t, author.id);
+    const hazardId = await author.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { photoIds: [ordinary] }),
+    );
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.photoIds).toEqual([ordinary]);
+  });
+
+  test('staff, never limited, need no grant', async () => {
+    const t = harness();
+    const moderator = await seedUser(t, 'mod', { role: 'moderator' });
+    await moderator.as.mutation(api.photos.generateUploadUrl, {});
+    const photoId = await moderator.as.mutation(api.photos.create, await storedPair(t));
+    expect((await t.run((ctx) => ctx.db.get(photoId)))?.purpose).toBeUndefined();
+    const rows = await t.run((ctx) => ctx.db.query('personLimits').collect());
+    expect(rows.filter((r) => r.action === UPLOAD_GRANTS)).toEqual([]);
+  });
+
+  test('a queued upload keeps its grants for days; unused, they lapse after a month, and a person holds at most the cap', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const profile = { _id: author.id, role: 'member' as const };
+    const start = Date.UTC(2026, 0, 1);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < MAX_UPLOAD_GRANTS + 2; i += 1) await grantUpload(ctx, profile, start + i);
+    });
+    const held = await t.run((ctx) =>
+      ctx.db
+        .query('personLimits')
+        .withIndex('by_profile_action', (q) =>
+          q.eq('profileId', author.id).eq('action', UPLOAD_GRANTS),
+        )
+        .unique(),
+    );
+    expect(held?.stamps).toHaveLength(MAX_UPLOAD_GRANTS);
+    expect(held?.expiresAt).toBe(start + MAX_UPLOAD_GRANTS + 1 + UPLOAD_GRANT_LIFE_MS);
+
+    const later = start + MAX_UPLOAD_GRANTS + 1 + UPLOAD_GRANT_LIFE_MS;
+    expect(await t.run((ctx) => spendUploadGrants(ctx, profile, 2, later))).toBe(false);
+    // Both files sent, then no signal for three days: the photo row is still made when it's back.
+    const threeDays = 3 * 24 * 60 * 60 * 1000;
+    expect(await t.run((ctx) => spendUploadGrants(ctx, profile, 2, start + threeDays))).toBe(true);
   });
 });

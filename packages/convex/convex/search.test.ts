@@ -5,6 +5,9 @@ import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
 import { RECENTS_MAX } from './search';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 const modules = import.meta.glob('./**/*.*s');
 
 type T = ReturnType<typeof convexTest>;
@@ -106,7 +109,7 @@ describe('search.resolveRecents (B03 §11)', () => {
     const ada = await seedUser(t, 'ada');
     const lake = await seedBody(t, 'Mascoma Lake');
     const bay = await seedBay(t, lake, ada.id);
-    const rows = await t.query(api.search.resolveRecents, {
+    const rows = await t.withIdentity(READER).query(api.search.resolveRecents, {
       picks: [
         { kind: 'skater', id: 'ADA' },
         { kind: 'water_body', id: lake },
@@ -143,7 +146,7 @@ describe('search.resolveRecents (B03 §11)', () => {
     const survivor = await seedBody(t, 'Survivor');
     const loser = await seedBody(t, 'Loser', { mergedIntoId: survivor, dedupStatus: 'merged' });
     const dormant = await seedBody(t, 'Sleepy', { dormant: { since: NOW, reason: 'inactive' } });
-    const rows = await t.query(api.search.resolveRecents, {
+    const rows = await t.withIdentity(READER).query(api.search.resolveRecents, {
       picks: [
         { kind: 'water_body', id: loser },
         { kind: 'water_body', id: dormant },
@@ -176,14 +179,16 @@ describe('search.resolveRecents (B03 §11)', () => {
     });
     expect(rows).toEqual([null, null, null, null, null, null]);
     expect(
-      await t.query(api.search.resolveRecents, { picks: [{ kind: 'skater', id: '  ' }] }),
+      await t
+        .withIdentity(READER)
+        .query(api.search.resolveRecents, { picks: [{ kind: 'skater', id: '  ' }] }),
     ).toEqual([null]);
   });
 
   test('a private profile is a name and an avatar, marked private (D13)', async () => {
     const t = convexTest(schema, modules);
     await seedUser(t, 'quiet', { profileVisibility: 'private' });
-    const [row] = await t.query(api.search.resolveRecents, {
+    const [row] = await t.withIdentity(READER).query(api.search.resolveRecents, {
       picks: [{ kind: 'skater', id: 'quiet' }],
     });
     expect(row).toMatchObject({ kind: 'skater', username: 'quiet', private: true });
@@ -195,7 +200,9 @@ describe('search.resolveRecents (B03 §11)', () => {
       kind: 'skater' as const,
       id: 'x',
     }));
-    await expect(t.query(api.search.resolveRecents, { picks })).rejects.toThrow(/At most/);
+    await expect(
+      t.withIdentity(READER).query(api.search.resolveRecents, { picks }),
+    ).rejects.toThrow(/At most/);
   });
 });
 
@@ -208,7 +215,9 @@ describe('search hits carry what exists on the row (B03 §11)', () => {
     const hits = await t.query(api.waterBodies.searchByName, { query: 'Mascoma' });
     expect(hits.find((h) => h.kind === 'body')?.surfaceAreaSqM).toBe(4_625_000);
     expect(hits.find((h) => h.kind === 'subArea')?.surfaceAreaSqM).toBe(40_000);
-    const people = await t.query(api.profiles.searchProfiles, { query: 'ada' });
+    const people = await t
+      .withIdentity(READER)
+      .query(api.profiles.searchProfiles, { query: 'ada' });
     expect(people[0]?.reportCount).toBe(212);
   });
 });

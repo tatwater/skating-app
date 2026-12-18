@@ -24,6 +24,7 @@ import { getCurrentProfile, requireContributor } from './lib/auth';
 import { GROUP_REPLY_PENDING_MS } from './lib/authEmail';
 import { clerkAddressVerified } from './lib/clerkEmail';
 import { sharingConfigured } from './lib/groupShares';
+import { takeLimitInAction } from './lib/limits';
 import { profileEmailKeyOf } from './lib/profileEmail';
 
 /** The words a skater reads for each refusal (always a toast). */
@@ -135,6 +136,8 @@ export const confirm = action({
     if (pending === null || Date.now() - pending.at > GROUP_REPLY_PENDING_MS) {
       throw new ConvexError(GROUP_REPLY_WORDS.noPending);
     }
+    // Each try asks Clerk, whose API limit the whole app shares (B07-2).
+    await takeLimitInAction(ctx, 'groupReplyConfirm');
     const verified = await clerkAddressVerified(identity.subject, pending.address);
     if (verified !== true) throw new ConvexError(GROUP_REPLY_WORDS.notConfirmed);
     const stored = await ctx.runMutation(internal.groupReply.store, {

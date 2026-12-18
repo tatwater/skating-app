@@ -33,8 +33,10 @@ import { AUTHOR_DELETE_REASON } from './lib/authorDeletion';
 import { publicAuthor } from './lib/authorView';
 import { bumpContributionCount, visibleDelta } from './lib/contributionCounts';
 import { refreshEraseClock } from './lib/eraseClock';
+import { takeLimit } from './lib/limits';
 import { enqueueActorNotification } from './lib/notificationQueue';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
+import { signedOut } from './lib/signedIn';
 import { syncWithdrawal } from './lib/withdrawals';
 
 /**
@@ -85,6 +87,10 @@ export const create = mutation({
         throw new ConvexError('Replies can only be one level deep');
       }
     }
+
+    // Last of the checks, so a comment refused for its words costs nothing (B07-2); a refusal keeps
+    // the words in the box.
+    await takeLimit(ctx, profile, 'comment');
 
     const commentId = await ctx.db.insert('comments', {
       reportId: args.reportId,
@@ -176,6 +182,7 @@ interface CommentNodeView {
 export const listByReport = query({
   args: { reportId: v.id('reports') },
   handler: async (ctx, { reportId }): Promise<CommentNodeView[]> => {
+    if (await signedOut(ctx)) return [];
     const report = await ctx.db.get(reportId);
     if (report?.moderationStatus !== 'visible') return [];
 

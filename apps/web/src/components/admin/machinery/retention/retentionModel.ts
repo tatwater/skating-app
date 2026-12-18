@@ -46,6 +46,7 @@ export type RetentionReads = {
 export const BAR_COUNT: Readonly<Record<RetentionJob, string>> = {
   'finalize account deletions': 'started',
   'sweep expired exports': 'deleted',
+  'prune person limits': 'deleted',
   'prune photo picker sessions': 'deleted',
   'prune oauth states': 'deleted',
   'prune weather cache': 'deleted',
@@ -67,6 +68,7 @@ export const BAR_COUNT: Readonly<Record<RetentionJob, string>> = {
 export const RUN_COLUMNS: Readonly<Record<RetentionJob, readonly string[]>> = {
   'finalize account deletions': ['due', 'started', 'overdue', 'pruned'],
   'sweep expired exports': ['deleted', 'kept'],
+  'prune person limits': ['deleted', 'passes'],
   'prune photo picker sessions': ['deleted', 'passes'],
   'prune oauth states': ['deleted', 'passes'],
   'prune weather cache': ['deleted', 'passes'],

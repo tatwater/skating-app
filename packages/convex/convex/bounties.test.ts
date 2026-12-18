@@ -5,6 +5,9 @@ import type { Id } from './_generated/dataModel';
 import { reportAnswersBounty } from './bounties';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 /**
  * D189's minimum set (A10-2: `posts.create` holds every new Report to it, and `reports.create` is
  * that path) in the two values nothing downstream reads — no corroboration, no filter, no card —
@@ -296,6 +299,31 @@ describe('bounties.create', () => {
     );
     const bountyId = await requester.as.action(api.bounties.create, { waterBodyId });
     expect(bountyId).toBeTruthy();
+  });
+
+  test('with the asker’s weather lookups spent, the weather reads unknown: no reopen, no fetch (B07-2)', async () => {
+    const t = harness();
+    const requester = await seedUser(t, 'requester');
+    const reporter = await seedUser(t, 'reporter');
+    const waterBodyId = await seedBody(t);
+    await seedReport(reporter, waterBodyId, Date.now() - 12 * HOUR);
+    await t.run((ctx) =>
+      ctx.db.insert('personLimits', {
+        profileId: requester.id,
+        action: 'weatherMiss',
+        stamps: Array.from({ length: 200 }, (_, i) => Date.now() - 1000 * (200 - i)),
+        expiresAt: Date.now() + 24 * HOUR,
+      }),
+    );
+    // The same hard freeze that reopens above, never asked for: a failed fetch's answer.
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify(coldWeather(Date.now(), 12, -16)), { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(requester.as.action(api.bounties.create, { waterBodyId })).rejects.toThrow(
+      /fresh eyes/,
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   test('a modest overnight freeze does NOT reopen a bounty — the reopen bar is higher than the contradiction check (§7c)', async () => {
@@ -1009,7 +1037,7 @@ describe('bounties.listOpen (global / near-me / viewport browse)', () => {
     // Make b1 unambiguously newer than b0 so the sort is deterministic.
     await t.run((ctx) => ctx.db.patch(b0, { createdAt: Date.now() - HOUR }));
 
-    let open = await t.query(api.bounties.listOpen, {});
+    let open = await t.withIdentity(READER).query(api.bounties.listOpen, {});
     expect(open.map((b) => b._id)).toEqual([b1, b0]);
     expect(open[0]?.requester.trustClass).toBe('new'); // fresh account, 0 points
     expect(open[0]?.waterBodyName).toBeDefined();
@@ -1017,7 +1045,7 @@ describe('bounties.listOpen (global / near-me / viewport browse)', () => {
     // Cancel one and expire the other → both drop out of the browse.
     await requester.as.mutation(api.bounties.cancel, { bountyId: b1 });
     await t.run((ctx) => ctx.db.patch(b0, { expiresAt: Date.now() - HOUR }));
-    open = await t.query(api.bounties.listOpen, {});
+    open = await t.withIdentity(READER).query(api.bounties.listOpen, {});
     expect(open).toHaveLength(0);
   });
 
@@ -1038,7 +1066,7 @@ describe('bounties.listOpen (global / near-me / viewport browse)', () => {
       // biome-ignore lint/style/noNonNullAssertion: seeded body always exists.
       maxLng: body0Doc!.bbox.minLng + 0.1,
     };
-    const open = await t.query(api.bounties.listOpen, { viewport });
+    const open = await t.withIdentity(READER).query(api.bounties.listOpen, { viewport });
     expect(open.map((b) => b._id)).toEqual([b0]);
   });
 
@@ -1070,7 +1098,7 @@ describe('bounties.listOpen (global / near-me / viewport browse)', () => {
     const body1Doc = await t.run((ctx) => ctx.db.get(body1));
     // biome-ignore lint/style/noNonNullAssertion: seeded body always exists.
     const near = body1Doc!.centroid;
-    const open = await t.query(api.bounties.listOpen, { near });
+    const open = await t.withIdentity(READER).query(api.bounties.listOpen, { near });
     expect(open[0]?._id).toBe(b1); // nearest first
     expect(open[0]?.distanceMeters).toBeDefined();
     expect(open[0]?.distanceMeters ?? 1).toBeLessThan(open[1]?.distanceMeters ?? 0);
@@ -1106,7 +1134,9 @@ describe('trust class in profile reads (D50)', () => {
     const user = await seedUser(t, 'ada');
 
     // Fresh account (0 points) → the `new` welcome class; badges empty; bountyPoints 0.
-    let profile = await t.query(api.profiles.getPublicProfile, { username: 'ada' });
+    let profile = await t
+      .withIdentity(READER)
+      .query(api.profiles.getPublicProfile, { username: 'ada' });
     expect(profile?.trustClass).toBe('new');
     expect(profile && !profile.private ? profile.badges : null).toEqual([]);
     expect(profile && !profile.private ? profile.bountyPoints : null).toBe(0);
@@ -1119,7 +1149,9 @@ describe('trust class in profile reads (D50)', () => {
         bountyPoints: 10,
       }),
     );
-    profile = await t.query(api.profiles.getPublicProfile, { username: 'ada' });
+    profile = await t
+      .withIdentity(READER)
+      .query(api.profiles.getPublicProfile, { username: 'ada' });
     expect(profile?.trustClass).toBe('trusted');
     expect(profile && !profile.private ? profile.badges : null).toEqual(['trusted_reporter']);
     expect(profile && !profile.private ? profile.bountyPoints : null).toBe(10);
@@ -1130,7 +1162,9 @@ describe('trust class in profile reads (D50)', () => {
     const user = await seedUser(t, 'nadia');
     await t.run((ctx) => ctx.db.patch(user.id, { reputationPoints: 70 })); // expert threshold
 
-    const map = await t.query(api.profiles.publicByIds, { profileIds: [user.id] });
+    const map = await t
+      .withIdentity(READER)
+      .query(api.profiles.publicByIds, { profileIds: [user.id] });
     expect(map[user.id]?.trustClass).toBe('expert');
     expect(map[user.id]).not.toHaveProperty('reputationPoints');
   });

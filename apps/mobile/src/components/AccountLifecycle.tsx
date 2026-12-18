@@ -9,6 +9,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { useState } from 'react';
 import { Linking } from 'react-native';
 import { Button, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
+import { useLimitToast } from './Toast';
 
 /**
  * Export + delete (D33/D62) — the two account-lifecycle controls, kept together because they're the
@@ -45,6 +46,7 @@ function formatDate(ms: number): string {
 function DataExport() {
   const exports = useQuery(api.dataExport.myExports, {});
   const request = useMutation(api.dataExport.requestExport);
+  const limitToast = useLimitToast();
   const building = (exports ?? []).some((e) => e.status === 'building');
 
   return (
@@ -55,7 +57,15 @@ function DataExport() {
         it here too. Links expire after {DATA_EXPORT_TTL_DAYS} days — including if you delete your
         account in the meantime.
       </Paragraph>
-      <Button size="md" onPress={() => void request({})} disabled={building}>
+      <Button
+        size="md"
+        onPress={() =>
+          void request({}).catch((error: unknown) => {
+            if (!limitToast(error)) throw error;
+          })
+        }
+        disabled={building}
+      >
         {building ? 'Preparing your export…' : 'Export my data'}
       </Button>
       {(exports ?? []).map((e) => (

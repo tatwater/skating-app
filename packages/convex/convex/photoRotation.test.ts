@@ -5,6 +5,7 @@
  * failed swap drops its copies and retries by the attempts rule, an oversized photo parks, a photo
  * missing a blob carries what it has, and the purge after a rotation deletes the new blobs.
  */
+
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -17,6 +18,7 @@ import {
   DOOMED_RETRY_MS,
   SCAN_PAGE,
 } from './lib/photoFiles';
+import { createPhotoAs } from './limits.testing';
 import { ROTATE_MAX_BYTES, ROTATION_RETRY_MS } from './photos';
 import schema from './schema';
 
@@ -535,7 +537,7 @@ describe('the rotation through the public writes', () => {
     // Reserved while recorded: no write takes their ids.
     const copies = (await ledger(t)).map((r) => r.storageId);
     await expect(
-      t.withIdentity({ subject: 'uploader' }).mutation(api.photos.create, {
+      createPhotoAs(t.withIdentity({ subject: 'uploader' }), {
         storageId: copies[0] as Id<'_storage'>,
         thumbStorageId: copies[1] as Id<'_storage'>,
         placeOnMap: false,

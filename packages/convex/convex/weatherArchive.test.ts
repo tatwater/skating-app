@@ -1,14 +1,18 @@
 import { weatherCellFor } from '@skating/core';
+import { ConvexError } from 'convex/values';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { NO_PROFILE_TO_COUNT } from './lib/limits';
 import * as recurringWork from './lib/recurringWork';
+import { profileFor } from './limits.testing';
 import schema from './schema';
 import {
   APPEND_PAST_DAYS,
   HOURLY_ROW_VERSION,
+  passesOrHeld,
   RECONCILE_DEBOUNCE_MS,
   reconcileSatisfiedBy,
   SEASON_OPEN_PAST_DAYS,
@@ -116,7 +120,9 @@ async function seedBay(
   ) as Promise<Id<'waterBodySubAreas'>>;
 }
 
-function asViewer(t: ReturnType<typeof convexTest>) {
+async function asViewer(t: ReturnType<typeof convexTest>) {
+  // A person, not a bare identity: a cache miss counts against their weather limit (B07-2).
+  await profileFor(t, 'viewer');
   return t.withIdentity({ subject: 'viewer' });
 }
 
@@ -203,7 +209,7 @@ describe('weatherArchive: the request builder (D153)', () => {
     const fetchMock = vi.fn(async (_url: string) => okJson(unixResponse(recentDates(3))));
     vi.stubGlobal('fetch', fetchMock);
 
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId });
 
     const params = new URL(String(fetchMock.mock.calls[0]?.[0])).searchParams;
     // Open-Meteo's local stamps carry the request-time offset for every hour, so they misfile an hour
@@ -221,7 +227,10 @@ describe('weatherArchive: the request builder (D153)', () => {
     const fetchMock = vi.fn(async (_url: string) => okJson(unixResponse(recentDates(3))));
     vi.stubGlobal('fetch', fetchMock);
 
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 7 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 7,
+    });
 
     // D153: lazy backfill is not lossy. The first visitor in February gets the whole season.
     const params = new URL(String(fetchMock.mock.calls[0]?.[0])).searchParams;
@@ -235,7 +244,7 @@ describe('weatherArchive: the request builder (D153)', () => {
       'fetch',
       vi.fn(async () => okJson(unixResponse(recentDates(3)))),
     );
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId });
     const rows = await t.run((ctx) => ctx.db.query('externalApiCalls').collect());
     expect(rows).toHaveLength(1);
     expect(rows[0]?.provider).toBe('open-meteo');
@@ -270,7 +279,7 @@ describe('weatherArchive: storage', () => {
       ),
     );
 
-    const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId,
       days: 3,
     });
@@ -297,7 +306,10 @@ describe('weatherArchive: storage', () => {
       vi.fn(async () => okJson(unixResponse(dates, { tempFor: () => -5 }))),
     );
 
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 3 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 3,
+    });
     const first = await t.run((ctx) => ctx.db.query('weatherDays').collect());
 
     // Every append re-requests overlapping days on purpose (a partial "today" has to be completed),
@@ -321,7 +333,7 @@ describe('weatherArchive: storage', () => {
       'fetch',
       vi.fn(async () => okJson(unixResponse(dates, { hoursPerDay: 10 }))),
     );
-    const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId,
       days: 2,
     });
@@ -335,7 +347,7 @@ describe('weatherArchive: storage', () => {
       'fetch',
       vi.fn(async () => new Response('nope', { status: 503 })),
     );
-    const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId,
       days: 7,
     });
@@ -356,7 +368,7 @@ describe('weatherArchive: storage', () => {
       'fetch',
       vi.fn(async () => okJson(unixResponse(dates))),
     );
-    const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId,
       days: 5,
     });
@@ -840,7 +852,7 @@ describe('weatherArchive: honest coverage on a giant (A06h hole 2)', () => {
       'fetch',
       vi.fn(async () => okJson(unixResponse(recentDates(3)))),
     );
-    const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId,
       days: 3,
     });
@@ -854,7 +866,7 @@ describe('weatherArchive: honest coverage on a giant (A06h hole 2)', () => {
       'fetch',
       vi.fn(async () => okJson(unixResponse(recentDates(3)))),
     );
-    const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId,
       days: 3,
     });
@@ -889,7 +901,7 @@ describe('weatherArchive: honest coverage on a giant (A06h hole 2)', () => {
       'fetch',
       vi.fn(async () => okJson(unixResponse(recentDates(3)))),
     );
-    const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId,
       days: 3,
     });
@@ -917,7 +929,7 @@ describe('weatherArchive: the public read guard', () => {
       vi.fn(async () => okJson(unixResponse(recentDates(3)))),
     );
     expect(
-      await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId }),
+      await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId }),
     ).toBeNull();
   });
 
@@ -928,11 +940,11 @@ describe('weatherArchive: the public read guard', () => {
     const fetchMock = vi.fn(async () => okJson(unixResponse(recentDates(9))));
     vi.stubGlobal('fetch', fetchMock);
 
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId: a,
       days: 7,
     });
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId: b,
       days: 7,
     });
@@ -954,7 +966,7 @@ describe('weatherArchive: the public read guard', () => {
     const fetchMock = vi.fn(async () => okJson(unixResponse(dates)));
     vi.stubGlobal('fetch', fetchMock);
 
-    const first = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const first = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId,
       days: 7,
     });
@@ -962,7 +974,10 @@ describe('weatherArchive: the public read guard', () => {
     expect(first?.missingDayMs).toEqual([]);
 
     const callsAfterFirst = fetchMock.mock.calls.length;
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 7 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 7,
+    });
     // The second open is a pure read. Without the local anchor this spends an Open-Meteo call every
     // time, for ever, on a day the archive can never hold.
     expect(fetchMock.mock.calls.length).toBe(callsAfterFirst);
@@ -1398,7 +1413,7 @@ describe('weatherArchive: hourly rows for the timeline (A06h Workstream 4)', () 
       vi.fn(async () => okJson(unixResponse(dates))),
     );
 
-    const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId,
       days: 3,
     });
@@ -1424,7 +1439,10 @@ describe('weatherArchive: hourly rows for the timeline (A06h Workstream 4)', () 
       ),
     );
 
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 2 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 2,
+    });
 
     const rows = await t.run((ctx) => ctx.db.query('weatherHours').collect());
     const codes = rows.flatMap((r) => r.hours.map((h) => h.weatherCode));
@@ -1461,7 +1479,10 @@ describe('weatherArchive: hourly rows for the timeline (A06h Workstream 4)', () 
 
     const fetchMock = vi.fn(async () => okJson(unixResponse(dates)));
     vi.stubGlobal('fetch', fetchMock);
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 3 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 3,
+    });
 
     // Simulate the pre-Workstream-D world: daily rows present, hourly rows absent.
     await t.run(async (ctx) => {
@@ -1470,7 +1491,7 @@ describe('weatherArchive: hourly rows for the timeline (A06h Workstream 4)', () 
     expect(await t.run((ctx) => ctx.db.query('weatherHours').collect())).toHaveLength(0);
 
     fetchMock.mockClear();
-    const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId,
       days: 3,
     });
@@ -1489,9 +1510,15 @@ describe('weatherArchive: hourly rows for the timeline (A06h Workstream 4)', () 
       vi.fn(async () => okJson(unixResponse(recentDates(3)))),
     );
 
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 3 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 3,
+    });
     const first = await t.run((ctx) => ctx.db.query('weatherHours').collect());
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 3 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 3,
+    });
     const second = await t.run((ctx) => ctx.db.query('weatherHours').collect());
 
     expect(second).toHaveLength(first.length);
@@ -1511,7 +1538,10 @@ describe('weatherArchive: the hourly row version (A06h Workstream 4)', () => {
     const fetchMock = vi.fn(async () => okJson(unixResponse(dates)));
     vi.stubGlobal('fetch', fetchMock);
 
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 3 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 3,
+    });
 
     // Age every stored row back to the pre-stamp generation.
     await t.run(async (ctx) => {
@@ -1521,7 +1551,10 @@ describe('weatherArchive: the hourly row version (A06h Workstream 4)', () => {
     });
 
     fetchMock.mockClear();
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 3 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 3,
+    });
 
     expect(fetchMock).toHaveBeenCalled();
     const rows = await t.run((ctx) => ctx.db.query('weatherHours').collect());
@@ -1534,9 +1567,15 @@ describe('weatherArchive: the hourly row version (A06h Workstream 4)', () => {
     const fetchMock = vi.fn(async () => okJson(unixResponse(recentDates(3))));
     vi.stubGlobal('fetch', fetchMock);
 
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 3 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 3,
+    });
     fetchMock.mockClear();
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 3 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 3,
+    });
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -1549,7 +1588,10 @@ describe('weatherArchive: the hourly row version (A06h Workstream 4)', () => {
       vi.fn(async () => okJson(unixResponse(recentDates(2), { dirFor: () => 315 }))),
     );
 
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 2 });
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 2,
+    });
 
     const rows = await t.run((ctx) => ctx.db.query('weatherHours').collect());
     expect(rows[0]?.hours[0]?.windDirectionDeg).toBe(315);
@@ -1615,7 +1657,10 @@ describe('weatherArchive: one response, one offset — but many dates', () => {
         ),
       );
 
-      await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 4 });
+      await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+        waterBodyId,
+        days: 4,
+      });
 
       const rows = await t.run((ctx) => ctx.db.query('weatherDays').collect());
       const on = (date: string) => rows.find((r) => r.localDate === date);
@@ -1659,7 +1704,10 @@ describe('weatherArchive: one response, one offset — but many dates', () => {
         ),
       );
 
-      await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 7 });
+      await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+        waterBodyId,
+        days: 7,
+      });
 
       const rows = await t.run((ctx) => ctx.db.query('weatherDays').collect());
       const on = (date: string) => rows.find((r) => r.localDate === date);
@@ -1695,7 +1743,10 @@ describe('weatherArchive: one response, one offset — but many dates', () => {
         ),
       );
 
-      await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 4 });
+      await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+        waterBodyId,
+        days: 4,
+      });
 
       const days = await t.run((ctx) => ctx.db.query('weatherDays').collect());
       expect(days.map((r) => r.localDate).sort()).toEqual([
@@ -1733,7 +1784,10 @@ describe('weatherArchive: one response, one offset — but many dates', () => {
         ),
       );
 
-      await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 4 });
+      await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+        waterBodyId,
+        days: 4,
+      });
 
       const rows = await t.run((ctx) => ctx.db.query('weatherDays').collect());
       expect(rows.map((r) => r.localDate).sort()).toEqual(dates);
@@ -1778,7 +1832,7 @@ describe('weatherArchive: a bay is its own place (A06h open question 5)', () => 
     const fetchMock = vi.fn(async (_url: string) => okJson(unixResponse(recentDates(3))));
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId: lake,
       subAreaId: bay,
       days: 3,
@@ -1793,7 +1847,7 @@ describe('weatherArchive: a bay is its own place (A06h open question 5)', () => 
     expect(asked).not.toBeCloseTo(ANCHOR.lat, 1);
 
     // And the two are different archive rows: opening the lake afterwards pays for its own cell.
-    await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId: lake,
       days: 3,
     });
@@ -1810,12 +1864,12 @@ describe('weatherArchive: a bay is its own place (A06h open question 5)', () => 
       vi.fn(async () => okJson(unixResponse(recentDates(3)))),
     );
 
-    const forBay = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const forBay = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId: lake,
       subAreaId: bay,
       days: 3,
     });
-    const forLake = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+    const forLake = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
       waterBodyId: lake,
       days: 3,
     });
@@ -1837,7 +1891,7 @@ describe('weatherArchive: a bay is its own place (A06h open question 5)', () => 
     vi.stubGlobal('fetch', fetchMock);
 
     for (const subAreaId of [gone, foreign]) {
-      const result = await asViewer(t).action(api.weatherArchive.getWeatherDaysForBody, {
+      const result = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
         waterBodyId: lake,
         subAreaId,
         days: 3,
@@ -1943,7 +1997,7 @@ describe('weatherArchive: the sub-area spread reads Tier B (A06h open question 5
     await seedFilterDays(t, NORTH, 7, { nightMinTempC: -18 });
     await seedFilterDays(t, SOUTH, 7, { nightMinTempC: -8, snowfallCm: 10 });
 
-    const spread = await asViewer(t).query(api.weatherArchive.getSubAreaSpread, {
+    const spread = await (await asViewer(t)).query(api.weatherArchive.getSubAreaSpread, {
       waterBodyId: lake,
     });
     expect(spread?.bays).toBe(2);
@@ -1981,7 +2035,7 @@ describe('weatherArchive: the sub-area spread reads Tier B (A06h open question 5
       }),
     );
 
-    const spread = await asViewer(t).query(api.weatherArchive.getSubAreaSpread, {
+    const spread = await (await asViewer(t)).query(api.weatherArchive.getSubAreaSpread, {
       waterBodyId: lake,
     });
     expect(spread?.days).toBe(6);
@@ -2032,7 +2086,7 @@ describe('weatherArchive: the sub-area spread reads Tier B (A06h open question 5
           );
         }
       }
-      const spread = await asViewer(t).query(api.weatherArchive.getSubAreaSpread, {
+      const spread = await (await asViewer(t)).query(api.weatherArchive.getSubAreaSpread, {
         waterBodyId: lake,
       });
       expect(spread?.days).toBe(SPREAD_DAYS);
@@ -2047,13 +2101,13 @@ describe('weatherArchive: the sub-area spread reads Tier B (A06h open question 5
     await seedBay(t, lake, 'Only Bay', NORTH);
     await seedFilterDays(t, NORTH, 7, { nightMinTempC: -18 });
     expect(
-      await asViewer(t).query(api.weatherArchive.getSubAreaSpread, { waterBodyId: lake }),
+      await (await asViewer(t)).query(api.weatherArchive.getSubAreaSpread, { waterBodyId: lake }),
     ).toBeNull();
 
     await seedBay(t, lake, 'South Bay', SOUTH);
     // South has no Tier-B rows yet (pre-season): no comparison, not a comparison against zeroes.
     expect(
-      await asViewer(t).query(api.weatherArchive.getSubAreaSpread, { waterBodyId: lake }),
+      await (await asViewer(t)).query(api.weatherArchive.getSubAreaSpread, { waterBodyId: lake }),
     ).toBeNull();
     expect(await t.query(api.weatherArchive.getSubAreaSpread, { waterBodyId: lake })).toBeNull();
   });
@@ -2069,12 +2123,12 @@ describe('weatherArchive: the sub-area spread reads Tier B (A06h open question 5
     await seedBay(t, lake, 'South Bay', SOUTH);
     await seedFilterDays(t, NORTH, 7, { nightMinTempC: -18 });
     expect(
-      await asViewer(t).query(api.weatherArchive.getSubAreaSpread, { waterBodyId: lake }),
+      await (await asViewer(t)).query(api.weatherArchive.getSubAreaSpread, { waterBodyId: lake }),
     ).toBeNull();
 
     // Once the second cell has rows there are two readings, and the shared-cell pair ties.
     await seedFilterDays(t, SOUTH, 7, { nightMinTempC: -8 });
-    const spread = await asViewer(t).query(api.weatherArchive.getSubAreaSpread, {
+    const spread = await (await asViewer(t)).query(api.weatherArchive.getSubAreaSpread, {
       waterBodyId: lake,
     });
     expect(spread?.bays).toBe(3);
@@ -2184,5 +2238,97 @@ describe('weatherArchive: the sub-area spread reads Tier B (A06h open question 5
     const rows = await t.run((ctx) => ctx.db.query('weatherDays').collect());
     expect(rows.every((r) => r.tier === 'filter')).toBe(true);
     expect(new Set(rows.map((r) => r.cellKey)).size).toBe(2);
+  });
+});
+
+describe('weatherArchive: a person’s fetch is limited; what is held still shows (B07-2)', () => {
+  async function fullLimit(t: ReturnType<typeof convexTest>) {
+    const profileId = await profileFor(t, 'viewer');
+    const now = Date.now();
+    const full = {
+      stamps: Array.from({ length: 200 }, (_, i) => now - 1000 * (200 - i)),
+      expiresAt: now + DAY_MS,
+    };
+    await t.run(async (ctx) => {
+      const held = (await ctx.db.query('personLimits').collect()).find(
+        (r) => r.profileId === profileId && r.action === 'weatherMiss',
+      );
+      if (held) await ctx.db.patch(held._id, full);
+      else await ctx.db.insert('personLimits', { profileId, action: 'weatherMiss', ...full });
+    });
+  }
+
+  test('past the limit, a cell with some days held shows them rather than refusing', async () => {
+    const t = convexTest(schema, modules);
+    const waterBodyId = await seedBody(t);
+    // An old fetch left the cell four days behind.
+    const fetchMock = vi.fn(async () => okJson(unixResponse(recentDates(9).slice(0, 5))));
+    vi.stubGlobal('fetch', fetchMock);
+    const viewer = await asViewer(t);
+    const first = await viewer.action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 7,
+    });
+    expect(first?.days.length).toBeGreaterThan(0);
+    await fullLimit(t);
+    const calls = fetchMock.mock.calls.length;
+    const held = await viewer.action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 7,
+    });
+    expect(fetchMock.mock.calls.length).toBe(calls);
+    expect(held?.days.map((d) => d.dayMs)).toEqual(first?.days.map((d) => d.dayMs));
+  });
+
+  test('a signed-in caller with no profile yet still sees what is held, and asks Open-Meteo for nothing', async () => {
+    const t = convexTest(schema, modules);
+    const waterBodyId = await seedBody(t);
+    const fetchMock = vi.fn(async () => okJson(unixResponse(recentDates(9).slice(0, 5))));
+    vi.stubGlobal('fetch', fetchMock);
+    const first = await (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+      waterBodyId,
+      days: 7,
+    });
+    expect(first?.days.length).toBeGreaterThan(0);
+    const calls = fetchMock.mock.calls.length;
+    // No profile behind this identity: nothing to count a fetch against, so none is made.
+    const held = await t
+      .withIdentity({ subject: 'mid-onboarding' })
+      .action(api.weatherArchive.getWeatherDaysForBody, { waterBodyId, days: 7 });
+    expect(fetchMock.mock.calls.length).toBe(calls);
+    expect(held?.days.map((d) => d.dayMs)).toEqual(first?.days.map((d) => d.dayMs));
+  });
+
+  test('held for exactly the gate’s three refusals; anything else is thrown', async () => {
+    const refusing = (data: unknown) => async () => {
+      throw new ConvexError(data as string);
+    };
+    const refusal = (limit: string) => ({ code: 'rate_limited', message: 'Not now.', limit });
+    await expect(passesOrHeld(async () => {})).resolves.toBe(true);
+    await expect(passesOrHeld(refusing(refusal('weatherMiss')))).resolves.toBe(false);
+    await expect(passesOrHeld(refusing(refusal('open-meteo')))).resolves.toBe(false);
+    await expect(passesOrHeld(refusing(NO_PROFILE_TO_COUNT))).resolves.toBe(false);
+    await expect(passesOrHeld(refusing(refusal('comment')))).rejects.toThrow();
+    await expect(passesOrHeld(refusing('Water body not found'))).rejects.toThrow();
+    await expect(
+      passesOrHeld(async () => {
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+  });
+
+  test('past the limit, a cell with nothing held is refused before Open-Meteo is asked', async () => {
+    const t = convexTest(schema, modules);
+    const waterBodyId = await seedBody(t);
+    await fullLimit(t);
+    const fetchMock = vi.fn(async () => okJson(unixResponse(recentDates(9))));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(
+      (await asViewer(t)).action(api.weatherArchive.getWeatherDaysForBody, {
+        waterBodyId,
+        days: 7,
+      }),
+    ).rejects.toMatchObject({ data: { code: 'rate_limited', limit: 'weatherMiss' } });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

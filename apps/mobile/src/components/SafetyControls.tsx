@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import { Badge } from './detailUi';
 import { TextArea } from './ThemedInputs';
+import { useLimitToast } from './Toast';
 
 /** Flag targets + reasons mirror the backend enums (`FLAG_TARGET_TYPES` / `FLAG_REASONS`). */
 export type FlagTargetType = 'report' | 'comment' | 'photo' | 'user' | 'hazard';
@@ -38,6 +39,7 @@ export function FlagControl({
   label?: string;
 }) {
   const flag = useMutation(api.contentFlags.flag);
+  const limitToast = useLimitToast();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -92,12 +94,17 @@ export function FlagControl({
           disabled={!reason}
           onPress={async () => {
             if (!reason) return;
-            await flag({
-              targetType,
-              targetId,
-              reason: reason as 'unsafe_false_report',
-              ...(note.trim() ? { note: note.trim() } : {}),
-            });
+            try {
+              await flag({
+                targetType,
+                targetId,
+                reason: reason as 'unsafe_false_report',
+                ...(note.trim() ? { note: note.trim() } : {}),
+              });
+            } catch (error) {
+              if (limitToast(error)) return;
+              throw error;
+            }
             setSubmitted(true);
           }}
         >

@@ -43,6 +43,7 @@ import {
 import { latestShareOf } from './lib/groupShares';
 import { refreshPostSearchText } from './lib/postSync';
 import { createPost, editPostWords, postArgs } from './lib/reportWrite';
+import { NO_PAGE, signedOut } from './lib/signedIn';
 import { authorRemovePost } from './moderation';
 
 /**
@@ -177,6 +178,8 @@ export const listFeed = query({
     skater: v.optional(v.string()),
   },
   handler: async (ctx, { paginationOpts, filters: rawFilters, season, skater }) => {
+    if (await signedOut(ctx))
+      return { ...NO_PAGE, season: seasonOf(Date.now()), isPastSeason: false };
     const viewer = await loadFeedViewer(ctx, rawFilters);
     const skaterId = await resolveFeedSkater(ctx, skater, viewer.caches.viewer ?? null);
 
@@ -273,6 +276,7 @@ export const listFavoritePosts = query({
     season: v.optional(v.number()),
   },
   handler: async (ctx, { filters: rawFilters, season }) => {
+    if (await signedOut(ctx)) return [] as PostCardData[];
     const viewer = await loadFeedViewer(ctx, rawFilters);
     const profile = viewer.caches.viewer;
     if (!profile) return [] as PostCardData[];
@@ -455,6 +459,7 @@ export const searchFeed = query({
       matched: 0,
       truncated: false,
     };
+    if (await signedOut(ctx)) return nothing;
     const term = rawQuery.trim().slice(0, SEARCH_QUERY_MAX_CHARS);
     if (term === '') return nothing;
 
@@ -502,6 +507,7 @@ export const searchFeed = query({
 export const getForReport = query({
   args: { reportId: v.id('reports') },
   handler: async (ctx, { reportId }) => {
+    if (await signedOut(ctx)) return null;
     const report = await ctx.db.get(reportId);
     if (!report || report.postId === undefined) return null;
     // Gated here as well as on `reports.get`: this is its own public query, and a hidden Report's

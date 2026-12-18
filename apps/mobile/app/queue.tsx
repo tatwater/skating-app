@@ -11,7 +11,7 @@ import {
   postCreateSent,
   postDraftLabel,
   reportDraftEndTime,
-  WAITING_TO_SEND_COPY,
+  waitingToSendLine,
 } from '@skating/core';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
@@ -60,7 +60,7 @@ export default function QueueScreen() {
           </XStack>
           {pendingCount > 0 ? (
             <Paragraph color="foregroundMuted" fontSize={13}>
-              {offline ? WAITING_TO_SEND_COPY.offline : WAITING_TO_SEND_COPY.online}
+              {waitingToSendLine(queued, offline)}
             </Paragraph>
           ) : queued.length === 0 && hazardItems.length === 0 ? (
             <Paragraph color="foregroundMuted">

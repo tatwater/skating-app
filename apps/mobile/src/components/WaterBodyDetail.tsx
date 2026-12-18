@@ -26,6 +26,7 @@ import { useDetailTab } from '../lib/detailTabs';
 import { env } from '../lib/env';
 import { cacheReports } from '../lib/reportCache';
 import { doorHref } from '../lib/sheetDoors';
+import { useSignedInArgs } from '../lib/signedInArgs';
 import { AccessSection } from './AccessSection';
 import { AlertStrip } from './AlertStrip';
 import { BountyForm } from './BountyForm';
@@ -133,7 +134,7 @@ export function WaterBodyDetail({
   // read back on the ice with no signal. Skips until the (merge-resolved) body id is known.
   const openedLakeCards = useQuery(
     api.reports.recentCardsForBodies,
-    body ? { waterBodyIds: [body._id] } : 'skip',
+    useSignedInArgs(body ? { waterBodyIds: [body._id] } : 'skip'),
   );
   useEffect(() => {
     if (openedLakeCards && openedLakeCards.length > 0) cacheReports(openedLakeCards);
@@ -512,17 +513,17 @@ function ReportFeed({
   const seasons = useQuery(api.reports.seasonsForBody, { waterBodyId });
   const { results, status, loadMore } = usePaginatedQuery(
     api.reports.listByWaterBody,
-    {
+    useSignedInArgs({
       waterBodyId,
       ...(activeBay ? { subAreaId: activeBay as Id<'waterBodySubAreas'> } : {}),
       ...(browseSeason === null ? {} : { season: browseSeason }),
-    },
+    }),
     { initialNumItems: REPORTS_PAGE_SIZE },
   );
   const authorIds = [...new Set(results.map((r) => r.authorId))];
   const authors = useQuery(
     api.profiles.publicByIds,
-    results.length > 0 ? { profileIds: authorIds } : 'skip',
+    useSignedInArgs(results.length > 0 ? { profileIds: authorIds } : 'skip'),
   );
 
   // Chips rather than a picker: there are at most a handful of bays, and a tap is cheaper than a

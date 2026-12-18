@@ -531,8 +531,9 @@ describe('page', () => {
     const view = await as.query(api.machineryWeather.page, { now: NOW });
     expect(cronOf(view.crons, BAYS).expectedWeighted).toBeCloseTo(128 * 1.2);
     expect(cronOf(view.crons, HAZARD).expectedWeighted).toBeCloseTo(4.8);
-    // The repair is never costed here (its own budget holds it under the trigger).
-    expect(cronOf(view.crons, REPAIR).expectedWeighted).toBeNull();
+    // The repair is costed at 0: its own budget holds it under the repair line, so its press is
+    // refused only once the meter is past that line (B07-2).
+    expect(cronOf(view.crons, REPAIR).expectedWeighted).toBe(0);
   });
 
   test('the registry, the alerts and the failing work', async () => {
@@ -951,15 +952,17 @@ describe('runNow', () => {
     );
   });
 
-  test('a press that would pass the 7,000 trigger is refused in words, with the numbers', async () => {
+  test('a press that would pass the 6,000 repair line is refused in words, with the numbers and why (B07-2)', async () => {
     const t = harness();
     const { as } = await seedPerson(t, 'admin', 'admin');
     await openSeason(t);
     await seedRegistry(t, 'filter', 3_043);
     await seedYesterday(t, 'filter');
-    await seedMeter(t, TODAY, 4_210);
+    // Under D158's 7,000 with room to spare (2,500 + 3,652 = 6,152), but past the line runs by hand
+    // stop at: the last 1,000 is people's own weather.
+    await seedMeter(t, TODAY, 2_500);
     const said =
-      'Open-Meteo has counted 4,210 weighted calls today, and this run would add about 3,652. That would pass the 7,000 a day we try to stay under.';
+      'Open-Meteo has counted 2,500 weighted calls today, and this run would add about 3,652. Runs by hand stop at 6,000 of the 7,000 a day we try to stay under, so the last 1,000 is left for people looking up weather.';
     await expect(as.mutation(api.machineryWeather.runNow, { job: APPEND })).rejects.toThrow(said);
     // The page draws the same sentence from its two reads (the tooltip's rule).
     const page = await as.query(api.machineryWeather.page, { now: NOW });
@@ -970,10 +973,10 @@ describe('runNow', () => {
     await expect(as.mutation(api.machineryWeather.runNow, { job: HAZARD })).resolves.toBeDefined();
     await t.run(async (ctx) => {
       const m = await ctx.db.query('externalApiCalls').first();
-      if (m) await ctx.db.patch(m._id, { weightedCalls: 7_400 });
+      if (m) await ctx.db.patch(m._id, { weightedCalls: 6_400 });
     });
     await expect(as.mutation(api.machineryWeather.runNow, { job: HAZARD })).rejects.toThrow(
-      'Open-Meteo has already counted 7,400 weighted calls today',
+      'Open-Meteo has already counted 6,400 weighted calls today. Runs by hand stop at 6,000',
     );
     await expect(as.mutation(api.machineryWeather.runNow, { job: NWS })).resolves.toBeDefined();
   });
@@ -996,11 +999,28 @@ describe('runNow', () => {
     await expect(as.mutation(api.machineryWeather.runNow, { job: NWS })).resolves.toBeDefined();
   });
 
-  test('repairGapsNow: the repair’s own budget holds it, so a spent meter doesn’t refuse it; busy does', async () => {
+  test('repairGapsNow: held to the repair line at a cost of 0, its own budget the rest; busy refuses too', async () => {
     const t = harness();
     const { as, id } = await seedPerson(t, 'admin', 'admin');
     await openSeason(t);
-    await seedMeter(t, TODAY, 9_000);
+    // Past the line: the repair would spend nothing on partial days, and its holes would take
+    // people's room, so the press is refused in the same words as any other (B07-2).
+    await seedMeter(t, TODAY, 6_250);
+    const past =
+      'Open-Meteo has already counted 6,250 weighted calls today. Runs by hand stop at 6,000 of the 7,000 a day we try to stay under, so the last 1,000 is left for people looking up weather.';
+    await expect(as.mutation(api.machineryWeather.repairGapsNow, {})).rejects.toThrow(past);
+    await expect(
+      as.mutation(api.machineryWeather.runNow, { job: REPAIR_GAPS_JOB }),
+    ).rejects.toThrow(past);
+    const page = await as.query(api.machineryWeather.page, { now: NOW });
+    const today = await as.query(api.machineryWeather.meterToday, { now: NOW });
+    expect(meterRunRefusal(today.weighted, cronOf(page.crons, REPAIR).expectedWeighted)).toBe(past);
+    expect(await scheduledTicks(t)).toEqual([]);
+    // At the line exactly it runs: its own budget then spends nothing past it.
+    await t.run(async (ctx) => {
+      const m = await ctx.db.query('externalApiCalls').first();
+      if (m) await ctx.db.patch(m._id, { weightedCalls: 6_000 });
+    });
     const { actionId } = await as.mutation(api.machineryWeather.repairGapsNow, {});
     expect(await t.run((ctx) => ctx.db.get(actionId))).toMatchObject({
       action: 'run_cron',

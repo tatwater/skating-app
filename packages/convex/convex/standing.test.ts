@@ -29,6 +29,9 @@ import * as libStanding from './lib/standing';
 import schema from './schema';
 import { MAP_TILE_LIMIT, restoreRefusal } from './waterBodies';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 /**
  * The member cards of a Post page (A10 / D186). Every Post here has one Report, so the report-era
  * assertions read exactly as they did against the report feed.
@@ -813,7 +816,7 @@ describe('push surfaces', () => {
       waterBodyId: removed,
       skateEndTime: SKATE_TIME,
     });
-    const page = await t.query(api.posts.listFeed, {
+    const page = await t.withIdentity(READER).query(api.posts.listFeed, {
       paginationOpts: { numItems: 10, cursor: null },
       season: seasonOf(SKATE_TIME),
     });

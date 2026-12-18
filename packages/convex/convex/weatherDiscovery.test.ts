@@ -11,6 +11,9 @@ import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 /**
  * The member cards of a Post page (A10 / D186). Every Post here has one Report, so the report-era
  * assertions read exactly as they did against the report feed.
@@ -391,7 +394,7 @@ describe('a digest the sweep stopped updating is not an answer (Greptile, PR #54
     );
     expect(
       (
-        await t.query(api.posts.listFeed, {
+        await t.withIdentity(READER).query(api.posts.listFeed, {
           paginationOpts: { numItems: 10, cursor: null },
           filters,
         })
@@ -410,7 +413,7 @@ describe('a digest the sweep stopped updating is not an answer (Greptile, PR #54
     );
     expect(
       (
-        await t.query(api.posts.listFeed, {
+        await t.withIdentity(READER).query(api.posts.listFeed, {
           paginationOpts: { numItems: 10, cursor: null },
           filters,
         })
@@ -666,13 +669,13 @@ describe('posts.listFeed under a weather filter (D165)', () => {
       skateEndTime: now - 60 * 60 * 1000,
     });
 
-    const all = await t.query(api.posts.listFeed, {
+    const all = await t.withIdentity(READER).query(api.posts.listFeed, {
       paginationOpts: { numItems: 10, cursor: null },
       filters: {},
     });
     expect(all.page).toHaveLength(3);
 
-    const narrowed = await t.query(api.posts.listFeed, {
+    const narrowed = await t.withIdentity(READER).query(api.posts.listFeed, {
       paginationOpts: { numItems: 10, cursor: null },
       filters: { weather: { thresholdF: 20, minNights: 3 } },
     });

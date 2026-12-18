@@ -14,6 +14,7 @@ import {
   isKnownTimeZone,
   isLeaving,
   isMinor,
+  isTravelBaseActive,
   isValidBio,
   isValidCoord,
   isValidTownLabel,
@@ -50,12 +51,14 @@ import { publicAuthor } from './lib/authorView';
 import { NOTIFICATION_PREF_DEFAULTS, NOTIFICATION_PREF_KEYS } from './lib/enums';
 import { loadFeedViewer, toPostCard } from './lib/feedCards';
 import { isLastHolder, seesHolders, withoutHiddenGrantRows } from './lib/grantHolders';
+import { assertUnderCeiling, takeLimit } from './lib/limits';
 import { refreshPersonRow } from './lib/peopleRows';
 import { profileEmailFields } from './lib/profileEmail';
 import { assertMayRename, checkUsername, USERNAME_MESSAGES } from './lib/profileIdentity';
 import { loadBlockedAuthorIds, profileAccess } from './lib/reportVisibility';
 import { trustClassFor } from './lib/reputation';
 import { takeCappedResult } from './lib/scan';
+import { signedOut } from './lib/signedIn';
 import { recordSignInDay } from './lib/signInDays';
 import { latLng, literals, partialBoolFlags } from './lib/validators';
 import schema from './schema';
@@ -83,6 +86,7 @@ export const current = query({
 export const publicByIds = query({
   args: { profileIds: v.array(v.id('profiles')) },
   handler: async (ctx, { profileIds }) => {
+    if (await signedOut(ctx)) return {};
     const now = Date.now();
     const result: Record<
       string,
@@ -497,6 +501,15 @@ export const setAggregateTracksOptOut = mutation({
 });
 
 /**
+ * A home or travel base set (B07-2): refused while OpenRouteService's day is at its ceiling (the
+ * bands it would ask for can't be drawn), else one of the person's ten a day. Staff skip the second.
+ */
+async function takeBaseChange(ctx: MutationCtx, profile: Doc<'profiles'>): Promise<void> {
+  await assertUnderCeiling(ctx, 'ors');
+  await takeLimit(ctx, profile, 'baseChange');
+}
+
+/**
  * Set (or clear) the caller's PRIVATE home coordinate (D11/D18) and recompute their drive-time bands.
  * `homeCoord` never leaves the server — only the derived `cachedIsochrones` polygons + `outerRadiusMeters`
  * are stored (decision #2). The isochrone recompute is an ORS-calling action, so it's scheduled (not
@@ -513,8 +526,15 @@ export const setHome = mutation({
     if (homeCoord !== undefined && !isValidCoord(homeCoord)) {
       throw new ConvexError('Home coordinate is not valid');
     }
+    // A new home asks OpenRouteService for its bands (B07-2): the day's ceiling, then the person's
+    // limit. Clearing one never asks, and is never refused: it is the private coordinate leaving.
+    if (homeCoord !== undefined) await takeBaseChange(ctx, profile);
     await ctx.db.patch(profile._id, { homeCoord });
-    await ctx.scheduler.runAfter(0, internal.isochrones.recompute, { userId: profile._id });
+    // A clear while a travel base is in force moves no origin: the bands stay the base's until it
+    // ends (its own recompute), and redrawing them here would be an uncounted ORS call per tap.
+    if (homeCoord !== undefined || !isTravelBaseActive(profile.travelBase, Date.now())) {
+      await ctx.scheduler.runAfter(0, internal.isochrones.recompute, { userId: profile._id });
+    }
     return profile._id;
   },
 });
@@ -543,6 +563,7 @@ export const setTravelBase = mutation({
         `A travel base ends in the future, within ${TRAVEL_BASE_MAX_MS / 86_400_000} days`,
       );
     }
+    await takeBaseChange(ctx, profile);
     await cancelTravelBaseExpiry(ctx, profile);
     const expiryJobId = await ctx.scheduler.runAt(until, internal.isochrones.recompute, {
       userId: profile._id,
@@ -750,6 +771,7 @@ type PublicProfile =
 export const getPublicProfile = query({
   args: { username: v.string() },
   handler: async (ctx, { username }): Promise<PublicProfile | null> => {
+    if (await signedOut(ctx)) return null;
     const target = await ctx.db
       .query('profiles')
       .withIndex('by_username', (q) => q.eq('username', normalizeUsername(username)))
@@ -840,6 +862,7 @@ export const getPublicProfile = query({
 export const searchProfiles = query({
   args: { query: v.string() },
   handler: async (ctx, { query }) => {
+    if (await signedOut(ctx)) return [];
     const term = query.trim();
     if (term.length === 0) return [];
 

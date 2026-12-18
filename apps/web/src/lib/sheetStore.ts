@@ -48,11 +48,18 @@
  * on the next change to the set of photos, and a restore after that finds every photo — the Post is
  * still exactly what the author pressed *Post* on. (That change, made after the press, is the author
  * writing again and disarms it on its own.)
+ *
+ * **A Post a limit held resends itself when its window clears** (B07-2): the refusal names when it
+ * can be sent (`retryAt`), the store keeps it beside the attempt (`useSheetHeld`), and the reconnect
+ * hook sets one timer for a little after it — the same armed resend, so the same guard: an author who
+ * changed the Post since presses *Post* themselves. Without it a refused Post sat in an open, online
+ * tab until a reconnect or a reload, however long ago its window had cleared.
  */
 
 import {
   type DraftPhoto,
   isFlushable,
+  type LimitRefusal,
   type PostDraft,
   type PostSheet,
   postCreateSent,
@@ -96,8 +103,11 @@ export type SheetResendState = 'none' | 'waiting' | 'sending';
 
 /** What a send function answers — `postSheetOnWeb`'s outcome, without the store importing Convex. */
 export type SheetSendOutcome =
-  | { kind: 'posted'; postId: string; reportId: string }
-  | { kind: 'refused'; message: string; draft: PostDraft };
+  | { kind: 'posted'; postId: string; reportId: string; notice?: string }
+  | { kind: 'refused'; message: string; draft: PostDraft; refusal?: LimitRefusal };
+
+/** A Post a limit held: its draft, and when the refusal said it can be sent again. */
+export type SheetHeld = { draftId: string; retryAt: number };
 
 /** Runs the send: the sheet as it stands, and the attempt to resume from. */
 export type SheetSender = (
@@ -115,8 +125,9 @@ export type SheetSender = (
  * in flight.
  */
 export type SheetSendResult =
-  | { kind: 'posted'; postId: string; reportId: string; stillOpen: boolean }
-  | { kind: 'refused'; message: string }
+  | { kind: 'posted'; postId: string; reportId: string; stillOpen: boolean; notice?: string }
+  /** `refusal`: a limit's (B07-2), for a toast in its own words while the sheet keeps the Post. */
+  | { kind: 'refused'; message: string; refusal?: LimitRefusal }
   | { kind: 'skipped' };
 
 /** What `restoreStoredSheet` finds: the sheet with its photos back, and how many could not come. */
@@ -165,6 +176,8 @@ let lastClaim: string | null = null;
 let swept = false;
 /** The author pressed *Post*, it failed in a way a retry could fix, and they have changed nothing. */
 let resendArmed = false;
+/** When a limit's refusal said the open Post can go again (B07-2): what the held-Post wake waits for. */
+let held: SheetHeld | null = null;
 /** The send on its way, and which draft it is for: only that draft's sheet is locked by it. */
 let sending: { draftId: string } | null = null;
 /**
@@ -666,12 +679,27 @@ export async function sendSheet(send: SheetSender): Promise<SheetSendResult> {
       if (readRecord()?.sheet.draftId === post.draftId) clearStoredSheet();
       emit();
     }
-    return { kind: 'posted', postId: outcome.postId, reportId: outcome.reportId, stillOpen };
+    return {
+      kind: 'posted',
+      postId: outcome.postId,
+      reportId: outcome.reportId,
+      stillOpen,
+      ...(outcome.notice !== undefined ? { notice: outcome.notice } : {}),
+    };
   }
   if (!stillOpen) emit();
   else if (changedElsewhere) keepAfterElsewhere(outcome.draft);
-  else setSheetAttempt(outcome.draft);
-  return { kind: 'refused', message: outcome.message };
+  else {
+    // A fresh object for each refusal, so a wake that is refused again sets its timer again.
+    const retryAt = outcome.refusal?.retryAt ?? null;
+    held = retryAt === null ? null : { draftId: post.draftId, retryAt };
+    setSheetAttempt(outcome.draft);
+  }
+  return {
+    kind: 'refused',
+    message: outcome.message,
+    ...(outcome.refusal !== undefined ? { refusal: outcome.refusal } : {}),
+  };
 }
 
 /**
@@ -691,6 +719,21 @@ export function getSheetResend(): SheetResendState {
 }
 
 const getServerResend = (): SheetResendState => 'none';
+
+/**
+ * The open Post a limit held, while a resend is still owed it: `null` once it went, was changed or
+ * closed, or the refusal named no time (a cost that can never fit has nothing to wait for).
+ */
+export function getSheetHeld(): SheetHeld | null {
+  return held !== null && resendArmed && current?.draftId === held.draftId ? held : null;
+}
+
+const getServerHeld = (): SheetHeld | null => null;
+
+/** Subscribe to the open Post a limit held (the wake's timer). */
+export function useSheetHeld(): SheetHeld | null {
+  return useSyncExternalStore(subscribe, getSheetHeld, getServerHeld);
+}
 
 /** Subscribe to where the open sheet stands on resending. */
 export function useSheetResend(): SheetResendState {
@@ -766,6 +809,7 @@ export function resetSheetStoreForTests(): void {
   current = null;
   attempt = null;
   resendArmed = false;
+  held = null;
   sending = null;
   changedWhileSending = false;
   restoringDraft = null;

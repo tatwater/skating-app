@@ -45,6 +45,7 @@ const sixHourly = (job: keyof typeof RETENTION_SIX_HOURLY_TIMES): CronSchedule =
 export const SCHEDULES: Readonly<Record<RetentionJob, CronSchedule>> = {
   'finalize account deletions': every(HOUR),
   'sweep expired exports': every(HOUR),
+  'prune person limits': every(HOUR),
   'prune photo picker sessions': every(HOUR),
   'prune oauth states': sixHourly('prune oauth states'),
   'prune weather cache': sixHourly('prune weather cache'),
@@ -103,6 +104,7 @@ export const FAILING_SINCE = DAY_MS - 3 * DAY + 6 * HOUR + 20 * MIN;
 export const FAMILY_CRONS: readonly HealthCronView[] = [
   okCron('finalize account deletions'),
   okCron('sweep expired exports'),
+  okCron('prune person limits'),
   okCron('prune photo picker sessions'),
   okCron('prune oauth states'),
   okCron('prune weather cache'),

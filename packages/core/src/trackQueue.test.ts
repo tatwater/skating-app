@@ -363,6 +363,41 @@ describe('a temporary push failure is retried, up to a ceiling', () => {
     expect(track.stravaPushState).toBe('failed');
   });
 
+  it('hands the try back when our own limit holds the push, so it never uses one up (B07-2)', async () => {
+    const pushToStrava = vi
+      .fn()
+      .mockResolvedValueOnce('held')
+      .mockResolvedValueOnce('held')
+      .mockResolvedValueOnce('held')
+      .mockResolvedValueOnce('held')
+      .mockResolvedValueOnce('retry')
+      .mockResolvedValue('uploaded');
+    const { track, drains } = await drainUntilSettled(effects({ pushToStrava }));
+    // Four holds and a real failure: three tries were never spent on the holds, so it still lands.
+    expect(track.stravaPushState).toBe('uploaded');
+    expect(track.stravaPushAttempts).toBe(2);
+    expect(drains).toBe(6);
+  });
+
+  it('a held push stays pending with its count as it was', async () => {
+    const result = await flushTrack(
+      queued({
+        status: 'done',
+        activityId: 'activity-1',
+        uploadToStrava: true,
+        stravaPushState: 'pending',
+        stravaPushAttempts: MAX_STRAVA_PUSH_ATTEMPTS - 1,
+      }),
+      effects({ pushToStrava: vi.fn().mockResolvedValue('held') }),
+      T0 + 600_000,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.track.stravaPushState).toBe('pending');
+    expect(result.track.stravaPushAttempts).toBe(MAX_STRAVA_PUSH_ATTEMPTS - 1);
+    expect(isTrackFlushable(result.track)).toBe(true);
+  });
+
   it('counts an interrupted attempt, so a phone dying mid-push still terminates', async () => {
     // Written before the attempt: if the app is killed every time, the counter still climbs and the
     // track settles instead of resuming forever.

@@ -17,7 +17,7 @@ import { isConfigured } from '@/lib/env';
 import { useFeatureFlag } from '@/lib/featureFlags';
 import { activeFilterCount } from '@/lib/feedFilters';
 import { useFeedFilters } from '@/lib/feedFiltersStore';
-
+import { useSignedInArgs, useSignedInQueries } from '../../../lib/signedInArgs';
 import { Button } from '../../kit/button';
 import { markWaterBodyOpenSource } from '../lake/openSource';
 import { panelLinkState, panelSourceOf } from '../panels/panelNavigation';
@@ -77,26 +77,30 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   // ── The feed: the filtered list, or the search over it ───────────────────────────────────────
   const feed = usePaginatedQuery(
     api.posts.listFeed,
-    searching ? 'skip' : { filters: value, ...skaterArg },
+    useSignedInArgs(searching ? 'skip' : { filters: value, ...skaterArg }),
     { initialNumItems: PAGE_SIZE },
   );
   const found = usePaginatedQuery(
     api.posts.searchFeed,
-    query !== undefined ? { query, filters: value, ...skaterArg } : 'skip',
+    useSignedInArgs(query !== undefined ? { query, filters: value, ...skaterArg } : 'skip'),
     { initialNumItems: PAGE_SIZE },
   );
   const page = searching ? found : feed;
   const searchMeta = useQuery(
     api.posts.searchFeed,
-    query !== undefined
-      ? { query, filters: value, ...skaterArg, paginationOpts: META_PAGE }
-      : 'skip',
+    useSignedInArgs(
+      query !== undefined
+        ? { query, filters: value, ...skaterArg, paginationOpts: META_PAGE }
+        : 'skip',
+    ),
   );
   const skaterMeta = useQuery(
     api.posts.listFeed,
-    !searching && skater !== undefined
-      ? { filters: value, skater, paginationOpts: META_PAGE }
-      : 'skip',
+    useSignedInArgs(
+      !searching && skater !== undefined
+        ? { filters: value, skater, paginationOpts: META_PAGE }
+        : 'skip',
+    ),
   );
   const skaterUnavailable =
     skater !== undefined &&
@@ -124,14 +128,17 @@ export function LatestPage({ search }: { search: LatestSearch }) {
         : ({} as Record<string, never>),
     [lift, filtersKey],
   );
-  const favoriteRead = useQueries(favoriteQueries).favorites as PostCardData[] | Error | undefined;
+  const favoriteRead = useQueries(useSignedInQueries(favoriteQueries)).favorites as
+    | PostCardData[]
+    | Error
+    | undefined;
   const favoritePosts = favoriteRead instanceof Error ? [] : favoriteRead;
   useEffect(() => {
     if (favoriteRead instanceof Error && isConfigured.sentry) Sentry.captureException(favoriteRead);
   }, [favoriteRead]);
 
   // Recommended filter-breakers (D50): their own strip, and out of the feed so none shows twice.
-  const recommended = useQuery(api.reports.recommended, {});
+  const recommended = useQuery(api.reports.recommended, useSignedInArgs({}));
   const recommendedIds = useMemo(
     () => new Set(recommended?.flatMap((rec) => rec.cards.map((c) => c.reportId)) ?? []),
     [recommended],
@@ -147,7 +154,10 @@ export function LatestPage({ search }: { search: LatestSearch }) {
     wantBodies ? { filters: value } : 'skip',
   );
 
-  const wantedRows = useQuery(api.bounties.listOpen, { sortByHome: true, limit: WANTED_READ });
+  const wantedRows = useQuery(
+    api.bounties.listOpen,
+    useSignedInArgs({ sortByHome: true, limit: WANTED_READ }),
+  );
   const wanted = useMemo(
     () =>
       wantedRows === undefined

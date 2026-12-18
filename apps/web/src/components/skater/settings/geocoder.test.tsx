@@ -1,6 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('../../kit/toast', () => ({ toast }));
+
 import {
   resetGeocoderSession,
   SUGGEST_DEBOUNCE_MS,
@@ -22,6 +25,7 @@ const error: SuggestResult = { status: 'unavailable', reason: 'error', suggestio
 beforeEach(() => {
   vi.useFakeTimers();
   resetGeocoderSession();
+  toast.mockClear();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -186,6 +190,44 @@ describe('useAddressSuggestions', () => {
     rerender({ t: 'Main Street, Hanover' });
     await settle();
     expect(suggest).toHaveBeenCalledTimes(2);
+  });
+
+  it('our own limit’s refusal is a toast in its words, once, however many keystrokes follow', async () => {
+    const refused: SuggestResult = {
+      status: 'unavailable',
+      reason: 'quota',
+      suggestions: [],
+      refusal: {
+        code: 'rate_limited',
+        message: 'You can search addresses again in about 3 hours.',
+        limit: 'addressSuggest',
+        retryAt: 0,
+      },
+    };
+    const suggest = vi.fn<SuggestFn>().mockResolvedValueOnce(ok()).mockResolvedValue(refused);
+    const a = hook(suggest);
+    const b = hook(suggest);
+    await settle();
+    a.rerender({ t: 'Main St' });
+    b.rerender({ t: 'Elm St' });
+    await settle();
+    a.rerender({ t: 'Main Street' });
+    await settle();
+    expect(a.result.current.state).toBe('quota');
+    expect(toast).toHaveBeenCalledOnce();
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'You can search addresses again in about 3 hours.' }),
+    );
+  });
+
+  it('the provider’s own quota keeps the quiet state, no toast', async () => {
+    const suggest = vi.fn<SuggestFn>().mockResolvedValueOnce(ok()).mockResolvedValue(quota);
+    const { result, rerender } = hook(suggest);
+    await settle();
+    rerender({ t: 'Main Street' });
+    await settle();
+    expect(result.current.state).toBe('quota');
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it('a limit hit elsewhere while this field waited stops it too', async () => {

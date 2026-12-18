@@ -15,6 +15,8 @@ import { type ReactNode, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useRole } from '@/lib/useRole';
+import { limitToasted } from '../../../lib/limitToast';
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { Avatar } from '../../kit/avatar';
 import { Button } from '../../kit/button';
 import { SectionSlug } from '../../kit/section-slug';
@@ -57,7 +59,8 @@ export interface CommentViewer {
 }
 
 export interface CommentThreadViewProps {
-  nodes: readonly CommentNodeData[];
+  /** `undefined` while the thread is unknown: no count and no "No comments yet", only the box. */
+  nodes: readonly CommentNodeData[] | undefined;
   now: number;
   /** Signed in, active, an adult, not leaving (D41, D62). Otherwise the thread is read-only. */
   viewer: CommentViewer | null;
@@ -82,11 +85,14 @@ export function CommentThreadView({
   onRemove,
   renderActions,
 }: CommentThreadViewProps) {
-  const count = countVisible(nodes);
   return (
     <section data-slot="comment-thread" className="flex flex-col gap-(--space-4)">
-      <SectionSlug title="Comments" count={count} level={3} />
-      {nodes.length === 0 ? (
+      <SectionSlug
+        title="Comments"
+        {...(nodes !== undefined ? { count: countVisible(nodes) } : {})}
+        level={3}
+      />
+      {nodes === undefined ? null : nodes.length === 0 ? (
         <p className="m-0 text-assist text-fg2">No comments yet.</p>
       ) : (
         <ol className="m-0 flex list-none flex-col gap-(--space-4) p-0">
@@ -358,10 +364,11 @@ function Compose({
 export function Comments({ reportId, now }: { reportId: string; now: number }) {
   const analytics = useAnalytics();
   const rid = reportId as Id<'reports'>;
-  const nodes = useQuery(api.comments.listByReport, { reportId: rid });
+  const nodes = useQuery(api.comments.listByReport, useSignedInArgs({ reportId: rid }));
   const me = useQuery(api.profiles.current, {});
   const { canModerate } = useRole();
-  const create = useMutation(api.comments.create);
+  // A limit's refusal is a toast too (B07-2); the box keeps the words either way.
+  const create = limitToasted(useMutation(api.comments.create));
   const edit = useMutation(api.comments.update);
   const remove = useMutation(api.comments.remove);
 
@@ -371,7 +378,8 @@ export function Comments({ reportId, now }: { reportId: string; now: number }) {
 
   return (
     <CommentThreadView
-      nodes={(nodes ?? []) as CommentNodeData[]}
+      // Unknown is never "none" (B07-2): the thread draws no count until the read answers.
+      nodes={nodes as CommentNodeData[] | undefined}
       now={now}
       viewer={
         canComment

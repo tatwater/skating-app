@@ -22,6 +22,7 @@
  * holds exactly the files rows name and the skaters' unattached uploads (invariants 4, 5). A fresh seed every run (system randomness;
  * the test fakes `Date`); fast-check prints a failing seed and path to pin.
  */
+
 import { convexTest } from 'convex-test';
 import fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -31,6 +32,7 @@ import { TOMBSTONE_FILE } from './lib/photoAccess';
 import { ACTION_LIFETIME_MS, copyContentType, isCopyOf, SAME_BYTES_MAX } from './lib/photoFiles';
 import { deletePhotoAndBlobs } from './lib/photoOrphans';
 import { keepAndWithdrawHeld } from './lib/photoWithdraw';
+import { createPhotoAs } from './limits.testing';
 import schema from './schema';
 
 /** Deletes that fail (by storage id) until the model lets them go. */
@@ -355,7 +357,7 @@ async function run(ops: Op[]) {
         await ctx.storage.store(new Blob([`full-${n}`])),
         await ctx.storage.store(new Blob([`thumb-${n}`])),
       ]);
-      const id = await as('uploader').mutation(api.photos.create, {
+      const id = await createPhotoAs(as('uploader'), {
         storageId: a as Id<'_storage'>,
         thumbStorageId: b as Id<'_storage'>,
         placeOnMap: false,
@@ -437,7 +439,7 @@ async function run(ops: Op[]) {
             const thumb = await fresh('thumb');
             uploads.add(thumb);
             await safely(async () => {
-              const photoId = await as('uploader').mutation(api.photos.create, {
+              const photoId = await createPhotoAs(as('uploader'), {
                 storageId: id as Id<'_storage'>,
                 thumbStorageId: thumb as Id<'_storage'>,
                 placeOnMap: false,

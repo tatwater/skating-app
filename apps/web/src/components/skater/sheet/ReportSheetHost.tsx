@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { CellLoader } from '@/components/kit/meter';
 import { useAnalytics } from '@/lib/analytics';
+import { toastRefusal } from '@/lib/limitToast';
 import { postSheetOnWeb } from '@/lib/sheetActions';
 import { openWebDoor, restoreMatchesDoor } from '@/lib/sheetDoors';
 import { releaseAllSheetPhotos } from '@/lib/sheetPhotos';
@@ -203,6 +204,10 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
             // another report while the resend was out keeps that work (the store has already
             // forgotten the posted one).
             if (result.stillOpen && answered.current === key) done(result.reportId);
+          } else if (result.kind === 'refused' && result.refusal !== undefined) {
+            // A limit still holds it: said in its own words, as a pressed *Post* says it (D268); the
+            // sheet keeps the Post and sends it once the window clears (`useResendOnReconnect`).
+            toastRefusal(result.refusal);
           }
         }
         return;

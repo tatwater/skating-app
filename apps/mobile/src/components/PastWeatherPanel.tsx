@@ -13,6 +13,7 @@ import { useAction } from 'convex/react';
 import { useEffect, useMemo, useState } from 'react';
 import { Paragraph, Text, XStack, YStack } from 'tamagui';
 import { Section } from './detailUi';
+import { useLimitToast } from './Toast';
 import { WeatherTimeline } from './WeatherTimeline';
 
 /** Days the timeline can be dragged back through — the web panel's `TIMELINE_DAYS`, same reasoning. */
@@ -83,6 +84,7 @@ export function PastWeatherPanel({
   days?: number;
 }) {
   const getDays = useAction(api.weatherArchive.getWeatherDaysForBody);
+  const limitToast = useLimitToast();
   const [state, setState] = useState<PanelState>(emptyPanel(null, true));
 
   useEffect(() => {
@@ -134,13 +136,15 @@ export function PastWeatherPanel({
           forBody: waterBodyId,
         });
       })
-      .catch(() => {
-        if (!canceled) setState(emptyPanel(waterBodyId, false));
+      .catch((error: unknown) => {
+        if (canceled) return;
+        limitToast(error);
+        setState(emptyPanel(waterBodyId, false));
       });
     return () => {
       canceled = true;
     };
-  }, [getDays, waterBodyId, subAreaId, pending, days]);
+  }, [getDays, waterBodyId, subAreaId, pending, days, limitToast]);
 
   const panel = useMemo(
     // ⚠ The lake's today, from the server — never `Date.now()` here. Today's row arrives holding 24

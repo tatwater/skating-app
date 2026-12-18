@@ -8,7 +8,7 @@ import { Button } from '@/components/kit/button';
 import { Section } from '@/components/kit/section-slug';
 import { Skeleton } from '@/components/kit/skeleton';
 import { useAnalytics } from '@/lib/analytics';
-
+import { toastLimitRefusal } from '../../../lib/limitToast';
 import { usePhotoDrafts } from '../../usePhotoDrafts';
 import {
   AccessAlertBox,
@@ -267,6 +267,8 @@ function ConnectedPhotos({
       })
       .catch((err: unknown) => {
         drafts.setCommitted(false);
+        // The hour's photos spent (B07-2): a toast that says when; the picked photos stay.
+        if (toastLimitRefusal(err)) return;
         setError(err instanceof Error ? err.message : 'Could not attach those photos');
       })
       .finally(() => setUploading(false));

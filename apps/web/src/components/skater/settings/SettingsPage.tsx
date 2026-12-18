@@ -14,7 +14,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { APP_VERSION, supportContext } from '@/lib/supportContext';
-
+import { toastLimitRefusal } from '../../../lib/limitToast';
 import { Skeleton } from '../../kit/skeleton';
 import { toastSaveRefusal } from '../onboarding/consentRefusal';
 import { toastSupportRefusal } from '../supportRefusal';
@@ -450,8 +450,9 @@ function Data({ profile }: { profile: Profile }) {
       failed={failed}
       onExport={() => {
         setExportBusy(true);
+        // One a day (B07-2): a refusal says when the next can start.
         request({})
-          .catch(() => {})
+          .catch(toastLimitRefusal)
           .finally(() => setExportBusy(false));
       }}
       onDelete={() =>

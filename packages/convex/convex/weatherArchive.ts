@@ -64,6 +64,7 @@ import {
   HARD_FREEZE_NIGHT_F,
   isActive,
   isCompleteDay,
+  isLimitRefusal,
   type LocalHourlyWeather,
   localDateToDayMs,
   localDayMsAt,
@@ -71,7 +72,7 @@ import {
   localStampAt,
   MAX_COLD_PAST_DAYS,
   nightsFieldFor,
-  OPEN_METEO_PAID_TRIGGER_PER_DAY,
+  OPEN_METEO_REPAIR_LINE,
   type SpreadBayDay,
   type SpreadBayInput,
   type SubAreaSpread,
@@ -84,7 +85,7 @@ import {
   type WeatherTier,
   weatherCellFor,
 } from '@skating/core';
-import { type ObjectType, v } from 'convex/values';
+import { ConvexError, type ObjectType, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { ActionCtx, MutationCtx } from './_generated/server';
@@ -99,6 +100,7 @@ import { apiCallDayMs, meterOpenMeteo, openMeteoCallWeight } from './lib/apiMete
 import { liveSubAreaOf } from './lib/bodies';
 import { chainStepSafely, openChainBranch, openChainRun } from './lib/chainRun';
 import { WEATHER_DAY_SOURCES } from './lib/enums';
+import { NO_PROFILE_TO_COUNT } from './lib/limits';
 import { isListed } from './lib/listing';
 import { OpenMeteoPacer, openMeteoGet } from './lib/openMeteo';
 import { errorClassOf } from './lib/readBudget';
@@ -124,7 +126,7 @@ import {
   stageLine,
   thrownText,
 } from './lib/weatherReport';
-import { HOURLY_VARS, MAX_PAST_DAYS, OPEN_METEO_PROVIDER } from './weather';
+import { HOURLY_VARS, MAX_PAST_DAYS, OPEN_METEO_PROVIDER, personWeatherGate } from './weather';
 
 const DAY_MS = 86_400_000;
 
@@ -2335,13 +2337,13 @@ async function endAppendStep(
  */
 export const PARTIAL_REPAIR_BUDGET = 2_000;
 /**
- * The day's meter the partial-day repair never spends past: D158's paid-plan trigger (core's
- * `OPEN_METEO_PAID_TRIGGER_PER_DAY`, the one constant the Weather page and *Run now* read too). A
- * run's budget is `min(PARTIAL_REPAIR_BUDGET, max(0, ceiling − today's weighted calls so far))`, read
+ * The day's meter the partial-day repair never spends past: core's `OPEN_METEO_REPAIR_LINE`, D158's
+ * paid-plan trigger (the Open-Meteo ceiling, `OPEN_METEO_PAID_TRIGGER_PER_DAY`) less the headroom
+ * B07-2 leaves for people's own weather, which is refused at the ceiling. A run's budget is `min(PARTIAL_REPAIR_BUDGET, max(0, ceiling − today's weighted calls so far))`, read
  * once per tier as its walk starts — so on a day the appends already spent heavily it spends less, or
  * nothing.
  */
-export const PARTIAL_REPAIR_DAY_CEILING = OPEN_METEO_PAID_TRIGGER_PER_DAY;
+export const PARTIAL_REPAIR_DAY_CEILING = OPEN_METEO_REPAIR_LINE;
 /**
  * The `browse` tier's share of a run's budget; `filter` takes the rest. The two tiers' walks run at
  * once and can't share one counter, so each gets its own: browse cells hold rows only where a person
@@ -3533,6 +3535,28 @@ export interface WeatherDaysResult {
 }
 
 /**
+ * Whether `gate` (`personWeatherGate`) lets the fetch go. `false` for exactly the three refusals it
+ * gives, since the caller has rows to show: the person's weather limit (`weatherMiss`), Open-Meteo's
+ * ceiling, or a signed-in caller with no profile yet to count the fetch against
+ * ({@link NO_PROFILE_TO_COUNT}), who still sees what the archive holds. Anything else is thrown.
+ */
+export async function passesOrHeld(gate: () => Promise<void>): Promise<boolean> {
+  try {
+    await gate();
+    return true;
+  } catch (err) {
+    if (err instanceof ConvexError) {
+      const data: unknown = err.data;
+      if (isLimitRefusal(data) && (data.limit === 'weatherMiss' || data.limit === 'open-meteo')) {
+        return false;
+      }
+      if (data === NO_PROFILE_TO_COUNT) return false;
+    }
+    throw err;
+  }
+}
+
+/**
  * The past-weather panel's data, for one body.
  *
  * **An action rather than a query, for the reason the strip is one:** a query cannot fetch, so a
@@ -3602,11 +3626,17 @@ export const getWeatherDaysForBody = action({
 
     // A cell with nothing at all is a first touch: pull the ceiling. A cell that has *some* of the
     // window is topped up with a short append, which is the cheap common case.
+    // A fetch this panel makes for a person is gated (B07-2): the day's ceiling, then one of their
+    // 200 a day. What the archive already holds needs neither. Refused with nothing held, the
+    // refusal is the answer (a toast); refused with some days held, the panel shows those — the
+    // archive's own append fills the rest overnight.
+    const gate = personWeatherGate(ctx);
     if (realDays.length === 0) {
       // The daily half takes the 92-day ceiling (D153: lazy backfill is not lossy); the hourly half
       // is bounded to the window this panel can actually draw. See `ingestCellDays`.
+      await gate();
       await ingestCellDays(ctx, 'browse', cell, BACKFILL_PAST_DAYS, { hourlyDays: span });
-    } else if (realDays.length < span || hoursShort) {
+    } else if ((realDays.length < span || hoursShort) && (await passesOrHeld(gate))) {
       await ingestCellDays(ctx, 'browse', cell, Math.min(span + 1, MAX_PAST_DAYS), {
         hourlyDays: span,
       });

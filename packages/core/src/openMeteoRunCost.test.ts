@@ -8,6 +8,7 @@ import {
   RUN_NOW_DUE_SOON,
   runNowDueSoonRefusal,
 } from './openMeteoRunCost';
+import { OPEN_METEO_REPAIR_LINE } from './rateLimits';
 
 describe('formatCalls', () => {
   it('rounds and groups by thousands', () => {
@@ -20,40 +21,48 @@ describe('formatCalls', () => {
   });
 });
 
-describe('meterRunRefusal (the trigger, D158)', () => {
-  it('says the meter and the cost in plain words', () => {
+describe('meterRunRefusal (the repair line, D158, B07-2)', () => {
+  const why =
+    'Runs by hand stop at 6,000 of the 7,000 a day we try to stay under, so the last 1,000 is left for people looking up weather.';
+
+  it('says the meter, the cost and why the line sits below the trigger', () => {
+    expect(OPEN_METEO_REPAIR_LINE).toBe(6_000);
+    expect(OPEN_METEO_PAID_TRIGGER_PER_DAY).toBe(7_000);
     expect(meterRunRefusal(4_210, 3_650)).toBe(
-      'Open-Meteo has counted 4,210 weighted calls today, and this run would add about 3,650. That would pass the 7,000 a day we try to stay under.',
+      `Open-Meteo has counted 4,210 weighted calls today, and this run would add about 3,650. ${why}`,
     );
-    expect(meterRunRefusal(7_120.4, 0)).toBe(
-      'Open-Meteo has already counted 7,120 weighted calls today, past the 7,000 a day we try to stay under.',
+    expect(meterRunRefusal(6_120.4, 0)).toBe(
+      `Open-Meteo has already counted 6,120 weighted calls today. ${why}`,
     );
     expect(meterRunRefusal(7_500, 12)).toMatch(/^Open-Meteo has already counted 7,500/);
-    // Just past the trigger reads past it, never "7,000 … past the 7,000".
-    expect(meterRunRefusal(7_000.4, 0)).toMatch(/^Open-Meteo has already counted 7,001 /);
+    // Just past the line reads past it, never "6,000 … stop at 6,000".
+    expect(meterRunRefusal(6_000.4, 0)).toMatch(/^Open-Meteo has already counted 6,001 /);
   });
 
-  it('lets a run through up to the trigger, and never judges a job that spends nothing here', () => {
-    expect(meterRunRefusal(3_350, 3_650)).toBeNull();
+  it('lets a run through up to the line, and never judges a job that spends nothing here', () => {
+    expect(meterRunRefusal(2_350, 3_650)).toBeNull();
     expect(meterRunRefusal(0, 0)).toBeNull();
     expect(meterRunRefusal(9_999, null)).toBeNull();
-    expect(meterRunRefusal(3_000, 3_650)).toBeNull();
-    expect(meterRunRefusal(3_351, 3_650)).not.toBeNull();
+    expect(meterRunRefusal(6_000, 0)).toBeNull();
+    expect(meterRunRefusal(2_351, 3_650)).not.toBeNull();
+    // A press the old trigger let through now stops at the line.
+    expect(meterRunRefusal(3_350, 3_650)).not.toBeNull();
   });
 
-  // Mutation-checked: `>` → `>=` in the comparison fails the exact-trigger case; dropping the `null`
+  // Mutation-checked: `>` → `>=` in the comparison fails the exact-line case; dropping the `null`
   // early return fails the null property.
-  it('refuses exactly when the sum passes the trigger (property)', () => {
+  it('refuses exactly when the sum passes the line (property)', () => {
     fc.assert(
       fc.property(
         fc.double({ min: 0, max: 20_000, noNaN: true }),
         fc.option(fc.double({ min: 0, max: 20_000, noNaN: true }), { nil: null }),
         (today, cost) => {
           const said = meterRunRefusal(today, cost);
-          const refused = cost !== null && today + cost > OPEN_METEO_PAID_TRIGGER_PER_DAY;
+          const refused = cost !== null && today + cost > OPEN_METEO_REPAIR_LINE;
           expect(said !== null).toBe(refused);
           if (said !== null) {
             expect(said).toContain(formatCalls(today));
+            expect(said).toContain('6,000');
             expect(said).toContain('7,000');
             expect(said).not.toMatch(/safe|skate|ice/i);
           }

@@ -159,6 +159,9 @@ export function photoWithdrawalRow(
 /**
  * Verify every photo id exists and belongs to the author (no attaching someone else's photo).
  *
+ * `onHazard`: the photos go on a hazard. Elsewhere, a photo made for a hazard is refused
+ * ({@link HAZARD_PHOTO_ELSEWHERE}); an ordinary photo goes on a hazard as anywhere.
+ *
  * With `claim`, also that no photo is already the back-linked photo of a *different* report (A10 /
  * D186): `photos.reportId` is one id, so one photo documents one report, and the place to hold
  * that is here, at the write — not in a reader trying to pick between two reports that both list
@@ -169,17 +172,24 @@ export async function assertOwnedPhotos(
   photoIds: readonly Id<'photos'>[],
   authorId: Doc<'profiles'>['_id'],
   claim?: { reportId: Id<'reports'> | null },
+  onHazard = false,
 ): Promise<void> {
   for (const photoId of photoIds) {
     const photo = await ctx.db.get(photoId);
     if (!photo || photo.uploaderId !== authorId) {
       throw new ConvexError('Photo not found or not owned by the author');
     }
+    // B07-2: its uploads counted under the hazard photos' own limit, so it goes only on a hazard.
+    if (photo.purpose === 'hazard' && !onHazard) throw new ConvexError(HAZARD_PHOTO_ELSEWHERE);
     if (claim && photo.reportId !== undefined && photo.reportId !== claim.reportId) {
       throw new ConvexError('Photo already belongs to another report');
     }
   }
 }
+
+/** What `assertOwnedPhotos` says of a hazard's photo sent anywhere else (B07-2). */
+export const HAZARD_PHOTO_ELSEWHERE =
+  'That photo was added for a hazard, so it can only go on a hazard. Add it here again instead.';
 
 /**
  * Keep `photos.reportId` — the back-link beside `reports.photoIds` (A10 / D186) — in step with a

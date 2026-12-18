@@ -20,6 +20,7 @@ import { bodyFeaturesToFeatureCollection, hazardsToFeatureCollection } from '@/l
 import { useMapTiles } from '@/lib/mapTileSubscriptions';
 import { useOutlines } from '@/lib/outlineCache';
 import { mapRowsToFeatureCollection, subAreasToFeatureCollection } from '@/lib/waterMap';
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import type { PutInMarkModel } from './MapMarksLayer';
 import {
   bountyCountsByBody,
@@ -226,7 +227,9 @@ export function useSkaterMapData({
   // labeled bodies only — the cap is what bounds that read.
   const bountiesNow = useQuery(
     api.bounties.listOpen,
-    visible && query && !offscreen && spec.layers.labels ? { viewport: query.viewport } : 'skip',
+    useSignedInArgs(
+      visible && query && !offscreen && spec.layers.labels ? { viewport: query.viewport } : 'skip',
+    ),
   );
   const bounties = useRetained(bountiesNow, viewportArgs === 'skip');
   const bountyCounts = useMemo(() => bountyCountsByBody(bounties), [bounties]);

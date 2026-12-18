@@ -26,6 +26,8 @@ import {
   confirmableVerdict,
   flushErrorMessage,
   flushPost,
+  type LimitRefusal,
+  limitRefusalIn,
   type PostDraft,
   type PostSheet,
   photoUploadCoord,
@@ -51,9 +53,13 @@ export interface ShareOptions {
 }
 
 export type WebPostOutcome =
-  | { kind: 'posted'; postId: string; reportId: string }
-  /** The attempt failed; `draft` carries what already landed, so a retry resumes rather than repeats. */
-  | { kind: 'refused'; message: string; draft: PostDraft };
+  /** `notice`: photos a limit left off a Post that went anyway, because it files a hazard (B07-2). */
+  | { kind: 'posted'; postId: string; reportId: string; notice?: string }
+  /**
+   * The attempt failed; `draft` carries what already landed, so a retry resumes rather than repeats.
+   * `refusal`: a limit's (B07-2) — the sheet keeps the Post, and the words go in a toast.
+   */
+  | { kind: 'refused'; message: string; draft: PostDraft; refusal?: LimitRefusal };
 
 /**
  * Post the sheet. `previous` is the draft a prior failed attempt returned — pass it back to resume
@@ -123,10 +129,24 @@ export async function postSheetOnWeb(
     await fileConfirmations(convex, post);
     const reportId = result.reportIds[0];
     return reportId !== undefined
-      ? { kind: 'posted', postId: result.postId, reportId }
+      ? {
+          kind: 'posted',
+          postId: result.postId,
+          reportId,
+          ...(result.notice !== undefined ? { notice: result.notice } : {}),
+        }
       : { kind: 'refused', message: 'That post came back without a report.', draft: result.draft };
   }
-  return { kind: 'refused', message: result.message, draft: result.draft };
+  // A limit holding the Post back never holds the hazard votes in it (B07-2, D3): they go now, as
+  // the phone's go through its hazard queue whatever the Post's answer. The resend files them again,
+  // which refreshes the same row rather than counting twice.
+  if (result.refusal !== undefined) await fileConfirmations(convex, post);
+  return {
+    kind: 'refused',
+    message: result.message,
+    draft: result.draft,
+    ...(result.refusal !== undefined ? { refusal: result.refusal } : {}),
+  };
 }
 
 /**
@@ -135,9 +155,10 @@ export async function postSheetOnWeb(
  * vote. The phone's `queueConfirmations` does this through the hazard queue; web has no queue
  * (§10.3), so each vote goes straight to the mutation.
  *
- * **Best effort, after the Post has landed.** One vote row per user per hazard server-side, so a
- * re-post of a resumed draft refreshes rather than double-counts. A vote that fails must not turn a
- * Post that succeeded into a refusal — the Report is up, and the author has nothing to retry.
+ * **Best effort, after the Post has landed — or once a limit holds it** (B07-2: nothing holds a
+ * hazard back). One vote row per user per hazard server-side, so a re-post of a resumed draft
+ * refreshes rather than double-counts. A vote that fails must not turn a Post that succeeded into a
+ * refusal — the Report is up, and the author has nothing to retry.
  */
 async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Promise<number> {
   let filed = 0;
@@ -174,6 +195,11 @@ function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
       const url = await convex.mutation(api.photos.generateUploadUrl, {});
       return uploadToStorage(url, blob);
     },
+    removeBlob: async (storageId: string) => {
+      await convex.mutation(api.photos.removeBlob, { storageId: storageId as Id<'_storage'> });
+    },
+    canPostHazards: async () =>
+      (await convex.query(api.profiles.current, {}))?.canPostHazards !== false,
     createPhotoRow: async (input: {
       storageId: string;
       thumbStorageId: string;
@@ -289,14 +315,24 @@ export async function saveSheetEditOnWeb(
         uploaded.push(photo.photoId as Id<'photos'>);
         continue;
       }
-      const [storageId, thumbStorageId] = await Promise.all(
-        [photo.fullUri, photo.thumbUri].map(async (uri) => {
-          const blob = sheetPhotoBlob(uri);
-          if (blob === null) throw new Error('That photo is no longer in this tab — re-add it.');
-          const url = await convex.mutation(api.photos.generateUploadUrl, {});
-          return uploadToStorage(url, blob);
-        }),
-      );
+      const upload = async (uri: string) => {
+        const blob = sheetPhotoBlob(uri);
+        if (blob === null) throw new Error('That photo is no longer in this tab — re-add it.');
+        const url = await convex.mutation(api.photos.generateUploadUrl, {});
+        return uploadToStorage(url, blob);
+      };
+      // One after the other, as the hazard path does: a thumbnail refused (the hour's photos spent,
+      // B07-2) frees the full image already sent rather than leave a file no photo row names.
+      const storageId = await upload(photo.fullUri);
+      let thumbStorageId: string;
+      try {
+        thumbStorageId = await upload(photo.thumbUri);
+      } catch (error) {
+        void convex
+          .mutation(api.photos.removeBlob, { storageId: storageId as Id<'_storage'> })
+          .catch(() => {});
+        throw error;
+      }
       uploaded.push(
         await convex.mutation(api.photos.create, {
           storageId: storageId as Id<'_storage'>,
@@ -325,6 +361,8 @@ export async function saveSheetEditOnWeb(
     await fileConfirmations(convex, post);
     return reportId;
   } catch (error) {
+    // A limit's refusal goes up as it came, for the sheet to toast in its own words (D268).
+    if (limitRefusalIn(error) !== null) throw error;
     throw new Error(flushErrorMessage(error));
   }
 }

@@ -5,12 +5,14 @@
  * out (the export ships bytes, never ids). Each attack as the review reproduced it, and its variants:
  * the thumbnail's id alone, an id from a purged tombstone, another person's id.
  */
+
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { BLOB_NOT_FOUND, BLOB_TAKEN } from './lib/photoAccess';
 import { deletePhotoAndBlobs } from './lib/photoOrphans';
+import { createPhotoAs } from './limits.testing';
 import { BLOB_ATTACHED, PENDING_UPLOAD_MS } from './photos';
 import schema from './schema';
 
@@ -82,7 +84,7 @@ async function heldPhoto(t: T, uploaderId: Id<'profiles'>, over: Partial<Doc<'ph
 }
 
 const created = (as: ReturnType<T['withIdentity']>, storageId: string, thumbStorageId: string) =>
-  as.mutation(api.photos.create, {
+  createPhotoAs(as, {
     storageId: storageId as Id<'_storage'>,
     thumbStorageId: thumbStorageId as Id<'_storage'>,
     placeOnMap: false,

@@ -5,6 +5,9 @@ import { api } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 const modules = import.meta.glob('./**/*.*s');
 
 const T0 = Date.UTC(2026, 0, 10, 15);
@@ -173,7 +176,7 @@ describe('the B03 card fields (§11)', () => {
         createdAt: T0,
       });
     });
-    const [card] = await cardsFor(t, body);
+    const [card] = await cardsFor(t.withIdentity(READER), body);
     expect(card).toMatchObject({
       reportId,
       thickness: { readingCount: 2, minCm: 9, maxCm: 12, methods: ['measured', 'estimated'] },
@@ -204,7 +207,7 @@ describe('the B03 card fields (§11)', () => {
       await ctx.db.insert('blocks', { blockerId: viewer.id, blockedId: troll.id, createdAt: T0 });
     });
     expect((await cardsFor(viewer.as, body))[0]?.commentCount).toBe(0);
-    expect((await cardsFor(t, body))[0]?.commentCount).toBe(1);
+    expect((await cardsFor(t.withIdentity(READER), body))[0]?.commentCount).toBe(1);
   });
 
   test('the tallies stop at the cap and say so', async () => {
@@ -231,7 +234,7 @@ describe('the B03 card fields (§11)', () => {
         });
       }
     });
-    const [card] = await cardsFor(t, body);
+    const [card] = await cardsFor(t.withIdentity(READER), body);
     expect(card).toMatchObject({
       helpfulCount: CARD_COUNT_CAP,
       helpfulCountCapped: true,
@@ -260,7 +263,7 @@ describe('the B03 card fields (§11)', () => {
     await seedReport(t, author.id, body, { putInId: unnamed, skateEndTime: T0 });
     await seedReport(t, author.id, body, { putInId: hidden, skateEndTime: T0 - 1 });
     await seedReport(t, author.id, body, { putInId: unnamed, skateEndTime: T0 - 2 });
-    const cards = await cardsFor(t, body);
+    const cards = await cardsFor(t.withIdentity(READER), body);
     expect(cards[0]?.putInName).toBe('N launch');
     expect(cards[1]?.putInName).toBeUndefined();
     expect(cards[2]?.putInName).toBe('N launch');
@@ -277,11 +280,11 @@ describe('reports.listCardsByWaterBody (B03 §11)', () => {
     await seedReport(t, author.id, body, { showPutIn: false, point: { lat: 0.9, lng: 0.9 } });
     await seedReport(t, author.id, body, { skateEndTime: T0 - 1 });
     await seedReport(t, author.id, body, { skateEndTime: T0 - 2, moderationStatus: 'hidden' });
-    const docs = await t.query(api.reports.listByWaterBody, {
+    const docs = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
       waterBodyId: body,
       paginationOpts: { numItems: 20, cursor: null },
     });
-    const cards = await cardsFor(t, body);
+    const cards = await cardsFor(t.withIdentity(READER), body);
     expect(cards.map((c) => c.reportId)).toEqual(docs.page.map((d) => d._id));
     // The redacted card draws no put-in on its silhouette.
     expect(cards[0]?.silhouette?.putIn).toBeUndefined();
@@ -331,14 +334,14 @@ describe('reports.listCardsByWaterBody (B03 §11)', () => {
       }),
     );
     await seedReport(t, author.id, body, { skateEndTime: T0 - 1 });
-    const res = await t.query(api.reports.listCardsByWaterBody, {
+    const res = await t.withIdentity(READER).query(api.reports.listCardsByWaterBody, {
       waterBodyId: body,
       subAreaId: bay,
       paginationOpts: { numItems: 20, cursor: null },
     });
     expect(res.page.map((c) => c.reportId)).toEqual([inBay]);
     await expect(
-      t.query(api.reports.listCardsByWaterBody, {
+      t.withIdentity(READER).query(api.reports.listCardsByWaterBody, {
         waterBodyId: other,
         subAreaId: bay,
         paginationOpts: { numItems: 20, cursor: null },

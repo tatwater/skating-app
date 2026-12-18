@@ -37,6 +37,7 @@ import { setOnScreenReport, setSheet, updateSheet, useSheet } from '../../lib/sh
 import { LeavingNotice, useIsLeaving } from '../LeavingNotice';
 import { useOfflineDrafts } from '../OfflineDraftsContext';
 import { Input, TextArea } from '../ThemedInputs';
+import { useLimitToast } from '../Toast';
 import { BodyPicker } from './BodyPicker';
 import { LakeMap } from './LakeMap';
 import { ReportSections } from './ReportSections';
@@ -93,6 +94,7 @@ function SheetBody({
   const [busy, setBusy] = useState<'post' | 'draft' | null>(null);
   const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const limitToast = useLimitToast();
   const [picking, setPicking] = useState<
     { kind: 'add' } | { kind: 'set'; reportId: string } | null
   >(null);
@@ -169,6 +171,8 @@ function SheetBody({
         router.navigate('/queue');
       }
     } catch (error) {
+      // A limit's refusal (a photo on the edit, B07-2) is a toast in its own words (D268).
+      if (limitToast(error)) return;
       setMessage(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(null);

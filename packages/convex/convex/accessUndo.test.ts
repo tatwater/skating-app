@@ -8,7 +8,7 @@
 
 import { HIKE_IN_ASSERT_M } from '@skating/core';
 import { convexTest } from 'convex-test';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { relinkRefusalOf } from './accessPoints';
@@ -659,6 +659,15 @@ describe('undo: a lot linked to a put-in (D313)', () => {
 // ── The walk, routed fresh ────────────────────────────────────────────────────────────────────────
 
 describe('a linked lot’s walk is routed by ORS foot-hiking (D313)', () => {
+  // Each test runs the walk itself: the link's own scheduled copy must not also fire on a real timer
+  // while the walk awaits its ORS meter (B07-2), or ORS reads as asked twice.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   async function linked(lotLng = -0.001) {
     const t = convexTest(schema, modules);
     const waterBodyId = await seedBody(t);
@@ -731,6 +740,9 @@ describe('a linked lot’s walk is routed by ORS foot-hiking (D313)', () => {
     });
     // A short walk keeps no line, as the ETL's parser decides.
     expect((await t.run((ctx) => ctx.db.get(putInId)))?.approachPath).toBeUndefined();
+    // Counted on its own meter: ORS's quotas are per endpoint, so never toward the drive-time ceiling.
+    const meters = await t.run((ctx) => ctx.db.query('externalApiCalls').collect());
+    expect(meters.map((m) => [m.provider, m.calls])).toEqual([['ors-directions', 1]]);
   });
 
   test('a hike-in’s line is kept, thinned to the path cap', async () => {

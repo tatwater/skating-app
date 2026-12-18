@@ -565,7 +565,10 @@ async function fileStep(t: T, call: SeedCall) {
       await registered('photos:generateUploadUrl'),
     );
     if (why2 !== null) throw new Error(why2);
-    await as.mutation(makeFunctionReference<'mutation'>('photos:generateUploadUrl'), {});
+    // One address per file, as the script mints them (an ordinary photo spends both, B07-2).
+    for (const _slot of ['full', 'thumb']) {
+      await as.mutation(makeFunctionReference<'mutation'>('photos:generateUploadUrl'), {});
+    }
     const [storageId, thumbStorageId] = await t.run(async (ctx) => [
       await ctx.storage.store(new Blob([seedPng(call.key, 'full')], { type: 'image/png' })),
       await ctx.storage.store(new Blob([seedPng(call.key, 'thumb')], { type: 'image/png' })),
@@ -1147,8 +1150,12 @@ describe('the seed, end to end', () => {
     expect(full).toBeGreaterThan(40);
     await settle(t);
     const end = await counts(t);
+    // The real person's flag and comment counted against their own limits (B07-2): those two rows
+    // are theirs, not the seed's, and stay.
+    expect(end.personLimits).toBe((before.personLimits ?? 0) + 2);
     for (const [table, n] of Object.entries(end)) {
       if (UNATTRIBUTED.has(table) || COUNTS.has(table) || table === 'bodyLibraryQueue') continue;
+      if (table === 'personLimits') continue;
       expect([table, n]).toEqual([table, before[table]]);
     }
   });

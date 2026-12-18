@@ -15,7 +15,12 @@
  * back as `unavailable`, for the client to show, and "Use my current location" is still there.
  */
 
-import { isValidCoord, isValidTownLabel, normalizeTownLabel } from '@skating/core';
+import {
+  isValidCoord,
+  isValidTownLabel,
+  type LimitRefusal,
+  normalizeTownLabel,
+} from '@skating/core';
 
 export interface GeocodeSuggestion {
   label: string;
@@ -41,6 +46,11 @@ export type GeocodeResult =
       /** `off`: the provider's key isn't set. `quota`: try again later. `error`: anything else. */
       reason: 'off' | 'quota' | 'error';
       suggestions: [];
+      /**
+       * With `quota`, when it was our own limit or ceiling (B07-2) rather than the provider's: the
+       * refusal, whose words the field toasts once.
+       */
+      refusal?: LimitRefusal;
     };
 
 /** Below this a query matches half of New England and spends quota saying so. */
@@ -130,8 +140,20 @@ export function geoapifyTown(result: {
   return isValidTownLabel(label) ? label : undefined;
 }
 
+/**
+ * Asked just before a request would be sent (B07-2): a refusal holds it back, answered `quota` — the
+ * shared day's ceiling, or the person's own limit — as the provider's own refusal is, so the field
+ * offers "Use my current location" and asks nothing more this session; the refusal rides along for
+ * its words. A text too short to send, or no key, never asks it, so they cost nothing.
+ */
+export type BeforeSend = () => Promise<LimitRefusal | null>;
+
 /** One lookup through an adapter: the bounds, the refusals and the no-logging rule live here. */
-export async function suggestWith(adapter: GeocoderAdapter, text: string): Promise<GeocodeResult> {
+export async function suggestWith(
+  adapter: GeocoderAdapter,
+  text: string,
+  beforeSend?: BeforeSend,
+): Promise<GeocodeResult> {
   const trimmed = text.trim().slice(0, GEOCODE_MAX_CHARS);
   // Building the request sends nothing; asking first means an empty text — the client's opening
   // probe — learns `off` too, rather than an `ok` the first real query would contradict.
@@ -143,6 +165,8 @@ export async function suggestWith(adapter: GeocoderAdapter, text: string): Promi
   if (trimmed.length < GEOCODE_MIN_CHARS) {
     return { status: 'ok', suggestions: [], attribution: adapter.attribution };
   }
+  const refusal = beforeSend === undefined ? null : await beforeSend();
+  if (refusal !== null) return { status: 'unavailable', reason: 'quota', suggestions: [], refusal };
   try {
     const res = await fetch(request.url, { headers: request.headers });
     if (res.status === 403 || res.status === 429) {

@@ -115,6 +115,7 @@ import {
   storageNearAlertOf,
 } from './lib/supportEmailImages';
 import { eraseTicketsOf, SUPPORT_ERASE_BUDGET, SUPPORT_REASONS } from './lib/supportThread';
+import { createPhotoAs } from './limits.testing';
 import { BLOB_ATTACHED } from './photos';
 import schema from './schema';
 
@@ -3124,7 +3125,7 @@ describe('a storage id is a key, in both directions', () => {
       [await plain(), tagged],
     ]) {
       await expect(
-        as.mutation(api.photos.create, {
+        createPhotoAs(as, {
           storageId: storageId as Id<'_storage'>,
           thumbStorageId: thumbStorageId as Id<'_storage'>,
           placeOnMap: false,
@@ -3136,7 +3137,7 @@ describe('a storage id is a key, in both directions', () => {
     );
     expect((await files(t)).map((f) => f._id)).toContain(tagged);
     // Untagged files are a skater's to use, as before.
-    const photoId = await as.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(as, {
       storageId: await plain(),
       thumbStorageId: await plain(),
       placeOnMap: false,

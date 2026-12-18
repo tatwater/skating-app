@@ -51,6 +51,8 @@ export const SCHEDULE_ONLY_REASON: Readonly<Record<RetentionJob, string>> = {
     'Every step erases someone for good, and it only takes accounts whose 30 days are up. The next run is never more than an hour away.',
   'sweep expired exports':
     'It deletes download bundles for good once they expire, and it runs again within the hour.',
+  'prune person limits':
+    'It forgets how often someone acted once the limit’s window has passed, and it runs again within the hour.',
   'prune photo picker sessions':
     'It throws away finished Google Photos picker sessions for good, and it runs again within the hour.',
   'prune oauth states':

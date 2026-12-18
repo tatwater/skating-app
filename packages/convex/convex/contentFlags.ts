@@ -26,6 +26,7 @@ import { FLAG_REASONS, FLAG_TARGET_TYPES } from './lib/enums';
 import { holdMoved, refreshEraseClock } from './lib/eraseClock';
 import { subjectOfTarget } from './lib/flagSubject';
 import { fileMember, flagSource, leaveMember } from './lib/inboxItems';
+import { takeLimit } from './lib/limits';
 import { OPEN_FLAG_STATUSES } from './lib/openFlags';
 import { photoVisible } from './lib/photoAccess';
 import { isSeedProfile } from './lib/seedPeople';
@@ -135,6 +136,9 @@ export const flag = mutation({
         .first();
       if (existing) return existing._id;
     }
+
+    // Only a new flag is counted (B07-2): the same one again, while it is open, returned above.
+    await takeLimit(ctx, profile, 'flag');
 
     const flagId = await ctx.db.insert('contentFlags', {
       flaggerId: profile._id,

@@ -70,6 +70,7 @@ import {
 } from './_generated/server';
 import { loadLiveAlertsForBody } from './accessAlerts';
 import { MAX_ACCESS_ROWS_PER_BODY, MAX_PUT_IN_ROWS_SCANNED } from './lib/accessLimits';
+import { meterOrsDirections, ORS_DIRECTIONS_PROVIDER, recordApiCall } from './lib/apiMeter';
 import { checkedReason, readSnapshot, writeAudit, writeSnapshot } from './lib/audit';
 import { hasCapability, requireCapability, requireContributor } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
@@ -2292,13 +2293,19 @@ export const linkedPair = internalQuery({
  * for anything short of a routed answer: no key, a refusal (a 403 is the quota spent), a failure, a
  * body that can't be read, no path. `null` leaves the flagged straight line, never marked routed.
  */
-export async function fetchFootHikingLeg(from: LatLng, to: LatLng): Promise<ApproachLeg | null> {
+export async function fetchFootHikingLeg(
+  from: LatLng,
+  to: LatLng,
+  /** Counts the request just before it is sent (B07-2: every in-app call to ORS is counted). */
+  meter?: () => Promise<void>,
+): Promise<ApproachLeg | null> {
   const apiKey = process.env.ORS_API_KEY;
   if (!apiKey) {
     console.warn('ORS_API_KEY not set — a linked lot’s walk stays a straight line');
     return null;
   }
   try {
+    await meter?.();
     const res = await fetch(ORS_FOOT_HIKING_URL, {
       method: 'POST',
       headers: { Authorization: apiKey, 'Content-Type': 'application/json' },
@@ -2319,6 +2326,16 @@ export async function fetchFootHikingLeg(from: LatLng, to: LatLng): Promise<Appr
   }
 }
 
+/** One walking-directions request, metered (B07-2; `lib/apiMeter`'s `meterOrsDirections`). */
+export const recordOrsDirectionsCallMutation = internalMutation({
+  args: { nowMs: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { nowMs }) => {
+    await recordApiCall(ctx, ORS_DIRECTIONS_PROVIDER, 1, nowMs);
+    return null;
+  },
+});
+
 /**
  * Route a linked lot's walk (D313): read the pair, ask ORS once, store what it answered. Scheduled
  * by `setPutInAccessImpl` whenever a lot is linked — from the console, the old editor or an undo.
@@ -2332,7 +2349,7 @@ export const routeLinkedApproach = internalAction({
       linkId,
     });
     if (pair === null) return;
-    const leg = await fetchFootHikingLeg(pair.from, pair.to);
+    const leg = await fetchFootHikingLeg(pair.from, pair.to, () => meterOrsDirections(ctx));
     if (leg === null) return;
     await ctx.runMutation(internal.accessPoints.storeRoutedApproach, {
       putInId,

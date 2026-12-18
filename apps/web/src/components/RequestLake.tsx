@@ -17,6 +17,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useEffect, useState } from 'react';
 import { useAnalytics } from '../lib/analytics';
+import { toastLimitRefusal } from '../lib/limitToast';
 import { Button } from './ui/button';
 import {
   Dialog,
@@ -212,7 +213,8 @@ function RequestDialog({
                 await onSubmit(note.trim(), prompt.name ? name.trim() : undefined);
                 onClose();
               } catch (err) {
-                setError(messageOf(err));
+                // The day's asks spent (B07-2): a toast that says when.
+                if (!toastLimitRefusal(err)) setError(messageOf(err));
               } finally {
                 setBusy(false);
               }

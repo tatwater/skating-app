@@ -173,13 +173,20 @@ type W = Awaited<ReturnType<typeof world>> & { t: T };
 const VIEWERS = ['anonymous', 'uploader', 'skater', 'mod'] as const;
 type Viewer = (typeof VIEWERS)[number];
 const clientOf = (t: T, v: Viewer) => (v === 'anonymous' ? t : t.withIdentity({ subject: v }));
+/**
+ * For the report reads: `anonymous` is signed in with no profile there, since with no identity at
+ * all they answer nothing (B07-2; reports.test's "signed out" case). Hazard and access reads keep
+ * the truly signed-out caller.
+ */
+const readerOf = (t: T, v: Viewer) =>
+  t.withIdentity({ subject: v === 'anonymous' ? 'no-profile' : v });
 
 /** Each skater-facing reader as one function: the photos it returns, by caption (= status). */
 const READERS: Record<
   string,
   (w: W, v: Viewer) => Promise<{ caption?: string; url: string | null }[]>
 > = {
-  getUrls: (w, v) => clientOf(w.t, v).query(api.photos.getUrls, { reportId: w.reportId }),
+  getUrls: (w, v) => readerOf(w.t, v).query(api.photos.getUrls, { reportId: w.reportId }),
   getHazardUrls: (w, v) =>
     clientOf(w.t, v).query(api.photos.getHazardUrls, { hazardId: w.hazardId }),
   listPhotos: (w, v) =>
@@ -218,7 +225,7 @@ describe('the privacy table: reader × viewer × status', () => {
   test('the feed’s thumbnails: visible photos only, for every viewer', async () => {
     const w = (await world()) as W;
     for (const viewer of VIEWERS) {
-      const cards = await clientOf(w.t, viewer).query(api.reports.recentCardsForBodies, {
+      const cards = await readerOf(w.t, viewer).query(api.reports.recentCardsForBodies, {
         waterBodyIds: [w.waterBodyId],
       });
       expect(cards[0]?.photoThumbUrls).toHaveLength(SHOWN.size);
@@ -436,7 +443,7 @@ describe('whole documents carry only the ids a viewer may learn of', () => {
     const w = (await world()) as W;
     const shownIds = [w.byStatus.absent, w.byStatus.visible];
     for (const viewer of VIEWERS) {
-      const r = await clientOf(w.t, viewer).query(api.reports.get, { reportId: w.reportId });
+      const r = await readerOf(w.t, viewer).query(api.reports.get, { reportId: w.reportId });
       expect(r?.photoIds, viewer).toEqual(
         viewer === 'mod' ? STATUS_KEYS.map((s) => w.byStatus[s]) : shownIds,
       );

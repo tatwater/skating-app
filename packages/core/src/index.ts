@@ -171,6 +171,7 @@ export * from './publicAccess';
 export * from './putIn';
 export * from './putInPrivacy';
 export * from './putInSnap';
+export * from './rateLimits';
 export * from './reactions';
 export * from './recommended';
 export * from './reconcile';

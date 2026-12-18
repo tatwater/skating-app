@@ -248,6 +248,8 @@ describe('a spot, posted (3.1 → 3.2 → 3.7)', () => {
       storageId: 'storage_1',
       thumbStorageId: 'storage_1',
       placeOnMap: false,
+      // Granted for a hazard (B07-2), so the row is a hazard's.
+      purpose: 'hazard',
     });
     expect(create.mock.calls[0]?.[0]).toMatchObject({ photoIds: ['p1'] });
     expect(fakes.capture).toHaveBeenCalledWith(

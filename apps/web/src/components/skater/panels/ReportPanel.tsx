@@ -22,6 +22,7 @@ import {
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -79,18 +80,18 @@ export interface ReportPanelHost {
 export function ReportPanel({ reportId, host }: { reportId: string; host?: ReportPanelHost }) {
   const rid = reportId as Id<'reports'>;
   const now = useMemo(() => Date.now(), []);
-  const report = useQuery(api.reports.get, { reportId: rid });
-  const post = useQuery(api.posts.getForReport, { reportId: rid });
+  const report = useQuery(api.reports.get, useSignedInArgs({ reportId: rid }));
+  const post = useQuery(api.posts.getForReport, useSignedInArgs({ reportId: rid }));
   const body = useQuery(api.waterBodies.get, report ? { waterBodyId: report.waterBodyId } : 'skip');
   const authors = useQuery(
     api.profiles.publicByIds,
-    report ? { profileIds: [report.authorId] } : 'skip',
+    useSignedInArgs(report ? { profileIds: [report.authorId] } : 'skip'),
   );
   const photos = useQuery(
     api.photos.getUrls,
-    report && report.photoIds.length > 0 ? { reportId: rid } : 'skip',
+    useSignedInArgs(report && report.photoIds.length > 0 ? { reportId: rid } : 'skip'),
   );
-  const track = useQuery(api.gpsActivities.getForReport, { reportId: rid });
+  const track = useQuery(api.gpsActivities.getForReport, useSignedInArgs({ reportId: rid }));
   // The viewer's block set (both directions, D32): a blocked author's report dims, never hides (D3).
   const me = useQuery(api.profiles.current, {});
   const blockedIds = useQuery(api.blocks.blockedUserIds, me ? {} : 'skip');

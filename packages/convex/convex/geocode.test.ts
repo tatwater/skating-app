@@ -9,6 +9,7 @@ import {
   geoapifyTown,
   suggestWith,
 } from './lib/geocoder';
+import { profileFor } from './limits.testing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -87,6 +88,8 @@ describe('geocode.suggest', () => {
   test('asks Geoapify once its key is set', async () => {
     const t = convexTest(schema, modules);
     const fetchMock = stubFetch(200);
+    // A person, not a bare identity: a sent suggestion counts against their limit (B07-2).
+    await profileFor(t, 'skater');
     const result = await t
       .withIdentity({ subject: 'skater' })
       .action(api.geocode.suggest, { text: ADDRESS });
@@ -94,6 +97,82 @@ describe('geocode.suggest', () => {
     expect(result.suggestions).toHaveLength(2);
     const [url] = fetchMock.mock.calls[0] as unknown as [string];
     expect(url.startsWith('https://api.geoapify.com/v1/geocode/autocomplete?')).toBe(true);
+  });
+});
+
+describe('geocode.suggest: the person’s limit and the Geoapify ceiling (B07-2)', () => {
+  const DAY_MS = 86_400_000;
+  const quota = { status: 'unavailable', reason: 'quota', suggestions: [] };
+
+  async function suggestions(t: ReturnType<typeof convexTest>) {
+    return t.run(async (ctx) =>
+      (await ctx.db.query('personLimits').collect())
+        .filter((r) => r.action === 'addressSuggest')
+        .flatMap((r) => r.stamps),
+    );
+  }
+
+  test('a sent query counts one; a query too short to send counts nothing', async () => {
+    const t = convexTest(schema, modules);
+    stubFetch(200);
+    await profileFor(t, 'skater');
+    const skater = t.withIdentity({ subject: 'skater' });
+    await skater.action(api.geocode.suggest, { text: 'ab' });
+    expect(await suggestions(t)).toHaveLength(0);
+    await skater.action(api.geocode.suggest, { text: ADDRESS });
+    expect(await suggestions(t)).toHaveLength(1);
+  });
+
+  test('past the person’s limit, the field’s own “try later” answer, and Geoapify is not asked', async () => {
+    const t = convexTest(schema, modules);
+    const fetchMock = stubFetch(200);
+    const profileId = await profileFor(t, 'skater');
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.insert('personLimits', {
+        profileId,
+        action: 'addressSuggest',
+        stamps: Array.from({ length: 100 }, (_, i) => now - 1000 * (100 - i)),
+        expiresAt: now + DAY_MS,
+      }),
+    );
+    expect(
+      await t.withIdentity({ subject: 'skater' }).action(api.geocode.suggest, { text: ADDRESS }),
+    ).toMatchObject({
+      ...quota,
+      refusal: { code: 'rate_limited', limit: 'addressSuggest' },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('past the day’s Geoapify ceiling, the same answer, uncounted', async () => {
+    const t = convexTest(schema, modules);
+    const fetchMock = stubFetch(200);
+    await profileFor(t, 'skater');
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.insert('externalApiCalls', {
+        provider: 'geoapify',
+        dayMs: Math.floor(now / DAY_MS) * DAY_MS,
+        calls: 2500,
+        weightedCalls: 2500,
+        updatedAt: now,
+      }),
+    );
+    expect(
+      await t.withIdentity({ subject: 'skater' }).action(api.geocode.suggest, { text: ADDRESS }),
+    ).toMatchObject({ ...quota, refusal: { code: 'rate_limited', limit: 'geoapify' } });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await suggestions(t)).toHaveLength(0);
+  });
+
+  test('every sent query is on the Geoapify meter', async () => {
+    const t = convexTest(schema, modules);
+    stubFetch(200);
+    await profileFor(t, 'skater');
+    await t.withIdentity({ subject: 'skater' }).action(api.geocode.suggest, { text: ADDRESS });
+    const rows = await t.run((ctx) => ctx.db.query('externalApiCalls').collect());
+    expect(rows).toMatchObject([{ provider: 'geoapify', calls: 1 }]);
   });
 });
 

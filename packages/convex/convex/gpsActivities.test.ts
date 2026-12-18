@@ -12,6 +12,9 @@ import type { Id } from './_generated/dataModel';
 import { MAX_TRACK_POINTS, trackRefusal } from './gpsActivities';
 import schema from './schema';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 /**
  * D189's minimum set (A10-2: `posts.create` holds every new Report to it, and `reports.create` is
  * that path) in the two values nothing downstream reads — no corroboration, no filter, no card —
@@ -393,7 +396,7 @@ describe('an imported GPX (D239, fully trusted for now)', () => {
       activityId,
       skateEndTime: Date.now() - 60_000,
     });
-    const view = await t.query(api.gpsActivities.getForReport, { reportId });
+    const view = await t.withIdentity(READER).query(api.gpsActivities.getForReport, { reportId });
     expect(view?.activityId).toBe(activityId);
     const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId });
     expect(tracks.map((track) => track.activityId)).toEqual([activityId]);
@@ -770,7 +773,7 @@ describe('gpsActivities.getForReport (the report-detail path render)', () => {
       const t = harness();
       const { reportId, fullCoords } = await seedWithdrawnPutIn(t);
 
-      const view = await t.query(api.gpsActivities.getForReport, { reportId });
+      const view = await t.withIdentity(READER).query(api.gpsActivities.getForReport, { reportId });
       expect(view?.clipped).toBe(true);
       expect(view?.path.coordinates.length).toBeLessThan(fullCoords.length);
     });

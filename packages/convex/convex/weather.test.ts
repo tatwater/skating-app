@@ -11,6 +11,7 @@ function must<T>(value: T | null | undefined, what = 'a value'): T {
   return value;
 }
 
+import { profileFor } from './limits.testing';
 import schema from './schema';
 import { WEATHER_WINDOW_MAX_LOOKBACK_MS } from './weather';
 
@@ -38,7 +39,9 @@ function square(half: number): Polygon {
 }
 
 /** An authenticated caller — `getWeatherSinceForBody` gates on a signed-in identity (resource-abuse guard). */
-function asViewer(t: ReturnType<typeof convexTest>) {
+async function asViewer(t: ReturnType<typeof convexTest>) {
+  // A person, not a bare identity: a cache miss counts against their weather limit (B07-2).
+  await profileFor(t, 'viewer');
   return t.withIdentity({ subject: 'viewer' });
 }
 
@@ -188,7 +191,9 @@ describe('weather.getWeatherSinceForBody', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const summary = await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    const summary = await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, {
+      reportId,
+    });
 
     expect(summary.hours).toBe(3);
     expect(summary.peakTempC).toBe(1);
@@ -216,7 +221,9 @@ describe('weather.getWeatherSinceForBody', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const summary = await asViewer(t).action(api.weather.getWeatherSinceForBody, { hazardId });
+    const summary = await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, {
+      hazardId,
+    });
 
     expect(summary.hours).toBe(3);
     expect(fetchMock).toHaveBeenCalledOnce();
@@ -234,8 +241,12 @@ describe('weather.getWeatherSinceForBody', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const first = await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
-    const second = await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    const first = await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, {
+      reportId,
+    });
+    const second = await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, {
+      reportId,
+    });
 
     expect(second).toEqual(first);
     expect(fetchMock).toHaveBeenCalledOnce(); // served from cache the second time
@@ -248,7 +259,9 @@ describe('weather.getWeatherSinceForBody', () => {
     const fetchMock = vi.fn(async () => new Response('nope', { status: 503 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const summary = await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    const summary = await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, {
+      reportId,
+    });
 
     expect(summary.hours).toBe(0); // empty ⇒ strip shows nothing, decay multiplier stays 1
     const cached = await t.run((ctx) => ctx.db.query('weatherCache').collect());
@@ -262,7 +275,9 @@ describe('weather.getWeatherSinceForBody', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
-    const summary = await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    const summary = await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, {
+      reportId,
+    });
 
     expect(summary.hours).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -297,7 +312,9 @@ describe('weather.getWeatherSinceForBody', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const summary = await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    const summary = await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, {
+      reportId,
+    });
 
     expect(summary.hours).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -317,7 +334,7 @@ describe('weather.getWeatherSinceForBody', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, { reportId });
 
     const cached = await t.run((ctx) => ctx.db.query('weatherCache').collect());
     expect(cached).toHaveLength(1);
@@ -372,7 +389,9 @@ describe('weather.getForecastForBody (A06c §2.5b)', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const forecast = await asViewer(t).action(api.weather.getForecastForBody, { waterBodyId });
+    const forecast = await (await asViewer(t)).action(api.weather.getForecastForBody, {
+      waterBodyId,
+    });
 
     expect(forecast).not.toBeNull();
     expect(forecast?.hours.length).toBeGreaterThan(0);
@@ -417,7 +436,9 @@ describe('weather.getForecastForBody (A06c §2.5b)', () => {
       vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })),
     );
 
-    const forecast = await asViewer(t).action(api.weather.getForecastForBody, { waterBodyId });
+    const forecast = await (await asViewer(t)).action(api.weather.getForecastForBody, {
+      waterBodyId,
+    });
 
     const starts = forecast?.hours.map((h) => h.startMs - forecast.utcOffsetMs) ?? [];
     expect(starts[0]).toBe(bucket); // in progress: kept
@@ -473,7 +494,9 @@ describe('weather.getForecastForBody (A06c §2.5b)', () => {
         ),
       );
 
-      const forecast = await asViewer(t).action(api.weather.getForecastForBody, { waterBodyId });
+      const forecast = await (await asViewer(t)).action(api.weather.getForecastForBody, {
+        waterBodyId,
+      });
 
       // Local clocks read back with UTC getters: 1 AM, then 3 AM — the hour that does not exist is
       // skipped by the clock, not invented by the shift.
@@ -501,7 +524,7 @@ describe('weather.getForecastForBody (A06c §2.5b)', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await asViewer(t).action(api.weather.getForecastForBody, { waterBodyId });
+    await (await asViewer(t)).action(api.weather.getForecastForBody, { waterBodyId });
 
     const url = new URL(String(fetchMock.mock.calls[0]?.[0]));
     expect(url.searchParams.get('forecast_days')).toBe(String(FORECAST_PLAN_DAYS));
@@ -521,7 +544,7 @@ describe('weather.getForecastForBody (A06c §2.5b)', () => {
       async () => new Response(JSON.stringify(openMeteoWithForecast(now)), { status: 200 }),
     );
     vi.stubGlobal('fetch', fetchMock);
-    await asViewer(t).action(api.weather.getForecastForBody, { waterBodyId });
+    await (await asViewer(t)).action(api.weather.getForecastForBody, { waterBodyId });
     expect(fetchMock).toHaveBeenCalledOnce();
     // Age the row back to the pre-planner shape.
     await t.run(async (ctx) => {
@@ -534,7 +557,7 @@ describe('weather.getForecastForBody (A06c §2.5b)', () => {
       });
     });
 
-    const again = await asViewer(t).action(api.weather.getForecastForBody, { waterBodyId });
+    const again = await (await asViewer(t)).action(api.weather.getForecastForBody, { waterBodyId });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(again?.hours.length).toBeGreaterThan(2);
@@ -583,7 +606,9 @@ describe('weather.getForecastForBody (A06c §2.5b)', () => {
       vi.fn(async () => new Response(JSON.stringify(openMeteoWithForecast(now)), { status: 200 })),
     );
 
-    const forecast = await asViewer(t).action(api.weather.getForecastForBody, { waterBodyId });
+    const forecast = await (await asViewer(t)).action(api.weather.getForecastForBody, {
+      waterBodyId,
+    });
 
     expect(forecast?.arrivalBandMinutes).toBe(90);
   });
@@ -627,13 +652,16 @@ describe('weather.getForecastForBody (A06c §2.5b)', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await asViewer(t).action(api.weather.getForecastForBody, { waterBodyId: lake, subAreaId: bay });
+    await (await asViewer(t)).action(api.weather.getForecastForBody, {
+      waterBodyId: lake,
+      subAreaId: bay,
+    });
     const askedForBay = Number(
       new URL(String(fetchMock.mock.calls[0]?.[0])).searchParams.get('latitude'),
     );
     expect(askedForBay).toBeCloseTo(bayAt.lat, 1);
 
-    await asViewer(t).action(api.weather.getForecastForBody, {
+    await (await asViewer(t)).action(api.weather.getForecastForBody, {
       waterBodyId: lake,
       subAreaId: foreign,
     });
@@ -652,8 +680,8 @@ describe('weather.getForecastForBody (A06c §2.5b)', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await asViewer(t).action(api.weather.getForecastForBody, { waterBodyId });
-    await asViewer(t).action(api.weather.getForecastForBody, { waterBodyId });
+    await (await asViewer(t)).action(api.weather.getForecastForBody, { waterBodyId });
+    await (await asViewer(t)).action(api.weather.getForecastForBody, { waterBodyId });
 
     expect(fetchMock).toHaveBeenCalledOnce();
     const cached = await t.run((ctx) => ctx.db.query('weatherForecastCache').collect());
@@ -686,7 +714,9 @@ describe('weather.getForecastForBody (A06c §2.5b)', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const summary = await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    const summary = await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, {
+      reportId,
+    });
 
     // Two past hours in the fixture; the four forward ones carry all 5 cm of the snow and both
     // warm hours. If any leaked in, `hours` would exceed 2 and `snowfallCm` would be non-zero.
@@ -707,7 +737,7 @@ describe('the weather cell key (D152 / A06h)', () => {
 
     const fetchMock = vi.fn(async (_url: string) => okJson(openMeteoResponse(now)));
     vi.stubGlobal('fetch', fetchMock);
-    await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, { reportId });
 
     const url = String(fetchMock.mock.calls[0]?.[0]);
     const params = new URL(url).searchParams;
@@ -727,7 +757,7 @@ describe('the weather cell key (D152 / A06h)', () => {
     const reportId = await seedReport(t, waterBodyId, now - 6 * HOUR_MS);
     const fetchMock = vi.fn(async (_url: string) => okJson(openMeteoResponse(now)));
     vi.stubGlobal('fetch', fetchMock);
-    await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, { reportId });
     const params = new URL(String(fetchMock.mock.calls[0]?.[0])).searchParams;
     expect(params.has('elevation')).toBe(false);
   });
@@ -748,8 +778,8 @@ describe('the weather cell key (D152 / A06h)', () => {
 
     const fetchMock = vi.fn(async () => okJson(openMeteoResponse(now)));
     vi.stubGlobal('fetch', fetchMock);
-    await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId: reportA });
-    await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId: reportB });
+    await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, { reportId: reportA });
+    await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, { reportId: reportB });
 
     // The whole point of D152: the second body is a cache hit, not a second call.
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -771,8 +801,8 @@ describe('the weather cell key (D152 / A06h)', () => {
     const reportB = await seedReport(t, b, skateEnd);
     const fetchMock = vi.fn(async () => okJson(openMeteoResponse(now)));
     vi.stubGlobal('fetch', fetchMock);
-    await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId: reportA });
-    await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId: reportB });
+    await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, { reportId: reportA });
+    await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, { reportId: reportB });
     // A valley lake and a ridge pond in the same grid cell get genuinely different temperatures.
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const rows = await t.run((ctx) => ctx.db.query('weatherCache').collect());
@@ -795,7 +825,7 @@ describe('the weather cell key (D152 / A06h)', () => {
 
     const fetchMock = vi.fn(async () => okJson(openMeteoResponse(now)));
     vi.stubGlobal('fetch', fetchMock);
-    await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, { reportId });
     await t.action(internal.hazardWeather.refreshHazardWeather, {});
 
     const rows = await t.run((ctx) => ctx.db.query('weatherCache').collect());
@@ -811,7 +841,7 @@ describe('the weather cell key (D152 / A06h)', () => {
     const reportId = await seedReport(t, waterBodyId, now - 6 * HOUR_MS);
     const fetchMock = vi.fn(async () => okJson(openMeteoResponse(now)));
     vi.stubGlobal('fetch', fetchMock);
-    await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, { reportId });
 
     const rows = await t.run((ctx) => ctx.db.query('externalApiCalls').collect());
     expect(rows).toHaveLength(1);
@@ -834,8 +864,85 @@ describe('the weather cell key (D152 / A06h)', () => {
       'fetch',
       vi.fn(async () => new Response('nope', { status: 503 })),
     );
-    await asViewer(t).action(api.weather.getWeatherSinceForBody, { reportId });
+    await (await asViewer(t)).action(api.weather.getWeatherSinceForBody, { reportId });
     const rows = await t.run((ctx) => ctx.db.query('externalApiCalls').collect());
     expect(rows[0]?.calls).toBe(1);
+  });
+});
+
+describe('a person’s weather fetches are limited; a cached answer is free (B07-2)', () => {
+  const DAY_MS = 86_400_000;
+
+  async function weatherStamps(t: ReturnType<typeof convexTest>) {
+    return t.run(async (ctx) => {
+      const rows = await ctx.db.query('personLimits').collect();
+      return rows.filter((r) => r.action === 'weatherMiss').flatMap((r) => r.stamps).length;
+    });
+  }
+
+  async function refusalOf(p: Promise<unknown>): Promise<Record<string, unknown>> {
+    try {
+      await p;
+    } catch (e) {
+      return (e as { data: Record<string, unknown> }).data;
+    }
+    throw new Error('expected a refusal');
+  }
+
+  test('a miss counts one; the cached answer after it counts nothing', async () => {
+    const t = convexTestWithGeo();
+    const waterBodyId = await seedBody(t);
+    const now = Date.now();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(openMeteoWithForecast(now)), { status: 200 })),
+    );
+    await (await asViewer(t)).action(api.weather.getForecastForBody, { waterBodyId });
+    await (await asViewer(t)).action(api.weather.getForecastForBody, { waterBodyId });
+    expect(await weatherStamps(t)).toBe(1);
+  });
+
+  test('past the limit a miss is refused before Open-Meteo is asked', async () => {
+    const t = convexTestWithGeo();
+    const waterBodyId = await seedBody(t);
+    const viewer = await asViewer(t);
+    const profileId = await profileFor(t, 'viewer');
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.insert('personLimits', {
+        profileId,
+        action: 'weatherMiss',
+        stamps: Array.from({ length: 200 }, (_, i) => now - 1000 * (200 - i)),
+        expiresAt: now + DAY_MS,
+      }),
+    );
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(
+      await refusalOf(viewer.action(api.weather.getForecastForBody, { waterBodyId })),
+    ).toMatchObject({ code: 'rate_limited', limit: 'weatherMiss' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test('past Open-Meteo’s ceiling a person’s miss is refused, and not counted against them', async () => {
+    const t = convexTestWithGeo();
+    const waterBodyId = await seedBody(t);
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.insert('externalApiCalls', {
+        provider: 'open-meteo',
+        dayMs: Math.floor(now / DAY_MS) * DAY_MS,
+        calls: 5000,
+        weightedCalls: 7000,
+        updatedAt: now,
+      }),
+    );
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(
+      await refusalOf((await asViewer(t)).action(api.weather.getForecastForBody, { waterBodyId })),
+    ).toMatchObject({ code: 'rate_limited', limit: 'open-meteo' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await weatherStamps(t)).toBe(0);
   });
 });

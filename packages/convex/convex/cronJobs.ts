@@ -549,6 +549,20 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     retention: CRON_RETENTION,
     record: 'every',
   },
+  // A person's limit rows whose window has emptied (B07-2): they decide nothing any more, so they go.
+  // Hourly, as the picker sessions' prune: a day's window empties at most an hour late.
+  {
+    name: 'prune person limits',
+    schedule: { every: { hours: 1 } },
+    kind: 'mutation',
+    fn: internal.limits.pruneExpired,
+    args: {},
+    pipeline: 'hygiene',
+    // Each deployment counts its own people's acts, so each prunes its own rows (D465).
+    runsOn: 'both',
+    retention: CRON_RETENTION,
+    record: 'every',
+  },
   // A web *From Google Photos* session holds a one-hour token (A10-8, D207). The page deletes its row
   // when it is done; this catches the tab that was closed mid-pick, soon after the hour runs out.
   {

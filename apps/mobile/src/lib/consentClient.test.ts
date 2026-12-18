@@ -1,4 +1,4 @@
-import { CONSENT_REFUSAL_FALLBACK, CONSENT_REFUSAL_MESSAGES } from '@skating/core';
+import { CONSENT_REFUSAL_FALLBACK, CONSENT_REFUSAL_MESSAGES, limitRefusal } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { describe, expect, it } from 'vitest';
 import { appUserAgent, consentSurface, readRefusal, readSaveRefusal } from './consentClient';
@@ -86,6 +86,14 @@ describe('readRefusal', () => {
 
 describe('readSaveRefusal', () => {
   const NOT_SAVED = 'Your home wasn’t saved. Try again.';
+
+  it('says a limit’s refusal in its own words, which say when (B07-2)', () => {
+    const refusal = limitRefusal('baseChange', Date.now() + 3_600_000, Date.now());
+    expect(readSaveRefusal(new ConvexError(refusal), NOT_SAVED)).toEqual({
+      code: 'rate_limited',
+      message: refusal.message,
+    });
+  });
 
   it('says the profile gate’s can’t-act refusal in its own words, marked for the gate', () => {
     expect(readSaveRefusal(new ConvexError('Account is suspended'), NOT_SAVED)).toEqual({

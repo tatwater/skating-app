@@ -5,6 +5,7 @@ import { useAction, useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '@/components/kit/toast';
+import { toastLimitRefusal } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
 import { Field, FieldDescription, FieldLabel, Input } from '../../kit/input';
 import { Section } from '../../kit/section-slug';
@@ -222,6 +223,7 @@ export function GroupReplies() {
     try {
       await work();
     } catch (e) {
+      if (toastLimitRefusal(e)) return;
       if (e instanceof ConvexError) toast({ title: String(e.data), tone: 'bad' });
       else setError(clerkWords(e, fallback));
     } finally {

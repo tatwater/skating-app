@@ -1,4 +1,5 @@
 import type { Id } from '@skating/convex/dataModel';
+import { limitRefusalIn } from '@skating/core';
 import { useEffect, useMemo } from 'react';
 
 import { processPhoto, uploadToStorage } from '../../photoPipeline';
@@ -52,37 +53,59 @@ export interface PhotoUploadDeps {
     storageId: Id<'_storage'>;
     thumbStorageId: Id<'_storage'>;
     placeOnMap: boolean;
+    /** Made from uploads granted for a hazard (B07-2), so it goes only on one. */
+    purpose: 'hazard';
   }) => Promise<Id<'photos'>>;
   deletePhoto: (args: { photoId: Id<'photos'> }) => Promise<unknown>;
+  /** Frees a file uploaded for a photo whose other half was refused (a limit, B07-2). */
+  removeBlob?: (args: { storageId: Id<'_storage'> }) => Promise<unknown>;
 }
 
 /**
- * Process and upload every file, returning the photo ids in order. On any failure the rows already
- * made are deleted (best-effort) before the error is rethrown, so a failed Post strands nothing.
+ * Process and upload every file, returning the photo ids in order and how many a limit left off.
+ * On any other failure the rows already made are deleted (best-effort) before the error is
+ * rethrown, so a failed Post strands nothing.
+ *
+ * **A photo limit never holds the hazard** (B07-2, D3): from the first photo a limit refuses, the
+ * rest are left off and the hazard posts with what went, as the phone's queue does.
  */
 export async function uploadHazardPhotos(
   files: readonly File[],
   deps: PhotoUploadDeps,
-): Promise<Id<'photos'>[]> {
+): Promise<{ ids: Id<'photos'>[]; leftOff: number }> {
   const made: Id<'photos'>[] = [];
   try {
-    for (const file of files) {
+    for (const [i, file] of files.entries()) {
       const processed = await processPhoto(file);
-      const [storageId, thumbStorageId] = await Promise.all(
-        [processed.full, processed.thumb].map(async (blob) => {
-          const url = await deps.generateUploadUrl();
-          return (await uploadToStorage(url, blob)) as Id<'_storage'>;
-        }),
-      );
+      const upload = async (blob: Blob) =>
+        (await uploadToStorage(await deps.generateUploadUrl(), blob)) as Id<'_storage'>;
+      // One after the other: a thumbnail refused (the hour's photos spent, B07-2) frees the full
+      // image already sent, rather than leaving a file no photo row names.
+      let storageId: Id<'_storage'>;
+      try {
+        storageId = await upload(processed.full);
+      } catch (error) {
+        if (limitRefusalIn(error) !== null) return { ids: made, leftOff: files.length - i };
+        throw error;
+      }
+      let thumbStorageId: Id<'_storage'>;
+      try {
+        thumbStorageId = await upload(processed.thumb);
+      } catch (error) {
+        void deps.removeBlob?.({ storageId }).catch(() => {});
+        if (limitRefusalIn(error) !== null) return { ids: made, leftOff: files.length - i };
+        throw error;
+      }
       made.push(
         await deps.createPhoto({
           storageId: storageId as Id<'_storage'>,
           thumbStorageId: thumbStorageId as Id<'_storage'>,
           placeOnMap: false,
+          purpose: 'hazard',
         }),
       );
     }
-    return made;
+    return { ids: made, leftOff: 0 };
   } catch (error) {
     for (const photoId of made) void deps.deletePhoto({ photoId }).catch(() => {});
     throw error;

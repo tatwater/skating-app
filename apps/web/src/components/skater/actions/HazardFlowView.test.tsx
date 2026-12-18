@@ -1,3 +1,4 @@
+import { limitRefusal } from '@skating/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -118,5 +119,49 @@ describe('the pieces under it', () => {
       }),
     ).rejects.toThrow('x');
     expect(deletePhoto).toHaveBeenCalledWith({ photoId: 'p1' });
+  });
+
+  it('a thumbnail refused (the hour’s photos spent) frees the full image already sent', async () => {
+    const removeBlob = vi.fn().mockResolvedValue(null);
+    const refused = new Error('rate_limited');
+    const generateUploadUrl = vi
+      .fn()
+      .mockResolvedValueOnce('https://upload')
+      .mockRejectedValueOnce(refused);
+    await expect(
+      uploadHazardPhotos([new File(['a'], 'a.jpg')], {
+        generateUploadUrl,
+        createPhoto: vi.fn(),
+        deletePhoto: vi.fn(),
+        removeBlob,
+      }),
+    ).rejects.toBe(refused);
+    expect(removeBlob).toHaveBeenCalledWith({ storageId: 'storage_1' });
+  });
+
+  it('a photo limit leaves the rest off and keeps what went: the hazard is never held (B07-2, D3)', async () => {
+    const removeBlob = vi.fn().mockResolvedValue(null);
+    const createPhoto = vi.fn().mockResolvedValue('p1');
+    const refused = Object.assign(new Error('rate_limited'), {
+      name: 'ConvexError',
+      data: limitRefusal('hazardPhotoUpload', Date.now() + 60_000, Date.now()),
+    });
+    const generateUploadUrl = vi
+      .fn()
+      .mockResolvedValueOnce('https://upload')
+      .mockResolvedValueOnce('https://upload')
+      .mockResolvedValueOnce('https://upload')
+      .mockRejectedValueOnce(refused);
+    const files = ['a', 'b', 'c'].map((n) => new File([n], `${n}.jpg`));
+    const result = await uploadHazardPhotos(files, {
+      generateUploadUrl,
+      createPhoto,
+      deletePhoto: vi.fn(),
+      removeBlob,
+    });
+    expect(result).toEqual({ ids: ['p1'], leftOff: 2 });
+    // The second photo's full image went before its thumbnail was refused; the third never tried.
+    expect(removeBlob).toHaveBeenCalledTimes(1);
+    expect(generateUploadUrl).toHaveBeenCalledTimes(4);
   });
 });

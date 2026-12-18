@@ -9,13 +9,14 @@ import { useIsModerator } from '../../src/components/ModeratorActions';
 import { PostCard } from '../../src/components/PostCard';
 import { ProfileView } from '../../src/components/ProfileView';
 import { BlockButton, FlagControl } from '../../src/components/SafetyControls';
+import { useSignedInArgs } from '../../src/lib/signedInArgs';
 
 /** `/u/[username]` — a viewable public/private profile (D13), the mobile mirror of web's route. */
 export default function ProfileRoute() {
   const { username } = useLocalSearchParams<{ username: string }>();
   const router = useRouter();
   const now = Date.now();
-  const profile = useQuery(api.profiles.getPublicProfile, { username });
+  const profile = useQuery(api.profiles.getPublicProfile, useSignedInArgs({ username }));
   const isModerator = useIsModerator();
   const leaving = useIsLeaving();
 

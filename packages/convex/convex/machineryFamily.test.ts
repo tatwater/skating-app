@@ -594,7 +594,9 @@ describe('days and today', () => {
     expect(sizes.typical?.days).toBeLessThan(120 * 1024);
     expect(sizes.typical?.today).toBeLessThan(30 * 1024);
     expect(sizes.worst?.days).toBeLessThan(512 * 1024);
-    expect(sizes.worst?.today).toBeLessThan(256 * 1024);
+    // Eighteen retention crons since B07-2's person-limits prune (~15 KB each at the worst): still a
+    // small slice of a query's 16 MiB read.
+    expect(sizes.worst?.today).toBeLessThan(288 * 1024);
     expect(familyDayOf).toBeDefined();
     expect(todayWorkOf).toBeDefined();
   });

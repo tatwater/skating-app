@@ -17,6 +17,7 @@ import { publicAuthor } from './lib/authorView';
 import { resolveSurvivor } from './lib/bodies';
 import { isListed } from './lib/listing';
 import { profileAccess } from './lib/reportVisibility';
+import { signedOut } from './lib/signedIn';
 
 /** The most picks one call resolves — the Recent group shows six. */
 export const RECENTS_MAX = 6;
@@ -87,6 +88,8 @@ export const resolveRecents = query({
     }
     const now = Date.now();
     const viewer = await getCurrentProfile(ctx);
+    // A skater's name and avatar are for signed-in readers (lib/signedIn); the places are not.
+    const anonymous = await signedOut(ctx);
     const rows: (RecentRow | null)[] = [];
     for (const pick of picks) {
       if (pick.kind === 'water_body') {
@@ -132,7 +135,7 @@ export const resolveRecents = query({
               .withIndex('by_username', (q) => q.eq('username', handle))
               .unique()
           : null;
-        const access = target ? await profileAccess(ctx, target, viewer) : 'hidden';
+        const access = target && !anonymous ? await profileAccess(ctx, target, viewer) : 'hidden';
         if (!target || access === 'hidden') {
           rows.push(null);
           continue;

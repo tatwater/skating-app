@@ -20,6 +20,7 @@ import {
   flushTrack,
   type HazardFlushEffects,
   type HazardRefResolution,
+  heldWakeDelayMs,
   isFlushable,
   isHazardItemFlushable,
   isTrackFlushable,
@@ -51,6 +52,7 @@ import {
   saveHazardItem,
   saveTrack,
 } from './draftStore';
+import { announceToast, limitToastKey } from './toastQueue';
 
 /**
  * Map one core report input to `posts.create`'s inline Report args (branded Convex ids reapplied).
@@ -91,6 +93,11 @@ function effects(): PostFlushEffects {
       const url = await convex.mutation(api.photos.generateUploadUrl, {});
       return uploadToStorage(url, uri);
     },
+    removeBlob: async (storageId) => {
+      await convex.mutation(api.photos.removeBlob, { storageId: storageId as Id<'_storage'> });
+    },
+    canPostHazards: async () =>
+      (await convex.query(api.profiles.current, {}))?.canPostHazards !== false,
     createPhotoRow: async ({ storageId, thumbStorageId, placeOnMap, coord }) =>
       convex.mutation(api.photos.create, {
         storageId: storageId as Id<'_storage'>,
@@ -214,6 +221,8 @@ function trackEffects(): TrackFlushEffects {
       // A duplicate is Strava telling us the skate is already on the account (a watch got there
       // first). Nothing to send, nothing to retry — that's an upload, not a failure.
       if (res.ok || res.reason === 'duplicate') return 'uploaded';
+      // Our own per-person limit (B07-2): Strava was never asked, so no try is used up.
+      if (res.reason === 'rate_limited') return 'held';
       if (res.reason !== undefined && PUSH_NOT_ATTEMPTED.has(res.reason)) return 'skipped';
       return res.reason !== undefined && PUSH_TERMINAL.has(res.reason) ? 'failed' : 'retry';
     },
@@ -246,8 +255,21 @@ function hazardEffects(): HazardFlushEffects {
   const shared = effects();
   return {
     resolveBody: shared.resolveBody,
-    uploadPhoto: shared.uploadPhoto,
-    createPhotoRow: shared.createPhotoRow,
+    // A hazard's photos count under their own limit (B07-2), never behind the skater's other photos.
+    uploadPhoto: async (uri) => {
+      const url = await convex.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
+      return uploadToStorage(url, uri);
+    },
+    removeBlob: shared.removeBlob,
+    // Made from uploads granted for a hazard, so the row is a hazard's and goes only on one (B07-2).
+    createPhotoRow: async ({ storageId, thumbStorageId, placeOnMap, coord }) =>
+      convex.mutation(api.photos.create, {
+        storageId: storageId as Id<'_storage'>,
+        thumbStorageId: thumbStorageId as Id<'_storage'>,
+        placeOnMap,
+        coord,
+        purpose: 'hazard',
+      }),
     createHazard: async (input) =>
       convex.mutation(api.hazards.create, {
         waterBodyId: input.waterBodyId as Id<'waterBodies'>,
@@ -363,6 +385,8 @@ async function drainOnce(now: number): Promise<void> {
   // ordering optimization, not a correctness requirement.
   await flushTrackQueue(now);
   const eff = effects();
+  // When the windows that held a Post end, so a drain wakes for them (B07-2).
+  const heldUntil: (number | null)[] = [];
   for (const { id } of flushablePosts(listDrafts())) {
     flushingIds.add(id);
     try {
@@ -372,6 +396,14 @@ async function drainOnce(now: number): Promise<void> {
       if (!fresh || !isFlushable(fresh)) continue;
       const result = await flushPost(fresh, eff, now);
       rememberResult(id, result);
+      // What the person should hear from a drain with no screen of its own (B07-2, D268): a limit
+      // that holds a Post in the queue, once per limit, and the photos a limit left off a Post that
+      // went anyway because it files a hazard.
+      if (!result.ok && result.refusal !== undefined) {
+        announceToast(result.refusal.message, limitToastKey(result.refusal.limit));
+        heldUntil.push(result.refusal.retryAt);
+      }
+      if (result.ok && result.notice !== undefined) announceToast(result.notice);
       if (result.ok) {
         deleteDraftPhotoFiles(postDraftPhotoUris(result.draft));
         deleteDraft(result.draft.id);
@@ -385,6 +417,38 @@ async function drainOnce(now: number): Promise<void> {
   // now gone out — is free to go on this pass rather than the next one.
   sweepTracks(now);
   sweepFlushedHazards();
+  wakeForHeldPosts(heldUntil);
+}
+
+let heldWake: ReturnType<typeof setTimeout> | undefined;
+const wokenListeners = new Set<() => void>();
+
+/**
+ * Hear when a drain the held-Post timer started has finished, so a screen showing the queue reads
+ * it again: no one pressed anything, so no caller is awaiting it to refresh (B07-2).
+ */
+export function onHeldWakeDrained(listener: () => void): () => void {
+  wokenListeners.add(listener);
+  return () => {
+    wokenListeners.delete(listener);
+  };
+}
+
+/**
+ * A Post a limit held goes out once its window clears, with no reconnect, foreground or tap needed:
+ * one timer, for the soonest window, replaced by each drain (B07-2). A drain that finds nothing held
+ * clears it. Lost with the process, which is fine: a launch drains anyway.
+ */
+function wakeForHeldPosts(retryAts: readonly (number | null)[]): void {
+  if (heldWake !== undefined) clearTimeout(heldWake);
+  heldWake = undefined;
+  const delay = heldWakeDelayMs(retryAts, Date.now());
+  if (delay === null) return;
+  heldWake = setTimeout(() => {
+    void flushDrafts().then(() => {
+      for (const listener of wokenListeners) listener();
+    });
+  }, delay);
 }
 
 /**
@@ -450,6 +514,8 @@ async function flushHazardNow(id: string): Promise<{ hazardId?: string } | null>
   if (!fresh || !isHazardItemFlushable(fresh)) return null;
   const result = await flushHazardItem(fresh, hazardEffects(), Date.now());
   if (!result.ok) return null;
+  // The hazard went without photos a limit held back (B07-2, D3): say so.
+  if (result.notice !== undefined) announceToast(result.notice);
   if (result.item.kind === 'hazard') {
     deleteDraftPhotoFiles(result.item.photos.flatMap((p) => [p.fullUri, p.thumbUri]));
   }

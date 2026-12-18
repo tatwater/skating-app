@@ -405,6 +405,31 @@ describe('the page: status, list, photo, close', () => {
     ).rejects.toThrow(/not part of this pick/);
   });
 
+  test('past the hour’s fetched photos, refused before Google is asked (B07-2)', async () => {
+    const t = convexTest(schema, modules);
+    const o = await opened(t);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query('photoPickerSessions').first();
+      if (row)
+        await ctx.db.patch(row._id, {
+          items: [
+            { id: 'a', baseUrl: 'https://lh3.googleusercontent.com/a', mimeType: 'image/jpeg' },
+          ],
+        });
+      await ctx.db.insert('personLimits', {
+        profileId: o.user.id,
+        action: 'googlePhotosFetch',
+        stamps: Array.from({ length: 300 }, (_, i) => Date.now() - 1000 * (300 - i)),
+        expiresAt: Date.now() + 3_600_000,
+      });
+    });
+    const calls = stubFetch([{ match: /googleusercontent/, bytes: 10 }]);
+    await expect(
+      o.user.as.action(api.googlePhotos.photo, { state: o.state, itemId: 'a' }),
+    ).rejects.toMatchObject({ data: { code: 'rate_limited', limit: 'googlePhotosFetch' } });
+    expect(calls).toEqual([]);
+  });
+
   test('refuses a photo too large to return', async () => {
     const t = convexTest(schema, modules);
     const o = await opened(t);

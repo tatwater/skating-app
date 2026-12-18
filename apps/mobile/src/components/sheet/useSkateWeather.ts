@@ -4,6 +4,7 @@ import type { Id } from '@skating/convex/dataModel';
 import { hoursInWindow, placeHours, type WindowHour } from '@skating/core';
 import { useAction } from 'convex/react';
 import { useEffect, useMemo, useState } from 'react';
+import { useLimitToast } from '../Toast';
 
 /**
  * The archive's hours for the skate (founder call 2026-09-21; the cards, A10-6): read through the
@@ -22,6 +23,7 @@ export function useSkateWeather(
   timeZone: string,
 ): WindowHour[] | null {
   const getDays = useAction(api.weatherArchive.getWeatherDaysForBody);
+  const limitToast = useLimitToast();
   const [hours, setHours] = useState<{
     key: string;
     hours: WindowHour[];
@@ -45,14 +47,16 @@ export function useSkateWeather(
         if (cancelled) return;
         setHours({ key, hours: res ? placeHours(res.hours, timeZone) : [], failed: false });
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        limitToast(error);
         // No signal, most often: answered with nothing for now, and asked again on reconnect.
-        if (!cancelled) setHours({ key, hours: [], failed: true });
+        setHours({ key, hours: [], failed: true });
       });
     return () => {
       cancelled = true;
     };
-  }, [getDays, waterBodyId, days, timeZone, key, attempt]);
+  }, [getDays, waterBodyId, days, timeZone, key, attempt, limitToast]);
 
   const failed = hours?.key === key && hours.failed;
   useEffect(() => {

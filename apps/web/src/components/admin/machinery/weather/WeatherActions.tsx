@@ -25,7 +25,8 @@ import * as W from './weatherWords';
  *   two halves `runNow` throws in that order (the registry walk and the season watch say when they
  *   run; the archive says the season isn't open; a run already going says so; a fixed-time cron due
  *   on its own within half an hour says so; a run that would take today's Open-Meteo count past the
- *   plan trigger says so). While today's meter hasn't answered
+ *   line runs by hand stop at, 6,000 of the plan trigger's 7,000, says so and why). While today's
+ *   meter hasn't answered
  *   (`meterWeighted` `null`) only the first half is drawn: the server judges the meter on the press.
  * - **A cron no one runs by hand** (the registry walk, the season watch: {@link RUNS_ON_SCHEDULE_ONLY})
  *   gets no button at all, but a plain line in its place — *Runs on schedule only* and the server's

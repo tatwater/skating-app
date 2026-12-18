@@ -1,4 +1,4 @@
-import { openPostSheet, type PostSheet, sheetReducer } from '@skating/core';
+import { limitRefusal, openPostSheet, type PostSheet, sheetReducer } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -413,6 +413,72 @@ describe('postSheetOnWeb', () => {
   });
 });
 
+describe('postSheetOnWeb — a limit holds the Post (B07-2)', () => {
+  const refused = () =>
+    Object.assign(new Error('rate_limited'), {
+      name: 'ConvexError',
+      data: limitRefusal('report', NOW + 3_600_000, NOW),
+    });
+
+  it('keeps the Post with the refusal for a toast, and still files the hazard votes in it (D3)', async () => {
+    const post = filled();
+    const first = post.reports[0] as NonNullable<(typeof post.reports)[0]>;
+    const ticked: PostSheet = {
+      ...post,
+      reports: [
+        {
+          ...first,
+          sheet: sheetReducer(first.sheet, {
+            type: 'answerPassed',
+            hazardId: 'hz-1',
+            verdict: 'still_there',
+          }),
+        },
+      ],
+    };
+    const { client, find } = recorder({
+      'posts:create': () => {
+        throw refused();
+      },
+    });
+    const outcome = await postSheetOnWeb(client, ticked, NOW);
+    expect(outcome.kind).toBe('refused');
+    if (outcome.kind !== 'refused') return;
+    expect(outcome.refusal).toMatchObject({ code: 'rate_limited', limit: 'report' });
+    // Back to waiting, editable: nothing was posted, so nothing reads as sent.
+    expect(outcome.draft.status).toBe('pending');
+    expect(find('hazardConfirmations:confirm')).toHaveLength(1);
+  });
+
+  it('a refusal that is not a limit files no votes and carries no refusal', async () => {
+    const post = filled();
+    const first = post.reports[0] as NonNullable<(typeof post.reports)[0]>;
+    const ticked: PostSheet = {
+      ...post,
+      reports: [
+        {
+          ...first,
+          sheet: sheetReducer(first.sheet, {
+            type: 'answerPassed',
+            hazardId: 'hz-1',
+            verdict: 'still_there',
+          }),
+        },
+      ],
+    };
+    const { client, find } = recorder({
+      'posts:create': () => {
+        throw new Error('Network down');
+      },
+    });
+    const outcome = await postSheetOnWeb(client, ticked, NOW);
+    expect(outcome.kind).toBe('refused');
+    if (outcome.kind !== 'refused') return;
+    expect(outcome.refusal).toBeUndefined();
+    expect(find('hazardConfirmations:confirm')).toHaveLength(0);
+  });
+});
+
 describe('saveSheetEditOnWeb', () => {
   it('refuses a sheet that is not an edit', async () => {
     const { client } = recorder();
@@ -445,5 +511,36 @@ describe('saveSheetEditOnWeb', () => {
     // The Post's words ride the same mutation, so a refusal of either half lands neither.
     expect(update?.args.post).toEqual({ title: 'Morey', body: 'Glass.' });
     expect(find('posts:update')).toHaveLength(0);
+  });
+
+  it('a thumbnail refused by a limit frees the full image and goes up as the refusal (B07-2)', async () => {
+    blobs.set('p1:full', new File([''], 'a.jpg'));
+    blobs.set('p1:thumb', new File([''], 'a-t.jpg'));
+    const base = filled();
+    const first = base.reports[0] as NonNullable<(typeof base.reports)[0]>;
+    const editing: PostSheet = {
+      ...base,
+      mode: { kind: 'edit', reportId: 'rep-1', postId: 'post-1' },
+      reports: [
+        {
+          ...first,
+          photos: [{ id: 'p1', fullUri: 'p1:full', thumbUri: 'p1:thumb', placeOnMap: false }],
+        },
+      ],
+    };
+    let urls = 0;
+    const refusal = limitRefusal('photoUpload', NOW + 3_600_000, NOW);
+    const { client, find } = recorder({
+      'photos:generateUploadUrl': () => {
+        urls += 1;
+        if (urls === 2)
+          throw Object.assign(new Error('rate_limited'), { name: 'ConvexError', data: refusal });
+        return 'https://upload.test/1';
+      },
+    });
+    await expect(saveSheetEditOnWeb(client, editing)).rejects.toMatchObject({ data: refusal });
+    await vi.waitFor(() => expect(find('photos:removeBlob')).toHaveLength(1));
+    expect(find('photos:create')).toHaveLength(0);
+    expect(find('reports:update')).toHaveLength(0);
   });
 });

@@ -8,6 +8,9 @@ import { fileMember, requestSource } from './lib/inboxItems';
 import schema from './schema';
 import { footprintMoved } from './waterBodies';
 
+/** A signed-in caller with no profile: what an anonymous read meant before reads were gated (B07-2). */
+const READER = { subject: 'reader' };
+
 /**
  * D189's minimum set (A10-2: `posts.create` holds every new Report to it, and `reports.create` is
  * that path) in the two values nothing downstream reads — no corroboration, no filter, no card —
@@ -1147,16 +1150,16 @@ describe('sub-area bounty targeting', () => {
       waterBodyId: body,
       subAreaId: bay,
     });
-    expect((await t.query(api.bounties.getDetail, { bountyId }))?.subArea?.name).toBe(
-      'Malletts Bay',
-    );
+    expect(
+      (await t.withIdentity(READER).query(api.bounties.getDetail, { bountyId }))?.subArea?.name,
+    ).toBe('Malletts Bay');
 
     // A rename reaches it for free — which is why the name isn't copied onto the bounty row.
     await mod.as.mutation(api.subAreas.rename, { subAreaId: bay, name: "Mallett's Bay" });
     await settle(t);
-    expect((await t.query(api.bounties.getDetail, { bountyId }))?.subArea?.name).toBe(
-      "Mallett's Bay",
-    );
+    expect(
+      (await t.withIdentity(READER).query(api.bounties.getDetail, { bountyId }))?.subArea?.name,
+    ).toBe("Mallett's Bay");
   });
 });
 
@@ -2098,20 +2101,20 @@ describe('the two-bay skate and the reportSubAreas join (A09 / D175)', () => {
       point: { lat: 44.3, lng: -73.4 },
     });
     const PAGE = { numItems: 50, cursor: null };
-    const eastFeed = await t.query(api.reports.listByWaterBody, {
+    const eastFeed = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
       waterBodyId: body,
       subAreaId: east,
       paginationOpts: PAGE,
     });
     expect(eastFeed.page.map((r) => r._id)).toEqual([spanning]);
-    const westFeed = await t.query(api.reports.listByWaterBody, {
+    const westFeed = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
       waterBodyId: body,
       subAreaId: west,
       paginationOpts: PAGE,
     });
     expect(westFeed.page.map((r) => r._id)).toEqual([spanning, westOnly]);
     // And the lake's own feed is still one row per report.
-    const lakeFeed = await t.query(api.reports.listByWaterBody, {
+    const lakeFeed = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
       waterBodyId: body,
       paginationOpts: PAGE,
     });
@@ -2158,7 +2161,7 @@ describe('the two-bay skate and the reportSubAreas join (A09 / D175)', () => {
       reason: 'test',
     });
     expect(await joinRows(t, reportId)).toEqual([[west, 'hidden', later]]);
-    const feed = await t.query(api.reports.listByWaterBody, {
+    const feed = await t.withIdentity(READER).query(api.reports.listByWaterBody, {
       waterBodyId: body,
       subAreaId: west,
       paginationOpts: { numItems: 50, cursor: null },
@@ -2453,9 +2456,13 @@ describe('the bay view reads (A09)', () => {
     const onWest = await a.as.action(api.bounties.create, { waterBodyId: body, subAreaId: west });
     await b.as.action(api.bounties.create, { waterBodyId: body, subAreaId: east });
     const lakeWide = await c.as.action(api.bounties.create, { waterBodyId: body });
-    const listed = await t.query(api.bounties.listForBody, { waterBodyId: body, subAreaId: west });
+    const listed = await t
+      .withIdentity(READER)
+      .query(api.bounties.listForBody, { waterBodyId: body, subAreaId: west });
     expect(listed.map((x) => x._id).sort()).toEqual([onWest, lakeWide].sort());
-    expect((await t.query(api.bounties.listForBody, { waterBodyId: body })).length).toBe(3);
+    expect(
+      (await t.withIdentity(READER).query(api.bounties.listForBody, { waterBodyId: body })).length,
+    ).toBe(3);
   });
 
   test('access narrows to the bay’s launches, the lots they serve, and lots within reach of its shore', async () => {

@@ -3,12 +3,14 @@
  * and a band, folded into a day's `text_lengths` snapshot, and read over a season for the screen beside
  * each cap. Counts only.
  */
+
 import { metricDay } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import { rollupTextLengthsDay, TEXT_LENGTH_EVENT_KEEP_DAYS } from './analyticsRollup';
 import { recordTextLength } from './lib/textLengths';
+import { createPhotoAs } from './limits.testing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -102,10 +104,10 @@ describe('recording a length at the write', () => {
       thumbStorageId: await t.run((ctx) => ctx.storage.store(new Blob(['thumb']))),
       placeOnMap: false,
     });
-    await uploader.as.mutation(api.photos.create, { ...(await blobs()), caption: 'c'.repeat(500) });
-    await uploader.as.mutation(api.photos.create, await blobs());
+    await createPhotoAs(uploader.as, { ...(await blobs()), caption: 'c'.repeat(500) });
+    await createPhotoAs(uploader.as, await blobs());
     await expect(
-      uploader.as.mutation(api.photos.create, { ...(await blobs()), caption: 'c'.repeat(501) }),
+      createPhotoAs(uploader.as, { ...(await blobs()), caption: 'c'.repeat(501) }),
     ).rejects.toThrow('The caption is 501 characters. Shorten it to 500 or fewer.');
     expect((await events(t)).map((r) => [r.kind, r.length, r.band])).toEqual([
       ['photo_caption', 500, 'atCap'],

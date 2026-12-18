@@ -155,7 +155,7 @@ describe('the reads', () => {
     expect(asked('machineryFamily:days').at(-1)?.args).toEqual({ family: 'retention', day });
     expect(asked('machineryFamily:today').at(-1)?.args).toEqual({ family: 'retention', day });
     expect(asked('machineryHealth:summary')).toEqual([]);
-    expect(slot('family-kicker')).toHaveTextContent('17 crons · on Convex');
+    expect(slot('family-kicker')).toHaveTextContent('18 crons · on Convex');
     expect(slot('family-needs-hand')).toHaveTextContent('1 needs a hand');
     expect(slot('family-retrying')).toHaveTextContent('2 retrying on their own');
   });
@@ -318,7 +318,7 @@ describe('the page', () => {
     mount({ summary: undefined, failed: true });
     expect(slot('family-head')).toHaveTextContent('Retention');
     // The family's own count: a failed read never reads as an empty family.
-    expect(slot('family-kicker')).toHaveTextContent('17 crons');
+    expect(slot('family-kicker')).toHaveTextContent('18 crons');
     expect(document.querySelector('[role="listbox"]')).toBeNull();
   });
 });

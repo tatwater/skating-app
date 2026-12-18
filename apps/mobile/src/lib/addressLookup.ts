@@ -24,7 +24,13 @@ export interface AddressSuggestion {
 /** `geocode.suggest`'s answer. */
 export type SuggestResult =
   | { status: 'ok'; suggestions: AddressSuggestion[]; attribution: string }
-  | { status: 'unavailable'; reason: 'off' | 'quota' | 'error'; suggestions: [] };
+  | {
+      status: 'unavailable';
+      reason: 'off' | 'quota' | 'error';
+      suggestions: [];
+      /** Our own limit or ceiling (B07-2), not the provider's: its words, toasted once. */
+      refusal?: { message: string };
+    };
 
 export type SuggestFn = (args: { text: string }) => Promise<SuggestResult>;
 
@@ -53,7 +59,12 @@ export function settleLookup(
   result: SuggestResult,
   query: string,
   attribution: string | null,
-): { lookup: AddressLookup; attribution: string | null } {
+): {
+  lookup: AddressLookup;
+  attribution: string | null;
+  /** Words to toast: our own refusal, the first time it latches the session (D268). */
+  toast?: string;
+} {
   if (result.status === 'ok') {
     return {
       attribution: result.attribution,
@@ -64,8 +75,13 @@ export function settleLookup(
     };
   }
   if (result.reason === 'off' || result.reason === 'quota') {
+    const fresh = latch === null;
     latch = result.reason;
-    return { lookup: { state: result.reason }, attribution };
+    return {
+      lookup: { state: result.reason },
+      attribution,
+      ...(fresh && result.refusal !== undefined ? { toast: result.refusal.message } : {}),
+    };
   }
   return { lookup: { state: 'error', attribution }, attribution };
 }
@@ -96,9 +112,12 @@ export interface AddressLookupController {
 export function createAddressLookup({
   suggest,
   onChange,
+  onRefusal,
 }: {
   suggest: SuggestFn;
   onChange: (lookup: AddressLookup) => void;
+  /** Our own limit's words, once a session (the latch holds every later keystroke). */
+  onRefusal?: (message: string) => void;
 }): AddressLookupController {
   let lookup: AddressLookup = latch !== null ? { state: latch } : { state: 'unknown' };
   let attribution: string | null = null;
@@ -120,6 +139,7 @@ export function createAddressLookup({
           const settled = settleLookup(result, '', attribution);
           attribution = settled.attribution;
           set(settled.lookup);
+          if (settled.toast !== undefined && !disposed) onRefusal?.(settled.toast);
         }
       },
       () => {
@@ -167,6 +187,7 @@ export function createAddressLookup({
             const settled = settleLookup(result, query, attribution);
             attribution = settled.attribution;
             set(settled.lookup);
+            if (settled.toast !== undefined && !disposed) onRefusal?.(settled.toast);
           },
           () => {
             if (mine === generation) set({ state: 'error', attribution });

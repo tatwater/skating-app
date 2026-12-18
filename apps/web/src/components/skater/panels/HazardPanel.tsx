@@ -20,7 +20,7 @@ import { useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 
 import { useAnalytics, type HazardVerdict as VerdictEvent } from '@/lib/analytics';
-
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { HazardModeratorControls } from '../../admin/HazardModeratorControls';
 import { panelMapSpec, strayHazardFit } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
@@ -58,7 +58,7 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const body = useQuery(api.waterBodies.get, hazard ? { waterBodyId: hazard.waterBodyId } : 'skip');
   const reporters = useQuery(
     api.profiles.publicByIds,
-    hazard ? { profileIds: [hazard.createdByUserId] } : 'skip',
+    useSignedInArgs(hazard?.createdByUserId ? { profileIds: [hazard.createdByUserId] } : 'skip'),
   );
   // The other pins drawn as one outline with this one (D80); empty for nearly every hazard.
   const cluster = useQuery(api.hazards.listClusterMembers, { hazardId: hid });
@@ -128,8 +128,10 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     );
   }
 
-  const reporter = reporters?.[hazard.createdByUserId] ?? null;
-  const isOwn = me?._id === hazard.createdByUserId;
+  // No author on a signed-out read (B07-2): no reporter line, and never anyone's own.
+  const authorId = hazard.createdByUserId;
+  const reporter = authorId !== undefined ? (reporters?.[authorId] ?? null) : null;
+  const isOwn = authorId !== undefined && me?._id === authorId;
   const leaving = isLeaving(me);
   const archived = hazard.status !== 'active';
   const passage = isPassageMarker(hazard.type);

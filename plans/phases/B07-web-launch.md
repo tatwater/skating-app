@@ -335,7 +335,7 @@ fixtures, never against dev or production:
   B07-3's banner draws from it).
 - **Crons that fetch, spend or write shared data run on production only.** Each entry in
   `cronJobs.ts` carries a required mark (`production` or `both`), and dev skips the production-only
-  ones where the deployment doesn't write shared data. The registry holds 57 crons on 2026-12-17.
+  ones where the deployment doesn't write shared data. The registry holds 58 crons on 2026-12-17.
   Production only, 16 (verified job by job in the build; none moved): the weather archive's four
   (*reconcile weather cell registry*, *append daily weather archive*, *append daily bay weather
   archive*, *repair weather archive gaps*); imagery's four (*watch for the imagery season to open*,
@@ -343,11 +343,11 @@ fixtures, never against dev or production:
   the corpus walks (*sweep water-body coverage*, *demote inactive bodies at the rollover*, and
   geometry's four: *compute body geometry facts*, *retry parked body geometry*, *repair body
   geometry drift*, *find bodies missing geometry*); and the drift repairs of the Bodies library and
-  the Corpus tasks. The other 41 run on both, because each works on its own deployment's rows:
+  the Corpus tasks. The other 42 run on both, because each works on its own deployment's rows:
   deletion, erasure and retention, the Clerk ban reconcile, notification delivery, hazard weather and
-  NWS alerts (they serve dev's own test content), the Inbox's and People's repairs, and the three
-  daily crons B06 and B08 added (*sweep email images*, *clear group archive*, *clear old support
-  conversations*).
+  NWS alerts (they serve dev's own test content), the Inbox's and People's repairs, the three daily
+  crons B06 and B08 added (*sweep email images*, *clear group archive*, *clear old support
+  conversations*), and B07-2's *prune person limits*.
 - **What a skipped job looks like.** The dispatcher skips a production-only tick before reading or
   writing anything: no heartbeat, tick or run, so it can never read late, failed or stalled. Core's
   liveness and health rules carry a quiet word, *not run here*, which Health, the Overview, the cron
@@ -883,36 +883,94 @@ people.
 
 ## §6 — Per-person limits, and global ceilings
 
-There is no general per-person limiter today (checked 2026-12-17). The build is one limiter keyed by
-person and action, plus a global ceiling per shared provider, with a guard that fails when a public
-function reaching an outside service declares neither. At a per-person limit the skater gets a
-toast; at a ceiling the skater gets a toast and staff an alert. Staff are exempt from the
-per-person limits, not from the ceilings. **The limiter never blocks a sign-in code:** B08 caps those
-itself (D448), and they are exempt from every ceiling. Every row blocks launch.
+There was no general per-person limiter before B07-2 (checked 2026-12-17). The build is one limiter
+keyed by person and action (the table `personLimits`; `takeLimit` refuses, `countLimit` counts
+without refusing), plus a global ceiling per shared provider, with a guard
+(`packages/guards/src/outsideCallLimits.test.ts`) that fails when a public function reaching an
+outside service, mail or a stored file declares neither, nor a staff gate, an older bound of its own
+or a written exemption. A limit is at most so many in any rolling window, not a calendar day. At a
+per-person limit the skater gets a toast that says when it lifts; at a ceiling the skater gets a
+toast and staff an alert. Staff are exempt from the per-person limits, not from the ceilings. **The
+limiter never blocks a sign-in code:** B08 caps those itself (D448), and they are exempt from every
+ceiling. Every row blocks launch. Every number is in one settings block, `LIMITS` and `CEILINGS` in
+`packages/core/src/rateLimits.ts`; the "prune person limits" cron clears expired rows on both
+deployments, and `personLimits` stays behind at the seed and on a refresh (§2.1).
 
 | Action | Per person | Global ceiling |
 |---|---|---|
 | Home or travel base change (`profiles.setHome`, `setTravelBase`; an ORS recompute each) | 10 a day | ORS 1,500 a day |
 | Address suggestions (`geocode.suggest`) | 100 a day | Geoapify 2,500 a day |
-| Weather fetched on a cache miss (forecast, weather since, past weather; `reports.create` and `posts.create`, up to 20 fetches a post) | 200 a day | Open-Meteo 7,000 a day |
-| Reports | 20 a day | none |
-| Photo uploads (`photos.generateUploadUrl`) | 60 an hour | none |
+| Weather a person asks for, fetched on a cache miss (forecast, weather since, past weather) | 200 a day | Open-Meteo 7,000 weighted calls a day |
+| Weather fetched by `reports.create` and `posts.create` | none of its own (§6.1) | Open-Meteo, the same 7,000 |
+| Reports, counted as reports (a post of three costs three) | 20 a day | none |
+| Photo uploads (`photos.generateUploadUrl`) | 60 photos an hour (120 upload addresses: a full image and a thumbnail each) | none |
 | Comments (a notification each) | 30 an hour | none |
-| Flags (`contentFlags.flag`; a staff email per new flag) | 20 a day | none |
+| Flags (`contentFlags.flag`; a staff email per new flag; re-flagging an open one is free) | 20 a day | none |
 | Data export (`dataExport.requestExport`) | 1 a day | none |
+| Hazard photos, counted apart from other photos | 60 photos an hour (120 upload addresses) | none |
+| Lake and bay requests (each asks the national catalog and is an Inbox item) | 20 a day | none |
+| Google Photos picks started (a consent and a picker session at Google) | 20 a day | none |
+| Google Photos photos fetched (each up to 8 MB through the server) | 300 an hour | none |
+| Group reply address confirmations (`groupReply.confirm`; each asks Clerk) | 20 a day | none |
+| Strava pushes (the app's Strava quota is one for everyone) | 10 a day | none |
 
-The first audit missed these, now covered too: bounties, corpus requests, the terms copy at signup,
-the export email, the Google Photos actions, and `groupReply.confirm` (B08-3b), a public action that
-asks Clerk's Backend API on every press. Already capped by their own phases, so not limited again:
-support tickets (5 an hour, `support.create`), group shares (3 posts a day and 20 share rows a
-person a day, D461), the code emails (D448, the group reply address's code among them), and the
-inbound mail of the group archive and support (300 a day a group; the webhooks' own checks). The
-emailed images are read by staff only.
+The first eight rows' numbers are the founder's (2026-12-17). The six after them are the build's
+answer to the paths the first audit missed; the founder kept all six as built (2026-12-17). Of that audit's other paths, a bounty counts under the weather limit, the terms copy at
+signup is one per account per terms version, and the export email rides the export limit. Already capped by their own phases, so not limited again: support
+tickets (5 an hour, `support.create`), group shares (3 posts a day and 20 share rows a person a day,
+D461), the code emails (D448, the group reply address's code among them), and the inbound mail of
+the group archive and support (300 a day a group; the webhooks' own checks). The emailed images are
+read by staff only.
 
 **Reads without sign-in** (the founder's answer of 2026-12-15, by default): visible reports, their
-photo addresses, and profile names and avatars answer anyone holding the deployment address today.
-They require sign-in from B07-2, so a scraper needs an account that can be banned. Its size is
-measured at the build, and it goes back to the founder if it runs large.
+photo addresses, and profile names and avatars answered anyone holding the deployment address. From
+B07-2 they require sign-in, so a scraper needs an account that can be banned. The lists are in
+`packages/guards/src/signedInReads.test.ts`, each open one with its written reason:
+
+- **Answered empty to a signed-out call:** `reports` (`listByWaterBody`, `listCardsByWaterBody`,
+  `get`, `recentCardsForBodies`, `recommended`), `posts` (`listFeed`, `listFavoritePosts`,
+  `searchFeed`, `getForReport`), `comments.listByReport`, `photos.getUrls`, `profiles`
+  (`publicByIds`, `getPublicProfile`, `searchProfiles`), `gpsActivities.getForReport`,
+  `search.resolveRecents`, and `bounties` (`getDetail`, `listForBody`, `listOpen`).
+- **Every hazard in full, without who (D3):** `hazards` (`get`, `listClusterMembers`,
+  `listForBody`, `listInViewport`) and `hazardConfirmations.listForHazard` answer a signed-out call
+  with every hazard, sighting and vote, but no reporter's or confirmer's name, avatar or profile id.
+- **Still open:** hazard photo addresses (D3; an empty answer could read as "no hazards", and the
+  founder rules on these), the seasons a lake has reports in, the map labels' report counts, put-in
+  markers, and access photos. `deployment.current` answers anyone (§2.3).
+
+Both apps subscribe to a gated read only once Convex says the caller is signed in
+(`useSignedInArgs` / `useSignedInQueries`), so the empty answer a loading token gets never draws as
+"none"; the guard holds that and catches a gated read defaulted on the client.
+
+### §6.1 — What the build found (2026-12-17)
+
+- **The weather repair leaves room for people.** The cron's partial-day weather repair, and staff's
+  *Run now* on the Open-Meteo jobs, stop at a repair line of 6,000 weighted calls: the 7,000 ceiling
+  less a headroom of 1,000 (`OPEN_METEO_REPAIR_HEADROOM`), so a catch-up day can't spend the line a
+  skater's own weather is refused at. Days it leaves partial wait for the next run. Safety work (the
+  hazard weather refresh, the weather alerts, the archive's crons) goes past the ceiling; only
+  lookups a person asks for are checked.
+- **A hazard is never held (D3).** A post that really files a hazard is counted toward the day's
+  reports but never refused, and creating a hazard and voting on one have no limit. A hazard whose
+  photos meet their own limit posts without the photos it couldn't send, and the toast says so.
+- **A post that can't file a hazard is refused before anything is written.** No hazard drawn, no id
+  to bundle, and no located open or skim sighting that could pin: such a post is decided first, so a
+  refusal costs one row's read. Any other post is decided inside the create's transaction after its
+  members are written, from what it really filed, so an id that attaches nothing is no way past the
+  limit. A property test holds that the early decision never refuses a post the late one would let
+  through. On a throwaway local backend, the early refusal took 41–91 ms and read two documents, and
+  of two posts sent at once by someone with room for one, one landed and the other was refused on
+  its retry.
+- **The weather `reports.create` and `posts.create` fetch** is bounded only by the service-wide
+  Open-Meteo ceiling, not by the 200-a-day weather limit; the 20-a-day report limit bounds it per
+  person. Accepted in review.
+- **A refusal loses nothing.** A report a limit holds stays queued and editable and sends itself
+  once the window clears; a Strava push the limit holds uses up none of its three tries; Google
+  Photos stops asking for the rest of a pick after the first refusal; the weather panel shows the
+  days already held.
+- **A ceiling is a check, not a reservation.** Calls in flight when the day's count reaches the line
+  still go out, so a ceiling can be passed by as many calls as are running at once.
 
 ## §7 — The public pages, and privacy
 
@@ -1182,7 +1240,8 @@ the tools that run beside it.
    refresh filter (from the prep's scripts and table map) with its census, `verify` and the
    preflight; the preflight's guard; Machinery's words for a staffer dev doesn't hold; and this
    plan's record of what it proved. Nothing in it deploys or runs by itself.
-2. **B07-2** — the limiter, the ceilings and their guard; public reads behind sign-in.
+2. **B07-2** — the limiter, the ceilings and their guard; public reads behind sign-in. Built
+   2026-12-17 on top of B07-1b, and opened after it merges; what it found is §6.1.
 3. **B07-3** — the public pages (home, `/privacy`, `/terms`, `/delete-account`, `/support`), headers,
    `robots.txt`, favicon and share image, the dev banner and `noindex` on dev, fewer and larger
    chunks, no signed-out prefetch, and Ma281's web words. The home page is a placeholder here; the
