@@ -791,7 +791,9 @@ export function HazardCapture() {
             <Text color="foreground" fontWeight="700">
               {HAZARD_TYPE_LABELS[hazardDraftType]}
             </Text>
-            <Button size="sm" variant="quiet" onPress={reset}>
+            {/* Not while it sends (B07): the queue's copy names these photo files, and Cancel would
+                delete them under it, leaving a hazard that can never upload them. */}
+            <Button size="sm" variant="quiet" disabled={saving} onPress={reset}>
               Cancel
             </Button>
           </XStack>
@@ -943,7 +945,12 @@ export function HazardCapture() {
                     source={{ uri: photo.thumbUri }}
                     style={{ width: 56, height: 56, borderRadius: 6 }}
                   />
-                  <Button size="xs" variant="quiet" onPress={() => removePhoto(photo.id)}>
+                  <Button
+                    size="xs"
+                    variant="quiet"
+                    disabled={saving}
+                    onPress={() => removePhoto(photo.id)}
+                  >
                     Remove
                   </Button>
                 </YStack>
@@ -970,7 +977,7 @@ export function HazardCapture() {
             >
               {banding ? 'Re-pick' : isLine ? 'Trace' : isArea ? 'Draw' : 'Move'}
             </Button>
-            <Button size="lg" disabled={addingPhotos} onPress={addPhotos}>
+            <Button size="lg" disabled={addingPhotos || saving} onPress={addPhotos}>
               {addingPhotos ? 'Adding…' : photos.length > 0 ? '📷 Add another' : '📷 Photo'}
             </Button>
             {(isLine || (isArea && !banding)) && placements > 0 ? (
