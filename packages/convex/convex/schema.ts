@@ -7202,18 +7202,22 @@ export default defineSchema({
    * its retry is scheduled; `owed` when there is no key to send with (`POSTHOG_PERSONS_KEY` unset):
    * the erasure goes on, and `analyticsErasure.sendOwed` sends these once the key is set; `failed`
    * when PostHog refused for good or the retries ran out (staff are emailed, and `sendOwed` tries
-   * again). `failure` is a status line, never a body. Rare (an account deletion) and small.
+   * again). `failure` is a status line, never a body. `idleSince` is when the row last moved (queued,
+   * tried or requeued): the watch and `sendOwed` find a stuck `pending` row by it (`by_state_idle`),
+   * so a row requeued a moment ago is never read again in its place. Rare (an account deletion) and
+   * small.
    */
   analyticsErasures: defineTable({
     distinctId: v.string(),
     requestedAt: v.number(),
     state: v.union(v.literal('pending'), v.literal('owed'), v.literal('failed')),
     attempts: v.number(),
-    lastTriedAt: v.optional(v.number()),
+    idleSince: v.number(),
     failure: v.optional(v.string()),
   })
     .index('by_distinct_id', ['distinctId'])
-    .index('by_state', ['state', 'requestedAt']),
+    .index('by_state', ['state', 'requestedAt'])
+    .index('by_state_idle', ['state', 'idleSince']),
 
   // ── B01-8g-2: Machinery › Notifications (D386–D391) ────────────────────────────────
 

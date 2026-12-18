@@ -198,7 +198,7 @@ describe('analyticsErasure.send', () => {
       attempts: 1,
       failure: '503 Service Unavailable',
     });
-    expect(row?.lastTriedAt).toBeTypeOf('number');
+    expect(row?.idleSince).toBeTypeOf('number');
     const jobs = await scheduled(t);
     const retry = jobs.at(-1);
     expect(retry?.name).toContain('analyticsErasure');
@@ -300,6 +300,7 @@ describe('analyticsErasure.sendOwed', () => {
           requestedAt: i,
           state: i % 2 ? 'owed' : 'failed',
           attempts: 0,
+          idleSince: i,
         });
       }
     });
@@ -396,11 +397,12 @@ describe('nothing waits unseen', () => {
         requestedAt: now - STUCK_AFTER_MS - 1,
         state: 'pending',
         attempts: 1,
+        idleSince: now - STUCK_AFTER_MS - 1,
       });
       await ctx.db.insert('analyticsErasures', {
         distinctId: 'retrying',
         requestedAt: now - STUCK_AFTER_MS - 1,
-        lastTriedAt: now,
+        idleSince: now,
         state: 'pending',
         attempts: 1,
       });
@@ -409,10 +411,34 @@ describe('nothing waits unseen', () => {
         requestedAt: now,
         state: 'pending',
         attempts: 0,
+        idleSince: now,
       });
     });
     expect(await t.mutation(internal.analyticsErasure.sendOwed, {})).toEqual({ queued: 1 });
     expect((await rows(t)).find((r) => r.distinctId === 'stuck')).toMatchObject({ attempts: 0 });
+  });
+
+  test('stuck rows past a whole page drain run by run: a row just requeued is never read again', async () => {
+    const t = convexTest(schema, modules);
+    const old = Date.now() - STUCK_AFTER_MS - 1;
+    await t.run(async (ctx) => {
+      for (let i = 0; i < OWED_PER_RUN + 1; i++) {
+        await ctx.db.insert('analyticsErasures', {
+          distinctId: `stuck${i}`,
+          requestedAt: old - i,
+          state: 'pending',
+          attempts: 1,
+          idleSince: old - i,
+        });
+      }
+    });
+    // The second run comes before any of the first run's sends have finished.
+    expect(await t.mutation(internal.analyticsErasure.sendOwed, {})).toEqual({
+      queued: OWED_PER_RUN,
+    });
+    expect(await t.mutation(internal.analyticsErasure.sendOwed, {})).toEqual({ queued: 1 });
+    expect(await t.mutation(internal.analyticsErasure.sendOwed, {})).toEqual({ queued: 0 });
+    for (const row of await rows(t)) expect(row).toMatchObject({ state: 'pending', attempts: 0 });
   });
 
   test('without the key, staff hear once — not once per deletion', async () => {

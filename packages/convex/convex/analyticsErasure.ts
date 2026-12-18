@@ -83,11 +83,13 @@ export async function queueAnalyticsErasure(ctx: MutationCtx, distinctId: string
     .withIndex('by_distinct_id', (q) => q.eq('distinctId', distinctId))
     .first();
   if (existing) return;
+  const now = Date.now();
   const erasureId = await ctx.db.insert('analyticsErasures', {
     distinctId,
-    requestedAt: Date.now(),
+    requestedAt: now,
     state: 'pending',
     attempts: 0,
+    idleSince: now,
   });
   await ctx.scheduler.runAfter(0, internal.analyticsErasure.send, { erasureId });
   await ctx.scheduler.runAfter(STUCK_AFTER_MS, internal.analyticsErasure.watch, { erasureId });
@@ -241,11 +243,11 @@ async function refuse(
   const delayMs = RETRY_DELAYS_MS[row.attempts];
   const now = Date.now();
   if (retryable && delayMs !== undefined) {
-    await ctx.db.patch(row._id, { state: 'pending', attempts, lastTriedAt: now, failure });
+    await ctx.db.patch(row._id, { state: 'pending', attempts, idleSince: now, failure });
     await ctx.scheduler.runAfter(delayMs, internal.analyticsErasure.send, { erasureId: row._id });
     return;
   }
-  await ctx.db.patch(row._id, { state: 'failed', attempts, lastTriedAt: now, failure });
+  await ctx.db.patch(row._id, { state: 'failed', attempts, idleSince: now, failure });
   await ctx.scheduler.runAfter(0, internal.operatorAlerts.send, {
     hud: analyticsEraseFailedAlert({ distinctId: row.distinctId, failure, attempts }),
     kind: 'analyticsEraseFailed',
@@ -264,7 +266,7 @@ export const watch = internalMutation({
   handler: async (ctx, { erasureId }) => {
     const row = await ctx.db.get(erasureId);
     if (row === null || row.state !== 'pending') return;
-    const idle = Date.now() - (row.lastTriedAt ?? row.requestedAt);
+    const idle = Date.now() - row.idleSince;
     let next = STUCK_AFTER_MS - idle;
     if (idle >= STUCK_AFTER_MS) {
       await refuse(ctx, row, 'a send never finished', true);
@@ -296,14 +298,14 @@ export const sendOwed = internalMutation({
       }
       if (queued >= OWED_PER_RUN) return { queued };
     }
-    // And a `pending` row too old to be waiting on anything: a send that died untold.
+    // And a `pending` row too old to be waiting on anything: a send that died untold. Read by when
+    // it last moved, so a row this run or the last one requeued is out of range, never in the page.
     const stuckBefore = Date.now() - STUCK_AFTER_MS;
     const pending = await ctx.db
       .query('analyticsErasures')
-      .withIndex('by_state', (q) => q.eq('state', 'pending').lt('requestedAt', stuckBefore))
+      .withIndex('by_state_idle', (q) => q.eq('state', 'pending').lt('idleSince', stuckBefore))
       .take(OWED_PER_RUN - queued);
     for (const row of pending) {
-      if ((row.lastTriedAt ?? row.requestedAt) >= stuckBefore) continue;
       // Its own watch is still running: a second would only double it.
       await requeue(ctx, row._id, { watched: true });
       queued++;
@@ -318,7 +320,7 @@ async function requeue(
   { watched = false }: { watched?: boolean } = {},
 ): Promise<void> {
   // The idle clock restarts with the requeue, so the watch and the next run see a fresh row.
-  await ctx.db.patch(erasureId, { state: 'pending', attempts: 0, lastTriedAt: Date.now() });
+  await ctx.db.patch(erasureId, { state: 'pending', attempts: 0, idleSince: Date.now() });
   await ctx.scheduler.runAfter(0, internal.analyticsErasure.send, { erasureId });
   if (!watched) {
     await ctx.scheduler.runAfter(STUCK_AFTER_MS, internal.analyticsErasure.watch, { erasureId });
