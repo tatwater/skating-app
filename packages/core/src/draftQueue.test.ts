@@ -1878,6 +1878,19 @@ describe('a failure inside the server (B07)', () => {
     expect(parked.ok ? '' : parked.message).toMatch(/is on the map now/);
   });
 
+  it('a retry waits from the failure, not from when the drain began', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    const { effects } = makeEffects({
+      clock: () => NOW + 40_000,
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => [pinFor('r1')],
+    });
+    const res = await flushPost(draft, effects, NOW);
+    expect(res.ok ? 0 : res.retryAt).toBe(NOW + 40_000 + (SERVER_RETRY_WAITS_MS[0] as number));
+  });
+
   it('an app killed while the pins go finds the draft editable, never "sent"', async () => {
     const draft = draftWith({}, seenOpen('r1'));
     let seen: PostDraft | undefined;

@@ -92,6 +92,8 @@ function toReportArgs(
 
 function effects(): PostFlushEffects {
   return {
+    // A retry's wait counts from the failure, not from when the drain began (B07).
+    clock: Date.now,
     resolveBody: async (coord) => {
       const res = await convex.query(api.waterBodies.resolveBodyForCoord, { coord });
       return res?.waterBodyId ?? null;
@@ -268,6 +270,7 @@ async function flushOneTrack(id: string, now: number): Promise<{ activityId: str
 function hazardEffects(): HazardFlushEffects {
   const shared = effects();
   return {
+    clock: Date.now,
     resolveBody: shared.resolveBody,
     // A hazard's photos count under their own limit (B07-2), never behind the skater's other photos.
     uploadPhoto: async (uri) => {

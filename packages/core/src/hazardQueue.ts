@@ -287,6 +287,11 @@ export function createQueuedConfirmation(args: {
 
 /** External effects, injected so the orchestration is testable with fakes (as `DraftFlushEffects`). */
 export interface HazardFlushEffects {
+  /**
+   * The time now, asked when a send fails (B07): a retry's wait counts from the failure, not from
+   * when the drain began — uploads before it can take a while. Absent, the flush's `now`.
+   */
+  clock?(): number;
   resolveBody(coord: LatLng): Promise<string | null>;
   uploadPhoto(localUri: string): Promise<string>;
   /** Free a file uploaded for a photo a limit left off the hazard (B07-2); best-effort. */
@@ -543,7 +548,7 @@ export async function flushHazardItem(
     // it uploaded are kept by their checkpoints.
     if (classifyFlushError(error) === 'server') {
       const serverFailures = (current.serverFailures ?? 0) + 1;
-      const retryAt = hazardRetryAt(serverFailures, now);
+      const retryAt = hazardRetryAt(serverFailures, effects.clock?.() ?? now);
       const words =
         serverFailures >= SERVER_FAILURE_TRIES ? hazardServerFailureWords(current.kind) : undefined;
       await save({ status: 'pending', serverFailures, retryAt, errorMessage: words });

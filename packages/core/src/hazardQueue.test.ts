@@ -683,6 +683,17 @@ describe('a hazard the server fails on (B07, D3)', () => {
     expect((await flushHazardItem(again, ok.eff, NOW + 60_000)).ok).toBe(true);
   });
 
+  it('a retry waits from the failure, not from when the drain began', async () => {
+    const { eff } = effects({
+      clock: () => NOW + 30_000,
+      createHazard: vi.fn(async () => {
+        throw serverFailure();
+      }),
+    });
+    const res = await flushHazardItem(hazard(), eff, NOW);
+    expect(res.ok ? 0 : res.retryAt).toBe(NOW + 30_000 + (HAZARD_RETRY_WAITS_MS[0] as number));
+  });
+
   it('one internal error costs nothing: the next try goes through', async () => {
     let calls = 0;
     const { eff } = effects({

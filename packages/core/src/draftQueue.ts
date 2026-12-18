@@ -711,6 +711,11 @@ export function unassignedPhotosMessage(count: number): string {
 
 /** External effects the flush needs, all injected so the orchestration is testable with fakes. */
 export interface PostFlushEffects {
+  /**
+   * The time now, asked when the create fails inside the server (B07): a retry's wait counts from
+   * the failure, not from when the drain began. Absent, the flush's `now`.
+   */
+  clock?(): number;
   /** Resolve a coord-only draft to a lake (`waterBodies.resolveBodyForCoord`); null ⇒ no match. */
   resolveBody(coord: LatLng): Promise<string | null>;
   /** Upload one local file to storage (`photos.generateUploadUrl` → POST); returns its storageId. */
@@ -1161,9 +1166,10 @@ export async function flushPost(
         await sendPinsAlone(mayPostHazards);
         const owesPins =
           mayPostHazards && effects.fileSightingPins !== undefined && postPinState(d).owed > 0;
+        const failedAt = effects.clock?.() ?? now;
         const retryAt = owesPins
-          ? hazardRetryAt(serverFailures, now)
-          : serverRetryAt(serverFailures, now);
+          ? hazardRetryAt(serverFailures, failedAt)
+          : serverRetryAt(serverFailures, failedAt);
         if (retryAt !== null) {
           const words =
             serverFailures >= SERVER_FAILURE_TRIES ? postStillTryingWords(d) : undefined;
