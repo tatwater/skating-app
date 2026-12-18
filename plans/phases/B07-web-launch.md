@@ -915,8 +915,7 @@ deployments, and `personLimits` stays behind at the seed and on a refresh (§2.1
 | Strava pushes (the app's Strava quota is one for everyone) | 10 a day | none |
 
 The first eight rows' numbers are the founder's (2026-12-17). The six after them are the build's
-answer to the paths the first audit missed; their numbers are proposed and go to the founder with
-B07-2's PR. Of that audit's other paths, a bounty counts under the weather limit, the terms copy at
+answer to the paths the first audit missed; the founder kept all six as built (2026-12-17). Of that audit's other paths, a bounty counts under the weather limit, the terms copy at
 signup is one per account per terms version, and the export email rides the export limit. Already capped by their own phases, so not limited again: support
 tickets (5 an hour, `support.create`), group shares (3 posts a day and 20 share rows a person a day,
 D461), the code emails (D448, the group reply address's code among them), and the inbound mail of
