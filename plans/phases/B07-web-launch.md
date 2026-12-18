@@ -527,7 +527,7 @@ repository> --filter @skating/deployment-data <command> -- …`.
 - **`empty-production`** deletes every table on production, and only while production has never
   been deployed (it lists no function); it is for a cutover abandoned after the seed's import.
 - **`run-function`** runs one function (`--function <module:export>`, `--args <JSON object>`) and
-  prints its result. Every `convex run` in §3 is this.
+  prints its result. Every `convex run` in §3 is this, but `backfill-cells` (§3.4 step 3).
 - **`set-variables`** sets and unsets variables **in one change** (`--set <NAME>`, `--unset <NAME>`,
   each repeatable): one `convex env set` carries every set and every unset, an unset as an empty
   value, which the code reads as unset; each emptied name is then removed. So the handover never
@@ -734,8 +734,10 @@ on it.
      Machinery › Imagery's pump and index crons must show no run going. Only then step 2.
 2. The first production deploy, from the approved workflow (§4).
 3. **Rebuilds** (times from §2.2), each with `run-function -- --tier production --deployment
-   <production's name> --function <name>`: `waterBodies:backfillCells`
-   (about 10 minutes), then `bodyLibrary:backfillAll` (about 27 minutes) and
+   <production's name> --function <name>`, except the first: `waterBodies:backfillCells` (about 10
+   minutes) through `pnpm --filter @skating/etl backfill-cells --prod`, since the function does one
+   page of bodies a call and the corpus takes hundreds; that command walks it, keeps its run row, and
+   asks the deployment that answers for its tier before it writes (B07-5). Then `bodyLibrary:backfillAll` (about 27 minutes) and
    `bodyLibrary:repairDrift` (the library's counts already lost the dropped drawings' share at the
    seed, §2.1); `waterBodies:sweepAllBodySummaries` (20 s; the hourly tick also runs
    it, since the dropped run row leaves no `succeeded` walk); `corpusTaskJobs:repair`; the People
@@ -767,8 +769,11 @@ on it.
 The founder can sign in on production only once the website serves it, so this comes before
 people.
 
-1. Reassign dev's address (`skating-app-eight.vercel.app`) to the Preview environment on `main`
-   **before** changing the production branch to `production`; then `skate.report` serves production.
+Its settings are made before §3.4 step 2: that run moves the `production` branch Vercel builds
+(the runbook's step 4.3).
+
+1. Reassign dev's address (`skating-app-eight.vercel.app`) to the Preview environment on its
+   `dev` branch (`docs/deploy-settings.md` Part 3) **before** changing the production branch to `production`; then `skate.report` serves production.
 2. The production variables on Vercel, and the website deployed by the approved workflow after the
    backend.
 
@@ -808,7 +813,45 @@ people.
   the backend succeeded. Vercel's automatic production deploy is off; the workflow moves the
   `production` branch, so no Vercel token sits in GitHub.
 - **Dev** deploys on every merge to `main`, backend then website. A branch pushed to dev for testing
-  is overwritten by the next merge, and that is accepted.
+  is overwritten by the next merge, and that is accepted. Dev's website follows its backend the way
+  production's does: the workflow moves a `dev` branch, forward only, which Vercel's Preview
+  environment builds for dev's address (D466, amended).
+- **As built (B07-5):** `deploy-production.yml`, `deploy-dev.yml` and `.github/scripts/deploy.mjs`,
+  each **inert until its repository variable is on** (`DEPLOY_PRODUCTION`, `DEPLOY_DEV`,
+  `DEPLOY_DEV_WEBSITE`); the founder applies them from `docs/deploy-settings.md`. The rules they
+  keep are D469: production takes only a commit whose `CI` check passed; the key's prefix names the
+  deployment, nothing else that could choose one may be in the job (a chooser variable,
+  `CONVEX_DEPLOYMENT_TOKEN`, a `.env` or `.env.local`), and `convex deploy --cmd` asks the
+  deployment its own address before pushing; the log is filtered, the key masked and a schema
+  error's document withheld. Dev's deploys and its refresh share one lock (`deploy-dev`); GitHub
+  keeps one waiting run per lock, so a third that queues cancels the one waiting, which is started
+  again by hand.
+  - **Neither moves backward, measured against the backend.** The `--cmd` step, which runs before
+    the push, also writes the commit being deployed into `packages/convex/convex/lib/deployedCommit.ts`
+    (committed as `null`), so the record lands with the code; `deployment.current` answers it as
+    `commit`. The gate and the backend step (again, just before it pushes) ask the deployment over
+    its public query endpoint and refuse a commit behind or off the line of that one; an answer
+    without one (an error of the function's own, or `null`) measures against the branch instead,
+    and the summary says which it used. A deployment that can't be reached (a timeout, a network
+    error, a 5xx) is refused while the branch exists, since the branch can lag behind the backend;
+    with no branch yet, the first deploy goes through. Each refusal as older says the way out:
+    forward, by a revert on main (built in review round 2).
+  - **A stale gate never deploys.** The gate outputs the attempt it answered in; the backend step
+    refuses when its own attempt differs, so **Re-run failed jobs** on a failed backend (which keeps
+    an earlier gate's outputs) is refused and **Re-run all jobs** (which runs the gate again) goes
+    on. The backend step also reads the hold again after the approval.
+  - **A refused branch move** (GitHub may refuse the run's own token a move past a workflow change;
+    unconfirmed) leaves a summary saying the backend is deployed and the website isn't, with the
+    `gh api` command that moves the branch by hand. `docs/deploy-settings.md` 3.1 has the founder
+    create `dev` just behind the workflows' landing so the first dev run proves it, and says what
+    follows a refusal: a fine-grained token with Contents and Workflows write, held only by the
+    website jobs.
+  - **The holds.** `DEV_DEPLOY_HOLD` holds dev for a campaign on dev and through the cutover;
+    `PRODUCTION_DEPLOY_HOLD` holds the production workflow for a campaign against production, which
+    is where campaigns run after the cutover.
+  - **The environments are `convex-dev` and `convex-production`**, named apart from Vercel's
+    **Production** and **Preview**, which the repository already holds (GitHub's names ignore
+    case).
 - **Packaging.** The share map's renderer (`@resvg/resvg-wasm`) is an external package: the Convex
   CLI ships it whole only when it finds it in `packages/convex/node_modules`, which
   `packages/convex`'s `postinstall` links (`convexExternalPackages.test.ts`). Both workflows do a
@@ -819,8 +862,8 @@ people.
   already accepted is never asked. Backend first stays right; the runbook notes the window.
 - **There is no rollback for the backend**, so schema changes keep to widen, deploy, backfill,
   narrow, and a deploy that would fail a campaign is still announced first.
-- The production deploy key lives in a protected GitHub environment that only the founder can
-  approve. CI runs in shards, and the one check a ruleset requires is still `CI`, the job that
+- The production deploy key lives in a protected GitHub environment (`convex-production`) that only
+  the founder can approve. CI runs in shards, and the one check a ruleset requires is still `CI`, the job that
   gathers them.
 
 ## §5 — Knowing which environment you are in
@@ -830,7 +873,8 @@ people.
   unknown, and whether this deployment writes shared data), showing when the last refresh ran. Dev also gets its own tab title and icon,
   `noindex`, and sign-up limited by an allowlist on the dev Clerk instance (the founder's setting).
 - **The refresh** (B07-5) is a console page on dev that any staff member can use. Its button starts
-  a GitHub Actions workflow through a fine-grained token (Actions: write) held on dev. The workflow
+  a GitHub Actions workflow through a fine-grained token (Actions: write) held on dev; that token
+  can do far more than start a refresh, as the token bullet below says. The workflow
   reads production one table at a time through Convex's data sync endpoint with a view-only key,
   only the refresh set (people's tables are never fetched); builds a refresh ZIP; clears the Inbox
   seed on dev; imports the ZIP into dev by replacing, with its own import step and dev's deploy key;
@@ -889,6 +933,65 @@ people.
     made on them is lost, and the pass comes back only by deleting its row and starting it again.*
 - **Never on production.** The page's route is not registered there and the server refuses the
   call.
+- **As built (B07-5).** `refresh-dev.yml` runs `.github/scripts/refresh.mjs` one step at a time
+  (gate, begin, count, read, clear, import, seed, rebuild, finish), each recording its step on the
+  press's `devRefreshRuns` row so the page follows it; `docs/deployment-and-release.md` has the
+  steps, and what dev is left with when one stops.
+  - **Inert until switched on** (`REFRESH_DEV`), held by the campaign hold, main only, and dev's lock
+    shared with its deploys.
+  - **It can't target production.** Every step that writes holds dev's deploy key (refused unless it
+    begins `dev:agile-bee-397|`), refuses anything else that could choose a deployment, and first
+    asks the deployment that answers for its own host (`devRefresh:answering`), stopping unless it
+    is dev's; every `devRefresh` function refuses off dev besides. Production's read key reaches the
+    read step alone, which refuses a deploy key beside it, and never a command that writes.
+  - **Counts only, in public.** The `deployment-data` commands print counts and table names; the
+    import's *Added N* and the seed's count lines are shown; every other output goes to a file on
+    the runner. The ZIP is written by absolute path to the runner's temporary folder, never uploaded,
+    and deleted with the run's files in the last step however the job ended.
+  - **Counts before, copied and after** come from the CLI's own count query (`counts`, a new
+    `deployment-data` command, reading dev) and the rows the ZIP wrote (`refresh --counts`). The
+    import is atomic, so once it succeeds a table whose count after differs from what it wrote was
+    changed since. Dev reads the counts as it takes the last of them (`devRefresh.counts`, core's
+    `reviewRefreshCounts`): a move in a table dev's own jobs write is theirs, by
+    `lib/devJobTables` (each table with the crons that add or remove its rows, counted only while
+    one of them runs here by its `runsOn` mark); any other difference, or rows left in a table the
+    copy emptied, is kept on the row as `unexplained`, and the run goes on to the seed and the
+    rebuilds and closes *succeeded* but reading *Finished, but it needs a look*, naming the tables.
+    It stops only when a table the copy filled is empty afterward and no job of dev's writes it.
+    Measured on a throwaway local backend (review round 2): `convex import --replace` with a table
+    whose `documents.jsonl` is empty empties that table, and a table listed in `_tables` with no
+    folder is emptied too; one absent from both is left alone. A refresh leaves out bodies people drew on production
+    and production's pass tasks, so those tables' counts after sit below production's own; the page
+    says that is expected.
+  - **Staff drawings, optional.** The read step passes `--staff`: the profile ids in the `convex-dev`
+    environment's secret `REFRESH_STAFF_IDS` (a secret: GitHub prints a variable's value in the
+    step's public log), or `none` when it is unset; no other step sees it. The
+    founder approved it (2026-12-17): once `REFRESH_STAFF_IDS` is set, the drawings of the staff it
+    names cross to dev on every refresh.
+  - **How a run closes.** The seed step records *failed* before it starts, so an early stop never
+    reads as filed. `begin` refuses a press older than the start wait, so a stop before the import
+    leaves dev unchanged. The last step runs whenever `begin` ran: a run is *succeeded* only on
+    `begin`'s word and a green job, *canceled* when GitHub reports it canceled (a cancel and,
+    perhaps, a timeout: the page says *Canceled or out of time*), and *failed* otherwise; a row no
+    longer running is left as it is.
+  - **No step fetches a full export of production.** Checking a refresh by hand compares its ZIP
+    with a fresh dev export (B07-1b's command).
+  - **The seed is filed again as the person who pressed**, when they are an active admin on dev (its
+    moderator acts need one); a moderator's refresh leaves it cleared, and the page says so before
+    the press.
+  - **"Not registered on production", as built:** TanStack's route tree is one bundle for both, so
+    `/admin/refresh` exists in it; the rail draws the page only where `deployment.current` says the
+    tier is dev, the layout and the page send anyone elsewhere to the Overview, and every function
+    behind it refuses off dev.
+  - **The banner's value:** `deployment.current` also answers `lastRefreshedAt`, the newest
+    succeeded run's finish on dev and `null` elsewhere, for B07-3's *Last refreshed* slot.
+  - **The token** (`REFRESH_DISPATCH_TOKEN`, fine-grained, Actions write only) is read by the server
+    alone; the preflight fails it on production. GitHub has nothing narrower, so it can do much more
+    than start a refresh: start any workflow by hand with any inputs (the deploys among them), re-run,
+    cancel or delete runs and their logs, delete artifacts and caches, turn workflows off or on,
+    approve a fork's run, change the OIDC subject template. It can't approve a deployment waiting in
+    `convex-production`, touch secrets or variables, or push. Its expiry is 30 days; revoking it is
+    deleting it on GitHub and unsetting it on dev (`docs/deploy-settings.md` 5.2).
 
 ## §6 — Per-person limits, and global ceilings
 
@@ -1126,7 +1229,7 @@ Applied by the founder, or on his word, never silently:
   reporting on.
 - Actions restricted to GitHub's and verified creators', pinned by commit; fork pull requests need
   approval for every outside contributor; workflow tokens stay read-only.
-- The `Production` environment requires his approval; `SECURITY.md`, `CODEOWNERS` and issue and
+- The `convex-production` environment requires his approval; `SECURITY.md`, `CODEOWNERS` and issue and
   pull request templates added; a line in `CONTRIBUTING.md` on the license contributions come under.
 - `greptile.json` limiting automatic reviews to listed authors, as a cost control and not a
   security boundary.
@@ -1134,6 +1237,15 @@ Applied by the founder, or on his word, never silently:
 - Map glyphs self-hosted instead of loaded from a third party's GitHub Pages.
 - **Not launch work:** letting `pnpm install` succeed without the FontAwesome Pro token, by an
   icons package with a free fallback. It needs a spike first.
+
+**As built (B07-5):** the files are in the repository (`SECURITY.md`, `.github/CODEOWNERS`, the
+templates, `greptile.json`, `minimumReleaseAge`, the license line), every action pinned by commit,
+and every workflow's token read-only unless a job names more. The settings themselves are the
+founder's, in order, in `docs/deploy-settings.md`; nothing in the repository changes them. The
+founder approved the `dev` branch and the license line as proposed (2026-12-17). The map glyphs,
+the lettering files (about 11 MB) the map loads from Protomaps' GitHub Pages
+(`apps/web/src/lib/waterMap.ts`), move to our own R2 storage at the cutover; that isn't built, and
+the runbook carries it as an owed step (`docs/deployment-and-release.md`, step 5.4).
 
 ## §10 — What is confirmed, and what is not
 
@@ -1197,6 +1309,11 @@ Minted 2026-12-17 in `01-decisions.md`:
   gains its missing parts, the group archive and group sharing among them (amends D447); the lawyer
   review (Q10) no longer gates the web launch.
 
+Minted in B07-5's build: **D469** — a deploy takes only a commit that passed CI, never moves
+backward, confirms which deployment answered before it writes, and writes a public log with only
+what is safe to print. D466 amended the same day: dev's website follows its backend by a `dev`
+branch.
+
 Minted 2026-12-18 with B07-4 (§7.2):
 
 - **D470** — the analytics ask docks below the page and never covers it, with a *Not now* that
@@ -1228,7 +1345,10 @@ Ma86 in scope (both since merged, #268 and #267).
 
 **2026-12-17:** the group archive carries once (§2.5); the privacy notice names it (§7.2); the home
 page starts as a placeholder (§7.1); hazard marks draw on top of the satellite imagery on a real
-map (Bo37 closes).
+map (Bo37 closes). On B07-5: staff-drawn lakes cross to dev on a refresh once `REFRESH_STAFF_IDS`
+is set (§5); the `dev` branch for dev's website (D466's amendment); the license line in
+`CONTRIBUTING.md` as proposed; and the map's lettering files move to our own R2 storage at the
+cutover (§9).
 
 **The backlog rows that gated launch, as they stand on 2026-12-17.** Closed: Ma213 and Ma214 (#248);
 Pe14 (17 real runs of the Clerk ban reconcile read on dev, none failed); Ma178 (§2.2); Bo22 (#268);
@@ -1355,7 +1475,9 @@ the tools that run beside it.
    gaps, deletion reaching PostHog, and the dormant `/rink` rewrite removed.
 5. **B07-5** — the deploy workflows, the refresh workflow with its console page (it lands with the
    workflow it starts), the repository files, and the runbook in `docs/deployment-and-release.md`
-   rewritten from §3.
+   rewritten from §3. Built in two parts on one branch: the deploys and the repository's files
+   (with the settings checklist, `docs/deploy-settings.md`), then the refresh, its page and the
+   runbook. Every workflow lands switched off; the founder turns each on from the checklist.
 
 Each PR is expected under the 5,000-line guide, except B07-1b: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after

@@ -1084,7 +1084,8 @@ keeps building on dev without risking what they see.*
 - The cutover walked with the founder after B07-5 (the plan's §3): his items first, including the production Clerk instance, `gliapp.co` and the tiles' domain, and production's own Cloudflare token
 - `support@skate.report` receiving mail on production before the revised terms and privacy notice go live
 - Google's verification submitted once production is live (`docs/google-oauth-verification.md`)
-- The repository settings in the plan's §9, applied by the founder or on his word
+- The repository settings in the plan's §9 and the workflows' switches, applied by the founder from `docs/deploy-settings.md` (every deploy and the refresh land switched off)
+- The first real run of each workflow, which proves what no test can: the production read key's prefix and its reads of the sync and count endpoints, `convex run` with a deploy key on a runner, the dispatch token starting the refresh, and the import's time on dev
 - A production PostHog project at the cutover, wherever Vercel Production's `VITE_POSTHOG_KEY` is set, with its two Convex names (`POSTHOG_PERSONS_KEY`, `POSTHOG_PROJECT_ID`) on production, and the founder checking by eye that its client IP storage is off (the plan's §3.1)
 - `analyticsErasure:sendOwed` run once where deletions waited as owed before both PostHog names were set (dev today)
 - One real account erasure seen to land in PostHog: every test stubs the request (the plan's §7.2)
