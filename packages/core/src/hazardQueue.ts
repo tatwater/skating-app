@@ -179,12 +179,18 @@ export function createQueuedHazard(args: {
   photos?: DraftPhoto[];
   capturedAt?: number;
   dismissedDuplicateOf?: string;
+  /**
+   * The create already went out once, from the capture screen, and its answer never came (B07-2):
+   * queued as `creating`, so the flush replays the key with the photos the create had and leaves
+   * the rest off, with the notice, rather than upload them for a pin the server answers as it stands.
+   */
+  createSent?: boolean;
 }): QueuedHazard {
   return {
     kind: 'hazard',
     id: args.id,
     idempotencyKey: args.idempotencyKey,
-    status: 'pending',
+    status: args.createSent === true ? 'creating' : 'pending',
     waterBodyId: args.waterBodyId,
     coord: args.coord,
     type: args.type,

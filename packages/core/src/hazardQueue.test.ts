@@ -460,6 +460,26 @@ describe('flushHazardItem — a photo limit (B07-2, D3)', () => {
     );
   });
 
+  it('a create the capture screen sent and lost queues as `creating`: the flush uploads none of what it went without, and says so', async () => {
+    const queued = createQueuedHazard({
+      id: 'q1',
+      idempotencyKey: 'key-1',
+      now: NOW,
+      type: 'open_water',
+      shape: SHAPE,
+      waterBodyId: 'body1',
+      photos: photos(2),
+      createSent: true,
+    });
+    expect(queued.status).toBe('creating');
+    expect(hazard().status).toBe('pending');
+    const { eff } = effects();
+    const result = await flushHazardItem(queued, eff, NOW);
+    expect(result).toMatchObject({ ok: true, hazardId: 'hazard1' });
+    expect(eff.uploadPhoto).not.toHaveBeenCalled();
+    expect(result.ok && result.notice).toBe(photosLeftOutWords('hazard', 2));
+  });
+
   it('a create answered but its answer lost: the retry uploads nothing, frees the halves, and says so', async () => {
     let landed = false;
     let uploads = 0;

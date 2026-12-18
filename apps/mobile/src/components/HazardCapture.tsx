@@ -599,8 +599,12 @@ export function HazardCapture() {
     setSaving(true);
     setError(null);
     const idempotencyKey = randomUUID();
+    // Whether the create went out: once it has, a lost answer may be a hazard already up, so the
+    // queue replays its key without uploading the photos it went without (B07-2).
+    let createSent = false;
     try {
       const { ids: photoIds, leftOff } = await uploadPhotos();
+      createSent = true;
       await createHazard({
         waterBodyId: capturedBodyId as Id<'waterBodies'>,
         idempotencyKey,
@@ -663,6 +667,7 @@ export function HazardCapture() {
           // must not be lost: without it the flush would hand this pin to auto-merge with nothing
           // recording that the skater already looked at the other one and said it was different.
           ...(dismissed ? { dismissedDuplicateOf: dismissed } : {}),
+          createSent,
         }),
       );
       // The queue owns the files now — reset draft state WITHOUT freeing them.
