@@ -250,6 +250,7 @@ describe('set-variables', () => {
         'POSTHOG_PERSONS_KEY',
         'R2_ACCESS_KEY_ID',
         'R2_SECRET_ACCESS_KEY',
+        'REFRESH_DISPATCH_TOKEN',
         'RESEND_API_KEY',
         'RESEND_WEBHOOK_SECRET',
         'STRAVA_CLIENT_SECRET',
