@@ -2,11 +2,16 @@
  * **CI's two deciding scripts, run** (the docs lane, `plans/README.md`): `changes`, which decides
  * whether a pull request is docs only and fails a `docs` label it can't vouch for, and
  * `already-tested`, which lets a push to main skip only on a green full run of the same tree. Each
- * step's `run:` is taken from `ci.yml` as written and run as GitHub runs it (`bash --noprofile
- * --norc -eo pipefail`), with the real `node` and `jq`, against a fake `gh` first on the PATH: a
- * small Node script answering from a case's fixtures, counting calls so a read can fail twice and
- * then succeed. A fake `sleep` on the same PATH keeps the retries instant and counts them, so the
- * workflow's own text stays plain.
+ * step's `run:` is taken from `ci.yml` as written, put in a file and run as `bash -e <file>`, with
+ * the real `node` and `jq`, against a fake `gh` first on the PATH: a small Node script answering
+ * from a case's fixtures, counting calls so a read can fail twice and then succeed. A fake `sleep`
+ * on the same PATH keeps the retries instant and counts them, so the workflow's own text stays
+ * plain.
+ *
+ * `bash -e` because neither step, its job nor the workflow's `defaults` sets `shell:`, and that is
+ * GitHub's default for a `run:` with no shell on Linux (`bash -e {0}`: no `pipefail`, profile files
+ * read). `bash --noprofile --norc -eo pipefail` is only what an explicit `shell: bash` gets. The
+ * first test below holds the workflow to setting no shell, so the two can't drift apart silently.
  *
  * Skipped, by name, only where `bash` or `jq` is missing: GitHub's ubuntu runners and the founder's
  * Mac have both, and the scripts are bash and jq, so there is nothing to run them with otherwise.
@@ -32,8 +37,9 @@ import { parse } from 'yaml';
 
 const REPO = resolve(__dirname, '../../..');
 type Step = { run?: string; env?: Record<string, string> };
-const CI = parse(readFileSync(resolve(REPO, '.github/workflows/ci.yml'), 'utf8')) as {
-  jobs: Record<string, { steps?: Step[] }>;
+type Shell = { defaults?: { run?: { shell?: string } } };
+const CI = parse(readFileSync(resolve(REPO, '.github/workflows/ci.yml'), 'utf8')) as Shell & {
+  jobs: Record<string, Shell & { steps?: (Step & { shell?: string })[] }>;
 };
 const stepOf = (job: string) => CI.jobs[job]?.steps?.at(-1) as Step;
 
@@ -89,7 +95,19 @@ type Route = { body?: unknown; pages?: unknown[]; fail?: number };
 type Outcome = { status: number | null; stdout: string; output: string; sleeps: number };
 let n = 0;
 
-/** Runs one step's script as GitHub would, with these routes and this env. */
+test("the two deciding steps run in GitHub's default shell, as the harness runs them", () => {
+  expect(CI.defaults?.run?.shell, "the workflow's defaults set no shell").toBeUndefined();
+  for (const job of ['changes', 'already-tested']) {
+    expect(CI.jobs[job]?.defaults?.run?.shell, `${job}'s defaults set no shell`).toBeUndefined();
+    expect(stepOf(job).run, `${job}'s last step is a script`).toBeTruthy();
+    expect(
+      (stepOf(job) as { shell?: string }).shell,
+      `${job}'s step sets no shell`,
+    ).toBeUndefined();
+  }
+});
+
+/** Runs one step's script as GitHub would (`bash -e <file>`), with these routes and this env. */
 function runStep(job: string, routes: Record<string, Route>, env: Record<string, string>): Outcome {
   const step = stepOf(job);
   const fx = join(ROOT, `case-${++n}`);
@@ -102,7 +120,7 @@ function runStep(job: string, routes: Record<string, Route>, env: Record<string,
   const literal = Object.fromEntries(
     Object.entries(step.env ?? {}).filter(([, v]) => !String(v).includes('${{')),
   );
-  const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', join(fx, 'script.sh')], {
+  const r = spawnSync('bash', ['-e', join(fx, 'script.sh')], {
     cwd: REPO,
     encoding: 'utf8',
     env: {
