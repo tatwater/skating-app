@@ -23,11 +23,11 @@ import type { DraftPhoto, DraftStatus, FlushErrorKind } from './draftQueue';
 import {
   classifyFlushError,
   flushErrorMessage,
+  hazardRetryAt,
   isDue,
   PermanentFlushError,
   retryKindOf,
   SERVER_FAILURE_TRIES,
-  serverRetryAt,
 } from './draftQueue';
 import type { LatLng } from './geometry';
 import { type HazardShape, isValidHazardShape } from './hazardGeometry';
@@ -176,23 +176,37 @@ export function flushableHazardItems(
 }
 
 /**
- * What a hazard the server failed on three times running says, parked on the phone (B07, D3):
- * plainly not on the map, and how to send it again. A confirmation's says it isn't counted.
+ * What a hazard the server has failed on three times running says (B07, D3): plainly not on the
+ * map, that it keeps trying on its own, and that it can go again now. A confirmation's says it
+ * isn't counted. Said once, as a toast, at the third failure, and on *Waiting to send* after.
  */
 export function hazardServerFailureWords(kind: HazardQueueItem['kind']): string {
   return kind === 'hazard'
-    ? "This hazard couldn't be sent, so it isn't on the map and no one else can see it yet. It's kept on this phone — send it again from here."
-    : "This confirmation couldn't be sent, so it isn't counted yet. It's kept on this phone — send it again from here.";
+    ? "This hazard hasn't gone through yet, so it isn't on the map and no one else can see it. It's saved on this phone and keeps trying on its own — or send it again now."
+    : "This confirmation hasn't gone through yet, so it isn't counted. It's saved on this phone and keeps trying on its own — or send it again now.";
 }
 
-/** Was this item parked by server failures (B07)? Sending it again may go through; offer that. */
-export function parkedByServerFailures(item: HazardQueueItem): boolean {
-  return item.status === 'error' && (item.serverFailures ?? 0) >= SERVER_FAILURE_TRIES;
+/**
+ * Is this item still trying after three server failures (B07)? It keeps trying in the background;
+ * *Waiting to send* says so and offers to send it again now.
+ */
+export function retryingAfterServerFailures(item: {
+  status: DraftStatus;
+  serverFailures?: number;
+}): boolean {
+  return (
+    item.status !== 'done' &&
+    item.status !== 'error' &&
+    (item.serverFailures ?? 0) >= SERVER_FAILURE_TRIES
+  );
 }
 
-/** A parked item made ready to send again, by the person's hand: the count of failures starts over. */
+/**
+ * An item sent again by the person's hand (B07): due at once. Its count of failures stands, so a
+ * failure now waits the next gap rather than starting the quick tries over.
+ */
 export function resendHazardItem<T extends HazardQueueItem>(item: T, now: number): T {
-  const { errorMessage: _e, serverFailures: _f, retryAt: _r, ...rest } = item;
+  const { retryAt: _r, ...rest } = item;
   return { ...rest, status: 'pending', updatedAt: now } as T;
 }
 
@@ -320,8 +334,10 @@ export type HazardFlushResult =
       item: HazardQueueItem;
       kind: FlushErrorKind;
       message: string;
-      /** A server failure to be tried again (B07): not before this instant (`serverRetryAt`). */
+      /** A server failure to be tried again (B07): not before this instant (`hazardRetryAt`). */
       retryAt?: number;
+      /** Words to say now, wherever the person is: the third server failure in a row (B07). */
+      announce?: string;
     };
 
 /**
@@ -365,8 +381,8 @@ export function capturedHazardOutcome(result: HazardFlushResult): CapturedHazard
       ...(result.notice !== undefined ? { notice: result.notice } : {}),
     };
   }
-  if (result.retryAt !== undefined) return { kind: 'kept', words: CAPTURE_RETRYING_WORDS };
-  if (parkedByServerFailures(result.item)) return { kind: 'kept', words: result.message };
+  if (result.retryAt !== undefined)
+    return { kind: 'kept', words: result.announce ?? CAPTURE_RETRYING_WORDS };
   if (result.kind === 'permanent') return { kind: 'refused', message: result.message };
   return { kind: 'kept', words: CAPTURE_OFFLINE_WORDS };
 }
@@ -520,25 +536,27 @@ export async function flushHazardItem(
       ...(leftOff.length > 0 ? { notice: photosLeftOutWords('hazard', leftOff.length) } : {}),
     };
   } catch (error) {
-    // A failure inside the server (B07): tried again, spaced out, and parked with words that say it
-    // isn't on the map on the third failure running. Its transaction rolled back, so nothing was
-    // created: `pending`, not `creating`, and the photos it uploaded are kept by their checkpoints.
+    // A failure inside the server (B07): tried again three times quickly, then in the background
+    // with a growing gap, for as long as it's queued — a hazard never stops trying on its own. From
+    // the third failure running it says it isn't on the map, and that moment is announced. Its
+    // transaction rolled back, so nothing was created: `pending`, not `creating`, and the photos
+    // it uploaded are kept by their checkpoints.
     if (classifyFlushError(error) === 'server') {
       const serverFailures = (current.serverFailures ?? 0) + 1;
-      const retryAt = serverRetryAt(serverFailures, now);
-      if (retryAt !== null) {
-        await save({ status: 'pending', serverFailures, retryAt, errorMessage: undefined });
-        return {
-          ok: false,
-          item: current,
-          kind: 'transient',
-          message: flushErrorMessage(error),
-          retryAt,
-        };
-      }
-      const message = hazardServerFailureWords(current.kind);
-      await save({ status: 'error', serverFailures, retryAt: undefined, errorMessage: message });
-      return { ok: false, item: current, kind: 'permanent', message };
+      const retryAt = hazardRetryAt(serverFailures, now);
+      const words =
+        serverFailures >= SERVER_FAILURE_TRIES ? hazardServerFailureWords(current.kind) : undefined;
+      await save({ status: 'pending', serverFailures, retryAt, errorMessage: words });
+      return {
+        ok: false,
+        item: current,
+        kind: 'transient',
+        message: words ?? flushErrorMessage(error),
+        retryAt,
+        ...(serverFailures === SERVER_FAILURE_TRIES && words !== undefined
+          ? { announce: words }
+          : {}),
+      };
     }
     const kind = retryKindOf(error);
     const message = flushErrorMessage(error);

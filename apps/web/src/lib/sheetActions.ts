@@ -33,6 +33,8 @@ import {
   type PostSheet,
   photoUploadCoord,
   postCreateSent,
+  postServerFailureWords,
+  SERVER_FAILURE_TRIES,
   selectedValues,
   toPostDraft,
   toReportInput,
@@ -129,9 +131,16 @@ export async function postSheetOnWeb(
   // the retries: the flush sent each Report's pins on its own at the first failure, and the hazard
   // votes go here at the same moment. Waits are counted from the attempt's own clock, so a test
   // clock (D243) spaces them the same.
+  //
+  // Three tries, as the phone's quick ones: the tab has no queue to keep a Post trying after that
+  // (§10.3), even one whose open water or thin ice still isn't up — so it stops, and says so.
   let votesFiled = false;
   let at = now;
-  while (!result.ok && result.retryAt !== undefined) {
+  while (
+    !result.ok &&
+    result.retryAt !== undefined &&
+    (result.draft.serverFailures ?? 0) < SERVER_FAILURE_TRIES
+  ) {
     if (!votesFiled) {
       votesFiled = true;
       await fileConfirmations(convex, post);
@@ -158,7 +167,8 @@ export async function postSheetOnWeb(
   if (result.refusal !== undefined && !votesFiled) await fileConfirmations(convex, post);
   return {
     kind: 'refused',
-    message: result.message,
+    // A Post the phone would keep trying is kept by this sheet instead: words true for the tab.
+    message: result.retryAt !== undefined ? postServerFailureWords(result.draft) : result.message,
     draft: result.draft,
     ...(result.refusal !== undefined ? { refusal: result.refusal } : {}),
   };

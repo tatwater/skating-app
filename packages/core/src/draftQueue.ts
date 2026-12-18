@@ -535,6 +535,32 @@ export function serverRetryAt(failures: number, now: number): number | null {
   return wait === undefined ? null : now + wait;
 }
 
+/**
+ * The waits for a hazard the server keeps failing on (B07, D3): the same three quick tries, then a
+ * growing gap that settles at fifteen minutes and holds for as long as it's queued. A hazard never
+ * stops trying on its own — a person can delete it, or send it again at once.
+ */
+export const HAZARD_RETRY_WAITS_MS = [
+  ...SERVER_RETRY_WAITS_MS,
+  60_000,
+  2 * 60_000,
+  4 * 60_000,
+  8 * 60_000,
+  15 * 60_000,
+] as const;
+
+/** When to try a hazard again after its `failures`-th server failure in a row: always a time. */
+export function hazardRetryAt(failures: number, now: number): number {
+  const waits = HAZARD_RETRY_WAITS_MS;
+  return now + (waits[Math.min(Math.max(failures, 1), waits.length) - 1] as number);
+}
+
+/** A Post still trying after server failures, sent again by the person's hand (B07): due at once. */
+export function resendPostDraft(draft: PostDraft, now: number): PostDraft {
+  const { retryAt: _r, ...rest } = draft;
+  return { ...rest, updatedAt: now };
+}
+
 /** A queued item waiting out a server failure is due once its time comes; any other, always. */
 export function isDue(item: { retryAt?: number }, now: number): boolean {
   return item.retryAt === undefined || item.retryAt <= now;
@@ -783,6 +809,8 @@ export type PostFlushResult =
       refusal?: LimitRefusal;
       /** A server failure to be tried again (B07): not before this instant (`serverRetryAt`). */
       retryAt?: number;
+      /** Words to say now, wherever the person is: the third server failure in a row (B07). */
+      announce?: string;
     };
 
 /**
@@ -823,6 +851,15 @@ function replacePhoto(photos: readonly DraftPhoto[], updated: DraftPhoto): Draft
  * knows which leg to fix, and a first leg's photos are not uploaded for a Post a second leg was
  * always going to sink.
  */
+/**
+ * What a Post still trying after three server failures says (B07): it hasn't gone, where the open
+ * water and thin ice it marked stand, and that it keeps trying on its own.
+ */
+export function postStillTryingWords(draft: Pick<PostDraft, 'reports'>): string {
+  const pins = pinStateWords(postPinState(draft));
+  return `This post hasn't gone through yet — something went wrong on our end.${pins === null ? '' : ` ${pins}`} It's saved on this phone and keeps trying on its own — or send it again now.`;
+}
+
 /**
  * The words a Post that failed inside the server parks with (B07): kept, and where the open water
  * and thin ice it marked stand — read from the draft (`postPinState`), so they always say whether
@@ -1112,30 +1149,37 @@ export async function flushPost(
       // and the create-only rules asked again on the retry (B07-2).
       if (limitRefusalIn(error) !== null) await save({ status: 'pending' });
       // A failure inside the server (B07): what was seen goes at once, each Report's pins on their
-      // own (a pin already sent is not sent again), and the draft bundles them. The Post itself is
-      // tried again, spaced out, and parked with its words on the third failure in a row. The
-      // server's transaction rolled back, so no Post landed: the draft is `pending`, not sent.
+      // own (a pin already sent is not sent again), and the draft attaches them. The server's
+      // transaction rolled back, so no Post landed: the draft is `pending` — saved first, so an app
+      // killed while the pins go finds it editable, never "sent". The Post is tried again three
+      // times quickly; then a Post with no open water or thin ice still owed the map parks with
+      // its words, and one that still owes some keeps trying with a growing gap, as a hazard does
+      // (D3), its words announced at the third failure.
       if (classifyFlushError(error) === 'server') {
-        await sendPinsAlone(mayPostHazards);
         const serverFailures = (d.serverFailures ?? 0) + 1;
-        const retryAt = serverRetryAt(serverFailures, now);
+        await save({ status: 'pending', serverFailures, limitMessage: undefined });
+        await sendPinsAlone(mayPostHazards);
+        const owesPins =
+          mayPostHazards && effects.fileSightingPins !== undefined && postPinState(d).owed > 0;
+        const retryAt = owesPins
+          ? hazardRetryAt(serverFailures, now)
+          : serverRetryAt(serverFailures, now);
         if (retryAt !== null) {
-          await save({
-            status: 'pending',
-            serverFailures,
-            retryAt,
-            errorMessage: undefined,
-            limitMessage: undefined,
-          });
+          const words =
+            serverFailures >= SERVER_FAILURE_TRIES ? postStillTryingWords(d) : undefined;
+          await save({ retryAt, errorMessage: words });
           return {
             ok: false,
             draft: d,
             kind: 'transient',
-            message: SERVER_FAILURE_MESSAGE,
+            message: words ?? SERVER_FAILURE_MESSAGE,
             retryAt,
+            ...(serverFailures === SERVER_FAILURE_TRIES && words !== undefined
+              ? { announce: words }
+              : {}),
           };
         }
-        await save({ serverFailures, retryAt: undefined });
+        await save({ retryAt: undefined });
         throw new PermanentFlushError(postServerFailureWords(d));
       }
       throw error;

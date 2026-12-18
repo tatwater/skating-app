@@ -1569,6 +1569,7 @@ describe('heldWakeDelayMs — when a drain wakes for Posts a limit held (B07-2)'
 
 import {
   DELETE_WITH_PINS_WORDS,
+  HAZARD_RETRY_WAITS_MS,
   HAZARD_SERVER_TROUBLE_WORDS,
   isDue,
   nextRetryAt,
@@ -1576,6 +1577,7 @@ import {
   postHasPinsOut,
   postPinState,
   postServerFailureWords,
+  postStillTryingWords,
   reportPinKeys,
   reportPinState,
   retryKindOf,
@@ -1587,6 +1589,7 @@ import {
   serverFailureIn,
   serverRetryAt,
 } from './draftQueue';
+import { retryingAfterServerFailures } from './hazardQueue';
 import { POST_MAX_PHOTOS } from './post';
 import { REPORT_MAX_PHOTOS } from './report';
 
@@ -1826,7 +1829,7 @@ describe('a failure inside the server (B07)', () => {
     expect(restricted.at(-1)).toMatchObject({ message: postServerFailureWords(draft) });
   });
 
-  it('pins that cannot go either are tried again with the Post, and said so, never implied on the map (D3)', async () => {
+  it('a Post whose pins cannot go either keeps trying, as a hazard does, and says they are not up (D3)', async () => {
     const draft = draftWith({}, seenOpen('r1'));
     let pinTries = 0;
     const { effects } = makeEffects({
@@ -1838,12 +1841,59 @@ describe('a failure inside the server (B07)', () => {
         throw serverFailure();
       },
     });
-    const tries = await untilSettled(draft, effects);
-    expect(pinTries).toBe(SERVER_FAILURE_TRIES);
-    const last = tries.at(-1);
-    expect(last?.ok ? null : last?.draft.reports[0]?.sentPins).toBeUndefined();
-    expect(last?.ok ? '' : last?.message).toMatch(/isn't on the map yet/);
-    expect(postServerFailureWords(draftWith())).not.toMatch(/map/);
+    const tries: PostFlushResult[] = [];
+    let d = draft;
+    let at = NOW;
+    for (let i = 0; i < 8; i++) {
+      const res = await flushPost(d, effects, at);
+      tries.push(res);
+      expect(res).toMatchObject({ ok: false, kind: 'transient', draft: { status: 'pending' } });
+      d = res.draft;
+      at = res.ok ? at : (res.retryAt as number);
+    }
+    // Every failure sends the pins again; none parks the Post; the gaps grow like a hazard's.
+    expect(pinTries).toBe(8);
+    const retries = tries.map((t) => (t.ok ? 0 : (t.retryAt as number)));
+    const gaps = retries.map((r, i) => r - (i === 0 ? NOW : (retries[i - 1] as number)));
+    expect(gaps).toEqual(HAZARD_RETRY_WAITS_MS.slice(0, 7).concat([15 * 60_000]));
+    // The third failure says so, once, and the draft keeps the words.
+    const words = tries.map((t) => (t.ok ? undefined : t.announce));
+    expect(words.filter((w) => w !== undefined)).toHaveLength(1);
+    expect(words[2]).toBe(postStillTryingWords(d));
+    expect(words[2]).toMatch(/isn't on the map yet/);
+    expect(words[2]).toMatch(/keeps trying on its own/);
+    expect(d.errorMessage).toBe(postStillTryingWords(d));
+    expect(retryingAfterServerFailures(d)).toBe(true);
+    expect(d.reports[0]?.sentPins).toBeUndefined();
+
+    // Once the pins go, the Post owes the map nothing, and parks with words that say they're up.
+    const pinsGo = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => [pinFor('r1')],
+    });
+    const parked = await flushPost(d, pinsGo.effects, at);
+    expect(parked).toMatchObject({ ok: false, kind: 'permanent', draft: { status: 'error' } });
+    expect(parked.ok ? '' : parked.message).toMatch(/is on the map now/);
+  });
+
+  it('an app killed while the pins go finds the draft editable, never "sent"', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    let seen: PostDraft | undefined;
+    const { effects, calls } = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => {
+        // What a kill right now would leave on the phone.
+        seen = calls.persisted.at(-1);
+        throw new Error('killed');
+      },
+    });
+    await flushPost(draft, effects, NOW);
+    expect(seen?.status).toBe('pending');
+    expect(postCreateSent(seen)).toBe(false);
   });
 
   it('without the effect, a Post that fails so still parks with its words', async () => {

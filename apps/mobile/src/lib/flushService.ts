@@ -22,6 +22,7 @@ import {
   type HazardFlushResult,
   type HazardQueueItem,
   type HazardRefResolution,
+  hazardRetryAt,
   heldWakeDelayMs,
   isDue,
   isFlushable,
@@ -37,7 +38,7 @@ import {
   referencedTrackIds,
   removableHazardItems,
   resendHazardItem,
-  serverRetryAt,
+  resendPostDraft,
   type TrackFlushEffects,
   trackRetention,
 } from '@skating/core';
@@ -379,10 +380,17 @@ function scheduleRetry(): void {
  */
 export async function sendCapturedHazard(item: HazardQueueItem): Promise<HazardFlushResult | null> {
   saveHazardItem(item);
-  const result = await flushOneHazard(item.id);
-  scheduleRetry();
-  return result;
+  capturing.add(item.id);
+  try {
+    return await flushOneHazard(item.id);
+  } finally {
+    capturing.delete(item.id);
+    scheduleRetry();
+  }
 }
+
+/** The hazards the capture is sending this moment: its own toast speaks for them. */
+const capturing = new Set<string>();
 
 /**
  * A hazard vote the server failed on when it was sent straight (B07): queued the way the capture
@@ -390,16 +398,23 @@ export async function sendCapturedHazard(item: HazardQueueItem): Promise<HazardF
  * on the queue's rule, rather than when the connection next changes.
  */
 export function queueAfterServerFailure(item: HazardQueueItem): void {
-  const now = Date.now();
-  saveHazardItem({ ...item, serverFailures: 1, retryAt: serverRetryAt(1, now) ?? now });
+  saveHazardItem({ ...item, serverFailures: 1, retryAt: hazardRetryAt(1, Date.now()) });
   scheduleRetry();
 }
 
-/** A hazard parked by server failures, sent again by the person's hand (B07). */
-export async function resendParkedHazard(id: string): Promise<void> {
+/** A hazard still trying after server failures, sent again now by the person's hand (B07). */
+export async function resendHazardNow(id: string): Promise<void> {
   const item = getHazardItem(id);
   if (!item) return;
   saveHazardItem(resendHazardItem(item, Date.now()));
+  await flushDrafts();
+}
+
+/** A Post still trying after server failures, sent again now by the person's hand (B07). */
+export async function resendPostNow(id: string): Promise<void> {
+  const draft = getDraft(id);
+  if (!draft || !isFlushable(draft) || isDraftFlushing(id)) return;
+  saveDraft(resendPostDraft(draft, Date.now()));
   await flushDrafts();
 }
 
@@ -471,6 +486,9 @@ async function drainOnce(now: number): Promise<void> {
         heldUntil.push(result.refusal.retryAt);
       }
       if (result.ok && result.notice !== undefined) announceToast(result.notice);
+      // A Post whose open water or thin ice still isn't up after three server failures (B07, D3):
+      // said now, wherever the person is, not only when they open *Waiting to send*.
+      if (!result.ok && result.announce !== undefined) announceToast(result.announce);
       if (result.ok) {
         deleteDraftPhotoFiles(postDraftPhotoUris(result.draft));
         deleteDraft(result.draft.id);
@@ -585,7 +603,12 @@ async function flushHazardNow(id: string): Promise<HazardFlushResult | null> {
   // Not before its time: one waiting out a server failure (B07) waits, whoever asks.
   if (!fresh || !isHazardItemFlushable(fresh) || !isDue(fresh, now)) return null;
   const result = await flushHazardItem(fresh, hazardEffects(), now);
-  if (!result.ok) return result;
+  if (!result.ok) {
+    // The third server failure in a row (B07, D3): it isn't on the map, said now, wherever the
+    // person is. The capture's own send says it in its toast instead.
+    if (result.announce !== undefined && !capturing.has(id)) announceToast(result.announce);
+    return result;
+  }
   // The hazard went without photos a limit held back (B07-2, D3): say so.
   if (result.notice !== undefined) announceToast(result.notice);
   if (result.item.kind === 'hazard') {

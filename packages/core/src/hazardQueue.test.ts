@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SERVER_FAILURE_TRIES } from './draftQueue';
+import { HAZARD_RETRY_WAITS_MS, SERVER_FAILURE_TRIES } from './draftQueue';
 import type { LatLng } from './geometry';
 import { pointRadiusShape } from './hazardGeometry';
 import {
@@ -15,10 +15,10 @@ import {
   type HazardQueueItem,
   hazardServerFailureWords,
   isHazardItemFlushable,
-  parkedByServerFailures,
   type QueuedHazard,
   removableHazardItems,
   resendHazardItem,
+  retryingAfterServerFailures,
 } from './hazardQueue';
 
 const AT: LatLng = { lat: 44.4759, lng: -73.2121 };
@@ -614,12 +614,12 @@ const serverFailure = () =>
   new Error('[Request ID: abc] Server Error\nFunction execution timed out (maximum duration: 1s)');
 
 describe('a hazard the server fails on (B07, D3)', () => {
-  /** Flush until it parks or lands, each try at the time the last one asked for. */
-  async function untilSettled(item: HazardQueueItem, eff: HazardFlushEffects) {
+  /** Flush `times` times, or until it lands, each try at the time the last one asked for. */
+  async function tryUpTo(item: HazardQueueItem, eff: HazardFlushEffects, times: number) {
     const tries: HazardFlushResult[] = [];
     let current = item;
     let at = NOW;
-    for (;;) {
+    for (let i = 0; i < times; i++) {
       const res = await flushHazardItem(current, eff, at);
       tries.push(res);
       if (res.ok || res.retryAt === undefined) return tries;
@@ -628,43 +628,57 @@ describe('a hazard the server fails on (B07, D3)', () => {
       current = res.item;
       at = res.retryAt;
     }
+    return tries;
   }
 
-  it('is tried three times, spaced out, then parked saying it is not on the map', async () => {
+  it('never stops trying: three quick tries, then a growing gap that holds at fifteen minutes', async () => {
     const { eff } = effects({
       createHazard: vi.fn(async () => {
         throw serverFailure();
       }),
     });
-    const tries = await untilSettled(hazard(), eff);
-    expect(eff.createHazard).toHaveBeenCalledTimes(SERVER_FAILURE_TRIES);
-    expect(tries.map((t) => (t.ok ? 'ok' : t.kind))).toEqual([
-      'transient',
-      'transient',
-      'permanent',
-    ]);
-    // Between tries: pending (nothing was created), and the same key every time.
-    expect(tries[0]?.item).toMatchObject({ status: 'pending', serverFailures: 1 });
+    const tries = await tryUpTo(hazard(), eff, 10);
+    expect(eff.createHazard).toHaveBeenCalledTimes(10);
+    // Never parked: every try leaves it pending and waiting its next turn.
+    expect(tries.every((t) => !t.ok && t.kind === 'transient' && t.retryAt !== undefined)).toBe(
+      true,
+    );
+    expect(tries.map((t) => t.item.status)).toEqual(Array(10).fill('pending'));
+    const at = [NOW, ...tries.map((t) => (t.ok ? 0 : (t.retryAt as number)))];
+    const gaps = tries.map((_, i) => (at[i + 1] as number) - (at[i] as number));
+    expect(gaps).toEqual([...HAZARD_RETRY_WAITS_MS, 15 * 60_000, 15 * 60_000, 15 * 60_000]);
+    // The same key every time.
     const keys = (eff.createHazard as ReturnType<typeof vi.fn>).mock.calls.map(
       ([arg]) => arg.idempotencyKey,
     );
     expect(new Set(keys)).toEqual(new Set(['key-1']));
-    const parked = tries.at(-1)?.item as HazardQueueItem;
-    expect(parked).toMatchObject({
-      status: 'error',
+
+    // The first two say nothing; the third says it isn't on the map, once, as it happens.
+    expect(tries.map((t) => (t.ok ? undefined : t.announce))).toEqual([
+      undefined,
+      undefined,
+      hazardServerFailureWords('hazard'),
+      ...Array(7).fill(undefined),
+    ]);
+    expect(tries[1]?.item.errorMessage).toBeUndefined();
+    const waiting = tries.at(-1)?.item as HazardQueueItem;
+    expect(waiting).toMatchObject({
+      status: 'pending',
       errorMessage: hazardServerFailureWords('hazard'),
     });
     expect(hazardServerFailureWords('hazard')).toMatch(
       /isn't on the map and no one else can see it/,
     );
-    expect(parkedByServerFailures(parked)).toBe(true);
-    expect(isHazardItemFlushable(parked)).toBe(false);
+    expect(hazardServerFailureWords('hazard')).toMatch(/keeps trying on its own/);
+    expect(retryingAfterServerFailures(waiting)).toBe(true);
+    expect(retryingAfterServerFailures((tries[1] as HazardFlushResult).item)).toBe(false);
+    expect(isHazardItemFlushable(waiting)).toBe(true);
 
-    // Sent again by hand: the count starts over, and it goes.
-    const again = resendHazardItem(parked, NOW + 60_000);
+    // Sent again by hand: due at once, and it goes.
+    const again = resendHazardItem(waiting, NOW + 60_000);
     expect(again).toMatchObject({ status: 'pending' });
-    expect(again.serverFailures).toBeUndefined();
-    expect(again.errorMessage).toBeUndefined();
+    expect(again.retryAt).toBeUndefined();
+    expect(flushableHazardItems([again], NOW + 60_000)).toEqual([again]);
     const ok = effects();
     expect((await flushHazardItem(again, ok.eff, NOW + 60_000)).ok).toBe(true);
   });
@@ -678,11 +692,11 @@ describe('a hazard the server fails on (B07, D3)', () => {
         return 'hazard1';
       }),
     });
-    const tries = await untilSettled(hazard(), eff);
+    const tries = await tryUpTo(hazard(), eff, 5);
     expect(tries.map((t) => t.ok)).toEqual([false, true]);
   });
 
-  it('a confirmation the server fails on is tried the same way, and parks saying it is not counted', async () => {
+  it('a confirmation the server fails on keeps trying the same way, saying it is not counted', async () => {
     const { eff } = effects({
       confirmHazard: vi.fn(async () => {
         throw serverFailure();
@@ -696,13 +710,16 @@ describe('a hazard the server fails on (B07, D3)', () => {
       via: 'duplicate_nudge',
       observedAt: NOW,
     });
-    const tries = await untilSettled(vote, eff);
-    expect(tries).toHaveLength(SERVER_FAILURE_TRIES);
-    expect(tries.at(-1)?.item.errorMessage).toBe(hazardServerFailureWords('confirmation_vote'));
-    expect(hazardServerFailureWords('confirmation_vote')).toMatch(/isn't counted yet/);
+    const tries = await tryUpTo(vote, eff, SERVER_FAILURE_TRIES + 1);
+    expect(tries).toHaveLength(SERVER_FAILURE_TRIES + 1);
+    expect(tries.at(-1)?.item).toMatchObject({
+      status: 'pending',
+      errorMessage: hazardServerFailureWords('confirmation_vote'),
+    });
+    expect(hazardServerFailureWords('confirmation_vote')).toMatch(/isn't counted/);
   });
 
-  it('a rejection is not one of these: never offered to send again', async () => {
+  it('a rejection is not one of these: parked, never offered to send again', async () => {
     const convexError = Object.assign(new Error('Users under 18 cannot post hazards'), {
       name: 'ConvexError',
     });
@@ -712,7 +729,8 @@ describe('a hazard the server fails on (B07, D3)', () => {
       }),
     });
     const result = await flushHazardItem(hazard(), eff, NOW);
-    expect(parkedByServerFailures(result.item)).toBe(false);
+    expect(result.item.status).toBe('error');
+    expect(retryingAfterServerFailures(result.item)).toBe(false);
   });
 });
 
@@ -733,10 +751,17 @@ describe('the capture sends through the queue (B07, D3)', () => {
     expect(
       capturedHazardOutcome({ ok: false, item, kind: 'permanent', message: 'Users under 18' }),
     ).toEqual({ kind: 'refused', message: 'Users under 18' });
-    const parked = { ...item, status: 'error' as const, serverFailures: SERVER_FAILURE_TRIES };
+    // The third failure in a row, met by the capture's own send: its words, not the quick ones.
     expect(
-      capturedHazardOutcome({ ok: false, item: parked, kind: 'permanent', message: 'parked' }),
-    ).toEqual({ kind: 'kept', words: 'parked' });
+      capturedHazardOutcome({
+        ok: false,
+        item,
+        kind: 'transient',
+        message: 'x',
+        retryAt: NOW + 5,
+        announce: 'still trying',
+      }),
+    ).toEqual({ kind: 'kept', words: 'still trying' });
     for (const words of [CAPTURE_RETRYING_WORDS, CAPTURE_OFFLINE_WORDS]) {
       expect(words).not.toMatch(/posted|is up|on the map now|others can see/i);
     }

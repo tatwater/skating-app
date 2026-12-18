@@ -552,6 +552,47 @@ describe('postSheetOnWeb — a failure inside the server (B07)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('stops after three in a tab even when its open water is not up, and says it is not (D3)', async () => {
+    vi.useFakeTimers();
+    try {
+      const post = ticked();
+      const first = post.reports[0] as NonNullable<(typeof post.reports)[0]>;
+      const seen = [
+        { type: 'select' as const, field: 'observedFrom' as const, key: 'on_ice', value: 'on_ice' },
+        {
+          type: 'select' as const,
+          field: 'sightings' as const,
+          key: 'open',
+          value: { type: 'open', where: { sector: 'N' } },
+        },
+      ].reduce(sheetReducer, first.sheet);
+      const { client, find } = recorder({
+        'posts:create': () => {
+          throw serverError();
+        },
+        'posts:fileSightingPins': () => {
+          throw serverError();
+        },
+      });
+      const sending = postSheetOnWeb(
+        client,
+        { ...post, reports: [{ ...first, sheet: seen }] },
+        NOW,
+      );
+      await vi.advanceTimersByTimeAsync(25_000);
+      const outcome = await sending;
+      expect(find('posts:create')).toHaveLength(3);
+      expect(find('posts:fileSightingPins')).toHaveLength(3);
+      expect(outcome.kind).toBe('refused');
+      if (outcome.kind !== 'refused') return;
+      expect(outcome.message).toMatch(/couldn.t be sent as it is/);
+      expect(outcome.message).toMatch(/isn't on the map yet/);
+      expect(outcome.message).not.toMatch(/keeps trying|this phone/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('saveSheetEditOnWeb', () => {

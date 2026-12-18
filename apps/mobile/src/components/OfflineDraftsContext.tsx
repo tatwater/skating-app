@@ -39,7 +39,8 @@ import {
   flushDrafts,
   isDraftFlushing,
   onHeldWakeDrained,
-  resendParkedHazard,
+  resendHazardNow,
+  resendPostNow,
 } from '../lib/flushService';
 
 interface OfflineDraftsValue {
@@ -59,8 +60,10 @@ interface OfflineDraftsValue {
   removeDraft: (id: string) => boolean;
   /** Delete a queued hazard/confirmation + any of its photo files. */
   removeHazardItem: (id: string) => void;
-  /** Send again a hazard/confirmation the server failed on three times (B07): the count starts over. */
+  /** Send again now a hazard/confirmation still trying after server failures (B07). */
   resendHazard: (id: string) => Promise<void>;
+  /** Send again now a Post still trying after server failures (B07). */
+  resendDraft: (id: string) => Promise<void>;
 }
 
 const OfflineDraftsContext = createContext<OfflineDraftsValue | null>(null);
@@ -115,7 +118,15 @@ export function OfflineDraftsProvider({ children }: { children: ReactNode }) {
 
   const resendHazard = useCallback(
     async (id: string) => {
-      await resendParkedHazard(id);
+      await resendHazardNow(id);
+      refresh();
+    },
+    [refresh],
+  );
+
+  const resendDraft = useCallback(
+    async (id: string) => {
+      await resendPostNow(id);
       refresh();
     },
     [refresh],
@@ -151,8 +162,18 @@ export function OfflineDraftsProvider({ children }: { children: ReactNode }) {
       removeDraft,
       removeHazardItem,
       resendHazard,
+      resendDraft,
     }),
-    [drafts, hazardItems, refresh, flushNow, removeDraft, removeHazardItem, resendHazard],
+    [
+      drafts,
+      hazardItems,
+      refresh,
+      flushNow,
+      removeDraft,
+      removeHazardItem,
+      resendHazard,
+      resendDraft,
+    ],
   );
 
   return <OfflineDraftsContext.Provider value={value}>{children}</OfflineDraftsContext.Provider>;
