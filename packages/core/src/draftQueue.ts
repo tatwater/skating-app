@@ -1015,6 +1015,23 @@ export function waitingToSendLine(drafts: readonly PostDraft[], offline: boolean
   return held?.limitMessage ?? WAITING_TO_SEND_COPY.online;
 }
 
+/** How long past a window's end the queue waits before trying again: the server's clock is not ours. */
+export const HELD_WAKE_SLACK_MS = 5_000;
+/** `setTimeout`'s longest delay; a later wake is cut to it and simply runs, and finds the Post still held. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * When a drain should run again on its own for the Posts a limit held (B07-2): the soonest window's
+ * end the refusals named, a little after it, so a held Post goes out once its window clears even
+ * with the app left open and online, when no reconnect or foreground would start a drain. Null when
+ * no refusal names a time (`retryAt: null` is a cost that can never fit; nothing to wait for).
+ */
+export function heldWakeDelayMs(retryAts: readonly (number | null)[], now: number): number | null {
+  const times = retryAts.filter((t): t is number => t !== null);
+  if (times.length === 0) return null;
+  return Math.min(MAX_TIMER_MS, Math.max(0, Math.min(...times) - now) + HELD_WAKE_SLACK_MS);
+}
+
 /** A queued Post's one-line label: its title, else its lakes in the author's order. */
 export function postDraftLabel(draft: PostDraft): string {
   if (draft.title) return draft.title;

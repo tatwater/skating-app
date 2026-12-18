@@ -20,6 +20,7 @@ import {
   flushTrack,
   type HazardFlushEffects,
   type HazardRefResolution,
+  heldWakeDelayMs,
   isFlushable,
   isHazardItemFlushable,
   isTrackFlushable,
@@ -376,6 +377,8 @@ async function drainOnce(now: number): Promise<void> {
   // ordering optimization, not a correctness requirement.
   await flushTrackQueue(now);
   const eff = effects();
+  // When the windows that held a Post end, so a drain wakes for them (B07-2).
+  const heldUntil: (number | null)[] = [];
   for (const { id } of flushablePosts(listDrafts())) {
     flushingIds.add(id);
     try {
@@ -390,6 +393,7 @@ async function drainOnce(now: number): Promise<void> {
       // went anyway because it files a hazard.
       if (!result.ok && result.refusal !== undefined) {
         announceToast(result.refusal.message, limitToastKey(result.refusal.limit));
+        heldUntil.push(result.refusal.retryAt);
       }
       if (result.ok && result.notice !== undefined) announceToast(result.notice);
       if (result.ok) {
@@ -405,6 +409,21 @@ async function drainOnce(now: number): Promise<void> {
   // now gone out — is free to go on this pass rather than the next one.
   sweepTracks(now);
   sweepFlushedHazards();
+  wakeForHeldPosts(heldUntil);
+}
+
+let heldWake: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * A Post a limit held goes out once its window clears, with no reconnect, foreground or tap needed:
+ * one timer, for the soonest window, replaced by each drain (B07-2). A drain that finds nothing held
+ * clears it. Lost with the process, which is fine: a launch drains anyway.
+ */
+function wakeForHeldPosts(retryAts: readonly (number | null)[]): void {
+  if (heldWake !== undefined) clearTimeout(heldWake);
+  heldWake = undefined;
+  const delay = heldWakeDelayMs(retryAts, Date.now());
+  if (delay !== null) heldWake = setTimeout(() => void flushDrafts(), delay);
 }
 
 /**

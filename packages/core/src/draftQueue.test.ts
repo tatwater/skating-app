@@ -8,6 +8,8 @@ import {
   flushErrorMessage,
   flushPost,
   type HazardRefResolution,
+  HELD_WAKE_SLACK_MS,
+  heldWakeDelayMs,
   isFlushable,
   type PostDraft,
   type PostFlushEffects,
@@ -1544,5 +1546,23 @@ describe('flushPost — left-out photos after the create (B07-2, D3)', () => {
       ),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('heldWakeDelayMs — when a drain wakes for Posts a limit held (B07-2)', () => {
+  it('is null when nothing was held, or no refusal names a time', () => {
+    expect(heldWakeDelayMs([], NOW)).toBeNull();
+    expect(heldWakeDelayMs([null, null], NOW)).toBeNull();
+  });
+
+  it('wakes a little after the soonest window ends', () => {
+    expect(heldWakeDelayMs([NOW + 60_000, null, NOW + 3_600_000], NOW)).toBe(
+      60_000 + HELD_WAKE_SLACK_MS,
+    );
+  });
+
+  it('never asks for a past time, and never past what a timer can hold', () => {
+    expect(heldWakeDelayMs([NOW - 1_000], NOW)).toBe(HELD_WAKE_SLACK_MS);
+    expect(heldWakeDelayMs([NOW + 90 * 86_400_000], NOW)).toBe(2 ** 31 - 1);
   });
 });
