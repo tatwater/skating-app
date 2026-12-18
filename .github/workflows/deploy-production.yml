@@ -1,0 +1,130 @@
+name: Deploy production
+
+# Production deploys only from here, and only when a person starts it and approves it (B07 §4, D466):
+# the backend first, then the website, which Vercel builds from the `production` branch this workflow
+# moves — so GitHub holds no Vercel token.
+#
+# - Off until the repository variable DEPLOY_PRODUCTION is `on`: before that a run deploys nothing
+#   and its summary says so. Held, green, while PRODUCTION_DEPLOY_HOLD is set (a campaign running
+#   against production, or the cutover).
+# - The gate (no key, read-only) takes the commit asked for, or main's newest, and refuses one that
+#   isn't on main, hasn't passed CI, or is older than what production's backend says it runs
+#   (`deployment:current`; the `production` branch when it answers without a commit): the backend
+#   has no rollback, so an old commit can't take it back. A backend that can't be reached is refused
+#   while the branch exists (the branch can lag). The same commit again is allowed — that is how a
+#   run whose website step failed is finished. The backend step measures again after the approval.
+# - The backend job runs in the `convex-production` environment, which holds the deploy key and
+#   waits for the founder's approval. The key reaches one step; that step reads the hold again and
+#   refuses while it is set, refuses a re-run without the gate ("Re-run failed jobs" keeps the gate's
+#   old answer; "Re-run all jobs" runs it again), a key that isn't production's own, and unlinked
+#   external packages, before `convex deploy` runs.
+# - The website job runs only after the backend succeeded, and moves the branch forward only.
+#
+# If the backend deploys and the website step fails, the backend is new and the website old until
+# "Re-run failed jobs" moves the branch (the backend step is not repeated), or the founder moves it
+# by hand with the command the summary gives (when GitHub refused the run's token: 403 or 422).
+# Everything a step does is in `.github/scripts/deploy.mjs`; `packages/guards`
+# `deployWorkflows.test.ts` holds this file's shape.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "The commit on main to deploy, as its full 40-character sha. Empty deploys main's newest commit."
+        required: false
+        default: ""
+        type: string
+      large_index_ok:
+        description: "Accept index changes on large tables (the deploy waits while they backfill)"
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+# One production deploy at a time, and never cancelled by another: a second start waits for the
+# first to finish (GitHub keeps only the newest waiting run).
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Check the commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+      sha: ${{ steps.gate.outputs.sha }}
+      attempt: ${{ steps.gate.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Decide whether to deploy, and which commit
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SWITCH: ${{ vars.DEPLOY_PRODUCTION }}
+          HOLD: ${{ vars.PRODUCTION_DEPLOY_HOLD }}
+          COMMIT: ${{ inputs.commit }}
+        run: node .github/scripts/deploy.mjs gate-production
+
+  backend:
+    name: Deploy the backend
+    needs: gate
+    if: ${{ needs.gate.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    environment: convex-production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+
+      # A fresh install: `packages/convex`'s postinstall links the external packages.
+      - uses: ./.github/actions/setup
+        with:
+          fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
+
+      - name: Deploy to production's Convex deployment
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.gate.outputs.sha }}
+          LARGE_INDEX_OK: ${{ inputs.large_index_ok }}
+          # Read again: a campaign may have started while the run waited for approval. GitHub doesn't document
+          # whether this reads the variable's value now or when the run was queued, so a hold set
+          # mid-run is also stopped by hand (docs/deploy-settings.md 2.4); this is the second line.
+          HOLD: ${{ vars.PRODUCTION_DEPLOY_HOLD }}
+          # The attempt whose gate answered: a backend run again without its gate is refused.
+          GATE_ATTEMPT: ${{ needs.gate.outputs.attempt }}
+        run: node .github/scripts/deploy.mjs backend production
+
+  website:
+    name: Move the production branch
+    needs: [gate, backend]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Move the production branch to the deployed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: node .github/scripts/deploy.mjs move-branch production

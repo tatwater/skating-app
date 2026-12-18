@@ -1,0 +1,129 @@
+name: Deploy dev
+
+# Dev deploys itself on every merge to main (B07 §4, D466): the backend first, then — once the
+# website switch is on — the website, which Vercel builds from the `dev` branch this workflow moves.
+#
+# - Off until the repository variable DEPLOY_DEV is `on`: before that a merge deploys nothing here,
+#   the run ends green, and its summary says so. Vercel keeps building main by itself.
+# - Held while the repository variable DEV_DEPLOY_HOLD is set: a deploy in the middle of a corpus or
+#   aerial campaign fails its load batches (the 2026-11-29 rule). A held run ends green and says how
+#   to catch up: delete the variable, then run this workflow by hand from main, which deploys main's
+#   newest commit.
+# - A run whose commit main has already moved past deploys nothing: the newer commit's run does.
+# - Forward only: the gate, and the backend step again, measure the commit against the one dev's
+#   backend says it runs (`deployment:current`), or the `dev` branch when it says none, and refuse
+#   an older one; a backend that can't be reached is refused while the `dev` branch exists (the
+#   branch can lag). The backend step reads the hold again, and refuses a re-run without its gate
+#   ("Re-run failed jobs" keeps the gate's old answer; "Re-run all jobs" runs it again).
+# - The backend job runs in the `convex-dev` environment, which holds dev's deploy key. The key
+#   reaches one step; that step refuses a key that isn't dev's own, and checks that the external
+#   packages are linked, before `convex deploy` runs.
+# - The website job runs only after the backend succeeded, only while DEPLOY_DEV_WEBSITE is `on`, and
+#   moves the `dev` branch forward only. Until then Vercel builds main itself, so the website can go
+#   live before the backend (`docs/deploy-settings.md` has the switch-over).
+#
+# Everything a step does is in `.github/scripts/deploy.mjs`; `packages/guards`
+# `deployWorkflows.test.ts` holds this file's shape.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      large_index_ok:
+        description: "Accept index changes on large tables (the deploy waits while they backfill)"
+        required: false
+        default: false
+        type: boolean
+
+permissions: {}
+
+# One dev deploy at a time, and never cancelled by another: a merge landing mid-deploy waits for it
+# (GitHub keeps only the newest waiting run, which deploys main's newest commit).
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Check the switch, the hold and the commit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+      sha: ${{ steps.gate.outputs.sha }}
+      attempt: ${{ steps.gate.outputs.attempt }}
+      website: ${{ steps.gate.outputs.website }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Decide whether to deploy, and which commit
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          SWITCH: ${{ vars.DEPLOY_DEV }}
+          HOLD: ${{ vars.DEV_DEPLOY_HOLD }}
+          WEBSITE: ${{ vars.DEPLOY_DEV_WEBSITE }}
+        run: node .github/scripts/deploy.mjs gate-dev
+
+  backend:
+    name: Deploy the backend
+    needs: gate
+    if: ${{ needs.gate.outputs.go == 'true' }}
+    runs-on: ubuntu-latest
+    environment: convex-dev
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+
+      # A fresh install: `packages/convex`'s postinstall links the external packages.
+      - uses: ./.github/actions/setup
+        with:
+          fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
+
+      - name: Deploy to dev's Convex deployment
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.gate.outputs.sha }}
+          LARGE_INDEX_OK: ${{ inputs.large_index_ok }}
+          # Read again: a campaign may have started while the run queued. GitHub doesn't document
+          # whether this reads the variable's value now or when the run was queued, so a hold set
+          # mid-run is also stopped by hand (docs/deploy-settings.md 2.4); this is the second line.
+          HOLD: ${{ vars.DEV_DEPLOY_HOLD }}
+          # The attempt whose gate answered: a backend run again without its gate is refused.
+          GATE_ATTEMPT: ${{ needs.gate.outputs.attempt }}
+        run: node .github/scripts/deploy.mjs backend dev
+
+  website:
+    name: Move the dev branch
+    needs: [gate, backend]
+    if: ${{ needs.gate.outputs.website == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Move the dev branch to the deployed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: node .github/scripts/deploy.mjs move-branch dev

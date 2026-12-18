@@ -1,0 +1,306 @@
+# Deploy and repository settings
+
+The settings that turn on the deploy workflows (`.github/workflows/deploy-production.yml` and
+`deploy-dev.yml`) and harden the public repository (B07 §4 and §9, D466, D469). Nothing in the repository
+changes them; until they are set, a merge deploys nothing new.
+
+Follow the parts in order; within a part, the steps are in order too. Each step gives the screen,
+the value, why it matters, and how to check it. Secrets and variables are named here, never their
+values.
+
+**The switches, in one place** (GitHub → the repository → **Settings** → **Secrets and variables**
+→ **Actions** → **Variables** tab):
+
+| Variable | Value | Effect |
+|---|---|---|
+| `DEPLOY_DEV` | `on` | each merge to main deploys dev's backend |
+| `DEPLOY_DEV_WEBSITE` | `on` | after the backend, dev's website, by the `dev` branch (Part 3) |
+| `DEV_DEPLOY_HOLD` | any text | holds dev deploys during a campaign on dev, and through the cutover; delete it to resume |
+| `DEPLOY_PRODUCTION` | `on` | the production workflow may deploy (still only by hand, with approval) |
+| `PRODUCTION_DEPLOY_HOLD` | any text | holds production deploys during a campaign against production (after the cutover, campaigns run there); delete it to resume |
+
+Any other value, or no variable, means off. An off or held run ends green and its summary says so.
+Every variable here is a switch or a hold, and nothing else goes in as one: GitHub prints a
+step's variables in its log, which is public, and masks only secrets.
+
+**The two GitHub environments are `convex-dev` and `convex-production`.** Not `dev` or
+`production`: the repository already has Vercel's **Production** and **Preview** environments, and
+GitHub's environment names ignore case, so ours are named apart.
+
+---
+
+## Part 1 — The repository (any time)
+
+### 1.1 Secret scanning and push protection
+
+- **Where:** **Settings** → *Security and quality* → **Advanced Security** → **Secret Protection**:
+  **Enable**; then **Push protection**: **Enable**.
+- **Why:** the repository is public. Scanning finds a committed key; push protection refuses the
+  push that would commit one.
+- **Check:** the same page shows both as enabled; **Security** → **Secret scanning** lists alerts
+  (none, we hope).
+
+### 1.2 Private vulnerability reporting
+
+- **Where:** **Settings** → **Advanced Security** → **Private vulnerability reporting**: **Enable**.
+- **Why:** `SECURITY.md` sends reporters there; without it the link has nothing behind it.
+- **Check:** **Security** → **Advisories** shows a **Report a vulnerability** button.
+
+### 1.3 Dependabot
+
+- **Where:** **Settings** → **Advanced Security** → **Dependabot alerts**: **Enable**, and
+  **Dependabot security updates**: **Enable**.
+- **Why:** a known-vulnerable dependency raises an alert and a fix PR. The fix still waits out the
+  three-day release age in `pnpm-workspace.yaml`; a PR that can't install yet is expected.
+- **Then the token its pull requests install with:** **Settings** → **Secrets and variables** →
+  **Dependabot** → **New repository secret**: name `FONTAWESOME_NPM_AUTH_TOKEN`, the same token
+  as the Actions secret of that name. A Dependabot pull request's CI gets Dependabot's secrets, never
+  Actions', so without this copy every one of them fails at the install.
+- **Check:** **Security** → **Dependabot** lists alerts or says there are none; the **Dependabot**
+  secrets list `FONTAWESOME_NPM_AUTH_TOKEN`; the next Dependabot pull request's CI gets past the
+  install.
+
+### 1.4 Actions
+
+All on **Settings** → **Actions** → **General**; click **Save** under each section.
+
+1. **Actions permissions:** **Allow tatwater, and select non-tatwater, actions and reusable
+   workflows**, with **Allow actions created by GitHub** checked, and under **Allow or block
+   specified actions and reusable workflows** the one other action we use: `pnpm/action-setup@*`
+   (the workflows pin it by commit).
+   *Why:* only GitHub's actions and the pinned pnpm one can run. *Check:* the next CI run is green.
+2. **Require actions to be pinned to a full-length commit SHA:** checked.
+   *Why:* a tag can be moved to other code; a commit can't. Every workflow already pins
+   (`packages/guards` `deployWorkflows.test.ts` holds it). *Check:* the next CI run is green.
+3. **Approval for running fork pull request workflows from contributors:** **Require approval for
+   all external contributors**.
+   *Why:* someone else's pull request runs nothing until you look at it. (A fork's pull request
+   never gets the repository's secrets either way, and no workflow it can start names a deploy
+   key.) *Check:* the setting reads back after a reload.
+4. **Workflow permissions:** **Read repository contents and packages permissions**, and **Allow
+   GitHub Actions to create and approve pull requests** unchecked.
+   *Why:* a workflow's token can only read unless the workflow asks for more by name; only the
+   deploy workflows' website jobs do, to move a branch. *Check:* the next CI run is green.
+
+### 1.5 A ruleset on main
+
+- **Where:** **Settings** → **Rules** → **Rulesets** → **New ruleset** → **New branch ruleset**.
+  Name `main`; **Enforcement status** **Active**; **Target branches** → **Add target** → **Include
+  default branch**; leave the **Bypass list** empty. Rules:
+  - **Restrict deletions**
+  - **Require linear history**
+  - **Require a pull request before merging** (required approvals 0: a single owner can't approve
+    their own pull request, so don't require a code owner's review either)
+  - **Require status checks to pass** → **Add checks** → `CI` (from GitHub Actions)
+  - **Block force pushes**
+- **Why:** main is what dev deploys on every merge and what production deploys from; nothing
+  reaches it but a pull request that passed CI.
+- **Check:** a direct `git push` to main is refused; a pull request shows `CI` as required.
+
+### 1.6 Greptile
+
+Nothing to set: `greptile.json` limits automatic reviews to pull requests you open, as a cost
+control. It is read from the pull request's own branch, so it's not a security boundary.
+*Check:* a pull request from anyone else gets no automatic review.
+
+---
+
+## Part 2 — Dev deploys itself (backend)
+
+### 2.1 Dev's deploy key
+
+- **Where:** the Convex dashboard → project `skating-app` → the **dev** deployment
+  (`agile-bee-397`) → **Settings** → **Deploy keys** → **Generate a deploy key**. If it offers
+  permissions, the narrowest that can deploy.
+- **Why:** the workflow deploys with this key alone. It begins `dev:agile-bee-397|`; the workflow
+  refuses any other.
+- **Check:** copy it straight into step 2.2; don't save it anywhere else.
+
+### 2.2 The `convex-dev` environment
+
+- **First, look:** **Settings** → **Environments**. A workflow run that names an environment may
+  create it, unprotected, even when its job is skipped (not confirmed: watch for it). If
+  `convex-dev` is already listed, open it and configure it as below instead of making a new one.
+- **Where:** **Settings** → **Environments** → **New environment** → `convex-dev` → **Configure
+  environment**.
+  - **Deployment branches and tags:** **Selected branches and tags** → **Add deployment branch or
+    tag rule** → Ref type **Branch**, pattern `main` → **Add rule**.
+  - **Environment secrets** → **Add environment secret**: name `CONVEX_DEPLOY_KEY`, the key from step 2.1.
+  - No required reviewers: dev deploys on every merge.
+- **Why:** the key lives only in this environment, which only a run on main can enter. The branch
+  rule is what keeps a pull request out: a pull request's run is on its own ref, never `main`, so
+  even one that edited a workflow to ask for the environment is refused it.
+- **Check:** **Environments** lists `convex-dev` with one secret and the branch rule `main`.
+
+### 2.3 Switch dev on
+
+- **Where:** the variables (top of this page): `DEPLOY_DEV` = `on`.
+- **Why:** from now on each merge deploys dev's backend. **Announce it as you would a deploy, and
+  never while a campaign runs** — set `DEV_DEPLOY_HOLD` first if one is (step 2.4).
+- **Check:** **Actions** → **Deploy dev** → **Run workflow** (branch `main`). The run's summary reads
+  *Deploying `abc1234` to dev*, then *Backend deployed*; dev's Health shows the new code.
+
+### 2.4 The holds
+
+- **When a corpus or aerial campaign starts on dev, or the cutover does** (the runbook's step 2.1):
+  add the variable `DEV_DEPLOY_HOLD` with any text (`campaign` will do; the run's log shows it, and
+  the log is public, so keep it plain). It holds dev's deploys from then on; a run already waiting
+  or under way is stopped by hand (*Set while a run waits or runs*, below).
+- **When it ends:** delete `DEV_DEPLOY_HOLD`, then **Actions** → **Deploy dev** → **Run workflow**
+  (branch `main`), which deploys main's newest commit.
+- **After the cutover, campaigns run against production:** `PRODUCTION_DEPLOY_HOLD` holds the
+  production workflow the same way, for the campaign's length. Delete it when the campaign ends,
+  and start **Deploy production** again if a deploy waited.
+- **Set while a run waits or runs:** setting a hold doesn't stop a run already under way, so stop
+  it yourself. In **Actions**, a **Deploy production** run waiting for your approval: open it →
+  **Review deployments** → **Reject**. A **Deploy dev** or **Deploy production** run that is queued,
+  or still in its gate: **Cancel workflow**. One whose backend step has started is never cancelled
+  (the last rule on this page): let it finish, and hold the campaign's first load until it has.
+  GitHub's documentation doesn't say whether a variable changed while a run waits reaches that
+  run's later jobs, so stopping it by hand is what's relied on. The backend step does read the hold
+  again just before it pushes, and when it sees the hold it refuses, red, with the website unmoved;
+  treat that as a second line, not the first. Delete the hold when the campaign ends and start a
+  new run.
+- **Check:** while held, a merge's **Deploy dev** run is green and its summary reads *Held: nothing
+  deployed*; so does a **Deploy production** run while its hold is set.
+
+---
+
+## Part 3 — Dev's website waits for its backend
+
+Vercel builds main by itself on every push, so dev's website can go live before its backend. To
+make it wait, Vercel builds dev's website from a `dev` branch that the workflow moves after the
+backend deploys. *(Approved by the founder, 2026-12-17: the branch D466's amendment describes.
+Without Part 3, dev's backend still deploys first, but the website doesn't wait for it.)*
+
+### 3.1 Create the `dev` branch behind the workflows, and let the first run move it
+
+GitHub may refuse the workflows' own token a branch move past a commit that changes
+`.github/workflows` (not confirmed). This step proves it on dev, where a refusal costs nothing,
+before production's first deploy depends on it.
+
+- **Where:** a terminal in a checkout of this repository, signed in to `gh` as you. Make the
+  branch at the commit just **before** the one that brought the deploy workflows to main, so the
+  first run has to move it past them:
+  ```sh
+  git fetch origin main
+  LANDED=$(git log --format=%H --diff-filter=A origin/main -- .github/workflows/deploy-dev.yml)
+  gh api --method POST repos/tatwater/skating-app/git/refs -f ref=refs/heads/dev -f sha="$(git rev-parse "$LANDED^")"
+  ```
+  Then the variables: `DEPLOY_DEV_WEBSITE` = `on`; then **Actions** → **Deploy dev** → **Run
+  workflow**.
+- **Check:** the run's last job, **Move the dev branch**, says *Moved the `dev` branch from …* to
+  main's newest commit; the repository's branches show `dev` there.
+- **If it is refused** (*Website not moved*, *GitHub answered 403* or *422*): the backend is
+  deployed and the summary gives the command that moves the branch by hand; run it. If `gh` is
+  refused too, your sign-in may lack the `workflow` scope, which a move past a workflow change
+  needs: `gh auth status` lists the sign-in's **Token scopes** (it never prints the token), and
+  `gh auth refresh -s workflow` adds the scope. Any other answer (a 5xx, say) is GitHub's own
+  failure, and the summary says to use **Re-run failed jobs** instead. Then give the
+  website jobs a token that may: a fine-grained token (this repository only; **Contents: Read and
+  write** and **Workflows: Read and write**, nothing else; a short expiry), held as a secret of an
+  environment only the website jobs name, with the branch rule `main`, and a small pull request that
+  passes it to the two `move-branch` steps in place of the run's own token. Until that lands, each
+  move past a workflow change is the hand command.
+
+### 3.2 Vercel builds dev's website from `dev`
+
+Before the cutover, `skating-app-eight.vercel.app` is the project's production address, so:
+
+- **Where:** Vercel → project `skating-app` → **Settings** → **Environments** → **Production** →
+  **Branch Tracking**: `dev` → **Save**.
+- **Why:** a push to main no longer reaches dev's address; the workflow's move of `dev` does, after
+  the backend.
+- **Check:** after the next merge, **Deployments** shows a production deployment of branch `dev`
+  that started after the **Deploy dev** run's backend job finished. Look for one thing while
+  there: whether Vercel builds a commit again for `dev` that it already built for main, or reuses
+  that build (not confirmed). Either serves dev; a reused build means the deployment's time is
+  main's, not the move's.
+
+### 3.3 (Optional) Stop building main
+
+- **Where:** Vercel → **Settings** → **Build and Deployment** → **Ignored Build Step** → **Custom**:
+  `[ "$VERCEL_GIT_COMMIT_REF" = "main" ]`.
+- **Why:** main's builds no longer serve anything; skipping them halves the builds per merge. Pull
+  request previews still build.
+- **Check:** the next merge's main deployment shows as canceled; the `dev` one builds.
+
+### 3.4 Fork pull requests need your say
+
+- **Where:** Vercel → **Settings** → **Security** → **Git Fork Protection**: on (the default).
+- **Why:** a fork's pull request would otherwise build with the project's build-time secrets.
+- **Check:** the setting reads on.
+
+---
+
+## Part 4 — Production (at the cutover)
+
+These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes before the seed.
+
+### 4.1 The `convex-production` environment (any time before the first deploy)
+
+- **First, look**, as in step 2.2: if `convex-production` is already listed (made by a skipped
+  job), configure that one.
+- **Where:** **Settings** → **Environments** → **New environment** → `convex-production` →
+  **Configure environment**.
+  - **Required reviewers:** yourself. Leave **Prevent self-review** unchecked: you start the runs
+    you approve, and it would stop you.
+  - **Allow administrators to bypass configured protection rules:** unchecked.
+  - **Deployment branches and tags:** **Selected branches and tags**, rule **Branch** `main`.
+  - **Environment secrets:** `CONVEX_DEPLOY_KEY`, a key generated on the **production** deployment
+    (`diligent-guanaco-965`) → **Settings** → **Deploy keys**. It begins
+    `prod:diligent-guanaco-965|`; the workflow refuses any other.
+- **Why:** the production key lives only here; nothing enters without your approval, and nothing
+  but a run on main can ask (the branch rule keeps every pull request out, as in step 2.2).
+- **Check:** **Environments** lists `convex-production` with a required reviewer, one secret and
+  the rule `main`.
+
+### 4.2 Switch production on
+
+- **Where:** the variables: `DEPLOY_PRODUCTION` = `on`. `PRODUCTION_DEPLOY_HOLD` stays unset
+  until a campaign runs against production (step 2.4).
+- **Check:** nothing runs by itself: production deploys only when started (step 4.4).
+
+### 4.3 Vercel serves production from `production`
+
+- **Where:** Vercel → **Settings** → **Domains** → `skating-app-eight.vercel.app` → **Edit** →
+  **Connect to an environment**: **Preview**, **Git Branch** `dev` (`main` if Part 3 wasn't done)
+  → **Save**. **Then** **Settings** → **Environments** → **Production** → **Branch Tracking**:
+  `production` → **Save**.
+- **Why:** in that order, dev's address keeps serving dev, and `skate.report` serves only what the
+  workflow moved there.
+- **Check:** dev's address still loads dev; the next production deployment in **Deployments** is
+  of branch `production`.
+
+### 4.4 The first production deploy
+
+- **Where:** **Actions** → **Deploy production** → **Run workflow** → branch `main`, commit empty
+  (main's newest), large-index box unchecked → **Run workflow**; then approve the **Deploy the
+  backend** job (**Review deployments** → `convex-production` → **Approve and deploy**).
+- **Why:** backend first; the website follows only if the backend succeeded.
+- **Check:** the summary reads *Backend deployed*, then *Created the `production` branch*; Vercel
+  builds it; `skate.report` serves it. If the branch's creation is refused, the summary gives the
+  command that creates it by hand (step 3.1's case).
+
+---
+
+## When something goes wrong
+
+| What failed | The backend | The website | What to do |
+|---|---|---|---|
+| The gate refused (off, held, not main, CI not green, older than what the backend runs) | unchanged | unchanged | the summary says which; fix it and start a new run |
+| The backend couldn't be reached (no answer in time, a network error, a 5xx) while its branch exists | unchanged | unchanged | refused, since the branch can lag behind the backend: start a new run in a few minutes |
+| Nobody approved | unchanged | unchanged | approve, or let the run expire |
+| The hold was set while the run waited | unchanged | unchanged | reject the waiting run, or cancel a queued one (step 2.4; never one whose backend step has started); if the backend step sees the hold it refuses on its own. When the campaign ends, delete the hold and start a new run |
+| **Re-run failed jobs** on a failed backend | unchanged | unchanged | refused: it keeps an earlier attempt's gate. Use **Re-run all jobs**, which runs the gate again, or start a new run |
+| The key or link check, something else that could pick the deployment, the deployment that answered, the commit now behind what the backend runs, or `convex deploy` | unchanged | unchanged | read the summary and the log; start a new run once fixed |
+| The branch move, refused by GitHub (403 or 422) | **new** | old | run the `gh api` command the summary gives (step 3.1's case; `gh` may need the `workflow` scope), or **Re-run failed jobs** once the cause is fixed: the backend isn't repeated |
+| The branch move, any other failure | **new** | old | **Re-run failed jobs**: the backend isn't repeated |
+| The branch move, because someone moved the branch | **new** | old | decide which commit should serve; then the hand command or a new run |
+| Vercel's build | new | old (the last good build serves) | fix and deploy again, or redeploy on Vercel |
+| An emergency: what's live is wrong, and the fix is an older commit | live, wrong | live, wrong | go forward: revert the change on main by a pull request, wait for its CI, and deploy that new commit (**Deploy production**; dev deploys itself). Reverting a schema change can fail in its turn: rows written under the new schema since may not fit the old one, and Convex refuses a push whose schema its data doesn't match, so revert to a schema that still accepts them (keep the new field, optional). If only the website is wrong, roll it back in Vercel (**Deployments** → the last good one → **Instant Rollback**) without touching the backend; Vercel then holds new production builds back from the domain until one is promoted. Never a `convex deploy` by hand: it skips CI, the approval and the commit record |
+
+Forward only: each run measures its commit against the one the backend says it runs (the branch,
+when it answers without one; a refusal when it can't be reached and the branch exists), so an
+older commit is refused rather than deployed: the backend has no rollback. Never cancel a run while
+its backend step is running.
