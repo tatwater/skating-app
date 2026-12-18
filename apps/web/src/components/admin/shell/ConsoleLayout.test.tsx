@@ -173,6 +173,54 @@ describe('the gate', () => {
   });
 });
 
+describe('dev’s Refresh page', () => {
+  const tier = (t: 'dev' | 'production' | null | undefined) =>
+    mocks.results.set(
+      'deployment:current',
+      t === undefined
+        ? undefined
+        : { tier: t, writesSharedData: false, lastRefreshedAt: null, commit: null },
+    );
+
+  it('is on the rail for any staff member on dev, after the modes, current on its page', () => {
+    tier('dev');
+    mocks.pathname = '/admin/refresh';
+    render(<ConsoleLayout />);
+    const refresh = within(rail()).getByRole('link', { name: /Refresh/ });
+    expect(refresh).toHaveAttribute('href', '/admin/refresh');
+    expect(refresh).toHaveAttribute('aria-current', 'page');
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([['production'], [null], [undefined]] as const)(
+    'is not on the rail when the tier is %s',
+    (t) => {
+      tier(t);
+      render(<ConsoleLayout />);
+      expect(within(rail()).queryByRole('link', { name: /Refresh/ })).toBeNull();
+    },
+  );
+
+  it('sends anyone on its page to the Overview where the backend isn’t dev', () => {
+    for (const t of ['production', null] as const) {
+      mocks.navigate = vi.fn();
+      tier(t);
+      mocks.pathname = '/admin/refresh';
+      const { unmount } = render(<ConsoleLayout />);
+      expect(mocks.navigate).toHaveBeenCalledWith({ to: '/admin' });
+      unmount();
+    }
+  });
+
+  it('waits for the tier before turning anyone away', () => {
+    tier(undefined);
+    mocks.pathname = '/admin/refresh';
+    render(<ConsoleLayout />);
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(screen.getByText('the page')).toBeInTheDocument();
+  });
+});
+
 describe('the surface', () => {
   it('states the console surface while mounted, and gives the old pages theirs back', () => {
     const { unmount } = render(<ConsoleLayout />);

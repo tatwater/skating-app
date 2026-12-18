@@ -129,6 +129,25 @@ export function modeAt(path: string): ConsoleMode | undefined {
   );
 }
 
+/**
+ * **Dev's Refresh page** (B07 §5): dev takes production's copy from here. Not a mode — it exists
+ * only on dev — so it sits apart from {@link CONSOLE_MODES}: the rail draws it below the modes only
+ * where the backend says it is dev (`deployment.current`) and the viewer may read it, and the
+ * layout sends anyone who reaches it elsewhere back to the Overview. The server refuses its every
+ * function off dev regardless.
+ */
+export const REFRESH_PAGE = {
+  name: 'Refresh',
+  to: '/admin/refresh',
+  goKey: 'R',
+  capability: 'refresh.read',
+} as const satisfies { name: string; to: string; goKey: GoLetter; capability: Capability };
+
+/** Whether `path` is the Refresh page. */
+export function isRefreshPath(path: string): boolean {
+  return under(path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path, REFRESH_PAGE.to);
+}
+
 /** An old page, linked from the rail's Legacy menu until its mode lands. */
 export type LegacyPage = {
   label: string;
