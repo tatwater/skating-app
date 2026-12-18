@@ -506,6 +506,7 @@ export const TABLE_RULINGS = {
   jobFailures: leave('this deployment’s failing work'),
   jobPositions: leave('this deployment’s walk positions'),
   textLengthEvents: leave('counts of this deployment’s writes, pruned in a week'),
+  featureFlags: leave('this deployment’s own flags, set by its staff; dev’s never seed production'),
 
   // ── Weather ────────────────────────────────────────────────────────────────────────────────────
   weatherCells: carry('the registry of cells the corpus occupies'),
@@ -588,6 +589,9 @@ export const TABLE_RULINGS = {
   deletionRecords: leave('one account deletion’s chain'),
   erasureHolds: leave('holds on the erase clocks of people’s content'),
   erasureHoldBackfill: leave('this deployment’s held-back backfill; production runs its own'),
+  analyticsErasures: leave(
+    'a deleted account’s PostHog erasure, keyed by this deployment’s Clerk ids',
+  ),
 
   // ── Reports, hazards and the conversation ──────────────────────────────────────────────────────
   reports: leave('a person’s report'),

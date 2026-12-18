@@ -1057,7 +1057,7 @@ member answers from one place.*
 - The founder's pass on the sign-in failure screen's draft words (`SIGN_IN_FAILED_COPY` in core)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
-🟡 **In progress** 2026-12-17 · PRs #279 #280 #281 #282 #283 #284 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468
+🟡 **In progress** 2026-12-17 · PRs #279 #280 #281 #282 #283 #284 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468 D470 D471 D472
 
 The web app opens to the public at `skate.report` on its own production backend, with the phone app
 deferred to early 2027. Production is seeded once from a filtered dev snapshot, proven on two
@@ -1085,6 +1085,9 @@ keeps building on dev without risking what they see.*
 - `support@skate.report` receiving mail on production before the revised terms and privacy notice go live
 - Google's verification submitted once production is live (`docs/google-oauth-verification.md`)
 - The repository settings in the plan's §9, applied by the founder or on his word
+- A production PostHog project at the cutover, wherever Vercel Production's `VITE_POSTHOG_KEY` is set, with its two Convex names (`POSTHOG_PERSONS_KEY`, `POSTHOG_PROJECT_ID`) on production, and the founder checking by eye that its client IP storage is off (the plan's §3.1)
+- `analyticsErasure:sendOwed` run once where deletions waited as owed before both PostHog names were set (dev today)
+- One real account erasure seen to land in PostHog: every test stubs the request (the plan's §7.2)
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
 🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462

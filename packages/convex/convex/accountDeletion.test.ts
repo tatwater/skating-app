@@ -964,6 +964,32 @@ describe('the tombstone', () => {
   });
 
   /**
+   * Deleting the account reaches PostHog (B07-4): the tombstone queues the person's erasure there
+   * by the Clerk id PostHog knew them by, and drops their answer. With no key set in this harness the
+   * step settles as owed — recorded, not done and not failed — and the deletion itself finishes.
+   */
+  test('queues the PostHog erasure by the Clerk id, and clears the analytics answer', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    await t.run((ctx) =>
+      ctx.db.patch(user.id, {
+        analyticsConsent: { answer: 'yes', at: T0 - 1000, version: '2026-12-17' },
+      }),
+    );
+    await finalize(t, user.id);
+
+    const profile = await t.run((ctx) => ctx.db.get(user.id));
+    expect(profile?.status).toBe('deleted');
+    expect(profile?.analyticsConsent).toBeUndefined();
+    const erasures = await t.run((ctx) => ctx.db.query('analyticsErasures').collect());
+    expect(erasures).toHaveLength(1);
+    // No key in this harness, so the ask waits as owed. (`attempts` isn't pinned: `runAllTimers`
+    // jumps the clock past the watch while the first send is still in flight, so the watch counts
+    // a lost try — a clock no deployment has, where a send ends in minutes and the watch is hours.)
+    expect(erasures[0]).toMatchObject({ distinctId: 'leaver', state: 'owed' });
+  });
+
+  /**
    * `statusReason` is the one PII field on `profiles` that the **operator** wrote rather than the user,
    * which is exactly why the scrub missed it: every other field here is something the person typed
    * about themselves. It is a moderator's free-text account of a suspension or ban, and it routinely

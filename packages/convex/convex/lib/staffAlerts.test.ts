@@ -17,6 +17,8 @@ import {
 } from '@skating/email';
 import { describe, expect, it } from 'vitest';
 import {
+  analyticsEraseFailedAlert,
+  analyticsEraseOwedAlert,
   clerkFailedAlert,
   clerkLocksAlert,
   contradictionAlert,
@@ -319,6 +321,39 @@ describe('exportStuckAlert', () => {
       { label: 'Storage ID', value: 'kg2abc', mono: true },
       { label: 'Export row', value: 'j57xyz', mono: true },
     ]);
+  });
+});
+
+describe('analyticsEraseFailedAlert', () => {
+  it('names the PostHog id, the last error and the fix, and counts one try as one', () => {
+    const alert = analyticsEraseFailedAlert({
+      distinctId: 'user_2abc',
+      failure: '403 Forbidden',
+      attempts: 1,
+    });
+    expect(alert).toMatchObject({
+      subject: 'Analytics deletion failed — manual fix needed',
+      channel: 'POSTHOG',
+      meta: ['1 TRY'],
+      title: "A deletion didn't reach PostHog",
+    });
+    const rows = blockOf(alert, 'facts').rows;
+    expect(rows[0]).toEqual({ label: 'PostHog ID', value: 'user_2abc', mono: true });
+    expect(rows[1]?.value).toBe('403 Forbidden · after 1 try');
+    expect(rows[2]?.value).toMatch(/analyticsErasure:sendOwed/);
+    expect(analyticsEraseFailedAlert({ distinctId: 'x', failure: 'f', attempts: 4 }).meta).toEqual([
+      '4 TRIES',
+    ]);
+  });
+});
+
+describe('analyticsEraseOwedAlert', () => {
+  it('says what is missing and how to send what waits', () => {
+    const alert = analyticsEraseOwedAlert({ missing: 'POSTHOG_PERSONS_KEY' });
+    expect(alert).toMatchObject({ channel: 'POSTHOG', meta: ['OWED'] });
+    const rows = blockOf(alert, 'facts').rows;
+    expect(rows[0]).toEqual({ label: 'Missing', value: 'POSTHOG_PERSONS_KEY', mono: true });
+    expect(rows[1]?.value).toMatch(/analyticsErasure:sendOwed/);
   });
 });
 

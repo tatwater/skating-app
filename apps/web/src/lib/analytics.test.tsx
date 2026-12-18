@@ -14,27 +14,21 @@ import {
 const mocks = vi.hoisted(() => {
   const capture = vi.fn();
   return {
-    configured: { posthog: true },
     capture,
-    /** One object for the whole run: the real `usePostHog` hands back a stable client, and the
-     * memo in `useAnalytics` is keyed on it, so a mock that returned a fresh object per render
-     * would be testing the mock rather than the hook. */
-    client: { capture },
+    /** One object for the whole run: the live client is a stable singleton, and the memo in
+     * `useAnalytics` is keyed on it, so a mock that returned a fresh object per render would be
+     * testing the mock rather than the hook. `null` is "nothing may be sent". */
+    client: { capture } as { capture: typeof capture } | null,
   };
 });
 
-vi.mock('./env', () => ({
-  env: { posthogKey: 'phc_test_token', posthogHost: '/rink' },
-  isConfigured: mocks.configured,
-}));
-
-vi.mock('@posthog/react', () => ({
-  usePostHog: () => mocks.client,
+vi.mock('./analyticsClient', () => ({
+  useAnalyticsClient: () => mocks.client,
 }));
 
 beforeEach(() => {
   mocks.capture.mockClear();
-  mocks.configured.posthog = true;
+  mocks.client = { capture: mocks.capture };
 });
 
 describe('useAnalytics', () => {
@@ -64,14 +58,11 @@ describe('useAnalytics', () => {
   });
 
   /**
-   * The keyless case is the normal one in tests and in any deployment without a token. It has to be
-   * silent: `usePostHog` outside a provider hands back the uninitialized `posthog-js` singleton,
-   * which logs an SDK error per call rather than throwing — so without this guard a green test run
-   * would print one error line per simulated interaction, and a keyless deployment would do the
-   * same in a skater's console.
+   * No live client is the normal case: no PostHog key in the build, signed out, no yes yet, a no,
+   * or a pending deletion. An event then is dropped, never queued for a later yes.
    */
-  it('is a no-op when no PostHog token is configured', () => {
-    mocks.configured.posthog = false;
+  it('is a no-op when there is no live client — no key, no yes, or a no', () => {
+    mocks.client = null;
     const { result } = renderHook(() => useAnalytics());
 
     result.current.capture('report_posted', { report_count: 1 });

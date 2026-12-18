@@ -1,4 +1,6 @@
 import {
+  ANALYTICS_CONSENT_COPY,
+  ANALYTICS_CONSENT_VERSION,
   CONSENT_REFUSAL_MESSAGES,
   KNOW_BEFORE_YOU_GO,
   KNOW_BEFORE_YOU_GO_SHA256,
@@ -37,7 +39,21 @@ const m = vi.hoisted(() => ({
   signOut: vi.fn(async () => undefined),
   capture: vi.fn(),
   reload: vi.fn(),
+  /** Whether this build carries a PostHog token (`analyticsConfigured`): on unless a test says not. */
+  posthog: true,
 }));
+vi.mock('@/lib/env', async (load) => {
+  const real = await load<typeof import('@/lib/env')>();
+  return {
+    ...real,
+    isConfigured: {
+      ...real.isConfigured,
+      get posthog() {
+        return m.posthog;
+      },
+    },
+  };
+});
 vi.mock('convex/react', () => ({ ...convexReact, useAction: () => m.suggest }));
 vi.mock('../../kit/toast', async (original) => ({
   ...(await original<typeof import('../../kit/toast')>()),
@@ -144,6 +160,8 @@ const LIVE = {
   profileVisibility: 'public',
   termsVersion: TERMS.version,
   knowBeforeYouGoAt: Date.UTC(2026, 10, 16),
+  // Answered, so the welcome's own steps are what these tests see (the ask has its own below).
+  analyticsConsent: { answer: 'no', at: 1, version: ANALYTICS_CONSENT_VERSION },
 };
 
 beforeEach(() => {
@@ -546,6 +564,82 @@ describe('/know-before-you-go', () => {
 });
 
 describe('/welcome', () => {
+  describe('the analytics ask', () => {
+    const UNASKED = { ...LIVE, welcomeStep: 'home', analyticsConsent: undefined };
+
+    afterEach(() => {
+      m.posthog = true;
+    });
+
+    it('is never asked in a build with no PostHog token: Home comes straight away, nothing saved', () => {
+      m.posthog = false;
+      fakes.queries.set('profiles:current', UNASKED);
+      render(<WelcomePage step="home" onStep={vi.fn()} />);
+      expect(screen.queryByRole('heading', { name: ANALYTICS_CONSENT_COPY.heading })).toBeNull();
+      expect(screen.getByRole('heading', { name: 'Where are you based?' })).toBeInTheDocument();
+      expect(mutation('analyticsConsent:set')).not.toHaveBeenCalled();
+    });
+
+    it('comes first, unnumbered, with Yes and No side by side and neither chosen', () => {
+      fakes.queries.set('profiles:current', UNASKED);
+      render(<WelcomePage step="home" onStep={vi.fn()} />);
+      expect(
+        screen.getByRole('heading', { name: ANALYTICS_CONSENT_COPY.heading }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Where are you based?' })).toBeNull();
+      const yes = screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY.yes });
+      const no = screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY.no });
+      // Equal weight: the same variant, so the same classes.
+      expect(yes.className).toBe(no.className);
+      expect(screen.queryByText(/of 5/)).toBeNull();
+      expect(
+        screen.getByRole('link', { name: ANALYTICS_CONSENT_COPY.privacyLink }),
+      ).toHaveAttribute('target', '_blank');
+    });
+
+    it.each(['yes', 'no'] as const)('saves a %s to the current wording', async (answer) => {
+      const user = userEvent.setup();
+      fakes.queries.set('profiles:current', UNASKED);
+      render(<WelcomePage step="home" onStep={vi.fn()} />);
+      await user.click(screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY[answer] }));
+      expect(mutation('analyticsConsent:set')).toHaveBeenCalledWith({
+        answer,
+        version: ANALYTICS_CONSENT_VERSION,
+      });
+      expect(m.toast).not.toHaveBeenCalled();
+    });
+
+    it('asks again when the wording changed since the last answer', () => {
+      fakes.queries.set('profiles:current', {
+        ...UNASKED,
+        analyticsConsent: { answer: 'yes', at: 1, version: '2000-01-01' },
+      });
+      render(<WelcomePage step="home" onStep={vi.fn()} />);
+      expect(
+        screen.getByRole('heading', { name: ANALYTICS_CONSENT_COPY.heading }),
+      ).toBeInTheDocument();
+    });
+
+    it('says a refusal in a toast: the server’s words, or that it wasn’t saved', async () => {
+      const user = userEvent.setup();
+      fakes.queries.set('profiles:current', UNASKED);
+      render(<WelcomePage step="home" onStep={vi.fn()} />);
+      mutation('analyticsConsent:set').mockRejectedValueOnce(new ConvexError('Reload the page.'));
+      await user.click(screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY.yes }));
+      await waitFor(() =>
+        expect(m.toast).toHaveBeenCalledWith({ title: 'Reload the page.', tone: 'bad' }),
+      );
+      mutation('analyticsConsent:set').mockRejectedValueOnce(new Error('network'));
+      await user.click(screen.getByRole('button', { name: ANALYTICS_CONSENT_COPY.no }));
+      await waitFor(() =>
+        expect(m.toast).toHaveBeenLastCalledWith({
+          title: ANALYTICS_CONSENT_COPY.notSaved,
+          tone: 'bad',
+        }),
+      );
+    });
+  });
+
   it('follows the profile’s own step, whatever the URL asked', async () => {
     fakes.queries.set('profiles:current', { ...LIVE, welcomeStep: 'home' });
     const onStep = vi.fn();

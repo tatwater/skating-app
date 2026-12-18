@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faDownload, faRotateLeft, faTrash } from '@fortawesome/sharp-light-svg-icons';
 import {
+  ANALYTICS_CONSENT_COPY,
   CONSENT_RECORD_RETENTION,
   DATA_EXPORT_TTL_DAYS,
   DELETION_GRACE_DAYS,
@@ -9,11 +10,12 @@ import {
 } from '@skating/core';
 import { type ReactNode, useState } from 'react';
 
+import { SUPPORT_EMAIL } from '@/lib/links';
+
 import { Button, buttonVariants } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
-import { FormLine } from '../auth/SystemStage';
 import { INK_PRIMARY } from '../styles';
-import { Actions, BlockText, PaneHead } from './SettingsParts';
+import { Actions, BlockText, PaneHead, ToggleRow } from './SettingsParts';
 
 export interface ExportRow {
   exportId: string;
@@ -57,6 +59,15 @@ export function exportLine(row: ExportRow): { status: string; detail: string | n
   return { status: 'Ready', detail: parts.join(' · ') };
 }
 
+/** The usage-analytics switch's state, as the pane gets it. */
+export interface AnalyticsSetting {
+  /** A yes to the current wording, right now. */
+  on: boolean;
+  /** A change is saving. */
+  busy: boolean;
+  onChange: (on: boolean) => void;
+}
+
 /**
  * Data and account (7.12–7.14, D33/D62): take a copy, or leave. Export comes first because the
  * person deleting an account is the one most likely to want their record. The delete copy leads
@@ -68,16 +79,17 @@ export function DataSection({
   deletionRequestedAt,
   exportBusy,
   deleteBusy,
-  failed,
   onExport,
   onDelete,
   onCancelDeletion,
+  analytics,
 }: {
+  /** Usage analytics (B07-4): absent while the account waits out its deletion. */
+  analytics?: AnalyticsSetting;
   exports: ExportRow[];
   deletionRequestedAt: number | undefined;
   exportBusy: boolean;
   deleteBusy: boolean;
-  failed: string | null;
   onExport: () => void;
   onDelete: () => void;
   onCancelDeletion: () => void;
@@ -89,10 +101,11 @@ export function DataSection({
   const exportBlock = (
     <Section title="Export my data">
       <BlockText muted>
-        Download everything we hold about you as a JSON file — your profile, reports, comments,
-        hazards, recorded tracks, and your photos. We’ll email you a link when it’s ready, and list
+        Download a copy of your data as a JSON file — your profile and settings, reports, comments,
+        hazards, recorded tracks, photos and more. We’ll email you a link when it’s ready, and list
         it here too. Links expire after {DATA_EXPORT_TTL_DAYS} days — including if you delete your
-        account in the meantime.
+        account in the meantime. A few records aren’t in it; the Privacy Notice says which, and you
+        can ask us for them at {SUPPORT_EMAIL}.
       </BlockText>
       <Actions>
         <Button
@@ -115,7 +128,7 @@ export function DataSection({
             return (
               <li
                 key={row.exportId}
-                className="flex min-h-[3rem] items-center gap-(--space-3_5) border-0 border-line border-b border-solid text-fg1 text-row"
+                className="flex min-h-[3rem] flex-wrap items-center gap-x-(--space-3_5) gap-y-(--space-2) border-0 border-line border-b border-solid py-(--space-2) text-fg1 text-row"
               >
                 <span className="w-[7.5rem] flex-none font-(family-name:--family-mono) text-fg2 text-mono-sm">
                   {shortDate(row.requestedAt)}
@@ -161,7 +174,6 @@ export function DataSection({
             Canceling keeps the account and stops the deletion. It <b>can’t</b> bring back your
             profile or the words already deleted — you’d set your profile up again from scratch.
           </p>
-          {failed && <FormLine>{failed}</FormLine>}
           <Actions>
             <Button
               variant="primary"
@@ -185,6 +197,21 @@ export function DataSection({
       <PaneHead title="Your data and account">
         Take a copy of what you’ve given us, or leave.
       </PaneHead>
+      {analytics && (
+        <Section title={ANALYTICS_CONSENT_COPY.settingsTitle}>
+          {/* Never recorded as a tap: turning it off is no event, and turning it on is not one either. */}
+          <div className="ph-no-capture" data-slot="analytics-switch">
+            <ToggleRow
+              label={ANALYTICS_CONSENT_COPY.settingsLabel}
+              explainer={ANALYTICS_CONSENT_COPY.settingsExplainer}
+              checked={analytics.on}
+              disabled={analytics.busy}
+              onCheckedChange={analytics.onChange}
+              dataAttr="settings-analytics"
+            />
+          </div>
+        </Section>
+      )}
       {exportBlock}
       <Section title="Delete my account">
         <DangerBox>
@@ -209,7 +236,6 @@ export function DataSection({
             account — but your profile stays empty and you’d set it up again from scratch. Export
             your data first if you want a copy.
           </p>
-          {failed && <FormLine>{failed}</FormLine>}
           {confirming ? (
             <Actions className="justify-between">
               <Button onClick={() => setConfirming(false)} disabled={deleteBusy}>

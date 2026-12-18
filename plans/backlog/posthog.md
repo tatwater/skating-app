@@ -1,4 +1,4 @@
-# PostHog — product analytics, flags, session replay
+# PostHog — product analytics and session replay
 
 > **Landed on web** 2026-11-07, PR #91 — see **D235** for the calls. D29 decided *that* PostHog
 > arrives; D235 decided *how*. What is still deferred is **session replay** (L12) and **mobile**.
@@ -6,8 +6,8 @@
 > (`07-roadmap.md`; `03-tech-stack-options.md` § Deferred tech mirrors it).
 
 **What it was for:** the questions the in-house operator analytics (07-2, `metricSnapshots`) don't
-answer — funnels, retention, which surfaces skaters actually touch — plus feature flags for the
-things that currently ship dark behind constants.
+answer — funnels, retention, which surfaces skaters actually touch. It served the web's feature
+flags too until B07-4 moved them to Convex (below).
 
 ## What landed (web only)
 
@@ -15,7 +15,8 @@ things that currently ship dark behind constants.
   type. Countable shape only: no report text, no note, no lake name, no coordinate, no id, and
   nothing that reads as a claim about the ice (D3).
 - **Identity** — the Clerk `userId` and nothing else; resets on sign-out and before an account
-  switch (`components/PostHogIdentity.tsx`).
+  switch (`lib/analyticsClient.ts`, driven by `components/Analytics.tsx`; since B07-4 only after a
+  skater's yes).
 - **No exception capture.** Sentry owns errors (D29). PostHog's own capture is an independent
   `window.onerror` hook that never passes through `redactSentryEvent`, so it would have sent
   messages Sentry redacts — a duplicate *and* a weaker one. Pinned `capture_exceptions: false`,
@@ -25,14 +26,27 @@ things that currently ship dark behind constants.
   or dashboard-deferred by default; heatmaps and copy capture likewise. All off in code, with
   tests. On a safety surface, copy nobody here wrote is a D3 problem arriving with no review.
 - **Autocapture + SPA pageviews**, so questions nobody instrumented for stay answerable.
-- **Query strings scrubbed** from the URLs PostHog attaches itself, and **people's names masked**
-  (`PersonName`, `Avatar`) so autocapture's element text holds places but not persons.
+- **Query strings scrubbed** from the URLs PostHog attaches itself, and a person's handle in a
+  path replaced with a placeholder (`/u/:username`).
+- **No element's words** (B07-4): `mask_all_text: true`, and `before_send` keeps only an
+  allowlist of an element's tag, position and attributes, so autocapture sends what kind of thing
+  was tapped and where, never the text on it or anything it says (`posthogOptions.ts`; proven
+  against the real SDK in `analyticsClient.dom.test.ts`). The analytics switch in Settings is
+  `ph-no-capture`.
 - **Every event stamped `environment`** from Vercel's `VERCEL_ENV`, so one project holds
   production, preview and local traffic without them mixing in a funnel.
 - **No performance capture.** `capture_performance: false` is pinned, not unset: Sentry's browser
   tracing already measures web vitals and network timing, and the option's default defers to the
   PostHog dashboard, where a toggle could have started a duplicate without a diff.
-- **A flags harness** — `lib/featureFlags.ts`, with **no flags registered**.
+- **Only on a yes** (B07-4, D468): the SDK isn't loaded until a signed-in skater says yes to the
+  current wording (`lib/analyticsClient.ts`, driven by `components/Analytics.tsx`); a no, a
+  sign-out or a pending deletion stops it and clears what it kept. A finalized account deletion
+  asks PostHog to delete the person (`convex/analyticsErasure.ts`).
+- **Feature flags are Convex's, not PostHog's** (B07-4): once PostHog waits on a yes, a flag read
+  there would turn a feature off for everyone who said no. The three flags (`latest-text-search`,
+  `latest-skater-filter`, `gpx-import`) are rows in `featureFlags`, read by `featureFlags.current`
+  and set by staff with `featureFlags:set`; `advanced_disable_flags` keeps the SDK from asking
+  PostHog for any.
 
 ## What is still open
 
@@ -46,7 +60,7 @@ things that currently ship dark behind constants.
   identity bridge; nothing on `apps/mobile` sends an event today. Worth doing once the web events
   have been read for a season and the taxonomy has stopped moving — instrumenting two surfaces
   against a contract that is still changing means fixing every rename twice.
-- **The flags harness is empty, and that was the finding.** This doc used to say flags would
+- **Two constants never became flags, and that was the finding.** This doc used to say flags would
   replace `PROFILE_REVEAL_ALL` and `RECURRENCE_ADVISORIES_PUBLIC`. Neither survived:
   - `RECURRENCE_ADVISORIES_PUBLIC` is read **only inside Convex**, where `isPubliclyVisible()`
     stamps `publiclyVisible` onto the row at write time — deliberately, because a client-side
@@ -61,8 +75,8 @@ things that currently ship dark behind constants.
 
   A flag belongs here when it is genuinely client-side, genuinely wants flipping without a
   redeploy, and guards nothing a skater's safety rests on (D3) — the last of which is why neither
-  of the above qualified. Server-evaluated flags would need `posthog-node` in a Convex action; that
-  is a phase, not a follow-up.
+  of the above qualified. Since B07-4 the flags are Convex rows, so a server-side check could read
+  them directly; neither constant has been moved.
 - **A reverse proxy for ingestion, if blocker loss turns out to matter.** Events go straight to
   `us.i.posthog.com` today. A same-origin proxy would beat tracker blockers, and it was the first
   choice here until review found that `posthog-js` sets no `credentials` option: `fetch` defaults

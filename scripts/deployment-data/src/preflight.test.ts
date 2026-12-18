@@ -78,6 +78,8 @@ describe('the preflight', () => {
         'CLOUDFLARE_ANALYTICS_TOKEN',
         'STRAVA_CLIENT_ID',
         'STRAVA_CLIENT_SECRET',
+        'POSTHOG_PERSONS_KEY',
+        'POSTHOG_PROJECT_ID',
       ].sort(),
     );
     expect(at('production', 'optional').sort()).toEqual(

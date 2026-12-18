@@ -648,18 +648,24 @@ const exportsList = [
   },
 ];
 
-const data = (pending: boolean) => (
-  <DataSection
-    exports={exportsList}
-    deletionRequestedAt={pending ? new Date(2027, 0, 13).getTime() : undefined}
-    exportBusy={false}
-    deleteBusy={false}
-    failed={null}
-    onExport={() => {}}
-    onDelete={() => {}}
-    onCancelDeletion={() => {}}
-  />
-);
+/** The pane with its usage-analytics switch live (B07-4): off until a yes. */
+function DataLive({ pending, initialOn = false }: { pending: boolean; initialOn?: boolean }) {
+  const [on, setOn] = useState(initialOn);
+  return (
+    <DataSection
+      analytics={pending ? undefined : { on, busy: false, onChange: setOn }}
+      exports={exportsList}
+      deletionRequestedAt={pending ? new Date(2027, 0, 13).getTime() : undefined}
+      exportBusy={false}
+      deleteBusy={false}
+      onExport={() => {}}
+      onDelete={() => {}}
+      onCancelDeletion={() => {}}
+    />
+  );
+}
+
+const data = (pending: boolean) => <DataLive pending={pending} />;
 
 /** 7.12, 7.13: data and account; Delete arms a red second step. */
 export const DataAndAccount: Story = {
@@ -671,6 +677,13 @@ export const DataAndAccount: Story = {
   ),
   play: async ({ canvasElement }) => {
     const q = must(quads(canvasElement)[0]);
+    // Usage analytics: off until the skater says yes, and the switch says so either way.
+    const analytics = within(q).getByRole('switch', { name: 'Share usage analytics' });
+    await expect(analytics).not.toBeChecked();
+    await userEvent.click(analytics);
+    await expect(analytics).toBeChecked();
+    await userEvent.click(analytics);
+    await expect(analytics).not.toBeChecked();
     const del = within(q).getByRole('button', { name: 'Delete my account' });
     // Never red at rest.
     await expect(del).not.toHaveAttribute('data-armed');
@@ -679,6 +692,29 @@ export const DataAndAccount: Story = {
       'data-armed',
     );
     await userEvent.click(within(q).getByRole('button', { name: 'Never mind' }));
+  },
+};
+
+/**
+ * The usage-analytics switch at a phone's width, on (a yes) — the pane alone, as the phone's
+ * Settings shows it. No play: a still for review.
+ */
+export const UsageAnalyticsPhone: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="52.75rem">
+      {() => (
+        // The pane column's own spacing (`SettingsFrame`'s section), at a phone's width.
+        <div className="flex h-full w-[24.375rem] flex-col gap-(--space-8) overflow-hidden px-4 py-5">
+          <DataLive pending={false} initialOn />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await expect(within(q).getByRole('switch', { name: 'Share usage analytics' })).toBeChecked();
+    }
   },
 };
 

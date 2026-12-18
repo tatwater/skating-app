@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  analyticsAllowed,
   DRIVE_TIME_BANDS,
   effectiveChannelPrefs,
   isLeaving,
@@ -13,10 +14,13 @@ import { useAction, useMutation, useQuery } from 'convex/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
+import { SUPPORT_EMAIL } from '@/lib/links';
 import { APP_VERSION, supportContext } from '@/lib/supportContext';
 import { toastLimitRefusal } from '../../../lib/limitToast';
 import { Skeleton } from '../../kit/skeleton';
-import { toastSaveRefusal } from '../onboarding/consentRefusal';
+import { toast } from '../../kit/toast';
+import { useAnalyticsAnswer } from '../analytics/useAnalyticsAnswer';
+import { readConsentRefusal, toastSaveRefusal } from '../onboarding/consentRefusal';
 import { toastSupportRefusal } from '../supportRefusal';
 import { AccountSection, type StravaState } from './AccountSection';
 import { type BlockedPerson, BlockedSection } from './BlockedSection';
@@ -420,22 +424,34 @@ function Support() {
   );
 }
 
+/**
+ * What a suspended or locked-out account is told when it asks for its export or its deletion: the
+ * app's gate refuses it, but the right doesn't end there, so it gets the way that still works.
+ */
+export const DATA_CANT_ACT = `Your account can’t do this from the app right now. Write to ${SUPPORT_EMAIL} and we’ll take care of it.`;
+
+/** An export or deletion refused: a toast (D268), the way round for a gated account, else `notSaved`. */
+export function toastDataRefusal(error: unknown, notSaved: string): void {
+  toast({ title: readConsentRefusal(error).cannotAct ? DATA_CANT_ACT : notSaved, tone: 'bad' });
+}
+
 function Data({ profile }: { profile: Profile }) {
+  const { busy: answering, answer } = useAnalyticsAnswer();
+  // The switch moves at once and follows the profile once the answer lands (or a refusal's toast).
+  const [asked, setAsked] = useState<boolean | null>(null);
   const exports = useQuery(api.dataExport.myExports, {}) as ExportRow[] | undefined;
   const request = useMutation(api.dataExport.requestExport);
   const requestDeletion = useMutation(api.accountDeletion.requestDeletion);
   const cancelDeletion = useMutation(api.accountDeletion.cancelDeletion);
   const [exportBusy, setExportBusy] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
 
   const lifecycle = async (work: () => Promise<unknown>, message: string) => {
     setDeleteBusy(true);
-    setFailed(null);
     try {
       await work();
-    } catch {
-      setFailed(message);
+    } catch (error) {
+      toastDataRefusal(error, message);
     } finally {
       setDeleteBusy(false);
     }
@@ -443,16 +459,33 @@ function Data({ profile }: { profile: Profile }) {
 
   return (
     <DataSection
+      analytics={
+        profile.deletionRequestedAt === undefined
+          ? {
+              on: asked ?? analyticsAllowed(profile),
+              busy: answering !== null,
+              onChange: (on) => {
+                setAsked(on);
+                void answer(on ? 'yes' : 'no').finally(() => setAsked(null));
+              },
+            }
+          : undefined
+      }
       exports={exports ?? []}
       deletionRequestedAt={profile.deletionRequestedAt}
       exportBusy={exportBusy}
       deleteBusy={deleteBusy}
-      failed={failed}
       onExport={() => {
         setExportBusy(true);
         // One a day (B07-2): a refusal says when the next can start.
         request({})
-          .catch(toastLimitRefusal)
+          .catch((error: unknown) => {
+            // The limit's own words first; anything else is the data refusal (a gated account is
+            // pointed to support).
+            if (!toastLimitRefusal(error)) {
+              toastDataRefusal(error, 'Your export didn’t start. Try again in a moment.');
+            }
+          })
           .finally(() => setExportBusy(false));
       }}
       onDelete={() =>

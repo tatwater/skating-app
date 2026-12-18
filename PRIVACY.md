@@ -1,6 +1,6 @@
 # Privacy notice
 
-**Last updated: 2026-12-16**
+**Last updated: 2026-12-18**
 
 This app helps ice skaters share peer reports about ice conditions. Because it's a
 location-based app, it necessarily handles some location data. This notice explains what
@@ -110,26 +110,45 @@ anyone under 18, and an account cannot be created for one.
   or the contents of any form to Sentry, and before anything is sent we remove
   location fields (coordinates, your home location, and everything derived from it),
   your date of birth, bio, and connected-account credentials.
-- **Product analytics (PostHog), on the website** — we record *that* certain actions
-  happened, so we can see where the app is confusing or broken: posting a report,
-  filing a hazard, commenting, favoriting a lake, finishing sign-up, and which pages
-  you visit. What we send is the **shape** of the action, never its content — for a
-  hazard, its type and how many photos it had, never your description or where it
-  was; for a comment, only whether it was a reply. We **do not** send report text,
-  comment or note text, coordinates, or your email or name. Alongside those, the
-  analytics tool automatically records the buttons and links you click and the page
-  addresses you visit, which includes the **on-screen label** of what you clicked —
-  so the name of a lake or a town can appear there. **People's names and @handles
-  are deliberately excluded** from that, yours and everyone else's, as are profile
-  pictures; and web addresses have anything after the `?` removed before they are
-  sent. Once you're signed in all of this is tied to an account identifier, not to
-  your name or email, and signing out stops the link. Crashes and errors are **not**
-  sent to the analytics tool — they go only to the monitoring service described
-  above, where the removals listed there apply.
+- **Usage analytics (PostHog), on the website, only if you say yes** — after you sign in, the
+  website asks whether we may count how you use it — once, and again only if what we're asking
+  changes. Until you say yes, and whenever you're
+  signed out, the website doesn't load PostHog at all: nothing is sent to it and nothing of it is
+  stored in your browser. Saying no costs you nothing, since every feature works the same either
+  way. You can change your answer any time in Settings, under *Your data and account*: turning it
+  off stops it straight away and clears what it kept in that browser. We keep your answer and when
+  you gave it with your account, so it applies on every browser you sign in on.
+  If you say yes, we record *that* certain actions happened, so we can see where the app is
+  confusing or broken: posting a report, filing a hazard, commenting, favoriting a lake, finishing
+  sign-up, and which pages you visit. What we send is the **shape** of the action, never its
+  content — for a hazard, its type and how many photos it had, never your description or where it
+  was; for a comment, only whether it was a reply. We **do not** send report text, comment or note
+  text, coordinates, or your email or name. Alongside those, the analytics tool records the buttons
+  and links you tap and the page addresses you visit — what kind of thing you tapped and where it
+  sits on the page, **never the words on it** or anything else it says, so nothing you or anyone
+  else wrote goes with it. In those addresses, a person's @handle is replaced with a placeholder
+  and anything after the `?` is removed before they are sent. All of it
+  is tied to the ID your account has with our sign-in provider, never to your name or email.
+  PostHog keeps it in the US. Signing out stops it. When your account's deletion is final, we ask
+  PostHog to delete everything it holds under that ID. Crashes and errors are **not** sent to the
+  analytics tool — they go only to the monitoring service described above, where the removals
+  listed there apply.
   **Session replay — recording what you see and do on screen — is switched off**, and
   it is off in the app's own code rather than only in a setting. If it is ever turned
   on, this notice will be updated first; where it is used it will mask inputs and location data.
   The mobile app sends no product analytics at all.
+- **Sign-in code emails** — when you ask for a sign-in code, we keep a short note of it for at
+  least **two days**, and clear it out as later codes are asked for, so it can stay longer when
+  few are: when it was asked for, what kind of email it was, and scrambled forms of your email
+  address and your network's IP address that can be counted but not read back. It's there to stop
+  anyone flooding an inbox with codes, and nothing else reads it.
+- **Emails we send you** — for each email Gli sends you (a sign-in code, a notification or digest,
+  a copy of the terms, a reply from support), we keep a log line for **90 days**: what kind it was, its reference code, when it went,
+  and whether the mail service accepted it. Never its words or your address. It lets us answer if
+  you ask about an email.
+- **The days you open the app** — when you open the app signed in, we note the date (one note a
+  day), so we can count how many people use Gli and how often they come back. We keep these for
+  the current season and the one before it, and erase them when your account's deletion is final.
 
 ## The record of what you agreed to
 When you accept the Terms of Use, we keep a record of it, and we keep another each time you answer
@@ -197,35 +216,130 @@ You may choose either, and change it at any time. Note that even with a private
 profile your individual reports are still public and show your name — a private profile means
 *you're not a browsable, searchable person on the platform*, not that your reports are hidden.
 
+### Sharing a post to a skating group
+If you choose to, Gli emails a post of yours to the skating groups for the states its lakes are in
+(Google Groups that skaters already use). You choose it each time, when you post or later from
+the post itself, and you have 10 minutes to cancel. The email comes from "*your name* via Gli" and
+holds the whole post: its title and words, and for each lake its map, when you skated, what you
+reported and your photos. Its reply-to is your email address — the one you sign in with, or another
+you confirm for groups in Settings — so the group's members see that address and can write back to
+you. Once it's sent, it lives in the group's own archive and its members' inboxes, under Google's
+and the group's rules: deleting your post or your account can't take it back from there.
+
+### The groups' mail
+Gli is a member of those groups, as `gli@post.skate.report`, so it receives every message they send,
+from anyone in them. We keep those messages — who sent them, the subject and the text — in a private
+archive that only Gli's admins can open and that no feature of the app uses yet, and we delete the
+whole archive each July. If you'd like your messages taken out of it sooner, write to
+**support@skate.report** from the address you post to the groups with, and we'll delete everything
+from that address.
+
 ## Sharing with third parties (processors)
 We use these services to run the app; they process data on our behalf:
+Vercel (hosts the website, and like any web host sees the IP address and page of each request),
 Convex (database & file storage), Clerk (authentication, and the IP address in the record of
 your acceptance), Cloudflare (map tiles and the
-satellite-imagery archive), OpenRouteService (drive-time and walking routes), Geoapify (address
+satellite-imagery archive, and the check Clerk runs when you create an account to make sure you're
+a person), GitHub (the map's lettering and icons load from the Protomaps project's pages on GitHub,
+so GitHub sees your IP address when the map draws), OpenRouteService (drive-time and walking routes), Geoapify (address
 suggestions when you type a home address), Open-Meteo and
-the US National Weather Service (weather), Sentry (crash/error), PostHog (website product
-analytics), Resend (sign-in codes, email notifications, the copy
+the US National Weather Service (weather), Sentry (crash/error), PostHog (website usage
+analytics, only if you say yes), Resend (sign-in codes, email notifications, the copy
 of the terms you accept, support email, both what you send to support@skate.report and our replies,
 and operator email), Expo and Apple/Google (app distribution & push), Google Photos — only when you pick from
 it — and — only if you connect it — Strava. Data you push to a fitness provider is also governed by that
 provider's own terms and privacy policy. Resend keeps its own copy of email sent to
 support@skate.report for up to 30 days.
 
+## Why we're allowed to use it
+Where data protection law asks for a legal basis (as it does in the UK and the EU), these are ours:
+- **To provide what you signed up for** (performing our agreement with you): your account, your
+  reports and the rest of what you post, your profile, drive-time filtering, the notifications you
+  choose, emails you ask for like sign-in codes, and sharing a post to a group when you choose to.
+- **Your consent**, which you can take back at any time without losing any feature: usage
+  analytics, your device's location, photos you pick from Google Photos, a connected fitness
+  account, and on-ice mode.
+- **Our legitimate interests**, weighed against yours: keeping the app working and secure (crash
+  reports, limits on sign-in codes, the email log), moderating what's posted, keeping the record
+  of what you agreed to in case a question about an accident ever comes up, counting the days
+  people use the app, and the groups' mail archive.
+- **A legal obligation**, where the law requires us to keep or hand over something.
+
+## Where your data is stored
+Gli is run from the United States, and the services listed above store and process data mostly in
+the US (a few, like the address and route services, are in Europe, and Cloudflare serves map data
+from around the world). If you use Gli from the UK, the EU or elsewhere, your data goes to the US,
+where the law protecting it is different from yours. Each of those services sets out in its own
+terms how it protects data it receives from outside the US.
+
+## Cookies and storage in your browser
+The website keeps only what it needs in your browser, and nothing for advertising:
+- **Signing in** — our sign-in provider, Clerk, sets the cookies that keep you signed in.
+- **Your choices** — a `gli-theme` cookie remembers light or dark mode for a year if you pick one,
+  and a `gli-boot` cookie tells the website which screen to draw first while it loads.
+- **Your work in progress** — a report or hazard you haven't posted yet, and its photos, are kept
+  in your browser's storage until you post or discard them, so a closed tab doesn't lose them.
+  Your map view, layers and filters, and a copy of lake outlines (public map data), are kept there
+  too, so the map comes back as you left it and loads faster.
+- **Your recent searches** — the last few lakes, areas and people you picked in search, so they're
+  at hand next time. They're tied to your account: someone else signing in on the same browser
+  doesn't see them.
+- **"Not now" on the analytics question** — if you close the question without answering, that tab
+  keeps a note (your account's ID in Gli) so it isn't asked again until the tab is closed.
+- **Usage analytics, only if you say yes** — PostHog's cookie and storage (their names start with
+  `ph_` or `__ph_`), holding a random ID and your account's ID. Saying no, or signing out, clears
+  them.
+
+## Your rights, and complaints
+You can ask us for a copy of your data (or download it yourself, below), to correct it, to delete
+it, or to stop a use of it, and you can take back any consent you gave. Write to
+**support@skate.report**. That works whatever state your account is in. While it's suspended, the
+app won't let you do most of these yourself, though you can still change your answer on usage
+analytics in Settings and unsubscribe from our emails. A banned account can't sign in again, though
+a browser still signed in stays signed in, and there you can still turn usage analytics off. Either
+way, write to us and we'll take care of the rest. If you think we've mishandled your data, please tell us first so we can
+put it right — and you also have the right to complain to a data protection authority, such as
+the one where you live or work (in the UK, the Information Commissioner's Office).
+
 ## Retention, deletion, and export
 - You can **export your data** (a JSON bundle of your own content, the records of what you
-  agreed to, and your uploaded photos) and **delete your account** at any time.
+  agreed to, and your uploaded photos, along with your settings and answers, your notifications,
+  the bounties you posted, who you've blocked, your shares to the groups, the days you opened the
+  app, the emails we sent you, your phones registered for push, without their push tokens, and
+  what our moderators decided about your account or your posts and when, without who decided or who
+  flagged anything) and **delete your account** at any time. A few things aren't in the export, and
+  you can ask us for any of them at **support@skate.report**: the reasons our moderators wrote down
+  for those decisions; email you sent us directly (see below); messages you sent to the skating groups,
+  which we hold only in the groups' archive; the list we keep of things you deleted (the things
+  themselves are in the export until they're erased); our record of your account's deletion while
+  it runs; and short-lived working records, like a sign-in code note, a photo upload or a
+  connection to another service that's still in progress, a photo of yours waiting to be deleted,
+  or a notification waiting to go out. Usage analytics aren't in it either: what PostHog recorded,
+  if you said yes, is held by PostHog rather than in Gli, so write to **support@skate.report** to
+  ask for it. While your account is suspended or banned the app won't do
+  either (or cancel a deletion you'd already asked for), so write to **support@skate.report** and
+  we'll do it for you.
 - **Deleting one thing you posted** — a report, a post or a comment — takes it out of the app
   right away, and it can't be brought back, by you or by a moderator. It is kept out of sight for
   **30 days** and then erased for good. The one exception: if a moderator had acted on it, or
   someone had flagged it, it is kept as a record of that for as long as the flag is open or the
   moderator's decision stands, and erased only after. Until it is erased it is part of your data export.
-- When you ask to delete your account, your name, photo, bio, town, home location and email
-  are **erased immediately** and your profile disappears from the app. Every bounty you posted
+- When you ask to delete your account, your name, photo, bio, town and home location are
+  **erased immediately** and your profile disappears from the app. Your email address comes off
+  your profile too, but it stays in a few places until the deletion is final: our sign-in provider
+  keeps it so you can still sign in; we keep a copy of it, out of sight, only so we can
+  find and erase any support emails you sent us from it; the support messages you emailed us keep
+  the address they came from; and your shares to the skating groups keep the reply address each
+  went out with. All of those go when the deletion is final. Messages you sent to the skating
+  groups stay in the groups' own archives, and in ours until July, as described above. Every
+  bounty you posted
   — open ones included — is **removed** at the same time, since it is a standing request nobody
   is making any more. **Canceling does not bring any of that back.** Your sign-in stays usable
   for **30 days** so you can change your mind about the account itself; after that the deletion
   is final: your date of birth, connected-account tokens, notifications, favorites and
-  unpublished recordings are erased and your login is removed.
+  unpublished recordings are erased and your login is removed, and we ask PostHog to delete
+  whatever it recorded under your account's ID. If that
+  request can't go through at first, we keep trying, and someone on our side follows it up by hand.
 - **The record of what you agreed to is kept apart, and longer.** It keeps the name, email, and date
   of birth your account had at each acceptance, unlinked from your account, for **six years after your
   deletion is final**, and is then deleted automatically. Canceling a deletion leaves your old

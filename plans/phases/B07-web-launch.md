@@ -589,7 +589,12 @@ on it.
    off; the `convex` JWT template; a multi-month session; its own OAuth credentials; the new
    sign-up protection); a Google Cloud project holding only `skate.report` addresses with its own
    Photos client; production's own read-only Cloudflare analytics token (dev's is set, Ma124); a
-   production PostHog project if wanted; the favicon and share image.
+   production PostHog project of its own, required wherever Vercel Production's `VITE_POSTHOG_KEY`
+   is set (its token is that key, and its id is production's `POSTHOG_PROJECT_ID`, so a deleted
+   account's erasure goes to the project that counted it); the favicon and share image.
+   - **PostHog's IP storage, checked by eye.** In PostHog's dashboard, the founder opens the
+     production project's settings and confirms client IP storage is off, as D468 says. It's a
+     dashboard setting, not code, so nothing in the repository can check it.
    - **The founder's user on production's Clerk, made first** (from the Clerk dashboard, by his
      address), so its subject is known before the seed: the filter re-points his row to it with
      `--founder-clerk` (§2.4, §3.3), and his first sign-in finds his own profile.
@@ -612,7 +617,8 @@ on it.
      deploy token scoped to dev's app alone, and `FLY_APP` and `R2_BUCKET` naming dev's own (set at
      §3.4 step 1, not before).
 3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
-   and never `DEV_WRITES_SHARED_DATA`. Secrets on production's dashboard; the rest there or with
+   `POSTHOG_PERSONS_KEY` and `POSTHOG_PROJECT_ID` together (one group, owed by launch), and never
+   `DEV_WRITES_SHARED_DATA`. Secrets on production's dashboard; the rest there or with
    `set-variables` (which refuses a secret, and `DEV_WRITES_SHARED_DATA` on production). The preflight (`scripts/deployment-data`, §13; `preflight --
    --tier production --deployment <production's name>`) compares the names set on a deployment with
    each name's level on its tier, and never reads a value. It takes the deployment by its own name
@@ -740,7 +746,10 @@ on it.
    Not `bodyGeo:backfillMapRows`: on the rehearsal it had nothing to do, the map rows carrying.
 4. **One-offs**, with `run-function` the same way: `erasureHolds:backfill`, again until its run row
    on production's dashboard reads `done` (till then Privacy's *Held back* reads *Not counted yet*); `ledger:seedRates` only if no rates carried (dev held none on 2026-12-15);
-   `inboxItems:backfill` only if a carried body is pending review (none on 2026-12-15). Not needed:
+   `inboxItems:backfill` only if a carried body is pending review (none on 2026-12-15);
+   `analyticsErasure:sendOwed` once on any deployment where a deletion finished before both PostHog
+   names were set (dev today, which has neither; staff get one email when one is waiting), and on
+   production only if its names came after a deletion. Not needed:
    `machineryGroups:seed` (the groups carry); `auditLinks:backfillActors` and
    `auditLinks:backfillContent` (their rows carry, as long as dev ran them before the snapshot:
    §3.2 confirms `backfillActors` ran on dev, or runs it there first); the support backfills (`supportWaitingBackfill`,
@@ -1065,6 +1074,42 @@ Both apps subscribe to a gated read only once Convex says the caller is signed i
 - **Deletion reaches PostHog,** and the dormant `/rink` rewrite to PostHog in `apps/web/vercel.json`
   is removed (a same-origin proxy would send the Clerk session cookie to PostHog).
 
+**What the build found (2026-12-18):**
+
+- **The ask docks below the page, with a quiet *Not now* (D470).** A new account meets the question
+  as the first page of `/welcome`, after the terms. An account past the welcome that was never
+  asked, or answered older wording, sees it as a strip at the foot of the page: `SkaterFrame`'s
+  `dock` slot takes its own room, so the map's controls, a hazard mark and the end of a list stay
+  above it. Its ✕ answers nothing and keeps it away for the rest of that tab's visit. *Yes* and *No
+  thanks* are the same button at the same size, neither preselected. A build with no PostHog token
+  never asks, since one check decides both starting PostHog and asking.
+- **PostHog starts only after a signed-in yes.** Signed out, the SDK isn't even downloaded. A *no*
+  stops it and clears its storage in this browser before the answer is saved, so a failed save
+  still leaves it stopped. After a yes it gets the typed events, page views with handles and query
+  strings removed, and taps as an element's shape, never its words; no replay, flags or outside
+  scripts. A real SDK test holds this at the network and storage level.
+- **The flags fall back to their defaults (D472).** `featureFlags` rows hold the three flags (no
+  row is off), read signed in by `featureFlags.current` and set by staff with `featureFlags:set`. A
+  missing or throwing read, as when the website deploys before the backend, gives each flag's
+  default instead of taking a page down.
+- **Every finalized deletion asks PostHog, whatever the answer was (D471).** The tombstone writes an
+  `analyticsErasures` row and schedules the send and a watch in its own transaction. Either PostHog
+  name unset makes the row *owed* (one staff email, not one per deletion); a retryable answer
+  retries on the Clerk delete's schedule; past it, or on another refusal, it's *failed* and staff
+  are emailed. The watch finds a send that died after two hours, and `sendOwed` requeues owed,
+  failed and stuck rows, 50 a run. An id PostHog never saw answers with nothing found, and counts as
+  done. None of this has run against a real PostHog project: every test stubs the request.
+- **The export gained what it lacked,** read in a query of its own with per-table caps
+  (`RECORD_CAPS`; at worst 15,013 documents and 1,109 ranges, proven in the harness) and a
+  `recordsCapped` list when one is cut, and `moderationDecisions`: what moderators decided about a
+  person and their posts, and when, never who decided or flagged it, nor the reason staff wrote
+  down. Usage analytics aren't in it, since PostHog holds them; the notice says to ask support.
+- **The seed leaves both new tables behind.** `featureFlags` (each deployment's own; dev's mustn't
+  seed production) and `analyticsErasures` (keyed by this deployment's Clerk ids) are ruled leave,
+  and the founder's `analyticsConsent` is cleared at the seed, so production asks him again. With
+  B07-2's `personLimits` the schema holds 156 tables. The preflight lists the two PostHog names as
+  one group, owed by launch on production and optional on dev.
+
 ## §8 — Branded sign-in codes (B08's, done)
 
 Built in Phase B08 (D444, D448; #256): our sender and templates through Clerk's `email.created`,
@@ -1151,6 +1196,14 @@ Minted 2026-12-17 in `01-decisions.md`:
 - **D468** — GDPR is supported at launch: consent after sign-in, PostHog off until yes; the notice
   gains its missing parts, the group archive and group sharing among them (amends D447); the lawyer
   review (Q10) no longer gates the web launch.
+
+Minted 2026-12-18 with B07-4 (§7.2):
+
+- **D470** — the analytics ask docks below the page and never covers it, with a *Not now* that
+  answers nothing for the rest of the visit.
+- **D471** — every finalized deletion asks PostHog to delete the person, whatever their answer was.
+- **D472** — the feature flags live in Convex, and a missing or failing read falls back to each
+  flag's default.
 
 ## §12 — The founder's answers
 

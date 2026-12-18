@@ -22,24 +22,29 @@ Newsfeed/profile remain placeholders deep-dived in their own later-phase PRs.
   (`instrument.server.ts` + `wrapFetchWithSentry` in `server.ts` + global request/function
   middleware in `start.ts`), plus a root `Sentry.ErrorBoundary`. The `sentryTanstackStart` Vite
   plugin uploads source maps when a build token is set. Session Replay is intentionally off (D29).
-- **PostHog** product analytics + feature flags (D29/D235), web only — **not** errors, which are
+- **PostHog** product analytics (D29/D235), web only, and **only on a skater's yes** (B07-4) —
+  **not** errors, which are
   Sentry's alone: PostHog's exception capture would never pass through `redactSentryEvent`, so one
   error would reach two processors with two privacy postures (D235). `lib/analytics.ts` is the
-  typed event contract — ten events, countable properties only, no content and no ids;
-  `components/PostHogIdentity.tsx` binds Clerk's `userId` (and nothing else) and resets on
-  sign-out and account switch; `lib/posthogOptions.ts` holds the config, including the
+  typed event contract — countable properties only, no content and no ids;
+  `lib/analyticsClient.ts` owns the SDK — not even downloaded until the profile holds a yes to the
+  current wording, then opted in and bound to Clerk's `userId` (and nothing else); a no, a
+  sign-out or an account switch stops it and clears what it kept — and `components/Analytics.tsx`
+  (`AnalyticsBridge`) drives it from Clerk, Convex and the profile; `lib/posthogOptions.ts` holds
+  the config, including the
   `disable_session_recording` lock that L12 still gates, and a `before_send` that drops query
   strings so Clerk's dev handoff token never rides along. Ingestion is direct and cross-origin on
   purpose — a same-origin proxy would send Clerk's session cookie to PostHog (D235). Autocapture is
-  on, with `PersonName` / `Avatar` carrying `ph-no-capture` so element text holds places but never
-  people. **Absent is not off in this SDK** — several options read `undefined` as "ask the
+  on but sends an element's shape, never its words (`mask_all_text` and the `before_send`
+  allowlist); the analytics switch in Settings is `ph-no-capture`. **Absent is not off in this SDK** — several options read `undefined` as "ask the
   project's remote config" — so everything we rely on is stated: no replay (L12), no performance
   capture (Sentry owns latency), no exception capture (Sentry owns errors), and no surveys, product
   tours, conversations, web experiments, heatmaps or copy capture, none of which should be able to
   render UI or collect more because of a dashboard toggle. Every event carries an `environment`
   property from Vercel's `VERCEL_ENV`, so one project holds production, preview and local
-  traffic. `lib/featureFlags.ts` is the flags harness and is deliberately empty — D235 says why. No
-  `VITE_POSTHOG_KEY` ⇒ no init, no network, every capture a no-op.
+  traffic. Feature flags are Convex's (`featureFlags.current`, read by `lib/featureFlags.ts`, which
+  falls back to each flag's default if the read fails), never PostHog's. No `VITE_POSTHOG_KEY` ⇒
+  no init, no network, every capture a no-op.
 - **Vitest** (+ Testing Library / jsdom) for logic, components, and the token-parity guard.
 
 ## Navigation (D28/D47)

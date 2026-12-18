@@ -412,9 +412,9 @@ observation, as accurate as it ever was — the same reasoning that means report
 ([report lifecycle](./report-lifecycle.md)).
 
 **Erasing it takes away someone else's safety input.** A hazard pin is read by the next skater on that
-shore. A track shows where the ice held. A put-in is the most-discussed thing about a lake. Deleting
-all of it because its author closed an account moves a cost onto people who had no say — and the
-person leaving isn't harmed by an observation that no longer carries their name.
+shore. A track shows where someone went on a given day. A put-in is the most-discussed thing about a
+lake. Deleting all of it because its author closed an account moves a cost onto people who had no
+say — and the person leaving isn't harmed by an observation that no longer carries their name.
 
 **Pseudonymizing is what makes that fair**, and it's why the seam falls where it does. Everything that
 says who you are goes immediately; everything you *wrote* goes on the redaction clock; everything that
@@ -486,6 +486,18 @@ most likely to want their record — and the moment after confirming is too late
   excluded — it's the join key an attacker would most want from a leaked bundle.
 - **Your consent records are in it**, by the same rule: without the email they hold, the Clerk subject
   or the profile id.
+- **What moderators decided about you is in it, and nobody behind it** (B07-4, the founder's
+  ruling). `moderationDecisions` lists, newest first, each hide, removal or retraction a moderator
+  made on your content and any reversal of one (from `contentVerdicts`), a moderator's retraction of
+  a live access alert of yours (read off the alert), and each decision on your account: suspensions,
+  bans and their lifts, posting rights and the bounty limit, roles and grants (from the audit rows on
+  the account). Each says what was decided, what it was about (`account`, or the content's kind and
+  the id its own list carries) and when. Never who decided, who flagged it, or the reason staff wrote
+  down, which was never shown to you and can name a flagger: the profile's `statusReason` is
+  left out by the same rule, and support can be asked for the reasons. Flags others filed on your
+  content and how they were settled are left out too, since a dismissed flag is no decision about
+  you and would tell you someone flagged it. Both reads are capped (`RECORD_CAPS`: 1,000 verdicts,
+  500 account rows) and named in `recordsCapped` when cut.
 - **Emailed and listed in settings.** The address comes from Clerk at send time, because we never
   stored one. The listing means a spam-filtered email isn't a dead end.
 - **The link works for 30 days**, measured from when the bundle exists rather than when it was

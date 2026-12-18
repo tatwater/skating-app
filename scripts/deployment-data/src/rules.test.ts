@@ -64,7 +64,7 @@ describe('rules at their edges', () => {
     expect(run.count).toBe(3);
   });
 
-  test("the founder's row loses the group reply, lapse and reconcile state", () => {
+  test("the founder's row loses the group reply, lapse and reconcile state, and his analytics answer", () => {
     const row: Record<string, unknown> = { _id: 'f' };
     for (const field of FOUNDER_CLEARED) row[field] = 1;
     expect(TRANSFORMS.scrubFounderProfile(row, null)).toBe('changed');
@@ -77,6 +77,7 @@ describe('rules at their edges', () => {
       'lapseParkedAt',
       'lapseRetriedAt',
       'photoReconcileStartedAt',
+      'analyticsConsent',
     ])
       expect(FOUNDER_CLEARED).toContain(field);
   });
