@@ -104,10 +104,12 @@ export async function verifyZips(
   const out = new Map<string, TableComparison>();
   for (const table of names) {
     const fromA = new Map<string, { created: string; hash: string }>();
+    let repeatsA = 0;
     for await (const r of rows(a, table)) {
-      if (fromA.has(r.id)) throw repeated(table, r.id, a.path);
+      if (fromA.has(r.id)) repeatsA++;
       fromA.set(r.id, r);
     }
+    if (repeatsA > 0) throw repeated(table, repeatsA, a.path);
     const c: TableComparison = {
       rowsA: fromA.size,
       rowsB: 0,
@@ -121,8 +123,12 @@ export async function verifyZips(
     };
     const matched = new Set<string>();
     const seenB = new Set<string>();
+    let repeatsB = 0;
     for await (const r of rows(b, table)) {
-      if (seenB.has(r.id)) throw repeated(table, r.id, b.path);
+      if (seenB.has(r.id)) {
+        repeatsB++;
+        continue;
+      }
       seenB.add(r.id);
       c.rowsB++;
       const expected = fromA.get(r.id);
@@ -134,6 +140,7 @@ export async function verifyZips(
       if (expected.created !== r.created) c.creationDiffers++;
       if (expected.hash !== r.hash) c.contentDiffers++;
     }
+    if (repeatsB > 0) throw repeated(table, repeatsB, b.path);
     c.onlyA = fromA.size - matched.size;
     c.equal =
       c.rowsA === c.rowsB &&
@@ -149,11 +156,12 @@ export async function verifyZips(
 
 /**
  * An id twice in one table: no export writes that, and comparing by id would hide it (the expected
- * side keeps one copy, and every copy on the actual side matches), so the file is refused.
+ * side keeps one copy, and every copy on the actual side matches), so the file is refused. Counted,
+ * not named, as every line verify prints is.
  */
-function repeated(table: string, id: string, path: string): Stop {
+function repeated(table: string, repeats: number, path: string): Stop {
   return new Stop(
-    `${table}: id ${id} appears more than once in ${path}; a table holds each id once, so the files aren't compared`,
+    `${table}: ${repeats} row(s) repeat an id already in ${path}; a table holds each id once, so the files aren't compared`,
   );
 }
 
