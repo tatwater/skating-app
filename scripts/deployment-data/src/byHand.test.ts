@@ -233,9 +233,9 @@ describe('set-variables', () => {
 
   test('every credential the preflight knows reads as a secret, and the handover’s names don’t', () => {
     const secrets = Object.keys(VARIABLES).filter(isSecret).sort();
-    // Sixteen: these, and the inbound mail key, which only its reader's module may name
+    // Seventeen: these, and the inbound mail key, which only its reader's module may name
     // (packages/guards' inboundKeyReader).
-    expect(secrets).toHaveLength(16);
+    expect(secrets).toHaveLength(17);
     expect(secrets).toEqual(
       expect.arrayContaining([
         'CLERK_SECRET_KEY',
