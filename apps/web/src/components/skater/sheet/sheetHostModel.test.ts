@@ -119,6 +119,18 @@ describe('leaveAsks', () => {
   it('asks before discarding a Post that went out', () => {
     expect(leaveAsks({ how: 'discard', sheet, attempt: sent, persistedAt: 1 })).toBe(true);
   });
+
+  it('asks before discarding a Post whose pins a failed send put on the map (B07)', () => {
+    const report = { idempotencyKey: 'k', photos: [], sentPinIds: ['pin-1'] };
+    const pinsOut = { id: sheet.draftId, status: 'error', reports: [report] } as never;
+    const none = { id: sheet.draftId, status: 'error', reports: [{ ...report, sentPinIds: [] }] };
+    expect(leaveAsks({ how: 'discard', sheet, attempt: pinsOut, persistedAt: 1 })).toBe(true);
+    expect(leaveAsks({ how: 'discard', sheet, attempt: none as never, persistedAt: 1 })).toBe(
+      false,
+    );
+    // A close keeps the draft, pins and all: nothing to ask.
+    expect(leaveAsks({ how: 'close', sheet, attempt: pinsOut, persistedAt: 1 })).toBe(false);
+  });
 });
 
 describe('the abandonment marker', () => {

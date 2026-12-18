@@ -29,9 +29,12 @@ import {
   type LimitRefusal,
   limitRefusalIn,
   type PostDraft,
+  type PostFlushEffects,
   type PostSheet,
   photoUploadCoord,
   postCreateSent,
+  postServerFailureWords,
+  SERVER_FAILURE_TRIES,
   selectedValues,
   toPostDraft,
   toReportInput,
@@ -101,6 +104,7 @@ export async function postSheetOnWeb(
             reports: draft.reports.map((r) => {
               const prior = previous.reports.find((p) => p.id === r.id);
               if (!prior) return r;
+              // The pins a server failure sent on their own ride through `toPostDraft` (B07).
               return {
                 ...r,
                 photos: r.photos.map(
@@ -120,13 +124,33 @@ export async function postSheetOnWeb(
     const { shareToGroups: _dropped, ...rest } = attempt;
     attempt = rest;
   }
-  const result = await flushPost(
-    attempt,
-    webEffects(convex, { shareToGroups, onShare: share?.onShare ?? (() => {}) }),
-    now,
-  );
+  const effects = webEffects(convex, { shareToGroups, onShare: share?.onShare ?? (() => {}) });
+  let result = await flushPost(attempt, effects, now);
+  // A failure inside the server (B07) is tried again from this tab, spaced as the phone's queue
+  // spaces it, and the third in a row comes back with its words. What was seen does not wait on
+  // the retries: the flush sent each Report's pins on its own at the first failure, and the hazard
+  // votes go here at the same moment. Waits are counted from the attempt's own clock, so a test
+  // clock (D243) spaces them the same.
+  //
+  // Three tries, as the phone's quick ones: the tab has no queue to keep a Post trying after that
+  // (§10.3), even one whose open water or thin ice still isn't up — so it stops, and says so.
+  let votesFiled = false;
+  let at = now;
+  while (
+    !result.ok &&
+    result.retryAt !== undefined &&
+    (result.draft.serverFailures ?? 0) < SERVER_FAILURE_TRIES
+  ) {
+    if (!votesFiled) {
+      votesFiled = true;
+      await fileConfirmations(convex, post);
+    }
+    await serverRetryPause(Math.max(0, result.retryAt - at));
+    at = result.retryAt;
+    result = await flushPost(result.draft, effects, at);
+  }
   if (result.ok) {
-    await fileConfirmations(convex, post);
+    if (!votesFiled) await fileConfirmations(convex, post);
     const reportId = result.reportIds[0];
     return reportId !== undefined
       ? {
@@ -140,14 +164,18 @@ export async function postSheetOnWeb(
   // A limit holding the Post back never holds the hazard votes in it (B07-2, D3): they go now, as
   // the phone's go through its hazard queue whatever the Post's answer. The resend files them again,
   // which refreshes the same row rather than counting twice.
-  if (result.refusal !== undefined) await fileConfirmations(convex, post);
+  if (result.refusal !== undefined && !votesFiled) await fileConfirmations(convex, post);
   return {
     kind: 'refused',
-    message: result.message,
+    // A Post the phone would keep trying is kept by this sheet instead: words true for the tab.
+    message: result.retryAt !== undefined ? postServerFailureWords(result.draft) : result.message,
     draft: result.draft,
     ...(result.refusal !== undefined ? { refusal: result.refusal } : {}),
   };
 }
+
+/** How long a server failure waits before this tab tries again (B07). */
+const serverRetryPause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
  * The tick-through's answers (§6.2 / §6 (d)) as confirmation votes — `via: 'report_flow'`, observed
@@ -211,6 +239,17 @@ function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
         thumbStorageId: input.thumbStorageId as Id<'_storage'>,
         placeOnMap: input.placeOnMap,
         ...(input.coord !== undefined ? { coord: input.coord } : {}),
+      }),
+    // A Post that failed inside the server (B07, D3): each Report's sighting pins go on their own.
+    fileSightingPins: async ({
+      waterBodyId,
+      coveredBy,
+      ...rest
+    }: Parameters<NonNullable<PostFlushEffects['fileSightingPins']>>[0]) =>
+      convex.mutation(api.posts.fileSightingPins, {
+        ...rest,
+        waterBodyId: waterBodyId as Id<'waterBodies'>,
+        coveredBy: coveredBy as Id<'hazards'>[],
       }),
     createPost: async (input: Parameters<typeof toCreateArgs>[0]) => {
       const created = await convex.mutation(api.posts.create, {

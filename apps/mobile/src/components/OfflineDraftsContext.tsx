@@ -35,7 +35,13 @@ import {
   listDrafts,
   listHazardItems,
 } from '../lib/draftStore';
-import { flushDrafts, isDraftFlushing, onHeldWakeDrained } from '../lib/flushService';
+import {
+  flushDrafts,
+  isDraftFlushing,
+  onHeldWakeDrained,
+  resendHazardNow,
+  resendPostNow,
+} from '../lib/flushService';
 
 interface OfflineDraftsValue {
   /** The queued Post drafts (A10 §9.1) — a pre-sheet draft is a Post with one Report. */
@@ -54,6 +60,10 @@ interface OfflineDraftsValue {
   removeDraft: (id: string) => boolean;
   /** Delete a queued hazard/confirmation + any of its photo files. */
   removeHazardItem: (id: string) => void;
+  /** Send again now a hazard/confirmation still trying after server failures (B07). */
+  resendHazard: (id: string) => Promise<void>;
+  /** Send again now a Post still trying after server failures (B07). */
+  resendDraft: (id: string) => Promise<void>;
 }
 
 const OfflineDraftsContext = createContext<OfflineDraftsValue | null>(null);
@@ -106,6 +116,22 @@ export function OfflineDraftsProvider({ children }: { children: ReactNode }) {
     [refresh],
   );
 
+  const resendHazard = useCallback(
+    async (id: string) => {
+      await resendHazardNow(id);
+      refresh();
+    },
+    [refresh],
+  );
+
+  const resendDraft = useCallback(
+    async (id: string) => {
+      await resendPostNow(id);
+      refresh();
+    },
+    [refresh],
+  );
+
   // Load once, then flush on reconnect + foreground. `isInternetReachable` is `null` while unknown —
   // treat non-false as reachable so we don't stall on the initial null.
   useEffect(() => {
@@ -135,8 +161,19 @@ export function OfflineDraftsProvider({ children }: { children: ReactNode }) {
       flushNow,
       removeDraft,
       removeHazardItem,
+      resendHazard,
+      resendDraft,
     }),
-    [drafts, hazardItems, refresh, flushNow, removeDraft, removeHazardItem],
+    [
+      drafts,
+      hazardItems,
+      refresh,
+      flushNow,
+      removeDraft,
+      removeHazardItem,
+      resendHazard,
+      resendDraft,
+    ],
   );
 
   return <OfflineDraftsContext.Provider value={value}>{children}</OfflineDraftsContext.Provider>;

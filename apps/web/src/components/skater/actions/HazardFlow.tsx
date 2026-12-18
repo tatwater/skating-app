@@ -3,11 +3,14 @@ import type { Id } from '@skating/convex/dataModel';
 import {
   duplicateNudge,
   findDuplicateCandidate,
+  HAZARD_SERVER_TROUBLE_WORDS,
   type HazardShape,
   type HazardType,
   type LatLng,
   photosLeftOutWords,
   relativeWhen,
+  SERVER_TROUBLE_WORDS,
+  serverFailureIn,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
@@ -72,7 +75,9 @@ export interface HazardFlowProps {
   container?: HTMLElement | null;
 }
 
-function messageOf(error: unknown, fallback: string): string {
+function messageOf(error: unknown, fallback: string, serverTrouble = SERVER_TROUBLE_WORDS): string {
+  // A failure inside the server isn't the connection (B07): never "check your connection" for it.
+  if (serverFailureIn(error)) return serverTrouble;
   if (error instanceof ConvexError) {
     const data = error.data as { message?: string } | string;
     return typeof data === 'string' ? data : (data.message ?? fallback);
@@ -223,7 +228,13 @@ export function HazardFlow({
     } catch (e) {
       // Any limit's refusal is a toast in its own words (D268); the draft stays as it is.
       if (toastLimitRefusal(e)) return;
-      setError(messageOf(e, 'Couldn’t save that hazard. Check your connection and try again.'));
+      setError(
+        messageOf(
+          e,
+          'Couldn’t save that hazard. Check your connection and try again.',
+          HAZARD_SERVER_TROUBLE_WORDS,
+        ),
+      );
     } finally {
       setSubmitting(false);
     }

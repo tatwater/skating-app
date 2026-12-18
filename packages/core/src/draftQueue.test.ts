@@ -1566,3 +1566,533 @@ describe('heldWakeDelayMs — when a drain wakes for Posts a limit held (B07-2)'
     expect(heldWakeDelayMs([NOW + 90 * 86_400_000], NOW)).toBe(2 ** 31 - 1);
   });
 });
+
+import {
+  DELETE_WITH_PINS_WORDS,
+  HAZARD_RETRY_WAITS_MS,
+  HAZARD_SERVER_TROUBLE_WORDS,
+  isDue,
+  nextRetryAt,
+  PermanentFlushError,
+  postHasPinsOut,
+  postPinState,
+  postServerFailureWords,
+  postStillTryingWords,
+  reportPinKeys,
+  reportPinState,
+  retryKindOf,
+  SERVER_FAILURE_MESSAGE,
+  SERVER_FAILURE_TRIES,
+  SERVER_RETRY_WAITS_MS,
+  SERVER_TROUBLE_WORDS,
+  STRANDED_PIN_WORDS,
+  serverFailureIn,
+  serverRetryAt,
+} from './draftQueue';
+import { retryingAfterServerFailures } from './hazardQueue';
+import { POST_MAX_PHOTOS } from './post';
+import { REPORT_MAX_PHOTOS } from './report';
+
+/** What a deployment sends back when a function it ran fails (B07): a request id, "Server Error". */
+function serverFailure(detail = 'Function execution timed out (maximum duration: 1s)'): Error {
+  return new Error(`[CONVEX M(posts:create)] [Request ID: 4d756cbd] Server Error\n${detail}\n`);
+}
+
+/** A sheet Report that says it saw open water at the north end: a pin the Post would file. */
+function seenOpenSheet(): ReportSheetState {
+  return [
+    {
+      type: 'select' as const,
+      field: 'observedFrom' as const,
+      key: 'on_ice',
+      value: 'on_ice',
+    },
+    {
+      type: 'select' as const,
+      field: 'sightings' as const,
+      key: 'open',
+      value: { type: 'open', where: { sector: 'N' } },
+    },
+  ].reduce(sheetReducer, observedSheet());
+}
+
+/** The pin the server files for `seenOpen(id)`'s sighting, keyed by it. */
+function pinFor(id: string, pinId = 'pin-1') {
+  const [key] = reportPinKeys(seenOpen(id));
+  return { key: key as string, id: pinId };
+}
+
+function seenOpen(id: string, extra: Partial<ReportDraft> = {}): ReportDraft {
+  return {
+    ...createReportDraft({
+      id,
+      idempotencyKey: `rkey-${id}`,
+      sheet: seenOpenSheet(),
+      waterBodyId: 'wb-1',
+    }),
+    ...extra,
+  };
+}
+
+describe('a failure inside the server (B07)', () => {
+  it('is told from a dropped connection and from the server’s own answers', () => {
+    expect(serverFailureIn(serverFailure())).toBe(true);
+    // A production deployment names nothing more.
+    expect(serverFailureIn(new Error('[Request ID: abc] Server Error'))).toBe(true);
+    expect(serverFailureIn(new Error('Failed to fetch'))).toBe(false);
+    expect(serverFailureIn('[Request ID: abc] Server Error')).toBe(false);
+    // A ConvexError carries the same words, and is the server's answer: never one of these.
+    const answered = Object.assign(
+      new Error('[Request ID: abc] Server Error Uncaught ConvexError'),
+      {
+        name: 'ConvexError',
+      },
+    );
+    expect(serverFailureIn(answered)).toBe(false);
+  });
+
+  it('is its own kind, retried as before wherever tries are not counted, and told in a person’s words', () => {
+    expect(classifyFlushError(serverFailure())).toBe('server');
+    expect(retryKindOf(serverFailure())).toBe('transient');
+    expect(retryKindOf(new PermanentFlushError('no'))).toBe('permanent');
+    expect(flushErrorMessage(serverFailure())).toBe(SERVER_FAILURE_MESSAGE);
+    for (const words of [SERVER_FAILURE_MESSAGE, SERVER_TROUBLE_WORDS, HAZARD_SERVER_TROUBLE_WORDS])
+      expect(words).not.toMatch(/Request ID|Server Error|connection and try/);
+    expect(HAZARD_SERVER_TROUBLE_WORDS).toMatch(/isn't on the map/);
+  });
+
+  it('before the create and after the Post lands, a server failure is retried as it always was', async () => {
+    // An upload the server failed on: back to pending, nothing counted, no wait, nothing parked.
+    const draft = draftWith({}, seenOpen('r1', { photos: [photo('p1')] }));
+    const upload = makeEffects({
+      uploadPhoto: async () => {
+        throw serverFailure();
+      },
+    });
+    const first = await flushPost(draft, upload.effects, NOW);
+    expect(first).toMatchObject({ ok: false, kind: 'transient', draft: { status: 'pending' } });
+    expect(first.draft.serverFailures).toBeUndefined();
+    expect(first.ok ? 1 : first.retryAt).toBeUndefined();
+
+    // An access photo after the Post landed: the draft keeps its Post and tries the photo again.
+    const landed = draftWith({ postId: 'post-1', reportIds: ['report-1'] }, seenOpen('r1'));
+    const alerts = makeEffects({
+      createAccessAlert: async () => {
+        throw serverFailure();
+      },
+      attachAccessPhoto: async () => {
+        throw serverFailure();
+      },
+    });
+    const pooled: PostDraft = {
+      ...landed,
+      photos: [{ ...photo('a1'), photoId: 'ph-a1', attachTo: { putInId: 'pi-1' } as never }],
+    };
+    const after = await flushPost(pooled, alerts.effects, NOW);
+    expect(after).toMatchObject({ ok: false, kind: 'transient', draft: { status: 'pending' } });
+    expect(after.draft.postId).toBe('post-1');
+  });
+
+  it('is tried three times in all, spaced out, then parked', () => {
+    expect(SERVER_FAILURE_TRIES).toBe(3);
+    expect(serverRetryAt(1, NOW)).toBe(NOW + (SERVER_RETRY_WAITS_MS[0] as number));
+    expect(serverRetryAt(2, NOW)).toBe(NOW + (SERVER_RETRY_WAITS_MS[1] as number));
+    expect(serverRetryAt(3, NOW)).toBeNull();
+    expect(isDue({}, NOW)).toBe(true);
+    expect(isDue({ retryAt: NOW + 1 }, NOW)).toBe(false);
+    expect(isDue({ retryAt: NOW }, NOW)).toBe(true);
+  });
+
+  /** Flush until the draft parks or lands, each try at the time the last one asked for. */
+  async function untilSettled(draft: PostDraft, effects: PostFlushEffects) {
+    const tries: PostFlushResult[] = [];
+    let d = draft;
+    let at = NOW;
+    for (;;) {
+      const res = await flushPost(d, effects, at);
+      tries.push(res);
+      if (res.ok || res.retryAt === undefined) return tries;
+      // Not before its time: a drain in between passes it over.
+      expect(flushablePosts([res.draft], res.retryAt - 1)).toEqual([]);
+      expect(flushablePosts([res.draft], res.retryAt)).toEqual([res.draft]);
+      expect(nextRetryAt([res.draft])).toBe(res.retryAt);
+      d = res.draft;
+      at = res.retryAt;
+    }
+  }
+
+  it('a Post the server keeps failing: pins go at the first failure, the Post parks at the third', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    const pinCalls: Parameters<NonNullable<PostFlushEffects['fileSightingPins']>>[0][] = [];
+    let creates = 0;
+    const failing = makeEffects({
+      createPost: async (input) => {
+        creates++;
+        // The second and third tries bundle the pins sent at the first, by id.
+        if (creates > 1) expect(input.reports[0]?.attachHazardIds).toEqual(['pin-1']);
+        throw serverFailure();
+      },
+      fileSightingPins: async (input) => {
+        pinCalls.push(input);
+        return [pinFor('r1')];
+      },
+    });
+    const tries = await untilSettled(draft, failing.effects);
+    expect(creates).toBe(SERVER_FAILURE_TRIES);
+    expect(tries.map((t) => (t.ok ? 'ok' : t.kind))).toEqual([
+      'transient',
+      'transient',
+      'permanent',
+    ]);
+    // Pending between tries — not sent, so still editable — and waiting its turn.
+    expect(tries[0]).toMatchObject({ draft: { status: 'pending', serverFailures: 1 } });
+    expect(postCreateSent(tries[0]?.draft)).toBe(false);
+    // The pins went once, at the first failure.
+    expect(pinCalls).toEqual([
+      {
+        waterBodyId: 'wb-1',
+        idempotencyKey: 'rkey-r1',
+        observedFrom: 'on_ice',
+        sightings: [{ type: 'open', where: { sector: 'N' } }],
+        coveredBy: [],
+      },
+    ]);
+    const last = tries.at(-1);
+    const parked = last?.ok ? null : last?.draft;
+    expect(last).toMatchObject({
+      ok: false,
+      kind: 'permanent',
+      message: postServerFailureWords(parked as PostDraft),
+    });
+    expect(last?.ok ? '' : last?.message).toMatch(/is on the map now/);
+    expect(parked).toMatchObject({ status: 'error', serverFailures: SERVER_FAILURE_TRIES });
+    expect(parked?.retryAt).toBeUndefined();
+    expect(parked?.reports[0]?.sentPins).toEqual([pinFor('r1')]);
+    expect(nextRetryAt([parked as PostDraft])).toBeNull();
+
+    // The resend (smaller now, say) carries the pins by id, and does not send them again.
+    const resend = makeEffects({
+      fileSightingPins: async () => {
+        throw new Error('not again');
+      },
+    });
+    const sent = await flushPost(
+      { ...(parked as PostDraft), status: 'pending' },
+      resend.effects,
+      NOW,
+    );
+    expect(sent.ok).toBe(true);
+    expect(resend.calls.reports[0]?.attachHazardIds).toEqual(['pin-1']);
+  });
+
+  it('one internal error costs nothing: the next try goes through', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    let creates = 0;
+    const once = makeEffects({
+      createPost: async () => {
+        creates++;
+        if (creates === 1) throw serverFailure();
+        return { postId: 'post-1', reportIds: ['rep-1'] };
+      },
+      fileSightingPins: async () => [pinFor('r1')],
+    });
+    const tries = await untilSettled(draft, once.effects);
+    expect(tries.map((t) => t.ok)).toEqual([false, true]);
+  });
+
+  it('only a Report whose sightings pin, and none for a person who may not post hazards', async () => {
+    const draft: PostDraft = {
+      ...draftWith(),
+      reports: [seenOpen('r1'), reportWith({ id: 'r2', idempotencyKey: 'rkey-2' })],
+    };
+    let asked = 0;
+    const effects = (canPostHazards: boolean) =>
+      makeEffects({
+        createPost: async () => {
+          throw serverFailure();
+        },
+        canPostHazards: async () => canPostHazards,
+        fileSightingPins: async () => {
+          asked++;
+          return [pinFor('r1')];
+        },
+      }).effects;
+    const res = await flushPost(draft, effects(true), NOW);
+    expect(asked).toBe(1);
+    expect(res.ok ? null : res.draft.reports.map((r) => r.sentPins)).toEqual([
+      [pinFor('r1')],
+      undefined,
+    ]);
+    asked = 0;
+    const restricted = await untilSettled(draft, effects(false));
+    expect(asked).toBe(0);
+    expect(restricted.at(-1)).toMatchObject({ message: postServerFailureWords(draft) });
+  });
+
+  it('a Post whose pins cannot go either keeps trying, as a hazard does, and says they are not up (D3)', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    let pinTries = 0;
+    const { effects } = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => {
+        pinTries++;
+        throw serverFailure();
+      },
+    });
+    const tries: PostFlushResult[] = [];
+    let d = draft;
+    let at = NOW;
+    for (let i = 0; i < 8; i++) {
+      const res = await flushPost(d, effects, at);
+      tries.push(res);
+      expect(res).toMatchObject({ ok: false, kind: 'transient', draft: { status: 'pending' } });
+      d = res.draft;
+      at = res.ok ? at : (res.retryAt as number);
+    }
+    // Every failure sends the pins again; none parks the Post; the gaps grow like a hazard's.
+    expect(pinTries).toBe(8);
+    const retries = tries.map((t) => (t.ok ? 0 : (t.retryAt as number)));
+    const gaps = retries.map((r, i) => r - (i === 0 ? NOW : (retries[i - 1] as number)));
+    expect(gaps).toEqual(HAZARD_RETRY_WAITS_MS.slice(0, 7).concat([15 * 60_000]));
+    // The third failure says so, once, and the draft keeps the words.
+    const words = tries.map((t) => (t.ok ? undefined : t.announce));
+    expect(words.filter((w) => w !== undefined)).toHaveLength(1);
+    expect(words[2]).toBe(postStillTryingWords(d));
+    expect(words[2]).toMatch(/isn't on the map yet/);
+    expect(words[2]).toMatch(/keeps trying on its own/);
+    expect(d.errorMessage).toBe(postStillTryingWords(d));
+    expect(retryingAfterServerFailures(d)).toBe(true);
+    expect(d.reports[0]?.sentPins).toBeUndefined();
+
+    // Once the pins go, the Post owes the map nothing, and parks with words that say they're up.
+    const pinsGo = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => [pinFor('r1')],
+    });
+    const parked = await flushPost(d, pinsGo.effects, at);
+    expect(parked).toMatchObject({ ok: false, kind: 'permanent', draft: { status: 'error' } });
+    expect(parked.ok ? '' : parked.message).toMatch(/is on the map now/);
+  });
+
+  it('a retry waits from the failure, not from when the drain began', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    const { effects } = makeEffects({
+      clock: () => NOW + 40_000,
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => [pinFor('r1')],
+    });
+    const res = await flushPost(draft, effects, NOW);
+    expect(res.ok ? 0 : res.retryAt).toBe(NOW + 40_000 + (SERVER_RETRY_WAITS_MS[0] as number));
+  });
+
+  it('a try that ends offline or held by a limit clears the server wait, so no timer fires at once', async () => {
+    const failed = await flushPost(
+      draftWith({}, seenOpen('r1')),
+      makeEffects({
+        createPost: async () => {
+          throw serverFailure();
+        },
+        fileSightingPins: async () => [pinFor('r1')],
+      }).effects,
+      NOW,
+    );
+    const waiting = failed.ok ? null : failed.draft;
+    expect(waiting?.retryAt).toBe(NOW + (SERVER_RETRY_WAITS_MS[0] as number));
+    const due = (waiting?.retryAt ?? 0) + 1;
+    // A lost answer stays `creating` (it may have landed); a limit's refusal says it didn't.
+    for (const [error, status] of [
+      [new Error('Failed to fetch'), 'creating'],
+      [limitError(), 'pending'],
+    ] as const) {
+      const res = await flushPost(
+        waiting as PostDraft,
+        makeEffects({
+          createPost: async () => {
+            throw error;
+          },
+        }).effects,
+        due,
+      );
+      expect(res.ok).toBe(false);
+      if (res.ok) continue;
+      expect(res.draft.status).toBe(status);
+      expect(res.draft.retryAt).toBeUndefined();
+      expect(nextRetryAt([res.draft])).toBeNull();
+      // Not a server failure: the count stands where the last one left it.
+      expect(res.draft.serverFailures).toBe(1);
+    }
+  });
+
+  it('an app killed while the pins go finds the draft editable, never "sent"', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    let seen: PostDraft | undefined;
+    const { effects, calls } = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => {
+        // What a kill right now would leave on the phone.
+        seen = calls.persisted.at(-1);
+        throw new Error('killed');
+      },
+    });
+    await flushPost(draft, effects, NOW);
+    expect(seen?.status).toBe('pending');
+    expect(postCreateSent(seen)).toBe(false);
+  });
+
+  it('without the effect, a Post that fails so still parks with its words', async () => {
+    const draft = draftWith({}, seenOpen('r1'));
+    const { effects } = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+    });
+    const tries = await untilSettled(draft, effects);
+    const last = tries.at(-1);
+    expect(last).toMatchObject({ ok: false, kind: 'permanent' });
+    expect(last?.ok === false ? last.message : '').toMatch(/isn't on the map yet/);
+  });
+
+  it('a Report moved to another lake after its pin went: that pin stays where it went, and the new lake is owed one', async () => {
+    const sent = seenOpen('r1', { sentPins: [pinFor('r1')] });
+    const moved: ReportDraft = {
+      ...sent,
+      waterBodyId: 'wb-2',
+      sheet: { ...(sent.sheet as ReportSheetState), waterBodyId: 'wb-2' },
+    };
+    expect(reportPinState(sent)).toEqual({ onMap: 1, owed: 0, stranded: 0 });
+    expect(reportPinState(moved)).toEqual({ onMap: 0, owed: 1, stranded: 1 });
+    // The sheet's lake wins over a stale draft's: the web reads a sent Report with the sheet open.
+    expect(reportPinState({ ...sent, sheet: moved.sheet })).toEqual(reportPinState(moved));
+    // The send never attaches the first lake's pin to the second.
+    const ok = makeEffects();
+    expect((await flushPost(draftWith({}, moved), ok.effects, NOW)).ok).toBe(true);
+    expect(ok.calls.reports[0]?.attachHazardIds).toBeUndefined();
+  });
+
+  it('a sighting changed after its pin went: that pin is never attached, and it is said to be up', async () => {
+    const sent = seenOpen('r1', { sentPins: [pinFor('r1')] });
+    // Now it says thin ice at the south end instead.
+    const south = [
+      {
+        type: 'deselect' as const,
+        field: 'sightings' as const,
+        key: 'open',
+      },
+      {
+        type: 'select' as const,
+        field: 'sightings' as const,
+        key: 'skim',
+        value: { type: 'skim', where: { sector: 'S' } },
+      },
+    ].reduce(sheetReducer, sent.sheet as ReportSheetState);
+    const changed: ReportDraft = { ...sent, sheet: south };
+    expect(reportPinState(sent)).toEqual({ onMap: 1, owed: 0, stranded: 0 });
+    expect(reportPinState(changed)).toEqual({ onMap: 0, owed: 1, stranded: 1 });
+
+    // The send leaves the stale pin off; the server pins the new sighting with the Post.
+    const ok = makeEffects();
+    expect((await flushPost(draftWith({}, changed), ok.effects, NOW)).ok).toBe(true);
+    expect(ok.calls.reports[0]?.attachHazardIds).toBeUndefined();
+
+    // A server failure sends the new sighting's pin on its own, and keeps the stale one listed.
+    const [newKey] = reportPinKeys(changed);
+    const failing = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => [{ key: newKey as string, id: 'pin-2' }],
+    });
+    const res = await flushPost(draftWith({}, changed), failing.effects, NOW);
+    const report = res.ok ? null : res.draft.reports[0];
+    expect(report?.sentPins).toEqual([pinFor('r1'), { key: newKey, id: 'pin-2' }]);
+    expect(reportPinState(report as ReportDraft)).toEqual({ onMap: 1, owed: 0, stranded: 1 });
+    // And the next send attaches only the new one.
+    const next = makeEffects();
+    await flushPost({ ...(res.draft as PostDraft), retryAt: undefined }, next.effects, NOW);
+    expect(next.calls.reports[0]?.attachHazardIds).toEqual(['pin-2']);
+  });
+
+  it("an earlier build's bare ids still go with the send, and count as on the map", async () => {
+    const legacy = seenOpen('r1', { sentPinIds: ['pin-1'] });
+    expect(reportPinState(legacy)).toEqual({ onMap: 1, owed: 0, stranded: 0 });
+    const { effects, calls } = makeEffects();
+    expect((await flushPost(draftWith({}, legacy), effects, NOW)).ok).toBe(true);
+    expect(calls.reports[0]?.attachHazardIds).toEqual(['pin-1']);
+  });
+
+  it('the words come from the draft: a delete and a changed sighting say the pin stays up', () => {
+    const none = draftWith({}, seenOpen('r1'));
+    expect(postPinState(none)).toEqual({ onMap: 0, owed: 1, stranded: 0 });
+    expect(postHasPinsOut(none)).toBe(false);
+    expect(postHasPinsOut(draftWith({}, seenOpen('r1', { sentPins: [pinFor('r1')] })))).toBe(true);
+    // A sighting a hazard the author drew covers comes back with no pin of its own: not up, not owed.
+    const covered = seenOpen('r1', { sentPins: [{ key: pinFor('r1').key }] });
+    expect(reportPinState(covered)).toEqual({ onMap: 0, owed: 0, stranded: 0 });
+    expect(postHasPinsOut(draftWith({}, covered))).toBe(false);
+    for (const words of [STRANDED_PIN_WORDS, DELETE_WITH_PINS_WORDS]) {
+      expect(words).toMatch(/under your name/);
+      expect(words).toMatch(/Support/);
+      expect(words).not.toMatch(/safe|clear/i);
+    }
+  });
+
+  it('nextRetryAt reads only what is waiting', () => {
+    expect(
+      nextRetryAt([
+        { status: 'pending', retryAt: NOW + 9 },
+        { status: 'pending', retryAt: NOW + 3 },
+        { status: 'error', retryAt: NOW + 1 },
+        { status: 'pending' },
+      ]),
+    ).toBe(NOW + 3);
+    expect(nextRetryAt([])).toBeNull();
+  });
+});
+
+describe('the photo caps at flush (B07)', () => {
+  const many = (n: number, prefix: string) =>
+    Array.from({ length: n }, (_, i) => photo(`${prefix}${i}`));
+
+  it('a Report past its cap parks before a photo is spent', async () => {
+    const draft = draftWith({}, { photos: many(REPORT_MAX_PHOTOS + 1, 'p') });
+    const { effects, calls } = makeEffects();
+    const res = await flushPost(draft, effects, NOW);
+    expect(res).toMatchObject({ ok: false, kind: 'permanent' });
+    expect(res.ok ? '' : res.message).toMatch(`keep it to ${REPORT_MAX_PHOTOS} or fewer`);
+    expect(calls.uploads).toEqual([]);
+  });
+
+  it('a Post past its whole cap parks before a photo is spent; one at it sends', async () => {
+    const per = POST_MAX_PHOTOS / 4;
+    const reports = (extra: number) =>
+      [0, 1, 2, 3].map((i) =>
+        reportWith({
+          id: `r${i}`,
+          idempotencyKey: `rkey-${i}`,
+          photos: many(per + (i === 0 ? extra : 0), `r${i}p`),
+        }),
+      );
+    const over = makeEffects();
+    const refused = await flushPost({ ...draftWith(), reports: reports(1) }, over.effects, NOW);
+    expect(refused.ok ? '' : refused.message).toMatch('more than one post can carry');
+    expect(over.calls.uploads).toEqual([]);
+    const at = makeEffects();
+    expect((await flushPost({ ...draftWith(), reports: reports(0) }, at.effects, NOW)).ok).toBe(
+      true,
+    );
+  });
+
+  it('a draft whose create was sent is left to the server, cap or not', async () => {
+    const draft = draftWith({ status: 'creating' }, { photos: many(REPORT_MAX_PHOTOS + 1, 'p') });
+    const { effects } = makeEffects();
+    expect((await flushPost(draft, effects, NOW)).ok).toBe(true);
+  });
+});

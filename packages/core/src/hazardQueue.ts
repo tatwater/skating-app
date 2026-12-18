@@ -20,7 +20,15 @@
  */
 
 import type { DraftPhoto, DraftStatus, FlushErrorKind } from './draftQueue';
-import { classifyFlushError, PermanentFlushError } from './draftQueue';
+import {
+  classifyFlushError,
+  flushErrorMessage,
+  hazardRetryAt,
+  isDue,
+  PermanentFlushError,
+  retryKindOf,
+  SERVER_FAILURE_TRIES,
+} from './draftQueue';
 import type { LatLng } from './geometry';
 import { type HazardShape, isValidHazardShape } from './hazardGeometry';
 import type { HazardVerdict } from './hazardLifecycle';
@@ -109,6 +117,10 @@ export interface QueuedHazard {
    * (`removableHazardItems`), the way a flushed track's row is kept for the report it belongs to.
    */
   hazardId?: string;
+  /** How many times in a row the server failed on it (`serverRetryAt`, B07). */
+  serverFailures?: number;
+  /** Not to be sent again before this instant (`isDue`): the wait after a server failure (B07). */
+  retryAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -136,6 +148,9 @@ export interface QueuedHazardConfirmation {
   atCoord?: LatLng;
   /** When the skater actually observed it — see the module note on why this isn't the send time. */
   observedAt: number;
+  /** As a hazard's (B07). */
+  serverFailures?: number;
+  retryAt?: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -147,9 +162,52 @@ export function isHazardItemFlushable(item: HazardQueueItem): boolean {
   return item.status !== 'done' && item.status !== 'error';
 }
 
-/** The flushable subset, oldest first (capture order) — the reconnect-flush work list. */
-export function flushableHazardItems(items: readonly HazardQueueItem[]): HazardQueueItem[] {
-  return items.filter(isHazardItemFlushable).sort((a, b) => a.createdAt - b.createdAt);
+/**
+ * The flushable subset, oldest first (capture order) — the reconnect-flush work list. Given `now`,
+ * only those due (`isDue`): one waiting out a server failure stays until its time.
+ */
+export function flushableHazardItems(
+  items: readonly HazardQueueItem[],
+  now?: number,
+): HazardQueueItem[] {
+  return items
+    .filter((item) => isHazardItemFlushable(item) && (now === undefined || isDue(item, now)))
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/**
+ * What a hazard the server has failed on three times running says (B07, D3): plainly not on the
+ * map, that it keeps trying on its own, and that it can go again now. A confirmation's says it
+ * isn't counted. Said once, as a toast, at the third failure, and on *Waiting to send* after.
+ */
+export function hazardServerFailureWords(kind: HazardQueueItem['kind']): string {
+  return kind === 'hazard'
+    ? "This hazard hasn't gone through yet, so it isn't on the map and no one else can see it. It's saved on this phone and keeps trying on its own — or send it again now."
+    : "This confirmation hasn't gone through yet, so it isn't counted. It's saved on this phone and keeps trying on its own — or send it again now.";
+}
+
+/**
+ * Is this item still trying after three server failures (B07)? It keeps trying in the background;
+ * *Waiting to send* says so and offers to send it again now.
+ */
+export function retryingAfterServerFailures(item: {
+  status: DraftStatus;
+  serverFailures?: number;
+}): boolean {
+  return (
+    item.status !== 'done' &&
+    item.status !== 'error' &&
+    (item.serverFailures ?? 0) >= SERVER_FAILURE_TRIES
+  );
+}
+
+/**
+ * An item sent again by the person's hand (B07): due at once. Its count of failures stands, so a
+ * failure now waits the next gap rather than starting the quick tries over.
+ */
+export function resendHazardItem<T extends HazardQueueItem>(item: T, now: number): T {
+  const { retryAt: _r, ...rest } = item;
+  return { ...rest, status: 'pending', updatedAt: now } as T;
 }
 
 /**
@@ -229,6 +287,11 @@ export function createQueuedConfirmation(args: {
 
 /** External effects, injected so the orchestration is testable with fakes (as `DraftFlushEffects`). */
 export interface HazardFlushEffects {
+  /**
+   * The time now, asked when a send fails (B07): a retry's wait counts from the failure, not from
+   * when the drain began — uploads before it can take a while. Absent, the flush's `now`.
+   */
+  clock?(): number;
   resolveBody(coord: LatLng): Promise<string | null>;
   uploadPhoto(localUri: string): Promise<string>;
   /** Free a file uploaded for a photo a limit left off the hazard (B07-2); best-effort. */
@@ -271,7 +334,63 @@ export type HazardFlushResult =
       /** Something the person should hear though the hazard is up: photos a limit left off (B07-2). */
       notice?: string;
     }
-  | { ok: false; item: HazardQueueItem; kind: FlushErrorKind; message: string };
+  | {
+      ok: false;
+      item: HazardQueueItem;
+      kind: FlushErrorKind;
+      message: string;
+      /** A server failure to be tried again (B07): not before this instant (`hazardRetryAt`). */
+      retryAt?: number;
+      /** Words to say now, wherever the person is: the third server failure in a row (B07). */
+      announce?: string;
+    };
+
+/**
+ * What the capture does with a hazard it sent through the queue (B07, D3). The capture saves the
+ * hazard on the phone before anything goes out, then sends it with the queue's own flush, so
+ * closing the app at any point leaves it in the queue to send. Then:
+ *
+ * - `posted`: it is up.
+ * - `kept`: on the phone and sending by itself — when there's signal again, or shortly after a
+ *   server failure — and the words say it isn't on the map yet. A third server failure parks it
+ *   in the queue with its own words, and a way to send it again.
+ * - `refused`: the server said no (a minor posting, a removed lake): the capture keeps the draft
+ *   with the reason, and the queue's copy goes.
+ */
+export type CapturedHazardOutcome =
+  | { kind: 'posted'; hazardId?: string; notice?: string }
+  | { kind: 'kept'; words: string }
+  | { kind: 'refused'; message: string };
+
+/** What a capture says when its hazard waits for signal. */
+export const CAPTURE_OFFLINE_WORDS = 'Saved — it’ll post when you’re back in signal.';
+
+/** What a capture says when the server failed on its hazard and it will be tried again (B07). */
+export const CAPTURE_RETRYING_WORDS =
+  "Saved on this phone. It didn't go through, so it isn't on the map yet — it'll try again in a moment.";
+
+/** What a hazard vote says when it waits for signal (it isn't counted until it sends). */
+export const CONFIRMATION_OFFLINE_WORDS =
+  "Saved on this phone — it isn't counted yet, and it'll send when you're back in signal.";
+
+/** What a hazard vote says when the server failed on it and it will be tried again (B07). */
+export const CONFIRMATION_RETRYING_WORDS =
+  "Saved on this phone. It didn't go through, so it isn't counted yet — it'll try again in a moment.";
+
+/** The capture's outcome for the queue flush that sent its hazard (`CapturedHazardOutcome`). */
+export function capturedHazardOutcome(result: HazardFlushResult): CapturedHazardOutcome {
+  if (result.ok) {
+    return {
+      kind: 'posted',
+      ...(result.hazardId !== undefined ? { hazardId: result.hazardId } : {}),
+      ...(result.notice !== undefined ? { notice: result.notice } : {}),
+    };
+  }
+  if (result.retryAt !== undefined)
+    return { kind: 'kept', words: result.announce ?? CAPTURE_RETRYING_WORDS };
+  if (result.kind === 'permanent') return { kind: 'refused', message: result.message };
+  return { kind: 'kept', words: CAPTURE_OFFLINE_WORDS };
+}
 
 function replacePhoto(photos: readonly DraftPhoto[], updated: DraftPhoto): DraftPhoto[] {
   return photos.map((p) => (p.id === updated.id ? updated : p));
@@ -422,14 +541,39 @@ export async function flushHazardItem(
       ...(leftOff.length > 0 ? { notice: photosLeftOutWords('hazard', leftOff.length) } : {}),
     };
   } catch (error) {
-    const kind = classifyFlushError(error);
-    const message = error instanceof Error ? error.message : String(error);
+    // A failure inside the server (B07): tried again three times quickly, then in the background
+    // with a growing gap, for as long as it's queued — a hazard never stops trying on its own. From
+    // the third failure running it says it isn't on the map, and that moment is announced. Its
+    // transaction rolled back, so nothing was created: `pending`, not `creating`, and the photos
+    // it uploaded are kept by their checkpoints.
+    if (classifyFlushError(error) === 'server') {
+      const serverFailures = (current.serverFailures ?? 0) + 1;
+      const retryAt = hazardRetryAt(serverFailures, effects.clock?.() ?? now);
+      const words =
+        serverFailures >= SERVER_FAILURE_TRIES ? hazardServerFailureWords(current.kind) : undefined;
+      await save({ status: 'pending', serverFailures, retryAt, errorMessage: words });
+      return {
+        ok: false,
+        item: current,
+        kind: 'transient',
+        message: words ?? flushErrorMessage(error),
+        retryAt,
+        ...(serverFailures === SERVER_FAILURE_TRIES && words !== undefined
+          ? { announce: words }
+          : {}),
+      };
+    }
+    const kind = retryKindOf(error);
+    const message = flushErrorMessage(error);
     // A hazard create sent and never answered stays `creating`: the one fact the retry reads to
     // leave its unsent photos off (`createSent`). Still flushable.
     const sentUnanswered = current.kind === 'hazard' && current.status === 'creating';
+    // No server wait is set here, so the last one goes (B07): one already past would read as due at
+    // once, and the phone's retry timer would drain again with no wait for as long as it's offline.
     await save({
       status: kind === 'permanent' ? 'error' : sentUnanswered ? 'creating' : 'pending',
       errorMessage: kind === 'permanent' ? message : undefined,
+      retryAt: undefined,
     });
     return { ok: false, item: current, kind, message };
   }

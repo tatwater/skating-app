@@ -49,6 +49,7 @@ import {
   fetchProfileMeters,
   isStrictlyInside,
 } from './lakeGeometry';
+import { paddedBoxOf, type ShoreNear, shoreNear } from './outlineCrop';
 import { COMPASS_SECTORS, type CompassSector } from './types';
 
 /** The nine sectors that partition the outline: the eight wedges and the middle. */
@@ -208,6 +209,31 @@ export function sectorPolygons(
   }
   out.middle = clipToOutline(middlePolygon(frame), geom);
   return out;
+}
+
+/**
+ * One partition polygon, clipped to the outline — `sectorPolygons(frame, geom)[sector]`, the same
+ * polygon to the byte, at a fraction of the cost (B07): a sighting pins one sector, so the other
+ * eight are not clipped, and the one is clipped against only the shore near it (`shoreNear`). On a
+ * lake of 20,000 shore points each clip against the whole outline is a fifth of a second.
+ */
+export function sectorPolygon(
+  frame: SectorFrame,
+  geom: Polygon | MultiPolygon,
+  sector: PartitionSector,
+): Polygon | MultiPolygon | null {
+  const shape =
+    sector === 'middle'
+      ? middlePolygon(frame)
+      : wedgePolygon(frame, outerRadius(frame, geom), sector);
+  let near: ShoreNear;
+  try {
+    near = shoreNear(geom, paddedBoxOf(shape));
+  } catch {
+    near = { kind: 'whole' };
+  }
+  if (near.kind === 'off') return null;
+  return clipToOutline(shape, near.kind === 'cropped' ? near.outline : geom);
 }
 
 /** Is `point` inside the rendered polygon of `sector`? The consistency check between `sectorAt` and the highlight. */

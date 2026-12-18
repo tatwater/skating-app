@@ -2,6 +2,8 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ALSO_A_KNOWN_FEATURE,
+  CONFIRMATION_OFFLINE_WORDS,
+  CONFIRMATION_RETRYING_WORDS,
   classifyFlushError,
   confirmerClause,
   consensusSummary,
@@ -9,6 +11,7 @@ import {
   disputedNote,
   expiredCrossingNote,
   FOOTPRINT_IS_APPROXIMATE,
+  flushErrorMessage,
   formatSeason,
   freshnessLabel,
   type HazardVerdict,
@@ -22,13 +25,13 @@ import {
   verdictLabel,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
-import { ConvexError } from 'convex/values';
 import { randomUUID } from 'expo-crypto';
 import * as Location from 'expo-location';
 import { useEffect, useRef, useState } from 'react';
 import { Image, View } from 'react-native';
 import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { saveHazardItem } from '../lib/draftStore';
+import { queueAfterServerFailure } from '../lib/flushService';
 import { useSignedInArgs } from '../lib/signedInArgs';
 import { useDrawerScroll } from './DrawerScrollContext';
 import { Badge, DetailLoading, Section, Unavailable } from './detailUi';
@@ -115,6 +118,8 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
   const [pendingHealed, setPendingHealed] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [done, setDone] = useState<HazardVerdict | null>(null);
+  /** A vote that didn't land and waits on the phone says so in place of the thanks (D3). */
+  const [queuedWords, setQueuedWords] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Highlight the hazard's lake so the map paints its hazard layer — this is also what makes the
@@ -193,33 +198,30 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
       });
       setDone(verdict);
     } catch (e) {
-      if (classifyFlushError(e) === 'permanent') {
-        setError(
-          e instanceof ConvexError
-            ? String(e.data)
-            : e instanceof Error
-              ? e.message
-              : 'Couldn’t record that.',
-        );
+      const kind = classifyFlushError(e);
+      if (kind === 'permanent') {
+        setError(flushErrorMessage(e));
         setConfirming(false);
         setPendingHealed(false);
         return;
       }
-      // No signal — queue it. `observedAt` is *now*, when they're standing here looking at it, not
-      // whenever the phone reconnects: a verdict that lands hours later must not reset the hazard's
-      // freshness clock to the moment it sent.
-      saveHazardItem(
-        createQueuedConfirmation({
-          id: randomUUID(),
-          now: Date.now(),
-          hazardId,
-          verdict,
-          // Same trigger as the online path above — a drawer confirmation, not a proximity alert.
-          via: 'app_open_nearby',
-          observedAt,
-          ...(atCoord ? { atCoord } : {}),
-        }),
-      );
+      // No signal, or a failure inside the server (B07) — queue it. `observedAt` is *now*, when
+      // they're standing here looking at it, not whenever the phone sends it: a verdict that lands
+      // hours later must not reset the hazard's freshness clock to the moment it sent.
+      const item = createQueuedConfirmation({
+        id: randomUUID(),
+        now: Date.now(),
+        hazardId,
+        verdict,
+        // Same trigger as the online path above — a drawer confirmation, not a proximity alert.
+        via: 'app_open_nearby',
+        observedAt,
+        ...(atCoord ? { atCoord } : {}),
+      });
+      // A server failure is counted and tried again shortly, as a captured hazard is.
+      if (kind === 'server') queueAfterServerFailure(item);
+      else saveHazardItem(item);
+      setQueuedWords(kind === 'server' ? CONFIRMATION_RETRYING_WORDS : CONFIRMATION_OFFLINE_WORDS);
       setDone(verdict);
     } finally {
       setConfirming(false);
@@ -369,7 +371,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
 
       {done ? (
         <Paragraph color="foreground">
-          Thanks — recorded as “{verdictLabel(done, hazard.type)}”.
+          {queuedWords ?? `Thanks — recorded as “${verdictLabel(done, hazard.type)}”.`}
         </Paragraph>
       ) : archived || isLeaving(me) ? null : (
         <View

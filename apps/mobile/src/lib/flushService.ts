@@ -19,11 +19,16 @@ import {
   flushPost,
   flushTrack,
   type HazardFlushEffects,
+  type HazardFlushResult,
+  type HazardQueueItem,
   type HazardRefResolution,
+  hazardRetryAt,
   heldWakeDelayMs,
+  isDue,
   isFlushable,
   isHazardItemFlushable,
   isTrackFlushable,
+  nextRetryAt,
   type PostFlushEffects,
   type PostFlushResult,
   postDraftPhotoUris,
@@ -32,6 +37,8 @@ import {
   referencedHazardLocalIds,
   referencedTrackIds,
   removableHazardItems,
+  resendHazardItem,
+  resendPostDraft,
   type TrackFlushEffects,
   trackRetention,
 } from '@skating/core';
@@ -85,6 +92,8 @@ function toReportArgs(
 
 function effects(): PostFlushEffects {
   return {
+    // A retry's wait counts from the failure, not from when the drain began (B07).
+    clock: Date.now,
     resolveBody: async (coord) => {
       const res = await convex.query(api.waterBodies.resolveBodyForCoord, { coord });
       return res?.waterBodyId ?? null;
@@ -104,6 +113,13 @@ function effects(): PostFlushEffects {
         thumbStorageId: thumbStorageId as Id<'_storage'>,
         placeOnMap,
         coord,
+      }),
+    // A Post that failed inside the server (B07, D3): each Report's sighting pins go on their own.
+    fileSightingPins: async ({ waterBodyId, coveredBy, ...rest }) =>
+      convex.mutation(api.posts.fileSightingPins, {
+        ...rest,
+        waterBodyId: waterBodyId as Id<'waterBodies'>,
+        coveredBy: coveredBy as Id<'hazards'>[],
       }),
     // One `posts.create` for the whole Post (A10 §9.1 / D186) — the Post's key and each Report's.
     createPost: async (input) =>
@@ -254,6 +270,7 @@ async function flushOneTrack(id: string, now: number): Promise<{ activityId: str
 function hazardEffects(): HazardFlushEffects {
   const shared = effects();
   return {
+    clock: Date.now,
     resolveBody: shared.resolveBody,
     // A hazard's photos count under their own limit (B07-2), never behind the skater's other photos.
     uploadPhoto: async (uri) => {
@@ -338,6 +355,74 @@ export function flushDrafts(): Promise<void> {
 const drain = createCoalescedRunner(() => drainOnce(Date.now()));
 
 /**
+ * The drain that comes back for an item waiting out a server failure (B07): one timer, set for the
+ * soonest `retryAt` after every drain. A phone asleep or an app closed meanwhile is caught by the
+ * foreground and reconnect drains instead, which take whatever is due by then.
+ */
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleRetry(): void {
+  if (retryTimer !== null) clearTimeout(retryTimer);
+  retryTimer = null;
+  const next = nextRetryAt([...listDrafts(), ...listHazardItems()]);
+  if (next === null) return;
+  retryTimer = setTimeout(
+    () => {
+      retryTimer = null;
+      // No one pressed anything, so a screen showing the queue is told it changed (`onHeldWakeDrained`).
+      void flushDrafts().then(notifyTimedDrain);
+    },
+    Math.max(0, next - Date.now()),
+  );
+}
+
+/**
+ * A hazard from the capture, sent through the queue (B07, D3): written to the phone before
+ * anything goes out — so closing the app at any point leaves it here to send — then flushed now,
+ * through the same single flight a drain uses, so the two never send it twice. The result says
+ * what became of it (`capturedHazardOutcome`); an item the server failed on waits its turn.
+ */
+export async function sendCapturedHazard(item: HazardQueueItem): Promise<HazardFlushResult | null> {
+  saveHazardItem(item);
+  capturing.add(item.id);
+  try {
+    return await flushOneHazard(item.id);
+  } finally {
+    capturing.delete(item.id);
+    scheduleRetry();
+  }
+}
+
+/** The hazards the capture is sending this moment: its own toast speaks for them. */
+const capturing = new Set<string>();
+
+/**
+ * A hazard vote the server failed on when it was sent straight (B07): queued the way the capture
+ * queues a hazard — its first failure counted and its next try timed — so a drain sends it shortly,
+ * on the queue's rule, rather than when the connection next changes.
+ */
+export function queueAfterServerFailure(item: HazardQueueItem): void {
+  saveHazardItem({ ...item, serverFailures: 1, retryAt: hazardRetryAt(1, Date.now()) });
+  scheduleRetry();
+}
+
+/** A hazard still trying after server failures, sent again now by the person's hand (B07). */
+export async function resendHazardNow(id: string): Promise<void> {
+  const item = getHazardItem(id);
+  if (!item) return;
+  saveHazardItem(resendHazardItem(item, Date.now()));
+  await flushDrafts();
+}
+
+/** A Post still trying after server failures, sent again now by the person's hand (B07). */
+export async function resendPostNow(id: string): Promise<void> {
+  const draft = getDraft(id);
+  if (!draft || !isFlushable(draft) || isDraftFlushing(id)) return;
+  saveDraft(resendPostDraft(draft, Date.now()));
+  await flushDrafts();
+}
+
+/**
  * One pass over the queues, oldest first. Each draft that succeeds has its photo files deleted and its
  * row removed; a transient failure leaves it `pending` (retried next drain), a permanent one parks it
  * in `error` for the user — both persisted by `flushDraft` itself.
@@ -379,7 +464,7 @@ async function drainOnce(now: number): Promise<void> {
   // Hazards first, deliberately. They're safety content that another skater may be about to need,
   // and a queue of report drafts with photos can take a while to drain on a weak connection —
   // sending the ridge before the trip write-up is the right order to lose a connection in.
-  await flushHazardQueue();
+  await flushHazardQueue(now);
   // Then tracks, before reports: a report draft linked to one needs its `activityId`. A report
   // whose track is still queued resolves it on demand anyway (`resolveActivityId`), so this is an
   // ordering optimization, not a correctness requirement.
@@ -387,13 +472,14 @@ async function drainOnce(now: number): Promise<void> {
   const eff = effects();
   // When the windows that held a Post end, so a drain wakes for them (B07-2).
   const heldUntil: (number | null)[] = [];
-  for (const { id } of flushablePosts(listDrafts())) {
+  // Only what is due: a Post waiting out a server failure is passed over until its time (B07).
+  for (const { id } of flushablePosts(listDrafts(), now)) {
     flushingIds.add(id);
     try {
       // Re-read the latest on-disk state — an edit between the snapshot and now must flush its
       // new content, not the stale snapshot.
       const fresh = getDraft(id);
-      if (!fresh || !isFlushable(fresh)) continue;
+      if (!fresh || !isFlushable(fresh) || !isDue(fresh, now)) continue;
       const result = await flushPost(fresh, eff, now);
       rememberResult(id, result);
       // What the person should hear from a drain with no screen of its own (B07-2, D268): a limit
@@ -404,6 +490,9 @@ async function drainOnce(now: number): Promise<void> {
         heldUntil.push(result.refusal.retryAt);
       }
       if (result.ok && result.notice !== undefined) announceToast(result.notice);
+      // A Post whose open water or thin ice still isn't up after three server failures (B07, D3):
+      // said now, wherever the person is, not only when they open *Waiting to send*.
+      if (!result.ok && result.announce !== undefined) announceToast(result.announce);
       if (result.ok) {
         deleteDraftPhotoFiles(postDraftPhotoUris(result.draft));
         deleteDraft(result.draft.id);
@@ -418,20 +507,27 @@ async function drainOnce(now: number): Promise<void> {
   sweepTracks(now);
   sweepFlushedHazards();
   wakeForHeldPosts(heldUntil);
+  // Apart from the limit windows: a server failure keeps its own retry clock (B07).
+  scheduleRetry();
 }
 
 let heldWake: ReturnType<typeof setTimeout> | undefined;
 const wokenListeners = new Set<() => void>();
 
 /**
- * Hear when a drain the held-Post timer started has finished, so a screen showing the queue reads
- * it again: no one pressed anything, so no caller is awaiting it to refresh (B07-2).
+ * Hear when a drain a timer started has finished — the held-Post timer (B07-2) or the server-failure
+ * retry (B07) — so a screen showing the queue reads it again: no one pressed anything, so no caller
+ * is awaiting it to refresh.
  */
 export function onHeldWakeDrained(listener: () => void): () => void {
   wokenListeners.add(listener);
   return () => {
     wokenListeners.delete(listener);
   };
+}
+
+function notifyTimedDrain(): void {
+  for (const listener of wokenListeners) listener();
 }
 
 /**
@@ -445,9 +541,7 @@ function wakeForHeldPosts(retryAts: readonly (number | null)[]): void {
   const delay = heldWakeDelayMs(retryAts, Date.now());
   if (delay === null) return;
   heldWake = setTimeout(() => {
-    void flushDrafts().then(() => {
-      for (const listener of wokenListeners) listener();
-    });
+    void flushDrafts().then(notifyTimedDrain);
   }, delay);
 }
 
@@ -508,18 +602,26 @@ function applyTrackRetention(now: number): void {
  */
 const flushOneHazard = createKeyedSingleFlight(flushHazardNow);
 
-async function flushHazardNow(id: string): Promise<{ hazardId?: string } | null> {
+async function flushHazardNow(id: string): Promise<HazardFlushResult | null> {
   const fresh = getHazardItem(id);
-  if (fresh?.kind === 'hazard' && fresh.hazardId !== undefined) return { hazardId: fresh.hazardId };
-  if (!fresh || !isHazardItemFlushable(fresh)) return null;
-  const result = await flushHazardItem(fresh, hazardEffects(), Date.now());
-  if (!result.ok) return null;
+  if (fresh?.kind === 'hazard' && fresh.hazardId !== undefined)
+    return { ok: true, item: fresh, hazardId: fresh.hazardId };
+  const now = Date.now();
+  // Not before its time: one waiting out a server failure (B07) waits, whoever asks.
+  if (!fresh || !isHazardItemFlushable(fresh) || !isDue(fresh, now)) return null;
+  const result = await flushHazardItem(fresh, hazardEffects(), now);
+  if (!result.ok) {
+    // The third server failure in a row (B07, D3): it isn't on the map, said now, wherever the
+    // person is. The capture's own send says it in its toast instead.
+    if (result.announce !== undefined && !capturing.has(id)) announceToast(result.announce);
+    return result;
+  }
   // The hazard went without photos a limit held back (B07-2, D3): say so.
   if (result.notice !== undefined) announceToast(result.notice);
   if (result.item.kind === 'hazard') {
     deleteDraftPhotoFiles(result.item.photos.flatMap((p) => [p.fullUri, p.thumbUri]));
   }
-  return result.hazardId !== undefined ? { hazardId: result.hazardId } : {};
+  return result;
 }
 
 /**
@@ -530,8 +632,8 @@ async function flushHazardNow(id: string): Promise<{ hazardId?: string } | null>
  * Unlike report drafts there's no edit-during-flush race to guard: a queued hazard is immutable once
  * captured (the capture bar is gone by then), so there's nothing for an edit to clobber.
  */
-async function flushHazardQueue(): Promise<void> {
-  for (const { id } of flushableHazardItems(listHazardItems())) {
+async function flushHazardQueue(now: number): Promise<void> {
+  for (const { id } of flushableHazardItems(listHazardItems(), now)) {
     await flushOneHazard(id);
   }
 }

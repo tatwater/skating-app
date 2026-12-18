@@ -10,7 +10,10 @@ import {
   type PostDraft,
   postCreateSent,
   postDraftLabel,
+  postPinState,
   reportDraftEndTime,
+  retryingAfterServerFailures,
+  STRANDED_PIN_WORDS,
   waitingToSendLine,
 } from '@skating/core';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -20,6 +23,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { Badge } from '../src/components/detailUi';
 import { useOfflineDrafts } from '../src/components/OfflineDraftsContext';
+import { confirmDraftDelete } from '../src/lib/confirmDraftDelete';
 import { doorHref } from '../src/lib/sheetDoors';
 
 /**
@@ -31,8 +35,17 @@ import { doorHref } from '../src/lib/sheetDoors';
  */
 export default function QueueScreen() {
   const router = useRouter();
-  const { drafts, hazardItems, pendingCount, refresh, flushNow, removeDraft, removeHazardItem } =
-    useOfflineDrafts();
+  const {
+    drafts,
+    hazardItems,
+    pendingCount,
+    refresh,
+    flushNow,
+    removeDraft,
+    removeHazardItem,
+    resendHazard,
+    resendDraft,
+  } = useOfflineDrafts();
   const offline = useNetInfo().isConnected === false;
   useFocusEffect(
     useCallback(() => {
@@ -68,14 +81,20 @@ export default function QueueScreen() {
             </Paragraph>
           ) : null}
           {hazardItems.map((item) => (
-            <HazardItemRow key={item.id} item={item} onDelete={() => removeHazardItem(item.id)} />
+            <HazardItemRow
+              key={item.id}
+              item={item}
+              onDelete={() => removeHazardItem(item.id)}
+              onResend={() => void resendHazard(item.id)}
+            />
           ))}
           {queued.map((draft) => (
             <DraftRow
               key={draft.id}
               draft={draft}
               onEdit={() => router.navigate(doorHref({ draft: draft.id }))}
-              onDelete={() => removeDraft(draft.id)}
+              onDelete={() => confirmDraftDelete(draft, () => removeDraft(draft.id))}
+              onResend={() => void resendDraft(draft.id)}
             />
           ))}
         </YStack>
@@ -89,10 +108,12 @@ function DraftRow({
   draft,
   onEdit,
   onDelete,
+  onResend,
 }: {
   draft: PostDraft;
   onEdit: () => void;
   onDelete: () => void;
+  onResend: () => void;
 }) {
   const pending = isFlushable(draft);
   // A sent Post may be live, and the queue resends it as it went: an edit here would be dropped by
@@ -120,7 +141,8 @@ function DraftRow({
         {Number.isFinite(latest) ? `Skated ${formatSkateTime(latest)}` : ''}
         {draft.reports.length > 1 ? ` · ${draft.reports.length} lakes` : ''}
       </Text>
-      {draft.status === 'error' && draft.errorMessage ? (
+      {/* Parked, or still trying after server failures (B07): its words either way. */}
+      {draft.errorMessage && (draft.status === 'error' || retryingAfterServerFailures(draft)) ? (
         <Text color="danger" fontSize={12}>
           {draft.errorMessage}
         </Text>
@@ -128,6 +150,11 @@ function DraftRow({
       {sent ? (
         <Text color="foregroundMuted" fontSize={12}>
           {POST_SENT_COPY}
+        </Text>
+      ) : null}
+      {postPinState(draft).stranded > 0 ? (
+        <Text color="foregroundMuted" fontSize={12}>
+          {STRANDED_PIN_WORDS}
         </Text>
       ) : null}
       <XStack gap="2" justifyContent="flex-end">
@@ -139,6 +166,11 @@ function DraftRow({
             Edit
           </Button>
         )}
+        {retryingAfterServerFailures(draft) ? (
+          <Button size="sm" onPress={onResend}>
+            Send again
+          </Button>
+        ) : null}
       </XStack>
     </YStack>
   );
@@ -148,9 +180,19 @@ function DraftRow({
  * A queued on-ice hazard or confirmation (Phase 09a). No edit affordance — a hazard is immutable once
  * captured — but it must be *visible and deletable*, so a permanent rejection on flush (a removed
  * lake, a minor, an unresolvable location) is something the skater can see and clear rather than a
- * silent, unrecoverable row that also never frees its photo files.
+ * silent, unrecoverable row that also never frees its photo files. One the server has failed on
+ * three times running (B07) is not refused: it keeps trying on its own, says so, and can be sent
+ * again now from here.
  */
-function HazardItemRow({ item, onDelete }: { item: HazardQueueItem; onDelete: () => void }) {
+function HazardItemRow({
+  item,
+  onDelete,
+  onResend,
+}: {
+  item: HazardQueueItem;
+  onDelete: () => void;
+  onResend: () => void;
+}) {
   const pending = isHazardItemFlushable(item);
   const title = item.kind === 'hazard' ? hazardTypeLabel(item.type) : 'Hazard confirmation';
   return (
@@ -170,7 +212,8 @@ function HazardItemRow({ item, onDelete }: { item: HazardQueueItem; onDelete: ()
           {item.status === 'error' ? 'Needs attention' : pending ? 'Waiting' : 'Sent'}
         </Badge>
       </XStack>
-      {item.status === 'error' && item.errorMessage ? (
+      {/* Parked, or still trying after server failures (B07): its words either way. */}
+      {item.errorMessage && (item.status === 'error' || retryingAfterServerFailures(item)) ? (
         <Text color="danger" fontSize={12}>
           {item.errorMessage}
         </Text>
@@ -179,6 +222,11 @@ function HazardItemRow({ item, onDelete }: { item: HazardQueueItem; onDelete: ()
         <Button size="sm" variant="quiet" onPress={onDelete}>
           Delete
         </Button>
+        {retryingAfterServerFailures(item) ? (
+          <Button size="sm" onPress={onResend}>
+            Send again
+          </Button>
+        ) : null}
       </XStack>
     </YStack>
   );

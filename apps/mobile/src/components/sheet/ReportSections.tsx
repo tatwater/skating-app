@@ -11,6 +11,7 @@ import {
   type PeerSuggestions,
   peerLine,
   peerSuggestions,
+  reportPinState,
   type SheetAction,
   type SheetFieldKey,
   type SheetReport,
@@ -30,6 +31,7 @@ import {
   type SnowCoverage,
   type SnowDrift,
   type SnowImpediment,
+  STRANDED_PIN_WORDS,
   SUITABILITIES,
   SUITABILITY_LABELS,
   SURFACE_TAGS,
@@ -228,6 +230,7 @@ function ObservedFromSection({ report, body, dispatch, gaps, timeZone }: Section
           ) ? (
             <SheetHint>{SIGHTING_PIN_HINT}</SheetHint>
           ) : null}
+          {reportPinState(report).stranded > 0 ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
           {cards.length > 0 && !asking ? (
             <XStack gap="2" alignItems="center" flexWrap="wrap">
               <SubLabel>Where?</SubLabel>

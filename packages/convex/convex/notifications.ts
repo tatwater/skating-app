@@ -195,11 +195,13 @@ const FANOUT_PAGE_SIZE = 200;
 export async function enqueueReportNotifications(
   ctx: MutationCtx,
   report: Doc<'reports'>,
+  /** The report's body, when the caller already holds it current (a Post's lakes, read once). */
+  known?: Doc<'waterBodies'>,
 ): Promise<void> {
   const now = Date.now();
   // A fake person's report from the dev seed is news to no one (D287): no favorite, digest or great.
   if (await seedSideOf(ctx).isSeed(report.authorId)) return;
-  const body = await ctx.db.get(report.waterBodyId);
+  const body = known ?? (await ctx.db.get(report.waterBodyId));
   if (!body) return;
 
   // 1. Favorites — notify anyone who favorited this body (any distance), default on. A removed body

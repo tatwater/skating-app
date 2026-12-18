@@ -26,6 +26,7 @@ import {
   hasMeasuredThickness,
   ICE_TYPES,
   isMinor,
+  type LocatedSighting,
   locatedNamedSpots,
   locatedParts,
   locatedSubAreaIds,
@@ -36,7 +37,10 @@ import {
   POST_MAX_REPORTS,
   PRECIP_TYPES,
   postPhotoIds,
+  postPhotosRefusal,
+  REPORT_MAX_CHIPS_PER_FIELD,
   type ReportInput,
+  reportPhotosRefusal,
   reportsAgree,
   SIGHTINGS,
   SKATE_END_PRECISIONS,
@@ -45,6 +49,8 @@ import {
   STALE_REPORT_MESSAGE,
   SUITABILITIES,
   SURFACE_TAGS,
+  sightingPinKey,
+  sightingPinKeys,
   sightingsMakePins,
   sightingsOf,
   validatePostInput,
@@ -70,7 +76,7 @@ import { assertCanPostHazards, assertCanPostReports, requireContributor } from '
 import { resolveSurvivor } from './bodies';
 import { recomputeBodySummary } from './bodySummary';
 import { bumpContributionCount } from './contributionCounts';
-import { tryAutoMerge } from './hazardMerge';
+import { resolveHazardSurvivor, tryAutoMerge } from './hazardMerge';
 import { fileLandmarkProposals } from './landmarkProposals';
 import { noteLandmarksNamed, resolveLocatedLandmarks } from './landmarkRows';
 import { countLimit, takeLimit } from './limits';
@@ -261,6 +267,134 @@ const postValidator = v.object(postArgs);
 export type PostArgs = Infer<typeof postValidator>;
 
 /**
+ * **A Post's lakes, each read once** (B07-2 follow-up). Every Report used to read its lake about
+ * seven times — the survivor lookup, each pin it filed (twice), the standing check, the card's
+ * recompute and the notifications — and to recompute the lake's card, which reads up to 200 of its
+ * reports and 200 of its hazards: a ten-Report Post on one lake did all of that ten times, and on a
+ * large lake or a busy one that alone passed Convex's 16 MiB read limit. Now a Post resolves each
+ * lake once, settles its standing once (after its first Report is written, as the evidence hook
+ * wants), and recomputes its card once after every member is in.
+ */
+export class PostLakes {
+  /** Requested id → the listed survivor's id. */
+  private readonly survivorIds = new Map<string, Id<'waterBodies'>>();
+  /** Survivor id → the document as this Post last read it. */
+  private readonly held = new Map<string, Doc<'waterBodies'>>();
+  /** The survivors whose standing the Post has settled. */
+  private readonly settled = new Set<string>();
+
+  constructor(private readonly ctx: MutationCtx) {}
+
+  /** The listed survivor of `waterBodyId` (D36), read the first time it is asked for. */
+  async survivorOf(waterBodyId: Id<'waterBodies'>): Promise<Doc<'waterBodies'>> {
+    const known = this.survivorIds.get(waterBodyId);
+    const heldBody = known !== undefined ? this.held.get(known) : undefined;
+    if (heldBody) return heldBody;
+    const body = await resolveSurvivor(this.ctx, waterBodyId);
+    if (!body || !isListed(body)) throw new ConvexError('Water body not found');
+    this.survivorIds.set(waterBodyId, body._id);
+    if (!this.held.has(body._id)) this.held.set(body._id, body);
+    return this.held.get(body._id) as Doc<'waterBodies'>;
+  }
+
+  /**
+   * Standing (A07b): a report is evidence of use, and a dormant lake yields to it — once per Post,
+   * called after a Report is written there (the re-score's richness read sees it) and before its
+   * notifications, which push an *active* lake only. Returns the lake as it now stands.
+   */
+  async settle(body: Doc<'waterBodies'>): Promise<Doc<'waterBodies'>> {
+    if (this.settled.has(body._id)) return this.held.get(body._id) ?? body;
+    this.settled.add(body._id);
+    if (!(await activateOnEvidence(this.ctx, body._id, 'report', body))) return body;
+    const fresh = await this.ctx.db.get(body._id);
+    if (!fresh) return body;
+    this.held.set(body._id, fresh);
+    return fresh;
+  }
+
+  /** Every lake a Report of this Post went to — each card recomputed once, after the members. */
+  lakes(): Id<'waterBodies'>[] {
+    return [...this.held.keys()] as Id<'waterBodies'>[];
+  }
+}
+
+/**
+ * The pins a Report's sightings were filed under on their own (B07, `posts.fileSightingPins`), by
+ * key: each sighting's `sightingPinKey` looked up among the author's own rows. Another author's row
+ * under the key is not this Report's.
+ */
+async function sentSightingPins(
+  ctx: MutationCtx,
+  authorId: Id<'profiles'>,
+  reportKey: string | undefined,
+  waterBodyId: Id<'waterBodies'>,
+  sightings: readonly LocatedSighting[] | undefined,
+): Promise<Map<string, Doc<'hazards'>>> {
+  const pins = new Map<string, Doc<'hazards'>>();
+  if (reportKey === undefined) return pins;
+  for (const key of sightingPinKeys(reportKey, waterBodyId, sightings ?? [])) {
+    const pin = await ctx.db
+      .query('hazards')
+      .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', key))
+      .first();
+    if (pin && pin.createdByUserId === authorId) pins.set(key, pin);
+  }
+  return pins;
+}
+
+/**
+ * What a Report attaches, once the pins it sent on its own (B07) are sorted out. Such a pin is
+ * the author's own row under this Report's pin key (`${reportKey}:pin:…`), or what one of its
+ * sightings' pins merged into. Each one left off stays on the map as the author's own, untouched:
+ *
+ * - **One whose sighting is gone** — changed or removed since it went — is never attached. The
+ *   phone leaves these off already; a draft from an earlier build sends bare ids, so the rule is
+ *   here too.
+ * - **Past the Report's room**: the pins go last, so a hazard the author added later never fails
+ *   as "too many" for pins nobody sees in the sheet. What fits goes; the rest stays up unattached.
+ * - **Every one, when the author may no longer post hazards** (restricted after the pins went): the
+ *   Report posts without them rather than failing for good. The pins already up are untouched; a
+ *   moderator's restriction is not this write's to act on.
+ */
+async function sentPinsToAttach(
+  ctx: MutationCtx,
+  args: {
+    attach: readonly Id<'hazards'>[];
+    sentPins: ReadonlyMap<string, Doc<'hazards'>>;
+    authorId: Id<'profiles'>;
+    reportKey: string | undefined;
+    room: number;
+    mayPostHazards: boolean;
+  },
+): Promise<Id<'hazards'>[]> {
+  const { reportKey } = args;
+  if (args.attach.length === 0 || reportKey === undefined) return [...args.attach];
+  const current = new Set<string>();
+  for (const pin of args.sentPins.values()) {
+    current.add(pin._id);
+    const survivor = await resolveHazardSurvivor(ctx, pin._id);
+    if (survivor) current.add(survivor._id);
+  }
+  const prefix = `${reportKey}:pin:`;
+  const kept: Id<'hazards'>[] = [];
+  const pins: Id<'hazards'>[] = [];
+  for (const id of args.attach) {
+    if (current.has(id)) {
+      pins.push(id);
+      continue;
+    }
+    const hazard = await ctx.db.get(id);
+    const ownPin =
+      hazard?.createdByUserId === args.authorId &&
+      hazard.idempotencyKey?.startsWith(prefix) === true;
+    if (!ownPin) kept.push(id);
+    // An own pin under a key no sighting has now is gone with its sighting: left off.
+  }
+  if (!args.mayPostHazards) return kept;
+  return [...kept, ...pins.slice(0, Math.max(0, args.room - kept.length))];
+}
+
+/**
  * Write one Report for `profile` (D3/D13/D41): re-validate via `@skating/core`; resolve a merged
  * target body to its survivor; set `point` from the put-in pin else the body centroid;
  * server-stamp `reportTime`; insert as a `native` / `activity`, `visible` report; file its hazards,
@@ -278,7 +412,12 @@ export async function createReportRow(
   args: InlineReportArgs,
   now: number,
   postId: Id<'posts'>,
+  lakes: PostLakes,
 ): Promise<{ reportId: Id<'reports'>; hazardCount: number; inserted: Doc<'reports'> }> {
+  // The Report's photos are capped (B07) before any of them is read.
+  const photosRefusal = reportPhotosRefusal(new Set(args.photoIds ?? []).size);
+  if (photosRefusal !== null) throw new ConvexError(photosRefusal);
+
   // A per-Report key names one Report, ever (Phase 02a §6.2/D30). A retry of a whole Post is caught
   // by the Post's key before this runs; a Report key that already exists here is a second Post
   // trying to claim a Report the first one wrote, and is refused rather than shared.
@@ -290,21 +429,6 @@ export async function createReportRow(
     if (existing) throw new ConvexError('Idempotency key conflict');
   }
 
-  // Posting a hazard (drawn in-report or bundled) requires the hazard permission too, so the report
-  // path can't be a way around a hazard-posting restriction.
-  if ((args.hazards?.length ?? 0) + (args.attachHazardIds?.length ?? 0) > 0) {
-    assertCanPostHazards(profile);
-  }
-
-  // Bound the hazard fan-out: each in-report hazard is several document writes, so an unbounded
-  // array makes one create arbitrarily expensive. A real skate produces a handful, not dozens.
-  if ((args.hazards?.length ?? 0) + (args.attachHazardIds?.length ?? 0) > HAZARD_MAX_PER_REPORT) {
-    throw new ConvexError('Too many hazards for one report');
-  }
-
-  const body = await resolveSurvivor(ctx, args.waterBodyId);
-  if (!body || !isListed(body)) throw new ConvexError('Water body not found');
-
   const result = validateReportInput(toReportInput(args, args.waterBodyId), { now });
   if (!result.ok) {
     throw new ConvexError({
@@ -313,6 +437,50 @@ export async function createReportRow(
     });
   }
   const n = result.normalized;
+
+  // The attach list is bounded before any of its ids is read (B07): the Report's room for hazards,
+  // plus one sent pin for each sighting it can carry, which `sentPinsToAttach` puts last and trims
+  // to fit. Anything longer is refused at no cost; the exact cap is checked once the pins are sorted.
+  if (
+    (args.hazards?.length ?? 0) + (args.attachHazardIds?.length ?? 0) >
+    HAZARD_MAX_PER_REPORT + REPORT_MAX_CHIPS_PER_FIELD
+  ) {
+    throw new ConvexError('Too many hazards for one report');
+  }
+
+  // The pins this Report's sightings already have, filed on their own when an earlier send failed
+  // inside the server (B07): found by each sighting's key among the author's own rows — never from
+  // what attaches, so one merged or hidden since is still filed, and none is filed twice.
+  // Keyed by the lake the Report names, as sent: a pin filed on the lake it named before is not one.
+  const sentPins = await sentSightingPins(
+    ctx,
+    profile._id,
+    args.idempotencyKey,
+    args.waterBodyId,
+    n.sightings,
+  );
+  const attachHazardIds = await sentPinsToAttach(ctx, {
+    attach: args.attachHazardIds ?? [],
+    sentPins,
+    authorId: profile._id,
+    reportKey: args.idempotencyKey,
+    room: HAZARD_MAX_PER_REPORT - (args.hazards?.length ?? 0),
+    mayPostHazards: profile.canPostHazards !== false,
+  });
+
+  // Posting a hazard (drawn in-report or bundled) requires the hazard permission too, so the report
+  // path can't be a way around a hazard-posting restriction.
+  if ((args.hazards?.length ?? 0) + attachHazardIds.length > 0) {
+    assertCanPostHazards(profile);
+  }
+
+  // Bound the hazard fan-out: each in-report hazard is several document writes, so an unbounded
+  // array makes one create arbitrarily expensive. A real skate produces a handful, not dozens.
+  if ((args.hazards?.length ?? 0) + attachHazardIds.length > HAZARD_MAX_PER_REPORT) {
+    throw new ConvexError('Too many hazards for one report');
+  }
+
+  const body = await lakes.survivorOf(args.waterBodyId);
   // How long the notes are, for the cap's record (counts only; a replay returned above records none).
   await recordTextLength(ctx, 'report_notes', n.notes, now);
 
@@ -413,13 +581,14 @@ export async function createReportRow(
       profile._id,
       now,
       reportId,
+      body,
     );
     const { survivorId } = await tryAutoMerge(ctx, hazardId);
     if (!createdHazardIds.includes(survivorId)) createdHazardIds.push(survivorId);
   }
   const bundledHazardIds = await attachHazardsToReport(
     ctx,
-    args.attachHazardIds ?? [],
+    attachHazardIds,
     reportId,
     profile._id,
     body._id,
@@ -441,10 +610,16 @@ export async function createReportRow(
           authorId: profile._id,
           reportId,
           now,
-          budget:
-            HAZARD_MAX_PER_REPORT -
-            (args.hazards?.length ?? 0) -
-            (args.attachHazardIds?.length ?? 0),
+          budget: HAZARD_MAX_PER_REPORT - (args.hazards?.length ?? 0) - attachHazardIds.length,
+          inPost: true,
+          // A pin this Report's sighting already has — filed on its own when an earlier send failed
+          // inside the server (B07), attached here or not — is not derived again: no geometry twice.
+          filed: (sighting) => {
+            const key = args.idempotencyKey;
+            return (
+              key !== undefined && sentPins.has(sightingPinKey(key, args.waterBodyId, sighting))
+            );
+          },
         });
   const hazardIdsCreated = [
     ...new Set([...createdHazardIds, ...derivedHazardIds, ...bundledHazardIds]),
@@ -480,16 +655,7 @@ export async function createReportRow(
   // without scanning their history (D13). Moderation transitions adjust it symmetrically.
   await bumpContributionCount(ctx, profile._id, 'reportCount', 1);
 
-  // And the body's map summary card (A06c §5). Recomputed rather than incremented — see
-  // `lib/bodySummary.ts`: the count is window- and season-scoped, so a ±1 would drift the moment a
-  // report aged out, and the D86 quality mean cannot be maintained incrementally at all.
-  // **`body._id`, not `args.waterBodyId`** — the same distinction the insert above already makes,
-  // for the same reason. An offline draft can carry a body id that was merged away before the
-  // queue flushed (D36, Phase 02a §6.2), and `resolveSurvivor` sends the report to the canonical lake.
-  // Recomputing the requested id would refresh the *loser's* card — a row nothing renders, since a
-  // merged body is unlisted — and leave the survivor, the card a skater is actually looking at,
-  // stale — and the sweep reads only cards time is due to change, so possibly for good.
-  await recomputeBodySummary(ctx, body._id);
+  // The lake's map card (A06c §5) is recomputed by `createPost`, once per lake after every member.
 
   // The landmarks it names grow in prominence; a spot it names that no map has is proposed (D202).
   await noteLandmarksNamed(ctx, namedLandmarks);
@@ -505,7 +671,8 @@ export async function createReportRow(
   // Standing (A07b): a report is evidence of use, and a dormant body yields to it — before the
   // notification fan-out below, which only pushes an *active* body. A `none` ruling or a removal
   // does not yield (the resident of a private lake skating it is not evidence the public may).
-  await activateOnEvidence(ctx, body._id, 'report');
+  // Settled once per lake per Post (`PostLakes.settle`).
+  const settled = await lakes.settle(body);
 
   // Reputation (D50): per-report author awards + retroactive corroboration (both authors, capped),
   // then a single badge recompute per affected author. Read the inserted doc once (photoIds /
@@ -523,7 +690,7 @@ export async function createReportRow(
 
   // Fan out Phase-04 notification candidates (favorites / nearby digest / great nearby) into the
   // coalescing queue — the cron flushes them (decision #4).
-  await enqueueReportNotifications(ctx, inserted);
+  await enqueueReportNotifications(ctx, inserted, settled);
 
   // Conditions auto-fill (Phase 10 / §7a): when the reporter left conditions blank, schedule a
   // post-insert action to pull the weather AT the skate time (a mutation can't fetch). A user-entered
@@ -628,6 +795,12 @@ export async function createPost(
   if (args.reports.length > POST_MAX_REPORTS) {
     throw new ConvexError(`A post can carry at most ${POST_MAX_REPORTS} reports`);
   }
+  // And its photos, all of which this one transaction reads and links (B07): each Report's set is
+  // capped in `createReportRow`, the whole here, both before anything is read for them.
+  const photosRefusal = postPhotosRefusal(
+    args.reports.reduce((n, report) => n + new Set(report.photoIds ?? []).size, 0),
+  );
+  if (photosRefusal !== null) throw new ConvexError(photosRefusal);
 
   const post = validatePostInput({ title: args.title, body: args.body });
   if (!post.ok) {
@@ -660,6 +833,7 @@ export async function createPost(
 
   const reportIds: Id<'reports'>[] = [];
   const members: { photoIds: Id<'photos'>[]; skateEndTime: number }[] = [];
+  const lakes = new PostLakes(ctx);
   let filedHazard = false;
   for (const report of args.reports) {
     const { reportId, hazardCount, inserted } = await createReportRow(
@@ -668,6 +842,7 @@ export async function createPost(
       report,
       now,
       postId,
+      lakes,
     );
     assertMayPost(inserted, hazardCount, now);
     reportIds.push(reportId);
@@ -689,6 +864,13 @@ export async function createPost(
     if (filedHazard) await countLimit(ctx, profile, 'report', args.reports.length);
     else await takeLimit(ctx, profile, 'report', args.reports.length);
   }
+
+  // Each lake's map card (A06c §5), once, now every member is in — and after the limit, so a refused
+  // Post never pays for it. Recomputed rather than incremented (`lib/bodySummary.ts`: the count is
+  // window- and season-scoped, and the D86 quality mean can't be kept incrementally), and on the
+  // **survivor**: an offline draft can name a lake merged away before the queue flushed (D36), and
+  // the loser's card is a row nothing renders.
+  for (const lake of lakes.lakes()) await recomputeBodySummary(ctx, lake, now);
 
   await ctx.db.patch(postId, {
     reportIds,

@@ -1,16 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
+import { HAZARD_RETRY_WAITS_MS, nextRetryAt, SERVER_FAILURE_TRIES } from './draftQueue';
 import type { LatLng } from './geometry';
 import { pointRadiusShape } from './hazardGeometry';
 import {
+  CAPTURE_OFFLINE_WORDS,
+  CAPTURE_RETRYING_WORDS,
+  capturedHazardOutcome,
   createQueuedConfirmation,
   createQueuedHazard,
   flushableHazardItems,
   flushHazardItem,
   type HazardFlushEffects,
+  type HazardFlushResult,
   type HazardQueueItem,
+  hazardServerFailureWords,
   isHazardItemFlushable,
   type QueuedHazard,
   removableHazardItems,
+  resendHazardItem,
+  retryingAfterServerFailures,
 } from './hazardQueue';
 
 const AT: LatLng = { lat: 44.4759, lng: -73.2121 };
@@ -597,5 +605,284 @@ describe('flushHazardItem — a photo limit (B07-2, D3)', () => {
     const result = await flushHazardItem(hazard({ photos: photos(1) }), eff, NOW);
     expect(result).toMatchObject({ ok: false, kind: 'transient' });
     expect(eff.createHazard).not.toHaveBeenCalled();
+  });
+});
+
+// ── A failure inside the server (B07) ──────────────────────────────────────────────────────────
+
+const serverFailure = () =>
+  new Error('[Request ID: abc] Server Error\nFunction execution timed out (maximum duration: 1s)');
+
+describe('a hazard the server fails on (B07, D3)', () => {
+  /** Flush `times` times, or until it lands, each try at the time the last one asked for. */
+  async function tryUpTo(item: HazardQueueItem, eff: HazardFlushEffects, times: number) {
+    const tries: HazardFlushResult[] = [];
+    let current = item;
+    let at = NOW;
+    for (let i = 0; i < times; i++) {
+      const res = await flushHazardItem(current, eff, at);
+      tries.push(res);
+      if (res.ok || res.retryAt === undefined) return tries;
+      expect(flushableHazardItems([res.item], res.retryAt - 1)).toEqual([]);
+      expect(flushableHazardItems([res.item], res.retryAt)).toEqual([res.item]);
+      current = res.item;
+      at = res.retryAt;
+    }
+    return tries;
+  }
+
+  it('never stops trying: three quick tries, then a growing gap that holds at fifteen minutes', async () => {
+    const { eff } = effects({
+      createHazard: vi.fn(async () => {
+        throw serverFailure();
+      }),
+    });
+    const tries = await tryUpTo(hazard(), eff, 10);
+    expect(eff.createHazard).toHaveBeenCalledTimes(10);
+    // Never parked: every try leaves it pending and waiting its next turn.
+    expect(tries.every((t) => !t.ok && t.kind === 'transient' && t.retryAt !== undefined)).toBe(
+      true,
+    );
+    expect(tries.map((t) => t.item.status)).toEqual(Array(10).fill('pending'));
+    const at = [NOW, ...tries.map((t) => (t.ok ? 0 : (t.retryAt as number)))];
+    const gaps = tries.map((_, i) => (at[i + 1] as number) - (at[i] as number));
+    expect(gaps).toEqual([...HAZARD_RETRY_WAITS_MS, 15 * 60_000, 15 * 60_000, 15 * 60_000]);
+    // The same key every time.
+    const keys = (eff.createHazard as ReturnType<typeof vi.fn>).mock.calls.map(
+      ([arg]) => arg.idempotencyKey,
+    );
+    expect(new Set(keys)).toEqual(new Set(['key-1']));
+
+    // The first two say nothing; the third says it isn't on the map, once, as it happens.
+    expect(tries.map((t) => (t.ok ? undefined : t.announce))).toEqual([
+      undefined,
+      undefined,
+      hazardServerFailureWords('hazard'),
+      ...Array(7).fill(undefined),
+    ]);
+    expect(tries[1]?.item.errorMessage).toBeUndefined();
+    const waiting = tries.at(-1)?.item as HazardQueueItem;
+    expect(waiting).toMatchObject({
+      status: 'pending',
+      errorMessage: hazardServerFailureWords('hazard'),
+    });
+    expect(hazardServerFailureWords('hazard')).toMatch(
+      /isn't on the map and no one else can see it/,
+    );
+    expect(hazardServerFailureWords('hazard')).toMatch(/keeps trying on its own/);
+    expect(retryingAfterServerFailures(waiting)).toBe(true);
+    expect(retryingAfterServerFailures((tries[1] as HazardFlushResult).item)).toBe(false);
+    expect(isHazardItemFlushable(waiting)).toBe(true);
+
+    // Sent again by hand: due at once, and it goes.
+    const again = resendHazardItem(waiting, NOW + 60_000);
+    expect(again).toMatchObject({ status: 'pending' });
+    expect(again.retryAt).toBeUndefined();
+    expect(flushableHazardItems([again], NOW + 60_000)).toEqual([again]);
+    const ok = effects();
+    expect((await flushHazardItem(again, ok.eff, NOW + 60_000)).ok).toBe(true);
+  });
+
+  it('a retry waits from the failure, not from when the drain began', async () => {
+    const { eff } = effects({
+      clock: () => NOW + 30_000,
+      createHazard: vi.fn(async () => {
+        throw serverFailure();
+      }),
+    });
+    const res = await flushHazardItem(hazard(), eff, NOW);
+    expect(res.ok ? 0 : res.retryAt).toBe(NOW + 30_000 + (HAZARD_RETRY_WAITS_MS[0] as number));
+  });
+
+  it('a try that ends offline clears the server wait, so no timer fires at once', async () => {
+    const failing = effects({
+      createHazard: vi.fn(async () => {
+        throw serverFailure();
+      }),
+    });
+    const first = await flushHazardItem(hazard(), failing.eff, NOW);
+    expect(first.ok ? undefined : first.item.retryAt).toBe(
+      NOW + (HAZARD_RETRY_WAITS_MS[0] as number),
+    );
+    const offline = effects({
+      createHazard: vi.fn(async () => {
+        throw new Error('Failed to fetch');
+      }),
+    });
+    const res = await flushHazardItem(first.item, offline.eff, NOW + 60_000);
+    expect(res).toMatchObject({ ok: false, kind: 'transient' });
+    // Sent and unanswered, so it may have landed: `creating`, as any lost answer.
+    expect(res.item).toMatchObject({ status: 'creating', serverFailures: 1 });
+    expect(res.item.retryAt).toBeUndefined();
+    expect(nextRetryAt([res.item])).toBeNull();
+  });
+
+  it('one internal error costs nothing: the next try goes through', async () => {
+    let calls = 0;
+    const { eff } = effects({
+      createHazard: vi.fn(async () => {
+        calls++;
+        if (calls === 1) throw serverFailure();
+        return 'hazard1';
+      }),
+    });
+    const tries = await tryUpTo(hazard(), eff, 5);
+    expect(tries.map((t) => t.ok)).toEqual([false, true]);
+  });
+
+  it('a confirmation the server fails on keeps trying the same way, saying it is not counted', async () => {
+    const { eff } = effects({
+      confirmHazard: vi.fn(async () => {
+        throw serverFailure();
+      }),
+    });
+    const vote = createQueuedConfirmation({
+      id: 'v1',
+      now: NOW,
+      hazardId: 'h1',
+      verdict: 'still_there',
+      via: 'duplicate_nudge',
+      observedAt: NOW,
+    });
+    const tries = await tryUpTo(vote, eff, SERVER_FAILURE_TRIES + 1);
+    expect(tries).toHaveLength(SERVER_FAILURE_TRIES + 1);
+    expect(tries.at(-1)?.item).toMatchObject({
+      status: 'pending',
+      errorMessage: hazardServerFailureWords('confirmation_vote'),
+    });
+    expect(hazardServerFailureWords('confirmation_vote')).toMatch(/isn't counted/);
+  });
+
+  it('a rejection is not one of these: parked, never offered to send again', async () => {
+    const convexError = Object.assign(new Error('Users under 18 cannot post hazards'), {
+      name: 'ConvexError',
+    });
+    const { eff } = effects({
+      createHazard: vi.fn(async () => {
+        throw convexError;
+      }),
+    });
+    const result = await flushHazardItem(hazard(), eff, NOW);
+    expect(result.item.status).toBe('error');
+    expect(retryingAfterServerFailures(result.item)).toBe(false);
+  });
+});
+
+describe('the capture sends through the queue (B07, D3)', () => {
+  it('says what became of the hazard, never that others can see one that is not up', () => {
+    const item = hazard();
+    expect(capturedHazardOutcome({ ok: true, item, hazardId: 'h1' })).toEqual({
+      kind: 'posted',
+      hazardId: 'h1',
+    });
+    expect(
+      capturedHazardOutcome({ ok: false, item, kind: 'transient', message: 'x', retryAt: NOW + 5 }),
+    ).toEqual({ kind: 'kept', words: CAPTURE_RETRYING_WORDS });
+    expect(capturedHazardOutcome({ ok: false, item, kind: 'transient', message: 'x' })).toEqual({
+      kind: 'kept',
+      words: CAPTURE_OFFLINE_WORDS,
+    });
+    expect(
+      capturedHazardOutcome({ ok: false, item, kind: 'permanent', message: 'Users under 18' }),
+    ).toEqual({ kind: 'refused', message: 'Users under 18' });
+    // The third failure in a row, met by the capture's own send: its words, not the quick ones.
+    expect(
+      capturedHazardOutcome({
+        ok: false,
+        item,
+        kind: 'transient',
+        message: 'x',
+        retryAt: NOW + 5,
+        announce: 'still trying',
+      }),
+    ).toEqual({ kind: 'kept', words: 'still trying' });
+    for (const words of [CAPTURE_RETRYING_WORDS, CAPTURE_OFFLINE_WORDS]) {
+      expect(words).not.toMatch(/posted|is up|on the map now|others can see/i);
+    }
+    expect(CAPTURE_RETRYING_WORDS).toMatch(/isn't on the map yet/);
+  });
+
+  /** The app killed: from this effect call on, nothing runs and nothing more is written. */
+  class Killed extends Error {}
+
+  it('closing the app at any point never drops the hazard, and it lands once (property)', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.nat({ max: 14 }),
+        fc.boolean(),
+        fc.integer({ min: 0, max: 2 }),
+        async (killAt, landedBeforeKill, photoCount) => {
+          // The server: hazards by key (the create is idempotent on it), photo rows.
+          const hazards = new Map<string, string>();
+          let rows = 0;
+          // The phone's queue: the capture writes the item before anything is sent.
+          const item = hazard({
+            photos: Array.from({ length: photoCount }, (_, i) => ({
+              id: `p${i}`,
+              fullUri: `file://p${i}-full.jpg`,
+              thumbUri: `file://p${i}-thumb.jpg`,
+              placeOnMap: false,
+            })),
+          });
+          let stored: HazardQueueItem | null = item;
+          let step = 0;
+          let dead = false;
+          const tick = () => {
+            if (dead) throw new Killed();
+            if (step++ === killAt) {
+              dead = true;
+              throw new Killed();
+            }
+          };
+          const server = (live: boolean): HazardFlushEffects => ({
+            resolveBody: async () => 'body1',
+            uploadPhoto: async (uri) => {
+              if (live) tick();
+              return `storage-${uri}`;
+            },
+            createPhotoRow: async () => {
+              if (live) tick();
+              rows++;
+              return `row-${rows}`;
+            },
+            createHazard: async ({ idempotencyKey }) => {
+              const land = () => {
+                if (!hazards.has(idempotencyKey))
+                  hazards.set(idempotencyKey, `srv-${hazards.size + 1}`);
+                return hazards.get(idempotencyKey) as string;
+              };
+              if (live && landedBeforeKill && step === killAt) land();
+              if (live) tick();
+              return land();
+            },
+            confirmHazard: async () => {},
+            persist: async (next) => {
+              if (live) tick();
+              stored = next;
+            },
+          });
+          // The first send, killed at some step.
+          try {
+            await flushHazardItem(item, server(true), NOW);
+          } catch (error) {
+            if (!(error instanceof Killed)) throw error;
+          }
+          // Whatever the kill left, the hazard is on the phone: sent, or still to send.
+          const left = stored as HazardQueueItem | null;
+          expect(left).not.toBeNull();
+          if (left === null) return;
+          if (left.status !== 'done') {
+            expect(isHazardItemFlushable(left)).toBe(true);
+            // The next launch's drain sends it.
+            const res = await flushHazardItem(left, server(false), NOW + 60_000);
+            expect(res.ok).toBe(true);
+          }
+          // One hazard, under the capture's key, and the queue knows its id.
+          expect([...hazards.keys()]).toEqual(['key-1']);
+          expect((stored as QueuedHazard | null)?.hazardId).toBe(hazards.get('key-1'));
+        },
+      ),
+      { numRuns: 300 },
+    );
   });
 });

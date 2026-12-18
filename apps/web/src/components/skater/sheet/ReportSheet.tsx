@@ -4,9 +4,11 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   assignCandidates,
+  DELETE_WITH_PINS_WORDS,
   isMinor,
   type PostSheet,
   postCreateSent,
+  postHasPinsOut,
   postRefusals,
   type ReportRefusal,
   reassignPool,
@@ -277,8 +279,10 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
     afterSend(await sendSheet(sender(now)));
   };
 
+  // Open water or thin ice a failed send already put on the map stays there: the leave says so (B07).
+  const pinsOut = attempt !== null && postHasPinsOut(attempt);
   const onDiscard = () => {
-    if (post.dirty || sent) setDiscarding(true);
+    if (post.dirty || sent || pinsOut) setDiscarding(true);
     else exits.onDiscard();
   };
 
@@ -451,6 +455,7 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
       <LeaveDialog
         open={discarding}
         sent={sent}
+        pinsOut={pinsOut}
         onKeep={() => setDiscarding(false)}
         onLeave={() => {
           setDiscarding(false);
@@ -468,11 +473,14 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
 export function LeaveDialog({
   open,
   sent,
+  pinsOut = false,
   onKeep,
   onLeave,
 }: {
   open: boolean;
   sent: boolean;
+  /** A failed send put this post's open water or thin ice on the map already (B07). */
+  pinsOut?: boolean;
   onKeep: () => void;
   onLeave: () => void;
 }) {
@@ -490,6 +498,7 @@ export function LeaveDialog({
               ? 'This post may already be up. Check your profile before posting it again.'
               : 'What you wrote here will be gone.'}
           </p>
+          {pinsOut ? <p className="m-0 mt-2 text-row text-fg1">{DELETE_WITH_PINS_WORDS}</p> : null}
         </AlertDialogBody>
         <AlertDialogFooter>
           <AlertDialogAction data-attr="leave-confirm" onClick={onLeave}>

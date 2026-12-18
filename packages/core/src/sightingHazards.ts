@@ -27,9 +27,69 @@ import {
   simplifyPath,
 } from './geometry';
 import { HAZARD_MAX_VERTICES, type HazardShape, hazardFootprint } from './hazardGeometry';
-import { type PartitionSector, sectorFrame, sectorPolygons } from './sectorGeometry';
+import { type PartitionSector, sectorFrame, sectorPolygon } from './sectorGeometry';
 import type { HazardType, Sighting } from './types';
 import type { Where } from './where';
+
+/**
+ * The idempotency key of a Report's sighting pin filed on its own (B07, `posts.fileSightingPins`):
+ * the Report's key, the lake the pin went on (the id the Report names, as sent), and the sighting
+ * itself, as the server normalized it. The Post sent later skips deriving a sighting whose pin it
+ * bundles under this key — no geometry asked twice — and a sighting edited since, or a Report
+ * moved to another lake since, is a different key, so it is pinned afresh where it now is.
+ */
+export function sightingPinKey(
+  reportKey: string,
+  waterBodyId: string | undefined,
+  sighting: { type: Sighting; where?: Where },
+): string {
+  const text = JSON.stringify([waterBodyId ?? null, sighting.type, sighting.where ?? null]);
+  return `${reportKey}:pin:${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x050c5d1f)}`;
+}
+
+/**
+ * One sighting pin a Report sent on its own (B07, `posts.fileSightingPins`): the key of the sighting
+ * it was filed for (`sightingPinKey`), and the pin's id on the map — absent when that sighting
+ * needed no pin of its own (a hazard the author drew covers it, or there was no room).
+ */
+export interface SentPin {
+  key: string;
+  id?: string;
+}
+
+/**
+ * The keys a Report's sightings could have a pin under (`sightingPinKey`), each once: every open
+ * water or thin ice sighting with a place, from its sightings as the server normalizes them
+ * (`normalizeSightings`). A sent pin whose key isn't here belongs to a sighting since changed or
+ * removed. `pinning` keeps only those this side can tell make a pin (`sightingsMakePins`, without
+ * a lake's landmarks): what a send still owes the map.
+ */
+export function sightingPinKeys(
+  reportKey: string,
+  waterBodyId: string | undefined,
+  sightings: readonly { type: Sighting; where?: Where }[],
+  pinning = false,
+): string[] {
+  const keys: string[] = [];
+  for (const sighting of sightings) {
+    if (SIGHTING_HAZARD_TYPE[sighting.type] === undefined || sighting.where === undefined) continue;
+    if (pinning && !sightingsMakePins([sighting])) continue;
+    const key = sightingPinKey(reportKey, waterBodyId, sighting);
+    if (!keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
+const encoder = new TextEncoder();
+
+function fnv1a(text: string, seed: number): string {
+  let hash = seed >>> 0;
+  for (const byte of encoder.encode(text)) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
 
 /** What the sheet says under a located open or skim sighting: the author is the claimant (D196). */
 export const SIGHTING_PIN_HINT =
@@ -179,7 +239,7 @@ function wedgeOf(
   interiorPoint?: LatLng,
 ): Polygon | MultiPolygon | null {
   const frame = sectorFrame(area, interiorPoint);
-  return frame ? sectorPolygons(frame, area)[sector] : null;
+  return frame ? sectorPolygon(frame, area, sector) : null;
 }
 
 /**

@@ -65,9 +65,21 @@ export async function deriveSightingHazards(
     sightings: readonly LocatedSighting[];
     drawn: readonly DrawnHazard[];
     authorId: Id<'profiles'>;
-    reportId: Id<'reports'>;
+    /** The Report that said them; absent for a Post's pins filed on their own (`posts.fileSightingPins`). */
+    reportId?: Id<'reports'>;
     now: number;
     budget?: number;
+    /** Inside a Post: file on `body` as held, standing left to the Post (`insertHazard`'s `lake`). */
+    inPost?: boolean;
+    /** The idempotency key each pin is filed under, by the sighting that implies it. */
+    keyOf?: (sighting: LocatedSighting) => string;
+    /** A sighting whose pin is filed already (bundled under its `sightingPinKey`): not derived again. */
+    filed?: (sighting: LocatedSighting) => boolean;
+    /**
+     * With `keyOf`: what became of each keyed sighting this pass looked at — its pin's surviving id,
+     * or `null` when it needed none (no shape, a drawn hazard covers it, or no room was left).
+     */
+    settled?: Map<string, Id<'hazards'> | null>;
   },
 ): Promise<Id<'hazards'>[]> {
   const { body } = args;
@@ -102,10 +114,24 @@ export async function deriveSightingHazards(
   };
   const out: Id<'hazards'>[] = [];
   let written = 0;
+  /** Keys already filed in this pass: a sighting said twice is one pin, under one key. */
+  const keyed = new Set<string>();
   for (const sighting of args.sightings) {
-    if (written >= budget) break;
+    if (args.filed?.(sighting)) continue;
+    const key = args.keyOf?.(sighting);
+    if (key !== undefined) {
+      if (keyed.has(key)) continue;
+      keyed.add(key);
+    }
+    if (written >= budget) {
+      if (key !== undefined) args.settled?.set(key, null);
+      continue;
+    }
     const derived = sightingHazardShape(sighting, geometry);
-    if (!derived || drawnCoversDerived(derived, args.drawn)) continue;
+    if (!derived || drawnCoversDerived(derived, args.drawn)) {
+      if (key !== undefined) args.settled?.set(key, null);
+      continue;
+    }
     const hazardId = await insertHazard(
       ctx,
       {
@@ -117,13 +143,16 @@ export async function deriveSightingHazards(
           ? { radiusMeters: derived.shape.radiusMeters }
           : {}),
         description: `Seen, not skated: ${describeSighting(sighting, bayNames)}`,
+        ...(key !== undefined ? { idempotencyKey: key } : {}),
       },
       args.authorId,
       args.now,
       args.reportId,
+      args.inPost ? body : undefined,
     );
     written++;
     const { survivorId } = await tryAutoMerge(ctx, hazardId);
+    if (key !== undefined) args.settled?.set(key, survivorId);
     if (!out.includes(survivorId)) out.push(survivorId);
   }
   return out;

@@ -1,3 +1,4 @@
+import { SERVER_TROUBLE_WORDS } from '@skating/core';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
@@ -93,5 +94,10 @@ describe('writeError', () => {
       'Bounty is not open',
     );
     expect(writeError(new Error('network'), 'fallback')).toBe('fallback');
+  });
+
+  it('never blames the connection for a failure inside the server (B07)', () => {
+    const failed = new Error('[CONVEX M(x)] [Request ID: 1] Server Error\nUncaught Error: boom');
+    expect(writeError(failed, 'Check your connection')).toBe(SERVER_TROUBLE_WORDS);
   });
 });

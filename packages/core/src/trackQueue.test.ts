@@ -132,6 +132,16 @@ describe('flushTrack', () => {
     expect(input.waterBodyId).toBe('cached-body');
   });
 
+  it('retries a failure inside the server, as it always did: a track counts no tries (B07)', async () => {
+    const fx = effects({
+      ingestTrack: vi
+        .fn()
+        .mockRejectedValue(new Error('[Request ID: 4d756cbd] Server Error\nUncaught Error: boom')),
+    });
+    const result = await flushTrack(queued(), fx, T0 + 60_000);
+    expect(result).toMatchObject({ ok: false, kind: 'transient', track: { status: 'pending' } });
+  });
+
   it('parks a too-short recording permanently instead of retrying it forever', async () => {
     const fx = effects();
     const result = await flushTrack(

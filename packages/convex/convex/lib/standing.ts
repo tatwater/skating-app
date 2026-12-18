@@ -386,8 +386,10 @@ export async function activateOnEvidence(
   ctx: MutationCtx,
   waterBodyId: Id<'waterBodies'>,
   via: Exclude<ActivationEvidence, 'restore' | 'moderator' | 'request' | 'seed'>,
+  /** The body, when the caller already holds it current (a Post's lakes, read once). */
+  known?: Doc<'waterBodies'>,
 ): Promise<boolean> {
-  const body = await ctx.db.get(waterBodyId);
+  const body = known ?? (await ctx.db.get(waterBodyId));
   if (!body || !reactivatesOnEvidence(body)) return false;
   return activateBody(ctx, body, { via });
 }

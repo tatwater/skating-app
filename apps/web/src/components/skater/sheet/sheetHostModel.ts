@@ -7,7 +7,7 @@
  */
 
 import type { PostDraft, PostSheet } from '@skating/core';
-import { postCreateSent } from '@skating/core';
+import { postCreateSent, postHasPinsOut } from '@skating/core';
 import type { ReportSheetEntry } from '@/lib/analytics';
 import { POST_NEW, type SkaterRootSearch } from '@/lib/skaterSearch';
 
@@ -114,7 +114,9 @@ export function leaveAsks(input: {
   const { how, sheet, attempt, persistedAt } = input;
   if (sheet === null) return false;
   const sent = postCreateSent(attempt);
-  if (how === 'discard') return sheet.dirty || sent;
+  // A failed send's pins on the map stay there whatever is discarded: the dialog says so (B07).
+  if (how === 'discard')
+    return sheet.dirty || sent || (attempt !== null && postHasPinsOut(attempt));
   if (!sheet.dirty) return false;
   return sheet.mode.kind === 'edit' || persistedAt === null;
 }

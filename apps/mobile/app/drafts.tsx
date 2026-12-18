@@ -5,6 +5,7 @@ import { ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { useOfflineDrafts } from '../src/components/OfflineDraftsContext';
+import { confirmDraftDelete } from '../src/lib/confirmDraftDelete';
 import { doorHref } from '../src/lib/sheetDoors';
 
 /**
@@ -62,7 +63,11 @@ export default function DraftsScreen() {
                   {draft.reports.length > 1 ? ` · ${draft.reports.length} lakes` : ''}
                 </Text>
                 <XStack gap="2" justifyContent="flex-end">
-                  <Button size="sm" variant="quiet" onPress={() => removeDraft(draft.id)}>
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    onPress={() => confirmDraftDelete(draft, () => removeDraft(draft.id))}
+                  >
                     Delete
                   </Button>
                   <Button size="sm" onPress={() => router.navigate(doorHref({ draft: draft.id }))}>
