@@ -199,12 +199,25 @@ function grow(r: Box, by: number): Box {
 
 const TURN_EPS = 1e-6;
 
+/** The ring with its first point repeated at the end, if it isn't already. */
+function closedRing(ring: Position[]): Position[] {
+  const first = ring[0];
+  const last = ring.at(-1);
+  if (first === undefined || last === undefined) return ring;
+  return first[0] === last[0] && first[1] === last[1] ? ring : [...ring, first];
+}
+
 /**
  * The outline as a shape inside `box` meets it. `box` should hold the shape with room to spare
  * (`paddedBoxOf`).
  */
 export function shoreNear(outline: Polygon | MultiPolygon, box: Box): ShoreNear {
-  const parts = outline.type === 'Polygon' ? [outline.coordinates] : outline.coordinates;
+  // Every ring taken as closed, as the clipper takes it: the walk below reads edge i as ring[i] to
+  // ring[i + 1] and wraps at the last, which a ring whose last point doesn't repeat its first would
+  // otherwise lose — its closing edge never asked about, and a wrong edge drawn in its place.
+  const parts = (outline.type === 'Polygon' ? [outline.coordinates] : outline.coordinates).map(
+    (rings) => rings.map(closedRing),
+  );
   const c: Pt = [(box.minX + box.maxX) / 2, (box.minY + box.maxY) / 2];
 
   // Which edges reach the box, ring by ring.
