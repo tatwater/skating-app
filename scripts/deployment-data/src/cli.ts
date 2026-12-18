@@ -6,8 +6,8 @@
 
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { checkNames, functionArgs, readValues, runFunction, setVariables } from './byHand';
 import { REFRESH_TABLES } from '@skating/convex/tableRulings';
+import { checkNames, functionArgs, readValues, runFunction, setVariables } from './byHand';
 import { runCensus } from './census';
 import { emptyProduction, exportDeployment, importDeployment } from './convexData';
 import { inputPath, outputPath } from './paths';

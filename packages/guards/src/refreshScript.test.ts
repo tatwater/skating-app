@@ -73,6 +73,7 @@ const script = (await import(resolve(REPO, '.github/scripts/refresh.mjs'))) as {
   ) => Record<string, string | undefined>;
   runCommand: Exec;
   seedCountLine: (line: string) => string | null;
+  refreshReportLine: (line: string) => string | null;
   importedCount: (line: string) => string | null;
   CONVEX: { run: (fn: string, args: unknown) => string[]; importZip: (zip: string) => string[] };
   REBUILDS: { what: string; cmd: string[]; cwd: string }[];
