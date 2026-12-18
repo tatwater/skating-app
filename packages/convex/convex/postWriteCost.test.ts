@@ -285,11 +285,11 @@ describe("a Report's sighting pins on their own", () => {
     };
     const pins = await as.mutation(api.posts.fileSightingPins, args);
     // One entry, keyed by the sighting it pins; the frozen sector makes none and is not listed.
-    expect(pins).toEqual([{ key: sightingPinKey('r1', OPEN_NORTH), id: expect.any(String) }]);
+    expect(pins).toEqual([{ key: sightingPinKey('r1', lake, OPEN_NORTH), id: expect.any(String) }]);
     const [pin] = await hazardsOn(t, lake);
     expect(pin).toMatchObject({
       type: 'open_water',
-      idempotencyKey: sightingPinKey('r1', OPEN_NORTH),
+      idempotencyKey: sightingPinKey('r1', lake, OPEN_NORTH),
     });
     expect(pin?.originReportId).toBeUndefined();
     expect(await as.mutation(api.posts.fileSightingPins, args)).toEqual(pins);
@@ -333,6 +333,36 @@ describe("a Report's sighting pins on their own", () => {
     expect(await hazardsOn(t, lake)).toHaveLength(1);
     const filed = await t.run((ctx) => ctx.db.get(reportIds[0] as Id<'reports'>));
     expect(filed?.hazardIdsCreated).toEqual(pins);
+  });
+
+  test('a Report moved to another lake since its pin went is pinned on the new lake, and the first pin stays up unattached', async () => {
+    const t = world();
+    await profileFor(t, 'skater');
+    const first = await seedLake(t);
+    const moved = await seedLake(t);
+    const as = t.withIdentity(ME);
+    const sent = idsOf(
+      await as.mutation(api.posts.fileSightingPins, {
+        waterBodyId: first,
+        idempotencyKey: 'r1',
+        observedFrom: 'on_ice',
+        sightings: [OPEN_NORTH],
+      }),
+    );
+    expect(sent).toHaveLength(1);
+    // The same Report key and sighting, now on the other lake: not filed there yet, so pinned there.
+    const { reportIds } = await as.mutation(api.posts.create, {
+      reports: [report(moved, { idempotencyKey: 'r1', sightings: [OPEN_NORTH] })],
+    });
+    const [pin] = await hazardsOn(t, moved);
+    expect(pin).toMatchObject({ type: 'open_water' });
+    const filed = await t.run((ctx) => ctx.db.get(reportIds[0] as Id<'reports'>));
+    expect(filed?.hazardIdsCreated).toEqual([pin?._id]);
+    // The first lake's pin is untouched and attached to nothing.
+    expect((await hazardsOn(t, first)).map((h) => h._id)).toEqual(sent);
+    expect(sightingPinKey('r1', moved, OPEN_NORTH)).not.toBe(
+      sightingPinKey('r1', first, OPEN_NORTH),
+    );
   });
 
   test('a pin hidden by a moderator since is never filed again, nor brought back', async () => {
@@ -517,7 +547,7 @@ describe("a Report's sighting pins on their own", () => {
       coveredBy: [drawn],
     });
     // Settled with no pin of its own: the phone owes the map nothing for it.
-    expect(pins).toEqual([{ key: sightingPinKey('r1', OPEN_NORTH) }]);
+    expect(pins).toEqual([{ key: sightingPinKey('r1', lake, OPEN_NORTH) }]);
     expect(await hazardsOn(t, lake)).toHaveLength(1);
   });
 

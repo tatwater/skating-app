@@ -273,17 +273,18 @@ describe('fitToVertexCap', () => {
 });
 
 describe('sightingPinKey (B07)', () => {
-  it('is the Report’s key and the sighting: the same for the same, different for any change', () => {
+  it('is the Report’s key, its lake and the sighting: the same for the same, different for any change', () => {
     const north = { type: 'open' as const, where: { sector: 'N' as const } };
-    expect(sightingPinKey('r1', north)).toBe(sightingPinKey('r1', { ...north }));
-    expect(sightingPinKey('r1', north)).toMatch(/^r1:pin:[0-9a-f]{16}$/);
-    expect(sightingPinKey('r2', north)).not.toBe(sightingPinKey('r1', north));
-    expect(sightingPinKey('r1', { ...north, where: { sector: 'S' } })).not.toBe(
-      sightingPinKey('r1', north),
-    );
-    expect(sightingPinKey('r1', { type: 'skim', where: north.where })).not.toBe(
-      sightingPinKey('r1', north),
-    );
-    expect(sightingPinKey('r1', { type: 'open' })).not.toBe(sightingPinKey('r1', north));
+    const key = (r: string, s: Parameters<typeof sightingPinKey>[2]) =>
+      sightingPinKey(r, 'wb-1', s);
+    expect(key('r1', north)).toBe(key('r1', { ...north }));
+    expect(key('r1', north)).toMatch(/^r1:pin:[0-9a-f]{16}$/);
+    expect(key('r2', north)).not.toBe(key('r1', north));
+    expect(key('r1', { ...north, where: { sector: 'S' } })).not.toBe(key('r1', north));
+    expect(key('r1', { type: 'skim', where: north.where })).not.toBe(key('r1', north));
+    expect(key('r1', { type: 'open' })).not.toBe(key('r1', north));
+    // Another lake is another pin: a Report moved since is pinned afresh where it now is.
+    expect(sightingPinKey('r1', 'wb-2', north)).not.toBe(key('r1', north));
+    expect(sightingPinKey('r1', undefined, north)).not.toBe(key('r1', north));
   });
 });

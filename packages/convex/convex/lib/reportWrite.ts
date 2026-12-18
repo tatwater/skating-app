@@ -326,11 +326,12 @@ async function sentSightingPins(
   ctx: MutationCtx,
   authorId: Id<'profiles'>,
   reportKey: string | undefined,
+  waterBodyId: Id<'waterBodies'>,
   sightings: readonly LocatedSighting[] | undefined,
 ): Promise<Map<string, Doc<'hazards'>>> {
   const pins = new Map<string, Doc<'hazards'>>();
   if (reportKey === undefined) return pins;
-  for (const key of sightingPinKeys(reportKey, sightings ?? [])) {
+  for (const key of sightingPinKeys(reportKey, waterBodyId, sightings ?? [])) {
     const pin = await ctx.db
       .query('hazards')
       .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', key))
@@ -439,7 +440,14 @@ export async function createReportRow(
   // The pins this Report's sightings already have, filed on their own when an earlier send failed
   // inside the server (B07): found by each sighting's key among the author's own rows — never from
   // what attaches, so one merged or hidden since is still filed, and none is filed twice.
-  const sentPins = await sentSightingPins(ctx, profile._id, args.idempotencyKey, n.sightings);
+  // Keyed by the lake the Report names, as sent: a pin filed on the lake it named before is not one.
+  const sentPins = await sentSightingPins(
+    ctx,
+    profile._id,
+    args.idempotencyKey,
+    args.waterBodyId,
+    n.sightings,
+  );
   const attachHazardIds = await sentPinsToAttach(ctx, {
     attach: args.attachHazardIds ?? [],
     sentPins,
@@ -597,7 +605,9 @@ export async function createReportRow(
           // inside the server (B07), attached here or not — is not derived again: no geometry twice.
           filed: (sighting) => {
             const key = args.idempotencyKey;
-            return key !== undefined && sentPins.has(sightingPinKey(key, sighting));
+            return (
+              key !== undefined && sentPins.has(sightingPinKey(key, args.waterBodyId, sighting))
+            );
           },
         });
   const hazardIdsCreated = [

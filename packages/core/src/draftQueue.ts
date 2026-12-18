@@ -315,7 +315,7 @@ export function reportDraftInput(r: ReportDraft, waterBodyId: string): ReportInp
 
 /** What a Report's sighting pins are read from: its sightings, its key, and what it sent (B07). */
 export type ReportPins = Pick<ReportDraft, 'idempotencyKey' | 'sheet' | 'form' | 'putInPin'> &
-  Partial<Pick<ReportDraft, 'sentPins' | 'sentPinIds'>>;
+  Partial<Pick<ReportDraft, 'sentPins' | 'sentPinIds' | 'waterBodyId'>>;
 
 /**
  * The keys this Report's sightings could have a pin under now, as the server keys them (B07) —
@@ -323,7 +323,15 @@ export type ReportPins = Pick<ReportDraft, 'idempotencyKey' | 'sheet' | 'form' |
  */
 export function reportPinKeys(r: ReportPins, pinning = false): string[] {
   const input = reportDraftInput(r as ReportDraft, '');
-  return sightingPinKeys(r.idempotencyKey, normalizeSightings(input?.sightings ?? []), pinning);
+  // The lake the sheet names now (what a save writes to `waterBodyId`), else the one the flush
+  // found from the phone's position: a pin sent on another lake is not this Report's any more.
+  const lake = r.sheet?.waterBodyId ?? r.waterBodyId;
+  return sightingPinKeys(
+    r.idempotencyKey,
+    lake,
+    normalizeSightings(input?.sightings ?? []),
+    pinning,
+  );
 }
 
 /**

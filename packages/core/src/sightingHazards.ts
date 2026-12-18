@@ -33,15 +33,17 @@ import type { Where } from './where';
 
 /**
  * The idempotency key of a Report's sighting pin filed on its own (B07, `posts.fileSightingPins`):
- * the Report's key and the sighting itself, as the server normalized it. The Post sent later skips
- * deriving a sighting whose pin it bundles under this key — no geometry asked twice — and a
- * sighting edited since is a different key, so it is pinned afresh.
+ * the Report's key, the lake the pin went on (the id the Report names, as sent), and the sighting
+ * itself, as the server normalized it. The Post sent later skips deriving a sighting whose pin it
+ * bundles under this key — no geometry asked twice — and a sighting edited since, or a Report
+ * moved to another lake since, is a different key, so it is pinned afresh where it now is.
  */
 export function sightingPinKey(
   reportKey: string,
+  waterBodyId: string | undefined,
   sighting: { type: Sighting; where?: Where },
 ): string {
-  const text = JSON.stringify([sighting.type, sighting.where ?? null]);
+  const text = JSON.stringify([waterBodyId ?? null, sighting.type, sighting.where ?? null]);
   return `${reportKey}:pin:${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x050c5d1f)}`;
 }
 
@@ -64,6 +66,7 @@ export interface SentPin {
  */
 export function sightingPinKeys(
   reportKey: string,
+  waterBodyId: string | undefined,
   sightings: readonly { type: Sighting; where?: Where }[],
   pinning = false,
 ): string[] {
@@ -71,7 +74,7 @@ export function sightingPinKeys(
   for (const sighting of sightings) {
     if (SIGHTING_HAZARD_TYPE[sighting.type] === undefined || sighting.where === undefined) continue;
     if (pinning && !sightingsMakePins([sighting])) continue;
-    const key = sightingPinKey(reportKey, sighting);
+    const key = sightingPinKey(reportKey, waterBodyId, sighting);
     if (!keys.includes(key)) keys.push(key);
   }
   return keys;

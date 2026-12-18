@@ -186,7 +186,7 @@ export const fileSightingPins = mutation({
     // A retry returns what the first try filed: the pins under these keys, through any merge since.
     const sightings = result.normalized.sightings ?? [];
     const keyOf = (sighting: (typeof sightings)[number]) =>
-      sightingPinKey(args.idempotencyKey, sighting);
+      sightingPinKey(args.idempotencyKey, args.waterBodyId, sighting);
     const settled = new Map<string, Id<'hazards'> | null>();
     for (const sighting of sightings) {
       const key = keyOf(sighting);
@@ -200,7 +200,7 @@ export const fileSightingPins = mutation({
       settled.set(key, (await resolveHazardSurvivor(ctx, pin._id))?._id ?? pin._id);
     }
     // One entry for each open water or thin ice sighting with a place, as the phone keys them.
-    const candidates = new Set(sightingPinKeys(args.idempotencyKey, sightings));
+    const candidates = new Set(sightingPinKeys(args.idempotencyKey, args.waterBodyId, sightings));
     const entries = () =>
       [...settled].flatMap(([key, id]) =>
         candidates.has(key) ? [id === null ? { key } : { key, id }] : [],

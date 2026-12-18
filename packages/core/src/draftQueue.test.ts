@@ -1960,6 +1960,23 @@ describe('a failure inside the server (B07)', () => {
     expect(last?.ok === false ? last.message : '').toMatch(/isn't on the map yet/);
   });
 
+  it('a Report moved to another lake after its pin went: that pin stays where it went, and the new lake is owed one', async () => {
+    const sent = seenOpen('r1', { sentPins: [pinFor('r1')] });
+    const moved: ReportDraft = {
+      ...sent,
+      waterBodyId: 'wb-2',
+      sheet: { ...(sent.sheet as ReportSheetState), waterBodyId: 'wb-2' },
+    };
+    expect(reportPinState(sent)).toEqual({ onMap: 1, owed: 0, stranded: 0 });
+    expect(reportPinState(moved)).toEqual({ onMap: 0, owed: 1, stranded: 1 });
+    // The sheet's lake wins over a stale draft's: the web reads a sent Report with the sheet open.
+    expect(reportPinState({ ...sent, sheet: moved.sheet })).toEqual(reportPinState(moved));
+    // The send never attaches the first lake's pin to the second.
+    const ok = makeEffects();
+    expect((await flushPost(draftWith({}, moved), ok.effects, NOW)).ok).toBe(true);
+    expect(ok.calls.reports[0]?.attachHazardIds).toBeUndefined();
+  });
+
   it('a sighting changed after its pin went: that pin is never attached, and it is said to be up', async () => {
     const sent = seenOpen('r1', { sentPins: [pinFor('r1')] });
     // Now it says thin ice at the south end instead.
