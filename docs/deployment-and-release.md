@@ -69,8 +69,11 @@ learn whether merges deploy dev today, read the newest **Deploy dev** run's summ
 - **A campaign holds its deployment.** While `DEV_DEPLOY_HOLD` is set (a campaign on dev, or the
   cutover), dev's deploys and its refresh end green without touching dev; while
   `PRODUCTION_DEPLOY_HOLD` is set (a campaign against production, after the cutover), so does
-  **Deploy production**. The backend step reads the hold again just before it pushes, so a hold set
-  while a run waited for approval stops it there (red, the website unmoved). The summary names the
+  **Deploy production**. A run already waiting or under way when a hold is set is stopped by hand:
+  one waiting for approval is rejected, a queued one canceled, and one whose backend step has
+  started is let finish (`docs/deploy-settings.md` 2.4). The backend step also reads the hold again
+  just before it pushes and, when it sees it, refuses (red, the website unmoved); GitHub doesn't
+  document whether a hold set while a run waited reaches that step, so it's the second line. The summary names the
   variable, not its text, but GitHub prints the text in the step's log, which is public: keep it
   plain.
 

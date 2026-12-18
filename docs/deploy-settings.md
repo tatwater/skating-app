@@ -158,7 +158,7 @@ control. It is read from the pull request's own branch, so it's not a security b
 - **Set while a run waits or runs:** setting a hold doesn't stop a run already under way, so stop
   it yourself. In **Actions**, a **Deploy production** run waiting for your approval: open it →
   **Review deployments** → **Reject**. A **Deploy dev** or **Deploy production** run that is queued,
-  or still in its gate: **Cancel workflow**. One whose backend step has started is never cancelled
+  or still in its gate: **Cancel workflow**. One whose backend step has started is never canceled
   (the last rule on this page): let it finish, and hold the campaign's first load until it has.
   GitHub's documentation doesn't say whether a variable changed while a run waits reaches that
   run's later jobs, so stopping it by hand is what's relied on. The backend step does read the hold
