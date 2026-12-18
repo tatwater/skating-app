@@ -17,6 +17,10 @@
  *   anything else without repeating it.
  * - **The close is true**: succeeded only on `begin`'s word, canceled in words true of a timeout
  *   too, and a row `begin` wrote before its step failed is closed, not left running.
+ * - **No import overlaps another.** `count`, before anything, and `import`, right before it, ask dev
+ *   whether a snapshot import is running and start nothing unless dev answers none. A failed import
+ *   is read by the seed tools' own rule (`importOutcome`): "as they were" only for one known to have
+ *   ended; otherwise the stop says it may still be running and not to press Refresh until it ends.
  *
  * Here because it reads the repository's `.github/`, which only this uncached package may do (D236).
  */
@@ -46,7 +50,7 @@ type Exec = (
     privateLog: string;
     show?: (line: string) => string | null;
   },
-) => Promise<{ code: number; stdout: string }>;
+) => Promise<{ code: number; stdout: string; stderr?: string }>;
 type Decision = { go: boolean; fail: boolean; title: string; lines: string[] };
 
 const script = (await import(resolve(REPO, '.github/scripts/refresh.mjs'))) as {
@@ -75,6 +79,16 @@ const script = (await import(resolve(REPO, '.github/scripts/refresh.mjs'))) as {
   seedCountLine: (line: string) => string | null;
   refreshReportLine: (line: string) => string | null;
   importedCount: (line: string) => string | null;
+  importsRunning: (code: number, lines: string[]) => number | null;
+  importFailedStop: (
+    outcome: string,
+    code: number,
+    dashboard: string,
+  ) => { title: string; lines: string[] };
+  importRule: () => Promise<{
+    importOutcome: (stderr: string) => string;
+    IMPORTS_ON_THE_DASHBOARD: string;
+  }>;
   CONVEX: { run: (fn: string, args: unknown) => string[]; importZip: (zip: string) => string[] };
   REBUILDS: { what: string; cmd: string[]; cwd: string }[];
   countMismatches: (
@@ -160,6 +174,10 @@ function fakeExec(
     data?: (command: string, args: string[]) => number;
     seed?: (args: string[]) => number;
     importCode?: number;
+    /** What the import's CLI says on stderr. */
+    importStderr?: string;
+    /** How many imports `imports` finds running on dev (0 unless said); `null`: it can't tell. */
+    imports?: number | null;
     rebuild?: (what: string[]) => number;
     lines?: string[];
     host?: string;
@@ -179,6 +197,13 @@ function fakeExec(
     for (const line of answers.lines ?? []) say(line);
     if (args[0] === '--filter' && args[1] === '@skating/deployment-data') {
       const command = args[2] as string;
+      if (command === 'imports') {
+        const running = answers.imports === undefined ? 0 : answers.imports;
+        if (running !== null) say(`imports in progress: ${running}`);
+        else say('stopped: the imports: the source refused (HTTP 500)');
+        // pnpm turns any failure into 1.
+        return { code: running === 0 ? 0 : 1, stdout: '' };
+      }
       const out = args[args.indexOf('--out') + 1] as string;
       const code = answers.data?.(command, args) ?? 0;
       if (code === 0) {
@@ -202,7 +227,7 @@ function fakeExec(
     if (args.includes('import')) {
       say('Importing /tmp/refresh.zip (2 KB)');
       say('Added 6 documents.');
-      return { code: answers.importCode ?? 0, stdout: '' };
+      return { code: answers.importCode ?? 0, stdout: '', stderr: answers.importStderr ?? '' };
     }
     if (args[2] === 'run') {
       const fn = args[3] as string;
@@ -494,7 +519,8 @@ describe('a whole run, step by step', () => {
     });
     expect(await runMain(['count'], env, { exec })).toBe(0);
     const data = calls.filter((c) => c.args[1] === '@skating/deployment-data');
-    expect(data.map((c) => c.args[2])).toEqual(['tables', 'counts']);
+    // First, whether an import is running on dev; then the numbers and counts.
+    expect(data.map((c) => c.args[2])).toEqual(['imports', 'tables', 'counts']);
     for (const c of data) {
       // Dev's key, under the reader's name, and no deploy key: deployment-data never writes.
       expect(c.env.REFRESH_SOURCE_KEY).toBe(DEV_KEY);
@@ -755,16 +781,11 @@ describe('a whole run, step by step', () => {
     expect(summary()).toContain('dev didn’t read the counts');
   });
 
-  test('import stops before anything with no ZIP, and says a failed import left dev as it was', async () => {
+  test('import stops before anything with no ZIP', async () => {
     const none = stepEnv({ CONVEX_DEPLOY_KEY: DEV_KEY });
     const { exec, calls } = fakeExec();
     expect(await runMain(['import'], none.env, { exec })).toBe(1);
     expect(calls).toEqual([]);
-    const { env, summary } = stepEnv({ CONVEX_DEPLOY_KEY: DEV_KEY });
-    mkdirSync(join(temp, 'refresh'), { recursive: true });
-    writeFileSync(join(temp, 'refresh', 'refresh.zip'), 'zip');
-    expect(await runMain(['import'], env, { exec: fakeExec({ importCode: 1 }).exec })).toBe(1);
-    expect(summary()).toContain('whole or not at all');
   });
 
   test('the seed is filed as the admin who pressed, masked first; skipped for anyone else', async () => {
@@ -912,6 +933,199 @@ describe('a whole run, step by step', () => {
     expect(await runMain(['begin'], thrown.env, { exec: boom })).toBe(1);
     expect(thrown.summary()).not.toContain('dev-secret-value');
   });
+});
+
+describe('an import that may still be running', () => {
+  /** The ZIP and what it wrote, as the read step leaves them. */
+  function readLeft() {
+    mkdirSync(join(temp, 'refresh'), { recursive: true });
+    writeFileSync(join(temp, 'refresh', 'refresh.zip'), 'zip');
+    writeFileSync(
+      join(temp, 'refresh', 'refresh-counts.json'),
+      '{"regionStats":4,"weatherDays":2}',
+    );
+  }
+  const imported = (calls: Call[]) => calls.filter((c) => c.args.includes('import'));
+  const DASHBOARD = 'its dashboard’s Data page lists snapshot imports and their state';
+
+  test('the import is read by the seed tools’ own rule, the same code', async () => {
+    const rule = await script.importRule();
+    const shared = await import(resolve(REPO, 'scripts/deployment-data/src/importOutcome.ts'));
+    expect(rule.importOutcome).toBe(shared.importOutcome);
+    expect(rule.IMPORTS_ON_THE_DASHBOARD).toBe(DASHBOARD);
+  });
+
+  test('imports answers none, some, or can’t tell; only its own line counts, and pnpm’s 1 never means none', () => {
+    expect(script.importsRunning(0, ['$ tsx src/cli.ts imports', 'imports in progress: 0'])).toBe(
+      0,
+    );
+    expect(script.importsRunning(1, ['imports in progress: 2'])).toBe(2);
+    expect(script.importsRunning(0, ['imports in progress: 1'])).toBe(1);
+    for (const [code, lines] of [
+      [1, []],
+      [0, []],
+      [1, ['imports in progress: 0']],
+      [0, ['imports in progress: x']],
+      [0, ['not imports in progress: 0']],
+    ] as const) {
+      expect(script.importsRunning(code, [...lines]), JSON.stringify(lines)).toBeNull();
+    }
+  });
+
+  test.each([
+    [
+      'one running',
+      1,
+      'Stopped: an import is still running on dev',
+      'Dev lists a snapshot import still in progress',
+    ],
+    [
+      'two running',
+      2,
+      'Stopped: an import is still running on dev',
+      'Dev lists 2 snapshot imports still in progress',
+    ],
+    [
+      'a list it can’t read',
+      null,
+      'Stopped: whether an import is running on dev couldn’t be told',
+      "Dev's list of imports couldn't be read",
+    ],
+  ])(
+    'count asks dev about imports first, and starts nothing with %s',
+    async (_, running, title, said) => {
+      const { env, summary } = stepEnv({ CONVEX_DEPLOY_KEY: DEV_KEY });
+      const seen: string[] = [];
+      const { exec, calls } = fakeExec({
+        imports: running,
+        convex: (fn) => {
+          seen.push(fn);
+          return {};
+        },
+      });
+      expect(await runMain(['count'], env, { exec })).toBe(1);
+      // Asked with dev's key under the reader's name, of dev by its address; nothing else ran.
+      expect(calls.map((c) => c.args[2])).toEqual(['imports']);
+      expect(calls[0]?.args).toContain('https://agile-bee-397.convex.cloud');
+      expect(calls[0]?.env.REFRESH_SOURCE_KEY).toBe(DEV_KEY);
+      expect(calls[0]?.env.CONVEX_DEPLOY_KEY).toBeUndefined();
+      expect(seen).toEqual([]);
+      const text = summary();
+      expect(text).toContain(`## ${title}`);
+      expect(text).toContain(said);
+      expect(text).toContain('Nothing was started, and nothing on dev changed.');
+      expect(text).toContain(DASHBOARD);
+      expect(text).toMatch(/Refresh again/);
+      expect(text).not.toContain('dev-secret-value');
+    },
+  );
+
+  test('a press while an import runs on dev starts nothing: no read, no clear, no import', async () => {
+    // The steps as refresh-dev.yml runs them: each after begin only while every one before it
+    // passed (the seed alone may fail), then the close on every ending. deployWorkflows.test.ts
+    // holds that shape.
+    const ran: string[] = [];
+    const outputs: Record<string, string> = {};
+    const { exec, calls } = fakeExec({
+      imports: 1,
+      convex: (fn) => (fn === 'devRefresh:begin' ? { value: { go: true } } : {}),
+    });
+    let ok = true;
+    for (const step of ['begin', 'count', 'read', 'clear', 'import', 'seed', 'rebuild']) {
+      if (!ok) break;
+      const key =
+        step === 'read' ? { REFRESH_SOURCE_KEY: READ_KEY } : { CONVEX_DEPLOY_KEY: DEV_KEY };
+      const { env, outputs: out } = stepEnv(key);
+      ran.push(step);
+      const code = await runMain([step], env, { exec });
+      Object.assign(outputs, out());
+      if (code !== 0 && step !== 'seed') ok = false;
+    }
+    const { env, summary } = stepEnv({
+      CONVEX_DEPLOY_KEY: DEV_KEY,
+      GO: outputs.go,
+      JOB_STATUS: ok ? 'success' : 'failure',
+    });
+    expect(await runMain(['finish'], env, { exec })).toBe(0);
+    expect(ran).toEqual(['begin', 'count']);
+    expect(calls.some((c) => c.args[2] === 'refresh')).toBe(false);
+    expect(calls.some((c) => c.args[1] === '@skating/seed-inbox')).toBe(false);
+    expect(imported(calls)).toEqual([]);
+    expect(calls.some((c) => c.args[3] === 'devRefresh:step')).toBe(false);
+    expect(summary()).toContain('## Closed: failed');
+  });
+
+  test('import asks again right before it, and never starts one beside an import running', async () => {
+    for (const running of [1, null]) {
+      readLeft();
+      const { env, summary } = stepEnv({ CONVEX_DEPLOY_KEY: DEV_KEY });
+      const { exec, calls } = fakeExec({ imports: running });
+      expect(await runMain(['import'], env, { exec })).toBe(1);
+      expect(imported(calls)).toEqual([]);
+      // Moved to importing (the page's words for it say an import may still be running), then asked.
+      const what = (c: Call) => (c.args[1] === '@skating/deployment-data' ? c.args[2] : c.args[3]);
+      expect(calls.map(what)).toEqual(['devRefresh:step', 'imports']);
+      expect(summary()).toContain("This refresh's import wasn't started");
+      expect(summary()).toContain(DASHBOARD);
+    }
+  });
+
+  // How each ending reads (the CLI's own words, as `importOutcome` knows them). Every one fails the
+  // step, so the job closes the run failed and the button is free: the next press is what's held,
+  // by the check above, which starts nothing while an import still runs.
+  test.each([
+    [
+      'ended',
+      '✖ Importing data from "/tmp/refresh/refresh.zip" failed\n\nHit an error while importing',
+      'Stopped: the import failed',
+    ],
+    [
+      'running',
+      '\u001b[33mWARNING: Import is continuing to run on the server. Visit https://dashboard.convex.dev/d/agile-bee-397/data?showSnapshotImport=true to monitor its progress.\u001b[39m',
+      'Stopped: the import is still running on dev',
+    ],
+    [
+      'another',
+      'There is already a snapshot import in progress. You can view its progress at https://dashboard.convex.dev/d/agile-bee-397.\n(Start another import?)',
+      'Stopped: another import is running on dev',
+    ],
+    ['unknown', '', 'Stopped: the import may still be running on dev'],
+  ])(
+    'a failed import read as %s: its words, and nothing counted after',
+    async (outcome, stderr, title) => {
+      readLeft();
+      const { env, summary } = stepEnv({ CONVEX_DEPLOY_KEY: DEV_KEY });
+      const seen: string[] = [];
+      const { exec, calls } = fakeExec({
+        importCode: 1,
+        importStderr: stderr,
+        convex: (fn) => {
+          seen.push(fn);
+          return {};
+        },
+      });
+      expect(await runMain(['import'], env, { exec })).toBe(1);
+      expect(imported(calls)).toHaveLength(1);
+      // Nothing after the import: no counts recorded, none read.
+      expect(seen).toEqual(['devRefresh:step']);
+      const text = summary();
+      expect(text).toContain(`## ${title}`);
+      expect(text).toContain('`convex import` exited 1.');
+      // The CLI's own words stay off the public log.
+      expect(text).not.toContain('dashboard.convex.dev');
+      if (outcome === 'ended') {
+        expect(text).toContain("dev's refreshed tables are as they were");
+        expect(text).not.toContain('Refresh again');
+      } else {
+        // Never "as they were" while the import may still be going.
+        expect(text).not.toMatch(/as (it|they) w(as|ere)/);
+        expect(text).toContain(DASHBOARD);
+        expect(text).toContain("don't press Refresh again until it has");
+      }
+      // Read by the shared rule, from the CLI's own words.
+      expect((await script.importRule()).importOutcome(stderr)).toBe(outcome);
+    },
+  );
 });
 
 describe('what reaches the public log', () => {

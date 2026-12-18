@@ -308,10 +308,10 @@ workflow's steps, each in `.github/scripts/refresh.mjs`:
 |---|---|---|
 | gate | none | off unless `REFRESH_DEV` is `on`; held by `DEV_DEPLOY_HOLD`; main only |
 | begin | dev's | picks up the run, only if it is the newest press and still waiting |
-| count | dev's | dev's table numbers (`tables`), and each refreshed table's count before (`counts`) |
+| count | dev's | first asks dev whether a snapshot import is running there (`imports`, the list `convex import` itself checks) and stops, starting nothing, unless dev answers none; then dev's table numbers (`tables`), and each refreshed table's count before (`counts`) |
 | read | production's read key, alone | `refresh` reads production's refresh set (never a full export) into a ZIP in the runner's temporary folder, with `--staff` from the `convex-dev` environment's secret `REFRESH_STAFF_IDS` (`none` when unset); the run's summary carries the report's closing counts (people's drawings left on production, library and Corpus queue counts adjusted, and each field whose rows were dropped or cleaned for naming a dropped row), names and numbers only |
 | clear | dev's | clears the Inbox seed (`seed-inbox seed --clear --apply`), retried up to three times |
-| import | dev's | `convex import --replace -y` (never `--replace-all`; every refreshed table is in the ZIP, and one with no rows is emptied), then what the ZIP wrote and each table's count after, both recorded and read by dev: a move in a table dev's own jobs write (`lib/devJobTables`, by the cron marks) is theirs; any other difference, or rows left in a table the copy emptied, is named and the run goes on, to close as finished but needing a look; it stops only when a table the copy filled is empty and no job of dev's writes it |
+| import | dev's | asks again that no import is running, then `convex import --replace -y` (never `--replace-all`; every refreshed table is in the ZIP, and one with no rows is emptied; `-y` would start a second import beside a running one, hence the asking); a failed import is read by the seed tools' own rule (below); then what the ZIP wrote and each table's count after, both recorded and read by dev: a move in a table dev's own jobs write (`lib/devJobTables`, by the cron marks) is theirs; any other difference, or rows left in a table the copy emptied, is named and the run goes on, to close as finished but needing a look; it stops only when a table the copy filled is empty and no job of dev's writes it |
 | seed | dev's | files the Inbox seed again, as the person who pressed if they are an active admin on dev (it says *failed* before it starts, so an early stop never reads as filed) |
 | rebuild | dev's | `backfill-cells`, `bodyLibrary:backfillAll`, `bodyLibrary:repairDrift`, `waterBodies:sweepAllBodySummaries`, `corpusTaskJobs:repair` |
 | finish | dev's | on every ending once begin ran: closes the run if it is running (succeeded only on begin's word; failed; or canceled, GitHub's word for a cancel and perhaps a timeout), and deletes the ZIP and every file of the run |
@@ -338,16 +338,30 @@ no longer waiting and does nothing.
 | Stopped at | Dev is left | The page says | Pressing again |
 |---|---|---|---|
 | never started (off, held, a dev deploy ahead of it, GitHub down) | unchanged | *GitHub didn't start it* after 15 minutes, with a link to the workflow's runs | starts a new run; the old one is closed |
-| begin or count | unchanged (a press older than 15 minutes is refused at begin, so this stays true) | *Stopped while counting dev's tables. Nothing on dev changed.* | a whole refresh |
+| begin or count | unchanged (a press older than 15 minutes is refused at begin, so this stays true); a count stops here, too, while an import is still running on dev or it can't tell | *Stopped while counting dev's tables. Nothing on dev changed. A refresh stops here while an import is still running on dev…* | a whole refresh, once dev's dashboard shows no import in progress |
 | read | unchanged; the partial ZIP is deleted | *Stopped while reading production…* | a whole refresh |
 | clear | its data unchanged; some or all of the Inbox seed gone | *…some or all of the Inbox's sample work is gone. Another refresh puts it back.* | clears what's left, then the whole refresh |
-| import | an import lands whole or not at all; the seed is cleared and the rebuilds didn't run (a stop here is a failed import, a failed count, or a filled table left empty) | *…The Inbox's sample work was cleared first and isn't back, and the rebuilds didn't run…* | a whole refresh |
+| import | an import that ended landed whole or not at all, but one that failed any other way, or was canceled or out of time, may still be running and change dev's tables when it ends (below); the seed is cleared and the rebuilds didn't run (a stop here is a failed import, an import already running, a failed count, or a filled table left empty) | *…one stopped here may still be running on dev…The Inbox's sample work was cleared first and isn't back, and the rebuilds didn't run…* | a whole refresh, once dev's dashboard shows no import in progress; a press sooner stops at count and changes nothing |
 | seed (the step fails) | production's copy in; the seed partly filed; the rebuilds still run | *Done* in amber: *the Inbox's sample work didn't file whole* | clears and files it again with the rest |
 | seed (a moderator pressed) | production's copy in, no seed | *Done*: *wasn't filed again: that needs an admin's refresh* | an admin's press files it |
 | finished, needing a look | production's copy in, the seed and rebuilds run; a table changed after the import in a way dev's jobs don't explain | *Finished, but it needs a look:* and the tables | not by itself: find what wrote to them first (a person on dev, a script, a job missing from `lib/devJobTables`) |
 | rebuild | production's copy in, the seed filed; the map cells or the library may lag | *…some rebuilds didn't finish…* | runs them all again; or run the one that failed by hand (below) |
-| canceled, or out of time | as at the step it reached | *Canceled or out of time while …* | a whole refresh |
+| canceled, or out of time | as at the step it reached (while importing, the import may still be running) | *Canceled or out of time while …* | a whole refresh |
 | the job dies without its last step | as at the step it reached | *It stopped answering while …* after two hours of silence | a whole refresh |
+
+**An import that may still be running.** `convex import` can stop waiting while the import goes on
+on Convex: it says so, or it fails in words that don't say, or the job is canceled or runs out of
+time mid-import. The import step reads a failed import by the rule the seed tools use
+(`scripts/deployment-data/src/importOutcome.ts`): only an import known to have ended is said to have
+left dev's refreshed tables as they were. Any other ending says the import may still be running, to
+wait for it on dev's dashboard (**Data** lists snapshot imports and their state), and not to press
+**Refresh** until it has finished. The page can't tell which ending it was, so its words for a stop
+while importing say the import may still be running. A press made sooner is harmless: the count
+step asks dev for a running import before anything else (`imports`, reading the list `convex import`
+itself checks, with dev's key) and stops there, nothing started, while one is listed or the list
+can't be read; the import step asks again right before it imports. What it can't see: an import
+started by hand on dev in the seconds between that last check and the import (the CLI's `-y` would
+then start a second one), and any import Convex itself leaves out of that list.
 
 **Reading a step's output.** The public log shows only counts; the rest of a step's output stays on
 the runner and is deleted with it. To see what a command says, run it by hand against dev from a

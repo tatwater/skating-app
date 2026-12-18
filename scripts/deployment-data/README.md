@@ -61,7 +61,8 @@ below); an *Ignoring `--…`* line from the CLI stops the run. Each says what it
   - anything else, a killed command among them: `The import may still be running on …`: look for
     one in progress on the dashboard and wait for it before doing anything else.
 
-  *Still empty* is never said while an import may still be running. A table of ours keeps its name
+  The rule is `src/importOutcome.ts`, which the refresh workflow's own import reads too. *Still
+  empty* is never said while an import may still be running. A table of ours keeps its name
   through the redaction even where the CLI quotes it (`Table auditBodyLinks already exists`).
 - `empty-production -- --tier production --deployment <name>`: deletes every table on production,
   only while it has never been deployed (`convex function-spec` lists no function), for a cutover
@@ -206,6 +207,13 @@ no credential.
    ```sh
    <cmd> refresh -- --url <production url> --target-tables dev.zip --out refresh.zip --staff <id,id>
    ```
+
+   `imports -- --url <deployment url>` (its key from `REFRESH_SOURCE_KEY` too) prints `imports in
+   progress: N`, read from the list `convex import` itself checks before it starts one
+   (`_system/cli/queryImport:list`, counting `in_progress` as the CLI does), and exits 2 for any; a
+   state it doesn't know, or a list it can't read, stops it. The refresh workflow asks it, with dev's
+   key, before it changes dev and again right before its import, since the import's `-y` (like
+   `import-data`'s `--yes` onto dev) would start a second import beside one running.
 
    `--staff` is required: production's staff profile ids (the founder's, each moderator's), each
    checked as an id from the profiles table, whose drawn bodies come to dev; `--staff none` keeps

@@ -1,8 +1,8 @@
 /**
  * Reads from a deployment over HTTP: one table at a time through Convex's data sync endpoint
  * (`POST /api/v1/data/sync`, the streaming export), the deployment's table numbers through the
- * dashboard's own system query, and a table's row count through the CLI's. Reads only: nothing here
- * can write.
+ * dashboard's own system query, and a table's row count and the imports running through the CLI's.
+ * Reads only: nothing here can write.
  *
  * **A people's table can't be asked for.** `syncTable` checks the table against the refresh set,
  * which comes from the rulings, in the same function that builds the request, and the selection
@@ -169,6 +169,38 @@ export async function readTableSizes(
     out.set(table, n);
   }
   return out;
+}
+
+/** Import states that write nothing now: done, or waiting for the CLI that uploaded it to confirm. */
+const NOT_WRITING = new Set(['uploaded', 'waiting_for_confirmation', 'completed', 'failed']);
+
+/**
+ * **How many snapshot imports are running** on a deployment: the list `convex import` itself reads
+ * before it starts one, to warn of another in progress (`_system/cli/queryImport:list`), counting
+ * those `in_progress` as the CLI does. An import `uploaded` or `waiting_for_confirmation` writes
+ * nothing until the CLI that uploaded it confirms it, and one `completed` or `failed` is done. A state
+ * this reader doesn't know, or an answer that isn't the list, stops: whether one is running can't be
+ * told.
+ */
+export async function readImportsInProgress(source: Source): Promise<number> {
+  const answer = (await post(
+    source,
+    '/api/query',
+    { path: '_system/cli/queryImport:list', args: {}, format: 'json' },
+    'the imports',
+  )) as { status?: unknown; value?: unknown };
+  if (answer.status !== 'success' || !Array.isArray(answer.value)) {
+    throw new Stop('the imports: the deployment answered without its list of imports');
+  }
+  let running = 0;
+  for (const item of answer.value as { state?: { state?: unknown } }[]) {
+    const state = item?.state?.state;
+    if (state === 'in_progress') running++;
+    else if (typeof state !== 'string' || !NOT_WRITING.has(state)) {
+      throw new Stop('the imports: an import is in a state this reader doesn’t know');
+    }
+  }
+  return running;
 }
 
 export interface SyncedTable {

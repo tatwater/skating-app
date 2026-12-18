@@ -353,6 +353,32 @@ describe('the commands', () => {
     expect(await readFile(join(dir, 't.json'), 'utf8')).toContain('profiles');
   });
 
+  test('imports prints how many are running, and exits 2 for any', async () => {
+    vi.stubEnv('REFRESH_SOURCE_KEY', 'dev:agile-bee-397|secret');
+    let value: unknown[] = [];
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ status: 'success', value })));
+    try {
+      const url = 'https://agile-bee-397.convex.cloud';
+      expect(await run('imports', '--url', url)).toEqual({
+        code: 0,
+        lines: ['imports in progress: 0'],
+      });
+      value = [{ state: { state: 'in_progress' } }, { state: { state: 'completed' } }];
+      expect(await run('imports', '--url', url)).toEqual({
+        code: 2,
+        lines: ['imports in progress: 1'],
+      });
+      // A list it can't read stops, with no line the refresh would take for an answer.
+      value = [{ state: { state: 'paused' } }];
+      await expect(run('imports', '--url', url)).rejects.toThrow(
+        'a state this reader doesn’t know',
+      );
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('counts writes each refresh-set table’s count, and prints only the totals', async () => {
     vi.stubEnv('REFRESH_SOURCE_KEY', 'dev:agile-bee-397|secret');
     const seen: string[] = [];

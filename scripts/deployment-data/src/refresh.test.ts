@@ -9,7 +9,14 @@ import { parseRow } from './json';
 import { runRefresh } from './refresh';
 import { formatRefresh } from './report';
 import { openSnapshot, rowsOf } from './snapshot';
-import { readTableNumbers, readTableSizes, retryWait, type Source, syncTable } from './source';
+import {
+  readImportsInProgress,
+  readTableNumbers,
+  readTableSizes,
+  retryWait,
+  type Source,
+  syncTable,
+} from './source';
 import { Stop } from './stop';
 import { loadTableNumbers } from './tableNumbers';
 import {
@@ -1033,6 +1040,51 @@ describe('the source', () => {
     ]) {
       await expect(readTableNumbers(fakeSource({}, { mapping }).source)).rejects.toThrow(Stop);
     }
+  });
+
+  test('the imports running come from the list the CLI itself checks; a state it doesn’t know stops', async () => {
+    const list = (value: unknown) => fakeSource({}, { mapping: { status: 'success', value } });
+    const at = (state: string) => ({ _id: 'x', _creationTime: 1, state: { state } });
+    expect(await readImportsInProgress(list([]).source)).toBe(0);
+    // Uploaded or waiting to be confirmed writes nothing until the CLI that uploaded it confirms it.
+    const settled = list([
+      at('completed'),
+      at('failed'),
+      at('uploaded'),
+      at('waiting_for_confirmation'),
+    ]);
+    expect(await readImportsInProgress(settled.source)).toBe(0);
+    expect(settled.calls[0]?.body).toEqual({
+      path: '_system/cli/queryImport:list',
+      args: {},
+      format: 'json',
+    });
+    expect(settled.calls[0]?.auth).toBe(`Convex ${KEY}`);
+    expect(
+      await readImportsInProgress(
+        list([at('in_progress'), at('completed'), at('in_progress')]).source,
+      ),
+    ).toBe(2);
+    // Whether one is running can't be told: never read as none.
+    for (const value of [
+      [at('paused')],
+      [{ state: 'in_progress' }],
+      [null],
+      [{}],
+      { state: { state: 'in_progress' } },
+      null,
+    ]) {
+      await expect(
+        readImportsInProgress(list(value).source),
+        JSON.stringify(value),
+      ).rejects.toThrow(Stop);
+    }
+    await expect(
+      readImportsInProgress(fakeSource({}, { mapping: { status: 'error' } }).source),
+    ).rejects.toThrow('the imports: the deployment answered without its list of imports');
+    await expect(readImportsInProgress(fakeSource({}, { status: [401] }).source)).rejects.toThrow(
+      'the imports: the source refused (HTTP 401 Unauthorized)',
+    );
   });
 
   test('a table’s count comes from the CLI’s own size query, refresh-set tables only', async () => {

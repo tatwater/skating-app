@@ -901,7 +901,9 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
   - **The workflow keeps its own import and export steps, with dev's deploy key**, which can reach
     dev alone; `import-data` and `export-data` are for the commands the founder runs by hand (§3).
     Both strip every deployment-choosing variable, a deploy key included, so in a job with no
-    `convex login` they would have no credential; nothing here depends on another way in.
+    `convex login` they would have no credential; nothing here depends on another way in. What the
+    workflow's import shares with `import-data` is the reading of a failed import
+    (`importOutcome.ts`, below).
   - **It never asks production for its table numbers** (§2.2). An empty table's number comes from
     dev's own list, the `_tables` of a dev export, or `tables` run with dev's key. A refresh-set table
     dev's list lacks stops the run, named; so does a production number that belongs to another table
@@ -971,6 +973,22 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
     step's public log), or `none` when it is unset; no other step sees it. The
     founder approved it (2026-12-17): once `REFRESH_STAFF_IDS` is set, the drawings of the staff it
     names cross to dev on every refresh.
+  - **An import that may still be running** (Greptile, review of #286). A failed or canceled
+    `convex import` can leave the import running on Convex, and the next press's `import -y` would
+    start a second beside it. The import step reads a failed import by the seed tools' own rule,
+    moved into `scripts/deployment-data/src/importOutcome.ts` (no imports, erasable types only, so
+    `refresh.mjs` loads it with plain Node in the step that needs it; the gate's checkout holds
+    `.github/scripts` alone): *as they were* only for an import known to have ended, and otherwise a
+    stop that says it may still be running, where the dashboard lists it, and not to press Refresh
+    until it ends. The run closes *failed* or *canceled* as before; nothing holds the button. The
+    next press is what's held: `count` asks dev first (`deployment-data imports`, dev's key read as
+    `REFRESH_SOURCE_KEY`, reading `_system/cli/queryImport:list`, the list the CLI itself checks
+    before an import, counting `in_progress` as it does) and stops, nothing started, unless dev
+    lists none; a state it doesn't know, or a list it can't read, stops too. `import` asks again right
+    before it imports. The page's words for a stop while importing say the import may still be
+    running, since the row doesn't keep how it ended. Not seen: an import started by hand on dev in
+    the seconds between that check and the CLI's own start, and one Convex leaves out of the list.
+    Read from the CLI's source (1.50), not run against a real import.
   - **How a run closes.** The seed step records *failed* before it starts, so an early stop never
     reads as filed. `begin` refuses a press older than the start wait, so a stop before the import
     leaves dev unchanged. The last step runs whenever `begin` ran: a run is *succeeded* only on

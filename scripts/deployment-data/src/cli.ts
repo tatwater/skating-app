@@ -16,7 +16,7 @@ import { runRefresh } from './refresh';
 import { formatCensus, formatRefresh, formatSeed, formatVerify } from './report';
 import { runSeed, seedFindings } from './seed';
 import type { Source } from './source';
-import { readTableNumbers, readTableSizes } from './source';
+import { readImportsInProgress, readTableNumbers, readTableSizes } from './source';
 import { describeError, Stop } from './stop';
 import { formatTableNumbers, loadTableNumbers, type TableNumbers } from './tableNumbers';
 import type { Tier } from './variables';
@@ -29,6 +29,9 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
             The deployment's table numbers. Key from REFRESH_SOURCE_KEY.
   counts    --url <deployment url> --out <file.json> [--tables <a,b>]
             Each refresh-set table's row count. Key from REFRESH_SOURCE_KEY.
+  imports   --url <deployment url>
+            How many snapshot imports are running on the deployment: exit 0 for none, 2 for
+            any. Key from REFRESH_SOURCE_KEY. The refresh workflow asks it before it changes dev.
   census    --snapshot <dev.zip> --founder <profile id> [--repoint <id,id>] [--leave-staff-drawings]
             [--leave-incomplete-audit] [--clean-references]
             Every profile reference that would cross, grouped by profile, and every other
@@ -207,6 +210,11 @@ export async function main(
       for (const n of sizes.values()) rows += n;
       print(`${sizes.size} tables counted, ${rows} rows`);
       return 0;
+    }
+    case 'imports': {
+      const running = await readImportsInProgress(sourceFromEnv(need(values, 'url')));
+      print(`imports in progress: ${running}`);
+      return running === 0 ? 0 : 2;
     }
     case 'census': {
       const report = await runCensus(await inputPath(need(values, 'snapshot'), 'snapshot'), {

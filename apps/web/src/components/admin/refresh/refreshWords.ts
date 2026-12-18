@@ -107,16 +107,19 @@ export const STEP_DOING: Readonly<Record<DevRefreshStep, string>> = {
 
 /**
  * Where a run that stopped at a step leaves dev, and that starting another one finishes it. Each
- * matches what the workflow does (`.github/scripts/refresh.mjs`).
+ * matches what the workflow does (`.github/scripts/refresh.mjs`). The row doesn't keep how an import
+ * ended, so a stop while importing says what is true of all of them: the import may still be
+ * running, and the next refresh checks for that before it changes anything.
  */
 export const STOPPED_AT: Readonly<Record<DevRefreshStep, string>> = {
   starting: 'GitHub never ran it. Nothing on dev changed.',
-  counting: 'Nothing on dev changed.',
+  counting:
+    "Nothing on dev changed. A refresh stops here while an import is still running on dev, or when it can't tell; the run on GitHub says why.",
   reading: 'Production was never read whole, so nothing on dev changed.',
   clearing:
     "Dev's data is as it was, but some or all of the Inbox's sample work is gone. Another refresh puts it back.",
   importing:
-    "An import lands whole or not at all. The Inbox's sample work was cleared first and isn't back, and the rebuilds didn't run. Another refresh runs the whole of it again.",
+    "An import lands whole or not at all, but one stopped here may still be running on dev and change its tables when it ends: dev's dashboard lists imports on its Data page. The Inbox's sample work was cleared first and isn't back, and the rebuilds didn't run. Another refresh runs the whole of it again, and starts nothing while an import is still running.",
   seeding:
     "Production's copy is in; the Inbox's sample work and the rebuilds didn't run. Another refresh finishes them.",
   rebuilding:

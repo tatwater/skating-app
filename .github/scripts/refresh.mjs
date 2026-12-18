@@ -8,16 +8,22 @@
  *   input that is a row id. It holds no key.
  * - `begin` (dev's key) picks up the row: only the newest press, still waiting. Anything else ends
  *   the run without touching dev.
- * - `count` (dev's key) writes dev's table numbers and each refreshed table's count before.
+ * - `count` (dev's key) first asks dev whether a snapshot import is running (`imports`, the list
+ *   `convex import` itself checks) and stops, starting nothing, unless dev answers none: an import an
+ *   earlier refresh left running (stopped waiting, canceled or out of time) would otherwise overlap
+ *   this one's. Then it writes dev's table numbers and each refreshed table's count before.
  * - `read` (production's read key, and no other) reads production's refresh set into the ZIP,
  *   bringing the drawings of the production staff named in the `convex-dev` environment's
  *   secret `REFRESH_STAFF_IDS` (`none` when it is unset; a secret, as GitHub prints a variable's
  *   value in the step's log). It reads only the refresh set, never a full
  *   export of production.
  * - `clear` (dev's key) clears the Inbox seed, so the import never strands its rows.
- * - `import` (dev's key) imports the ZIP with `--replace` (never `--replace-all`), then records what
- *   the ZIP wrote and dev's count of each table after. The import lands whole or not at all (a
- *   table the ZIP holds with no rows is emptied), so a count that differs afterwards moved since.
+ * - `import` (dev's key) asks again that no import is running, then imports the ZIP with `--replace`
+ *   (never `--replace-all`), then records what the ZIP wrote and dev's count of each table after.
+ *   The import lands whole or not at all (a table the ZIP holds with no rows is emptied), so a count
+ *   that differs afterwards moved since. A failed import is read by the seed tools' own rule
+ *   (`scripts/deployment-data/src/importOutcome.ts`): "as they were" only for one known to have
+ *   ended; otherwise it may still be running on dev, and the stop says to wait for it.
  *   Dev reads the counts (`devRefresh:counts`): a move in a table its own jobs write
  *   (`lib/devJobTables`, by the cron marks) is theirs; any other difference, or rows left in a
  *   table the copy emptied, is named and the run finishes needing a look. It stops only when a
@@ -46,7 +52,9 @@
  * `finish` deletes it with every other file of the run, however the job ended.
  *
  * Every function is exported and tested in `packages/guards` (`refreshScript.test.ts`);
- * `deployWorkflows.test.ts` holds the workflow's shape. Plain Node, no dependencies.
+ * `deployWorkflows.test.ts` holds the workflow's shape. Plain Node, no dependencies; the one file it
+ * loads from outside this folder is the import rule above, when a step needs it (the gate's checkout
+ * holds this folder alone).
  */
 
 import { spawn } from 'node:child_process';
@@ -91,6 +99,13 @@ const KEY_NAMES = [
 
 /** How many times the seed's clear is run before the step gives up (each run takes what it can). */
 export const CLEAR_ATTEMPTS = 3;
+
+/**
+ * The seed tools' rule for how a failed import ended, and where the dashboard lists imports: one rule
+ * for every import the tools make. Loaded when a step needs it, as plain Node strips its types; the
+ * gate's checkout holds `.github/scripts` alone, so nothing loads it at the top.
+ */
+export const importRule = () => import('../../scripts/deployment-data/src/importOutcome.ts');
 
 /**
  * The `convex-dev` environment's secret naming the production staff whose drawn bodies come to dev:
@@ -224,19 +239,19 @@ export function readerChildEnv(env, key) {
 
 /**
  * Runs a command. Every line of its output goes to the private log; a line `show` returns goes to
- * the public log too (`show` answers `null` to keep a line private). Answers its exit code and
- * stdout.
+ * the public log too (`show` answers `null` to keep a line private). Answers its exit code, its
+ * stdout and its stderr (in memory only: the import's outcome is read from the CLI's words there).
  *
  * @param {string} cmd
  * @param {string[]} args
  * @param {{ cwd: string, env: Record<string, string | undefined>, privateLog: string, show?: (line: string) => string | null }} options
- * @returns {Promise<{ code: number, stdout: string }>}
+ * @returns {Promise<{ code: number, stdout: string, stderr: string }>}
  */
 export function runCommand(cmd, args, { cwd, env, privateLog, show }) {
   return new Promise((done) => {
-    let stdout = '';
+    const kept = { stdout: '', stderr: '' };
     const child = spawn(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    const pipe = (stream, keep) => {
+    const pipe = (stream, name) => {
       const split = lineSplitter((text) => {
         appendFileSync(privateLog, `${text}\n`, { mode: 0o600 });
         const out = show ? show(text) : null;
@@ -244,15 +259,15 @@ export function runCommand(cmd, args, { cwd, env, privateLog, show }) {
       });
       stream.setEncoding('utf8');
       stream.on('data', (chunk) => {
-        if (keep) stdout += chunk;
+        kept[name] += chunk;
         split.push(chunk);
       });
       stream.on('end', () => split.flush());
     };
-    pipe(child.stdout, true);
-    pipe(child.stderr, false);
-    child.on('error', () => done({ code: 1, stdout }));
-    child.on('close', (status) => done({ code: status ?? 1, stdout }));
+    pipe(child.stdout, 'stdout');
+    pipe(child.stderr, 'stderr');
+    child.on('error', () => done({ code: 1, ...kept }));
+    child.on('close', (status) => done({ code: status ?? 1, ...kept }));
   });
 }
 
@@ -292,7 +307,9 @@ export function importedCount(line) {
 export const CONVEX = {
   run: (fn, args) => ['exec', 'convex', 'run', fn, JSON.stringify(args)],
   // `--replace` empties and refills only the tables in the ZIP. Never `--replace-all`, which would
-  // empty every other table on dev — its people's content among them.
+  // empty every other table on dev — its people's content among them. `-y` confirms the replace,
+  // which a job can't answer; it also starts a second import beside one already running, which is
+  // why the steps ask dev for a running import first (`imports`).
   importZip: (zip) => ['exec', 'convex', 'import', '--replace', '-y', zip],
 };
 
@@ -371,6 +388,81 @@ export const OUTCOME_WORDS = {
   failed: 'failed',
   canceled: 'canceled or out of time',
 };
+
+/** `imports`' one line: how many snapshot imports dev lists in progress. */
+const IMPORTS_LINE = /^imports in progress: ([0-9]+)$/;
+
+/**
+ * What `imports` answered: `0` for none, the number when it listed some, or `null` when it couldn't
+ * tell (it stopped, or said nothing this reads).
+ *
+ * @param {number} code its exit code (pnpm turns any failure into 1, so the line decides)
+ * @param {string[]} lines what it printed
+ * @returns {number | null}
+ */
+export function importsRunning(code, lines) {
+  const said = lines.map((l) => IMPORTS_LINE.exec(l.trim())).find((m) => m !== null);
+  const n = said ? Number(said[1]) : null;
+  if (n !== null && n > 0) return n;
+  return code === 0 && n === 0 ? 0 : null;
+}
+
+/**
+ * The stop when dev may be running an import already, before this run starts one: `running` imports
+ * listed, or `null` when that couldn't be told. `left` says what this run has done to dev so far.
+ *
+ * @param {number | null} running
+ * @param {string} left
+ * @param {string} dashboard where the dashboard lists imports (the import rule's words)
+ */
+export function importRunningStop(running, left, dashboard) {
+  if (running === null) {
+    return {
+      title: 'Stopped: whether an import is running on dev couldn’t be told',
+      lines: [
+        `Dev's list of imports couldn't be read, so this refresh doesn't start one. ${left} Before pressing Refresh again, check that none is in progress on dev (${dashboard}).`,
+      ],
+    };
+  }
+  return {
+    title: 'Stopped: an import is still running on dev',
+    lines: [
+      `Dev lists ${running === 1 ? 'a snapshot import' : `${running} snapshot imports`} still in progress, from an earlier refresh or one run by hand, so this refresh doesn't start another. ${left} Wait for it to finish on dev (${dashboard}), and don't press Refresh again until it has.`,
+    ],
+  };
+}
+
+/**
+ * The stop after `convex import` failed, by how it ended (the seed tools' rule, `importOutcome`):
+ * dev's refreshed tables are "as they were" only once the import is known to have ended.
+ *
+ * @param {'running' | 'another' | 'ended' | 'unknown'} outcome
+ * @param {number} code
+ * @param {string} dashboard where the dashboard lists imports (the import rule's words)
+ */
+export function importFailedStop(outcome, code, dashboard) {
+  const exited = `\`convex import\` exited ${code}.`;
+  const wait = `Wait for it to finish on dev (${dashboard}), and don't press Refresh again until it has.`;
+  const said = {
+    ended: {
+      title: 'Stopped: the import failed',
+      line: "It ended without writing anything: Convex applies an import whole or not at all, so dev's refreshed tables are as they were.",
+    },
+    running: {
+      title: 'Stopped: the import is still running on dev',
+      line: `The command stopped waiting, but the import goes on, and dev's refreshed tables change when it ends. ${wait}`,
+    },
+    another: {
+      title: 'Stopped: another import is running on dev',
+      line: `This refresh's import wasn't started: another one was already running on dev, and may still be. ${wait}`,
+    },
+    unknown: {
+      title: 'Stopped: the import may still be running on dev',
+      line: `Its output doesn't say whether the import ended, so it may still be running on dev, and dev's refreshed tables may change when it does. ${wait}`,
+    },
+  }[outcome];
+  return { title: said.title, lines: [`${exited} ${said.line} ${PRIVATE_NOTE}`] };
+}
 
 // ---------------------------------------------------------------------------------------------
 // The steps
@@ -481,16 +573,20 @@ function tools(env, deps) {
 
   /** The refresh report's closing lines, as the last `data` call printed them (`refreshReportLine`). */
   const reported = [];
+  /** Every line the last `data` call printed, as it printed them (kept in memory only). */
+  const printed = [];
   /** A deployment-data command, its count lines shown. */
   const data = async (childEnv, secret, command, ...args) => {
     const redactor = makeRedactor(secret);
     const shown = shownThrough(redactor);
     reported.length = 0;
+    printed.length = 0;
     const { code } = await exec('pnpm', dataCommand(command, ...args), {
       cwd: REPO_ROOT,
       env: childEnv,
       privateLog,
       show: (line) => {
+        printed.push(line);
         const out = shown(line);
         const said = out === null ? null : refreshReportLine(out);
         if (said !== null) reported.push(said);
@@ -503,6 +599,26 @@ function tools(env, deps) {
   };
 
   const readJson = (file) => JSON.parse(readFileSync(join(dir, file), 'utf8'));
+
+  /**
+   * Stops the step unless dev answers that no snapshot import is running there (`imports`, with dev's
+   * key under the reader's name). `left` says what this run has done to dev so far.
+   */
+  const requireNoImport = async (left) => {
+    const code = await data(
+      readerChildEnv(env, env.CONVEX_DEPLOY_KEY ?? ''),
+      env.CONVEX_DEPLOY_KEY,
+      'imports',
+      '--url',
+      DEV.url,
+    );
+    const running = importsRunning(code, printed);
+    if (running !== 0) {
+      const { IMPORTS_ON_THE_DASHBOARD } = await importRule();
+      const stop = importRunningStop(running, left, IMPORTS_ON_THE_DASHBOARD);
+      throw new Stopped(stop.title, stop.lines);
+    }
+  };
 
   /**
    * The key is dev's, nothing else picks the deployment, and the deployment that answers is dev by
@@ -530,6 +646,7 @@ function tools(env, deps) {
     data,
     reported,
     readJson,
+    requireNoImport,
   };
 }
 
@@ -579,6 +696,8 @@ export async function main(argv, env, deps = {}) {
       }
       case 'count': {
         await t.requireDev();
+        // Before anything else: an import an earlier run left going would overlap this one's.
+        await t.requireNoImport('Nothing was started, and nothing on dev changed.');
         const reader = readerChildEnv(env, env.CONVEX_DEPLOY_KEY ?? '');
         const key = env.CONVEX_DEPLOY_KEY;
         const tables = join(t.dir, 'dev-tables.json');
@@ -682,16 +801,28 @@ export async function main(argv, env, deps = {}) {
           throw new Stopped('Stopped: no ZIP to import', ['The read step left none.']);
         }
         await t.stepTo('importing');
-        const { code } = await t.exec('pnpm', CONVEX.importZip(join(t.dir, 'refresh.zip')), {
-          cwd: CONVEX_ROOT,
-          env: t.devEnv,
-          privateLog: t.privateLog,
-          show: importedCount,
-        });
+        // Again, right before it: with `-y` the CLI would start a second import beside a running one.
+        await t.requireNoImport(
+          "This refresh's import wasn't started; the Inbox's sample work was cleared and isn't back.",
+        );
+        const { code, stderr } = await t.exec(
+          'pnpm',
+          CONVEX.importZip(join(t.dir, 'refresh.zip')),
+          {
+            cwd: CONVEX_ROOT,
+            env: t.devEnv,
+            privateLog: t.privateLog,
+            show: importedCount,
+          },
+        );
         if (code !== 0) {
-          throw new Stopped('Stopped: the import failed', [
-            `\`convex import\` exited ${code}. Convex applies an import whole or not at all, so dev's refreshed tables should be as they were. ${PRIVATE_NOTE}`,
-          ]);
+          const { importOutcome, IMPORTS_ON_THE_DASHBOARD } = await importRule();
+          const stop = importFailedStop(
+            importOutcome(stderr ?? ''),
+            code,
+            IMPORTS_ON_THE_DASHBOARD,
+          );
+          throw new Stopped(stop.title, stop.lines);
         }
         const after = join(t.dir, 'after.json');
         const counted = await t.data(

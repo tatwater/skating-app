@@ -62,6 +62,16 @@ describe('a run, as the page reads it', () => {
     expect(runView(noStep, NOW).result).toBe(W.RESULT_WORDS.failed('starting'));
   });
 
+  it('a stop while importing never says dev is as it was: the import may still be running', () => {
+    // A failed, canceled or silent import step can leave the import going on dev; the row doesn't
+    // keep which, so the words are the ones true of every case.
+    expect(W.STOPPED_AT.importing).toMatch(/may still be running on dev/);
+    expect(W.STOPPED_AT.importing).toMatch(/starts nothing while an import is still running/);
+    expect(W.STOPPED_AT.importing).not.toMatch(/as (it|they) w(as|ere)|unchanged/i);
+    // A refresh that found one running stopped at the count, and says so.
+    expect(W.STOPPED_AT.counting).toMatch(/while an import is still running on dev/);
+  });
+
   it('every step says where a stop leaves dev, and none says anything about the ice', () => {
     for (const words of Object.values(W.STOPPED_AT)) {
       expect(words.length).toBeGreaterThan(10);

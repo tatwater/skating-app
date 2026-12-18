@@ -16,15 +16,16 @@
  *   replaces, which the child (with no terminal) can't otherwise give. Onto production there is no
  *   `--yes`: an import into empty tables asks nothing, and with another import still running there
  *   the CLI refuses to start rather than start a second.
- * - A failed import says whether it may still be running ({@link importOutcome}); "production is still
- *   empty" is said only once it is known to have ended.
+ * - A failed import says whether it may still be running (`importOutcome.ts`, the rule the refresh
+ *   workflow's import into dev reads too); "production is still empty" is said only once it is known
+ *   to have ended.
  */
 
 import { link, rm, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { REFRESH_TABLES, SEED_TABLES } from '@skating/convex/tableRulings';
+import { IMPORTS_ON_THE_DASHBOARD, type ImportOutcome, importOutcome } from './importOutcome';
 import {
-  ANSI,
   type CliRunner,
   failure,
   inCliFolder,
@@ -160,34 +161,6 @@ export async function countTables(
 }
 
 /**
- * What a failed `convex import` says about the import, in the CLI's own words (1.50):
- *
- * - `running`: *Import is continuing to run on the server*: the CLI stopped waiting, the import didn't;
- * - `another`: *There is already a snapshot import in progress*, then *(Start another import?)*:
- *   without `--yes` the CLI can't ask, with no terminal, so it refuses to start a second; nothing
- *   was started, but one is running;
- * - `ended`: *Importing data from … failed*: the server's import reached its final state, failed, and
- *   wrote nothing (an import is all or nothing);
- * - `unknown`: anything else, a killed command among them. An import may have started.
- */
-export type ImportOutcome = 'running' | 'another' | 'ended' | 'unknown';
-
-export function importOutcome(stderr: string): ImportOutcome {
-  if (/Import is continuing to run on the server/.test(stderr)) return 'running';
-  if (
-    /There is already a snapshot import in progress/.test(stderr) &&
-    /\(Start another import\?\)/.test(stderr)
-  ) {
-    return 'another';
-  }
-  if (/Importing data from .* failed/.test(stderr)) return 'ended';
-  return 'unknown';
-}
-
-/** Where the dashboard lists imports, for the words below. */
-const IMPORTS_ON_THE_DASHBOARD = 'its dashboard’s Data page lists snapshot imports and their state';
-
-/**
  * What a failed import left on the deployment, in words the operator can act on. "Still empty" is
  * said only once the import is known to have ended: one still running could write a table a moment
  * later.
@@ -249,7 +222,7 @@ export async function importDeployment(
     refuseIgnored(done.stderr);
     if (done.code !== 0) {
       const stop = failure('convex import', done.code, done.stderr);
-      const outcome = importOutcome(done.stderr.replace(ANSI, ''));
+      const outcome = importOutcome(done.stderr);
       const after =
         production && outcome === 'ended' ? await countTables(deployment, dir, run) : null;
       stop.message = `${stop.message}\n${afterFailure(outcome, `${proven.type} deployment ${proven.name}`, production, before, after)}`;
@@ -312,7 +285,7 @@ export async function emptyProduction(
     refuseIgnored(done.stderr);
     if (done.code !== 0) {
       const stop = failure('convex import --replace-all', done.code, done.stderr);
-      stop.message = `${stop.message}\n${afterFailure(importOutcome(done.stderr.replace(ANSI, '')), where, false, before, null)}`;
+      stop.message = `${stop.message}\n${afterFailure(importOutcome(done.stderr), where, false, before, null)}`;
       throw stop;
     }
     const after = await countTables(deployment, dir, run);
