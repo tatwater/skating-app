@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(() => {
     mocks.startedFor = null;
   }),
+  note: vi.fn(),
 }));
 
 vi.mock('../lib/env', () => ({ env: { posthogKey: 'phc_test' }, isConfigured: mocks.configured }));
@@ -31,6 +32,7 @@ vi.mock('../lib/analyticsClient', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/analyticsClient')>()),
   startAnalytics: mocks.start,
   stopAnalytics: mocks.stop,
+  noteAnalyticsAccount: mocks.note,
   analyticsStartedFor: () => mocks.startedFor,
 }));
 
@@ -51,6 +53,7 @@ beforeEach(() => {
   mocks.startedFor = null;
   mocks.start.mockClear();
   mocks.stop.mockClear();
+  mocks.note.mockClear();
 });
 
 describe('AnalyticsBridge', () => {
@@ -104,6 +107,22 @@ describe('AnalyticsBridge', () => {
     view.rerender(<AnalyticsBridge />);
     // Still off; nothing restarts.
     expect(mocks.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the client who is signed in, so a no on this page is held for that account alone', () => {
+    signIn('user_a', { analyticsConsent: YES });
+    const view = render(<AnalyticsBridge />);
+    expect(mocks.note).toHaveBeenLastCalledWith('user_a');
+    // Told before the start, so a no asked for at once is already this account's.
+    expect(mocks.note.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.start.mock.invocationCallOrder[0] ?? 0,
+    );
+    mocks.auth = { isLoaded: true, isSignedIn: false, userId: null };
+    view.rerender(<AnalyticsBridge />);
+    expect(mocks.note).toHaveBeenLastCalledWith(null);
+    signIn('user_b', undefined);
+    view.rerender(<AnalyticsBridge />);
+    expect(mocks.note).toHaveBeenLastCalledWith('user_b');
   });
 
   it('another account signing in stops the one being counted at once, before its profile loads', () => {

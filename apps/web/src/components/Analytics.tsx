@@ -6,6 +6,7 @@ import {
   analyticsConfigured,
   analyticsDecision,
   analyticsStartedFor,
+  noteAnalyticsAccount,
   startAnalytics,
   stopAnalytics,
 } from '../lib/analyticsClient';
@@ -46,6 +47,12 @@ export function AnalyticsBridge() {
     startedFor: analyticsStartedFor(),
   });
   const on = decision.kind === 'on' ? decision.userId : null;
+  const account = isLoaded && isSignedIn ? (userId ?? null) : null;
+
+  // Before any start: a no or a yes asked for on this page is this account's (lib/analyticsClient).
+  useEffect(() => {
+    noteAnalyticsAccount(account);
+  }, [account]);
 
   useEffect(() => {
     if (on !== null) void startAnalytics(on);

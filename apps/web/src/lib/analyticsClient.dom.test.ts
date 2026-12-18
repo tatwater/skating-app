@@ -292,6 +292,34 @@ describe('a yes', () => {
     expect(client.posthog.has_opted_in_capturing()).toBe(false);
   });
 
+  it('each account keeps its own unsaved no: a second account’s no or yes never frees the first', async () => {
+    const client = await freshModules();
+    await client.startAnalytics('user_a');
+    client.withdrawAnalytics();
+    client.noteAnalyticsAccount(null);
+    await settle();
+    client.noteAnalyticsAccount('user_b');
+    await client.startAnalytics('user_b');
+    client.withdrawAnalytics();
+    client.noteAnalyticsAccount(null);
+    await settle();
+    // A back on the page, its stored yes unchanged: still held.
+    client.noteAnalyticsAccount('user_a');
+    await client.startAnalytics('user_a');
+    expect(client.analyticsStartedFor()).toBeNull();
+    // B asks for a yes: B starts, and A stays held.
+    client.noteAnalyticsAccount('user_b');
+    client.allowAnalytics();
+    await client.startAnalytics('user_b');
+    expect(client.analyticsStartedFor()).toBe('user_b');
+    client.stopAnalytics();
+    await settle();
+    client.noteAnalyticsAccount('user_a');
+    await client.startAnalytics('user_a');
+    expect(client.analyticsStartedFor()).toBeNull();
+    expect(client.posthog.has_opted_in_capturing()).toBe(false);
+  });
+
   it('a no that lands while the SDK loads wins: nothing is opted in or sent', async () => {
     const client = await freshModules();
     const starting = client.startAnalytics('user_late');

@@ -102,14 +102,22 @@ let sdk: Promise<PostHog> | null = null;
 let wanted: string | null = null;
 /** The account the SDK was last told about on this page. */
 let identified: string | null = null;
-/** The account this page was last asked to count, kept through a stop: whose a no is. */
-let lastAsked: string | null = null;
 /**
- * The account whose no this page is saving, or failed to save: it doesn't start again until a yes
- * is asked for ({@link allowAnalytics}), whatever its stored answer still says. Another account
- * signed in on the same page isn't held by it.
+ * The account signed in on this page, as last told ({@link noteAnalyticsAccount}, or a start for
+ * it): whose answer a no or a yes asked for is.
  */
-let heldFor: string | null = null;
+let account: string | null = null;
+/**
+ * Each account whose no this page is saving, or failed to save: none of them starts again until it
+ * asks for a yes ({@link allowAnalytics}), whatever its stored answer still says. One account's
+ * hold neither holds nor frees another signed in on the same page.
+ */
+const heldFor = new Set<string>();
+
+/** Who is signed in on this page now (the bridge says, on every change), or null signed out. */
+export function noteAnalyticsAccount(userId: string | null): void {
+  account = userId;
+}
 
 /**
  * Load and initialize the SDK, once. Only ever called on a yes. A load that fails (offline, a
@@ -136,8 +144,8 @@ export function analyticsStartedFor(): string | null {
 
 /** Count this account, from now: load if need be, opt in, identify. Never rejects. */
 export async function startAnalytics(userId: string): Promise<void> {
-  lastAsked = userId;
-  if (heldFor === userId) return;
+  account = userId;
+  if (heldFor.has(userId)) return;
   wanted = userId;
   let posthog: PostHog;
   try {
@@ -190,13 +198,16 @@ export function stopAnalytics(): void {
  * asks for a yes ({@link allowAnalytics}).
  */
 export function withdrawAnalytics(): void {
-  heldFor = lastAsked;
+  if (account !== null) heldFor.add(account);
   stopAnalytics();
 }
 
-/** **A yes, asked for**: lift a {@link withdrawAnalytics} hold; the stored answer starts it. */
+/**
+ * **A yes, asked for**: lift this account's {@link withdrawAnalytics} hold; the stored answer starts
+ * it.
+ */
 export function allowAnalytics(): void {
-  heldFor = null;
+  if (account !== null) heldFor.delete(account);
 }
 
 /** Every key PostHog's browser SDK names starts with one of these. */
@@ -261,7 +272,7 @@ export function resetAnalyticsClientForTests(): void {
   sdk = null;
   wanted = null;
   identified = null;
-  lastAsked = null;
-  heldFor = null;
+  account = null;
+  heldFor.clear();
   listeners.clear();
 }
