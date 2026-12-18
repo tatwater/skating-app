@@ -7,7 +7,7 @@
 import { useAuth } from '@clerk/tanstack-react-start';
 import { useCallback, useEffect } from 'react';
 import { bindAccountOwner, forgetAccountScoped } from './accountScoped';
-import { forgetReturnPath } from './returnPath';
+import { noteSigningOut, signOutFailed } from './returnPath';
 import { bindSheetOwner, forgetSheet, getSheet, getSheetAttempt } from './sheetStore';
 import { answerUnsavedAsks, holdsUnsentWork } from './unsavedElsewhere';
 
@@ -40,7 +40,12 @@ export function useSignOut(): () => Promise<void> {
   return useCallback(async () => {
     forgetSheet();
     forgetAccountScoped();
-    forgetReturnPath();
-    await signOut();
+    noteSigningOut();
+    try {
+      await signOut();
+    } catch (error) {
+      signOutFailed();
+      throw error;
+    }
   }, [signOut]);
 }

@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  claimReturnPath,
   forgetReturnPath,
   isReturnPath,
+  noteSigningOut,
   RETURN_PATH_MAX_AGE_MS,
   rememberReturnPath,
+  signOutFailed,
   takeReturnPath,
+  takeSigningOut,
 } from './returnPath';
 
 const T = Date.UTC(2026, 11, 17, 12);
@@ -23,6 +27,9 @@ describe('isReturnPath', () => {
     ['a full address', 'https://evil.example/'],
     ['a relative path', 'report/r1'],
     ['a control character', '/report/r1\nSet-Cookie: x'],
+    ['another site, encoded', '/%2F%2Fevil.example'],
+    ['another site, by an encoded backslash', '/%5Cevil.example'],
+    ['a script', 'javascript:alert(1)'],
     ['home', '/'],
     ['home with a search', '/?post=new'],
     ['sign in', '/sign-in'],
@@ -103,5 +110,83 @@ describe('remember and take', () => {
     forgetReturnPath();
     expect(takeReturnPath('user_a', T)).toBeNull();
     expect(() => forgetReturnPath()).not.toThrow();
+  });
+});
+
+describe('a session that ran out', () => {
+  it('keeps its page for its owner with no clock, and for no one else', () => {
+    rememberReturnPath('/admin/inbox?q=ice#t1', 'user_a', T, true);
+    expect(takeReturnPath('user_a', T + 3 * 24 * 60 * 60_000)).toBe('/admin/inbox?q=ice#t1');
+    rememberReturnPath('/admin/inbox', 'user_a', T, true);
+    expect(takeReturnPath('user_b', T)).toBeNull();
+    expect(takeReturnPath('user_a', T)).toBeNull();
+  });
+
+  it('never keeps a visitor’s page without a clock', () => {
+    rememberReturnPath('/report/r1', null, T, true);
+    expect(takeReturnPath(null, T + RETURN_PATH_MAX_AGE_MS + 1)).toBeNull();
+  });
+
+  it('reads a hand-written mark without an owner as a visitor’s page, clock and all', () => {
+    sessionStorage.setItem(
+      'gli-return-to',
+      JSON.stringify({ path: '/report/r1', at: T, owner: null, ended: true }),
+    );
+    expect(takeReturnPath('user_a', T + RETURN_PATH_MAX_AGE_MS + 1)).toBeNull();
+  });
+});
+
+describe('claimReturnPath', () => {
+  it('makes a visitor’s page the signer’s, and starts its half hour again', () => {
+    rememberReturnPath('/report/r1', null, T);
+    claimReturnPath('user_a', T + RETURN_PATH_MAX_AGE_MS - 1);
+    const later = T + 2 * RETURN_PATH_MAX_AGE_MS - 2;
+    expect(takeReturnPath('user_b', later)).toBeNull();
+    rememberReturnPath('/report/r1', null, T);
+    claimReturnPath('user_a', T + RETURN_PATH_MAX_AGE_MS - 1);
+    expect(takeReturnPath('user_a', later)).toBe('/report/r1');
+  });
+
+  it('leaves someone else’s page, a stale one, a future one and nothing alone', () => {
+    rememberReturnPath('/report/r1', 'user_a', T);
+    claimReturnPath('user_b', T);
+    expect(takeReturnPath('user_a', T)).toBe('/report/r1');
+    rememberReturnPath('/report/r1', null, T);
+    claimReturnPath('user_a', T + RETURN_PATH_MAX_AGE_MS + 1);
+    expect(takeReturnPath('user_a', T + RETURN_PATH_MAX_AGE_MS + 1)).toBeNull();
+    rememberReturnPath('/report/r1', null, T + 60_000);
+    claimReturnPath('user_a', T);
+    expect(takeReturnPath('user_b', T + 60_000)).toBe('/report/r1');
+    expect(() => claimReturnPath('user_a', T)).not.toThrow();
+  });
+
+  it('carries on without storage', () => {
+    rememberReturnPath('/report/r1', null, T);
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('SecurityError');
+    });
+    expect(() => claimReturnPath('user_a', T)).not.toThrow();
+    get.mockRestore();
+    const gone = vi.spyOn(globalThis, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new Error('SecurityError');
+    });
+    expect(() => claimReturnPath('user_a', T)).not.toThrow();
+    gone.mockRestore();
+  });
+});
+
+describe('a Sign out pressed in this tab', () => {
+  it('forgets the page, and is answered once', () => {
+    rememberReturnPath('/report/r1', 'user_a', T);
+    noteSigningOut();
+    expect(takeReturnPath('user_a', T)).toBeNull();
+    expect(takeSigningOut()).toBe(true);
+    expect(takeSigningOut()).toBe(false);
+  });
+
+  it('is undone when Clerk signs no one out', () => {
+    noteSigningOut();
+    signOutFailed();
+    expect(takeSigningOut()).toBe(false);
   });
 });

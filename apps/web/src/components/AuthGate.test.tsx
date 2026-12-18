@@ -64,6 +64,7 @@ vi.mock('./skater/BootScreen', () => ({
 import { BOOT_COOKIE, bootCookieString, readBootZoneFromCookie } from '../lib/boot';
 import { finishReceipt, forgetEntry, holdForReceipt, recordReceipt } from '../lib/entryHold';
 import { useEntryRoute } from '../lib/entryRouteContext';
+import { noteSigningOut, RETURN_PATH_MAX_AGE_MS, takeSigningOut } from '../lib/returnPath';
 import { AuthGate, usesOldShell } from './AuthGate';
 
 /** A page that shows where the gate says the way in stands. */
@@ -102,6 +103,7 @@ beforeEach(() => {
   mocks.convex = 'confirmed';
   clearBootCookie();
   forgetEntry();
+  takeSigningOut();
 });
 
 afterEach(() => {
@@ -873,7 +875,7 @@ describe('a signed-in skater sent to a step', () => {
     expect(mocks.push).toHaveBeenLastCalledWith('/water/abc');
   });
 
-  it('forgets the page when the session ends, as by a sign-out in another tab', () => {
+  it('keeps the page for the same person when the session ends elsewhere, and no one else', () => {
     mocks.profile = { ...PROVISIONED, termsVersion: 'older' };
     mocks.pathname = '/report/rep1';
     const view = render(<AuthGate>page</AuthGate>);
@@ -883,8 +885,35 @@ describe('a signed-in skater sent to a step', () => {
     mocks.auth = { isLoaded: true, isSignedIn: false, userId: null };
     mocks.profile = undefined;
     view.rerender(<AuthGate>page</AuthGate>);
-    // Someone signs in here, even the same person: the page went with the session.
+    // The same person signs back in here: on to the page they were going to.
     mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_a' };
+    mocks.profile = PROVISIONED;
+    mocks.pathname = '/sign-in';
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/report/rep1');
+  });
+
+  it('forgets the page when the tab changes hands with no gap between', () => {
+    mocks.profile = { ...PROVISIONED, termsVersion: 'older' };
+    mocks.pathname = '/report/rep1';
+    const view = render(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/terms');
+    mocks.pathname = '/terms';
+    mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_b' };
+    mocks.profile = PROVISIONED;
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/');
+  });
+
+  it('gives someone else signing in after a session ended the map', () => {
+    mocks.profile = { ...PROVISIONED, termsVersion: 'older' };
+    mocks.pathname = '/report/rep1';
+    const view = render(<AuthGate>page</AuthGate>);
+    mocks.pathname = '/terms';
+    mocks.auth = { isLoaded: true, isSignedIn: false, userId: null };
+    mocks.profile = undefined;
+    view.rerender(<AuthGate>page</AuthGate>);
+    mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_b' };
     mocks.profile = PROVISIONED;
     mocks.pathname = '/sign-in';
     view.rerender(<AuthGate>page</AuthGate>);
@@ -902,21 +931,146 @@ describe('a signed-in skater sent to a step', () => {
     expect(mocks.push).toHaveBeenLastCalledWith('/');
   });
 
-  it('never remembers the page a skater was on when their session ended', () => {
+  it('never remembers the page a skater was on when they pressed Sign out here', () => {
     mocks.profile = PROVISIONED;
     mocks.pathname = '/settings';
     const view = render(<AuthGate>page</AuthGate>);
     expect(mocks.push).not.toHaveBeenCalled();
-    // Signed out (Settings' button, or another tab): sent to sign in from a page that was theirs.
+    // Settings' Sign out (`useSignOut`), then Clerk reports the session gone.
+    noteSigningOut();
     mocks.auth = { isLoaded: true, isSignedIn: false, userId: null };
     mocks.profile = undefined;
     view.rerender(<AuthGate>page</AuthGate>);
     expect(mocks.push).toHaveBeenLastCalledWith('/sign-in');
+    // Even the same person, signing back in, starts at the map: they were leaving.
+    mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_a' };
+    mocks.profile = PROVISIONED;
+    mocks.pathname = '/sign-in';
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/');
+  });
+});
+
+describe('a session that runs out', () => {
+  beforeEach(() => {
+    mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_a' };
+    mocks.profile = PROVISIONED;
+  });
+
+  /** The session runs out on the page this tab is at; the gate sends it to sign in. */
+  function runOut(view: ReturnType<typeof render>) {
+    mocks.auth = { isLoaded: true, isSignedIn: false, userId: null };
+    mocks.profile = undefined;
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/sign-in');
+  }
+
+  it('brings a console tab back to its page, search and hash, once its owner signs in', () => {
+    mocks.pathname = '/admin/inbox';
+    mocks.href = '/admin/inbox?lane=reports#item-7';
+    const view = render(<AuthGate>page</AuthGate>);
+    expect(mocks.push).not.toHaveBeenCalled();
+    runOut(view);
+    mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_a' };
+    mocks.profile = PROVISIONED;
+    mocks.pathname = '/sign-in';
+    mocks.href = null;
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/admin/inbox?lane=reports#item-7');
+  });
+
+  it('brings it back hours later, and after the tab reloads at sign-in', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      mocks.pathname = '/admin/people/p1';
+      const view = render(<AuthGate>page</AuthGate>);
+      runOut(view);
+      view.unmount();
+      vi.setSystemTime(Date.now() + 6 * RETURN_PATH_MAX_AGE_MS);
+      // A fresh load of the tab, which sits at sign-in; its owner signs in there.
+      mocks.pathname = '/sign-in';
+      mocks.auth = { isLoaded: true, isSignedIn: false, userId: null };
+      const reload = render(<AuthGate>page</AuthGate>);
+      mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_a' };
+      mocks.profile = PROVISIONED;
+      reload.rerender(<AuthGate>page</AuthGate>);
+      expect(mocks.push).toHaveBeenLastCalledWith('/admin/people/p1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('brings a skater page back too', () => {
+    mocks.pathname = '/water/abc';
+    mocks.href = '/water/abc?tab=hazards';
+    const view = render(<AuthGate>page</AuthGate>);
+    runOut(view);
+    mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_a' };
+    mocks.profile = PROVISIONED;
+    mocks.pathname = '/sign-in';
+    mocks.href = null;
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/water/abc?tab=hazards');
+  });
+
+  it('gives someone else who signs in at the tab the map', () => {
+    mocks.pathname = '/admin/inbox';
+    const view = render(<AuthGate>page</AuthGate>);
+    runOut(view);
     mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_b' };
     mocks.profile = PROVISIONED;
     mocks.pathname = '/sign-in';
     view.rerender(<AuthGate>page</AuthGate>);
     expect(mocks.push).toHaveBeenLastCalledWith('/');
+  });
+});
+
+describe('a new account from a deep link', () => {
+  it('lands on the page after the welcome steps, though the way in took longer than half an hour', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      mocks.pathname = '/report/rep1';
+      mocks.href = '/report/rep1?from=email#comments';
+      render(<AuthGate>page</AuthGate>).unmount();
+      expect(mocks.push).toHaveBeenLastCalledWith('/sign-in');
+      // Signed up a while later: the page's clock starts again at sign-in.
+      vi.setSystemTime(Date.now() + RETURN_PATH_MAX_AGE_MS - 60_000);
+      mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_new' };
+      mocks.profile = null;
+      mocks.pathname = '/sign-up';
+      mocks.href = null;
+      const view = render(<AuthGate>page</AuthGate>);
+      expect(mocks.push).toHaveBeenLastCalledWith('/onboarding');
+      mocks.pathname = '/onboarding';
+      mocks.profile = { ...PROVISIONED, welcomeStep: 'home' };
+      view.rerender(<AuthGate>page</AuthGate>);
+      expect(mocks.push).toHaveBeenLastCalledWith('/welcome');
+      mocks.pathname = '/welcome';
+      view.rerender(<AuthGate>page</AuthGate>);
+      vi.setSystemTime(Date.now() + 20 * 60_000);
+      // Through the welcome steps: on to the page, not the map.
+      mocks.profile = PROVISIONED;
+      view.rerender(<AuthGate>page</AuthGate>);
+      expect(mocks.push).toHaveBeenLastCalledWith('/report/rep1?from=email#comments');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('a signed-out deep link to the console', () => {
+  it('comes back to the console page once through; the console turns a skater away itself', () => {
+    mocks.pathname = '/admin/inbox';
+    mocks.href = '/admin/inbox?lane=reports';
+    render(<AuthGate>page</AuthGate>).unmount();
+    expect(mocks.push).toHaveBeenLastCalledWith('/sign-in');
+    mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_a' };
+    mocks.profile = PROVISIONED;
+    mocks.pathname = '/sign-in';
+    mocks.href = null;
+    render(<AuthGate>page</AuthGate>);
+    // The gate lets anyone through to it; `ConsoleLayout` sends a skater home, as on a direct visit.
+    expect(mocks.push).toHaveBeenLastCalledWith('/admin/inbox?lane=reports');
   });
 });
 

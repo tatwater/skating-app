@@ -7,7 +7,7 @@ import {
   type InboxListLane,
   isInboxFacet,
 } from '@skating/core';
-
+import { sitePath } from '@/lib/sitePath';
 import { ID_SHAPE } from '../reads/readArgs';
 
 /**
@@ -45,7 +45,6 @@ const ITEM_REF = /^(?:(?:flag|request|body|ticket):)?\w{1,64}$/;
 /** Where ⇧⏎ may return to: the Overview (exactly), and the trees of People, Corpus and each body. */
 export const RETURN_PATHS = ['/admin/people', '/admin/corpus', '/admin/body'] as const;
 const OVERVIEW = '/admin';
-const MAX_FROM = 2048;
 
 /** What the route keeps: each only if valid, defaults left out. */
 export type InboxSearch = {
@@ -89,17 +88,10 @@ export function ageFloorOf(raw: unknown): number | undefined {
  * {@link RETURN_PATHS}, its search and hash kept. Returns the normalized path, or `null`.
  */
 export function safeReturnPath(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_FROM) return null;
-  // A path, and only a path: no scheme, no host, no `//` or `\` that a browser reads as one.
-  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return null;
-  let url: URL;
-  try {
-    url = new URL(value, 'https://console.invalid');
-  } catch {
-    /* v8 ignore next 2 — a path that starts with one slash always parses against a base */
-    return null;
-  }
-  if (url.origin !== 'https://console.invalid') return null;
+  // A path on this site, and only that (`lib/sitePath`), resolved as a browser would.
+  const kept = sitePath(value);
+  if (kept === null) return null;
+  const url = new URL(kept, 'https://console.invalid');
   const path = url.pathname;
   const allowed =
     path === OVERVIEW ||

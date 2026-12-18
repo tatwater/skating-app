@@ -2,7 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tabsHub } from '@/test/tabsHub';
 import { accountScoped, resetAccountOwnerForTests } from './accountScoped';
-import { rememberReturnPath, takeReturnPath } from './returnPath';
+import { rememberReturnPath, takeReturnPath, takeSigningOut } from './returnPath';
 import { useSheetOwnerBinding, useSignOut } from './sheetOwner';
 import { askOtherTabs, setUnsavedChannelForTests } from './unsavedElsewhere';
 
@@ -123,5 +123,17 @@ describe('useSignOut', () => {
     const { result } = renderHook(() => useSignOut());
     await result.current();
     expect(kept).toBeNull();
+  });
+
+  it('tells the gate the session ending is someone leaving, and takes it back when Clerk fails', async () => {
+    auth.signOut.mockImplementation(async () => {});
+    const { result } = renderHook(() => useSignOut());
+    await result.current();
+    expect(takeSigningOut()).toBe(true);
+    auth.signOut.mockImplementation(async () => {
+      throw new Error('offline');
+    });
+    await expect(result.current()).rejects.toThrow('offline');
+    expect(takeSigningOut()).toBe(false);
   });
 });

@@ -9,7 +9,13 @@ import { type BootZone, bootCookieString, readBootZone } from '../lib/boot';
 import { useConvexSignIn } from '../lib/convexSignIn';
 import { useEntryStore } from '../lib/entryHold';
 import { EntryRouteContext } from '../lib/entryRouteContext';
-import { forgetReturnPath, rememberReturnPath, takeReturnPath } from '../lib/returnPath';
+import {
+  claimReturnPath,
+  forgetReturnPath,
+  rememberReturnPath,
+  takeReturnPath,
+  takeSigningOut,
+} from '../lib/returnPath';
 import { useSheetOwnerBinding } from '../lib/sheetOwner';
 import { warmSkater } from '../lib/skaterChunks';
 import { useEntryNow } from '../lib/useEntryNow';
@@ -149,19 +155,33 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // The push keys off `location` alone (it never pushes twice); the hold also covers the page left.
   const leaving = !bare && drawn !== pathname && zoneTarget(drawn) !== null;
 
-  // Who was signed in when this load last settled. A session that ends (*Sign out* in another tab;
-  // this tab's own buttons forget first, `lib/sheetOwner`) or changes hands forgets the page it was
-  // going to, so it can't reach whoever signs in next (`lib/returnPath`). Declared before the
-  // redirect below so it runs first in the same commit.
-  const session = useRef<{ owner: string | null; everSignedIn: boolean }>({
-    owner: null,
-    everSignedIn: false,
-  });
+  // Who was signed in when this load last settled, and whose session ran out here. A session that
+  // runs out (it expired, or another tab signed out) keeps the page this tab was on for the person
+  // it was, so signing back in lands there and nowhere else (`lib/returnPath`); a *Sign out* pressed
+  // here keeps nothing, and a change of hands forgets the page. A sign-in claims the page a visitor
+  // was going to. Declared before the redirect below so it runs first in the same commit.
+  const session = useRef<{
+    owner: string | null;
+    everSignedIn: boolean;
+    endedFor: string | null;
+  }>({ owner: null, everSignedIn: false, endedFor: null });
   useEffect(() => {
     if (!isLoaded) return;
     const was = session.current.owner;
-    if (was !== null && was !== owner) forgetReturnPath();
-    session.current = { owner, everSignedIn: session.current.everSignedIn || owner !== null };
+    let { endedFor } = session.current;
+    if (was !== null && owner === null) {
+      endedFor = takeSigningOut() ? null : was;
+      if (endedFor === null) forgetReturnPath();
+    } else if (was !== owner && owner !== null) {
+      if (was !== null) forgetReturnPath();
+      endedFor = null;
+      claimReturnPath(owner);
+    }
+    session.current = {
+      owner,
+      everSignedIn: session.current.everSignedIn || owner !== null,
+      endedFor,
+    };
   }, [isLoaded, owner]);
 
   // The page a visitor comes back to, taken once per trip home: a second run of the same effect
@@ -174,9 +194,15 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
     // Someone sent away from the page they asked for (a report a group email linked) comes back to
     // it once through, rather than to the map (`lib/returnPath`): a signed-out visitor sent to sign
-    // in, for whoever signs in; a skater sent to a step of the way in, for them alone. Never the
-    // page someone was on when their session ended in this load: that page was theirs.
-    if (route === 'auth' && !session.current.everSignedIn) rememberReturnPath(href || pathname);
+    // in, for whoever signs in; a skater sent to a step of the way in, for them alone; someone whose
+    // session ran out, for them alone, with no clock. Never the page someone was on when they
+    // signed out here: they were leaving.
+    const { everSignedIn, endedFor } = session.current;
+    if (route === 'auth' && endedFor !== null) {
+      rememberReturnPath(href || pathname, endedFor, Date.now(), true);
+    } else if (route === 'auth' && !everSignedIn) {
+      rememberReturnPath(href || pathname);
+    }
     if (STEP_ROUTES.has(route)) rememberReturnPath(href || pathname, owner);
     let to = target;
     if (route === 'app' && target === '/') {
