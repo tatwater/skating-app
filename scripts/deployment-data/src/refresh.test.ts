@@ -9,7 +9,7 @@ import { parseRow } from './json';
 import { runRefresh } from './refresh';
 import { formatRefresh } from './report';
 import { openSnapshot, rowsOf } from './snapshot';
-import { readTableNumbers, retryWait, type Source, syncTable } from './source';
+import { readTableNumbers, readTableSizes, retryWait, type Source, syncTable } from './source';
 import { Stop } from './stop';
 import { loadTableNumbers } from './tableNumbers';
 import {
@@ -1033,5 +1033,42 @@ describe('the source', () => {
     ]) {
       await expect(readTableNumbers(fakeSource({}, { mapping }).source)).rejects.toThrow(Stop);
     }
+  });
+
+  test('a table’s count comes from the CLI’s own size query, refresh-set tables only', async () => {
+    const calls: Value[] = [];
+    const sizes: Record<string, unknown> = { regionStats: 3, weatherDays: 0 };
+    const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { args: { tableName: string } };
+      calls.push(body);
+      return new Response(
+        JSON.stringify({ status: 'success', value: sizes[body.args.tableName] ?? 'x' }),
+      );
+    }) as typeof fetch;
+    const source: Source = { url: 'https://example.convex.cloud', key: KEY, fetch: fetcher };
+    expect([...(await readTableSizes(source, ['regionStats', 'weatherDays']))]).toEqual([
+      ['regionStats', 3],
+      ['weatherDays', 0],
+    ]);
+    expect(calls[0]).toEqual({
+      path: '_system/cli/tableSize:default',
+      args: { tableName: 'regionStats' },
+      format: 'json',
+    });
+    // Never a people's table, and never a name that isn't one.
+    await expect(readTableSizes(source, ['profiles'])).rejects.toThrow(
+      'refused: profiles is not in the refresh set',
+    );
+    await expect(readTableSizes(source, ['bad name'])).rejects.toThrow('refused');
+    expect(calls).toHaveLength(2);
+    // An answer that isn't a count stops the run.
+    sizes.regionStats = -1;
+    await expect(readTableSizes(source, ['regionStats'])).rejects.toThrow(
+      'counting regionStats: the deployment answered without a count',
+    );
+    const refused = fakeSource({}, { status: [401] });
+    await expect(readTableSizes(refused.source, ['regionStats'])).rejects.toThrow(
+      'counting regionStats: the source refused (HTTP 401 Unauthorized)',
+    );
   });
 });

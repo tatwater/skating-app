@@ -268,6 +268,7 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
     expect(await t.query(api.deployment.current, {})).toEqual({
       tier: 'production',
       writesSharedData: true,
+      lastRefreshedAt: null,
       commit: null,
     });
     vi.stubEnv('DEPLOYMENT_TIER', 'dev');
@@ -276,18 +277,21 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
     expect(await t.query(api.deployment.current, {})).toEqual({
       tier: 'dev',
       writesSharedData: true,
+      lastRefreshedAt: null,
       commit: null,
     });
     vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
     expect(await t.query(api.deployment.current, {})).toEqual({
       tier: 'dev',
       writesSharedData: false,
+      lastRefreshedAt: null,
       commit: null,
     });
     vi.stubEnv('DEPLOYMENT_TIER', 'production');
     expect(await t.query(api.deployment.current, {})).toEqual({
       tier: null,
       writesSharedData: false,
+      lastRefreshedAt: null,
       commit: null,
     });
   });

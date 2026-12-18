@@ -7,6 +7,7 @@
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { checkNames, functionArgs, readValues, runFunction, setVariables } from './byHand';
+import { REFRESH_TABLES } from '@skating/convex/tableRulings';
 import { runCensus } from './census';
 import { emptyProduction, exportDeployment, importDeployment } from './convexData';
 import { inputPath, outputPath } from './paths';
@@ -15,7 +16,7 @@ import { runRefresh } from './refresh';
 import { formatCensus, formatRefresh, formatSeed, formatVerify } from './report';
 import { runSeed, seedFindings } from './seed';
 import type { Source } from './source';
-import { readTableNumbers } from './source';
+import { readTableNumbers, readTableSizes } from './source';
 import { describeError, Stop } from './stop';
 import { formatTableNumbers, loadTableNumbers, type TableNumbers } from './tableNumbers';
 import type { Tier } from './variables';
@@ -26,6 +27,8 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
 
   tables    --url <deployment url> --out <file.json>
             The deployment's table numbers. Key from REFRESH_SOURCE_KEY.
+  counts    --url <deployment url> --out <file.json> [--tables <a,b>]
+            Each refresh-set table's row count. Key from REFRESH_SOURCE_KEY.
   census    --snapshot <dev.zip> --founder <profile id> [--repoint <id,id>] [--leave-staff-drawings]
             [--leave-incomplete-audit] [--clean-references]
             Every profile reference that would cross, grouped by profile, and every other
@@ -34,7 +37,8 @@ const USAGE = `usage: pnpm --filter @skating/deployment-data <command> -- [optio
             [--leave-staff-drawings] [--leave-incomplete-audit] [--clean-references] (--target-tables <file> | --target-empty --founder-clerk
             <production subject>)
   refresh   --url <source url> --target-tables <file> --out <refresh.zip> --staff <id,id | none>
-            [--tables <a,b>]  Key from REFRESH_SOURCE_KEY: production's view-only key.
+            [--tables <a,b>] [--counts <file.json>]  Key from REFRESH_SOURCE_KEY: production's
+            view-only key. --counts: each table's rows in the ZIP, for the refresh workflow.
             --staff: production staff profile ids whose drawings come to dev, or none;
             anyone else's drawing stays on production (D464).
   verify    --expected <a.zip> --actual <b.zip> [--tables <a,b> | --seed-set | --refresh-set]
@@ -147,6 +151,7 @@ const OPTIONS = {
   'leave-staff-drawings': { type: 'boolean' },
   'leave-incomplete-audit': { type: 'boolean' },
   'clean-references': { type: 'boolean' },
+  counts: { type: 'string' },
   url: { type: 'string' },
   tables: { type: 'string' },
   staff: { type: 'string' },
@@ -188,6 +193,19 @@ export async function main(
         },
       );
       print(`${numbers.size} tables written`);
+      return 0;
+    }
+    case 'counts': {
+      const outPath = outputPath(need(values, 'out'));
+      const tables = distinct(values.tables, 'tables') ?? [...REFRESH_TABLES].sort();
+      const sizes = await readTableSizes(sourceFromEnv(need(values, 'url')), tables);
+      await writeFile(outPath, `${JSON.stringify(Object.fromEntries(sizes))}\n`, {
+        flag: 'wx',
+        mode: 0o644,
+      });
+      let rows = 0;
+      for (const n of sizes.values()) rows += n;
+      print(`${sizes.size} tables counted, ${rows} rows`);
       return 0;
     }
     case 'census': {
@@ -239,6 +257,14 @@ export async function main(
         runRefresh(source, numbers, out, { ...(only ? { only } : {}), staff }),
       );
       for (const line of formatRefresh(report)) print(line);
+      // The rows each table's entry holds, for the workflow to hold dev's count to after the import.
+      if (values.counts !== undefined) {
+        const rows = Object.fromEntries([...report.tables].map(([table, c]) => [table, c.rows]));
+        await writeFile(outputPath(values.counts), `${JSON.stringify(rows)}\n`, {
+          flag: 'wx',
+          mode: 0o644,
+        });
+      }
       print(`refresh written in ${Math.round((Date.now() - started) / 1000)} s`);
       return 0;
     }

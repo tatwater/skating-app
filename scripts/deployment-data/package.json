@@ -14,6 +14,7 @@
     "seed": "tsx src/cli.ts seed",
     "refresh": "tsx src/cli.ts refresh",
     "tables": "tsx src/cli.ts tables",
+    "counts": "tsx src/cli.ts counts",
     "verify": "tsx src/cli.ts verify",
     "census": "tsx src/cli.ts census",
     "preflight": "tsx src/cli.ts preflight",
