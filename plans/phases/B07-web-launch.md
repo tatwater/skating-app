@@ -614,8 +614,8 @@ on it.
    - **What dev's Fly app stages** (`fly secrets import --app <dev's app> --stage`):
      `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's bucket alone,
      `R2_ENDPOINT`, and `R2_BUCKET=<dev's bucket>`. Dev's deployment gets `FLY_API_TOKEN` as a
-     deploy token scoped to dev's app alone, and `FLY_APP` and `R2_BUCKET` naming dev's own (set at
-     §3.4 step 1, not before).
+     deploy token scoped to dev's app alone, and `FLY_APP` and `R2_BUCKET` naming dev's own (all
+     three at §3.4 step 1, the token first; not before).
 3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
    `POSTHOG_PERSONS_KEY` and `POSTHOG_PROJECT_ID` together (one group, owed by launch), and never
    `DEV_WRITES_SHARED_DATA`. Secrets on production's dashboard; the rest there or with
@@ -721,7 +721,10 @@ on it.
 
 ### §3.4 — The first deploy, and the one-offs after it
 
-1. **Dev hands over the shared data**, the moment before, in one change: `set-variables -- --tier dev
+1. **Dev hands over the shared data**, the moment before. First, on dev's dashboard,
+   `FLY_API_TOKEN` to the deploy token scoped to dev's app (a secret, which `set-variables`
+   refuses), so dev's own app already has its token when dev is pointed at it; imagery is paused
+   through the freeze, so nothing cuts in between. Then, in one change: `set-variables -- --tier dev
    --deployment <dev's name> --set R2_BUCKET --set FLY_APP --unset DEV_WRITES_SHARED_DATA` (dev's own
    bucket and app names at its two prompts). No dev deploy is needed: from its next
    tick dev skips its production-only crons, which read *not run here* on its Health. Nothing writes

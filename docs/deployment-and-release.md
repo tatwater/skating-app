@@ -494,8 +494,8 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
 
 1. The cutter image is rebuilt from main and pushed to both Fly apps **before** dev is pointed at
    its own app (steps 1.3 and 4.1).
-2. Dev's switch is unset **in the same change** that sets dev's own `R2_BUCKET` and `FLY_APP`
-   (step 4.1).
+2. Dev's switch is unset **in the same change** that sets dev's own `R2_BUCKET` and `FLY_APP`,
+   and dev's `FLY_API_TOKEN` is its own app's **before** that change (step 4.1).
 3. Dev's two imagery leases clear **before** production's first deploy (step 4.2).
 4. Production's `CONVEX_CLOUD_URL` is its own host, never a custom domain (step 1.5).
 5. Production's PostHog project id, its persons key, and the website's token all come from
@@ -697,13 +697,15 @@ census and the seed require it cleared, and its rows are dev's test data.
 
 **4.1 Dev hands over the shared data, in one change.** *Founder.* In the same sitting as step 3.2
 (*The freeze*).
-- **Do:** dev's own bucket and app names at the two prompts, nothing on the command line:
+- **Do:** first, on dev's dashboard, `FLY_API_TOKEN` to dev's app's token (step 1.3): it's a
+  secret, which `set-variables` refuses, and it goes on **before** the names, so dev's own app
+  already has its token the moment dev is pointed at it. Imagery is paused through the freeze, so
+  nothing cuts in the minute between, while dev still names production's app. Then dev's own bucket
+  and app names at the two prompts, nothing on the command line:
   ```sh
   pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set R2_BUCKET --set FLY_APP --unset DEV_WRITES_SHARED_DATA
   ```
-  Then, on dev's dashboard, `FLY_API_TOKEN` to dev's app's token (step 1.3): it's a secret, which
-  `set-variables` refuses. Imagery is paused through the freeze, so nothing cuts in between. No
-  deploy is needed.
+  No deploy is needed.
 - **Check:** it ends by listing the names: both set, the switch gone. Then
   `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier dev --deployment agile-bee-397`
   passes and now requires both names. On dev's Health, the production-only crons read *not run
