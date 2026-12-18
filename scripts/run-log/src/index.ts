@@ -11,6 +11,13 @@ export {
 } from './consoleUrl';
 export { CONVEX_RUN_TIMEOUT_MS, ConvexRunTimeout, convexRun } from './convexRun';
 export { resolveDeployment } from './deployment';
+export {
+  type CurrentDeployment,
+  callerFor,
+  confirmTier,
+  prodTarget,
+  tierRefusal,
+} from './deploymentTier';
 export { LadderTally, ladderOf } from './ladderTally';
 export {
   accepted,
@@ -35,5 +42,5 @@ export {
   threeDhpSourceStage,
 } from './provenance';
 export { identityArgs, type RunAs } from './runAs';
-export { DRY_RUN_NOTE, RUN_LOG_CALL_TIMEOUT_MS, RunLogger } from './runLogger';
+export { type ConvexCaller, DRY_RUN_NOTE, RUN_LOG_CALL_TIMEOUT_MS, RunLogger } from './runLogger';
 export { logSafe, MAX_ERROR_LENGTH, serverSentence } from './serverSentence';
