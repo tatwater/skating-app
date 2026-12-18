@@ -10,6 +10,11 @@ on:
     - cron: "17 7 * * *"
   workflow_dispatch:
 
+# Read-only by default: no job here writes to the repository. `already-tested` widens its own token to
+# read Actions and pull requests (packages/guards deployWorkflows.test holds every workflow to this).
+permissions:
+  contents: read
+
 # A push or a pull request cancels its own superseded run. The nightly and a manual run each have a
 # group of their own and are never cancelled: a merge landing while the nightly runs would otherwise
 # cancel the backstop and then skip its own run as already tested (packages/guards ciWorkflow.test).
@@ -77,7 +82,7 @@ jobs:
     if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
         with:
           fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
@@ -121,7 +126,7 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
         with:
           fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
@@ -135,7 +140,7 @@ jobs:
 
       - name: Upload the shard's blob report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: convex-blob-${{ matrix.shard }}
           path: packages/convex/.vitest/blob
@@ -152,13 +157,13 @@ jobs:
     if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
         with:
           fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
 
       - name: Download every shard's blob report
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: convex-blob-*
           path: packages/convex/.vitest/blob
@@ -186,7 +191,7 @@ jobs:
 
       - name: Upload coverage
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-convex
           path: packages/convex/coverage
@@ -206,7 +211,7 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
         with:
           fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
@@ -216,7 +221,7 @@ jobs:
 
       - name: Upload coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-web-units-${{ matrix.shard }}
           path: apps/web/coverage
@@ -232,7 +237,7 @@ jobs:
       matrix:
         shard: [1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
         with:
           fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
@@ -246,7 +251,7 @@ jobs:
 
       - name: Upload coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-web-stories-${{ matrix.shard }}
           path: apps/web/coverage
@@ -259,7 +264,7 @@ jobs:
     if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
         with:
           fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
@@ -269,7 +274,7 @@ jobs:
 
       - name: Upload coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-rest
           path: |
@@ -291,7 +296,7 @@ jobs:
         zone: ["1 AM local", Etc/GMT-14, Etc/GMT+11]
         shard: [1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/setup
         with:
           fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}

@@ -162,6 +162,7 @@ import type * as lib_dailyThrottle from "../lib/dailyThrottle.js";
 import type * as lib_decisionResult from "../lib/decisionResult.js";
 import type * as lib_dedupQueue from "../lib/dedupQueue.js";
 import type * as lib_deletionRecords from "../lib/deletionRecords.js";
+import type * as lib_deployedCommit from "../lib/deployedCommit.js";
 import type * as lib_deployment from "../lib/deployment.js";
 import type * as lib_depth from "../lib/depth.js";
 import type * as lib_emailBlocks from "../lib/emailBlocks.js";
@@ -540,6 +541,7 @@ declare const fullApi: ApiFromModules<{
   "lib/decisionResult": typeof lib_decisionResult;
   "lib/dedupQueue": typeof lib_dedupQueue;
   "lib/deletionRecords": typeof lib_deletionRecords;
+  "lib/deployedCommit": typeof lib_deployedCommit;
   "lib/deployment": typeof lib_deployment;
   "lib/depth": typeof lib_depth;
   "lib/emailBlocks": typeof lib_emailBlocks;

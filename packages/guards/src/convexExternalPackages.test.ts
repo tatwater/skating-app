@@ -6,7 +6,7 @@
  * share maps' renderer reached dev without its WebAssembly file. `packages/convex`'s `postinstall`
  * (`scripts/link-external-packages.mjs`) links each one into place.
  *
- * Two halves:
+ * Two halves (and the deploy workflows' own check, `missingExternalPackages`, in both):
  *
  * - **In this checkout**, after install: every external package is declared by `packages/convex` at
  *   an exact version (the backend installs that version), the `postinstall` runs the script, and the
@@ -37,8 +37,9 @@ const CONVEX = join(REPO, 'packages/convex');
 const SCRIPT = join(CONVEX, 'scripts/link-external-packages.mjs');
 
 type Result = { name: string; kind: 'present' | 'linked' | 'missing'; to?: string };
-const { linkExternalPackages } = (await import(SCRIPT)) as {
+const { linkExternalPackages, missingExternalPackages } = (await import(SCRIPT)) as {
   linkExternalPackages: (convexRoot: string) => Result[];
+  missingExternalPackages: (convexRoot: string) => string[];
 };
 
 const json = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
@@ -64,6 +65,8 @@ describe('in this checkout', () => {
     for (const name of externals()) {
       expect(existsSync(join(CONVEX, 'node_modules', name, 'package.json')), name).toBe(true);
     }
+    // The deploy workflows' check before `convex deploy` (B07 §4) agrees.
+    expect(missingExternalPackages(CONVEX)).toEqual([]);
   });
 });
 
@@ -116,6 +119,18 @@ describe('the script', () => {
     symlinkSync('../gone/plain', join(convex, 'node_modules/plain'), 'dir');
     expect(linkExternalPackages(convex)).toMatchObject([{ name: 'plain', kind: 'linked' }]);
     expect(existsSync(join(convex, 'node_modules/plain/package.json'))).toBe(true);
+  });
+
+  test("the deploy check names what isn't linked, and links nothing itself", () => {
+    configure(['@scope/hoisted', 'plain']);
+    install(root, '@scope/hoisted');
+    install(convex, 'plain');
+    expect(missingExternalPackages(convex)).toEqual(['@scope/hoisted']);
+    expect(existsSync(join(convex, 'node_modules/@scope/hoisted'))).toBe(false);
+    linkExternalPackages(convex);
+    expect(missingExternalPackages(convex)).toEqual([]);
+    writeFileSync(join(convex, 'convex.json'), '{}');
+    expect(missingExternalPackages(convex)).toEqual([]);
   });
 
   test('reports a package installed nowhere, and none configured is nothing to do', () => {

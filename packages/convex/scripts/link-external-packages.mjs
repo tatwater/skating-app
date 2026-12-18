@@ -67,6 +67,22 @@ export function linkExternalPackages(convexRoot) {
   });
 }
 
+/**
+ * The external packages of the Convex package at `convexRoot` that are **not** where the CLI looks
+ * for them — the check the deploy workflows run before `convex deploy` (B07 §4). It links nothing:
+ * a deploy stops on a missing link rather than mending it.
+ *
+ * @param {string} convexRoot
+ * @returns {string[]}
+ */
+export function missingExternalPackages(convexRoot) {
+  const config = JSON.parse(readFileSync(join(convexRoot, 'convex.json'), 'utf8'));
+  const names = config.node?.externalPackages ?? [];
+  return names.filter(
+    (name) => !existsSync(join(convexRoot, 'node_modules', name, 'package.json')),
+  );
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = join(here, '..');
   try {
