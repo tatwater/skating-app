@@ -151,6 +151,21 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
   ),
   STRAVA_CLIENT_ID: v('launch', 'launch', 'Strava connections', 'strava'),
   STRAVA_CLIENT_SECRET: v('launch', 'launch', 'Strava connections’ secret', 'strava'),
+  // A deleted account's PostHog person goes with it (B07-4). Unset, each finalized deletion's PostHog
+  // step waits as owed and staff get one email; `analyticsErasure:sendOwed` sends them once set.
+  // Owed on production wherever Vercel Production's VITE_POSTHOG_KEY is set; dev's are its own.
+  POSTHOG_PERSONS_KEY: v(
+    'launch',
+    'optional',
+    'asks PostHog to delete a deleted account’s person; unset, each such deletion waits as owed',
+    'posthog',
+  ),
+  POSTHOG_PROJECT_ID: v(
+    'launch',
+    'optional',
+    'the PostHog project those deletions go to; no default, since a wrong one answers with success',
+    'posthog',
+  ),
 
   // Optional: `why` reads as what is off without it.
   EXPO_ACCESS_TOKEN: v(
