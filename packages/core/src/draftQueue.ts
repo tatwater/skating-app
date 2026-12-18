@@ -578,7 +578,13 @@ export function referencedHazardLocalIds(drafts: readonly PostDraft[]): Set<stri
   return ids;
 }
 
-export type FlushErrorKind = 'transient' | 'permanent';
+/**
+ * How a flush failure is treated. `server` is a failure inside the server (B07, `serverFailureIn`):
+ * only the two sends that count their tries — a Post's create and the hazard queue's — treat it on
+ * its own; everywhere else it is retried as `transient`, as it always was. A flush result carries
+ * `transient` or `permanent` only.
+ */
+export type FlushErrorKind = 'transient' | 'permanent' | 'server';
 
 /**
  * Marker for a failure the queue must NOT auto-retry (it won't self-resolve).
@@ -607,10 +613,26 @@ export function classifyFlushError(error: unknown): FlushErrorKind {
   // as it would after a dropped connection, rather than parking for a person to resend by hand.
   if (limitRefusalIn(error) !== null) return 'transient';
   if (error instanceof Error && error.name === 'ConvexError') return 'permanent';
-  // A failure inside the server (B07) comes back the same every time: parked, never retried forever.
-  if (serverFailureIn(error)) return 'permanent';
+  // A failure inside the server (B07): its own kind, for the sends that count their tries.
+  if (serverFailureIn(error)) return 'server';
   return 'transient';
 }
+
+/** `classifyFlushError` for a send that doesn't count tries: a server failure is retried (B07). */
+export function retryKindOf(error: unknown): 'transient' | 'permanent' {
+  return classifyFlushError(error) === 'permanent' ? 'permanent' : 'transient';
+}
+
+/**
+ * What a write with no queue behind it says when the server failed on it (B07): it didn't go, the
+ * trouble wasn't the person's connection, and trying again is worth it.
+ */
+export const SERVER_TROUBLE_WORDS =
+  "That didn't go through — something went wrong on our end, not with your connection. Try again in a moment.";
+
+/** The same, for a hazard: it isn't on the map (D3). */
+export const HAZARD_SERVER_TROUBLE_WORDS =
+  "That hazard didn't go through — something went wrong on our end, so it isn't on the map yet. Try again in a moment.";
 
 /** How a deployment reports a function it ran and that failed: behind its request id, always. */
 const SERVER_FAILURE = /\[Request ID: [^\]]+\] Server Error/;
@@ -1093,7 +1115,7 @@ export async function flushPost(
       // own (a pin already sent is not sent again), and the draft bundles them. The Post itself is
       // tried again, spaced out, and parked with its words on the third failure in a row. The
       // server's transaction rolled back, so no Post landed: the draft is `pending`, not sent.
-      if (serverFailureIn(error)) {
+      if (classifyFlushError(error) === 'server') {
         await sendPinsAlone(mayPostHazards);
         const serverFailures = (d.serverFailures ?? 0) + 1;
         const retryAt = serverRetryAt(serverFailures, now);
@@ -1159,7 +1181,7 @@ export async function flushPost(
               idempotencyKey: accessConditionKey(r.idempotencyKey, filing.reason),
             });
           } catch (error) {
-            if (classifyFlushError(error) === 'transient') throw error;
+            if (retryKindOf(error) === 'transient') throw error;
           }
           filed.add(filing.reason);
           await saveReport({ ...r, filedAccessReasons: [...filed] });
@@ -1214,7 +1236,7 @@ export async function flushPost(
           try {
             await effects.attachAccessPhoto({ photoId: p.photoId as string, target });
           } catch (error) {
-            if (classifyFlushError(error) === 'transient') throw error;
+            if (retryKindOf(error) === 'transient') throw error;
           }
           p = { ...p, attachedAccess: true };
           await savePool();
@@ -1250,7 +1272,8 @@ export async function flushPost(
       ...(leftOut > 0 ? { notice: photosLeftOutWords('post', leftOut) } : {}),
     };
   } catch (error) {
-    const kind = classifyFlushError(error);
+    // A server failure anywhere but the create (caught above) is retried as it always was.
+    const kind = retryKindOf(error);
     const message = flushErrorMessage(error);
     const refusal = limitRefusalIn(error);
     // Permanent → park in `error` for the user; transient → back to `pending` for the next flush —

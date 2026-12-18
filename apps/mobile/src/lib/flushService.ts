@@ -37,6 +37,7 @@ import {
   referencedTrackIds,
   removableHazardItems,
   resendHazardItem,
+  serverRetryAt,
   type TrackFlushEffects,
   trackRetention,
 } from '@skating/core';
@@ -381,6 +382,17 @@ export async function sendCapturedHazard(item: HazardQueueItem): Promise<HazardF
   const result = await flushOneHazard(item.id);
   scheduleRetry();
   return result;
+}
+
+/**
+ * A hazard vote the server failed on when it was sent straight (B07): queued the way the capture
+ * queues a hazard — its first failure counted and its next try timed — so a drain sends it shortly,
+ * on the queue's rule, rather than when the connection next changes.
+ */
+export function queueAfterServerFailure(item: HazardQueueItem): void {
+  const now = Date.now();
+  saveHazardItem({ ...item, serverFailures: 1, retryAt: serverRetryAt(1, now) ?? now });
+  scheduleRetry();
 }
 
 /** A hazard parked by server failures, sent again by the person's hand (B07). */

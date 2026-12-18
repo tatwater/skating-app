@@ -4,6 +4,8 @@ import {
   applyDraftMapClick,
   CAPTURE_OFFLINE_WORDS,
   type CapturedHazardOutcome,
+  CONFIRMATION_OFFLINE_WORDS,
+  CONFIRMATION_RETRYING_WORDS,
   capturedHazardOutcome,
   classifyFlushError,
   createQueuedConfirmation,
@@ -31,7 +33,6 @@ import {
   relativeWhen,
   resizeDraft,
   SHORE_BAND_DEFAULT_HALF_WIDTH_M,
-  serverFailureIn,
   shoreBandRefusalText,
   stepSize,
   switchDraftKind,
@@ -48,7 +49,7 @@ import { Button, H4, Paragraph, ScrollView, Text, useTheme, XStack, YStack } fro
 import { cachedBodyPolygon } from '../lib/bodyCache';
 import { deleteDraftPhotoFiles, persistDraftPhoto } from '../lib/draftPhotos';
 import { deleteHazardItem, getHazardItem, saveHazardItem } from '../lib/draftStore';
-import { sendCapturedHazard } from '../lib/flushService';
+import { queueAfterServerFailure, sendCapturedHazard } from '../lib/flushService';
 import { takeHazardPrefill } from '../lib/hazardPrefill';
 import { useSheet } from '../lib/sheetStore';
 import { useIsLeaving } from './LeavingNotice';
@@ -613,9 +614,10 @@ export function HazardCapture() {
       setToast('Confirmed. Thanks — that helps more than a second pin.');
       setTimeout(() => setToast(null), 3000);
     } catch (e) {
-      // A failure inside the server is queued like a dropped connection, and tried again on the
-      // queue's rule (B07): the vote is not lost to one internal error.
-      if (classifyFlushError(e) === 'permanent' && !serverFailureIn(e)) {
+      // A failure inside the server is queued and tried again on the queue's rule (B07), as a
+      // captured hazard is: the vote is not lost to one internal error.
+      const kind = classifyFlushError(e);
+      if (kind === 'permanent') {
         setNudge(null);
         setError(
           e instanceof ConvexError
@@ -625,18 +627,18 @@ export function HazardCapture() {
         setSaving(false);
         return;
       }
-      saveHazardItem(
-        createQueuedConfirmation({
-          id: randomUUID(),
-          now: observedAt,
-          hazardId,
-          verdict: 'still_there',
-          via: 'duplicate_nudge',
-          observedAt,
-        }),
-      );
+      const item = createQueuedConfirmation({
+        id: randomUUID(),
+        now: observedAt,
+        hazardId,
+        verdict: 'still_there',
+        via: 'duplicate_nudge',
+        observedAt,
+      });
+      if (kind === 'server') queueAfterServerFailure(item);
+      else saveHazardItem(item);
       reset();
-      setToast('Saved — it’ll confirm when you’re back in signal.');
+      setToast(kind === 'server' ? CONFIRMATION_RETRYING_WORDS : CONFIRMATION_OFFLINE_WORDS);
       setTimeout(() => setToast(null), 4000);
     } finally {
       setSaving(false);

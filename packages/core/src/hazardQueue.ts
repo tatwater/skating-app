@@ -25,8 +25,8 @@ import {
   flushErrorMessage,
   isDue,
   PermanentFlushError,
+  retryKindOf,
   SERVER_FAILURE_TRIES,
-  serverFailureIn,
   serverRetryAt,
 } from './draftQueue';
 import type { LatLng } from './geometry';
@@ -348,6 +348,14 @@ export const CAPTURE_OFFLINE_WORDS = 'Saved — it’ll post when you’re back 
 export const CAPTURE_RETRYING_WORDS =
   "Saved on this phone. It didn't go through, so it isn't on the map yet — it'll try again in a moment.";
 
+/** What a hazard vote says when it waits for signal (it isn't counted until it sends). */
+export const CONFIRMATION_OFFLINE_WORDS =
+  "Saved on this phone — it isn't counted yet, and it'll send when you're back in signal.";
+
+/** What a hazard vote says when the server failed on it and it will be tried again (B07). */
+export const CONFIRMATION_RETRYING_WORDS =
+  "Saved on this phone. It didn't go through, so it isn't counted yet — it'll try again in a moment.";
+
 /** The capture's outcome for the queue flush that sent its hazard (`CapturedHazardOutcome`). */
 export function capturedHazardOutcome(result: HazardFlushResult): CapturedHazardOutcome {
   if (result.ok) {
@@ -515,7 +523,7 @@ export async function flushHazardItem(
     // A failure inside the server (B07): tried again, spaced out, and parked with words that say it
     // isn't on the map on the third failure running. Its transaction rolled back, so nothing was
     // created: `pending`, not `creating`, and the photos it uploaded are kept by their checkpoints.
-    if (serverFailureIn(error)) {
+    if (classifyFlushError(error) === 'server') {
       const serverFailures = (current.serverFailures ?? 0) + 1;
       const retryAt = serverRetryAt(serverFailures, now);
       if (retryAt !== null) {
@@ -532,7 +540,7 @@ export async function flushHazardItem(
       await save({ status: 'error', serverFailures, retryAt: undefined, errorMessage: message });
       return { ok: false, item: current, kind: 'permanent', message };
     }
-    const kind = classifyFlushError(error);
+    const kind = retryKindOf(error);
     const message = flushErrorMessage(error);
     // A hazard create sent and never answered stays `creating`: the one fact the retry reads to
     // leave its unsent photos off (`createSent`). Still flushable.

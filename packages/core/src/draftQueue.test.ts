@@ -1569,16 +1569,20 @@ describe('heldWakeDelayMs — when a drain wakes for Posts a limit held (B07-2)'
 
 import {
   DELETE_WITH_PINS_WORDS,
+  HAZARD_SERVER_TROUBLE_WORDS,
   isDue,
   nextRetryAt,
+  PermanentFlushError,
   postHasPinsOut,
   postPinState,
   postServerFailureWords,
   reportPinKeys,
   reportPinState,
+  retryKindOf,
   SERVER_FAILURE_MESSAGE,
   SERVER_FAILURE_TRIES,
   SERVER_RETRY_WAITS_MS,
+  SERVER_TROUBLE_WORDS,
   STRANDED_PIN_WORDS,
   serverFailureIn,
   serverRetryAt,
@@ -1644,10 +1648,46 @@ describe('a failure inside the server (B07)', () => {
     expect(serverFailureIn(answered)).toBe(false);
   });
 
-  it('is never retried forever, and told in a person’s words', () => {
-    expect(classifyFlushError(serverFailure())).toBe('permanent');
+  it('is its own kind, retried as before wherever tries are not counted, and told in a person’s words', () => {
+    expect(classifyFlushError(serverFailure())).toBe('server');
+    expect(retryKindOf(serverFailure())).toBe('transient');
+    expect(retryKindOf(new PermanentFlushError('no'))).toBe('permanent');
     expect(flushErrorMessage(serverFailure())).toBe(SERVER_FAILURE_MESSAGE);
-    expect(SERVER_FAILURE_MESSAGE).not.toMatch(/Request ID|Server Error/);
+    for (const words of [SERVER_FAILURE_MESSAGE, SERVER_TROUBLE_WORDS, HAZARD_SERVER_TROUBLE_WORDS])
+      expect(words).not.toMatch(/Request ID|Server Error|connection and try/);
+    expect(HAZARD_SERVER_TROUBLE_WORDS).toMatch(/isn't on the map/);
+  });
+
+  it('before the create and after the Post lands, a server failure is retried as it always was', async () => {
+    // An upload the server failed on: back to pending, nothing counted, no wait, nothing parked.
+    const draft = draftWith({}, seenOpen('r1', { photos: [photo('p1')] }));
+    const upload = makeEffects({
+      uploadPhoto: async () => {
+        throw serverFailure();
+      },
+    });
+    const first = await flushPost(draft, upload.effects, NOW);
+    expect(first).toMatchObject({ ok: false, kind: 'transient', draft: { status: 'pending' } });
+    expect(first.draft.serverFailures).toBeUndefined();
+    expect(first.ok ? 1 : first.retryAt).toBeUndefined();
+
+    // An access photo after the Post landed: the draft keeps its Post and tries the photo again.
+    const landed = draftWith({ postId: 'post-1', reportIds: ['report-1'] }, seenOpen('r1'));
+    const alerts = makeEffects({
+      createAccessAlert: async () => {
+        throw serverFailure();
+      },
+      attachAccessPhoto: async () => {
+        throw serverFailure();
+      },
+    });
+    const pooled: PostDraft = {
+      ...landed,
+      photos: [{ ...photo('a1'), photoId: 'ph-a1', attachTo: { putInId: 'pi-1' } as never }],
+    };
+    const after = await flushPost(pooled, alerts.effects, NOW);
+    expect(after).toMatchObject({ ok: false, kind: 'transient', draft: { status: 'pending' } });
+    expect(after.draft.postId).toBe('post-1');
   });
 
   it('is tried three times in all, spaced out, then parked', () => {
