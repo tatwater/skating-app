@@ -2242,7 +2242,7 @@ describe('photos granted for a hazard', () => {
     expect(rows.filter((r) => r.action === UPLOAD_GRANTS)).toEqual([]);
   });
 
-  test('an unused grant lapses after a day, and a person holds at most the cap', async () => {
+  test('a queued upload keeps its grants for days; unused, they lapse after a month, and a person holds at most the cap', async () => {
     const t = harness();
     const author = await seedUser(t, 'author');
     const profile = { _id: author.id, role: 'member' as const };
@@ -2263,6 +2263,8 @@ describe('photos granted for a hazard', () => {
 
     const later = start + MAX_UPLOAD_GRANTS + 1 + UPLOAD_GRANT_LIFE_MS;
     expect(await t.run((ctx) => spendUploadGrants(ctx, profile, 2, later))).toBe(false);
-    expect(await t.run((ctx) => spendUploadGrants(ctx, profile, 2, start + 10))).toBe(true);
+    // Both files sent, then no signal for three days: the photo row is still made when it's back.
+    const threeDays = 3 * 24 * 60 * 60 * 1000;
+    expect(await t.run((ctx) => spendUploadGrants(ctx, profile, 2, start + threeDays))).toBe(true);
   });
 });

@@ -124,16 +124,22 @@ export async function refundLimit(
  * **What an ordinary upload address was granted for** (B07-2). A hazard's photos count under their
  * own limit, so photos posted elsewhere never stand in front of a hazard — and the server never learns
  * which address a file was sent to, so nothing ties a file to the limit it came under. What it can
- * hold is a count: each ordinary address minted leaves a grant here (one stamp, kept a day, the life
- * of an unattached upload), and an ordinary photo row spends two — its full image and thumbnail
+ * hold is a count: each ordinary address minted leaves a grant here (one stamp, kept a month), and
+ * an ordinary photo row spends two — its full image and thumbnail
  * (`photos.create`). A photo made from addresses granted for a hazard holds no grant, so it is made
  * as a hazard's (`photos.purpose`) and goes only on a hazard. Not a `LIMITS` key: nothing is refused
  * by it but an ordinary photo whose uploads were not ordinary. Staff, never limited, hold none.
  */
 export const UPLOAD_GRANTS = 'photoUploadGrants';
-/** How long an unused grant is kept: a day, as long as `photos.removeBlob` lets an upload wait. */
-export const UPLOAD_GRANT_LIFE_MS = 24 * 60 * 60 * 1000;
-/** The most unused grants a person holds, the oldest let go first: a day's worth would never fit. */
+/**
+ * How long an unused grant is kept. Time isn't what makes it sound — a grant comes only from an
+ * ordinary address, so however old, it stands for one — the cap below bounds the row, and this only
+ * lets the prune take a row nobody uses. So it outlasts any wait an honest upload can have: a phone
+ * that sent both files and lost signal before the row was made reuses them when it's back, days
+ * later, without minting again, and a Post's reports are refused past a week anyway.
+ */
+export const UPLOAD_GRANT_LIFE_MS = 30 * 24 * 60 * 60 * 1000;
+/** The most unused grants a person holds, the oldest let go first: two hours' worth of addresses. */
 export const MAX_UPLOAD_GRANTS = LIMITS.photoUpload.max * 2;
 
 async function grantsRow(ctx: QueryCtx, profileId: Id<'profiles'>) {
