@@ -1123,9 +1123,38 @@ export const listBundleCandidates = query({
 export const DEFAULT_BUNDLE_LOOKBACK_MS = BUNDLE_LOOKBACK_MS;
 
 /**
+ * Whether one of a Report's bundled hazards goes with it (D55): the author's own, on the Report's
+ * lake, not already another report's, and on the map. The one rule for both questions a bundled
+ * hazard answers — does it attach (`attachHazardsToReport`), and does it cover a sighting's pin so
+ * that sighting files none of its own (the Post's sightings, and `posts.fileSightingPins` when the
+ * Post failed inside the server). Two rules there would let a hazard the map does not draw — a
+ * hidden one, a tombstone — stand in for a sighting's warning on one path and not the other (D3).
+ */
+export function isBundleableHazard(
+  hazard: Doc<'hazards'> | null,
+  authorId: Id<'profiles'>,
+  waterBodyId: Id<'waterBodies'>,
+): hazard is Doc<'hazards'> {
+  if (!hazard) return false;
+  if (hazard.createdByUserId !== authorId) return false;
+  if (hazard.waterBodyId !== waterBodyId) return false;
+  // Already bound to a report: skipped rather than stolen.
+  if (hazard.originReportId !== undefined) return false;
+  // A tombstone is represented by its survivor, so binding one to a report would put a pin the map
+  // does not draw into `hazardIdsCreated`. `listBundleCandidates` already filters these, but a client
+  // holding a list from before an auto-merge would still send the id, and the check belongs on the
+  // write anyway — the query is a suggestion, this is the record.
+  if (hazard.mergedIntoHazardId !== undefined) return false;
+  // A moderator-hidden pin must not be launderable back into visibility by bundling it into a
+  // report (D3) — skip anything not currently user-visible. Since the D53 amendment that gate is
+  // moderation and nothing else, which is precisely what this guard was always for.
+  return isUserVisibleHazard(hazard);
+}
+
+/**
  * Attach the author's own unattached hazards to their report (D55). Idempotent and ownership-gated:
  * re-running with the same ids is a no-op, and a hazard already bound to another report is skipped
- * rather than stolen.
+ * rather than stolen. What attaches is `isBundleableHazard`'s to say.
  */
 export async function attachHazardsToReport(
   ctx: MutationCtx,
@@ -1137,19 +1166,7 @@ export async function attachHazardsToReport(
   const attached: Id<'hazards'>[] = [];
   for (const hazardId of hazardIds) {
     const hazard = await ctx.db.get(hazardId);
-    if (!hazard) continue;
-    if (hazard.createdByUserId !== authorId) continue;
-    if (hazard.waterBodyId !== waterBodyId) continue;
-    if (hazard.originReportId !== undefined) continue;
-    // A tombstone is represented by its survivor, so binding one to a report would put a pin the map
-    // does not draw into `hazardIdsCreated`. `listBundleCandidates` already filters these, but a client
-    // holding a list from before an auto-merge would still send the id, and the check belongs on the
-    // write anyway — the query is a suggestion, this is the record.
-    if (hazard.mergedIntoHazardId !== undefined) continue;
-    // A moderator-hidden pin must not be launderable back into visibility by bundling it into a
-    // report (D3) — skip anything not currently user-visible. Since the D53 amendment that gate is
-    // moderation and nothing else, which is precisely what this guard was always for.
-    if (!isUserVisibleHazard(hazard)) continue;
+    if (!isBundleableHazard(hazard, authorId, waterBodyId)) continue;
     await ctx.db.patch(hazardId, { originReportId: reportId });
     attached.push(hazardId);
   }

@@ -270,6 +270,23 @@ describe('an edit to a Report already past a cap (B07)', () => {
 const idsOf = (entries: readonly { key: string; id?: Id<'hazards'> }[]): Id<'hazards'>[] =>
   entries.flatMap((e) => (e.id !== undefined ? [e.id] : []));
 
+/** Open water the author drew over the whole of `seedLake`'s pond, so it covers any sighting on it. */
+const drawLakeWide = (t: T, lake: Id<'waterBodies'>): Promise<Id<'hazards'>> =>
+  t.withIdentity(ME).mutation(api.hazards.create, {
+    waterBodyId: lake,
+    type: 'open_water',
+    geometryKind: 'polygon',
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        Array.from({ length: 33 }, (_, k) => {
+          const a = (2 * Math.PI * (k % 32)) / 32;
+          return [0.5 + 0.06 * Math.cos(a), 0.5 + 0.06 * Math.sin(a)];
+        }),
+      ],
+    },
+  });
+
 describe("a Report's sighting pins on their own", () => {
   test('pins what the sightings imply, once — a retry returns the same pins', async () => {
     const t = world();
@@ -586,6 +603,138 @@ describe("a Report's sighting pins on their own", () => {
     // Settled with no pin of its own: the phone owes the map nothing for it.
     expect(pins).toEqual([{ key: sightingPinKey('r1', lake, OPEN_NORTH) }]);
     expect(await hazardsOn(t, lake)).toHaveLength(1);
+  });
+
+  test('a covering hazard a moderator hid since covers nothing: the sighting is pinned on its own', async () => {
+    const t = world();
+    await profileFor(t, 'skater');
+    const lake = await seedLake(t);
+    const as = t.withIdentity(ME);
+    const cover = await drawLakeWide(t, lake);
+    const args = {
+      waterBodyId: lake,
+      idempotencyKey: 'r1',
+      observedFrom: 'on_ice' as const,
+      sightings: [OPEN_NORTH],
+      coveredBy: [cover],
+    };
+    // On the map, it covers: settled with no pin of its own.
+    expect(await as.mutation(api.posts.fileSightingPins, args)).toEqual([
+      { key: sightingPinKey('r1', lake, OPEN_NORTH) },
+    ]);
+    // Hidden since the draft bundled it, it no longer stands in for the warning: the retry pins it.
+    await t.run((ctx) => ctx.db.patch(cover, { moderationStatus: 'hidden' }));
+    const pins = await as.mutation(api.posts.fileSightingPins, args);
+    expect(pins).toEqual([{ key: sightingPinKey('r1', lake, OPEN_NORTH), id: expect.any(String) }]);
+    const pin = await t.run((ctx) => ctx.db.get(idsOf(pins)[0] as Id<'hazards'>));
+    expect(pin).toMatchObject({
+      type: 'open_water',
+      moderationStatus: 'visible',
+      idempotencyKey: sightingPinKey('r1', lake, OPEN_NORTH),
+    });
+    expect(pin?.mergedIntoHazardId).toBeUndefined();
+  });
+
+  test("a merged tombstone and a hazard already another report's cover nothing, as the Post attaches neither", async () => {
+    const t = world();
+    await profileFor(t, 'skater');
+    const lake = await seedLake(t);
+    const as = t.withIdentity(ME);
+    // A tombstone: folded into a pin elsewhere on the lake, so the map no longer draws it.
+    const tombstone = await drawLakeWide(t, lake);
+    const survivor = await as.mutation(api.hazards.create, {
+      waterBodyId: lake,
+      type: 'drain_hole',
+      geometryKind: 'point_radius',
+      radiusMeters: 20,
+      geometry: { type: 'Point', coordinates: [0.47, 0.5] },
+    });
+    await t.run((ctx) => ctx.db.patch(tombstone, { mergedIntoHazardId: survivor }));
+    const fromTombstone = await as.mutation(api.posts.fileSightingPins, {
+      waterBodyId: lake,
+      idempotencyKey: 'r1',
+      observedFrom: 'on_ice',
+      sightings: [OPEN_NORTH],
+      coveredBy: [tombstone],
+    });
+    expect(idsOf(fromTombstone)).toHaveLength(1);
+
+    // Bound to another report of the author's: not this Report's to bundle, so not its cover.
+    const t2 = world();
+    await profileFor(t2, 'skater');
+    const lake2 = await seedLake(t2);
+    const as2 = t2.withIdentity(ME);
+    const bound = await drawLakeWide(t2, lake2);
+    const { reportIds } = await as2.mutation(api.posts.create, {
+      reports: [report(lake2, { idempotencyKey: 'earlier', attachHazardIds: [bound] })],
+    });
+    expect((await t2.run((ctx) => ctx.db.get(bound)))?.originReportId).toBe(reportIds[0]);
+    const fromBound = await as2.mutation(api.posts.fileSightingPins, {
+      waterBodyId: lake2,
+      idempotencyKey: 'r1',
+      observedFrom: 'on_ice',
+      sightings: [OPEN_NORTH],
+      coveredBy: [bound],
+    });
+    expect(fromBound).toEqual([
+      { key: sightingPinKey('r1', lake2, OPEN_NORTH), id: expect.any(String) },
+    ]);
+    // Its own row is filed under the sighting's key (folded into the bound pin if they overlap).
+    const keyed = await t2.run((ctx) =>
+      ctx.db
+        .query('hazards')
+        .withIndex('by_idempotency_key', (q) =>
+          q.eq('idempotencyKey', sightingPinKey('r1', lake2, OPEN_NORTH)),
+        )
+        .first(),
+    );
+    expect(keyed).toMatchObject({ type: 'open_water' });
+  });
+
+  test('a draft whose covering hazard was hidden is pinned the same whether its Post goes or only its pins do', async () => {
+    /** The same draft on a fresh world: a lake-wide open water the author drew, hidden since. */
+    const setUp = async () => {
+      const t = world();
+      await profileFor(t, 'skater');
+      const lake = await seedLake(t);
+      const cover = await drawLakeWide(t, lake);
+      await t.run((ctx) => ctx.db.patch(cover, { moderationStatus: 'hidden' }));
+      return { t, lake, cover, as: t.withIdentity(ME) };
+    };
+    const shapeOf = (h: { type: string; geometryKind: string; geometry: unknown } | null) =>
+      h && { type: h.type, geometryKind: h.geometryKind, geometry: h.geometry };
+
+    // The Post: the hidden hazard is not attached, and the sighting is pinned with the Report.
+    const viaPost = await setUp();
+    const { reportIds } = await viaPost.as.mutation(api.posts.create, {
+      reports: [
+        report(viaPost.lake, {
+          idempotencyKey: 'r1',
+          sightings: [OPEN_NORTH],
+          attachHazardIds: [viaPost.cover],
+        }),
+      ],
+    });
+    const filed = await viaPost.t.run((ctx) => ctx.db.get(reportIds[0] as Id<'reports'>));
+    expect(filed?.hazardIdsCreated).toHaveLength(1);
+    expect(filed?.hazardIdsCreated).not.toContain(viaPost.cover);
+    const postPin = await viaPost.t.run((ctx) =>
+      ctx.db.get(filed?.hazardIdsCreated[0] as Id<'hazards'>),
+    );
+
+    // Its pins on their own, the Post having failed inside the server: the same pin.
+    const viaPins = await setUp();
+    const pins = await viaPins.as.mutation(api.posts.fileSightingPins, {
+      waterBodyId: viaPins.lake,
+      idempotencyKey: 'r1',
+      observedFrom: 'on_ice',
+      sightings: [OPEN_NORTH],
+      coveredBy: [viaPins.cover],
+    });
+    expect(idsOf(pins)).toHaveLength(1);
+    const alonePin = await viaPins.t.run((ctx) => ctx.db.get(idsOf(pins)[0] as Id<'hazards'>));
+    expect(postPin).toMatchObject({ type: 'open_water', moderationStatus: 'visible' });
+    expect(shapeOf(alonePin)).toEqual(shapeOf(postPin));
   });
 
   test("someone else's pins never cover, nor answer a replay", async () => {

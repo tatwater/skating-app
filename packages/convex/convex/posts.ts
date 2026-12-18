@@ -38,7 +38,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, mutation, query } from './_generated/server';
 import { startAndSchedule } from './groupShares';
-import { HAZARD_MAX_PER_REPORT } from './hazards';
+import { HAZARD_MAX_PER_REPORT, isBundleableHazard } from './hazards';
 import { assertCanPostHazards, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
@@ -145,8 +145,10 @@ export const update = mutation({
  * The rules are a hazard's: never limited (D3), refused to a minor and to a person whose hazard
  * posting is restricted. `idempotencyKey` is the Report's own; each pin is keyed by it and its
  * sighting (`sightingPinKey`), so a retry returns the pins the first try filed, and files only what
- * a sighting changed since now asks for. `coveredBy` is the Report's bundled hazards — the author's
- * own pins on this lake, the rest ignored — and a pin they cover is not filed again.
+ * a sighting changed since now asks for. `coveredBy` is the Report's bundled hazards, and a pin one
+ * covers is not filed again — but only one the Post would attach covers (`isBundleableHazard`: the
+ * author's own on this lake, on the map, not merged away nor another report's), so a hazard hidden
+ * since it was bundled never stands in for a sighting's warning, and the two paths file the same.
  *
  * Returns one entry per sighting it settled: the key, and the pin's surviving id, or no id when the
  * sighting needed no pin of its own (a covering hazard, no shape, no room).
@@ -219,9 +221,7 @@ export const fileSightingPins = mutation({
 
     const covered = await Promise.all(coveredBy.map((id) => ctx.db.get(id)));
     const drawn = covered.flatMap((h) =>
-      h && h.createdByUserId === profile._id && h.waterBodyId === body._id
-        ? [drawnHazardOf(h)]
-        : [],
+      isBundleableHazard(h, profile._id, body._id) ? [drawnHazardOf(h)] : [],
     );
     const filedBefore = new Set([...settled.values()].filter((id) => id !== null)).size;
     const pins = await deriveSightingHazards(ctx, {
