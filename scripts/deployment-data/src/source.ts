@@ -1,7 +1,8 @@
 /**
  * Reads from a deployment over HTTP: one table at a time through Convex's data sync endpoint
- * (`POST /api/v1/data/sync`, the streaming export), and the deployment's table numbers through the
- * dashboard's own system query. Reads only: nothing here can write.
+ * (`POST /api/v1/data/sync`, the streaming export), the deployment's table numbers through the
+ * dashboard's own system query, and a table's row count and the imports running through the CLI's.
+ * Reads only: nothing here can write.
  *
  * **A people's table can't be asked for.** `syncTable` checks the table against the refresh set,
  * which comes from the rulings, in the same function that builds the request, and the selection
@@ -136,6 +137,70 @@ export async function readTableNumbers(source: Source): Promise<TableNumbers> {
     out.set(name, n);
   }
   return out;
+}
+
+/**
+ * **How many rows each refresh-set table holds** on a deployment: the system query the Convex CLI
+ * itself asks before a large index change (`_system/cli/tableSize:default`), one table at a time.
+ * Counts only, and only of the refresh set: the workflow records them before and after a refresh,
+ * on dev, with dev's key. A table the deployment doesn't hold answers 0.
+ */
+export async function readTableSizes(
+  source: Source,
+  tables: readonly string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (const table of tables) {
+    if (!TABLE_NAME.test(table) || !REFRESH_TABLES.has(table)) {
+      throw new Stop(`refused: ${table} is not in the refresh set`);
+    }
+    const answer = (await post(
+      source,
+      '/api/query',
+      { path: '_system/cli/tableSize:default', args: { tableName: table }, format: 'json' },
+      `counting ${table}`,
+    )) as { status?: unknown; value?: unknown };
+    // Numbers arrive as their own text (`keepNumbers`), so a count is read from it.
+    const raw = answer.value as { rawJSON?: unknown } | null | undefined;
+    const n = typeof raw?.rawJSON === 'string' ? Number(raw.rawJSON) : Number.NaN;
+    if (answer.status !== 'success' || !Number.isSafeInteger(n) || n < 0) {
+      throw new Stop(`counting ${table}: the deployment answered without a count`);
+    }
+    out.set(table, n);
+  }
+  return out;
+}
+
+/** Import states that write nothing now: done, or waiting for the CLI that uploaded it to confirm. */
+const NOT_WRITING = new Set(['uploaded', 'waiting_for_confirmation', 'completed', 'failed']);
+
+/**
+ * **How many snapshot imports are running** on a deployment: the list `convex import` itself reads
+ * before it starts one, to warn of another in progress (`_system/cli/queryImport:list`), counting
+ * those `in_progress` as the CLI does. An import `uploaded` or `waiting_for_confirmation` writes
+ * nothing until the CLI that uploaded it confirms it, and one `completed` or `failed` is done. A state
+ * this reader doesn't know, or an answer that isn't the list, stops: whether one is running can't be
+ * told.
+ */
+export async function readImportsInProgress(source: Source): Promise<number> {
+  const answer = (await post(
+    source,
+    '/api/query',
+    { path: '_system/cli/queryImport:list', args: {}, format: 'json' },
+    'the imports',
+  )) as { status?: unknown; value?: unknown };
+  if (answer.status !== 'success' || !Array.isArray(answer.value)) {
+    throw new Stop('the imports: the deployment answered without its list of imports');
+  }
+  let running = 0;
+  for (const item of answer.value as { state?: { state?: unknown } }[]) {
+    const state = item?.state?.state;
+    if (state === 'in_progress') running++;
+    else if (typeof state !== 'string' || !NOT_WRITING.has(state)) {
+      throw new Stop('the imports: an import is in a state this reader doesn’t know');
+    }
+  }
+  return running;
 }
 
 export interface SyncedTable {

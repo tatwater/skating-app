@@ -28,6 +28,24 @@ describe('convexRun', () => {
     );
   });
 
+  it('a --prod caller reaches production: the flag passes on to the CLI; without it, nothing added', () => {
+    teed.mockReturnValueOnce({ status: 0, stdout: '{"tier":"production"}', stderr: '' });
+    convexRun('deployment:current', {}, { prod: true });
+    expect(teed.mock.lastCall?.[1]).toEqual([
+      '--filter',
+      '@skating/convex',
+      'exec',
+      'convex',
+      'run',
+      'deployment:current',
+      '{}',
+      '--prod',
+    ]);
+    teed.mockReturnValueOnce({ status: 0, stdout: '1', stderr: '' });
+    convexRun('deployment:current', {}, { prod: false });
+    expect(teed.mock.lastCall?.[1]).not.toContain('--prod');
+  });
+
   it('bounds every call: ten minutes by default (an action’s own limit), or the caller’s', () => {
     expect(CONVEX_RUN_TIMEOUT_MS).toBe(10 * 60_000);
     teed.mockReturnValueOnce({ status: 0, stdout: '1', stderr: '' });

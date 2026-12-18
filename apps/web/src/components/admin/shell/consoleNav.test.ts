@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   CONSOLE_MODES,
   isConsolePath,
+  isRefreshPath,
   LEGACY_PAGES,
   modeAt,
   OLD_SHELL_TREES,
+  REFRESH_PAGE,
   usesOldShell,
 } from './consoleNav';
 
@@ -161,5 +163,22 @@ describe('the built modes', () => {
     for (const mode of CONSOLE_MODES) {
       for (const tree of mode.also ?? []) expect(usesOldShell(`${tree}/x`)).toBe(false);
     }
+  });
+});
+
+describe('dev’s Refresh page', () => {
+  it('is no mode, has its own letter, and is never in the old shell', () => {
+    expect(modeAt(REFRESH_PAGE.to)).toBeUndefined();
+    expect(usesOldShell(REFRESH_PAGE.to)).toBe(false);
+    const letters = [...CONSOLE_MODES.map((m) => m.goKey), 'L', 'A'];
+    expect(letters).not.toContain(REFRESH_PAGE.goKey);
+    expect(CAPABILITIES[REFRESH_PAGE.capability].role).toBe('moderator');
+  });
+
+  it('is found at its path, with or without the slash, and only there', () => {
+    expect(isRefreshPath('/admin/refresh')).toBe(true);
+    expect(isRefreshPath('/admin/refresh/')).toBe(true);
+    expect(isRefreshPath('/admin/refreshes')).toBe(false);
+    expect(isRefreshPath('/admin')).toBe(false);
   });
 });

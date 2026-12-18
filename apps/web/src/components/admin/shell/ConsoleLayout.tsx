@@ -17,7 +17,7 @@ import { minuteOf } from '../reads/readArgs';
 import { ConsolePalette } from './ConsolePalette';
 import { ConsoleShell, type RailMode } from './ConsoleShell';
 import { ConsoleUserMenu } from './ConsoleUserMenu';
-import { CONSOLE_MODES, LEGACY_PAGES, modeAt } from './consoleNav';
+import { CONSOLE_MODES, isRefreshPath, LEGACY_PAGES, modeAt, REFRESH_PAGE } from './consoleNav';
 import { seasonTape } from './consoleTime';
 import { colleaguesFrom, useHeartbeat, useHeldRead, useMinuteNow } from './presence';
 import type { MenuViewer } from './UserMenuView';
@@ -29,7 +29,8 @@ import { UndoProvider, useUndoServer } from './undo';
  * (`AdminRoot` picks); this is the new one.
  *
  * - **The gate.** A member is sent home and never sees console chrome; while the role resolves it
- *   holds on the splash. A mode the viewer's role can't use (D217) sends them to the Overview.
+ *   holds on the splash. A mode the viewer's role can't use (D217) sends them to the Overview, and so
+ *   does the Refresh page anywhere the backend doesn't say it is dev.
  *   This is a UX boundary: every Convex function behind a page gates itself.
  * - **The surface.** `<html data-surface="admin">` while the console is mounted — the init script
  *   states it before paint, this re-states it after hydration and after a hop from an old page —
@@ -92,9 +93,18 @@ export function ConsoleLayout() {
   // the tape and the faces, never the page (the router still redraws it on a route change).
   const outlet = useMemo(() => <Outlet />, []);
 
+  // Dev's Refresh page is on the rail only where the backend says it is dev: the tier as the
+  // deployment states it (`deployment.current`), never the bundle's own idea of where it runs.
+  const tier = useQuery(api.deployment.current, {})?.tier;
+  const onRefresh = isRefreshPath(pathname);
+  const showRefresh = tier === 'dev' && can(REFRESH_PAGE.capability);
+
   const mode = modeAt(pathname);
   const modeRefused = mode !== undefined && !can(mode.capability);
-  const turnedAway = !isLoading && (!isModerator || modeRefused);
+  // Off dev (once the tier is known) or without its capability, the Refresh page isn't there.
+  const refreshRefused =
+    onRefresh && (!can(REFRESH_PAGE.capability) || (tier !== undefined && tier !== 'dev'));
+  const turnedAway = !isLoading && (!isModerator || modeRefused || refreshRefused);
 
   useEffect(() => {
     if (!turnedAway) return;
@@ -132,6 +142,7 @@ export function ConsoleLayout() {
                 modes={modes}
                 legacy={legacy}
                 onLegacy={(page) => void navigate({ to: page.to })}
+                {...(showRefresh && { refresh: { current: onRefresh } })}
                 linkFor={routerLink}
                 account={
                   <ConsoleUserMenu

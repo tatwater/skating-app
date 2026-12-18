@@ -7,9 +7,9 @@ import {
   emptyProduction,
   exportDeployment,
   importDeployment,
-  importOutcome,
   partialOf,
 } from './convexData';
+import { importOutcome } from './importOutcome';
 import { type CliRunner, PROBE } from './preflight';
 import { row, tempDir, writeSnapshot } from './testing';
 
@@ -292,6 +292,10 @@ describe('import-data', () => {
       ),
     ).toBe('ended');
     expect(importOutcome('Killed')).toBe('unknown');
+    // With or without the CLI's colors.
+    expect(
+      importOutcome('\u001b[33mWARNING: Import is continuing to run on the server.\u001b[39m'),
+    ).toBe('running');
   });
 
   test('onto dev: proven, by replacing, a refresh’s ZIP only', async () => {

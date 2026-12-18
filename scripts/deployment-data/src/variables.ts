@@ -189,6 +189,11 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
     'optional',
     'dev writing production’s shared data under production’s names, until the handover; no business on production',
   ),
+  REFRESH_DISPATCH_TOKEN: v(
+    'never',
+    'optional',
+    'the console’s Refresh page starting dev’s refresh from production; dev only, and production refuses it',
+  ),
   FLY_API_URL: v(
     'never',
     'never',

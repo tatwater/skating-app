@@ -1,50 +1,100 @@
 # Deployment and release
 
-How a change gets from a merged PR onto a phone, a browser and the backend — and, just as
-important, what does **not** happen automatically. Three deployables (Convex, web, mobile), each
+How a change gets from a merged PR onto a phone, a browser and the backend; how dev is refreshed from
+production; and the cutover that stands production up. Three deployables (Convex, web, mobile), each
 with its own release mechanics, plus the hand-run data pipelines that feed them.
 
 > **Who this is for.** Whoever is about to ship something and wants to know which command, from
-> which directory, against which environment — and what will silently *not* have shipped
-> afterwards. Account-level setup (signing up for services, keys, DNS) lives in
-> [`plans/05-accounts-and-credentials.md`](../plans/05-accounts-and-credentials.md); this doc is
-> the recurring process, not the one-time provisioning.
+> which directory, against which environment, and what will silently *not* have shipped afterwards.
+> Account-level setup (services, keys, DNS) lives in
+> [`plans/05-accounts-and-credentials.md`](../plans/05-accounts-and-credentials.md); the GitHub and
+> Vercel settings that switch the deploys on are a checklist of their own,
+> [`docs/deploy-settings.md`](./deploy-settings.md). This doc is the process, and the cutover's
+> runbook at its end.
 
 ---
 
-## The one rule: merging deploys nothing except the website
+## What deploys what
 
-| Deployable | What "deployed" means | Triggered by |
+| Deployable | Dev | Production |
 |---|---|---|
-| **Convex** backend | functions + schema pushed to a deployment | `convex dev --once` / `convex deploy`, **by hand** |
-| **Web** (`apps/web`) | a Vercel build of `main` | Vercel's Git integration, on push |
-| **Mobile** (`apps/mobile`) | an APK/IPA on a device, or an OTA JS bundle | `eas build` / `eas update`, **by hand** |
-| Tiles + corpus data | `.pmtiles` on R2, rows in Convex tables | `scripts/basemap`, `scripts/etl`, `scripts/imagery`, **by hand** |
+| **Convex** backend | `deploy-dev.yml` on each merge to main, once `DEPLOY_DEV` is `on`; until then by hand (`pnpm convex-dev --once`) | `deploy-production.yml`, started by hand and approved (D466); never `convex deploy` by hand |
+| **Web** (`apps/web`) | Vercel builds main by itself; once `DEPLOY_DEV_WEBSITE` is `on`, the `dev` branch the workflow moves after the backend | the `production` branch, which only the production workflow moves, after its backend |
+| **Mobile** (`apps/mobile`) | `eas build` / `eas update`, **by hand** | not launched (early 2027) |
+| Tiles and corpus data | `scripts/basemap`, `scripts/etl`, `scripts/imagery`, **by hand** | production writes the shared data after the cutover (D464); dev takes it by refresh |
+| Dev's copy of production | the console's **Refresh** page on dev starts `refresh-dev.yml`, once `REFRESH_DEV` is `on` | never |
+
+Every workflow is **inert until its switch is on** (the repository variables in
+[`deploy-settings.md`](./deploy-settings.md)): an off run ends green and its summary says so. To
+learn whether merges deploy dev today, read the newest **Deploy dev** run's summary
+(`gh run list --workflow deploy-dev.yml`, then `gh run view <id>`): *Off*, *Held*, or *Deploying*.
+
+**The rules the workflows keep** (D469):
+
+- **Production deploys only a commit that passed CI** on main: the `CI` check's own run, green, for
+  that exact commit. A commit main has moved past may still go, if it passed.
+- **Forward only, against what the backend runs.** Each deploy records its commit in the code it
+  pushes, and `deployment.current` answers it. The gate, and the backend step again just before it
+  pushes, refuse a commit behind that one or off its line; when the backend answers without one
+  (pushed by hand, or an error of its own), they measure against the website's branch instead and
+  say so. A backend that can't be reached at all (no answer in time, a network error, a 5xx) is
+  refused while that branch exists, since the branch can lag behind the backend: try again with a
+  new run. With no branch yet, the first deploy goes through. The backend has no rollback. The
+  `production` and `dev` branches move forward or not at all.
+- **No stale gate deploys.** The gate's answer goes with the attempt it was given in. **Re-run all
+  jobs** runs the gate again, so its backend may deploy; **Re-run failed jobs** on a failed backend
+  keeps an earlier attempt's gate, and the backend refuses it. (**Re-run failed jobs** after a
+  failed branch move is fine: the backend job isn't repeated.)
+- **An emergency goes forward too.** Revert the bad change on main by a pull request, wait for its
+  CI, and deploy that new commit. A revert of a schema change can fail in its turn: rows written
+  under the new schema may not fit the old one, and Convex refuses a push whose schema its data
+  doesn't match, so revert to a schema that still accepts them. The website alone can be rolled
+  back in Vercel (Deployments → Instant Rollback) without touching the backend; Vercel then holds
+  new production builds back from the domain until one is promoted, which it says on the page. A
+  `convex deploy` by hand is never the answer: it skips CI, the approval and the commit record.
+- **The logs are filtered.** The repository is public, and so are its run logs. A deploy's output
+  passes a filter that masks the key and withholds a schema error's document; a refresh prints
+  counts and table names only, and keeps every other command's output in a file on the runner that
+  is never printed or uploaded.
+- **Which deployment answered is checked before any write.** A deploy key's prefix names its
+  deployment, and the workflow refuses any other; `CONVEX_DEPLOYMENT`, `CONVEX_DEPLOYMENT_TOKEN`,
+  the self-hosted pair, or a `.env` or `.env.local` in the checkout stops it, since each would let
+  the CLI choose another. Then the deploy asks the deployment for its own address before pushing
+  (`convex deploy --cmd`), and every refresh step asks dev (`devRefresh:answering`).
+- **One at a time on dev.** A dev deploy and a refresh share one lock, so they never overlap. GitHub
+  keeps one waiting run per lock: a third run that queues behind a running one replaces the one
+  already waiting, which is then canceled. If a dev deploy shows as canceled that way, start
+  **Deploy dev** again by hand; a refresh shows *GitHub didn't start it* on its page, and is pressed
+  again.
+- **A campaign holds its deployment.** While `DEV_DEPLOY_HOLD` is set (a campaign on dev, or the
+  cutover), dev's deploys and its refresh end green without touching dev; while
+  `PRODUCTION_DEPLOY_HOLD` is set (a campaign against production, after the cutover), so does
+  **Deploy production**. A run already waiting or under way when a hold is set is stopped by hand:
+  one waiting for approval is rejected, a queued one canceled, and one whose backend step has
+  started is let finish (`docs/deploy-settings.md` 2.4). The backend step also reads the hold again
+  just before it pushes and, when it sees it, refuses (red, the website unmoved); GitHub doesn't
+  document whether a hold set while a run waited reaches that step, so it's the second line. The summary names the
+  variable, not its text, but GitHub prints the text in the step's log, which is public: keep it
+  plain.
 
 CI (`.github/workflows/ci.yml`) lints, type-checks, tests, and pushes the Convex functions to a
-*throwaway local backend* to prove they compile and that `convex/_generated` is current. That is
-a check, not a deploy: **passing tests and a merged PR leave the dev deployment and every
-installed phone exactly as they were.** Forgetting this is the most common way to "test" code
-that isn't running — see [`convex-test` ≠ deploy](#convex) below.
+*throwaway local backend* to prove they compile and that `convex/_generated` is current. That is a
+check, not a deploy.
 
 ---
 
 ## Environments
 
-There are two tiers everywhere, and as of 2026-09-14 **only the dev tier has ever been brought
-up.** Production is a cutover still ahead of us (see [Prod cutover](#prod-cutover--outstanding)).
+Until the cutover (below), **only the dev tier has ever been brought up.**
 
 | Layer | Dev | Prod |
 |---|---|---|
-| Convex | `agile-bee-397` (`teagan-atwater:skating-app:dev`) | `diligent-guanaco-965` — **uninitialized** (no functions, no env) |
-| Clerk | dev instance `polite-lemming-64` (`pk_test_…`, email-code sign-in only) | prod instance — not yet configured |
-| Vercel | preview deployments per PR | `skating-app` project (root `apps/web`) under `teagan-atwaters-projects` — currently *also* points at dev Convex |
-| EAS environments | `development`, `preview` — both fully populated, both point at dev Convex + dev Clerk | `production` — **empty** |
-| Tiles (R2) | `dev/…pmtiles` keys | no `prod/` key exists; the R2 path is `upload-r2.sh <file> prod/<key>` (`upload.sh --prod` is the retired Convex-storage host) |
-| Email (Resend) | `skating.teaganatwater.com` sending domain, keys on dev Convex only | prod needs its own key |
-
-So today a "preview" phone build, the Vercel production URL and the dev Convex deployment are all
-one system. That's fine while there are no real users; it's the thing the cutover ends.
+| Convex | `agile-bee-397` (`teagan-atwater:skating-app:dev`) | `diligent-guanaco-965`, **uninitialized** until the seed |
+| Clerk | dev instance `polite-lemming-64` (`pk_test_…`, email-code sign-in only) | production instance on `skate.report`, made at the cutover |
+| Vercel | `skating-app-eight.vercel.app` (main, or the `dev` branch) and a preview per PR | `skate.report`, from the `production` branch |
+| EAS environments | `development`, `preview`, both on dev Convex and dev Clerk | `production`, **empty** until the phone app launches |
+| Tiles (R2) | `dev/…pmtiles` keys | `tiles.gliapp.co`, at the cutover |
+| Email (Resend) | dev's keys and senders on dev Convex | production's own keys, at the cutover |
 
 ---
 
@@ -53,39 +103,37 @@ one system. That's fine while there are no real users; it's the thing the cutove
 **Where the functions live:** `packages/convex/convex/`. **Which deployment:**
 `packages/convex/.env.local` → `CONVEX_DEPLOYMENT` (gitignored, per checkout).
 
-### Pushing to dev
+### Pushing to dev by hand
+
+From the repo root of the branch you're testing:
 
 ```sh
-pnpm convex-dev --once          # from the repo root of the branch you're testing
+pnpm convex-dev --once
 ```
 
 - **`convex-test` is not a deploy.** The test suite runs against an in-memory backend. After
   changing anything in `convex/`, push before opening the app or nothing you changed is running.
-- **One dev deployment, many branches.** Every worktree pushes to the same `agile-bee-397`. A
-  push from branch A deletes indexes/tables that only branch B's schema has — so always push
-  from the branch you're about to test, and expect another session's push to have undone yours.
-- `--once` pushes and exits. Bare `convex dev` stays running and re-pushes on save — useful when
+- **One dev deployment, many branches.** Every worktree pushes to the same `agile-bee-397`. A push
+  from branch A deletes indexes and tables only branch B's schema has, so push from the branch you're
+  about to test, and expect another session's push, or the next merge's deploy, to undo yours.
+- `--once` pushes and exits. Bare `convex dev` stays running and re-pushes on save: useful when
   iterating, wrong when another session shares the deployment.
-- Env vars are per-deployment, set via `pnpm convex-dev env set NAME value` (or the dashboard).
-  `.env.local` values are read by the **CLI**, never by running functions — a var that is only in
-  `.env.local` is not set.
+- Env vars are per deployment, set in the dashboard (**Settings** → **Environment Variables**), where
+  a value never lands in a shell's history. `.env.local` values are read by the **CLI**, never by
+  running functions.
 
 ### Schema changes
 
 Convex validates every existing document against the schema on push, so narrowing a field before
-the data is migrated fails the push (new code written, no way to run it). The order is always
-**widen (old ∪ new) → deploy → paged backfill → narrow**. Indexes on optional fields are not
-sparse: `undefined` sorts first, so a bare `lte()` range matches every row lacking the field.
+the data is migrated fails the push. The order is always **widen (old ∪ new) → deploy → paged
+backfill → narrow**. Indexes on optional fields are not sparse: `undefined` sorts first, so a bare
+`lte()` range matches every row lacking the field.
 
-### Pushing to prod (not yet possible)
+### Production
 
-```sh
-pnpm convex-deploy              # = convex deploy; prompts (Y/n), no --yes flag
-```
-
-Blocked until `CLERK_JWT_ISSUER_DOMAIN` + `CLERK_SECRET_KEY` are set on prod pointing at the
-Clerk **production** instance (`auth.config.ts` reads the issuer at deploy time). For
-non-interactive use, drive the prompt with `expect` or set a prod `CONVEX_DEPLOY_KEY`.
+Only through **Deploy production** (GitHub → **Actions**), approved in the `convex-production`
+environment. The run's summary says what it did, and the table at the end of
+[`deploy-settings.md`](./deploy-settings.md) says what to do when a step fails.
 
 ### The Convex MCP server
 
@@ -96,147 +144,245 @@ deploying a throwaway query.
 
 ## Web (`apps/web`)
 
-Vercel builds from GitHub: every push to `main` is a production deployment at
-`skating-app-eight.vercel.app`; every PR gets a preview URL. Nothing to run by hand.
+Vercel builds from GitHub; every PR gets a preview. Which branch serves which address is in the
+table at the top.
 
 - Env vars are set **on Vercel** (Settings → Environment Variables), per environment. Only
   `VITE_*`-prefixed vars reach the client; build-time ones (`SENTRY_*`, `FONTAWESOME_NPM_AUTH_TOKEN`
   for the private FontAwesome registry via `vercel.json`'s `installCommand`) are not prefixed.
-- The Vite build must not resolve the hoisted root `@clerk/shared` v3 — `apps/web` pins v4 locally.
+- The Vite build must not resolve the hoisted root `@clerk/shared` v3: `apps/web` pins v4 locally.
 - Before debugging a failed deploy from the CLI, check which account it's on: the CLI on this
-  machine has also been logged in as `teagan@newmoneycompany.com`, whose scope has zero projects.
-  Use `pnpm dlx vercel` (never `npx`) with `--scope teagan-atwaters-projects`.
+  machine has also been logged in to an account whose scope has zero projects. Use
+  `pnpm dlx vercel` (never `npx`) with `--scope teagan-atwaters-projects`.
+- **The notice's hash window.** The privacy notice's hash is pinned in the server and bundled in the
+  web app. Between a backend deploy and its website's, someone who must accept the terms on the old
+  bundle is refused (`client_outdated`) and stops on *Time for an update* until a reload; a skater
+  who already accepted is never asked. Backend first is still right; keep the window short by not
+  pausing between the two.
 
 ---
 
 ## Mobile (`apps/mobile`)
 
-Distribution is **EAS internal** — no Play Store / App Store listing. EAS project
+Distribution is **EAS internal**: no Play Store or App Store listing. EAS project
 `@tatwater/skating-app`, id `bc7e5bb9-9b85-4343-b93c-cdd14cbeeb64`. Run every `eas` command from
-`apps/mobile` **of the branch you want to ship** (worktrees included — a build from `main` does
-not contain an unmerged branch's code, however plausible the build log looks).
+`apps/mobile` **of the branch you want to ship** (worktrees included: a build from `main` does not
+contain an unmerged branch's code, however plausible the build log looks).
 
 ### The three build profiles (`eas.json`)
 
 | Profile | What it produces | Needs the laptop? | Use it for |
 |---|---|---|---|
-| `development` | **expo-dev-client** shell: native code baked in, JS loaded from a Metro server | **Yes** — opens to Expo's "Development servers" launcher until `pnpm start` is running | iterating on JS with hot reload at your desk; the emulator |
+| `development` | **expo-dev-client** shell: native code baked in, JS loaded from a Metro server | **Yes**: opens to Expo's "Development servers" launcher until `pnpm start` is running | iterating on JS with hot reload at your desk; the emulator |
 | `preview` | **standalone APK**, JS bundled in, internal distribution | No | real-world testing on your own phone; anything you want to test away from the desk |
-| `production` | store-ready binary, `autoIncrement` versioning | No | store submission — never yet run; its EAS environment is empty |
+| `production` | store-ready binary, `autoIncrement` versioning | No | store submission; never yet run, and its EAS environment is empty |
 
 If you install a build and see an Expo UI with Home / Updates / Settings tabs instead of the app,
-it's a `development` build with no Metro server — not a broken build. Rebuild with `preview`.
+it's a `development` build with no Metro server, not a broken build. Rebuild with `preview`.
+`preview:android` checks the local Firebase file before queuing; `build:view` checks a build's
+status (it rejects `--non-interactive`).
 
 ```sh
 cd apps/mobile
-pnpm run preview:android                    # checks the local Firebase file before queuing
-eas build:view <id> --json                   # check status; rejects --non-interactive
+pnpm run preview:android
+eas build:view <id> --json
 ```
 
 Free-tier queue time is ~20 min before a ~20 min compile. The finished build's page has an
-**Install** button + QR code; the `applicationArchiveUrl` in `build:view --json` is a direct APK
+**Install** button and QR code; the `applicationArchiveUrl` in `build:view --json` is a direct APK
 link that opens on the phone. Same package name (`com.teaganatwater.gli`) across profiles, so a
-preview install replaces a dev-client install. Downloaded build logs are **brotli**-encoded —
-decode with node's `zlib.brotliDecompressSync`, not gunzip.
+preview install replaces a dev-client install. Downloaded build logs are **brotli**-encoded: decode
+with node's `zlib.brotliDecompressSync`, not gunzip.
 
 ### Rebuild vs OTA update
 
 `runtimeVersion: {policy: 'fingerprint'}` hashes the **native layer** (deps, config plugins,
 permission strings, `google-services.json`, SDK). That hash is the interlock:
 
-- **JS/asset-only change** → the fingerprint holds → publish an **EAS Update** and every install
-  on that channel picks it up on next launch, no rebuild:
+- **JS/asset-only change** → the fingerprint holds → publish an **EAS Update** and every install on
+  that channel picks it up on next launch, no rebuild:
   ```sh
   pnpm exec eas update --channel preview --environment preview --message "…"
   ```
-  (`--environment` is required with `--non-interactive`.) Channel `preview` → branch `preview`;
-  the mapping is in `eas.json`.
-- **Any native change** (new module, plugin, permission, SDK bump, adding/removing
-  `google-services.json`) → the fingerprint changes → EAS simply won't offer the update to old
-  builds. A fresh `eas build` + reinstall is the only path. There is no way to pin an OTA to an
-  installed build's fingerprint.
+  (`--environment` is required with `--non-interactive`.) Channel `preview` → branch `preview`; the
+  mapping is in `eas.json`.
+- **Any native change** (new module, plugin, permission, SDK bump, adding or removing
+  `google-services.json`) → the fingerprint changes → EAS won't offer the update to old builds. A
+  fresh `eas build` and reinstall is the only path.
 
 ### The fingerprint must agree on both sides
 
 EAS computes the fingerprint locally *and* on the builder and hard-fails at
-`CONFIGURE_EXPO_UPDATES` — before compiling anything — if they differ. Two known ways to trip it:
+`CONFIGURE_EXPO_UPDATES`, before compiling anything, if they differ. Two known ways to trip it:
 
 1. **`google-services.json` present on one side only.** It's gitignored; locally it sits at
-   `apps/mobile/google-services.json`, on EAS it arrives as the *file* env var
-   `GOOGLE_SERVICES_JSON`. For Android preview, use the same file contents in both places. Put
-   the file in the current worktree or set `GOOGLE_SERVICES_JSON` in your shell or
-   `apps/mobile/.env.local` to point at an existing copy.
-   EAS doesn't download the file secret to the submitting machine. `pnpm run preview:android`
-   checks that a local file exists before upload, but only EAS can confirm that the contents match.
-   Keep the file out of Git and keep fingerprint validation enabled.
+   `apps/mobile/google-services.json`, on EAS it arrives as the *file* env var `GOOGLE_SERVICES_JSON`.
+   For Android preview, use the same file contents in both places. Put the file in the current
+   worktree or set `GOOGLE_SERVICES_JSON` in your shell or `apps/mobile/.env.local` to point at an
+   existing copy. EAS doesn't download the file secret to the submitting machine.
+   `pnpm run preview:android` checks that a local file exists before upload, but only EAS can confirm
+   that the contents match. Keep the file out of Git and keep fingerprint validation enabled.
 2. **A dependency that hashes differently on the builder** despite matching byte-for-byte
    (`@react-native-masked-view/masked-view`, 2026-08-26). Waived in `apps/mobile/.fingerprintignore`,
    which documents the cost.
 
-Start with the `Configure expo-updates` log. An added `expoConfigExternalFile` from EAS file
-storage points to a missing local file; a generated `android` entry with `hash: null` doesn't
-affect the fingerprint. If both fingerprints are available, use
+Start with the `Configure expo-updates` log. An added `expoConfigExternalFile` from EAS file storage
+points to a missing local file; a generated `android` entry with `hash: null` doesn't affect the
+fingerprint. If both fingerprints are available, use
 `eas fingerprint:compare --build-id <id> --json`. `--clear-cache` won't fix a missing local file.
 
 ### Environment variables live in three places, and nothing reconciles them
 
-Cloud builds upload the repo via git, so anything gitignored is absent on the builder — which is
-why `.env.local` never reaches a build and **`packages/convex/convex/_generated/` must stay
-committed** (the failure looks like `Unable to resolve module @skating/convex/api`, not like a
-gitignore problem). When you add a client env var, add it to:
+Cloud builds upload the repo via git, so anything gitignored is absent on the builder, which is why
+`.env.local` never reaches a build and **`packages/convex/convex/_generated/` must stay committed**
+(the failure looks like `Unable to resolve module @skating/convex/api`, not like a gitignore
+problem). When you add a client env var, add it to:
 
 1. `apps/mobile/.env.local` (local Metro / emulator),
 2. the `development` EAS environment,
 3. the `preview` EAS environment (and `production`, once it exists).
 
 `eas config --profile preview --platform android` shows what a build will actually see;
-`PLACEHOLDER_ORG` in the Sentry plugin output means the environment didn't load. Build profiles
-need an explicit `environment` field in `eas.json` or EAS loads no variables at all.
+`PLACEHOLDER_ORG` in the Sentry plugin output means the environment didn't load. Build profiles need
+an explicit `environment` field in `eas.json` or EAS loads no variables at all.
 
 ### Credentials on Expo's servers (state as of 2026-09-14)
 
 | Credential | Status | Notes |
 |---|---|---|
-| Android keystore | ✅ on EAS (`Build Credentials Q16AvUyj_E`) | no local copy — losing EAS access means a new signing identity. **Owed:** `eas credentials` → Android → download a backup, and record where it lives |
-| FCM V1 service-account key (Android push) | ✅ uploaded 2026-09-14 | Firebase project → Service accounts → key; org policy `iam.managed.disableServiceAccountKeyCreation` had to be overridden at the project level to create it (and the project moved under the org first). Existing keys survive re-enforcing the policy. **Owed:** confirm the policy was re-enforced at the project after the key was made (nobody recorded it). |
+| Android keystore | ✅ on EAS (`Build Credentials Q16AvUyj_E`) | no local copy: losing EAS access means a new signing identity. **Owed:** `eas credentials` → Android → download a backup, and record where it lives |
+| FCM V1 service-account key (Android push) | ✅ uploaded 2026-09-14 | Firebase project → Service accounts → key; org policy `iam.managed.disableServiceAccountKeyCreation` had to be overridden at the project level to create it. **Owed:** confirm the policy was re-enforced at the project after the key was made |
 | `google-services.json` | ✅ local + `development` + `preview` | see the both-sides rule above |
-| APNs push key (iOS push) | ✅ uploaded 2026-09-14 | created manually at developer.apple.com and pasted into `eas credentials` (the Apple-login path failed with `iTunes service key is empty`, an Apple-side error, not a bad password). One key per Apple team, covers every app. |
+| APNs push key (iOS push) | ✅ uploaded 2026-09-14 | created manually at developer.apple.com and pasted into `eas credentials`. One key per Apple team, covers every app |
 | iOS distribution cert / provisioning | ⬜ | no iOS build exists yet; needs `eas device:create` for ad-hoc installs |
 | `EXPO_ACCESS_TOKEN` (Convex env) | ✅ dev deployment | lets `expoPush.ts` authenticate to Expo's push API; label on expo.dev is `convex-dev-push` |
-| `CLERK_WEBHOOK_SIGNING_SECRET` (Convex env) | ✅ dev 2026-09-15 (endpoint registered in the dev Clerk instance) | verifies `POST /clerk-webhook` (`user.updated` → email/avatar mirrors). Route answers 500 until set, on purpose. Per Clerk instance; § 3c of the credentials doc. |
+| `CLERK_WEBHOOK_SIGNING_SECRET` (Convex env) | ✅ dev 2026-09-15 | verifies `POST /clerk-webhook`. Per Clerk instance; § 3c of the credentials doc |
 
-`eas credentials` stores an Apple password in the macOS Keychain as an **internet** password,
-server `deliver.<apple-id>`; clear a bad one with
-`security delete-internet-password -s "deliver.<apple-id>"`, or skip storage with
-`EXPO_NO_KEYCHAIN=1`.
+`eas credentials` stores an Apple password in the macOS Keychain as an **internet** password, server
+`deliver.<apple-id>`; clear a bad one with `security delete-internet-password -s
+"deliver.<apple-id>"`, or skip storage with `EXPO_NO_KEYCHAIN=1`.
 
 ### Push notifications end to end
 
 Convex `notificationDelivery.deliverBatch` → Expo push API (bearer `EXPO_ACCESS_TOKEN`) → FCM
 (Android) / APNs (iOS) → device. The server never talks to Firebase or Apple directly; both
-credentials live on EAS. `pushRegistration` on the device only mints a token after the user turns
-a push toggle on (never on launch); a build without `google-services.json` can't mint one and
-treats that as "no push on this device". Until the FCM key was in place, deliveries logged
-`InvalidCredentials` — that message is the credential smoke test.
+credentials live on EAS. `pushRegistration` on the device only mints a token after the user turns a
+push toggle on (never on launch). Until the FCM key was in place, deliveries logged
+`InvalidCredentials`: that message is the credential smoke test.
 
 ---
 
 ## Data and tiles (hand-run)
 
-None of these ship with the apps; each is a directory with its own README and is run on demand.
-All of them are **config swaps** at the app layer — both apps read every tile URL from env vars,
-so publishing a new archive is "upload, then change the URL in the three env places above".
+None of these ship with the apps; each is a directory with its own README and is run on demand. All
+of them are **config swaps** at the app layer: both apps read every tile URL from env vars, so
+publishing a new archive is "upload, then change the URL in the three env places above".
 
 | Pipeline | Output | Where it lands |
 |---|---|---|
-| `scripts/basemap` | world z0–6 + regional Protomaps archives + mask | R2 `dev/…pmtiles` (`upload.sh`, `--prod` path unrun) |
-| `scripts/etl` | the water-body corpus, sub-areas, depth, access points, enrichment | Convex tables via `importCanonical` (`pnpm exec convex run`, internalMutation); provenance to `merge-manifest.json` |
-| bathymetry | contour tiles | R2 `dev/bathymetry-<date>.pmtiles` |
+| `scripts/basemap` | world z0–6 + regional Protomaps archives + mask | R2 (`upload.sh`) |
+| `scripts/etl` | the water-body corpus, sub-areas, depth, access points, enrichment | Convex tables via `importCanonical`; provenance to `merge-manifest.json` |
+| bathymetry | contour tiles | R2 `…/bathymetry-<date>.pmtiles` |
 | `scripts/imagery` | seasonal satellite/aerial granules | R2 (Fly machines do the render; read the README's "Four ways to get this wrong" first) |
 
-Corpus loads can cost real Convex I/O: the A06d access-points load did 105 GB and disabled the
-deployment. Always pass `marginMeters` to `listedBodiesNearCoord`, and run big loads
-`--batch=1` where the README says so.
+After the cutover these run against production, which alone writes the shared data (D464); dev
+gets their output by refresh. A campaign is announced first, and the hold of the deployment it
+loads is set while it runs: `PRODUCTION_DEPLOY_HOLD` after the cutover, `DEV_DEPLOY_HOLD` before. Corpus loads can cost real Convex I/O: the A06d access-points load did 105 GB and disabled the
+deployment. Always pass `marginMeters` to `listedBodiesNearCoord`, and run big loads `--batch=1`
+where the README says so.
+
+---
+
+## Refreshing dev from production
+
+After the cutover, production alone writes the shared data, and dev takes production's copy when a
+staff member presses **Refresh** in dev's console (D465). The page exists only on dev: the rail
+draws it only where the backend says it is dev, the page sends anyone elsewhere to the Overview, and
+every refresh function refuses off dev.
+
+**What a press does.** The server records a run, then asks GitHub (with `REFRESH_DISPATCH_TOKEN`,
+fine-grained, Actions write only) to start `refresh-dev.yml` on main with the run's id. The
+workflow's steps, each in `.github/scripts/refresh.mjs`:
+
+| Step | Key | What it does |
+|---|---|---|
+| gate | none | off unless `REFRESH_DEV` is `on`; held by `DEV_DEPLOY_HOLD`; main only |
+| begin | dev's | picks up the run, only if it is the newest press and still waiting |
+| count | dev's | first asks dev whether a snapshot import is running there (`imports`, the list `convex import` itself checks) and stops, starting nothing, unless dev answers none; then dev's table numbers (`tables`), and each refreshed table's count before (`counts`) |
+| read | production's read key, alone | `refresh` reads production's refresh set (never a full export) into a ZIP in the runner's temporary folder, with `--staff` from the `convex-dev` environment's secret `REFRESH_STAFF_IDS` (`none` when unset), each id masked in the log and blanked from every line shown before the read starts (GitHub masks a secret only as stored, and pnpm repeats the arguments); the run's summary carries the report's closing counts (people's drawings left on production, library and Corpus queue counts adjusted, and each field whose rows were dropped or cleaned for naming a dropped row), names and numbers only |
+| clear | dev's | clears the Inbox seed (`seed-inbox seed --clear --apply`), retried up to three times |
+| import | dev's | asks again that no import is running, then `convex import --replace -y` (never `--replace-all`; every refreshed table is in the ZIP, and one with no rows is emptied; `-y` would start a second import beside a running one, hence the asking); a failed import is read by the seed tools' own rule (below); then what the ZIP wrote and each table's count after, both recorded and read by dev: a move in a table dev's own jobs write (`lib/devJobTables`, by the cron marks) is theirs; any other difference, or rows left in a table the copy emptied, is named and the run goes on, to close as finished but needing a look; it stops only when a table the copy filled is empty and no job of dev's writes it |
+| seed | dev's | files the Inbox seed again, as the person who pressed if they are an active admin on dev (it says *failed* before it starts, so an early stop never reads as filed) |
+| rebuild | dev's | `backfill-cells`, `bodyLibrary:backfillAll`, `bodyLibrary:repairDrift`, `waterBodies:sweepAllBodySummaries`, `corpusTaskJobs:repair` |
+| finish | dev's | on every ending once begin ran: closes the run if it is running (succeeded only on begin's word; failed; or canceled, GitHub's word for a cancel and perhaps a timeout), and deletes the ZIP and every file of the run |
+
+The page shows the last run: when, who started it, its result, and each table's count before, what
+production's copy wrote (*Copied*), and after. The counts are dev's own: a refresh leaves out bodies
+people drew on production (but those of staff named in `REFRESH_STAFF_IDS`) and production's pass
+tasks, so those tables can end up with fewer rows than production holds, and that is expected. A
+table whose *After* differs from *Copied* is marked one of two ways. In a table dev's own jobs write
+(a queue draining, a cache expiring), it is theirs, said under the table, and the run still reads
+*Done*. Anywhere else, or where rows are left in a table the copy emptied, nothing explains it: the
+run reads *Finished, but it needs a look*, in amber, naming the tables. Dev holds production's copy
+either way; look at what wrote to each named table before trusting its counts.
+
+**Checking a refresh by hand** compares the refresh ZIP with a fresh dev export, never a full
+export of production. *Waiting on B07-1b:* its package command for this lands there; this section
+takes it when it does. **Look, at the first real run:** whether a job stopped by its 90-minute limit
+reports `job.status` as `cancelled` or `failure`; the page's words (*Canceled or out of time*,
+*Stopped*) are true either way, and the run's own page on GitHub says which.
+
+**When it stops half way.** A rerun is always a new press: re-running the GitHub run finds its row
+no longer waiting and does nothing.
+
+| Stopped at | Dev is left | The page says | Pressing again |
+|---|---|---|---|
+| never started (off, held, a dev deploy ahead of it, GitHub down) | unchanged | *GitHub didn't start it* after 15 minutes, with a link to the workflow's runs | starts a new run; the old one is closed |
+| begin or count | unchanged (a press older than 15 minutes is refused at begin, so this stays true); a count stops here, too, while an import is still running on dev or it can't tell | *Stopped while counting dev's tables. Nothing on dev changed. A refresh stops here while an import is still running on dev…* | a whole refresh, once dev's dashboard shows no import in progress |
+| read | unchanged; the partial ZIP is deleted | *Stopped while reading production…* | a whole refresh |
+| clear | its data unchanged; some or all of the Inbox seed gone | *…some or all of the Inbox's sample work is gone. Another refresh puts it back.* | clears what's left, then the whole refresh |
+| import | an import that ended landed whole or not at all, but one that failed any other way, or was canceled or out of time, may still be running and change dev's tables when it ends (below); the seed is cleared and the rebuilds didn't run (a stop here is a failed import, an import already running, a failed count, or a filled table left empty) | *…one stopped here may still be running on dev…The Inbox's sample work was cleared first and isn't back, and the rebuilds didn't run…* | a whole refresh, once dev's dashboard shows no import in progress; a press sooner stops at count and changes nothing |
+| seed (the step fails) | production's copy in; the seed partly filed; the rebuilds still run | *Done* in amber: *the Inbox's sample work didn't file whole* | clears and files it again with the rest |
+| seed (a moderator pressed) | production's copy in, no seed | *Done*: *wasn't filed again: that needs an admin's refresh* | an admin's press files it |
+| finished, needing a look | production's copy in, the seed and rebuilds run; a table changed after the import in a way dev's jobs don't explain | *Finished, but it needs a look:* and the tables | not by itself: find what wrote to them first (a person on dev, a script, a job missing from `lib/devJobTables`) |
+| rebuild | production's copy in, the seed filed; the map cells or the library may lag | *…some rebuilds didn't finish…* | runs them all again; or run the one that failed by hand (below) |
+| canceled, or out of time | as at the step it reached (while importing, the import may still be running) | *Canceled or out of time while …* | a whole refresh |
+| the job dies without its last step | as at the step it reached | *It stopped answering while …* after two hours of silence | a whole refresh |
+
+**An import that may still be running.** `convex import` can stop waiting while the import goes on
+on Convex: it says so, or it fails in words that don't say, or the job is canceled or runs out of
+time mid-import. The import step reads a failed import by the rule the seed tools use
+(`scripts/deployment-data/src/importOutcome.ts`): only an import known to have ended is said to have
+left dev's refreshed tables as they were. Any other ending says the import may still be running, to
+wait for it on dev's dashboard (**Data** lists snapshot imports and their state), and not to press
+**Refresh** until it has finished. The page can't tell which ending it was, so its words for a stop
+while importing say the import may still be running. A press made sooner is harmless: the count
+step asks dev for a running import before anything else (`imports`, reading the list `convex import`
+itself checks, with dev's key) and stops there, nothing started, while one is listed or the list
+can't be read; the import step asks again right before it imports. What it can't see: an import
+started by hand on dev in the seconds between that last check and the import (the CLI's `-y` would
+then start a second one), and any import Convex itself leaves out of that list.
+
+**Reading a step's output.** The public log shows only counts; the rest of a step's output stays on
+the runner and is deleted with it. To see what a command says, run it by hand against dev from a
+checkout (its `packages/convex/.env.local` names dev):
+
+```sh
+pnpm --filter @skating/seed-inbox seed --clear
+CONVEX_RUN_AS=<your Clerk user id> pnpm --filter @skating/seed-inbox seed --apply
+pnpm --filter @skating/etl backfill-cells
+pnpm --filter @skating/convex exec convex run bodyLibrary:backfillAll '{}'
+pnpm --filter @skating/convex exec convex run bodyLibrary:repairDrift '{}'
+pnpm --filter @skating/convex exec convex run waterBodies:sweepAllBodySummaries '{}'
+pnpm --filter @skating/convex exec convex run corpusTaskJobs:repair '{}'
+```
+
+The first shows what the clear would remove without removing it; the second files the seed as you
+(an admin on dev).
+
+The read and the import are never run by hand against dev as a fix: press **Refresh** instead. The
+switches, the read key and the token are set by [`deploy-settings.md`](./deploy-settings.md)
+Part 5.
 
 ---
 
@@ -245,18 +391,18 @@ deployment. Always pass `marginMeters` to `listedBodiesNearCoord`, and run big l
 One PR per phase, sub-workstreams as separate commits (reviews are metered). Before opening:
 
 ```sh
-/code-review xhigh --fix <base>..<head>     # spell out the range
+/code-review xhigh --fix <base>..<head>
 pnpm test && pnpm check-types && pnpm lint
 ```
 
-Then `pnpm convex-dev --once` from that branch and actually exercise the change in the app —
+Spell out the review's range. Then exercise the change on dev (by hand while `DEPLOY_DEV` is off, or after the merge's deploy) —
 CI proves it compiles, not that it works. Check for a pre-created PR before `gh pr create`.
 
 ### What CI runs, and in how many pieces
 
-`ci.yml`'s own comments are the reference; this is the map. Every job runs side by side on its
-own runner except `coverage · Convex`, which starts when the last Convex shard ends, and `CI` is
-the one check that says the run passed.
+`ci.yml`'s own comments are the reference; this is the map. Every job runs side by side on its own
+runner except `coverage · Convex`, which starts when the last Convex shard ends, and `CI` is the one
+check that says the run passed (the one a ruleset requires, and the one production's gate reads).
 
 | Job | Runners | What it runs |
 |---|---|---|
@@ -268,92 +414,492 @@ the one check that says the run passed.
 | `test · everything else` | 1 | every other package's tests, `packages/guards` among them |
 | `web units in <zone> · i/2` | 6 | the web unit files again in three time zones, half each |
 
-The shards are Vitest's own (`--shard=i/N`): each file lands in exactly one shard, by a hash of
-its path, so a new test file needs no list. To change a suite's N, change its matrix and its
-`/N` together (and the blob count in `coverage · Convex`); `packages/guards`' `ciWorkflow.test.ts`
-fails if they disagree. The Convex coverage thresholds hold over the whole package, never one
-shard: a `--shard` run skips them, the merge checks them. The shards' blob reports are kept for 7
-days, so re-running only the failed jobs of a run older than that has no reports to merge: use
-"Re-run all jobs" instead.
+The shards are Vitest's own (`--shard=i/N`): each file lands in exactly one shard, by a hash of its
+path, so a new test file needs no list. To change a suite's N, change its matrix and its `/N`
+together (and the blob count in `coverage · Convex`); `packages/guards`' `ciWorkflow.test.ts` fails
+if they disagree. The Convex coverage thresholds hold over the whole package, never one shard: a
+`--shard` run skips them, the merge checks them. The shards' blob reports are kept for 7 days, so
+re-running only the failed jobs of a run older than that has no reports to merge: use "Re-run all
+jobs" instead.
 
 The Convex suite's floor is one test: the review's density in `geoNearDenseBox.test.ts` takes 6–7
 minutes on the runner with coverage, whichever shard draws it, so the run's longest path is that
-shard and then `coverage · Convex` (an install and a merge, about a minute and a half). Its partner,
-a track's 24 lookups, is `geoNearDenseTrack.test.ts`: they were one file, split so two shards can
-run them side by side.
-`packages/convex/test/slowestFirst.json` starts the slowest files first; refresh it from a CI
-log's per-file times when the slowest files change (a stale list costs time, never a file).
+shard and then `coverage · Convex`. Its partner, a track's 24 lookups, is `geoNearDenseTrack.test.ts`:
+they were one file, split so two shards can run them side by side.
+`packages/convex/test/slowestFirst.json` starts the slowest files first; refresh it from a CI log's
+per-file times when the slowest files change (a stale list costs time, never a file).
 
 ---
 
-## Prod cutover — outstanding
+## The cutover
 
-> **Superseded 2026-12-17.** The ordered runbook is now
-> [`plans/phases/B07-web-launch.md`](../plans/phases/B07-web-launch.md) §3. Production is seeded
-> once from a filtered dev snapshot (D464), so this list's loaders, coverage run, standing seed and
-> most backfills no longer apply. The list stays until B07-5 rewrites this section from the plan's
-> §3; where the two disagree, the plan is right.
+Production is seeded once from a filtered snapshot of dev, then deployed, then opened (D464,
+the B07 plan's §3, which this runbook follows step for step). The founder walks it with a thread.
+Every step says **who** does it (*Founder*, *Thread*, or *Both*: the founder acts, the thread
+checks), **what** to run or click, **how to check** it, and **if it fails**. No step starts until
+the one before it checks out. The GitHub and Vercel screens are in
+[`deploy-settings.md`](./deploy-settings.md), linked where they come up; secrets and variables are
+named here, never their values.
 
-Everything below is unstarted; it's the list that turns "one dev system" into two tiers. Owner
-of every line is the founder — they are provisioning decisions, not code.
+**Every Convex command that day is one of `@skating/deployment-data`'s** (the plan's §3;
+[`scripts/deployment-data/README.md`](../scripts/deployment-data/README.md)): `preflight`,
+`export-data`, `census`, `seed`, `import-data`, `verify`, `run-function`, `set-variables` and, only
+for an abandoned seed, `empty-production`. Never the Convex CLI by hand: CLI 1.50 needs a
+`package.json` naming convex in the folder it runs in. Each command names its deployment by its own
+name (production is `diligent-guanaco-965`, dev `agile-bee-397`), runs the CLI from an empty folder
+with no deploy key and no env file, and proves the deployment that answers is the one named before
+it reads or writes, so neither the shell nor `packages/convex/.env.local` can steer it. Each says
+what it is about to do first. Two steps run something else, each saying why: the Inbox seed (step
+3.4) and the corpus's cells (step 4.5).
 
-1. **Clerk production instance** → `CLERK_JWT_ISSUER_DOMAIN` + `CLERK_SECRET_KEY` on prod Convex
-   (`convex env set --prod`), never dev's values; the JWT template named `convex`
-   (`auth.config.ts` `applicationID`); email code as a first factor (mobile sign-in is
-   `email_code`, and password can never complete); a multi-month session lifetime (dev is on the
-   7-day default, which bounces auth-gated deep links).
-2. **First `convex deploy`** — unblocked by (1). Then every `05` § 2a variable on prod, not only the
-   ones named here (`ORS_API_KEY` — without it `isochrones.ts` silently skips polygons;
-   `STRAVA_CLIENT_ID` / `_SECRET`; `WEB_APP_URL` — without it operator alerts build bare deep links
-   and the OAuth return is lost; `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_ANALYTICS_TOKEN`, once the
-   founder has made the read-only token `05` § 2a describes — without them the Cost Ledger's R2
-   meter is inert, register Ma124). Then the corpus, in the dev order — `run-corpus.sh` is dev-only,
-   so each loader with `--prod`: merge → bodies → sub-areas → prune; landmarks (the pass with
-   `--refresh-bodies` against prod, then `load-landmarks` and `load-landmark-names`, each
-   `--apply --prod` — D202; after the bays, which a landmark's name defers to); depths; enrichment /
-   elevation; access `parking` then `put-ins` `--batch=1`; bathymetry match, then the coverage run
-   against prod (the bathymetry README's *9b. Coverage*: without it the console's *Bathy* switch
-   and the ranking's `hasContours` miss the contoured lakes, register Bo42); bay depths;
-   `mintSubAreaKeys`; `restampAllParents`; **then `backfillCells`** — the imports write cell rows
-   at insert, but the A06c §4.2 richness terms (put-ins, depth, contours, activity) are computed
-   only there (`lib/scoring.ts` `richnessFor`), so without it no body gets its enrichment
-   prominence; then the listing backfill (`importRunJobs:backfillListed`, `dryRun` first, then
-   real; run again, it lists 0 — until it has run, the Overview's corpus row is absent, register
-   Ma101); then the A07b standing seed; the A10 boost campaigns (`seed-destinations --apply`,
-   with `CONVEX_RUN_AS` in the *shell* naming a moderator profile that must exist on prod first —
-   it is a `05` § 2e local variable, not a deployment one); `adminAreas`. Once the founder's
-   profile exists and is made admin by hand (Phase 07), seed invoice editing on it (D227):
-   `pnpm --filter @skating/convex exec convex run --prod ledger:seedEditor '{"username":"teagan"}'`
-   (the founder's prod handle; dev's is `admin1`). It refuses a handle with no profile or no admin
-   role, so it runs after both (register Pe28). **Not** run on prod: the Fly meter's history
-   backfill (`ledgerMeters:backfillFly`, register Ma126) counts attempts settled before the live
-   meter existed, and prod has none.
-3. **Resend prod key** + the four email vars on prod (`RESEND_API_KEY`, `RESEND_FROM_EMAIL`,
-   `OPERATOR_ALERT_EMAIL`, and `SUPPORT_FROM_EMAIL` — without it every support reply is stored
-   `failed`, register In1); the checklist (including why there is
-   deliberately no MX record) is in `plans/phases/07-operator-surface.md` § "Resend checklist".
-   Then the `broadcastToStaff --prod` smoke (`sent` = `recipients`) before the season opens, and a
-   second staff account (moderator) promoted on prod, and one real support reply to a staff ticket
-   (it reads `sent`); after a few weeks of aligned sends, move
-   `_dmarc` from `p=none` to `p=quarantine`.
-4. **Tiles**: `upload-r2.sh … prod/<key>` for each of the four archives (regional, world, bathymetry,
-   imagery base) or reuse the dated `dev/` objects, then all four URLs per surface on Vercel and in
-   the `production` EAS environment. Custom domain + a Cache Rule before real traffic — needs the
-   zone on Cloudflare (DNS is at Squarespace today). A blank tile var does not fail closed: it falls
-   to the expiring demo bucket.
-5. **Vercel**: point production at prod Convex/Clerk; keep previews on dev.
-6. **EAS `production` environment**: populate all vars (+ `GOOGLE_SERVICES_JSON`); the FCM key and
-   APNs key are per-app, so they carry over.
-7. **Push**: `EXPO_ACCESS_TOKEN` on prod Convex. **Sentry**: a prod project per surface, or an
-   `environment` tag on all three `Sentry.init` calls (web client, web server, mobile — none sets
-   one today) — one or the other, or prod and dev events share a stream.
-7b. **Clerk webhook**: a new endpoint in the **prod** Clerk instance pointing at
-   `https://diligent-guanaco-965.convex.site/clerk-webhook`, its signing secret as
-   `CLERK_WEBHOOK_SIGNING_SECRET` on prod Convex. Per-instance, nothing carries over from dev —
-   recipe in [`05-accounts-and-credentials.md`](../plans/05-accounts-and-credentials.md) § 3c.
-8. **Strava callback domain** (Phase 08) on the prod host.
-9. First **iOS build**: `eas device:create`, distribution cert via `eas credentials`; push works
-   on it with no further setup.
+The snapshots hold people's data, so they live in one folder outside the repository, on the
+founder's machine and in no shared or synced folder; the commands refuse an output inside the
+repository, and `*.zip` is ignored repo-wide besides. In one terminal, from the repository root of
+an up-to-date main, make the folder, name both by their full paths, and work from the folder:
 
-When a line lands, update the [Environments](#environments) table and
-[`plans/05-accounts-and-credentials.md`](../plans/05-accounts-and-credentials.md) together.
+```sh
+mkdir -m 700 ~/gli-cutover
+export CUTOVER=~/gli-cutover
+export GLI_REPO="$PWD"
+cd "$CUTOVER"
+```
+
+A new terminal needs the last three lines again (from the repository root). Every
+`deployment-data` command below runs as `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data
+<command> -- …`: pnpm can't find the workspace from outside it without `--dir`. Step 5.6 deletes the
+folder and confirms it is gone.
+
+**Before the day:** [`deploy-settings.md`](./deploy-settings.md) Part 2 is done and `DEPLOY_DEV` is
+on (dev deploys itself from main). The cutover's holds and checks assume it. Part 1 comes at step
+1.2.
+
+**Before step 4.5's `backfill-cells --prod`**, the one command that day that finds its deployment by
+`--prod`, check that no deploy key can steer it. A `CONVEX_DEPLOY_KEY` outranks both `--prod` and
+`.env.local`, so a stray one sends it somewhere else. By name only, never the value:
+
+```sh
+grep -o '^[A-Z_][A-Z0-9_]*=' "$GLI_REPO/packages/convex/.env.local"
+if [ -n "${CONVEX_DEPLOY_KEY+set}" ]; then echo "CONVEX_DEPLOY_KEY is set in this shell"; else echo "CONVEX_DEPLOY_KEY not set"; fi
+```
+
+The first lists `CONVEX_DEPLOYMENT` and no `CONVEX_DEPLOY_KEY`; the second says *not set*. If
+either shows the key, take it out for that step (`unset CONVEX_DEPLOY_KEY` in the shell; in the
+file, move the line to a note outside the repository and put it back after step 4.5) and check
+again.
+
+**A failed or interrupted import is never retried blind.** Whenever `import-data` doesn't end with
+`imported into … deployment …`, or was killed, or printed nothing, look first on that deployment's
+dashboard: **Data** lists snapshot imports and their state. No import may be in progress before
+anything else is done there, a retry or `empty-production` included: an import still running can
+write tables a moment later.
+
+**The freeze.** From the snapshot (step 2.5) until production takes over (step 4.4), dev's data is
+the seed's, so anything written there is lost: imagery stays paused, no campaign runs, and nobody
+curates on dev (no edits in the console, no review, no loads). `DEV_DEPLOY_HOLD`, set at step 2.1,
+holds dev's deploys longer, to step 5.7. The handover (step 4.1) follows the seed's import (step
+3.2) in the same sitting, and the first production deploy right after: never leave production
+seeded and dev still writing the shared data overnight. If the cutover is abandoned partway:
+
+| Stopped | What's true | To go back |
+|---|---|---|
+| before step 3.2 | production is empty; dev is as it was, without the Inbox seed if step 2.3 ran | delete the ZIPs (step 5.6's commands); put the Inbox seed back (step 3.4) if it isn't; delete `DEV_DEPLOY_HOLD` and run **Deploy dev**; resume imagery. A later try starts again at step 2.1 |
+| after step 3.2, before step 4.1 | production holds the seed and no functions; dev still writes the shared data | as above, and production emptied so a later try imports into an empty production (its tables must go, not only their rows: the seed's import refuses a table that exists even when it's empty). First, on production's dashboard, no import in progress (above). Then `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data empty-production -- --tier production --deployment diligent-guanaco-965`. **It deletes every table on production, and everything in them.** It refuses once anything has been deployed there, and ends by saying production lists no tables. Its snapshot is out of date by then: start again at step 2.1 |
+| after step 4.1, before step 4.4 | nothing writes the shared data: dev has handed over, production has no functions. If step 4.3 ran: dev's address is served from Preview, tracking `dev`; Vercel's production branch is `production`, which doesn't exist yet, so nothing builds for Production; and Vercel's Production variables hold production's values. Harmless while no `production` branch exists: nothing is built with them | go forward to step 4.4 if you can. Otherwise undo step 4.1 on dev in one change, `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set DEV_WRITES_SHARED_DATA --unset R2_BUCKET --unset FLY_APP` (`until-cutover` at its prompt), and put dev's `FLY_API_TOKEN` back to production's on dev's dashboard; from its next tick dev runs its production-only crons again. Then as in the row above. If step 4.3 ran, undo it in reverse: Vercel's Production variables back to dev's, its production branch back to `dev` (or `main`), then dev's address back to Production |
+| after step 4.4 | production serves and writes the shared data | the cutover is done; what's left is steps 4.5 onward, each safe to run later |
+
+**The ordering rules, in one place** (each is a step below):
+
+1. The cutter image is rebuilt from main and pushed to both Fly apps **before** dev is pointed at
+   its own app (steps 1.3 and 4.1).
+2. Dev's switch is unset **in the same change** that sets dev's own `R2_BUCKET` and `FLY_APP`,
+   and dev's `FLY_API_TOKEN` is its own app's **before** that change (step 4.1).
+3. Dev's two imagery leases clear **before** production's first deploy (step 4.2).
+4. Production's `CONVEX_CLOUD_URL` is its own host, never a custom domain (step 1.5).
+5. Production's PostHog project id, its persons key, and the website's token all come from
+   **production's own** PostHog project (steps 1.4 and 4.3).
+6. The snapshot is taken **before** the census, which reads it (steps 2.5 and 2.6); the seed is
+   imported and verified **before** the first deploy (steps 3.2 and 3.3); the Inbox seed comes back
+   on dev only **after** the seed file is written (steps 3.1 and 3.4); the ZIPs are deleted last
+   (step 5.6).
+7. Dev's address is moved to Preview **before** Vercel's production branch changes, and both before
+   Vercel's Production variables become production's (step 4.3). All of it comes before the first
+   production deploy, whose run moves the `production` branch Vercel builds.
+8. The notice's hash window: the website follows its backend in the same run, without a pause
+   (step 4.4).
+9. Imagery is resumed on production **first** at the founder's first sign-in, before the rest of
+   that checklist (step 5.1).
+
+### Step 1 — Before the day
+
+**1.1 The founder's accounts.** *Founder.*
+- **Do:** `gliapp.co` on Cloudflare and the tiles' custom domain, the bucket's allowed origins
+  including `skate.report` and dev's address; the production Clerk instance on `skate.report` (email
+  code only; no required password, username or name; the legal checkbox off; the `convex` JWT
+  template; a multi-month session; its own OAuth credentials; the new sign-up protection); a Google
+  Cloud project holding only `skate.report` addresses with its own Photos client; production's own
+  read-only Cloudflare analytics token; the favicon and share image. **His own user on production's
+  Clerk, made first** from the Clerk dashboard by his address, so its subject is known for the seed
+  (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile.
+- **Check:** the thread reads the Clerk instance's settings with him, line by line against this list;
+  the user's subject is noted for step 3.1.
+- **If it fails:** nothing downstream starts; each is a setting, changed in place.
+
+**1.2 The GitHub and Vercel settings that don't switch anything on.** *Founder.*
+- **Do:** [`deploy-settings.md`](./deploy-settings.md) Part 1 (the repository), and step 4.1 (the
+  `convex-production` environment with its key). Leave `DEPLOY_PRODUCTION` off. Part 2 is already
+  done (the precondition above).
+- **Look:** whether a skipped production job already made `convex-production`, unprotected
+  (not confirmed); if it's listed, configure that one (deploy-settings 4.1 says how).
+- **Check:** each step's own check there.
+- **If it fails:** the checklist's step says how.
+
+**1.3 Dev's own bucket and Fly app, and the cutter image first.** *Founder, the thread beside him.*
+- **Do:** make dev's R2 bucket and Fly app, **not yet set on dev's deployment** (dev keeps writing
+  production's until step 4.1). Then rebuild the cutter image from main (it carries the bucket
+  check, `scripts/imagery/cut-log.sh`) and push it to each app's registry, production's
+  `skating-imagery` and dev's own, pinning each deployment's `FLY_IMAGE` to its own app's image.
+  Stage dev's app: `fly secrets import --app <dev's app> --stage` with `R2_ACCESS_KEY_ID` and
+  `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's bucket alone, `R2_ENDPOINT`, and
+  `R2_BUCKET=<dev's bucket>`. Make `FLY_API_TOKEN` for dev as a deploy token scoped to dev's app
+  alone; keep it for step 4.1.
+- **Check:** `fly secrets list --app <each app>` lists `R2_BUCKET` (names only). The image tag each
+  app runs is the one just built.
+- **If it fails:** an older image defaults `R2_BUCKET` and ignores `CUT_EXPECTED_BUCKET`, so nothing
+  moves on to step 4.1 until both apps hold the new image. If the first cut on the new image
+  refuses, its log names the variable; values can't be read back from Fly, so set it again.
+
+**1.4 Every variable on production, by name, then the preflight on both.** *Founder; the thread runs
+the preflight.*
+- **Do:** every name in `05` § 2a on production, `DEPLOYMENT_TIER=production` among them, never
+  `DEV_WRITES_SHARED_DATA`, never `REFRESH_DISPATCH_TOKEN`. PostHog: `POSTHOG_PROJECT_ID` and
+  `POSTHOG_PERSONS_KEY` from production's own project. Secrets on production's dashboard; the rest
+  there or with `set-variables` (which refuses a secret, and `DEV_WRITES_SHARED_DATA` on production).
+- **Check**, production first, then dev:
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier production --deployment diligent-guanaco-965
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier dev --deployment agile-bee-397
+  ```
+  Each opens with the deployment that answered (`checked prod deployment diligent-guanaco-965`, then
+  `checked dev deployment agile-bee-397`), then every list; *required* has nothing unset. On dev,
+  `R2_BUCKET` and `FLY_APP` read *owed at the handover* (step 4.1). Values are never read.
+- **If it fails:** it names each missing or forbidden variable; set or unset it and run it again.
+
+**1.5 Production's own host.** *Thread.*
+- **Do:** confirm production has no custom domain set as its canonical address.
+- **Check:** the Convex dashboard's production **Settings** → **URL & Deploy Key** shows
+  `https://diligent-guanaco-965.convex.cloud`.
+- **If it fails:** remove the custom domain as canonical before step 4: the names guard allows
+  production's bucket and app only on production's or dev's own host, so production would refuse
+  its own.
+
+### Step 2 — On dev, before the snapshot (announced: a deploy and writes on dev)
+
+**2.1 Quiesce, and the freeze begins.** *Both.*
+- **Do:** no campaign (set `DEV_DEPLOY_HOLD`, [`deploy-settings.md`](./deploy-settings.md) 2.4, so
+  no merge deploys dev from here to step 5.7); imagery paused; tell anyone who curates that dev is
+  frozen from the snapshot until production takes over (*The freeze*, above). Then, if it hasn't
+  run (owed since #268's deploy; if unsure, run it), the link backfill, so the carried
+  `auditBodyLinks` hold their actors. It pages itself, 200 links a page:
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function auditLinks:backfillActors
+  ```
+- **Check**, on dev's dashboard or by the thread's read-only queries: no running `importRuns` row; no
+  open `imageryAttempts`; `imageryIngestSeasons.emailQueue` empty; `bodyLibraryQueue` and
+  `bodyGeoMarkQueue` drained; no `waterBodies.unmergeActionId`; no `corpusTaskJobRuns` row
+  mid-phase; no live geo-mark lease; no `groupMail` row `pending`. The census (step 2.6) checks the
+  same eight in the snapshot and names any it finds.
+- **If it fails:** wait for what's running to finish, or stop it from Machinery, and check again.
+
+**2.2 The clean-up.** *Founder.*
+- **Do:** delete dev's orphan tables `bodyGeoIndexState` and `follows`, and the dead components
+  `geospatial` and `adminAreasGeo`. Not `cronDayCounts` or `geometryWalks`: both are live.
+- **Check:** the dashboard lists neither table nor either component.
+- **If it fails:** the filter refuses `_components/` anyway; nothing goes on until they're gone.
+
+**2.3 Clear the Inbox seed.** *Thread.*
+- **Do:** run this, again each time it answers `done: false` (each call clears what fits in one
+  transaction, and one waiting on a photo says so):
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function inboxSeed:clear
+  ```
+- **Check:** it answers `done: true`; no seed profile is left, and no corpus-target audit row is
+  `via: seed-inbox`.
+- **If it fails:** run it again; it removes what's left.
+
+**2.4 Experiments out.** *Founder, the thread listing.*
+- **Do:** delete test invoices and rates, test `seasonFieldDates`, imagery resets and pass overrides,
+  and names that say "Test"; leave the newest `seasonWatchSettings` version as the one that governs.
+- **Check:** the thread's list comes back empty.
+- **If it fails:** a stray row carries to production; delete it there after step 4, by hand.
+
+**2.5 The snapshot.** *Founder.* The freeze starts here: nobody curates on dev until step 4.4.
+- **Do:** the export of dev, read-only and without file storage:
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data export-data -- --tier dev --deployment agile-bee-397 --out "$CUTOVER/dev.zip"
+  ```
+- **Check:** it names dev as the deployment read, and `ls -l "$CUTOVER"` shows `dev.zip`, not empty.
+- **If it fails:** a `dev.partial.zip` left by a stopped run stops the next one, named: delete it
+  and take the snapshot again. The filter stops on `_storage/` and `_components/`, so a snapshot
+  holding either is refused at step 2.6, never seeded.
+
+**2.6 The census, over the snapshot.** *Thread, the founder deciding.*
+- **Do:**
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data census -- --snapshot "$CUTOVER/dev.zip" --founder <id> --repoint <id,id>
+  ```
+- **Check:** exit 0. Every profile reference is the founder's or one he re-points.
+- **If it fails** (exit 2): it lists every unknown id, every field naming a row that won't cross,
+  and every quiesce condition the snapshot shows, each with how to settle it, in one message. The
+  founder decides each. Accepting a loss is a flag on **both** this command and step 3.1's:
+  `--leave-staff-drawings` (an uncarried admin's or moderator's drawing stays on dev),
+  `--leave-incomplete-audit` (an audit snapshot missing a part that dev lacks too), or
+  `--clean-references` (a reference the rulings treat on a refresh alone, treated as a refresh
+  does). A fix on dev means steps 2.5 and 2.6 again, with the old `dev.zip` deleted first
+  (`rm "$CUTOVER/dev.zip"`; nothing overwrites a file).
+
+### Step 3 — The seed (before the first deploy)
+
+**3.1 Build the seed.** *Thread.*
+- **Do**, with the subject of the founder's user on production's Clerk (step 1.1) and any flag
+  step 2.6 settled on:
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data seed -- --snapshot "$CUTOVER/dev.zip" --out "$CUTOVER/seed.zip" --founder <id> --repoint <id,id> --founder-clerk <subject> --target-empty
+  ```
+- **Check:** exit 0; it prints counts only.
+- **If it fails:** it stops on what the census reports, every finding in one message; back to 2.6.
+  `--target-empty` without `--founder-clerk` stops too.
+
+**3.2 Import it into the empty production.** *Founder.*
+- **Do:**
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data import-data -- --tier production --deployment diligent-guanaco-965 --file "$CUTOVER/seed.zip"
+  ```
+  It first prints what it is about to import (the deployment, the file, its tables and rows) and how
+  many tables production lists now (none). It takes only a seed, and only into empty tables.
+- **Check:** its last line is `imported into prod deployment diligent-guanaco-965: … documents
+  added`. Production has no functions yet, so no cron runs.
+- **If it fails:** **first, production's dashboard: no import in progress** (above); wait for any to
+  end. Then read what it said: *The import ended, and production is still empty* means fix what it
+  named and run it again; production listing tables means `empty-production` first (the table's
+  second row). The fallback, if the edited ZIP is ever refused for good, is the plan's §3.3 step 5.
+
+**3.3 Verify, before the first deploy.** *Thread.*
+- **Do:** export production (the one full export of it, of a database that holds only the seed,
+  before any user), then compare:
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data export-data -- --tier production --deployment diligent-guanaco-965 --out "$CUTOVER/prod.zip"
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data verify -- --expected "$CUTOVER/seed.zip" --actual "$CUTOVER/prod.zip"
+  ```
+- **Check:** the export names production as the deployment read; `verify` exits 0: every table's
+  rows, ids, creation times, content and number match, so every table the seed left empty is
+  empty.
+- **If it fails** (exit 1): it names each difference. Nothing has deployed: empty production (the
+  table's second row, the dashboard check first) and import again, or stop and decide with the
+  thread.
+
+**3.4 The Inbox seed back on dev.** *Thread.* Only now, with the seed file written and imported: the
+census and the seed require it cleared, and its rows are dev's test data.
+- **Do**, from the repository: `scripts/seed-inbox` isn't a `deployment-data` command, since it files
+  each sample through the app's own functions as an admin. It targets the deployment `convex run`
+  would (dev, by `packages/convex/.env.local`) and refuses any other before a call:
+  ```sh
+  cd "$GLI_REPO"
+  CONVEX_RUN_AS=<an admin's Clerk user id> pnpm --filter @skating/seed-inbox seed --apply
+  cd "$CUTOVER"
+  ```
+- **Check:** its last line reads `failed 0`.
+- **If it fails:** run it again; it files only what's missing.
+
+### Step 4 — The first deploy, and the one-offs after it
+
+**4.1 Dev hands over the shared data, in one change.** *Founder.* In the same sitting as step 3.2
+(*The freeze*).
+- **Do:** first, on dev's dashboard, `FLY_API_TOKEN` to dev's app's token (step 1.3): it's a
+  secret, which `set-variables` refuses, and it goes on **before** the names, so dev's own app
+  already has its token the moment dev is pointed at it. Imagery is paused through the freeze, so
+  nothing cuts in the minute between, while dev still names production's app. Then dev's own bucket
+  and app names at the two prompts, nothing on the command line:
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set R2_BUCKET --set FLY_APP --unset DEV_WRITES_SHARED_DATA
+  ```
+  No deploy is needed.
+- **Check:** it ends by listing the names: both set, the switch gone. Then
+  `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier dev --deployment agile-bee-397`
+  passes and now requires both names. On dev's Health, the production-only crons read *not run
+  here* from their next tick.
+- **If it fails:** a change is made whole or not at all; if a removal after it fails, it says which
+  name to unset again. Until the switch is gone, dev still writes production's data; until both
+  names are set, dev's imagery is off by name, never production's.
+
+**4.2 Wait for dev's imagery leases.** *Thread.*
+- **Do:** wait. A pump run or index build already going keeps the settings it started with, for as
+  long as an action lives (30 minutes measured).
+- **Check:** on dev's dashboard, table `imageryPump`: both rows, `pump` and `index`, show
+  `runningUntil` in the past; Machinery › Imagery shows no pump or index run going.
+- **If it fails:** wait longer and check again. Never step 4.3 before this checks out.
+
+**4.3 Vercel: the branches, then production's variables.** *Founder.* Before the first deploy, since
+its run moves the `production` branch Vercel builds (the plan's §3.5).
+- **Do:** first compare the two environments' variable names, so Preview holds every name dev's
+  address will need once it serves from Preview (names only; this prints no values):
+  ```sh
+  pnpm dlx vercel env ls preview --scope teagan-atwaters-projects
+  pnpm dlx vercel env ls production --scope teagan-atwaters-projects
+  ```
+  Every name the Production list shows, Preview shows too, with dev's values; add any it lacks.
+  Then [`deploy-settings.md`](./deploy-settings.md) step 4.3: dev's address to Preview on its
+  branch **before** the production branch becomes `production` (the branch doesn't exist yet, so
+  nothing builds). Then **Settings** → **Environment Variables**, the **Production** environment:
+  production's Convex and Clerk values, its tile URLs, and `VITE_POSTHOG_KEY` from **production's
+  own** PostHog project, the project whose id is production's `POSTHOG_PROJECT_ID`.
+- **Check:** the two lists match by name; no production deployment has built yet. Dev's address is
+  checked at step 5.7, once a dev deploy has built it from Preview.
+- **If it fails:** move dev's address back first. A Production variable left at dev's value would
+  point `skate.report` at dev; a PostHog token from another project would keep a deleted account's
+  analytics where the deletion never asks.
+
+**4.4 The first production deploy.** *Founder approves.*
+- **Do:** [`deploy-settings.md`](./deploy-settings.md) steps 4.2 and 4.4: switch production on,
+  start **Deploy production**, approve it. The website follows its backend in the same run, which
+  keeps the notice's hash window short.
+- **Check:** the summary reads *Backend deployed*, then *Created the `production` branch*; Vercel
+  builds it; `skate.report` loads, and the thread reads its network tab: Convex is
+  `diligent-guanaco-965`, Clerk is the production instance, PostHog's token is production's. The
+  freeze ends here: curation and campaigns now happen on production, and imagery resumes there at
+  step 5.1.
+- **Look:** that the gate's summary says this is the first deploy from here (production's backend
+  holds no functions yet, so it gives no commit, and there is no `production` branch to measure
+  against; that's expected the first time) and that the next run measures against the backend's
+  own commit.
+- **If it fails:** the checklist's table, *When something goes wrong*. If creating the branch is
+  refused (*GitHub answered 403* or *422*), the summary gives the command that creates it by hand;
+  run it. If `gh` is refused too, its sign-in may lack the `workflow` scope: `gh auth status` lists
+  the scopes (it never prints the token), and `gh auth refresh -s workflow` adds it.
+
+**4.5 The rebuilds.** *Thread, with the founder's word for each.*
+- **Do**, against production, in this order. First the corpus's cells, about 10 minutes. This one
+  isn't `run-function`: `waterBodies:backfillCells` does one page of bodies a call, and the corpus
+  takes hundreds, so the ETL's command walks it, keeps its run row, and asks the deployment that
+  answers for its tier before it writes, refusing anything but production. It finds production by
+  `--prod`, so run the deploy-key check above first, then from the repository:
+  ```sh
+  cd "$GLI_REPO"
+  pnpm --filter @skating/etl backfill-cells --prod
+  cd "$CUTOVER"
+  ```
+  Then each of these, one at a time, reading each result:
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function <name>
+  ```
+  `bodyLibrary:backfillAll` (about 27 minutes; it pages itself) and `bodyLibrary:repairDrift`;
+  `waterBodies:sweepAllBodySummaries`; `corpusTaskJobs:repair`; the People backfills
+  (`peopleJobs:backfillRows`, `peopleJobs:backfillFlagSubjects`, `peopleJobs:backfillUndoChains`,
+  `peopleJobs:backfillVerdicts`, `peopleJobs:backfillWithdrawals`); and, for the founder's row,
+  `profiles:backfillContributionCounts` and `reputation:backfillReputation` (each a page of 50,
+  so one call covers it: it answers `isDone: true`). Not `bodyGeo:backfillMapRows`: the map rows
+  carry.
+- **Check:** `backfill-cells` prints `[cells] the deployment that answered says it is production`
+  before its first write, and production's Machinery shows a *prominence and map cells* run that
+  started just now, while dev's Machinery shows none. Each `run-function` opens with production as
+  the deployment that answered and prints its result. People stops reading *pending*; the Bodies
+  library's count settles.
+- **If it fails:** each is safe to run again. A `backfill-cells` that reached dev instead (its run
+  on dev's Machinery) changed only dev's own derived rows; run it again against production.
+
+**4.6 The one-offs.** *Thread.* Each with `run-function` against production, as at step 4.5.
+- **Do:** `erasureHolds:backfill`, again until its run row on production's dashboard reads `done`;
+  `ledger:seedRates` only if no rates carried; `inboxItems:backfill` only if a carried body is
+  pending review. Confirm on production's dashboard that the ledger grant carried on the founder's
+  profile row. **Never** `ledgerMeters:backfillFly`.
+- **Check:** the run row is in production's `erasureHolds` run table; Privacy's *Held back* is read
+  at step 5.1, once someone can sign in.
+- **If it fails:** run it again.
+
+### Step 5 — People and services, and last
+
+**5.1 The founder's first sign-in.** *Both.*
+- **Do:** the founder signs in on production; his row is re-pointed before he accepts the terms; he
+  reaches the console. Then, in this order, the steps nobody could take before anyone could sign in:
+  - **resume imagery first**, on Machinery › Imagery: the pause carried from dev, and only
+    production's console can lift it;
+  - People reads no *pending* (step 4.5's People backfills), and Privacy's *Held back* stops reading
+    *Not counted yet* (`erasureHolds:backfill`);
+  - his Cost Ledger editor grant shows (it carried on his row).
+
+  Matt signs up and is made admin.
+- **Check:** Machinery › Imagery reads running; the console's People lists both, the founder
+  holding his carried history.
+- **If it fails:** the thread re-points the row by hand (the plan's §2.4) before any acceptance.
+
+**5.2 Sign-in codes on production.** *Both.* B08 §15 on the production instance: the settings; the
+`email.created` subscription with Clerk's delivery still on; each code email arriving twice, ours a
+`sentEmails` row `accepted`; then Clerk's delivery off one template at a time.
+- **If it fails:** Clerk's delivery stays on; nobody is locked out.
+
+**5.3 Resend, and the group address moved.** *Founder.*
+- **Do:** production's keys and senders (keys on the dashboard); the Clerk and Resend webhooks
+  pointed at production; `SUPPORT_INBOUND_EMAIL` and the inbound webhook for `skate.report`. Then
+  the `post.skate.report` webhook moved from dev to production, and `GROUP_MEMBER_EMAIL` with it,
+  set on production (the address at its prompt) and then unset on dev:
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier production --deployment diligent-guanaco-965 --set GROUP_MEMBER_EMAIL
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --unset GROUP_MEMBER_EMAIL
+  ```
+- **Check:** each ends by listing the names; a test mail to support becomes a ticket on
+  production, not dev.
+- **If it fails:** point the webhook back; nothing is lost while it's on dev.
+
+**5.4 Tiles, the map's lettering, Sentry, PostHog, Google.** *Founder.* Tiles on `tiles.gliapp.co`;
+Sentry and PostHog tagged by environment and release; Google's verification submitted
+(`docs/google-oauth-verification.md`).
+- **Owed, not built yet: the map's lettering files on our own storage** (the founder's call,
+  2026-12-17). The map loads its label fonts (about 11 MB of glyph files) from Protomaps' GitHub
+  Pages (`GLYPHS_URL` in `apps/web/src/lib/waterMap.ts`). Moving them needs: the font stacks the
+  map's style names copied into our R2 bucket, behind the tiles' custom domain; the bucket's
+  allowed origins covering `skate.report` and dev's address (step 1.1); and a pull request that
+  points `GLYPHS_URL` there, merged and deployed. Until it lands, the labels keep loading from
+  Protomaps.
+- **Check:** in `skate.report`'s network tab, the map's `.pbf` font requests go to our domain, and
+  the labels draw.
+
+**5.5 The last check before the doors open.** *Thread.*
+- **Do:**
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier production --deployment diligent-guanaco-965 --launch
+  ```
+- **Check:** exit 0.
+- **If it fails:** it names what's still owed by launch.
+
+**5.6 Delete every ZIP.** *Founder, the thread checking.* `dev.zip`, `seed.zip` and `prod.zip` each
+hold everyone's data, and so does any partial file a stopped run left beside them
+(`dev.partial.zip`, `prod.partial.zip`, `seed.zip.partial`).
+- **Do:** not to the Trash: the files go for good.
+  ```sh
+  cd "$GLI_REPO"
+  rm -rf "$CUTOVER"
+  ```
+- **Check:**
+  ```sh
+  ls "$CUTOVER"
+  find ~ \( -name dev.zip -o -name seed.zip -o -name prod.zip -o -name '*.partial.zip' -o -name '*.zip.partial' \) -print
+  git status --ignored --short | grep '\.zip$'
+  ```
+  The first answers *No such file or directory*; the other two print nothing (a copy made by hand
+  would show).
+- **If it fails:** delete each path `find` lists, and check again. A backup tool that copied the
+  folder (Time Machine, a synced folder) holds them too: delete them there.
+
+**5.7 Dev's refresh, and the hold lifted.** *Founder.*
+- **Do:** `DEPLOY_DEV` must be on ([`deploy-settings.md`](./deploy-settings.md) Part 2). Delete
+  `DEV_DEPLOY_HOLD` and run **Deploy dev** by hand (deploy-settings 2.4); then deploy-settings 5.1
+  to 5.4 (the read key, the token, the staff list, `REFRESH_DEV`), and press **Refresh**
+  on dev.
+- **Check:** the **Deploy dev** run's summary reads *Backend deployed*, and dev's address
+  (`skating-app-eight.vercel.app`) loads dev from a Preview build that holds dev's values (its
+  network tab: Convex is `agile-bee-397`, Clerk is dev's instance). The Refresh page shows the run
+  done, each table counted before, copied and after.
+- **Look**, on the first refresh: whether a run stopped by its time limit reads `job.status` as
+  `cancelled` (the page then says *Canceled or out of time*) or as a failure; either is handled.
+- **If it fails:** the table in *Refreshing dev from production* above.
+
+After the cutover, one small PR removes `DEV_WRITES_SHARED_DATA` from the code (the plan's §14).

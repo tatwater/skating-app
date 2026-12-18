@@ -18,8 +18,20 @@ export interface DeploymentTarget {
 }
 
 /**
- * Mirror the CLI's resolution order: a `CONVEX_DEPLOY_KEY` (points anywhere), then
- * `CONVEX_DEPLOYMENT` in the env, then the convex package's `.env.local`.
+ * A deployment's own deploy key names it before its `|`: `dev:<name>|…` or `prod:<name>|…`, and the
+ * CLI addresses that deployment from it. Any other shape (a preview or project key, a self-hosted
+ * admin key) names no one deployment.
+ */
+const NAMED_KEY = /^(dev|prod):([a-z]+(?:-[a-z]+)*-[0-9]+)\|/;
+
+/**
+ * Mirror the CLI's resolution order: a `CONVEX_DEPLOY_KEY`, then `CONVEX_DEPLOYMENT` in the env,
+ * then the convex package's `.env.local`.
+ *
+ * **A deploy key is read by its prefix**, which names the deployment the CLI will reach with it
+ * (`dev:agile-bee-397`, the label; the secret after the `|` is never read or kept). This is how the
+ * refresh workflow (B07-5) runs the Inbox seed and the cell backfill on dev with dev's key. A key of
+ * any other shape points anywhere, and is unknown.
  *
  * **An unknown target is treated as non-dev**, so the dev-first guard fails closed: the cost of
  * being wrong in that direction is one extra `--prod` flag, and in the other direction it is an
@@ -28,8 +40,15 @@ export interface DeploymentTarget {
  * `convexPackageDir` is injectable so this is testable without a repo layout.
  */
 export function resolveDeployment(convexPackageDir?: URL): DeploymentTarget {
-  if (process.env.CONVEX_DEPLOY_KEY)
-    return { label: 'CONVEX_DEPLOY_KEY (target unknown)', isDev: false, isProd: false };
+  const key = process.env.CONVEX_DEPLOY_KEY;
+  if (key) {
+    const named = NAMED_KEY.exec(key);
+    if (named === null) {
+      return { label: 'CONVEX_DEPLOY_KEY (target unknown)', isDev: false, isProd: false };
+    }
+    const [, type, name] = named;
+    return { label: `${type}:${name}`, isDev: type === 'dev', isProd: type === 'prod' };
+  }
 
   let deployment = process.env.CONVEX_DEPLOYMENT;
   if (!deployment) {

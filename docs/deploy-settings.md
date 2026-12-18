@@ -1,7 +1,8 @@
 # Deploy and repository settings
 
 The settings that turn on the deploy workflows (`.github/workflows/deploy-production.yml` and
-`deploy-dev.yml`) and harden the public repository (B07 §4 and §9, D466, D469). Nothing in the repository
+`deploy-dev.yml`), dev's refresh from production (`refresh-dev.yml`), and harden the public
+repository (B07 §4, §5 and §9, D466, D469). Nothing in the repository
 changes them; until they are set, a merge deploys nothing new.
 
 Follow the parts in order; within a part, the steps are in order too. Each step gives the screen,
@@ -15,13 +16,15 @@ values.
 |---|---|---|
 | `DEPLOY_DEV` | `on` | each merge to main deploys dev's backend |
 | `DEPLOY_DEV_WEBSITE` | `on` | after the backend, dev's website, by the `dev` branch (Part 3) |
-| `DEV_DEPLOY_HOLD` | any text | holds dev deploys during a campaign on dev, and through the cutover; delete it to resume |
+| `DEV_DEPLOY_HOLD` | any text | holds dev deploys and dev's refresh during a campaign on dev, and through the cutover; delete it to resume |
 | `DEPLOY_PRODUCTION` | `on` | the production workflow may deploy (still only by hand, with approval) |
 | `PRODUCTION_DEPLOY_HOLD` | any text | holds production deploys during a campaign against production (after the cutover, campaigns run there); delete it to resume |
+| `REFRESH_DEV` | `on` | the console's Refresh page on dev may start a refresh from production (Part 5); `DEV_DEPLOY_HOLD` holds it too |
 
 Any other value, or no variable, means off. An off or held run ends green and its summary says so.
 Every variable here is a switch or a hold, and nothing else goes in as one: GitHub prints a
-step's variables in its log, which is public, and masks only secrets.
+step's variables in its log, which is public, and masks only secrets. So the staff list is a
+secret of the `convex-dev` environment, not a variable: `REFRESH_STAFF_IDS` (step 5.3, optional).
 
 **The two GitHub environments are `convex-dev` and `convex-production`.** Not `dev` or
 `production`: the repository already has Vercel's **Production** and **Preview** environments, and
@@ -144,8 +147,9 @@ control. It is read from the pull request's own branch, so it's not a security b
 
 - **When a corpus or aerial campaign starts on dev, or the cutover does** (the runbook's step 2.1):
   add the variable `DEV_DEPLOY_HOLD` with any text (`campaign` will do; the run's log shows it, and
-  the log is public, so keep it plain). It holds dev's deploys from then on; a run already waiting
-  or under way is stopped by hand (*Set while a run waits or runs*, below).
+  the log is public, so keep it plain). It holds dev's deploys and its refresh from then on; a
+  deploy run already waiting or under way is stopped by hand (*Set while a run waits or runs*,
+  below).
 - **When it ends:** delete `DEV_DEPLOY_HOLD`, then **Actions** → **Deploy dev** → **Run workflow**
   (branch `main`), which deploys main's newest commit.
 - **After the cutover, campaigns run against production:** `PRODUCTION_DEPLOY_HOLD` holds the
@@ -154,7 +158,7 @@ control. It is read from the pull request's own branch, so it's not a security b
 - **Set while a run waits or runs:** setting a hold doesn't stop a run already under way, so stop
   it yourself. In **Actions**, a **Deploy production** run waiting for your approval: open it →
   **Review deployments** → **Reject**. A **Deploy dev** or **Deploy production** run that is queued,
-  or still in its gate: **Cancel workflow**. One whose backend step has started is never cancelled
+  or still in its gate: **Cancel workflow**. One whose backend step has started is never canceled
   (the last rule on this page): let it finish, and hold the campaign's first load until it has.
   GitHub's documentation doesn't say whether a variable changed while a run waits reaches that
   run's later jobs, so stopping it by hand is what's relied on. The backend step does read the hold
@@ -281,6 +285,86 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
 - **Check:** the summary reads *Backend deployed*, then *Created the `production` branch*; Vercel
   builds it; `skate.report` serves it. If the branch's creation is refused, the summary gives the
   command that creates it by hand (step 3.1's case).
+
+---
+
+## Part 5 — Dev refreshes from production (after the cutover)
+
+Production has to exist first: these come after Part 4, at the runbook's step 5.7
+([`deployment-and-release.md`](./deployment-and-release.md)), with Part 2 done (`DEPLOY_DEV` on).
+What a refresh does, and what each half-way stop leaves, is in that doc's *Refreshing dev from
+production*.
+
+### 5.1 Production's read key, in dev's environment
+
+- **Where:** the Convex dashboard → the **production** deployment (`diligent-guanaco-965`) →
+  **Settings** → **Deploy keys** → a new key with **only** the permission to read data
+  (`deployment:data:view`), nothing that writes. Then GitHub → **Settings** → **Environments** →
+  `convex-dev` → **Add environment secret**: name `REFRESH_SOURCE_KEY`.
+- **Why:** the refresh reads production with this key alone, in the one step that reads; the
+  workflow refuses any key that doesn't begin `prod:diligent-guanaco-965|`. **That prefix can't
+  tell a read-only key from one that can write**: both carry it. So the key must be made with
+  `deployment:data:view` alone; nothing in the workflow can check that for you. It lives in the
+  `convex-dev` environment beside dev's deploy key, which only a run on main can enter.
+- **Look, when you make it:** whether a key with only `deployment:data:view` begins
+  `prod:diligent-guanaco-965|` like a full key (not confirmed). If it begins any other way, the
+  read step refuses it by name; stop and tell the thread, which changes what the step expects.
+- **Check:** `convex-dev` lists two secrets, `CONVEX_DEPLOY_KEY` and `REFRESH_SOURCE_KEY`, and still
+  the branch rule `main` (a run from any other branch can't enter it).
+
+### 5.2 The token the page starts the workflow with
+
+- **Where:** GitHub → your avatar → **Settings** → **Developer settings** → **Fine-grained
+  tokens** → **Generate new token**: resource owner you, **Only select repositories** → this one,
+  **Repository permissions** → **Actions: Read and write** and nothing else, an expiry of **30
+  days**. Then the Convex dashboard → the **dev** deployment → **Settings** → **Environment
+  Variables** → `REFRESH_DISPATCH_TOKEN`.
+- **What it can do — much more than start a refresh.** GitHub has nothing narrower than Actions
+  write. In this repository, acting as you, it can: start any workflow by hand (Deploy production
+  and Deploy dev among them, with any inputs); re-run, cancel or force-cancel any run; delete runs
+  and their logs; delete artifacts and caches; turn any workflow off or on; approve a fork pull
+  request's run; change the OIDC subject template; and read every run, log, artifact and
+  environment. It **can't** approve a deployment waiting in `convex-production` (that is the
+  Deployments permission), read or change secrets or variables, or push code. So a leak can't
+  deploy production on its own, but it can start runs, stop them, and erase their record.
+- **Who can read it:** dev's server, and so anyone who can run code on dev: a push to dev (any
+  thread's `convex dev --once`) or dev's dashboard. It is never sent to a browser. Never set it on
+  production: the preflight fails there while it is set.
+- **Check:** on dev's console, **Refresh** no longer says it isn't set up. Put the expiry in your
+  calendar: when it lapses the page's press is refused, and a new token goes in the same way.
+- **To revoke it** (a leak, or refreshes no longer wanted): GitHub → **Settings** → **Developer
+  settings** → **Fine-grained tokens** → the token → **Delete**; then delete
+  `REFRESH_DISPATCH_TOKEN` from dev's **Environment Variables**. The page then says refreshing isn't
+  set up. Check **Actions** for runs you didn't start.
+
+### 5.3 (Optional) Production staff whose drawings come to dev
+
+- **Where:** GitHub → **Settings** → **Environments** → `convex-dev` → **Environment secrets** →
+  **Add environment secret**: name `REFRESH_STAFF_IDS`, value production's profile ids of the staff
+  whose drawn bodies should come to dev, separated by commas (or `none`). A secret, not a variable:
+  GitHub prints a step's variables in its public log, and these ids name people. GitHub masks a
+  secret only as it is stored, never one id of the list nor the list rewritten without its spaces,
+  so the read step masks each id itself and blanks it from every line it shows before it starts.
+- **Why:** a refresh leaves out every body drawn on production unless its drawer is named here;
+  unset is the same as `none`. Only the refresh's read step reads it. **Optional; the founder
+  approved staff drawings crossing (2026-12-17)**, so set it once production's staff have profiles.
+- **Check:** the next refresh's summary says how many staff's drawings came (counts only, never the
+  ids). A value that isn't ids stops the read step by name, before anything is read.
+
+### 5.4 Switch refreshes on
+
+- **Where:** the variables: `REFRESH_DEV` = `on`.
+- **Why:** until then a press ends green on GitHub and changes nothing; the page says GitHub didn't
+  start it.
+- **Check:** press **Refresh** on dev (announce it as you would a dev deploy). The page follows the
+  run to *Done*, with each table counted before, copied and after: a table dev's own jobs write
+  that changed in the meantime is marked, and the run is still *Done*; a change anywhere else, or
+  rows left in a table the copy emptied, ends it *Finished, but it needs a look*, naming the
+  tables. **Actions** → **Refresh dev** shows the run, its log counts and table names only.
+
+A refresh and a dev deploy share one lock and never overlap. GitHub keeps one waiting run per lock,
+so a third run that queues replaces the one already waiting: a dev deploy canceled that way is
+started again by hand (**Deploy dev** → **Run workflow**); a refresh is pressed again.
 
 ---
 

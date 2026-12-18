@@ -94,7 +94,10 @@ const script = (await import(resolve(REPO, '.github/scripts/deploy.mjs'))) as {
     byHand: string,
   ) => string;
   checkDeployKey: (key: string | undefined, expected: string) => { ok: boolean; why: string };
-  makeRedactor: (secret?: string) => {
+  makeRedactor: (
+    secret?: string,
+    others?: readonly string[],
+  ) => {
     line: (t: string) => string | null;
     end: () => string | null;
   };
@@ -967,6 +970,14 @@ describe('the log filter', () => {
     expect(out).toHaveLength(4);
     expect(out[3]).toMatch(/^1 line of/);
     expect(out.join('\n')).not.toContain('eyJzZWNyZXQ');
+  });
+
+  test('blanks every other value it is given, on every line, and nothing for an empty one', () => {
+    const r = script.makeRedactor(PROD_KEY, ['', 'abc', 'abcdef']);
+    expect(r.line('--staff abcdef,abc using x')).toBe('--staff ***,*** using x');
+    expect(r.line(`key ${PROD_KEY}`)).toBe('key ***');
+    expect(r.line('nothing here')).toBe('nothing here');
+    expect(r.end()).toBeNull();
   });
 
   test('splits streamed chunks into whole lines, CRLF included', () => {
