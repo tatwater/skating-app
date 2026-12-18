@@ -38,6 +38,7 @@ import {
   PRECIP_TYPES,
   postPhotoIds,
   postPhotosRefusal,
+  REPORT_MAX_CHIPS_PER_FIELD,
   type ReportInput,
   reportPhotosRefusal,
   reportsAgree,
@@ -436,6 +437,16 @@ export async function createReportRow(
     });
   }
   const n = result.normalized;
+
+  // The attach list is bounded before any of its ids is read (B07): the Report's room for hazards,
+  // plus one sent pin for each sighting it can carry, which `sentPinsToAttach` puts last and trims
+  // to fit. Anything longer is refused at no cost; the exact cap is checked once the pins are sorted.
+  if (
+    (args.hazards?.length ?? 0) + (args.attachHazardIds?.length ?? 0) >
+    HAZARD_MAX_PER_REPORT + REPORT_MAX_CHIPS_PER_FIELD
+  ) {
+    throw new ConvexError('Too many hazards for one report');
+  }
 
   // The pins this Report's sightings already have, filed on their own when an earlier send failed
   // inside the server (B07): found by each sighting's key among the author's own rows — never from

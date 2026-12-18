@@ -365,6 +365,43 @@ describe("a Report's sighting pins on their own", () => {
     );
   });
 
+  test('an attach list too long for any Report is refused on its length, before anything reads it', async () => {
+    const t = world();
+    const me = await profileFor(t, 'skater');
+    const lake = await seedLake(t);
+    const as = t.withIdentity(ME);
+    const drawn = await as.mutation(api.hazards.create, {
+      waterBodyId: lake,
+      type: 'open_water',
+      geometryKind: 'point_radius',
+      geometry: { type: 'Point', coordinates: [0.5, 0.5] },
+      radiusMeters: 40,
+    });
+    // At the bound itself the pins are sorted, and the exact cap still refuses what can't fit.
+    const atBound = Array.from(
+      { length: HAZARD_MAX_PER_REPORT + REPORT_MAX_CHIPS_PER_FIELD },
+      () => drawn,
+    );
+    await expect(
+      as.mutation(api.posts.create, {
+        reports: [report(lake, { idempotencyKey: 'r1', attachHazardIds: atBound })],
+      }),
+    ).rejects.toThrow('Too many hazards for one report');
+    // Past it, nothing is read first: not the ids, and not the author's standing, which would
+    // otherwise answer first for a restricted author.
+    await t.run((ctx) => ctx.db.patch(me, { canPostHazards: false }));
+    await expect(
+      as.mutation(api.posts.create, {
+        reports: [
+          report(lake, {
+            idempotencyKey: 'r2',
+            attachHazardIds: [...atBound, drawn],
+          }),
+        ],
+      }),
+    ).rejects.toThrow('Too many hazards for one report');
+  });
+
   test('a pin hidden by a moderator since is never filed again, nor brought back', async () => {
     const t = world();
     await profileFor(t, 'skater');
