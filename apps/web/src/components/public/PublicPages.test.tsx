@@ -95,6 +95,19 @@ describe('PrivacyView', () => {
     }
     expect(document.getElementById('retention-deletion-and-export')).not.toBeNull();
   });
+
+  it('makes every mention of the support address a link to write to it, the words unchanged', () => {
+    render(<PrivacyView blocks={PRIVACY_BLOCKS} signedIn={false} />);
+    const main = within(screen.getByRole('main'));
+    const text = screen.getByRole('main').textContent ?? '';
+    const mentions = text.split(SUPPORT_EMAIL).length - 1;
+    expect(mentions).toBeGreaterThan(1);
+    const mails = main.getAllByRole('link', { name: SUPPORT_EMAIL });
+    expect(mails).toHaveLength(mentions);
+    for (const a of mails) expect(a).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
+    // Bold stays bold: the link sits inside the document's own `<strong>`.
+    expect(mails.some((a) => a.parentElement?.tagName === 'STRONG')).toBe(true);
+  });
 });
 
 describe('MarkdownDocument', () => {
@@ -191,6 +204,16 @@ describe('TermsView', () => {
     render(<TermsView signedIn={false} />);
     expect(screen.getByRole('heading', { level: 1, name: 'Terms of Use' })).toBeInTheDocument();
     expect(screen.getByText(/Gli is not a safety authority/i)).toBeInTheDocument();
+  });
+
+  it('makes the support address a link to write to it', () => {
+    render(<TermsView signedIn={false} />);
+    const main = within(screen.getByRole('main'));
+    const text = screen.getByRole('main').textContent ?? '';
+    const mails = main.getAllByRole('link', { name: SUPPORT_EMAIL });
+    expect(mails.length).toBeGreaterThan(0);
+    expect(mails).toHaveLength(text.split(SUPPORT_EMAIL).length - 1);
+    for (const a of mails) expect(a).toHaveAttribute('href', `mailto:${SUPPORT_EMAIL}`);
   });
 });
 

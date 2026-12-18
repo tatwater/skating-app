@@ -8,7 +8,9 @@ import {
 } from '@skating/core';
 import { forwardRef } from 'react';
 
-/** `**bold**` as `<strong>`, the same spans the emailed copy bolds. */
+import { MailLinked } from '@/components/public/MailLinked';
+
+/** `**bold**` as `<strong>`, the same spans the emailed copy bolds; the support address a mail link. */
 function Inline({ text }: { text: string }) {
   return (
     <>
@@ -16,11 +18,13 @@ function Inline({ text }: { text: string }) {
         span.bold ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: a span is its place in the sentence
           <strong key={i} className="font-semibold text-fg">
-            {span.text}
+            <MailLinked text={span.text} />
           </strong>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: a span is its place in the sentence
-          <span key={i}>{span.text}</span>
+          <span key={i}>
+            <MailLinked text={span.text} />
+          </span>
         ),
       )}
     </>

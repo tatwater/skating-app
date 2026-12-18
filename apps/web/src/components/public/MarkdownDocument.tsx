@@ -3,13 +3,14 @@ import type { ReactNode } from 'react';
 
 import { cn } from '@/lib/utils';
 
+import { MailLinked } from './MailLinked';
 import { PROSE, TEXT_LINK } from './PublicFrame';
 
 /**
  * A legal document as core reads it (`parseMarkdown`), drawn with our own elements: no HTML from
  * the file reaches the page. The first heading is the page's title; the rest are its sections, each
  * with the anchor GitHub gives it, so the document's own `(#…)` links land. A link off the site
- * opens in a new tab.
+ * opens in a new tab, and the support address is a link to write to it.
  */
 export function MarkdownDocument({ blocks }: { blocks: readonly MarkdownBlock[] }) {
   return (
@@ -83,7 +84,8 @@ function Inline({ parts }: { parts: readonly MarkdownInline[] }): ReactNode {
   return parts.map((part, i) => {
     switch (part.kind) {
       case 'text':
-        return part.text;
+        // biome-ignore lint/suspicious/noArrayIndexKey: a span is its place in the sentence
+        return <MailLinked key={i} text={part.text} />;
       case 'strong':
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: a span is its place in the sentence
