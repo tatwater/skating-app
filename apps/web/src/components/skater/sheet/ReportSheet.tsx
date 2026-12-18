@@ -214,7 +214,8 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
     (result: SheetSendResult) => {
       if (result.kind === 'skipped') return;
       if (result.kind === 'refused') {
-        // A limit's refusal is a toast in its own words (D268), and the sheet keeps the Post.
+        // A limit's refusal is a toast in its own words (D268), and the sheet keeps the Post — and
+        // sends it once the window clears, unless the author changes it (`useResendOnReconnect`).
         if (result.refusal !== undefined) toastRefusal(result.refusal);
         else setMessage(result.message);
         return;

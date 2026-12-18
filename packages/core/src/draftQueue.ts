@@ -983,6 +983,10 @@ export async function flushPost(
     // `creating`: that is the one fact the retry's create-only check above reads to know it must
     // leave the draft to the server's dedup, and resetting it to `pending` would let a lost ack at
     // day 6.9 be refused at day 7.1 for a Post that is already live. Still flushable (`isFlushable`).
+    // A limit's refusal waits here too, its words on `limitMessage` and its `retryAt` on the result:
+    // each app sets one timer for it, so a held Post goes out when its window clears with the app
+    // left open (`heldWakeDelayMs`: the phone's drain in `flushService`, the web sheet's resend in
+    // `useResendOnReconnect`).
     const sentUnanswered = d.status === 'creating' && d.postId === undefined;
     await save({
       status: kind === 'permanent' ? 'error' : sentUnanswered ? 'creating' : 'pending',

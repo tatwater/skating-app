@@ -1,5 +1,12 @@
-import { useEffect, useRef } from 'react';
-import { getSheet, resendSheet, type SheetSender, type SheetSendResult } from './sheetStore';
+import { heldWakeDelayMs } from '@skating/core';
+import { useCallback, useEffect, useRef } from 'react';
+import {
+  getSheet,
+  resendSheet,
+  type SheetSender,
+  type SheetSendResult,
+  useSheetHeld,
+} from './sheetStore';
 import { useConnection } from './useConnection';
 
 /**
@@ -18,6 +25,11 @@ import { useConnection } from './useConnection';
  * already settled that sheet, and acting on it would clear or navigate away from whatever the author
  * has open now. "By the time the answer came back" is read before the store takes it: a Post that
  * lands closes the sheet, and the host unmounting for that reason must not swallow its own answer.
+ *
+ * **And when a limit's window clears** (B07-2): a Post a limit refused stays open in the sheet, its
+ * toast saying when it can go, and is armed like a dropped connection's. No reconnect comes for it,
+ * so one timer fires the same resend a little after the time the refusal named (`heldWakeDelayMs`).
+ * A refusal again sets the next; a change the author makes disarms it, and the timer sends nothing.
  */
 export function useResendOnReconnect(
   send: SheetSender,
@@ -37,10 +49,8 @@ export function useResendOnReconnect(
     };
   }, []);
 
-  useEffect(() => {
-    const was = previous.current;
-    previous.current = status;
-    if (status !== 'online' || was === 'online') return;
+  // Reads only refs and the store, so one function for the component's life.
+  const resend = useCallback(() => {
     let sent: string | null = null;
     let liveAtAnswer = false;
     void resendSheet(async (post, attempt) => {
@@ -55,5 +65,24 @@ export function useResendOnReconnect(
       const stillOpen = result.kind === 'posted' ? result.stillOpen : getSheet()?.draftId === sent;
       if (stillOpen) latest.current.onResult(result);
     });
-  }, [status]);
+  }, []);
+
+  useEffect(() => {
+    const was = previous.current;
+    previous.current = status;
+    if (status !== 'online' || was === 'online') return;
+    resend();
+  }, [status, resend]);
+
+  const held = useSheetHeld();
+  useEffect(() => {
+    if (held === null) return;
+    const delay = heldWakeDelayMs([held.retryAt], Date.now());
+    if (delay === null) return;
+    // Offline, the way back into online sends it instead.
+    const timer = setTimeout(() => {
+      if (previous.current !== 'offline') resend();
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [held, resend]);
 }

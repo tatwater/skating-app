@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   capture: vi.fn(),
   openWebDoor: vi.fn(),
   postSheetOnWeb: vi.fn(),
+  toastRefusal: vi.fn(),
   /** What Convex says about the sign-in: settable, so a token landing late re-renders. */
   auth: { isAuthenticated: true, isLoading: false },
   heard: new Set<() => void>(),
@@ -39,6 +40,10 @@ function convexAuthIs(isAuthenticated: boolean) {
 }
 
 vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: h.capture }) }));
+vi.mock('@/lib/limitToast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/limitToast')>()),
+  toastRefusal: (...args: unknown[]) => h.toastRefusal(...args),
+}));
 vi.mock('convex/react', async () => {
   const { useSyncExternalStore } = await import('react');
   return {
@@ -142,6 +147,7 @@ beforeEach(() => {
   h.capture.mockReset();
   h.openWebDoor.mockReset();
   h.postSheetOnWeb.mockReset();
+  h.toastRefusal.mockReset();
   h.openWebDoor.mockImplementation(async () => freshSheet());
 });
 afterEach(() => {
@@ -380,6 +386,37 @@ describe('the restore', () => {
     expect(h.postSheetOnWeb).toHaveBeenCalledTimes(1);
     expect(h.capture).toHaveBeenCalledWith('report_post_retried', { offline: true });
     expect(h.capture).toHaveBeenCalledWith('report_posted', { report_count: 1 });
+  });
+
+  it('a restore whose resend a limit still holds says when it can go, and keeps the Post', async () => {
+    const kept = { ...freshSheet('b1'), title: 'As pressed', dirty: true };
+    setSheet(kept);
+    const failed: PostDraft = {
+      kind: 'post',
+      id: kept.draftId,
+      idempotencyKey: kept.idempotencyKey,
+      status: 'pending',
+      reports: [],
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    setSheetAttempt(failed);
+    reloadPage('user_1');
+    const refusal = {
+      code: 'rate_limited',
+      message: 'You can send it at 4:10 PM.',
+      limit: 'report',
+      retryAt: Date.now() + 60_000,
+    };
+    h.postSheetOnWeb.mockResolvedValue({
+      kind: 'refused',
+      message: refusal.message,
+      draft: failed,
+      refusal,
+    });
+    renderAt('/?post=new');
+    await waitFor(() => expect(h.toastRefusal).toHaveBeenCalledWith(refusal));
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId);
   });
 
   /** A restore owed a resend, whose resend is held until the test lands it. */
