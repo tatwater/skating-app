@@ -412,9 +412,9 @@ observation, as accurate as it ever was — the same reasoning that means report
 ([report lifecycle](./report-lifecycle.md)).
 
 **Erasing it takes away someone else's safety input.** A hazard pin is read by the next skater on that
-shore. A track shows where the ice held. A put-in is the most-discussed thing about a lake. Deleting
-all of it because its author closed an account moves a cost onto people who had no say — and the
-person leaving isn't harmed by an observation that no longer carries their name.
+shore. A track shows where someone went on a given day. A put-in is the most-discussed thing about a
+lake. Deleting all of it because its author closed an account moves a cost onto people who had no
+say — and the person leaving isn't harmed by an observation that no longer carries their name.
 
 **Pseudonymizing is what makes that fair**, and it's why the seam falls where it does. Everything that
 says who you are goes immediately; everything you *wrote* goes on the redaction clock; everything that
