@@ -153,6 +153,30 @@ describe('the multi-Report sheet (§4.3)', () => {
 });
 
 describe('toPostDraft / postSheetFromDraft — the round trip', () => {
+  it('carries the pins a server failure sent on their own, the stored ones winning (B07)', () => {
+    const post = filled(openPostSheet('body', { waterBodyId: 'wb1' }, NOW, mint));
+    const id = post.reports[0]?.id ?? '';
+    const pins = [{ key: 'k1', id: 'pin-1' }];
+    const stored = toPostDraft(post, 'pending', NOW);
+    const withPins = {
+      ...stored,
+      reports: stored.reports.map((r) => ({ ...r, sentPins: pins, sentPinIds: ['old'] })),
+    };
+    const reopened = postSheetFromDraft(withPins, NOW) as NonNullable<
+      ReturnType<typeof postSheetFromDraft>
+    >;
+    expect(reopened.reports[0]).toMatchObject({ sentPins: pins, sentPinIds: ['old'] });
+    // Saved again: the sheet's copy, or the draft's if a flush has sent more since.
+    expect(toPostDraft(reopened, 'pending', NOW).reports[0]?.sentPins).toEqual(pins);
+    const more = [...pins, { key: 'k2', id: 'pin-2' }];
+    const later = {
+      ...withPins,
+      reports: withPins.reports.map((r) => (r.id === id ? { ...r, sentPins: more } : r)),
+    };
+    expect(toPostDraft(reopened, 'pending', NOW, later).reports[0]?.sentPins).toEqual(more);
+    expect(toPostDraft(post, 'pending', NOW).reports[0]).not.toHaveProperty('sentPins');
+  });
+
   it('saves held or queued, carries photos, the track and the bundle choice, and reopens as itself', () => {
     let post = filled(openPostSheet('body', { waterBodyId: 'wb1', bodyName: 'Morey' }, NOW, mint));
     const id = post.reports[0]?.id ?? '';

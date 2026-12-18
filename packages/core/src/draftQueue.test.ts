@@ -1568,12 +1568,18 @@ describe('heldWakeDelayMs — when a drain wakes for Posts a limit held (B07-2)'
 });
 
 import {
+  DELETE_WITH_PINS_WORDS,
   isDue,
   nextRetryAt,
+  postHasPinsOut,
+  postPinState,
   postServerFailureWords,
+  reportPinKeys,
+  reportPinState,
   SERVER_FAILURE_MESSAGE,
   SERVER_FAILURE_TRIES,
   SERVER_RETRY_WAITS_MS,
+  STRANDED_PIN_WORDS,
   serverFailureIn,
   serverRetryAt,
 } from './draftQueue';
@@ -1601,6 +1607,12 @@ function seenOpenSheet(): ReportSheetState {
       value: { type: 'open', where: { sector: 'N' } },
     },
   ].reduce(sheetReducer, observedSheet());
+}
+
+/** The pin the server files for `seenOpen(id)`'s sighting, keyed by it. */
+function pinFor(id: string, pinId = 'pin-1') {
+  const [key] = reportPinKeys(seenOpen(id));
+  return { key: key as string, id: pinId };
 }
 
 function seenOpen(id: string, extra: Partial<ReportDraft> = {}): ReportDraft {
@@ -1679,7 +1691,7 @@ describe('a failure inside the server (B07)', () => {
       },
       fileSightingPins: async (input) => {
         pinCalls.push(input);
-        return ['pin-1'];
+        return [pinFor('r1')];
       },
     });
     const tries = await untilSettled(draft, failing.effects);
@@ -1703,15 +1715,16 @@ describe('a failure inside the server (B07)', () => {
       },
     ]);
     const last = tries.at(-1);
+    const parked = last?.ok ? null : last?.draft;
     expect(last).toMatchObject({
       ok: false,
       kind: 'permanent',
-      message: postServerFailureWords({ sent: 0, failed: 0 }),
+      message: postServerFailureWords(parked as PostDraft),
     });
-    const parked = last?.ok ? null : last?.draft;
+    expect(last?.ok ? '' : last?.message).toMatch(/is on the map now/);
     expect(parked).toMatchObject({ status: 'error', serverFailures: SERVER_FAILURE_TRIES });
     expect(parked?.retryAt).toBeUndefined();
-    expect(parked?.reports[0]?.sentPinIds).toEqual(['pin-1']);
+    expect(parked?.reports[0]?.sentPins).toEqual([pinFor('r1')]);
     expect(nextRetryAt([parked as PostDraft])).toBeNull();
 
     // The resend (smaller now, say) carries the pins by id, and does not send them again.
@@ -1738,7 +1751,7 @@ describe('a failure inside the server (B07)', () => {
         if (creates === 1) throw serverFailure();
         return { postId: 'post-1', reportIds: ['rep-1'] };
       },
-      fileSightingPins: async () => ['pin-1'],
+      fileSightingPins: async () => [pinFor('r1')],
     });
     const tries = await untilSettled(draft, once.effects);
     expect(tries.map((t) => t.ok)).toEqual([false, true]);
@@ -1758,21 +1771,19 @@ describe('a failure inside the server (B07)', () => {
         canPostHazards: async () => canPostHazards,
         fileSightingPins: async () => {
           asked++;
-          return ['pin-1'];
+          return [pinFor('r1')];
         },
       }).effects;
     const res = await flushPost(draft, effects(true), NOW);
     expect(asked).toBe(1);
-    expect(res.ok ? null : res.draft.reports.map((r) => r.sentPinIds)).toEqual([
-      ['pin-1'],
+    expect(res.ok ? null : res.draft.reports.map((r) => r.sentPins)).toEqual([
+      [pinFor('r1')],
       undefined,
     ]);
     asked = 0;
     const restricted = await untilSettled(draft, effects(false));
     expect(asked).toBe(0);
-    expect(restricted.at(-1)).toMatchObject({
-      message: postServerFailureWords({ sent: 0, failed: 0 }),
-    });
+    expect(restricted.at(-1)).toMatchObject({ message: postServerFailureWords(draft) });
   });
 
   it('pins that cannot go either are tried again with the Post, and said so, never implied on the map (D3)', async () => {
@@ -1790,11 +1801,9 @@ describe('a failure inside the server (B07)', () => {
     const tries = await untilSettled(draft, effects);
     expect(pinTries).toBe(SERVER_FAILURE_TRIES);
     const last = tries.at(-1);
-    expect(last).toMatchObject({ message: postServerFailureWords({ sent: 0, failed: 1 }) });
-    expect(last?.ok ? null : last?.draft.reports[0]?.sentPinIds).toBeUndefined();
-    expect(postServerFailureWords({ sent: 0, failed: 1 })).toMatch(/isn't on the map yet/);
-    expect(postServerFailureWords({ sent: 2, failed: 0 })).toMatch(/is on the map now/);
-    expect(postServerFailureWords({ sent: 0, failed: 0 })).not.toMatch(/map/);
+    expect(last?.ok ? null : last?.draft.reports[0]?.sentPins).toBeUndefined();
+    expect(last?.ok ? '' : last?.message).toMatch(/isn't on the map yet/);
+    expect(postServerFailureWords(draftWith())).not.toMatch(/map/);
   });
 
   it('without the effect, a Post that fails so still parks with its words', async () => {
@@ -1805,11 +1814,76 @@ describe('a failure inside the server (B07)', () => {
       },
     });
     const tries = await untilSettled(draft, effects);
-    expect(tries.at(-1)).toMatchObject({
-      ok: false,
-      kind: 'permanent',
-      message: postServerFailureWords({ sent: 0, failed: 0 }),
+    const last = tries.at(-1);
+    expect(last).toMatchObject({ ok: false, kind: 'permanent' });
+    expect(last?.ok === false ? last.message : '').toMatch(/isn't on the map yet/);
+  });
+
+  it('a sighting changed after its pin went: that pin is never attached, and it is said to be up', async () => {
+    const sent = seenOpen('r1', { sentPins: [pinFor('r1')] });
+    // Now it says thin ice at the south end instead.
+    const south = [
+      {
+        type: 'deselect' as const,
+        field: 'sightings' as const,
+        key: 'open',
+      },
+      {
+        type: 'select' as const,
+        field: 'sightings' as const,
+        key: 'skim',
+        value: { type: 'skim', where: { sector: 'S' } },
+      },
+    ].reduce(sheetReducer, sent.sheet as ReportSheetState);
+    const changed: ReportDraft = { ...sent, sheet: south };
+    expect(reportPinState(sent)).toEqual({ onMap: 1, owed: 0, stranded: 0 });
+    expect(reportPinState(changed)).toEqual({ onMap: 0, owed: 1, stranded: 1 });
+
+    // The send leaves the stale pin off; the server pins the new sighting with the Post.
+    const ok = makeEffects();
+    expect((await flushPost(draftWith({}, changed), ok.effects, NOW)).ok).toBe(true);
+    expect(ok.calls.reports[0]?.attachHazardIds).toBeUndefined();
+
+    // A server failure sends the new sighting's pin on its own, and keeps the stale one listed.
+    const [newKey] = reportPinKeys(changed);
+    const failing = makeEffects({
+      createPost: async () => {
+        throw serverFailure();
+      },
+      fileSightingPins: async () => [{ key: newKey as string, id: 'pin-2' }],
     });
+    const res = await flushPost(draftWith({}, changed), failing.effects, NOW);
+    const report = res.ok ? null : res.draft.reports[0];
+    expect(report?.sentPins).toEqual([pinFor('r1'), { key: newKey, id: 'pin-2' }]);
+    expect(reportPinState(report as ReportDraft)).toEqual({ onMap: 1, owed: 0, stranded: 1 });
+    // And the next send attaches only the new one.
+    const next = makeEffects();
+    await flushPost({ ...(res.draft as PostDraft), retryAt: undefined }, next.effects, NOW);
+    expect(next.calls.reports[0]?.attachHazardIds).toEqual(['pin-2']);
+  });
+
+  it("an earlier build's bare ids still go with the send, and count as on the map", async () => {
+    const legacy = seenOpen('r1', { sentPinIds: ['pin-1'] });
+    expect(reportPinState(legacy)).toEqual({ onMap: 1, owed: 0, stranded: 0 });
+    const { effects, calls } = makeEffects();
+    expect((await flushPost(draftWith({}, legacy), effects, NOW)).ok).toBe(true);
+    expect(calls.reports[0]?.attachHazardIds).toEqual(['pin-1']);
+  });
+
+  it('the words come from the draft: a delete and a changed sighting say the pin stays up', () => {
+    const none = draftWith({}, seenOpen('r1'));
+    expect(postPinState(none)).toEqual({ onMap: 0, owed: 1, stranded: 0 });
+    expect(postHasPinsOut(none)).toBe(false);
+    expect(postHasPinsOut(draftWith({}, seenOpen('r1', { sentPins: [pinFor('r1')] })))).toBe(true);
+    // A sighting a hazard the author drew covers comes back with no pin of its own: not up, not owed.
+    const covered = seenOpen('r1', { sentPins: [{ key: pinFor('r1').key }] });
+    expect(reportPinState(covered)).toEqual({ onMap: 0, owed: 0, stranded: 0 });
+    expect(postHasPinsOut(draftWith({}, covered))).toBe(false);
+    for (const words of [STRANDED_PIN_WORDS, DELETE_WITH_PINS_WORDS]) {
+      expect(words).toMatch(/under your name/);
+      expect(words).toMatch(/Support/);
+      expect(words).not.toMatch(/safe|clear/i);
+    }
   });
 
   it('nextRetryAt reads only what is waiting', () => {

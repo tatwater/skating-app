@@ -11,7 +11,9 @@ import {
   parkedByServerFailures,
   postCreateSent,
   postDraftLabel,
+  postPinState,
   reportDraftEndTime,
+  STRANDED_PIN_WORDS,
   waitingToSendLine,
 } from '@skating/core';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -21,6 +23,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { Badge } from '../src/components/detailUi';
 import { useOfflineDrafts } from '../src/components/OfflineDraftsContext';
+import { confirmDraftDelete } from '../src/lib/confirmDraftDelete';
 import { doorHref } from '../src/lib/sheetDoors';
 
 /**
@@ -89,7 +92,7 @@ export default function QueueScreen() {
               key={draft.id}
               draft={draft}
               onEdit={() => router.navigate(doorHref({ draft: draft.id }))}
-              onDelete={() => removeDraft(draft.id)}
+              onDelete={() => confirmDraftDelete(draft, () => removeDraft(draft.id))}
             />
           ))}
         </YStack>
@@ -142,6 +145,11 @@ function DraftRow({
       {sent ? (
         <Text color="foregroundMuted" fontSize={12}>
           {POST_SENT_COPY}
+        </Text>
+      ) : null}
+      {postPinState(draft).stranded > 0 ? (
+        <Text color="foregroundMuted" fontSize={12}>
+          {STRANDED_PIN_WORDS}
         </Text>
       ) : null}
       <XStack gap="2" justifyContent="flex-end">

@@ -45,6 +45,38 @@ export function sightingPinKey(
   return `${reportKey}:pin:${fnv1a(text, 0x811c9dc5)}${fnv1a(text, 0x050c5d1f)}`;
 }
 
+/**
+ * One sighting pin a Report sent on its own (B07, `posts.fileSightingPins`): the key of the sighting
+ * it was filed for (`sightingPinKey`), and the pin's id on the map — absent when that sighting
+ * needed no pin of its own (a hazard the author drew covers it, or there was no room).
+ */
+export interface SentPin {
+  key: string;
+  id?: string;
+}
+
+/**
+ * The keys a Report's sightings could have a pin under (`sightingPinKey`), each once: every open
+ * water or thin ice sighting with a place, from its sightings as the server normalizes them
+ * (`normalizeSightings`). A sent pin whose key isn't here belongs to a sighting since changed or
+ * removed. `pinning` keeps only those this side can tell make a pin (`sightingsMakePins`, without
+ * a lake's landmarks): what a send still owes the map.
+ */
+export function sightingPinKeys(
+  reportKey: string,
+  sightings: readonly { type: Sighting; where?: Where }[],
+  pinning = false,
+): string[] {
+  const keys: string[] = [];
+  for (const sighting of sightings) {
+    if (SIGHTING_HAZARD_TYPE[sighting.type] === undefined || sighting.where === undefined) continue;
+    if (pinning && !sightingsMakePins([sighting])) continue;
+    const key = sightingPinKey(reportKey, sighting);
+    if (!keys.includes(key)) keys.push(key);
+  }
+  return keys;
+}
+
 const encoder = new TextEncoder();
 
 function fnv1a(text: string, seed: number): string {

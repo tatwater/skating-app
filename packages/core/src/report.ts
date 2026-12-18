@@ -457,6 +457,14 @@ function validateConditions(
 }
 
 /**
+ * A Report's sightings as the server normalizes them (`validateReportInput`), the invalid ones
+ * dropped — what a sighting pin's key (`sightingPinKey`) is computed from, on either side (B07).
+ */
+export function normalizeSightings(chips: readonly ChipInput<Sighting>[]): LocatedSighting[] {
+  return validateChips(chips, SIGHTINGS, 'sightings', '', []);
+}
+
+/**
  * Validate a chip list in either shape and normalize every entry to the located object. A bare
  * string chip is the pre-A10 form (and the quick-tap form); a located chip validates its `where`.
  */

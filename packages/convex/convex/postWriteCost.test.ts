@@ -266,6 +266,10 @@ describe('an edit to a Report already past a cap (B07)', () => {
   });
 });
 
+/** The pins' ids among what `fileSightingPins` settled. */
+const idsOf = (entries: readonly { key: string; id?: Id<'hazards'> }[]): Id<'hazards'>[] =>
+  entries.flatMap((e) => (e.id !== undefined ? [e.id] : []));
+
 describe("a Report's sighting pins on their own", () => {
   test('pins what the sightings imply, once — a retry returns the same pins', async () => {
     const t = world();
@@ -280,7 +284,8 @@ describe("a Report's sighting pins on their own", () => {
       sightings: [{ type: 'frozen' as const, where: { sector: 'S' as const } }, OPEN_NORTH],
     };
     const pins = await as.mutation(api.posts.fileSightingPins, args);
-    expect(pins).toHaveLength(1);
+    // One entry, keyed by the sighting it pins; the frozen sector makes none and is not listed.
+    expect(pins).toEqual([{ key: sightingPinKey('r1', OPEN_NORTH), id: expect.any(String) }]);
     const [pin] = await hazardsOn(t, lake);
     expect(pin).toMatchObject({
       type: 'open_water',
@@ -299,12 +304,14 @@ describe("a Report's sighting pins on their own", () => {
     await profileFor(t, 'skater');
     const lake = await seedLake(t);
     const as = t.withIdentity(ME);
-    const pins = await as.mutation(api.posts.fileSightingPins, {
-      waterBodyId: lake,
-      idempotencyKey: 'r1',
-      observedFrom: 'on_ice',
-      sightings: [OPEN_NORTH],
-    });
+    const pins = idsOf(
+      await as.mutation(api.posts.fileSightingPins, {
+        waterBodyId: lake,
+        idempotencyKey: 'r1',
+        observedFrom: 'on_ice',
+        sightings: [OPEN_NORTH],
+      }),
+    );
     // Shrunk to a sliver, so only its key — not its shape covering the wedge — can say it is filed.
     const sliver = [
       [0.5, 0.53],
@@ -328,28 +335,122 @@ describe("a Report's sighting pins on their own", () => {
     expect(filed?.hazardIdsCreated).toEqual(pins);
   });
 
-  test('a sighting changed since its pin went is pinned afresh', async () => {
+  test('a pin hidden by a moderator since is never filed again, nor brought back', async () => {
     const t = world();
     await profileFor(t, 'skater');
     const lake = await seedLake(t);
     const as = t.withIdentity(ME);
-    const pins = await as.mutation(api.posts.fileSightingPins, {
+    const pins = idsOf(
+      await as.mutation(api.posts.fileSightingPins, {
+        waterBodyId: lake,
+        idempotencyKey: 'r1',
+        observedFrom: 'on_ice',
+        sightings: [OPEN_NORTH],
+      }),
+    );
+    await t.run((ctx) => ctx.db.patch(pins[0] as Id<'hazards'>, { moderationStatus: 'hidden' }));
+    const { reportIds } = await as.mutation(api.posts.create, {
+      reports: [
+        report(lake, { idempotencyKey: 'r1', sightings: [OPEN_NORTH], attachHazardIds: pins }),
+      ],
+    });
+    // Found by its key, so not derived again; hidden, so not attached either.
+    expect(await hazardsOn(t, lake)).toHaveLength(1);
+    const filed = await t.run((ctx) => ctx.db.get(reportIds[0] as Id<'reports'>));
+    expect(filed?.hazardIdsCreated ?? []).toEqual([]);
+    const pin = await t.run((ctx) => ctx.db.get(pins[0] as Id<'hazards'>));
+    expect(pin?.moderationStatus).toBe('hidden');
+  });
+
+  test('a sighting changed since its pin went is pinned afresh, and the old pin stays up unattached', async () => {
+    const t = world();
+    await profileFor(t, 'skater');
+    const lake = await seedLake(t);
+    const as = t.withIdentity(ME);
+    const sent = await as.mutation(api.posts.fileSightingPins, {
       waterBodyId: lake,
       idempotencyKey: 'r1',
       observedFrom: 'on_ice',
       sightings: [OPEN_NORTH, OPEN_NORTH],
     });
-    expect(pins).toHaveLength(1);
-    await as.mutation(api.posts.create, {
+    expect(sent).toHaveLength(1);
+    const [old] = idsOf(sent);
+    // The phone leaves the old pin off; a draft from an earlier build still sends its bare id.
+    const { reportIds } = await as.mutation(api.posts.create, {
       reports: [
         report(lake, {
           idempotencyKey: 'r1',
           sightings: [{ type: 'open', where: { sector: 'S' } }],
-          attachHazardIds: pins,
+          attachHazardIds: [old as Id<'hazards'>],
         }),
       ],
     });
-    expect(await hazardsOn(t, lake)).toHaveLength(2);
+    const hazards = await hazardsOn(t, lake);
+    expect(hazards).toHaveLength(2);
+    // The old pin is untouched: up, the author's own, and not the Report's.
+    const oldPin = hazards.find((h) => h._id === old);
+    expect(oldPin).toMatchObject({ moderationStatus: 'visible' });
+    expect(oldPin?.originReportId).toBeUndefined();
+    const filed = await t.run((ctx) => ctx.db.get(reportIds[0] as Id<'reports'>));
+    expect(filed?.hazardIdsCreated).toHaveLength(1);
+    expect(filed?.hazardIdsCreated).not.toContain(old);
+
+    // Sent on its own again after the change, only the new sighting is filed; the old key is gone.
+    const again = await as.mutation(api.posts.fileSightingPins, {
+      waterBodyId: lake,
+      idempotencyKey: 'r2',
+      observedFrom: 'on_ice',
+      sightings: [OPEN_NORTH],
+    });
+    const changed = await as.mutation(api.posts.fileSightingPins, {
+      waterBodyId: lake,
+      idempotencyKey: 'r2',
+      observedFrom: 'on_ice',
+      sightings: [OPEN_NORTH, { type: 'skim', where: { sector: 'S' } }],
+    });
+    expect(changed).toHaveLength(2);
+    expect(changed[0]).toEqual(again[0]);
+  });
+
+  test('a hazard added later is never refused for pins the person cannot see: those go unattached', async () => {
+    const t = world();
+    await profileFor(t, 'skater');
+    const lake = await seedLake(t);
+    const as = t.withIdentity(ME);
+    const pins = idsOf(
+      await as.mutation(api.posts.fileSightingPins, {
+        waterBodyId: lake,
+        idempotencyKey: 'r1',
+        observedFrom: 'on_ice',
+        sightings: [OPEN_NORTH],
+      }),
+    );
+    const drawn: Id<'hazards'>[] = [];
+    for (let i = 0; i < HAZARD_MAX_PER_REPORT; i++) {
+      drawn.push(
+        await as.mutation(api.hazards.create, {
+          waterBodyId: lake,
+          type: 'drain_hole',
+          geometryKind: 'point_radius',
+          radiusMeters: 20,
+          geometry: { type: 'Point', coordinates: [0.47 + i * 0.002, 0.5] },
+        }),
+      );
+    }
+    const { reportIds } = await as.mutation(api.posts.create, {
+      reports: [
+        report(lake, {
+          idempotencyKey: 'r1',
+          sightings: [OPEN_NORTH],
+          attachHazardIds: [...drawn, ...pins],
+        }),
+      ],
+    });
+    const filed = await t.run((ctx) => ctx.db.get(reportIds[0] as Id<'reports'>));
+    expect(filed?.hazardIdsCreated).toHaveLength(HAZARD_MAX_PER_REPORT);
+    expect(filed?.hazardIdsCreated).not.toContain(pins[0]);
+    // Still up, and not filed twice.
+    expect((await hazardsOn(t, lake)).filter((h) => h.type === 'open_water')).toHaveLength(1);
   });
 
   test('a pin the author already drew there is not filed again', async () => {
@@ -374,7 +475,8 @@ describe("a Report's sighting pins on their own", () => {
       sightings: [OPEN_NORTH],
       coveredBy: [drawn],
     });
-    expect(pins).toEqual([]);
+    // Settled with no pin of its own: the phone owes the map nothing for it.
+    expect(pins).toEqual([{ key: sightingPinKey('r1', OPEN_NORTH) }]);
     expect(await hazardsOn(t, lake)).toHaveLength(1);
   });
 
@@ -403,9 +505,9 @@ describe("a Report's sighting pins on their own", () => {
       idempotencyKey: 'mine',
       observedFrom: 'on_ice',
       sightings: [{ type: 'skim', where: { sector: 'S' } }],
-      coveredBy: theirs,
+      coveredBy: idsOf(theirs),
     });
-    expect(mine).toHaveLength(1);
+    expect(idsOf(mine)).toHaveLength(1);
   });
 
   test('never limited nor counted, as hazards.create, and at most 25 pins a call', async () => {
@@ -434,7 +536,9 @@ describe("a Report's sighting pins on their own", () => {
       observedFrom: 'shore',
       sightings,
     });
-    expect(pins).toHaveLength(HAZARD_MAX_PER_REPORT);
+    expect(idsOf(pins)).toHaveLength(HAZARD_MAX_PER_REPORT);
+    // The five past the cap are settled with no pin: none is owed again.
+    expect(pins).toHaveLength(REPORT_MAX_CHIPS_PER_FIELD);
     // Nothing was counted against the person, as nothing is for a hazard.
     const rows = await t.run((ctx) => ctx.db.query('personLimits').collect());
     expect(rows).toHaveLength(1);

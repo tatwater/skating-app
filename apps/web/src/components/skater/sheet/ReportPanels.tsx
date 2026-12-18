@@ -12,6 +12,7 @@ import {
   peerLine,
   peerSuggestions,
   type ReportSheetState,
+  reportPinState,
   type SheetAction,
   type SheetFieldKey,
   type SheetReport,
@@ -31,6 +32,7 @@ import {
   type SnowCoverage,
   type SnowDrift,
   type SnowImpediment,
+  STRANDED_PIN_WORDS,
   SUITABILITIES,
   SUITABILITY_LABELS,
   SURFACE_TAGS,
@@ -49,7 +51,7 @@ import {
 import { useQuery } from 'convex/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Textarea } from '@/components/kit/textarea';
-import { updateSheet } from '@/lib/sheetStore';
+import { updateSheet, useSheetAttempt } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
 import { AccessPanel } from './AccessPanel';
 import { EndTimePanel } from './EndTimePanel';
@@ -162,6 +164,11 @@ function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
 // ── How did you see it? (D191) ───────────────────────────────────────────────────────────────────
 
 export function ObservedFromPanel({ report, body, dispatch, gaps, timeZone }: SectionProps) {
+  // A sighting whose pin a failed send already put on the map, changed or removed since (B07).
+  const attempt = useSheetAttempt();
+  const sentReport = attempt?.reports.find((r) => r.id === report.id);
+  const stranded =
+    sentReport !== undefined && reportPinState({ ...sentReport, sheet: report.sheet }).stranded > 0;
   const sheet = report.sheet;
   const [from] = selectedValues(sheet, 'observedFrom');
   // Sightings are located like the ice chips (D210). From the ice a sighting *needs* its where — it
@@ -238,6 +245,7 @@ export function ObservedFromPanel({ report, body, dispatch, gaps, timeZone }: Se
           ) ? (
             <SheetHint>{SIGHTING_PIN_HINT}</SheetHint>
           ) : null}
+          {stranded ? <SheetHint>{STRANDED_PIN_WORDS}</SheetHint> : null}
           {cards.length > 0 && !asking ? (
             <div className="flex flex-wrap items-center gap-2">
               <SubLabel>Where?</SubLabel>

@@ -34,7 +34,12 @@ import type { LatLng } from './geometry';
 import { photoUploadCoord } from './photo';
 import { postPhotosRefusal } from './post';
 import { type LimitRefusal, limitRefusalIn, photosLeftOutWords } from './rateLimits';
-import { type ReportInput, reportPhotosRefusal, validateReportInput } from './report';
+import {
+  normalizeSightings,
+  type ReportInput,
+  reportPhotosRefusal,
+  validateReportInput,
+} from './report';
 import { buildReportInput, formCreateRefusal, type ReportFormState } from './reportForm';
 import {
   type ReportSheetState,
@@ -42,7 +47,7 @@ import {
   selectedValues,
   toReportInput,
 } from './reportSheet';
-import { sightingsMakePins } from './sightingHazards';
+import { type SentPin, sightingPinKeys, sightingsMakePins } from './sightingHazards';
 
 /**
  * A captured photo inside a draft. `fullUri`/`thumbUri` are **persistent** file-system paths (the
@@ -149,9 +154,16 @@ export interface ReportDraft {
    */
   filedAccessReasons?: string[];
   /**
-   * Flush checkpoint: the ids of this Report's sighting pins, sent to the map on their own when its
-   * Post failed inside the server (B07, D3). Present means sent; a later send bundles them by id,
-   * so the create files none of them twice.
+   * Flush checkpoint: this Report's sighting pins, sent to the map on their own when its Post failed
+   * inside the server (B07, D3), each with the key of the sighting it was filed for. The send
+   * attaches only those whose sighting the Report still has (`reportPinKeys`); one whose sighting
+   * was changed or removed since stays on the map as the author's own, and the sheet, the queue and
+   * a delete all say so (`strandedPinWords`). Never pruned: it is how the app knows.
+   */
+  sentPins?: SentPin[];
+  /**
+   * The same checkpoint as an earlier build wrote it: bare ids, no keys. Still attached at the send
+   * as they are; the server leaves off any whose sighting is gone, by the pin's own key.
    */
   sentPinIds?: string[];
 }
@@ -298,6 +310,94 @@ export function createReportDraft(args: {
 export function reportDraftInput(r: ReportDraft, waterBodyId: string): ReportInput | null {
   if (r.sheet !== undefined) return { ...toReportInput(r.sheet), waterBodyId };
   if (r.form !== undefined) return buildReportInput(r.form, waterBodyId, r.putInPin);
+  return null;
+}
+
+/** What a Report's sighting pins are read from: its sightings, its key, and what it sent (B07). */
+export type ReportPins = Pick<ReportDraft, 'idempotencyKey' | 'sheet' | 'form' | 'putInPin'> &
+  Partial<Pick<ReportDraft, 'sentPins' | 'sentPinIds'>>;
+
+/**
+ * The keys this Report's sightings could have a pin under now, as the server keys them (B07) —
+ * with `pinning`, only those that make one (`sightingPinKeys`).
+ */
+export function reportPinKeys(r: ReportPins, pinning = false): string[] {
+  const input = reportDraftInput(r as ReportDraft, '');
+  return sightingPinKeys(r.idempotencyKey, normalizeSightings(input?.sightings ?? []), pinning);
+}
+
+/**
+ * Where a Report's sighting pins stand (B07), read from the draft, never from one attempt:
+ * `onMap`, sent and still the Report's; `owed`, a sighting that makes a pin and hasn't one on the
+ * map yet; `stranded`, sent for a sighting since changed or removed — on the map as the author's
+ * own, and never attached to the Report.
+ */
+export interface PinState {
+  onMap: number;
+  owed: number;
+  stranded: number;
+}
+
+export function reportPinState(r: ReportPins): PinState {
+  const keys = reportPinKeys(r);
+  const pinning = reportPinKeys(r, true);
+  if (r.sentPins === undefined) {
+    // An earlier build's bare ids say the pins went, not for which sighting.
+    const legacy = r.sentPinIds?.length ?? 0;
+    return { onMap: legacy, owed: legacy > 0 ? 0 : pinning.length, stranded: 0 };
+  }
+  const byKey = new Map(r.sentPins.map((p) => [p.key, p]));
+  return {
+    onMap: keys.filter((k) => byKey.get(k)?.id !== undefined).length,
+    owed: pinning.filter((k) => !byKey.has(k)).length,
+    stranded: r.sentPins.filter((p) => p.id !== undefined && !keys.includes(p.key)).length,
+  };
+}
+
+/** A Post's pins, every Report's together (`reportPinState`). */
+export function postPinState(draft: Pick<PostDraft, 'reports'>): PinState {
+  const out: PinState = { onMap: 0, owed: 0, stranded: 0 };
+  for (const r of draft.reports) {
+    const one = reportPinState(r);
+    out.onMap += one.onMap;
+    out.owed += one.owed;
+    out.stranded += one.stranded;
+  }
+  return out;
+}
+
+/** The ids of the pins a Report sent on its own that go with it at the send: its sightings' own. */
+function pinsToAttach(r: ReportDraft): string[] {
+  if (r.sentPins === undefined) return r.sentPinIds ?? [];
+  const keys = reportPinKeys(r);
+  return r.sentPins.flatMap((p) => (p.id !== undefined && keys.includes(p.key) ? [p.id] : []));
+}
+
+/** Whether a Post has open water or thin ice on the map already: a delete should say so first. */
+export function postHasPinsOut(draft: Pick<PostDraft, 'reports'>): boolean {
+  const state = postPinState(draft);
+  return state.onMap + state.stranded > 0;
+}
+
+/** How a hazard comes off the map while the app has no way to take one down (B07). */
+const HOW_A_PIN_COMES_OFF =
+  "There's no way to take a hazard down in the app yet, so if it shouldn't be there, write to us from Support and we'll take it off.";
+
+/**
+ * What the sheet and *Waiting to send* say where a sighting whose pin already went was changed or
+ * removed (B07, D3): the pin stays up, under the person's name, and how it comes off.
+ */
+export const STRANDED_PIN_WORDS = `You'd already put open water or thin ice from this report on the map, and changing it here won't move or remove that pin — it stays up under your name. ${HOW_A_PIN_COMES_OFF}`;
+
+/** What deleting a Post whose pins are on the map says before it deletes (B07). */
+export const DELETE_WITH_PINS_WORDS = `Open water or thin ice from this post is already on the map under your name, and deleting the post won't take it down. ${HOW_A_PIN_COMES_OFF}`;
+
+/** Whether the open water or thin ice a Post marked is on the map, from its state (B07, D3). */
+export function pinStateWords(state: PinState): string | null {
+  if (state.owed > 0 && state.onMap > 0)
+    return 'Some of the open water or thin ice you marked is on the map now, but not all of it yet.';
+  if (state.owed > 0) return "The open water or thin ice you marked isn't on the map yet.";
+  if (state.onMap > 0) return 'The open water or thin ice you marked is on the map now.';
   return null;
 }
 
@@ -611,7 +711,7 @@ export interface PostFlushEffects {
     observedFrom?: ReportInput['observedFrom'];
     sightings: NonNullable<ReportInput['sightings']>;
     coveredBy: string[];
-  }): Promise<string[]>;
+  }): Promise<SentPin[]>;
   /** Create the Post with its Reports inline (`posts.create`, idempotent on the Post's key). */
   createPost(input: {
     idempotencyKey: string;
@@ -701,26 +801,16 @@ function replacePhoto(photos: readonly DraftPhoto[], updated: DraftPhoto): Draft
  * knows which leg to fix, and a first leg's photos are not uploaded for a Post a second leg was
  * always going to sink.
  */
-/** What `flushPost` sent on its own for a Post that failed inside the server (B07). */
-interface PinsAlone {
-  /** Pins that are on the map now. */
-  sent: number;
-  /** Reports whose pins could not go either. */
-  failed: number;
-}
-
 /**
- * The words a Post that failed inside the server parks with (B07): kept, and what became of the
- * open water and thin ice it marked — on the map on their own, or not yet (D3: never implied there
- * when they are not).
+ * The words a Post that failed inside the server parks with (B07): kept, and where the open water
+ * and thin ice it marked stand — read from the draft (`postPinState`), so they always say whether
+ * any is on the map (D3: never implied there when it is not).
  */
-export function postServerFailureWords(pins: PinsAlone): string {
+export function postServerFailureWords(draft: Pick<PostDraft, 'reports'>): string {
   const kept =
     "This post couldn't be sent as it is — it may be too much for one go. It's kept here, so you can try again or send less of it.";
-  if (pins.failed > 0)
-    return `${kept} The open water or thin ice you marked couldn't go on its own either, so it isn't on the map yet.`;
-  if (pins.sent > 0) return `${kept} The open water or thin ice you marked is on the map now.`;
-  return kept;
+  const pins = pinStateWords(postPinState(draft));
+  return pins === null ? kept : `${kept} ${pins}`;
 }
 
 export async function flushPost(
@@ -743,33 +833,33 @@ export async function flushPost(
   const createSent = postCreateSent(draft);
   /**
    * Each Report's sighting pins, on their own (B07, D3), for a Post that failed inside the server:
-   * checkpointed onto the Report (`sentPinIds`), so a later send bundles them by id and files none
-   * twice. One that fails is counted, never thrown: the Post parks either way.
+   * a Report with a sighting still owed a pin (`reportPinState`) sends them, and each comes back
+   * keyed by its sighting and is checkpointed onto the Report (`sentPins`), so a later send attaches
+   * the ones its sightings still have and files none twice. A pin sent for a sighting changed since
+   * is kept in the list, never attached: it is on the map, and the app says so. One that fails is
+   * left owed, never thrown: the draft's state says what is on the map.
    */
-  const sendPinsAlone = async (mayPostHazards: boolean): Promise<PinsAlone> => {
-    const pins: PinsAlone = { sent: 0, failed: 0 };
-    if (!effects.fileSightingPins || !mayPostHazards) return pins;
+  const sendPinsAlone = async (mayPostHazards: boolean): Promise<void> => {
+    if (!effects.fileSightingPins || !mayPostHazards) return;
     for (const original of d.reports) {
-      if (original.sentPinIds !== undefined || original.waterBodyId === undefined) continue;
+      if (original.waterBodyId === undefined || reportPinState(original).owed === 0) continue;
       const input = reportDraftInput(original, original.waterBodyId);
-      const sightings = input?.sightings ?? [];
-      if (!sightingsMakePins(sightings.filter((x) => typeof x !== 'string'))) continue;
       const refs = original.hazardRefs ?? [];
       try {
-        const ids = await effects.fileSightingPins({
+        const filed = await effects.fileSightingPins({
           waterBodyId: original.waterBodyId,
           idempotencyKey: original.idempotencyKey,
           ...(input?.observedFrom !== undefined ? { observedFrom: input.observedFrom } : {}),
-          sightings,
+          sightings: input?.sightings ?? [],
           coveredBy: refs.flatMap((ref) => (ref.hazardId !== undefined ? [ref.hazardId] : [])),
         });
-        await saveReport({ ...original, sentPinIds: ids });
-        pins.sent += ids.length;
+        const fresh = new Set(filed.map((p) => p.key));
+        const kept = (original.sentPins ?? []).filter((p) => !fresh.has(p.key));
+        await saveReport({ ...original, sentPins: [...kept, ...filed] });
       } catch {
-        pins.failed += 1;
+        // Still owed: the next failure sends it again, and the words say it isn't up.
       }
     }
-    return pins;
   };
 
   try {
@@ -858,9 +948,10 @@ export async function flushPost(
         r = { ...r, hazardRefs: refs };
         await saveReport(r);
       }
-      // The pins a server failure sent on their own (B07) go with the Report as bundled hazards.
-      for (const id of r.sentPinIds ?? [])
-        if (!attachHazardIds.includes(id)) attachHazardIds.push(id);
+      // The pins a server failure sent on their own (B07) go with the Report as bundled hazards —
+      // only those whose sighting it still has. One past the Report's hazard cap, or whose author
+      // may no longer post hazards, the server leaves off rather than refusing the Report.
+      for (const id of pinsToAttach(r)) if (!attachHazardIds.includes(id)) attachHazardIds.push(id);
 
       // The create-only rules at flush too (A10 §9.4): a phone that comes back online after a week
       // must not post a stale report, and a draft the sheet never finished must not post half-made.
@@ -1003,7 +1094,7 @@ export async function flushPost(
       // tried again, spaced out, and parked with its words on the third failure in a row. The
       // server's transaction rolled back, so no Post landed: the draft is `pending`, not sent.
       if (serverFailureIn(error)) {
-        const pins = await sendPinsAlone(mayPostHazards);
+        await sendPinsAlone(mayPostHazards);
         const serverFailures = (d.serverFailures ?? 0) + 1;
         const retryAt = serverRetryAt(serverFailures, now);
         if (retryAt !== null) {
@@ -1023,7 +1114,7 @@ export async function flushPost(
           };
         }
         await save({ serverFailures, retryAt: undefined });
-        throw new PermanentFlushError(postServerFailureWords(pins));
+        throw new PermanentFlushError(postServerFailureWords(d));
       }
       throw error;
     }

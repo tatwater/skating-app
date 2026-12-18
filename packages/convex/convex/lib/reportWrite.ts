@@ -26,6 +26,7 @@ import {
   hasMeasuredThickness,
   ICE_TYPES,
   isMinor,
+  type LocatedSighting,
   locatedNamedSpots,
   locatedParts,
   locatedSubAreaIds,
@@ -48,6 +49,7 @@ import {
   SUITABILITIES,
   SURFACE_TAGS,
   sightingPinKey,
+  sightingPinKeys,
   sightingsMakePins,
   sightingsOf,
   validatePostInput,
@@ -73,7 +75,7 @@ import { assertCanPostHazards, assertCanPostReports, requireContributor } from '
 import { resolveSurvivor } from './bodies';
 import { recomputeBodySummary } from './bodySummary';
 import { bumpContributionCount } from './contributionCounts';
-import { tryAutoMerge } from './hazardMerge';
+import { resolveHazardSurvivor, tryAutoMerge } from './hazardMerge';
 import { fileLandmarkProposals } from './landmarkProposals';
 import { noteLandmarksNamed, resolveLocatedLandmarks } from './landmarkRows';
 import { countLimit, takeLimit } from './limits';
@@ -316,6 +318,76 @@ export class PostLakes {
 }
 
 /**
+ * The pins a Report's sightings were filed under on their own (B07, `posts.fileSightingPins`), by
+ * key: each sighting's `sightingPinKey` looked up among the author's own rows. Another author's row
+ * under the key is not this Report's.
+ */
+async function sentSightingPins(
+  ctx: MutationCtx,
+  authorId: Id<'profiles'>,
+  reportKey: string | undefined,
+  sightings: readonly LocatedSighting[] | undefined,
+): Promise<Map<string, Doc<'hazards'>>> {
+  const pins = new Map<string, Doc<'hazards'>>();
+  if (reportKey === undefined) return pins;
+  for (const key of sightingPinKeys(reportKey, sightings ?? [])) {
+    const pin = await ctx.db
+      .query('hazards')
+      .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', key))
+      .first();
+    if (pin && pin.createdByUserId === authorId) pins.set(key, pin);
+  }
+  return pins;
+}
+
+/**
+ * What a Report attaches, once the pins it sent on its own (B07) are sorted out. Such a pin is
+ * the author's own row under this Report's pin key (`${reportKey}:pin:…`), or what one of its
+ * sightings' pins merged into. Each one left off stays on the map as the author's own, untouched:
+ *
+ * - **One whose sighting is gone** — changed or removed since it went — is never attached. The
+ *   phone leaves these off already; a draft from an earlier build sends bare ids, so the rule is
+ *   here too.
+ * - **Past the Report's room**: the pins go last, so a hazard the author added later never fails
+ *   as "too many" for pins nobody sees in the sheet. What fits goes; the rest stays up unattached.
+ */
+async function sentPinsToAttach(
+  ctx: MutationCtx,
+  args: {
+    attach: readonly Id<'hazards'>[];
+    sentPins: ReadonlyMap<string, Doc<'hazards'>>;
+    authorId: Id<'profiles'>;
+    reportKey: string | undefined;
+    room: number;
+  },
+): Promise<Id<'hazards'>[]> {
+  const { reportKey } = args;
+  if (args.attach.length === 0 || reportKey === undefined) return [...args.attach];
+  const current = new Set<string>();
+  for (const pin of args.sentPins.values()) {
+    current.add(pin._id);
+    const survivor = await resolveHazardSurvivor(ctx, pin._id);
+    if (survivor) current.add(survivor._id);
+  }
+  const prefix = `${reportKey}:pin:`;
+  const kept: Id<'hazards'>[] = [];
+  const pins: Id<'hazards'>[] = [];
+  for (const id of args.attach) {
+    if (current.has(id)) {
+      pins.push(id);
+      continue;
+    }
+    const hazard = await ctx.db.get(id);
+    const stalePin =
+      hazard?.createdByUserId === args.authorId &&
+      hazard.idempotencyKey?.startsWith(prefix) === true &&
+      !args.sentPins.has(hazard.idempotencyKey);
+    if (!stalePin) kept.push(id);
+  }
+  return [...kept, ...pins.slice(0, Math.max(0, args.room - kept.length))];
+}
+
+/**
  * Write one Report for `profile` (D3/D13/D41): re-validate via `@skating/core`; resolve a merged
  * target body to its survivor; set `point` from the put-in pin else the body centroid;
  * server-stamp `reportTime`; insert as a `native` / `activity`, `visible` report; file its hazards,
@@ -350,20 +422,6 @@ export async function createReportRow(
     if (existing) throw new ConvexError('Idempotency key conflict');
   }
 
-  // Posting a hazard (drawn in-report or bundled) requires the hazard permission too, so the report
-  // path can't be a way around a hazard-posting restriction.
-  if ((args.hazards?.length ?? 0) + (args.attachHazardIds?.length ?? 0) > 0) {
-    assertCanPostHazards(profile);
-  }
-
-  // Bound the hazard fan-out: each in-report hazard is several document writes, so an unbounded
-  // array makes one create arbitrarily expensive. A real skate produces a handful, not dozens.
-  if ((args.hazards?.length ?? 0) + (args.attachHazardIds?.length ?? 0) > HAZARD_MAX_PER_REPORT) {
-    throw new ConvexError('Too many hazards for one report');
-  }
-
-  const body = await lakes.survivorOf(args.waterBodyId);
-
   const result = validateReportInput(toReportInput(args, args.waterBodyId), { now });
   if (!result.ok) {
     throw new ConvexError({
@@ -372,6 +430,32 @@ export async function createReportRow(
     });
   }
   const n = result.normalized;
+
+  // The pins this Report's sightings already have, filed on their own when an earlier send failed
+  // inside the server (B07): found by each sighting's key among the author's own rows — never from
+  // what attaches, so one merged or hidden since is still filed, and none is filed twice.
+  const sentPins = await sentSightingPins(ctx, profile._id, args.idempotencyKey, n.sightings);
+  const attachHazardIds = await sentPinsToAttach(ctx, {
+    attach: args.attachHazardIds ?? [],
+    sentPins,
+    authorId: profile._id,
+    reportKey: args.idempotencyKey,
+    room: HAZARD_MAX_PER_REPORT - (args.hazards?.length ?? 0),
+  });
+
+  // Posting a hazard (drawn in-report or bundled) requires the hazard permission too, so the report
+  // path can't be a way around a hazard-posting restriction.
+  if ((args.hazards?.length ?? 0) + attachHazardIds.length > 0) {
+    assertCanPostHazards(profile);
+  }
+
+  // Bound the hazard fan-out: each in-report hazard is several document writes, so an unbounded
+  // array makes one create arbitrarily expensive. A real skate produces a handful, not dozens.
+  if ((args.hazards?.length ?? 0) + attachHazardIds.length > HAZARD_MAX_PER_REPORT) {
+    throw new ConvexError('Too many hazards for one report');
+  }
+
+  const body = await lakes.survivorOf(args.waterBodyId);
   // How long the notes are, for the cap's record (counts only; a replay returned above records none).
   await recordTextLength(ctx, 'report_notes', n.notes, now);
 
@@ -479,7 +563,7 @@ export async function createReportRow(
   }
   const bundledHazardIds = await attachHazardsToReport(
     ctx,
-    args.attachHazardIds ?? [],
+    attachHazardIds,
     reportId,
     profile._id,
     body._id,
@@ -488,13 +572,6 @@ export async function createReportRow(
   // hazard there, whichever control said it. Not for an author whose hazard posting is restricted —
   // their sighting still posts as a line on the card, and is not a way around the restriction.
   const bundled = await Promise.all(bundledHazardIds.map((id) => ctx.db.get(id)));
-  const filedPinKeys = new Set(
-    bundled.flatMap((h) =>
-      h?.idempotencyKey !== undefined && h.createdByUserId === profile._id
-        ? [h.idempotencyKey]
-        : [],
-    ),
-  );
   const derivedHazardIds =
     profile.canPostHazards === false
       ? []
@@ -508,16 +585,13 @@ export async function createReportRow(
           authorId: profile._id,
           reportId,
           now,
-          budget:
-            HAZARD_MAX_PER_REPORT -
-            (args.hazards?.length ?? 0) -
-            (args.attachHazardIds?.length ?? 0),
+          budget: HAZARD_MAX_PER_REPORT - (args.hazards?.length ?? 0) - attachHazardIds.length,
           inPost: true,
           // A pin this Report's sighting already has — filed on its own when an earlier send failed
-          // inside the server (B07) and bundled here — is not derived again: no geometry twice.
+          // inside the server (B07), attached here or not — is not derived again: no geometry twice.
           filed: (sighting) => {
             const key = args.idempotencyKey;
-            return key !== undefined && filedPinKeys.has(sightingPinKey(key, sighting));
+            return key !== undefined && sentPins.has(sightingPinKey(key, sighting));
           },
         });
   const hazardIdsCreated = [

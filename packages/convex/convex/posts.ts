@@ -28,6 +28,8 @@ import {
   seasonOf,
   seasonStartMs,
   sightingPinKey,
+  sightingPinKeys,
+  sightingsMakePins,
   validateReportInput,
 } from '@skating/core';
 import { paginationOptsValidator } from 'convex/server';
@@ -136,14 +138,18 @@ export const update = mutation({
  * One Report's sighting pins on their own (B07, D3): the open water and skim its located sightings
  * imply, filed as the Post would have filed them but without the Post. The queue sends this when
  * `create` failed inside the server — a Post too heavy for one transaction — so what a person saw
- * reaches the map while their draft waits; the draft then bundles the pins by id, and a later
- * create skips each one it bundles (`drawnCoversDerived`), so nothing is pinned twice.
+ * reaches the map while their draft waits. Each pin comes back with its sighting's key, so the
+ * draft attaches only those whose sighting it still has; a later create finds each sighting's pin
+ * by its key and files none twice.
  *
  * The rules are a hazard's: never limited (D3), refused to a minor and to a person whose hazard
  * posting is restricted. `idempotencyKey` is the Report's own; each pin is keyed by it and its
- * sighting (`sightingPinKey`), so a retry returns the pins the first try filed, and the Post knows
- * which of its sightings are pinned already. `coveredBy` is the Report's bundled hazards — the author's
+ * sighting (`sightingPinKey`), so a retry returns the pins the first try filed, and files only what
+ * a sighting changed since now asks for. `coveredBy` is the Report's bundled hazards — the author's
  * own pins on this lake, the rest ignored — and a pin they cover is not filed again.
+ *
+ * Returns one entry per sighting it settled: the key, and the pin's surviving id, or no id when the
+ * sighting needed no pin of its own (a covering hazard, no shape, no room).
  */
 export const fileSightingPins = mutation({
   args: {
@@ -153,7 +159,7 @@ export const fileSightingPins = mutation({
     sightings: v.array(chipInput(SIGHTINGS)),
     coveredBy: v.optional(v.array(v.id('hazards'))),
   },
-  handler: async (ctx, args): Promise<Id<'hazards'>[]> => {
+  handler: async (ctx, args): Promise<{ key: string; id?: Id<'hazards'> }[]> => {
     const profile = await requireContributor(ctx);
     const now = Date.now();
     // The sightings as a Report's (located, capped, and seen from where they could be), before any read.
@@ -177,22 +183,32 @@ export const fileSightingPins = mutation({
       throw new ConvexError('Too many hazards for one report');
     }
 
-    // A retry returns what the first try filed: the pins under this key, through any merge since.
+    // A retry returns what the first try filed: the pins under these keys, through any merge since.
     const sightings = result.normalized.sightings ?? [];
-    const replayed: Id<'hazards'>[] = [];
+    const keyOf = (sighting: (typeof sightings)[number]) =>
+      sightingPinKey(args.idempotencyKey, sighting);
+    const settled = new Map<string, Id<'hazards'> | null>();
     for (const sighting of sightings) {
+      const key = keyOf(sighting);
+      if (settled.has(key)) continue;
       const pin = await ctx.db
         .query('hazards')
-        .withIndex('by_idempotency_key', (q) =>
-          q.eq('idempotencyKey', sightingPinKey(args.idempotencyKey, sighting)),
-        )
+        .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', key))
         .first();
       if (!pin) continue;
       if (pin.createdByUserId !== profile._id) throw new ConvexError('Idempotency key conflict');
-      const survivor = (await resolveHazardSurvivor(ctx, pin._id))?._id ?? pin._id;
-      if (!replayed.includes(survivor)) replayed.push(survivor);
+      settled.set(key, (await resolveHazardSurvivor(ctx, pin._id))?._id ?? pin._id);
     }
-    if (replayed.length > 0) return replayed;
+    // One entry for each open water or thin ice sighting with a place, as the phone keys them.
+    const candidates = new Set(sightingPinKeys(args.idempotencyKey, sightings));
+    const entries = () =>
+      [...settled].flatMap(([key, id]) =>
+        candidates.has(key) ? [id === null ? { key } : { key, id }] : [],
+      );
+    // Nothing new asked for: the replay, before any gate (as `hazards.create` replays).
+    if (sightings.every((s) => settled.has(keyOf(s)) || !sightingsMakePins([s]))) {
+      return entries();
+    }
 
     if (isMinor(profile.dateOfBirth, now)) {
       throw new ConvexError('Users under 18 cannot post hazards');
@@ -207,23 +223,26 @@ export const fileSightingPins = mutation({
         ? [drawnHazardOf(h)]
         : [],
     );
+    const filedBefore = new Set([...settled.values()].filter((id) => id !== null)).size;
     const pins = await deriveSightingHazards(ctx, {
       body,
       sightings,
       drawn,
       authorId: profile._id,
       now,
-      budget: HAZARD_MAX_PER_REPORT - coveredBy.length,
+      budget: HAZARD_MAX_PER_REPORT - coveredBy.length - filedBefore,
       // The lake is held: it wakes once, and its card is recomputed once, below.
       inPost: true,
-      keyOf: (sighting) => sightingPinKey(args.idempotencyKey, sighting),
+      keyOf,
+      filed: (sighting) => settled.has(keyOf(sighting)),
+      settled,
     });
     if (pins.length > 0) {
       await activateOnEvidence(ctx, body._id, 'hazard', body);
       // No library fact counts hazards: the summary only (B01-3b), as `hazards.create` does.
       await recomputeBodySummary(ctx, body._id, now, undefined, false);
     }
-    return pins;
+    return entries();
   },
 });
 

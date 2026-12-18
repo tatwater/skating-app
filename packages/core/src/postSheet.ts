@@ -51,6 +51,7 @@ import {
   sheetFromReport,
   toReportInput,
 } from './reportSheet';
+import type { SentPin } from './sightingHazards';
 
 /** One Report on the sheet: its chips (core) and what rides beside them on this device. */
 export interface SheetReport {
@@ -73,6 +74,12 @@ export interface SheetReport {
   unbundledHazardIds: string[];
   /** A reopened draft's saved choice, applied once the candidates load (A10-2b delta 6). */
   savedHazardRefs?: HazardRef[];
+  /**
+   * The sighting pins a server failure sent on their own (B07, `ReportDraft.sentPins`): read here
+   * so the sheet can say, where a sighting is changed, that its pin stays on the map.
+   */
+  sentPins?: SentPin[];
+  sentPinIds?: string[];
 }
 
 export type SheetMode =
@@ -219,6 +226,8 @@ export function postSheetFromDraft(draft: PostDraft, openedAtMs: number): PostSh
       bundleCandidateIds: [],
       unbundledHazardIds: [],
       ...(r.hazardRefs !== undefined ? { savedHazardRefs: r.hazardRefs } : {}),
+      ...(r.sentPins !== undefined ? { sentPins: r.sentPins } : {}),
+      ...(r.sentPinIds !== undefined ? { sentPinIds: r.sentPinIds } : {}),
     });
   }
   if (reports.length === 0) return null;
@@ -404,8 +413,15 @@ export function toPostDraft(
           : hazardRefs,
     });
     // The pins a server failure sent on their own (B07) stay with the Report through a re-save, so
-    // the next send bundles them rather than pinning what was seen a second time.
-    return prior?.sentPinIds !== undefined ? { ...report, sentPinIds: prior.sentPinIds } : report;
+    // the next send attaches those its sightings still have and pins nothing a second time. What is
+    // stored wins over what the sheet opened with: a flush may have sent more since.
+    const sentPins = prior?.sentPins ?? r.sentPins;
+    const sentPinIds = prior?.sentPinIds ?? r.sentPinIds;
+    return {
+      ...report,
+      ...(sentPins !== undefined ? { sentPins } : {}),
+      ...(sentPinIds !== undefined ? { sentPinIds } : {}),
+    };
   });
   const draft = createPostDraft({
     id: post.draftId,

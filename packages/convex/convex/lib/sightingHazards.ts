@@ -75,6 +75,11 @@ export async function deriveSightingHazards(
     keyOf?: (sighting: LocatedSighting) => string;
     /** A sighting whose pin is filed already (bundled under its `sightingPinKey`): not derived again. */
     filed?: (sighting: LocatedSighting) => boolean;
+    /**
+     * With `keyOf`: what became of each keyed sighting this pass looked at — its pin's surviving id,
+     * or `null` when it needed none (no shape, a drawn hazard covers it, or no room was left).
+     */
+    settled?: Map<string, Id<'hazards'> | null>;
   },
 ): Promise<Id<'hazards'>[]> {
   const { body } = args;
@@ -112,15 +117,21 @@ export async function deriveSightingHazards(
   /** Keys already filed in this pass: a sighting said twice is one pin, under one key. */
   const keyed = new Set<string>();
   for (const sighting of args.sightings) {
-    if (written >= budget) break;
     if (args.filed?.(sighting)) continue;
     const key = args.keyOf?.(sighting);
     if (key !== undefined) {
       if (keyed.has(key)) continue;
       keyed.add(key);
     }
+    if (written >= budget) {
+      if (key !== undefined) args.settled?.set(key, null);
+      continue;
+    }
     const derived = sightingHazardShape(sighting, geometry);
-    if (!derived || drawnCoversDerived(derived, args.drawn)) continue;
+    if (!derived || drawnCoversDerived(derived, args.drawn)) {
+      if (key !== undefined) args.settled?.set(key, null);
+      continue;
+    }
     const hazardId = await insertHazard(
       ctx,
       {
@@ -141,6 +152,7 @@ export async function deriveSightingHazards(
     );
     written++;
     const { survivorId } = await tryAutoMerge(ctx, hazardId);
+    if (key !== undefined) args.settled?.set(key, survivorId);
     if (!out.includes(survivorId)) out.push(survivorId);
   }
   return out;
