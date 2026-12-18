@@ -165,6 +165,9 @@ export const RUN_WORDS = {
   noReconcile:
     'Marking it failed asks for a weather-cell sync if it had already changed bodies; the weekly sync runs either way.',
   waitingBy: 'Waiting',
+  // Who marked or held a run when their profile isn't on this deployment (a refreshed run names
+  // production's staff): said plainly, never an empty circle.
+  someoneNotHere: 'Someone who isn’t on this deployment',
   clockSkew: (words: string, ahead: boolean) =>
     `Your machine's clock is ${words} ${ahead ? 'ahead' : 'behind'}`,
   noRun: 'Nothing is open',

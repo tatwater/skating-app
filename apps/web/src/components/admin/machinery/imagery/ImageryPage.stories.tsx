@@ -254,6 +254,16 @@ export const Paused: Story = {
   },
 };
 
+/** Started by someone this deployment doesn't hold (a refreshed season): the day, never an empty name. */
+export const StartedByAGoneProfile: Story = {
+  args: { view: { ...RUNNING_PAGE, startedBy: { ...must(RUNNING_PAGE.startedBy), name: '' } } },
+  play: async ({ canvasElement }) => {
+    const state = slot(slot(canvasElement, 'imagery-head'), 'stat-state');
+    await expect(state).toHaveTextContent('Started 9 Oct');
+    await expect(state).not.toHaveTextContent(/Started by/);
+  },
+};
+
 /** Ended: its word, no bar, no *Run now*. */
 export const Ended: Story = {
   args: { view: ENDED_PAGE, initialOpen: null },

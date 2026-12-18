@@ -15,8 +15,10 @@
  *    `exports/` (the design-export scripts kept in git) and `.github/`, and every file at the repo
  *    root. Out of scope: `plans/` and `docs/`, Markdown
  *    anywhere (prose names a variable without reading it), generated output (`_generated/`), binary
- *    assets and this file. One allowance: the module's own test,
- *    `packages/convex/convex/lib/resendInbound.test.ts`, may name it (to stub it), never read it;
+ *    assets and this file. Two allowances, each of which may name it and never read it: the module's
+ *    own test, `packages/convex/convex/lib/resendInbound.test.ts` (to stub it), and the preflight's
+ *    list of deployment variables, `scripts/deployment-data/src/variables.ts` (B07-1: it checks the
+ *    name is set on a deployment, by name, and never touches `process.env`);
  * 2. **the module reads it any way but `process.env.RESEND_INBOUND_API_KEY`**, once it exists: every
  *    mention of the name is that member read, the module touches `process.env` only as
  *    `process.env.NAME` (no bracket access, no destructuring, no spread, no passing the object on),
@@ -58,6 +60,8 @@ const NAME = 'RESEND_INBOUND_API_KEY';
 const READER = 'packages/convex/convex/lib/resendInbound.ts';
 /** Its own test, which may name the key (to stub it), not read it. */
 const READER_TEST = 'packages/convex/convex/lib/resendInbound.test.ts';
+/** The preflight's list of variable names (B07-1), which names it and reads no variable at all. */
+const NAME_LIST = 'scripts/deployment-data/src/variables.ts';
 const SELF = 'packages/guards/src/inboundKeyReader.test.ts';
 
 /** Where a reader could hide: the packages, the apps, the pipelines, CI, and the root's config. */
@@ -119,12 +123,24 @@ describe('the inbound key has one reader', () => {
 
   test('no file but the reader mentions the name', () => {
     const mentions = scanned.filter(
-      (f) => f !== READER && f !== READER_TEST && read(f).includes(NAME),
+      (f) => f !== READER && f !== READER_TEST && f !== NAME_LIST && read(f).includes(NAME),
     );
     expect(
       mentions,
       `only ${READER} may read ${NAME} (an All Access Resend key). Call that module instead`,
     ).toEqual([]);
+  });
+
+  test('the preflight’s name list names it and reads no variable, nor does any file that imports it', () => {
+    if (!existsSync(resolve(REPO, NAME_LIST))) return;
+    expect(read(NAME_LIST)).not.toContain('process.env');
+    expect(read(NAME_LIST)).not.toMatch(/\benv\s*[.[]/);
+    // The list's names are data: a file that imports them could read any of them by a computed name.
+    const importers = scanned.filter((f) =>
+      /from\s+['"](?:@skating\/deployment-data\/variables|\.\/variables)['"]/.test(read(f)),
+    );
+    expect(importers.length).toBeGreaterThan(0);
+    expect(importers.filter((f) => /process\.env\s*\[|\benv\s*\[/.test(read(f)))).toEqual([]);
   });
 
   test('the reader’s own test names it, never reads it', () => {

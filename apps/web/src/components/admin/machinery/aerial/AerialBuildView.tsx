@@ -4,7 +4,6 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { CommandBlock, CopyIconButton } from '@/components/kit/command-block';
 import { FactList } from '@/components/kit/fact-list';
 import { Note, Quote } from '@/components/kit/note';
-import { PersonLockup } from '@/components/kit/person-lockup';
 import { Section } from '@/components/kit/section-slug';
 import { StatGrid, StatTile } from '@/components/kit/stat-tile';
 import { InspectorFrame } from '../../inspector/InspectorFrame';
@@ -19,7 +18,7 @@ import { copyCommand } from '../runs/diagnosisPrompt';
 import { HeartbeatStat } from '../runs/HeartbeatStat';
 import { clock, count, elapsedParts } from '../runs/runFormat';
 import type { HeadBadge } from '../runs/runModel';
-import { RunHead, RunNotes } from '../runs/runParts';
+import { RunHead, RunNotes, Who } from '../runs/runParts';
 import {
   actionTargetOf,
   afterwardsOf,
@@ -411,7 +410,7 @@ function BuildNotes({
         <Note data-slot="aerial-marked" tone="bad">
           <div className="flex flex-col gap-(--space-2)">
             <strong>{W.markedAt(clock(marked.at, timeZone))}</strong>
-            <PersonLockup size="md" name={marked.by.name} src={marked.by.avatarUrl} />
+            <Who person={marked.by} />
             <Quote>{marked.reason}</Quote>
             {marked.loaderFinish != null && (
               <span data-slot="loader-finish">{W.loaderLater(marked.loaderFinish.status)}</span>

@@ -207,6 +207,37 @@ export const Waiting: Story = {
   },
 };
 
+/**
+ * Marked failed, and held, by someone whose profile isn't on this deployment (a refreshed run names
+ * production's staff): said in words, never an empty circle.
+ */
+export const MarkedByAGoneProfile: Story = {
+  args: {
+    now: NOW_MARKED,
+    campaign: boardCampaign(NOW_MARKED, {
+      marked: { ...MARKED, by: { ...MARKED.by, name: '', avatarUrl: null } },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const note = slot(canvasElement, 'run-marked');
+    await expect(note).toHaveTextContent('Someone who isn’t on this deployment');
+    await expect(note.querySelector('[data-slot="person-name"]')).toBeNull();
+  },
+};
+
+export const WaitingByAGoneProfile: Story = {
+  args: {
+    campaign: boardCampaign(NOW_STALLED, {
+      waiting: { ...WAITING, by: { ...WAITING.by, name: '', avatarUrl: null } },
+    }),
+  },
+  play: async ({ canvasElement }) => {
+    const note = slot(canvasElement, 'run-waiting');
+    await expect(note).toHaveTextContent('Someone who isn’t on this deployment');
+    await expect(note.querySelector('[data-slot="person-name"]')).toBeNull();
+  },
+};
+
 /** 14:20 — marked failed by hand: who, the reason quoted, what the mark scheduled, no bar. */
 export const MarkedFailed: Story = {
   args: { now: NOW_MARKED, campaign: boardCampaign(NOW_MARKED, { marked: MARKED }) },

@@ -588,6 +588,24 @@ const marked = three(open(tilesMarked(), at(18, 25)), async ({ canvasElement }) 
 export const TilesMarked: Story = marked.page;
 export const TilesMarkedFourUp: Story = { name: 'Tiles marked · four-up', ...marked.four };
 
+/** Tiles marked failed by someone whose profile isn't on this deployment: said in words. */
+export const TilesMarkedByAGoneProfile: Story = {
+  name: 'Tiles marked by a profile not here',
+  args: (() => {
+    const view = tilesMarked();
+    const mark = must(view.marked);
+    return open(
+      { ...view, marked: { ...mark, by: { ...mark.by, name: '', avatarUrl: null } } },
+      at(18, 25),
+    );
+  })(),
+  play: async ({ canvasElement }) => {
+    const note = slot(detailOf(canvasElement), 'aerial-marked');
+    await expect(note).toHaveTextContent('Someone who isn’t on this deployment');
+    await expect(note.querySelector('[data-slot="person-name"]')).toBeNull();
+  },
+};
+
 /** …and the laptop's own close beside the mark once it woke. */
 export const TilesMarkedThenClosed: Story = {
   name: 'Tiles marked, then its own close',

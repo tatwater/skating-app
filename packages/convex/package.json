@@ -12,6 +12,10 @@
       "types": "./convex/_generated/dataModel.d.ts"
     },
     "./schema": "./convex/schema.ts",
+    "./tableRulings": "./rulings/tableRulings.ts",
+    "./libraryCounts": "./rulings/libraryCounts.ts",
+    "./taskCounts": "./rulings/taskCounts.ts",
+    "./validatorPaths": "./rulings/validatorPaths.ts",
     "./test/aerialBuildE2E/*": "./test/aerialBuildE2E/*.json"
   },
   "scripts": {

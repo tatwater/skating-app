@@ -71,7 +71,8 @@ function ownExample(name: string): string | null {
 
 /**
  * Names that are not configuration: the shell's own (`PATH`, which a test extends to put a stand-in
- * command first; `TZ`, which a test sets to run in another time zone), Node's own, Vite's own, and
+ * command first; `TZ`, which a test sets to run in another time zone), the package manager's own
+ * (`INIT_CWD`, the folder a `pnpm` command was run from), Node's own, Vite's own, and
  * the mobile file's `EXPO_PUBLIC_` prefix read as a bare
  * token by a comment-scanning regex. Nothing project-specific goes here — a project variable belongs
  * in the register, not in an exemption.
@@ -79,6 +80,7 @@ function ownExample(name: string): string | null {
 const NOT_CONFIG = new Set([
   'PATH',
   'TZ',
+  'INIT_CWD',
   'NODE_ENV',
   'MODE',
   'DEV',

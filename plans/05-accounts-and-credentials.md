@@ -89,10 +89,20 @@ only — values are never in the repo.
 
 Read by running functions only; `.env.local` values are read by the CLI, never by functions.
 
+The preflight (`scripts/deployment-data`, B07 §3.1) checks this table against a deployment by name,
+never by value, from its own list (`src/variables.ts`), which `packages/guards` holds equal to what
+the backend reads and to this table. Each name has a level per tier: **required** (unset fails),
+**owed by launch** (listed; fails only under `--launch`, production's last check), **optional**
+(listed with what is off without it), or **never** (set fails: the knobs below, and
+`DEV_WRITES_SHARED_DATA` on production). On dev, `R2_BUCKET` and `FLY_APP` are owed at the handover
+while `DEV_WRITES_SHARED_DATA` is set, and required once it's gone. A name the backend doesn't read
+yet (`NAIP_MANIFEST_URL`) joins the list the day it does. `CUT_EXPECTED_BUCKET`, named in the R2 row,
+is a Fly Machine variable, not a Convex one.
+
 | Variable | Dev | Prod | Secret? |
 | --- | --- | --- | --- |
-| `DEPLOYMENT_TIER` | ⬜ owed — `dev`, set **before** B07-1 merges, so no dev deploy of main runs without it (B07 §2.3, D465): the one reader of the tier (`convex/lib/deployment.ts`). Only an exact `production` is production; unset, blank, anything else, or a value the deployment's own host contradicts (`production` on dev's host, `dev` on prod's) is no tier: mail marked dev's, test groups only, no production-only cron, the Inbox seed refused (it runs on an explicit `dev` only) — logged once by name, never by value | ⬜ `production`, before its first deploy | no |
-| `DEV_WRITES_SHARED_DATA` | ⬜ owed — `until-cutover`, set on dev beside `DEPLOYMENT_TIER` **before** B07-1 merges (B07 §2.3, D465): while it holds exactly that, on dev's own host, dev still writes the shared data — the weather archive, imagery, the corpus walks — and may use production's bucket and Fly app names. Anything else is off. **Unset at the cutover**, the same moment dev's own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy; deleted from the code in B07's last PR (§14) | never | no |
+| `DEPLOYMENT_TIER` | ⬜ owed — `dev`, set **before** B07-1a merges, so no dev deploy of main runs without it (B07 §2.3, D465): the one reader of the tier (`convex/lib/deployment.ts`). Only an exact `production` is production; unset, blank, anything else, or a value the deployment's own host contradicts (`production` on dev's host, `dev` on prod's) is no tier: mail marked dev's, test groups only, no production-only cron, the Inbox seed refused (it runs on an explicit `dev` only) — logged once by name, never by value | ⬜ `production`, before its first deploy | no |
+| `DEV_WRITES_SHARED_DATA` | ⬜ owed — `until-cutover`, set on dev beside `DEPLOYMENT_TIER` **before** B07-1a merges (B07 §2.3, D465): while it holds exactly that, on dev's own host, dev still writes the shared data — the weather archive, imagery, the corpus walks — and may use production's bucket and Fly app names. Anything else is off. **Unset at the cutover**, the same moment dev's own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy; deleted from the code in B07's last PR (§14) | never | no |
 | `CLERK_JWT_ISSUER_DOMAIN` | ✅ | ⬜ prod instance's | no |
 | `CLERK_SECRET_KEY` | ✅ | ⬜ | **yes** |
 | `CLERK_WEBHOOK_SIGNING_SECRET` | ✅ 2026-09-15 | ⬜ its own endpoint + secret | **yes** |
@@ -167,6 +177,7 @@ backend, so it needs no deployment credential.
 | --- | --- |
 | `~/.npmrc` | the FontAwesome token |
 | `packages/convex/.env.local` | `CONVEX_DEPLOYMENT` (which deployment the CLI targets); `CONVEX_DEPLOY_KEY` for loaders that run as admin and for `convex deploy` |
+| The refresh job's secret (B07-5) and the operator's shell | `REFRESH_SOURCE_KEY` — the key the refresh reads production with: `deployment:data:view` only. Read by `scripts/deployment-data`'s `refresh` and `tables` commands alone, never passed to a child process; never named `CONVEX_DEPLOY_KEY`, which the Convex CLI prefers over `--prod` in a job that also imports into dev |
 | `scripts/wind-climate/.env` | `WIND_TOOLKIT_API_KEY`, `WIND_TOOLKIT_EMAIL` |
 | `scripts/lake-depth/.env.local` → operator's shell | `SCRIPT_SENTRY_DSN` — optional public ingest DSN for `gli-data-scripts`; export it before running `snapshot-elevation` (D278). Not read by Convex, Vercel, or CI. |
 | `scripts/basemap/RCLONE_SETUP.md` + each `mirror-r2.sh`'s rclone remote | R2 API tokens (Object Read & Write, scoped per bucket) |

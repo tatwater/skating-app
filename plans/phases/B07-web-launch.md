@@ -39,7 +39,7 @@ outside the repo; §2.2 records what they measured.
 - **Dev writes the shared data until the cutover** (the governor's ruling, closing a gap the build
   found): a deployment writes shared data on `production`, or on `dev` with `DEV_WRITES_SHARED_DATA`
   exactly `until-cutover`; only the production-only crons and production's names read it. Set on dev
-  before B07-1 merges, unset at the cutover, its code deleted in the last PR (§2.3, §3, §14).
+  before B07-1a merges, unset at the cutover, its code deleted in the last PR (§2.3, §3, §14).
 - **Dev keeps its address,** `skating-app-eight.vercel.app`, on one Vercel project; there is no
   `dev.skate.report` (§3.5, §4).
 - **The refresh is a console button that starts a GitHub workflow** (§5), in B07-5.
@@ -51,7 +51,8 @@ outside the repo; §2.2 records what they measured.
 - **Sign-in codes are B08's and done** (#256, D444, D448); §8 points there.
 - **GDPR is supported up front:** consent asked after sign-in, PostHog off until yes (§7.2).
 - **Limits** gain global ceilings and the paths the first audit missed (§6).
-- **The slicing is five PRs** (§14).
+- **The slicing is six PRs** (§14): B07-1 split in two the same day, the foundations (B07-1a) and
+  the data tools (B07-1b).
 - **The two questions of 2026-12-17 are ruled** (the founder, A on each): the group archive carries
   once (§2.5), and the privacy notice names it (§7.2, D447 amended).
 
@@ -124,7 +125,9 @@ Tables on dev that are no longer in the schema are deleted before the snapshot (
 | rebuild | 5: `bodySummaryRefreshes`, `imageryUnreadable`, `weatherAlerts`, `weatherCache`, `weatherForecastCache` |
 | leave | 80: every person's table, every table of this deployment's machinery, and eleven tables added since the rehearsal that hold people's data or this deployment's state: `authEmails`, `sentEmails`, `emailImages`, `emailImageTotals`, `erasureHolds`, `erasureHoldBackfill`, `groupShares`, `groupMailDeletes`, `supportLegalHolds`, `cronDayCounts`, `geometryWalks` |
 
-**Row rules** (applied by the filter at the seed; the refresh copies carry tables whole):
+**Row rules.** Each applies at the seed alone, or at the seed and on every refresh; a refresh copies
+every other carry table whole. The rulings say which (`rows.on`, `transform.on`), and a rule that
+reads what only the seed knows throws on a refresh rather than dropping every row.
 
 - `profiles`: the founder's row only, scrubbed (§2.4).
 - `moderationActions`: rows whose `targetType` is a corpus or ledger target (`waterbody`,
@@ -132,30 +135,86 @@ Tables on dev that are no longer in the schema are deleted before the snapshot (
   `parkingArea`, `imagerySeason`, `importRun`, `ledgerInvoice`, `ledgerRate`), not `via: seed-inbox`
   and not acted by an Inbox-seed profile; and `skatingGroup` rows whose group carries (§2.5). Every
   people target (`report`, `post`, `comment`, `photo`, `user`, `contentFlag`, `hazard`,
-  `hazardRecurrence`, `accessAlert`, `waterBodyRequest`, `supportTicket`) and `cronJob` stays.
+  `hazardRecurrence`, `accessAlert`, `waterBodyRequest`, `supportTicket`) and `cronJob` stays. So
+  does every audit row about a row the seed drops, in any table an audit row can target: a pass
+  task, a place name on a dropped drawing, a derived put-in, the dropped backfill run, a dropped
+  drawing and its bays and features. The filter derives that set from the row rules, cascades and
+  dropping transforms themselves (`AUDIT_TARGET_TABLES`), so a new rule can't miss it.
 - `auditSnapshots` and `auditBodyLinks`: rows whose `actionId` carries; never a body merge's change
   set (it holds copies of moved reports, favorites, hazards and asks). A pre-seed merge then can't be
   undone on production, and its undo refuses with the existing `PREDATES` error.
 - `waterBodyRequests`: `origin: seed` rows only (machine-found bay asks filed in a staffer's name).
-- `waterBodies`: no `source: user` body drawn by anyone but carried staff (on 2026-12-15 all nine
-  were Inbox-seed fakes), and with them every carried row whose `waterBodyId` names one. Clearing the
-  Inbox seed on dev before the snapshot (§3.2) does this through the app's own writers; the filter
-  checks it.
-- `putIns`: not the legacy `source: derived` + `status: visible` rows (none on 2026-12-15).
-- `corpusTasks`: not the Pre-Season Pass's `pattern` and `candidate` tasks (they stay with
-  `hazardRecurrence` and `corpusPasses`, which are leave).
+- `waterBodies`, **at the seed and on every refresh** (D464): no `source: user` body drawn by anyone
+  but carried staff, accepted into the corpus or not. A person's drawing is a shape from their GPS
+  path, the name they typed, and who drew it. Carried staff are the founder and the re-pointed staff
+  at the seed (on 2026-12-15 all nine drawings on dev were Inbox-seed fakes), and on a refresh the
+  production staff the workflow names with `--staff`. With a drawing go its bays and every row that
+  names either at the top level (`waterBodyId`, `subAreaId`); a put-in keeps its body's place and
+  loses only the bay. One row rule, `noForeignDrawnBodies`, so a founder's ruling otherwise is one
+  switch.
+- **Nothing that crosses names a row that didn't**, at the seed and on every refresh alike (ruled
+  2026-12-17, `ON_A_DROPPED_ROW` in the rulings, `references.ts` in the filter). A reference to any
+  dropped row deeper than the cascade's top-level fields is treated one of two ways. *The row goes*:
+  a geo link whose neighbor is gone, a duplicate-pair task whose second body is gone (the Corpus
+  queue's counts lose it), a lot-link hold on a put-in that is gone, a dormant-list page whose run is
+  gone. *The list loses the whole entry*, with anything it copied from the dropped row: a geo fact's
+  neighbor (its name and ring with it), a bay holder, a duplicate partner and its evidence, a name
+  list's landmark or bay, a mark-queue box (the drawing's padded extent), and a place name's
+  candidate with its label. Where the app has a writer that removes the same thing, the list is left
+  as that writer leaves it: a body left with no duplicate partner loses the list and reads
+  `dedupStatus: clean` unless it is merged (`clearDuplicateFlag`), and a place name left with no
+  candidate loses the list and its labels and stays, open or decided (the corpus loader). Each is
+  counted by the entries it lost.
+- **A refresh is never stopped for good by a row a person makes on production.** It runs unattended
+  in a workflow, so every reference it judges has a treatment (`references.test.ts` holds the rulings
+  to that, so a new schema field can't reopen it). These apply on a refresh alone: *the row goes* for a
+  body or landmark merged into one that stays behind (`waterBodies.mergedIntoId`,
+  `bodyLandmarks.mergedIntoId`: a tombstone would point at nothing on dev; read to a fixed point, so
+  a chain of merges goes whole, with whatever names the merged body), a place name placed by such a
+  landmark (`corpusPlaceNames.landmarkId`) and a run whose parent stays behind
+  (`importRuns.parentRunId`); *the list loses the entry* in the season watch's roster
+  (`seasonWatchSettings` sentinels and pinned), its records (`imageryIngestSeasons` and its
+  superseded copies: sentinels, opening, nudge sites, frozen, queued mail, at any depth) and the July
+  pass's going-dormant list (`rolloverDormantPages.entries`). A record's counts beside its lists
+  (sites sampled, "out of how many") stay as recorded.
+- **At the seed each of those stops the run**, each named with its table, field, count and what to do: on
+  dev, unmerge the body, or take the site off the season watch (Seasons › Settings), or carry the
+  drawing (`--repoint` its drawer, if staff drew it); where nothing on dev can settle it (a record, an
+  older settings version, a run's lineage), `--clean-references` on both the census and the seed
+  treats each as a refresh does, counted. A reference the rulings treat nowhere says a ruling is
+  owed. At the seed, an audit row whose metadata or snapshot names a dropped row stays on dev with
+  its snapshots and links, since a snapshot is a copy of what it was about.
+- **What else could carry a dropped drawing's content** was checked table by table (2026-12-17):
+  catalog ids (`absorbedFeatures`, `duplicateOf`) and claims hold no drawing; a pair task's search
+  text holds both names, and the pair goes; the Bodies library, map rows, pins and summaries are
+  per body and cascade; `regionStats` and `weatherCells.bodyCount` hold counts only. None else
+  holds a copy.
+  Clearing the Inbox seed on dev before the snapshot (§3.2) does the seed's share through the app's
+  own writers; the filter checks it.
+- `putIns`, at the seed and on every refresh: not the legacy `source: derived` + `status: visible`
+  rows (none on 2026-12-15).
+- `corpusTasks`, at the seed and on every refresh: not the Pre-Season Pass's `pattern` and
+  `candidate` tasks (they stay with `hazardRecurrence` and `corpusPasses`, which are leave). On dev,
+  `import --replace` deletes dev's own pass tasks with the rest of `corpusTasks`, so after a refresh
+  dev's pass holds counts and no tasks (§5).
 
 **Transforms:**
 
 - `importRuns`, on the seed and every refresh: drop the `body-summary-refresh-backfill` run
   (`SUMMARY_BACKFILL_CAMPAIGN`). Its `succeeded` row tells the hourly tick that the full summary walk
-  is done, so carrying it would stop each deployment's own walk. Shorten the laptop home path in
-  `stages[].command` to `~`.
+  is done, so carrying it would stop each deployment's own walk. Shorten a laptop home path to `~`
+  in every text a run kept: its stages (command, input, output, detail), notes, failures and error.
 - `corpusTaskJobRuns`, on the seed and every refresh: set `cursor` to null on any row with `done:
   false`. A pagination cursor belongs to one deployment; the rehearsal's carried one threw "Failed
   to parse cursor" in the repair cron on both sides.
-- `putIns.subAreaId`: cleared where it names a bay that didn't carry (one on 2026-12-15, an
-  Inbox-seed bay).
+- `putIns`, on the seed and every refresh: `subAreaId` cleared where it names a bay that didn't
+  carry (one on 2026-12-15, an Inbox-seed bay), and `originReportId` always cleared. A moderator's
+  suppression of a legacy marker (`source: derived`, `status: hidden`) crosses with its coordinate,
+  which is the suppression, and the moderator's id; the report it came from stays.
+- `bodyLibraryCounts`, on the seed and every refresh: each count less the dropped drawings' share
+  (their library rows' footprint, by the library's own `footprintOf` and count addresses); a count
+  left at zero goes. No job recounts the tallies from scratch (each write moves them by its own
+  delta, and `repairDrift` doesn't fix an overcount), so the filter makes them right as they cross.
 
 Decided on the table map's evidence, and recorded in D464: imagery attempts and import runs carry
 (their log lines in `runEvents` stay); the ledger's invoices, rates and months carry, and the usage
@@ -184,7 +243,7 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
 - **What a refresh deletes on dev:** rows dev made itself in a refreshed table (on the rehearsal, 9
   drawn bodies and their derived rows), which leaves dev's own reports, favorites and audit rows
   pointing at nothing. Dev's readers must tolerate a missing body or actor; the console page warns
-  (§5).
+  (§5). Since B07-1b's review, production's own people's drawings don't come either (§2.1).
 - **Table numbers:** a table that exists on one side only collides by number with a different table
   on the other ("New table … has IDs that conflict with existing table …"), and the import stops. So
   dev's orphans are deleted before the snapshot, and each refresh stops and names any dev table that
@@ -201,6 +260,43 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
 - **Dangling after the filter:** 2 `bodyGeoFacts.neighbors[].waterBodyId`, 2
   `bodyGeoLinks.neighborId`, 1 `putIns.subAreaId` and 3 `waterBodySubAreaCells.subAreaId`, all naming
   Inbox-seed rows. Clearing the Inbox seed on dev first (§3.2) removes them at the source.
+- **The read key:** a key holding only `deployment:data:view` reads the data sync endpoint, component
+  tables too (about 10,000 rows a second). Asking it for the table numbers (`getTableMapping`) was not
+  tried, so the refresh never asks production for them (§5).
+
+**The filter in the repo, proven again** (B07-1b, 2026-12-17, `scripts/deployment-data`). The
+rehearsal's scripts were rebuilt as one package and proven on throwaway local backends only, from
+fixtures, never against dev or production:
+
+- **The seed** of a local export: imported into an empty backend, the schema pushed over it, and
+  `verify` found all 153 tables equal. At 113 MB the seed took 3 s and 212 MB of memory; import, push
+  and verify 13 s and 238 MB.
+- **The refresh** of the 63 tables, read through the sync endpoint into a ZIP and imported with
+  `--replace` into a second backend: every table equal, the seed-only tables untouched. At 113 MB it
+  took 14 s and 758 MB.
+- **Numbers on the wire:** an export writes a float as `2.0` and an integer as `2`, and the import
+  reads a bare `2` as an integer, which a float field refuses. Rows cross as written, never
+  re-serialized.
+- **Table numbers:** `import --replace` moves a table whose number differs to the incoming number and
+  keeps its ids. Only an incoming number that belongs to *another* table on the target stops a run,
+  and the filter names both before the import does.
+- **The review round's proof** (the same day, after an independent review of the filter): a fixture
+  built to be unkind (pass tasks, a place name on a skater's drawing, a derived put-in, the backfill
+  run, and a drawing staff had accepted, each with audit rows; a chunked audit snapshot naming a
+  re-pointed staffer; library counts that included the drawing; the founder's group-reply, lapse and
+  reconcile state; home paths in a run's notes, failures and error), loaded into a local backend and
+  exported. The census came back clean, and the seed kept 42 of 81 rows: none of the six actions
+  about dropped rows nor their snapshots and links, 24 library counts moved or dropped, the chunked snapshot re-pointed inside its
+  part. Imported into an empty backend with the schema pushed over it, all 153 tables verified
+  equal. Snapshots with every §3.2 condition, or with an id cut across two parts, stopped in one
+  message. A refresh of the 63 tables from a schema-valid copy of the fixture with `--staff` left
+  the skater's drawing and its bay, rows, pass tasks and derived marker on production, and imported
+  with `--replace` into the seeded backend, where all 63 verified equal to the ZIP and the six
+  seed-only tables were untouched.
+- **Staff a refresh names:** after a refresh, dev's corpus, imagery, run and ledger rows can name
+  production's staff, whose profiles dev doesn't hold. Every reader of those fields shows no one,
+  *Someone*, or the day alone rather than throwing; the two that showed an empty name (the Imagery
+  head's *Started by*, and the person on a run marked failed or held) say so in words since B07-1b.
 
 ### §2.3 — The tier, the off-switch, and dev's own names
 
@@ -230,7 +326,7 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
   `writesSharedData`; the host check keeps a rehearsal that copied dev's variables from becoming a
   second writer). Only the production-only crons and production's names read it; the `[DEV]` mark,
   the test groups, the Inbox seed and `isProd` read the tier alone. The variable is set on dev with
-  `DEPLOYMENT_TIER` before B07-1 merges (so no dev deploy of main runs without them), and unset at the cutover — the same moment dev's
+  `DEPLOYMENT_TIER` before B07-1a merges (so no dev deploy of main runs without them), and unset at the cutover — the same moment dev's
   own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy (§3.1, §3.4). Its code is
   deleted in B07's last PR after the cutover (§14). Machinery's Health says which deployment writes
   the shared data, in a line under its head — red when the deployment states no tier, since then
@@ -327,7 +423,9 @@ deployments in the same Convex project, from a read-only snapshot export of dev:
 
 Only the founder's dev profile carries, with its id, scrubbed: its terms acceptance and
 know-before-you-go fields, `welcomeStep`, `travelBase.expiryJobId`, `emailUnsubscribeSecret`,
-`profileImageUrl`, `clerkUpdatedAt` and `moderatedByUserId` cleared; its role, grants
+`profileImageUrl`, `clerkUpdatedAt`, `moderatedByUserId`, a group-reply address awaiting confirmation
+(`groupReplyPendingEmail`, `groupReplyPendingAt`), the lapse sweep's retry state (`lapseAttempts`,
+`lapseErrorClass`, `lapseParkedAt`, `lapseRetriedAt`) and `photoReconcileStartedAt` cleared; its role, grants
 (`canEditLedger`, `canRunExpensive`), home, cached isochrones, preferences and `username` kept. Its
 `clerkUserId` is re-pointed to the production Clerk id **before** his first acceptance there:
 `consent.acceptTerms` looks the profile up by subject, and an unknown subject inserts a second
@@ -359,7 +457,7 @@ The fields, read from the schema on 2026-12-17:
 | `moderationActions` (seed-only) | `actorId`, `undoTopActorId`, and inside `metadata` (typed `any`): `publicAccess.decidedByUserId`, on four carried `waterbody` rows on 2026-12-15 |
 | `auditBodyLinks` (seed-only) | `actor` (#268: a profile id or `machine`) |
 | `waterBodyRequests` (seed-only) | `requesterId`, `decidedByUserId` |
-| `auditSnapshots` (seed-only) | `payload` (typed `any`; no rows on dev on 2026-12-15) |
+| `auditSnapshots` (seed-only) | `payload` (typed `any`; no rows on dev on 2026-12-15). A long one is split into parts (`{ chunk, of }`, `lib/audit.ts`): the filter reads the parts joined, re-points each id inside the part that holds it, and stops on a missing part or an id cut across two |
 | `profiles` (seed-only) | `moderatedByUserId` (cleared on the founder's row) |
 
 That is 35 typed fields and two `any` fields. No carried table holds a profile id in a field typed
@@ -384,15 +482,16 @@ on production. On 2026-12-17 dev held 4 archived messages, all unmatched, none f
   `null`.
 - **Pending fetches:** a `pending` row's fetch is a scheduled job, and scheduled jobs don't carry, so
   it would sit pending on production for good. The snapshot is taken only once no row is `pending`,
-  and the filter refuses a snapshot that holds one rather than guess.
+  and the filter refuses a snapshot that holds one rather than guess (with §3.2's other conditions,
+  in one stop).
 - **The member address** (`GROUP_MEMBER_EMAIL`) is held by exactly one deployment: it moves from dev
   to production at the cutover and is unset on dev the same day, with the inbound webhook for
   `post.skate.report` pointed at production.
 
 ## §3 — Standing up production
 
-> **⚠ Before B07-1 merges, on dev:** set `DEPLOYMENT_TIER=dev` and
-> `DEV_WRITES_SHARED_DATA=until-cutover`. Nothing on main before B07-1 reads either name, so they
+> **⚠ Before B07-1a merges, on dev's dashboard:** set `DEPLOYMENT_TIER=dev` and
+> `DEV_WRITES_SHARED_DATA=until-cutover`. Nothing on main before B07-1a reads either name, so they
 > are harmless to the code dev runs now. Without them, the first dev deploy of merged main — by any
 > thread — reads dev as having no tier: its weather, imagery and corpus crons stop (Health says so
 > in red), and its mail and group shares fall back to dev's test behavior. Check on dev's Health,
@@ -401,7 +500,86 @@ on production. On 2026-12-17 dev held 4 archived messages, all unmatched, none f
 
 The cutover is a runbook the founder walks with the thread. B07-5 writes it out in
 `docs/deployment-and-release.md`, whose present list still describes a full import (its top note
-says this section supersedes it). The order, each step checked before the next:
+says this section supersedes it). The order, each step checked before the next.
+
+**Everything run by hand that day goes through the package's own commands** (`scripts/deployment-data`),
+never the Convex CLI by hand: CLI 1.50 needs a `package.json` naming convex in the folder it runs in,
+so a bare `convex run`, `convex env`, `convex export` or `convex import` from a folder outside the
+repository fails. Each command runs the CLI as the preflight does: from an empty temporary folder
+holding only that `package.json`, without any variable that chooses a deployment, with `--deployment
+<its own name>` (never `--prod`), and only once the deployment that answers is proven, by the CLI's
+own words, to be the one named and of the tier's type. Each says what it is about to do before it
+does it. They are run from the folder that holds the files, outside the repository: `pnpm --dir <the
+repository> --filter @skating/deployment-data <command> -- …`.
+
+- **`export-data`** writes a snapshot without file storage; an output inside the repository is
+  refused.
+- **`import-data`** takes only a seed onto production, into empty tables, and only a refresh's ZIP
+  onto dev, replacing the tables it lists. Before it writes, it prints the deployment, the file, and
+  the file's tables and rows (and, on production, how many tables production lists). Onto production
+  it runs without `--yes`: an import into empty tables asks nothing, and with another import still
+  running there the CLI refuses to start a second. A failed import is read from the CLI's own words.
+  Only an import known to have ended (it failed, and an import is all or nothing) is followed by
+  whether production is still empty. One the CLI says is still running on the server, one refused
+  because another is running, and anything else, a killed command among them, says the import may
+  still be running: wait for it on production's dashboard (Data lists snapshot imports and their
+  state) before doing anything else.
+- **`empty-production`** deletes every table on production, and only while production has never
+  been deployed (it lists no function); it is for a cutover abandoned after the seed's import.
+- **`run-function`** runs one function (`--function <module:export>`, `--args <JSON object>`) and
+  prints its result. Every `convex run` in §3 is this.
+- **`set-variables`** sets and unsets variables **in one change** (`--set <NAME>`, `--unset <NAME>`,
+  each repeatable): one `convex env set` carries every set and every unset, an unset as an empty
+  value, which the code reads as unset; each emptied name is then removed. So the handover never
+  leaves dev half switched, even if a removal fails (it says which to remove again). Each value comes
+  from a hidden prompt, or one line each on standard input, never an argument, so it lands in no
+  shell history and no output; only names are printed. **Secrets are refused: set them on the
+  deployment's dashboard.** Every `convex env` in §3 is this or the dashboard.
+
+These commands are for the founder's hand; B07-5's workflow keeps its own import step with dev's
+deploy key (§5). **A dev deploy is announced before it happens**, and never made to make a snapshot
+fit.
+
+**The freeze.** From the snapshot (§3.2 step 5) until production takes over (§3.4 step 2), dev is
+frozen: imagery stays paused, no campaign runs, and nobody curates on dev (no Inbox decision, no
+drawing, edit or merge, no Corpus task, no settings change). Anything done on dev in that window is
+in neither the snapshot nor production, and the handover makes it dev's alone. So the seed's import
+(§3.3 step 2) and the handover (§3.4 step 1) are made in the same sitting, and the first production
+deploy right after. **The first production deploy (§3.4 step 2) ends the freeze**: from then
+production writes the shared data, and what is done on dev stays on dev. The imagery pause carries
+(it is a field of the season's `imageryIngestSeasons` row), so production starts paused, and stays
+paused until someone signed in to production's console resumes it on Machinery › Imagery. Nobody can
+sign in there before the website serves production (§3.5), so the resume is on the founder's first
+sign-in checklist (§3.6 step 1); until then production's imagery doesn't run, and nothing else waits
+on it.
+
+**If the cutover is abandoned partway:**
+
+- *Before the seed's import* (§3.3 step 2): production is untouched. Lift the freeze on dev, delete
+  `dev.zip` and `seed.zip`, and start again at §3.2: a snapshot is stale once dev is curated again.
+- *After the seed's import, before the handover:* dev still writes the shared data (its switch is
+  set), and production holds the seed but has never deployed, so nothing runs there. Lift the freeze
+  on dev. Before the next attempt production must be empty again, tables and all: the seed's import
+  keeps the CLI's empty-tables mode, which refuses a table that exists even with no rows, so clearing
+  each table's rows on the dashboard isn't enough. **First, on production's dashboard, no import may
+  be in progress** (Data lists snapshot imports and their state): a required step whenever an import
+  failed, said it may still be running, or was killed and printed nothing, since an import still
+  running can write tables a moment later. Then `empty-production -- --tier production --deployment
+  <production's name>` deletes every table in one step (only while production has never been
+  deployed) and ends by listing none. Recreating the deployment instead would give production a new
+  name and URL, and everything that names the old one would have to change with it: the host the code
+  pins as production's own (`PROD_HOST` in `lib/deployment.ts`, and the code and tests that name
+  it: a PR), its deploy key in the GitHub
+  environment, every variable set on it (secrets included), Vercel's production variables, the
+  webhooks pointed at it (Clerk, Resend, inbound mail), and this plan, `05` and the runbook. Emptying
+  it is far less work.
+- *After the handover, before the first production deploy:* nobody writes the shared data. Undo the
+  handover on dev in one change: `set-variables -- --tier dev --deployment <dev's name> --set
+  DEV_WRITES_SHARED_DATA --unset R2_BUCKET --unset FLY_APP` (the value `until-cutover` at its prompt);
+  from its next tick dev runs its production-only crons again, and the weather gap repair fills the
+  days missed. Then as above.
+- *After the first production deploy* the cutover is done; going back is a new decision for the
+  founder, not this runbook.
 
 ### §3.1 — Before the day
 
@@ -412,8 +590,11 @@ says this section supersedes it). The order, each step checked before the next:
    sign-up protection); a Google Cloud project holding only `skate.report` addresses with its own
    Photos client; production's own read-only Cloudflare analytics token (dev's is set, Ma124); a
    production PostHog project if wanted; the favicon and share image.
+   - **The founder's user on production's Clerk, made first** (from the Clerk dashboard, by his
+     address), so its subject is known before the seed: the filter re-points his row to it with
+     `--founder-clerk` (§2.4, §3.3), and his first sign-in finds his own profile.
 2. Dev's own R2 bucket and Fly app made, not yet set on dev's deployment: dev keeps writing
-   production's until the cutover (§2.3). The names guard is already deployed with B07-1, which set
+   production's until the cutover (§2.3). The names guard is already deployed with B07-1a, which set
    `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before it merged.
    - **The cutter image first.** Rebuild the cutter image from main (it carries the bucket check,
      `scripts/imagery/cut-log.sh`) and push it to each app's registry — production's
@@ -431,79 +612,146 @@ says this section supersedes it). The order, each step checked before the next:
      deploy token scoped to dev's app alone, and `FLY_APP` and `R2_BUCKET` naming dev's own (set at
      §3.4 step 1, not before).
 3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
-   and never `DEV_WRITES_SHARED_DATA`. The preflight (§13) compares the register
-   to the deployment and never prints a value. It also refuses a production where `AUTH_FROM_EMAIL`
-   is unset while Clerk's delivery is off for any template; Clerk's switches can't be read by name,
-   so that half is a runbook check.
+   and never `DEV_WRITES_SHARED_DATA`. Secrets on production's dashboard; the rest there or with
+   `set-variables` (which refuses a secret, and `DEV_WRITES_SHARED_DATA` on production). The preflight (`scripts/deployment-data`, §13; `preflight --
+   --tier production --deployment <production's name>`) compares the names set on a deployment with
+   each name's level on its tier, and never reads a value. It takes the deployment by its own name
+   only, runs the CLI from an empty folder without any variable that chooses a deployment, and
+   opens with the deployment that answered (`checked prod deployment <name>`), stopping if it isn't
+   the one named or of the tier's type. It prints every list each run:
+   - **required** — an unset one fails it;
+   - **owed by launch** — listed as still owed, and fails only under `--launch`, production's last
+     check before the doors open (§3.6); `--launch` on dev stops;
+   - **optional** — listed with what is off without it.
+
+   On dev, `R2_BUCKET` and `FLY_APP` go by the switch: while `DEV_WRITES_SHARED_DATA` is set they read
+   *owed at the handover* and don't fail; once it's gone they are required, since unset they default
+   to production's. `DEV_WRITES_SHARED_DATA` set on production fails it. A value's shape is the
+   running deployment's to judge, and Health names a bad one; the preflight says so every run. It
+   also prints the one check it can't make by name: Clerk's delivery stays on for every template
+   while `AUTH_FROM_EMAIL` is unset.
 4. **Production's own host.** Production's `CONVEX_CLOUD_URL` must be its own
    `diligent-guanaco-965.convex.cloud`, never a custom domain: the guard allows production's names
    only on production's or dev's own host, so production would refuse its own bucket and app.
 
 ### §3.2 — On dev, before the snapshot (announced: a deploy and writes on dev)
 
-1. **Quiesce:** no running `importRuns` row (no campaign, the 2026-11-29 rule); imagery paused, no
-   open `imageryAttempts`; `imageryIngestSeasons.emailQueue` empty; `bodyLibraryQueue` and
-   `bodyGeoMarkQueue` drained; no `waterBodies.unmergeActionId`; no `corpusTaskJobRuns` row
-   mid-phase; no live geo-mark lease; no `groupMail` row `pending` (§2.5); and the link backfills
-   done, so the carried `auditBodyLinks` hold their actors (`auditLinks:backfillActors` was owed
-   after #268's deploy and its run wasn't confirmed on 2026-12-17; it pages itself, 200 links a page,
-   and is run once if it hasn't been).
+1. **Quiesce.** The census and the seed refuse a snapshot that shows any of these eight, each with
+   its count and how to settle it, in one message; each is a half-finished state whose finisher (a
+   scheduled job or a chain) doesn't carry:
+   - no `groupMail` row `pending` (§2.5): wait for their fetches;
+   - no `waterBodies.unmergeActionId`: let the unmerge finish;
+   - no running `importRuns` row: no campaign (the 2026-11-29 rule), each run finished or stopped;
+   - no `imageryAttempts` still cutting: imagery paused and each cut settled;
+   - `imageryIngestSeasons.emailQueue` empty: the table crosses, so mail queued at the snapshot
+     would go out from dev until the handover and again from production; wait for the season watch
+     to send it (one a day);
+   - `bodyLibraryQueue` drained;
+   - `bodyGeoMarkQueue` drained (a queue row is also the mark chain's lease, so this covers it);
+   - no `corpusTaskJobRuns` row mid-phase (`done: false`): let each Corpus job finish its phase.
+
+   Not in the snapshot, so checked by hand: imagery paused, and the link backfills done, so the
+   carried `auditBodyLinks` hold their actors (`auditLinks:backfillActors` was owed after #268's
+   deploy and its run wasn't confirmed on 2026-12-17; it pages itself, 200 links a page, and is run
+   once if it hasn't been: `run-function -- --tier dev --deployment <dev's name> --function
+   auditLinks:backfillActors`).
 2. **The clean-up:** delete dev's two orphan tables, `bodyGeoIndexState` (0 rows on 2026-12-16) and
    `follows` (0), and the dead components `geospatial` and `adminAreasGeo` (retired from the code in
    July; nothing reads them). Not `cronDayCounts` or `geometryWalks`: both are live since #266.
-3. **Clear the Inbox seed** (`inboxSeed:clear`), then check that no seed profile is left and no
+3. **Clear the Inbox seed**: `run-function -- --tier dev --deployment <dev's name> --function
+   inboxSeed:clear`, again until it prints `done: true` (each call clears what fits in one
+   transaction, and one waiting on a photo says so). Then check that no seed profile is left and no
    corpus-target audit row is `via: seed-inbox`.
-4. **The census:** every field in §2.4, grouped by profile; any id but the founder's and the known
-   staff account's is the founder's call.
-5. **Experiments:** test invoices and rates, the newest `seasonWatchSettings` version (the highest
-   governs), test `seasonFieldDates`, imagery resets and pass overrides, and names that say "Test".
-6. **The snapshot:** `convex export` of dev (read-only); then the Inbox seed re-applied on dev
-   (`scripts/seed-inbox`).
+4. **Experiments:** test invoices and rates, the newest `seasonWatchSettings` version (the highest
+   governs), test `seasonFieldDates`, imagery resets and pass overrides, and names that say "Test",
+   cleaned up on dev, so none is in the snapshot.
+5. **The snapshot**, which starts the freeze (§3): `export-data -- --tier dev --deployment <dev's
+   name> --out dev.zip`, from a folder outside the repository. Read-only, and without file storage:
+   the filter stops on `_storage/` and on `_components/`.
+6. **The census on the snapshot** (`census -- --snapshot <folder>/dev.zip --founder <id> --repoint
+   <ids>`): every field in §2.4, grouped by profile; any id but the founder's and the staff he
+   re-points is the founder's call. It also lists every field that would still name a row that
+   won't cross, and every §3.2 condition the snapshot shows, each with its count and how to settle
+   it, and exits 2 on any, so one run says everything that would stop the seed. **Drawings left on
+   dev** are printed by the drawer's role there (counts only); one by an admin or moderator who isn't
+   carried fails the census and stops the seed, since production would start without it and every
+   row about it: carry that person (`--repoint`), or accept the loss with `--leave-staff-drawings` on
+   both commands. **A chunked audit snapshot** is read whole: an id cut across two of its parts is
+   re-pointed like any other (the founder's needs nothing), and one missing a part is a finding,
+   since it can't be read for its profile ids. If dev holds the part, the export was cut short: take
+   the snapshot again. If dev lacks it too (dev can't read that snapshot either), pass
+   `--leave-incomplete-audit` to both commands: its parts stay on dev, counted, and its action and
+   links cross, reading as having no snapshot, as a merge's do. Anything else it finds is settled on
+   dev, and steps 5 and 6 run again.
 
 ### §3.3 — The seed (before the first deploy)
 
 1. The filter builds the seed ZIP from the snapshot (§2.1, §2.4, §2.5): carry and seed-only tables
-   with their row rules and transforms, every other table empty, the full `_tables` list. It prints
-   counts only.
-2. `convex import` into the empty production deployment. Seeding before the first deploy means the
-   deploy then checks every carried row against the schema, and no cron runs on an empty production.
-3. **Counts:** each table's rows against the filter's own count (for a split table, the predicate's
-   count, not dev's), and each table's number in production's `_tables` against the ZIP's.
-4. **The fallback,** if the edited ZIP is ever refused: a full import, then every leave table and
+   with their row rules and transforms, every other table empty, the full `_tables` list (`seed --
+   --snapshot dev.zip --out seed.zip --founder <id> --repoint <ids> --founder-clerk <subject>
+   --target-empty`, the subject from the user made in §3.1; `--target-empty` without
+   `--founder-clerk` stops). It prints counts only, never overwrites a file, and stops on what the
+   census reports, listing every finding in one message. A relative path is taken from where the
+   command was run, and an output inside the repository, or in a folder that doesn't exist, is
+   refused: the snapshot and the seed hold everyone's data (the root `.gitignore` ignores `*.zip` and
+   `*.partial` as well).
+2. `import-data -- --tier production --deployment <production's name> --file seed.zip` into the
+   empty production deployment: it takes only a seed, and only into empty tables. Seeding before the
+   first deploy means the deploy then checks every carried row against the schema, and no cron runs
+   on an empty production. **If it doesn't end with `imported into prod deployment …`** (it failed,
+   said the import may still be running, or was killed and printed nothing), look on production's
+   dashboard for an import in progress before anything else, and wait for it to finish; only then
+   clear or retry (§3, *If the cutover is abandoned partway*).
+3. **Counts, and more:** `export-data -- --tier production --deployment <production's name> --out
+   prod.zip` before the first deploy, then `verify -- --expected seed.zip --actual prod.zip`: every
+   table's rows, ids, creation times, content (numbers as written) and number, so every table the
+   seed left empty is shown empty too. Exit 1 on any difference. After the deploy, production's
+   crons write tables of their own; compare then with `--seed-set`.
+4. **The Inbox seed re-applied** on dev (`scripts/seed-inbox`), now that the seed file is written and
+   imported: the seed's rows are dev's test data, and the census and the seed require them cleared.
+5. **The fallback,** if the edited ZIP is ever refused: a full import, then every leave table and
    every non-carried row of a split table deleted in one step, before anyone is let in. Dev's people
    rows would pass through production, which is why it is not the plan.
 
 ### §3.4 — The first deploy, and the one-offs after it
 
-1. **Dev hands over the shared data**, the moment before: on dev, set its own `R2_BUCKET` and
-   `FLY_APP` and unset `DEV_WRITES_SHARED_DATA`, together. No dev deploy is needed: from its next
+1. **Dev hands over the shared data**, the moment before, in one change: `set-variables -- --tier dev
+   --deployment <dev's name> --set R2_BUCKET --set FLY_APP --unset DEV_WRITES_SHARED_DATA` (dev's own
+   bucket and app names at its two prompts). No dev deploy is needed: from its next
    tick dev skips its production-only crons, which read *not run here* on its Health. Nothing writes
-   the shared data until step 2 (the weather gap repair fills the days missed).
+   the shared data until step 2 (the weather gap repair fills the days missed). The preflight on dev
+   now requires both names, and passes.
    - **Then wait for dev's two imagery leases to clear.** A pump run or index build already going
      when the switch is unset keeps the settings it started with, production's bucket and app
      among them, for as long as an action lives (30 minutes measured). On dev's dashboard, table
      `imageryPump`: both rows, `pump` and `index`, must show `runningUntil` in the past, and
      Machinery › Imagery's pump and index crons must show no run going. Only then step 2.
 2. The first production deploy, from the approved workflow (§4).
-3. **Rebuilds** (times from §2.2): `waterBodies:backfillCells`
+3. **Rebuilds** (times from §2.2), each with `run-function -- --tier production --deployment
+   <production's name> --function <name>`: `waterBodies:backfillCells`
    (about 10 minutes), then `bodyLibrary:backfillAll` (about 27 minutes) and
-   `bodyLibrary:repairDrift`; `waterBodies:sweepAllBodySummaries` (20 s; the hourly tick also runs
+   `bodyLibrary:repairDrift` (the library's counts already lost the dropped drawings' share at the
+   seed, §2.1); `waterBodies:sweepAllBodySummaries` (20 s; the hourly tick also runs
    it, since the dropped run row leaves no `succeeded` walk); `corpusTaskJobs:repair`; the People
    backfills (`peopleJobs:backfillRows`, `backfillFlagSubjects`, `backfillUndoChains`,
-   `backfillVerdicts`, `backfillWithdrawals`), so People stops reading *pending*; and
-   `profiles:backfillContributionCounts` and `reputation:backfillReputation` for the founder's row.
+   `backfillVerdicts`, `backfillWithdrawals`), so People stops reading *pending* (seen at the
+   founder's first sign-in, §3.6 step 1); and `profiles:backfillContributionCounts` and
+   `reputation:backfillReputation` for the founder's row.
    Not `bodyGeo:backfillMapRows`: on the rehearsal it had nothing to do, the map rows carrying.
-4. **One-offs:** `erasureHolds:backfill` (until its run row reads `done`, Privacy's *Held back* reads
-   *Not counted yet*); `ledger:seedRates` only if no rates carried (dev held none on 2026-12-15);
+4. **One-offs**, with `run-function` the same way: `erasureHolds:backfill`, again until its run row
+   on production's dashboard reads `done` (till then Privacy's *Held back* reads *Not counted yet*); `ledger:seedRates` only if no rates carried (dev held none on 2026-12-15);
    `inboxItems:backfill` only if a carried body is pending review (none on 2026-12-15). Not needed:
    `machineryGroups:seed` (the groups carry); `auditLinks:backfillActors` and
    `auditLinks:backfillContent` (their rows carry, as long as dev ran them before the snapshot:
    §3.2 confirms `backfillActors` ran on dev, or runs it there first); the support backfills (`supportWaitingBackfill`,
    `supportAccountBackfill`), whose tables start empty and whose live writers keep them;
-   `ledger:seedEditor` (the grant carries on the founder's row; confirm it does); and the old list's
+   `ledger:seedEditor` (the grant carries on the founder's row; confirm it on production's dashboard,
+   where his profile row holds it, since nobody can sign in yet); and the old list's
    loaders, coverage run and standing seed (the carried tables replace them). Never
    `ledgerMeters:backfillFly`.
-5. Production's crons run from this deploy; dev's production-only ones stopped at step 1.
+5. Production's crons run from this deploy; dev's production-only ones stopped at step 1. The freeze
+   on dev ends with step 2 (§3). Imagery stays paused on production until the founder resumes it at
+   his first sign-in (§3.6 step 1): the pause carried, and only production's console can lift it.
 
 ### §3.5 — Vercel: the website serves production
 
@@ -517,18 +765,33 @@ people.
 
 ### §3.6 — People and services, and last
 
-1. The founder signs in on production; his row is re-pointed before he accepts (§2.4); he reaches
-   the console. Matt signs up and is made admin.
+1. **The founder's first sign-in.** He signs in on production; his row is re-pointed before he
+   accepts (§2.4); he reaches the console. Then, on production's console, the steps no one could
+   take before anyone could sign in:
+   - **resume imagery** on Machinery › Imagery (the pause carried from dev, §3);
+   - People reads no *pending* (§3.4's People backfills), and Privacy's *Held back* is counted
+     (`erasureHolds:backfill`);
+   - his Cost Ledger editor grant shows (it carried on his row).
+
+   Matt signs up and is made admin.
 2. B08 §15 on the production instance: the settings; the `email.created` subscription with Clerk's
    delivery still on; the proof (each code email twice, ours a `sentEmails` row `accepted`); then
    Clerk's delivery off one template at a time. The founder is on Clerk Pro, so the switches are
    available.
 3. Resend: the production keys, the senders, and the Clerk and Resend webhooks pointed at
    production; `SUPPORT_INBOUND_EMAIL` and the inbound webhook for `skate.report`; then
-   `GROUP_MEMBER_EMAIL` and the `post.skate.report` webhook moved from dev, and unset on dev (§2.5).
+   `GROUP_MEMBER_EMAIL` and the `post.skate.report` webhook moved from dev, and unset on dev (§2.5):
+   `set-variables -- --tier production --deployment <production's name> --set GROUP_MEMBER_EMAIL`,
+   then `set-variables -- --tier dev --deployment <dev's name> --unset GROUP_MEMBER_EMAIL`. Keys go
+   on the dashboard; addresses may go either way.
 4. Tiles on `tiles.gliapp.co`.
 5. Sentry and PostHog tagged by environment and release.
 6. Google's verification submitted (`docs/google-oauth-verification.md`).
+7. **The last check before the doors open:** `preflight -- --tier production --deployment
+   <production's name> --launch`, which fails on anything still owed by launch.
+8. **The snapshots and exports deleted:** `dev.zip`, `seed.zip`, `prod.zip` and any `*.partial` or
+   `*.partial.zip` beside them, from the folder they were written to; then `ls` there shows none, and `git status
+   --ignored` in the repository lists no `.zip`. Each held everyone's data.
 
 ## §4 — Deploys
 
@@ -554,18 +817,67 @@ people.
 ## §5 — Knowing which environment you are in
 
 - **An amber banner** across the top of every page on dev, skater and staff, driven by the tier
-  the backend reports (`deployment.current`, a public query landed in B07-1: the tier, `null` when
+  the backend reports (`deployment.current`, a public query landed in B07-1a: the tier, `null` when
   unknown, and whether this deployment writes shared data), showing when the last refresh ran. Dev also gets its own tab title and icon,
   `noindex`, and sign-up limited by an allowlist on the dev Clerk instance (the founder's setting).
 - **The refresh** (B07-5) is a console page on dev that any staff member can use. Its button starts
   a GitHub Actions workflow through a fine-grained token (Actions: write) held on dev. The workflow
   reads production one table at a time through Convex's data sync endpoint with a view-only key,
   only the refresh set (people's tables are never fetched); builds a refresh ZIP; clears the Inbox
-  seed on dev; imports with `--replace`; re-applies the seed; and runs the post-refresh rebuilds
-  (§3.4's third step and the transforms of §2.1). Its logs print counts only, since the repository
-  is public. It stops, and names the table, when dev holds a table production doesn't. It brings
-  weather, season and imagery too. The page shows the last run (when, and each table's count before
-  and after) and warns that a refresh overwrites curation made on dev and deletes bodies drawn there.
+  seed on dev; imports the ZIP into dev by replacing, with its own import step and dev's deploy key;
+  exports dev at once the same way and checks it with `verify -- --expected refresh.zip --actual
+  dev-after.zip --refresh-set`; re-applies the seed; and runs the
+  post-refresh rebuilds (§3.4's third step and the transforms of §2.1). No step reads a full export
+  of production: the refresh ZIP is production's side, already through the transforms, drops and
+  cleaning, under dev's numbers, and `verify --refresh-set` refuses an expected side listing any
+  table a refresh never writes. Its logs print counts only, since the repository is public. It
+  brings weather, season and imagery too.
+  - **What `verify --refresh-set` may show after a refresh.** Only the tables dev's own running jobs
+    write between the import and the export can differ: the weather caches and alerts
+    (`weatherCache`, `weatherForecastCache`, `weatherAlerts`, and the hourly hazard-weather refresh),
+    `waterBodies` (body summaries swept as they come due) and the Bodies library's tables
+    (`bodyLibraryQueue`, `bodyLibraryRows`, `bodyLibraryCounts`, as its queue drains). The export is
+    taken right after the import and before the rebuilds, so the window is short; any other table
+    that differs is a failed import.
+  - **The read key is `REFRESH_SOURCE_KEY`**, read by the refresh alone and never passed to a child
+    process; never `CONVEX_DEPLOY_KEY`, which the Convex CLI prefers over `--prod` in a job that also
+    imports into dev (`05` § 2e).
+  - **The workflow keeps its own import and export steps, with dev's deploy key**, which can reach
+    dev alone; `import-data` and `export-data` are for the commands the founder runs by hand (§3).
+    Both strip every deployment-choosing variable, a deploy key included, so in a job with no
+    `convex login` they would have no credential; nothing here depends on another way in.
+  - **It never asks production for its table numbers** (§2.2). An empty table's number comes from
+    dev's own list, the `_tables` of a dev export, or `tables` run with dev's key. A refresh-set table
+    dev's list lacks stops the run, named; so does a production number that belongs to another table
+    on dev, naming both.
+  - **People's drawings stay on production** (§2.1, D464). The workflow names production's staff
+    with `--staff <the founder's id, each moderator's>`, each checked as an id from the profiles
+    table; anyone else's drawing, and every row that names it or its bays at the top level, stays off
+    dev, and the library's counts lose their share. `--staff` is required: `--staff none` keeps every
+    drawing off dev, the founder's own included, and leaving it out stops the run. What dev loses
+    by it: every body a production skater drew, **those staff have since accepted into the corpus
+    included**, with their bays, put-ins, features, landmarks, place-name placements, corpus tasks,
+    library rows, geometry facts, links and pins, cells, shapes, outlines, map rows and weather
+    links. Staff can't see or try curation on those bodies on dev. Rows deeper in other bodies that
+    name one are dropped or cleaned as at the seed (§2.1), and the run prints each field with its
+    count. Every reference a refresh judges has a treatment (§2.1), so no row anyone makes on
+    production can stop it for good.
+  - **The Pre-Season Pass on dev after a refresh.** Production's `pattern` and `candidate` tasks never
+    come, and `import --replace` deletes dev's own with the rest of `corpusTasks`, so dev's pass
+    row keeps its counts (`total`, `decided`) with no tasks behind them, and a decision made on dev's
+    pass is lost. No table holds a task's id, so the pass's readers find its tasks by index and find
+    none; none was found to throw (`corpusPass.ts`, `corpusPasses.ts`, read, not run). Dev's own
+    audit rows about those tasks stay, naming tasks that are gone; their undo wasn't checked. A rebuild
+    restores it: delete dev's `corpusPasses` row for the season, then `corpusPasses:startNow` with
+    the season and `dryRun: false`, which recomputes `hazardRecurrence` from dev's own hazards and
+    files the tasks again (an open pass's row makes the rollover do nothing, so the row goes first);
+    `corpusTaskJobs:repair` confirms `corpusTaskCounts` (the refresh already took the pass tasks'
+    share out). **Decisions made on dev's pass tasks are lost**; nothing brings them back.
+  - **After a refresh, dev's rows can name production's staff**, who aren't on dev; the console shows
+    no one in their place (§2.2), never an error. The page shows the last run (when, and each table's
+    count before and after) and warns that a refresh overwrites curation made on dev and deletes
+    bodies drawn there, and: *A refresh replaces dev's Pre-Season Pass tasks with none: any decision
+    made on them is lost, and the pass comes back only by deleting its row and starting it again.*
 - **Never on production.** The page's route is not registered there and the server refuses the
   call.
 
@@ -679,7 +991,30 @@ account; Open-Meteo's free limits and its terms for a free app; Google's verific
 the rehearsal (2026-12-15): the filtered seed, the refresh and the data sync read (§2.2). From the
 founder: the team is on Convex Professional (2026-12-14) and on Clerk Pro (2026-12-16), so Clerk's
 per-template delivery switches are available; Vercel's Preview environment takes a Git Branch field
-(2026-12-15).
+(2026-12-15). From the Convex CLI 1.50 and a throwaway local backend (2026-12-17, B07-1b): the CLI
+needs a `package.json` naming convex in the folder it runs in; an import into empty tables asks for
+no confirmation, so production's runs without `--yes`, and with another import running the CLI then
+refuses to start rather than hang; the empty-tables mode refuses a table that exists even with no
+rows (*Table … already exists*), which is why an abandoned seed import is undone by deleting the
+tables (`--replace-all` of a ZIP listing none, on a deployment with no schema), not by clearing
+them; a running import can't be listed through `convex run` or `convex data`, only on the
+dashboard; `convex env set` with dotenv lines on standard input applies them in one update, and an
+empty value is accepted.
+
+**Each cleaning against the app's own** (B07-1b, 2026-12-17): every list entry `ON_A_DROPPED_ROW`
+cleans, beside the app function that removes the same thing.
+
+| What is cleaned | The app's own | Same end state? |
+| --- | --- | --- |
+| A duplicate partner (`duplicateCandidateIds`) | `clearDuplicateFlag` | Yes: the list goes and `dedupStatus` reads clean unless merged. The Inbox item and the body's tasks follow from the rebuilds (§3.4). |
+| A partner's evidence (`dedupEvidence`) | `clearDuplicateFlag` keeps it | No, harmlessly: the seed takes it out, and evidence is read only for a partner still listed. |
+| A bay holder (`bayHolders`) | `measureBayImpl` re-measures the best three | Not until the bay is measured again: the seed keeps fewer, where a re-measure could name another. |
+| A name list's landmark or bay (`bodyNameLists`) | `refreshBodyNames`, `dropBodyNames` | Yes. |
+| A place name's candidate (`candidateBodyIds`) | the corpus loader | Yes: both lists go when empty and the row stays; its queue count depends on its status alone. |
+| A geo fact's neighbor (`bodyGeoFacts.neighbors`) | the geometry recompute | Not until it runs again: a recompute could find another neighbor, and `neighborsCapped` can be stale. |
+| A mark-queue box (`bodyGeoMarkQueue`) | `lib/geoMarks.ts` | Yes: the whole box goes, as if the drawing never existed. |
+| A place name on a dropped landmark (`corpusPlaceNames.landmarkId`) | none: the app soft-removes a landmark and the name keeps it | The row is dropped; a placed name isn't counted in the queue. |
+| A roster or imagery-season entry | Seasons › Settings, or the next season's lists | Yes: the entry goes and the rest of the list stays. |
 
 **Not confirmed:**
 
@@ -745,11 +1080,11 @@ no cache serving it; a restore gave it a new link, and a removal killed that one
 restored photo's content type carrying its `gli-rotation` tag, registered as a small follow-up);
 Ma27 (measured on dev the same day: an action is killed at 30 minutes in the default runtime and at
 25 in a `"use node"` file, not the docs' 10; the windows that wait out an action derive from those
-in B07-1).
+in B07-1a).
 Moved out of the web launch: In2
 (a phone pass) and Ma44 (the store app). With the lawyer, not gating: Ma174. Not a launch row:
 Ma195 (it returns with a new region's campaign). Still open: Ma76 with Ma91 (ruled, §2.3; built in
-B07-1) and Ma281 (B07-3).
+B07-1a) and Ma281 (B07-3).
 
 ## §13 — Tests that land with it
 
@@ -758,7 +1093,46 @@ B07-1) and Ma281 (B07-3).
   doesn't carry unless it is listed as allowed to dangle; every `_storage` field sits in a leave
   table; every row rule names a predicate the filter exports.
 - The filter: fixtures for each row rule, transform and re-point (§2.4), the walk of the `any`
-  fields, the pending-row refusal (§2.5) and the table-number check; counts only in its output.
+  fields and of chunked audit snapshots (a missing part, an id cut across two), §3.2's conditions in
+  one stop (§2.5's pending rows among them) and the table-number check; counts only in its output;
+  the census and the seed listing every unknown profile and every field naming a row that won't
+  cross in one run, a may-dangle edge excused only on the refresh checked at the seed; audit rows
+  about every row the seed drops kept off, and a property test that nothing crossing names a row
+  that didn't, audit targets, place names and string ids included; the library's counts less the
+  dropped drawings' share, checked against the library's own tally; every treated reference to a
+  dropped row checked against the schema, and each treatment (row dropped, entry cleaned with its
+  label, at any depth and counted by entries, a body left with no partner unflagged as
+  `clearDuplicateFlag` leaves it, a place name left with no candidate kept as the loader leaves it);
+  every reference a refresh judges treated, so none can stop it; the refresh-only treatments (a merge
+  chain dropped to a fixed point, the season watch's roster and records, the July list, a run's
+  parent) each a seed stop naming its table, field, count and what to do, and treated as a refresh
+  does with `--clean-references`;
+  the Corpus queue's counts less the dropped tasks and place names; a property test on the refresh
+  as on the seed that nothing crossing names a row that didn't and that every queue count equals the
+  tally of what crossed; on the refresh, people's drawings and their rows left off with `--staff`,
+  each table read after the tables its drops depend on, or read alone for them, and a rule that
+  reads seed-only context failing loudly; the refresh's allowlist checked where each
+  request is built, its key's name, its retries, and its table numbers from a dev export without a
+  mapping call; `--staff` required, as profile ids or `none`; paths taken from where the command ran
+  (`INIT_CWD`), an output in the repository refused (in any letter case, in a `..`-named folder, in
+  the main checkout or any worktree of it, or a checkout of the project it sits in), and one whose
+  folder is missing, a missing input and a leftover partial named; `verify` on every table, and
+  `--refresh-set` comparing the refresh's own ZIP with dev and refusing a full export; drawings left
+  on dev counted by the drawer's role, uncarried staff's stopping the seed unless left with
+  `--leave-staff-drawings`; a chunked snapshot re-pointed across its cuts, and one missing a part a
+  census finding that `--leave-incomplete-audit` carries without its parts.
+- `export-data`, `import-data`, `empty-production`, `run-function` and `set-variables`, with a
+  stand-in CLI: the deployment proven before anything is read or written (another name, another
+  type, an *Ignoring* line, an unprovable name each stop with nothing asked after), the export's
+  partial moved into place or removed, an existing output or partial refused, production's import in
+  the empty-tables mode, without `--yes`, and only for a seed, dev's by replacing and only for a
+  refresh's ZIP, the plan line printed before any write; a failed import read from the CLI's words
+  (still running, another running, ended, unknown or killed), *still empty* said only after one that
+  ended, and the rest saying it may still be running; a table's name kept through the redaction;
+  `empty-production` refusing a deployed production; `set-variables` making the handover and its
+  undo one change, a failed removal saying how to finish, values never an argument or printed, and
+  a secret, an unknown name, a never-set name and a wrong exact value refused before anything is
+  asked; the CLI's errors redacted. The real CLI's runner proven with standard input.
 - The cron marks: every registered job carries one, the 16 named; the dispatcher on each kind of
   deployment (production, dev until the cutover, dev after it, a rehearsal with dev's variables, no
   tier, an unknown or contradicted one) skips the production-only ones unrecorded; every press and
@@ -781,20 +1155,33 @@ B07-1) and Ma281 (B07-3).
   guard over public functions; no sign-in code is ever refused by it.
 - The banner and the refresh page: stories and component tests for dev, and for their absence on
   production.
-- The preflight: fails on a missing variable and never prints a value.
+- The preflight: each level on each tier (required fails; owed by launch fails only under
+  `--launch`, on production alone; optional never fails), dev's bucket and app by the switch, the
+  switch failing production, no value ever read or printed, the deployment named by its own name
+  (`--prod` and `prod` refused), the CLI's child run from an empty folder without any variable
+  that would choose its deployment, and the deployment that answered, by the CLI's own words, the
+  one named and of the tier's type. `packages/guards` holds its list equal to what the backend reads
+  and to § 2a.
+- Dev's console after a refresh: the two Machinery renders that named an absent staffer say so in
+  words (a unit test and stories).
 - The seed itself was proven on throwaway deployments (§2.2), since `convex-test` can't stand in
-  for an import; any change to the filter is proven the same way before cutover day.
+  for an import; any change to the filter is proven the same way before cutover day (the review
+  round's, §2.2).
 
 ## §14 — Slicing
 
-Five PRs, one at a time. The limiter, the pages and the consent PR don't depend on each other.
+Six PRs, one at a time. The limiter, the pages and the consent PR don't depend on each other.
+B07-1 was one PR until 2026-12-17, when it split in two along the review boundary: what deploys, and
+the tools that run beside it.
 
-1. **B07-1** — the tier and its readers, the cron marks (with Ma76's and Ma91's cadence), the table
-   ruling and its guards, the seed and refresh filter (from the prep's scripts and table map), the
-   production-names guard for R2 and Fly, and the preflight. This plan update is its first commit.
-   **Its deploy order** (§3's note): `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover`
-   are set on dev before it merges, or the first dev deploy of main stops dev's weather, imagery and
-   corpus crons.
+1. **B07-1a** (#279) — this plan update, the tier and its readers, the cron marks (with Ma76's and
+   Ma91's cadence), and the production-names guard for R2 and Fly. **Its deploy order** (§3's note):
+   `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover` are set on dev before it merges,
+   or the first dev deploy of main stops dev's weather, imagery and corpus crons.
+   **B07-1b**, after it — the table ruling and its guards; `scripts/deployment-data`, the seed and
+   refresh filter (from the prep's scripts and table map) with its census, `verify` and the
+   preflight; the preflight's guard; Machinery's words for a staffer dev doesn't hold; and this
+   plan's record of what it proved. Nothing in it deploys or runs by itself.
 2. **B07-2** — the limiter, the ceilings and their guard; public reads behind sign-in.
 3. **B07-3** — the public pages (home, `/privacy`, `/terms`, `/delete-account`, `/support`), headers,
    `robots.txt`, favicon and share image, the dev banner and `noindex` on dev, fewer and larger
@@ -807,7 +1194,8 @@ Five PRs, one at a time. The limiter, the pages and the consent PR don't depend 
    workflow it starts), the repository files, and the runbook in `docs/deployment-and-release.md`
    rewritten from §3.
 
-Each PR is expected under the 5,000-line guide. The cutover (§3) is walked with the founder after
+Each PR is expected under the 5,000-line guide, except B07-1b: the filter's fixtures and tests are
+about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after
 B07-5, not a PR.
 
 **After the cutover, one last PR** removes `DEV_WRITES_SHARED_DATA`: `writesSharedData` becomes

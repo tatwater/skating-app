@@ -570,12 +570,13 @@ export default defineConfig({
       provider: 'v8',
       // A shard's report is a part of the package's: a one-line summary, no files (see SHARD_RUN).
       reporter: SHARD_RUN ? ['text-summary'] : ['text', 'html', 'lcov'],
-      include: ['convex/**/*.ts'],
+      include: ['convex/**/*.ts', 'rulings/**/*.ts'],
       // Generated code and tests aren't our logic; schema/enums/validators are pure
       // data exercised on import.
       exclude: [
         'convex/_generated/**',
         'convex/**/*.test.ts',
+        'rulings/**/*.test.ts',
         'convex/**/*.d.ts',
         'convex/**/*.config.ts', // deployment config (auth.config.ts), not testable logic
       ],

@@ -52,7 +52,7 @@ import {
   waitingToRetry,
   worstCron,
 } from './imageryModel';
-import { exitWords, imageryTailWords, signalOf, whatToCheck } from './imageryWords';
+import { exitWords, imageryTailWords, signalOf, startedWords, whatToCheck } from './imageryWords';
 
 const MIN = 60_000;
 /** A fixture's value, there by construction (a test fails loudly if not). */
@@ -106,6 +106,15 @@ describe('the page’s state', () => {
     expect(waitingToRetry({ ...BACKING_OFF_PAGE, index: RUNNING_PAGE.index }, NOW + HOUR)).toBe(
       false,
     );
+  });
+});
+
+describe('who started the season', () => {
+  test('named when known; just the day when no one is, or the name is gone', () => {
+    expect(startedWords({ name: 'Teagan' }, '9 Oct')).toBe('Started by Teagan 9 Oct');
+    expect(startedWords(null, '9 Oct')).toBe('Started 9 Oct');
+    // A profile this deployment doesn't hold (after a refresh) reads as an empty name.
+    expect(startedWords({ name: '' }, '9 Oct')).toBe('Started 9 Oct');
   });
 });
 

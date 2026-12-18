@@ -420,7 +420,12 @@ export function factsOfRow(
   };
 }
 
-function footprintOf(rows: readonly RowFields[]): CountFootprint | null {
+/**
+ * The counts a body's rows add (its `*` row's lane and facts, under each of its scopes). Exported for
+ * the deployment filter (`rulings/libraryCounts.ts`), which takes a dropped body's rows out of the
+ * carried counts.
+ */
+export function footprintOf(rows: readonly RowFields[]): CountFootprint | null {
   const all = rows.find((r) => r.scope === SCOPE_ALL);
   if (all === undefined) return null;
   return { lane: all.lane, scopes: rows.map((r) => r.scope), keys: countKeysOf(factsOfRow(all)) };
