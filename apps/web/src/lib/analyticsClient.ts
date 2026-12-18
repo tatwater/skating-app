@@ -102,11 +102,14 @@ let sdk: Promise<PostHog> | null = null;
 let wanted: string | null = null;
 /** The account the SDK was last told about on this page. */
 let identified: string | null = null;
+/** The account this page was last asked to count, kept through a stop: whose a no is. */
+let lastAsked: string | null = null;
 /**
- * A no this page is saving, or failed to save: nothing starts again until a yes is asked for
- * ({@link allowAnalytics}), whatever the stored answer still says.
+ * The account whose no this page is saving, or failed to save: it doesn't start again until a yes
+ * is asked for ({@link allowAnalytics}), whatever its stored answer still says. Another account
+ * signed in on the same page isn't held by it.
  */
-let held = false;
+let heldFor: string | null = null;
 
 /**
  * Load and initialize the SDK, once. Only ever called on a yes. A load that fails (offline, a
@@ -133,7 +136,8 @@ export function analyticsStartedFor(): string | null {
 
 /** Count this account, from now: load if need be, opt in, identify. Never rejects. */
 export async function startAnalytics(userId: string): Promise<void> {
-  if (held) return;
+  lastAsked = userId;
+  if (heldFor === userId) return;
   wanted = userId;
   let posthog: PostHog;
   try {
@@ -186,13 +190,13 @@ export function stopAnalytics(): void {
  * asks for a yes ({@link allowAnalytics}).
  */
 export function withdrawAnalytics(): void {
-  held = true;
+  heldFor = lastAsked;
   stopAnalytics();
 }
 
 /** **A yes, asked for**: lift a {@link withdrawAnalytics} hold; the stored answer starts it. */
 export function allowAnalytics(): void {
-  held = false;
+  heldFor = null;
 }
 
 /** Every key PostHog's browser SDK names starts with one of these. */
@@ -205,8 +209,10 @@ const POSTHOG_PREFIXES = ['ph_', '__ph_'];
  */
 export function sweepAnalyticsStorage(): void {
   if (typeof window === 'undefined') return;
-  for (const store of [window.localStorage, window.sessionStorage]) {
+  for (const which of ['localStorage', 'sessionStorage'] as const) {
     try {
+      // Read inside the guard: a browser that blocks storage throws on the property itself.
+      const store = window[which];
       const keys: string[] = [];
       for (let i = 0; i < store.length; i++) {
         const key = store.key(i);
@@ -217,7 +223,14 @@ export function sweepAnalyticsStorage(): void {
       // Storage blocked (a private window, a strict browser): there is nothing of ours in it.
     }
   }
-  const names = document.cookie
+  let cookies: string;
+  try {
+    cookies = document.cookie;
+  } catch {
+    // Cookies blocked (a sandboxed frame): none of ours can be there either.
+    return;
+  }
+  const names = cookies
     .split(';')
     .map((c) => c.split('=')[0]?.trim() ?? '')
     .filter((name) => POSTHOG_PREFIXES.some((p) => name.startsWith(p)));
@@ -248,6 +261,7 @@ export function resetAnalyticsClientForTests(): void {
   sdk = null;
   wanted = null;
   identified = null;
-  held = false;
+  lastAsked = null;
+  heldFor = null;
   listeners.clear();
 }

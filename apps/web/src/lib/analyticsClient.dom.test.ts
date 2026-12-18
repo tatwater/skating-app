@@ -273,6 +273,25 @@ describe('a yes', () => {
     expect(client.posthog.has_opted_in_capturing()).toBe(true);
   });
 
+  it('a no holds only the account that gave it: another account signed in on the page starts', async () => {
+    const client = await freshModules();
+    await client.startAnalytics('user_said_no');
+    client.withdrawAnalytics();
+    // Signed out, then someone else signs in on the same page with a yes of their own.
+    client.stopAnalytics();
+    await settle();
+    await client.startAnalytics('user_said_yes');
+    expect(client.analyticsStartedFor()).toBe('user_said_yes');
+    expect(client.posthog.has_opted_in_capturing()).toBe(true);
+    expect(client.posthog.get_distinct_id()).toBe('user_said_yes');
+    // The first account back, its no still unsaved: still held.
+    client.stopAnalytics();
+    await settle();
+    await client.startAnalytics('user_said_no');
+    expect(client.analyticsStartedFor()).toBeNull();
+    expect(client.posthog.has_opted_in_capturing()).toBe(false);
+  });
+
   it('a no that lands while the SDK loads wins: nothing is opted in or sent', async () => {
     const client = await freshModules();
     const starting = client.startAnalytics('user_late');
@@ -331,6 +350,30 @@ describe('sweepAnalyticsStorage', () => {
 
     expect(stored()).toEqual({ cookies: ['gli-theme'], local: ['gli-theme'], session: [] });
     expect(client.analyticsSdkRequested()).toBe(false);
+  });
+
+  it('a browser that blocks storage and cookies outright: nothing throws', async () => {
+    const client = await freshModules();
+    const blocked = () => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    };
+    const local = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    const session = Object.getOwnPropertyDescriptor(window, 'sessionStorage');
+    const cookie = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie');
+    Object.defineProperty(window, 'localStorage', { configurable: true, get: blocked });
+    Object.defineProperty(window, 'sessionStorage', { configurable: true, get: blocked });
+    Object.defineProperty(document, 'cookie', { configurable: true, get: blocked, set: blocked });
+    try {
+      expect(() => client.sweepAnalyticsStorage()).not.toThrow();
+      expect(() => client.stopAnalytics()).not.toThrow();
+    } finally {
+      if (local) Object.defineProperty(window, 'localStorage', local);
+      if (session) Object.defineProperty(window, 'sessionStorage', session);
+      // The own property shadowed the prototype's cookie; removing it gives the real one back.
+      delete (document as unknown as Record<string, unknown>).cookie;
+      expect(cookie).toBeDefined();
+      expect(Object.getOwnPropertyDescriptor(document, 'cookie')).toBeUndefined();
+    }
   });
 });
 
