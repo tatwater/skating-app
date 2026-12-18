@@ -129,6 +129,24 @@ describe('verify', () => {
     expect(seedSet.has('regionStats')).toBe(true);
   });
 
+  test('an id twice in one table is refused, on either side', async () => {
+    const x = row('regionStats', 1, { a: 1 });
+    const y = row('regionStats', 2, { a: 1 });
+    const once = await writeSnapshot(path(), { tables, rows: { regionStats: [x, y] } });
+    const twice = await writeSnapshot(path(), { tables, rows: { regionStats: [x, x, y] } });
+    const message = `regionStats: id ${idOf('regionStats', 1)} appears more than once`;
+    await expect(verifyZips(twice, once)).rejects.toThrow(`${message} in ${twice}`);
+    await expect(verifyZips(once, twice)).rejects.toThrow(`${message} in ${twice}`);
+    // An id only the actual side holds, repeated, is refused too.
+    const extra = await writeSnapshot(path(), {
+      tables,
+      rows: { regionStats: [x, y, row('regionStats', 3), row('regionStats', 3)] },
+    });
+    await expect(verifyZips(once, extra)).rejects.toThrow(
+      `regionStats: id ${idOf('regionStats', 3)} appears more than once in ${extra}`,
+    );
+  });
+
   test('a ZIP without a tables list compares rows alone', async () => {
     const a = await writeSnapshot(path(), {
       tables,

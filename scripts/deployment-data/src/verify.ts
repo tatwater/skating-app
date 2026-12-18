@@ -105,6 +105,7 @@ export async function verifyZips(
   for (const table of names) {
     const fromA = new Map<string, { created: string; hash: string }>();
     for await (const r of rows(a, table)) {
+      if (fromA.has(r.id)) throw repeated(table, r.id, a.path);
       fromA.set(r.id, r);
     }
     const c: TableComparison = {
@@ -119,7 +120,10 @@ export async function verifyZips(
       equal: false,
     };
     const matched = new Set<string>();
+    const seenB = new Set<string>();
     for await (const r of rows(b, table)) {
+      if (seenB.has(r.id)) throw repeated(table, r.id, b.path);
+      seenB.add(r.id);
       c.rowsB++;
       const expected = fromA.get(r.id);
       if (!expected) {
@@ -132,6 +136,7 @@ export async function verifyZips(
     }
     c.onlyA = fromA.size - matched.size;
     c.equal =
+      c.rowsA === c.rowsB &&
       c.onlyA === 0 &&
       c.onlyB === 0 &&
       c.creationDiffers === 0 &&
@@ -140,6 +145,16 @@ export async function verifyZips(
     out.set(table, c);
   }
   return out;
+}
+
+/**
+ * An id twice in one table: no export writes that, and comparing by id would hide it (the expected
+ * side keeps one copy, and every copy on the actual side matches), so the file is refused.
+ */
+function repeated(table: string, id: string, path: string): Stop {
+  return new Stop(
+    `${table}: id ${id} appears more than once in ${path}; a table holds each id once, so the files aren't compared`,
+  );
 }
 
 async function* rows(
