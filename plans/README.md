@@ -115,26 +115,33 @@ git history of PRs #60, #62, #64 and #65.)
 
 ## The docs lane
 
-A pull request that changes only documentation costs no Greptile review, and CI runs only the guards
-for it: a couple of minutes instead of the full run.
+A pull request into `main` that changes only documentation costs no Greptile review, and CI runs
+only the guards for it: a couple of minutes instead of the full run.
 
-- **What qualifies:** every file it changes, and a renamed file's old name too, is under `docs/` or
+- **What qualifies:** it targets `main`, and every file it changes, and a renamed file's old name
+  too, is under `docs/` or
   `plans/`, or is a Markdown file (`*.md`) anywhere, `CLAUDE.md` and the root's included. Four
   Markdown files are left out because a test or the web build outside `packages/guards` reads them:
   `PRIVACY.md` (the `/privacy` page), `scripts/aerial/README.md`, and
   `packages/core/src/imageClean/testing/README.md` and `realFiles.md`. Workflows, `greptile.json`,
   JSON, code and anything else never qualify. The list is `.github/scripts/docs-lane.mjs`'s, and
-  `packages/guards`' `docsLane.test.ts` holds it, so widening it is a reviewed change.
+  `packages/guards`' `docsLane.test.ts` holds it, so widening it is a reviewed change. A pull
+  request stacked on another branch never qualifies, docs only or not: a push to main skips its
+  run when a green pull request run already tested the same tree, so a lane run must only ever
+  vouch for a commit of main plus documentation.
 - **How to open one:** as a draft carrying the `docs` label, then mark it ready:
   ```sh
   gh pr create --draft --label docs --fill
   gh pr ready
   ```
-  Greptile reviews no draft, and skips a pull request labeled `docs` (`greptile.json`).
+  Greptile reviews no draft, and skips a pull request labeled `docs` (`greptile.json`). CI runs on
+  the draft as it opens and again when the label lands, which cancels the first; that run is the
+  one that counts. Marking it ready runs nothing new.
 - **What CI runs:** CI decides from the pull request's files, never the label. Docs only, it runs
   the guards alone, and `CI` passes when they do; anything else runs everything.
-- **The `docs` label on a pull request that touches anything else fails CI,** by name, since it
-  would skip a review the code owes. Take the label off and CI runs again by itself.
+- **The `docs` label on a pull request that doesn't take the lane fails CI,** by name (it touches
+  something else, or it doesn't target `main`), since it would skip a review that's owed. Take the
+  label off and CI runs again by itself.
 - **The founder merges,** as for any pull request.
 - **Not confirmed:** when Greptile reads the label. Its docs don't say, and `gh pr create --label`
   makes the pull request and then adds the label in a second call, so a review could start before

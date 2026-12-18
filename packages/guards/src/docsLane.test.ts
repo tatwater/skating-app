@@ -9,12 +9,14 @@
  *   it. A scan of the code for Markdown readers must find exactly the readers listed here, and each
  *   file they read is excluded. (A lint, not a proof: a reader that builds its path without a `.md`
  *   literal gets past it.)
- * - **`changes` decides from the files, never the label**: on a pull request alone, from GitHub's
- *   files list with each rename's old name, failing closed; the label only fails the run.
+ * - **`changes` decides from the files, never the label**: on a pull request into main alone (its
+ *   base read live), from GitHub's files list with each rename's old name, failing closed; the
+ *   label only fails the run.
  * - **`CI` is green in exactly three modes** (`gather`): every job passed; every job skipped as
  *   already tested; docs only, the guards passed and every other job skipped.
  * - **Greptile skips the `docs` label**, and still reviews only the founder's pull requests.
- * - **Adding or removing the label runs CI again**: the trigger's types.
+ * - **Adding or removing the label runs CI again**, and marking a draft ready doesn't: the
+ *   trigger's types.
  *
  * Here rather than beside the script because it reads the repository's `.github/` and the other
  * packages' sources, which only this uncached package may do (D236).
@@ -276,27 +278,48 @@ describe('`changes` decides from the files, never the label', () => {
   });
 
   test('the label is read live, and only fails the run; it never decides docs_only', () => {
-    expect(run).toContain('pr=$(gh api "repos/$REPO/pulls/$PR")');
     expect(run).toContain(`labels=$(jq -r '.labels[].name' <<<"$pr")`);
     expect(JSON.stringify(CI)).not.toContain('github.event.pull_request.labels');
     // `$labels` is read once, after the output is written: the check that fails a labeled
-    // pull request that isn't docs only.
+    // pull request that doesn't take the lane, whichever reason it gives.
     const output = lines.findIndex((l) =>
       l.includes('echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"'),
     );
     const uses = lines.flatMap((l, i) => (l.includes('$labels') ? [i] : []));
     expect(output).toBeGreaterThan(0);
     expect(uses).toHaveLength(1);
-    expect(uses[0]).toBeGreaterThan(output);
-    expect(lines[uses[0] as number]).toBe(
-      'if grep -qx docs <<<"$labels" && [ "$docs_only" != true ]; then',
-    );
-    expect(lines[(uses[0] as number) + 1]).toMatch(/^ {2}echo "::error::/);
-    expect(lines[(uses[0] as number) + 2]).toBe('  exit 1');
+    const at = uses[0] as number;
+    expect(at).toBeGreaterThan(output);
+    expect(lines[at]).toBe('if grep -qx docs <<<"$labels" && [ "$docs_only" != true ]; then');
+    const end = lines.indexOf('fi', at);
+    const block = lines.slice(at + 1, end);
+    expect(block.at(-1)).toBe('  exit 1');
+    expect(block.filter((l) => l.includes('echo "::error::'))).toHaveLength(2);
+    // The base's own reason, when that is why.
+    expect(block.join('\n')).toContain('targets $base, not main');
   });
 
-  test('a pull request it can’t read fails, since its labels are unknown', () => {
-    expect(run).toContain('if ! pr=$(gh api "repos/$REPO/pulls/$PR"); then\n  echo "::error::');
+  test('only a pull request into main takes the lane, its base read from the pull request itself', () => {
+    expect(run).toContain(`base=$(jq -r '.base.ref' <<<"$pr")`);
+    expect(JSON.stringify(CI)).not.toMatch(/github\.base_ref|github\.event\.pull_request\.base/);
+    // The base is checked before the files are listed; any other base keeps docs_only false.
+    const check = lines.indexOf('if [ "$base" != main ]; then');
+    const list = lines.findIndex((l) => l.startsWith('elif raw=$(gh api --paginate '));
+    expect(check).toBeGreaterThan(0);
+    expect(list).toBe(check + 2);
+    expect(lines[check + 1]).toMatch(/^ {2}echo "the pull request targets \$base, not main/);
+  });
+
+  test('a pull request it can’t read is tried three times, then fails, since its labels are unknown', () => {
+    const start = lines.indexOf('for try in 1 2 3; do');
+    expect(start).toBeGreaterThan(0);
+    expect(lines[start + 1]).toBe('  if pr=$(gh api "repos/$REPO/pulls/$PR"); then break; fi');
+    expect(lines.slice(start, start + 6).join('\n')).toMatch(/sleep \d+/);
+    expect(lines.slice(start).join('\n')).toMatch(
+      /\ndone\nif \[ -z "\$pr" \]; then\n {2}echo "::error::[^\n]*"\n {2}exit 1\nfi\n/,
+    );
+    // The only reads of the pull request are the tries and the head's second look.
+    expect(run.match(/gh api "repos\/\$REPO\/pulls\/\$PR"/g)).toHaveLength(2);
   });
 });
 
@@ -496,12 +519,11 @@ describe('Greptile and the trigger', () => {
     expect(config).toEqual({ includeAuthors: ['tatwater'], disabledLabels: ['docs'] });
   });
 
-  test('adding or removing a label, or marking a draft ready, runs CI again', () => {
+  test('adding or removing a label runs CI again; marking a draft ready doesn’t', () => {
     expect(CI.on.pull_request?.types).toEqual([
       'opened',
       'synchronize',
       'reopened',
-      'ready_for_review',
       'labeled',
       'unlabeled',
     ]);

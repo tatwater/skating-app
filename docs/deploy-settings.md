@@ -137,8 +137,8 @@ pull request labeled `docs` that changes anything but documentation, which keeps
   and the first docs pull request gets none either (the lane's own test, in `plans/README.md`).
 - **(Optional) Allow auto-merge:** **Settings** → **General** → *Pull Requests* → **Allow
   auto-merge**: checked. It does something only once step 1.5's ruleset requires `CI`; then
-  `gh pr merge --auto --squash` right after `gh pr ready` merges a docs pull request when the
-  guards pass.
+  `gh pr merge --auto --squash` right after `gh pr ready` merges a docs pull request once its
+  guards have passed (the draft's own run counts).
 
 ---
 
