@@ -1057,7 +1057,7 @@ member answers from one place.*
 - The founder's pass on the sign-in failure screen's draft words (`SIGN_IN_FAILED_COPY` in core)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
-🟡 **In progress** 2026-12-17 · PRs #279 #280 #281 #282 #283 #284 #285 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468 D469 D470 D471 D472
+🟡 **In progress** 2026-12-17 · PRs #279 #280 #281 #282 #283 #284 #285 #286 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468 D469 D470 D471 D472
 
 The web app opens to the public at `skate.report` on its own production backend, with the phone app
 deferred to early 2027. Production is seeded once from a filtered dev snapshot, proven on two
