@@ -315,6 +315,14 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
   Deployment** → the `dev` branch (or `main`) → **Create**. It builds with Preview's variables.
   **Then** **Settings** → **Environments** → **Production** → **Branch Tracking**: `production` →
   **Save**.
+- **Then the site's two addresses**, the other way round from today (today `skate.report`
+  redirects to `www.skate.report`, which serves). On **Settings** → **Domains**, the apex first:
+  `skate.report` → **Edit** → **Connect to an environment**: **Production** → **Save**; then
+  `www.skate.report` → **Edit** → **Redirect to Another Domain**: `skate.report`, **308 Permanent
+  Redirect** → **Save**. The apex is the site's address (*the founder's ruling, 2026-12-18*): no
+  redirect hop on the address people say and share, one origin for the phone app's links later,
+  and drafts, sign-in and web push are bound to the origin, so it is hard to change after launch.
+  Production's `WEB_APP_URL` is `https://skate.report` to match (the runbook's step 1.4).
 - **Why:** dev's deploys are held from the runbook's step 2.1 to 5.7, so the `dev` branch doesn't
   move and no Preview build of it exists until one is made by hand; step 4.5's check and step 5.7's
   **Refresh** press both need dev's console. The `dev` branch is where the last **Deploy dev** run
@@ -326,7 +334,9 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
   finishes.
 - **Check:** the build finishes; dev's address loads dev, and its network tab shows Convex
   `agile-bee-397` and dev's Clerk instance. Then the next production deployment in **Deployments**
-  is of branch `production`.
+  is of branch `production`. For the two addresses, from a terminal: `curl -sI
+  https://www.skate.report` answers `308` with `location: https://skate.report/`, and `curl -sI
+  https://skate.report` answers `200`.
 
 ### 4.4 The first production deploy
 

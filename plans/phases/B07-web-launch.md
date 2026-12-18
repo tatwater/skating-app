@@ -61,7 +61,8 @@ outside the repo; §2.2 records what they measured.
 ## §1 — What the founder ruled
 
 - **Web first.** The web app launches now; the phone app waits for the new year.
-- **Name and domain.** The app is Gli, at `skate.report`, whose DNS stays on Vercel.
+- **Name and domain.** The app is Gli, at `skate.report`, whose DNS stays on Vercel. The apex is
+  the site's address and `www.skate.report` redirects to it (2026-12-18, §12).
 - **One writer.** Production alone fetches, cuts and curates; dev is refreshed from it (§2).
 - **Production is seeded from a dev snapshot** of chosen tables, and is the only curator after.
 - **Paid plans,** all in place: Convex Professional (dev and prod are one team), Clerk Pro, Resend
@@ -586,15 +587,15 @@ on it.
 ### §3.1 — Before the day
 
 1. The founder's items: `gliapp.co` on Cloudflare and the tiles' custom domain, with the bucket's
-   allowed origins `https://skate.report`, `https://www.skate.report` (the canonical one isn't
-   ruled; both is right either way) and dev's address. `gliapp.co` is on Vercel's nameservers
+   allowed origins `https://skate.report`, `https://www.skate.report` (the apex is the site's
+   address, §12; `www` stays listed while it redirects there) and dev's address. `gliapp.co` is on Vercel's nameservers
    (`tiles.gliapp.co` answered 404 from Vercel on 2026-12-18), and an R2 custom domain needs the
    zone in the bucket's Cloudflare account (§10), so this is a nameserver move with time to
    propagate, every record of the zone carried over first. The tiles must answer at the new domain
    before the runbook's step 4.3 sets Vercel Production's tile URLs for the first production build:
    a ranged request with each origin gets an `access-control-allow-origin` line naming it (the
-   runbook's step 1.1 gives the `curl`). The production Clerk instance on
-   `skate.report` (email code only; no required password, username or name; the legal checkbox
+   runbook's step 1.1 gives the `curl`). The production Clerk instance, its application domain
+   the apex `skate.report`, never `www` (email code only; no required password, username or name; the legal checkbox
    off; the `convex` JWT template; a multi-month session; its own OAuth credentials; the new
    sign-up protection; **sign-up mode Restricted**, lifted only after the `--launch` preflight
    passes, §3.6, §12); its webhook endpoint on production's own `.convex.site` host, and Resend's
@@ -813,7 +814,10 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
    (`docs/deploy-settings.md` Part 3), and build that branch for Preview by hand at once (Vercel's
    **Create Deployment**): dev's deploys are held through the cutover, so nothing else would, and
    dev's console is needed before the hold lifts. All of it **before** changing the production
-   branch to `production`; then `skate.report` serves production.
+   branch to `production`; then `skate.report` serves production. In the same sitting the site's
+   two addresses swap on Vercel's **Domains**: `skate.report` is served by the production branch
+   and `www.skate.report` redirects to it with a `308`, the other way round from before (§12,
+   2026-12-18; `docs/deploy-settings.md` 4.3). Production's `WEB_APP_URL` is `https://skate.report`.
 2. The production variables on Vercel, and the website deployed by the approved workflow after the
    backend.
 
@@ -1439,6 +1443,12 @@ cutover (§9).
    preflight passes (§3.6 item 7): lifting it is the opening. The website serves production from
    the first production deploy, but nobody signs up until then; staff are let past it by hand
    (§3.6 item 1).
+3. **The site's address is the apex, `https://skate.report`;** `www.skate.report` redirects to it
+   (§3.5). No redirect hop on the address people say and share, a phone app's links later attach
+   to one origin, and the origin is hard to change after launch because drafts, sign-in and web
+   push are bound to it. Emails and speech always say `skate.report`. Production's Clerk instance
+   is on the apex (§3.1), production's `WEB_APP_URL` is `https://skate.report`, and the tile
+   bucket allows both addresses and dev's while the redirect is in place.
 
 **The backlog rows that gated launch, as they stand on 2026-12-17.** Closed: Ma213 and Ma214 (#248);
 Pe14 (17 real runs of the Clerk ban reconcile read on dev, none failed); Ma178 (§2.2); Bo22 (#268);

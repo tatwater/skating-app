@@ -504,7 +504,7 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
 |---|---|---|
 | before step 3.2 | production is empty; dev is as it was, without the Inbox seed if step 2.3 ran | delete the ZIPs (step 5.6's commands); put the Inbox seed back (step 3.4) if it isn't; delete `DEV_DEPLOY_HOLD` and run **Deploy dev**; resume imagery. A later try starts again at step 2.1 |
 | after step 3.2, before step 4.1 | production holds the seed and no functions; dev still writes the shared data | as above, and production emptied so a later try imports into an empty production (its tables must go, not only their rows: the seed's import refuses a table that exists even when it's empty). First, on production's dashboard, no import in progress (above). Then `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data empty-production -- --tier production --deployment diligent-guanaco-965`. **It deletes every table on production, and everything in them.** It refuses once anything has been deployed there, and ends by saying production lists no tables. Its snapshot is out of date by then: start again at step 2.1 |
-| after step 4.1, before step 4.4 | nothing writes the shared data: dev has handed over, production has no functions. If step 4.3 ran: dev's address is served from Preview, tracking `dev`; Vercel's production branch is `production`, which doesn't exist yet, so nothing builds for Production; and Vercel's Production variables hold production's values. Harmless while no `production` branch exists: nothing is built with them | go forward to step 4.4 if you can. Otherwise undo step 4.1 on dev in one change, `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set DEV_WRITES_SHARED_DATA --set FLY_IMAGE --unset R2_BUCKET --unset FLY_APP` (`until-cutover`, then the image's ref in `skating-imagery`'s registry from step 1.3, at its two prompts), and put dev's `FLY_API_TOKEN` back to production's on dev's dashboard; from its next tick dev runs its production-only crons again. Then as in the row above. If step 4.3 ran, undo it in reverse: Vercel's Production variables back to dev's, its production branch back to `dev` (or `main`), then dev's address back to Production |
+| after step 4.1, before step 4.4 | nothing writes the shared data: dev has handed over, production has no functions. If step 4.3 ran: dev's address is served from Preview, tracking `dev`; Vercel's production branch is `production`, which doesn't exist yet, so nothing builds for Production; and Vercel's Production variables hold production's values. Harmless while no `production` branch exists: nothing is built with them | go forward to step 4.4 if you can. Otherwise undo step 4.1 on dev in one change, `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set DEV_WRITES_SHARED_DATA --set FLY_IMAGE --unset R2_BUCKET --unset FLY_APP` (`until-cutover`, then the image's ref in `skating-imagery`'s registry from step 1.3, at its two prompts), and put dev's `FLY_API_TOKEN` back to production's on dev's dashboard; from its next tick dev runs its production-only crons again. Then as in the row above. If step 4.3 ran, undo it in reverse: Vercel's Production variables back to dev's, its production branch back to `dev` (or `main`), then dev's address back to Production; the apex and `www` stay as step 4.3 left them |
 | after step 4.4 | production serves and writes the shared data | the cutover is done; what's left is steps 4.5 onward, each safe to run later |
 
 **The ordering rules, in one place** (each is a step below):
@@ -545,11 +545,13 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
     Cloudflare's zone), and only then change the nameservers at the domain's registrar.
   - **The tiles' custom domain**, `tiles.gliapp.co`, on the tiles bucket, once Cloudflare holds
     the zone.
-  - **The bucket's allowed origins:** `https://skate.report` and `https://www.skate.report` (which
-    of the two is the canonical address isn't ruled yet; both is right either way), and dev's
-    address, `https://skating-app-eight.vercel.app`.
+  - **The bucket's allowed origins:** `https://skate.report` and `https://www.skate.report`, and
+    dev's address, `https://skating-app-eight.vercel.app`. The site's address is the apex,
+    `skate.report`, and `www` only redirects to it (step 4.3, *the founder's ruling, 2026-12-18*);
+    `www` stays on the list as cheap insurance while that redirect is in place.
 
-  Then the production Clerk instance on `skate.report` (email code only; no required password,
+  Then the production Clerk instance, its application domain `skate.report`, the apex, never `www`
+  (email code only; no required password,
   username or name; the legal checkbox off; the `convex` JWT template; a multi-month session; its
   own OAuth credentials; the new sign-up protection; **sign-up mode Restricted**, lifted only at
   step 5.5, *the founder's ruling, 2026-12-18*); its webhook endpoint (step 1.4); a Google Cloud
@@ -653,6 +655,9 @@ the preflight.*
     address before step 4.4 becomes a ticket on production only if Resend's retry of it reaches
     production after the deploy; dev ignores that address, as it does today.
     `GROUP_MEMBER_EMAIL` is the exception: one deployment holds it, and it moves at step 5.3.
+  - **`WEB_APP_URL`** on production is exactly `https://skate.report`, the apex: email links and
+    OAuth returns are built from it, and the email-image route answers only that origin
+    (`packages/convex/convex/lib/emailImageRoute.ts`).
   - **`OPERATOR_ALERT_EMAIL`** is required on production: a monitored staff address the founder
     supplies at `set-variables`' prompt or on the dashboard. Never the public support address, and
     never written in the repository.
@@ -847,14 +852,21 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
   branch, and right after, a deployment of that branch created by hand on Vercel's **Deployments**
   page, which builds it for Preview with Preview's variables (dev's deploys are held, so nothing
   else will); then the production branch becomes `production` (the branch doesn't exist yet, so
-  nothing builds). Then **Settings** → **Environment Variables**, the **Production** environment:
+  nothing builds); then the site's two addresses on **Domains**, `skate.report` served by the
+  production branch and `www.skate.report` a redirect to it, the other way round from today. Then
+  **Settings** → **Environment Variables**, the **Production** environment:
   production's Convex and Clerk values, its tile URLs on `tiles.gliapp.co`, and `VITE_POSTHOG_KEY`
   from **production's own** PostHog project, the project whose id is production's
   `POSTHOG_PROJECT_ID`. The tile URLs set here must already pass step 1.1's check, since step 4.4
   builds the website with them.
 - **Check:** the two lists match by name; dev's address loads dev from the Preview build just made,
   and its network tab shows Convex `agile-bee-397` and dev's Clerk instance; no production
-  deployment has built yet. (Step 5.7 checks dev's address again, after dev's first deploy since
+  deployment has built yet. The site's two addresses, from a terminal:
+  ```sh
+  curl -sI https://www.skate.report
+  curl -sI https://skate.report
+  ```
+  The first answers `308` with `location: https://skate.report/`; the second answers `200`. (Step 5.7 checks dev's address again, after dev's first deploy since
   the hold.)
 - **If it fails:** move dev's address back first. A Production variable left at dev's value would
   point `skate.report` at dev; a PostHog token from another project would keep a deleted account's
@@ -979,8 +991,8 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   2026-12-17). The map loads its label fonts (about 11 MB of glyph files) from Protomaps' GitHub
   Pages (`GLYPHS_URL` in `apps/web/src/lib/waterMap.ts`). Moving them needs: the font stacks the
   map's style names copied into our R2 bucket, behind the tiles' custom domain; the bucket's
-  allowed origins covering `skate.report`, `www.skate.report` and dev's address (step 1.1); and a
-  pull request that points `GLYPHS_URL` there, merged and deployed. Until it lands, the labels keep
+  allowed origins covering `skate.report`, `www.skate.report` (while it redirects) and dev's
+  address (step 1.1); and a pull request that points `GLYPHS_URL` there, merged and deployed. Until it lands, the labels keep
   loading from Protomaps.
 - **Check:** in `skate.report`'s network tab, the map's `.pbf` font requests go to our domain, and
   the labels draw.
