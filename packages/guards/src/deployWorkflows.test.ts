@@ -343,7 +343,7 @@ describe.each(DEPLOY_FILES)('%s: backend before website, one at a time', (f) => 
     const backendEnv = (w.jobs.backend?.steps ?? []).find((s) =>
       (s.run ?? '').includes('deploy.mjs backend'),
     )?.env;
-    // After the approval: a campaign may have started while the run waited.
+    // A campaign may have started while the run waited (the second line; deploy-settings 2.4 is the first).
     expect(backendEnv?.HOLD).toBe(`\${{ vars.${HOLDS[target]} }}`);
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a GitHub Actions expression, not a template
     expect(backendEnv?.GATE_ATTEMPT).toBe('${{ needs.gate.outputs.attempt }}');

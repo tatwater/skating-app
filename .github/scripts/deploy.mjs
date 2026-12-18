@@ -731,7 +731,9 @@ export function confirmAnswered(target, url) {
  * without its gate, or until the key is the target's and the links are there.
  *
  * The hold is read again here because the gate's reading can be old: production's backend waits
- * for an approval, and a campaign can start in between. The attempt is the run's, set beside the
+ * for an approval, and a campaign can start in between. It's the second line, not the first:
+ * GitHub doesn't document whether a job reads a variable's value when it starts or when its run
+ * was queued, so `docs/deploy-settings.md` 2.4 has a hold set mid-run stopped by hand as well. The attempt is the run's, set beside the
  * gate's (`gateAttempt`, its output): **Re-run all jobs** runs the gate again, so the two agree and
  * the deploy goes on; **Re-run failed jobs** keeps a gate that passed, so they don't, and it's
  * refused.

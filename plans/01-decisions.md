@@ -13167,7 +13167,9 @@ able to read about, whether or not a feature reads it yet.
 - **No stale gate deploys.** The gate outputs the attempt it answered in, and the backend step
   refuses when its own attempt differs: **Re-run failed jobs** keeps an earlier gate's outputs and
   is refused; **Re-run all jobs** runs the gate again and may deploy. The backend step also reads
-  the hold again after the approval. A re-run of a failed branch move alone is fine: the backend
+  the hold again after the approval, as a second line: GitHub doesn't document whether that reads
+  the variable as it is then or as it was when the run was queued, so a hold set while a run waits
+  or runs is stopped by hand too (the waiting run rejected, a running one cancelled). A re-run of a failed branch move alone is fine: the backend
   isn't repeated.
 - **A refused branch move is said plainly.** If GitHub refuses the run's own token a move (403 or
   422: past a workflow change, say), the summary says the backend is deployed and the website

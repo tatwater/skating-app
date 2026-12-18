@@ -100,7 +100,9 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ needs.gate.outputs.sha }}
           LARGE_INDEX_OK: ${{ inputs.large_index_ok }}
-          # Read again after the approval: a campaign may have started while the run waited.
+          # Read again: a campaign may have started while the run queued. GitHub doesn't document
+          # whether this reads the variable's value now or when the run was queued, so a hold set
+          # mid-run is also stopped by hand (docs/deploy-settings.md 2.4); this is the second line.
           HOLD: ${{ vars.DEV_DEPLOY_HOLD }}
           # The attempt whose gate answered: a backend run again without its gate is refused.
           GATE_ATTEMPT: ${{ needs.gate.outputs.attempt }}

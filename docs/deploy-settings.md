@@ -144,15 +144,21 @@ control. It is read from the pull request's own branch, so it's not a security b
 
 - **When a corpus or aerial campaign starts on dev, or the cutover does** (the runbook's step 2.1):
   add the variable `DEV_DEPLOY_HOLD` with any text (`campaign` will do; the run's log shows it, and
-  the log is public, so keep it plain). It holds dev's deploys.
+  the log is public, so keep it plain). It holds dev's deploys from then on; a run already waiting
+  or under way is stopped by hand (*Set while a run waits or runs*, below).
 - **When it ends:** delete `DEV_DEPLOY_HOLD`, then **Actions** → **Deploy dev** → **Run workflow**
   (branch `main`), which deploys main's newest commit.
 - **After the cutover, campaigns run against production:** `PRODUCTION_DEPLOY_HOLD` holds the
   production workflow the same way, for the campaign's length. Delete it when the campaign ends,
   and start **Deploy production** again if a deploy waited.
-- **Set while a run waits** (production's backend waits for your approval): the backend step reads
-  the hold again just before it pushes, and refuses, red, with the website unmoved. Delete the hold
-  when the campaign ends and start a new run.
+- **Set while a run waits or runs:** setting a hold doesn't stop a run already under way, so stop
+  it yourself. In **Actions**, a **Deploy production** run waiting for your approval: open it →
+  **Review deployments** → **Reject**. A **Deploy dev** or **Deploy production** run in progress or
+  queued: **Cancel workflow**. GitHub's documentation doesn't say whether a variable changed while a
+  run waits reaches that run's later jobs, so rejecting is what's relied on. The backend step does
+  read the hold again just before it pushes, and when it sees the hold it refuses, red, with the
+  website unmoved; treat that as a second line, not the first. Delete the hold when the campaign
+  ends and start a new run.
 - **Check:** while held, a merge's **Deploy dev** run is green and its summary reads *Held: nothing
   deployed*; so does a **Deploy production** run while its hold is set.
 
@@ -283,7 +289,7 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
 | The gate refused (off, held, not main, CI not green, older than what the backend runs) | unchanged | unchanged | the summary says which; fix it and start a new run |
 | The backend couldn't be reached (no answer in time, a network error, a 5xx) while its branch exists | unchanged | unchanged | refused, since the branch can lag behind the backend: start a new run in a few minutes |
 | Nobody approved | unchanged | unchanged | approve, or let the run expire |
-| The hold was set while the run waited | unchanged | unchanged | refused at the backend step: when the campaign ends, delete the hold and start a new run |
+| The hold was set while the run waited | unchanged | unchanged | reject the waiting run, or cancel it (step 2.4); if the backend step sees the hold it refuses on its own. When the campaign ends, delete the hold and start a new run |
 | **Re-run failed jobs** on a failed backend | unchanged | unchanged | refused: it keeps an earlier attempt's gate. Use **Re-run all jobs**, which runs the gate again, or start a new run |
 | The key or link check, something else that could pick the deployment, the deployment that answered, the commit now behind what the backend runs, or `convex deploy` | unchanged | unchanged | read the summary and the log; start a new run once fixed |
 | The branch move, refused by GitHub (403 or 422) | **new** | old | run the `gh api` command the summary gives (step 3.1's case; `gh` may need the `workflow` scope), or **Re-run failed jobs** once the cause is fixed: the backend isn't repeated |
