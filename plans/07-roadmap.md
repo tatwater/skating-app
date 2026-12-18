@@ -1073,6 +1073,7 @@ keeps building on dev without risking what they see.*
 #### Data runs
 - **2026-12-15 — the seed rehearsal, on two throwaway cloud deployments:** dev's export took two minutes; the filtered seed added 595,684 documents, the full import 1,703,784 in 443 s; a refresh of 63 tables matched its source in ids, content and table numbers (the plan's §2.2)
 - **2026-12-17 — the filter in the repo (B07-1b), on throwaway local backends from fixtures:** the seed imported and `verify` found all 153 tables equal; the refresh's 63 tables equal on a second backend; at 113 MB the seed took 3 s (212 MB) and the refresh 14 s (758 MB) (the plan's §2.2)
+- **2026-12-17 — the limiter (B07-2), on a throwaway local backend:** at the report limit, a post that can't file a hazard was refused before any write in 41–91 ms reading 2 documents, and a full ten-Report post in 265 ms with all 154 tables unchanged; of two ten-Report posts sent at once with room for one, one landed (the plan's §6.1)
 
 #### Deferred
 - ⚪ **The phone app's launch** — early 2027; Phase B02 keeps that scope (its plan is unpushed)
