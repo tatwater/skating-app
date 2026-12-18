@@ -413,6 +413,18 @@ async function drainOnce(now: number): Promise<void> {
 }
 
 let heldWake: ReturnType<typeof setTimeout> | undefined;
+const wokenListeners = new Set<() => void>();
+
+/**
+ * Hear when a drain the held-Post timer started has finished, so a screen showing the queue reads
+ * it again: no one pressed anything, so no caller is awaiting it to refresh (B07-2).
+ */
+export function onHeldWakeDrained(listener: () => void): () => void {
+  wokenListeners.add(listener);
+  return () => {
+    wokenListeners.delete(listener);
+  };
+}
 
 /**
  * A Post a limit held goes out once its window clears, with no reconnect, foreground or tap needed:
@@ -423,7 +435,12 @@ function wakeForHeldPosts(retryAts: readonly (number | null)[]): void {
   if (heldWake !== undefined) clearTimeout(heldWake);
   heldWake = undefined;
   const delay = heldWakeDelayMs(retryAts, Date.now());
-  if (delay !== null) heldWake = setTimeout(() => void flushDrafts(), delay);
+  if (delay === null) return;
+  heldWake = setTimeout(() => {
+    void flushDrafts().then(() => {
+      for (const listener of wokenListeners) listener();
+    });
+  }, delay);
 }
 
 /**

@@ -35,7 +35,7 @@ import {
   listDrafts,
   listHazardItems,
 } from '../lib/draftStore';
-import { flushDrafts, isDraftFlushing } from '../lib/flushService';
+import { flushDrafts, isDraftFlushing, onHeldWakeDrained } from '../lib/flushService';
 
 interface OfflineDraftsValue {
   /** The queued Post drafts (A10 §9.1) — a pre-sheet draft is a Post with one Report. */
@@ -110,6 +110,8 @@ export function OfflineDraftsProvider({ children }: { children: ReactNode }) {
   // treat non-false as reachable so we don't stall on the initial null.
   useEffect(() => {
     refresh();
+    // A held Post the queue sent on its own once its window cleared (B07-2) leaves the list.
+    const unsubscribeWake = onHeldWakeDrained(refresh);
     const unsubscribeNet = NetInfo.addEventListener((state) => {
       if (state.isConnected && state.isInternetReachable !== false) void flushNow();
     });
@@ -117,6 +119,7 @@ export function OfflineDraftsProvider({ children }: { children: ReactNode }) {
       if (s === 'active') void flushNow();
     });
     return () => {
+      unsubscribeWake();
       unsubscribeNet();
       appSub.remove();
     };
