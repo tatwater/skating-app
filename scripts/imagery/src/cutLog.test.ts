@@ -120,7 +120,8 @@ function run(b: Box, opts: RunOptions = {}): Promise<Result> {
     GRANULE_WORKDIR: b.work,
     R2_ACCESS_KEY_ID: ACCESS,
     R2_SECRET_ACCESS_KEY: SECRET,
-    R2_ENDPOINT: 'https://example.invalid',
+    R2_ENDPOINT: 'https://acct.r2.cloudflarestorage.com',
+    R2_BUCKET: 'skating-imagery',
     FAKE_BODY: opts.body ?? 'echo hello',
     ...(opts.key === false ? {} : { CUT_LOG_KEY: KEY, CUT_ATTEMPT: '2' }),
     ...opts.env,
@@ -269,6 +270,57 @@ describe('the uploads', () => {
     const def = box();
     await run(def);
     expect(calls(def)[0]).toContain(` r2:skating-imagery/${KEY} `);
+  });
+
+  it('refuses an unset bucket, or one the pump didn’t expect, before anything is read or written (B07 §2.3)', async () => {
+    for (const env of [
+      { R2_BUCKET: undefined },
+      { R2_BUCKET: '' },
+      { R2_BUCKET: 'skating-imagery', CUT_EXPECTED_BUCKET: 'skating-imagery-dev' },
+    ]) {
+      for (const key of [true, false]) {
+        const b = box();
+        const r = await run(b, { env, key });
+        expect(r.code).toBe(2);
+        // Nothing uploaded, the cut never ran, and no value in the refusal.
+        expect(calls(b)).toEqual([]);
+        expect(r.stdout).not.toContain('hello');
+        expect(r.stderr).toMatch(/FATAL: R2_BUCKET is not/);
+        expect(r.stderr).not.toContain('skating-imagery');
+      }
+    }
+    // A bucket that isn't a plain name, or an endpoint that isn't R2's account address (a
+    // bucket-first host above all): refused the same way, by the variable's name.
+    for (const env of [
+      { R2_BUCKET: 'skating-imagery-dev/../skating-imagery' },
+      { R2_BUCKET: 'Skating-Imagery' },
+      { R2_ENDPOINT: 'https://skating-imagery.acct.r2.cloudflarestorage.com' },
+      { R2_ENDPOINT: 'https://acct.r2.cloudflarestorage.com\\skating-imagery' },
+      { R2_ENDPOINT: 'https://acct.r2.cloudflarestorage.com/skating-imagery' },
+      { R2_ENDPOINT: 'http://acct.r2.cloudflarestorage.com' },
+      { R2_ENDPOINT: 'https://example.invalid' },
+    ]) {
+      const b = box();
+      const r = await run(b, { env });
+      expect(r.code).toBe(2);
+      expect(calls(b)).toEqual([]);
+      expect(r.stdout).not.toContain('hello');
+      expect(r.stderr).toMatch(/FATAL: R2_(BUCKET|ENDPOINT) is not/);
+      expect(r.stderr).not.toContain('skating-imagery');
+    }
+    for (const R2_ENDPOINT of [
+      'https://acct.r2.cloudflarestorage.com/',
+      'https://acct.eu.r2.cloudflarestorage.com',
+    ]) {
+      expect((await run(box(), { env: { R2_ENDPOINT } })).code).toBe(0);
+    }
+    // The bucket the pump expects: the cut runs and its log goes there.
+    const ok = box();
+    const r = await run(ok, {
+      env: { R2_BUCKET: 'skating-imagery-dev', CUT_EXPECTED_BUCKET: 'skating-imagery-dev' },
+    });
+    expect(r.code).toBe(0);
+    expect(calls(ok)[0]).toContain(` r2:skating-imagery-dev/${KEY} `);
   });
 
   it('uploads while the cut runs, only when the file has grown, and once more at the end', async () => {
@@ -495,13 +547,15 @@ describe('the wiring', () => {
     const granule = readFileSync(CUT_GRANULE_SH, 'utf8');
     expect(granule).toContain('WORKDIR="${GRANULE_WORKDIR:-/data}"');
     expect(granule).toContain('RCLONE_CONF="${RCLONE_CONFIG:-$WORKDIR/rclone.conf}"');
-    expect(granule).toContain('R2_BUCKET="${R2_BUCKET:-skating-imagery}"');
+    // The bucket has no default anywhere: an unset one is refused (B07 §2.3).
+    expect(granule).not.toMatch(/R2_BUCKET:-[^}]/);
     const sh = readFileSync(CUT_LOG_SH, 'utf8');
     expect(sh).toContain('_CUT_LOG_WORKDIR="${GRANULE_WORKDIR:-/data}"');
     expect(sh).toContain(
       '_CUT_LOG_RCLONE_CONF="${RCLONE_CONFIG:-${_CUT_LOG_WORKDIR}/rclone.conf}"',
     );
-    expect(sh).toContain('_CUT_LOG_DEST="r2:${R2_BUCKET:-skating-imagery}/${CUT_LOG_KEY}"');
+    expect(sh).toContain('_CUT_LOG_DEST="r2:${R2_BUCKET}/${CUT_LOG_KEY}"');
+    expect(sh).not.toMatch(/R2_BUCKET:-[^}]/);
   });
 
   it('the image ships it beside cut-granule', () => {

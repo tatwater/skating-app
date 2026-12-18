@@ -163,6 +163,34 @@ describe('nextMissingWalk', () => {
     expect(nextMissingWalk(walk, page({ tickAt: 2_000 }))).toBeNull();
   });
 
+  test('a walk the switch stops is never done and never the last that found any; the next walk clears it (B07 §2.3)', () => {
+    let walk = nextMissingWalk(null, page({ first: true, missing: 2 }));
+    walk = nextMissingWalk(walk, page({ missing: 1, failed: 1 }));
+    // The stop reads no page: every count stays as the walk left it, the pages included.
+    walk = nextMissingWalk(walk, page({ checked: 0, stopped: true }));
+    expect(walk).toMatchObject({
+      pages: 2,
+      checked: 1_000,
+      missing: 3,
+      failed: 1,
+      done: false,
+      stopped: true,
+    });
+    // A stop for another walk, or before any, changes nothing.
+    expect(nextMissingWalk(walk, page({ tickAt: 2_000, stopped: true }))).toBeNull();
+    expect(nextMissingWalk(null, page({ stopped: true }))).toBeNull();
+    expect(walk?.lastFoundAt).toBeUndefined();
+    // Even a stopping page that says it's the last: stopped is never done, and adds no page.
+    expect(nextMissingWalk(walk, page({ stopped: true, isDone: true }))).toMatchObject({
+      pages: 2,
+      done: false,
+      stopped: true,
+    });
+    const next = nextMissingWalk(walk, page({ tickAt: 9_000, first: true }));
+    expect(next?.stopped).toBeUndefined();
+    expect(next).toMatchObject({ walkStartedAt: 9_000, pages: 1 });
+  });
+
   test('read back from a row: nothing before the first walk', () => {
     expect(missingWalkOf(null)).toBeNull();
     const row = { _id: 'x', _creationTime: 0, kind: 'missing', updatedAt: 0 } as never;
@@ -175,5 +203,8 @@ describe('nextMissingWalk', () => {
       failed: 0,
       done: false,
     });
+    expect(
+      missingWalkOf({ ...(row as object), walkStartedAt: 7, stopped: true } as never),
+    ).toMatchObject({ stopped: true, done: false });
   });
 });

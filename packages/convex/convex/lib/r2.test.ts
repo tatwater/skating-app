@@ -1,6 +1,8 @@
+import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  bucketUrl,
   deleteObject,
   exists,
   getJson,
@@ -16,6 +18,9 @@ import {
 afterEach(() => vi.unstubAllGlobals());
 
 const env = {
+  // Production: the one deployment that may name production's bucket (B07 §2.3).
+  DEPLOYMENT_TIER: 'production',
+  CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
   IMAGERY_ARCHIVE_URL: 'https://imagery.example.com/',
   R2_ACCESS_KEY_ID: 'id',
   R2_SECRET_ACCESS_KEY: 'secret',
@@ -29,12 +34,217 @@ function config() {
 }
 
 describe('r2ConfigFromEnv', () => {
+  it('refuses a bucket or endpoint that would reshape the URL it is spliced into, by name (B07 §2.3)', () => {
+    const invalid = (names: string[]) => ({ ok: false, missing: [], invalid: names });
+    // A path inside production's bucket passes a names-only guard; not this one, on any tier.
+    for (const R2_BUCKET of [
+      'skating-imagery/dev',
+      'other/../skating-imagery',
+      'a?x=1',
+      'Bucket',
+      'ab',
+      '-bucket',
+      'bucket-',
+      'b'.repeat(64),
+    ]) {
+      expect(r2ConfigFromEnv({ ...env, R2_BUCKET })).toEqual(invalid(['R2_BUCKET']));
+    }
+    for (const R2_ENDPOINT of [
+      'https://acct.r2.cloudflarestorage.com/skating-imagery',
+      'https://acct.r2.cloudflarestorage.com//',
+      'https://acct.r2.cloudflarestorage.com?x=1',
+      'https://acct.r2.cloudflarestorage.com/#x',
+      'https://user:pw@acct.r2.cloudflarestorage.com',
+      'ftp://acct.r2.cloudflarestorage.com',
+      'acct.r2.cloudflarestorage.com',
+      ' https://acct.r2.cloudflarestorage.com',
+      // What the parser rewrites or drops: a backslash is a path separator to it, tabs and newlines
+      // are stripped, a capital is lowered, an escape decoded, a default port dropped.
+      'https://acct.r2.cloudflarestorage.com\\skating-imagery',
+      'https://acct.r2.cloudflarestorage.com\\',
+      'https://acct.r2.cloudflarestorage.com\t/skating-imagery',
+      'https://acct.r2.cloudflarestorage.com\n',
+      'https://acct.r2.cloudflarestorage.com\u0000',
+      'https://ACCT.r2.cloudflarestorage.com',
+      'https://acct.r2.cloudflarestorage.com%2Fskating-imagery',
+      'https://acct.r2.cloudflarestorage.com:443',
+      // A bucket-first host puts every request in that bucket, whatever the path says.
+      'https://skating-imagery.acct.r2.cloudflarestorage.com',
+      'https://other.acct.r2.cloudflarestorage.com',
+      // Not R2's: any other host, or R2's over http or on another port.
+      'https://r2.example',
+      'https://acct.r2.cloudflarestorage.com.evil.example',
+      'http://acct.r2.cloudflarestorage.com',
+      'https://acct.r2.cloudflarestorage.com:8443',
+      'https://acct.xx.r2.cloudflarestorage.com',
+      'http://127.0.0.1.nip.io:9000',
+    ]) {
+      expect(r2ConfigFromEnv({ ...env, R2_ENDPOINT })).toEqual(invalid(['R2_ENDPOINT']));
+    }
+    expect(r2ConfigFromEnv({ ...env, R2_ENDPOINT: 'x', R2_BUCKET: 'A' })).toEqual(
+      invalid(['R2_ENDPOINT', 'R2_BUCKET']),
+    );
+    // A bare trailing slash, a port, and plain names are fine.
+    for (const R2_ENDPOINT of [
+      'https://acct.r2.cloudflarestorage.com',
+      'https://acct.r2.cloudflarestorage.com/',
+      'https://acct.eu.r2.cloudflarestorage.com',
+      'https://acct.fedramp.r2.cloudflarestorage.com/',
+      // A local stand-in, for a test or a proof.
+      'http://127.0.0.1:9000',
+      'http://localhost:9000/',
+      'http://[::1]:9000',
+    ]) {
+      expect(r2ConfigFromEnv({ ...env, R2_ENDPOINT }).ok).toBe(true);
+    }
+    expect(r2ConfigFromEnv({ ...env, R2_BUCKET: 'skating-imagery-dev' }).ok).toBe(true);
+    // Never a value in the answer.
+    const answer = JSON.stringify(r2ConfigFromEnv({ ...env, R2_BUCKET: 'skating-imagery/dev' }));
+    expect(answer).not.toContain('skating-imagery/dev');
+  });
+
   it('names what is missing', () => {
     expect(r2ConfigFromEnv({})).toEqual({
       ok: false,
       missing: ['IMAGERY_ARCHIVE_URL', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_ENDPOINT'],
     });
   });
+  it('for any endpoint and bucket it accepts where shared data isn’t written, no request ever reaches production’s bucket, by path or by host (B07 §2.3)', async () => {
+    const dev = {
+      ...env,
+      DEPLOYMENT_TIER: 'dev',
+      CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud',
+    };
+    const PROD = 'skating-imagery';
+    const endpointArb = fc.oneof(
+      // Accepted shapes, so the property meets configs it takes, and the near misses beside them.
+      fc.constantFrom(
+        'https://acct.r2.cloudflarestorage.com',
+        'https://acct.eu.r2.cloudflarestorage.com/',
+        'http://127.0.0.1:9000',
+        `https://${PROD}.acct.r2.cloudflarestorage.com`,
+        `https://acct.r2.cloudflarestorage.com\\${PROD}`,
+        `https://acct.r2.cloudflarestorage.com\t/${PROD}`,
+        `https://acct.r2.cloudflarestorage.com%2F${PROD}`,
+        `http://${PROD}.localhost:9000`,
+      ),
+      fc
+        .tuple(
+          fc.constantFrom('https://', 'http://', 'HTTPS://', 'https:/', ''),
+          fc.constantFrom(
+            'acct',
+            'skating-imagery.acct',
+            PROD,
+            'Skating-Imagery.acct',
+            'acct.eu',
+            'acct.fedramp',
+            '127.0.0.1:9000',
+            'localhost',
+            '[::1]:9',
+            `${PROD}.localhost`,
+          ),
+          fc.constantFrom('.r2.cloudflarestorage.com', ''),
+          fc.constantFrom(
+            '',
+            '/',
+            `\\${PROD}`,
+            `/${PROD}`,
+            `%2F${PROD}`,
+            '\t',
+            `\n/${PROD}`,
+            '?x',
+            '#x',
+            ':443',
+            `@${PROD}.acct.r2.cloudflarestorage.com`,
+            '//',
+          ),
+        )
+        .map((parts) => parts.join('')),
+      fc.string(),
+    );
+    const bucketArb = fc.oneof(
+      fc.constantFrom('dev-bucket', `${PROD}-dev`),
+      fc.constantFrom(
+        undefined,
+        PROD,
+        `${PROD}-dev`,
+        'dev',
+        `${PROD}/x`,
+        'SKATING-IMAGERY',
+        `${PROD}.dev`,
+        '',
+      ),
+      fc.stringMatching(/^[a-z0-9.-]{0,20}$/),
+      fc.string(),
+    );
+    const keyArb = fc.oneof(
+      fc.constantFrom(
+        'frames/a.json',
+        `../${PROD}/x`,
+        `x/../../${PROD}/y`,
+        'a?b',
+        'a#b',
+        '..',
+        `%2e%2e/${PROD}/x`,
+        `\\..\\${PROD}\\x`,
+      ),
+      fc.string(),
+    );
+    const seen: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: Request | string) => {
+        seen.push(typeof input === 'string' ? input : input.url);
+        return new Response(null, { status: 404 });
+      }),
+    );
+    let accepted = 0;
+    await fc.assert(
+      fc.asyncProperty(endpointArb, bucketArb, keyArb, async (R2_ENDPOINT, R2_BUCKET, key) => {
+        const result = r2ConfigFromEnv({ ...dev, R2_ENDPOINT, R2_BUCKET });
+        if (!result.ok) return;
+        accepted++;
+        seen.length = 0;
+        try {
+          await getJson(result.config, key);
+        } catch {
+          // A key that would leave its bucket is refused before anything is sent.
+        }
+        for (const sent of seen) {
+          const url = new URL(sent);
+          expect(url.hostname.split('.')).not.toContain(PROD);
+          const first = decodeURIComponent(url.pathname.split('/')[1] ?? '');
+          expect(first).not.toBe(PROD);
+          expect(first).toBe(result.config.bucket);
+          // And the object is the one asked for: nothing folded into another key.
+          expect(url.pathname.split('/').length).toBe(2 + key.split('/').length);
+        }
+      }),
+      { numRuns: 1000 },
+    );
+    // The property met configs it accepted, not only refusals.
+    expect(accepted).toBeGreaterThan(0);
+  });
+
+  it('builds every request inside its bucket, or refuses', () => {
+    const c = { endpoint: 'https://acct.r2.cloudflarestorage.com', bucket: 'dev-bucket' };
+    expect(bucketUrl(c).toString()).toBe('https://acct.r2.cloudflarestorage.com/dev-bucket');
+    expect(bucketUrl(c, 'frames/a b.json').pathname).toBe('/dev-bucket/frames/a%20b.json');
+    for (const key of [
+      '../skating-imagery/x',
+      'x/../../skating-imagery/y',
+      '..',
+      'a?b',
+      'a#b',
+      '\\..\\x',
+      'a/./b',
+      '%2e%2e/x',
+      'a\tb',
+    ]) {
+      expect(() => bucketUrl(c, key)).toThrow('R2: a request would leave its bucket');
+    }
+  });
+
   it('trims trailing slashes and defaults the bucket', () => {
     const c = config();
     expect(c.endpoint).toBe('https://acct.r2.cloudflarestorage.com');
@@ -42,6 +252,42 @@ describe('r2ConfigFromEnv', () => {
     expect(c.bucket).toBe('skating-imagery');
     const named = r2ConfigFromEnv({ ...env, R2_BUCKET: 'other' });
     expect(named.ok && named.config.bucket).toBe('other');
+  });
+  it('refuses production’s bucket, named or defaulted, where shared data isn’t written (B07 §2.3)', () => {
+    const dev = {
+      ...env,
+      DEPLOYMENT_TIER: 'dev',
+      CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud',
+    };
+    const refused = { ok: false, missing: [], productionNames: ['R2_BUCKET'] };
+    expect(r2ConfigFromEnv(dev)).toEqual(refused);
+    expect(r2ConfigFromEnv({ ...dev, R2_BUCKET: 'skating-imagery' })).toEqual(refused);
+    // Cased or padded, it isn't a bucket name at all: refused as that, by the variable's name.
+    expect(r2ConfigFromEnv({ ...dev, R2_BUCKET: ' Skating-Imagery ' })).toEqual({
+      ok: false,
+      missing: [],
+      invalid: ['R2_BUCKET'],
+    });
+    // No tier, or an unknown one, is not a writer either.
+    expect(r2ConfigFromEnv({ ...env, DEPLOYMENT_TIER: undefined })).toEqual(refused);
+    expect(r2ConfigFromEnv({ ...env, DEPLOYMENT_TIER: 'staging' })).toEqual(refused);
+    // A rehearsal or local backend stating production runs production's crons on its own tables,
+    // never against production's bucket: the name needs production's own host.
+    expect(
+      r2ConfigFromEnv({ ...env, CONVEX_CLOUD_URL: 'https://happy-otter-123.convex.cloud' }),
+    ).toEqual(refused);
+    expect(r2ConfigFromEnv({ ...env, CONVEX_CLOUD_URL: undefined })).toEqual(refused);
+    // Its own bucket is fine anywhere.
+    const own = r2ConfigFromEnv({ ...dev, R2_BUCKET: 'skating-imagery-dev' });
+    expect(own.ok && own.config.bucket).toBe('skating-imagery-dev');
+    // Dev until the cutover still writes the shared data, so production's name passes there.
+    const writer = r2ConfigFromEnv({ ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' });
+    expect(writer.ok && writer.config.bucket).toBe('skating-imagery');
+    // What's missing is said first, and never with a value.
+    expect(r2ConfigFromEnv({ DEPLOYMENT_TIER: 'dev' })).toMatchObject({
+      ok: false,
+      missing: expect.arrayContaining(['R2_ENDPOINT']),
+    });
   });
 });
 

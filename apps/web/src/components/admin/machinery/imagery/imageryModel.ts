@@ -271,20 +271,21 @@ export function cronStateAt(
 /**
  * The worst of the crons' states at `now`, and when: worst first by core's `HEALTH_WORDS` (so *not
  * recorded yet* ranks below *ok*: a cron not yet recorded never outranks one that is), the newest
- * time among equals. No crons is *not recorded yet*.
+ * time among equals. No crons is *not recorded yet*; crons all *not run here* (B07 §2.3, the
+ * imagery crons on a deployment that doesn't write shared data) are that.
  */
 export function worstCron(
   crons: readonly CronTailInput[],
   now: number,
 ): { state: CronState; at: number | null } {
-  let worst: { state: CronState; at: number | null } = { state: 'notRecorded', at: null };
+  let worst: { state: CronState; at: number | null } | null = null;
   for (const cron of crons) {
     const { state, at } = cronStateAt(cron, now);
     const rank = HEALTH_WORDS.indexOf(state);
-    const was = HEALTH_WORDS.indexOf(worst.state);
-    if (rank < was || (rank === was && (at ?? 0) > (worst.at ?? 0))) worst = { state, at };
+    const was = worst === null ? Number.POSITIVE_INFINITY : HEALTH_WORDS.indexOf(worst.state);
+    if (rank < was || (rank === was && (at ?? 0) > (worst?.at ?? 0))) worst = { state, at };
   }
-  return worst;
+  return worst ?? { state: 'notRecorded', at: null };
 }
 
 // ── The sidebar's tail ─────────────────────────────────────────────────────────────────────────

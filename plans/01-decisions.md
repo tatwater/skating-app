@@ -9392,6 +9392,11 @@ release.
 (B01-7a)*.
 
 ## D311 — Corpus decisions made on dev carry to prod at the cutover, re-attributed to their makers' prod accounts (B01)
+> **Amended by [D464](#d464--production-is-seeded-once-from-a-filtered-dev-snapshot-and-is-the-only-writer-of-shared-data-after-every-table-carries-a-ruling-b07-amends-d311) (2026-12-17, B07).** The carry is a filtered snapshot seed, and
+> its "how" is settled: only the founder's dev profile carries, and every other staff id in a
+> carried row is re-pointed to his. The audit rows carry for corpus and ledger targets only; a
+> skater's decided request stays on dev (only the machine-filed bay asks carry); put-ins, lots and
+> known features carry, while access alerts and recurrence decisions stay.
 
 **Decided (2026-11-25, founder).** In his words: *"Yes, but only for corpus changes. No sense in
 making me or other admins re-do our work, even if we were only doing it for testing purposes. We will
@@ -12362,6 +12367,9 @@ under their own name keeps them contributing there while using Gli.
 [`phase-B08`](./phases/B08-email-redesign.md) §8.
 
 ## D447 — Gli keeps the groups' mail in a private archive that nothing reads (B08)
+> **Amended by [D468](#d468--gdpr-is-supported-at-launch-consent-after-sign-in-posthog-off-until-yes-and-the-notice-says-everything-we-do-the-lawyer-review-no-longer-gates-the-web-launch-b07-amends-d447) (2026-12-17, B07).** The privacy notice names the archive now (a
+> short paragraph, in B07's privacy PR), rather than only once a feature uses it. The archive also
+> moves to production once, at the seed (D464).
 
 **Decided (2026-12-14, the founder).** Gli's member address receives every message each group
 sends, and each is stored whole: admins only, used by no feature, and deleted at the July
@@ -12959,3 +12967,171 @@ un-backfilled rows first, so they would read as held. A flag on the item itself 
 read the heavy rows.
 
 **Related:** D248, D282, D456, [`phase-B01`](./phases/B01-admin-console.md) Privacy (6.11).
+
+## D464 — Production is seeded once from a filtered dev snapshot and is the only writer of shared data after; every table carries a ruling (B07, amends D311)
+
+**Decided (2026-12-15 and 2026-12-17, the founder's answers to the B07 governor's questions; the
+seed rehearsed on two throwaway cloud deployments on 2026-12-15).**
+
+- **The seed.** Production is seeded from a snapshot export of dev, filtered by editing the snapshot
+  ZIP (neither export nor import filters by table): ids, creation times and table numbers intact,
+  imported into the empty deployment **before** its first deploy, so the deploy checks every carried
+  row against the schema and no cron runs on an empty production. A full import followed by
+  deleting what doesn't carry stays in the runbook as the fallback only.
+- **Every table carries one ruling**, in code beside the schema and held by a type check and a
+  test: *carry* (seeded and refreshed into dev), *seed-only* (carried once, never refreshed: tables
+  that mix staff curation with rows dev keeps of its own), *rebuild* (refilled by its own job) or
+  *leave* (people's content and the deployment's own state; never copied). Tables no longer in the
+  schema are deleted on dev before the snapshot.
+- **What D311 left undrawn is drawn:** put-ins, lots and known features carry; access alerts,
+  recurrence decisions and the Pre-Season Pass stay (July's pass rebuilds them from production's
+  own hazards). Import runs and imagery attempts carry (their log lines stay). The ledger's invoices,
+  rates and months carry; the usage meters carry once.
+- **The audit history carries once, for the corpus and the ledger only:** `moderationActions` rows
+  on corpus and ledger targets, with the snapshots and body links of those rows, never a body
+  merge's change set and never the Inbox seed's rows. A merge made before the seed can't be undone
+  on production.
+- **Requests:** only the machine-filed bay asks (`origin: seed`) carry. A skater's decided request
+  stays on dev; its decision lives on the body and in its carried audit row. This amends D311's
+  "bodies admitted or declined from a request".
+- **People:** only the founder's dev profile carries, with its id, scrubbed of its consent and
+  Clerk-mirrored fields, and its `clerkUserId` re-pointed to the production Clerk id before his
+  first acceptance there. Every other staff id in a carried row (every field that holds a profile
+  id, `any`-typed metadata included) is re-pointed to the founder's. Matt signs up fresh and is made
+  admin from the console. This settles D311's "how" (the mapping is a re-point to the one carried
+  profile) and replaces "the founder's and Matt's rows carry".
+- **The group archive carries once,** the one exception to "people's content never crosses": the
+  real groups (no test groups), their archived mail and day counts, at the seed only. Dev's archive
+  is then deleted and nothing of it syncs back. No snapshot is taken while a message is still being
+  fetched.
+- **After the seed, production alone fetches, cuts and curates.** Dev is refreshed from production
+  (D465), and a refresh overwrites curation made on dev.
+
+**Why:** the corpus, the weather archive and the imagery ledger were paid for once on dev, and
+rebuilding them on production would pay again (the whole reason for B07). A snapshot carries them
+with their ids, so every reference between carried rows survives and D311's actor mapping becomes
+one re-point. The seed-only ruling exists because an import replaces a whole table, and the audit
+history, requests and profiles hold dev's own rows beside the curation. The archive is the one
+exception because D452 started it on dev only so this season's mail wouldn't be lost.
+
+**Related:** D311, D447, D452, D465, [`phase-B07`](./phases/B07-web-launch.md) §2, §3.
+
+## D465 — A deployment states its tier; what fetches, spends or writes shared data runs on production only; dev is refreshed by a staff button (B07)
+
+**Decided (2026-12-15, the founder's answers; the drift repairs' cadence answers Ma91).**
+
+- **The tier.** Each deployment states `production` or `dev` in a variable that replaces the URL
+  check. Only an explicit `production` counts as production: an unknown tier marks mail as dev's,
+  shares only to test groups, and never runs a production-only cron; the Inbox seed runs only on an
+  explicit `dev`; a run row's `isProd` comes from the tier, never from its caller.
+- **Crons carry a required mark,** production-only or both. Production only: the weather archive,
+  the season watch and imagery, and the corpus walks (the coverage sweep, the July standing demotion,
+  geometry's four, and the drift repairs of the Bodies library and the Corpus tasks). Everything
+  that works on a deployment's own rows runs on both.
+- **Until the cutover, dev writes the shared data** (2026-12-17, the governor's ruling on a gap the
+  build found: production has no corpus yet, so "production only" would have stopped the weather
+  archive and imagery the day B07-1 deployed). A deployment *writes shared data* on `production`, or
+  on `dev` while `DEV_WRITES_SHARED_DATA` is exactly `until-cutover` and the deployment is dev's
+  own. Only the production-only crons, their presses and continuations, and production's bucket
+  and app names read it; the mark, the test groups, the Inbox seed and `isProd` read the tier
+  alone. Unset at the cutover, when dev's own names are set; its code goes in B07's last PR. A job
+  that doesn't run where it is reads *not run here*, never late or failed.
+- **The drift repairs' cadence:** the Bodies library repair laps the corpus every 7 days and the
+  Corpus tasks repair runs hourly, both on production only; the Inbox repair runs hourly on both.
+  As built: the Bodies library repair ticks every 4 minutes and sizes its batch from the corpus
+  count (10 to 20 a tick: a 6.9-day lap at 24,961 bodies, held to 7 days up to 50,400, slower
+  only past that); the hourly repairs keep their page sizes, so their laps run 20 times longer —
+  the Corpus tasks lap roughly a month (its 8 bodies a tick is a cap; it takes about 2 on dev),
+  which delays only a question whose task was missed when it was written.
+- **Dev keeps its keys** (ORS, Geoapify, Resend, Fly and R2) for testing, under names of its own: its
+  own R2 bucket and its own Fly app, with a guard that refuses production's names, defaults
+  included, off a deployment that writes shared data. The guard is Convex's; a cut runs on the Fly
+  app's own secrets, which Convex can't override, so the cutter itself refuses a bucket other than
+  the one the deployment that started it writes (2026-12-17), and dev's R2 and Fly tokens are
+  scoped to dev's own bucket and app.
+- **The refresh** is a console page on dev that any staff member can use: its button starts a GitHub
+  Actions workflow that reads production one table at a time through Convex's data sync endpoint
+  with a view-only key, never a person's table, prints counts only, clears and re-applies dev's Inbox
+  seed around the import, and runs the post-refresh rebuilds. Only when someone presses it; no
+  schedule. The page and its server call don't exist on production.
+- **Dev is marked:** an amber banner on every page, its own title and icon, `noindex`, and sign-up by
+  allowlist.
+
+**Why:** the founder's rule is that nothing is paid for twice, and dev still needs to test every
+feature. A `dev/` prefix in a shared bucket would not keep dev's imagery pump off production's
+Machines and index, so dev's writes go to names production never uses. The tier fails toward dev
+because the costly mistakes are a real group post or an unmarked email from a test deployment.
+
+**Related:** D343, D452, D464, Ma76, Ma91, [`phase-B07`](./phases/B07-web-launch.md) §2.3, §5.
+
+## D466 — Production deploys only from an approved workflow, backend before website; dev deploys on every merge; one Vercel project (B07)
+
+**Decided (2026-12-13 and 2026-12-15, the founder).**
+
+- **Production** deploys from a GitHub workflow the founder approves (a protected environment):
+  the backend first, the website only if the backend succeeded. The workflow moves the `production`
+  branch, Vercel's production branch, so no Vercel token sits in GitHub.
+- **Dev** deploys on every merge to `main`, backend then website. A branch pushed to dev for testing
+  is overwritten by the next merge.
+- **One Vercel project:** `skate.report` serves the `production` branch; `main` is the preview branch
+  that serves dev at `skating-app-eight.vercel.app`. At the cutover dev's address is reassigned
+  before the production branch changes.
+- Both workflows install fresh, so `packages/convex`'s `postinstall` links the external packages,
+  and check the link before deploying.
+
+**Why:** the backend has no rollback, so a person approves what reaches production, and backend
+first keeps the website from calling functions that don't exist yet. One project is the founder's
+strong preference over two. D231 says this for the store builds; it is minted in Phase B02's
+unpushed tree, and B02 reconciles the two when it lands.
+
+**Related:** D231 (Phase B02), D464, D465, [`phase-B07`](./phases/B07-web-launch.md) §4.
+
+## D467 — One per-person limiter and a global ceiling per shared provider, never blocking a sign-in code; public reads need sign-in (B07)
+
+**Decided (2026-12-14 and 2026-12-15, the founder; the numbers as proposed).**
+
+- **One limiter**, keyed by person and action, on every public function that reaches an outside
+  service or fills storage, and **a global ceiling** per shared provider. A guard fails when such a
+  function declares neither. Staff are exempt from the per-person limits, not from the ceilings.
+- **The numbers:** home or travel base changes 10 a day (ORS 1,500 a day); address suggestions 100 a
+  day (Geoapify 2,500 a day); weather fetched on a cache miss 200 a day (Open-Meteo 7,000 a day);
+  reports 20 a day; photo uploads 60 an hour; comments 30 an hour; flags 20 a day; data export 1 a
+  day. Each is one setting.
+- **Covered as well:** bounties, corpus requests, the terms copy at signup, the export email, the
+  Google Photos actions and the group reply address's confirm. What its own phase already caps
+  isn't limited again: support tickets, group shares (D461), the code emails (D448) and inbound mail.
+- **A sign-in code is never refused by it** (D448's caps are the code emails' own, exempt from every
+  ceiling).
+- **A refusal reaches the skater as a toast** (D268); a ceiling also alerts staff.
+- **Public reads need sign-in:** visible reports, their photo addresses and profile names and
+  avatars no longer answer a caller without an account.
+- Every limit blocks launch.
+
+**Why:** signup is open from the first day and accounts are free, so a per-person limit alone
+doesn't protect a shared quota; a ceiling does. Reads behind sign-in make a scraper hold an account
+that can be banned.
+
+**Related:** D268, D448, D461, [`phase-B07`](./phases/B07-web-launch.md) §6.
+
+## D468 — GDPR is supported at launch: consent after sign-in, PostHog off until yes, and the notice says everything we do; the lawyer review no longer gates the web launch (B07, amends D447)
+
+**Decided (2026-12-15 and 2026-12-17, the founder).**
+
+- **Consent** is asked after sign-in (a welcome step), with a Settings switch, and PostHog stays off
+  until yes. Nothing else depends on the answer: PostHog's feature flags move to Convex, so a refusal
+  turns no feature off. Deleting an account reaches PostHog. PostHog stays in the US; its and
+  Sentry's agreements are accepted and IP storage is off on both. The privacy contact stays
+  `support@skate.report`.
+- **The privacy notice gains** what it lacks (read 2026-12-17): sharing a post to a Google Group,
+  **the group archive** (a short paragraph), Vercel among the processors, the lawful bases,
+  transfers out of the EEA, the right to complain, cookies and local storage, and the retention of
+  the code emails' records and the send log.
+- **D447 amended:** the archive is named in the notice now, not only once a feature uses it.
+- **Q10 stays open,** but the lawyer review no longer gates the web launch; the terms and notice
+  revised on 2026-12-13 launch as they are, with the additions above.
+
+**Why:** Swedish and Norwegian skaters are expected, and the founder wants GDPR supported from the
+first day rather than retrofitted. Under it, keeping a group's mail is something a person should be
+able to read about, whether or not a feature reads it yet.
+
+**Related:** D235, D447, D452, Q10, [`phase-B07`](./phases/B07-web-launch.md) §7.2.

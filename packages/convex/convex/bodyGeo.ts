@@ -78,6 +78,7 @@ import {
   mirrorFailure,
   recordFailure as recordJobFailure,
 } from './lib/recurringWork';
+import { continuesHere } from './lib/sharedJobs';
 
 type Geom = Polygon | MultiPolygon;
 type Box = { minLat: number; minLng: number; maxLat: number; maxLng: number };
@@ -1490,6 +1491,17 @@ export async function computeDueHandler(
   ctx: ActionCtx,
   { parked = false, chain = false }: ObjectType<typeof computeDueArgs>,
 ): Promise<ComputeDueResult> {
+  // A chain's next run and the backfill's `computeAll` pass no dispatcher (B07 §2.3): each asks.
+  if (!continuesHere(parked ? 'retry parked body geometry' : 'compute body geometry facts')) {
+    return {
+      computed: 0,
+      failed: 0,
+      done: true,
+      namesRead: 0,
+      parked: 0,
+      cronReport: { worked: false },
+    };
+  }
   const started = Date.now();
   // The daily retry un-parks a parked mark walk too (F3), never stopping the bodies' retry if it fails.
   if (parked && !chain) {

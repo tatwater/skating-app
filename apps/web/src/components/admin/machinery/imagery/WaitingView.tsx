@@ -267,7 +267,8 @@ function StartPanel({
   pane?: RefObject<HTMLElement | null>;
 }) {
   const [busy, setBusy] = useState(false);
-  const blocked = view.state === 'noWatch' || !view.configured;
+  const notHere = view.runsHere === false;
+  const blocked = view.state === 'noWatch' || notHere || !view.configured;
   const start = () => {
     if (onStart === undefined || busy || blocked) return;
     setBusy(true);
@@ -277,11 +278,17 @@ function StartPanel({
   const said =
     view.state === 'noWatch'
       ? W.START_NO_WATCH
-      : !view.configured
-        ? W.START_UNCONFIGURED
-        : crossed
-          ? W.startCrossed(on === null ? '' : isoDayWords(on))
-          : W.START_WAITING;
+      : view.noTier === true
+        ? W.START_NO_TIER
+        : notHere
+          ? W.START_NOT_HERE
+          : !view.configured
+            ? view.unconfigured === 'invalid'
+              ? W.START_INVALID
+              : W.START_UNCONFIGURED
+            : crossed
+              ? W.startCrossed(on === null ? '' : isoDayWords(on))
+              : W.START_WAITING;
   return (
     <aside
       data-slot="start-panel"

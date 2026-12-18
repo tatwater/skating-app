@@ -59,6 +59,7 @@ export const HEAD_WHOLE: EnrichmentHeadView = {
   contours: 2_287,
   waiting: 58,
   depthBySource: BY_SOURCE,
+  driftRunsHere: true,
 };
 
 /** The counts filling (the drift repair a day and a half in): no figure is drawn yet. */
@@ -71,6 +72,13 @@ export const HEAD_COUNTING: EnrichmentHeadView = {
   contours: null,
   waiting: 58,
   depthBySource: null,
+  driftRunsHere: true,
+};
+
+/** Counting on a deployment where the drift repair doesn't run (B07 §2.3): nothing promised. */
+export const HEAD_COUNTING_NOT_HERE: EnrichmentHeadView = {
+  ...HEAD_COUNTING,
+  driftRunsHere: false,
 };
 
 /** Nothing counted yet. */
@@ -83,6 +91,7 @@ export const HEAD_NONE: EnrichmentHeadView = {
   contours: null,
   waiting: null,
   depthBySource: null,
+  driftRunsHere: true,
 };
 
 // ── The list ────────────────────────────────────────────────────────────────────────────────

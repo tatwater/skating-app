@@ -139,7 +139,6 @@ import {
 } from './lib/corpusTasks';
 import { inboxDecisionResult } from './lib/decisionResult';
 import { DEDUP_GROUP_CAP } from './lib/dedupQueue';
-import { isProdDeployment } from './lib/deployment';
 import {
   CANONICAL_SOURCES,
   GEOMETRY_SOURCES,
@@ -9490,7 +9489,6 @@ async function walkAllBodySummaries(ctx: ActionCtx): Promise<{ swept: number; pa
     label: 'map summary cards: full walk (fills the refresh table)',
     campaignId: SUMMARY_BACKFILL_CAMPAIGN,
     deployment: process.env.CONVEX_CLOUD_URL ?? 'unknown',
-    isProd: isProdDeployment(),
     stages: [
       {
         name: 'walk',

@@ -276,6 +276,35 @@ describe('dayJobOf (one cron’s day)', () => {
     });
   });
 
+  test('with the tail unjudged (a job no longer run here), every gap between ticks still counts and only the quiet after the last goes', () => {
+    // Hourly: a five-hour gap (late) before the switch at 08:00, then nothing.
+    const ticks = [
+      { at: D + HOUR, code: OK },
+      { at: D + 6 * HOUR, code: FAILED },
+      { at: D + 8 * HOUR, code: OK },
+    ];
+    expect(dayJobOf('j', every(60), 0, D, D - 30 * MINUTE, ticks, true, null, false)).toEqual({
+      job: 'j',
+      failed: 1,
+      killed: 0,
+      recovered: 1,
+      lateSpells: 1,
+      lateMs: 3 * HOUR,
+      stalledSpells: 0,
+      stalledMs: 0,
+    });
+    // Judged, the afternoon's silence is a stall besides.
+    expect(dayJobOf('j', every(60), 0, D, D - 30 * MINUTE, ticks)).toMatchObject({
+      lateSpells: 1,
+      stalledSpells: 1,
+      stalledMs: 6 * HOUR,
+    });
+    // Nothing but the tail: nothing to count.
+    expect(
+      dayJobOf('j', every(60), 0, D, null, [{ at: D + HOUR, code: OK }], true, null, false),
+    ).toBeNull();
+  });
+
   test('a job that holds back after a failure is recovered only by a tick that did work', () => {
     // The pump fails, then backs off writing quiet ok ticks the rest of the day: no recovery.
     const backoff = [
@@ -421,6 +450,63 @@ describe('the rollup in prune’s own tick', () => {
     expect(sweepOn(sat - DAY)).toBeUndefined();
     expect(sweepOn(sat)).toMatchObject({ lateSpells: 1, lateMs: 18 * HOUR, stalledSpells: 0 });
     expect(sweepOn(sat + DAY)).toMatchObject({ lateSpells: 1, lateMs: DAY });
+  });
+
+  test('a production-only cron on a deployment that doesn’t write shared data is never counted on a day it didn’t tick (B07 §2.3)', async () => {
+    const t = harness();
+    await seedWeek(t);
+    const sweep = 'sweep water-body coverage'; // production-only; Saturdays at 05:00 UTC
+    await t.run((ctx) =>
+      ctx.db.insert('cronHeartbeats', { job: sweep, watchedSince: TODAY - 8 * DAY + 10 * HOUR }),
+    );
+    // Dev after the cutover: the job ticks nowhere here, so no day of it reads late.
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+    vi.unstubAllEnvs();
+    const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
+    expect(days.length).toBeGreaterThan(0);
+    expect(days.flatMap((d) => d.jobs).filter((j) => j.job === sweep)).toEqual([]);
+  });
+
+  test('a production-only cron’s last day here keeps its failures and its spells before the switch, never its silence after it (B07 §2.3)', async () => {
+    const pump = IMAGERY_CRON_JOBS.pump;
+    const day = TODAY - 2 * DAY;
+    const ticks: { at: number; code: number }[] = [];
+    // It ran until noon — a failure at 06:00, and three silent hours from 02:00 to 05:00, both
+    // before the switch — then the deployment stopped writing.
+    for (let at = day; at < day + 12 * HOUR; at += 5 * MINUTE) {
+      if (at > day + 2 * HOUR && at < day + 5 * HOUR) continue;
+      ticks.push({ at, code: at === day + 6 * HOUR ? FAILED : OK });
+    }
+    const rolled = async (tier: string) => {
+      const t = harness();
+      await seedWeek(t);
+      await seedTicks(t, pump, ticks);
+      vi.stubEnv('DEPLOYMENT_TIER', tier);
+      await t.mutation(internal.cronRuns.tickMutation, { job: 'prune cron records' });
+      vi.unstubAllEnvs();
+      const days = await t.run((ctx) => ctx.db.query('cronDays').withIndex('by_day').collect());
+      return (back: number) =>
+        days.find((d) => d.day === TODAY - back * DAY)?.jobs.find((j) => j.job === pump);
+    };
+    const spells = (j: { lateSpells: number; stalledSpells: number } | undefined) =>
+      (j?.lateSpells ?? 0) + (j?.stalledSpells ?? 0);
+    const quiet = (j: { lateMs: number; stalledMs: number } | undefined) =>
+      (j?.lateMs ?? 0) + (j?.stalledMs ?? 0);
+    // Where it still runs: the morning's gap and the afternoon's silence, two spells.
+    const here = await rolled('production');
+    expect(here(2)).toMatchObject({ failed: 1 });
+    expect(spells(here(2))).toBe(2);
+    // Where it no longer runs: the failure and the morning's gap kept — the spell before the
+    // switch is a real one — and only the silence after the last tick dropped.
+    const there = await rolled('dev');
+    expect(there(2)).toMatchObject({ failed: 1 });
+    expect(spells(there(2))).toBe(1);
+    expect(quiet(there(2))).toBeGreaterThan(0);
+    expect(quiet(there(2))).toBeLessThan(3 * HOUR);
+    expect(quiet(there(2))).toBeLessThan(quiet(here(2)));
+    expect(there(1)).toBeUndefined();
+    expect(there(3)).toBeUndefined();
   });
 
   test('a day with no tick row before it starts from the clock the live rule reads (Ma157)', async () => {

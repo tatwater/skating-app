@@ -14,7 +14,12 @@ import type { Doc, Id } from './_generated/dataModel';
 import type { MeterCtx } from './lib/apiMeter';
 import { SETTLE_MS } from './lib/notificationQueue';
 import { SEND_TIMEOUT_MS, sendEmail, sendEmailOutcome } from './lib/resend';
-import { REPLY_SEND_ATTEMPTS, REPLY_TO_IGNORED_LOG, REPLY_WATCH_MS } from './lib/supportThread';
+import {
+  REPLY_SEND_ATTEMPTS,
+  REPLY_TO_IGNORED_LOG,
+  REPLY_WATCH_MS,
+  SEND_ACTION_LIMIT_MS,
+} from './lib/supportThread';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -244,7 +249,7 @@ describe('the scheduled send records what became of it', () => {
       }),
     ).toEqual({ kind: 'accepted', id: 'x' });
     // … and `replySent` never ran. The watch, once the claim is older than an action can run.
-    vi.setSystemTime((claim?.claimedAt as number) + 12 * 60 * 1000);
+    vi.setSystemTime((claim?.claimedAt as number) + SEND_ACTION_LIMIT_MS + 60 * 1000);
     await w.t.mutation(internal.support.watchReply, { messageId: w.messageId, attempt: 1 });
     expect((await w.row()).failedWhy).toBe('outcomeUnknown');
     vi.setSystemTime(Date.now() + 60 * 60 * 1000);

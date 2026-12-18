@@ -30,7 +30,7 @@
  * | drain the bodies library queue | a body's library refresh | on its `bodyLibraryQueue` row | out of the drain's range; retried daily in place, staying parked while it fails (an audited write of the body also releases it) |
  */
 
-import { CORPUS_TASK_LANES, seasonOf } from '@skating/core';
+import { CORPUS_TASK_LANES, ROLLOVER_STANDING_JOB, seasonOf } from '@skating/core';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
@@ -60,6 +60,7 @@ import {
   runIsolated,
   settleFailures,
 } from './lib/recurringWork';
+import { continuesHere } from './lib/sharedJobs';
 import { literals } from './lib/validators';
 import { affordsUnderCeiling, type RetryRolloverResult, ROLLOVER_BODY_ITEM } from './standing';
 import { recordCardFailure } from './waterBodies';
@@ -170,7 +171,9 @@ const DAILY_JOBS = [
  * day with nobody remembering to.
  *
  * The rollover's bodies are retried whether parked or not: its walk runs once a season, so a body it
- * could not decide has no next walk — the daily retry is its only second attempt. The Corpus tasks'
+ * could not decide has no next walk — the daily retry is its only second attempt. They are retried
+ * only where the rollover runs (B07 §2.3): elsewhere the lane is passed over, its rows left for the
+ * deployment that writes the shared data. The Corpus tasks'
  * repair is retried the same way, for the same reason: its walk meets only bodies with a question,
  * so a body that failed and then lost its question (or its row) is never met again.
  *
@@ -194,6 +197,9 @@ export const retryParkedDaily = internalMutation({
       let freed = 0;
       let failed = 0;
       for (; at < DAILY_JOBS.length; at++, tried = 0) {
+        // The rollover's demotions write the shared corpus (B07 §2.3): retried only where the
+        // rollover itself runs, so a deployment past the cutover never demotes a body by retry.
+        if (DAILY_JOBS[at] === 'standing' && !continuesHere(ROLLOVER_STANDING_JOB)) continue;
         while (tried < DAILY_RETRIES) {
           if (!(await affords(ctx, RETRY_ITEM))) {
             await ctx.scheduler.runAfter(0, internal.recurringJobs.retryParkedDaily, {

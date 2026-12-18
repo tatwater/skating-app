@@ -29,6 +29,7 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
+import { cronJobRunsHere } from './cronJobs';
 import {
   auditImagery,
   IMAGERY_CRON_JOBS,
@@ -40,9 +41,11 @@ import {
 } from './imageryLive';
 import { requireCapability, requireHeld } from './lib/auth';
 import { cronHealth, NO_WORK, worstHealth } from './lib/cronJobState';
+import { deploymentTier } from './lib/deployment';
 import { flyConfigFromEnv } from './lib/fly';
 import { clearBackoff, jobRow } from './lib/imageryPump';
 import { r2ConfigFromEnv } from './lib/r2';
+import { refuseUnlessHere } from './lib/sharedJobs';
 import { literals } from './lib/validators';
 import { type CronJobView, cronJobViews, personOf } from './machineryCrons';
 import type { PersonView, RunEventView } from './machineryRuns';
@@ -123,6 +126,23 @@ export type ImageryPageView = {
   backoffUntil: number | null;
   /** Whether Fly and R2 are configured on this deployment (names only, never values). */
   configured: boolean;
+  /**
+   * Why not (B07 §2.3): `missing` — a variable unset; `invalid` — a bucket, app or endpoint that
+   * isn't a plain name; `productionNames` — production's bucket or app, set or defaulted, on a
+   * deployment that doesn't write shared data. `null` when configured; absent from an older answer.
+   */
+  unconfigured?: 'missing' | 'invalid' | 'productionNames' | null;
+  /**
+   * The deployment states no tier (B07 §2.3): imagery is stopped for that before anything else, and
+   * the page says so first. Absent from an older answer: read as `false`.
+   */
+  noTier?: boolean;
+  /**
+   * Whether imagery runs on this deployment at all (its crons are production-only, B07 §2.3):
+   * `false` where it doesn't write shared data — the page says so and *Start* is off. Absent from an
+   * older answer: read as `true`.
+   */
+  runsHere?: boolean;
   watch: WatchFacts | null;
 };
 
@@ -241,7 +261,12 @@ export async function imageryLaneTail(ctx: QueryCtx, now: number): Promise<Image
     return {
       state: state === 'noWatch' ? 'notStarted' : state,
       crons: null,
-      ready: state === 'notStarted' && row?.imageryNudgeOn !== undefined,
+      // A start waits on a person only where imagery runs (B07 §2.3): never on a deployment that
+      // doesn't write shared data.
+      ready:
+        state === 'notStarted' &&
+        row?.imageryNudgeOn !== undefined &&
+        cronJobRunsHere(IMAGERY_CRON_JOBS.poll),
       health: null,
     };
   }
@@ -471,6 +496,17 @@ export const page = query({
       backoffUntil:
         pump?.backoffUntil !== undefined && pump.backoffUntil > now ? pump.backoffUntil : null,
       configured: fly.ok && r2.ok,
+      unconfigured:
+        fly.ok && r2.ok
+          ? null
+          : (!fly.ok && fly.missing.length > 0) || (!r2.ok && r2.missing.length > 0)
+            ? 'missing'
+            : (!fly.ok && (fly.invalid ?? []).length > 0) ||
+                (!r2.ok && (r2.invalid ?? []).length > 0)
+              ? 'invalid'
+              : 'productionNames',
+      noTier: deploymentTier() === null,
+      runsHere: cronJobRunsHere(IMAGERY_CRON_JOBS.poll),
       watch: await watchFactsOf(
         ctx,
         season,
@@ -617,6 +653,8 @@ export async function startImageryImpl(
   actor: Doc<'profiles'>,
   args: { season: string },
 ): Promise<ImageryReceipt> {
+  // Imagery is production-only (B07 §2.3): starting it where it can't run is refused first.
+  refuseUnlessHere(IMAGERY_CRON_JOBS.poll);
   const row = await watchRow(ctx, args.season, NO_WATCH);
   const state = imageryStateOf(row);
   if (state === 'ended') throw new ConvexError(WATCH_ENDED(args.season));
@@ -686,6 +724,7 @@ export async function pollNowImpl(
   ctx: MutationCtx,
   actor: Doc<'profiles'>,
 ): Promise<ImageryReceipt> {
+  refuseUnlessHere(IMAGERY_CRON_JOBS.poll);
   const now = Date.now();
   const season = archiveSeasonAt(now);
   const row = await seasonRowFor(ctx, season);

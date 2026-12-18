@@ -104,6 +104,7 @@ import { OpenMeteoPacer, openMeteoGet } from './lib/openMeteo';
 import { errorClassOf } from './lib/readBudget';
 import { asItem, type Isolated, runItem } from './lib/recurringWork';
 import { bodyWeatherCell, subAreaWeatherCell } from './lib/sampling';
+import { chainStopsHere, continuesHere } from './lib/sharedJobs';
 import { literals } from './lib/validators';
 import {
   addCounts,
@@ -749,6 +750,13 @@ export const backfillWeatherCells = internalAction({
     // Not the head's inline first batch (no `cursor`): its throw reaches the head, whose `failHead`
     // closes that branch. A batch Convex kills still can't say so: the next run closes it.
     const stepped: { next: number | null } = { next: null };
+    // A continuation on a deployment that no longer writes shared data (B07 §2.3) ends its branch.
+    if (
+      args.cursor !== undefined &&
+      (await chainStopsHere(ctx, 'reconcile weather cell registry', args.cronRun?.runId))
+    ) {
+      return { done: true, scanned: 0, pruned: 0 };
+    }
     if (args.cronRun === undefined || args.cursor === undefined) {
       return await walkCellBatch(ctx, args, stepped);
     }
@@ -1327,10 +1335,14 @@ export async function maybeSyncWeatherCellsHandler(
   { requestedAt }: ObjectType<typeof maybeSyncWeatherCellsArgs>,
   tick?: CronTickContext,
 ): Promise<{
-  skipped?: 'already reconciled' | 'a run is still going';
+  skipped?: 'already reconciled' | 'a run is still going' | 'not run here';
   tiers: { tier: string; pruned: number }[];
   cronReport: CronReport;
 }> {
+  // A walk a corpus load asked for passes no dispatcher (B07 §2.3): it asks itself.
+  if (!continuesHere('reconcile weather cell registry')) {
+    return { skipped: 'not run here', tiers: [], cronReport: { worked: false } };
+  }
   if (requestedAt !== undefined) {
     const states = await ctx.runQuery(internal.weatherArchive.cellSyncStates, {});
     if (reconcileSatisfiedBy(states, requestedAt, Date.now())) {
@@ -2056,6 +2068,10 @@ export const refreshTierDays = internalAction({
     ctx,
     { tier, afterKey, pastDays, cold, cronRun },
   ): Promise<{ done: boolean; cells: number }> => {
+    // Not past a deployment that doesn't write shared data (B07 §2.3): the run ends in plain words.
+    if (await chainStopsHere(ctx, 'append daily weather archive', cronRun?.runId)) {
+      return { done: true, cells: 0 };
+    }
     const batchStartedAt = Date.now();
     const { cells, isDone: tierDone } = await ctx.runQuery(internal.weatherArchive.pageTierCells, {
       tier,
@@ -2529,6 +2545,9 @@ export const sweepWeatherDayGaps = internalAction({
     ctx,
     { tier, afterKey, cronRun, partial },
   ): Promise<{ done: boolean; repaired: number }> => {
+    if (await chainStopsHere(ctx, 'repair weather archive gaps', cronRun?.runId)) {
+      return { done: true, repaired: 0 };
+    }
     const now = Date.now();
     const today = todayKey(now);
     // Yesterday is the newest day worth judging: today's row is legitimately partial until tomorrow.
@@ -2657,6 +2676,10 @@ export const refetchPartialDays = internalAction({
     cronRun: v.optional(cronRunArg),
   },
   handler: async (ctx, { tier, cells, cronRun }): Promise<{ done: boolean; refetched: number }> => {
+    // The gap repair's follow-on chain stops where shared data isn't written, as the walk does.
+    if (await chainStopsHere(ctx, 'repair weather archive gaps', cronRun?.runId)) {
+      return { done: true, refetched: 0 };
+    }
     const now = Date.now();
     const toMs = todayKey(now) - DAY_MS;
     const fromMs = toMs - (GAP_SWEEP_DAYS - 1) * DAY_MS;
@@ -4030,6 +4053,9 @@ export const refreshBayDays = internalAction({
     ctx,
     { cursor, pastDays, seenKeys, cronRun },
   ): Promise<{ done: boolean; cells: number }> => {
+    if (await chainStopsHere(ctx, 'append daily bay weather archive', cronRun?.runId)) {
+      return { done: true, cells: 0 };
+    }
     const seen = seenKeys ?? [];
     const page = await ctx.runQuery(internal.weatherArchive.pageBayBrowseCells, {
       ...(cursor === undefined ? {} : { cursor }),

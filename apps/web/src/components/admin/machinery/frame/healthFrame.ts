@@ -1,4 +1,4 @@
-import { type HealthVerdict, healthCounts, healthFamilyOf } from '@skating/core';
+import { type HealthVerdict, healthCounts, healthFamilyOf, healthVerdict } from '@skating/core';
 
 import type { HealthCounts } from '../laneHealth';
 import type { HealthSummaryView } from '../machineryTypes';
@@ -39,6 +39,8 @@ export function machineryCounts(summary: HealthSummaryView | undefined): HealthC
   // Summer aerial (B05-3): optional on the server's type, absent from an older answer.
   const aerial = summary.aerial ?? null;
   if (aerial !== null) verdicts.push(aerial.verdict);
+  // A deployment that states no tier (B07 §2.3): one item needing a hand, as the server counts it.
+  if (summary.sharedData === 'noTier') verdicts.push(healthVerdict('noTier'));
   return healthCounts(verdicts);
 }
 

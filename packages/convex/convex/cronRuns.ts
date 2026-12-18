@@ -13,6 +13,11 @@
  * A triggered run (*Run now*, *Retry failed*) schedules a dispatcher with `trigger: 'manual'` and the
  * person who pressed it.
  *
+ * **A production-only job where this deployment doesn't write shared data** (B07 §2.3, D465; the
+ * entry's `runsOn`, `lib/deployment`'s `writesSharedData`) is skipped before anything is read or
+ * written ({@link skipsHere}): no heartbeat, tick or run, so nothing reads late, failed or stalled;
+ * Machinery reads it *not run here* from the registry and the deployment.
+ *
  * **What happens when something fails** (each order has its test in `crons.test.ts`):
  *
  * - *The mutation job throws* (its own bug, or a limit it reached under the reduced budget): its
@@ -92,6 +97,7 @@ import {
   changeLandedAfter,
   cronJob,
   cronPeriodMs,
+  cronRunsHere,
   overdueBeforeChange,
   scheduleKeyOf,
   scheduleMoved,
@@ -185,6 +191,26 @@ export function requireCronJob(
     );
   }
   return entry;
+}
+
+/** The skipped jobs this isolate has logged: one line a job, not one a tick. */
+const skipLogged = new Set<string>();
+
+/**
+ * **Whether the dispatcher skips this tick** (B07 §2.3, D465): a `production` job where this
+ * deployment doesn't write shared data. A skipped tick runs nothing and records nothing — no
+ * heartbeat, no tick, no run — so no stall, kill or failure can be read from it; Machinery reads the
+ * job *not run here* from the registry and the deployment (`machineryCrons.cronLivenessInputOf`).
+ * A press (`trigger: 'manual'`) is skipped the same way, the last fence behind its page's refusal.
+ * One log line a job per isolate, naming the job, never a variable's value.
+ */
+export function skipsHere(entry: CronJobEntry): boolean {
+  if (cronRunsHere(entry)) return false;
+  if (!skipLogged.has(entry.name)) {
+    skipLogged.add(entry.name);
+    console.log(`cron "${entry.name}": not run here (this deployment doesn't write shared data)`);
+  }
+  return true;
 }
 
 // ─── The report ─────────────────────────────────────────────────────────────────────────────────
@@ -1183,6 +1209,7 @@ export const tickMutation = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const entry = requireCronJob(args.job, 'mutation');
+    if (skipsHere(entry)) return null;
     const startedAt = Date.now();
     const transactionLimits = await nestedLimits(ctx);
     let result: unknown = null;
@@ -1355,6 +1382,7 @@ export const tickAction = internalAction({
   returns: v.null(),
   handler: async (ctx, args) => {
     const entry = requireCronJob(args.job, 'action');
+    if (skipsHere(entry)) return null;
     const startedAt = Date.now();
     if (entry.announces) {
       try {

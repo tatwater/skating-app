@@ -25,6 +25,7 @@
  *    ({@link fileTaken}) — nor one that carries an emailed image's tag (B06-6, any lane): its
  *    file is staff's, not a skater's upload, and its own run lets it go.
  */
+import { CONVEX_ACTION_LIMIT_MS } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { type AttemptState, failedAttempt } from './attempts';
@@ -33,8 +34,12 @@ import { blobReferenced } from './photoAccess';
 import { clearFailure, mirrorFailure } from './recurringWork';
 import { deleteStoredBlob } from './storageBlobs';
 
-/** An action's longest life (Convex's 10-minute limit): an attempt older than this is not running. */
-export const ACTION_LIFETIME_MS = 10 * 60 * 1000;
+/**
+ * An attempt's action's longest life: `photos.rotateBlobs` runs in the default runtime, measured to
+ * stop at 30 minutes (core's `CONVEX_ACTION_LIMIT_MS`; this was 10). An attempt older than
+ * this is not running.
+ */
+export const ACTION_LIFETIME_MS = CONVEX_ACTION_LIMIT_MS;
 /** Stored files the reconcile reads at most per attempt per pass; the rest next pass. */
 export const SCAN_PAGE = 200;
 /** Doomed files one pass tries at most. */

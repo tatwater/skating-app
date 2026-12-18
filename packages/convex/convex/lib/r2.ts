@@ -8,21 +8,39 @@
  */
 
 import { AwsClient } from 'aws4fetch';
+import {
+  hostNamesProduction,
+  isBucketName,
+  PRODUCTION_IMAGERY_NAME,
+  r2EndpointOrigin,
+  refusedProductionNames,
+} from './deployment';
 
 /** One read, at most — a hung request must not hold a run's lease to the action limit. */
 const TIMEOUT_MS = 30_000;
 
 export interface R2Config {
   client: AwsClient;
+  /** The checked origin of `R2_ENDPOINT` (`lib/deployment`'s `r2EndpointOrigin`): no path, no slash. */
   endpoint: string;
   bucket: string;
   /** The public base the apps read from, without a trailing slash. */
   publicBase: string;
 }
 
+/**
+ * The config from the environment, or why not: the names of what is missing; `invalid` — `R2_BUCKET`
+ * not a strict bucket name, or `R2_ENDPOINT` anything but R2's account host or a loopback stand-in,
+ * as an exact origin (both go into every request's URL); or `productionNames` — the bucket is
+ * production's (`R2_BUCKET`, or its default), or the endpoint's host names it, on a deployment that
+ * doesn't write shared data (B07 §2.3, D465). Each refused before anything is signed or written.
+ * Names only, never a value. Every request is then built from the checked origin ({@link bucketUrl}).
+ */
 export function r2ConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
-): { ok: true; config: R2Config } | { ok: false; missing: string[] } {
+):
+  | { ok: true; config: R2Config }
+  | { ok: false; missing: string[]; invalid?: string[]; productionNames?: string[] } {
   const required = [
     'IMAGERY_ARCHIVE_URL',
     'R2_ACCESS_KEY_ID',
@@ -31,6 +49,24 @@ export function r2ConfigFromEnv(
   ] as const;
   const missing = required.filter((k) => !env[k]);
   if (missing.length > 0) return { ok: false, missing };
+  const bucket = env.R2_BUCKET || PRODUCTION_IMAGERY_NAME;
+  const endpoint = r2EndpointOrigin(env.R2_ENDPOINT as string);
+  const invalid = [
+    ...(endpoint === null ? ['R2_ENDPOINT'] : []),
+    ...(isBucketName(bucket) ? [] : ['R2_BUCKET']),
+  ];
+  if (endpoint === null || invalid.length > 0) return { ok: false, missing: [], invalid };
+  // An endpoint whose host names production's bucket would reach it whatever `R2_BUCKET` says: refused
+  // wherever production's names are (the endpoint's shape already refuses a bucket-first host; this
+  // holds if that rule is ever loosened).
+  const productionNames = refusedProductionNames(
+    {
+      R2_BUCKET: bucket,
+      ...(hostNamesProduction(endpoint) ? { R2_ENDPOINT: PRODUCTION_IMAGERY_NAME } : {}),
+    },
+    env,
+  );
+  if (productionNames.length > 0) return { ok: false, missing: [], productionNames };
   return {
     ok: true,
     config: {
@@ -43,8 +79,8 @@ export function r2ConfigFromEnv(
         // spent on one dead request. Two is enough to ride out a blip; the next poll retries the rest.
         retries: 2,
       }),
-      endpoint: (env.R2_ENDPOINT as string).replace(/\/+$/, ''),
-      bucket: env.R2_BUCKET || 'skating-imagery',
+      endpoint,
+      bucket,
       publicBase: (env.IMAGERY_ARCHIVE_URL as string).replace(/\/+$/, ''),
     },
   };
@@ -88,6 +124,35 @@ export interface ListedObject {
   etag?: string;
 }
 
+/**
+ * **The one way a signed request's URL is made**: the checked origin, the bucket, and `key` (none:
+ * the bucket itself, for a listing). Parsed, then held to what was checked — the endpoint's origin,
+ * a path inside the bucket, no query or fragment of the key's making — so a key with `../`, a `?` or a
+ * `#` can never move a request to another bucket or object. Throws, naming nothing, when it would.
+ */
+export function bucketUrl(config: Pick<R2Config, 'endpoint' | 'bucket'>, key?: string): URL {
+  const base = `/${config.bucket}`;
+  const refuse = () => new Error('R2: a request would leave its bucket');
+  // A backslash is a path separator to the parser, a `?` or `#` ends the path, a control character
+  // is stripped: each would make the request's key another than the one asked for.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses.
+  if (key !== undefined && /[\u0000-\u001f\u007f\\?#]/.test(key)) throw refuse();
+  const url = new URL(`${config.endpoint}${base}${key === undefined ? '' : `/${key}`}`);
+  const inBucket = key === undefined ? url.pathname === base : url.pathname.startsWith(`${base}/`);
+  // The parser folds `.` and `..` segments (`%2e` spelled or not): a key it folded has fewer.
+  const whole = key === undefined || url.pathname.split('/').length === 2 + key.split('/').length;
+  if (
+    url.origin !== config.endpoint ||
+    !inBucket ||
+    !whole ||
+    url.search !== '' ||
+    url.hash !== ''
+  ) {
+    throw refuse();
+  }
+  return url;
+}
+
 /** The most pages a listing may follow — a season is ~15 pages of 1,000; this is a loop guard. */
 const MAX_LIST_PAGES = 100;
 
@@ -96,12 +161,12 @@ export async function listObjects(config: R2Config, prefix: string): Promise<Lis
   const objects: ListedObject[] = [];
   let token: string | null = null;
   for (let page = 0; page < MAX_LIST_PAGES; page++) {
-    const params = new URLSearchParams({ 'list-type': '2', prefix, 'max-keys': '1000' });
-    if (token) params.set('continuation-token', token);
-    const res = await config.client.fetch(
-      `${config.endpoint}/${config.bucket}?${params.toString()}`,
-      { signal: AbortSignal.timeout(TIMEOUT_MS) },
-    );
+    const url = bucketUrl(config);
+    url.search = new URLSearchParams({ 'list-type': '2', prefix, 'max-keys': '1000' }).toString();
+    if (token) url.searchParams.set('continuation-token', token);
+    const res = await config.client.fetch(url.toString(), {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
     if (!res.ok) throw new Error(`R2 list ${prefix}: ${res.status} ${res.statusText}`);
     const parsed = parseListObjects(await res.text());
     objects.push(...parsed.objects);
@@ -116,7 +181,7 @@ export async function putJson(config: R2Config, key: string, body: unknown): Pro
   // R2 refuses a PUT without a Content-Length (`411 Length Required`), and Convex's fetch sends a
   // string body chunked without one — so send bytes and state the length ourselves.
   const bytes = new TextEncoder().encode(`${JSON.stringify(body)}\n`);
-  const res = await config.client.fetch(`${config.endpoint}/${config.bucket}/${key}`, {
+  const res = await config.client.fetch(bucketUrl(config, key).toString(), {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'Content-Length': String(bytes.byteLength) },
     // An 8 MB season index is seconds of upload; a minute is a stall, not a slow link.
@@ -134,7 +199,7 @@ export async function putJson(config: R2Config, key: string, body: unknown): Pro
 export async function getJson<T>(config: R2Config, key: string): Promise<T | null> {
   // Signed, then sent once: the caller already retries what it cannot read (the index's retry
   // wait), so the client's own 5xx retries would only stretch a dead read.
-  const signed = await config.client.sign(`${config.endpoint}/${config.bucket}/${key}`);
+  const signed = await config.client.sign(bucketUrl(config, key).toString());
   const res = await fetch(signed, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`R2 get ${key}: ${res.status} ${res.statusText}`);
@@ -152,7 +217,7 @@ export async function getText(
   key: string,
   maxChars = 4 * 1024 * 1024,
 ): Promise<string | null> {
-  const signed = await config.client.sign(`${config.endpoint}/${config.bucket}/${key}`);
+  const signed = await config.client.sign(bucketUrl(config, key).toString());
   const res = await fetch(signed, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`R2 get ${key}: ${res.status} ${res.statusText}`);
@@ -165,7 +230,7 @@ export async function getText(
 
 /** Delete one object, signed. A 404 is already gone, which is what was asked. */
 export async function deleteObject(config: R2Config, key: string): Promise<void> {
-  const signed = await config.client.sign(`${config.endpoint}/${config.bucket}/${key}`, {
+  const signed = await config.client.sign(bucketUrl(config, key).toString(), {
     method: 'DELETE',
   });
   const res = await fetch(signed, { signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -178,7 +243,7 @@ export async function deleteObject(config: R2Config, key: string): Promise<void>
  * which may have cached the 404 from before the object was written.
  */
 export async function exists(config: R2Config, key: string): Promise<boolean> {
-  const signed = await config.client.sign(`${config.endpoint}/${config.bucket}/${key}`, {
+  const signed = await config.client.sign(bucketUrl(config, key).toString(), {
     method: 'HEAD',
   });
   const res = await fetch(signed, { signal: AbortSignal.timeout(TIMEOUT_MS) });

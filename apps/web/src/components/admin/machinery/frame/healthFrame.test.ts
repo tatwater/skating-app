@@ -105,6 +105,14 @@ describe('the rail badge, the Health lane, Health’s callouts and the Overview 
       countTone: 'bad',
     });
     expect(machineryRailCount(late)).toEqual({});
+    // No tier (B07 §2.3): one item needing a hand, as the server counts it — badge and card alike.
+    const noTier = { ...summaryOf(['ok'], null), sharedData: 'noTier' as const };
+    expect(machineryCounts(noTier)).toEqual({ needsHand: 1, retrying: 0 });
+    expect(machineryRailCount(noTier)).toEqual({ count: 1, countTone: 'bad' });
+    expect(machineryCounts({ ...noTier, sharedData: 'devUntilCutover' })).toEqual({
+      needsHand: 0,
+      retrying: 0,
+    });
     expect(healthLaneWords(machineryCounts(late) ?? { needsHand: 9, retrying: 9 })).toEqual({
       word: '1',
       tone: 'warn',

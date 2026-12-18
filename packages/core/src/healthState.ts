@@ -8,7 +8,8 @@
  *   (its retries spent: only the daily retry or a person moves it);
  * - **amber**: late, failing once or twice (*retrying*), failing-but-not-parked work in its walk, or
  *   recovered within a day (*retried*, {@link RETRIED_WINDOW_MS});
- * - **live**: running; **ok**; **quiet**: not recorded yet (and, for a laptop pass, waiting on you).
+ * - **live**: running; **ok**; **quiet**: not recorded yet (and, for a laptop pass, waiting on you),
+ *   or not run here (a production-only job on a deployment that doesn't write shared data, B07 §2.3).
  *
  * Decay here is confidence about a job, never anything about the ice (D3).
  *
@@ -40,8 +41,12 @@ export type HealthTone = (typeof HEALTH_TONES)[number];
  * run is *retried*), red as a failure is; `checksFailed` is a summer aerial build whose verify ran
  * every check and closed with its report, some check counting problems (core's
  * `aerialChecksVerdict`: never a cron's word, and a verify that crashed is *failed*), red too.
+ * `noTier` is the deployment's own reading, never a cron's: it states no tier (B07 §2.3), so nothing
+ * that writes shared data runs — the worst there is, ranked first and counted as one item needing a
+ * hand, so the rail and the Overview show it, not only Health.
  */
 export const HEALTH_WORDS = [
+  'noTier',
   'stalled',
   'cutOff',
   'failed',
@@ -55,11 +60,13 @@ export const HEALTH_WORDS = [
   'ok',
   'waitingOnYou',
   'notRecorded',
+  'notRunHere',
 ] as const;
 export type HealthWord = (typeof HEALTH_WORDS)[number];
 
 /** Each word's tone: one table, so a word can't be drawn in two colors. */
 export const HEALTH_WORD_TONE: Readonly<Record<HealthWord, HealthTone>> = {
+  noTier: 'red',
   stalled: 'red',
   cutOff: 'red',
   failed: 'red',
@@ -73,6 +80,7 @@ export const HEALTH_WORD_TONE: Readonly<Record<HealthWord, HealthTone>> = {
   ok: 'ok',
   waitingOnYou: 'quiet',
   notRecorded: 'quiet',
+  notRunHere: 'quiet',
 };
 
 /** A reading: its tone and its word ({@link HEALTH_WORD_TONE} of the word, always). */
@@ -214,6 +222,7 @@ export function healthCounts(verdicts: readonly HealthVerdict[]): {
 /**
  * **A cron's reading at `now`** — the one place a job's tone is decided. First match wins:
  *
+ * 0. not run here (B07 §2.3) → *not run here* (quiet), whatever else it holds;
  * 1. no tick recorded → *not recorded yet* (quiet) — until its first due time since recording
  *    began for it has passed (Ma157), when it reads *late* (amber), then *stalled* (red), by the
  *    thresholds below;
@@ -254,6 +263,8 @@ export function healthCounts(verdicts: readonly HealthVerdict[]): {
  */
 export function healthState(input: HealthInput, now: number): HealthVerdict {
   const { liveness } = input;
+  // Not run here (B07 §2.3): no fact of an old heartbeat, chain or parked work makes it late or red.
+  if (liveness.state === 'notRunHere') return healthVerdict('notRunHere');
   const { lastRun, open } = settledRunsOf(input.lastRun, input.open ?? null);
   const beat = livenessVerdict(liveness);
   const said = factsVerdict(input, lastRun, now);
@@ -348,6 +359,7 @@ const supersededBy = (lastOkAt: number | null | undefined, startedAt: number): b
  */
 export function healthStreakOf(input: HealthInput): { streak: number; lastCutOff: boolean } {
   const { liveness, facts } = input;
+  if (liveness.state === 'notRunHere') return { streak: 0, lastCutOff: false };
   const open = input.open ?? null;
   const { lastRun, cutOff } = settledRunsOf(input.lastRun, open);
   let streak = count(facts.failStreak);

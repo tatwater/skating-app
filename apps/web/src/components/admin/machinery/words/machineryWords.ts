@@ -263,6 +263,7 @@ export function zeroLine(state: string): string | null {
  * says only that the machinery ran.
  */
 export const HEALTH_WORD_TITLE: Readonly<Record<HealthWord, string>> = {
+  noTier: 'No tier set',
   stalled: 'Stalled',
   cutOff: 'Cut off',
   failed: 'Failed',
@@ -276,10 +277,12 @@ export const HEALTH_WORD_TITLE: Readonly<Record<HealthWord, string>> = {
   ok: 'On time',
   waitingOnYou: 'Waiting on you',
   notRecorded: 'Not recorded yet',
+  notRunHere: 'Not run here',
 };
 
 /** The same words in a tail or a row's status, lower case; on time is plain *ok* there. */
 export const HEALTH_WORD_TAIL: Readonly<Record<HealthWord, string>> = {
+  noTier: 'no tier set',
   stalled: 'stalled',
   cutOff: 'cut off',
   failed: 'failed',
@@ -293,6 +296,7 @@ export const HEALTH_WORD_TAIL: Readonly<Record<HealthWord, string>> = {
   ok: 'ok',
   waitingOnYou: 'waiting on you',
   notRecorded: 'not recorded yet',
+  notRunHere: 'not run here',
 };
 
 /**

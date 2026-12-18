@@ -62,7 +62,6 @@ import {
 import { DRY_RUN_NOTE } from './importRuns';
 import { requireCapability } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { isProdDeployment } from './lib/deployment';
 import { DOC_MAX, OverBudget, ReadBudget, sizePage } from './lib/readBudget';
 import {
   affords,
@@ -77,6 +76,7 @@ import {
   runItem,
 } from './lib/recurringWork';
 import { type DormantEntryInput, writeDormantPage } from './lib/rolloverDormant';
+import { continuesHere, STOPPED_HERE_LINE } from './lib/sharedJobs';
 import {
   activateBody,
   anyFavorite,
@@ -1003,7 +1003,6 @@ export function rolloverStartArgs(season: number, applied: boolean) {
     label: `standing rollover into ${season}${applied ? '' : ' (dry)'}`,
     campaignId: rolloverCampaignId(season, applied),
     deployment: process.env.CONVEX_CLOUD_URL ?? 'unknown',
-    isProd: isProdDeployment(),
     ...(applied ? {} : { notes: [DRY_RUN_NOTE] }),
     // Every active body, every state (D218): the rollover is never partial by design.
     scope: { pass: 'rollover' as const, complete: true },
@@ -1215,11 +1214,25 @@ export const runStandingRollover = internalAction({
     });
     const given = cont?.runId ?? opened;
     // A run closed since this walk was scheduled (marked failed; closed as dead and started again)
-    // is not walked on: its successor, if any, is the one walking.
+    // is not walked on, nor rewritten: its successor, if any, is the one walking.
     if (
       given !== undefined &&
       !(await ctx.runQuery(internal.standing.walkIsOpen, { runId: given }))
     ) {
+      return { ...result(), stopped: true };
+    }
+    // The walk continues itself past the dispatcher (B07 §2.3). Where this deployment no longer
+    // writes shared data its open run is closed `failed`, saying why — never `succeeded`, which would
+    // tell the July check the pass is done — and the deployment that does write takes the pass.
+    if (!continuesHere('demote inactive bodies at the rollover')) {
+      if (given !== undefined) {
+        await ctx.runMutation(internal.importRuns.finish, {
+          runId: given,
+          status: 'failed',
+          error: STOPPED_HERE_LINE,
+          applied,
+        });
+      }
       return { ...result(), stopped: true };
     }
     const runId =

@@ -33,12 +33,14 @@ import {
   changesTheBody,
   closeSeasonFor,
   drainLibraryQueue,
+  driftBatchFor,
   hasRefreshBudget,
   isParked,
   markRead,
   queueLibraryRefresh,
   queueWaiting,
   REFRESHED_STALE_MS,
+  readCount,
   rebuildBodyLibrary,
   refreshBodyLibrary,
   refreshBodyLibraryOutcome,
@@ -343,12 +345,10 @@ export const turnSeason = internalMutation({
   },
 });
 
-/** Bodies one drift-repair tick refreshes. */
-const DRIFT_BATCH = 10;
-
 /**
  * The drift repair: the rows refreshed longest ago, a few bodies a tick — the whole corpus in about
- * four days at the cron's pace. It catches what no write refreshes yet (a skater's new corpus request
+ * seven days at the cron's pace (`driftBatchFor`, sized from the library's own count so the lap holds
+ * as the corpus grows; Ma76, Ma91, D465). It catches what no write refreshes yet (a skater's new corpus request
  * or flag, whose files the author-deletion PR is rewriting); nothing a moderator does waits on it.
  *
  * Only rows refreshed at least {@link REFRESHED_STALE_MS} ago: a refresh marks an unchanged row read
@@ -359,11 +359,13 @@ export const repairDrift = internalMutation({
   args: {},
   handler: async (ctx) => {
     const now = Date.now();
+    // One small row: the corpus the lap is sized to.
+    const batch = driftBatchFor(await readCount(ctx, 'all', SCOPE_ALL, 'total'));
     const rows = await ctx.db
       .query('bodyLibraryRows')
       .withIndex('by_refreshed_at', (q) => q.lte('refreshedAt', now - REFRESHED_STALE_MS))
-      .take(DRIFT_BATCH * 4);
-    const bodies = [...new Set(rows.map((r) => r.waterBodyId))].slice(0, DRIFT_BATCH);
+      .take(batch * 4);
+    const bodies = [...new Set(rows.map((r) => r.waterBodyId))].slice(0, batch);
     let refreshed = 0;
     let fixed = 0;
     let skipped = 0;

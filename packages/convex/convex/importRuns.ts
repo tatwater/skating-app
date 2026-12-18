@@ -15,6 +15,7 @@ import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, internalQuery, type MutationCtx } from './_generated/server';
+import { isProduction } from './lib/deployment';
 import { IMPORT_RUN_KINDS, IMPORT_RUN_SCOPES, WEATHER_CELL_INVALIDATING_KINDS } from './lib/enums';
 import { literals } from './lib/validators';
 import { insertRunLines } from './runEvents';
@@ -166,7 +167,8 @@ export function listingOfRun(
 }
 
 /**
- * Open a run.
+ * Open a run. Its `isProd` is this deployment's own tier (`lib/deployment`, B07 §2.3): `true` on an
+ * explicit `production` only, whatever the caller sent.
  *
  * Written **before** the first batch rather than after the last, which is the whole difference
  * between this and a printed summary: a loader killed halfway leaves a `running` row naming what it
@@ -178,7 +180,12 @@ export const start = internalMutation({
     label: v.string(),
     campaignId: v.optional(v.string()),
     deployment: v.string(),
-    isProd: v.boolean(),
+    /**
+     * Accepted and ignored (B07 §2.3): the row's `isProd` is the server's own tier, never its
+     * caller's. Older laptop callers (`@skating/run-log`) still send their own reading of the CLI's
+     * target, and are refused nothing for it.
+     */
+    isProd: v.optional(v.boolean()),
     stages: v.optional(v.array(stageValidator)),
     notes: v.optional(v.array(v.string())),
     /** What the run set out to cover — stated once, here, by the writer that knows it (D218). */
@@ -208,7 +215,7 @@ export const start = internalMutation({
       label: args.label,
       campaignId: args.campaignId,
       deployment: args.deployment,
-      isProd: args.isProd,
+      isProd: isProduction(),
       status: 'running',
       startedAt: now,
       // The first beat: a loader killed before its first flush is silent from its start.

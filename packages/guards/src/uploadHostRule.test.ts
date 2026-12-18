@@ -1,8 +1,9 @@
 /**
  * **The seed's upload host rule is the server's "this is dev" rule** (B01's close-out). The dev seed
  * posts photo bytes only to the deployment's own address (`scripts/seed-inbox/src/upload.ts`,
- * `uploadRefusal`), and the server decides it is dev by its own URL (`lib/deployment.ts`,
- * `isDevDeployment`): `https:`, exactly `<name>.convex.cloud`, no port. Two copies of one rule drift,
+ * `uploadRefusal`), and the server tells dev's own host by its URL (`lib/deployment.ts`,
+ * `isDevHost`, the tier's contradiction check since B07 §2.3): `https:`, exactly
+ * `<name>.convex.cloud`, no port. Two copies of one rule drift,
  * so one table of look-alike addresses runs through both, and each must agree with the table and
  * with the other — the script never uploads to an address the server wouldn't call its own.
  *
@@ -12,7 +13,7 @@
 
 import { describe, expect, test } from 'vitest';
 import { UPLOAD_HOST_CASES, uploadRefusal } from '../../../scripts/seed-inbox/src/upload';
-import { DEV_DEPLOYMENT, isDevDeployment } from '../../convex/convex/lib/deployment';
+import { DEV_DEPLOYMENT, isDevHost } from '../../convex/convex/lib/deployment';
 
 /** The server reads its own URL's origin; an upload address carries a path and a query past it. */
 const serverSays = (url: string, name: string): boolean => {
@@ -21,9 +22,9 @@ const serverSays = (url: string, name: string): boolean => {
   try {
     origin = new URL(url).origin;
   } catch {
-    return isDevDeployment(url);
+    return isDevHost(url);
   }
-  return isDevDeployment(origin);
+  return isDevHost(origin);
 };
 
 describe('one host rule for the seed and the server', () => {
@@ -42,7 +43,7 @@ describe('one host rule for the seed and the server', () => {
   test('another deployment’s own address is never dev to the server, whatever the seed allows it', () => {
     for (const [url, own] of UPLOAD_HOST_CASES('happy-cat-123')) {
       expect(uploadRefusal(url, 'happy-cat-123') === null).toBe(own);
-      expect(isDevDeployment(url)).toBe(false);
+      expect(isDevHost(url)).toBe(false);
     }
   });
 });

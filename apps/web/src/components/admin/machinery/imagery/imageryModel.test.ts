@@ -294,6 +294,11 @@ describe('the crons, at the clock', () => {
     });
     expect(worstCron([ok(5 * MIN), ok(25 * MIN)], NOW).state).toBe('late');
     expect(worstCron([ok(5 * MIN), ok(2 * HOUR)], NOW).state).toBe('stalled');
+    // The imagery crons where this deployment doesn't write shared data (B07 §2.3): not run here,
+    // never *not recorded yet*; beside one that runs, the one that runs is read.
+    const away = { schedule: every(3 * MIN), inputs: { notRunHere: true }, lastRun: null };
+    expect(worstCron([away, away, away], NOW)).toEqual({ state: 'notRunHere', at: null });
+    expect(worstCron([away, ok(5 * MIN)], NOW)).toEqual({ state: 'ok', at: NOW - 5 * MIN });
   });
 
   test('the worst never improves as the clock moves on with no tick (property)', () => {

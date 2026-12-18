@@ -8,6 +8,15 @@ import { isListed } from './convex/lib/listing';
 import { mapRowOf, mapRowOfRow, outlineGeomOf } from './convex/lib/mapRows';
 
 /**
+ * **Every test runs on a deployment that states `production`** (B07 §2.3): the tier the suite was
+ * written against (it ran with no deployment URL, which read as production before the tier), and the
+ * one where every cron runs. Set on `process.env` itself, not stubbed, so a test's
+ * `vi.unstubAllEnvs()` restores it; a test of another tier stubs `DEPLOYMENT_TIER` for its own
+ * duration. The default isn't loosened to get here: a deployment with no tier still reads as none.
+ */
+process.env.DEPLOYMENT_TIER = 'production';
+
+/**
  * Default every test to a benign, **offline** Open-Meteo response. `reports.create` now schedules weather
  * actions (conditions auto-fill §7a, contradiction eval §7b), and convex-test flushes pending scheduled
  * functions during later `t.*` calls — so without this a report created in an unrelated test would fire a

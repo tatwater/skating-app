@@ -25,6 +25,7 @@
  */
 
 import {
+  CONVEX_NODE_ACTION_LIMIT_MS,
   canActNow,
   clipPathEnds,
   GROUP_SHARE_WINDOW_MS,
@@ -55,18 +56,22 @@ import type { LineString, MultiPolygon, Polygon } from 'geojson';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
-import { isDevDeployment } from './deployment';
+import { isProduction } from './deployment';
 import { type BodyInfo, bodyInfoFor } from './feedCards';
 import { allGroups, groupMemberAddress } from './groupMail';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { resolvePhotoUrls } from './photoAccess';
 import { deleteStoredBlob } from './storageBlobs';
-import { REPLY_SEND_ATTEMPTS, REPLY_WATCH_MS, SEND_ACTION_LIMIT_MS } from './supportThread';
+import { REPLY_SEND_ATTEMPTS, REPLY_WATCH_MS } from './supportThread';
 
 /** How long after its send is due a share's watch looks at it (support's reply watch). */
 export const GROUP_SHARE_WATCH_MS = REPLY_WATCH_MS;
-/** How long a claimed send may still answer: longer than an action can run. */
-export const GROUP_SHARE_SEND_LIMIT_MS = SEND_ACTION_LIMIT_MS;
+/**
+ * How long a claimed send may still answer: longer than `groupShareSend.send` can run — a
+ * `"use node"` action, measured to stop at 25 minutes (core's `CONVEX_NODE_ACTION_LIMIT_MS`;
+ * Convex's docs say 10) — and a minute's slack. Its own value, not support's: the runtimes differ.
+ */
+export const GROUP_SHARE_SEND_LIMIT_MS = CONVEX_NODE_ACTION_LIMIT_MS + 60 * 1000;
 /** How many sends the watch schedules for a share no send claimed, before it gives up. */
 export const GROUP_SHARE_SEND_ATTEMPTS = REPLY_SEND_ATTEMPTS;
 /**
@@ -140,14 +145,18 @@ async function statesOf(
   return states;
 }
 
-/** The groups lakes go to, and the states they cover, on this deployment (core's `shareGroupsFor`). */
+/**
+ * The groups lakes go to, and the states they cover, on this deployment (core's `shareGroupsFor`):
+ * real groups only on an explicit `production`; every other deployment, one with no tier included,
+ * shares to test groups only and never to a real group (B07 §2.3).
+ */
 export async function groupsForLakes(
   ctx: QueryCtx,
   waterBodyIds: readonly Id<'waterBodies'>[],
   cache: Map<string, BodyInfo> = new Map(),
 ): Promise<{ groups: Doc<'skatingGroups'>[]; states: string[] }> {
   const lakeStates = await statesOf(ctx, waterBodyIds, cache);
-  const groups = shareGroupsFor(await allGroups(ctx), lakeStates, isDevDeployment());
+  const groups = shareGroupsFor(await allGroups(ctx), lakeStates, !isProduction());
   return { groups, states: shareStates(groups, lakeStates) };
 }
 

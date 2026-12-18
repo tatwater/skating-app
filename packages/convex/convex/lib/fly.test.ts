@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  appUrl,
   createCutMachine,
   destroyMachine,
   exitCodeOf,
@@ -30,21 +31,137 @@ describe('flyConfigFromEnv', () => {
     expect(flyConfigFromEnv({})).toEqual({ ok: false, missing: ['FLY_API_TOKEN', 'FLY_IMAGE'] });
   });
   it('defaults the app and region to fan-out.sh’s', () => {
-    expect(flyConfigFromEnv({ FLY_API_TOKEN: 't', FLY_IMAGE: 'i' })).toEqual({
+    const prod = {
+      DEPLOYMENT_TIER: 'production',
+      CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
+    };
+    expect(flyConfigFromEnv({ ...prod, FLY_API_TOKEN: 't', FLY_IMAGE: 'i' })).toEqual({
       ok: true,
       config: { token: 't', image: 'i', app: 'skating-imagery', region: 'sjc' },
     });
     expect(
-      flyConfigFromEnv({ FLY_API_TOKEN: 't', FLY_IMAGE: 'i', FLY_APP: 'a', FLY_REGION: 'ewr' }),
+      flyConfigFromEnv({
+        ...prod,
+        FLY_API_TOKEN: 't',
+        FLY_IMAGE: 'i',
+        FLY_APP: 'a',
+        FLY_REGION: 'ewr',
+      }),
     ).toMatchObject({
       config: { app: 'a', region: 'ewr' },
     });
   });
   it('points both of Fly’s hosts at a stand-in when FLY_API_URL is set (a proof)', () => {
     expect(
-      flyConfigFromEnv({ FLY_API_TOKEN: 't', FLY_IMAGE: 'i', FLY_API_URL: 'http://127.0.0.1:9/' }),
+      flyConfigFromEnv({
+        DEPLOYMENT_TIER: 'production',
+        CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
+        FLY_API_TOKEN: 't',
+        FLY_IMAGE: 'i',
+        FLY_API_URL: 'http://127.0.0.1:9/',
+      }),
     ).toMatchObject({
       config: { apiBase: 'http://127.0.0.1:9', logsBase: 'http://127.0.0.1:9' },
+    });
+  });
+  it('takes a stand-in only on loopback, as an origin: never a real host or a path of its own (B07 §2.3)', () => {
+    const dev = {
+      DEPLOYMENT_TIER: 'dev',
+      CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud',
+      FLY_API_TOKEN: 't',
+      FLY_IMAGE: 'i',
+      FLY_APP: 'skating-imagery-dev',
+    };
+    // Each would send dev's calls to production's app, whatever FLY_APP says.
+    for (const FLY_API_URL of [
+      'https://api.machines.dev/v1/apps/skating-imagery/machines?x=',
+      'https://api.machines.dev/v1/apps/skating-imagery#',
+      'https://api.machines.dev',
+      'https://proxy.example',
+      'http://127.0.0.1:9/v1/apps/skating-imagery',
+      'http://127.0.0.1:9\\v1\\apps\\skating-imagery',
+      'http://127.0.0.1:9?',
+      'http://127.0.0.1.nip.io:9',
+    ]) {
+      expect(flyConfigFromEnv({ ...dev, FLY_API_URL })).toEqual({
+        ok: false,
+        missing: [],
+        invalid: ['FLY_API_URL'],
+      });
+    }
+    for (const FLY_API_URL of ['http://127.0.0.1:9', 'http://localhost:9/', 'http://[::1]:9']) {
+      expect(flyConfigFromEnv({ ...dev, FLY_API_URL }).ok).toBe(true);
+    }
+  });
+  it('builds every call under its own app, or refuses', () => {
+    const base = 'https://api.machines.dev';
+    expect(appUrl(base, '/v1/apps', 'dev-app', '/machines').toString()).toBe(
+      'https://api.machines.dev/v1/apps/dev-app/machines',
+    );
+    expect(appUrl(base, '/v1/apps', 'dev-app', '/machines/m1?force=true').search).toBe(
+      '?force=true',
+    );
+    for (const path of [
+      '/machines/../../skating-imagery/machines',
+      '/../skating-imagery',
+      '-x',
+      '/machines#x',
+      '\\..\\..\\skating-imagery',
+    ]) {
+      expect(() => appUrl(base, '/v1/apps', 'dev-app', path)).toThrow(
+        'Fly: a request would leave its app',
+      );
+    }
+  });
+  it('refuses production’s app, named or defaulted, where shared data isn’t written (B07 §2.3)', () => {
+    const dev = {
+      DEPLOYMENT_TIER: 'dev',
+      CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud',
+      FLY_API_TOKEN: 't',
+      FLY_IMAGE: 'i',
+    };
+    const refused = { ok: false, missing: [], productionNames: ['FLY_APP'] };
+    expect(flyConfigFromEnv(dev)).toEqual(refused);
+    // Cased, it isn't an app name at all: refused as that, by the variable's name.
+    expect(flyConfigFromEnv({ ...dev, FLY_APP: 'SKATING-IMAGERY' })).toEqual({
+      ok: false,
+      missing: [],
+      invalid: ['FLY_APP'],
+    });
+    // Nor anything that would reshape Fly's URLs.
+    for (const FLY_APP of [
+      'skating-imagery/machines',
+      'a?b',
+      '../x',
+      'app-',
+      'a b',
+      'a'.repeat(64),
+    ]) {
+      expect(flyConfigFromEnv({ ...dev, FLY_APP })).toEqual({
+        ok: false,
+        missing: [],
+        invalid: ['FLY_APP'],
+      });
+    }
+    expect(flyConfigFromEnv({ ...dev, DEPLOYMENT_TIER: undefined })).toEqual(refused);
+    // Production stated anywhere but production's own host never reaches its Machines.
+    const rehearsal = { ...dev, DEPLOYMENT_TIER: 'production' };
+    expect(flyConfigFromEnv({ ...rehearsal, CONVEX_CLOUD_URL: 'http://127.0.0.1:3210' })).toEqual(
+      refused,
+    );
+    expect(
+      flyConfigFromEnv({
+        ...rehearsal,
+        CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
+      }),
+    ).toMatchObject({ ok: true, config: { app: 'skating-imagery' } });
+    expect(flyConfigFromEnv({ ...dev, FLY_APP: 'skating-imagery-dev' })).toMatchObject({
+      ok: true,
+      config: { app: 'skating-imagery-dev' },
+    });
+    expect(flyConfigFromEnv({ ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' })).toMatchObject({
+      ok: true,
+      config: { app: 'skating-imagery' },
     });
   });
 });
@@ -63,6 +180,7 @@ describe('machines', () => {
       maskSeason: 'winter-2026-27',
       attempt: 1,
       logKey: 'logs/cuts/winter-2026-27/S2C_19TEM_20261005_0_L2A/a1.log',
+      bucket: 'skating-imagery-dev',
     });
     expect(id).toBe('m1');
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
@@ -82,6 +200,8 @@ describe('machines', () => {
           FLY_VM_SIZE_LABEL: 'shared-cpu-4x/2048MB',
           CUT_LOG_KEY: 'logs/cuts/winter-2026-27/S2C_19TEM_20261005_0_L2A/a1.log',
           CUT_ATTEMPT: '1',
+          // Not R2_BUCKET: an app secret of that name would win over it.
+          CUT_EXPECTED_BUCKET: 'skating-imagery-dev',
         },
         init: { cmd: ['S2C_19TEM_20261005_0_L2A'] },
       },
@@ -94,7 +214,13 @@ describe('machines', () => {
       vi.fn(async () => new Response('name taken', { status: 409, statusText: 'Conflict' })),
     );
     await expect(
-      createCutMachine(config, { granuleId: 'X', maskSeason: 's', attempt: 1, logKey: 'k' }),
+      createCutMachine(config, {
+        granuleId: 'X',
+        maskSeason: 's',
+        attempt: 1,
+        logKey: 'k',
+        bucket: 'b',
+      }),
     ).rejects.toThrow(/Fly spawn X: 409 Conflict name taken/);
   });
 

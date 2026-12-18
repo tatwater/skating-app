@@ -7531,7 +7531,7 @@ export default defineSchema({
     /**
      * The version of the coverage count keys this row was counted under (D352, core's
      * `COVERAGE_VERSION`): absent on a row from before B01-8d-2, whose footprint then claims none of
-     * them. The next refresh (any write, or the drift repair within about four days) stamps it, and
+     * them. The next refresh (any write, or the drift repair within about seven days) stamps it, and
      * the count deltas add the row's coverage keys once.
      */
     coverageV: v.optional(v.number()),
@@ -7771,9 +7771,12 @@ export default defineSchema({
    *   ends when the tick reads a row checked since the lap began (the walk has come round).
    * - `missing` — `bodyGeoMissing.repairMissing`'s last walk: its tick (`walkStartedAt`), its pages, rows
    *   checked, bodies found missing and probes failed so far (`done` once its last page ran), and the
-   *   last walk that found any (`lastFoundAt`, `lastFound`).
+   *   last walk that found any (`lastFoundAt`, `lastFound`). `stopped` (B07 §2.3): the walk was cut
+   *   short because this deployment no longer writes the shared data — never `done`, never under way;
+   *   cleared by the next walk's first page.
    *
    * New in B01-8i, widen-only: the rows appear on each cron's next tick; nothing to backfill.
+   * `stopped` is B07's, widen-only too: absent reads as not stopped.
    */
   geometryWalks: defineTable({
     kind: v.union(v.literal('drift'), v.literal('missing')),
@@ -7787,6 +7790,7 @@ export default defineSchema({
     missing: v.optional(v.number()),
     failed: v.optional(v.number()),
     done: v.optional(v.boolean()),
+    stopped: v.optional(v.boolean()),
     lastFoundAt: v.optional(v.number()),
     lastFound: v.optional(v.number()),
     updatedAt: v.number(),

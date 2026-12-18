@@ -484,9 +484,10 @@ describe('the page', () => {
       IMAGERY_ARCHIVE_URL: 'https://a',
       R2_ACCESS_KEY_ID: 'i',
       R2_SECRET_ACCESS_KEY: 's',
-      R2_ENDPOINT: 'https://e',
+      R2_ENDPOINT: 'https://acct.r2.cloudflarestorage.com',
       FLY_API_TOKEN: 't',
       FLY_IMAGE: 'img',
+      CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
     }))
       vi.stubEnv(k, v);
     await openSeason(t, { imageryStartedAt: NOW - 86_400_000, imageryStartedBy: admin.id });
@@ -533,8 +534,60 @@ describe('the page', () => {
       image: { ref: 'img', seenAt: NOW - 3_600_000 },
       backoffUntil: NOW + 10 * MIN,
       configured: true,
+      unconfigured: null,
+      runsHere: true,
       watch: { closestNight: null },
     });
+  });
+
+  test('why imagery is off: a variable missing, or production’s names off a shared-data writer (B07 §2.3)', async () => {
+    const t = harness();
+    const admin = await seedPerson(t, 'admin', 'admin');
+    await openSeason(t);
+    const read = () => admin.as.query(api.machineryImagery.page, { now: NOW });
+    // Nothing set: missing, on production.
+    expect(await read()).toMatchObject({
+      configured: false,
+      unconfigured: 'missing',
+      runsHere: true,
+    });
+    for (const [k, v] of Object.entries({
+      IMAGERY_ARCHIVE_URL: 'https://a',
+      R2_ACCESS_KEY_ID: 'i',
+      R2_SECRET_ACCESS_KEY: 's',
+      R2_ENDPOINT: 'https://acct.r2.cloudflarestorage.com',
+      FLY_API_TOKEN: 't',
+      FLY_IMAGE: 'img',
+      CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
+    }))
+      vi.stubEnv(k, v);
+    // Dev after the cutover with the defaults: production's names, and imagery doesn't run here.
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
+    expect(await read()).toMatchObject({
+      configured: false,
+      unconfigured: 'productionNames',
+      runsHere: false,
+    });
+    // Its own names: configured, and still not run here.
+    vi.stubEnv('R2_BUCKET', 'skating-imagery-dev');
+    vi.stubEnv('FLY_APP', 'skating-imagery-dev');
+    expect(await read()).toMatchObject({
+      configured: true,
+      unconfigured: null,
+      runsHere: false,
+      noTier: false,
+    });
+    // A name that would reshape a URL: its own reason, before production's names are judged.
+    vi.stubEnv('R2_BUCKET', 'skating-imagery/dev');
+    expect(await read()).toMatchObject({ configured: false, unconfigured: 'invalid' });
+    vi.stubEnv('R2_BUCKET', 'skating-imagery-dev');
+    // No tier — unset, or a tier its host contradicts: said as that, whatever the names.
+    vi.stubEnv('CONVEX_CLOUD_URL', 'https://diligent-guanaco-965.convex.cloud');
+    expect(await read()).toMatchObject({ noTier: true, runsHere: false });
+    vi.stubEnv('DEPLOYMENT_TIER', '');
+    expect(await read()).toMatchObject({ noTier: true, runsHere: false });
+    vi.unstubAllEnvs();
   });
 
   test('the index: its last published build stays in sight past a stretch of failed rebuilds', async () => {
@@ -751,6 +804,10 @@ describe('the lane', () => {
     // A sentinel crossed the imagery line: a start now waits on a person.
     await t.run((ctx) => ctx.db.patch(id, { imageryNudgeOn: '2026-10-12' }));
     expect(await lane()).toMatchObject({ state: 'notStarted', ready: true });
+    // …but never where imagery doesn't run (B07 §2.3): nothing there waits on a person.
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    expect(await lane()).toMatchObject({ state: 'notStarted', ready: false });
+    vi.unstubAllEnvs();
     await t.run((ctx) => ctx.db.patch(id, { imageryStartedAt: NOW, imageryPausedAt: NOW }));
     expect((await lane()).state).toBe('paused');
     await t.run((ctx) => ctx.db.patch(id, { closesOn: '2027-04-01' }));

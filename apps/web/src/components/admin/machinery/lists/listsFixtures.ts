@@ -34,9 +34,9 @@ export const DAY_MS = Math.floor(NOW / DAY) * DAY;
 export const LISTS_SCHEDULES: Readonly<Record<ListsJob, CronSchedule>> = {
   'drain the bodies library queue': { every: MIN },
   'turn the bodies library season': { every: HOUR },
-  'repair bodies library drift': { every: 2 * MIN },
-  'repair inbox items drift': { every: 3 * MIN },
-  'repair corpus tasks drift': { every: 3 * MIN },
+  'repair bodies library drift': { every: 4 * MIN },
+  'repair inbox items drift': { every: 60 * MIN },
+  'repair corpus tasks drift': { every: 60 * MIN },
 };
 
 const SPARSE: ReadonlySet<ListsJob> = new Set([

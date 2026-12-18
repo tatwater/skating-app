@@ -2,6 +2,7 @@ import { healthTitleOf } from '@skating/core';
 import { type ReactNode, useRef } from 'react';
 
 import { Badge } from '@/components/kit/badge';
+import { Note } from '@/components/kit/note';
 import { SkeletonText } from '@/components/kit/skeleton';
 import { cn } from '@/lib/utils';
 import { useColumnsFit } from '../../shell/columnsFit';
@@ -100,6 +101,11 @@ export function HealthView({
           <>
             <HealthHead view={page.view} />
             <div className="flex min-w-0 flex-col gap-(--space-8) px-gutter pt-(--space-5) pb-(--space-8)">
+              {page.view.sharedData !== null && (
+                <Note data-slot="health-shared-data" tone={page.view.sharedData.tone}>
+                  {page.view.sharedData.text}
+                </Note>
+              )}
               <div
                 className={cn(
                   'grid items-start gap-x-(--space-7) gap-y-(--space-8)',

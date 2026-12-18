@@ -13,10 +13,13 @@ import {
   healthWeekFixture,
   LEDGER_LIMITS_ONLY,
   LEDGER_PRICES_ONLY,
+  NO_TIER_SUMMARY,
+  NOT_HERE_SUMMARY,
   NOTHING_SUMMARY,
   OK_LANES,
   OK_SUMMARY,
   OK_WEEK,
+  PRODUCTION_ONLY,
   SWEEP_UNRUN_SUMMARY,
 } from './healthFixtures';
 
@@ -246,6 +249,62 @@ export const AllOk: Story = {
   },
 };
 export const AllOkLight: Story = { ...AllOk, globals: LIGHT };
+
+/**
+ * **A deployment that doesn't write the shared data** (B07 §2.3: dev after the cutover): its
+ * production-only jobs read *not run here* in *Every job*, none of them late, failed or stalled, and
+ * nothing needs a look; the head's note says where the shared data is written.
+ */
+export const NotRunHere: Story = {
+  args: { summary: NOT_HERE_SUMMARY, lanes: OK_LANES, week: OK_WEEK },
+  play: async ({ canvasElement }) => {
+    await expect(slots(canvasElement, 'health-look-row')).toHaveLength(0);
+    await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent('None');
+    await expect(slot(canvasElement, 'health-retrying')).toHaveTextContent('None');
+    await expect(slot(canvasElement, 'health-shared-data')).toHaveTextContent(
+      'This deployment doesn’t write the shared data',
+    );
+    const rows = slots(canvasElement, 'health-job-row');
+    for (const job of PRODUCTION_ONLY) {
+      const row = rows.find((r) => r.dataset.job === job);
+      if (row === undefined) continue;
+      await expect(slot(row, 'health-job-word')).toHaveTextContent('not run here');
+      await expect(row).not.toHaveTextContent(/Late|Failed|Stalled/);
+    }
+    await expect(
+      rows.filter((r) => r.textContent?.includes('not run here')).length,
+    ).toBeGreaterThan(0);
+  },
+};
+export const NotRunHereLight: Story = { ...NotRunHere, globals: LIGHT };
+
+/**
+ * **A deployment that states no tier** (B07 §2.3): its production-only jobs read *not run here* as
+ * on dev after the cutover, but the head's note is red and names the variable, so a missing or
+ * misspelled `DEPLOYMENT_TIER` can't pass for production's turn — and it is one item needing a
+ * hand: a red row in *Needs a look* opening Imagery, counted in the callout (and so the rail's
+ * badge and the Overview card, which draw the same count).
+ */
+export const NoTier: Story = {
+  args: { summary: NO_TIER_SUMMARY, lanes: OK_LANES, week: OK_WEEK },
+  play: async ({ canvasElement }) => {
+    const note = slot(canvasElement, 'health-shared-data');
+    await expect(note).toHaveTextContent('DEPLOYMENT_TIER is missing');
+    await expect(note.dataset.tone).toBe('bad');
+    await expect(slot(canvasElement, 'health-needs-hand')).toHaveTextContent('1 no tier set');
+    const look = slots(canvasElement, 'health-look-row');
+    await expect(look).toHaveLength(1);
+    const row = must(look[0]);
+    await expect(row.dataset.tone).toBe('red');
+    await expect(row).toHaveTextContent('This deployment’s tier');
+    await expect(row).toHaveTextContent('DEPLOYMENT_TIER isn’t set right here');
+    const rows = slots(canvasElement, 'health-job-row');
+    await expect(
+      rows.filter((r) => r.textContent?.includes('not run here')).length,
+    ).toBeGreaterThan(0);
+  },
+};
+export const NoTierLight: Story = { ...NoTier, globals: LIGHT };
 
 /**
  * **A summer aerial build that refused** (D370): Health's row for it says *Refused*, as the build page

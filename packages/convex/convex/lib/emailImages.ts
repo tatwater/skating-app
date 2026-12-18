@@ -54,6 +54,7 @@
 
 import {
   type ImageFacts as CleanedImageFacts,
+  CONVEX_NODE_ACTION_LIMIT_MS,
   type GpsPosition,
   IMAGE_CLEAN_DETAILS,
   IMAGE_CLEAN_REFUSALS,
@@ -96,10 +97,11 @@ import { deleteStoredBlob } from './storageBlobs';
 export { imageContentType, isImageFileOf } from './emailImageTag';
 
 /**
- * **A run's longest life**: Convex's limit on a Node.js action, 10 minutes (the run is one,
- * `emailImagesKeep.ts`). A claim older than this is not running.
+ * **A run's longest life**: Convex's limit on a Node.js action (the run is one,
+ * `emailImagesKeep.ts`), measured at 25 minutes (core's `CONVEX_NODE_ACTION_LIMIT_MS`; Convex's docs
+ * say 10). A claim older than this is not running.
  */
-export const ACTION_LIFETIME_MS = 10 * 60 * 1000;
+export const ACTION_LIFETIME_MS = CONVEX_NODE_ACTION_LIMIT_MS;
 /** How many runs may try one image: the first, and the watch's one later try. */
 export const IMAGE_RUNS = 2;
 /** How many times one run tries a fetch that failed for a reason that may pass (a reset, a 5xx). */
@@ -120,9 +122,10 @@ export const IMAGE_FETCH_WORST_MS = 2 * (3 * 30_000 + 2 * 5_000 + 30_000) + FETC
 /**
  * **How long a run claims new images**: about five minutes of wall time. Past it, the run claims
  * nothing more and hands the rest to a continuation of itself, so one run never outlives its action
- * — five minutes and the last image's {@link IMAGE_FETCH_WORST_MS} is 562 s, leaving 38 s of
- * {@link ACTION_LIFETIME_MS} for its clean, its store and its attach (a 10 MB image's whole turn,
- * fetch to attach, took about a quarter of a second on a local backend, 2026-12-14).
+ * — five minutes and the last image's {@link IMAGE_FETCH_WORST_MS} is 562 s, under ten minutes, the
+ * bound the run was sized to before the limit was measured; {@link ACTION_LIFETIME_MS} leaves far
+ * more for its clean, its store and its attach (a 10 MB image's whole turn, fetch to attach, took
+ * about a quarter of a second on a local backend, 2026-12-14).
  */
 export const KEEP_RUN_MS = 5 * 60 * 1000;
 /** A Node action's memory, as Convex documents it: 512 MiB (`node.defaultMemoryMb` unset). */
@@ -165,7 +168,11 @@ export const KEEP_IMAGE_WORST_BYTES =
 export function keepHopsOf(binding: EmailImageBinding): number {
   return binding.caps.perMessage;
 }
-/** When the watch looks after a run is scheduled: well past an action's lifetime. */
+/**
+ * When the watch looks after a run is scheduled: past a run's own bound ({@link KEEP_RUN_MS} and the
+ * last image's {@link IMAGE_FETCH_WORST_MS}, under ten minutes). A claim still inside
+ * {@link ACTION_LIFETIME_MS} then is looked at again a round later, never taken for dead.
+ */
 export const IMAGE_WATCH_MS = 15 * 60 * 1000;
 /**
  * **The most rounds a message's watch runs**: its lane's `perMessage` times {@link IMAGE_RUNS}. A round schedules a run only while an image is left

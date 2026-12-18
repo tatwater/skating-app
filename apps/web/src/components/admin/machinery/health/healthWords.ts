@@ -37,8 +37,30 @@ export const headKicker = (crons: number, byHand: number) =>
 export const NEEDS_A_HAND = 'Needs a hand';
 /** The amber callout's kicker: what is late or trying again by itself. */
 export const RETRYING_ON_ITS_OWN = 'Retrying on its own';
+/** *Needs a look*'s row for a deployment that states no tier (B07 §2.3). */
+export const NO_TIER_TITLE = 'This deployment’s tier';
+export const NO_TIER_DETAIL =
+  'DEPLOYMENT_TIER isn’t set right here · weather, imagery and corpus upkeep are stopped until it is';
+
 /** A callout with nothing in it. */
 export const NONE = 'None';
+
+/**
+ * **Which deployment writes the shared data** (the weather archive, imagery and the corpus's
+ * upkeep), said under the head: production, dev until production takes over, somewhere else —
+ * where this deployment's production-only jobs read *not run here* — or nowhere, because this
+ * deployment states no tier (the one red note: it won't fix itself).
+ */
+export const SHARED_DATA = {
+  production:
+    'This deployment writes the shared data: weather, imagery and the corpus’s upkeep run here.',
+  devUntilCutover:
+    'This deployment writes the shared data until production takes over: weather, imagery and the corpus’s upkeep run here for now.',
+  elsewhere:
+    'This deployment doesn’t write the shared data: weather, imagery and the corpus’s upkeep run on production, so those jobs read not run here.',
+  noTier:
+    'This deployment doesn’t say which one it is: DEPLOYMENT_TIER is missing, misspelled or doesn’t match it. Until it’s set, weather, imagery and the corpus’s upkeep don’t run here.',
+} as const;
 /** One word's share of a callout: *1 stalled*, *2 failed*, *1 failed its checks*. */
 export const calloutPart = (count: number, word: HealthWord) => healthWordCounted(count, word);
 

@@ -1,6 +1,7 @@
 import {
   cronSchedulePeriodMs,
   HEALTH_FAMILIES,
+  HEALTH_FAMILY_PATH,
   HEALTH_FAMILY_TITLE,
   HEALTH_HEARTBEAT_CELLS,
   HEALTH_RELIEVED_BY,
@@ -195,6 +196,11 @@ export type HealthPageView = {
   byHand: number;
   /** The head's one zone note: *Times in EST* (the bars are UTC days, and say so themselves). */
   zone: string;
+  /**
+   * Which deployment writes the shared data, in words, and the note's tone: red only when the
+   * deployment states no tier. `null` from an older answer, or a state this tab doesn't know.
+   */
+  sharedData: { text: string; tone: 'default' | 'bad' } | null;
   /** The callouts' counts: every red and amber row of *Needs a look* (crons and laptop runs). */
   counts: HealthSummaryView['counts'];
   callouts: { red: CalloutPart[]; amber: CalloutPart[] };
@@ -437,6 +443,8 @@ function laptopDetail(run: LaptopRun, now: number, timeZone?: string): string {
     case 'ok':
     case 'waitingOnYou':
     case 'notRecorded':
+    case 'notRunHere':
+    case 'noTier':
       return H.laptopLate(when);
   }
 }
@@ -473,6 +481,23 @@ export function needsALookOf(inputs: HealthPageInputs): NeedsALookRow[] {
       detail: cronDetail(cron, reading, inputs),
       link: rowLinkOf(cron.job),
       runNow: reading.state === 'parked' && relief !== undefined ? relief : null,
+    });
+  }
+  // The deployment itself, stating no tier (B07 §2.3): one row, red, its own words. It is the
+  // summary's one count past the crons and laptop runs, so the callout and the rail agree.
+  if (inputs.summary.sharedData === 'noTier') {
+    rows.push({
+      key: NO_TIER_KEY,
+      title: H.NO_TIER_TITLE,
+      verdict: healthVerdict('noTier'),
+      since: null,
+      detail: H.NO_TIER_DETAIL,
+      link: {
+        kind: 'page',
+        family: 'imagery',
+        to: HEALTH_FAMILY_PATH.imagery ?? '/admin/machinery',
+      },
+      runNow: null,
     });
   }
   for (const run of laptopRunsOf(inputs)) {
@@ -871,6 +896,16 @@ export function lastRunWords(at: number | null, now: number, timeZone?: string):
 
 // ── The page ───────────────────────────────────────────────────────────────────────────────────
 
+/** The shared-data note: a server newer than this open tab may send a state it doesn't know. */
+function sharedDataOf(writer: string | undefined): HealthPageView['sharedData'] {
+  if (writer === undefined || !Object.hasOwn(H.SHARED_DATA, writer)) return null;
+  const text = H.SHARED_DATA[writer as keyof typeof H.SHARED_DATA];
+  return { text, tone: writer === 'noTier' ? 'bad' : 'default' };
+}
+
+/** *Needs a look*'s row for a deployment that states no tier: not a cron, so not a job's name. */
+export const NO_TIER_KEY = 'deployment tier';
+
 /** The page at `now`. */
 export function healthPageOf(inputs: HealthPageInputs): HealthPageView {
   const laptop = laptopRunsOf(inputs);
@@ -879,6 +914,7 @@ export function healthPageOf(inputs: HealthPageInputs): HealthPageView {
   return {
     cronCount: inputs.summary.crons.length,
     zone: zoneNote(inputs.now, inputs.timeZone),
+    sharedData: sharedDataOf(inputs.summary.sharedData),
     byHand: laptop.length + owedRowsOf(inputs).length,
     // The frame's one count (the rail badge's, the Health lane's, the Overview card's).
     counts: machineryCounts(inputs.summary) ?? { needsHand: 0, retrying: 0 },

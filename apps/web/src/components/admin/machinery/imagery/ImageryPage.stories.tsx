@@ -13,8 +13,11 @@ import {
   EMPTY_A,
   ENDED_PAGE,
   FAILED_OOM,
+  INVALID_NAMES_PAGE,
   LANDED_A,
+  NO_TIER_PAGE,
   NO_WATCH_PAGE,
+  NOT_HERE_PAGE,
   OLD_IMAGE_VIEW,
   PAUSED_PAGE,
   REFUSED_VIEW,
@@ -436,6 +439,74 @@ export const NoWatch: Story = {
     await expect(head).toHaveTextContent('Not recorded yet');
     const panel = slot(canvasElement, 'start-panel');
     await expect(slot(panel, 'start-said')).toHaveTextContent('hasn’t opened this season');
+    await expect(within(panel).getByRole('button', { name: /Start imagery/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  },
+};
+
+/**
+ * A deployment that doesn't write the shared data, with production's bucket and app (B07 §2.3):
+ * both said in the head, the panel says imagery starts elsewhere, start drawn disabled, nothing
+ * waiting on a person.
+ */
+export const NotRunHere: Story = {
+  args: { view: NOT_HERE_PAGE, initialOpen: null },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'imagery-not-run-here')).toHaveTextContent(
+      'Imagery runs only on the deployment that writes the shared data',
+    );
+    await expect(slot(canvasElement, 'imagery-unconfigured')).toHaveTextContent(
+      'production’s, set to it or left unset',
+    );
+    const panel = slot(canvasElement, 'start-panel');
+    await expect(panel).toHaveTextContent(
+      'Imagery starts on the deployment that writes the shared data',
+    );
+    await expect(within(panel).getByRole('button', { name: /Start imagery/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await expect(panel.querySelector('[data-slot="ready-to-start"]')).toBeNull();
+  },
+};
+
+/**
+ * No tier (B07 §2.3): the tier said first and in red, the names note after it, the not-run-here
+ * note dropped as its echo, and the panel speaks to the tier.
+ */
+export const NoTier: Story = {
+  args: { view: NO_TIER_PAGE, initialOpen: null },
+  play: async ({ canvasElement }) => {
+    const tier = slot(canvasElement, 'imagery-no-tier');
+    await expect(tier).toHaveTextContent('doesn’t know which tier it is');
+    await expect(tier).toHaveAttribute('data-tone', 'bad');
+    const names = slot(canvasElement, 'imagery-unconfigured');
+    await expect(names).toHaveTextContent('production’s, set to it or left unset');
+    // The tier comes before the names, in the page's order.
+    await expect(
+      tier.compareDocumentPosition(names) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await expect(canvasElement.querySelector('[data-slot="imagery-not-run-here"]')).toBeNull();
+    const panel = slot(canvasElement, 'start-panel');
+    await expect(panel).toHaveTextContent('tier isn’t set');
+    await expect(within(panel).getByRole('button', { name: /Start imagery/ })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  },
+};
+
+/** A setting that isn't a plain name: its own words in the head and the panel, start disabled. */
+export const InvalidNames: Story = {
+  args: { view: INVALID_NAMES_PAGE, initialOpen: null },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'imagery-unconfigured')).toHaveTextContent(
+      'isn’t a plain name',
+    );
+    const panel = slot(canvasElement, 'start-panel');
+    await expect(panel).toHaveTextContent('isn’t a plain name');
     await expect(within(panel).getByRole('button', { name: /Start imagery/ })).toHaveAttribute(
       'aria-disabled',
       'true',

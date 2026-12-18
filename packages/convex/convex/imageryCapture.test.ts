@@ -41,6 +41,8 @@ const IMAGE = 'registry.fly.io/skating-imagery:deployment-2';
 const MIN = 60_000;
 const DAY = 86_400_000;
 const ENV = {
+  // Production's own host: the one place production's bucket and app are used (B07 §2.3).
+  CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
   IMAGERY_ARCHIVE_URL: ARCHIVE,
   R2_ACCESS_KEY_ID: 'id',
   R2_SECRET_ACCESS_KEY: 'secret',
@@ -293,6 +295,8 @@ describe('the attempt, from claim to spawn', () => {
     expect(w.spawnBodies[0]?.config.env).toMatchObject({
       CUT_LOG_KEY: cutLogKey(SEASON, G, 1),
       CUT_ATTEMPT: '1',
+      // The bucket this deployment writes (its R2 config, here the default): the cut refuses any other.
+      CUT_EXPECTED_BUCKET: 'skating-imagery',
     });
     // The pump's row: the live count it saw and the image, first seen now.
     expect(await pumpRow(t)).toMatchObject({

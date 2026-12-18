@@ -11,12 +11,12 @@ import type { Id } from './_generated/dataModel';
 import { SEED_NOT_DELETED } from './accountDeletion';
 import { EMPTY_TALLY, type RunOutcome } from './clerkReconcile';
 import { clerkEmailForSubject } from './lib/clerkEmail';
+import { isDevHost } from './lib/deployment';
 import { recipientWants } from './lib/notificationQueue';
 import {
   assertSeedDeployment,
   DEV_DEPLOYMENT,
   hasTestSurname,
-  isDevDeployment,
   isSeedProfile,
   SEED_CAST,
   SEED_CLERK_PREFIX,
@@ -176,11 +176,11 @@ describe('the cast and the predicate', () => {
     expect(isSeedProfile('xseed_inbox_1')).toBe(false);
   });
 
-  test('dev is told from prod by the deployment’s own URL, and an unknown one is not dev', () => {
-    expect(isDevDeployment(`https://${DEV_DEPLOYMENT}.convex.cloud`)).toBe(true);
-    expect(isDevDeployment('https://diligent-guanaco-965.convex.cloud')).toBe(false);
-    expect(isDevDeployment('')).toBe(false);
-    expect(isDevDeployment(undefined)).toBe(false);
+  test('dev’s own host is told exactly; a look-alike is not dev’s', () => {
+    expect(isDevHost(`https://${DEV_DEPLOYMENT}.convex.cloud`)).toBe(true);
+    expect(isDevHost('https://diligent-guanaco-965.convex.cloud')).toBe(false);
+    expect(isDevHost('')).toBe(false);
+    expect(isDevHost(undefined)).toBe(false);
     // Look-alikes: the name as a prefix, a suffix, a subdomain, a path, a query; another scheme or
     // port; garbage.
     for (const lookAlike of [
@@ -198,14 +198,32 @@ describe('the cast and the predicate', () => {
       'not a url',
       '://',
     ]) {
-      expect([lookAlike, isDevDeployment(lookAlike)]).toEqual([lookAlike, false]);
+      expect([lookAlike, isDevHost(lookAlike)]).toEqual([lookAlike, false]);
     }
-    expect(isDevDeployment(`https://${DEV_DEPLOYMENT}.convex.cloud/`)).toBe(true);
-    expect(isDevDeployment(`https://${DEV_DEPLOYMENT.toUpperCase()}.CONVEX.CLOUD`)).toBe(true); // hosts are case-blind
+    expect(isDevHost(`https://${DEV_DEPLOYMENT}.convex.cloud/`)).toBe(true);
+    expect(isDevHost(`https://${DEV_DEPLOYMENT.toUpperCase()}.CONVEX.CLOUD`)).toBe(true); // hosts are case-blind
+  });
+
+  test('the seed runs on an explicit dev tier only (B07 §2.3)', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_DEPLOYMENT}.convex.cloud`);
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    expect(() => assertSeedDeployment()).not.toThrow();
+    // Absent, unknown, production, and dev contradicted by production's own host: refused.
+    for (const tier of ['', 'Dev', 'development', 'production']) {
+      vi.stubEnv('DEPLOYMENT_TIER', tier);
+      expect(() => assertSeedDeployment()).toThrow(SEED_DEV_ONLY);
+    }
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
     vi.stubEnv('CONVEX_CLOUD_URL', 'https://diligent-guanaco-965.convex.cloud');
     expect(() => assertSeedDeployment()).toThrow(SEED_DEV_ONLY);
+    // A dev host alone is not the tier: dev's own host with no tier stated is refused.
     vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_DEPLOYMENT}.convex.cloud`);
-    expect(() => assertSeedDeployment()).not.toThrow();
+    vi.stubEnv('DEPLOYMENT_TIER', '');
+    expect(() => assertSeedDeployment()).toThrow(SEED_DEV_ONLY);
+    warn.mockRestore();
+    error.mockRestore();
   });
 });
 

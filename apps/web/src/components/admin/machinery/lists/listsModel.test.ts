@@ -1,4 +1,4 @@
-import { LISTS_COUNTS, LISTS_JOBS, type ListsJob } from '@skating/core';
+import { healthVerdict, LISTS_COUNTS, LISTS_JOBS, type ListsJob } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
@@ -119,6 +119,37 @@ describe('the spec', () => {
     expect(quiet.kind === 'scheduleOnly' && quiet.reason).toBe(
       'It drains ten a minute on its own.',
     );
+  });
+
+  it('the library lap: timed by the library’s size, or said not to run here (B07 §2.3)', () => {
+    const DRIFT = 'repair bodies library drift' as const;
+    const at = stateOf(DRIFT);
+    const reads = { ...READS, head: HEAD_QUIET };
+    const bodies = HEAD_QUIET.library.bodies;
+    expect(statOf(statsOf(DRIFT, at, reads), 'lap').sub).toBe(L.libraryLapSub(bodies));
+    const notHere = { ...at, verdict: healthVerdict('notRunHere') };
+    expect(statOf(statsOf(DRIFT, notHere, reads), 'lap').sub).toBe(L.libraryLapSub(bodies, false));
+    // The head reads the same from its crons.
+    const crons = [{ job: DRIFT, month: at.month, counted: true, verdict: notHere.verdict }];
+    expect(statOf(headStatsOf(HEAD_QUIET, crons, NOW, ZONE), 'drift').sub).toBe(
+      L.libraryLapSub(bodies, false),
+    );
+    expect(L.libraryLapSub(24_961)).toBe('24,961 bodies · a lap about once a week');
+    // Past 50,400 bodies the batch is capped and the lap stretches; the words follow it.
+    expect(L.libraryLapSub(60_000)).toBe('60,000 bodies · a lap about every 8 days');
+    expect(L.libraryLapSub(24_961, false)).toBe(
+      '24,961 bodies · the repair doesn’t run on this deployment',
+    );
+  });
+
+  it('a drift repair this deployment doesn’t run promises no schedule (B07 §2.3)', () => {
+    const at = stateOf('repair bodies library drift');
+    const notHere = { ...at, verdict: healthVerdict('notRunHere') };
+    for (const job of ['repair bodies library drift', 'repair corpus tasks drift'] as const) {
+      const action = spec.actionOf(job, notHere);
+      expect(action).toEqual({ kind: 'scheduleOnly', reason: L.NOT_RUN_HERE_REASON });
+      expect(action.kind === 'scheduleOnly' && action.reason).not.toMatch(/on its own/);
+    }
   });
 
   it('with bodies parked, the drain’s reason names the daily retry, on the viewer’s clock', () => {

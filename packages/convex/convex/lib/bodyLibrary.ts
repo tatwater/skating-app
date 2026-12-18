@@ -77,6 +77,18 @@ const ASK_CAP = 100;
  * and the drift repair reads only rows at least this old — a row it would re-read without marking.
  */
 export const REFRESHED_STALE_MS = 86_400_000;
+
+// The drift repair's lap (Ma76, Ma91; D465) lives in core, so the console states the lap the
+// server keeps; re-exported here for the server's callers.
+export {
+  DRIFT_BATCH_MAX,
+  DRIFT_BATCH_MIN,
+  DRIFT_EVERY_MINUTES,
+  DRIFT_LAP_DAYS,
+  driftBatchFor,
+  driftLapDays,
+} from '@skating/core';
+
 /** The most rows one body can have (every state it touches, and `*`). */
 const MAX_SCOPES = 16;
 

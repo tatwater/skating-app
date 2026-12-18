@@ -6,7 +6,7 @@
  * body named here is a place, never a person.
  */
 
-import type { ListsJob } from '@skating/core';
+import { driftLapDays, type ListsJob } from '@skating/core';
 
 import { plural } from '@/lib/ages';
 
@@ -37,7 +37,16 @@ export const bodiesUnit = (n: number, capped = false) => (n === 1 && !capped ? B
 export const DRAINS_TEN = 'Drains 10 a minute';
 export const KEEP_LAST_FACTS = 'Their rows keep their last facts';
 export const A_LAP = 'a lap';
-export const libraryLapSub = (bodies: string) => `${bodies} bodies · 10 every 2 minutes`;
+/**
+ * The library drift's sub-line: its lap, from the library's size (it holds a week to 50,400 bodies,
+ * then stretches), or plainly that it doesn't run here (B07 §2.3).
+ */
+export const libraryLapSub = (bodies: number, runsHere = true) => {
+  const count = `${bodies.toLocaleString('en-US')} bodies`;
+  if (!runsHere) return `${count} · the repair doesn’t run on this deployment`;
+  const days = Math.max(1, Math.round(driftLapDays(bodies)));
+  return `${count} · ${days === 7 ? 'a lap about once a week' : `a lap about every ${days} days`}`;
+};
 export const NO_ROWS_YET = 'No rows yet';
 export const ROWS = 'rows';
 export const ROW = 'row';
@@ -95,10 +104,14 @@ export const scheduleOnlyReason = (
       ? 'It drains ten a minute on its own. Parked bodies are tried again daily, with the other parked work.'
       : `It drains ten a minute on its own. Parked bodies are tried again daily at ${dailyRetry}, with the other parked work.`,
   'turn the bodies library season': 'Outside early July it reads nothing.',
-  'repair bodies library drift': 'It runs every 2 minutes on its own.',
-  'repair inbox items drift': 'It runs every 3 minutes on its own.',
-  'repair corpus tasks drift': 'It runs every 3 minutes on its own.',
+  'repair bodies library drift': 'It runs every 4 minutes on its own.',
+  'repair inbox items drift': 'It runs hourly on its own.',
+  'repair corpus tasks drift': 'It runs hourly on its own.',
 });
+
+/** Why a cron not run on this deployment has no button: never a promise that it runs on its own. */
+export const NOT_RUN_HERE_REASON =
+  'It runs only on the deployment that writes shared data, and this one doesn’t.';
 
 // ── The runs table ──────────────────────────────────────────────────────────────────────────────
 

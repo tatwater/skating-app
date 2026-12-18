@@ -68,6 +68,7 @@ import { passOf, rollover } from './corpusPasses';
 import { isDryRunRow } from './importRuns';
 import { composed, writeAudit } from './lib/audit';
 import { requireCapability, requireHeld } from './lib/auth';
+import { refuseUnlessHere } from './lib/sharedJobs';
 import {
   closeDeadWalk,
   DEAD_WALK_ERRORS,
@@ -558,6 +559,8 @@ export const dryRunStanding = mutation({
     const me = await requireCapability(ctx, 'machinery.rollovers');
     // It reads the whole corpus: an admin also needs the expensive-runs grant (D426).
     requireHeld(me, 'machinery.expensive');
+    // The standing pass is production-only (B07 §2.3): its dry run too, where it can't run.
+    refuseUnlessHere(ROLLOVER_STANDING_JOB);
     const now = Date.now();
     const { current, next } = rolloverCountdown(now);
     const dry = await newestWalk(ctx, next, false);

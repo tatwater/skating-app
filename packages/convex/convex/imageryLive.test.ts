@@ -7,10 +7,13 @@ import type { Id } from './_generated/dataModel';
 import { readReport } from './cronRuns';
 import {
   type buildIndexHandler,
+  configured,
   emptyMarkerKey,
   IMAGERY_CRON_JOBS,
+  invalidNamesDetail,
   POLL_CAP,
   type pollHandler,
+  productionNamesDetail,
   type pumpHandler,
   slotOf,
 } from './imageryLive';
@@ -30,6 +33,8 @@ const ARCHIVE = 'https://imagery.example.com';
 const ENDPOINT = 'https://acct.r2.cloudflarestorage.com';
 
 const ENV = {
+  // Production's own host: the one place production's bucket and app are used (B07 §2.3).
+  CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
   IMAGERY_ARCHIVE_URL: ARCHIVE,
   R2_ACCESS_KEY_ID: 'id',
   R2_SECRET_ACCESS_KEY: 'secret',
@@ -356,6 +361,47 @@ describe('poll', () => {
     });
     expect(JSON.stringify(alerts[0]?.args[0])).toContain('FLY_API_TOKEN');
     expect((await runs(t)).map((r) => r.outcome)).toEqual(['refused', 'refused']);
+  });
+
+  test('refuses production’s bucket and app off a shared-data writer, by name only (B07 §2.3)', () => {
+    for (const [k, v] of Object.entries(ENV)) vi.stubEnv(k, v);
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    const off = configured();
+    expect(off.ok).toBe(false);
+    const detail = off.ok ? '' : off.detail;
+    expect(detail).toContain("FLY_APP and R2_BUCKET name production's");
+    expect(detail).toContain('a bucket and a Fly app of its own');
+    // Never a value.
+    expect(detail).not.toContain('tok');
+    expect(detail).not.toContain(ENDPOINT);
+    vi.stubEnv('R2_BUCKET', 'skating-imagery-dev');
+    expect(configured()).toMatchObject({ ok: false });
+    expect(productionNamesDetail(['FLY_APP'])).toContain('FLY_APP names production');
+    // A name that isn't plain: named, never shown.
+    expect(invalidNamesDetail(['R2_BUCKET'])).toContain('R2_BUCKET isn’t a plain name');
+    expect(invalidNamesDetail(['R2_ENDPOINT', 'FLY_APP'])).toContain(
+      'R2_ENDPOINT and FLY_APP aren’t',
+    );
+    vi.stubEnv('FLY_APP', 'skating-imagery-dev');
+    expect(configured()).toMatchObject({ ok: true });
+    vi.unstubAllEnvs();
+  });
+
+  test('the poll, the pump and the index each stop at the names guard: no fetch, no Machine, no write', async () => {
+    const t = convexTest(schema, modules);
+    await openSeason(t);
+    for (const [k, v] of Object.entries(ENV)) vi.stubEnv(k, v);
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    const fetchMock = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    // Called past the dispatcher (a `convex run` by hand): the config refuses all the same.
+    expect(await t.action(internal.imageryLive.poll, {})).toMatchObject({ outcome: 'refused' });
+    // With a granule queued, the pump reaches its config and stops there.
+    await queue(t, [s2('19TEA', '20261005')]);
+    expect(await t.action(internal.imageryLive.pump, {})).toEqual({ skipped: 'unconfigured' });
+    expect(await t.action(internal.imageryLive.buildIndex, {})).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
   });
 
   test('refuses without staged masks, or with a search plan from another bake', async () => {

@@ -3,21 +3,57 @@
 *The web app opens to the public at `skate.report` on its own production backend, and dev keeps
 working beside it without a second set of crons, fetches or curation.*
 
-> **Status:** scoped 2026-12-13, not started. A draft from the founder's launch conversation of the
-> same day; §1 records what he ruled there, and §12 his answers of 2026-12-14. No decision number
-> is minted: §11 lists what this would decide, as *proposed*. The phone app is deferred to early
-> 2027 and nothing here changes how it builds or ships (Phase B02 keeps that scope, unpushed).
-> Phase B06 (support email and Feedback) is scoped beside this and builds in parallel.
+> **Status:** scoped 2026-12-13; brought up to date with the code and the founder's rulings on
+> 2026-12-17, when the build started (B07-1). The founder's rulings are in §1 and his answers in
+> §12. D464–D468 are minted here (§11), with amendments to D311 and D447. The phone app is deferred
+> to early 2027 and nothing here changes how it builds or ships (Phase B02 keeps that scope,
+> unpushed). Phases B06 (support email) and B08 (email and group sharing) are complete and took
+> parts of this plan: §8 is B08's, and B08 §15 is the code emails' cutover.
 
-Sources read: `CLAUDE.md`, `plans/README.md`, `docs/deployment-and-release.md` (the nine-step
-cutover list), `05-accounts-and-credentials.md`, D35 D158 D227 D231 D248 D311 D355 D361 in
-`01-decisions.md`, Q10 Q14 Q15, `08-legal-feasibility-checklist.md`, the roadmap's deferred
-register, `backlog/admin-console-backlog.md` (its eight *before launch* rows), `backlog/web-push.md`,
-the unpushed B02 store-launch doc, and in the code `crons.ts`, `cronJobs.ts`, `schema.ts`,
-`lib/deployment.ts`, `lib/dailyThrottle.ts`, `geocode.ts`, `weather.ts`, `weatherArchive.ts`,
-`profiles.ts`, `photos.ts`, `dataExport.ts`, `contentFlags.ts`, `googlePhotos.ts`, `strava.ts`,
-`.github/workflows/ci.yml`, `apps/web/vercel.json` and `pnpm-workspace.yaml`. Vendor facts were
-fetched 2026-12-13; §10 says which are confirmed and which are not.
+Sources read on 2026-12-17, against `main` at `06f921a95`: `CLAUDE.md`, `plans/README.md`, this plan
+as scoped, the roadmap's template and its B06, B07 and B08 entries, B08 §4, §6, §9, §10 and §15–§17,
+D311, D444, D446, D447, D448, D451, D452, D458 and D463, `docs/deployment-and-release.md`,
+`plans/05-accounts-and-credentials.md` § 2a, `backlog/admin-console-backlog.md` and the B01
+register's matching rows, `PRIVACY.md`, PR #264's deploy note, and in the code `schema.ts` (dumped
+through its own validators), `cronJobs.ts` (the registry, loaded), `lib/deployment.ts` and its
+readers, `lib/hudMail.ts`, `lib/groupShares.ts`, `core/src/groupShare.ts`, `lib/seedPeople.ts`,
+`importRuns.ts`, `machineryGroups.ts`, `groupReply.ts`, `support.ts`, `waterBodies.ts`
+(`SUMMARY_BACKFILL_CAMPAIGN`), `erasureHolds.ts`, `auditLinks.ts`, `ledger.ts`, `convex.json`,
+`packages/convex/scripts/link-external-packages.mjs`, `convexExternalPackages.test.ts`,
+`.github/workflows/ci.yml`, `apps/web/vercel.json`, `apps/web/src/lib/featureFlags.ts` and the web
+routes. The table map, the census and the seed rehearsal of 2026-12-15 are the governor's prep work,
+outside the repo; §2.2 records what they measured.
+
+### What changed on 2026-12-17
+
+- **The seed is proven** (§2.2): a filtered snapshot ZIP imports with ids intact, on two throwaway
+  cloud deployments (2026-12-15). The fallback stays in the runbook only.
+- **A fourth ruling, *seed-only*** (carried once, never refreshed), for tables that mix staff
+  curation with rows dev keeps of its own (§2.1). The schema holds 153 tables, not "about 150".
+- **Only the founder's profile carries.** Matt signs up fresh; other staff accounts' actor ids
+  re-point to the founder (§2.4). This replaces "the founder's and Matt's rows carry".
+- **The group archive carries once** (§2.5): the one exception to "people's content never
+  crosses", ruled by the founder 2026-12-17.
+- **Dev keeps its keys,** reversing "dev never holds the keys": its own R2 bucket and Fly app, and a
+  guard that refuses production's names off a deployment that writes shared data (§2.3).
+- **Dev writes the shared data until the cutover** (the governor's ruling, closing a gap the build
+  found): a deployment writes shared data on `production`, or on `dev` with `DEV_WRITES_SHARED_DATA`
+  exactly `until-cutover`; only the production-only crons and production's names read it. Set on dev
+  before B07-1 merges, unset at the cutover, its code deleted in the last PR (§2.3, §3, §14).
+- **Dev keeps its address,** `skating-app-eight.vercel.app`, on one Vercel project; there is no
+  `dev.skate.report` (§3.5, §4).
+- **The refresh is a console button that starts a GitHub workflow** (§5), in B07-5.
+- **`cronDayCounts` and `geometryWalks` are live tables** since #266; the cutover's clean-up deletes
+  only `bodyGeoIndexState` and `follows` and the dead components `geospatial` and `adminAreasGeo`.
+- **The seed runs before the first deploy** (§3).
+- **Paid plans are in place:** Convex Professional (one team for dev and prod, the founder
+  2026-12-14), Clerk Pro (2026-12-16), Resend Pro (2026-12-14), Vercel Pro (2026-12-15).
+- **Sign-in codes are B08's and done** (#256, D444, D448); §8 points there.
+- **GDPR is supported up front:** consent asked after sign-in, PostHog off until yes (§7.2).
+- **Limits** gain global ceilings and the paths the first audit missed (§6).
+- **The slicing is five PRs** (§14).
+- **The two questions of 2026-12-17 are ruled** (the founder, A on each): the group archive carries
+  once (§2.5), and the privacy notice names it (§7.2, D447 amended).
 
 ---
 
@@ -27,17 +63,30 @@ fetched 2026-12-13; §10 says which are confirmed and which are not.
 - **Name and domain.** The app is Gli, at `skate.report`, whose DNS stays on Vercel.
 - **One writer.** Production alone fetches, cuts and curates; dev is refreshed from it (§2).
 - **Production is seeded from a dev snapshot** of chosen tables, and is the only curator after.
-- **Paid plans.** Convex Professional before the seed. Clerk Pro, for our own email templates.
-  Resend Pro from the day `skate.report` starts receiving mail (ruled 2026-12-14 with B06, since
-  received mail counts against the free daily cap), dropping back only if inbound is turned off.
+- **Paid plans,** all in place: Convex Professional (dev and prod are one team), Clerk Pro, Resend
+  Pro (received mail counts against the free cap; drop back only if inbound is turned off), and
+  Vercel Pro (2026-12-15, a $200 spend budget that pauses).
 - **Open signup** from the first day.
-- **The home page** is a simple branded page with sign-in on it.
+- **The home page** is a simple branded page with sign-in on it. The founder's designs aren't ready
+  (2026-12-17), so B07-3 ships a small placeholder of our own and the design thread replaces it.
 - **Tiles** move to `gliapp.co` on Cloudflare (for example `tiles.gliapp.co`).
 - **Deploys.** Production by an approved GitHub workflow; dev automatically on merge to `main`.
-- **Branded sign-in codes** at launch.
+- **One Vercel project** (2026-12-15): the production branch `production`, moved only by the
+  approved workflow; `main` the preview branch that serves dev at `skating-app-eight.vercel.app`.
+  The founder confirmed the Preview environment takes a Git Branch field.
+- **Dev keeps Fly and R2 for testing,** on its own bucket and its own Fly app (2026-12-15).
+- **Branded sign-in codes** at launch, built by B08 (D444).
+- **GDPR supported up front** (2026-12-15): Swedish and Norwegian users are expected, and nothing
+  important may break when a person refuses analytics. Consent is asked after sign-in, with a
+  Settings switch, and PostHog stays off until yes. PostHog stays in the US; the PostHog and Sentry
+  agreements are accepted and IP storage is off on both. The privacy contact stays
+  `support@skate.report`.
 - **Legal.** Launch without the lawyer review (Q10 stays open); the terms and privacy notice were
   revised for launch on 2026-12-13.
-- **Staff.** The founder and Matt carry over; Matt signs up in production and is re-pointed.
+- **Staff.** The founder's dev profile carries; Matt signs up fresh on production and is made admin
+  from the console. Production usernames: the founder's is `teagan`; Matt's is taken as input on
+  cutover day.
+- **The group archive** carries into production once, with the seed (2026-12-17, §2.5).
 - **Web push** is the first follow-up after launch, not part of it.
 
 ## §2 — One writer, shared outputs
@@ -45,122 +94,568 @@ fetched 2026-12-13; §10 says which are confirmed and which are not.
 The cost the founder wants to avoid is running every fetch, cut and curation twice. The design:
 
 - **Files** (basemap, bathymetry, imagery frames and their indexes) live once in R2 and are read
-  by URL from both environments. Only production holds the keys that write them and the Fly token
-  that cuts imagery.
+  by URL from both environments. Production writes them; dev writes only its own test bucket.
 - **Derived rows** (the corpus, the weather archive, imagery bookkeeping) are written by
-  production alone. Dev gets them by importing a production snapshot.
+  production alone. Dev gets them by the refresh (§5).
 - **People's content never crosses.** Reports, photos, profiles, tickets and consent records stay
-  in the environment they were made in.
-- **Curation happens on production only** once it exists. An import overwrites dev's copy.
+  in the environment they were made in. The one exception is the group archive, carried once
+  (§2.5).
+- **Curation happens on production only** once it exists. A refresh overwrites dev's copy.
 
 ### §2.1 — The table ruling
 
-Every table in `schema.ts` (about 150) gets one of three rulings, recorded in the code beside the
-schema and checked by a guard so a new table cannot ship without one:
+Every table in `schema.ts` (153 on 2026-12-17) gets one ruling, recorded in code beside the schema
+(`tableRulings.ts`) and held by a type check and a test, so a new table can't ship without one:
 
 - **carry**: derived or curated; seeded into production and refreshed into dev.
-- **rebuild**: derived, and cheaper or safer to recompute than to copy.
-- **leave**: people's content and anything environment-specific; never copied.
+- **seed-only**: carried once at the seed, never refreshed. For tables that hold staff curation
+  beside rows dev keeps of its own: a refresh replaces a whole table, so it would delete them.
+- **rebuild**: not copied at the seed; refilled by its own job. Four are in the refresh set anyway
+  (the weather caches, NWS alerts and the imagery index's unreadable list), since the founder wants
+  dev's weather and imagery from production.
+- **leave**: people's content and anything that is this deployment's own; never copied.
 
-The ruling is the first piece of work, because the seed, the refresh and the dev banner all read
-it. Staff profile rows are the one exception inside *leave*: the founder's and Matt's rows carry
-with their ids intact, and `profiles.clerkUserId` is re-pointed by hand to their new production
-Clerk ids.
+Tables on dev that are no longer in the schema are deleted before the snapshot (§3.2), not ruled.
 
-### §2.2 — The proof before the seed
+| Ruling | Tables (2026-12-17) |
+|---|---|
+| carry | 59: the corpus and its derived tables, bays, landmarks, place names, put-ins and lots, admin areas, geometry facts, bathymetry coverage, the season watch and imagery bookkeeping, import runs, the ledger's invoices, rates and months, the weather archive and registry, and `lotLinkHolds` (#268) |
+| seed-only | 9: `profiles` (the founder's row), `moderationActions`, `auditSnapshots`, `auditBodyLinks`, `waterBodyRequests` (`origin: seed` rows), `externalApiCalls`, and the group archive's `skatingGroups` (real groups only), `groupMail` and `groupMailDays` (§2.5) |
+| rebuild | 5: `bodySummaryRefreshes`, `imageryUnreadable`, `weatherAlerts`, `weatherCache`, `weatherForecastCache` |
+| leave | 80: every person's table, every table of this deployment's machinery, and eleven tables added since the rehearsal that hold people's data or this deployment's state: `authEmails`, `sentEmails`, `emailImages`, `emailImageTotals`, `erasureHolds`, `erasureHoldBackfill`, `groupShares`, `groupMailDeletes`, `supportLegalHolds`, `cronDayCounts`, `geometryWalks` |
 
-Whether a snapshot can be imported for chosen tables only, with ids preserved, is not confirmed.
-Before anything touches production, the filtered export and import run end to end on a throwaway
-local backend, including a table at the size of the largest carried one. If filtering is not
-possible, the fallback is a full import followed by deleting the *leave* tables before the
-deployment is opened to anyone.
+**Row rules** (applied by the filter at the seed; the refresh copies carry tables whole):
 
-### §2.3 — The tier and the off-switch
+- `profiles`: the founder's row only, scrubbed (§2.4).
+- `moderationActions`: rows whose `targetType` is a corpus or ledger target (`waterbody`,
+  `waterBodySubArea`, `bodyFeature`, `bodyLandmark`, `corpusPlaceName`, `corpusTask`, `putIn`,
+  `parkingArea`, `imagerySeason`, `importRun`, `ledgerInvoice`, `ledgerRate`), not `via: seed-inbox`
+  and not acted by an Inbox-seed profile; and `skatingGroup` rows whose group carries (§2.5). Every
+  people target (`report`, `post`, `comment`, `photo`, `user`, `contentFlag`, `hazard`,
+  `hazardRecurrence`, `accessAlert`, `waterBodyRequest`, `supportTicket`) and `cronJob` stays.
+- `auditSnapshots` and `auditBodyLinks`: rows whose `actionId` carries; never a body merge's change
+  set (it holds copies of moved reports, favorites, hazards and asks). A pre-seed merge then can't be
+  undone on production, and its undo refuses with the existing `PREDATES` error.
+- `waterBodyRequests`: `origin: seed` rows only (machine-found bay asks filed in a staffer's name).
+- `waterBodies`: no `source: user` body drawn by anyone but carried staff (on 2026-12-15 all nine
+  were Inbox-seed fakes), and with them every carried row whose `waterBodyId` names one. Clearing the
+  Inbox seed on dev before the snapshot (§3.2) does this through the app's own writers; the filter
+  checks it.
+- `putIns`: not the legacy `source: derived` + `status: visible` rows (none on 2026-12-15).
+- `corpusTasks`: not the Pre-Season Pass's `pattern` and `candidate` tasks (they stay with
+  `hazardRecurrence` and `corpusPasses`, which are leave).
 
-- **A tier variable.** Each deployment states whether it is production or dev, replacing the URL
-  check in `lib/deployment.ts`. A build or a function that cannot tell which it is refuses to run.
-- **Crons that fetch or spend are off on dev.** The registry in `cronJobs.ts` gains a per-job mark
-  for "production only", and dev skips those. A guard fails when a job has no mark.
-- **Dev never holds** the Fly token, the R2 write keys or the paid API keys it no longer needs.
+**Transforms:**
+
+- `importRuns`, on the seed and every refresh: drop the `body-summary-refresh-backfill` run
+  (`SUMMARY_BACKFILL_CAMPAIGN`). Its `succeeded` row tells the hourly tick that the full summary walk
+  is done, so carrying it would stop each deployment's own walk. Shorten the laptop home path in
+  `stages[].command` to `~`.
+- `corpusTaskJobRuns`, on the seed and every refresh: set `cursor` to null on any row with `done:
+  false`. A pagination cursor belongs to one deployment; the rehearsal's carried one threw "Failed
+  to parse cursor" in the repair cron on both sides.
+- `putIns.subAreaId`: cleared where it names a bay that didn't carry (one on 2026-12-15, an
+  Inbox-seed bay).
+
+Decided on the table map's evidence, and recorded in D464: imagery attempts and import runs carry
+(their log lines in `runEvents` stay); the ledger's invoices, rates and months carry, and the usage
+meters (`externalApiCalls`) carry once; known features, put-ins and lots carry; access alerts,
+recurrence decisions and the Pre-Season Pass stay (July's pass rebuilds them from production's own
+hazards).
+
+### §2.2 — The proof (2026-12-15)
+
+Neither `convex export` nor `convex import` filters by table, so the seed edits the snapshot ZIP:
+it drops or filters documents per §2.1, keeps the full `_tables` list (so production's table numbers
+are dev's), and imports that ZIP into the empty production deployment. Convex calls the ZIP's layout
+undocumented, so the runbook keeps a fallback (§3.3). The rehearsal ran on two throwaway cloud
+deployments in the same Convex project, from a read-only snapshot export of dev:
+
+- **The export** of dev took two minutes (05:18:45 to 05:20:47 UTC).
+- **The seed:** the filtered ZIP added 595,684 documents to an empty deployment. Ids and creation
+  times came through byte-identical. The first deploy afterward took 2.94 minutes and validated
+  every carried row against the schema.
+- **A full import** into the second deployment added 1,703,784 documents in 443 s; its deploy took
+  4.16 minutes. `weatherDays` (128,786 rows, 110 MB) is the largest table, `waterBodies` (97 MB)
+  the next.
+- **The refresh:** a ZIP of only the refresh set, imported with `--replace`, added 548,369
+  documents. All 63 refreshed tables then matched the source in ids, creation times, content and
+  table numbers.
+- **What a refresh deletes on dev:** rows dev made itself in a refreshed table (on the rehearsal, 9
+  drawn bodies and their derived rows), which leaves dev's own reports, favorites and audit rows
+  pointing at nothing. Dev's readers must tolerate a missing body or actor; the console page warns
+  (§5).
+- **Table numbers:** a table that exists on one side only collides by number with a different table
+  on the other ("New table … has IDs that conflict with existing table …"), and the import stops. So
+  dev's orphans are deleted before the snapshot, and each refresh stops and names any dev table that
+  must go first.
+- **The data sync endpoint** (`/api/v1/data/sync`, one table at a time, with a key) read
+  `weatherDays` whole, and its rows imported into the second deployment: the refresh's read path.
+- **Post-refresh rebuild times** on the second deployment: `waterBodies:backfillCells` 584 s (250
+  pages, 24,961 bodies), `waterBodies:sweepAllBodySummaries` 20 s, `corpusTaskJobs:repair` under 1 s
+  once the cursor was cleared, `bodyLibrary:backfillAll` 1,628 s wall (its chain), and
+  `bodyLibrary:repairDrift` under 1 s. On the seeded deployment, `bodyGeo:backfillMapRows` started
+  under two minutes before `backfillCells` did.
+- **A full prune page** of the weather cache (500 rows) took at most 103 ms of user time and 437 ms
+  of execution on Convex's own servers (Ma178).
+- **Dangling after the filter:** 2 `bodyGeoFacts.neighbors[].waterBodyId`, 2
+  `bodyGeoLinks.neighborId`, 1 `putIns.subAreaId` and 3 `waterBodySubAreaCells.subAreaId`, all naming
+  Inbox-seed rows. Clearing the Inbox seed on dev first (§3.2) removes them at the source.
+
+### §2.3 — The tier, the off-switch, and dev's own names
+
+- **A tier variable.** Each deployment states its tier (`DEPLOYMENT_TIER`, `production` or `dev`),
+  replacing the URL check in `lib/deployment.ts`, its one reader. The host is a contradiction check,
+  never the answer: `production` stated on dev's own host, or `dev` on production's, is refused
+  loudly and read as no tier, logged once by the variable's name, never its value. A function that
+  needs to know and can't tell fails toward dev, as below.
+- **Its readers, and which way each fails.** Today the URL check fails toward production: any
+  deployment that isn't exactly dev's host (production, a rehearsal's throwaway deployment, a local
+  backend) sends real group posts and unmarked mail. Under the tier variable, only an explicit
+  `production` counts as production:
+  - `lib/hudMail.ts` (the `[DEV]` subject, the banner, the `+dev` reply addresses): an unknown tier
+    marks the mail as dev's. It never skips the mark.
+  - `lib/groupShares.ts` (dev shares to test groups only, through `shareGroupsFor`'s `dev` flag): an
+    unknown tier shares to test groups only, or refuses. It never sends to a real group.
+  - `lib/seedPeople.ts` (the Inbox seed refuses off dev): runs only on an explicit `dev`.
+  - The run rows' `isProd` is stamped by `importRuns.start` alone, from the tier: `true` only on an
+    explicit `production`. A caller's own `isProd` (the ETL's flag, an older laptop) is accepted
+    and ignored; `standing.ts`, `regionStats.ts` and `waterBodies.ts` no longer send one.
+  - The production-only crons (below), and production's bucket and Fly app names, are allowed only
+    where the deployment **writes shared data** (next).
+- **Which deployment writes shared data** (the governor's ruling, 2026-12-17, closing a gap: dev
+  writes the shared data today, and must go on doing so until production takes over). A deployment
+  writes shared data when its tier is `production`, or when its tier is `dev`, it runs on dev's own
+  host, and `DEV_WRITES_SHARED_DATA` is exactly `until-cutover` (`lib/deployment`'s
+  `writesSharedData`; the host check keeps a rehearsal that copied dev's variables from becoming a
+  second writer). Only the production-only crons and production's names read it; the `[DEV]` mark,
+  the test groups, the Inbox seed and `isProd` read the tier alone. The variable is set on dev with
+  `DEPLOYMENT_TIER` before B07-1 merges (so no dev deploy of main runs without them), and unset at the cutover — the same moment dev's
+  own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy (§3.1, §3.4). Its code is
+  deleted in B07's last PR after the cutover (§14). Machinery's Health says which deployment writes
+  the shared data, in a line under its head — red when the deployment states no tier, since then
+  nothing writes it and weather and imagery stop quietly; the web app reads the tier and the writer through one
+  public query, `deployment.current` (no sign-in: B07-2's sign-in guard must let it through, and
+  B07-3's banner draws from it).
+- **Crons that fetch, spend or write shared data run on production only.** Each entry in
+  `cronJobs.ts` carries a required mark (`production` or `both`), and dev skips the production-only
+  ones where the deployment doesn't write shared data. The registry holds 57 crons on 2026-12-17.
+  Production only, 16 (verified job by job in the build; none moved): the weather archive's four
+  (*reconcile weather cell registry*, *append daily weather archive*, *append daily bay weather
+  archive*, *repair weather archive gaps*); imagery's four (*watch for the imagery season to open*,
+  *poll for new satellite imagery*, *pump live satellite imagery*, *rebuild the live imagery index*);
+  the corpus walks (*sweep water-body coverage*, *demote inactive bodies at the rollover*, and
+  geometry's four: *compute body geometry facts*, *retry parked body geometry*, *repair body
+  geometry drift*, *find bodies missing geometry*); and the drift repairs of the Bodies library and
+  the Corpus tasks. The other 41 run on both, because each works on its own deployment's rows:
+  deletion, erasure and retention, the Clerk ban reconcile, notification delivery, hazard weather and
+  NWS alerts (they serve dev's own test content), the Inbox's and People's repairs, and the three
+  daily crons B06 and B08 added (*sweep email images*, *clear group archive*, *clear old support
+  conversations*).
+- **What a skipped job looks like.** The dispatcher skips a production-only tick before reading or
+  writing anything: no heartbeat, tick or run, so it can never read late, failed or stalled. Core's
+  liveness and health rules carry a quiet word, *not run here*, which Health, the Overview, the cron
+  cards, the family lanes and the week's rollup read from the registry and the deployment. A press
+  (*Run now* on Health and Weather, *Start imagery*, *Poll now*, *Retry failed*, *Try again now*,
+  the standing pass's dry run) is refused in one sentence, and Weather's and Health's tooltips say
+  the same. A job's work that passes no dispatcher — a weather chain's next batch, the corpus
+  sweep's next page, the geometry walks, the season watch's own retry, the registry walk a corpus
+  load asks for, the standing walk's continuation — asks first and stops: a chain's branch closes
+  with one plain line, the standing walk's run closes `failed` (never `succeeded`, so the July check
+  retries on the deployment that writes), and a missing-geometry walk cut mid-way is marked
+  `stopped` on its `geometryWalks` row (never `done`; Geometry reads *Stopped after page N*). The daily
+  retry of parked work passes over the rollover's bodies where the rollover doesn't run, and
+  Health's *Run now* on it doesn't count them as something to retry. The Bodies library, Corpus
+  tasks and geometry drift repairs' function bodies are not gated, because the post-refresh
+  rebuilds on dev run them by hand; only their ticks are. The week's rollup judges a production-only
+  job by its own ticks: a day it didn't tick here is skipped, and the cutover's day keeps its
+  failures and every late or stalled spell between its ticks, dropping only the quiet after its last
+  tick. A deployment with no tier counts once in Machinery's *needs a hand* (the rail's badge, the
+  Overview, Health's callout and a row opening Imagery), and Imagery's page says the missing tier
+  before anything about names. Lists and Enrichment state the library drift's lap from the
+  library's size, or say plainly that it doesn't run here.
+- **The drift repairs' cadence** (Ma76, Ma91; the founder's ruling): the Bodies library repair laps
+  the corpus every 7 days, about 2.1 GB of database I/O a month, against about 3.7 GB measured at
+  its present lap of about four days; the Corpus tasks repair runs hourly; both on production only.
+  The Inbox repair runs hourly, on both. As built: the Bodies library repair ticks every 4 minutes
+  and sizes its batch from the library's own body count (`driftBatchFor`: 10 at 24,961 bodies, a
+  6.9-day lap; it holds 7 days to 50,400 bodies, after which the cap of 20 a tick lets the lap
+  stretch, 8.3 days at 60,000). The two hourly repairs keep their pages, so their laps are 20 times
+  slower than at 3 minutes; they record every tick, leaving three sparse crons. The Inbox repair
+  takes 12 items a tick. The Corpus tasks repair's 8 bodies a tick (`REPAIR_PAGE`) is a cap, not
+  what it takes: its page is sized by the transaction's worst case, and on dev it takes about 2. Its
+  current lap there began 2026-12-16 05:02 UTC at every 3 minutes and was still on its next-to-last
+  phase at 2026-12-17 09:41, so at hourly a lap is roughly a month — an estimate from that one lap.
+  The founder's ruling stands (hourly; no code change). What waits on the lap is only a question
+  whose task was missed when it was written: every write files its own task, and the repair only
+  finds the ones a write missed.
+- **Dev keeps its keys,** under names of its own: its own R2 bucket and its own Fly app. A `dev/`
+  prefix in the shared bucket is not enough: dev's pump would destroy production's Machines and
+  overwrite the public index. **What the names guard covers:** the Convex side — the code that
+  signs, lists, writes, starts and destroys from a deployment. It refuses production's bucket and
+  app names on any deployment that doesn't write shared data, and on any that states `production`
+  from a host other than production's own, so a rehearsal or local backend running production's
+  crons never reaches its Machines or index. On Convex `R2_BUCKET` and `FLY_APP` both **default** to
+  `skating-imagery`, the name production keeps, when unset; the guard refuses the default too.
+  `R2_BUCKET`, `R2_ENDPOINT`, `FLY_APP` and `FLY_API_URL` are also checked before they go into a
+  URL, and refused by the variable's name otherwise: a bucket or app is lowercase letters, digits
+  and hyphens; `R2_ENDPOINT` is exactly R2's account origin (`<account>.r2.cloudflarestorage.com`,
+  or a jurisdiction's), never the bucket-first `<bucket>.<account>.…` host that would put every
+  request in that bucket, or a loopback stand-in; `FLY_API_URL` is a loopback stand-in only. Each is
+  judged as the URL parser reads it and must already be in the form it would leave it (no
+  backslash, control character, capital or escape for it to rewrite), and every request is built
+  from the checked origin and held inside its bucket or app, so what was checked is what is used.
+  A fast-check property holds that no accepted endpoint and bucket ever addresses production's
+  bucket, by path or by host.
+  The guard sits in `lib/r2`'s and `lib/fly`'s config readers, before anything is signed, listed,
+  written, started or destroyed; `imageryLive`'s `configured()` is the one gate the poll, the pump,
+  the sweep and the index build pass, and its refusal names the variables, never a value. **What
+  it doesn't cover, and what does instead:** a cut runs on a Fly Machine with the Fly app's own
+  secrets, and a Fly secret wins over a Machine's env of the same name, so Convex can't set the
+  cutter's bucket. The pump passes the bucket it writes as `CUT_EXPECTED_BUCKET`, and the cutter
+  (`cut-log.sh`, sourced first) refuses before any read or write when its `R2_BUCKET` is unset or
+  differs; it no longer defaults `R2_BUCKET`. The image that carries the check must be rebuilt and
+  pinned before dev gets its own Fly app (§3.1); an older image ignores `CUT_EXPECTED_BUCKET`, so
+  the new Convex code runs with it unchanged. The laptop's listers (`backfill.sh`, `status.sh`) still
+  default to `skating-imagery`: they only list. The last line of defense is the tokens: dev's R2
+  token scoped to dev's bucket, dev's Fly token to dev's app. Reading the public archive by its URL
+  is untouched. Imagery's page says when the tier is missing, when imagery doesn't run here, and
+  when its names are production's or not plain, with *Start* off.
+- **People's tables are never fetched** by the refresh, and its logs print counts only (§5).
+
+### §2.4 — Staff, and every field that names a profile
+
+Only the founder's dev profile carries, with its id, scrubbed: its terms acceptance and
+know-before-you-go fields, `welcomeStep`, `travelBase.expiryJobId`, `emailUnsubscribeSecret`,
+`profileImageUrl`, `clerkUpdatedAt` and `moderatedByUserId` cleared; its role, grants
+(`canEditLedger`, `canRunExpensive`), home, cached isochrones, preferences and `username` kept. Its
+`clerkUserId` is re-pointed to the production Clerk id **before** his first acceptance there:
+`consent.acceptTerms` looks the profile up by subject, and an unknown subject inserts a second
+profile. The sealed consent records stay on dev; he accepts the terms again on production, which
+seals a real record. Matt, with no carried rows, signs up fresh and is made admin from the console.
+
+Every field in a carried or seed-only row that names any other staff profile is re-pointed to the
+founder's id by the filter. On the 2026-12-15 census, one other staff account had carried rows
+(five). Inbox-seed profiles' rows are gone by then (§3.2); any other id stops the filter and asks.
+The fields, read from the schema on 2026-12-17:
+
+| Table | Fields holding a profile id |
+|---|---|
+| `waterBodies` | `createdByUserId`, `removedByUserId`, `dormant.byUserId`, `publicAccess.decidedByUserId` |
+| `waterBodySubAreas` | `createdByUserId`, `removedByUserId` |
+| `bodyLandmarks` | `createdByUserId` |
+| `corpusPlaceNames` | `decidedByUserId`, `lakeSetByUserId` |
+| `corpusTasks` | `decidedByUserId` |
+| `bodyFeatures` | `addedByUserId`, `demotedByUserId` |
+| `putIns`, `parkingAreas`, `parkingAreaBodies` | `createdByUserId` |
+| `imageryPassOverrides` | `byUserId` |
+| `imageryIngestSeasons` | `imageryStartedBy` |
+| `imageryIngestSeasonsSuperseded` | `imageryStartedBy`, `supersededBy` |
+| `seasonWatchSettings` | `savedBy` |
+| `seasonFieldDates` | `enteredBy` |
+| `importRuns` | `markedFailed.byUserId`, `stallWait.byUserId`, `stopRequest.byUserId` |
+| `ledgerInvoices` | `createdBy`, `updatedBy`, `deletedBy` |
+| `ledgerRates` | `setBy`, `withdrawnBy` |
+| `moderationActions` (seed-only) | `actorId`, `undoTopActorId`, and inside `metadata` (typed `any`): `publicAccess.decidedByUserId`, on four carried `waterbody` rows on 2026-12-15 |
+| `auditBodyLinks` (seed-only) | `actor` (#268: a profile id or `machine`) |
+| `waterBodyRequests` (seed-only) | `requesterId`, `decidedByUserId` |
+| `auditSnapshots` (seed-only) | `payload` (typed `any`; no rows on dev on 2026-12-15) |
+| `profiles` (seed-only) | `moderatedByUserId` (cleared on the founder's row) |
+
+That is 35 typed fields and two `any` fields. No carried table holds a profile id in a field typed
+`string` (`moderationActions.targetId` does on `user` rows, which stay). `lotLinkHolds` and the
+group archive's three tables hold none. The filter walks the `any` fields' values for ids carrying
+`profiles`' table number, so a new key inside `metadata` can't slip past. After launch, production's
+carried rows fill with ids of production-only people, and those dangle on dev after a refresh:
+dev's readers must tolerate a missing actor.
+
+### §2.5 — The group archive, carried once
+
+D452 started the archive on dev so this season's group mail isn't lost. At the seed, the real
+groups' rows of `skatingGroups` (not the test groups), `groupMail` and `groupMailDays` carry into
+production, with the `skatingGroup` audit rows of those groups. Dev's archive (`groupMail`,
+`groupMailDays`) is then deleted, and nothing of it ever syncs back: the three tables are seed-only.
+`groupMailDeletes` records stay on dev. With the groups carried, `machineryGroups:seed` is not needed
+on production. On 2026-12-17 dev held 4 archived messages, all unmatched, none from a real group.
+
+- **Rows:** `groupMail` rows whose `groupId` is a carried group or absent (unmatched mail); a test
+  group's mail stays. Deleted rows carry as the tombstones they are (an id and a time), so a
+  redelivered webhook stays a duplicate. `groupMailDays` rows whose `groupId` is a carried group or
+  `null`.
+- **Pending fetches:** a `pending` row's fetch is a scheduled job, and scheduled jobs don't carry, so
+  it would sit pending on production for good. The snapshot is taken only once no row is `pending`,
+  and the filter refuses a snapshot that holds one rather than guess.
+- **The member address** (`GROUP_MEMBER_EMAIL`) is held by exactly one deployment: it moves from dev
+  to production at the cutover and is unset on dev the same day, with the inbound webhook for
+  `post.skate.report` pointed at production.
 
 ## §3 — Standing up production
 
-In order, each step checked before the next:
+> **⚠ Before B07-1 merges, on dev:** set `DEPLOYMENT_TIER=dev` and
+> `DEV_WRITES_SHARED_DATA=until-cutover`. Nothing on main before B07-1 reads either name, so they
+> are harmless to the code dev runs now. Without them, the first dev deploy of merged main — by any
+> thread — reads dev as having no tier: its weather, imagery and corpus crons stop (Health says so
+> in red), and its mail and group shares fall back to dev's test behavior. Check on dev's Health,
+> after that deploy, that its line reads *This deployment writes the shared data until production
+> takes over*.
 
-1. Convex Professional on the team.
-2. Clerk production instance on `skate.report`: email code only, the `convex` JWT template, a
-   multi-month session, bot protection on, its own OAuth credentials.
-3. Every variable in the credentials register set on production; a preflight command compares
-   the register to the deployment by name and never prints a value.
-4. The first production deploy of the functions.
-5. The seed (§2), then the row counts compared table by table.
-6. Staff rows re-pointed; the founder signs in and reaches the console.
-7. Tiles on `tiles.gliapp.co`, with the bucket's allowed origins including `skate.report`.
-8. Resend domain and senders; the Clerk and Resend webhooks pointed at production.
-9. Vercel: `skate.report` serves production, `dev.skate.report` serves dev.
-10. Sentry and PostHog tagged by environment and release.
+The cutover is a runbook the founder walks with the thread. B07-5 writes it out in
+`docs/deployment-and-release.md`, whose present list still describes a full import (its top note
+says this section supersedes it). The order, each step checked before the next:
+
+### §3.1 — Before the day
+
+1. The founder's items: `gliapp.co` on Cloudflare and the tiles' custom domain, with the bucket's
+   allowed origins including `skate.report` and dev's address; the production Clerk instance on
+   `skate.report` (email code only; no required password, username or name; the legal checkbox
+   off; the `convex` JWT template; a multi-month session; its own OAuth credentials; the new
+   sign-up protection); a Google Cloud project holding only `skate.report` addresses with its own
+   Photos client; production's own read-only Cloudflare analytics token (dev's is set, Ma124); a
+   production PostHog project if wanted; the favicon and share image.
+2. Dev's own R2 bucket and Fly app made, not yet set on dev's deployment: dev keeps writing
+   production's until the cutover (§2.3). The names guard is already deployed with B07-1, which set
+   `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before it merged.
+   - **The cutter image first.** Rebuild the cutter image from main (it carries the bucket check,
+     `scripts/imagery/cut-log.sh`) and push it to each app's registry — production's
+     `skating-imagery`, and dev's own — pinning each deployment's `FLY_IMAGE` to its own app's
+     image, before dev's deployment is pointed at its own app (§3.4 step 1). An older image
+     defaults `R2_BUCKET` and ignores `CUT_EXPECTED_BUCKET`. Before the rebuilt image runs on an
+     app, `fly secrets list --app <the app>` must list `R2_BUCKET` (it prints names only): the new
+     cutter refuses when it's unset, when it isn't a plain bucket name, and when `R2_ENDPOINT` isn't
+     exactly R2's account address (`https://<account>.r2.cloudflarestorage.com`, as the imagery
+     README stages it). Values can't be read back from Fly, so if the first cut on the new image
+     refuses, its log names which variable.
+   - **What dev's Fly app stages** (`fly secrets import --app <dev's app> --stage`):
+     `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's bucket alone,
+     `R2_ENDPOINT`, and `R2_BUCKET=<dev's bucket>`. Dev's deployment gets `FLY_API_TOKEN` as a
+     deploy token scoped to dev's app alone, and `FLY_APP` and `R2_BUCKET` naming dev's own (set at
+     §3.4 step 1, not before).
+3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
+   and never `DEV_WRITES_SHARED_DATA`. The preflight (§13) compares the register
+   to the deployment and never prints a value. It also refuses a production where `AUTH_FROM_EMAIL`
+   is unset while Clerk's delivery is off for any template; Clerk's switches can't be read by name,
+   so that half is a runbook check.
+4. **Production's own host.** Production's `CONVEX_CLOUD_URL` must be its own
+   `diligent-guanaco-965.convex.cloud`, never a custom domain: the guard allows production's names
+   only on production's or dev's own host, so production would refuse its own bucket and app.
+
+### §3.2 — On dev, before the snapshot (announced: a deploy and writes on dev)
+
+1. **Quiesce:** no running `importRuns` row (no campaign, the 2026-11-29 rule); imagery paused, no
+   open `imageryAttempts`; `imageryIngestSeasons.emailQueue` empty; `bodyLibraryQueue` and
+   `bodyGeoMarkQueue` drained; no `waterBodies.unmergeActionId`; no `corpusTaskJobRuns` row
+   mid-phase; no live geo-mark lease; no `groupMail` row `pending` (§2.5); and the link backfills
+   done, so the carried `auditBodyLinks` hold their actors (`auditLinks:backfillActors` was owed
+   after #268's deploy and its run wasn't confirmed on 2026-12-17; it pages itself, 200 links a page,
+   and is run once if it hasn't been).
+2. **The clean-up:** delete dev's two orphan tables, `bodyGeoIndexState` (0 rows on 2026-12-16) and
+   `follows` (0), and the dead components `geospatial` and `adminAreasGeo` (retired from the code in
+   July; nothing reads them). Not `cronDayCounts` or `geometryWalks`: both are live since #266.
+3. **Clear the Inbox seed** (`inboxSeed:clear`), then check that no seed profile is left and no
+   corpus-target audit row is `via: seed-inbox`.
+4. **The census:** every field in §2.4, grouped by profile; any id but the founder's and the known
+   staff account's is the founder's call.
+5. **Experiments:** test invoices and rates, the newest `seasonWatchSettings` version (the highest
+   governs), test `seasonFieldDates`, imagery resets and pass overrides, and names that say "Test".
+6. **The snapshot:** `convex export` of dev (read-only); then the Inbox seed re-applied on dev
+   (`scripts/seed-inbox`).
+
+### §3.3 — The seed (before the first deploy)
+
+1. The filter builds the seed ZIP from the snapshot (§2.1, §2.4, §2.5): carry and seed-only tables
+   with their row rules and transforms, every other table empty, the full `_tables` list. It prints
+   counts only.
+2. `convex import` into the empty production deployment. Seeding before the first deploy means the
+   deploy then checks every carried row against the schema, and no cron runs on an empty production.
+3. **Counts:** each table's rows against the filter's own count (for a split table, the predicate's
+   count, not dev's), and each table's number in production's `_tables` against the ZIP's.
+4. **The fallback,** if the edited ZIP is ever refused: a full import, then every leave table and
+   every non-carried row of a split table deleted in one step, before anyone is let in. Dev's people
+   rows would pass through production, which is why it is not the plan.
+
+### §3.4 — The first deploy, and the one-offs after it
+
+1. **Dev hands over the shared data**, the moment before: on dev, set its own `R2_BUCKET` and
+   `FLY_APP` and unset `DEV_WRITES_SHARED_DATA`, together. No dev deploy is needed: from its next
+   tick dev skips its production-only crons, which read *not run here* on its Health. Nothing writes
+   the shared data until step 2 (the weather gap repair fills the days missed).
+   - **Then wait for dev's two imagery leases to clear.** A pump run or index build already going
+     when the switch is unset keeps the settings it started with, production's bucket and app
+     among them, for as long as an action lives (30 minutes measured). On dev's dashboard, table
+     `imageryPump`: both rows, `pump` and `index`, must show `runningUntil` in the past, and
+     Machinery › Imagery's pump and index crons must show no run going. Only then step 2.
+2. The first production deploy, from the approved workflow (§4).
+3. **Rebuilds** (times from §2.2): `waterBodies:backfillCells`
+   (about 10 minutes), then `bodyLibrary:backfillAll` (about 27 minutes) and
+   `bodyLibrary:repairDrift`; `waterBodies:sweepAllBodySummaries` (20 s; the hourly tick also runs
+   it, since the dropped run row leaves no `succeeded` walk); `corpusTaskJobs:repair`; the People
+   backfills (`peopleJobs:backfillRows`, `backfillFlagSubjects`, `backfillUndoChains`,
+   `backfillVerdicts`, `backfillWithdrawals`), so People stops reading *pending*; and
+   `profiles:backfillContributionCounts` and `reputation:backfillReputation` for the founder's row.
+   Not `bodyGeo:backfillMapRows`: on the rehearsal it had nothing to do, the map rows carrying.
+4. **One-offs:** `erasureHolds:backfill` (until its run row reads `done`, Privacy's *Held back* reads
+   *Not counted yet*); `ledger:seedRates` only if no rates carried (dev held none on 2026-12-15);
+   `inboxItems:backfill` only if a carried body is pending review (none on 2026-12-15). Not needed:
+   `machineryGroups:seed` (the groups carry); `auditLinks:backfillActors` and
+   `auditLinks:backfillContent` (their rows carry, as long as dev ran them before the snapshot:
+   §3.2 confirms `backfillActors` ran on dev, or runs it there first); the support backfills (`supportWaitingBackfill`,
+   `supportAccountBackfill`), whose tables start empty and whose live writers keep them;
+   `ledger:seedEditor` (the grant carries on the founder's row; confirm it does); and the old list's
+   loaders, coverage run and standing seed (the carried tables replace them). Never
+   `ledgerMeters:backfillFly`.
+5. Production's crons run from this deploy; dev's production-only ones stopped at step 1.
+
+### §3.5 — Vercel: the website serves production
+
+The founder can sign in on production only once the website serves it, so this comes before
+people.
+
+1. Reassign dev's address (`skating-app-eight.vercel.app`) to the Preview environment on `main`
+   **before** changing the production branch to `production`; then `skate.report` serves production.
+2. The production variables on Vercel, and the website deployed by the approved workflow after the
+   backend.
+
+### §3.6 — People and services, and last
+
+1. The founder signs in on production; his row is re-pointed before he accepts (§2.4); he reaches
+   the console. Matt signs up and is made admin.
+2. B08 §15 on the production instance: the settings; the `email.created` subscription with Clerk's
+   delivery still on; the proof (each code email twice, ours a `sentEmails` row `accepted`); then
+   Clerk's delivery off one template at a time. The founder is on Clerk Pro, so the switches are
+   available.
+3. Resend: the production keys, the senders, and the Clerk and Resend webhooks pointed at
+   production; `SUPPORT_INBOUND_EMAIL` and the inbound webhook for `skate.report`; then
+   `GROUP_MEMBER_EMAIL` and the `post.skate.report` webhook moved from dev, and unset on dev (§2.5).
+4. Tiles on `tiles.gliapp.co`.
+5. Sentry and PostHog tagged by environment and release.
+6. Google's verification submitted (`docs/google-oauth-verification.md`).
 
 ## §4 — Deploys
 
-- **Production** deploys from a workflow a person approves: the backend first, the website only
-  if the backend succeeded. Vercel's automatic production deploy is turned off.
-- **Dev** deploys on every merge to `main`, backend then website.
+- **Production** deploys from a workflow a person approves: the backend first, the website only if
+  the backend succeeded. Vercel's automatic production deploy is off; the workflow moves the
+  `production` branch, so no Vercel token sits in GitHub.
+- **Dev** deploys on every merge to `main`, backend then website. A branch pushed to dev for testing
+  is overwritten by the next merge, and that is accepted.
+- **Packaging.** The share map's renderer (`@resvg/resvg-wasm`) is an external package: the Convex
+  CLI ships it whole only when it finds it in `packages/convex/node_modules`, which
+  `packages/convex`'s `postinstall` links (`convexExternalPackages.test.ts`). Both workflows do a
+  fresh install whose `postinstall` runs, and check that the link is there before deploying.
+- **The notice's hash** is pinned in the server and bundled in the web app (PR #264's deploy note).
+  Between the backend deploy and the website's, someone who must accept the terms on the old bundle
+  is refused `client_outdated` and stops on *Time for an update* until a reload; a skater who has
+  already accepted is never asked. Backend first stays right; the runbook notes the window.
 - **There is no rollback for the backend**, so schema changes keep to widen, deploy, backfill,
   narrow, and a deploy that would fail a campaign is still announced first.
 - The production deploy key lives in a protected GitHub environment that only the founder can
-  approve.
+  approve. CI runs in shards, and the one check a ruleset requires is still `CI`, the job that
+  gathers them.
 
 ## §5 — Knowing which environment you are in
 
 - **An amber banner** across the top of every page on dev, skater and staff, driven by the tier
-  the backend reports, showing when the last snapshot import ran. Dev also gets its own tab title
-  and icon.
-- **A dev-only import page** in the console. Its button starts the workflow that exports
-  production and imports dev. It shows the last run (when, which snapshot, each table's count
-  before and after) and an approximate preview of what would change (per-table counts and the
-  newest change). It warns that the import overwrites corpus edits made on dev.
-- **Never on production.** The route is not registered there and the server refuses the call.
+  the backend reports (`deployment.current`, a public query landed in B07-1: the tier, `null` when
+  unknown, and whether this deployment writes shared data), showing when the last refresh ran. Dev also gets its own tab title and icon,
+  `noindex`, and sign-up limited by an allowlist on the dev Clerk instance (the founder's setting).
+- **The refresh** (B07-5) is a console page on dev that any staff member can use. Its button starts
+  a GitHub Actions workflow through a fine-grained token (Actions: write) held on dev. The workflow
+  reads production one table at a time through Convex's data sync endpoint with a view-only key,
+  only the refresh set (people's tables are never fetched); builds a refresh ZIP; clears the Inbox
+  seed on dev; imports with `--replace`; re-applies the seed; and runs the post-refresh rebuilds
+  (§3.4's third step and the transforms of §2.1). Its logs print counts only, since the repository
+  is public. It stops, and names the table, when dev holds a table production doesn't. It brings
+  weather, season and imagery too. The page shows the last run (when, and each table's count before
+  and after) and warns that a refresh overwrites curation made on dev and deletes bodies drawn there.
+- **Never on production.** The page's route is not registered there and the server refuses the
+  call.
 
-## §6 — Per-person limits
+## §6 — Per-person limits, and global ceilings
 
-There is no general per-person limiter today. An audit on 2026-12-13 found these places where one
-account in a loop can spend a shared quota or fill storage:
+There is no general per-person limiter today (checked 2026-12-17). The build is one limiter keyed by
+person and action, plus a global ceiling per shared provider, with a guard that fails when a public
+function reaching an outside service declares neither. At a per-person limit the skater gets a
+toast; at a ceiling the skater gets a toast and staff an alert. Staff are exempt from the
+per-person limits, not from the ceilings. **The limiter never blocks a sign-in code:** B08 caps those
+itself (D448), and they are exempt from every ceiling. Every row blocks launch.
 
-| Where | What it spends | Limit today |
+| Action | Per person | Global ceiling |
 |---|---|---|
-| `profiles.setHome` | an ORS drive-time recompute per call | none |
-| `geocode.suggest` | the shared Geoapify pool | signed in, three characters |
-| forecast, weather-since, past weather | Open-Meteo fetches, by walking body ids | cache per place |
-| `reports.create` | an Open-Meteo fetch per report | none per person |
-| `dataExport.requestExport` | a whole-account rebuild | one at a time, no cooldown |
-| `photos.generateUploadUrl` | file storage | contributor check |
-| `contentFlags.flag` (unsafe false report) | a staff email per new flag | none per person |
-| `comments.create` | a notification per comment | thread depth |
+| Home or travel base change (`profiles.setHome`, `setTravelBase`; an ORS recompute each) | 10 a day | ORS 1,500 a day |
+| Address suggestions (`geocode.suggest`) | 100 a day | Geoapify 2,500 a day |
+| Weather fetched on a cache miss (forecast, weather since, past weather; `reports.create` and `posts.create`, up to 20 fetches a post) | 200 a day | Open-Meteo 7,000 a day |
+| Reports | 20 a day | none |
+| Photo uploads (`photos.generateUploadUrl`) | 60 an hour | none |
+| Comments (a notification each) | 30 an hour | none |
+| Flags (`contentFlags.flag`; a staff email per new flag) | 20 a day | none |
+| Data export (`dataExport.requestExport`) | 1 a day | none |
 
-The build is one limiter keyed by person and action, applied to each row above, with a guard that
-fails when a public function reaching an outside service declares no limit. Refusals reach the
-skater as a toast. Every row blocks launch (§12).
+The first audit missed these, now covered too: bounties, corpus requests, the terms copy at signup,
+the export email, the Google Photos actions, and `groupReply.confirm` (B08-3b), a public action that
+asks Clerk's Backend API on every press. Already capped by their own phases, so not limited again:
+support tickets (5 an hour, `support.create`), group shares (3 posts a day and 20 share rows a
+person a day, D461), the code emails (D448, the group reply address's code among them), and the
+inbound mail of the group archive and support (300 a day a group; the webhooks' own checks). The
+emailed images are read by staff only.
 
-## §7 — The public pages
+**Reads without sign-in** (the founder's answer of 2026-12-15, by default): visible reports, their
+photo addresses, and profile names and avatars answer anyone holding the deployment address today.
+They require sign-in from B07-2, so a scraper needs an account that can be banned. Its size is
+measured at the build, and it goes back to the founder if it runs large.
 
-- **Home** at the root, with no redirect: what Gli is, in a few sentences, sign-in, and links to
-  the terms and the privacy notice. Nothing on it says or implies that ice is safe.
-- **`/privacy`** rendered from `PRIVACY.md`, replacing the link to GitHub in `links.ts`.
-- **`/terms`** already exists.
+## §7 — The public pages, and privacy
+
+### §7.1 — The pages (B07-3)
+
+- **Home** at the root, with no redirect: signed out, a small placeholder of our own (what Gli is,
+  in a few sentences, sign-in, and links to the terms and the privacy notice) until the design
+  thread's page replaces it; signed in, the map, so no existing link changes. Nothing on it says or
+  implies that ice is safe.
+- **`/privacy`** rendered from `PRIVACY.md`, replacing the link to GitHub in `links.ts` (every client
+  links the notice on GitHub's `main` today).
+- **`/terms`** becomes a public reading page and still works as the acceptance step part-way
+  through sign-up.
 - **`/delete-account` and `/support`** as public pages that say how, for people who are signed out.
-- These also satisfy Google's verification rules, recorded in `docs/google-oauth-verification.md`.
+- Headers, `robots.txt`, the favicon and share image, fewer and larger chunks, and no prefetch while
+  signed out. The pages also satisfy Google's verification rules
+  (`docs/google-oauth-verification.md`).
+- **Ma281's web words:** the report delete confirmation, and a new confirmation on a comment's
+  *Delete* titled "Delete this comment?", both saying: "It comes off the lake and the feed now, and
+  you can't bring it back. We erase it for good after 30 days. If it's been flagged or a moderator
+  stepped in, we keep it until that's settled." `PRIVACY.md` already says it (#264).
+- **Clerk's sign-up challenge** needs no code change (checked 2026-12-14), and there is no
+  Content-Security-Policy today. If B07-3 adds one, it must allow: `script-src` the Clerk Frontend
+  API host, `https://challenges.cloudflare.com` and `https://*.protect.clerk.com`; `connect-src` the
+  Frontend API host and `https://*.protect.clerk.com:*`; `frame-src`
+  `https://challenges.cloudflare.com` and `https://*.protect.clerk.com`; `worker-src 'self' blob:`;
+  `img-src https://img.clerk.com`; `style-src 'unsafe-inline'`. `<div id="clerk-captcha">` stays
+  until both instances are updated. The production instance starts on the new protection.
 
-## §8 — Branded sign-in codes
+### §7.2 — Privacy and consent (B07-4)
 
-Moved to Phase B08 (D444, the founder's ruling of 2026-12-14): B08 §6 builds the sender, the
-templates and the dev switch-over. What stays here is the production half: Clerk's per-template
-switches on the production instance at the cutover (§3), once the path is proven there.
+- **Consent is asked after sign-in** (a welcome step) with a Settings switch, and PostHog stays off
+  until yes. Nothing else depends on it, so a refusal breaks nothing. PostHog's three feature flags
+  (`latest-text-search`, `latest-skater-filter`, `gpx-import`) move to Convex, so a refusal turns no
+  feature off.
+- **What the notice lacks** (read 2026-12-17): sharing a post to a Google Group; the group archive
+  (D447 amended); Vercel among the processors; the lawful bases; transfers out of the EEA; the right
+  to complain to a supervisory authority; cookies and local storage; and the retention of the code
+  emails' records (`authEmails`, two days) and the send log (`sentEmails`, 90 days). All go in, and
+  the export's gaps are closed.
+- **Deletion reaches PostHog,** and the dormant `/rink` rewrite to PostHog in `apps/web/vercel.json`
+  is removed (a same-origin proxy would send the Clerk session cookie to PostHog).
+
+## §8 — Branded sign-in codes (B08's, done)
+
+Built in Phase B08 (D444, D448; #256): our sender and templates through Clerk's `email.created`,
+capped per inbox and per network. What stays here is the production half, in §3.6: B08 §15 run on
+the production instance at the cutover.
 
 ## §9 — The repository
 
 Applied by the founder, or on his word, never silently:
 
 - A ruleset on `main`: pull requests only, the `CI` check required, no force pushes, linear history.
+  `main` has no ruleset or branch protection today (`ci.yml`'s note).
 - Secret scanning, push protection, Dependabot security updates and private vulnerability
   reporting on.
 - Actions restricted to GitHub's and verified creators', pinned by commit; fork pull requests need
@@ -176,63 +671,146 @@ Applied by the founder, or on his word, never silently:
 
 ## §10 — What is confirmed, and what is not
 
-**Confirmed from the vendors' pages, 2026-12-13:** Convex Professional's included usage, backups
+**Confirmed:** from the vendors' pages (2026-12-13), Convex Professional's included usage, backups
 and custom domains; that a Clerk production instance needs an owned domain and its own OAuth
 credentials, and that users do not carry over; Resend's quotas and its over-quota refusal; that
 `r2.dev` addresses are rate-limited and a custom domain needs the domain in the same Cloudflare
-account; Open-Meteo's free limits and its terms for a free app; Google's verification rules.
+account; Open-Meteo's free limits and its terms for a free app; Google's verification rules. From
+the rehearsal (2026-12-15): the filtered seed, the refresh and the data sync read (§2.2). From the
+founder: the team is on Convex Professional (2026-12-14) and on Clerk Pro (2026-12-16), so Clerk's
+per-template delivery switches are available; Vercel's Preview environment takes a Git Branch field
+(2026-12-15).
 
 **Not confirmed:**
 
-- Whether a snapshot can be exported or imported for chosen tables only (§2.2 proves it).
-- Whether turning off "Delivered by Clerk" needs Clerk Pro.
 - Whether Google's 100-user cap ever resets.
 - How `pnpm install` behaves when the Pro registry cannot be reached.
+- Whether the snapshot ZIP's layout stays as it is: Convex calls it undocumented, so the filter
+  checks the layout it expects and stops on anything else, and §3.3 keeps the fallback.
 
-## §11 — Proposed decisions
+## §11 — Decisions
 
-- **Proposed:** production is seeded from a dev snapshot of the *carry* tables and is the sole
-  writer of derived data afterward; dev is refreshed from production. Amends D311.
-- **Proposed:** every table carries a ruling of carry, rebuild or leave, held by a guard.
-- **Proposed:** a deployment states its tier; fetching and spending crons run on production only.
-- **Proposed:** production deploys only from an approved workflow, backend before website.
-  Restates D231 for the web.
-- **Proposed:** one per-person limiter covers every public function that reaches an outside
-  service, held by a guard.
-- **Proposed:** the lawyer review (Q10) no longer gates the web launch.
+Minted 2026-12-17 in `01-decisions.md`:
 
-## §12 — The founder's answers, 2026-12-14
+- **D464** — production is seeded once from a filtered dev snapshot and is the only writer of shared
+  data after; every table carries a ruling (carry, seed-only, rebuild, leave); only the founder's
+  profile carries; the group archive carries once. Amends D311.
+- **D465** — a deployment states its tier; crons that fetch, spend or write shared data run on
+  production only, with the drift repairs' cadence; dev keeps its keys under names of its own; dev is
+  refreshed by a staff button that starts a workflow.
+- **D466** — production deploys only from an approved workflow, backend before website; dev on
+  every merge to `main`; one Vercel project. D231, the store's version of this, is minted in Phase
+  B02's unpushed tree; B02 reconciles the two when it lands.
+- **D467** — one per-person limiter and a global ceiling per shared provider cover every public
+  function that reaches an outside service, held by a guard, and never block a sign-in code; public
+  reads require sign-in.
+- **D468** — GDPR is supported at launch: consent after sign-in, PostHog off until yes; the notice
+  gains its missing parts, the group archive and group sharing among them (amends D447); the lawyer
+  review (Q10) no longer gates the web launch.
 
-1. **Every *before launch* row in the console backlog gates this launch:** Ma76, Ma213, Ma214,
-   Ma195, Ma178, Pe14, In3 and Ma281.
-2. **Dev is refreshed only when he presses the button.** No schedule.
+## §12 — The founder's answers
+
+**2026-12-14:**
+
+1. **Every *before launch* row in the console backlog gates this launch.**
+2. **Dev is refreshed only when someone presses the button.** No schedule.
 3. **The Google Photos button ships at launch,** and verification is submitted that week
    (`docs/google-oauth-verification.md`). Until Google verifies it, people see the unverified
    screen and the 100-person cap applies.
 4. **Every limit in §6 blocks launch,** not only the two that drain a shared quota.
 
+**2026-12-15** (the governor's 27 questions; an unanswered one took the recommendation): the seed by
+an edited ZIP, before the first deploy, rehearsed first; seed-only for the audit history, requests
+and profiles; the corpus and ledger subset of the audit history; import runs and imagery attempts
+carry; the usage meters carry once; D311's undrawn lines as §2.1 draws them; the census; what still
+runs on dev (§2.3); dev keeps its keys; an allowlist and `noindex` on dev; the limiter's scope and
+numbers (§6); public reads behind sign-in; sign-in codes from our own sender (B08); `/` stays the
+map when signed in; the refresh as a console button and workflow; one Vercel project; branch pushes
+to dev accepted; Ma195 moved to before production's first corpus campaign; Ma281's words; Bo22 and
+Ma86 in scope (both since merged, #268 and #267).
+
+**2026-12-17:** the group archive carries once (§2.5); the privacy notice names it (§7.2); the home
+page starts as a placeholder (§7.1); hazard marks draw on top of the satellite imagery on a real
+map (Bo37 closes).
+
+**The backlog rows that gated launch, as they stand on 2026-12-17.** Closed: Ma213 and Ma214 (#248);
+Pe14 (17 real runs of the Clerk ban reconcile read on dev, none failed); Ma178 (§2.2); Bo22 (#268);
+Ma86 and Ma20 (#267, #266); In1 (a real reply went out and was answered from Gmail, the founder,
+2026-12-15); Bo42 (36 NHD rows in dev's `bathymetryCoverage`, read 2026-12-17; the table carries);
+Pe28 (one ledger editor on dev, an admin, read 2026-12-17); Bo37; Ma124 (both Cloudflare variables
+set on dev, the R2 meter holding rows for 16 days from 2026-12-02, the newest updated
+2026-12-17T03:20Z, read by the governor 2026-12-17; production sets its own at the cutover, §3.1);
+In3 (on dev, 2026-12-17: a photo taken down, its old link answered 404 within 2 to 7 seconds with
+no cache serving it; a restore gave it a new link, and a removal killed that one too; In32, a
+restored photo's content type carrying its `gli-rotation` tag, registered as a small follow-up);
+Ma27 (measured on dev the same day: an action is killed at 30 minutes in the default runtime and at
+25 in a `"use node"` file, not the docs' 10; the windows that wait out an action derive from those
+in B07-1).
+Moved out of the web launch: In2
+(a phone pass) and Ma44 (the store app). With the lawyer, not gating: Ma174. Not a launch row:
+Ma195 (it returns with a new region's campaign). Still open: Ma76 with Ma91 (ruled, §2.3; built in
+B07-1) and Ma281 (B07-3).
+
 ## §13 — Tests that land with it
 
-- The table ruling's guard: every table in the schema has exactly one ruling.
-- The cron guard: every registered job says where it runs; dev skips the production-only ones.
-- The tier: a function with no tier refuses; the import page's call is refused on production.
+- The table ruling: `satisfies Record<TableNames, TableRuling>` fails the type check on a missing or
+  extra table; a test walks each carried table's validators and fails on an id into a table that
+  doesn't carry unless it is listed as allowed to dangle; every `_storage` field sits in a leave
+  table; every row rule names a predicate the filter exports.
+- The filter: fixtures for each row rule, transform and re-point (§2.4), the walk of the `any`
+  fields, the pending-row refusal (§2.5) and the table-number check; counts only in its output.
+- The cron marks: every registered job carries one, the 16 named; the dispatcher on each kind of
+  deployment (production, dev until the cutover, dev after it, a rehearsal with dev's variables, no
+  tier, an unknown or contradicted one) skips the production-only ones unrecorded; every press and
+  continuation obeys the same rule; Health, the Overview, the cards and the week's rollup read a
+  skipped job *not run here*, never late, failed or stalled (stories with tests).
+- The tier: each reader's failure direction (§2.3), with fast-check over tiers, hosts and the
+  switch; the refresh page's call is refused on production; the names guard refuses production's
+  bucket and app, the defaults included, where shared data isn't written, at each of its callers,
+  and refuses a bucket, endpoint or app that isn't a plain name by the variable's name; the cutter
+  refuses an unset or unexpected `R2_BUCKET` before any read or write; a missing tier is one item
+  needing a hand, on the server's count and the frame's.
+- The stops: a press is refused before its first write (a context that records each write survives
+  the refusal's rollback, with a control); the daily retry and its *Run now* leave the rollover's
+  bodies alone where the rollover doesn't run; a cut-short missing-geometry walk reads stopped; the
+  cutover day's rollup keeps a spell from before the switch.
+- The drift lap: fast-check that the Bodies library's batch holds a seven-day lap to its cap and
+  never shrinks as the corpus grows; the lap math lives in core, and the Lists and Enrichment words
+  read it.
 - The limiter: property tests for its window math; a `convex-test` case per limited function; the
-  guard over public functions.
-- The banner and the import page: stories and component tests for dev, and for its absence on
+  guard over public functions; no sign-in code is ever refused by it.
+- The banner and the refresh page: stories and component tests for dev, and for their absence on
   production.
 - The preflight: fails on a missing variable and never prints a value.
-- The seed itself is proven on a throwaway backend (§2.2), since `convex-test` cannot stand in for
-  an import.
+- The seed itself was proven on throwaway deployments (§2.2), since `convex-test` can't stand in
+  for an import; any change to the filter is proven the same way before cutover day.
 
 ## §14 — Slicing
 
-Four PRs, in this order:
+Five PRs, one at a time. The limiter, the pages and the consent PR don't depend on each other.
 
-1. **B07-1** — the tier, the cron marks, the table ruling and their guards; the preflight.
-2. **B07-2** — the limiter and its guard.
-3. **B07-3** — the public pages, the dev banner, the import page and its workflow.
-4. **B07-4** — the deploy workflows, repository files, and the runbook in
-   `docs/deployment-and-release.md` rewritten for the web cutover.
+1. **B07-1** — the tier and its readers, the cron marks (with Ma76's and Ma91's cadence), the table
+   ruling and its guards, the seed and refresh filter (from the prep's scripts and table map), the
+   production-names guard for R2 and Fly, and the preflight. This plan update is its first commit.
+   **Its deploy order** (§3's note): `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover`
+   are set on dev before it merges, or the first dev deploy of main stops dev's weather, imagery and
+   corpus crons.
+2. **B07-2** — the limiter, the ceilings and their guard; public reads behind sign-in.
+3. **B07-3** — the public pages (home, `/privacy`, `/terms`, `/delete-account`, `/support`), headers,
+   `robots.txt`, favicon and share image, the dev banner and `noindex` on dev, fewer and larger
+   chunks, no signed-out prefetch, and Ma281's web words. The home page is a placeholder here; the
+   founder's design thread replaces it.
+4. **B07-4** — privacy and consent (§7.2): the ask after sign-in with its Settings switch, PostHog
+   off until yes, the three feature flags moved to Convex, the notice's missing parts, the export's
+   gaps, deletion reaching PostHog, and the dormant `/rink` rewrite removed.
+5. **B07-5** — the deploy workflows, the refresh workflow with its console page (it lands with the
+   workflow it starts), the repository files, and the runbook in `docs/deployment-and-release.md`
+   rewritten from §3.
 
-The cutover (§3) is a runbook the founder walks with the thread, not a PR. Sizes are not estimated
-yet; each PR is expected under the 5,000-line guide.
+Each PR is expected under the 5,000-line guide. The cutover (§3) is walked with the founder after
+B07-5, not a PR.
+
+**After the cutover, one last PR** removes `DEV_WRITES_SHARED_DATA`: `writesSharedData` becomes
+`isProduction`, `sharedDataWriter`'s `devUntilCutover` and Health's words for it go, and the
+register's row is deleted (§2.3). Small on purpose: the variable and its reader live in
+`lib/deployment.ts` alone.

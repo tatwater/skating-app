@@ -17,7 +17,7 @@
 
 import { isKnownTimeZone } from '@skating/core';
 import { type HudAssets, type HudSpec, type RenderedHud, renderHud } from '@skating/email';
-import { isDevDeployment } from './deployment';
+import { isProduction } from './deployment';
 import { DIGEST_TIMEZONE } from './notificationQueue';
 import { type SendOptions, type SendOutcome, sendEmailOutcome } from './resend';
 
@@ -29,8 +29,11 @@ export function emailAssets(): HudAssets {
   return { base: (process.env.WEB_APP_URL ?? '').replace(/\/+$/, '') };
 }
 
-/** Whether this send gets the dev step: one reading, from the deployment. */
-export const devMail = (): boolean => isDevDeployment();
+/**
+ * Whether this send gets the dev step: one reading, from the deployment's tier (B07 §2.3). Every
+ * deployment but an explicit `production` marks its mail dev's: an unknown tier never skips the mark.
+ */
+export const devMail = (): boolean => !isProduction();
 
 /**
  * The zone a skater's email tells time in: their device's (`profiles.timezone`) when it is one the

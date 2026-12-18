@@ -39,6 +39,7 @@ import {
   healthWeekFixture,
   LEDGER_LIMITS_ONLY,
   LEDGER_PRICES_ONLY,
+  NO_TIER_SUMMARY,
   OK_SUMMARY,
   OK_WEEK,
   OPEN_METEO_HISTORY,
@@ -60,6 +61,7 @@ import {
   lastRunWords,
   lastTickOf,
   type NeedsALookRow,
+  NO_TIER_KEY,
   needsALookOf,
   owedRowsOf,
   quotaDollarsOf,
@@ -636,6 +638,44 @@ describe('the by-hand passes a campaign owes (On your machine)', () => {
         },
       ),
     );
+  });
+});
+
+describe('who writes the shared data (B07 §2.3)', () => {
+  it('says each state, red only for no tier, and nothing for an older or newer server', () => {
+    const of = (sharedData: unknown) =>
+      healthPageOf(
+        inputs({ summary: { ...healthSummaryFixture(), sharedData } as HealthSummaryView }),
+      ).sharedData;
+    expect(of('production')).toEqual({ text: H.SHARED_DATA.production, tone: 'default' });
+    expect(of('devUntilCutover')).toEqual({ text: H.SHARED_DATA.devUntilCutover, tone: 'default' });
+    expect(of('elsewhere')).toEqual({ text: H.SHARED_DATA.elsewhere, tone: 'default' });
+    expect(of('noTier')).toEqual({ text: H.SHARED_DATA.noTier, tone: 'bad' });
+    expect(of(undefined)).toBeNull();
+    // A server newer than this open tab: no blank note, and nothing read off the prototype.
+    expect(of('stagingOnly')).toBeNull();
+    expect(of('toString')).toBeNull();
+    for (const text of Object.values(H.SHARED_DATA)) expect(d3Banned(text)).toBeNull();
+  });
+});
+
+describe('a deployment with no tier (B07 §2.3)', () => {
+  it('is one red row opening Imagery, counted with the crons, as the frame counts it', () => {
+    const page = healthPageOf(inputs({ summary: NO_TIER_SUMMARY, week: OK_WEEK }));
+    const row = page.needsALook.find((r) => r.key === NO_TIER_KEY);
+    expect(row).toMatchObject({
+      title: H.NO_TIER_TITLE,
+      detail: H.NO_TIER_DETAIL,
+      runNow: null,
+      link: { kind: 'page', family: 'imagery' },
+    });
+    expect(row?.verdict).toEqual(healthVerdict('noTier'));
+    expect(page.counts).toEqual({ needsHand: 1, retrying: 0 });
+    expect(page.counts).toEqual(machineryCounts(NO_TIER_SUMMARY));
+    expect(page.callouts.red).toEqual([expect.objectContaining({ count: 1 })]);
+    // Set, it's gone.
+    const set = healthPageOf(inputs({ summary: { ...NO_TIER_SUMMARY, sharedData: 'elsewhere' } }));
+    expect(set.needsALook.find((r) => r.key === NO_TIER_KEY)).toBeUndefined();
   });
 });
 

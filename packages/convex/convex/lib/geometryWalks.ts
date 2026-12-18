@@ -97,6 +97,8 @@ export type MissingWalk = {
   missing: number;
   failed: number;
   done: boolean;
+  /** Cut short where the deployment stopped writing shared data (B07 §2.3): not done, not walking. */
+  stopped?: boolean;
   lastFoundAt?: number;
   lastFound?: number;
 };
@@ -112,6 +114,11 @@ export type MissingPage = {
   failed: number;
   /** The library's last page: the walk is done. */
   isDone: boolean;
+  /**
+   * The switch cut the walk here (B07 §2.3): no page was read, so nothing is counted — the walk is
+   * marked stopped as it stood, unfinished, and never reads as done.
+   */
+  stopped?: boolean;
 };
 
 /**
@@ -125,6 +132,12 @@ export function nextMissingWalk(prev: MissingWalk | null, page: MissingPage): Mi
     ...(prev?.lastFoundAt !== undefined && { lastFoundAt: prev.lastFoundAt }),
     ...(prev?.lastFound !== undefined && { lastFound: prev.lastFound }),
   };
+  // A stop reads nothing: it marks the walk its tick began stopped, every count as it stood — no
+  // page added, never done, never the last that found any (B07 §2.3).
+  if (page.stopped === true) {
+    if (prev === null || prev.walkStartedAt !== page.tickAt) return null;
+    return { ...prev, done: false, stopped: true };
+  }
   let walk: MissingWalk;
   if (page.first) {
     walk = {
@@ -147,6 +160,7 @@ export function nextMissingWalk(prev: MissingWalk | null, page: MissingPage): Mi
       done: page.isDone,
     };
   }
+  delete walk.stopped;
   if (walk.done && walk.missing > 0) {
     walk.lastFoundAt = walk.walkStartedAt;
     walk.lastFound = walk.missing;
@@ -164,6 +178,7 @@ export function missingWalkOf(row: Doc<'geometryWalks'> | null): MissingWalk | n
     missing: row.missing ?? 0,
     failed: row.failed ?? 0,
     done: row.done ?? false,
+    ...(row.stopped === true && { stopped: true }),
     ...(row.lastFoundAt !== undefined && { lastFoundAt: row.lastFoundAt }),
     ...(row.lastFound !== undefined && { lastFound: row.lastFound }),
   };
@@ -181,6 +196,7 @@ export async function writeMissingWalk(
   if (row === null) {
     await ctx.db.insert('geometryWalks', { kind: 'missing', ...next, updatedAt: now });
   } else {
-    await ctx.db.patch(row._id, { ...next, updatedAt: now });
+    // A walk that isn't stopped clears the mark an earlier one left (`undefined` removes it).
+    await ctx.db.patch(row._id, { ...next, stopped: next.stopped, updatedAt: now });
   }
 }

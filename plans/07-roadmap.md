@@ -1057,22 +1057,30 @@ member answers from one place.*
 - The founder's pass on the sign-in failure screen's draft words (`SIGN_IN_FAILED_COPY` in core)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
-⚪ **Scoped** 2026-12-13 · [plan](./phases/B07-web-launch.md)
+🟡 **In progress** 2026-12-17 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468
 
 The web app opens to the public at `skate.report` on its own production backend, with the phone app
-deferred to early 2027. Production is seeded from a dev snapshot of the derived and curated tables
-and becomes the only environment that fetches, cuts imagery or curates the corpus; dev is refreshed
-from production by a button, so nothing is paid for twice. Each deployment states its tier, dev
-shows an amber banner on every page, and production deploys only from an approved workflow, the
-backend before the website. One per-person limiter covers every function that spends a shared
-quota, since signup is open from the first day. A public home page and privacy page, branded
-sign-in codes and a hardened repository complete it. *Anyone can sign up at the public address, and
-the founder can keep building on dev without risking what they see.*
+deferred to early 2027. Production is seeded once from a filtered dev snapshot, proven on two
+throwaway cloud deployments, and every table carries a ruling: carried, seeded once, rebuilt, or
+left. Only the founder's profile carries. After the seed, production alone fetches, cuts imagery
+and curates the corpus, and dev is refreshed from it by a staff button. Each deployment states its
+tier, dev shows an amber banner, and production deploys only from an approved workflow, backend
+before website. One per-person limiter and a global ceiling per shared provider cover open signup.
+GDPR is supported from the start: consent asked after sign-in, PostHog off until yes. Public pages
+and a hardened repository complete it. *Anyone can sign up at the public address, and the founder
+keeps building on dev without risking what they see.*
+
+#### Data runs
+- **2026-12-15 — the seed rehearsal, on two throwaway cloud deployments:** dev's export took two minutes; the filtered seed added 595,684 documents, the full import 1,703,784 in 443 s; a refresh of 63 tables matched its source in ids, content and table numbers (the plan's §2.2)
+
+#### Deferred
+- ⚪ **The phone app's launch** — early 2027; Phase B02 keeps that scope (its plan is unpushed)
+- ⚪ **The founder's home page design** — B07-3 ships a placeholder; his design thread replaces it
+- ⚪ **The lawyer's review** of the notice and terms — no longer gates the web launch (D468); Ma174 rides with it
 
 #### Owed
-- The filtered snapshot import proven on a throwaway backend before production is touched (the plan's §2.2)
-- Paid plans switched on: Convex Professional before the seed, Clerk Pro, Resend Pro by announcement day
-- `support@skate.report` receiving mail before the revised terms and privacy notice merge
+- The cutover walked with the founder after B07-5 (the plan's §3): his items first, including the production Clerk instance, `gliapp.co` and the tiles' domain, and production's own Cloudflare token
+- `support@skate.report` receiving mail on production before the revised terms and privacy notice go live
 - Google's verification submitted once production is live (`docs/google-oauth-verification.md`)
 - The repository settings in the plan's §9, applied by the founder or on his word
 
@@ -1112,8 +1120,8 @@ here and defers to this table. The long-form register this table replaced is arc
 
 | Item | Status | Blocked on | Where |
 | --- | --- | --- | --- |
-| **The prod cutover** — Convex prod init (a prod Clerk instance with the `convex` JWT template and email code as a first factor), every `05` § 2a var on prod (Clerk ×3, Resend ×3, `EXPO_ACCESS_TOKEN`, `ORS_API_KEY`, Strava ×2, `WEB_APP_URL`), the corpus runbook (the dev passes in order — merge → bodies → sub-areas → prune, depths, enrichment, access, bathymetry, bay depths, `mintSubAreaKeys` / `restampAllParents`, then `backfillCells` — the §4.2 richness terms are computed only there, not at import — the A07b standing seed, the A10 boost campaigns (`CONVEX_RUN_AS` in the shell, a `05` § 2e local), `adminAreas`), the four tile URLs per surface (`prod/` keys or the dated `dev/` objects), the R2 custom domain + cache rule (needs a Cloudflare zone; DNS is at Squarespace), Vercel + EAS `production` env, the A08 webhook, Sentry (a prod project per surface or an `environment` tag — none of the three inits sets one), Clerk session lifetime (multi-month; dev is on the 7-day default), a second staff account before the season's first alert, the `broadcastToStaff --prod` smoke, `_dmarc` → `p=quarantine` after a few weeks of aligned sends; and dev's corpus decisions carried over (D311, the next row) | ⚪ | a founder task; Clerk prod env vars first | [`docs/deployment-and-release.md`](../docs/deployment-and-release.md) § Prod cutover · `05` § 4 |
-| **Dev's corpus decisions carried to prod** (D311) — the founder, 2026-11-25: corpus work done on dev, even for testing, is not to be done again on prod. At the cutover the staff's corpus decisions on dev — chosen names, aliases, classes, towns, settled intake questions, merges and dismissed duplicates, removals, standing, bays, landmarks, place names, imagery pass overrides, decided requests, and the audit rows behind them (D311 lists the fields) — carry to prod; nothing else on dev does. Prod's staff are new Clerk accounts, so every carried decision is re-attributed to its maker's prod profile. **Owed, undesigned:** the carry itself (the runbook today rebuilds prod's corpus from the catalogs and carries nothing from dev) and the dev→prod actor mapping; where the line falls for put-ins, lots, access, known features and recurrence decisions. **An open founder question:** how actors are re-attributed (by email match, a hand-written list, or otherwise). Until then dev's corpus state is not disposable: a snapshot export before any campaign or reset | ⚪ | a design, then the founder's call on re-attribution; due at the prod cutover (the row above) | D311, B01 *The Corpus tasks (B01-7, the design)*, [`docs/deployment-and-release.md`](../docs/deployment-and-release.md) § Prod cutover |
+| **The prod cutover** — moved into B07 on 2026-12-17: production is seeded once from a filtered dev snapshot (D464) instead of rebuilt by the old corpus runbook, so the loaders, the coverage run, the standing seed and most backfills drop. The ordered runbook, with the founder's items (the production Clerk instance, `gliapp.co` and the tiles' domain, every `05` § 2a variable, his own Google Cloud project), is B07 §3; the rewrite of `docs/deployment-and-release.md` is B07-5 | 🟡 | B07's build | [`phases/B07-web-launch.md`](./phases/B07-web-launch.md) §3 · `05` § 4 |
+| **Dev's corpus decisions carried to prod** (D311) — the founder, 2026-11-25: corpus work done on dev, even for testing, is not to be done again on prod. Designed and ruled in B07 on 2026-12-17 (D464, amending D311): every table carries a ruling, the carry is the filtered snapshot seed, only the founder's dev profile carries, and every other staff id in a carried row is re-pointed to his. The audit rows carry for corpus and ledger targets; put-ins, lots and known features carry, while access alerts and recurrence decisions stay. Until the seed, dev's corpus state is not disposable: a snapshot export before any campaign or reset | 🟡 | B07's build (B07-1, then the seed at the cutover) | D311, D464, [`phases/B07-web-launch.md`](./phases/B07-web-launch.md) §2.1, §2.4, §3 |
 | **The iOS build / TestFlight and the Play track** — and every native surface's first iOS look (recorder background/battery, on-ice background location, APNs end-to-end, Layer-3, A05a/A05b), the HealthKit adapter (needs no approval, only the build), the store listing (which also waits on the name, Q15, and L4's exception text) | ⚪ | an iPhone (Apple is enrolled, APNs key on EAS, no iOS build has ever been made); a Play account (none yet) — with the prod cutover | [`backlog/ios-distribution.md`](./backlog/ios-distribution.md), `05` |
 | **Data credits the apps don't render** — `requiredDepthCredits` (HydroLAKES, LAGOS-US CC BY 4.0) has no consumer; the OSM credit isn't linked to openstreetmap.org/copyright; `copernicusCredit` lacks ESA's "Contains modified"; the courtesy rows `04` § Attribution marks rendered (NREL on the wind rose, 3DEP, NHD/GNIS/TIGER, Natural Earth) aren't; the Strava button is hand-rolled text and `/oauth/deauthorize` is never called. One About § Data surface closes most of it | ⚪ | nothing; an afternoon | A06a, `04` § Attribution |
 | **Weather sample grid on Lake Memphremagog and Connecticut River Reservoir** — `suggestSamplePoints` at 11 km, or bays drawn; Champlain is answered by sub-areas | ⚪ | an operator call in `/admin/water/$id`; one fetch + one row per point | A02, A06h |

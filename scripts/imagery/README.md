@@ -589,6 +589,13 @@ R2_BUCKET=skating-imagery
 `--stage` is load-bearing — see
 [Seven ways to get this wrong](#-seven-ways-to-get-this-wrong-each-of-which-costs-money).
 
+**`R2_BUCKET` is required** (B07 §2.3): the cutter no longer defaults it to `skating-imagery`, and
+refuses before reading or writing anything when it is unset. A cut the pump starts is also told the
+bucket its own deployment writes (`CUT_EXPECTED_BUCKET`), and refuses when the app's `R2_BUCKET`
+names another — a Fly secret wins over a Machine's env of the same name, so the check is the
+cutter's. Dev's own app stages dev's own bucket here (`--app <dev's app>`, `R2_BUCKET=<dev's
+bucket>`), with an R2 token scoped to that bucket alone.
+
 Values come from the **bucket-scoped** R2 API token (Cloudflare dashboard → R2 → Manage API Tokens).
 The account endpoint and key pair are the same ones the basemap uses; they are recorded locally in
 `scripts/basemap/RCLONE_SETUP.md`, which is **gitignored and must stay that way**.

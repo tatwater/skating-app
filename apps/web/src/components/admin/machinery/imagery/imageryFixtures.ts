@@ -236,7 +236,38 @@ export const NO_WATCH_PAGE: ImageryPageView = {
 };
 
 /** Fly and R2 missing on the deployment. */
-export const UNCONFIGURED_PAGE: ImageryPageView = { ...CROSSED_PAGE, configured: false };
+export const UNCONFIGURED_PAGE: ImageryPageView = {
+  ...CROSSED_PAGE,
+  configured: false,
+  unconfigured: 'missing',
+};
+
+/**
+ * Dev after the cutover (B07 §2.3): imagery doesn't run here, and the bucket and app are left at
+ * production's defaults — both said, the start off.
+ */
+export const NOT_HERE_PAGE: ImageryPageView = {
+  ...CROSSED_PAGE,
+  configured: false,
+  unconfigured: 'productionNames',
+  runsHere: false,
+};
+
+/**
+ * No tier (B07 §2.3): every shared-data job stopped. The tier is said first, in red; the names
+ * note follows it, and the start panel speaks to the tier.
+ */
+export const NO_TIER_PAGE: ImageryPageView = {
+  ...NOT_HERE_PAGE,
+  noTier: true,
+};
+
+/** A bucket, endpoint or app that would reshape a URL: refused by name (B07 §2.3). */
+export const INVALID_NAMES_PAGE: ImageryPageView = {
+  ...CROSSED_PAGE,
+  configured: false,
+  unconfigured: 'invalid',
+};
 
 // ── The granules ───────────────────────────────────────────────────────────────────────────────
 

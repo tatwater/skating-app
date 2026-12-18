@@ -337,7 +337,7 @@ async function backfillPass(
 }
 
 /**
- * The drift repair (the cron, every few minutes): the oldest-refreshed open items, each re-derived
+ * The drift repair (the cron, hourly since D465): the oldest-refreshed open items, each re-derived
  * from its members and their sources as its own transaction — a failure recorded and the item moved
  * to the back, so the walk never re-reads one head forever — then a few of the backfill's failures
  * retried. Returns what it checked and fixed (Machinery reads the failures).

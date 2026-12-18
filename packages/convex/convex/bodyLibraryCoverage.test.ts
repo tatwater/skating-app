@@ -288,6 +288,7 @@ describe('the fill through the drift repair', () => {
       contours: 0,
       waiting: expect.any(Number),
       depthBySource: { cslap: ids.filter((_, i) => i % 4 === 0 && i % 5 !== 0).length },
+      driftRunsHere: true,
     });
     // Waiting is the active lane's *awaiting enrichment*: activated, missing elevation, wind or depth.
     const awaiting = ids.filter(
@@ -338,7 +339,20 @@ describe('the fill through the drift repair', () => {
     expect(r).toMatchObject({ refreshed: 1, skipped: 1, failed: 1 });
     await expectCountsAreTheRecount(t);
     const head = await admin.query(api.machineryEnrichment.head, { now: Date.now() });
-    expect(head).toMatchObject({ listed: 3, counted: 3, elevation: 2, wind: 1, depth: 1 });
+    expect(head).toMatchObject({
+      listed: 3,
+      counted: 3,
+      elevation: 2,
+      wind: 1,
+      depth: 1,
+      driftRunsHere: true,
+    });
+    // Where the drift repair doesn't run (B07 §2.3: dev after the cutover), the head says so.
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    expect(
+      (await admin.query(api.machineryEnrichment.head, { now: Date.now() })).driftRunsHere,
+    ).toBe(false);
+    vi.unstubAllEnvs();
     // The parked row says a depth is on file, so its source is the body's (one point read).
     expect(head.depthBySource).toEqual({ state_agency: 1 });
     // Stamped once: a second pass a day on moves no count.

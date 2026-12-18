@@ -99,6 +99,8 @@ export type GeometryOverview = {
     missing: number;
     failed: number;
     done: boolean;
+    /** Cut short where this deployment stopped writing shared data (B07 §2.3): never `done`. */
+    stopped: boolean;
     pageSize: number;
     lastFoundAt: number | null;
     lastFound: number | null;
@@ -249,6 +251,7 @@ export const overview = query({
               missing: walk.missing,
               failed: walk.failed,
               done: walk.done,
+              stopped: walk.stopped === true,
               pageSize: MISSING_PAGE,
               lastFoundAt: walk.lastFoundAt ?? null,
               lastFound: walk.lastFound ?? null,

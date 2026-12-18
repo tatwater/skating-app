@@ -721,6 +721,7 @@ describe('on dev', () => {
   test('only the test groups get it, never a real one', async () => {
     const w = await world();
     vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_HOST}`);
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
     const offer = await w.pat.as.query(api.groupShares.sheetOffer, { waterBodyIds: [w.mascoma] });
     expect(offer?.groups.map((g) => g.name)).toEqual(['Gli test (NH)']);
     await post(w, { share: true });
@@ -728,6 +729,22 @@ describe('on dev', () => {
     expect(sent.map((m) => [m.to].flat())).toEqual([[NH_TEST]]);
     expect(sent[0]?.subject.startsWith('[DEV] ')).toBe(true);
     expect((await shares(w.t))[0]?.groupIds).toEqual([w.nhTest]);
+  });
+
+  test('a deployment with no tier it can trust shares to test groups only (B07 §2.3)', async () => {
+    const w = await world();
+    for (const [tier, url] of [
+      ['', 'https://prod-example.convex.cloud'],
+      ['Production', 'https://prod-example.convex.cloud'],
+      ['production', `https://${DEV_HOST}`],
+    ] as const) {
+      vi.stubEnv('DEPLOYMENT_TIER', tier);
+      vi.stubEnv('CONVEX_CLOUD_URL', url);
+      const offer = await w.pat.as.query(api.groupShares.sheetOffer, {
+        waterBodyIds: [w.mascoma],
+      });
+      expect(offer?.groups.map((g) => g.name)).toEqual(['Gli test (NH)']);
+    }
   });
 });
 

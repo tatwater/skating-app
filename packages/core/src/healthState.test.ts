@@ -788,3 +788,72 @@ describe('a cron that has never ticked, past its first due time (Ma157)', () => 
     expect(at('stalled')).toEqual({ word: 'stalled', tone: 'red' });
   });
 });
+
+describe('a job not run on this deployment (B07 §2.3)', () => {
+  const heartbeat = fc.record(
+    {
+      lastTickAt: fc.integer({ min: NOW - 60 * DAY, max: NOW }),
+      lastOutcome: fc.constantFrom('ok', 'worked', 'failed', 'killed' as const),
+      runningSince: fc.integer({ min: NOW - 60 * DAY, max: NOW }),
+      watchedSince: fc.integer({ min: NOW - 60 * DAY, max: NOW }),
+      quietFloorMs: fc.constantFrom(0, HOUR),
+    },
+    { requiredKeys: [] },
+  );
+  const facts = fc.record({
+    failStreak: fc.integer({ min: 0, max: 50 }),
+    lastFailedAt: fc.option(fc.integer({ min: NOW - 60 * DAY, max: NOW })),
+    parked: fc.integer({ min: 0, max: 50 }),
+    failing: fc.integer({ min: 0, max: 50 }),
+    chainFailStreak: fc.integer({ min: 0, max: 9 }),
+  });
+  const schedules: fc.Arbitrary<CronSchedule> = fc.constantFrom(
+    { every: 3 * MINUTE },
+    { daily: { hourUTC: 7, minuteUTC: 0 } },
+    { weekly: { dayOfWeek: 0, hourUTC: 5, minuteUTC: 0 } },
+  );
+
+  it('reads not run here, quiet, whatever its old heartbeat, facts, runs or chain say', () => {
+    fc.assert(
+      fc.property(
+        heartbeat,
+        facts,
+        schedules,
+        fc.constantFrom<CronLastRun>(null, killedRun, { startedAt: NOW - DAY, outcome: 'failed' }),
+        fc.constantFrom<CronOpenRun | null>(
+          null,
+          openRun('running'),
+          openRun('quiet'),
+          openRun('stopped'),
+        ),
+        fc.integer({ min: 0, max: 400 * DAY }),
+        (hb, f, schedule, lastRun, open, later) => {
+          const at = NOW + later;
+          const liveness = cronLiveness({ ...hb, notRunHere: true }, schedule, at);
+          expect(liveness).toEqual({ state: 'notRunHere' });
+          const verdict = healthState({ liveness, lastRun, open, facts: f }, at);
+          expect(verdict).toEqual({ word: 'notRunHere', tone: 'quiet' });
+          expect(healthStreakOf({ liveness, lastRun, open, facts: f })).toEqual({
+            streak: 0,
+            lastCutOff: false,
+          });
+        },
+      ),
+    );
+  });
+
+  it('counts in neither callout, and ranks below every other word', () => {
+    expect(healthCounts([healthVerdict('notRunHere')])).toEqual({ needsHand: 0, retrying: 0 });
+    expect(HEALTH_WORDS.at(-1)).toBe('notRunHere');
+    expect(worseHealth(healthVerdict('notRunHere'), healthVerdict('ok')).word).toBe('ok');
+  });
+
+  it('a job that runs here reads as before', () => {
+    const liveness = cronLiveness(
+      { lastTickAt: NOW - DAY * 3, notRunHere: false },
+      { every: HOUR },
+      NOW,
+    );
+    expect(liveness.state).toBe('stalled');
+  });
+});

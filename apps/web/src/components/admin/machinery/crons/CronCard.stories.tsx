@@ -133,6 +133,12 @@ export const EveryState: Story = {
     const q = must(canvasElement.querySelector<HTMLElement>('[data-mode="dark"]'));
     // The words a reader who doesn't see the color reads.
     await expect(slot(card(q, 'notRecorded'), 'cron-when')).toHaveTextContent('Not recorded yet');
+    // A job this deployment doesn't run (B07 §2.3): never late, failed or stalled, and says why.
+    await expect(card(q, 'notRunHere').dataset.tone).toBe('hollow');
+    await expect(slot(card(q, 'notRunHere'), 'cron-when')).toHaveTextContent('Not run here');
+    await expect(slot(card(q, 'notRunHere'), 'cron-sub')).toHaveTextContent(
+      'runs only on the deployment that writes shared data',
+    );
     await expect(slot(card(q, 'cutOff'), 'cron-when')).toHaveTextContent('Cut off');
     await expect(slot(card(q, 'retrying'), 'cron-when')).toHaveTextContent('Retrying');
     await expect(slot(card(q, 'parked'), 'cron-when')).toHaveTextContent('Parked');

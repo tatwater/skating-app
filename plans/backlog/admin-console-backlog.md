@@ -1,7 +1,8 @@
 # Admin console backlog — the B01 register's open rows, sorted
 
 *Backlog — sorted 2026-12-10 against `main` at `82de9111f`, brought up to date at `9e7f4bcde`
-(after #243 and #244). The admin console's (the staff dashboard's) open follow-ups only: the
+(after #243 and #244); the launch buckets brought up to date for B07 on 2026-12-17 at
+`06f921a95`. The admin console's (the staff dashboard's) open follow-ups only: the
 skater app's running list is [`phases/B04-skater-contributions.md`](../phases/B04-skater-contributions.md).*
 
 The follow-up registers in [`phases/B01-admin-console.md`](../phases/B01-admin-console.md) (the
@@ -21,14 +22,24 @@ Bo26, Pe14, Pe20, Sh3). Terminal words are *done*, *closed*, *moot*, *built*, *a
 
 | Bucket | Rows |
 |---|---:|
-| Before launch | 6 |
-| Founder's — gates launch | 12 |
-| Founder's — the rest | 53 |
-| Sometime | 199 |
+| Before launch | 3 |
+| Founder's — gates launch | 0 |
+| Founder's — the rest | 54 |
+| Sometime | 200 |
 | Can't tell | 1 |
-| **Total** | **271** |
+| **Total** | **258** |
 
 Thirty rows the first sort found already done or moot were closed in the register by #244.
+
+On 2026-12-17 (B07's plan update) twelve sorted rows closed in the register: Ma178, Pe14, In1,
+Bo22, Ma86, Bo42, Pe28, Bo37, Ma124, Ma20, Bo4 and Pe24 (the evidence for each is in its register
+row and in B07 §12). Ma195 moved from *Before launch* to *Sometime* (production is seeded from
+dev, so no first production load runs), and Ma44, In2 and Ma174 moved from *gates launch* to *the
+rest*. The table above counts the rows this file sorts. Rows registered after #248 (among them
+Bo43, Bo47, Bo48, Co43, Ma285, Ma287, Ma289–Ma291 and Pe30–Pe35) aren't sorted here yet, and the
+register wasn't re-counted mechanically on 2026-12-17, so the register's own open count may differ.
+Later the same day (B07-1) In3 and Ma27 closed on their dev runs (the evidence is in each register
+row and B07 §12), and In32, which In3's run found, was sorted under *Sometime*.
 
 Sizes are for code rows and are this sort's, not the register's line estimates: **S** is under
 an hour of build time, **M** is one PR, **L** is several. A `group` tags rows that are one piece of
@@ -43,18 +54,15 @@ work.
   id, read its *Status* cell, and count the non-terminal ones plus the *done …, X still open* kind.
   The total must equal the table above.
 
-## Before launch (6)
+## Before launch (3)
 
-Code and dev checks that should land before the first prod init. None needs a founder call first,
-except Ma76's cadence half (with Ma91) and Ma281's words.
+Code and dev checks that should land before the first prod init. Ma76's and Ma91's cadence is
+ruled (D465, 2026-12-17) and builds in B07-1; Ma281's words wait on the founder.
 
 | id | the row | why before launch | size | group |
 |---|---|---|---|---|
 | Ma76 | The Bodies library's drift repair alone costs ≈75 MB a day of database I/O (≈2.2 GB a month; dev measured ≈3.7 GB), past the free plan's 1 GB | Prod pays the same cron I/O with no users. Skip bodies unchanged since their last refresh, read a slimmer row, or slow it; the cadence half rides with the founder's Ma91 call | M | `cron-cost` |
-| Ma195 | Read the next dev campaign's slowest `importCanonical` batch, now that batches also cut outlines | Prod init is a full import where every body is new; a batch near Convex's 1 s limit fails the first prod load. Lower `MAX_BATCH_COUNT` if it's close | S | `dev-readings` |
-| Ma178 | Read a chained cleanup page's execution time in dev's logs (3.5–10 s on a loaded laptop) | A page over Convex's limit on a real deployment fails its prune and the caches grow | S | `dev-readings` |
-| Pe14 | Confirm the daily Clerk ban reconcile has run for real on dev | Ban correctness; only a dry run is recorded, and the first real run (due 2026-11-18) was never confirmed. A read of the cron's runs on Machinery Health, then the same at prod init | S | `dev-readings` |
-| In3 | Check a photo takedown, restore and removal end to end on dev, the old link answering 404 | The only check that a taken-down photo's URL really stops serving, and it has never run. A dev operator run: re-apply the seed with photos, then take one down | S | `dev-readings` |
+| Ma91 | Dev's measured cron cost is ≈15 GB a month of database I/O, mostly drift repairs every 2–3 minutes | Ruled 2026-12-17 (D465, B07 §2.3): the Bodies library repair laps the corpus every 7 days and the Corpus tasks repair runs hourly, both on production only; the Inbox repair runs hourly on both. The build lands with Ma76 in B07-1 | S | `cron-cost` |
 | Ma281 | An author's delete is erased for good 30 days later unless a moderator holds it, and nothing a skater reads says so | D248: the report delete confirmation (web and mobile), a comment's *Delete* (which asks nothing first) and `PRIVACY.md` must say so. Words at the founder's copy pass | M |  |
 
 Of the rows #244 added, only Ma281 is here. Ma276–Ma280 are under Sometime: each is a remainder
@@ -64,30 +72,20 @@ a hung cut's Machine is destroyed at the hour), and each register row lands "if"
 cold day the bay and filter appends together reach ≈547 weighted calls a minute against the
 provider's 600.
 
-The four dev readings are one operator session, with no PR unless a number is bad. Ma76 is one
-PR (cost), and Ma281 is a second once its words are settled. (Ma213 and Ma214, the geo narrow,
-closed in their own PR, #248.)
+In3 passed on dev on 2026-12-17 and is closed. Ma76 and Ma91 build
+in B07-1, and Ma281 in B07-3 once its words are settled; `PRIVACY.md` already carries the 30-day
+text (#264). (Ma213 and Ma214, the geo narrow, closed in their own PR, #248.)
 
-## Founder's — gates launch (12)
+## Founder's — gates launch (0)
 
-Settled before the first prod init or the store launch.
+Settled before the first prod init. The store launch's rows are under *the rest*. Ma27, the last,
+closed on 2026-12-17: the action limits measured on dev, 30 minutes and 25 (`"use node"`), and the
+windows that wait on them corrected in B07-1.
 
 | id | the row | what he does or decides |
 |---|---|---|
-| Ma91 | Dev's measured cron cost is ≈15 GB a month of database I/O against the free plan's 1 GB, mostly drift repairs every 2–3 minutes | Decide before prod init whether the drift repairs (Bodies every 2 min, Inbox and Corpus every 3 min) go hourly. He deferred cuts until the ledger shows real bills; prod pays the same with no users. The build after is S, with Ma76 |
-| Ma44 | Open-Meteo's free tier is non-commercial | Decide with B02 whether the store app counts as commercial use; if so, buy the plan and check the terms |
-| Ma27 | The real cloud action time limit (10 or 30 min) is unmeasured, and the leases assume 30 | Give the go for one sleeping-action run on dev; leases are rechecked against what it finds (an S build if they change) |
-| Ma124 | The ledger's R2 meter is inert without a read-only Cloudflare analytics token | Create an account token with only *Account Analytics Read*, set the two Cloudflare variables on dev, and on prod at init (on the cutover list). Ma136 and Ma127 follow |
-| In1 | No real support reply has ever gone out. The sender address is set on dev (2026-12-14); what's left is one reply sent end to end | Send one real reply to a staff ticket and see it arrive. B06-2's loop on dev is where it happens (B06 §9.3, step 7). Prod needs its own sender at init (on the cutover list) |
-| In2 | The moderator-decision notification page, its toggle, the *Remove* hint and the cached photo were never seen on a phone | Install the next EAS `preview` build and check them |
-| Bo22 | Staff can't edit or remove a parking lot, and nothing removes an imported one | Draw the *Edit a Lot* and *Remove a Lot* boards and call hide-versus-delete and one-lake-versus-everywhere; then an L build. Today a wrong lot shown to skaters can't be taken down |
-| Ma86 | Machinery has no Privacy page for the erasure and consent crons | Draw the board; then an M build (Ma20 rides with it) |
-| Ma174 | A sealed deletion record's exact times can be joined to other timestamps | With the lawyer (L3): coarsen deletion and consent times to the day, or not. An S build if yes |
-| Bo42 | Bathymetry was withheld from contoured lakes until a coverage run refiles them | Give the go for the dev coverage run (the bathymetry README's coverage runbook); prod runs it at init (on the cutover list) |
-| Pe28 | The ledger editor grant on dev | **Confirm**: the expensive-runs seed found exactly one ledger editor on dev, so it is likely done; confirm it's his and close the row. Prod's is a cutover step |
-| Bo37 | Imagery must sit under hazard marks, and the crossing mark must draw right, on a real map | Look on dev (the automated browser can't load tiles). Hazard marks drawn under imagery would hide a hazard (D3) |
 
-## Founder's — the rest (53)
+## Founder's — the rest (54)
 
 Grouped by what he does. *Build after* is the size of the code that follows his answer.
 
@@ -130,15 +128,13 @@ Grouped by what he does. *Build after* is the size of the code that follows his 
 | Ma264 | A restarted July pass's "of N active" counts bodies its earlier try already made dormant | Copy pass: e.g. "active when July began", or carry the count apart | — |
 | Ma265 | Rollovers' wording for the QA pass: expense warning, landing, "Didn't run", "Neither job has started yet", seed tallies | His copy/QA pass over the Rollovers page | — |
 
-### Boards to draw (6)
+### Boards to draw (4)
 
 | id | the row | what he does or decides | build after |
 |---|---|---|---|
-| Bo4 | No console control lets staff pin a lake into a town; the server write exists unused | Still true: `setModeratorTowns` (waterBodies.ts:6067) has no web caller (only seed + undo). Needs the *Pin a town* board (5.4.2 Names / Pin a Town) before a build (M web + S read) | M |
 | Ma87 | Machinery has no Lists page (library queue, drift repairs); needs a board | Make a Paper board; no route exists | — |
 | Ma88 | Machinery has no People page (lapsed suspensions, Clerk ban reconcile); needs a board | Make a Paper board; no route exists | — |
 | Ma89 | Machinery has no Geometry page (geometry facts, retries, repairs); needs a board | Make a Paper board; no route exists | — |
-| Pe24 | History filters on People and Body history | Needs the *History filters* board; still no filter passed from any page | M |
 | Pe25 | Record-sheet cross-links (item to its lake, report or post, Inbox item) | Needs the *Record-sheet cross-links* board; RecordItem.tsx has no links | S |
 
 ### Board against build: accept each difference or ask for a change (4)
@@ -176,14 +172,27 @@ Grouped by what he does. *Build after* is the size of the code that follows his 
 | Pe23 | Photos and Restore all on the person page | Not ruled: whether to add them | M |
 | Pe29 | People's trust trend panel was deleted and its server query has no caller | `analytics.contributorTrend` still built and tested, no web caller; he decides: draw a trend (then a board) or delete the query | M |
 
+### Before the store launch (2)
+
+| id | the row | what he does or decides | build after |
+|---|---|---|---|
+| Ma44 | Open-Meteo's free tier is non-commercial | Decide with B02 whether the store app counts as commercial use; if so, buy the plan and check the terms | — |
+| In2 | The moderator-decision notification page, its toggle, the *Remove* hint and the cached photo were never seen on a phone | Install the next EAS `preview` build and check them | — |
+
+### With the lawyer (1)
+
+| id | the row | what he does or decides | build after |
+|---|---|---|---|
+| Ma174 | A sealed deletion record's exact times can be joined to other timestamps | With the lawyer (L3): coarsen deletion and consent times to the day, or not. An S build if yes | S |
+
 ### Provider facts (3)
 
 | id | the row | what he does or decides | build after |
 |---|---|---|---|
 | Ma92 | ORS's isochrone quota isn't the directions endpoint's 2,000/day; Health needs the real figure | Read the isochrone daily and per-minute quota off the ORS dashboard and type it on the ledger's Rates/limits (limits are founder-typed since #207) | — |
 | Ma127 | Whether R2's daily-average GB-month pricing matches Cloudflare's bill is unverified | Compare the first R2 invoice with the ledger's estimate once the meter runs | — |
-| Ma136 | R2's live analytics query is unverified (bucketName may not be a dimension) | Blocked on Ma124's token; after he sets it, an agent reads the logs and fixes one query if refused | S |
-## Sometime (199)
+| Ma136 | R2's live analytics query is unverified (bucketName may not be a dimension) | Ma124's token is set on dev (read 2026-12-17) and the meter has written rows since 2026-12-02; an agent reads the logs and fixes one query if refused | S |
+## Sometime (200)
 
 Nothing here is a launch risk: each is polish, a staff-only edge, a cost saving that's bounded
 today, a dev-only reading, or conditional on a trigger the row names. Grouped by area.
@@ -214,7 +223,7 @@ The `group` tags, as the PRs they'd make (sizes summed loosely):
   (Ma217, Ma218).
 - **Dev readings, no PR unless a number is bad** (`dev-counts`, `usage-page`, `weather-dev-reads`,
   `campaign-measure`): Bo5, Bo33, Bo38, Pe26, Ma232, Ma251, Ma41, Ma46, Ma194.
-- **Blocked elsewhere**: `B04` (Bo27, Pe27), `privacy-page` (Ma20, with Ma86), `aerial-map` (Co17,
+- **Blocked elsewhere**: `B04` (Bo27, Pe27), `aerial-map` (Co17,
   with Co16), `prod-init-steps` (Ma101, on the cutover list; Ma126, now dev-only and likely closable), `schema-narrows` (Ma18), `shell-360` (Ma230, with
   In15).
 
@@ -286,7 +295,7 @@ The `group` tags, as the PRs they'd make (sizes summed loosely):
 | Sh12 | Time merges and unmerges on the real deployment, not just locally | One dev merge was timed (653 ms, roadmap 2026-11-23); heavy merges not yet | S | `merge-timing` |
 | Sh13 | The merge estimate refuses heavy merges that would actually fit | `MS_PER_CALL` still conservative; loosen after Sh12's timing; refuses, never corrupts | S | `merge-timing` |
 
-### Corpus runs (7)
+### Corpus runs (8)
 
 | id | the row | why it can wait | size | group |
 |---|---|---|---|---|
@@ -297,6 +306,7 @@ The `group` tags, as the PRs they'd make (sizes summed loosely):
 | Ma69 | "Afterwards" judges a mark's walk request from counts now, not at the mark, so a failed load can read "waiting" for a request never made | Admin-only wording; schema widen | S | `afterwards-state` |
 | Ma70 | While any registry walk runs, "Afterwards" says "No walk recorded yet" or "Waiting" wrongly | Needs a walking state plus words (copy pass) | S | `afterwards-state` |
 | Ma73 | A by-hand pass that also asks for the walk shows it on its own page, not the campaign's | If wanted | S | `afterwards-state` |
+| Ma195 | Read the next dev campaign's slowest `importCanonical` batch, now that batches also cut outlines | Production is seeded from dev (D464), not loaded by a campaign, so no first production load runs it; the reading returns with a new region's campaign. Lower `MAX_BATCH_COUNT` if it's close | S | `dev-readings` |
 
 ### Corpus scripts (3)
 
@@ -400,7 +410,7 @@ The `group` tags, as the PRs they'd make (sizes summed loosely):
 | Ma279 | The cutter (`scripts/imagery/cut-granule.sh`) has no deadline of its own, so a hung cut ends only at the pump's hour (`HUNG_CUT_MS`) with no exit to record | Bounded since Ma32 (#244): the pump destroys a cut's Machine at the hour. A `timeout` in the image would end it sooner and say why | S | `cut-deadline` |
 | Ma280 | A backfill's Machine (`fan-out.sh`, auto-destroy on) is bounded by nothing: the pump's sweep leaves it alone, so a hung one runs until destroyed by hand | Backfills are operator runs, watched, and not a prod-init step; the cost is one Machine's minutes. Ma279's deadline would bound it too | S | `cut-deadline` |
 
-### Inbox (4)
+### Inbox (5)
 
 | id | the row | why it can wait | size | group |
 |---|---|---|---|---|
@@ -408,6 +418,7 @@ The `group` tags, as the PRs they'd make (sizes summed loosely):
 | In16 | Test gaps left by the Inbox wave: the carried `via`, alert verdicts and restore-and-dismiss in the heavy-rows matrix, and one-shot layout reads | Test-only debt. Nothing in the product is wrong because of it | M | `inbox-tidy` |
 | In18 | Known Inbox limits: a row's permissions don't see a drawn bay's reach, an unfiled own ask is caught only by the write, undo reopens at most 500, and later flags close after the toast | Recorded as accepted limits. Each one fails safe: the write refuses, or the toast says so | — |  |
 | In31 | A drawn-body item doesn't show nearby drawings, the drawing's distance or the skate's distance | No read serves them (no grep hits in convex or the inbox UI) | M |  |
+| In32 | A restored photo's public file serves its rotation tag (`gli-rotation=<attempt id>`) in its content type | Found by In3's dev run (2026-12-17). It names an internal attempt id, nothing about a person, and the image still serves as an image | S |  |
 
 ### Inbox / Bodies (1)
 
@@ -582,12 +593,6 @@ The `group` tags, as the PRs they'd make (sizes summed loosely):
 | id | the row | why it can wait | size | group |
 |---|---|---|---|---|
 | Co2 | A list across all lakes of the season's automatic hazard merges, with Unmerge | Unmerge exists per lake (Body console Hazards and History, 7d). The cross-lake list needs a mock first and isn't scheduled | M |  |
-
-### Privacy (1)
-
-| id | the row | why it can wait | size | group |
-|---|---|---|---|---|
-| Ma20 | The erasure walks' continuations aren't recorded as runs of their cron (weather and retention parts done) | Remaining part waits on the Privacy page (Ma86) | M | `privacy-page` |
 
 ### Retention (9)
 

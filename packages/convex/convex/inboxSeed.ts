@@ -1,7 +1,8 @@
 /**
  * **The dev inbox seed** (D287, B01-5): dev's Inbox filled with realistic work, safely, repeatably
  * and removably. Driven by `scripts/seed-inbox`; every function here refuses on any deployment that
- * isn't dev (`assertSeedDeployment`, by the deployment's own URL).
+ * isn't dev (`assertSeedDeployment`: an explicit `DEPLOYMENT_TIER=dev` its host doesn't contradict,
+ * B07 §2.3 — a deployment with no tier is refused too).
  *
  * - **`ensurePeople`** inserts the eight fake people of `lib/seedPeople` (no Clerk account, every
  *   toggle and channel off, no email, no push token) with their People rows.

@@ -610,6 +610,7 @@ describe('head and steps — the seams (B01-8d-2)', () => {
       contours: null,
       waiting: null,
       depthBySource: null,
+      driftRunsHere: true,
     });
     const runId = await open(t, 'elevation');
     expect(await admin.query(api.machineryEnrichment.steps, { runId })).toEqual({

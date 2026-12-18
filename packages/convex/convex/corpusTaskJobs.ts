@@ -786,7 +786,7 @@ export function corpusRepairCounts(answer: RepairAnswer): Record<string, number>
 }
 
 /**
- * **The drift repair** (the cron, every few minutes): the oldest-refreshed open tasks' bodies, a page
+ * **The drift repair** (the cron, hourly since D465): the oldest-refreshed open tasks' bodies, a page
  * of the lap over every body with a question, and each lane's counts — each its own transaction, a
  * failure recorded and stepped past — then a few of the backfill's failures retried.
  *

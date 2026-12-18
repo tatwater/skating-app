@@ -460,3 +460,37 @@ export function clampPageSize(n: number): number {
   if (!Number.isFinite(n)) return LIBRARY_PAGE_SIZE;
   return Math.min(LIBRARY_MAX_START, Math.max(1, Math.floor(n)));
 }
+
+// ── The drift repair's lap ──────────────────────────────────────────────────────────────────
+
+/**
+ * **The drift repair's lap** (Ma76, Ma91; D465): the corpus once every {@link DRIFT_LAP_DAYS} days,
+ * a tick every {@link DRIFT_EVERY_MINUTES} minutes — 2,520 ticks a lap. At 24,961 bodies that is 10
+ * a tick (6.9 days, about 2.1 GB of database I/O a month against 3.7 GB at the old four-day lap).
+ */
+export const DRIFT_EVERY_MINUTES = 4;
+export const DRIFT_LAP_DAYS = 7;
+const DRIFT_TICKS_PER_LAP = (DRIFT_LAP_DAYS * 24 * 60) / DRIFT_EVERY_MINUTES;
+/** Never fewer a tick (a small corpus, or counts not filled yet: a row is re-read at most daily). */
+export const DRIFT_BATCH_MIN = 10;
+/**
+ * Never more a tick: the lap holds 7 days to 50,400 bodies, and stretches past that. A tick stops
+ * early anyway when its transaction can't afford another full refresh (`hasRefreshBudget`).
+ */
+export const DRIFT_BATCH_MAX = 20;
+
+/**
+ * **Bodies one drift-repair tick refreshes**, for a corpus of `bodies` (the library's `all` count):
+ * enough that the corpus laps in {@link DRIFT_LAP_DAYS} days as it grows, between
+ * {@link DRIFT_BATCH_MIN} and {@link DRIFT_BATCH_MAX}.
+ */
+export function driftBatchFor(bodies: number): number {
+  const need = Number.isFinite(bodies) ? Math.ceil(Math.max(0, bodies) / DRIFT_TICKS_PER_LAP) : 0;
+  return Math.min(DRIFT_BATCH_MAX, Math.max(DRIFT_BATCH_MIN, need));
+}
+
+/** How many days a lap of `bodies` takes at {@link driftBatchFor}'s batch, every tick whole. */
+export function driftLapDays(bodies: number): number {
+  const perDay = driftBatchFor(bodies) * ((24 * 60) / DRIFT_EVERY_MINUTES);
+  return Math.max(0, bodies) / perDay;
+}

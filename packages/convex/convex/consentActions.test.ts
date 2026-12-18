@@ -503,6 +503,7 @@ describe('sendTermsCopy', () => {
 
   test('on dev: the subject says [DEV], the banner shows, and the reply-to takes its +dev form', async () => {
     vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_HOST}`);
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
     vi.stubEnv('SUPPORT_INBOUND_EMAIL', 'support@example.test');
     stubFetch({ 'api.resend.com': { status: 200 } });
     const { t, recordId } = await world('ada@example.test');

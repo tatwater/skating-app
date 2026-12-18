@@ -381,7 +381,10 @@ export function machineryFromSummary(read: HealthSummary): MachineryCardData | n
   return {
     jobs: shown,
     more: left.length,
-    moreAllOk: left.every((r) => r.state === 'ok' || r.state === 'running'),
+    // A job not run on this deployment (B07 §2.3) is no trouble: it doesn't spoil *all ok*.
+    moreAllOk: left.every(
+      (r) => r.state === 'ok' || r.state === 'running' || r.state === 'notRunHere',
+    ),
     // The frame's one count (the rail badge's and the Health lane's): the crons' and the laptop runs'.
     counts: machineryCounts(read) ?? read.counts,
   };

@@ -541,7 +541,8 @@ describe('the rotation through the public writes', () => {
         placeOnMap: false,
       }),
     ).rejects.toThrow(BLOB_TAKEN);
-    await stepThrough(t, 30);
+    // Past the dead attempt's action lifetime, and the retry after it.
+    await stepThrough(t, ACTION_LIFETIME_MS / 60_000 + 20);
     expect((await row(t, photoId)).storageId).not.toBe(before.storageId);
     expect(await storedCount(t)).toBe(2);
     expect(await unreferenced(t)).toEqual([]);

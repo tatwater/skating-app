@@ -288,6 +288,12 @@ log's per-file times when the slowest files change (a stale list costs time, nev
 
 ## Prod cutover — outstanding
 
+> **Superseded 2026-12-17.** The ordered runbook is now
+> [`plans/phases/B07-web-launch.md`](../plans/phases/B07-web-launch.md) §3. Production is seeded
+> once from a filtered dev snapshot (D464), so this list's loaders, coverage run, standing seed and
+> most backfills no longer apply. The list stays until B07-5 rewrites this section from the plan's
+> §3; where the two disagree, the plan is right.
+
 Everything below is unstarted; it's the list that turns "one dev system" into two tiers. Owner
 of every line is the founder — they are provisioning decisions, not code.
 

@@ -160,6 +160,7 @@ const CHAIN_ENTRY: CronActionJob = {
   handler: head as CronActionJob['handler'],
   args: {},
   pipeline: 'weather',
+  runsOn: 'both',
   retention: SEASON_CRON_RETENTION,
   announces: true,
   record: 'every',
@@ -816,6 +817,7 @@ describe('the recorder’s merge', () => {
             fn: makeFunctionReference<'mutation'>('chainProbe:m') as never,
             args: {},
             pipeline: 'hygiene',
+            runsOn: 'both',
             retention: CRON_RETENTION,
             record: 'every',
           }

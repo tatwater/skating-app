@@ -12,6 +12,11 @@ import {
   countDeltas,
   countKeysOf,
   coverageKeysOf,
+  DRIFT_BATCH_MAX,
+  DRIFT_BATCH_MIN,
+  DRIFT_LAP_DAYS,
+  driftBatchFor,
+  driftLapDays,
   facetOptionsOf,
   LIBRARY_FACET_IDS,
   LIBRARY_FACETS,
@@ -579,5 +584,18 @@ describe('the coverage rollout (property)', () => {
         },
       ),
     );
+  });
+});
+
+describe('the drift repair’s lap', () => {
+  it('holds a week to 50,400 bodies, then stretches as the batch is capped', () => {
+    expect(driftBatchFor(0)).toBe(DRIFT_BATCH_MIN);
+    expect(driftBatchFor(Number.NaN)).toBe(DRIFT_BATCH_MIN);
+    expect(driftBatchFor(24_961)).toBe(10);
+    expect(driftLapDays(24_961)).toBeCloseTo(6.93, 2);
+    expect(driftBatchFor(50_400)).toBe(DRIFT_BATCH_MAX);
+    expect(driftLapDays(50_400)).toBeCloseTo(DRIFT_LAP_DAYS, 5);
+    expect(driftLapDays(60_000)).toBeCloseTo(8.33, 2);
+    expect(driftLapDays(-5)).toBe(0);
   });
 });

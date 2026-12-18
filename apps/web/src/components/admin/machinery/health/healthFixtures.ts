@@ -105,7 +105,7 @@ const weekly = (dayOfWeek: number, hourUTC: number, minuteUTC: number): CronSche
   weekly: { dayOfWeek, hourUTC, minuteUTC },
 });
 
-/** Every cron's schedule, and the five recorded sparsely. */
+/** Every cron's schedule, and the three recorded sparsely. */
 export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
   'refresh hazard weather': every(HOUR),
   'reconcile weather cell registry': weekly(0, 5, 0),
@@ -151,9 +151,9 @@ export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
   'purge due consent records': daily(10, 40),
   'drain the bodies library queue': every(MIN),
   'turn the bodies library season': every(HOUR),
-  'repair bodies library drift': every(2 * MIN),
-  'repair inbox items drift': every(3 * MIN),
-  'repair corpus tasks drift': every(3 * MIN),
+  'repair bodies library drift': every(4 * MIN),
+  'repair inbox items drift': every(HOUR),
+  'repair corpus tasks drift': every(HOUR),
   'reset lapsed suspensions': every(15 * MIN),
   'retry parked suspension resets': daily(9, 50),
   'repair people rows drift': every(10 * MIN),
@@ -166,13 +166,11 @@ export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
   'prune cron records': daily(10, 50),
 };
 
-/** The five crons recorded sparsely (one quiet tick an hour). */
+/** The three crons recorded sparsely (one quiet tick an hour). */
 export const FIXTURE_SPARSE: ReadonlySet<string> = new Set([
   'flush notification queue',
   'drain the bodies library queue',
   'repair bodies library drift',
-  'repair inbox items drift',
-  'repair corpus tasks drift',
 ]);
 
 /** The schedule's last due time at or before `now` (an interval's: two-fifths of a period ago). */
@@ -496,6 +494,59 @@ export const SWEEP_UNRUN_SUMMARY: HealthSummaryView = {
     );
     return { crons, counts: healthCounts(crons.map((c) => c.verdict)) };
   })(),
+};
+
+/**
+ * The jobs the registry marks production-only (B07 §2.3): the weather archive, imagery, the
+ * corpus's upkeep and the standing pass. A fixture's copy; `sharedJobs.test.ts` pins the real list.
+ */
+export const PRODUCTION_ONLY = [
+  'sweep water-body coverage',
+  'reconcile weather cell registry',
+  'append daily weather archive',
+  'append daily bay weather archive',
+  'repair weather archive gaps',
+  'demote inactive bodies at the rollover',
+  'watch for the imagery season to open',
+  'poll for new satellite imagery',
+  'pump live satellite imagery',
+  'rebuild the live imagery index',
+  'repair bodies library drift',
+  'repair corpus tasks drift',
+  'compute body geometry facts',
+  'retry parked body geometry',
+  'repair body geometry drift',
+  'find bodies missing geometry',
+] as const;
+
+/**
+ * **Dev after the cutover** (B07 §2.3): every cron on time but the production-only ones, which this
+ * deployment no longer runs — the server sends only their mark, so they read *not run here*, never
+ * late, failed or stalled, whatever their old heartbeats hold; and the head says who writes.
+ */
+export const NOT_HERE_SUMMARY: HealthSummaryView = {
+  ...OK_SUMMARY,
+  sharedData: 'elsewhere',
+  ...(() => {
+    const crons = OK_SUMMARY.crons.map((c) =>
+      (PRODUCTION_ONLY as readonly string[]).includes(c.job)
+        ? settled(healthCron(c.job, { schedule: c.schedule, inputs: { notRunHere: true } }))
+        : c,
+    );
+    return { crons, counts: healthCounts(crons.map((c) => c.verdict)) };
+  })(),
+};
+
+/**
+ * **A deployment that states no tier** (B07 §2.3): `DEPLOYMENT_TIER` missing, misspelled or
+ * contradicted. Its production-only jobs read *not run here* as on dev after the cutover, but the
+ * head's note is red: nothing writes the shared data until someone sets it.
+ */
+export const NO_TIER_SUMMARY: HealthSummaryView = {
+  ...NOT_HERE_SUMMARY,
+  sharedData: 'noTier',
+  // The server counts the missing tier as one item needing a hand.
+  counts: healthCounts([...NOT_HERE_SUMMARY.crons.map((c) => c.verdict), healthVerdict('noTier')]),
 };
 
 // ── The Cost ledger's totals, as the frame hands them to Health (B01-8f-2) ─────────────────────

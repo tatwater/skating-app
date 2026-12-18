@@ -45,8 +45,10 @@ import {
   healthCounts,
   healthFamilyOf,
   healthTitleOf,
+  healthVerdict,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
+  ROLLOVER_STANDING_JOB,
   type RunListing,
   runHealth,
   runNowDueSoonRefusal,
@@ -61,6 +63,8 @@ import {
   type CronPipeline,
   type CronRecordMode,
   cronJob,
+  cronJobRunsHere,
+  cronRunsHere,
   cronScheduleOf,
   HEALTH_RUNNABLE,
   type HealthRunnableJob,
@@ -82,7 +86,9 @@ import {
   HEALTH_WORK_CAP as WORK_CAP,
   workOf,
 } from './lib/cronJobState';
+import { type SharedDataWriter, sharedDataWriter } from './lib/deployment';
 import type { FailingJob } from './lib/enums';
+import { NOT_RUN_HERE, refuseUnlessHere } from './lib/sharedJobs';
 import { literals } from './lib/validators';
 import {
   chainViewOf,
@@ -156,8 +162,19 @@ export type HealthSummaryView = {
   crons: HealthCronView[];
   /** Crons running at `answeredAt` (an announcing action inside the action limit, an open chain). */
   running: { job: string; since: number }[];
-  /** Core's `healthCounts` over the crons' verdicts: *Needs a hand* (red), *Retrying on its own* (amber). */
+  /**
+   * Core's `healthCounts` over the crons' verdicts: *Needs a hand* (red), *Retrying on its own*
+   * (amber) — and a `noTier` deployment as one more needing a hand (B07 §2.3).
+   */
   counts: { needsHand: number; retrying: number };
+  /**
+   * Which deployment writes the shared data (B07 §2.3, `lib/deployment`'s `sharedDataWriter`):
+   * `production`, `devUntilCutover` (this dev deployment, until production takes over), `elsewhere`
+   * (not this one: its production-only crons read *not run here*), or `noTier` (no tier stated, so
+   * not this one either: the web counts it as needing a hand). Optional so an older answer still
+   * draws.
+   */
+  sharedData?: SharedDataWriter;
   /**
    * The newest corpus run Machinery lists (a laptop campaign or a by-hand pass), asked for with
    * `corpus: true` — the Overview's card, which reads no lanes; `null` when not asked or nothing is
@@ -411,11 +428,18 @@ export const summary = query({
         running.push({ job: entry.name, since: view.openRun.startedAt });
       }
     }
+    const sharedData = sharedDataWriter();
     return {
       answeredAt: now,
       crons,
       running,
-      counts: healthCounts(crons.map((c) => c.verdict)),
+      sharedData,
+      // A deployment with no tier is one item needing a hand (B07 §2.3): nothing that writes shared
+      // data runs, and every surface that counts from here (the rail, the Overview) shows it.
+      counts: healthCounts([
+        ...crons.map((c) => c.verdict),
+        ...(sharedData === 'noTier' ? [healthVerdict('noTier')] : []),
+      ]),
       corpus: args.corpus === true ? await listedViewOf(ctx, 'corpus', now) : null,
       enrichment: args.corpus === true ? await listedViewOf(ctx, 'enrichment', now) : null,
       aerial: args.corpus === true ? await listedViewOf(ctx, 'aerial', now) : null,
@@ -701,6 +725,15 @@ async function parkedFor(ctx: QueryCtx, sources: readonly ParkedSource[]): Promi
   let n = 0;
   for (const source of sources) {
     if (n > WORK_CAP) break;
+    // The rollover's bodies are retried only where the rollover runs (B07 §2.3): elsewhere they're
+    // nothing a press would retry, so they never make a press look worth it.
+    if (
+      'failing' in source &&
+      source.failing === 'standingRollover' &&
+      !cronJobRunsHere(ROLLOVER_STANDING_JOB)
+    ) {
+      continue;
+    }
     const w =
       'failing' in source
         ? await failingWorkOf(ctx, source.failing)
@@ -728,6 +761,8 @@ export async function runNowRefusal(
 ): Promise<{ refusal: string } | { parked: number | null }> {
   const entry = cronJob(job);
   if (entry === null) throw new Error(`machineryHealth: "${job}" is not in the registry`);
+  // Not run on this deployment (B07 §2.3): before anything is read.
+  if (!cronRunsHere(entry)) return { refusal: NOT_RUN_HERE };
   const hb = await heartbeatOf(ctx, job);
   const schedule = cronScheduleOf(entry.schedule);
   // Only `running` is read here, which a moved schedule never changes: no records read (Ma250).
@@ -771,6 +806,8 @@ export async function runNowImpl(
   actor: Doc<'profiles'>,
   job: HealthRunnableJob,
 ): Promise<HealthReceipt> {
+  // A production-only job where this deployment doesn't write shared data (B07 §2.3): refused first.
+  refuseUnlessHere(job);
   const now = Date.now();
   const judged = await runNowRefusal(ctx, job, now);
   if ('refusal' in judged) throw new ConvexError(judged.refusal);

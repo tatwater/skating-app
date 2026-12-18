@@ -21,6 +21,13 @@
  * (`fan-out.sh`) still auto-destroys: nothing reads its exits, and the sweep leaves it alone.
  */
 
+import {
+  isFlyAppName,
+  PRODUCTION_IMAGERY_NAME,
+  refusedProductionNames,
+  standInOrigin,
+} from './deployment';
+
 /** The Machines API. `FLY_API_URL` replaces both hosts (a local stand-in, for a proof). */
 const FLY_API = 'https://api.machines.dev';
 /** Fly's app log API (where `fly logs` reads), filtered by instance. */
@@ -32,7 +39,8 @@ const FLY_TIMEOUT_MS = 30_000;
 /** `fan-out.sh`'s defaults: `shared-cpu-4x`, 2048 MB, San Jose. */
 export const FLY_GUEST = { cpu_kind: 'shared', cpus: 4, memory_mb: 2048 } as const;
 export const FLY_VM_SIZE_LABEL = 'shared-cpu-4x/2048MB';
-const DEFAULT_APP = 'skating-imagery';
+/** Production's app (B07 §2.3): refused off a deployment that writes shared data, default too. */
+const DEFAULT_APP = PRODUCTION_IMAGERY_NAME;
 const DEFAULT_REGION = 'sjc';
 
 /**
@@ -57,27 +65,40 @@ export interface FlyConfig {
   logsBase?: string;
 }
 
-/** The config from the environment, or the names of what is missing. */
+/**
+ * The config from the environment, or why not: the names of what is missing; `invalid` — `FLY_APP`
+ * not a strict app name (it is spliced into Fly's URLs); or `productionNames` — the app is
+ * production's (`FLY_APP`, or its default) on a deployment that doesn't write shared data (B07 §2.3,
+ * D465). Each refused before any Machine is listed, started or destroyed. Names only.
+ */
 export function flyConfigFromEnv(
   env: Record<string, string | undefined> = process.env,
-): { ok: true; config: FlyConfig } | { ok: false; missing: string[] } {
+):
+  | { ok: true; config: FlyConfig }
+  | { ok: false; missing: string[]; invalid?: string[]; productionNames?: string[] } {
   const missing = (['FLY_API_TOKEN', 'FLY_IMAGE'] as const).filter((k) => !env[k]);
   if (missing.length > 0) return { ok: false, missing };
+  const app = env.FLY_APP || DEFAULT_APP;
+  // A stand-in is a loopback origin only: a real host, or one carrying a path of its own, would send
+  // every call somewhere the app guard never judged (B07 §2.3).
+  const standIn = env.FLY_API_URL ? standInOrigin(env.FLY_API_URL) : undefined;
+  const invalid = [
+    ...(isFlyAppName(app) ? [] : ['FLY_APP']),
+    ...(standIn === null ? ['FLY_API_URL'] : []),
+  ];
+  if (invalid.length > 0) return { ok: false, missing: [], invalid };
+  const productionNames = refusedProductionNames({ FLY_APP: app }, env);
+  if (productionNames.length > 0) return { ok: false, missing: [], productionNames };
   return {
     ok: true,
     config: {
       token: env.FLY_API_TOKEN as string,
       // ⚠ Pinned by digest/label, never `:latest` — every Machine in a season must run the same code.
       image: env.FLY_IMAGE as string,
-      app: env.FLY_APP || DEFAULT_APP,
+      app,
       region: env.FLY_REGION || DEFAULT_REGION,
       // A stand-in for both of Fly's hosts, for a proof on a throwaway backend; never set on a real one.
-      ...(env.FLY_API_URL
-        ? {
-            apiBase: env.FLY_API_URL.replace(/\/+$/, ''),
-            logsBase: env.FLY_API_URL.replace(/\/+$/, ''),
-          }
-        : {}),
+      ...(typeof standIn === 'string' ? { apiBase: standIn, logsBase: standIn } : {}),
     },
   };
 }
@@ -92,8 +113,23 @@ export function machineName(granuleId: string, attempt: number): string {
   return attempt > 1 ? `${base}-r${attempt}` : base;
 }
 
+/**
+ * **The one way a Fly URL is made**: the base, the checked app, then `path`. Parsed and held to what
+ * was checked — the base's origin and a path under this app's own — so nothing built after the guard
+ * (a Machine id from a response, say) can turn a call toward another app. Throws, naming nothing.
+ */
+export function appUrl(base: string, prefix: string, app: string, path: string): URL {
+  const own = `${prefix}/${app}`;
+  const url = new URL(`${base}${own}${path}`);
+  const under = url.pathname === own || url.pathname.startsWith(`${own}/`);
+  if (url.origin !== new URL(base).origin || !under || url.hash !== '') {
+    throw new Error('Fly: a request would leave its app');
+  }
+  return url;
+}
+
 async function fly(config: FlyConfig, path: string, init?: RequestInit): Promise<Response> {
-  return await fetch(`${config.apiBase ?? FLY_API}/v1/apps/${config.app}${path}`, {
+  return await fetch(appUrl(config.apiBase ?? FLY_API, '/v1/apps', config.app, path).toString(), {
     // ⚠ Bounded: `fan-out.sh` saw `fly machine run` hang for over an hour, and an unbounded call
     // here would hold the pump's lease and its action to the 10-minute limit for nothing.
     signal: AbortSignal.timeout(FLY_TIMEOUT_MS),
@@ -167,12 +203,29 @@ export function liveCutMachines(machines: readonly FlyMachine[]): number {
 }
 
 /**
+ * The variable a cut Machine is told the bucket in: the one this deployment's R2 config names. Not
+ * `R2_BUCKET` itself, because a Fly app's secret wins over a Machine's env of the same name
+ * (docs.fly.io/reference/configuration: "Secrets take precedence over env variables with the same
+ * name"), so a wrong `R2_BUCKET` staged on the app would win. `cut-granule.sh` refuses before any read
+ * or write when the bucket it would use is not this one (B07 §2.3). An image built before that check
+ * ignores it: it must be rebuilt before dev gets an app of its own.
+ */
+export const CUT_EXPECTED_BUCKET = 'CUT_EXPECTED_BUCKET';
+
+/**
  * Spawn one cut. Returns the Machine id. `logKey` is where the cutter uploads its log (core's
- * `cutLogKey`); an image from before B01-8b ignores it and the two env vars.
+ * `cutLogKey`); an image from before B01-8b ignores it and the two env vars. `bucket` is the bucket
+ * this deployment writes ({@link CUT_EXPECTED_BUCKET}).
  */
 export async function createCutMachine(
   config: FlyConfig,
-  granule: { granuleId: string; maskSeason: string; attempt: number; logKey: string },
+  granule: {
+    granuleId: string;
+    maskSeason: string;
+    attempt: number;
+    logKey: string;
+    bucket: string;
+  },
 ): Promise<string> {
   const res = await fly(config, '/machines', {
     method: 'POST',
@@ -190,6 +243,7 @@ export async function createCutMachine(
           FLY_VM_SIZE_LABEL,
           CUT_LOG_KEY: granule.logKey,
           CUT_ATTEMPT: String(granule.attempt),
+          [CUT_EXPECTED_BUCKET]: granule.bucket,
         },
         // The image's ENTRYPOINT is `cut-granule`; `init.cmd` is its one argument (D148's contract).
         init: { cmd: [granule.granuleId] },
@@ -297,14 +351,12 @@ const MAX_FLY_LOG_LINES = 2_000;
  * deployment's token can't read it, an attempt keeps Fly's exit event and loses only these lines.
  */
 export async function machineLogs(config: FlyConfig, id: string): Promise<FlyMachineLogLine[]> {
-  const params = new URLSearchParams({ instance: id });
-  const res = await fetch(
-    `${config.logsBase ?? FLY_LOGS_API}/api/v1/apps/${config.app}/logs?${params.toString()}`,
-    {
-      signal: AbortSignal.timeout(FLY_TIMEOUT_MS),
-      headers: { Authorization: `Bearer ${config.token}`, Accept: 'application/json' },
-    },
-  );
+  const url = appUrl(config.logsBase ?? FLY_LOGS_API, '/api/v1/apps', config.app, '/logs');
+  url.search = new URLSearchParams({ instance: id }).toString();
+  const res = await fetch(url.toString(), {
+    signal: AbortSignal.timeout(FLY_TIMEOUT_MS),
+    headers: { Authorization: `Bearer ${config.token}`, Accept: 'application/json' },
+  });
   if (!res.ok) throw await failure(res, `logs ${id}`);
   const body = (await res.json()) as {
     data?: {

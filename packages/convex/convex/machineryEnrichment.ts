@@ -49,6 +49,7 @@ import { isDryRunRow, markChangedBodies } from './importRuns';
 import { requireCapability } from './lib/auth';
 import { readCount } from './lib/bodyLibrary';
 import { WEATHER_CELL_INVALIDATING_KINDS } from './lib/enums';
+import { jobRunsHere } from './lib/sharedJobs';
 import { type LivenessInputs, livenessInputsOf, livenessOfRun } from './machineryRuns';
 import { type CellSyncState, reconcileSatisfiedBy } from './weatherArchive';
 
@@ -279,7 +280,7 @@ export type EnrichmentHeadView = {
   listed: number | null;
   /**
    * Bodies counted under the current coverage version so far (its `counted` key, all lanes but
-   * Removed). Short of `listed` while the drift repair fills the counts (about four days after a
+   * Removed). Short of `listed` while the drift repair fills the counts (about seven days after a
    * deploy or a version bump): the page reads *Counting · N of M bodies so far*.
    */
   counted: number | null;
@@ -299,7 +300,15 @@ export type EnrichmentHeadView = {
   waiting: number | null;
   /** Listed bodies per stored depth source (the ladder's *Bodies*); `null` while counting. */
   depthBySource: Partial<Record<DepthSource, number>> | null;
+  /**
+   * Whether the Bodies library's drift repair — the lap that fills the counts — runs here (B07
+   * §2.3: production-only). Where it doesn't, the page never promises the counts will fill.
+   */
+  driftRunsHere: boolean;
 };
+
+/** The drift repair that fills the library's counts, a lap at a time. */
+const LIBRARY_DRIFT_JOB = 'repair bodies library drift';
 
 /** The lane Removed's counts sit under: *listed* is every lane but it. */
 const REMOVED_LANE = 'removed';
@@ -319,7 +328,7 @@ export function headOfCounts(
   all: ReadonlyMap<string, number>,
   removed: ReadonlyMap<string, number>,
   waiting: number,
-): EnrichmentHeadView {
+): Omit<EnrichmentHeadView, 'driftRunsHere'> {
   if (all.size === 0) {
     return {
       listed: null,
@@ -380,7 +389,10 @@ export const head = query({
       SCOPE_ALL,
       facetKey('curation', 'enrichment'),
     );
-    return headOfCounts(all, removed, waiting);
+    return {
+      ...headOfCounts(all, removed, waiting),
+      driftRunsHere: jobRunsHere(LIBRARY_DRIFT_JOB),
+    };
   },
 });
 

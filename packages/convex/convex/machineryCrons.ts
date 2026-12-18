@@ -40,6 +40,7 @@ import {
   type CronJobEntry,
   type CronRecordMode,
   cronJob,
+  cronRunsHere,
   cronScheduleOf,
   scheduleMoved,
   scheduleSinceOf,
@@ -193,12 +194,17 @@ export const RUNS_PAGE_SIZE = 25;
  * the one place a read builds them, so the jobs read, the Overview and the web's clock agree. A read
  * passes `keptAt` ({@link cronLivenessInput} does) so a move not yet seen is judged from when it
  * landed (Ma250); without it, from the last tick.
+ *
+ * **A job that doesn't run on this deployment** (a `production` job where the deployment doesn't
+ * write shared data, B07 §2.3) is `notRunHere` and nothing else: the rule reads it *not run here*,
+ * never late, stalled or failed, whatever its heartbeat kept from when it did run.
  */
 export function cronLivenessInputOf(
-  entry: Pick<CronJobEntry, 'record' | 'schedule'>,
+  entry: Pick<CronJobEntry, 'record' | 'schedule' | 'runsOn'>,
   hb: Doc<'cronHeartbeats'> | null,
   keptAt?: number,
 ): CronLivenessInput {
+  if (!cronRunsHere(entry)) return { notRunHere: true };
   const floor = cronQuietFloorMs(entry.record);
   const scheduleSince = scheduleSinceOf(entry, hb, keptAt);
   return {
@@ -242,7 +248,7 @@ export function recordsKeptAt(ctx: QueryCtx): Promise<number | undefined> {
  */
 export async function cronLivenessInput(
   ctx: QueryCtx,
-  entry: Pick<CronJobEntry, 'record' | 'schedule'>,
+  entry: Pick<CronJobEntry, 'record' | 'schedule' | 'runsOn'>,
   hb: Doc<'cronHeartbeats'> | null,
 ): Promise<CronLivenessInput> {
   const keptAt = scheduleMoved(entry, hb?.scheduleKey) ? await recordsKeptAt(ctx) : undefined;

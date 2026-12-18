@@ -35,12 +35,21 @@ const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 
 /**
- * The longest one action may run before Convex kills it, as measured (B01-8b-1's build: a local
- * backend killed a sleeping action at 1,800 s, not the 10 minutes Convex's docs give). The rule
- * takes the longer of the two so a live action can never read killed; the recorder's `begin`
- * imports it, so the two can't disagree.
+ * **Convex's limits on one action's run, as measured** — the one place they live; every window that
+ * must outlast an action derives from these.
+ *
+ * Measured on dev (`agile-bee-397`) on 2026-12-17 (Ma27): a sleeping action in the default runtime
+ * was killed at 30 minutes, one in a `"use node"` file at 25. **The docs say otherwise**: they give
+ * a Node action 10 minutes (docs.convex.dev/production/state/limits, read 2026-12-14), and windows
+ * in this repo were sized from 10 for both runtimes — too short for this deployment. (B01-8b-1 had
+ * found the same 30 on a local backend: 1,800 s.)
+ *
+ * The cron rule takes the default runtime's limit, so a live action can never read killed; the
+ * recorder's `begin` imports it, so the two can't disagree.
  */
 export const CONVEX_ACTION_LIMIT_MS = 30 * MINUTE;
+/** The measured limit on an action in a `"use node"` file (see {@link CONVEX_ACTION_LIMIT_MS}). */
+export const CONVEX_NODE_ACTION_LIMIT_MS = 25 * MINUTE;
 /** A running tick reads killed past the action limit and a minute's slack. */
 export const CRON_KILLED_AFTER_MS = CONVEX_ACTION_LIMIT_MS + MINUTE;
 /** A fixed-time job's grace past its due time: a twelfth of its period, at most this. */
@@ -79,6 +88,12 @@ export type CronSchedule =
 
 export type CronLiveness =
   /**
+   * Not run on this deployment (B07 §2.3, D465): a production-only job where the deployment doesn't
+   * write shared data. Its dispatcher skips it unrecorded, so it is never late, stalled, failed or
+   * killed here, whatever an old heartbeat says.
+   */
+  | { state: 'notRunHere' }
+  /**
    * No tick recorded since recording began. With `since` (when recording began for this cron,
    * `watchedSince`), `nextAt` is its first due time after that and `overdue` says whether that time
    * and its grace have passed — `late`, then `stalled` by the same thresholds a ticking cron's quiet
@@ -107,6 +122,11 @@ export type CronLiveness =
 
 /** What the rule reads of a heartbeat (`cronHeartbeats`), and of its registry entry. */
 export interface CronLivenessInput {
+  /**
+   * The job doesn't run on this deployment (B07 §2.3): the read sets it from the registry's mark and
+   * the deployment (`machineryCrons.cronLivenessInputOf`). It wins over every other fact.
+   */
+  notRunHere?: boolean;
   lastTickAt?: number;
   lastOutcome?: CronOutcome;
   runningSince?: number;
@@ -201,6 +221,8 @@ export function cronLiveness(
   schedule: CronSchedule,
   now: number,
 ): CronLiveness {
+  // Not run here: nothing it recorded, or failed to, says anything about this deployment.
+  if (hb.notRunHere === true) return { state: 'notRunHere' };
   // A `runningSince` older than the last tick was left by a finish that didn't clear it: no run.
   if (finite(hb.runningSince) && !(finite(hb.lastTickAt) && hb.runningSince < hb.lastTickAt)) {
     const since = hb.runningSince;

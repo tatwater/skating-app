@@ -904,7 +904,8 @@ describe('dryRunStanding', () => {
       label: args.label,
       campaignId: args.campaignId,
       deployment: args.deployment,
-      isProd: args.isProd,
+      // Stamped by the server from its own tier (B07 §2.3): the harness states `production`.
+      isProd: true,
       scope: args.scope,
       stages: args.stages,
     });

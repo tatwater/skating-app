@@ -8,6 +8,7 @@ import { EnrichmentBoard } from './enrichmentBoard';
 import {
   FAILED_LOAD_ID,
   HEAD_COUNTING,
+  HEAD_COUNTING_NOT_HERE,
   HEAD_NONE,
   HEAD_WHOLE,
   noLadderView,
@@ -175,6 +176,7 @@ export const Counting: Story = {
     await expect(slot(head, 'enrichment-counting')).toHaveTextContent(
       'Counting · 12,400 of 24,953 bodies so far',
     );
+    await expect(slot(head, 'enrichment-counting')).toHaveTextContent('within about a week');
     for (const s of ['stat-elevation', 'stat-wind', 'stat-depth', 'stat-contours']) {
       await expect(slot(head, s)).toHaveTextContent('—');
       await expect(slot(head, s)).not.toHaveTextContent('%');
@@ -188,6 +190,18 @@ export const Counting: Story = {
     await expect(slot(must(slots(detail, 'ladder-rung')[1]), 'ladder-move')).toHaveTextContent(
       '+41',
     );
+  },
+};
+/**
+ * Counting where the drift repair doesn't run (B07 §2.3: dev after the cutover): the note says so
+ * and promises no week.
+ */
+export const CountingNotRunHere: Story = {
+  args: { head: HEAD_COUNTING_NOT_HERE },
+  play: async ({ canvasElement }) => {
+    const note = slot(slot(canvasElement, 'enrichment-head'), 'enrichment-counting');
+    await expect(note).toHaveTextContent('doesn’t run on this deployment');
+    await expect(note).not.toHaveTextContent(/week|days/);
   },
 };
 export const CountingFourUp: Story = {

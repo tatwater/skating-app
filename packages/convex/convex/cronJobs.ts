@@ -48,6 +48,8 @@ import * as clerkReconcile from './clerkReconcile';
 import * as hazardWeather from './hazardWeather';
 import * as imageryIngest from './imageryIngest';
 import * as imageryLive from './imageryLive';
+import { DRIFT_EVERY_MINUTES } from './lib/bodyLibrary';
+import { type DeploymentEnv, writesSharedData } from './lib/deployment';
 import * as waterBodies from './waterBodies';
 import * as weatherAlerts from './weatherAlerts';
 import * as weatherArchive from './weatherArchive';
@@ -138,13 +140,27 @@ export const SEASON_CRON_RETENTION: CronRetention = { tickDays: 35, runDays: 200
 export type CronRecordMode = 'every' | 'sparse';
 
 /**
- * The five crons that tick every one to three minutes (the notification flush, the bodies library
- * drain, and the bodies library, inbox and corpus tasks drift repairs: most of the day's ticks). The
- * founder's ruling on fork 1 (2026-11-27) records them sparsely: their failures and work as they
- * happen, their quiet ticks once an hour. The imagery pump (every 3 minutes) is not in it: its quiet
+ * The three crons that tick every one to four minutes (the notification flush, the bodies library
+ * drain and its drift repair: most of the day's ticks). The founder's ruling on fork 1 (2026-11-27)
+ * records them sparsely: their failures and work as they happen, their quiet ticks once an hour. The
+ * Inbox and Corpus tasks drift repairs were two more until they went hourly (Ma91, D465): every tick
+ * of an hourly cron is its hour's first, so they record every tick. The imagery pump (every 3 minutes) is not in it: its quiet
  * ticks are its runs drawer's folded *quiet checks* line.
  */
 export const FREQUENT_CRON_RECORD: CronRecordMode = 'sparse';
+
+/**
+ * **Where a cron runs** (B07 §2.3, D465), required on every entry so a new cron can't ship without
+ * saying:
+ *
+ * - `production` — it fetches, spends, or writes shared data (the weather archive, imagery, the
+ *   corpus walks), so it runs only where this deployment writes shared data (`lib/deployment`'s
+ *   `writesSharedData`: production, and dev until the cutover). Elsewhere the dispatcher skips it
+ *   unrecorded, a press or a continuation is refused, and Machinery reads it *not run here*;
+ * - `both` — it works on this deployment's own rows, and runs everywhere.
+ */
+export const CRON_RUNS_ON = ['production', 'both'] as const;
+export type CronRunsOn = (typeof CRON_RUNS_ON)[number];
 
 interface CronJobBase {
   /** The cron's registered name: the dispatcher's `{ job }`, the heartbeat's key. */
@@ -153,6 +169,8 @@ interface CronJobBase {
   /** The job's arguments, as it was registered with them. */
   args: Record<string, Value>;
   pipeline: CronPipeline;
+  /** Where it runs ({@link CronRunsOn}). */
+  runsOn: CronRunsOn;
   retention: CronRetention;
   record: CronRecordMode;
   /**
@@ -209,6 +227,26 @@ export type CronJobEntry = CronMutationJob | CronActionJob;
 /** The registry's entry for a cron name, or `null` (own entries only). */
 export function cronJob(name: string): CronJobEntry | null {
   return CRON_JOBS_BY_NAME.get(name) ?? null;
+}
+
+/**
+ * **Whether an entry runs on this deployment** (B07 §2.3): a `both` job always; a `production` job
+ * only where this deployment writes shared data. `env` is the deployment's variables.
+ */
+export function cronRunsHere(
+  entry: Pick<CronJobEntry, 'runsOn'>,
+  env: DeploymentEnv = process.env,
+): boolean {
+  return entry.runsOn === 'both' || writesSharedData(env);
+}
+
+/**
+ * **Whether the named job runs here**; a name the registry doesn't hold does (nothing gates it). For a
+ * chain's continuation, or a job's other entry point, to ask before it works.
+ */
+export function cronJobRunsHere(name: string, env: DeploymentEnv = process.env): boolean {
+  const entry = cronJob(name);
+  return entry === null || cronRunsHere(entry, env);
 }
 
 /** An entry's schedule as core's liveness rule reads it: an interval in ms, or a fixed UTC time. */
@@ -379,6 +417,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.notifications.flushNotificationQueue,
     args: {},
     pipeline: 'notifications',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: FREQUENT_CRON_RECORD,
     // Its delivery batches and their receipts add to its run (B01-8g-2, N4 (b)).
@@ -396,6 +435,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.bounties.expireBounties,
     args: {},
     pipeline: 'bounties',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -411,6 +451,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: hazardWeather.refreshHazardWeatherHandler,
     args: {},
     pipeline: 'hazards',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     announces: true,
     record: 'every',
@@ -427,6 +468,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.analyticsRollup.runRollup,
     args: {},
     pipeline: 'analytics',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
     // A rollup is a run that owes its links (B01-8h-1, D399): each link reports back to
@@ -448,6 +490,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.analyticsRollup.sweepCorpus,
     args: {},
     pipeline: 'analytics',
+    runsOn: 'production',
     retention: CRON_RETENTION,
     record: 'every',
     // Its last page opens the tick's run (B01-8h-1, D400): the head's clock rides the
@@ -468,6 +511,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.analyticsRollup.pruneGateEvents,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
     passesTick: true,
@@ -483,6 +527,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.analyticsRollup.pruneClientSignals,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
     passesTick: true,
@@ -500,6 +545,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.strava.pruneOAuthStates,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -512,6 +558,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.googlePhotos.pruneSessions,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -530,6 +577,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.accountDeletion.finalizeDueDeletions,
     args: {},
     pipeline: 'accounts',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -543,6 +591,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.erasure.eraseDue,
     args: {},
     pipeline: 'erasure',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -556,6 +605,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.erasure.settleOwed,
     args: {},
     pipeline: 'erasure',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -569,6 +619,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.erasure.retryParkedDaily,
     args: {},
     pipeline: 'erasure',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -585,6 +636,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.notifications.retryParkedNotifications,
     args: {},
     pipeline: 'notifications',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
     // Its delivery batches and their receipts add to its run (B01-8g-2, N4 (b)).
@@ -600,6 +652,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.recurringJobs.retryParkedDaily,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -616,6 +669,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.storageHygiene.purgeLastSeasonNotifications,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -630,6 +684,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.gpsActivities.sweepUnpromptedActivities,
     args: {},
     pipeline: 'notifications',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -646,6 +701,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.storageHygiene.pruneWeatherCache,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -661,6 +717,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.storageHygiene.pruneForecastCache,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -692,6 +749,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: weatherArchive.maybeSyncWeatherCellsHandler,
     args: {},
     pipeline: 'weather',
+    runsOn: 'production',
     retention: SEASON_CRON_RETENTION,
     announces: true,
     record: 'every',
@@ -720,6 +778,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: weatherArchive.maybeRefreshFilterTierHandler,
     args: {},
     pipeline: 'weather',
+    runsOn: 'production',
     retention: SEASON_CRON_RETENTION,
     announces: true,
     record: 'every',
@@ -740,6 +799,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: weatherArchive.maybeRefreshBayTierHandler,
     args: {},
     pipeline: 'weather',
+    runsOn: 'production',
     retention: SEASON_CRON_RETENTION,
     announces: true,
     record: 'every',
@@ -761,6 +821,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: weatherArchive.maybeSweepGapsHandler,
     args: {},
     pipeline: 'weather',
+    runsOn: 'production',
     retention: SEASON_CRON_RETENTION,
     announces: true,
     record: 'every',
@@ -779,6 +840,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.storageHygiene.sweepOrphanPhotos,
     args: {},
     pipeline: 'photos',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -794,6 +856,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.photoPurge.purgeDuePhotos,
     args: {},
     pipeline: 'photos',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -809,6 +872,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.photoPurge.sweepPhotoFiles,
     args: {},
     pipeline: 'photos',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -837,6 +901,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.accessAlerts.expireLapsedAlerts,
     args: {},
     pipeline: 'access',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -858,6 +923,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.storageHygiene.sweepDepartedPhotos,
     args: {},
     pipeline: 'photos',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -871,6 +937,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.storageHygiene.sweepExpiredExports,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -898,6 +965,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.recurrence.maybeRunRollover,
     args: {},
     pipeline: 'rollovers',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -924,6 +992,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.standing.maybeRunStandingRollover,
     args: {},
     pipeline: 'rollovers',
+    runsOn: 'production',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -949,6 +1018,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: imageryIngest.maybeCheckSeasonOpenHandler,
     args: {},
     pipeline: 'imagery',
+    runsOn: 'production',
     retention: CRON_RETENTION,
     announces: false,
     record: 'every',
@@ -971,6 +1041,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: imageryLive.pollHandler,
     args: {},
     pipeline: 'imagery',
+    runsOn: 'production',
     retention: SEASON_CRON_RETENTION,
     announces: true,
     record: 'every',
@@ -990,6 +1061,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: imageryLive.pumpHandler,
     args: {},
     pipeline: 'imagery',
+    runsOn: 'production',
     retention: SEASON_CRON_RETENTION,
     announces: true,
     record: 'every',
@@ -1002,6 +1074,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: imageryLive.buildIndexHandler,
     args: {},
     pipeline: 'imagery',
+    runsOn: 'production',
     retention: SEASON_CRON_RETENTION,
     announces: true,
     record: 'every',
@@ -1021,6 +1094,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: weatherAlerts.refreshAlertsHandler,
     args: {},
     pipeline: 'weather',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     announces: false,
     record: 'every',
@@ -1044,6 +1118,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: waterBodies.sweepDueBodySummariesHandler,
     args: {},
     pipeline: 'bodies',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     announces: false,
     record: 'every',
@@ -1063,6 +1138,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.bodyLibrary.drainQueue,
     args: {},
     pipeline: 'bodies',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: FREQUENT_CRON_RECORD,
   },
@@ -1074,17 +1150,22 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.bodyLibrary.turnSeason,
     args: {},
     pipeline: 'bodies',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
-  /** The drift repair: the oldest-refreshed rows, a few a tick — the corpus about every four days. */
+  /**
+   * The drift repair: the oldest-refreshed rows, a few a tick — the corpus once every seven days, the
+   * batch sized to the corpus (`lib/bodyLibrary`'s `driftBatchFor`; Ma76, Ma91, D465).
+   */
   {
     name: 'repair bodies library drift',
-    schedule: { every: { minutes: 2 } },
+    schedule: { every: { minutes: DRIFT_EVERY_MINUTES } },
     kind: 'mutation',
     fn: internal.bodyLibrary.repairDrift,
     args: {},
     pipeline: 'bodies',
+    runsOn: 'production',
     retention: CRON_RETENTION,
     record: FREQUENT_CRON_RECORD,
   },
@@ -1093,16 +1174,18 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
   /**
    * The drift repair: the oldest-refreshed open items, a few a tick, each re-derived from its members and
    * their sources; and the backfill's failures retried. Nothing a moderator does depends on it.
+   * Hourly (Ma91, D465): every tick is its hour's first, so every tick is recorded.
    */
   {
     name: 'repair inbox items drift',
-    schedule: { every: { minutes: 3 } },
+    schedule: { every: { hours: 1 } },
     kind: 'mutation',
     fn: internal.inboxItems.repair,
     args: {},
     pipeline: 'inbox',
+    runsOn: 'both',
     retention: CRON_RETENTION,
-    record: FREQUENT_CRON_RECORD,
+    record: 'every',
   },
 
   // ── The Corpus tasks (B01-7a) ──
@@ -1110,16 +1193,18 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
    * The drift repair: the oldest-refreshed open tasks and a lap over every body with a review reason,
    * each body re-synced from its fields, and each lane's counts recounted; and the backfill's failures
    * retried. The net for a write that skipped the one writer; its fixes and failures show on Machinery.
+   * Hourly (Ma91, D465): every tick is its hour's first, so every tick is recorded.
    */
   {
     name: 'repair corpus tasks drift',
-    schedule: { every: { minutes: 3 } },
+    schedule: { every: { hours: 1 } },
     kind: 'mutation',
     fn: internal.corpusTaskJobs.repair,
     args: {},
     pipeline: 'corpus',
+    runsOn: 'production',
     retention: CRON_RETENTION,
-    record: FREQUENT_CRON_RECORD,
+    record: 'every',
   },
 
   // ── People (B01 §5.7) ──
@@ -1135,6 +1220,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.peopleJobs.sweepLapsedSuspensions,
     args: {},
     pipeline: 'people',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1146,6 +1232,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.peopleJobs.retryLapsedDaily,
     args: {},
     pipeline: 'people',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1157,6 +1244,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.peopleJobs.repairDrift,
     args: {},
     pipeline: 'people',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1174,6 +1262,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: clerkReconcile.runHandler,
     args: {},
     pipeline: 'people',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     announces: false,
     record: 'every',
@@ -1189,6 +1278,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.consent.pruneReadings,
     args: {},
     pipeline: 'consent',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1203,6 +1293,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.consent.purgeDue,
     args: {},
     pipeline: 'consent',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1218,6 +1309,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     handler: bodyGeo.computeDueHandler,
     args: {},
     pipeline: 'geometry',
+    runsOn: 'production',
     retention: CRON_RETENTION,
     announces: true,
     record: 'every',
@@ -1233,6 +1325,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
       parked: true,
     },
     pipeline: 'geometry',
+    runsOn: 'production',
     retention: CRON_RETENTION,
     announces: true,
     record: 'every',
@@ -1249,6 +1342,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.bodyGeo.repairDrift,
     args: {},
     pipeline: 'geometry',
+    runsOn: 'production',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1264,6 +1358,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.bodyGeoMissing.repairMissing,
     args: {},
     pipeline: 'geometry',
+    runsOn: 'production',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1284,6 +1379,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.supportInbound.purgeLedger,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1304,6 +1400,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.emailImages.sweep,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1324,6 +1421,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.groupMail.clearArchive,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1344,6 +1442,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.supportClear.clear,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
@@ -1363,6 +1462,7 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.cronRunJobs.prune,
     args: {},
     pipeline: 'hygiene',
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },

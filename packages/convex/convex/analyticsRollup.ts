@@ -111,6 +111,7 @@ import {
   recordRollupLink,
   wireOutcome,
 } from './lib/rollupLinks';
+import { continuesHere } from './lib/sharedJobs';
 import {
   resolvedTicketItems,
   ticketItemOpenDuring,
@@ -2186,6 +2187,8 @@ export const sweepCorpus = internalMutation({
   },
   handler: async (ctx, args) => {
     const page = args.page ?? 0;
+    // A page schedules the next past the dispatcher (B07 §2.3): each asks, and stops quietly.
+    if (!continuesHere(SWEEP_JOB)) return { done: true, page, stopped: 'not run here' as const };
     const states: Record<string, number> = { ...(args.states ?? {}) };
     const bands: Record<string, number> = { ...(args.bands ?? {}) };
     let bodies = args.bodies ?? 0;

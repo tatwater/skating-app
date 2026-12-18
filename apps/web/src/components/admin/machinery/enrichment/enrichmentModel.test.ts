@@ -53,16 +53,45 @@ const must = <T>(x: T | undefined | null): T => {
   return x;
 };
 
+describe('the counting notes (B07 §2.3)', () => {
+  it('time the fill by the drift lap where it runs, and promise nothing where it doesn’t', () => {
+    expect(W.countingNote(12_400, 24_953)).toBe(
+      'Counting · 12,400 of 24,953 bodies so far. The figures appear once every body is counted, within about a week.',
+    );
+    // Past 50,400 bodies the lap stretches, and the note with it.
+    expect(W.countingNote(1, 60_000)).toContain('within about 8 days');
+    expect(W.countingNote(12_400, 24_953, false)).toBe(
+      'Counting · 12,400 of 24,953 bodies so far. The repair that reads every body again doesn’t run on this deployment, so the rest only fill in as bodies are refreshed for other reasons.',
+    );
+    expect(W.notCountedNote()).toContain('over about a week');
+    expect(W.notCountedNote(false)).toContain('doesn’t run on this deployment');
+    for (const runs of [true, false]) {
+      expect(W.countingNote(1, 2, runs)).not.toMatch(/\b(safe|skateable|ice|D\d)/i);
+    }
+  });
+});
+
 describe('the head', () => {
   it('reads unread, not counted, counting and whole', () => {
     expect(headModel(undefined)).toEqual({ state: 'unread' });
-    expect(headModel(HEAD_NONE)).toEqual({ state: 'notCounted', waiting: null });
+    expect(headModel(HEAD_NONE)).toEqual({
+      state: 'notCounted',
+      waiting: null,
+      driftRunsHere: true,
+    });
     expect(headModel(HEAD_COUNTING)).toEqual({
       state: 'counting',
       counted: 12_400,
       listed: 24_953,
       waiting: 58,
+      driftRunsHere: true,
     });
+    expect(headModel({ ...HEAD_COUNTING, driftRunsHere: false })).toMatchObject({
+      driftRunsHere: false,
+    });
+    // An older server's answer, without the field: the repair ran everywhere then.
+    const { driftRunsHere: _, ...older } = HEAD_COUNTING;
+    expect(headModel(older as EnrichmentHeadView)).toMatchObject({ driftRunsHere: true });
     expect(headModel(HEAD_WHOLE)).toMatchObject({ state: 'whole', listed: 24_953, sources: 9 });
   });
 
@@ -79,6 +108,7 @@ describe('the head', () => {
           contours: c,
           waiting,
           depthBySource: null,
+          driftRunsHere: true,
         };
         const model = headModel(head);
         if (model.state === 'whole') {
