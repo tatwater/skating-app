@@ -342,7 +342,9 @@ production*.
 - **Where:** GitHub → **Settings** → **Environments** → `convex-dev` → **Environment secrets** →
   **Add environment secret**: name `REFRESH_STAFF_IDS`, value production's profile ids of the staff
   whose drawn bodies should come to dev, separated by commas (or `none`). A secret, not a variable:
-  GitHub prints a step's variables in its public log, and these ids name people.
+  GitHub prints a step's variables in its public log, and these ids name people. GitHub masks a
+  secret only as it is stored, never one id of the list nor the list rewritten without its spaces,
+  so the read step masks each id itself and blanks it from every line it shows before it starts.
 - **Why:** a refresh leaves out every body drawn on production unless its drawer is named here;
   unset is the same as `none`. Only the refresh's read step reads it. **Optional; the founder
   approved staff drawings crossing (2026-12-17)**, so set it once production's staff have profiles.

@@ -973,6 +973,13 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
     step's public log), or `none` when it is unset; no other step sees it. The
     founder approved it (2026-12-17): once `REFRESH_STAFF_IDS` is set, the drawings of the staff it
     names cross to dev on every refresh.
+  - **Staff ids kept off the public log** (Greptile, review of #286). GitHub masks a secret only as
+    it is stored: one stored as `a, b` reaches the child as `--staff a,b`, which pnpm repeats in its
+    header, and no single id of a list is masked on its own. Before the read starts any child, the
+    step masks each id (`::add-mask::`, as the seed masks its operator's id) and hands each to the
+    filter its shown lines pass through (`makeRedactor`'s other values, blanked as `***` like the
+    key), so the summary, which no mask reaches and which is drawn from those lines, never carries
+    one either. The private file on the runner keeps the lines whole.
   - **An import that may still be running** (Greptile, review of #286). A failed or canceled
     `convex import` can leave the import running on Convex, and the next press's `import -y` would
     start a second beside it. The import step reads a failed import by the seed tools' own rule,

@@ -1164,6 +1164,62 @@ describe('what reaches the public log', () => {
     expect(script.CONVEX.run('a:b', { n: 1 })).toEqual(['exec', 'convex', 'run', 'a:b', '{"n":1}']);
   });
 
+  test('each staff id is masked before the read starts, and no line the child says carries one to the log or the summary', async () => {
+    // Made up, shaped like profile ids.
+    const ids = ['j57madeupstaffprofileidnumber001', 'j57madeupstaffprofileidnumber002'];
+    /** pnpm's header repeats the script's arguments; the stand-in says it, then the report. */
+    const echoing = (seen: string[][]): Exec => {
+      const { exec } = fakeExec({
+        lines: [
+          `stopped: profile ${ids[1]} isn't staff`,
+          // Shaped like a report line, so before the filter it would reach the summary.
+          `cleaned of a dropped row: ${ids[0]}: 1`,
+        ],
+      });
+      return async (cmd, args, options) => {
+        seen.push([...logged]);
+        const header = `> @skating/deployment-data@0.0.0 ${args[2]} ${args.slice(4).join(' ')}`;
+        writeFileSync(options.privateLog, `${header}\n`, { flag: 'a' });
+        const out = options.show ? options.show(header) : null;
+        if (out !== null) console.log(out);
+        return exec(cmd, args, options);
+      };
+    };
+    // GitHub masks only the value as stored: neither `a,b` from `a, b` nor one id of a list.
+    for (const stored of [`${ids[0]}, ${ids[1]}`, `${ids[0]},${ids[1]}`]) {
+      logged.length = 0;
+      const seen: string[][] = [];
+      const { env, summary } = stepEnv({ REFRESH_SOURCE_KEY: READ_KEY, REFRESH_STAFF_IDS: stored });
+      expect(await runMain(['read'], env, { exec: echoing(seen) }), stored).toBe(0);
+      expect(seen).toHaveLength(1);
+      for (const id of ids) expect(seen[0], stored).toContain(`::add-mask::${id}`);
+      const shown = logged.filter((l) => !l.startsWith('::add-mask::')).join('\n');
+      expect(shown, stored).toContain('--staff ***,***');
+      expect(shown, stored).toContain('cleaned of a dropped row: ***: 1');
+      for (const id of ids) {
+        expect(shown, stored).not.toContain(id);
+        expect(summary(), stored).not.toContain(id);
+      }
+      expect(summary()).toContain('Drawings by 2 production staff come to dev');
+      expect(summary()).not.toContain('cleaned of a dropped row');
+      // The private file on the runner keeps the line whole.
+      expect(readFileSync(join(temp, 'refresh', 'private.log'), 'utf8')).toContain(
+        `--staff ${ids.join(',')}`,
+      );
+    }
+    // `none`, and no secret at all: nothing to mask, and no mask.
+    for (const stored of ['none', undefined]) {
+      logged.length = 0;
+      const { env } = stepEnv({ REFRESH_SOURCE_KEY: READ_KEY, REFRESH_STAFF_IDS: stored });
+      expect(await runMain(['read'], env, { exec: echoing([]) }), String(stored)).toBe(0);
+      expect(
+        logged.some((l) => l.startsWith('::add-mask::')),
+        String(stored),
+      ).toBe(false);
+      expect(logged.join('\n')).toContain('--staff none');
+    }
+  });
+
   test('a real command: every line to the private file, only the shown ones printed', async () => {
     const bin = join(temp, 'bin');
     mkdirSync(bin);

@@ -605,14 +605,20 @@ const ANY_KEY = /\b((?:prod|dev|preview|project)(?::[A-Za-z0-9_-]+){1,2})\|[A-Za
  * blanked on every line. `end()` says how much was withheld and where to look instead.
  *
  * @param {string | undefined} secret the deploy key itself, blanked if it ever appears
+ * @param {readonly string[]} [others] other values blanked the same way on every line (a refresh's
+ *   staff profile ids): GitHub masks a secret only as it is stored, never a value cut from it
  */
-export function makeRedactor(secret) {
+export function makeRedactor(secret, others = []) {
   let withholding = false;
   let withheld = 0;
   const tables = new Set();
+  // Longest first, so a value inside another never leaves the longer one's rest behind.
+  const blanked = [secret, ...others]
+    .filter((v) => typeof v === 'string' && v !== '')
+    .sort((a, b) => b.length - a.length);
   const scrub = (text) => {
     let out = text;
-    if (secret) out = out.split(secret).join('***');
+    for (const value of blanked) out = out.split(value).join('***');
     return out.replace(ANY_KEY, '$1|***').replace(EMAIL, '[email withheld]');
   };
   return {

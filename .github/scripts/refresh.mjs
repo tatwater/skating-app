@@ -15,8 +15,9 @@
  * - `read` (production's read key, and no other) reads production's refresh set into the ZIP,
  *   bringing the drawings of the production staff named in the `convex-dev` environment's
  *   secret `REFRESH_STAFF_IDS` (`none` when it is unset; a secret, as GitHub prints a variable's
- *   value in the step's log). It reads only the refresh set, never a full
- *   export of production.
+ *   value in the step's log). GitHub masks a secret only as it is stored, so before the read starts
+ *   each id is masked on its own and blanked by the step's own filter, which the summary is drawn
+ *   from. It reads only the refresh set, never a full export of production.
  * - `clear` (dev's key) clears the Inbox seed, so the import never strands its rows.
  * - `import` (dev's key) asks again that no import is running, then imports the ZIP with `--replace`
  *   (never `--replace-all`), then records what the ZIP wrote and dev's count of each table after.
@@ -271,7 +272,10 @@ export function runCommand(cmd, args, { cwd, env, privateLog, show }) {
   });
 }
 
-/** Lines of `scripts/deployment-data`, which prints counts and table names only, through the redactor. */
+/**
+ * Lines of `scripts/deployment-data`, which prints counts and table names only, through the redactor:
+ * pnpm's own header among them, which repeats the command's arguments (`--staff` and its ids).
+ */
 function shownThrough(redactor) {
   return (line) => redactor.line(line);
 }
@@ -571,13 +575,29 @@ function tools(env, deps) {
     }
   };
 
+  /**
+   * Values no `data` line may carry to the public log, and so to the summary: the staff ids, once
+   * the read step has them (`withhold`).
+   */
+  const withheld = [];
+  /**
+   * Keeps each id off the public log twice over: GitHub masks it from here on, in every line of the
+   * step (it masks a secret only as stored, so `a, b` stored leaves `a,b` and each id bare), and the
+   * redactor blanks it in every `data` line, the summary's source, which no mask reaches.
+   */
+  const withhold = (ids) => {
+    for (const id of ids) {
+      console.log(`::add-mask::${id}`);
+      withheld.push(id);
+    }
+  };
   /** The refresh report's closing lines, as the last `data` call printed them (`refreshReportLine`). */
   const reported = [];
   /** Every line the last `data` call printed, as it printed them (kept in memory only). */
   const printed = [];
   /** A deployment-data command, its count lines shown. */
   const data = async (childEnv, secret, command, ...args) => {
-    const redactor = makeRedactor(secret);
+    const redactor = makeRedactor(secret, withheld);
     const shown = shownThrough(redactor);
     reported.length = 0;
     printed.length = 0;
@@ -644,6 +664,7 @@ function tools(env, deps) {
     convexRun,
     stepTo,
     data,
+    withhold,
     reported,
     readJson,
     requireNoImport,
@@ -741,6 +762,8 @@ export async function main(argv, env, deps = {}) {
             `It must be \`none\`, or production staff profile ids separated by commas (its value isn't shown here). Nothing was read, and nothing on dev changed.`,
           ]);
         }
+        // Before the child starts: pnpm repeats its arguments, `--staff` and the ids among them.
+        t.withhold(staff === 'none' ? [] : staff.split(','));
         const code = await t.data(
           readerChildEnv(env, env.REFRESH_SOURCE_KEY ?? ''),
           env.REFRESH_SOURCE_KEY,
