@@ -120,6 +120,68 @@ export async function refundLimit(
   await ctx.db.patch(row._id, { stamps: row.stamps.slice(0, -1) });
 }
 
+/**
+ * **What an ordinary upload address was granted for** (B07-2). A hazard's photos count under their
+ * own limit, so photos posted elsewhere never stand in front of a hazard — and the server never learns
+ * which address a file was sent to, so nothing ties a file to the limit it came under. What it can
+ * hold is a count: each ordinary address minted leaves a grant here (one stamp, kept a day, the life
+ * of an unattached upload), and an ordinary photo row spends two — its full image and thumbnail
+ * (`photos.create`). A photo made from addresses granted for a hazard holds no grant, so it is made
+ * as a hazard's (`photos.purpose`) and goes only on a hazard. Not a `LIMITS` key: nothing is refused
+ * by it but an ordinary photo whose uploads were not ordinary. Staff, never limited, hold none.
+ */
+export const UPLOAD_GRANTS = 'photoUploadGrants';
+/** How long an unused grant is kept: a day, as long as `photos.removeBlob` lets an upload wait. */
+export const UPLOAD_GRANT_LIFE_MS = 24 * 60 * 60 * 1000;
+/** The most unused grants a person holds, the oldest let go first: a day's worth would never fit. */
+export const MAX_UPLOAD_GRANTS = LIMITS.photoUpload.max * 2;
+
+async function grantsRow(ctx: QueryCtx, profileId: Id<'profiles'>) {
+  return await ctx.db
+    .query('personLimits')
+    .withIndex('by_profile_action', (q) => q.eq('profileId', profileId).eq('action', UPLOAD_GRANTS))
+    .unique();
+}
+
+/** Record one ordinary upload address minted for `profile` (see {@link UPLOAD_GRANTS}). */
+export async function grantUpload(
+  ctx: MutationCtx,
+  profile: Pick<Doc<'profiles'>, '_id' | 'role'>,
+  now: number = Date.now(),
+): Promise<void> {
+  if (limitExempt(profile)) return;
+  const row = await grantsRow(ctx, profile._id);
+  const live = (row?.stamps ?? []).filter((t) => t > now - UPLOAD_GRANT_LIFE_MS);
+  const stamps = [...live, now].slice(-MAX_UPLOAD_GRANTS);
+  const expiresAt = now + UPLOAD_GRANT_LIFE_MS;
+  if (row) await ctx.db.patch(row._id, { stamps, expiresAt });
+  else
+    await ctx.db.insert('personLimits', {
+      profileId: profile._id,
+      action: UPLOAD_GRANTS,
+      stamps,
+      expiresAt,
+    });
+}
+
+/**
+ * Spend `count` of `profile`'s unused ordinary upload grants, oldest first: `false` (nothing spent)
+ * when they hold fewer. Staff always have them.
+ */
+export async function spendUploadGrants(
+  ctx: MutationCtx,
+  profile: Pick<Doc<'profiles'>, '_id' | 'role'>,
+  count: number,
+  now: number = Date.now(),
+): Promise<boolean> {
+  if (limitExempt(profile)) return true;
+  const row = await grantsRow(ctx, profile._id);
+  const live = (row?.stamps ?? []).filter((t) => t > now - UPLOAD_GRANT_LIFE_MS);
+  if (row === null || live.length < count) return false;
+  await ctx.db.patch(row._id, { stamps: live.slice(count) });
+  return true;
+}
+
 /** {@link tryTakeLimit}, throwing its refusal (a coded `ConvexError` every client toasts). */
 export async function takeLimit(
   ctx: MutationCtx,

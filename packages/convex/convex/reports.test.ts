@@ -16,6 +16,7 @@ import { patchBody } from '../test/bodyFixtures';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { syncReportSubAreas } from './lib/reportSubAreas';
+import { createPhotoAs } from './limits.testing';
 import { RECENT_COUNTS_MAX_BODIES } from './reports';
 import schema from './schema';
 
@@ -621,7 +622,7 @@ describe('reports.create', () => {
     const t = convexTestWithGeo();
     const { id } = await seedBody(t);
     const asOwner = await seedUser(t, 'clerk_owner');
-    const photoId = await asOwner.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asOwner, {
       storageId: await t.run((ctx) => ctx.storage.store(new Blob(['x']))),
       thumbStorageId: await t.run((ctx) => ctx.storage.store(new Blob(['t']))),
       placeOnMap: false,
@@ -1684,7 +1685,7 @@ describe('reports.update / photos.create guards (review fixes)', () => {
     async function seedReportWithPhoto(t: ReturnType<typeof convexTest>) {
       const { id } = await seedBody(t);
       const asUser = await seedUser(t, 'clerk_a');
-      const photoId = await asUser.mutation(api.photos.create, {
+      const photoId = await createPhotoAs(asUser, {
         storageId: await t.run((ctx) => ctx.storage.store(new Blob(['x']))),
         thumbStorageId: await t.run((ctx) => ctx.storage.store(new Blob(['t']))),
         placeOnMap: false,
@@ -1791,7 +1792,7 @@ describe('reports.update / photos.create guards (review fixes)', () => {
       const { id } = await seedBody(t);
       const asUser = await seedUser(t, 'clerk_a');
       const photoOf = async () =>
-        asUser.mutation(api.photos.create, {
+        createPhotoAs(asUser, {
           storageId: await t.run((ctx) => ctx.storage.store(new Blob(['x']))),
           thumbStorageId: await t.run((ctx) => ctx.storage.store(new Blob(['t']))),
           placeOnMap: false,
@@ -1866,7 +1867,7 @@ describe('reports.update / photos.create guards (review fixes)', () => {
     const t = convexTestWithGeo();
     const asUser = await seedUser(t, 'clerk_a');
     await expect(
-      asUser.mutation(api.photos.create, {
+      createPhotoAs(asUser, {
         storageId: await t.run((ctx) => ctx.storage.store(new Blob(['x']))),
         thumbStorageId: await t.run((ctx) => ctx.storage.store(new Blob(['t']))),
         placeOnMap: true,
@@ -2104,7 +2105,7 @@ describe('posts.listFeed (global newsfeed, Phase 05)', () => {
     const asUser = await seedUser(t, 'clerk_a');
     const storageId = await t.run((ctx) => ctx.storage.store(new Blob(['full'])));
     const thumbStorageId = await t.run((ctx) => ctx.storage.store(new Blob(['thumb'])));
-    const photoId = await asUser.mutation(api.photos.create, {
+    const photoId = await createPhotoAs(asUser, {
       storageId,
       thumbStorageId,
       placeOnMap: false,

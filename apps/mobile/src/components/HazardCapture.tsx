@@ -508,6 +508,8 @@ export function HazardCapture() {
           storageId: fullStorageId as Id<'_storage'>,
           thumbStorageId: thumbStorageId as Id<'_storage'>,
           placeOnMap: false,
+          // Its uploads were granted for a hazard (B07-2), so the row is a hazard's.
+          purpose: 'hazard',
         });
         checkpoint(photo.id, { photoId });
         ids.push(photoId);

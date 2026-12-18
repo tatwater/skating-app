@@ -53,6 +53,8 @@ export interface PhotoUploadDeps {
     storageId: Id<'_storage'>;
     thumbStorageId: Id<'_storage'>;
     placeOnMap: boolean;
+    /** Made from uploads granted for a hazard (B07-2), so it goes only on one. */
+    purpose: 'hazard';
   }) => Promise<Id<'photos'>>;
   deletePhoto: (args: { photoId: Id<'photos'> }) => Promise<unknown>;
   /** Frees a file uploaded for a photo whose other half was refused (a limit, B07-2). */
@@ -99,6 +101,7 @@ export async function uploadHazardPhotos(
           storageId: storageId as Id<'_storage'>,
           thumbStorageId: thumbStorageId as Id<'_storage'>,
           placeOnMap: false,
+          purpose: 'hazard',
         }),
       );
     }

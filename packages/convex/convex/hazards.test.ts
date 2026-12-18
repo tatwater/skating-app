@@ -1,10 +1,19 @@
-import { seasonOf, seasonStartMs } from '@skating/core';
+import { LIMITS, seasonOf, seasonStartMs } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import { boxOfPolygon, ellipse, writeWorld } from '../test/geoWorld';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import {
+  grantUpload,
+  MAX_UPLOAD_GRANTS,
+  spendUploadGrants,
+  UPLOAD_GRANT_LIFE_MS,
+  UPLOAD_GRANTS,
+} from './lib/limits';
+import { assertOwnedPhotos, HAZARD_PHOTO_ELSEWHERE } from './lib/photoAccess';
+import { UPLOADS_NOT_ORDINARY } from './photos';
 import schema from './schema';
 
 /**
@@ -2129,5 +2138,131 @@ describe('hazards.refileToFootprintBody', () => {
       subAreaId: cove,
       subAreaName: 'Shaker Cove',
     });
+  });
+});
+
+/**
+ * **A hazard's upload addresses make only a hazard's photos** (B07-2). A hazard's photos count under
+ * their own limit so other photos never stand in front of one; the purpose a file's addresses were
+ * granted under binds what its photo row can be, so claiming the hazard's limit never adds ordinary
+ * photos.
+ */
+describe('photos granted for a hazard', () => {
+  async function storedPair(t: ReturnType<typeof convexTest>) {
+    return {
+      storageId: await t.run((ctx) => ctx.storage.store(new Blob(['full']))),
+      thumbStorageId: await t.run((ctx) => ctx.storage.store(new Blob(['thumb']))),
+      placeOnMap: false,
+    };
+  }
+
+  test('an honest hazard with photos still posts when the ordinary photo limit is spent', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.insert('personLimits', {
+        profileId: author.id,
+        action: 'photoUpload',
+        stamps: Array.from({ length: LIMITS.photoUpload.max }, () => now),
+        expiresAt: now + LIMITS.photoUpload.windowMs,
+      }),
+    );
+    await expect(author.as.mutation(api.photos.generateUploadUrl, {})).rejects.toThrow();
+
+    await author.as.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
+    await author.as.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
+    const photoId = await author.as.mutation(api.photos.create, {
+      ...(await storedPair(t)),
+      purpose: 'hazard',
+    });
+    const hazardId = await author.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { photoIds: [photoId] }),
+    );
+
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.photoIds).toEqual([photoId]);
+    expect((await t.run((ctx) => ctx.db.get(photoId)))?.purpose).toBe('hazard');
+  });
+
+  test("a hazard's addresses can't make an ordinary photo", async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    await author.as.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
+    await author.as.mutation(api.photos.generateUploadUrl, { purpose: 'hazard' });
+
+    await expect(author.as.mutation(api.photos.create, await storedPair(t))).rejects.toThrow(
+      UPLOADS_NOT_ORDINARY,
+    );
+  });
+
+  test('an ordinary photo spends two ordinary addresses, once', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    await author.as.mutation(api.photos.generateUploadUrl, {});
+    await author.as.mutation(api.photos.generateUploadUrl, {});
+    await author.as.mutation(api.photos.create, await storedPair(t));
+
+    await expect(author.as.mutation(api.photos.create, await storedPair(t))).rejects.toThrow(
+      UPLOADS_NOT_ORDINARY,
+    );
+  });
+
+  test("a hazard's photo goes only on a hazard; an ordinary photo goes on a hazard too", async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const waterBodyId = await seedBody(t);
+    const hazardPhoto = await author.as.mutation(api.photos.create, {
+      ...(await storedPair(t)),
+      purpose: 'hazard',
+    });
+
+    await expect(
+      t.run((ctx) => assertOwnedPhotos(ctx, [hazardPhoto], author.id, { reportId: null })),
+    ).rejects.toThrow(HAZARD_PHOTO_ELSEWHERE);
+    await t.run((ctx) => assertOwnedPhotos(ctx, [hazardPhoto], author.id, undefined, true));
+
+    // An older phone build's hazard photo came from ordinary addresses: still a hazard's to hold.
+    const ordinary = await seedPhoto(t, author.id);
+    const hazardId = await author.as.mutation(
+      api.hazards.create,
+      createArgs(waterBodyId, { photoIds: [ordinary] }),
+    );
+    expect((await t.run((ctx) => ctx.db.get(hazardId)))?.photoIds).toEqual([ordinary]);
+  });
+
+  test('staff, never limited, need no grant', async () => {
+    const t = harness();
+    const moderator = await seedUser(t, 'mod', { role: 'moderator' });
+    await moderator.as.mutation(api.photos.generateUploadUrl, {});
+    const photoId = await moderator.as.mutation(api.photos.create, await storedPair(t));
+    expect((await t.run((ctx) => ctx.db.get(photoId)))?.purpose).toBeUndefined();
+    const rows = await t.run((ctx) => ctx.db.query('personLimits').collect());
+    expect(rows.filter((r) => r.action === UPLOAD_GRANTS)).toEqual([]);
+  });
+
+  test('an unused grant lapses after a day, and a person holds at most the cap', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'author');
+    const profile = { _id: author.id, role: 'member' as const };
+    const start = Date.UTC(2026, 0, 1);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < MAX_UPLOAD_GRANTS + 2; i += 1) await grantUpload(ctx, profile, start + i);
+    });
+    const held = await t.run((ctx) =>
+      ctx.db
+        .query('personLimits')
+        .withIndex('by_profile_action', (q) =>
+          q.eq('profileId', author.id).eq('action', UPLOAD_GRANTS),
+        )
+        .unique(),
+    );
+    expect(held?.stamps).toHaveLength(MAX_UPLOAD_GRANTS);
+    expect(held?.expiresAt).toBe(start + MAX_UPLOAD_GRANTS + 1 + UPLOAD_GRANT_LIFE_MS);
+
+    const later = start + MAX_UPLOAD_GRANTS + 1 + UPLOAD_GRANT_LIFE_MS;
+    expect(await t.run((ctx) => spendUploadGrants(ctx, profile, 2, later))).toBe(false);
+    expect(await t.run((ctx) => spendUploadGrants(ctx, profile, 2, start + 10))).toBe(true);
   });
 });

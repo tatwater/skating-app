@@ -205,7 +205,7 @@ export async function insertHazard(
   }
 
   const photoIds = args.photoIds ?? [];
-  await assertOwnedPhotos(ctx, photoIds, authorId);
+  await assertOwnedPhotos(ctx, photoIds, authorId, undefined, true);
 
   // Clip the footprint to the body once, at create (Phase 09b). `clipFootprintToBody` returns null when
   // the footprint is already inside the body or the clip can't be done safely, so the common case stores

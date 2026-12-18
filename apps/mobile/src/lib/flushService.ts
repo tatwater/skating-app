@@ -261,7 +261,15 @@ function hazardEffects(): HazardFlushEffects {
       return uploadToStorage(url, uri);
     },
     removeBlob: shared.removeBlob,
-    createPhotoRow: shared.createPhotoRow,
+    // Made from uploads granted for a hazard, so the row is a hazard's and goes only on one (B07-2).
+    createPhotoRow: async ({ storageId, thumbStorageId, placeOnMap, coord }) =>
+      convex.mutation(api.photos.create, {
+        storageId: storageId as Id<'_storage'>,
+        thumbStorageId: thumbStorageId as Id<'_storage'>,
+        placeOnMap,
+        coord,
+        purpose: 'hazard',
+      }),
     createHazard: async (input) =>
       convex.mutation(api.hazards.create, {
         waterBodyId: input.waterBodyId as Id<'waterBodies'>,

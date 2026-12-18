@@ -2144,7 +2144,10 @@ export default defineSchema({
   // (`limits.pruneExpired`). Every field is required, so the prune's index has no sparse-index trap.
   personLimits: defineTable({
     profileId: v.id('profiles'),
-    /** A key of core's `LIMITS`; a string, so retiring one is not a schema change. */
+    /**
+     * A key of core's `LIMITS`, or `photoUploadGrants` (`lib/limits`' `UPLOAD_GRANTS`); a string, so
+     * retiring one is not a schema change.
+     */
     action: v.string(),
     stamps: v.array(v.number()),
     expiresAt: v.number(),
@@ -5595,6 +5598,12 @@ export default defineSchema({
      * every pre-A10 report photo until the Post backfill stamps it.
      */
     reportId: v.optional(v.id('reports')),
+    /**
+     * `hazard`: made from uploads granted for a hazard's photos (B07-2), which count under their own
+     * limit, so it goes only on a hazard (`assertOwnedPhotos`). Absent ⇒ an ordinary photo, made
+     * from the person's own ordinary uploads (`photos.create` spends them), that goes anywhere.
+     */
+    purpose: v.optional(v.literal('hazard')),
     createdAt: v.number(),
     /**
      * When an erasure (D248) let go of this photo — nothing of its uploader's still uses it — but could

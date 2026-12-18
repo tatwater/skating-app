@@ -5,6 +5,8 @@
  * refused there, as in the app, so a test that calls one as a bare identity seeds its person here.
  */
 
+import type { FunctionArgs, FunctionReference, FunctionReturnType } from 'convex/server';
+import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import { refreshPersonRow } from './lib/peopleRows';
@@ -54,4 +56,25 @@ export async function profileFor(
     await refreshPersonRow(ctx, id);
     return id;
   });
+}
+
+/** What a signed-in test identity offers: `mutation` (typed at the call below). */
+type Calls = { mutation: unknown };
+
+/**
+ * `photos.create` as its uploader would reach it (B07-2): an ordinary photo spends two of the
+ * person's ordinary upload grants, which only minting its two upload addresses leaves — so a test
+ * that stores its files directly mints the two addresses here first.
+ */
+export async function createPhotoAs(
+  as: Calls,
+  args: FunctionArgs<typeof api.photos.create>,
+): Promise<Id<'photos'>> {
+  const call = as.mutation as unknown as <F extends FunctionReference<'mutation'>>(
+    ref: F,
+    args: FunctionArgs<F>,
+  ) => Promise<FunctionReturnType<F>>;
+  await call(api.photos.generateUploadUrl, {});
+  await call(api.photos.generateUploadUrl, {});
+  return call(api.photos.create, args);
 }

@@ -18,7 +18,7 @@ import {
 } from './_generated/server';
 import { failedAttempt, MAX_ATTEMPTS } from './lib/attempts';
 import { requireContributor, requireProfile } from './lib/auth';
-import { takeLimit } from './lib/limits';
+import { grantUpload, spendUploadGrants, takeLimit } from './lib/limits';
 import {
   BLOB_NOT_FOUND,
   BLOB_TAKEN,
@@ -69,12 +69,21 @@ export const generateUploadUrl = mutation({
     if (isMinor(profile.dateOfBirth, Date.now())) {
       throw new ConvexError('Minors cannot post');
     }
-    // Each photo is two of these, its full image and its thumbnail (B07-2).
+    // Each photo is two of these, its full image and its thumbnail (B07-2). An ordinary one leaves a
+    // grant an ordinary photo row spends (`create`): an address taken for a hazard makes only a
+    // hazard's photo, so claiming the hazard's limit never adds to ordinary photos.
     if (purpose === 'hazard') await takeLimit(ctx, profile, 'hazardPhotoUpload');
-    else await takeLimit(ctx, profile, 'photoUpload');
+    else {
+      await takeLimit(ctx, profile, 'photoUpload');
+      await grantUpload(ctx, profile);
+    }
     return ctx.storage.generateUploadUrl();
   },
 });
+
+/** What `create` says of an ordinary photo whose files weren't sent to ordinary upload addresses. */
+export const UPLOADS_NOT_ORDINARY =
+  "That photo didn't upload the usual way. Remove it and add it again.";
 
 /**
  * Record a `photos` row after the client uploads the optimized full + thumb. **D42 enforcement:**
@@ -89,6 +98,11 @@ export const create = mutation({
     takenAt: v.optional(v.number()),
     coord: v.optional(latLng),
     placeOnMap: v.boolean(),
+    /**
+     * `hazard` (B07-2): made from uploads granted for a hazard, so it goes only on a hazard. Absent,
+     * an ordinary photo, which spends two of the person's ordinary upload grants.
+     */
+    purpose: v.optional(v.literal('hazard')),
   },
   handler: async (ctx, args) => {
     const profile = await requireContributor(ctx);
@@ -117,6 +131,10 @@ export const create = mutation({
       if ((await ctx.db.system.get(id)) === null) throw new ConvexError(BLOB_NOT_FOUND);
       if (await fileTaken(ctx, id)) throw new ConvexError(BLOB_TAKEN);
     }
+    // An ordinary photo's two files came from ordinary addresses: a hazard's can't stand in for them.
+    if (args.purpose !== 'hazard' && !(await spendUploadGrants(ctx, profile, 2))) {
+      throw new ConvexError(UPLOADS_NOT_ORDINARY);
+    }
     return ctx.db.insert('photos', {
       storageId: args.storageId,
       thumbStorageId: args.thumbStorageId,
@@ -125,6 +143,7 @@ export const create = mutation({
       ...(args.takenAt !== undefined ? { takenAt: args.takenAt } : {}),
       ...(coord !== undefined ? { coord } : {}),
       placeOnMap: args.placeOnMap,
+      ...(args.purpose === 'hazard' ? { purpose: 'hazard' as const } : {}),
       // Stamped at birth (B01-5e), so the rollout's count of rows lacking it reaches zero and stays.
       moderationStatus: 'visible',
       createdAt: Date.now(),

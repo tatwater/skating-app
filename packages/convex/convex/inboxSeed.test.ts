@@ -565,7 +565,10 @@ async function fileStep(t: T, call: SeedCall) {
       await registered('photos:generateUploadUrl'),
     );
     if (why2 !== null) throw new Error(why2);
-    await as.mutation(makeFunctionReference<'mutation'>('photos:generateUploadUrl'), {});
+    // One address per file, as the script mints them (an ordinary photo spends both, B07-2).
+    for (const _slot of ['full', 'thumb']) {
+      await as.mutation(makeFunctionReference<'mutation'>('photos:generateUploadUrl'), {});
+    }
     const [storageId, thumbStorageId] = await t.run(async (ctx) => [
       await ctx.storage.store(new Blob([seedPng(call.key, 'full')], { type: 'image/png' })),
       await ctx.storage.store(new Blob([seedPng(call.key, 'thumb')], { type: 'image/png' })),
