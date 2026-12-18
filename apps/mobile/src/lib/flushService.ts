@@ -369,7 +369,8 @@ function scheduleRetry(): void {
   retryTimer = setTimeout(
     () => {
       retryTimer = null;
-      void flushDrafts();
+      // No one pressed anything, so a screen showing the queue is told it changed (`onHeldWakeDrained`).
+      void flushDrafts().then(notifyTimedDrain);
     },
     Math.max(0, next - Date.now()),
   );
@@ -514,14 +515,19 @@ let heldWake: ReturnType<typeof setTimeout> | undefined;
 const wokenListeners = new Set<() => void>();
 
 /**
- * Hear when a drain the held-Post timer started has finished, so a screen showing the queue reads
- * it again: no one pressed anything, so no caller is awaiting it to refresh (B07-2).
+ * Hear when a drain a timer started has finished — the held-Post timer (B07-2) or the server-failure
+ * retry (B07) — so a screen showing the queue reads it again: no one pressed anything, so no caller
+ * is awaiting it to refresh.
  */
 export function onHeldWakeDrained(listener: () => void): () => void {
   wokenListeners.add(listener);
   return () => {
     wokenListeners.delete(listener);
   };
+}
+
+function notifyTimedDrain(): void {
+  for (const listener of wokenListeners) listener();
 }
 
 /**
@@ -535,9 +541,7 @@ function wakeForHeldPosts(retryAts: readonly (number | null)[]): void {
   const delay = heldWakeDelayMs(retryAts, Date.now());
   if (delay === null) return;
   heldWake = setTimeout(() => {
-    void flushDrafts().then(() => {
-      for (const listener of wokenListeners) listener();
-    });
+    void flushDrafts().then(notifyTimedDrain);
   }, delay);
 }
 
