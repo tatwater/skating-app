@@ -41,7 +41,7 @@ export type ShownTier = DeploymentTier | 'unknown';
 export const TIER_QUERY = 'deployment:current';
 
 /**
- * Production's own Convex host. The backend keeps the same one (`lib/deployment.ts`, B07-1's
+ * Production's own Convex host. The backend keeps the same one (`lib/deployment.ts`'s
  * `PROD_HOST`); `packages/guards`' `productionHost.test.ts` holds the two together.
  */
 export const PRODUCTION_CONVEX_HOST = 'diligent-guanaco-965.convex.cloud';
