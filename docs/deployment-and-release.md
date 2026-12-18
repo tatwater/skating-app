@@ -973,6 +973,10 @@ address, which one deployment holds at a time.
   only while it holds it (`packages/convex/convex/lib/supportInboundRoute.ts`). Set on production
   first, a message in the seconds between is archived on both, and dev's copy stays on dev; unset on
   dev first, a message in between is acknowledged by both with nothing stored, and lost.
+- **The gap, accepted** (*the founder's ruling, 2026-12-18*): the group archive was carried once, from
+  the snapshot (step 2.5), and dev holds the member address until here, so a group message that
+  arrives in between is archived on dev only and never reaches production. Nothing is live and
+  nobody is writing to Gli yet, so the steps stay as they are.
 - **Check:** each ends by listing the names; a test mail to `support@skate.report` becomes a ticket
   on production, not dev.
 - **If it fails:** set `GROUP_MEMBER_EMAIL` on dev again (then unset it on production); nothing is

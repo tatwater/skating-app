@@ -847,7 +847,10 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
    `set-variables -- --tier production --deployment <production's name> --set GROUP_MEMBER_EMAIL`,
    then `set-variables -- --tier dev --deployment <dev's name> --unset GROUP_MEMBER_EMAIL`. Both
    endpoints receive every email, so in that order a message in between is archived on both, never
-   on neither. Keys go on the dashboard; addresses may go either way.
+   on neither. Keys go on the dashboard; addresses may go either way. A group message that arrives
+   between the snapshot (§3.2) and this item is archived on dev only and never reaches production,
+   since the archive carried once (§2.5); the founder accepted that gap on 2026-12-18 (§12):
+   nothing is live and nobody is writing to Gli yet.
 4. Tiles on `tiles.gliapp.co`, answering since §3.1 and built into the website at §3.4 step 2:
    checked in the browser only (the map's archive requests go there, and it draws).
 5. Sentry and PostHog tagged by environment and release. Dev's website builds as Vercel's
@@ -1449,6 +1452,10 @@ cutover (§9).
    push are bound to it. Emails and speech always say `skate.report`. Production's Clerk instance
    is on the apex (§3.1), production's `WEB_APP_URL` is `https://skate.report`, and the tile
    bucket allows both addresses and dev's while the redirect is in place.
+4. **Group mail between the snapshot and the address's move is left on dev.** Dev holds the group's
+   member address until §3.6 item 3 and the archive carries once, from the snapshot, so a group
+   message in between is archived on dev only and never reaches production. Accepted as written:
+   nothing is live and nobody is writing to Gli yet, so no step moves.
 
 **The backlog rows that gated launch, as they stand on 2026-12-17.** Closed: Ma213 and Ma214 (#248);
 Pe14 (17 real runs of the Clerk ban reconcile read on dev, none failed); Ma178 (§2.2); Bo22 (#268);
