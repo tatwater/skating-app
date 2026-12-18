@@ -558,6 +558,8 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     fn: internal.limits.pruneExpired,
     args: {},
     pipeline: 'hygiene',
+    // Each deployment counts its own people's acts, so each prunes its own rows (D465).
+    runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
   },
