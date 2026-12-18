@@ -51,8 +51,8 @@ jobs:
   # The script comes from the pull request's merge checkout, so a pull request can edit it. That is
   # no weaker than today: a pull request can already edit this file, and only a merge by the founder
   # puts either on main. The checkout is the one folder, and keeps no credentials. GitHub runs this
-  # script under `bash -eo pipefail`; packages/guards ciScripts.test runs it the same way against a
-  # fake `gh`.
+  # script under `bash -e`, the default when no `shell:` is set (no `pipefail`); packages/guards
+  # ciScripts.test runs it the same way against a fake `gh`, and holds that no shell is set.
   changes:
     name: docs only?
     if: github.event_name == 'pull_request'
