@@ -18,7 +18,7 @@ import { INK_PRIMARY } from '../styles';
  * **The switch is a container query, not a media query**, at the same 48 rem edge as `md:`. In the
  * app the container is the viewport's width, so the two agree; a story can draw the phone board at
  * 390 px inside a wide canvas and get the phone, which a media query would never give it. The
- * root's height is the screen's: `min-h-dvh` in the app (a story pins it with `className`).
+ * root's height is the screen's: `min-h-(--app-h)` in the app (a story pins it with `className`).
  *
  * The phone's scrolling body is offered to the step's content (`useEntryScroller`): the terms are
  * read on the page itself there, so their reader measures this scroller instead of its own window.
@@ -82,7 +82,7 @@ export function EntryScreen({
       data-surface="skater"
       data-slot="entry-screen"
       className={cn(
-        '@container/entry relative isolate flex min-h-dvh flex-col bg-bg font-(family-name:--family-sans) text-fg',
+        '@container/entry relative isolate flex min-h-(--app-h) flex-col bg-bg font-(family-name:--family-sans) text-fg',
         className,
       )}
     >

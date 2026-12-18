@@ -11,20 +11,34 @@ import {
 } from '@skating/core';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useRole } from '@/lib/useRole';
 import { limitToasted } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '../../kit/alert-dialog';
 import { Avatar } from '../../kit/avatar';
 import { Button } from '../../kit/button';
 import { SectionSlug } from '../../kit/section-slug';
 import { Textarea } from '../../kit/textarea';
+import { toast } from '../../kit/toast';
 import { ModeratorActions } from '../../ModeratorActions';
 import { PersonName } from '../../PersonName';
+import { DELETE_COMMENT_TITLE, DELETE_OWN_POST_WORDS } from './deleteWords';
 import { FlagDialog } from './FlagDialog';
 import { ageLabel } from './panelTime';
+import { writeError } from './RatingsRow';
 
 /** A comment's author as the server sends it (`publicAuthor`). */
 export interface CommentAuthor {
@@ -215,13 +229,7 @@ function CommentRow({
                   <Button size="xs" data-attr="comment-edit" onClick={() => setEditing((e) => !e)}>
                     Edit
                   </Button>
-                  <Button
-                    size="xs"
-                    data-attr="comment-delete"
-                    onClick={() => void onRemove(node.id)}
-                  >
-                    Delete
-                  </Button>
+                  <DeleteComment onDelete={() => onRemove(node.id)} />
                 </>
               )}
               {renderActions?.(node)}
@@ -354,6 +362,83 @@ function Compose({
         </p>
       )}
     </div>
+  );
+}
+
+/** The thread's own compose box (not a reply's), where a deleted comment's focus lands. */
+function threadCompose(thread: Element | null): HTMLElement | null {
+  return (
+    thread?.querySelector<HTMLElement>(':scope > [data-slot="comment-compose"] textarea') ?? null
+  );
+}
+
+/**
+ * A comment's *Delete*, asked first (Ma281): it can't be brought back, so the same confirmation a
+ * report's *Delete* asks. A refusal is a toast, and the dialog stays open to try again (D268); a
+ * delete that lands closes it, and the comment leaves the thread.
+ *
+ * Focus, as the dialog closes: back on *Delete* when the comment stays (canceled, or refused). A
+ * deleted comment takes its *Delete* with it, so focus goes to the thread's compose box, the next
+ * thing someone who just tidied a thread is likely to want, rather than falling to the page.
+ */
+export function DeleteComment({ onDelete }: { onDelete: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Found when the dialog opens: by the time it closes, the row (and the trigger) may be gone.
+  const thread = useRef<Element | null>(null);
+  const deleted = useRef(false);
+  const finalFocus = (): HTMLElement | true => {
+    if (!deleted.current && trigger.current?.isConnected) return trigger.current;
+    return threadCompose(thread.current) ?? true;
+  };
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          deleted.current = false;
+          thread.current = trigger.current?.closest('[data-slot="comment-thread"]') ?? null;
+        }
+        setOpen(next);
+      }}
+    >
+      <AlertDialogTrigger ref={trigger} data-attr="comment-delete" render={<Button size="xs" />}>
+        Delete
+      </AlertDialogTrigger>
+      <AlertDialogContent finalFocus={finalFocus}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{DELETE_COMMENT_TITLE}</AlertDialogTitle>
+          <AlertDialogDescription>{DELETE_OWN_POST_WORDS}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel />
+          <AlertDialogAction
+            destructive
+            loading={busy}
+            data-attr="comment-delete-confirm"
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onDelete();
+                deleted.current = true;
+                setOpen(false);
+              } catch (err) {
+                toast({
+                  title: 'Not deleted',
+                  description: writeError(err, 'Check your connection and try again.'),
+                  tone: 'bad',
+                });
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Delete comment
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

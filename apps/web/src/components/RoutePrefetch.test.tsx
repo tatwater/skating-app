@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   settled: true,
+  signedIn: true as boolean | undefined,
+  warmSkater: vi.fn(),
   loadRouteChunk: vi.fn((_route: { id: string }) => Promise.resolve()),
   routesById: {
     __root__: { id: '__root__' },
@@ -20,6 +22,9 @@ vi.mock('@tanstack/react-router', () => ({
     select({ status: mocks.settled ? 'idle' : 'pending', isLoading: !mocks.settled }),
 }));
 
+vi.mock('@clerk/tanstack-react-start', () => ({ useAuth: () => ({ isSignedIn: mocks.signedIn }) }));
+vi.mock('../lib/skaterChunks', () => ({ warmSkater: () => mocks.warmSkater() }));
+
 import { PREFETCH_FALLBACK_MS, RoutePrefetch } from './RoutePrefetch';
 
 /** The ids `loadRouteChunk` was handed, in no particular order. */
@@ -29,6 +34,8 @@ function warmed(): string[] {
 
 beforeEach(() => {
   mocks.settled = true;
+  mocks.signedIn = true;
+  mocks.warmSkater.mockClear();
   mocks.loadRouteChunk = vi.fn((_route: { id: string }) => Promise.resolve());
   vi.useFakeTimers();
   // No idle callback: the fallback timer is the path every test takes, so the wait is fake-timable
@@ -46,6 +53,35 @@ describe('RoutePrefetch', () => {
     render(<RoutePrefetch />);
     vi.advanceTimersByTime(PREFETCH_FALLBACK_MS);
     expect(warmed()).toEqual(['/_skater/', '/_skater/latest', '/about', '__root__']);
+  });
+
+  it('warms the on-demand skater layout and Explore with them', () => {
+    render(<RoutePrefetch />);
+    expect(mocks.warmSkater).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(PREFETCH_FALLBACK_MS);
+    expect(mocks.warmSkater).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['signed out', false],
+    ['while Clerk is still loading', undefined],
+  ])('warms nothing %s: a first visit carries none of the skater app', (_, signedIn) => {
+    mocks.signedIn = signedIn;
+    render(<RoutePrefetch />);
+    vi.advanceTimersByTime(PREFETCH_FALLBACK_MS * 5);
+    expect(warmed()).toEqual([]);
+    expect(mocks.warmSkater).not.toHaveBeenCalled();
+  });
+
+  it('starts warming the moment a visitor signs in', () => {
+    mocks.signedIn = false;
+    const { rerender } = render(<RoutePrefetch />);
+    vi.advanceTimersByTime(PREFETCH_FALLBACK_MS);
+    expect(warmed()).toEqual([]);
+    mocks.signedIn = true;
+    rerender(<RoutePrefetch />);
+    vi.advanceTimersByTime(PREFETCH_FALLBACK_MS);
+    expect(warmed()).toContain('/_skater/');
   });
 
   it('leaves the console cold — a skater must not download an app they never open', () => {

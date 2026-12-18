@@ -42,6 +42,7 @@ import { RevisionHistory } from '../../RevisionHistory';
 import { defineMapSpec, HIDDEN_MAP_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
 import { Comments } from './CommentThread';
+import { DELETE_OWN_POST_WORDS } from './deleteWords';
 import { FlagDialog } from './FlagDialog';
 import { GroupShare } from './GroupShare';
 import { InsetCard, PanelLoading, PanelUnavailable } from './InsetCard';
@@ -321,9 +322,7 @@ function OwnActions({ reportId }: { reportId: string }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this report?</AlertDialogTitle>
-            <AlertDialogDescription>
-              It comes off the lake and the feed. A moderator can still read it.
-            </AlertDialogDescription>
+            <AlertDialogDescription>{DELETE_OWN_POST_WORDS}</AlertDialogDescription>
           </AlertDialogHeader>
           {error !== null && (
             <AlertDialogBody>

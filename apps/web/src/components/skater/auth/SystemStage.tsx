@@ -16,7 +16,7 @@ export function SystemStage({ corner, children }: { corner?: ReactNode; children
   return (
     <div
       data-surface="skater"
-      className="relative isolate grid min-h-dvh grid-rows-[3.5rem_1fr_minmax(3.5rem,auto)] bg-bg font-(family-name:--family-sans) text-fg"
+      className="relative isolate grid min-h-(--app-h) grid-rows-[3.5rem_1fr_minmax(3.5rem,auto)] bg-bg font-(family-name:--family-sans) text-fg"
     >
       <RegionBackdrop className="fixed -z-10" />
       <main className="row-start-2 flex min-w-0 items-center justify-center px-4 py-2">

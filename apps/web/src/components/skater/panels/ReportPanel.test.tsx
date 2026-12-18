@@ -21,6 +21,7 @@ vi.mock('@/lib/analytics', async (load) => ({
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
 
+import { DELETE_OWN_POST_WORDS } from './deleteWords';
 import { InsetCard, PanelColumn } from './InsetCard';
 import { PanelDrawerHost } from './PanelDrawer';
 import { REPORT_PAT } from './panelFixtures';
@@ -240,6 +241,8 @@ describe('ReportPanel', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     const action = await screen.findByRole('button', { name: /Delete report/ });
+    // The founder's words, the same a comment's delete uses (Ma281).
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(DELETE_OWN_POST_WORDS);
     await userEvent.click(action);
     expect(remove).not.toHaveBeenCalled(); // the first press only arms it
     await userEvent.click(screen.getByRole('button', { name: /Delete report/ }));

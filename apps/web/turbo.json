@@ -1,0 +1,17 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    // `/privacy` bundles the repo root's `PRIVACY.md` (`src/components/public/privacyNotice.ts`),
+    // a file outside this package that Turbo's hash can't see on its own: without it here, an edit
+    // to the notice alone would replay a cached build — the old notice on the live page — and a
+    // cached test run. One named file, not a glob of what tests read: the build itself imports it.
+    // (`packages/guards`' `privacyPage.test.ts` holds the import to this one file.)
+    "build": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/PRIVACY.md"]
+    },
+    "test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/PRIVACY.md"]
+    }
+  }
+}

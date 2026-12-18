@@ -1,4 +1,5 @@
 import { BODY_HISTORY_OFFERED } from '@skating/core';
+import { sitePath } from '@/lib/sitePath';
 import {
   type HistoryFilterSearch,
   historyParamsOf,
@@ -74,8 +75,6 @@ export const DEFAULT_RETURN = '/admin/corpus';
 /** A lit address: a lower-camel kind, a colon, an id of word characters, dots and dashes. */
 const LIT = /^[a-z][a-zA-Z]{0,31}:[A-Za-z0-9_.-]{1,128}$/;
 
-const MAX_FROM = 2048;
-
 /** A Convex document id, as an arrival names one. */
 const ARRIVAL_ID = /^[A-Za-z0-9_]{1,64}$/;
 
@@ -92,16 +91,10 @@ export function isLit(value: unknown): value is string {
  * path itself or below it), its search and hash kept. Returns the normalized path, or `null`.
  */
 export function safeReturnPath(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_FROM) return null;
-  // A path, and only a path: no scheme, no host, no `//` or `\\` that a browser reads as one.
-  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return null;
-  let url: URL;
-  try {
-    url = new URL(value, 'https://console.invalid');
-  } catch {
-    return null;
-  }
-  if (url.origin !== 'https://console.invalid') return null;
+  // A path on this site, and only that (`lib/sitePath`), resolved as a browser would.
+  const kept = sitePath(value);
+  if (kept === null) return null;
+  const url = new URL(kept, 'https://console.invalid');
   const path = url.pathname;
   const allowed = RETURN_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
   return allowed ? `${path}${url.search}${url.hash}` : null;

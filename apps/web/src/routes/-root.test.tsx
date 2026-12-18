@@ -1,0 +1,85 @@
+import type { ComponentType, ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+
+/**
+ * The root route's dev marking by tier (B07 §5): the banner and `<html>`'s mark over a page of any
+ * deployment that isn't production, and neither on production; `noindex` in the head the same way.
+ * The router's root is stood in for, so the loader's answer is the test's; the providers, the gate
+ * and the head's own tags are other suites'.
+ */
+
+const m = vi.hoisted(() => ({
+  facts: undefined as { tier: 'production' | 'dev' | 'unknown'; origin: string } | undefined,
+  loadSiteFacts: vi.fn(async () => ({ tier: 'production', origin: 'https://skate.report' })),
+}));
+
+vi.mock('@tanstack/react-router', async (actual) => ({
+  ...(await actual<typeof import('@tanstack/react-router')>()),
+  createRootRoute: (options: unknown) => ({ options, useLoaderData: () => m.facts }),
+  HeadContent: () => null,
+  Scripts: () => null,
+}));
+vi.mock('../lib/siteFacts', () => ({ loadSiteFacts: m.loadSiteFacts }));
+vi.mock('../lib/skaterChunks', () => ({}));
+vi.mock('../components/AppProviders', () => ({
+  AppProviders: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock('../components/AuthGate', () => ({
+  AuthGate: ({ children }: { children: ReactNode }) => children,
+}));
+vi.mock('../components/RouteAnalytics', () => ({ RouteAnalytics: () => null }));
+vi.mock('../components/RoutePrefetch', () => ({ RoutePrefetch: () => null }));
+vi.mock('../components/AppToaster', () => ({ AppToaster: () => null }));
+vi.mock('../components/skater/SkaterShell', () => ({ NotFoundRoute: () => null }));
+
+import { DEV_BANNER } from '../components/public/publicWords';
+import { Route } from './__root';
+
+type RootOptions = {
+  shellComponent: ComponentType<{ children: ReactNode }>;
+  loader: () => Promise<unknown>;
+  head: (ctx: { loaderData: typeof m.facts }) => { meta: Array<Record<string, string>> };
+};
+const options = (Route as unknown as { options: RootOptions }).options;
+
+function page(facts: typeof m.facts): string {
+  m.facts = facts;
+  const Shell = options.shellComponent;
+  return renderToStaticMarkup(
+    <Shell>
+      <p>the page</p>
+    </Shell>,
+  );
+}
+
+const robots = (facts: typeof m.facts) =>
+  options.head({ loaderData: facts }).meta.find((tag) => tag.name === 'robots');
+
+describe('the root’s dev marking', () => {
+  it('draws no banner over production, and marks nothing', () => {
+    const html = page({ tier: 'production', origin: 'https://skate.report' });
+    expect(html).toContain('the page');
+    expect(html).not.toContain(DEV_BANNER.text);
+    expect(html).not.toContain('data-dev-banner');
+    expect(robots({ tier: 'production', origin: 'https://skate.report' })).toBeUndefined();
+  });
+
+  it.each([
+    ['dev', { tier: 'dev', origin: 'https://dev.skate.report' }],
+    ['a tier it can’t trust', { tier: 'unknown', origin: 'https://dev.skate.report' }],
+    ['no loader answer yet', undefined],
+  ] as const)('draws the banner and marks the page on %s', (_, facts) => {
+    const html = page(facts);
+    expect(html).toContain(DEV_BANNER.text);
+    expect(html).toMatch(/<html[^>]*data-dev-banner=""/);
+    // The banner comes first in the body, above the page.
+    expect(html.indexOf(DEV_BANNER.text)).toBeLessThan(html.indexOf('the page'));
+    expect(robots(facts)).toEqual({ name: 'robots', content: 'noindex, nofollow' });
+  });
+
+  it('asks the server for its facts once, in the loader', async () => {
+    await options.loader();
+    expect(m.loadSiteFacts).toHaveBeenCalledOnce();
+  });
+});

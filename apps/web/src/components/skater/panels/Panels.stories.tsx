@@ -8,7 +8,8 @@ import { must } from '../../kit/storyKit';
 import { pairQuads, SkaterPair } from '../storySupport';
 import { INK_PRIMARY } from '../styles';
 import { BountyPanelView } from './BountyPanelView';
-import { CommentThreadView } from './CommentThread';
+import { CommentThreadView, DeleteComment } from './CommentThread';
+import { DELETE_COMMENT_TITLE, DELETE_OWN_POST_WORDS } from './deleteWords';
 import { FlagDialogView } from './FlagDialog';
 import { HazardPanelView } from './HazardPanelView';
 import { InsetCard, PanelColumn } from './InsetCard';
@@ -344,3 +345,28 @@ export const BountyYours: Story = {
     }
   },
 };
+
+/** A comment's *Delete*, asked first (Ma281): the same words a report's delete uses. */
+const deleteCommentStory = (mode: 'light' | 'dark'): Story => ({
+  args: {} as never,
+  globals: { surface: 'skater', mode },
+  render: () => (
+    <div className="p-(--space-6)">
+      <DeleteComment onDelete={async () => {}} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Delete' }));
+    const dialog = await within(document.body).findByRole('alertdialog', {
+      name: DELETE_COMMENT_TITLE,
+    });
+    await expect(dialog).toHaveTextContent(DELETE_OWN_POST_WORDS);
+    // The dialog fades in.
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: /Delete comment/ })).toBeVisible(),
+    );
+  },
+});
+
+export const DeleteCommentLight = deleteCommentStory('light');
+export const DeleteCommentDark = deleteCommentStory('dark');

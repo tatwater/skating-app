@@ -1,5 +1,7 @@
+import { useAuth } from '@clerk/tanstack-react-start';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
+import { warmSkater } from '../lib/skaterChunks';
 
 /**
  * Warms every skater route's code once the first page has settled, so moving between pages costs
@@ -17,6 +19,10 @@ import { useEffect, useRef } from 'react';
  *
  * **The console is skipped.** `/admin` is a different app for a handful of people; its chunks are
  * large, and a skater must not pay for them.
+ *
+ * **Nothing is warmed for a visitor who isn't signed in** (B07 §7.1): the public home page, the
+ * notice and the sign-in screens are all they can reach, and the skater app's code is the weight a
+ * first visit must not carry. Signing in starts the warm-up then.
  */
 
 /** Routes under these ids stay unwarmed. */
@@ -27,12 +33,13 @@ export const PREFETCH_FALLBACK_MS = 1_000;
 
 export function RoutePrefetch() {
   const router = useRouter();
+  const { isSignedIn } = useAuth();
   // "The first page is done": the router has finished its work and nothing is in flight.
   const settled = useRouterState({ select: (s) => s.status === 'idle' && !s.isLoading });
   const done = useRef(false);
 
   useEffect(() => {
-    if (!settled || done.current) return;
+    if (!settled || done.current || isSignedIn !== true) return;
 
     const warm = () => {
       // Marked done **here**, not when the wait is scheduled. A navigation inside the first second
@@ -40,6 +47,8 @@ export function RoutePrefetch() {
       // wait — so a flag set on scheduling would leave the effect refusing to try again and
       // nothing would ever be warmed.
       done.current = true;
+      // The skater layout and Explore are loaded on demand rather than as routes' own code.
+      warmSkater();
       for (const [id, route] of Object.entries(router.routesById)) {
         if (id.startsWith(SKIP_PREFIX)) continue;
         // A chunk that fails to load is not this component's problem: the navigation that needs it
@@ -56,7 +65,7 @@ export function RoutePrefetch() {
     }
     const timer = setTimeout(warm, PREFETCH_FALLBACK_MS);
     return () => clearTimeout(timer);
-  }, [settled, router]);
+  }, [settled, isSignedIn, router]);
 
   return null;
 }

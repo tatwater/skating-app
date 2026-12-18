@@ -1,6 +1,6 @@
 import type { EntryRoute } from '@skating/core';
 import { describe, expect, it } from 'vitest';
-import { authZoneTarget, ENTRY_PATHS } from './authZone';
+import { authZoneTarget, ENTRY_PATHS, OPEN_PATHS } from './authZone';
 
 describe('authZoneTarget', () => {
   it('never redirects while loading', () => {
@@ -9,15 +9,29 @@ describe('authZoneTarget', () => {
     expect(authZoneTarget('loading', '/terms')).toBeNull();
   });
 
-  it('sends signed-out users to sign-in from protected paths, but leaves auth/about alone', () => {
-    expect(authZoneTarget('auth', '/')).toBe('/sign-in');
+  it('sends signed-out users to sign-in from protected paths, but leaves auth and public pages alone', () => {
     expect(authZoneTarget('auth', '/feed')).toBe('/sign-in');
+    expect(authZoneTarget('auth', '/water/abc')).toBe('/sign-in');
+    expect(authZoneTarget('auth', '/settings/data')).toBe('/sign-in');
+    expect(authZoneTarget('auth', '/admin')).toBe('/sign-in');
     expect(authZoneTarget('auth', '/onboarding')).toBe('/sign-in');
     expect(authZoneTarget('auth', '/know-before-you-go')).toBe('/sign-in');
     expect(authZoneTarget('auth', '/sign-in')).toBeNull();
     expect(authZoneTarget('auth', '/sign-up')).toBeNull();
     expect(authZoneTarget('auth', '/about')).toBeNull();
+    // The home page, and the terms to read.
+    expect(authZoneTarget('auth', '/')).toBeNull();
+    expect(authZoneTarget('auth', '/terms')).toBeNull();
+    for (const path of OPEN_PATHS) expect(authZoneTarget('auth', path)).toBeNull();
   });
+
+  it.each(['auth', 'receipt', 'account', 'terms', 'questions', 'welcome', 'app'] as const)(
+    'lets %s open the notice, support and deleting an account',
+    (route) => {
+      expect([...OPEN_PATHS].sort()).toEqual(['/delete-account', '/privacy', '/support']);
+      for (const path of OPEN_PATHS) expect(authZoneTarget(route, path)).toBeNull();
+    },
+  );
 
   it.each([
     ['account', '/onboarding'],
@@ -34,6 +48,7 @@ describe('authZoneTarget', () => {
     for (const other of Object.values(ENTRY_PATHS)) {
       if (other !== path) expect(authZoneTarget(route, other)).toBe(path);
     }
+    expect(authZoneTarget(route, '/about')).toBe(path);
   });
 
   it('keeps the receipt where the acceptance was recorded — either of the Terms step’s homes', () => {
@@ -48,7 +63,10 @@ describe('authZoneTarget', () => {
   it('bounces a skater who is through off the auth pages and every step of the way in', () => {
     expect(authZoneTarget('app', '/sign-in')).toBe('/');
     expect(authZoneTarget('app', '/sign-up')).toBe('/');
-    for (const path of Object.values(ENTRY_PATHS)) expect(authZoneTarget('app', path)).toBe('/');
+    for (const path of Object.values(ENTRY_PATHS)) {
+      // `/terms` is also the terms to read, so it stays; the step sends its skater on itself.
+      expect(authZoneTarget('app', path)).toBe(path === '/terms' ? null : '/');
+    }
     expect(authZoneTarget('app', '/')).toBeNull();
     expect(authZoneTarget('app', '/feed')).toBeNull();
     expect(authZoneTarget('app', '/u/ada')).toBeNull();

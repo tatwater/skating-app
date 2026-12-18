@@ -23,7 +23,7 @@ export function GooglePhotosStatus({ state }: { state: GooglePhotosState }) {
   return (
     <main
       data-surface="skater"
-      className="flex min-h-dvh flex-col gap-[1rem] bg-bg px-[1.375rem] pt-[1.375rem] pb-[1.5rem] font-(family-name:--family-sans) text-fg"
+      className="flex min-h-(--app-h) flex-col gap-[1rem] bg-bg px-[1.375rem] pt-[1.375rem] pb-[1.5rem] font-(family-name:--family-sans) text-fg"
     >
       <SectionSlug title="Google Photos" />
       <p role="status" className="text-fg text-pretty text-row leading-[1.5]">

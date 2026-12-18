@@ -72,7 +72,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div
-      className={`flex flex-col bg-background ${appSurface ? 'h-screen overflow-hidden' : 'min-h-screen'}`}
+      className={`flex flex-col bg-background ${appSurface ? 'h-(--app-h) overflow-hidden' : 'min-h-(--app-h)'}`}
     >
       <header className="sticky top-0 z-30 flex shrink-0 items-center gap-6 border-border border-b bg-surface px-4 py-3">
         {/* Both marks ship and CSS picks one. Swapping on `resolvedTheme` would mean rendering

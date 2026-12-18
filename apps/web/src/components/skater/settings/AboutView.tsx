@@ -159,7 +159,10 @@ export function AboutView({
 
   if (signedIn) return body;
   return (
-    <div data-surface="skater" className="min-h-dvh bg-bg font-(family-name:--family-sans) text-fg">
+    <div
+      data-surface="skater"
+      className="min-h-(--app-h) bg-bg font-(family-name:--family-sans) text-fg"
+    >
       <header className="flex h-top items-center border-0 border-line border-b border-solid px-bar-x">
         <Logo />
         <span className="ml-auto flex gap-(--space-2)">

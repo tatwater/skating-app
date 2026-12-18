@@ -3,7 +3,37 @@ import {
   sentryGlobalFunctionMiddleware,
   sentryGlobalRequestMiddleware,
 } from '@sentry/tanstackstart-react';
-import { createStart } from '@tanstack/react-start';
+import { createMiddleware, createStart } from '@tanstack/react-start';
+import { setResponseHeader } from '@tanstack/react-start/server';
+import { serverTier } from './lib/deploymentTier';
+import { env } from './lib/env';
+import { pageResponseHeaders } from './lib/securityHeaders';
+
+/**
+ * The per-deployment headers on every page (B07 §5, §7.1): `noindex` on anything that isn't
+ * production, decided here from the backend's tier so it's on the response itself, and the
+ * report-only Content-Security-Policy built from this deployment's own hosts. The fixed security
+ * headers are Nitro route rules (`vite.config.ts`), on files as well as pages.
+ */
+const pageHeaders = createMiddleware({ type: 'request' }).server(async ({ next, handlerType }) => {
+  if (handlerType === 'router') {
+    const headers = pageResponseHeaders(await serverTier(env.convexUrl), {
+      clerkPublishableKey: process.env.CLERK_PUBLISHABLE_KEY,
+      convexUrl: env.convexUrl,
+      sentryDsn: env.sentryDsn,
+      posthogHost: env.posthogHost,
+      tileUrls: [
+        env.pmtilesUrl,
+        env.worldPmtilesUrl,
+        env.bathymetryPmtilesUrl,
+        env.imageryArchiveUrl,
+        env.naipPmtilesUrl,
+      ],
+    });
+    for (const [name, value] of Object.entries(headers)) setResponseHeader(name, value);
+  }
+  return next();
+});
 
 /**
  * Server request middleware (D26/D29). `clerkMiddleware()` reads the Clerk session on every
@@ -16,7 +46,7 @@ import { createStart } from '@tanstack/react-start';
  */
 export const startInstance = createStart(() => {
   return {
-    requestMiddleware: [sentryGlobalRequestMiddleware, clerkMiddleware()],
+    requestMiddleware: [sentryGlobalRequestMiddleware, clerkMiddleware(), pageHeaders],
     functionMiddleware: [sentryGlobalFunctionMiddleware],
   };
 });

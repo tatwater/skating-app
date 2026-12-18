@@ -28,7 +28,7 @@ export function SkaterFrame({
       data-surface="skater"
       data-slot="skater-shell"
       className={cn(
-        'grid h-dvh grid-rows-[auto_minmax(0,1fr)] bg-bg font-(family-name:--family-sans) text-fg',
+        'grid h-(--app-h) grid-rows-[auto_minmax(0,1fr)] bg-bg font-(family-name:--family-sans) text-fg',
         className,
       )}
     >
