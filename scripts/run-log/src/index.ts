@@ -33,6 +33,7 @@ export {
   confirmTier,
   type DeploymentTier,
   describeAnswer,
+  mainCodeRoute,
   OPERATOR_ON_PRODUCTION,
   type OpenedTarget,
   type OpenOptions,

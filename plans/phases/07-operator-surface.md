@@ -370,8 +370,9 @@ end to end (`sent: 1`). What was decided, so prod does not re-derive it:
 
 ### ⚠ Prod cutover — env vars do not carry between deployments
 
-`diligent-guanaco-965` has never been deployed and has none of this. After the first `convex deploy`
-(itself blocked on the Clerk PROD vars — see memory), run from the repo root:
+`diligent-guanaco-965` has never been deployed and has none of this. After the first deploy (from
+the Deploy production workflow, never by hand; itself blocked on the Clerk PROD vars — see memory),
+run from the repo root:
 
 ```
 pnpm --filter @skating/convex exec convex env set --prod RESEND_API_KEY 're_…'

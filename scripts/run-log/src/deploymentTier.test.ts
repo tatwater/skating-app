@@ -11,6 +11,7 @@ import {
   callerFor,
   confirmTier,
   describeAnswer,
+  mainCodeRoute,
   OPERATOR_ON_PRODUCTION,
   openTarget,
   prodTarget,
@@ -422,5 +423,15 @@ describe('confirm-target, for a shell script', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('the route that gives a deployment main’s code', () => {
+  it('names production’s only workflow, and dev’s without a hand deploy mid-campaign', () => {
+    expect(mainCodeRoute(true)).toBe(
+      'production gets it only from the Deploy production workflow (docs/deployment-and-release.md)',
+    );
+    expect(mainCodeRoute(false)).toMatch(/Deploy dev workflow.*never while a campaign runs/);
+    for (const prod of [true, false]) expect(mainCodeRoute(prod)).not.toMatch(/convex-dev|--once/);
   });
 });

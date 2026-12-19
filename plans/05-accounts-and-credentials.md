@@ -23,7 +23,7 @@ Legend: ✅ set up · ⬜ not yet · ❔ unknown · 🚫 deliberately not · �
 
 | Account | For | Dev | Prod | Credential → where it lives | Notes |
 | --- | --- | --- | --- | --- | --- |
-| **Convex** — project `skating-app` | database, functions, file storage | ✅ `agile-bee-397` | ⬜ `diligent-guanaco-965` **uninitialized** | deployment env vars (§ 2a) · `CONVEX_DEPLOYMENT` in `packages/convex/.env.local` · `CONVEX_DEPLOY_KEY` for loaders and `convex deploy` | the cutover's first blocker is Clerk's prod vars (D-and-R doc § Prod cutover) |
+| **Convex** — project `skating-app` | database, functions, file storage | ✅ `agile-bee-397` | ⬜ `diligent-guanaco-965` **uninitialized** | deployment env vars (§ 2a) · `CONVEX_DEPLOYMENT` in `packages/convex/.env.local` · `CONVEX_DEPLOY_KEY` for loaders (production's code deploys only from the Deploy production workflow) | the cutover's first blocker is Clerk's prod vars (D-and-R doc § Prod cutover) |
 | **Clerk** — instance `polite-lemming-64` | auth on both surfaces | ✅ dev instance, email-code only | ⬜ prod instance not configured | `CLERK_SECRET_KEY` + `CLERK_JWT_ISSUER_DOMAIN` + `CLERK_WEBHOOK_SIGNING_SECRET` on Convex · publishable key in both clients | webhook endpoint is **per instance** (§ 3c); password sign-in can never complete on dev |
 | **Vercel** — `skating-app` under `teagan-atwaters-projects` (`desk@…`) | web hosting, previews per PR | ✅ | (same project; points at dev Convex) | `VITE_*` + Clerk keys + `SENTRY_AUTH_TOKEN` in project env | ⚠ the CLI logs into the wrong account easily (`newmoneycompany`, 0 projects) |
 | **Expo / EAS** | mobile builds, updates, push | ✅ `development` + `preview` environments | ⬜ `production` environment **empty** | EAS environments carry the `EXPO_PUBLIC_*` set + `GOOGLE_SERVICES_JSON` (file) + `SENTRY_AUTH_TOKEN` + `FONTAWESOME_NPM_AUTH_TOKEN`; `EXPO_ACCESS_TOKEN` (label `convex-dev-push`) on Convex | Android keystore lives **only** on EAS (`Build Credentials Q16AvUyj_E`) |
@@ -193,7 +193,7 @@ case).
 | Where | What |
 | --- | --- |
 | `~/.npmrc` | the FontAwesome token |
-| `packages/convex/.env.local` | `CONVEX_DEPLOYMENT` (which deployment the CLI targets); `CONVEX_DEPLOY_KEY` for loaders that run as admin and for `convex deploy` |
+| `packages/convex/.env.local` | `CONVEX_DEPLOYMENT` (which deployment the CLI targets); `CONVEX_DEPLOY_KEY` for loaders that run as admin (never for a deploy: production's code deploys only from the Deploy production workflow) |
 | The refresh job's secret (B07-5) and the operator's shell | `REFRESH_SOURCE_KEY` — the key the refresh reads production with: `deployment:data:view` only. Read by `scripts/deployment-data`'s `refresh` and `tables` commands alone, never passed to a child process; never named `CONVEX_DEPLOY_KEY`, which the Convex CLI prefers over `--prod` in a job that also imports into dev |
 | `scripts/wind-climate/.env` | `WIND_TOOLKIT_API_KEY`, `WIND_TOOLKIT_EMAIL` |
 | `scripts/lake-depth/.env.local` → operator's shell | `SCRIPT_SENTRY_DSN` — optional public ingest DSN for `gli-data-scripts`; export it before running `snapshot-elevation` (D278). Not read by Convex, Vercel, or CI. |
@@ -320,7 +320,7 @@ Every line is a provisioning act, not code; the ordered checklist is
 
 1. **Clerk** — a production instance; its issuer domain + secret key on prod Convex; a `pk_live_`
    key in the `production` EAS environment and on Vercel; its own webhook endpoint + secret.
-2. **Convex** — the first `convex deploy` (needs a deploy key); every § 2a variable on prod; the
+2. **Convex** — the first deploy, from the Deploy production workflow (never by hand); every § 2a variable on prod; the
    `--prod` corpus load and `backfillCells`.
 3. **Resend** — a prod sending key and its own inbound key (`RESEND_INBOUND_API_KEY`, never dev's);
    the email variables (`RESEND_FROM_EMAIL`, `SUPPORT_FROM_EMAIL`, `SUPPORT_REPLY_TO_EMAIL`,

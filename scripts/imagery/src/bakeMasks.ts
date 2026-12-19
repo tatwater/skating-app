@@ -40,7 +40,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 
 import { archiveSeasonLabel, currentSeason, SENTINEL_MASK_METERS } from '@skating/core';
-import { convexRun, openTarget } from '@skating/run-log';
+import { convexRun, mainCodeRoute, openTarget } from '@skating/run-log';
 import { flag, has, SCRATCH } from './cli';
 import { scanCorpusMasks, scanCorpusSubAreas } from './corpus';
 import { emptyTally, maskFeatureFor, recordOutcome } from './revealMasks';
@@ -257,13 +257,13 @@ async function main(): Promise<void> {
   // silently disabled, unrecoverable without re-reading every granule.
   //
   // Fatal rather than a warning, because the failure it guards is invisible in every artifact it
-  // produces. `pnpm convex-dev --once` is the fix.
+  // produces. The fix is main's code on that deployment, by its own route (`mainCodeRoute`).
   const elevationCoverage = tally.withElevation / tally.masked;
   if (elevationCoverage < 0.5) {
     console.error(
       `[bake-masks] FATAL: only ${tally.withElevation}/${tally.masked} bodies carry elevationM.` +
-        ' The corpus is at ~99.5%, so this is almost certainly a dev deployment older than' +
-        " listForImageryMask's elevationM field — run `pnpm convex-dev --once` and re-bake.",
+        ' The corpus is at ~99.5%, so this is almost certainly a deployment older than' +
+        ` listForImageryMask's elevationM field: it needs main's code (${mainCodeRoute(has('prod'))}), then re-bake.`,
     );
     process.exit(1);
   }

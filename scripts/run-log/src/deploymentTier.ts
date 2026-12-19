@@ -100,6 +100,15 @@ const DEV_CODE =
   'dev gets it from the Deploy dev workflow, or by the hand deploy CLAUDE.md allows, never while a campaign runs';
 
 /**
+ * **The route that gives a deployment main's code**, for a loader's own refusal that finds a
+ * deployment behind its source: production's only workflow, or dev's (never a hand deploy
+ * mid-campaign). One wording, so no loader names a route of its own.
+ */
+export function mainCodeRoute(prod: boolean): string {
+  return prod ? PRODUCTION_CODE : DEV_CODE;
+}
+
+/**
  * Every call through `call`, on production when `prod` is set (`convex run --prod`), and with `env`
  * (the frozen choice of deployment) in its environment when given. The run logger takes the same
  * caller, so the run row lands where the work does. A call as a person is refused under `--prod`

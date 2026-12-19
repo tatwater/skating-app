@@ -444,7 +444,9 @@ shorelines are. Refining the radar model further would be fitting our own polygo
 **0 of 40** bodies with an elevation, because `listForImageryMask` returned the field in source while
 the deployed dev function predated it — every job would have exited 0 and built a nine-season archive
 with the correction silently disabled. `bake-masks` now **refuses** below 50% coverage (the corpus is
-at 99.5%) and prints the figure on every run. `pnpm convex-dev --once` is the fix.
+at 99.5%) and prints the figure on every run. The fix is main's code on that deployment: dev's from
+the Deploy dev workflow (or the hand deploy `CLAUDE.md` allows, never while a campaign runs),
+production's only from the Deploy production workflow.
 
 ### What the bake does *not* produce
 
