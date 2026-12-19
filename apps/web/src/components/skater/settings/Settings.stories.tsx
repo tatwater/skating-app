@@ -167,7 +167,7 @@ export const AccountPasskeys: Story = {
       <AccountSection
         name="Kate Donovan"
         username="kdonovan"
-        email="kate.donovan@gmail.com"
+        email="kate@example.com"
         strava="connected"
         changingEmail={false}
         socialSignIns={['Google']}

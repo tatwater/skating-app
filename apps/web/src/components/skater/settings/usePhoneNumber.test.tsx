@@ -106,6 +106,23 @@ describe('usePhoneNumber', () => {
     expect(leftover.destroy).toHaveBeenCalled();
   });
 
+  it('leaves a number that was already there on cancel, after Confirm or after typing it again', async () => {
+    const leftover = phone('unverified');
+    user.phoneNumbers = [leftover];
+    const { result } = renderHook(() => usePhoneNumber());
+    act(() => result.current.onConfirm());
+    await flush();
+    act(() => result.current.onCancel());
+    await flush();
+    act(() => result.current.onSend(NUMBER));
+    await flush();
+    act(() => result.current.onCancel());
+    await flush();
+    expect(leftover.destroy).not.toHaveBeenCalled();
+    expect(result.current.step).toBe('idle');
+    expect(result.current.unconfirmed).toBe(NUMBER);
+  });
+
   it('confirms nothing when there is nothing unconfirmed', () => {
     const { result } = renderHook(() => usePhoneNumber());
     act(() => result.current.onConfirm());

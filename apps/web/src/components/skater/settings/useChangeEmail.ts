@@ -113,7 +113,11 @@ export function useChangeEmail(): {
     setStep('done');
   };
 
-  const guard = async (work: () => Promise<void>, fallback: string) => {
+  /**
+   * Runs one step. `onField` is the address step's: only there is the address field on screen, so
+   * only there can a refusal about the address be the field's line; on any other step it is a toast.
+   */
+  const guard = async (work: () => Promise<void>, fallback: string, onField = false) => {
     if (busy) return;
     setBusy(true);
     setError(null);
@@ -123,7 +127,7 @@ export function useChangeEmail(): {
       // Closing Clerk's "confirm it's you" dialog isn't a failure.
       if (isReverificationCancelledError(e)) return;
       const refusal = emailChangeRefusal(e, fallback);
-      if (refusal.place === 'field') setError(refusal.words);
+      if (refusal.place === 'field' && onField) setError(refusal.words);
       else toast({ title: refusal.words, tone: 'bad' });
     } finally {
       setBusy(false);
@@ -142,18 +146,22 @@ export function useChangeEmail(): {
       old,
       onCancel: reset,
       onSendCode: (email) =>
-        void guard(async () => {
-          if (!user) return;
-          if (isCurrentEmail(user, email)) {
-            setError(ALREADY_YOURS);
-            return;
-          }
-          const address = await begin(user, email);
-          setPending(address);
-          // An address Clerk already holds verified has no code to enter.
-          if (isVerifiedEmail(address)) await finish(user, address, '');
-          else setStep('code');
-        }, 'We couldn’t send a code to that address.'),
+        void guard(
+          async () => {
+            if (!user) return;
+            if (isCurrentEmail(user, email)) {
+              setError(ALREADY_YOURS);
+              return;
+            }
+            const address = await begin(user, email);
+            setPending(address);
+            // An address Clerk already holds verified has no code to enter.
+            if (isVerifiedEmail(address)) await finish(user, address, '');
+            else setStep('code');
+          },
+          'We couldn’t send a code to that address.',
+          true,
+        ),
       onResend: () =>
         void guard(async () => {
           await pending?.prepareVerification({ strategy: 'email_code' });

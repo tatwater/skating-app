@@ -42,12 +42,12 @@ function isReverificationHint(error: unknown): boolean {
   return (error as typeof REVERIFY | null)?.clerk_error?.reason === 'reverification-error';
 }
 const coded = (code: string) =>
-  Object.assign(new Error(`${code}: k@fastmail.com is taken`), { errors: [{ code }] });
+  Object.assign(new Error(`${code}: k@example.com is taken`), { errors: [{ code }] });
 
-const OLD = { id: 'e1', emailAddress: 'kate@donovan.net', verification: { status: 'verified' } };
+const OLD = { id: 'e1', emailAddress: 'kate@example.org', verification: { status: 'verified' } };
 const NEW = {
   id: 'e2',
-  emailAddress: 'k@fastmail.com',
+  emailAddress: 'k@example.com',
   verification: { status: 'unverified' },
   prepareVerification: vi.fn().mockResolvedValue(null),
 };
@@ -63,12 +63,12 @@ describe('useChangeEmail', () => {
     m.begin.mockResolvedValue(NEW);
     m.complete.mockResolvedValue({ email: NEW.emailAddress, old: { kind: 'removed' } });
     const { result } = renderHook(() => useChangeEmail());
-    expect(result.current.currentEmail).toBe('kate@donovan.net');
+    expect(result.current.currentEmail).toBe('kate@example.org');
     act(() => result.current.start());
     expect(result.current.step).toBe('enter');
-    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    await act(async () => result.current.view.onSendCode('k@example.com'));
     expect(result.current.step).toBe('code');
-    expect(result.current.view.pendingEmail).toBe('k@fastmail.com');
+    expect(result.current.view.pendingEmail).toBe('k@example.com');
     await act(async () => result.current.view.onVerify('123456'));
     expect(m.complete).toHaveBeenCalledWith(m.user, NEW, '123456');
     expect(result.current.step).toBe('done');
@@ -81,7 +81,7 @@ describe('useChangeEmail', () => {
     m.begin.mockResolvedValue({ ...NEW, verification: { status: 'verified' } });
     m.complete.mockResolvedValue({ email: NEW.emailAddress, old: { kind: 'none' } });
     const { result } = renderHook(() => useChangeEmail());
-    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    await act(async () => result.current.view.onSendCode('k@example.com'));
     expect(m.complete).toHaveBeenCalledWith(m.user, expect.anything(), '');
     expect(result.current.step).toBe('done');
   });
@@ -94,7 +94,7 @@ describe('useChangeEmail', () => {
     });
     m.remove.mockResolvedValue({ kind: 'removed' });
     const { result } = renderHook(() => useChangeEmail());
-    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    await act(async () => result.current.view.onSendCode('k@example.com'));
     await act(async () => result.current.view.onVerify('123456'));
     await act(async () => result.current.view.onRetryRemove());
     expect(m.remove).toHaveBeenCalledWith(OLD);
@@ -123,26 +123,41 @@ describe('useChangeEmail', () => {
     const { result } = renderHook(() => useChangeEmail());
     act(() => result.current.start());
     m.begin.mockRejectedValueOnce(coded('form_identifier_exists'));
-    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    await act(async () => result.current.view.onSendCode('k@example.com'));
     expect(result.current.view.error).toBe('That address is already on another Gli account.');
     m.begin.mockRejectedValueOnce(coded('form_param_format_invalid'));
-    await act(async () => result.current.view.onSendCode('k@fastmail'));
+    await act(async () => result.current.view.onSendCode('k@example'));
     expect(result.current.view.error).toBe('Enter a full email address, like you@example.com.');
     expect(m.toast).not.toHaveBeenCalled();
-    m.begin.mockRejectedValueOnce(new Error('k@fastmail.com: something else'));
-    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    m.begin.mockRejectedValueOnce(new Error('k@example.com: something else'));
+    await act(async () => result.current.view.onSendCode('k@example.com'));
     expect(m.toast).toHaveBeenCalledWith({
       title: 'We couldn’t send a code to that address.',
       tone: 'bad',
     });
-    expect(JSON.stringify(m.toast.mock.calls)).not.toContain('fastmail');
+    expect(JSON.stringify(m.toast.mock.calls)).not.toContain('k@example');
     expect(result.current.step).toBe('enter');
+  });
+
+  it('toasts an address refusal that arrives on the code step, where the field isn’t shown', async () => {
+    m.begin.mockResolvedValue(NEW);
+    const { result } = renderHook(() => useChangeEmail());
+    act(() => result.current.start());
+    await act(async () => result.current.view.onSendCode('k@example.com'));
+    expect(result.current.step).toBe('code');
+    m.complete.mockRejectedValueOnce(coded('form_identifier_exists'));
+    await act(async () => result.current.view.onVerify('123456'));
+    expect(m.toast).toHaveBeenCalledWith({
+      title: 'That address is already on another Gli account.',
+      tone: 'bad',
+    });
+    expect(result.current.view.error).toBeNull();
   });
 
   it('says the address is already yours without asking Clerk', async () => {
     const { result } = renderHook(() => useChangeEmail());
     act(() => result.current.start());
-    await act(async () => result.current.view.onSendCode(' Kate@Donovan.net '));
+    await act(async () => result.current.view.onSendCode(' Kate@Example.org '));
     expect(result.current.view.error).toBe(ALREADY_YOURS);
     expect(m.begin).not.toHaveBeenCalled();
   });
@@ -172,9 +187,9 @@ describe('useChangeEmail', () => {
       .mockResolvedValueOnce({ email: NEW.emailAddress, old: { kind: 'removed' } });
     const { result } = renderHook(() => useChangeEmail());
     act(() => result.current.start());
-    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    await act(async () => result.current.view.onSendCode('k@example.com'));
     expect(m.begin).toHaveBeenCalledTimes(2);
-    expect(m.begin).toHaveBeenLastCalledWith(m.user, 'k@fastmail.com');
+    expect(m.begin).toHaveBeenLastCalledWith(m.user, 'k@example.com');
     expect(result.current.step).toBe('code');
     await act(async () => result.current.view.onVerify('123456'));
     expect(m.complete).toHaveBeenCalledTimes(2);
@@ -191,7 +206,7 @@ describe('useChangeEmail', () => {
     );
     const { result } = renderHook(() => useChangeEmail());
     act(() => result.current.start());
-    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    await act(async () => result.current.view.onSendCode('k@example.com'));
     expect(result.current.view.error).toBeNull();
     expect(result.current.step).toBe('enter');
   });
@@ -229,7 +244,7 @@ describe('useChangeEmail', () => {
     m.user = null;
     const { result } = renderHook(() => useChangeEmail());
     expect(result.current.currentEmail).toBeNull();
-    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    await act(async () => result.current.view.onSendCode('k@example.com'));
     await act(async () => result.current.view.onVerify('1'));
     await act(async () => result.current.view.onRetryRemove());
     await act(async () => result.current.view.onResend());

@@ -293,7 +293,7 @@ describe('account', () => {
 
   it('says Google beside the code when a Google sign-in is linked, and lists the passkeys and the number', () => {
     m.user = {
-      primaryEmailAddress: { emailAddress: 'kate@gmail.com' },
+      primaryEmailAddress: { emailAddress: 'kate@example.com' },
       externalAccounts: [{ provider: 'google', verification: { status: 'verified' } }],
       phoneNumbers: [{ phoneNumber: '+16125550123', verification: { status: 'verified' } }],
       passkeys: [

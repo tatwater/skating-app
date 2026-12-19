@@ -64,7 +64,7 @@ vi.mock('../../kit/toast', async (original) => ({
 vi.mock('@clerk/tanstack-react-start', () => ({
   useAuth: () => ({ sessionId: 'sess_1' }),
   useUser: () => ({
-    user: { primaryEmailAddress: { emailAddress: 'kate.donovan@gmail.com' }, ...m.name },
+    user: { primaryEmailAddress: { emailAddress: 'kate@example.com' }, ...m.name },
   }),
 }));
 vi.mock('@/lib/sheetOwner', () => ({ useSignOut: () => m.signOut }));

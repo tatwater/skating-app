@@ -36,7 +36,8 @@ const verified = (phone: PhoneNumberResource) => phone.verification?.status === 
  *
  * A number left unconfirmed (the code never typed) is Clerk's to hold; adding the same number again
  * picks it up rather than tripping over it, and the block shows it as not confirmed yet, with
- * *Confirm* (a new code) and *Remove*.
+ * *Confirm* (a new code) and *Remove*. *Cancel* takes off only a number this flow made; one that
+ * was already there is removed only by *Remove*, behind its confirm.
  */
 export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
   const { user } = useUser();
@@ -45,6 +46,9 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
   const [cooldown, setCooldown] = useState(0);
   // The number being confirmed: Clerk's resource, kept between the send and the code.
   const pending = useRef<PhoneNumberResource | null>(null);
+  // Whether this flow made that number: only then does *Cancel* take it off. A number already on
+  // the account unconfirmed, picked up by *Confirm* or by typing it again, stays for *Remove*.
+  const created = useRef(false);
   const [pendingNumber, setPendingNumber] = useState<string | null>(null);
 
   const counting = cooldown > 0;
@@ -61,7 +65,7 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
     const phone = leftover ?? (await user?.createPhoneNumber({ phoneNumber }));
     if (!phone) throw new Error('no user');
     await phone.prepareVerification();
-    return phone;
+    return { phone, created: leftover === undefined };
   });
   const resend = useReverification((phone: PhoneNumberResource) => phone.prepareVerification());
   const confirm = useReverification(async (phone: PhoneNumberResource, code: string) => {
@@ -102,6 +106,7 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
 
   const forget = () => {
     pending.current = null;
+    created.current = false;
     setPendingNumber(null);
     setCooldown(0);
   };
@@ -122,6 +127,7 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
         async () => {
           await resend(phone);
           pending.current = phone;
+          created.current = false;
           setPendingNumber(phone.phoneNumber);
           setCooldown(RESEND_COOLDOWN_S);
           setStep('code');
@@ -130,18 +136,20 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
       );
     },
     onCancel: () => {
-      const left = pending.current;
+      const left = created.current ? pending.current : null;
       forget();
       setStep('idle');
-      // An unconfirmed number comes off quietly; if it can't, it stays unconfirmed and harmless.
+      // A number this flow made comes off quietly; if it can't, it stays unconfirmed and harmless,
+      // and the block shows it with *Remove*.
       if (left) left.destroy().catch(() => undefined);
     },
     onSend: (phoneNumber) =>
       void run(
         'sending',
         async () => {
-          const phone = await add(phoneNumber);
+          const { phone, created: made } = await add(phoneNumber);
           pending.current = phone;
+          created.current = made;
           setPendingNumber(phone.phoneNumber);
           setCooldown(RESEND_COOLDOWN_S);
           setStep('code');
