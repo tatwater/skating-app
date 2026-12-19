@@ -90,7 +90,7 @@ Until the cutover (below), **only the dev tier has ever been brought up.**
 | Layer | Dev | Prod |
 |---|---|---|
 | Convex | `agile-bee-397` (`teagan-atwater:skating-app:dev`) | `diligent-guanaco-965`, **uninitialized** until the seed |
-| Clerk | dev instance `polite-lemming-64` (`pk_test_…`, email-code sign-in only) | production instance on `skate.report`, made at the cutover |
+| Clerk | dev instance `polite-lemming-64` (`pk_test_…`; an emailed code, Google, Apple, a phone code, and passkeys once on: D475; no password) | production instance on `skate.report`, made at the cutover |
 | Vercel | `skating-app-eight.vercel.app` (main, or the `dev` branch) and a preview per PR | `skate.report`, from the `production` branch |
 | EAS environments | `development`, `preview`, both on dev Convex and dev Clerk | `production`, **empty** until the phone app launches |
 | Tiles and imagery (R2) | each bucket's `r2.dev` address (`dev/…` keys) | `tiles.gliapp.co` (`skating-basemap`) and `imagery.gliapp.co` (`skating-imagery`), answering since 2026-12-19, built into the website at the cutover |
@@ -587,18 +587,56 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
     is the apex, `skate.report`, and `www` only redirects to it (step 4.3, *the founder's ruling,
     2026-12-18*); `www` stays on the list as cheap insurance while that redirect is in place.
 
-  Then the production Clerk instance, its application domain `skate.report`, the apex, never `www`
-  (email code only; no required password,
-  username or name; the legal checkbox off; the `convex` JWT template; a multi-month session; its
-  own OAuth credentials; the new sign-up protection; **sign-up mode Restricted**, lifted only at
-  step 5.5, *the founder's ruling, 2026-12-18*); its webhook endpoint (step 1.4); a Google Cloud
-  project holding only `skate.report` addresses with its own Photos client; production's own
-  read-only Cloudflare analytics token; the favicon and share image. **His own user on production's
-  Clerk, made first** from the Clerk dashboard by his address, so its subject is known for the seed
-  (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile. A user made on the
-  dashboard isn't a sign-up, so the restriction doesn't stop it.
+  Then the production Clerk instance, its application domain `skate.report`, the apex, never
+  `www`, with its home URL the apex too. The ways in are D475's; its settings:
+  - **Sign-up mode Restricted**, lifted only at step 5.5 (*the founder's ruling, 2026-12-18*).
+  - **Email address** required, sign-in by emailed code; no password, no username.
+  - **Google and Apple**, each with **its own credentials** (below). Without them a production
+    instance still starts the trip and sends the provider an empty client id: seen on 2026-12-19
+    for Google, when the dashboard's *Used for sign-in* meant only that it was switched on.
+  - **Microsoft off.**
+  - **Passkeys on**, their RP ID *Primary domain* (`skate.report`).
+  - **Phone number** optional, a way to sign in, with only the US and Canada on the SMS allowlist.
+  - **First and last name** on and not required (the name is asked in onboarding).
+  - **Challenge suspicious sign-ups** on, under **Protect** → **Protections** → **Basic** (the old
+    *Attack protection* path is gone). The legal checkbox off; the `convex` JWT template; a
+    multi-month session.
+
+  Its webhook endpoint (step 1.4). Google Cloud's production project, its own project holding only
+  `skate.report` addresses (Google's OAuth policy wants separate projects for production and
+  testing, and verifies every domain in a project), with two clients: the **sign-in client**,
+  whose redirect is the one Clerk's Google connection shows,
+  `https://clerk.skate.report/v1/oauth_callback`, with the consent screen **In production** and
+  `support@skate.report` as its support address; and the Photos client. **Apple:** the App ID
+  `com.teaganatwater.gli` with *Sign in with Apple*, a Services ID whose return URL is the same
+  `https://clerk.skate.report/v1/oauth_callback`, a key, all three in Clerk's Apple connection; and
+  the Private Email Relay's sources, so mail reaches an address Apple hides: the source Clerk's
+  Apple connection names, plus `skate.report`, `updates.skate.report` and `post.skate.report`.
+  Production's own read-only Cloudflare analytics token; the favicon and share image. **His own
+  user on production's Clerk, made first** from the Clerk dashboard by his address, so its subject
+  is known for the seed (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile.
+  A user made on the dashboard isn't a sign-up, so the restriction doesn't stop it.
+
+  **Dev's Clerk, for testing the same ways in:** passkeys on, Microsoft off; everything else as dev
+  has it (Google on Clerk's shared development credentials, Apple, phone codes, Restricted). A dev
+  instance sends no text to a number from `+1 (XXX) 555-0100` to `555-0199` (`+1 201 555 0100`,
+  say), and takes the code `424242` for it.
 - **Check:** the thread reads the Clerk instance's settings with him, line by line against this
-  list, Restricted among them; the user's subject is noted for step 3.1. For the tiles and the
+  list, Restricted among them; the user's subject is noted for step 3.1. Then each provider from
+  outside: set `PROVIDER` on the block's first line to `oauth_google`, paste it, then again with
+  `oauth_apple` and `oauth_microsoft`. It starts a sign-in on production's Clerk the way the
+  website's button does, prints only where Clerk would send the browser, whether a client id goes
+  with it and where the provider would send it back, and never a key; the attempt it starts is
+  left to expire. With `PROVIDER` left empty it sends nothing:
+  ```sh
+  PROVIDER=
+  curl -s -H 'Origin: https://skate.report' --data-urlencode "strategy=${PROVIDER:?set PROVIDER first}" --data-urlencode 'redirect_url=https://skate.report/sso-callback' --data-urlencode 'action_complete_redirect_url=https://skate.report/' 'https://clerk.skate.report/v1/client/sign_ins' | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{if(!s){console.log("nothing sent");return}let j={};try{j=JSON.parse(s)}catch{console.log("Clerk did not answer as expected");return}const u=j.response?.first_factor_verification?.external_verification_redirect_url;if(!u){console.log("no provider address; Clerk said:",(j.errors??[]).map((e)=>e.code).join(", ")||"nothing");return}const x=new URL(u);console.log("sends the browser to:",x.origin+x.pathname);console.log("client id present:",(x.searchParams.get("client_id")??"")!=="");console.log("comes back to:",x.searchParams.get("redirect_uri"))})'
+  ```
+  Google sends the browser to `https://accounts.google.com/o/oauth2/auth` and Apple to
+  `https://appleid.apple.com/auth/authorize`, each with `client id present: true` and coming back
+  to `https://clerk.skate.report/v1/oauth_callback`. Microsoft answers `no provider address`. On
+  2026-12-19 Apple passed, Google printed `client id present: false`, and Microsoft still sent the
+  browser to Microsoft with none: both settings owed. For the tiles and the
   imagery, once the nameservers have moved, a ranged request to an archive on each address answers
   for each origin with the part it asked for, the way the map reads an archive. From a terminal: set
   `TILES_KEY` on the block's first line to one archive's key on `tiles.gliapp.co` (the bands

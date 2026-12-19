@@ -13308,3 +13308,37 @@ answer keeps a build's tiles beside its rows.
 
 **Related:** D3, D465, D473, [`phase-B07`](./phases/B07-web-launch.md) §3.7, §11;
 `scripts/aerial/README.md`, `docs/deployment-and-release.md` step 4.1.
+
+## D475 — The ways in on the web: an emailed code, Google, Apple, a passkey, and a texted code to a number added in Settings; every account keeps its email (B07)
+
+**Decided (2026-12-19, the founder's rulings that day; built in B07-7, §8.1).**
+
+- **Five ways in.** The sign-in card takes an email for a code, or a phone number for a texted
+  code; *Continue with Google* and *Continue with Apple* sit below it; *Sign in with a passkey*
+  shows where the browser can use one. The sign-up card has the email and the two providers. Both
+  cards start Google and Apple as a sign-in, so an existing account gets in from either card and a
+  new one becomes a sign-up after the trip.
+- **Every account keeps a required email.** Clerk requires one at sign-up, by whichever way the
+  person came. A phone number is optional, US and Canada only (Clerk's SMS allowlist), added and
+  confirmed in Settings by a texted code, then a way in on the sign-in card. Sign-up never takes a
+  number. The number stays with Clerk: it never reaches Convex, PostHog, Sentry or a log line.
+- **Passkeys** are added, renamed and removed in Settings, ten at most; Clerk holds the public key,
+  and the private key stays with the person's device or password manager. The card has a button only, no autofill.
+- **Microsoft is off.** The providers are one closed list (Google, Apple); taking Apple away is one
+  entry.
+- **The name is ours, not Clerk's.** Clerk's first and last name stay on and are not required; the
+  name is asked in onboarding, as one field prefilled from what Google or Apple gave; the code keeps
+  the given and family parts apart, ready for the split into two fields, which follows in its own
+  decision and PR. A Google sign-up's picture
+  becomes the profile photo through the existing mirror, with no copy made.
+- Every refusal says our own words, never Clerk's text; on the cards it is the card's line, in
+  Settings a toast, except a person-fixable address in *Change email*, which stays on its field.
+
+**Why:** a skater can come in the way they already sign in elsewhere, and the emailed code stays
+the one way that works for everyone. The email is what support, the notifications and the group
+mail match on, so it is never optional. Each text costs money and a number can change hands, so a
+number is a second way in, added once the person is signed in by email, never the way an account
+starts.
+
+**Related:** D26, D444, D448, D467, D468, [`phase-B07`](./phases/B07-web-launch.md) §8.1;
+`docs/deployment-and-release.md` step 1.1.
