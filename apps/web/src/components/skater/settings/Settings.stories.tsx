@@ -169,7 +169,7 @@ export const AccountPasskeys: Story = {
         email="kate.donovan@gmail.com"
         strava="connected"
         changingEmail={false}
-        google
+        socialSignIns={['Google']}
         onViewProfile={() => {}}
         onChangeEmail={() => {}}
         onManageConnections={() => {}}

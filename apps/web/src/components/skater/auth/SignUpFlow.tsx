@@ -4,6 +4,7 @@ import { classifyClerkError, classifySsoError, failed, OK } from './authFlow';
 import { clearHandedFailure, peekHandedFailure } from './authHandoff';
 import { type AuthCodeClient, type AuthMethods, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
+import { strategyOf } from './socialProviders';
 import { SSO_CALLBACK_PATH, SSO_COMPLETE_PATH } from './ssoPaths';
 
 /**
@@ -18,9 +19,9 @@ import { SSO_CALLBACK_PATH, SSO_COMPLETE_PATH } from './ssoPaths';
  * holds for any other field the instance requires (first and last name, say): the email path asks
  * for none, so a required one ends there too.
  *
- * **Sign up with Google** is `signUp.sso`: Clerk asks its bot check first (the `clerk-captcha`
- * element on this card), and a closed sign-up is refused here, before anyone leaves for Google. A
- * Google account that already has a Gli account is signed in instead, on the way back.
+ * **Sign up with Google** (or Apple) is `signUp.sso`: Clerk asks its bot check first (the `clerk-captcha`
+ * element on this card), and a closed sign-up is refused here, before anyone leaves for the provider. A
+ * provider account that already has a Gli account is signed in instead, on the way back.
  */
 export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signUp } = useSignUp();
@@ -49,10 +50,10 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
 
   const methods = useMemo<AuthMethods>(
     () => ({
-      google: async () => {
+      social: async (provider) => {
         await signUp.reset();
         const { error } = await signUp.sso({
-          strategy: 'oauth_google',
+          strategy: strategyOf(provider),
           redirectCallbackUrl: SSO_CALLBACK_PATH,
           redirectUrl: SSO_COMPLETE_PATH,
         });
@@ -62,7 +63,7 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
     [signUp],
   );
 
-  // A word from the way back from Google (a sign-up that stopped part way), said once.
+  // A word from the way back from a provider (a sign-up that stopped part way), said once.
   const [handed] = useState(peekHandedFailure);
   useEffect(clearHandedFailure, []);
 

@@ -18,6 +18,7 @@ import { type AuthCodeClient, type AuthMethods, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
 import { usePasskeySupport } from './passkeySupport';
 import { SystemCard } from './SystemStage';
+import { strategyOf } from './socialProviders';
 import { SSO_CALLBACK_PATH, SSO_COMPLETE_PATH } from './ssoPaths';
 
 /**
@@ -29,10 +30,10 @@ import { SSO_CALLBACK_PATH, SSO_COMPLETE_PATH } from './ssoPaths';
  * on its own, so replacing it means consuming it here. A ticket isn't a sign-in a person made, so it
  * fires no analytics.
  *
- * **Google and passkeys** sit under the email form. Google leaves the site (`signIn.sso`) and comes
+ * **Google, Apple and passkeys** sit under the email form. A social sign-in leaves the site (`signIn.sso`) and comes
  * back through `/sso-callback`; a passkey stays on the page (`signIn.passkey`, the discoverable
  * flow: the browser lists the passkeys it holds for Gli), offered only where the browser has them.
- * A failure met on the way back from Google arrives here as a word (`authHandoff`).
+ * A failure met on the way back from a provider arrives here as a word (`authHandoff`).
  */
 export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signIn } = useSignIn();
@@ -62,12 +63,12 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
   const passkeys = usePasskeySupport();
   const methods = useMemo<AuthMethods>(
     () => ({
-      google: async () => {
-        // A fresh attempt: one left by a trip that failed has no Google address to go to, and
+      social: async (provider) => {
+        // A fresh attempt: one left by a trip that failed has no provider address to go to, and
         // `sso` would quietly do nothing with it.
         await signIn.reset();
         const { error } = await signIn.sso({
-          strategy: 'oauth_google',
+          strategy: strategyOf(provider),
           redirectCallbackUrl: SSO_CALLBACK_PATH,
           redirectUrl: SSO_COMPLETE_PATH,
         });
@@ -87,7 +88,7 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
     [signIn, passkeys],
   );
 
-  // A word from the way back from Google, said once and then let go.
+  // A word from the way back from a provider, said once and then let go.
   const [handed] = useState(peekHandedFailure);
   useEffect(clearHandedFailure, []);
 

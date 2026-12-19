@@ -209,18 +209,19 @@ export const SignInOtherMethodsLight: Story = {
   globals: stageGlobals('light'),
 };
 
-/** Sign up: Google only (a passkey can't be made at sign-up). */
+/** Sign up: Google and Apple only (a passkey can't be made at sign-up). */
 export const SignUpWithGoogle: Story = {
   globals: stageGlobals('dark'),
   args: {
     mode: 'sign-up',
-    methods: { google: fakeAuthMethods().google },
+    methods: { social: fakeAuthMethods().social },
     otherLink: <ChipLink link={<a href="#story" />}>Sign in</ChipLink>,
   },
   render: SignInEmail.render,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await expect(c.getByRole('button', { name: 'Sign up with Google' })).toBeVisible();
+    await expect(c.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
     await expect(c.queryByRole('button', { name: /passkey/ })).toBeNull();
   },
 };

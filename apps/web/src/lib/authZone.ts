@@ -12,7 +12,7 @@ import type { EntryRoute } from '@skating/core';
  */
 
 /**
- * The sign-in pages, for signed-out visitors only: the two cards, and the page Google comes back to
+ * The sign-in pages, for signed-out visitors only: the two cards, and the page Google or Apple comes back to
  * (`/sso-callback`), which a signed-in person is sent on from like the cards.
  */
 const AUTH_PATHS: ReadonlySet<string> = new Set(['/sign-in', '/sign-up', '/sso-callback']);

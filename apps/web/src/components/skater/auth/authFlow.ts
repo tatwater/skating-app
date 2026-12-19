@@ -24,7 +24,7 @@ export type AuthFailure =
   /** The headless test path's sign-in token didn't work. */
   | 'ticket'
   /**
-   * The trip to Google ended without a sign-in: the person backed out there, Google said no, or
+   * The trip to Google or Apple ended without a sign-in: the person backed out there, the provider said no, or
    * Clerk refused what came back. Which of those it was isn't ours to tell apart, so one line says
    * it didn't finish and offers the two ways on.
    */
@@ -100,7 +100,7 @@ export const FAILURE_COPY: Readonly<Record<AuthFailure, string>> = {
   sign_ups_closed: 'Gli isn’t taking new accounts yet. If you already have one, sign in instead.',
   incomplete: 'We couldn’t finish setting up your sign-in. Try again in a little while.',
   ticket: 'That sign-in link didn’t work. Enter your email to get a code.',
-  sso_failed: 'Signing in with Google didn’t finish. Try again, or use your email instead.',
+  sso_failed: 'That sign-in didn’t finish. Try again, or use your email instead.',
   passkey_failed: 'That passkey didn’t work. Try again, or use your email instead.',
   unreachable: 'Couldn’t reach Gli. Check your connection and try again.',
 };
@@ -145,7 +145,7 @@ export function classifyPasskeyError(error: unknown): AuthFailure {
 }
 
 /**
- * Why a trip to Google couldn't start, in its own words where the email path has none: a code we
+ * Why a trip to a provider couldn't start, in its own words where the email path has none: a code we
  * don't know is the trip not finishing, not the network (a thrown call is that, caught apart).
  */
 export function classifySsoError(error: unknown): AuthFailure {

@@ -16,6 +16,7 @@ import {
 import { CODE_LENGTH, CodeInput } from './CodeInput';
 import { type MethodBusy, OtherMethods } from './MethodButtons';
 import { FormLine, SystemCard, SystemCardHead } from './SystemStage';
+import type { SocialProviderId } from './socialProviders';
 
 /** The two calls the flow makes of Clerk, reduced to what the screen needs. See `SignInFlow`. */
 export interface AuthCodeClient {
@@ -35,10 +36,10 @@ export interface AuthCodeClient {
  */
 export interface AuthMethods {
   /**
-   * Leaves for Google. `ok` means the page is on its way there, so the button keeps spinning; a
-   * failure means it never left.
+   * Leaves for a social provider (Google, Apple). `ok` means the page is on its way there, so the
+   * button keeps spinning; a failure means it never left.
    */
-  google?: () => Promise<AuthOutcome>;
+  social?: (provider: SocialProviderId) => Promise<AuthOutcome>;
   /**
    * Asks the browser for a passkey and signs in with it. `null` when the person closed the
    * browser's sheet: not a failure, so nothing is said and nothing is counted.
@@ -95,7 +96,7 @@ export function CodeFlow({
 }: {
   mode: 'sign-in' | 'sign-up';
   client: AuthCodeClient;
-  /** Google, a passkey: the buttons under the email form. */
+  /** Google and Apple, a passkey: the buttons under the email form. */
   methods?: AuthMethods;
   /** The kit link to the other flow, in the card's foot. */
   otherLink: ReactElement;
@@ -195,13 +196,13 @@ export function CodeFlow({
     focusStep();
   }
 
-  async function onGoogle() {
-    const google = methods.google;
-    if (!google || busy !== null || methodBusy !== null) return;
-    setMethodBusy('google');
+  async function onSocial(provider: SocialProviderId) {
+    const social = methods.social;
+    if (!social || busy !== null || methodBusy !== null) return;
+    setMethodBusy(provider);
     setFailure(null);
-    const outcome = await guarded(google);
-    // On its way to Google: the button keeps spinning until the page goes.
+    const outcome = await guarded(() => social(provider));
+    // On its way to the provider: the button keeps spinning until the page goes.
     if (outcome.ok) return;
     setMethodBusy(null);
     setFailure(outcome.failure);
@@ -295,7 +296,7 @@ export function CodeFlow({
         </form>
         <OtherMethods
           mode={mode}
-          {...(methods.google ? { google: () => void onGoogle() } : {})}
+          {...(methods.social ? { social: (p: SocialProviderId) => void onSocial(p) } : {})}
           {...(methods.passkey ? { passkey: () => void onPasskey() } : {})}
           busy={methodBusy}
           disabled={busy === 'send'}

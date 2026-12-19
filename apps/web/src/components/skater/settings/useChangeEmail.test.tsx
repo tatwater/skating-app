@@ -99,13 +99,15 @@ describe('useChangeEmail', () => {
     expect(result.current.step).toBe('enter');
   });
 
-  it('knows when a Google sign-in is linked', () => {
-    m.user = { primaryEmailAddress: OLD, externalAccounts: [{ provider: 'google' }] };
-    expect(renderHook(() => useChangeEmail()).result.current.google).toBe(true);
-    m.user = { primaryEmailAddress: OLD, externalAccounts: [{ provider: 'apple' }] };
-    expect(renderHook(() => useChangeEmail()).result.current.google).toBe(false);
-    m.user = { primaryEmailAddress: OLD };
-    expect(renderHook(() => useChangeEmail()).result.current.google).toBe(false);
+  it('names the social sign-ins linked, in the cards’ order, and nothing it doesn’t offer', () => {
+    const linked = (externalAccounts?: { provider: string }[]) => {
+      m.user = { primaryEmailAddress: OLD, externalAccounts };
+      return renderHook(() => useChangeEmail()).result.current.socialSignIns;
+    };
+    expect(linked([{ provider: 'google' }])).toEqual(['Google']);
+    expect(linked([{ provider: 'apple' }, { provider: 'google' }])).toEqual(['Google', 'Apple']);
+    expect(linked([{ provider: 'microsoft' }])).toEqual([]);
+    expect(linked(undefined)).toEqual([]);
   });
 
   it('does nothing without a Clerk user or a pending address', async () => {

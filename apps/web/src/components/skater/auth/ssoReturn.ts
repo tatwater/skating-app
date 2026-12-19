@@ -1,7 +1,7 @@
 import { type AuthFailure, classifyClerkError, clerkCodes } from './authFlow';
 
 /**
- * What the way back from Google knows, read off Clerk's two attempts once `<HandleSSOCallback />`
+ * What the way back from a social sign-in knows, read off Clerk's two attempts once `<HandleSSOCallback />`
  * has given up on finishing: their statuses, and every error code they hold. Codes only, never
  * Clerk's text, so nothing about the person can reach the screen from here.
  */
@@ -10,7 +10,7 @@ export interface SsoReturnState {
   side: 'signIn' | 'signUp';
   signInStatus: string | null;
   signUpStatus: string | null;
-  /** Every code on either attempt: the last request's errors and the Google verification's own. */
+  /** Every code on either attempt: the last request's errors and the provider verification's own. */
   codes: readonly string[];
 }
 
@@ -22,10 +22,10 @@ const SIGN_IN_STEPS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The words for a trip to Google that didn't end signed in. The order matters: a closed sign-up
+ * The words for a trip to a provider that didn't end signed in. The order matters: a closed sign-up
  * and a failed challenge are said as themselves wherever they turn up; a sign-up that wants a field
- * Google didn't give, or a sign-in that wants a step we don't build, is `incomplete`; anything else
- * (backing out at Google, Google refusing, an account Clerk won't link) is the one plain line.
+ * the provider didn't give, or a sign-in that wants a step we don't build, is `incomplete`; anything else
+ * (backing out at the provider, the provider refusing, an account Clerk won't link) is the one plain line.
  */
 export function ssoFailure(state: SsoReturnState): AuthFailure {
   const known = state.codes.map((code) => classifyClerkError({ code }));
@@ -48,7 +48,7 @@ export function ssoLanding(
   return side === 'signUp' && failure !== 'sign_ups_closed' ? '/sign-up' : '/sign-in';
 }
 
-/** The shape of a Clerk resource this reads: a status, and the Google verification's error. */
+/** The shape of a Clerk resource this reads: a status, and the provider verification's error. */
 interface AttemptLike {
   status: string | null;
   verificationError: unknown;
@@ -61,8 +61,8 @@ export function attemptCodes(attempt: AttemptLike): string[] {
 }
 
 /**
- * Whether Clerk's callback has nothing it will do: the Google verification failed (the person
- * backed out, or Google refused) and neither attempt can go on. `<HandleSSOCallback />` has no
+ * Whether Clerk's callback has nothing it will do: the provider verification failed (the person
+ * backed out, or the provider refused) and neither attempt can go on. `<HandleSSOCallback />` has no
  * branch for this and would leave the screen loading for good, so the page answers it itself.
  */
 export function ssoDeadEnd(input: {

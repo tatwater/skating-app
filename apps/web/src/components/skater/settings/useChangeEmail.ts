@@ -10,7 +10,7 @@ import {
   type UserLike,
 } from '@skating/core';
 import { useState } from 'react';
-
+import { SOCIAL_PROVIDERS } from '../auth/socialProviders';
 import type { ChangeEmailStep, ChangeEmailViewProps } from './ChangeEmail';
 
 /** Clerk's message, or ours when it has none worth showing. Never echoes the address. */
@@ -30,10 +30,21 @@ function message(error: unknown, fallback: string): string {
  * one that can't ask is removing the old address: core's `removeOldEmail` reports any refusal as
  * `remove_failed` rather than throwing, so a removal past the window says so and offers its retry.
  */
+/**
+ * The social sign-ins on the cards that this account has linked, by name. Clerk's external account
+ * names its provider without the strategy's `oauth_` prefix.
+ */
+export function linkedSocialSignIns(
+  accounts: readonly { provider: string }[] | undefined,
+): string[] {
+  const linked = new Set((accounts ?? []).map((account) => account.provider));
+  return SOCIAL_PROVIDERS.filter((provider) => linked.has(provider.id)).map((p) => p.name);
+}
+
 export function useChangeEmail(): {
   currentEmail: string | null;
-  /** A Google sign-in is linked to the account. */
-  google: boolean;
+  /** The social sign-ins linked to the account, by name, in the cards' order. */
+  socialSignIns: string[];
   step: ChangeEmailStep;
   view: Omit<ChangeEmailViewProps, 'step'>;
   start: () => void;
@@ -80,7 +91,7 @@ export function useChangeEmail(): {
 
   return {
     currentEmail: user?.primaryEmailAddress?.emailAddress ?? null,
-    google: user?.externalAccounts?.some((account) => account.provider === 'google') ?? false,
+    socialSignIns: linkedSocialSignIns(user?.externalAccounts),
     step,
     start: () => setStep('enter'),
     view: {

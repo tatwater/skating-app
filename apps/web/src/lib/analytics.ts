@@ -231,7 +231,7 @@ export const ANALYTICS_ENUMS = {
   directions_target: ['put_in', 'parking'],
   unread_bucket: ['0', '1-3', '4-9', '10+'],
   // How a sign-in was made: the emailed code, Google, or a passkey. Never which account.
-  sign_in_method: ['email_code', 'google', 'passkey'],
+  sign_in_method: ['email_code', 'google', 'apple', 'passkey', 'phone'],
   terms_read_via: ['inline', 'fullscreen'],
   terms_accepted_context: ['first_run', 'reintroduced', 'returning', 'version_change'],
   know_before_you_go_flavor: ['first_run', 'season'],

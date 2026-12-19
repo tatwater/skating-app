@@ -302,3 +302,16 @@ describe('data helpers', () => {
     ).toEqual({ status: 'Couldn’t be prepared', detail: 'Try again' });
   });
 });
+
+describe('account, the email’s sign-in line', () => {
+  it('names each linked social sign-in, or only the code', async () => {
+    const { emailSignInWords } = await import('./AccountSection');
+    expect(emailSignInWords([])).toBe('You sign in with a code sent to this address');
+    expect(emailSignInWords(['Google'])).toBe(
+      'You sign in with Google, or with a code sent to this address',
+    );
+    expect(emailSignInWords(['Google', 'Apple'])).toBe(
+      'You sign in with Google or Apple, or with a code sent to this address',
+    );
+  });
+});

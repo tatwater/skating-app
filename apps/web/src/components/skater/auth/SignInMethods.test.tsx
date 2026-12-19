@@ -111,6 +111,42 @@ describe('Sign in with Google', () => {
   });
 });
 
+describe('Continue with Apple', () => {
+  it('takes the same road as Google, with Apple’s strategy, on either card', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<SignInFlow otherLink={link} />);
+    await user.click(screen.getByRole('button', { name: 'Continue with Apple' }));
+    await waitFor(() =>
+      expect(m.signIn.sso).toHaveBeenCalledWith({
+        strategy: 'oauth_apple',
+        redirectCallbackUrl: '/sso-callback',
+        redirectUrl: '/',
+      }),
+    );
+    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeDisabled();
+    unmount();
+    render(<SignUpFlow otherLink={link} />);
+    await user.click(screen.getByRole('button', { name: 'Continue with Apple' }));
+    await waitFor(() =>
+      expect(m.signUp.sso).toHaveBeenCalledWith({
+        strategy: 'oauth_apple',
+        redirectCallbackUrl: '/sso-callback',
+        redirectUrl: '/',
+      }),
+    );
+  });
+
+  it('says a start that never left in words that name no provider', async () => {
+    const user = userEvent.setup();
+    m.signIn.sso.mockResolvedValue(code('some_new_code'));
+    render(<SignInFlow otherLink={link} />);
+    await user.click(screen.getByRole('button', { name: 'Continue with Apple' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(FAILURE_COPY.sso_failed);
+    expect(alert.textContent).not.toMatch(/Google|Apple/);
+  });
+});
+
 describe('Sign up with Google', () => {
   it('starts the sign-up’s own attempt, so Clerk’s bot check runs before leaving', async () => {
     const user = userEvent.setup();

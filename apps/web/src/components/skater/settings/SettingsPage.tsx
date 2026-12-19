@@ -179,7 +179,7 @@ function Account({
       changeEmail={
         email.step === 'idle' ? undefined : <ChangeEmailView step={email.step} {...email.view} />
       }
-      google={email.google}
+      socialSignIns={email.socialSignIns}
       signInMethods={<PasskeysSection {...passkeys} />}
     />
   );

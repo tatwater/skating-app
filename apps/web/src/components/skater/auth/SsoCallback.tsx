@@ -14,9 +14,9 @@ export const SSO_SLOW_MS = 12_000;
 export type SsoNavigate = (to: '/sign-in' | '/sign-up') => void;
 
 /**
- * **The way back from Google** (`/sso-callback`). Clerk's `<HandleSSOCallback />` does the work: it
+ * **The way back from a social sign-in** (Google, Apple) (`/sso-callback`). Clerk's `<HandleSSOCallback />` does the work: it
  * runs Clerk's bot check or challenge if one is pending (its `clerk-captcha` element is in this
- * card), finishes a sign-in, turns a first-time Google account into a sign-up, signs an existing
+ * card), finishes a sign-in, turns a first-time provider account into a sign-up, signs an existing
  * account in when the trip began on the sign-up card, and makes the session active. This page only
  * draws the wait and answers the two ways it gives up:
  *
@@ -24,7 +24,7 @@ export type SsoNavigate = (to: '/sign-in' | '/sign-up') => void;
  *   reads both attempts' codes once they've settled, picks a word (`ssoFailure`) and hands it to
  *   the card (`authHandoff`), so the card says "isn't taking new accounts yet" or "didn't finish"
  *   on its usual line, in its usual words. Clerk's own error text never reaches the screen.
- * - **No answer at all.** Backing out at Google leaves a failed verification Clerk's component has
+ * - **No answer at all.** Backing out at the provider leaves a failed verification Clerk's component has
  *   no branch for, and an address typed by hand has no attempt; the page sends both to the sign-in
  *   card itself, and after {@link SSO_SLOW_MS} offers the link anyway.
  *
@@ -79,7 +79,7 @@ export function SsoCallback({ navigate }: { navigate: SsoNavigate }) {
     leave(failure, ssoLanding(gaveUp, failure));
   }, [gaveUp]);
 
-  // What Clerk's component leaves hanging: no attempt to finish, or a Google verification that
+  // What Clerk's component leaves hanging: no attempt to finish, or a provider verification that
   // failed (backing out there). Asked once Clerk has loaded the attempts.
   // biome-ignore lint/correctness/useExhaustiveDependencies: decided once, when Clerk has loaded
   useEffect(() => {

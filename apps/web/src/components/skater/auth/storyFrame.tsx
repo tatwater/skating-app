@@ -53,7 +53,7 @@ export function fakeAuthClient(right = '419207'): AuthCodeClient {
 export function fakeAuthMethods(): AuthMethods {
   let tries = 0;
   return {
-    google: async () => {
+    social: async () => {
       await pause();
       return { ok: true };
     },
