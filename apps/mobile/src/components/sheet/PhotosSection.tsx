@@ -27,6 +27,7 @@ import {
   readLibraryAccess,
   readLibraryPhoto,
 } from '../../lib/photoLibrary';
+import { placedByHand, takenOffMap } from '../../lib/photoPlacement';
 import { toDraftPhoto, trackPointsFor } from '../../lib/sheetPhotos';
 import { useSheet } from '../../lib/sheetStore';
 import { pickPhotos } from '../photoPipeline';
@@ -402,7 +403,7 @@ export function PhotosSection({
           {reel && reel.length > 0 ? (
             <SheetHint>
               Tap to include. Nothing leaves your camera roll. A blue corner means it's placed on
-              the lake from its own location.
+              the lake.
             </SheetHint>
           ) : null}
         </YStack>
@@ -469,19 +470,9 @@ export function PhotosSection({
                 tier={photo.placeOnMap ? 'solid' : undefined}
                 onPress={() => {
                   if (photo.placeOnMap) {
-                    setReport((r) => ({
-                      ...r,
-                      photos: r.photos.map((p) =>
-                        p.id === photo.id ? { ...p, placeOnMap: false } : p,
-                      ),
-                    }));
+                    setReport((r) => ({ ...r, photos: takenOffMap(r.photos, photo.id) }));
                   } else if (onWater(photo.coord, outline)) {
-                    setReport((r) => ({
-                      ...r,
-                      photos: r.photos.map((p) =>
-                        p.id === photo.id ? { ...p, placeOnMap: true } : p,
-                      ),
-                    }));
+                    setReport((r) => ({ ...r, photos: placedByHand(r.photos, photo.id) }));
                   } else setPlacing(placing === photo.id ? null : photo.id);
                 }}
               />
@@ -514,12 +505,7 @@ export function PhotosSection({
             point={placingPhoto.coord}
             height={190}
             onTap={(coord) => {
-              setReport((r) => ({
-                ...r,
-                photos: r.photos.map((p) =>
-                  p.id === placingPhoto.id ? { ...p, coord, placeOnMap: true } : p,
-                ),
-              }));
+              setReport((r) => ({ ...r, photos: placedByHand(r.photos, placingPhoto.id, coord) }));
               setPlacing(null);
             }}
           />
