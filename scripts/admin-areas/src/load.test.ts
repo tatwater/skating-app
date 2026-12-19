@@ -28,7 +28,8 @@ function writeAreas(count: number, malformedFirstRow = false): string {
 
 function simulateImports(importAreas: () => unknown) {
   call.mockImplementation((functionName) => {
-    if (functionName === 'deployment:current') return { tier };
+    if (functionName === 'deployment:current')
+      return { tier, ...(tier === 'production' && { name: 'diligent-guanaco-965' }) };
     if (functionName === 'adminAreas:importCanonical') return importAreas();
     if (functionName === 'importRuns:start') return 'fixture-run';
   });

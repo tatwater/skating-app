@@ -82,7 +82,7 @@ describe('derive wind climate from the archive', () => {
     const said = (tier: string | null) =>
       call.mockImplementationOnce((name) => {
         expect(name).toBe('deployment:current');
-        return { tier };
+        return { tier, ...(tier === 'production' && { name: 'diligent-guanaco-965' }) };
       });
     // Production without --prod (a key in the shell, say), and no tier at all: nothing read.
     said('production');

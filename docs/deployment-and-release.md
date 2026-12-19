@@ -945,8 +945,11 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
 - **Do**, against production, in this order. First the corpus's cells, about 10 minutes. This one
   isn't `run-function`: `waterBodies:backfillCells` does one page of bodies a call, and the corpus
   takes hundreds, so the ETL's command walks it, keeps its run row, and asks the deployment that
-  answers for its tier before it writes, refusing anything but production. It finds production by
-  `--prod`, so run the deploy-key check above first, then from the repository:
+  answers for its tier and name before it writes, refusing anything but this project's production
+  (`diligent-guanaco-965`). It refuses, too, unless production's first deploy carried the code that
+  answers its own name (main once B07-6 has merged): a production too old to give one can't be
+  told from another project's. It finds production by `--prod`, so run the deploy-key check above
+  first, then from the repository:
   ```sh
   cd "$GLI_REPO"
   pnpm --filter @skating/etl backfill-cells --prod

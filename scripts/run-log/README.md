@@ -178,9 +178,12 @@ row cannot tell a live loader from a dead one and must not assert either.
    an `.env.local` edited mid-run changes nothing;
 2. **asks before anything else** (`deployment:current`) what it is and who: its `DEPLOYMENT_TIER`
    and its name. Without `--prod` it must answer dev, with it production; a deployment that states
-   no tier is refused, as is one whose name isn't the one the choice named. **A throwaway local
-   backend or a rehearsal deployment must state `DEPLOYMENT_TIER=dev`** to be loaded without
-   `--prod` (`convex env set DEPLOYMENT_TIER dev` against it);
+   no tier is refused, as is one whose name isn't the one the choice named. With `--prod` the name
+   must be this project's production (`diligent-guanaco-965`): a production that gives none (code
+   older than the field) or another project's is refused. A choice that names this project's dev
+   must be answered by dev's name. **A throwaway local backend or a rehearsal deployment must state
+   `DEPLOYMENT_TIER=dev`** to be loaded without `--prod` (`convex env set DEPLOYMENT_TIER dev`
+   against it), and is judged by its tier;
 3. **says so on stderr** (`[tag] the deployment that answered says it is dev (agile-bee-397).`) and
    answers `{ prod, tier, name, target, call }`. Every write goes through that `call`, pinned to the
    same choice, so a retry, a resumed page or a batch an hour later reaches the deployment that
@@ -189,7 +192,10 @@ row cannot tell a live loader from a dead one and must not assert either.
 A run that would act as a person (`--identity`) is refused with `--prod` before any call. A
 campaign's shell (`run-corpus.sh`, `mirror-r2.sh`) proves its target once with `confirm-target
 [--prod]` and exports `RUN_TARGET_TIER` and `RUN_TARGET_NAME`; every pass, and every `call` and
-`record` it makes, is held to them and refused if it reaches another deployment. A shell script
+`record` it makes, is held to them and refused if it reaches another deployment. `confirm-target`
+prints exactly `dev <name>`, `dev -` (a dev that gave no name: a local backend) or `production
+<name>`, and a shell refuses any other line (empty, a tier alone, a launcher's own output) before
+it exports anything, so a hold can never be turned off by an answer that isn't one. A shell script
 never runs `convex run` itself: it calls
 
 ```sh

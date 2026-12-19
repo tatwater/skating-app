@@ -133,6 +133,15 @@ confirm_target() {
     echo "[mirror] refused: the deployment the receipt goes to isn't confirmed (said above); nothing was pushed" >&2
     exit 1
   }
+  # Only `dev <name>`, `dev -` (a dev that gave no name: a local or older backend, held to its tier
+  # alone) or `production <name>` is an answer (`confirm-target`'s `CONFIRMED_ANSWER`). Empty output, a
+  # tier alone or anything else is refused before anything is exported: a launcher can exit 0 with
+  # nothing printed (an interrupt), and an empty tier would turn the campaign's hold off.
+  local answer='^(dev ([a-z]+(-[a-z]+)*-[0-9]+|-)|production [a-z]+(-[a-z]+)*-[0-9]+)$'
+  if [[ ! "$confirmed" =~ $answer ]]; then
+    echo "[mirror] refused: confirm-target answered no tier and name to file the receipt on; nothing was pushed" >&2
+    exit 1
+  fi
   RUN_TARGET_TIER="${confirmed%% *}"
   RUN_TARGET_NAME="${confirmed#* }"
   [ "$RUN_TARGET_NAME" = "-" ] && RUN_TARGET_NAME=""

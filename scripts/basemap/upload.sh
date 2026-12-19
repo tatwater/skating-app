@@ -40,6 +40,15 @@ CONFIRMED="$(cd "$REPO_ROOT" && pnpm --silent --filter @skating/run-log confirm-
   echo "[basemap] refused: nothing was uploaded" >&2
   exit 1
 }
+# Only `dev <name>`, `dev -` (a dev that gave no name: a local or older backend, held to its tier
+# alone) or `production <name>` is an answer (`confirm-target`'s `CONFIRMED_ANSWER`). Empty output, a
+# tier alone or anything else is refused before anything is exported: a launcher can exit 0 with
+# nothing printed (an interrupt), and an empty tier would turn the campaign's hold off.
+CONFIRMED_ANSWER='^(dev ([a-z]+(-[a-z]+)*-[0-9]+|-)|production [a-z]+(-[a-z]+)*-[0-9]+)$'
+if [[ ! "$CONFIRMED" =~ $CONFIRMED_ANSWER ]]; then
+  echo "[basemap] refused: confirm-target answered no tier and name to hold the upload to; nothing was uploaded" >&2
+  exit 1
+fi
 RUN_TARGET_TIER="${CONFIRMED%% *}"
 RUN_TARGET_NAME="${CONFIRMED#* }"
 [[ "$RUN_TARGET_NAME" == "-" ]] && RUN_TARGET_NAME=""

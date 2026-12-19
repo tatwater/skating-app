@@ -94,7 +94,8 @@ describe('archive backfill command', () => {
     expect(call.mock.calls.map(([fn]) => fn)).toEqual(['deployment:current']);
     call.mockClear();
     call.mockImplementation((functionName) => {
-      if (functionName === 'deployment:current') return { tier: 'production' };
+      if (functionName === 'deployment:current')
+        return { tier: 'production', name: 'diligent-guanaco-965' };
       if (functionName === 'importRuns:listForBackfill') return [];
     });
     expect(backfillArchives(['--prod'], [])).toBe(0);

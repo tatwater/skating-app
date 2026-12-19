@@ -28,6 +28,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { CONFIRMED_ANSWER } from '@skating/run-log';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 const REPO = resolve(__dirname, '../../..');
@@ -52,6 +53,9 @@ case "$cmd" in
     case "$TARGET_MODE" in
       refused) echo "refusing: the deployment that answered says it is dev" >&2; exit 1 ;;
       nameless) if [ -n "$prod" ]; then echo "production -"; else echo "dev -"; fi ;;
+      empty) ;;
+      garbage) echo "> @skating/run-log confirm-target" ;;
+      tierOnly) echo "dev" ;;
       *) if [ -n "$prod" ]; then echo "production diligent-guanaco-965"; else echo "dev agile-bee-397"; fi ;;
     esac ;;
   call)
@@ -171,6 +175,23 @@ describe('scripts/basemap/upload.sh', () => {
     expect(r.err).toContain('[basemap] refused: nothing was uploaded');
   });
 
+  test.each([
+    ['empty', []],
+    ['garbage', []],
+    ['tierOnly', []],
+    ['nameless', ['--prod']],
+  ])(
+    'an answer that is no tier and name (%s) is refused before anything is minted',
+    (mode, flags) => {
+      const r = run(script, [...flags, file], { TARGET_MODE: mode });
+      expect(r.code).toBe(1);
+      expect(r.calls).toEqual([
+        `pnpm confirm-target${flags.length > 0 ? ' --prod' : ''}  tier= name=`,
+      ]);
+      expect(r.err).toContain('[basemap] refused: confirm-target answered no tier and name');
+    },
+  );
+
   test('a call that reaches another deployment uploads nothing', () => {
     const r = run(script, [file], { CALL_MODE: 'refused' });
     expect(r.code).toBe(1);
@@ -234,6 +255,19 @@ describe('scripts/lib/mirror-r2.sh', () => {
     expect(r.err).toContain('nothing was pushed');
   });
 
+  test.each([
+    ['empty', []],
+    ['garbage', []],
+    ['tierOnly', []],
+    ['nameless', ['--prod']],
+  ])('an answer that is no tier and name (%s) is refused, nothing pushed', (mode, flags) => {
+    const r = run(script, ['push', ...flags], { TARGET_MODE: mode });
+    expect(r.code).toBe(1);
+    expect(r.calls).not.toContain('rclone copy');
+    expect(r.calls.filter((c) => c.startsWith('pnpm record'))).toEqual([]);
+    expect(r.err).toContain('[mirror] refused: confirm-target answered no tier and name');
+  });
+
   test('a receipt not filed prints the row and exits non-zero, the push done', () => {
     const r = run(script, ['push'], { RECORD_MODE: 'refused' });
     expect(r.code).toBe(3);
@@ -247,5 +281,31 @@ describe('scripts/lib/mirror-r2.sh', () => {
     const r = run(script, ['pull']);
     expect(r.code).toBe(0);
     expect(r.calls.filter((c) => c.startsWith('pnpm'))).toEqual([]);
+  });
+});
+
+describe('one answer, read the same everywhere', () => {
+  test.each(['scripts/etl/run-corpus.sh', 'scripts/basemap/upload.sh', 'scripts/lib/mirror-r2.sh'])(
+    '%s accepts exactly the lines confirm-target prints',
+    (file) => {
+      expect(readFileSync(join(REPO, file), 'utf8')).toContain(`='${CONFIRMED_ANSWER}'`);
+    },
+  );
+
+  test('the pattern takes a named dev or production, a nameless dev, and nothing else', () => {
+    const answer = new RegExp(CONFIRMED_ANSWER);
+    for (const ok of ['dev agile-bee-397', 'dev -', 'production diligent-guanaco-965'])
+      expect(answer.test(ok), ok).toBe(true);
+    for (const no of [
+      '',
+      'dev',
+      'dev ',
+      'production -',
+      'prod x-1',
+      'dev a-1 b',
+      '> pnpm',
+      'dev\n',
+    ])
+      expect(answer.test(no), JSON.stringify(no)).toBe(false);
   });
 });

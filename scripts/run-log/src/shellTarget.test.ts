@@ -66,7 +66,10 @@ describe('call: one call from a shell, through the pinned route', () => {
   it('a function with no arguments is called with none, and a null result prints null', () => {
     const calls: unknown[][] = [];
     expect(
-      run(['basemap:generateUploadUrl'], deployment({ tier: 'dev' }, null, calls)),
+      run(
+        ['basemap:generateUploadUrl'],
+        deployment({ tier: 'dev', name: 'agile-bee-397' }, null, calls),
+      ),
     ).toMatchObject({
       code: 0,
       out: 'null\n',
@@ -88,13 +91,13 @@ describe('call: one call from a shell, through the pinned route', () => {
   });
 
   it('a failed call says why and fails; a bad command line is a usage error, before any call', () => {
-    expect(run(['boom:now'], deployment({ tier: 'dev' }))).toMatchObject({
+    expect(run(['boom:now'], deployment({ tier: 'dev', name: 'agile-bee-397' }))).toMatchObject({
       code: 1,
       err: expect.stringContaining('[call] boom:now failed: Server Error: it broke'),
     });
     const calls: unknown[][] = [];
     for (const args of [[], ['not a function'], ['a:b', '{}', 'extra'], ['a:b', '{nope']]) {
-      expect(run(args, deployment({ tier: 'dev' }, {}, calls)).code).toBe(2);
+      expect(run(args, deployment({ tier: 'dev', name: 'agile-bee-397' }, {}, calls)).code).toBe(2);
     }
     expect(calls).toEqual([]);
   });

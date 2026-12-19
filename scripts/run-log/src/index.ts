@@ -1,6 +1,7 @@
 export type { ImportRunKind, ImportRunScope, ImportRunScopePass, RunStage } from './types';
 
 export { batchNdjson } from './batchNdjson';
+export { CONFIRMED_ANSWER } from './confirmTarget';
 export {
   aerialBuildPath,
   CONSOLE_PAGE_PATHS,
@@ -30,7 +31,7 @@ export {
   type ConvexRunner,
   type CurrentDeployment,
   callerFor,
-  confirmTier,
+  DEV_DEPLOYMENT_NAME,
   type DeploymentTier,
   describeAnswer,
   mainCodeRoute,
@@ -38,7 +39,7 @@ export {
   type OpenedTarget,
   type OpenOptions,
   openTarget,
-  prodTarget,
+  PRODUCTION_DEPLOYMENT_NAME,
   resolveTarget,
   TARGET_NAME_VARIABLE,
   TARGET_TIER_VARIABLE,

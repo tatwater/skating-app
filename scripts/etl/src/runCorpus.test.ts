@@ -38,7 +38,8 @@ const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4} /;
  * recorded to `$CALLS` (and the pass's environment to `$ENVS`), writing the merge's manifest unless
  * `$NO_MANIFEST`, failing `$FAIL_ON`, sleeping in `$SLEEP_ON` (for the interrupt). `confirm-target` is
  * recorded to `$CONFIRMS` and answers the tier `--prod` asks for and a name, or refuses under
- * `$TARGET_MODE=none` (or answers no name under `$TARGET_MODE=nameless`); each pass's
+ * `$TARGET_MODE=none` (or answers no name under `$TARGET_MODE=nameless`, and nothing, a launcher's
+ * line or a tier alone under `empty`, `garbage`, `tierOnly`); each pass's
  * `RUN_TARGET_TIER` and `RUN_TARGET_NAME` go to `$TIERS`.
  */
 const FAKE_PNPM = `#!/usr/bin/env bash
@@ -53,6 +54,11 @@ if [ "$1" = "--silent" ] && [ "$3" = "@skating/run-log" ] && [ "$4" = "confirm-t
     if [ "$1" = --prod ]; then echo "production -"; else echo "dev -"; fi
     exit 0
   fi
+  case "\${TARGET_MODE:-}" in
+    empty) exit 0 ;;
+    garbage) echo "> @skating/run-log confirm-target"; exit 0 ;;
+    tierOnly) echo "dev"; exit 0 ;;
+  esac
   if [ "$1" = --prod ]; then echo "production diligent-guanaco-965"; else echo "dev agile-bee-397"; fi
   exit 0
 fi
@@ -417,6 +423,22 @@ describe('run-corpus.sh', () => {
       expect(run.log).toContain('on dev — watch it at');
       expect(run.log).toContain("name=''");
     });
+
+    it.each([
+      ['empty', []],
+      ['garbage', []],
+      ['tierOnly', []],
+      ['nameless', ['--prod']],
+    ])(
+      'refuses an answer that is no tier and name (%s): the hold never turns off',
+      (mode, flags) => {
+        const run = runCorpus(['c-bad', '--without-corpus', ...flags], { TARGET_MODE: mode });
+        expect(run.status).toBe(1);
+        expect(run.calls).toEqual([]);
+        expect(run.campaign).toEqual([]);
+        expect(run.log).toBe('');
+      },
+    );
 
     it('refuses a deployment that states no tier before the log, the row or any pass', () => {
       const run = runCorpus(['c-none', '--without-corpus'], { TARGET_MODE: 'none' });

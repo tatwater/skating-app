@@ -4,17 +4,17 @@ import type { ConvexCaller } from './runLogger';
 
 import process from 'node:process';
 import { describe, expect, it, vi } from 'vitest';
-import { confirmFromCommandLine } from './confirmTarget';
+import { CONFIRMED_ANSWER, confirmFromCommandLine } from './confirmTarget';
 import {
   answeredName,
   askTier,
   callerFor,
-  confirmTier,
+  DEV_DEPLOYMENT_NAME,
   describeAnswer,
   mainCodeRoute,
   OPERATOR_ON_PRODUCTION,
   openTarget,
-  prodTarget,
+  PRODUCTION_DEPLOYMENT_NAME,
   resolveTarget,
   TARGET_NAME_VARIABLE,
   TARGET_TIER_VARIABLE,
@@ -51,6 +51,8 @@ const selection = (label: string, isDev: boolean, isProd: boolean): DeploymentSe
 });
 const DEV = selection('dev:agile-bee-397', true, false);
 const quiet = { env: {}, select: () => DEV };
+/** Dev as it answers since it gives its name. */
+const DEV_ANSWER = { tier: 'dev', name: 'agile-bee-397' };
 
 describe('a --prod that chooses production', () => {
   it('passes --prod on to every call, the run logger’s among them; without it, nothing added', () => {
@@ -148,8 +150,8 @@ describe('a --prod that chooses production', () => {
     });
     expect(askTier(failing(new Error('')))).toEqual({ unanswered: 'no reason given' });
     expect(askTier(failing('a string'))).toEqual({ unanswered: 'a string' });
-    expect(confirmTier(answers({ tier: 'production' }), true)).toBeNull();
-    expect(confirmTier(answers({ tier: 'dev' }), true)).toContain('says it is dev');
+    expect(tierRefusal(true, askTier(answers({ tier: 'production' })))).toBeNull();
+    expect(tierRefusal(true, askTier(answers({ tier: 'dev' })))).toContain('says it is dev');
   });
 
   it('reads a name only when it is one a deployment could have', () => {
@@ -161,10 +163,6 @@ describe('a --prod that chooses production', () => {
       'production (diligent-guanaco-965)',
     );
     expect(describeAnswer('dev', null)).toMatch(/^dev \(its name is unknown/);
-  });
-
-  it('labels the run row as production, not as .env.local’s deployment', () => {
-    expect(prodTarget()).toEqual({ label: 'prod (convex run --prod)', isDev: false, isProd: true });
   });
 });
 
@@ -187,17 +185,55 @@ describe('opening a target', () => {
     ]);
   });
 
-  it('a production that gives no name (an older backend) is judged by its tier, labeled as --prod', () => {
-    const result = resolveTarget(deployment({ tier: 'production' }), true, quiet);
-    expect(result).toMatchObject({
+  it('--prod reaches only this project’s production, by its name: none, or another, is refused', () => {
+    const nameless = resolveTarget(deployment({ tier: 'production' }), true, quiet);
+    expect(nameless).toMatchObject({ ok: false });
+    expect(nameless.ok ? '' : nameless.why).toBe(
+      `refusing: --prod was given and the deployment that answered says it is production, but it gives no name, so it can't be confirmed as this project's production (diligent-guanaco-965). It needs main's code: ${mainCodeRoute(true)}. Then run this again; nothing was written`,
+    );
+    const other = resolveTarget(
+      deployment({ tier: 'production', name: 'other-project-12' }),
+      true,
+      quiet,
+    );
+    expect(other.ok ? '' : other.why).toBe(
+      "refusing: --prod was given, but the production that answered is other-project-12, not this project's (diligent-guanaco-965): the key or packages/convex/.env.local names another project; nothing was written",
+    );
+    expect(PRODUCTION_DEPLOYMENT_NAME).toBe('diligent-guanaco-965');
+  });
+
+  it('backfill-cells’ open line under --prod starts with the words the runbook’s step 4.5 checks', () => {
+    const said: string[] = [];
+    const answer = { tier: 'production', name: 'diligent-guanaco-965' };
+    expect(
+      tryOpenTarget(
+        deployment(answer),
+        { prod: true, tag: 'cells' },
+        { ...quiet, say: (l) => said.push(l) },
+      ),
+    ).not.toBeNull();
+    expect(said).toEqual([
+      '[cells] the deployment that answered says it is production (diligent-guanaco-965).',
+    ]);
+    expect(said[0]).toMatch(/^\[cells\] the deployment that answered says it is production/);
+  });
+
+  it('a choice naming this project’s dev must be answered by that name; a local backend by its tier', () => {
+    const nameless = resolveTarget(deployment({ tier: 'dev' }), false, quiet);
+    expect(nameless.ok ? '' : nameless.why).toBe(
+      `refusing: dev:agile-bee-397 names this project's dev, but the deployment that answered gives no name, so it can't be confirmed as it. It needs main's code: ${mainCodeRoute(false)}. Then run this again; nothing was written`,
+    );
+    expect(DEV_DEPLOYMENT_NAME).toBe('agile-bee-397');
+    const local = { env: {}, select: () => selection('local:local-fixture', false, false) };
+    expect(resolveTarget(deployment({ tier: 'dev' }), false, local)).toMatchObject({
       ok: true,
-      opened: { name: null, target: { label: 'prod (convex run --prod)', isProd: true } },
+      opened: { name: null, target: { label: 'local:local-fixture', isDev: true } },
     });
   });
 
   it('without --prod, names the key’s or .env.local’s deployment and proves it is dev', () => {
     const calls: unknown[][] = [];
-    const result = resolveTarget(deployment({ tier: 'dev' }, calls), false, quiet);
+    const result = resolveTarget(deployment(DEV_ANSWER, calls), false, quiet);
     expect(result).toMatchObject({
       ok: true,
       opened: {
@@ -212,7 +248,7 @@ describe('opening a target', () => {
 
   it('a deployment the key names as production is refused without --prod, before any call', () => {
     const calls: unknown[][] = [];
-    const result = resolveTarget(deployment({ tier: 'dev' }, calls), false, {
+    const result = resolveTarget(deployment(DEV_ANSWER, calls), false, {
       env: {},
       select: () => selection('prod:diligent-guanaco-965', false, true),
     });
@@ -235,11 +271,11 @@ describe('opening a target', () => {
   it('a local backend that states dev is dev: the tier decides, not the label', () => {
     const result = resolveTarget(deployment({ tier: 'dev', name: null }), false, {
       env: {},
-      select: () => selection('local:local-teagan', false, false),
+      select: () => selection('local:local-fixture', false, false),
     });
     expect(result).toMatchObject({
       ok: true,
-      opened: { name: null, target: { label: 'local:local-teagan', isDev: true } },
+      opened: { name: null, target: { label: 'local:local-fixture', isDev: true } },
     });
   });
 
@@ -268,20 +304,20 @@ describe('opening a target', () => {
       'running as an operator on production has not been verified yet',
     );
     // On dev it opens as any other.
-    expect(
-      resolveTarget(deployment({ tier: 'dev' }), false, { ...quiet, asOperator: true }).ok,
-    ).toBe(true);
+    expect(resolveTarget(deployment(DEV_ANSWER), false, { ...quiet, asOperator: true }).ok).toBe(
+      true,
+    );
   });
 
   it('holds a pass to the tier its campaign proved', () => {
     const env = { [TARGET_TIER_VARIABLE]: 'production' };
-    expect(resolveTarget(deployment({ tier: 'dev' }), false, { ...quiet, env })).toMatchObject({
+    expect(resolveTarget(deployment(DEV_ANSWER), false, { ...quiet, env })).toMatchObject({
       ok: false,
       why: 'refusing: this campaign confirmed production (RUN_TARGET_TIER), but this pass reached dev; nothing was written',
     });
     for (const campaign of ['dev', '']) {
       expect(
-        resolveTarget(deployment({ tier: 'dev' }), false, {
+        resolveTarget(deployment(DEV_ANSWER), false, {
           ...quiet,
           env: { [TARGET_TIER_VARIABLE]: campaign },
         }).ok,
@@ -295,7 +331,7 @@ describe('opening a target', () => {
       resolveTarget(deployment({ tier: 'dev', name: 'agile-bee-397' }), false, { ...quiet, env })
         .ok,
     ).toBe(true);
-    const local = { env, select: () => selection('local:local-teagan', false, false) };
+    const local = { env, select: () => selection('local:local-fixture', false, false) };
     expect(
       resolveTarget(deployment({ tier: 'dev', name: 'other-dev-5' }), false, local),
     ).toMatchObject({
@@ -346,7 +382,7 @@ describe('opening a target', () => {
     const say = (l: string) => said.push(l);
     expect(
       tryOpenTarget(
-        deployment({ tier: 'dev' }),
+        deployment(DEV_ANSWER),
         { prod: true, tag: 'seed-inbox' },
         {
           ...quiet,
@@ -364,7 +400,7 @@ describe('opening a target', () => {
     ).toBeNull();
     expect(said[1]).toBe(`[x] ${OPERATOR_ON_PRODUCTION}.`);
     const opened = tryOpenTarget(
-      deployment({ tier: 'dev' }),
+      deployment(DEV_ANSWER),
       { prod: false, tag: 'x' },
       {
         ...quiet,
@@ -372,9 +408,7 @@ describe('opening a target', () => {
       },
     );
     expect(opened?.tier).toBe('dev');
-    expect(said[2]).toMatch(
-      /^\[x\] the deployment that answered says it is dev \(its name is unknown/,
-    );
+    expect(said[2]).toBe('[x] the deployment that answered says it is dev (agile-bee-397).');
   });
 
   it('openTarget defaults to stderr, process.exit and the real environment', () => {
@@ -384,7 +418,7 @@ describe('opening a target', () => {
     }) as typeof process.exit);
     chooseDeployment(vi.stubEnv, 'dev:agile-bee-397');
     try {
-      expect(openTarget(deployment({ tier: 'dev' }), { prod: false, tag: 't' }).tier).toBe('dev');
+      expect(openTarget(deployment(DEV_ANSWER), { prod: false, tag: 't' }).tier).toBe('dev');
       expect(() =>
         openTarget(deployment({ tier: 'production' }), { prod: false, tag: 't' }),
       ).toThrow('exited');
@@ -421,12 +455,19 @@ describe('confirm-target, for a shell script', () => {
         {},
         { env: expect.objectContaining({ CONVEX_DEPLOYMENT: 'dev:agile-bee-397' }), prod: true },
       ]);
+      expect(run([], DEV_ANSWER)).toBe(0);
+      expect(out.at(-1)).toBe('dev agile-bee-397\n');
+      // A dev that gives no name is a local or older backend, judged by its tier: `-` for its name.
+      vi.stubEnv('CONVEX_DEPLOYMENT', 'local:local-fixture');
       expect(run([], { tier: 'dev' })).toBe(0);
       expect(out.at(-1)).toBe('dev -\n');
+      vi.stubEnv('CONVEX_DEPLOYMENT', 'dev:agile-bee-397');
+      // Every line it prints is one the shells accept.
+      for (const line of out) expect(line.trimEnd()).toMatch(new RegExp(CONFIRMED_ANSWER));
       expect(run([], { tier: 'production' })).toBe(1);
-      expect(out).toHaveLength(2);
+      expect(out).toHaveLength(3);
       expect(err.at(-1)).toMatch(/^\[confirm-target\] refusing: .* re-run with --prod/);
-      expect(run(['--apply'], { tier: 'dev' })).toBe(1);
+      expect(run(['--apply'], DEV_ANSWER)).toBe(1);
       expect(err.at(-1)).toContain('usage: confirm-target [--prod]');
     } finally {
       vi.unstubAllEnvs();

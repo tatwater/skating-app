@@ -79,6 +79,14 @@ export const TARGET_NAME_VARIABLE = 'RUN_TARGET_NAME';
 const DEPLOYMENT_NAME = /^[a-z]+(?:-[a-z]+)*-[0-9]+$/;
 
 /**
+ * **This project's two cloud deployments**, as `packages/convex/convex/lib/deployment.ts` names them
+ * (`PROD_DEPLOYMENT`, `DEV_DEPLOYMENT`; `packages/guards`' `deploymentNames.test.ts` holds the copies
+ * equal: run-log doesn't depend on the backend). `--prod` opens only production by this name.
+ */
+export const PRODUCTION_DEPLOYMENT_NAME = 'diligent-guanaco-965';
+export const DEV_DEPLOYMENT_NAME = 'agile-bee-397';
+
+/**
  * **Why a call as a person is refused on production**: `convex run --identity` has only ever been
  * run on dev, and what production's auth makes of an identity a script supplies hasn't been checked.
  */
@@ -86,12 +94,10 @@ export const OPERATOR_ON_PRODUCTION =
   'refusing: this run makes calls as you (--identity), and running as an operator on production has not been verified yet. Nothing was called. Run it on dev, or make the change in the console on production';
 
 /** Where production's variables are set: never `convex env set … --prod`. */
-const PRODUCTION_VARIABLES =
-  'on production with `pnpm --filter @skating/deployment-data set-variables -- --tier production --deployment diligent-guanaco-965 --set DEPLOYMENT_TIER` or on its dashboard (docs/deployment-and-release.md, the cutover)';
+const PRODUCTION_VARIABLES = `on production with \`pnpm --filter @skating/deployment-data set-variables -- --tier production --deployment ${PRODUCTION_DEPLOYMENT_NAME} --set DEPLOYMENT_TIER\` or on its dashboard (docs/deployment-and-release.md, the cutover)`;
 
 /** Where dev's (and a local or rehearsal backend's) tier is set. */
-const DEV_VARIABLES =
-  'on dev with `pnpm --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set DEPLOYMENT_TIER` or on its dashboard; on a local or rehearsal backend, set DEPLOYMENT_TIER=dev on that backend';
+const DEV_VARIABLES = `on dev with \`pnpm --filter @skating/deployment-data set-variables -- --tier dev --deployment ${DEV_DEPLOYMENT_NAME} --set DEPLOYMENT_TIER\` or on its dashboard; on a local or rehearsal backend, set DEPLOYMENT_TIER=dev on that backend`;
 
 /** How a deployment gets main's code: never a hand deploy to production, never one mid-campaign. */
 const PRODUCTION_CODE =
@@ -192,19 +198,6 @@ export function answeredName(answered: CurrentDeployment): string | null {
   return typeof name === 'string' && DEPLOYMENT_NAME.test(name) ? name : null;
 }
 
-/**
- * Asks the deployment `call` reaches what it is, and answers the refusal or `null`. For a caller that
- * holds its own caller; a script opens its target with {@link openTarget}.
- */
-export function confirmTier(call: ConvexCaller, prod: boolean): string | null {
-  return tierRefusal(prod, askTier(call));
-}
-
-/** The run row's label under `--prod` before the answer names it: the CLI's production deployment. */
-export function prodTarget(): DeploymentTarget {
-  return { label: 'prod (convex run --prod)', isDev: false, isProd: true };
-}
-
 /** A deployment opened and proven: every call through `call` reaches it. */
 export interface OpenedTarget {
   prod: boolean;
@@ -280,6 +273,23 @@ export function resolveTarget(
       `refusing: ${selection.label} names ${labeled}, but ${name} answered; nothing was written`,
     );
   }
+  // `--prod` reaches this project's production only, by its name: a `.env.local` or key naming
+  // another project would otherwise reach that project's production, and a production too old to
+  // give its name can't be told from one.
+  if (prod && name !== PRODUCTION_DEPLOYMENT_NAME) {
+    return refused(
+      name === null
+        ? `refusing: --prod was given and the deployment that answered says it is production, but it gives no name, so it can't be confirmed as this project's production (${PRODUCTION_DEPLOYMENT_NAME}). It needs main's code: ${PRODUCTION_CODE}. Then run this again; nothing was written`
+        : `refusing: --prod was given, but the production that answered is ${name}, not this project's (${PRODUCTION_DEPLOYMENT_NAME}): the key or packages/convex/.env.local names another project; nothing was written`,
+    );
+  }
+  // A choice that names this project's dev must reach it by name too (a different name is refused
+  // above): a local or rehearsal backend, named otherwise, is still judged by its tier.
+  if (!prod && labeled === DEV_DEPLOYMENT_NAME && name === null) {
+    return refused(
+      `refusing: ${selection.label} names this project's dev, but the deployment that answered gives no name, so it can't be confirmed as it. It needs main's code: ${DEV_CODE}. Then run this again; nothing was written`,
+    );
+  }
   const campaignTier = env[TARGET_TIER_VARIABLE];
   if (campaignTier !== undefined && campaignTier !== '' && campaignTier !== tier) {
     return refused(
@@ -295,7 +305,7 @@ export function resolveTarget(
   // The run row names the deployment by the name it answered, in the CLI's own form; one that gave
   // none keeps the label its choice was made by.
   const prefix = tier === 'production' ? 'prod' : 'dev';
-  const label = name !== null ? `${prefix}:${name}` : prod ? prodTarget().label : selection.label;
+  const label = name !== null ? `${prefix}:${name}` : selection.label;
   return {
     ok: true,
     opened: {

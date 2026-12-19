@@ -13264,9 +13264,11 @@ same day).**
   would choose by, are read once and frozen into every call after.
 - **Proven before the first write.** The deployment is asked `deployment:current` before anything
   else: without `--prod` it must answer dev, with it production, by its own `DEPLOYMENT_TIER` and
-  its own name. No tier, another name, or the other tier is refused with nothing written. A local
-  or rehearsal backend states `DEPLOYMENT_TIER=dev` to be loaded. A run that acts as a person
-  (`--identity`) is refused with `--prod`.
+  its own name. With `--prod` that name must be this project's production (`diligent-guanaco-965`),
+  so a production that gives none, or another project's, is refused; a choice that names this
+  project's dev must be answered by dev's name. No tier, another name, or the other tier is refused
+  with nothing written. A local or rehearsal backend states `DEPLOYMENT_TIER=dev` to be loaded and
+  is judged by its tier. A run that acts as a person (`--identity`) is refused with `--prod`.
 - **Pinned.** Every call after goes through the opened target, so a retry, a resumed page or an
   edited `.env.local` can't move it. A campaign's shell proves its target once and holds every
   pass to that tier and name.
