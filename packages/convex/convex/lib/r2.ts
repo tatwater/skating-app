@@ -10,6 +10,7 @@
 import { AwsClient } from 'aws4fetch';
 import {
   hostNamesProduction,
+  imageryNameOf,
   isBucketName,
   PRODUCTION_IMAGERY_NAME,
   r2EndpointOrigin,
@@ -88,20 +89,15 @@ export function r2ConfigFromEnv(
 
 /**
  * **The bucket this deployment's imagery is in**, by name only, for the console's rclone lines
- * (D474): `R2_BUCKET`, or production's when unset, by {@link r2ConfigFromEnv}'s own rule, and
- * `null` wherever that config would refuse the name: not strictly a bucket's name, or production's
- * on a deployment that may not use it. So production's console (on production's own host) names
- * production's bucket, set or unset; dev's names production's only while dev still writes the
- * shared data (until the handover), and after it only dev's own `R2_BUCKET`, never a fallback to
- * production's; a backend with no tier, or a rehearsal stating production off production's host,
- * names production's never. A bucket name is no secret; nothing else of the environment is read.
+ * (D474): `lib/deployment`'s `imageryNameOf`, {@link r2ConfigFromEnv}'s own rule. `R2_BUCKET`, or
+ * production's when unset, and `null` wherever that config would refuse the name: not strictly a
+ * bucket's name, or production's on a deployment that may not use it (dev after the handover, no
+ * tier, a rehearsal off production's host). Never a fallback to production's elsewhere.
  */
 export function imageryBucketOf(
   env: Record<string, string | undefined> = process.env,
 ): string | null {
-  const bucket = env.R2_BUCKET || PRODUCTION_IMAGERY_NAME;
-  if (!isBucketName(bucket)) return null;
-  return refusedProductionNames({ R2_BUCKET: bucket }, env).length === 0 ? bucket : null;
+  return imageryNameOf('R2_BUCKET', env);
 }
 
 /** One page of a ListObjectsV2 response. XML by regex: the shape is fixed and tiny. */

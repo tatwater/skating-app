@@ -1,4 +1,5 @@
 import * as core from '@skating/core';
+import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -29,25 +30,53 @@ afterEach(() => vi.unstubAllGlobals());
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe('flyAppOf', () => {
-  it('names the app this deployment states, production’s when unset, none when not an app’s', () => {
+  const dev = { DEPLOYMENT_TIER: 'dev', CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud' };
+  const devWriting = { ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' };
+  const prod = {
+    DEPLOYMENT_TIER: 'production',
+    CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
+  };
+  const rehearsal = { ...prod, CONVEX_CLOUD_URL: 'https://happy-otter-123.convex.cloud' };
+
+  it('names the app each tier runs on, production’s only where production’s may be used', () => {
+    // Production, on its own host: its app, set or unset.
+    expect(flyAppOf(prod)).toBe('skating-imagery');
+    expect(flyAppOf({ ...prod, FLY_APP: '' })).toBe('skating-imagery');
+    // Dev until the handover still runs on production's app, as its config does.
+    expect(flyAppOf(devWriting)).toBe('skating-imagery');
+    // Dev after the handover: its own app, and never a fallback to production's.
+    expect(flyAppOf({ ...dev, FLY_APP: 'skating-imagery-dev' })).toBe('skating-imagery-dev');
+    expect(flyAppOf(dev)).toBeNull();
+    expect(flyAppOf({ ...dev, FLY_APP: 'skating-imagery' })).toBeNull();
+    // No tier, or a rehearsal stating production off production's host: production's never.
+    expect(flyAppOf({})).toBeNull();
     expect(flyAppOf({ FLY_APP: 'skating-imagery-dev' })).toBe('skating-imagery-dev');
-    expect(flyAppOf({})).toBe('skating-imagery');
-    expect(flyAppOf({ FLY_APP: '' })).toBe('skating-imagery');
-    for (const bad of ['Skating', 'a b', 'x;y', '-x', 'a'.repeat(64)]) {
-      expect(flyAppOf({ FLY_APP: bad })).toBeNull();
+    expect(flyAppOf(rehearsal)).toBeNull();
+    // A name that isn't plain, on any tier.
+    for (const bad of ['Skating', 'a b', 'x;y', '-x', 'a'.repeat(64), 'skating-imagery/dev']) {
+      expect(flyAppOf({ ...prod, FLY_APP: bad }), bad).toBeNull();
+      expect(flyAppOf({ ...devWriting, FLY_APP: bad }), bad).toBeNull();
     }
   });
 
-  it('agrees with the app the config would use, and with core’s check of a Fly line', () => {
-    for (const FLY_APP of ['skating-imagery-dev', 'skating-imagery', 'Bad', 'a-', '0']) {
-      const env = { FLY_APP, FLY_API_TOKEN: 't', FLY_IMAGE: 'i' };
-      // On dev, which writes no shared data, production's own app is refused by name, not as invalid.
-      const config = flyConfigFromEnv({ ...env, DEPLOYMENT_TIER: 'dev' });
-      const invalid = !config.ok && (config.invalid ?? []).includes('FLY_APP');
-      expect(invalid).toBe(flyAppOf(env) === null);
-      if (config.ok) expect(config.config.app).toBe(flyAppOf(env));
-      expect(core.isFlyAppName(FLY_APP)).toBe(flyAppOf(env) === FLY_APP);
-    }
+  it('is the app the config launches on, and none wherever the config refuses the app', () => {
+    const tiers = fc.constantFrom<Record<string, string>>(dev, devWriting, prod, rehearsal, {});
+    const app = fc.oneof(
+      fc.constantFrom(undefined, '', 'skating-imagery', 'skating-imagery-dev', 'a-', '0', 'Bad'),
+      fc.stringMatching(/^[a-z0-9./A-Z -]{0,12}$/),
+    );
+    fc.assert(
+      fc.property(tiers, app, (tier, FLY_APP) => {
+        const env = { ...tier, FLY_APP, FLY_API_TOKEN: 't', FLY_IMAGE: 'i' };
+        const config = flyConfigFromEnv(env);
+        const named = flyAppOf(env);
+        if (config.ok) expect(named).toBe(config.config.app);
+        else expect(named).toBeNull();
+        // A name it gives is a Fly line's by core's check.
+        if (named !== null) expect(core.isFlyAppName(named)).toBe(true);
+      }),
+      { numRuns: 1000 },
+    );
   });
 });
 

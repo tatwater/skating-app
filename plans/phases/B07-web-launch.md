@@ -953,8 +953,8 @@ B07-6's second part (D474) found:
   `isProd` by core's one rule, and a pass outside any campaign is offered only on its own
   deployment's console. *Afterwards* gave dev's commands on a console that can't tell its tier; it
   now gives none. The aerial page's Fly lines named production's app on every console; they now
-  name the console's own deployment's app (`FLY_APP`, unset read as production's), for its own
-  builds only. An enrichment run's *Run it again* and its *Steps* copies printed dev's command on
+  name the console's own deployment's app (`FLY_APP`, unset read as production's only where
+  production's may be used), for its own builds only. An enrichment run's *Run it again* and its *Steps* copies printed dev's command on
   every console (D474's list didn't name them); they now follow core's one rule: *Run it again*
   only on the console of the deployment the run recorded on, with `--prod` on production's, and a
   step's own copy on the console's tier, but for the three steps that record no run (the
@@ -976,7 +976,10 @@ B07-6's second part (D474) found:
   production's uploads in flight. The build view now carries the deployment's own bucket
   (`imageryBucket`, by `lib/r2`'s config rule: production's only on production's own host or on
   dev until the handover, never a fallback after it), and the page names it for its own builds
-  only, as it does the Fly app; with none, the two lines are left out.
+  only, as it does the Fly app; with none, the two lines are left out. The Fly app now follows the
+  same rule (`imageryNameOf`, shared by both): an unset `FLY_APP` read as production's had left dev's
+  console, after the handover, printing production's app in its Fly lines; there it names none, and
+  the list, the stop line and the logs are left out.
 - **Owed, not fixed here:**
   - A build page with nothing reported yet has no build row, so it learns no Fly app and draws no
     Fly line.

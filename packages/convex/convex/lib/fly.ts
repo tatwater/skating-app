@@ -22,6 +22,7 @@
  */
 
 import {
+  imageryNameOf,
   isFlyAppName,
   PRODUCTION_IMAGERY_NAME,
   refusedProductionNames,
@@ -67,13 +68,13 @@ export interface FlyConfig {
 
 /**
  * **The Fly app this deployment's imagery runs on**, by name only, for the console's Fly lines
- * (D474): `FLY_APP`, or production's when unset (as {@link flyConfigFromEnv} and the laptop's
- * `spawn.sh` read it); `null` when it isn't strictly an app's name, so no line names a guess. An app
- * name is no secret; nothing else of the environment is read.
+ * (D474): `lib/deployment`'s `imageryNameOf`, {@link flyConfigFromEnv}'s own rule. `FLY_APP`, or
+ * production's when unset, and `null` wherever that config would refuse the app: not strictly an
+ * app's name, or production's on a deployment that may not use it (dev after the handover, no
+ * tier, a rehearsal off production's host), so no line names another deployment's app.
  */
 export function flyAppOf(env: Record<string, string | undefined> = process.env): string | null {
-  const app = env.FLY_APP || DEFAULT_APP;
-  return isFlyAppName(app) ? app : null;
+  return imageryNameOf('FLY_APP', env);
 }
 
 /**

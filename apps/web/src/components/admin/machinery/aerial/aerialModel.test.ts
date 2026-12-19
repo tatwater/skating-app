@@ -788,6 +788,33 @@ describe('the sections each state draws', () => {
     ).toEqual([]);
   });
 
+  it('dev’s console after the handover with no FLY_APP prints no Fly line naming production’s app', () => {
+    // The server names no app there (`flyAppOf`: production's is never a fallback past the
+    // handover), so the list, the stop line, the logs and the failure's log line all go.
+    for (const v of [
+      { ...tilesRunning().view, isProd: false, flyApp: null },
+      { ...tilesFailed(), isProd: false, flyApp: null },
+      { ...assembleRefused(), isProd: false, flyApp: null, imageryBucket: null },
+    ]) {
+      const state = stateOf(v, at(21, 20));
+      const app = flyAppFor(v, 'dev');
+      expect(app).toBeNull();
+      const printed = [
+        ...(machineOf(v, state, 'dev')?.commands ?? []).map((c) => c.command),
+        ...watchOf(state, CAMPAIGN, app, imageryBucketFor(v, 'dev')).flatMap((w) =>
+          w.commands.map((c) => c.command),
+        ),
+        ...[flyCommandOf(CAMPAIGN, app)?.command ?? ''],
+      ];
+      for (const c of printed) {
+        expect(c).not.toMatch(/^fly /);
+        expect(c).not.toContain('skating-imagery');
+      }
+      // The run lines and the log stay: the build is this console's own.
+      expect(printed.some((c) => c.includes('run-aerial.sh'))).toBe(true);
+    }
+  });
+
   it('the uploads’ rclone lines name this console’s own bucket, for its own builds only (D474)', () => {
     const failed = assembleRefused();
     const now = at(21, 20);

@@ -396,6 +396,18 @@ export const TilesRunning: Story = tiles.page;
 export const TilesRunningFourUp: Story = { name: 'Tiles running · four-up', ...tiles.four };
 export const TilesRunningPhone: Story = { name: 'Tiles running · phone', ...tiles.phone };
 
+/** Dev's console after the handover with no `FLY_APP`: the server names no app, so no Fly line. */
+export const TilesRunningNoFlyApp: Story = {
+  name: 'Tiles running · no Fly app named',
+  args: open({ ...tilesRunning().view, flyApp: null }, NOW),
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(detail).toHaveTextContent('scripts/aerial/run-aerial.sh');
+    await expect(detail).not.toHaveTextContent(/\bfly (machine|logs)\b/);
+    await expect(detail).not.toHaveTextContent(/--app skating-imagery\b/);
+  },
+};
+
 const round2 = three(open(tilesRound2().view, NOW), async ({ canvasElement }) => {
   const detail = detailOf(canvasElement);
   await expect(slot(detail, 'stat-headline')).toHaveTextContent('1,740 of 1,764');

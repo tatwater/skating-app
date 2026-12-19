@@ -146,10 +146,11 @@ export type AerialBuildView = {
   /** More rows carry the id than were read: the oldest attempts aren't counted. */
   capped: boolean;
   /**
-   * The Fly app this deployment states (`FLY_APP`, unset read as production's), for the page's Fly
-   * lines; `null` when it isn't an app's name, and the page then prints none (`lib/fly`'s
-   * `flyAppOf`). The deployment's own, not the build's: a build on another deployment gets no run
-   * line here anyway (D474).
+   * The Fly app this deployment states (`FLY_APP`, unset read as production's only where this
+   * deployment may use production's), for the page's Fly lines; `null` when it isn't an app's name
+   * or is production's on a deployment that may not use it, and the page then prints none
+   * (`lib/fly`'s `flyAppOf`). The deployment's own, not the build's: a build on another deployment
+   * gets no run line here anyway (D474).
    */
   flyApp: string | null;
   /**

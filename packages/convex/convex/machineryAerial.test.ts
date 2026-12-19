@@ -341,19 +341,34 @@ describe('machineryAerial.build', () => {
     expect(list.builds[0]?.scope).toEqual(view.scope);
   });
 
-  test('names this deployment’s Fly app for the page’s Fly lines, production’s when unset', async () => {
+  test('names this deployment’s Fly app for the page’s Fly lines, never production’s on a dev past the handover', async () => {
     const t = harness();
     const { as } = await seedUser(t, 'admin');
     await stage(t, 'select', 100);
     const read = async () =>
       must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW })).flyApp;
-    vi.stubEnv('FLY_APP', '');
     try {
-      expect(await read()).toBe('skating-imagery');
+      vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+      vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
+      // Dev after the handover: its own app, and none when it names production's or nothing.
+      vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
       vi.stubEnv('FLY_APP', 'skating-imagery-dev');
       expect(await read()).toBe('skating-imagery-dev');
+      vi.stubEnv('FLY_APP', '');
+      expect(await read()).toBeNull();
+      vi.stubEnv('FLY_APP', 'skating-imagery');
+      expect(await read()).toBeNull();
       vi.stubEnv('FLY_APP', 'Not An App');
       expect(await read()).toBeNull();
+      // Dev until the handover still runs on production's app.
+      vi.stubEnv('DEV_WRITES_SHARED_DATA', 'until-cutover');
+      vi.stubEnv('FLY_APP', '');
+      expect(await read()).toBe('skating-imagery');
+      // Production, on its own host.
+      vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
+      vi.stubEnv('DEPLOYMENT_TIER', 'production');
+      vi.stubEnv('CONVEX_CLOUD_URL', 'https://diligent-guanaco-965.convex.cloud');
+      expect(await read()).toBe('skating-imagery');
     } finally {
       vi.unstubAllEnvs();
     }
