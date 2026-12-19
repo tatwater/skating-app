@@ -8,7 +8,7 @@ import { handOffFailure } from './authHandoff';
 import { SystemCard } from './SystemStage';
 import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
 import { type AuthCard, cardPath } from './ssoPaths';
-import { attemptCodes, ssoDeadEnd, ssoFailure, ssoLanding } from './ssoReturn';
+import { attemptCodes, ssoDeadEnd, ssoFailure, ssoLanding, verificationFailed } from './ssoReturn';
 
 /** How long the page waits on Clerk before it offers a way back. A challenge can take longer. */
 export const SSO_SLOW_MS = 12_000;
@@ -87,8 +87,8 @@ export function SsoCallback({ navigate, from }: { navigate: SsoNavigate; from: A
         }),
       ],
       verificationFailed:
-        clerkCodes(signIn.firstFactorVerification.error).length > 0 ||
-        clerkCodes(signUp.verifications.externalAccount.error).length > 0,
+        verificationFailed(signIn.firstFactorVerification) ||
+        verificationFailed(signUp.verifications.externalAccount),
     });
     leave(failure, ssoLanding(from, failure));
   }, [gaveUp]);

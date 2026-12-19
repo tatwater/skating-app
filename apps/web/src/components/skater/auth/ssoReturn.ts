@@ -70,7 +70,16 @@ export interface VerificationLike {
 }
 
 const goingOn = (v: VerificationLike) => v.status === 'transferable' || v.status === 'verified';
-const failedAt = (v: VerificationLike) => clerkCodes(v.error).length > 0;
+
+/**
+ * Whether a provider verification failed: it holds an error and can't go on. A transfer holds one
+ * too (`external_account_not_found`, on every new account, since both cards start as a sign-in)
+ * with the status `transferable`, and is the way on, not a failure. The one rule both the dead-end
+ * check and the word read.
+ */
+export function verificationFailed(v: VerificationLike): boolean {
+  return !goingOn(v) && clerkCodes(v.error).length > 0;
+}
 
 /**
  * Whether Clerk's callback has nothing it will do: a provider verification failed (the person
@@ -93,5 +102,7 @@ export function ssoDeadEnd(input: {
   if (input.signInTransferable || input.signUpTransferable) return false;
   if (input.signInStatus === 'complete' || input.signUpStatus === 'complete') return false;
   if (goingOn(input.signInVerification) || goingOn(input.signUpVerification)) return false;
-  return failedAt(input.signInVerification) || failedAt(input.signUpVerification);
+  return (
+    verificationFailed(input.signInVerification) || verificationFailed(input.signUpVerification)
+  );
 }

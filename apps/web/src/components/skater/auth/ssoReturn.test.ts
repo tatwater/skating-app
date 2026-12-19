@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attemptCodes, ssoDeadEnd, ssoFailure, ssoLanding } from './ssoReturn';
+import { attemptCodes, ssoDeadEnd, ssoFailure, ssoLanding, verificationFailed } from './ssoReturn';
 
 const state = (over: Partial<Parameters<typeof ssoFailure>[0]> = {}) => ({
   signInStatus: null,
@@ -113,5 +113,19 @@ describe('ssoDeadEnd', () => {
     { signInVerification: quiet },
   ])('leaves anything Clerk will act on to Clerk: %j', (over) => {
     expect(ssoDeadEnd({ ...dead, ...over })).toBe(false);
+  });
+});
+
+describe('verificationFailed', () => {
+  const notFound = { code: 'external_account_not_found' };
+  it('is a failure only when the verification holds an error and can’t go on', () => {
+    expect(verificationFailed({ status: 'failed', error: { code: 'oauth_access_denied' } })).toBe(
+      true,
+    );
+    expect(verificationFailed({ status: 'unverified', error: notFound })).toBe(true);
+    // A new account's transfer: Clerk's code is there, and it is the way on.
+    expect(verificationFailed({ status: 'transferable', error: notFound })).toBe(false);
+    expect(verificationFailed({ status: 'verified', error: notFound })).toBe(false);
+    expect(verificationFailed({ status: 'failed', error: null })).toBe(false);
   });
 });

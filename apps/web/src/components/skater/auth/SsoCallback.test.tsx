@@ -92,9 +92,23 @@ describe('SsoCallback', () => {
     },
   );
 
-  it('says a sign-up missing a field once, on the sign-in card, from either card', () => {
+  it('says a new account missing a field once, on the sign-in card, from either card', () => {
     render(<SsoCallback navigate={navigate} from="sign-up" />);
-    m.signUp = { ...m.signUp, id: 'sua_1', status: 'missing_requirements' };
+    // A new account comes back as a transfer: the sign-in's verification holds Clerk's
+    // `external_account_not_found`, the sign-up made from it wants a field the provider didn't give.
+    m.signIn = {
+      ...m.signIn,
+      status: 'needs_identifier',
+      firstFactorVerification: verification('transferable', {
+        code: 'external_account_not_found',
+      }),
+    };
+    m.signUp = {
+      ...m.signUp,
+      id: 'sua_1',
+      status: 'missing_requirements',
+      verifications: { externalAccount: verification('verified') },
+    };
     act(() => props().navigateToSignUp());
     expect(navigate).toHaveBeenCalledWith('/sign-in');
     expect(peekHandedFailure('sign-in')).toBe('incomplete');
