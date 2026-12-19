@@ -22,6 +22,7 @@ import {
   tryOpenTarget,
 } from './deploymentTier';
 import { chooseDeployment } from './loaderTesting';
+import { serverSentence } from './serverSentence';
 
 /** A stand-in for `convexRun`: answers `deployment:current` with `answer`, records every call. */
 function deployment(answer: unknown, calls: unknown[][] = []): ConvexRunner {
@@ -125,6 +126,45 @@ describe('a --prod that chooses production', () => {
     expect(hints[2]).toContain('Deploy dev workflow');
     expect(hints[2]).toContain('never while a campaign runs');
     expect(hints[3]).toContain('Deploy production workflow');
+  });
+
+  it('with no deployment chosen, says so and how to choose one, never that one needs newer code', () => {
+    // The founder's first run (2026-12-19) in a checkout with no packages/convex/.env.local: what
+    // convex run's failure throws (`serverSentence` of its stderr), through the proof to the line.
+    const stderr = [
+      '✖ No CONVEX_DEPLOYMENT set, run `npx convex dev` to configure a Convex project',
+      'Error: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL',
+      '',
+      '  × "pnpm recursive exec" failed in /Users/someone/Code/skating/.claude/worktrees/',
+      '  │ packages/convex',
+      '',
+    ].join('\n');
+    for (const prod of [false, true]) {
+      const result = resolveTarget(deployment(new Error(serverSentence(stderr))), prod, {
+        env: {},
+        select: () => selection('unknown', false, false),
+      });
+      if (result.ok) throw new Error('opened');
+      expect(result.reason).toEqual({ kind: 'unanswered' });
+      expect(result.why).toMatch(/^refusing: no deployment is chosen/);
+      expect(result.why).toContain('packages/convex/.env.local');
+      expect(result.why).toContain(DEV_DEPLOYMENT_NAME);
+      expect(result.why).not.toMatch(/│|ERR_PNPM|needs main's|Deploy (dev|production) workflow/);
+      expect(result.why.includes('--prod finds production')).toBe(prod);
+    }
+    // Matched loosely: a reworded line from a later CLI still reads as none chosen.
+    expect(tierRefusal(false, { unanswered: '✖ no CONVEX_DEPLOYMENT is set.' })).toMatch(
+      /no deployment is chosen/,
+    );
+    // A production with no functions still gets the CLI's own sentence and the route to main's code.
+    const missing = tierRefusal(true, {
+      unanswered:
+        "Could not find function for 'deployment:current'. Did you forget to run `npx convex dev`?",
+    });
+    expect(missing).toContain(
+      "(Could not find function for 'deployment:current'. Did you forget to run `npx convex dev`?)",
+    );
+    expect(missing).toContain('Deploy production workflow');
   });
 
   it('asks through the caller it is given, and a failure or an empty answer is no answer', () => {

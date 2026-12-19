@@ -140,14 +140,33 @@ export function callerFor(
 export type Asked = { answered: CurrentDeployment } | { unanswered: string };
 
 /**
+ * **The CLI's own word that no deployment is chosen** (Convex CLI 1.50, `cli/lib/api.js`: *No
+ * CONVEX_DEPLOYMENT set, run `npx convex dev` to configure a Convex project*), matched loosely so a
+ * reworded line still reads as one.
+ */
+const NO_DEPLOYMENT_CHOSEN = /\bno\s+CONVEX_DEPLOYMENT\b/i;
+
+/**
  * Why a run must stop, or `null`. With `--prod` the deployment that answered must say `production`;
  * without it, `dev`. No tier, or no answer, is refused either way: a deployment that can't say what
- * it is can't be written to on a guess. Each refusal says what is wrong and the route that fixes it
+ * it is can't be written to on a guess; a checkout that chooses no deployment is told so, not that a
+ * deployment needs newer code. Each refusal says what is wrong and the route that fixes it
  * in this repository: production's variables and code only through the cutover's tools and the
  * Deploy production workflow, dev's never by a hand deploy mid-campaign.
  */
 export function tierRefusal(prod: boolean, asked: Asked): string | null {
   const wanted: DeploymentTier = prod ? 'production' : 'dev';
+  if ('unanswered' in asked && NO_DEPLOYMENT_CHOSEN.test(asked.unanswered)) {
+    // No deployment was reached at all, so none needs newer code: this checkout names none.
+    return (
+      `refusing: no deployment is chosen: the Convex CLI found no CONVEX_DEPLOYMENT in the shell or ` +
+      `in packages/convex/.env.local, so nothing was asked or written. Name dev there ` +
+      `(CONVEX_DEPLOYMENT, docs/deployment-and-release.md's Convex section; dev is ` +
+      `${DEV_DEPLOYMENT_NAME}), or run this from a checkout that has one` +
+      `${prod ? ' (--prod finds production through the project it names)' : ''}. Not by \`convex dev\`, ` +
+      "which the CLI suggests: it pushes this checkout's code. Then run this again"
+    );
+  }
   if ('unanswered' in asked) {
     return (
       `refusing: the deployment didn't answer deployment:current (${asked.unanswered}), so it can't be ` +

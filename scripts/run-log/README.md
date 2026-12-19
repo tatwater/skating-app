@@ -184,7 +184,9 @@ row cannot tell a live loader from a dead one and must not assert either.
    older than the field) or another project's is refused. A choice that names this project's dev
    must be answered by dev's name. **A throwaway local backend or a rehearsal deployment must state
    `DEPLOYMENT_TIER=dev`** to be loaded without `--prod` (`convex env set DEPLOYMENT_TIER dev`
-   against it), and is judged by its tier;
+   against it), and is judged by its tier. A checkout that chooses no deployment at all (no
+   `packages/convex/.env.local`, nothing in the shell) is refused as such, with how to name one,
+   never with the route to newer code;
 3. **says so on stderr** (`[tag] the deployment that answered says it is dev (agile-bee-397).`) and
    answers `{ prod, tier, name, writesSharedData, target, call }` (`writesSharedData` is `null`
    when an older backend doesn't say; the aerial reads it for its imagery). Every write goes
