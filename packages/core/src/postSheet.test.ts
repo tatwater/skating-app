@@ -836,6 +836,58 @@ describe('photos placed along a track on a new Post (D478)', () => {
     expect(there?.placement).toBeUndefined();
   });
 
+  it('a hand placement moved to a lake whose outline is on its way is held, then placed on its water', () => {
+    let post = sheet();
+    post = addLake(post, { waterBodyId: 'm', bodyName: 'Mascoma' }, NOW, mint);
+    const m = post.reports[1]?.id as string;
+    post = addPostPhotos(
+      post,
+      [photo('h', { takenAtMs: T + 30_000 }), photo('far', { takenAtMs: T + 30_000 })],
+      assignCandidates(post, { c: crystal }),
+    );
+    expect(post.reports[0]?.photos).toHaveLength(2);
+    post = placePhotoByHand(post, 'h', water);
+    post = placePhotoByHand(post, 'far', water);
+    // Moved to Mascoma before its outline loaded: held, unplaced, its coordinate never sent.
+    const noOutline = assignCandidates(post, { c: crystal });
+    let moved = movePhotoToReport(post, 'h', m, noOutline);
+    moved = movePhotoToReport(moved, 'far', m, noOutline);
+    expect(onReport(moved, 'h')).toMatchObject({
+      coord: water,
+      placeOnMap: false,
+      placement: 'hand',
+    });
+    expect(placeAlongTracks(moved, noOutline)).toBe(moved);
+    // The outline arrives: on its water, the author's pin stands; off it, it stays held and off.
+    const mascoma: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [-72.16, 43.62],
+          [-72.13, 43.62],
+          [-72.13, 43.645],
+          [-72.16, 43.645],
+          [-72.16, 43.62],
+        ],
+      ],
+    };
+    const here = { lat: 43.63, lng: -72.15 };
+    moved = updateReport(moved, m, (r) => ({
+      ...r,
+      photos: r.photos.map((p) => (p.id === 'h' ? { ...p, coord: here } : p)),
+    }));
+    const placed = placeAlongTracks(
+      moved,
+      assignCandidates(moved, { c: crystal, m: mascoma }, { act: track }),
+    );
+    expect(onReport(placed, 'h')).toMatchObject({
+      coord: here,
+      placeOnMap: true,
+      placement: 'hand',
+    });
+    expect(onReport(placed, 'far')).toEqual(onReport(moved, 'far'));
+  });
+
   it('takes an `off` photo landing on a Report as off, and a hand one only on the water', () => {
     const candidate = { reportId: 'r', polygon: crystal, track };
     expect(

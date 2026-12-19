@@ -11,6 +11,12 @@ import { processTrack, type TrackPoint } from './track';
 
 export interface ParsedGpx {
   points: TrackPoint[];
+  /**
+   * The instants of the points whose `<time>` names no zone (`2026-01-10T14:05:00`, no `Z`): read
+   * in this runtime's zone, a guess good enough for the import and not for placing a photo along
+   * the track (D478). Absent when every point's time names its zone.
+   */
+  zonelessTimes?: ReadonlySet<number>;
   /** The `<name>` of the track or the file, when there is one. */
   name?: string;
 }
@@ -44,10 +50,13 @@ const LON = attr('lon');
 const TIME = tag('time');
 const ELE = tag('ele');
 const NAME = tag('name');
+// A time that ends in its zone: `Z`, `+05:00` or `+0500` after the clock (XML Schema's dateTime).
+const ZONED = /\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?\s*(?:Z|[+-]\d{2}:?\d{2})$/i;
 
 export function parseGpx(xml: string): ParsedGpx | null {
   if (!GPX_ROOT.test(xml)) return null;
   const points: TrackPoint[] = [];
+  const zoneless = new Set<number>();
   for (const m of xml.matchAll(TRKPT)) {
     const attrs = m[2] ?? '';
     const body = m[3] ?? '';
@@ -57,13 +66,18 @@ export function parseGpx(xml: string): ParsedGpx | null {
     const t = time ? Date.parse(time.trim()) : Number.NaN;
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(t)) continue;
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
+    if (!ZONED.test((time ?? '').trim())) zoneless.add(t);
     const ele = Number(ELE.exec(body)?.[2]);
     points.push({ lat, lng, t, ...(Number.isFinite(ele) ? { elevation: ele } : {}) });
   }
   if (points.length < 2) return null;
   points.sort((a, b) => a.t - b.t);
   const name = NAME.exec(xml)?.[2]?.trim();
-  return { points, ...(name ? { name } : {}) };
+  return {
+    points,
+    ...(name ? { name } : {}),
+    ...(zoneless.size > 0 ? { zonelessTimes: zoneless } : {}),
+  };
 }
 
 /** A GPX file as the ingest mutation wants it, or the sentence to show — one plan for both surfaces. */
@@ -81,8 +95,10 @@ export type GpxImportPlan =
        */
       idempotencyKey: string;
       /**
-       * The cleaned points, each with its instant — what `path` drops. The ingest stores none of
-       * them; a surface may keep them on the device to place photos along the track (D478).
+       * The cleaned points whose time is an instant — what `path` drops. The ingest stores none of
+       * them; a surface may keep them on the device to place photos along the track (D478). A
+       * point whose `<time>` names no zone is left out (the import still uses it), and when fewer
+       * than two are left this is empty: the track places nothing.
        */
       points: TrackPoint[];
     }
@@ -105,6 +121,20 @@ export function planGpxImport(xml: string, reportId: string): GpxImportPlan {
     endTime: last.t,
     elapsedSeconds: Math.round(processed.stats.movingSeconds),
     idempotencyKey: `gpx:${reportId}:${first.t}:${last.t}:${processed.path.coordinates.length}`,
-    points: processed.points,
+    points: instantsOnly(processed.points, parsed.zonelessTimes),
   };
+}
+
+/**
+ * The points whose time named its zone, or none when fewer than two did. By instant, not by index:
+ * the cleaning keeps each point's `t` and may drop points. A zoned point that shares its instant
+ * with a zoneless one goes too — the safe side.
+ */
+function instantsOnly(
+  points: TrackPoint[],
+  zoneless: ReadonlySet<number> | undefined,
+): TrackPoint[] {
+  if (!zoneless) return points;
+  const kept = points.filter((p) => !zoneless.has(p.t));
+  return kept.length >= 2 ? kept : [];
 }

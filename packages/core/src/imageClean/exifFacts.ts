@@ -111,13 +111,16 @@ const LONG = 4;
 const RATIONAL = 5;
 const IFD = 13;
 
-/** The years a date may claim: from the first digital cameras' era through 2100. */
-const FIRST_YEAR = 1980;
-const LAST_YEAR = 2100;
+/**
+ * The years a date may claim: from the first digital cameras' era through 2100. Shared with the
+ * capture-time reader (`photoTime.ts`), so a time this reader refuses is never read as an instant.
+ */
+export const EXIF_FIRST_YEAR = 1980;
+export const EXIF_LAST_YEAR = 2100;
 /** The widest UTC offset any zone uses: ±14:00. */
-const MAX_OFFSET_MINUTES = 14 * 60;
+export const EXIF_MAX_OFFSET_MINUTES = 14 * 60;
 /** Every zone's offset is a multiple of 15 minutes. */
-const OFFSET_STEP_MS = 15 * 60_000;
+export const EXIF_OFFSET_STEP_MS = 15 * 60_000;
 /** How far from one a local time and the GPS stamps may imply, and still be believed. */
 const GPS_SLACK_MS = 2 * 60_000;
 /** The altitudes believed, in meters: from the Dead Sea's shore and below, to above any aircraft. */
@@ -257,7 +260,7 @@ function calendarDate(s: string): [number, number, number] | null {
   const m = /^(\d{4}):(\d{2}):(\d{2})$/.exec(s);
   if (m === null) return null;
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  if (year < FIRST_YEAR || year > LAST_YEAR || month < 1 || month > 12) return null;
+  if (year < EXIF_FIRST_YEAR || year > EXIF_LAST_YEAR || month < 1 || month > 12) return null;
   if (day < 1 || day > daysIn(year, month)) return null;
   return [year, month, day];
 }
@@ -280,7 +283,7 @@ function offsetOf(s: string | null): number | null {
   const [h, min] = [Number(m[2]), Number(m[3])];
   if (min > 59) return null;
   const minutes = h * 60 + min;
-  if (minutes > MAX_OFFSET_MINUTES) return null;
+  if (minutes > EXIF_MAX_OFFSET_MINUTES) return null;
   // `0 - minutes`, not `-minutes`: `-00:00` is zero, not negative zero.
   return m[1] === '-' ? 0 - minutes : minutes;
 }
@@ -325,9 +328,9 @@ function takenAtOf(
 
 /** Whether `ms` (a local time less a UTC one) is an offset a zone could have, give or take a clock's drift. */
 function zoneLike(ms: number): boolean {
-  if (Math.abs(ms) > MAX_OFFSET_MINUTES * 60_000) return false;
-  const off = Math.abs(ms) % OFFSET_STEP_MS;
-  return Math.min(off, OFFSET_STEP_MS - off) <= GPS_SLACK_MS;
+  if (Math.abs(ms) > EXIF_MAX_OFFSET_MINUTES * 60_000) return false;
+  const off = Math.abs(ms) % EXIF_OFFSET_STEP_MS;
+  return Math.min(off, EXIF_OFFSET_STEP_MS - off) <= GPS_SLACK_MS;
 }
 
 /** The GPS date and time stamps as one UTC instant: a real date, and hours, minutes and seconds in range. */

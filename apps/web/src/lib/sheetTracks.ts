@@ -15,9 +15,14 @@ const tracks: Record<string, readonly PassedTrackPoint[]> = {};
 const listeners = new Set<() => void>();
 let snapshot: Readonly<Record<string, readonly PassedTrackPoint[]>> = { ...tracks };
 
-/** Hold an imported track's timed points under the activity the import made. */
+/**
+ * Hold an imported track's timed points under the activity the import made. Fewer than two is no
+ * track to place along (a file whose times name no zone gives none, `planGpxImport`): nothing is
+ * held, and whatever was held for that activity goes.
+ */
 export function recordSheetTrack(activityId: string, points: readonly TrackPoint[]): void {
-  tracks[activityId] = points.map((p) => ({ lat: p.lat, lng: p.lng, timestamp: p.t }));
+  if (points.length < 2) delete tracks[activityId];
+  else tracks[activityId] = points.map((p) => ({ lat: p.lat, lng: p.lng, timestamp: p.t }));
   snapshot = { ...tracks };
   for (const l of listeners) l();
 }

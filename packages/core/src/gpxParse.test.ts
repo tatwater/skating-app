@@ -115,6 +115,39 @@ describe('planGpxImport', () => {
     );
   });
 
+  it('imports a file whose times name no zone as before, and keeps none of its points for placing (D478)', () => {
+    // Twelve points a minute apart, exported without `Z`: read in this runtime's zone, a guess.
+    const pts = (zone: (i: number) => string) =>
+      Array.from(
+        { length: 12 },
+        (_, i) =>
+          `<trkpt lat="${43.64 + i * 0.001}" lon="${-72.13 - i * 0.001}"><time>2026-01-10T19:${String(i).padStart(2, '0')}:00${zone(i)}</time></trkpt>`,
+      ).join('');
+    const doc = (body: string) => `<gpx><trk><trkseg>${body}</trkseg></trk></gpx>`;
+    const zoneless = planGpxImport(doc(pts(() => '')), 'r');
+    if (!zoneless.ok) throw new Error('a zoneless file still imports');
+    expect(zoneless.startTime).toBe(new Date(2026, 0, 10, 19, 0).getTime());
+    expect(zoneless.path.coordinates.length).toBeGreaterThan(2);
+    expect(zoneless.points).toEqual([]);
+    expect(parseGpx(doc(pts(() => '')))?.zonelessTimes?.size).toBe(12);
+
+    // Every way a time may name its zone counts; the file's points are all kept.
+    for (const zone of ['Z', 'z', '+00:00', '-0500', '.250Z']) {
+      const plan = planGpxImport(doc(pts(() => zone)), 'r');
+      if (!plan.ok) throw new Error(`a file zoned ${zone} imports`);
+      expect(plan.points.length).toBe(plan.path.coordinates.length);
+      expect(parseGpx(doc(pts(() => zone)))?.zonelessTimes).toBeUndefined();
+    }
+
+    // A mixed file keeps only its zoned points; with fewer than two left, it keeps none.
+    const mixed = planGpxImport(doc(pts((i) => (i % 2 === 0 ? 'Z' : ''))), 'r');
+    if (!mixed.ok) throw new Error('a mixed file imports');
+    expect(mixed.points.length).toBeGreaterThanOrEqual(2);
+    expect(mixed.points.every((p) => new Date(p.t).getUTCMinutes() % 2 === 0)).toBe(true);
+    const one = planGpxImport(doc(pts((i) => (i === 3 ? 'Z' : ''))), 'r');
+    expect(one.ok && one.points).toEqual([]);
+  });
+
   it('says why when it cannot', () => {
     expect(planGpxImport('<html></html>', 'r')).toEqual({
       ok: false,

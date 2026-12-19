@@ -25,10 +25,19 @@ describe('sheetTracks (D478)', () => {
     ];
     expect(result.current.act_1).toEqual(expected);
     expect(sheetTracks().act_1).toEqual(expected);
-    const snapshot = result.current;
-    act(() => recordSheetTrack('act_2', []));
-    expect(result.current).not.toBe(snapshot);
+    act(() =>
+      recordSheetTrack('act_2', [
+        { lat: 1, lng: 2, t: 3 },
+        { lat: 1, lng: 2.001, t: 4 },
+      ]),
+    );
     expect(Object.keys(sheetTracks())).toEqual(['act_1', 'act_2']);
+    // Fewer than two points is no track: nothing is held, and what was held for it goes.
+    const snapshot = result.current;
+    act(() => recordSheetTrack('act_2', [{ lat: 1, lng: 2, t: 3 }]));
+    act(() => recordSheetTrack('act_3', []));
+    expect(result.current).not.toBe(snapshot);
+    expect(Object.keys(sheetTracks())).toEqual(['act_1']);
     resetSheetTracksForTests();
     expect(sheetTracks()).toEqual({});
   });

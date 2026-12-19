@@ -113,4 +113,28 @@ describe('usePlaceAlongTracks — a track imported after the photos (D478)', () 
     act(() => recordSheetTrack('act', [...track]));
     expect(at('b')).toMatchObject({ placeOnMap: false, placement: 'off' });
   });
+
+  it('places a hand pin held while the lake’s outline loaded, once it loads, on its water only', () => {
+    const held = (id: string, coord: { lat: number; lng: number }): DraftPhoto => ({
+      ...photo(id),
+      coord,
+      placement: 'hand',
+    });
+    const post = sheet();
+    setSheet(
+      updateReport(post, post.reports[0]?.id as string, (r) => ({
+        ...r,
+        activityId: undefined,
+        photos: [
+          held('pin', { lat: 43.64, lng: -72.14 }),
+          held('shore', { lat: 43.7, lng: -72.3 }),
+        ],
+      })),
+    );
+    mount();
+    expect(at('pin')?.placeOnMap).toBe(false);
+    act(() => recordBodyOutline('c', crystal));
+    expect(at('pin')).toMatchObject({ placeOnMap: true, placement: 'hand' });
+    expect(at('shore')).toMatchObject({ placeOnMap: false, placement: 'hand' });
+  });
 });

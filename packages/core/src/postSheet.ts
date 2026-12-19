@@ -607,9 +607,12 @@ function onReport(
 /**
  * A track arrived after the photos (an import), or its lake's outline did (D478): each Report photo
  * the app left unplaced, with a capture instant, is placed along the Report's track when the rule
- * says so. Only the track's answer is taken — a photo the author placed or took off the map, a
- * placed one, and one the track can't place stay exactly as they are. A new Post only: an edit's
- * photos are placed by hand. Returns `post` itself when nothing moved.
+ * says so. Only the track's answer is taken — a photo the author took off the map, a placed one,
+ * and one the track can't place stay exactly as they are. A photo the author placed by hand and
+ * moved here before this lake's outline arrived was held, unplaced and unsent; with the outline it
+ * is placed when it is on this water, and otherwise stays held and unplaced, as on any lake it is
+ * not on. A new Post only: an edit's photos are placed by hand. Returns `post` itself when nothing
+ * moved.
  */
 export function placeAlongTracks(
   post: PostSheet,
@@ -619,11 +622,19 @@ export function placeAlongTracks(
   let changed = false;
   const reports = post.reports.map((r) => {
     const candidate = candidates.find((c) => c.reportId === r.id);
-    if (candidate?.track === undefined || candidate.polygon === undefined) return r;
+    const polygon = candidate?.polygon;
+    if (candidate === undefined || polygon === undefined) return r;
     let touched = false;
     const photos = r.photos.map((p) => {
-      if (p.placeOnMap || p.takenAtExact !== true) return p;
-      if (p.placement === 'hand' || p.placement === 'off') return p;
+      if (p.placeOnMap) return p;
+      if (p.placement === 'hand') {
+        if (!onWater(p.coord, polygon)) return p;
+        touched = true;
+        return { ...p, placeOnMap: true };
+      }
+      if (candidate.track === undefined || p.takenAtExact !== true || p.placement === 'off') {
+        return p;
+      }
       const next = placeOnReportLake(p, candidate);
       if (next.placement !== 'track') return p;
       touched = true;

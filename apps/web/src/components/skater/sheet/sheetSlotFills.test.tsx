@@ -15,7 +15,7 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSheet, updateSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
-import { sheetTracks } from '@/lib/sheetTracks';
+import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
@@ -395,12 +395,14 @@ describe('Another report', () => {
 
 // ── 5.2: GPX import ───────────────────────────────────────────────────────────────────────────
 
-function gpxFile(points = 30, minutesAgo = 90): File {
+/** A GPX file; `zoneless` writes its times without the `Z` some exporters leave off. */
+function gpxFile(points = 30, minutesAgo = 90, zoneless = false): File {
   const start = NOW - minutesAgo * 60_000;
+  const time = (ms: number) => new Date(ms).toISOString().slice(0, zoneless ? -1 : undefined);
   const pts = Array.from(
     { length: points },
     (_, i) =>
-      `<trkpt lat="${(43.62 + i * 0.0003).toFixed(5)}" lon="${(-72.15 + i * 0.0002).toFixed(5)}"><time>${new Date(start + i * 60_000).toISOString()}</time></trkpt>`,
+      `<trkpt lat="${(43.62 + i * 0.0003).toFixed(5)}" lon="${(-72.15 + i * 0.0002).toFixed(5)}"><time>${time(start + i * 60_000)}</time></trkpt>`,
   ).join('');
   return new File([`<gpx><trk><trkseg>${pts}</trkseg></trk></gpx>`], 'skate.gpx');
 }
@@ -481,6 +483,27 @@ describe('GPX import (flag on)', () => {
     expect(held.length).toBeGreaterThan(1);
     expect(held.every((p) => Number.isFinite(p.timestamp))).toBe(true);
     expect(ingest.mock.calls[0]?.[0]).not.toHaveProperty('points');
+  });
+
+  it('imports a file whose times name no zone, and holds none of its points for the photos (D478)', async () => {
+    vi.useRealTimers();
+    resetSheetTracksForTests();
+    const blank = openPostSheet('page', {}, Date.now(), mint);
+    setSheet(blank);
+    const id = blank.reports[0]?.id as string;
+    fakes.mutations.set('gpsActivities:ingestTrack', vi.fn().mockResolvedValue('act_9'));
+    h.convexQuery.mockResolvedValue([]);
+    const onImported = vi.fn();
+    render(<GpxImport reportId={id} onImported={onImported} />);
+    fireEvent.change(screen.getByLabelText('A GPX file'), {
+      target: { files: [gpxFile(30, 90, true)] },
+    });
+    await waitFor(() => expect(onImported).toHaveBeenCalled());
+    let sheet: PostSheet | null = null;
+    render(<SheetProbe onSheet={(p) => (sheet = p)} />);
+    expect((sheet as PostSheet | null)?.reports[0]?.activityId).toBe('act_9');
+    // Its times were read in this browser's zone, a guess: nothing places a photo along it.
+    expect(sheetTracks()).toEqual({});
   });
 
   it('says what was wrong with the file, or what the server refused', async () => {
