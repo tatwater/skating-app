@@ -932,6 +932,35 @@ B07-6's second part (D474) found:
   stopped. A pilot isn't checked: its throwaway backend never writes the shared data.
 - **A known wart:** the archive's keys keep their `dev/naip/` prefix (B05) on production too; it is
   historical and names no deployment, and renaming it would orphan the archives already there.
+- **The first real runs of `confirm-target`, on 2026-12-19:** against dev it answered `dev
+  agile-bee-397`; with `--prod` it reached production and refused, rightly, with the CLI's own
+  sentence (production has no functions yet); in a checkout with no deployment chosen it refused,
+  but gave a line of pnpm's error box (`│ packages/convex`) as its reason and said the deployment
+  needed main's code. Fixed in this part: the reason is the CLI's own line, and no deployment
+  chosen has its own refusal that says how to name one. Through `pnpm --filter`, a refusal exits
+  1, so the shells stop. `call` and a loader have still not been run for real.
+- **Review, before the pull request opened:** a by-hand pass's page read every pass as dev's (a
+  by-hand pass has no parent row), so on production's console it said a production pass ran on dev,
+  and on dev's, after a refresh, offered its line without `--prod`; it now reads its own row's
+  `isProd` by core's one rule, and a pass outside any campaign is offered only on its own
+  deployment's console. *Afterwards* gave dev's commands on a console that can't tell its tier; it
+  now gives none. The aerial page's Fly lines named production's app on every console; they now
+  name the console's own deployment's app (`FLY_APP`, unset read as production's), for its own
+  builds only.
+- **Owed, not fixed here:**
+  - The aerial page's unfinished-upload lines (`rclone backend list-multipart-uploads` and
+    `cleanup`) still name production's bucket on every console; after the handover dev's console
+    needs dev's own `R2_BUCKET` there, the same way as the Fly app.
+  - A build page with nothing reported yet has no build row, so it learns no Fly app and draws no
+    Fly line.
+  - An enrichment run's *Run it again* prints its step's command without `--prod` on any console;
+    D474's list doesn't name it, but after the cutover production's console offers dev's command
+    there.
+  - The aerial's `preflight.ts` reads `FLY_APP` and `R2_BUCKET` from the process's environment,
+    while `spawn.sh` sources `.env.local` again: a stage CLI run directly (not through
+    `run-aerial.sh`) with shell values that differ from the file can pass the check and spawn on
+    another app.
+  - `preflightVerify` doesn't hold `R2_PUBLIC_BASE_URL` to the deployment the build records on.
 
 ## §4 — Deploys
 
@@ -1675,7 +1704,6 @@ the tools that run beside it.
    (with the settings checklist, `docs/deploy-settings.md`), then the refresh, its page and the
    runbook. Every workflow lands switched off; the founder turns each on from the checklist.
 6. **B07-6** — every loader's target opened once, proven by tier and name, and pinned (§3.7); the
-   root's `convex-deploy` script removed.
    root's `convex-deploy` script removed; CI skipped on a closed pull request. Then its second part,
    a PR of its own: the console's commands on their own deployment's console, the aerial's
    `--prod`, and its imagery held to the deployment it records on.

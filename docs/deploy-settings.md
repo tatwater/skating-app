@@ -184,12 +184,13 @@ pull request labeled `docs` that changes anything but Markdown, which keeps the 
 
 ### 2.2 The `convex-dev` environment
 
-- **First, look:** **Settings** → **Environments**. A run whose job names an environment might
+- **First, look:** on GitHub, the repository → **Settings** → **Environments** (not Vercel's page of
+  the same name: both products use the word). A run whose job names an environment might
   create it, unprotected. On 2026-12-18 two **Deploy dev** runs whose backend job was skipped
   created no `convex-dev` environment; a job that runs may still. If `convex-dev` is already listed,
   open it and configure it as below instead of making a new one.
-- **Where:** **Settings** → **Environments** → **New environment** → `convex-dev` → **Configure
-  environment**.
+- **Where:** GitHub → the repository → **Settings** → **Environments** → **New environment** →
+  `convex-dev` → **Configure environment**.
   - **Deployment branches and tags:** **Selected branches and tags** → **Add deployment branch or
     tag rule** → Ref type **Branch**, pattern `main` → **Add rule**.
   - **Environment secrets** → **Add environment secret**: name `CONVEX_DEPLOY_KEY`, the key from step 2.1.
@@ -197,7 +198,8 @@ pull request labeled `docs` that changes anything but Markdown, which keeps the 
 - **Why:** the key lives only in this environment, which only a run on main can enter. The branch
   rule is what keeps a pull request out: a pull request's run is on its own ref, never `main`, so
   even one that edited a workflow to ask for the environment is refused it.
-- **Check:** **Environments** lists `convex-dev` with one secret and the branch rule `main`.
+- **Check:** GitHub's **Environments** lists `convex-dev` with one secret and the branch rule
+  `main`.
 
 ### 2.3 Switch dev on
 
@@ -207,7 +209,10 @@ pull request labeled `docs` that changes anything but Markdown, which keeps the 
 - **Check:** **Actions** → **Deploy dev** → **Run workflow** (branch `main`). The run's summary reads
   *Deploying `abc1234` to dev*, then *Backend deployed*; dev's Health shows the new code. Seen on
   2026-12-19: the summary read *Deploying `a6d360d` to dev*, then *Backend deployed*; the key showed
-  masked in the public log; dev then answered with that commit.
+  masked in the public log; dev then answered with that commit. The first run a merge started, the
+  same day (`870997b`), measured against the commit dev had recorded (*dev's backend runs
+  `a6d360d`; `870997b` is newer*) and deployed; main's **CI** for that push was skipped as already
+  tested.
 
 ### 2.4 The holds
 
@@ -283,8 +288,12 @@ Before the cutover, `skating-app-eight.vercel.app` is the project's production a
 - **Check:** after the next merge, **Deployments** shows a production deployment of branch `dev`
   that started after the **Deploy dev** run's backend job finished. Look for one thing while
   there: whether Vercel builds a commit again for `dev` that it already built for main, or reuses
-  that build (not confirmed). Either serves dev; a reused build means the deployment's time is
-  main's, not the move's.
+  that build. Either serves dev; a reused build means the deployment's time is main's, not the
+  move's. **Seen on the first merge with the setting on** (2026-12-19, merge commit `870997b`): the
+  backend job finished at 06:05:44 UTC and the `dev` branch moved at 06:05:56; GitHub's deployment
+  records show one Vercel deployment of that commit, in Vercel's **Production** environment, ready
+  at 06:06:54, and none recorded for main's push. So the website went live after its backend.
+  Whether Vercel reused a build is still not known from those records (not confirmed).
 
 ### 3.3 (Optional) Stop building main
 
@@ -337,11 +346,13 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
 
 ### 4.1 The `convex-production` environment (any time before the first deploy)
 
-- **First, look**, as in step 2.2: if `convex-production` is already listed, configure that one.
+- **First, look**, as in step 2.2, on GitHub (the repository → **Settings** → **Environments**):
+  if `convex-production` is already listed, configure that one.
   Skipped **Deploy dev** jobs made no environment (step 2.2), but the production workflow has never
   run, so whether its skipped jobs would is not confirmed.
-- **Where:** **Settings** → **Environments** → **New environment** → `convex-production` →
-  **Configure environment**.
+- **Where:** on GitHub, the repository → **Settings** → **Environments** → **New environment** →
+  `convex-production` → **Configure environment**. Vercel's **Settings** → **Environments** page,
+  of the same name, is not the one (it holds Vercel's Production and Preview).
   - **Required reviewers:** yourself. Leave **Prevent self-review** unchecked: you start the runs
     you approve, and it would stop you.
   - **Allow administrators to bypass configured protection rules:** unchecked.
@@ -352,8 +363,8 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
     `deployment:deploy`. It begins `prod:diligent-guanaco-965|`; the workflow refuses any other.
 - **Why:** the production key lives only here; nothing enters without your approval, and nothing
   but a run on main can ask (the branch rule keeps every pull request out, as in step 2.2).
-- **Check:** **Environments** lists `convex-production` with a required reviewer, one secret and
-  the rule `main`.
+- **Check:** GitHub's **Environments** lists `convex-production` with a required reviewer, one
+  secret and the rule `main`.
 
 ### 4.2 Switch production on
 
@@ -369,8 +380,8 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
   **Connect to an environment**: **Preview**, **Git Branch** `dev` (`main` if Part 3 wasn't done)
   → **Save**. **Right after**, build that branch for Preview: **Deployments** → **Create
   Deployment** → the `dev` branch (or `main`) → **Create**. It builds with Preview's variables.
-  **Then** **Settings** → **Environments** → **Production** → **Branch Tracking**: `production` →
-  **Save**.
+  **Then** Vercel's **Settings** → **Environments** → **Production** → **Branch Tracking**:
+  `production` → **Save**.
 - **Then the site's two addresses**, the other way round from today (today `skate.report`
   redirects to `www.skate.report`, which serves). On **Settings** → **Domains**, the apex first:
   `skate.report` → **Edit** → **Connect to an environment**: **Production** → **Save**; then
