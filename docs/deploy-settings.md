@@ -66,13 +66,21 @@ GitHub's environment names ignore case, so ours are named apart.
   **Dependabot security updates**: **Enable**.
 - **Why:** a known-vulnerable dependency raises an alert and a fix PR. The fix still waits out the
   three-day release age in `pnpm-workspace.yaml`; a PR that can't install yet is expected.
-- **Then the token its pull requests install with:** **Settings** → **Secrets and variables** →
+- **Then the token it installs with:** **Settings** → **Secrets and variables** →
   **Dependabot** → **New repository secret**: name `FONTAWESOME_NPM_AUTH_TOKEN`, the same token
-  as the Actions secret of that name. A Dependabot pull request's CI gets Dependabot's secrets, never
-  Actions', so without this copy every one of them fails at the install.
+  as the Actions secret of that name. Dependabot itself reads it through `.github/dependabot.yml`,
+  which gives it FontAwesome's registry (the `@fortawesome` scope `.npmrc` sends there) with this
+  secret as its token; without that file the secret is never used, and every **Dependabot Updates**
+  run fails with *authentication required* from `npm.fontawesome.com` (ten did after the merge of
+  2026-12-19). The same file turns off scheduled version-update pull requests
+  (`open-pull-requests-limit: 0`): only security updates open. A Dependabot pull request's CI gets
+  Dependabot's secrets too, never Actions', so the copy serves its install as well.
 - **Check:** **Security** → **Dependabot** lists alerts or says there are none. The secret is on
   another page: **Settings** → **Secrets and variables** → **Dependabot** lists
-  `FONTAWESOME_NPM_AUTH_TOKEN`. The next Dependabot pull request's CI gets past the install.
+  `FONTAWESOME_NPM_AUTH_TOKEN`. Once `.github/dependabot.yml` is on main, the next **Dependabot
+  Updates** run (in **Actions**) gets past FontAwesome's registry, and the next Dependabot pull request's CI gets past the install.
+  **Not confirmed until then:** that Dependabot authenticates to `npm.fontawesome.com` with the
+  token as configured, and that it reads pnpm's workspace from the root.
 
 ### 1.4 Actions
 
