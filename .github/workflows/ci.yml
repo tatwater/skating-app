@@ -7,7 +7,9 @@ on:
   # below). Not ready_for_review: marking a draft ready changes no file, label or head, and a code
   # pull request opened as a draft would run everything twice. Every one of these types runs in the
   # pull request's own concurrency group (its ref, `refs/pull/N/merge`, below), so each cancels the
-  # run it supersedes, as a push to the branch does.
+  # run it supersedes, as a push to the branch does. A label on a closed pull request still runs
+  # everything, on purpose: `CI` is a required check and a skipped job reports as passing, so a
+  # skip there could post a passing `CI` on a head an open pull request shares, over a real failure.
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
   # The nightly full run: the backstop for a push to main that skipped as already tested (below),

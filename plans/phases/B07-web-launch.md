@@ -1617,7 +1617,7 @@ the tools that run beside it.
    (with the settings checklist, `docs/deploy-settings.md`), then the refresh, its page and the
    runbook. Every workflow lands switched off; the founder turns each on from the checklist.
 6. **B07-6** — every loader's target opened once, proven by tier and name, and pinned (§3.7); the
-   root's `convex-deploy` script removed; CI skipped on a closed pull request.
+   root's `convex-deploy` script removed.
 
 Each PR is expected under the 5,000-line guide, except B07-1b: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after
