@@ -150,7 +150,9 @@ table at the top.
 - Env vars are set **on Vercel** (Settings → Environment Variables), per environment. Only
   `VITE_*`-prefixed vars reach the client; build-time ones (`SENTRY_*`, `FONTAWESOME_NPM_AUTH_TOKEN`
   for the private FontAwesome registry via `vercel.json`'s `installCommand`) are not prefixed.
-- The Vite build must not resolve the hoisted root `@clerk/shared` v3: `apps/web` pins v4 locally.
+- The install holds one `@clerk/shared`, v4 (4.54.0 since B07-7), which the web app and the phone
+  app's Clerk share; `apps/web` declares it itself. The Vite build must never resolve a second
+  copy of another major beside it (`pnpm why @clerk/shared` lists every copy).
 - Before debugging a failed deploy from the CLI, check which account it's on: the CLI on this
   machine has also been logged in to an account whose scope has zero projects. Use
   `pnpm dlx vercel` (never `npx`) with `--scope teagan-atwaters-projects`.

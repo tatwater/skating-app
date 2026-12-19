@@ -126,6 +126,30 @@ describe('a phase doc’s numbered sections', () => {
   });
 });
 
+/**
+ * A doc's top-level `## §N —` parts, by number, in order. A part lost its heading once (B07's §9,
+ * swallowed by the §8.1 written above it) and every pointer to it went on reading as one; the
+ * parts run 1, 2, 3… with none missing. A `§0` (a preface, or an appendix written last) stands
+ * outside the run.
+ */
+function partNumbers(body: string): number[] {
+  return [...body.matchAll(/^## §(\d+)[ \t]+\S/gm)].map((m) => Number(m[1]));
+}
+
+describe('a phase doc’s top-level parts', () => {
+  test('run 1, 2, 3… with none missing', () => {
+    for (const doc of phaseDocs) {
+      const parts = partNumbers(doc.body).filter((n) => n !== 0);
+      expect(parts, `${doc.name} skips or repeats a part`).toEqual(parts.map((_, i) => i + 1));
+    }
+  });
+
+  test('partNumbers reads `## §N` headings only', () => {
+    const doc = ['## §1 — One', '### §1.1 — Sub', '## §2 Two', '# §3 Title', '## §0 — Preface'];
+    expect(partNumbers(doc.join('\n'))).toEqual([1, 2, 0]);
+  });
+});
+
 describe('a §N.M pointer in the code', () => {
   const sources = ['apps/web/src', 'apps/mobile/src', 'packages']
     .map((d) => join(REPO, d))

@@ -1442,10 +1442,13 @@ first and last name no longer required (the name is ours, asked in onboarding).
   (`auth/socialProviders.tsx`: Google, Apple), each with its own mark and *Continue with …*. Both
   cards start the trip with `signIn.sso`; the sign-up card's old `signUp.sso` was refused before
   leaving while sign-ups are Restricted, and its one advantage, the bot check before leaving, is
-  covered by the callback page's own `clerk-captcha`. A stale attempt is reset when the email step
-  mounts, and a trip that hasn't left the page four seconds after Clerk answered clears the card and
-  says it didn't finish (a press on an attempt Clerk had already begun did nothing and
-  spun without end). Coming back by the browser's Back button from its page cache clears it too.
+  covered by the callback page's own `clerk-captcha`. Clerk's `sso` does nothing, and says no
+  error, on an attempt that already has an id and nowhere to go, so a stale attempt (an emailed
+  code's, a passkey try's, one from before a reload) is reset once Clerk has loaded and after each
+  passkey try that didn't sign in. Whether the page is leaving is read off Clerk's own attempt, the
+  provider address it sends the browser to: with one the button spins for as long as the provider
+  takes, with none the card says at once that it didn't finish. Coming back by the browser's Back
+  button from its page cache clears the card.
 - **`/sso-callback`** renders Clerk's `HandleSSOCallback` in the *Signing in* look, remembers which
   card the trip started from (`?from=sign-up`), and answers every way it can end: signed in (counted
   as `sign_in_completed` with the provider), a new account (onboarding), sign-ups closed, backed out
@@ -1471,12 +1474,16 @@ first and last name no longer required (the name is ours, asked in onboarding).
   address problem on the field, the rest as toasts), and the Account row names only verified links.
 - **Clerk** moved to `@clerk/tanstack-react-start` 1.7.33 (`@clerk/react` 6.22.2 nested under it,
   `@clerk/shared` 4.54.0 for the web app), whose `HandleSSOCallback` has the sign-up-side dead end
-  that 6.18.9 lacked. The phone app's `@clerk/expo` and its `@clerk/react` 6.18.9 are unchanged.
-- **Sentry** never saw a typed value, but its click breadcrumbs copy an element's `aria-label`, and
-  a passkey's row buttons were labeled with its name. They are fixed labels now, and core's
-  `beforeBreadcrumb` redacts `aria-label`, `title` and `alt` values in every UI breadcrumb's path.
+  that 6.18.9 lacked. The phone app's `@clerk/expo` 4.16.2 and its `@clerk/react` 6.18.9 are
+  unchanged, but the one `@clerk/shared` under both moved from 4.46.0 to 4.54.0.
+- **Sentry** never saw a typed value, but its element paths copy an element's `aria-label`,
+  `title` and `alt` with no escaping, and a passkey's row buttons were labeled with its name. They
+  are fixed labels now, and core cuts every element path at its first such attribute: in UI
+  breadcrumbs (`beforeBreadcrumb`) and in span names and attributes (`beforeSendSpan`: the LCP
+  element, CLS sources, INP and click targets).
 
-**What the review found** (an independent review of the first build, all fixed on the branch): the
+**What the review found** (an independent review of the first build in two passes, all fixed on
+the branch; the second pass is the last paragraph): the
 spin on a stale attempt; the sign-up-side dead end of the older SDK, and a backed-out sign-up read as
 *incomplete*; the passkey name in Sentry; every WebAuthn failure dismissed as a cancel; a new
 account sent home instead of back where it was headed, because the callback was remembered as a
@@ -1486,6 +1493,14 @@ unconfirmed number left on the account unseen; social sign-ins never counted; a 
 be texted getting no line; a property test that almost never made a valid number; unverified links
 counted as sign-ins; a handed-off word that could outlive its trip; and two hook tests whose
 reverification mock never reran.
+
+The second pass: every new account read *didn't finish* instead of *incomplete*, because a
+transfer's verification holds a code too; the reset ran before Clerk loaded, so a reload still
+failed the first press, and a passkey try left an attempt that stopped the next trip; a value
+holding a quote got past the breadcrumb scrub, and web-vitals spans carried element paths no hook
+scrubbed; a slow but real trip was called a failure after four seconds; an address refusal on
+the code step said nothing; *Cancel* removed a number that was already there; and the handed word's
+ten seconds could run out on a slow network (now a minute).
 
 **Owed.**
 
@@ -1509,12 +1524,17 @@ reverification mock never reran.
   number says that no account has it. Clerk's own enumeration protection is the real control, and
   whether it is on decides what any line can safely say.
 - **The avatar** depends on the `convex` JWT template carrying `picture`, which isn't checked yet.
+- **The phone app on this lockfile:** an EAS preview build and a device pass before the phone app
+  is relied on with `@clerk/shared` 4.54.0 under its Clerk; its type check passes, which proves
+  nothing at run time.
 - **By hand on dev**, which no test can do: the browser runs whatever clerk-js 6.x Clerk's CDN
   serves, not the installed copy, so each trip (both cards, backing out, a reload mid-attempt, Back
   from the provider), a passkey on a preview address, a reverification rerun, and a texted code
   (`+1 201 555 0100`, code `424242`, sends no text) are walked once dev's Clerk matches the list in
   the runbook's step 1.1.
 
+
+## §9 — The repository
 
 Applied by the founder, or on his word, never silently:
 
