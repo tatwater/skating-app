@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSheet, updateSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
+import { sheetTracks } from '@/lib/sheetTracks';
 import { useHazardDraftStore } from '@/stores/hazardDraftStore';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
@@ -475,6 +476,11 @@ describe('GPX import (flag on)', () => {
       activityId: 'act_1',
       bodyName: 'Mascoma Lake',
     });
+    // Its points stay in the tab with their minutes, for the photos (D478); the server got none.
+    const held = sheetTracks().act_1 ?? [];
+    expect(held.length).toBeGreaterThan(1);
+    expect(held.every((p) => Number.isFinite(p.timestamp))).toBe(true);
+    expect(ingest.mock.calls[0]?.[0]).not.toHaveProperty('points');
   });
 
   it('says what was wrong with the file, or what the server refused', async () => {
@@ -662,8 +668,10 @@ describe('PhotoTileMenu', () => {
     };
   }
 
+  let lastMode: ReturnType<typeof useConsoleMode>['mode'] = null;
   function ModeProbe({ onMode }: { onMode: (kind: string | null) => void }) {
-    onMode(useConsoleMode().mode?.kind ?? null);
+    lastMode = useConsoleMode().mode;
+    onMode(lastMode?.kind ?? null);
     return null;
   }
 
@@ -715,6 +723,61 @@ describe('PhotoTileMenu', () => {
     await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Place it on the lake' }));
     expect(modes.at(-1)).toBe('place');
+  });
+
+  /** The menu's photo placed along the track, as the sheet leaves it (D478). */
+  function trackPlaced(): PostSheet {
+    const post = twoLakesWithPhoto();
+    return {
+      ...post,
+      reports: post.reports.map((r, i) =>
+        i === 0
+          ? {
+              ...r,
+              photos: r.photos.map((p) => ({
+                ...p,
+                coord: { lat: 43.65, lng: -72.15 },
+                placeOnMap: true,
+                placement: 'track' as const,
+              })),
+            }
+          : r,
+      ),
+    };
+  }
+
+  it('moves a photo the track placed by hand, and it is the author’s from then on', async () => {
+    mount(trackPlaced());
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Place it on the lake' }));
+    const mode = lastMode;
+    if (mode?.kind !== 'place') throw new Error('expected the place mode');
+    act(() => mode.onPlace({ lat: 43.61, lng: -72.16 }));
+    let sheet: PostSheet | null = null;
+    render(<SheetProbe onSheet={(p) => (sheet = p)} />);
+    expect((sheet as PostSheet | null)?.reports[0]?.photos[0]).toMatchObject({
+      coord: { lat: 43.61, lng: -72.16 },
+      placeOnMap: true,
+      placement: 'hand',
+    });
+  });
+
+  it('takes a placed photo off the map, keeping it on the report', async () => {
+    mount(trackPlaced());
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Take it off the map' }));
+    let sheet: PostSheet | null = null;
+    render(<SheetProbe onSheet={(p) => (sheet = p)} />);
+    expect((sheet as PostSheet | null)?.reports[0]?.photos).toMatchObject([
+      { id: 'ph', placeOnMap: false, placement: 'off' },
+    ]);
+  });
+
+  it('offers no way off the map for a photo that isn’t on it', async () => {
+    mount(twoLakesWithPhoto());
+    await userEvent.click(screen.getByRole('button', { name: 'This photo’s lake and options' }));
+    await screen.findByRole('menuitem', { name: 'Leave it out' });
+    expect(screen.queryByRole('menuitem', { name: 'Take it off the map' })).toBeNull();
   });
 
   it('leaves it out', async () => {
@@ -782,7 +845,7 @@ describe('Google Photos (slot)', () => {
       () => new Promise((r) => (release = r)),
     );
     (actionOf(api.googlePhotos.list) as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { id: 'g1', filename: 'ice.jpg', takenAtMs: 5 },
+      { id: 'g1', filename: 'ice.jpg', takenAtMs: 5, takenAtExact: true },
     ]);
     (actionOf(api.googlePhotos.photo) as ReturnType<typeof vi.fn>).mockResolvedValue({
       bytes: new ArrayBuffer(4),
@@ -793,12 +856,41 @@ describe('Google Photos (slot)', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     await act(async () => release({ phase: 'picked' }));
     await waitFor(() => expect(onPhotos).toHaveBeenCalled());
-    expect(onPhotos.mock.calls[0]?.[0][0]).toMatchObject({ takenAtMs: 5 });
+    // Google's time, an instant: it may place the photo along a track (D478).
+    expect(onPhotos.mock.calls[0]?.[0][0]).toMatchObject({ takenAtMs: 5, takenAtExact: true });
     expect(fakes.capture).toHaveBeenCalledWith('report_photos_added', {
       source: 'google_photos',
       count: 1,
     });
     expect(getFunctionName(api.googlePhotos.list)).toBe('googlePhotos:list');
+  });
+
+  it('takes Google’s time over the file’s, and calls it an instant only when Google’s is one', async () => {
+    fakes.queries.set('googlePhotos:available', true);
+    const win = { location: { href: '' }, closed: false, close: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue(win as never);
+    fakes.mutations.set(
+      'googlePhotos:begin',
+      vi.fn().mockResolvedValue({ state: 's1', consentUrl: 'https://accounts.example/consent' }),
+    );
+    const onPhotos = vi.fn();
+    render(<GooglePhotosSlot disabled={false} onPhotos={onPhotos} />);
+    (actionOf(api.googlePhotos.status) as ReturnType<typeof vi.fn>).mockResolvedValue({
+      phase: 'picked',
+    });
+    // The file says it has an instant of its own; Google's time, which wins, does not name a zone.
+    (actionOf(api.googlePhotos.list) as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: 'g1', filename: 'exact-ice.jpg', takenAtMs: 5 },
+    ]);
+    (actionOf(api.googlePhotos.photo) as ReturnType<typeof vi.fn>).mockResolvedValue({
+      bytes: new ArrayBuffer(4),
+      mimeType: 'image/jpeg',
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'From Google Photos' }));
+    await waitFor(() => expect(onPhotos).toHaveBeenCalled());
+    const draft = onPhotos.mock.calls[0]?.[0][0];
+    expect(draft).toMatchObject({ takenAtMs: 5 });
+    expect(draft).not.toHaveProperty('takenAtExact');
   });
 
   it('stops asking after a limit refuses one, and counts it and the rest as missed (B07-2)', async () => {

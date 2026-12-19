@@ -1,4 +1,5 @@
 import {
+  type DraftPhoto,
   emptySheet,
   endTimeRow,
   openPostSheet,
@@ -20,7 +21,7 @@ import { DayCalendar } from './DayCalendar';
 import { EndTimePanel } from './EndTimePanel';
 import { LakeNameSearch } from './LakeNameSearch';
 import { dayStartOf } from './reportCalendar';
-import { REMOVE_PHOTO_HINT, SheetWords } from './SheetWords';
+import { REMOVE_PHOTO_HINT, SheetWords, TRACK_PLACED_HINT } from './SheetWords';
 import { ReportHazardButton, SheetSlotsProvider } from './sheetSlots';
 import { WhichLakeCards } from './WhichLakeCards';
 
@@ -134,6 +135,49 @@ describe('SheetWords — the words and photos', () => {
       expect(h.capture).toHaveBeenCalledWith('report_photos_added', { source: 'device', count: 1 }),
     );
     expect(document.querySelectorAll('[data-slot="photo-tile"]')).toHaveLength(1);
+  });
+
+  it('says which photos the track placed, and how to move one or take it off (D478)', () => {
+    const post = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Morey' }, NOW, mint);
+    const first = post.reports[0];
+    if (first === undefined) throw new Error('no report');
+    const tile = (id: string, over: Partial<DraftPhoto>): DraftPhoto => ({
+      id,
+      fullUri: `${id}:full`,
+      thumbUri: `${id}:thumb`,
+      placeOnMap: false,
+      ...over,
+    });
+    setSheet({
+      ...post,
+      reports: [
+        {
+          ...first,
+          photos: [
+            tile('own', { placeOnMap: true, coord: { lat: 43.6, lng: -72.1 } }),
+            tile('track', {
+              placeOnMap: true,
+              placement: 'track',
+              coord: { lat: 43.6, lng: -72.1 },
+            }),
+            tile('none', {}),
+          ],
+        },
+      ],
+    });
+    render(<Connected />);
+    expect(screen.getByRole('img', { name: 'Placed on the lake' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', { name: 'Placed on the lake from your track' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Not placed on the lake' })).toBeInTheDocument();
+    expect(screen.getByText(TRACK_PLACED_HINT)).toBeInTheDocument();
+  });
+
+  it('says nothing about the track when it placed nothing', () => {
+    setSheet(openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Morey' }, NOW, mint));
+    render(<Connected />);
+    expect(document.querySelector('[data-slot="photo-track-hint"]')).toBeNull();
   });
 
   it('removes a kept photo from an edit, by its own button', () => {

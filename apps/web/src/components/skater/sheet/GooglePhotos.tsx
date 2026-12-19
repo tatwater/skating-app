@@ -141,10 +141,17 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
         try {
           const { bytes, mimeType } = await photo({ state, itemId: item.id });
           const draft = await addSheetPhoto(new File([bytes], item.filename, { type: mimeType }));
-          // Google's capture time is the photo's; the bytes' own EXIF may have lost it.
-          drafts.push(
-            item.takenAtMs !== undefined ? { ...draft, takenAtMs: item.takenAtMs } : draft,
-          );
+          // Google's capture time is the photo's; the bytes' own EXIF may have lost it. With its zone
+          // it is an instant, which may place the photo along the Report's track (D478).
+          if (item.takenAtMs === undefined) drafts.push(draft);
+          else {
+            const { takenAtExact: _fromFile, ...rest } = draft;
+            drafts.push({
+              ...rest,
+              takenAtMs: item.takenAtMs,
+              ...(item.takenAtExact ? { takenAtExact: true as const } : {}),
+            });
+          }
         } catch (error) {
           // A limit's refusal says when more can come (B07-2), and every photo after it would meet the
           // same answer: stop asking, and count this one and the rest as missed.

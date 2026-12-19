@@ -55,6 +55,7 @@ import {
   useSheetPhotosNotKept,
   useSheetResend,
 } from '@/lib/sheetStore';
+import { sheetTracks } from '@/lib/sheetTracks';
 import { useConnection } from '@/lib/useConnection';
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
@@ -80,6 +81,7 @@ import {
   setReportBody,
 } from './sheetModel';
 import { useSheetSlots } from './sheetSlots';
+import { usePlaceAlongTracks } from './usePlaceAlongTracks';
 import { useSheetBody } from './useSheetBody';
 import { WhichLakeCards } from './WhichLakeCards';
 
@@ -198,8 +200,11 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
   // The photo pool re-runs its rules when a lake's outline arrives (A10-7). Quiet: the sheet's doing.
   useEffect(() => {
     if (!post.photos || post.photos.length === 0) return;
-    updateSheet((p) => reassignPool(p, assignCandidates(p, outlines)), { quiet: true });
+    updateSheet((p) => reassignPool(p, assignCandidates(p, outlines, sheetTracks())), {
+      quiet: true,
+    });
   }, [outlines, post.photos]);
+  usePlaceAlongTracks(post.reports);
 
   const sender =
     (now: number): SheetSender =>

@@ -387,6 +387,8 @@ export const status = action({
 export interface PickedMeta {
   id: string;
   takenAtMs?: number;
+  /** Google's time named its zone, so `takenAtMs` is an instant (D478). */
+  takenAtExact?: true;
   filename: string;
 }
 
@@ -418,6 +420,7 @@ export const list = action({
       id: p.id,
       filename: p.filename,
       ...(p.takenAtMs !== undefined ? { takenAtMs: p.takenAtMs } : {}),
+      ...(p.takenAtExact ? { takenAtExact: true as const } : {}),
     }));
   },
 });

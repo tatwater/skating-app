@@ -8,5 +8,8 @@ export async function processPhoto(file: File) {
   const thumb = new File(['thumb'], `thumb-${file.name}`, { type: 'image/jpeg' });
   // A file named `bare…` stands for one with no EXIF: nothing read, and nothing to carry.
   if (file.name.startsWith('bare')) return { full: file, thumb };
+  // One named `exact…` carries a capture time with its zone (D478).
+  if (file.name.startsWith('exact'))
+    return { full: file, thumb, takenAtMs: 1_000, takenAtExact: true as const };
   return { full: file, thumb, coord: { lat: 44.5, lng: -73.2 }, takenAtMs: 1_000 };
 }

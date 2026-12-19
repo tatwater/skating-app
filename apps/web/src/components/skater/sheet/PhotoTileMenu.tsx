@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import {
   faLocationCrosshairs,
+  faLocationDotSlash,
   faTrashCan,
   faTriangleExclamation,
 } from '@fortawesome/sharp-light-svg-icons';
@@ -11,6 +12,7 @@ import {
   placePhotoByHand,
   reportEndMs,
   reportsInTimeOrder,
+  unplacePhotoByHand,
 } from '@skating/core';
 import { useState } from 'react';
 import {
@@ -26,6 +28,7 @@ import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { sheetPhotoBlob } from '@/lib/sheetPhotos';
 import { updateSheet, useSheet } from '@/lib/sheetStore';
+import { sheetTracks } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
 import { releaseIfDropped } from './photoRelease';
@@ -41,9 +44,11 @@ function clock(ms: number): string {
 /**
  * The `photoTileMenu` slot (5.19/5.20): a photo tile's corner mark opens *This photo is from* — a
  * row per Report, numbered as its tab, with its times — then *Place it on the lake* (the instrument
- * takes the click), *This is a hazard…* (the hazard sheet stacks over the report with this photo
- * in it; filed, the photo goes with the hazard and leaves the report), and *Leave it out*. The Post model has no cover photo,
- * so there is no "set as cover" here (a model change, not a menu one).
+ * takes the click; a placed photo moves the same way), *Take it off the map* for a placed one (it
+ * stays on the Report, unplaced, and nothing automatic places it again), *This is a hazard…* (the
+ * hazard sheet stacks over the report with this photo in it; filed, the photo goes with the hazard
+ * and leaves the report), and *Leave it out*. The Post model has no cover photo, so there is no
+ * "set as cover" here (a model change, not a menu one).
  */
 export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotProps) {
   const post = useSheet();
@@ -62,7 +67,9 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
   const lake = here?.sheet.waterBodyId;
 
   const moveTo = (to: string) =>
-    updateSheet((p) => movePhotoToReport(p, photo.id, to, assignCandidates(p, outlines)));
+    updateSheet((p) =>
+      movePhotoToReport(p, photo.id, to, assignCandidates(p, outlines, sheetTracks())),
+    );
   const place = () => {
     if (reportId === null) return;
     setMode({
@@ -74,6 +81,8 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
       },
     });
   };
+  // Off the map, kept on the Report: the person's call, which nothing automatic undoes.
+  const takeOff = () => updateSheet((p) => unplacePhotoByHand(p, photo.id));
   const leaveOut = () => {
     updateSheet((p) => dropPhoto(p, photo.id));
     releaseIfDropped(photo.id);
@@ -150,6 +159,15 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
               </span>
             )}
           </DropdownMenuItem>
+          {photo.placeOnMap && reportId !== null ? (
+            <DropdownMenuItem
+              data-attr="photo-tile-unplace"
+              icon={<FontAwesomeIcon icon={faLocationDotSlash} />}
+              onClick={takeOff}
+            >
+              Take it off the map
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem
             data-attr="photo-tile-hazard"
             disabled={reportId === null || lake === undefined}

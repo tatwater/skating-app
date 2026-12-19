@@ -8,7 +8,7 @@
  * shows its result, calls it verified — it is the route the file describes.
  */
 
-import { gpxSizeRefusal, planGpxImport } from '@skating/core';
+import { gpxSizeRefusal, planGpxImport, type TrackPoint } from '@skating/core';
 import type { LineString } from 'geojson';
 
 /** The server's `MAX_TRACK_POINTS` (`gpsActivities.ts`): the most positions a stored track holds. */
@@ -40,6 +40,8 @@ export type GpxIngestPlan =
       idempotencyKey: string;
       /** The cleaned track's size before it was thinned — what the event buckets. */
       pointCount: number;
+      /** Every cleaned point with its instant, unthinned — kept in the tab, never sent (D478). */
+      points: TrackPoint[];
     }
   | { ok: false; message: string };
 
