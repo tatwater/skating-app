@@ -593,8 +593,8 @@ on it.
    zone in the bucket's Cloudflare account (§10), so this is a nameserver move with time to
    propagate, every record of the zone carried over first. The tiles must answer at the new domain
    before the runbook's step 4.3 sets Vercel Production's tile URLs for the first production build:
-   a ranged request with each origin gets an `access-control-allow-origin` line naming it (the
-   runbook's step 1.1 gives the `curl`). The production Clerk instance, its application domain
+   a ranged request with each origin gets a `206` with its `content-range` and an
+   `access-control-allow-origin` line naming the origin (the runbook's step 1.1 gives the `curl`). The production Clerk instance, its application domain
    the apex `skate.report`, never `www` (email code only; no required password, username or name; the legal checkbox
    off; the `convex` JWT template; a multi-month session; its own OAuth credentials; the new
    sign-up protection; **sign-up mode Restricted**, lifted only after the `--launch` preflight

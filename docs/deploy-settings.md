@@ -128,12 +128,12 @@ pull request labeled `docs` that changes anything but Markdown, which keeps the 
 
 - **Where:** the `docs` label, made once. From a terminal signed in to `gh`:
   ```sh
-  gh label create docs --description "Markdown only: no Greptile review, guards-only CI"
+  gh label create docs --repo tatwater/skating-app --description "Markdown only: no Greptile review, guards-only CI"
   ```
   Or on GitHub: the repository → **Pull requests** → **Labels** → **New label**: name `docs`, the
   description above → **Create label**. The repository's `documentation` label is GitHub's default
   and does nothing here.
-- **Check:** `gh label list` shows `docs`; a pull request from anyone else gets no automatic review,
+- **Check:** `gh label list --repo tatwater/skating-app` shows `docs`; a pull request from anyone else gets no automatic review,
   and the first docs pull request gets none either (the lane's own test, in `plans/README.md`).
 - **(Optional) Allow auto-merge:** **Settings** → **General** → *Pull Requests* → **Allow
   auto-merge**: checked. It does something only once step 1.5's ruleset requires `CI`; then

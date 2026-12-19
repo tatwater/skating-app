@@ -571,19 +571,24 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
 - **Check:** the thread reads the Clerk instance's settings with him, line by line against this
   list, Restricted among them; the user's subject is noted for step 3.1. For the tiles, once the
   nameservers have moved, a ranged request to a tile archive on the new domain answers for each
-  origin, from a terminal. Set `ARCHIVE_KEY` on the block's first line to one archive's key on the
-  domain (the bands tile's, say), then paste the block:
+  origin with the part it asked for, the way the map reads an archive. From a terminal: set
+  `ARCHIVE_KEY` on the block's first line to one archive's key on the domain (the bands tile's,
+  say), then paste the block. Each request fetches the first 100 bytes, throws them away and prints
+  the response's headers; with the key left empty, each line stops before it sends anything:
   ```sh
   ARCHIVE_KEY=
-  curl -sI -H 'Origin: https://skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/$ARCHIVE_KEY"
-  curl -sI -H 'Origin: https://www.skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/$ARCHIVE_KEY"
-  curl -sI -H 'Origin: https://skating-app-eight.vercel.app' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/$ARCHIVE_KEY"
+  curl -s -o /dev/null -D - -H 'Origin: https://skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${ARCHIVE_KEY:?set ARCHIVE_KEY first}"
+  curl -s -o /dev/null -D - -H 'Origin: https://www.skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${ARCHIVE_KEY:?set ARCHIVE_KEY first}"
+  curl -s -o /dev/null -D - -H 'Origin: https://skating-app-eight.vercel.app' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${ARCHIVE_KEY:?set ARCHIVE_KEY first}"
   ```
-  Each answers a `2xx` status with an `access-control-allow-origin` line naming the origin it was
-  sent. Every archive step 4.3 will point the website at passes the same check.
+  Each answers status `206`, with a `content-range: bytes 0-99/…` line and an
+  `access-control-allow-origin` line naming the origin it was sent. Every archive step 4.3 will
+  point the website at passes the same check.
 - **If it fails:** nothing downstream starts; each is a setting, changed in place. A tile URL that
   answers 404 from Vercel means the nameservers haven't moved yet (or not everywhere): wait and ask
-  again. No `access-control-allow-origin` line means the origin is missing from the bucket's allowed
+  again. A `200` with no `content-range` line means the range was ignored: the domain isn't serving
+  the bucket the way the map needs, so stop and look at the custom domain's settings in Cloudflare.
+  No `access-control-allow-origin` line means the origin is missing from the bucket's allowed
   origins.
 
 **1.2 The GitHub and Vercel settings that don't switch anything on.** *Founder.*
@@ -608,13 +613,21 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
      bucket, which is the one dev's deployment writes until step 4.1 and passes each cut as
      `CUT_EXPECTED_BUCKET`.
   2. **Dev's own bucket and app**, made, **not yet set on dev's deployment** (dev keeps writing
-     production's until step 4.1). Stage dev's app: `fly secrets import --app <dev's app> --stage`
-     with `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's bucket
-     alone, `R2_ENDPOINT`, and `R2_BUCKET=<dev's bucket>`. Make `FLY_API_TOKEN` for dev as a deploy
-     token scoped to dev's app alone; keep it for step 4.1.
-  3. **The image, rebuilt from main and pushed to both registries:** `fly deploy --build-only --push
-     --app skating-imagery`, then the same with `--app <dev's app>` (never plain `fly deploy`;
-     `scripts/imagery/README.md`). Each prints its own ref; note both.
+     production's until step 4.1). Stage dev's app: `fly secrets import --stage --app` and dev's
+     app's name, with `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's
+     bucket alone, `R2_ENDPOINT`, and `R2_BUCKET` set to dev's bucket's name. Make `FLY_API_TOKEN`
+     for dev as a deploy token scoped to dev's app alone; keep it for step 4.1.
+  3. **The image, rebuilt from main and pushed to both registries,** never plain `fly deploy`
+     (`scripts/imagery/README.md`). The cutter's `fly.toml` and `Dockerfile` are in
+     `scripts/imagery`, so each build runs there, in a subshell that leaves the terminal in
+     `$CUTOVER` (`$GLI_REPO` is the up-to-date main named above). Set `DEV_FLY_APP` on the block's
+     first line to dev's app's name, then paste the block; with it left empty, neither build starts:
+     ```sh
+     DEV_FLY_APP=
+     : "${DEV_FLY_APP:?set DEV_FLY_APP first}" && (cd "$GLI_REPO/scripts/imagery" && fly deploy --build-only --push --app skating-imagery)
+     (cd "$GLI_REPO/scripts/imagery" && fly deploy --build-only --push --app "${DEV_FLY_APP:?set DEV_FLY_APP first}")
+     ```
+     Each prints its own ref; note both.
   4. **Each deployment's `FLY_IMAGE`.** Note dev's current ref first: it is the rollback (the imagery
      README's *Pinning a new image*). Production's is the ref in `skating-imagery`'s registry (set
      with its other variables, step 1.4). **Dev's, from now until step 4.1, is that same ref in
@@ -624,9 +637,13 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
      pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set FLY_IMAGE
      ```
      the ref at its prompt.
-- **Check:** `fly secrets list --app skating-imagery` and `fly secrets list --app <dev's app>` each
-  list `R2_BUCKET` (names only). `set-variables` ends by listing `FLY_IMAGE`. Dev's next cut on
-  Machinery › Imagery runs the new image (its attempt shows the cutter's own log) and doesn't refuse.
+- **Check:** in the same terminal, both apps list `R2_BUCKET` (names only):
+  ```sh
+  fly secrets list --app skating-imagery
+  fly secrets list --app "${DEV_FLY_APP:?set DEV_FLY_APP first}"
+  ```
+  `set-variables` ends by listing `FLY_IMAGE`. Dev's next cut on Machinery › Imagery runs the new
+  image (its attempt shows the cutter's own log) and doesn't refuse.
 - **If it fails:** an older image defaults `R2_BUCKET` and ignores `CUT_EXPECTED_BUCKET`, so nothing
   moves on to step 4.1 until both apps' registries hold the new image and dev's deployment names it.
   If the first cut on the new image refuses, its log names the variable; values can't be read back
@@ -993,7 +1010,8 @@ address, which one deployment holds at a time.
   lost while dev holds it.
 
 **5.4 Tiles, the map's lettering, Sentry, PostHog, Google.** *Founder.* Tiles on `tiles.gliapp.co`,
-checked in the browser only (the domain and its allowed origins answered at step 1.1, and the
+checked in the browser only (the domain answered each origin's ranged request with a `206`, its
+`content-range` and the origin's allow line at step 1.1, and the
 website was built with them at step 4.4): in `skate.report`'s network tab the map's `.pmtiles`
 requests go to `tiles.gliapp.co` and the map draws. Sentry and PostHog tagged by environment and
 release. Since step 4.3 dev's website builds as Vercel's `preview` environment, so dev's analytics
