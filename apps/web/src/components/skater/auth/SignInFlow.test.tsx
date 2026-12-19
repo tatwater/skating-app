@@ -28,6 +28,7 @@ const m = vi.hoisted(() => {
     signIn: {
       status: 'needs_first_factor' as string,
       emailCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
+      phoneCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
       ticket: vi.fn(),
       finalize: vi.fn(),
       reset: vi.fn(async () => ({ error: null })),
@@ -75,7 +76,7 @@ beforeEach(() => {
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 const link = <a href="/other">Other</a>;
-const emailBox = () => screen.getByRole('textbox', { name: 'Email address' });
+const emailBox = () => screen.getByRole('textbox', { name: /^Email/ });
 
 async function signInThrough(user: ReturnType<typeof userEvent.setup>, code = '419207') {
   await user.type(emailBox(), `${EMAIL}{Enter}`);
@@ -209,7 +210,7 @@ describe('SignInFlow', () => {
       vi.stubGlobal('window', undefined);
       try {
         const html = renderToString(<SignInFlow otherLink={link} />);
-        expect(html).toContain('Email address');
+        expect(html).toContain('Email or phone number');
       } finally {
         vi.unstubAllGlobals();
       }

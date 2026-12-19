@@ -26,11 +26,16 @@ type Envelope = [Record<string, unknown>, [Record<string, unknown>, unknown][]];
 const EMAIL = ['kate.donovan', ['example', 'org'].join('.')].join('@');
 const CODE = [7, 3, 8, 1, 6, 5].join('');
 const TICKET = ['tok', 'withheld', String(Date.now())].join('_');
+// A number as typed, and as Clerk takes it.
+const PHONE_DIGITS = ['612', '555', '0147'].join('');
+const PHONE_TYPED = `(${PHONE_DIGITS.slice(0, 3)}) ${PHONE_DIGITS.slice(3, 6)}-${PHONE_DIGITS.slice(6)}`;
+const PHONE = `+1${PHONE_DIGITS}`;
 
 const m = vi.hoisted(() => ({
   signIn: {
     status: 'needs_first_factor' as string,
     emailCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
+    phoneCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
     ticket: vi.fn(),
     sso: vi.fn(),
     passkey: vi.fn(),
@@ -57,13 +62,13 @@ vi.mock('../../../lib/analytics', () => ({ useAnalytics: () => ({ capture: m.cap
 
 /** A Clerk API error the way Clerk shapes one, with the person's values in every text field. */
 const clerkError = (code: string) => {
-  const error = Object.assign(new Error(`${code}: ${EMAIL} ${CODE}`), {
+  const error = Object.assign(new Error(`${code}: ${EMAIL} ${CODE} ${PHONE}`), {
     errors: [
       {
         code,
         message: `Couldn't find ${EMAIL}`,
         longMessage: `The code ${CODE} for ${EMAIL} is not valid.`,
-        meta: { paramName: 'identifier', emailAddress: EMAIL, code: CODE },
+        meta: { paramName: 'identifier', emailAddress: EMAIL, phoneNumber: PHONE, code: CODE },
       },
     ],
   });
@@ -122,6 +127,9 @@ function expectWithheld(text: string) {
   expect(text).not.toContain(encodeURIComponent(EMAIL));
   expect(text).not.toContain(CODE);
   expect(text).not.toContain(TICKET);
+  expect(text).not.toContain(PHONE_DIGITS);
+  expect(text).not.toContain(PHONE_TYPED);
+  expect(text).not.toContain(encodeURIComponent(PHONE));
 }
 
 const link = <a href="/other">Other</a>;
@@ -137,7 +145,7 @@ describe('the custom Clerk flow, through the real Sentry SDK', () => {
     m.signIn.reset.mockRejectedValue(new Error(`reset failed for ${EMAIL}`));
 
     render(<SignInFlow otherLink={link} />);
-    const email = screen.getByRole('textbox', { name: 'Email address' });
+    const email = screen.getByRole('textbox', { name: 'Email or phone number' });
     await user.type(email, EMAIL);
     await user.click(screen.getByRole('button', { name: 'Email me a code' }));
     await screen.findByText(/There’s no Gli account/);
@@ -158,6 +166,39 @@ describe('the custom Clerk flow, through the real Sentry SDK', () => {
     expect(errors).toHaveLength(1);
     // And nothing reached the analytics either.
     expect(JSON.stringify(m.capture.mock.calls)).not.toContain(EMAIL);
+  });
+
+  it('sign-in by phone: an unknown number, a wrong code, a thrown resend and a reset leak none of it', async () => {
+    const user = userEvent.setup();
+    m.signIn.phoneCode.sendCode
+      .mockResolvedValueOnce(clerkError('form_identifier_not_found'))
+      .mockResolvedValueOnce({ error: null })
+      .mockRejectedValueOnce(new Error(`network down for ${PHONE}`));
+    m.signIn.phoneCode.verifyCode.mockResolvedValue(clerkError('form_code_incorrect'));
+    m.signIn.reset.mockRejectedValue(new Error(`reset failed for ${PHONE}`));
+
+    render(<SignInFlow otherLink={link} />);
+    await user.type(screen.getByRole('textbox', { name: 'Email or phone number' }), PHONE_TYPED);
+    await user.click(screen.getByRole('button', { name: 'Text me a code' }));
+    await screen.findByText(/No Gli account has that number/);
+    await user.click(screen.getByRole('button', { name: 'Text me a code' }));
+    await screen.findByText('Check your texts');
+    await user.keyboard(CODE);
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByText(/Check the newest text from Gli/);
+    await user.click(screen.getByRole('button', { name: 'Send a new code' }));
+    await screen.findByText(/Couldn’t reach Gli/);
+    await user.click(screen.getByRole('button', { name: 'Use a different number' }));
+    await waitFor(() => expect(m.signIn.reset).toHaveBeenCalled());
+
+    const text = await wire();
+    expectWithheld(text);
+    const errors = sent.flatMap(([, items]) => items.filter(([h]) => h.type === 'event'));
+    expect(errors).toHaveLength(1);
+    // Analytics may say the method was a phone, and nothing more.
+    const calls = JSON.stringify(m.capture.mock.calls);
+    expect(calls).toContain('"phone"');
+    expect(calls).not.toContain(PHONE_DIGITS);
   });
 
   it('sign-up: a taken address, an expired code and a dead end leak neither value', async () => {
@@ -237,7 +278,7 @@ describe('the custom Clerk flow, through the real Sentry SDK', () => {
     const user = userEvent.setup();
     render(<SignInFlow otherLink={link} />);
     await screen.findByText(/That sign-in link didn’t work/);
-    await user.click(screen.getByRole('textbox', { name: 'Email address' }));
+    await user.click(screen.getByRole('textbox', { name: 'Email or phone number' }));
 
     const text = await wire();
     expectWithheld(text);

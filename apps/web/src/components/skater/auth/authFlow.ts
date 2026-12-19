@@ -8,6 +8,10 @@
 export type AuthFailure =
   | 'invalid_email'
   | 'unknown_email'
+  /** A number Clerk won't take as one (the card's own check passed it). */
+  | 'invalid_phone'
+  /** No account has that number as a way in: it is added in Settings, once signed in by email. */
+  | 'unknown_phone'
   | 'email_taken'
   | 'wrong_code'
   | 'expired_code'
@@ -91,6 +95,9 @@ export function classifyClerkError(error: unknown): AuthFailure {
 export const FAILURE_COPY: Readonly<Record<AuthFailure, string>> = {
   invalid_email: 'Enter a full email address, like you@example.com.',
   unknown_email: 'There’s no Gli account for that email. Check the spelling, or create an account.',
+  invalid_phone: 'Enter a US or Canadian number, like (612) 555-0123.',
+  unknown_phone:
+    'No Gli account has that number. Sign in with your email, then add the number in Settings.',
   email_taken: 'There’s already a Gli account for that email. Sign in instead.',
   wrong_code: 'That code doesn’t match. Check the newest email from Gli, or send a new code.',
   expired_code: 'That code has expired. Send a new code.',
@@ -109,7 +116,33 @@ const EMAIL_FIELD: ReadonlySet<AuthFailure> = new Set([
   'invalid_email',
   'unknown_email',
   'email_taken',
+  'invalid_phone',
+  'unknown_phone',
 ]);
+
+/** Where a code goes: the email path, or a text to a number added in Settings. */
+export type CodeChannel = 'email' | 'phone';
+
+/** Where a texted code's words differ from an emailed one's. */
+const PHONE_COPY: Partial<Record<AuthFailure, string>> = {
+  wrong_code: 'That code doesn’t match. Check the newest text from Gli, or send a new code.',
+};
+
+/** A failure's words for the channel its code went by. */
+export function failureWords(failure: AuthFailure, channel: CodeChannel = 'email'): string {
+  return (channel === 'phone' && PHONE_COPY[failure]) || FAILURE_COPY[failure];
+}
+
+/**
+ * A refusal of a phone number, in a number's words: the email path's "no account for that email"
+ * and "enter a full email address" become their phone counterparts.
+ */
+export function classifyPhoneError(error: unknown): AuthFailure {
+  const failure = classifyClerkError(error);
+  if (failure === 'unknown_email') return 'unknown_phone';
+  if (failure === 'invalid_email') return 'invalid_phone';
+  return failure;
+}
 const CODE_FIELD: ReadonlySet<AuthFailure> = new Set([
   'wrong_code',
   'expired_code',

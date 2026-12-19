@@ -4,7 +4,13 @@ import { SkaterPair } from '../storySupport';
 import { ChipLink } from './ChipLink';
 import { CodeFlow } from './CodeFlow';
 import { SystemStage } from './SystemStage';
-import { AUTH_PAIR, fakeAuthClient, fakeAuthMethods, stageGlobals } from './storyFrame';
+import {
+  AUTH_PAIR,
+  fakeAuthClient,
+  fakeAuthMethods,
+  fakePhoneClient,
+  stageGlobals,
+} from './storyFrame';
 
 const meta = {
   title: 'Skater/Sign-in/Code flow',
@@ -223,5 +229,40 @@ export const SignUpWithGoogle: Story = {
     await expect(c.getByRole('button', { name: 'Sign up with Google' })).toBeVisible();
     await expect(c.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
     await expect(c.queryByRole('button', { name: /passkey/ })).toBeNull();
+  },
+};
+
+/**
+ * Sign in by phone: the one field takes a number, the button says it'll text, and the code step
+ * names only the number's last four digits.
+ */
+export const SignInByPhone: Story = {
+  globals: stageGlobals('dark'),
+  args: { phone: fakePhoneClient() },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const box = c.getByRole('textbox', { name: 'Email or phone number' });
+    await waitFor(() => expect(box).toHaveFocus());
+    await userEvent.keyboard('(612) 555-0123');
+    await userEvent.click(c.getByRole('button', { name: 'Text me a code' }));
+    await c.findByText('Check your texts');
+    await expect(c.getByText('0123')).toBeVisible();
+    await expect(canvasElement.textContent).not.toMatch(/612|555/);
+  },
+};
+
+/** A number no account has: its own line, pointing to the email. */
+export const SignInUnknownPhone: Story = {
+  globals: stageGlobals('dark'),
+  args: { phone: fakePhoneClient() },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await waitFor(() =>
+      expect(c.getByRole('textbox', { name: 'Email or phone number' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('612 555 0100{Enter}');
+    await expect(await c.findByText(/No Gli account has that number/)).toBeVisible();
   },
 };

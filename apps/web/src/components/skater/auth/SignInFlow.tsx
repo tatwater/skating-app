@@ -6,6 +6,7 @@ import {
   type AuthOutcome,
   classifyClerkError,
   classifyPasskeyError,
+  classifyPhoneError,
   classifySsoError,
   failed,
   isPasskeyDismissed,
@@ -14,7 +15,7 @@ import {
   withoutTicket,
 } from './authFlow';
 import { clearHandedFailure, peekHandedFailure } from './authHandoff';
-import { type AuthCodeClient, type AuthMethods, CodeFlow } from './CodeFlow';
+import { type AuthCodeClient, type AuthMethods, type AuthPhoneClient, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
 import { usePasskeySupport } from './passkeySupport';
 import { SystemCard } from './SystemStage';
@@ -34,6 +35,9 @@ import { SSO_CALLBACK_PATH, SSO_COMPLETE_PATH } from './ssoPaths';
  * back through `/sso-callback`; a passkey stays on the page (`signIn.passkey`, the discoverable
  * flow: the browser lists the passkeys it holds for Gli), offered only where the browser has them.
  * A failure met on the way back from a provider arrives here as a word (`authHandoff`).
+ *
+ * **A phone number** added in Settings is a way in too: the first field takes one, and the code
+ * comes by text (`signIn.phoneCode`). A number no account has is said as such, pointing to the email.
  */
 export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signIn } = useSignIn();
@@ -59,6 +63,25 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
       reset: () => signIn.reset(),
     };
   }, [signIn]);
+
+  const phone = useMemo<AuthPhoneClient>(
+    () => ({
+      sendCode: async (phoneNumber) => {
+        const { error } = await signIn.phoneCode.sendCode({ phoneNumber });
+        return error ? failed(classifyPhoneError(error)) : OK;
+      },
+      resendCode: async () => {
+        const { error } = await signIn.phoneCode.sendCode();
+        return error ? failed(classifyPhoneError(error)) : OK;
+      },
+      verifyCode: async (code) => {
+        const { error } = await signIn.phoneCode.verifyCode({ code });
+        if (error) return failed(classifyClerkError(error));
+        return signIn.status === 'complete' ? finishSession(signIn) : failed('incomplete');
+      },
+    }),
+    [signIn],
+  );
 
   const passkeys = usePasskeySupport();
   const methods = useMemo<AuthMethods>(
@@ -134,6 +157,7 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
     <CodeFlow
       mode="sign-in"
       client={client}
+      phone={phone}
       methods={methods}
       otherLink={otherLink}
       initialFailure={ticketFailure ?? handed}

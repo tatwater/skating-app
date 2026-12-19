@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
   signIn: {
     status: 'needs_identifier' as string,
     emailCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
+    phoneCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
     ticket: vi.fn(),
     sso: vi.fn(),
     passkey: vi.fn(),
@@ -80,7 +81,7 @@ describe('Sign in with Google', () => {
     );
     // On its way: every way in waits, the email field too.
     expect(screen.getByRole('button', { name: /Sign in with a passkey/ })).toBeDisabled();
-    expect(screen.getByRole('textbox', { name: 'Email address' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Email or phone number' })).toBeDisabled();
     expect(m.capture).not.toHaveBeenCalled();
   });
 
@@ -234,7 +235,7 @@ describe('Sign in with a passkey', () => {
     m.signIn.emailCode.sendCode.mockReturnValue(new Promise((r) => (release = r)));
     render(<SignInFlow otherLink={link} />);
     await user.type(
-      screen.getByRole('textbox', { name: 'Email address' }),
+      screen.getByRole('textbox', { name: 'Email or phone number' }),
       'kate@example.org{Enter}',
     );
     expect(screen.getByRole('button', { name: /Sign in with a passkey/ })).toBeDisabled();

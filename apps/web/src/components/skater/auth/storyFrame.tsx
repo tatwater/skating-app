@@ -7,7 +7,7 @@
  */
 import type { ThemePairProps } from '../../../../.storybook/theme';
 import type { AuthOutcome } from './authFlow';
-import type { AuthCodeClient, AuthMethods } from './CodeFlow';
+import type { AuthCodeClient, AuthMethods, AuthPhoneClient } from './CodeFlow';
 
 /** How the auth forms sit in the skater pair. */
 export const AUTH_PAIR = {
@@ -43,6 +43,29 @@ export function fakeAuthClient(right = '419207'): AuthCodeClient {
       return code === right ? { ok: true } : { ok: false, failure: 'wrong_code' };
     },
     reset: async () => undefined,
+  };
+}
+
+/**
+ * Texted codes for stories: any whole number gets a code except 612-555-0100, which no account
+ * has; `419207` is the right code.
+ */
+export function fakePhoneClient(right = '419207'): AuthPhoneClient {
+  return {
+    sendCode: async (phoneNumber) => {
+      await pause();
+      return phoneNumber === '+16125550100'
+        ? { ok: false, failure: 'unknown_phone' }
+        : { ok: true };
+    },
+    resendCode: async () => {
+      await pause();
+      return { ok: true };
+    },
+    verifyCode: async (code) => {
+      await pause();
+      return code === right ? { ok: true } : { ok: false, failure: 'wrong_code' };
+    },
   };
 }
 

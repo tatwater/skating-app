@@ -6,15 +6,17 @@ import { AuthField, NEED_INPUT } from './AuthField';
 import {
   type AuthFailure,
   type AuthOutcome,
-  FAILURE_COPY,
+  type CodeChannel,
   failed,
   failurePlace,
+  failureWords,
   formatCooldown,
   isPlausibleEmail,
   RESEND_COOLDOWN_S,
 } from './authFlow';
 import { CODE_LENGTH, CodeInput } from './CodeInput';
 import { type MethodBusy, OtherMethods } from './MethodButtons';
+import { looksLikePhone, parsePhoneNumber, phoneTail } from './phoneNumber';
 import { FormLine, SystemCard, SystemCardHead } from './SystemStage';
 import type { SocialProviderId } from './socialProviders';
 
@@ -28,6 +30,17 @@ export interface AuthCodeClient {
   verifyCode: (code: string) => Promise<AuthOutcome>;
   /** Forgets the attempt, for "Use a different email". */
   reset: () => Promise<unknown>;
+}
+
+/**
+ * The same three calls for a texted code, to a number already added in Settings (the sign-in card
+ * only: an account starts with an email). The number arrives as E.164; `reset` is the email
+ * client's, shared.
+ */
+export interface AuthPhoneClient {
+  sendCode: (phoneNumber: string) => Promise<AuthOutcome>;
+  resendCode: () => Promise<AuthOutcome>;
+  verifyCode: (code: string) => Promise<AuthOutcome>;
 }
 
 /**
@@ -52,6 +65,7 @@ const COPY = {
     kicker: 'Sign in',
     title: 'Sign in to Gli',
     lede: 'We’ll email you a six-digit code. Gli doesn’t use passwords.',
+    lede_phone: 'We’ll send a six-digit code to your email or phone. Gli doesn’t use passwords.',
     placeholder: undefined,
     verify: 'Sign in',
     other: 'New to Gli?',
@@ -60,6 +74,7 @@ const COPY = {
     kicker: 'Create an account',
     title: 'Join Gli',
     lede: 'Start with your email. We’ll send a six-digit code to confirm it — Gli doesn’t use passwords.',
+    lede_phone: undefined,
     placeholder: 'you@example.com',
     verify: 'Create account',
     other: 'Already have an account?',
@@ -81,21 +96,33 @@ async function guarded<T extends AuthOutcome | null>(
   }
 }
 
+/** The sign-up card's answer to a phone number: an account starts with an email. */
+export const PHONE_AT_SIGN_UP =
+  'Start with your email. Once you’re in, you can add a phone number in Settings.';
+
 /**
  * Email, then a six-digit code (8.1–8.4, 8.15). `client` is the only thing that differs between
  * signing in and signing up, so this holds the steps, the resend clock and the focus, and the Clerk
  * bindings beside it stay small enough to read. Holds both the address and the code in component
  * state only: never the URL, never a store, never an event.
+ *
+ * **A phone number** (`phone`, the sign-in card's) makes the first field take either: what's typed
+ * picks the channel, the button says *Text me a code* for a number, and the code step names only
+ * its last four digits. The number is held like the address, in state alone; an event says only
+ * that the method was `phone`.
  */
 export function CodeFlow({
   mode,
   client,
+  phone,
   otherLink,
   methods = {},
   initialFailure = null,
 }: {
   mode: 'sign-in' | 'sign-up';
   client: AuthCodeClient;
+  /** Texted codes, where the card takes a number (sign-in). */
+  phone?: AuthPhoneClient;
   /** Google and Apple, a passkey: the buttons under the email form. */
   methods?: AuthMethods;
   /** The kit link to the other flow, in the card's foot. */
@@ -107,6 +134,8 @@ export function CodeFlow({
   const copy = COPY[mode];
 
   const [step, setStep] = useState<'email' | 'code'>('email');
+  // The channel the code under way went by: fixed at the send, so the code step can't change it.
+  const [channel, setChannel] = useState<CodeChannel>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<'send' | 'resend' | 'verify' | null>(null);
@@ -139,7 +168,15 @@ export function CodeFlow({
 
   const trimmed = email.trim();
   const place = failure && failurePlace(failure);
-  const canSend = busy === null && methodBusy === null && isPlausibleEmail(email);
+  const typedPhone = parsePhoneNumber(email);
+  // What the field holds now: a number only where the card takes one.
+  const typing: CodeChannel = phone && looksLikePhone(email) ? 'phone' : 'email';
+  const sendable = typing === 'phone' ? typedPhone !== null : isPlausibleEmail(email);
+  const canSend = busy === null && methodBusy === null && sendable;
+  const method = channel === 'phone' ? 'phone' : 'email_code';
+  const words = (f: AuthFailure) => failureWords(f, channel);
+  // The sign-up card's field is for an email; a whole number typed there gets its own line.
+  const phoneAtSignUp = mode === 'sign-up' && typedPhone !== null;
   const canVerify = busy === null && code.length === CODE_LENGTH && code !== refused;
   const canResend = busy === null && cooldown === 0;
 
@@ -147,10 +184,14 @@ export function CodeFlow({
     if (!canSend) return;
     setBusy('send');
     setFailure(null);
-    const outcome = await guarded(() => client.sendCode(trimmed));
+    const to = typing;
+    const outcome = await guarded(() =>
+      to === 'phone' && phone && typedPhone ? phone.sendCode(typedPhone) : client.sendCode(trimmed),
+    );
     setBusy(null);
+    setChannel(to);
     if (outcome.ok) {
-      analytics.capture('sign_in_code_sent', { method: 'email_code' });
+      analytics.capture('sign_in_code_sent', { method: to === 'phone' ? 'phone' : 'email_code' });
       setCode('');
       setRefused(null);
       setCooldown(RESEND_COOLDOWN_S);
@@ -165,9 +206,11 @@ export function CodeFlow({
     if (!canVerify) return;
     setBusy('verify');
     setFailure(null);
-    const outcome = await guarded(() => client.verifyCode(code));
+    const outcome = await guarded(() =>
+      channel === 'phone' && phone ? phone.verifyCode(code) : client.verifyCode(code),
+    );
     if (outcome.ok) {
-      analytics.capture('sign_in_completed', { method: 'email_code' });
+      analytics.capture('sign_in_completed', { method });
       return; // stays busy: `AuthGate` is about to replace this screen
     }
     setBusy(null);
@@ -183,10 +226,12 @@ export function CodeFlow({
     if (!canResend) return;
     setBusy('resend');
     setFailure(null);
-    const outcome = await guarded(() => client.resendCode());
+    const outcome = await guarded(() =>
+      channel === 'phone' && phone ? phone.resendCode() : client.resendCode(),
+    );
     setBusy(null);
     if (outcome.ok) {
-      analytics.capture('sign_in_code_sent', { method: 'email_code' });
+      analytics.capture('sign_in_code_sent', { method });
       setCode('');
       setRefused(null);
       setCooldown(RESEND_COOLDOWN_S);
@@ -233,7 +278,7 @@ export function CodeFlow({
     client.reset().catch(() => undefined);
   }
 
-  const formLine = place === 'form' && failure && <FormLine>{FAILURE_COPY[failure]}</FormLine>;
+  const formLine = place === 'form' && failure && <FormLine>{words(failure)}</FormLine>;
 
   if (step === 'email') {
     return (
@@ -246,7 +291,7 @@ export function CodeFlow({
         }
       >
         <SystemCardHead kicker={copy.kicker} step="1 / 2" title={copy.title}>
-          {copy.lede}
+          {phone && copy.lede_phone ? copy.lede_phone : copy.lede}
         </SystemCardHead>
         <form
           noValidate
@@ -257,15 +302,23 @@ export function CodeFlow({
           }}
         >
           <AuthField
-            label="Email address"
-            need={place === 'email' && failure ? FAILURE_COPY[failure] : null}
+            label={phone ? 'Email or phone number' : 'Email address'}
+            need={
+              place === 'email' && failure
+                ? words(failure)
+                : phoneAtSignUp
+                  ? PHONE_AT_SIGN_UP
+                  : null
+            }
           >
             <Input
               ref={emailRef}
-              type="email"
-              name="email"
+              // One field for either: `username` is the autofill hint for a sign-in identifier, and
+              // a text field takes a number's brackets and spaces as typed.
+              type={phone ? 'text' : 'email'}
+              name={phone ? 'username' : 'email'}
               inputMode="email"
-              autoComplete="email"
+              autoComplete={phone ? 'username' : 'email'}
               autoCapitalize="none"
               spellCheck={false}
               placeholder={copy.placeholder}
@@ -287,11 +340,11 @@ export function CodeFlow({
           <Button
             type="submit"
             variant="primary"
-            disabled={!isPlausibleEmail(email) || busy === 'send' || methodBusy !== null}
+            disabled={!sendable || busy === 'send' || methodBusy !== null}
             loading={busy === 'send'}
             className="h-[2.625rem] w-full"
           >
-            Email me a code
+            {typing === 'phone' ? 'Text me a code' : 'Email me a code'}
           </Button>
         </form>
         <OtherMethods
@@ -309,15 +362,26 @@ export function CodeFlow({
     <SystemCard
       foot={
         <>
-          <span>No email? Check spam, or wait a minute.</span>
+          <span>
+            {channel === 'phone'
+              ? 'No text? Wait a minute, then send a new code.'
+              : 'No email? Check spam, or wait a minute.'}
+          </span>
           <span />
         </>
       }
     >
-      <SystemCardHead kicker={copy.kicker} step="2 / 2" title="Check your email">
-        We sent a six-digit code to <b className="font-medium text-fg1">{trimmed}</b>. It works for
-        10 minutes.
-      </SystemCardHead>
+      {channel === 'phone' && typedPhone ? (
+        <SystemCardHead kicker={copy.kicker} step="2 / 2" title="Check your texts">
+          We texted a six-digit code to the number ending in{' '}
+          <b className="font-medium text-fg1">{phoneTail(typedPhone)}</b>. It works for 10 minutes.
+        </SystemCardHead>
+      ) : (
+        <SystemCardHead kicker={copy.kicker} step="2 / 2" title="Check your email">
+          We sent a six-digit code to <b className="font-medium text-fg1">{trimmed}</b>. It works
+          for 10 minutes.
+        </SystemCardHead>
+      )}
       <form
         noValidate
         className="contents"
@@ -326,7 +390,7 @@ export function CodeFlow({
           void onVerify();
         }}
       >
-        <AuthField label="Code" need={place === 'code' && failure ? FAILURE_COPY[failure] : null}>
+        <AuthField label="Code" need={place === 'code' && failure ? words(failure) : null}>
           <CodeInput
             rootRef={codeRef}
             value={code}
@@ -355,7 +419,7 @@ export function CodeFlow({
           disabled={busy === 'verify'}
           onClick={onDifferentEmail}
         >
-          Use a different email
+          {channel === 'phone' ? 'Use a different number' : 'Use a different email'}
         </Button>
         <Button
           size="sm"
