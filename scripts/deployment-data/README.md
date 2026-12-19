@@ -39,6 +39,10 @@ self-hosted pair in its environment, with `--deployment <its own name>`. Before 
 written, the deployment that answers is proven to be the one named and of the tier's type (the probe
 below); an *Ignoring `--…`* line from the CLI stops the run. Each says what it is about to do first.
 
+The loaders are not this package's: they take `--prod` and prove the deployment that answers by
+its own tier and name before their first write (`scripts/run-log/README.md`'s *The target*,
+D473), and a shell script's single call goes through `run-log call`, never `convex run` by hand.
+
 - `export-data -- --tier <production|dev> --deployment <name> --out <file.zip>`: without file
   storage, into `<file>.partial.zip`, moved into place when the CLI has finished (removed if it
   fails). An existing output or partial is refused first.

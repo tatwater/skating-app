@@ -31,7 +31,7 @@ walks the whole corpus:
 | `elevation` | `pnpm --filter @skating/lake-depth load-elevation` |
 | `wind_climate` | `pnpm --filter @skating/wind-climate snapshot`, then `derive` |
 | `bathymetry_coverage` | `pnpm --filter @skating/bathymetry coverage` |
-| `region_stats` | `convex run regionStats:recompute` |
+| `region_stats` | `pnpm --filter @skating/run-log call regionStats:recompute` (`call --prod` on production) |
 
 Each invocation inserts a **new row**, so re-running one loader gives you a fresh row at the top of
 its Machinery page with the previous one still there to compare against. That is the whole "is
@@ -166,19 +166,56 @@ the last. A loader that is killed — blown heap, closed laptop, `^C` — leaves
 never capture. The admin page says *"no finish recorded"* rather than *"in progress"*, because the
 row cannot tell a live loader from a dead one and must not assert either.
 
+## The target: opened once, proven, pinned (D473)
+
+**Every script that writes reaches its deployment one way**: `openTarget(convexRun, { prod, tag })`
+(or `tryOpenTarget`, which answers `null` instead of exiting). It
+
+1. **chooses once.** `--prod` or not, and the environment the Convex CLI would read
+   (`CONVEX_DEPLOY_KEY`, `CONVEX_DEPLOYMENT_TOKEN`, `CONVEX_SELF_HOSTED_URL` with its admin key,
+   `CONVEX_DEPLOYMENT`, each from the shell first and `.env.local` second, as the CLI reads them),
+   are read before the first call and frozen into the child environment of every call after it, so
+   an `.env.local` edited mid-run changes nothing;
+2. **asks before anything else** (`deployment:current`) what it is and who: its `DEPLOYMENT_TIER`
+   and its name. Without `--prod` it must answer dev, with it production; a deployment that states
+   no tier is refused, as is one whose name isn't the one the choice named. **A throwaway local
+   backend or a rehearsal deployment must state `DEPLOYMENT_TIER=dev`** to be loaded without
+   `--prod` (`convex env set DEPLOYMENT_TIER dev` against it);
+3. **says so on stderr** (`[tag] the deployment that answered says it is dev (agile-bee-397).`) and
+   answers `{ prod, tier, name, target, call }`. Every write goes through that `call`, pinned to the
+   same choice, so a retry, a resumed page or a batch an hour later reaches the deployment that
+   answered.
+
+A run that would act as a person (`--identity`) is refused with `--prod` before any call. A
+campaign's shell (`run-corpus.sh`, `mirror-r2.sh`) proves its target once with `confirm-target
+[--prod]` and exports `RUN_TARGET_TIER` and `RUN_TARGET_NAME`; every pass, and every `call` and
+`record` it makes, is held to them and refused if it reaches another deployment. A shell script
+never runs `convex run` itself: it calls
+
+```sh
+pnpm --silent --filter @skating/run-log call [--prod] regionStats:recompute ['{"json":"args"}']
+```
+
+which opens and proves the target the same way, makes the one call and prints its result. The guard
+`packages/guards/src/loaderTargets.test.ts` holds every script under `scripts/` to this.
+
+**What the pin can't hold**: the CLI's own sign-in (`~/.convex/config.json`), which `--prod` resolves
+the project's production through on each call, and a local backend restarted under the same name.
+Each is proven again only where a campaign's pass re-opens its target.
+
 ## Usage
 
 ```ts
-import { convexRun, extractStage, resolveDeployment, RunLogger } from '@skating/run-log';
+import { convexRun, extractStage, openTarget, RunLogger } from '@skating/run-log';
 
-const target = resolveDeployment();
+const opened = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'load' });
 const logger = new RunLogger({
   kind: 'canonical_water',            // one of IMPORT_RUN_KINDS
   label: 'VT canonical water',
   campaignId: 'n6c-20260802',         // groups runs that were one operation
-  target,
+  target: opened.target,
   stages: [extractStage(manifest)],   // provenance known before the run starts
-  call: convexRun,
+  call: opened.call,
 });
 logger.start();
 
@@ -235,9 +272,10 @@ this whole table exists to stop telling.
 **Stages replace by name too.** A stage is re-sent when its counts firm up (the `load` stage's batch
 tally), and appending would render the same step twice with different numbers.
 
-**`resolveDeployment` fails closed.** An unknown target counts as non-dev, so a loader's dev-first
-guard demands an explicit `--prod`. Being wrong in that direction costs one flag; being wrong in the
-other direction upserts an OSM extract into production.
+**The deployment's own answer decides, never its label.** A target is dev or production because
+`deployment:current` said so, not because of what `CONVEX_DEPLOYMENT` or a deploy key looks like:
+dev is refreshed from production and the cutover seeds production from dev, so a label can be wrong
+in either direction, and being wrong in one of them upserts an OSM extract into production.
 
 **The `sourceAt` on an extract stage is the *publisher's* build date**, not when we fetched it — and
 `checksumVerified` reports the **published md5**, not our sha256. Ours only proves the file hasn't

@@ -100,13 +100,14 @@ see `packages/convex/convex/basemap.ts`). `upload.sh` mints an upload URL via th
 `basemap:generateUploadUrl` mutation, POSTs the bytes, and prints the **serving URL**:
 
 ```bash
-scripts/basemap/upload.sh scripts/basemap/.scratch/vermont-basemap.pmtiles          # dev
-scripts/basemap/upload.sh scripts/basemap/.scratch/vermont-basemap.pmtiles --prod   # prod
+scripts/basemap/upload.sh scripts/basemap/.scratch/vermont-basemap.pmtiles
 ```
 
-Loads the **dev** deployment unless you pass `--prod` (dev first — confirm the map renders
-before touching prod, same rule as the ETL loader). It prints the resolved deployment and, at
-the end, the `VITE_PMTILES_URL` value to wire in step 3.
+Loads the **dev** deployment; with `--prod` after the file, production (dev first — confirm the map
+renders before touching prod, same rule as the ETL loader). Each of its calls goes through
+`run-log call`, which asks the deployment it reaches what it is first: without `--prod` it must
+answer dev, with it production, and anything else is refused before the upload (D473). It prints
+the answer and, at the end, the `VITE_PMTILES_URL` value to wire in step 3.
 
 > **Cost / scale.** Convex bills file-storage egress, but `pmtiles://` range-reads only the
 > viewed tiles per map view (KBs), so pilot bandwidth is negligible and 280 MB sits well under

@@ -405,8 +405,10 @@ its reason (capped at 20, with the withheld count stated).
 pnpm --filter @skating/lake-depth load .scratch/depths.ndjson
 ```
 
-Batches of **8** lakes, tunable with `--batch=N`. It **refuses a non-dev target unless you pass
-`--prod`**, and prints the resolved deployment first.
+Batches of **8** lakes, tunable with `--batch=N`. **Before the first batch it asks the deployment
+what it is** (`openTarget`, `scripts/run-log/README.md`'s *The target*, D473): without `--prod` it
+must answer dev, with `--prod` production, and anything else is refused with nothing written. It
+prints the answer, and every batch after goes to that same deployment.
 
 > ⚠️ **The batch size is bounded by BYTES, not by reads — this cost the first run.**
 >
@@ -467,8 +469,12 @@ is *large*, and invisible from the match rate alone.
 
 ### 5. Spot-check
 
+Set `WATER_BODY_ID` on the block's first line to the body's id (left empty, it stops before it
+runs):
+
 ```bash
-pnpm exec convex run waterBodies:get '{"waterBodyId": "<id>"}'
+WATER_BODY_ID=
+pnpm --silent --filter @skating/run-log call waterBodies:get "{\"waterBodyId\": \"${WATER_BODY_ID:?set WATER_BODY_ID first}\"}"
 ```
 
 Worth checking a lake you know: Shelburne Pond should come back **shallow** despite being large (~1.5 m

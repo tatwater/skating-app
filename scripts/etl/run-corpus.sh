@@ -472,20 +472,24 @@ pnpm --filter @skating/etl backfill-cells --campaign="$CAMPAIGN" $PROD
 echo
 echo "campaign ${CAMPAIGN} complete — its record is at /admin/machinery/corpus?campaign=${CAMPAIGN}"
 echo "Still manual, and deliberately so — all four change what the map shows, so all are dry by"
-echo "default and none runs without you. Order does not matter; skipping any is silent."
+echo "default (add --apply to write) and none runs without you. Order does not matter; skipping any"
+echo "is silent."
 echo
-echo "  pnpm --filter @skating/etl prune-floor --campaign=${CAMPAIGN}${PROD:+ $PROD}   # dry run; --apply to demote"
-echo "      rows the current admission rules refuse — to dormant, never deleted (A07b)."
+echo "  pnpm --filter @skating/etl prune-floor --campaign=${CAMPAIGN}${PROD:+ $PROD}"
+echo "      A dry run; --apply demotes the rows the current admission rules refuse — to dormant,"
+echo "      never deleted (A07b)."
 echo
 echo "  pnpm --filter @skating/seed-destinations seed-standing --campaign=${CAMPAIGN} \\"
-echo "    --gazetteer=training_data/google_group/gazetteer.csv${PROD:+ $PROD}   # dry run; --apply to shelve"
-echo "      bodies this campaign inserted with no evidence of access or use (A07b) — a fresh"
-echo "      import lands ACTIVE, and this is what puts a new region's 5,000 unskated ponds to sleep."
+echo "    --gazetteer=training_data/google_group/gazetteer.csv${PROD:+ $PROD}"
+echo "      A dry run; --apply shelves the bodies this campaign inserted with no evidence of access"
+echo "      or use (A07b) — a fresh import lands ACTIVE, and this is what puts a new region's 5,000"
+echo "      unskated ponds to sleep."
 echo
 echo "  pnpm --filter @skating/etl retire-absorbed \\"
-echo "    --campaign=${CAMPAIGN}${PROD:+ $PROD}                          # dry run; --apply to fold"
-echo "      the duplicate rows this merge collapsed (D136). REQUIRED after any merge that absorbed"
-echo "      pairs: the load is an upsert, so it never removes a row it simply stopped emitting."
+echo "    --campaign=${CAMPAIGN}${PROD:+ $PROD}"
+echo "      A dry run; --apply folds the duplicate rows this merge collapsed (D136). REQUIRED after"
+echo "      any merge that absorbed pairs: the load is an upsert, so it never removes a row it simply"
+echo "      stopped emitting."
 echo
 # Bodies this campaign's merge no longer emits (B01-7b, the founder's ruling): the load never removes
 # a row it stopped emitting. `waterBodies:pruneNotInCampaign` sets each to dormant — never deletes;
@@ -493,9 +497,10 @@ echo
 # duplicate-flagged or merged, delisted and attached bodies; a page mostly unstamped (a failed load
 # batch, not a changed catalog) is refused. Paged, so it is a loop; run it after this load, never
 # after one with failed batches.
-echo "  # Shelve the bodies this campaign no longer emits — a DRY RUN; the apply form sets"
-echo "  # \"apply\":true. Dormant, never deleted; protected bodies skipped; blast-radius guard."
-echo "  # Each call proves the deployment again and is held to the one this campaign proved."
+echo "  Shelve the bodies this campaign no longer emits — a DRY RUN; the apply form sets"
+echo "  \"apply\":true. Dormant, never deleted; protected bodies skipped; blast-radius guard. Each"
+echo "  call proves the deployment again and is held to the one this campaign proved. Paste from"
+echo "  the args line on:"
 echo "  args='{\"campaignId\":\"${CAMPAIGN}\",\"apply\":false}'"
 echo "  prod='${PROD}'"
 echo "  tier='${RUN_TARGET_TIER}'"

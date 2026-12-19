@@ -462,12 +462,14 @@ affected; everything else keeps full 5 m fidelity.
 pnpm --filter @skating/etl load .scratch/bodies.ndjson
 ```
 
-Chunks the NDJSON and calls the internal `waterBodies.importCanonical` mutation via
-`pnpm exec convex run` (which invokes internal functions with the deployment's admin creds
-from `packages/convex/.env.local`). It **refuses a non-dev target unless you pass `--prod`** —
-so the normal command can't upsert into production by accident — and prints the resolved
-deployment before loading. Confirm the data renders on the read-only web map before touching
-prod. The import is **idempotent** (upsert on `source + externalId`) and **preserves removed
+Chunks the NDJSON and calls the internal `waterBodies.importCanonical` mutation through `convex
+run` (which invokes internal functions with the deployment's admin creds from
+`packages/convex/.env.local`). **Before the first batch it asks the deployment what it is**
+(`openTarget`, `scripts/run-log/README.md`'s *The target*, D473): without `--prod` it must answer
+dev, with `--prod` production, and anything else, or a deployment that states no tier, is refused
+with nothing written. It prints the answer (`[load] the deployment that answered says it is dev
+(…)`), and every batch after goes to that same deployment, whatever `.env.local` says by then.
+Confirm the data renders on the read-only web map before touching prod. The import is **idempotent** (upsert on `source + externalId`) and **preserves removed
 state**, so re-running (or resuming after a failed batch, which the loader reports) is safe.
 
 **One bad batch no longer ends the run.** A five-state pass is ~830 `convex run` calls and ~40
@@ -546,7 +548,8 @@ pnpm --filter @skating/etl prune-floor            # DRY RUN — counts, writes n
 pnpm --filter @skating/etl prune-floor --apply    # actually demote
 ```
 
-**Dry by default, and dev-only unless `--prod`** — the same two guards the loader has. A page is one
+**Dry by default, and dev only without `--prod`** (production only with it) — the same two guards
+the loader has. A page is one
 transaction, so killing it mid-run leaves the corpus consistent and the next run resumes from the
 start of the table.
 
@@ -570,15 +573,15 @@ five-state corpus is ~40 minutes per pass.
 ### Repairing the spatial index without a re-import
 
 `waterBodies:backfillCells` re-derives a body's D49 prominence and rebuilds its cell rows, paginated
-so it's safe at any corpus size (dev's 116,070 bodies took 233 batches). Loop it until `isDone`:
+so it's safe at any corpus size (dev's 116,070 bodies took 233 batches). `backfill-cells` walks it
+to the end, keeps a run row, and proves its target first as the loader does:
 
 ```bash
-# one batch; feed the returned `cursor` back in until `isDone` is true
-pnpm exec convex run waterBodies:backfillCells '{"batchSize": 500}'
-pnpm exec convex run waterBodies:backfillCells '{"batchSize": 500, "cursor": "<cursor>"}'
+pnpm --filter @skating/etl backfill-cells
 ```
 
-`adminAreas:backfillCells` is the same shape for boundaries. You need these only after a schema or
+(`--prod` on production.) `adminAreas:backfillCells` is the same shape for boundaries, with no
+walker of its own: `scripts/admin-areas/README.md` says how to page it. You need these only after a schema or
 scoring change that invalidates existing rows — a normal import maintains them itself.
 
 ### Fixture (no extract needed)

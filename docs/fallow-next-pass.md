@@ -178,7 +178,8 @@ both were exercised with the actual `pnpm` commands. The timing samples show com
 not a measured speedup. Production cycle check is clean.
 
 - **Keep separate — deployment preflight:** `dup:56ffa976` matches the opening guard in ETL
-  `pruneFloor` and `backfillArchives`. Both resolve the target with `resolveDeployment`. Keep
+  `pruneFloor` and `backfillArchives`. Both resolve the target with `resolveDeployment` (since
+  B07-6 both open it with `openTarget`, proven by tier and name and pinned, D473). Keep
   consent and refusal at the command boundary: prune's dry run can still call Convex; the archive
   backfill's dry run is entirely local. Revisit with the ETL owner if the broader preflight
   policies can be modeled consistently without conflating those meanings of dry run.
@@ -215,7 +216,8 @@ Baseline `ea291ef8`. Admin-area and water transforms now use one OSM identity ru
 D48 polygon-storage policy. The shared simplifier is a core subpath, not part of the app-facing
 barrel. Each transform still owns its classification, derived fields, and skip handling.
 The admin-area loader now separates batch execution from run finalization; its state stamping,
-dev-first guard, progress cadence, failure streak, and exit policy are unchanged.
+dev-first guard, progress cadence, failure streak, and exit policy are unchanged. (Its dev-first
+guard is now `openTarget`'s proof of tier and name, B07-6, D473.)
 
 | Check | Before | After |
 | --- | ---: | ---: |

@@ -72,10 +72,11 @@ walkthrough (API token, `rclone config`, public access) is in
 `scripts/basemap/RCLONE_SETUP.md` holds the actual keys and is gitignored on purpose, so it is
 named here, not linked.
 
-**Convex target — dev first, always.** The ETL loader and the tile upload both refuse a
-non-dev deployment unless you pass `--prod`, so you can't accidentally touch production. Confirm
-the new region renders on dev before you even think about prod. (As of this writing prod is not
-yet initialized — everything targets dev.)
+**Convex target — dev first, always.** The ETL loader and the tile upload both ask the deployment
+they reach what it is before they write: without `--prod` it must answer dev, with it production,
+and anything else is refused with nothing written (D473). Confirm the new region renders on dev
+before you even think about prod. Until the cutover production has never been initialized, so
+everything targets dev; after it, a region's loads run on production with `--prod`.
 
 ---
 
