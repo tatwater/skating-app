@@ -14,6 +14,10 @@ import { SignUpFlow } from './SignUpFlow';
  */
 const m = vi.hoisted(() => ({
   passkeys: true,
+  clerk: {
+    loaded: true,
+    client: { lastAuthenticationStrategy: null as string | null },
+  },
   signIn: {
     id: undefined as string | undefined,
     status: 'needs_identifier' as string,
@@ -41,7 +45,7 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock('@clerk/tanstack-react-start', () => ({
-  useClerk: () => ({ loaded: true }),
+  useClerk: () => m.clerk,
   useSignIn: () => ({ signIn: m.signIn }),
   useSignUp: () => ({ signUp: m.signUp }),
 }));
@@ -56,6 +60,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   clearHandedFailure();
   m.passkeys = true;
+  m.clerk.loaded = true;
+  m.clerk.client.lastAuthenticationStrategy = null;
   m.signIn.status = 'needs_identifier';
   m.signIn.firstFactorVerification = { status: null, externalVerificationRedirectURL: null };
   m.signIn.sso.mockImplementation(leaving);
@@ -344,5 +350,88 @@ describe('the server render', () => {
   it('draws Google', () => {
     const html = renderToString(<SignInFlow otherLink={link} />);
     expect(html).toContain('Continue with Google');
+  });
+});
+
+describe('Last used', () => {
+  const marks = () => document.querySelectorAll('[data-slot="last-used"]');
+  const used = (strategy: string | null) => {
+    m.clerk.client.lastAuthenticationStrategy = strategy;
+  };
+
+  it('marks Google on both cards, as part of the button’s name and nowhere else', () => {
+    used('oauth_google');
+    const { unmount } = render(<SignInFlow otherLink={link} />);
+    const google = screen.getByRole('button', { name: 'Continue with Google, last used' });
+    expect(google).not.toHaveAttribute('aria-label');
+    expect(screen.getByRole('button', { name: 'Continue with Apple' })).toBeInTheDocument();
+    expect(marks()).toHaveLength(1);
+    // Out of the flow, on the button's edge: the words beside it never move when it appears.
+    expect(marks()[0]).toHaveClass('absolute');
+    unmount();
+    render(<SignUpFlow otherLink={link} />);
+    expect(
+      screen.getByRole('button', { name: 'Continue with Google, last used' }),
+    ).toBeInTheDocument();
+    expect(marks()).toHaveLength(1);
+  });
+
+  it('marks Apple and a passkey where each is offered, and a passkey nowhere the browser has none', () => {
+    used('oauth_apple');
+    const { unmount } = render(<SignInFlow otherLink={link} />);
+    expect(
+      screen.getByRole('button', { name: 'Continue with Apple, last used' }),
+    ).toBeInTheDocument();
+    unmount();
+    used('passkey');
+    const again = render(<SignInFlow otherLink={link} />);
+    expect(
+      screen.getByRole('button', { name: 'Sign in with a passkey, last used' }),
+    ).toBeInTheDocument();
+    again.unmount();
+    m.passkeys = false;
+    render(<SignInFlow otherLink={link} />);
+    expect(marks()).toHaveLength(0);
+  });
+
+  it('marks the emailed code on the sign-in card, and never on the sign-up card, where it makes an account', () => {
+    used('email_code');
+    const { unmount } = render(<SignInFlow otherLink={link} />);
+    expect(screen.getByRole('button', { name: 'Email me a code, last used' })).toBeDisabled();
+    unmount();
+    render(<SignUpFlow otherLink={link} />);
+    expect(screen.getByRole('button', { name: 'Email me a code' })).toBeInTheDocument();
+    expect(marks()).toHaveLength(0);
+  });
+
+  it('offers a texted code to a device that came in by one, marked, until an email is typed', async () => {
+    const user = userEvent.setup();
+    used('phone_code');
+    const { unmount } = render(<SignInFlow otherLink={link} />);
+    expect(screen.getByRole('button', { name: 'Text me a code, last used' })).toBeDisabled();
+    const box = screen.getByRole('textbox', { name: 'Email or phone number' });
+    await user.type(box, 'kate@');
+    expect(screen.getByRole('button', { name: 'Email me a code' })).toBeInTheDocument();
+    expect(marks()).toHaveLength(0);
+    await user.clear(box);
+    await user.type(box, '612');
+    expect(screen.getByRole('button', { name: 'Text me a code, last used' })).toBeInTheDocument();
+    unmount();
+    render(<SignUpFlow otherLink={link} />);
+    expect(screen.getByRole('button', { name: 'Email me a code' })).toBeInTheDocument();
+    expect(marks()).toHaveLength(0);
+  });
+
+  it.each([
+    ['before Clerk has loaded', 'oauth_google', false],
+    ['with no record', null, true],
+    ['for a way the cards don’t offer', 'oauth_microsoft', true],
+    ['for a value it doesn’t know', 'some_new_strategy', true],
+  ])('marks nothing %s', (_, strategy, loaded) => {
+    used(strategy);
+    m.clerk.loaded = loaded;
+    render(<SignInFlow otherLink={link} />);
+    expect(marks()).toHaveLength(0);
+    expect(screen.queryByText(/last used/i)).toBeNull();
   });
 });

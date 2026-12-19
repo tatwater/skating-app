@@ -4,6 +4,7 @@ import { classifyClerkError, failed, OK } from './authFlow';
 import { clearHandedFailure, peekHandedFailure } from './authHandoff';
 import { type AuthCodeClient, type AuthMethods, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
+import { useLastUsedWay } from './lastUsed';
 import { useSocialStart } from './socialStart';
 
 /**
@@ -48,6 +49,7 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
   );
 
   const methods: AuthMethods = useSocialStart('sign-up');
+  const lastUsed = useLastUsedWay();
 
   // A word from the way back from a provider (a closed sign-up, a trip that didn't finish), once.
   const [handed] = useState(() => peekHandedFailure('sign-up'));
@@ -60,6 +62,7 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
       methods={methods}
       otherLink={otherLink}
       initialFailure={handed}
+      lastUsed={lastUsed}
     />
   );
 }

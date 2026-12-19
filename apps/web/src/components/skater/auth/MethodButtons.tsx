@@ -1,9 +1,41 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faKey } from '@fortawesome/sharp-regular-svg-icons';
 import type { ReactNode } from 'react';
+import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { OrRule } from '../settings/SettingsParts';
+import type { LastUsedWay } from './lastUsed';
 import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
+
+/**
+ * A button's words, marked **Last used** when this device came in that way last time (D475): the
+ * kit's outline badge on the button's top edge, out of the flow, so nothing under or beside it moves
+ * when it appears. A reader hears it as part of the button's name ("Continue with Google, last
+ * used"), through hidden text after the words and never an `aria-label` (a browser may put a space
+ * before the comma, which a reader doesn't voice); the badge itself is hidden from a reader. It says
+ * nothing about the person.
+ */
+export function MarkedWords({ lastUsed, children }: { lastUsed: boolean; children: ReactNode }) {
+  return (
+    <>
+      <span>
+        {children}
+        {lastUsed && <span className="sr-only">, last used</span>}
+      </span>
+      {lastUsed && (
+        <Badge
+          aria-hidden="true"
+          variant="outline"
+          tone="lit"
+          data-slot="last-used"
+          className="pointer-events-none absolute top-0 right-[0.75rem] -translate-y-1/2 bg-bg"
+        >
+          Last used
+        </Badge>
+      )}
+    </>
+  );
+}
 
 /**
  * One other way in, as a full-width outline button with its mark (a kit candidate: every card that
@@ -16,6 +48,7 @@ export function MethodButton({
   disabled = false,
   onClick,
   dataAttr,
+  lastUsed = false,
   children,
 }: {
   mark: ReactNode;
@@ -23,6 +56,8 @@ export function MethodButton({
   disabled?: boolean;
   onClick: () => void;
   dataAttr?: string;
+  /** This device came in this way last time. */
+  lastUsed?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -36,7 +71,7 @@ export function MethodButton({
       className="h-[2.625rem] w-full"
     >
       {mark}
-      {children}
+      <MarkedWords lastUsed={lastUsed}>{children}</MarkedWords>
     </Button>
   );
 }
@@ -55,6 +90,7 @@ export function OtherMethods({
   passkey,
   busy,
   disabled = false,
+  lastUsed = null,
 }: {
   mode: 'sign-in' | 'sign-up';
   /** Starts the trip to one provider; absent, no social buttons draw. */
@@ -63,6 +99,8 @@ export function OtherMethods({
   busy: MethodBusy;
   /** Something else on the card is under way (a code being sent). */
   disabled?: boolean;
+  /** The way in this device used last, marked where it is one of these. */
+  lastUsed?: LastUsedWay | null;
 }) {
   if (!social && !passkey) return null;
   const waiting = disabled || busy !== null;
@@ -79,6 +117,7 @@ export function OtherMethods({
               disabled={waiting}
               onClick={() => social(provider.id)}
               dataAttr={`${mode}-${provider.id}`}
+              lastUsed={lastUsed === provider.id}
             >
               {provider.words[mode]}
             </MethodButton>
@@ -90,6 +129,7 @@ export function OtherMethods({
             disabled={waiting}
             onClick={passkey}
             dataAttr="sign-in-passkey"
+            lastUsed={lastUsed === 'passkey'}
           >
             Sign in with a passkey
           </MethodButton>

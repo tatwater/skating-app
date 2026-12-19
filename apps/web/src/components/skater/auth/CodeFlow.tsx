@@ -16,7 +16,8 @@ import {
   RESEND_COOLDOWN_S,
 } from './authFlow';
 import { CODE_LENGTH, CodeInput } from './CodeInput';
-import { type MethodBusy, OtherMethods } from './MethodButtons';
+import type { LastUsedWay } from './lastUsed';
+import { MarkedWords, type MethodBusy, OtherMethods } from './MethodButtons';
 import { looksLikePhone, parsePhoneNumber, phoneTail } from './phoneNumber';
 import { FormLine, SystemCard, SystemCardHead } from './SystemStage';
 import type { SocialProviderId } from './socialProviders';
@@ -129,6 +130,7 @@ export function CodeFlow({
   otherLink,
   methods = {},
   initialFailure = null,
+  lastUsed = null,
 }: {
   mode: 'sign-in' | 'sign-up';
   client: AuthCodeClient;
@@ -140,6 +142,11 @@ export function CodeFlow({
   otherLink: ReactElement;
   /** Something that went wrong before this mounted (a sign-in link that didn't work). */
   initialFailure?: AuthFailure | null;
+  /**
+   * The way in this device used last (`useLastUsedWay`), marked *Last used* where this card offers
+   * it. The sign-up card's emailed code makes a new account, so it is never marked there.
+   */
+  lastUsed?: LastUsedWay | null;
 }) {
   const analytics = useAnalytics();
   const copy = COPY[mode];
@@ -197,6 +204,12 @@ export function CodeFlow({
   const typing: CodeChannel = phone && looksLikePhone(email) ? 'phone' : 'email';
   const sendable = typing === 'phone' ? typedPhone !== null : isPlausibleEmail(email);
   const canSend = busy === null && methodBusy === null && sendable;
+  // What the send button offers: what's typed picks, and an empty field offers the texted code to a
+  // device that came in by one last time, so its mark has a place before anything is typed.
+  const offered: CodeChannel =
+    phone && email.trim() === '' && lastUsed === 'phone_code' ? 'phone' : typing;
+  const codeLastUsed =
+    mode === 'sign-in' && lastUsed === (offered === 'phone' ? 'phone_code' : 'email_code');
   const method = channel === 'phone' ? 'phone' : 'email_code';
   const words = (f: AuthFailure) => failureWords(f, channel);
   // The sign-up card's field is for an email; a whole number typed there gets its own line.
@@ -391,7 +404,9 @@ export function CodeFlow({
             loading={busy === 'send'}
             className="h-[2.625rem] w-full"
           >
-            {typing === 'phone' ? 'Text me a code' : 'Email me a code'}
+            <MarkedWords lastUsed={codeLastUsed}>
+              {offered === 'phone' ? 'Text me a code' : 'Email me a code'}
+            </MarkedWords>
           </Button>
         </form>
         <OtherMethods
@@ -400,6 +415,7 @@ export function CodeFlow({
           {...(methods.passkey ? { passkey: () => void onPasskey() } : {})}
           busy={methodBusy}
           disabled={busy === 'send'}
+          lastUsed={lastUsed}
         />
       </SystemCard>
     );

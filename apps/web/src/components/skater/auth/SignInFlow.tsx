@@ -17,6 +17,7 @@ import {
 import { clearHandedFailure, peekHandedFailure } from './authHandoff';
 import { type AuthCodeClient, type AuthMethods, type AuthPhoneClient, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
+import { useLastUsedWay } from './lastUsed';
 import { usePasskeySupport } from './passkeySupport';
 import { SystemCard } from './SystemStage';
 import { useSocialStart } from './socialStart';
@@ -99,6 +100,7 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
   );
 
   const passkeys = usePasskeySupport();
+  const lastUsed = useLastUsedWay();
   const social = useSocialStart('sign-in', ticket !== null);
   const methods = useMemo<AuthMethods>(
     () => ({
@@ -160,6 +162,7 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
       methods={methods}
       otherLink={otherLink}
       initialFailure={ticketFailure ?? handed}
+      lastUsed={lastUsed}
     />
   );
 }

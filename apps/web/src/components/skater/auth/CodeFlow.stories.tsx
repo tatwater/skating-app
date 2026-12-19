@@ -266,3 +266,24 @@ export const SignInUnknownPhone: Story = {
     await expect(await c.findByText(/No Gli account has that number/)).toBeVisible();
   },
 };
+
+/**
+ * The way in this device used last, marked on its button: here a texted code, so the empty field
+ * offers one, marked, before anything is typed. Typing an address offers the email, unmarked.
+ */
+export const SignInLastUsed: Story = {
+  globals: stageGlobals('dark'),
+  args: { phone: fakePhoneClient(), methods: fakeAuthMethods(), lastUsed: 'phone_code' },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByRole('button', { name: /^Text me a code ?, last used$/ })).toBeDisabled();
+    await expect(c.getByText('Last used')).toBeVisible();
+    await waitFor(() =>
+      expect(c.getByRole('textbox', { name: 'Email or phone number' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('kate@');
+    await expect(c.getByRole('button', { name: 'Email me a code' })).toBeVisible();
+    await expect(c.queryByText('Last used')).toBeNull();
+  },
+};

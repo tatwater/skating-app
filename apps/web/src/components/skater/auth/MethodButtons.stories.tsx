@@ -63,3 +63,16 @@ export const SignUp: Story = {
   args: { mode: 'sign-up', passkey: undefined },
   render: inCard,
 };
+
+/** Google was the way in last time on this device: marked on the button's edge, in its name. */
+export const LastUsed: Story = {
+  args: { lastUsed: 'google' },
+  render: inCard,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const [google] = c.getAllByRole('button', { name: /^Continue with Google ?, last used$/ });
+    await expect(google).toBeVisible();
+    const [apple] = c.getAllByRole('button', { name: 'Continue with Apple' });
+    await expect(apple).toBeVisible();
+  },
+};
