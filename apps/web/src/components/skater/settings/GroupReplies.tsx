@@ -1,12 +1,20 @@
 import type { EmailAddressResource } from '@clerk/shared/types';
 import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
+import * as Sentry from '@sentry/tanstackstart-react';
 import { api } from '@skating/convex/api';
-import { isVerifiedEmail, normalizeEmail, settingsCodeOnItsWay } from '@skating/core';
+import {
+  GROUP_REPLY_WORDS,
+  isGroupReplyRefusal,
+  isVerifiedEmail,
+  normalizeEmail,
+  settingsCodeOnItsWay,
+} from '@skating/core';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from '@/components/kit/toast';
+import { isConfigured } from '@/lib/env';
 import { toastLimitRefusal } from '../../../lib/limitToast';
 import { Button } from '../../kit/button';
 import { Field, FieldDescription, FieldLabel, Input } from '../../kit/input';
@@ -14,7 +22,14 @@ import { Section } from '../../kit/section-slug';
 import { AuthField, NEED_INPUT } from '../auth/AuthField';
 import { CODE_LENGTH, CodeInput } from '../auth/CodeInput';
 import { INK_PRIMARY } from '../styles';
-import { codeOf, codeWasSent, confirmByState, NotChanged, UNCHECKED_WORDS } from './clerkState';
+import {
+  codeOf,
+  codeWasSent,
+  confirmByState,
+  NotChanged,
+  UNCHECKED_WORDS,
+  Unchecked,
+} from './clerkState';
 import { Actions } from './SettingsParts';
 import { emailChangeRefusal } from './useChangeEmail';
 
@@ -204,6 +219,22 @@ function refusalWords(error: unknown, fallback: string): string {
 /** What `onSendCode` added to Clerk for this attempt, so only that is ever taken back off. */
 type Attempt = { address: EmailAddressResource; addedNow: boolean };
 
+/** Why an address that should have come back off is still on the account. */
+type TakeOffMiss = 'cancelled' | 'failed' | 'unchanged';
+
+/**
+ * The person sees only the taken line, so a removal that didn't land goes to Sentry: a message with
+ * the flow and why as tags, and nothing about the address or the person: the app sets no Sentry
+ * user, so it carries only Sentry's own page context, through the privacy hooks every event does.
+ */
+function reportTakeOffMiss(why: TakeOffMiss): void {
+  if (!isConfigured.sentry) return;
+  Sentry.captureMessage('A group reply address stayed on the account after a taken answer', {
+    level: 'warning',
+    tags: { flow: 'group-reply-take-off', why },
+  });
+}
+
 /**
  * **The row, wired**: Convex says where replies go and keeps the pending address; Clerk adds the new
  * address to the account as a second one and checks its code (create → prepare → attempt); Convex's
@@ -218,10 +249,12 @@ type Attempt = { address: EmailAddressResource; addedNow: boolean };
  * another account exactly as a free one, and `begin` refuses neither. If `begin` then refuses, the
  * address just added comes off again.
  *
- * A right code for an address on another account (`confirm` answers `taken`) has verified it on this
- * person's Clerk user too, where it would stay as a second way to sign in: the address this attempt
- * added comes off again, judged by the account (`clerkState`). Never the primary, and never an
- * address that was on the account before.
+ * A right code for an address on another account (`confirm` refuses it as `taken`) has verified it
+ * on this person's Clerk user too, where it would stay as a second way to sign in: an address this
+ * page's own code verified comes off again, judged by the account (`clerkState`), remembered by its
+ * id so a retry of `confirm` in the same visit still knows. Never the primary, and never an address
+ * that was verified before. A removal that doesn't land is reported, not shown: the person reads the
+ * taken line either way.
  */
 export function GroupReplies() {
   const { user } = useUser();
@@ -238,6 +271,9 @@ export function GroupReplies() {
   const tryCode = useReverification((address: EmailAddressResource, code: string) =>
     address.attemptVerification({ code }),
   );
+  const removeAddress = useReverification((address: EmailAddressResource) => address.destroy());
+  /** The ids of addresses this page's own code verified: the only ones a `taken` takes off. */
+  const verifiedHere = useRef(new Set<string>());
   const [step, setStep] = useState<GroupRepliesStep>('idle');
   const [pending, setPending] = useState<Attempt | null>(null);
   const [busy, setBusy] = useState(false);
@@ -251,7 +287,7 @@ export function GroupReplies() {
     setError(null);
   };
 
-  /** Our server's refusals are toasts; Clerk's go under the field, as on Change email. */
+  /** Our server's refusals and the unchecked line are toasts; Clerk's go under the field. */
   const guard = async (work: () => Promise<void>, fallback: string) => {
     if (busy) return;
     setBusy(true);
@@ -262,51 +298,76 @@ export function GroupReplies() {
       // Closing Clerk's "confirm it's you" dialog isn't a failure.
       if (isReverificationCancelledError(e)) return;
       if (toastLimitRefusal(e)) return;
-      if (e instanceof ConvexError) toast({ title: String(e.data), tone: 'bad' });
+      if (e instanceof Unchecked) toast({ title: UNCHECKED_WORDS, tone: 'bad' });
+      else if (e instanceof ConvexError) toast({ title: String(e.data), tone: 'bad' });
       else setError(refusalWords(e, fallback));
     } finally {
       setBusy(false);
     }
   };
 
-  /** Takes an address this attempt added back off the account; best effort, judged by state. */
-  const takeOff = async (attempt: Attempt): Promise<boolean> => {
-    const { address } = attempt;
+  /**
+   * Takes an address back off the account when `ours` (this flow put it there, or verified it);
+   * best effort, judged by state, and a removal that doesn't land is reported.
+   */
+  const takeOff = async (address: EmailAddressResource, ours: boolean): Promise<void> => {
     const holder = live();
-    if (!attempt.addedNow || !holder || holder.primaryEmailAddressId === address.id) return false;
+    if (!ours || !holder || holder.primaryEmailAddressId === address.id) return;
+    let why: TakeOffMiss;
     try {
-      await address.destroy();
+      await removeAddress(address);
       await confirmByState(
         () => live()?.reload(),
         () => !(live()?.emailAddresses ?? []).some((held) => held.id === address.id),
       );
-      return true;
-    } catch {
-      return false;
+      verifiedHere.current.delete(address.id);
+      return;
+    } catch (e) {
+      why = isReverificationCancelledError(e)
+        ? 'cancelled'
+        : e instanceof NotChanged
+          ? 'unchanged'
+          : 'failed';
     }
+    reportTakeOffMiss(why);
+  };
+
+  const done = (address: string) => {
+    toast({ title: `Replies to your group posts now go to ${address}.` });
+    reset();
   };
 
   /**
    * Convex's confirm, after Clerk has the address verified. Its refusals are its own (toasts); a
    * failure that isn't one (the network, mostly) comes after a right code, so it says so, and a
-   * retry asks again without a code (the address is verified now).
+   * retry asks again without a code (the address is verified now). `taken` takes off the address
+   * this page's code verified. `noPending` after a lost answer, with the address already where
+   * replies go, means the first try stored it: that's the success it was.
    */
-  const stored = async (attempt: Attempt) => {
+  const stored = async (address: EmailAddressResource) => {
     let answer: Awaited<ReturnType<typeof confirm>>;
     try {
       answer = await confirm({});
     } catch (e) {
+      if (isGroupReplyRefusal(e, 'taken')) {
+        await takeOff(address, verifiedHere.current.has(address.id));
+        toast({ title: GROUP_REPLY_WORDS.taken, tone: 'bad' });
+        reset();
+        return;
+      }
+      if (
+        isGroupReplyRefusal(e, 'noPending') &&
+        current.chosen &&
+        current.address !== null &&
+        normalizeEmail(current.address) === normalizeEmail(address.emailAddress)
+      ) {
+        done(current.address);
+        return;
+      }
       if (e instanceof ConvexError || toastLimitRefusal(e)) throw e;
-      throw new OurWords(UNCHECKED_WORDS);
+      throw new Unchecked();
     }
-    if (answer.kind === 'taken') {
-      await takeOff(attempt);
-      toast({ title: answer.words, tone: 'bad' });
-      reset();
-      return;
-    }
-    toast({ title: `Replies to your group posts now go to ${answer.address}.` });
-    reset();
+    done(answer.address);
   };
 
   return (
@@ -321,9 +382,10 @@ export function GroupReplies() {
       onCancel={reset}
       onSendCode={(input) =>
         void guard(async () => {
-          if (!user) return;
+          const holder = live();
+          if (!holder) return;
           const email = normalizeEmail(input);
-          const held = user.emailAddresses.find((a) => normalizeEmail(a.emailAddress) === email);
+          const held = holder.emailAddresses.find((a) => normalizeEmail(a.emailAddress) === email);
           // A new address goes on Clerk first: any "confirm it's you" comes before `begin` counts.
           // Judged by the account, not by Clerk's call resolving (`clerkState`): offline, a new
           // address comes back with no id.
@@ -335,11 +397,11 @@ export function GroupReplies() {
           try {
             started = await begin({ address: input });
           } catch (e) {
-            await takeOff(attempt);
+            await takeOff(address, attempt.addedNow);
             throw e;
           }
           if (started.kind === 'signIn') {
-            await takeOff(attempt);
+            await takeOff(address, attempt.addedNow);
             toast({ title: 'Replies to your group posts go to your sign-in address.' });
             reset();
             return;
@@ -347,7 +409,7 @@ export function GroupReplies() {
           setPending(attempt);
           // An address Clerk already holds verified has no code to enter.
           if (isVerifiedEmail(address)) {
-            await stored(attempt);
+            await stored(address);
             return;
           }
           const before = codeOf(address)?.expireAt;
@@ -376,8 +438,10 @@ export function GroupReplies() {
             if (attempt?.verification?.status !== 'verified') {
               throw new OurWords('That code didn’t verify. Check it and try again.');
             }
+            // This page's code verified it: if it's another account's, it comes back off.
+            verifiedHere.current.add(pending.address.id);
           }
-          await stored(pending);
+          await stored(pending.address);
         }, 'That code didn’t work.')
       }
       onUseSignIn={() =>

@@ -10,12 +10,23 @@ const m = vi.hoisted(() => ({
   toast: vi.fn(),
   user: null as unknown,
   confirm: vi.fn(),
+  sentry: vi.fn(),
+  sentryOn: true,
 }));
 
 vi.mock('convex/react', () => ({ ...convexReact, useAction: () => m.confirm }));
 vi.mock('@/components/kit/toast', async (original) => ({
   ...(await original<typeof import('@/components/kit/toast')>()),
   toast: m.toast,
+}));
+vi.mock('@sentry/tanstackstart-react', () => ({ captureMessage: m.sentry }));
+vi.mock('@/lib/env', async (original) => ({
+  ...(await original<typeof import('@/lib/env')>()),
+  isConfigured: {
+    get sentry() {
+      return m.sentryOn;
+    },
+  },
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user }),
@@ -30,6 +41,9 @@ vi.mock('@clerk/tanstack-react-start', () => ({
 }));
 
 import { GroupReplies, GroupRepliesView, type GroupRepliesViewProps } from './GroupReplies';
+
+// Convex's refusal of another account's address after a right code: thrown as its words.
+const TAKEN = new ConvexError('That address belongs to another account.');
 
 // A send lands on the address as Clerk's answer does: its code gets a fresh expiry.
 let sends = 0;
@@ -92,6 +106,8 @@ beforeEach(() => {
   resetFakes();
   m.toast.mockReset();
   m.confirm.mockReset();
+  m.sentry.mockReset();
+  m.sentryOn = true;
   SENT.mockClear();
   m.user = {
     primaryEmailAddressId: 'e1',
@@ -178,7 +194,7 @@ describe('the row, wired', () => {
       .fn()
       .mockResolvedValue({ kind: 'pending', address: 'kate.skates@example.test' });
     fakes.mutations.set('groupReply:begin', begin);
-    m.confirm.mockResolvedValue({ kind: 'stored', address: 'kate.skates@example.test' });
+    m.confirm.mockResolvedValue({ address: 'kate.skates@example.test' });
     render(<GroupReplies />);
     await userEvent.click(screen.getByRole('button', { name: 'Change' }));
     await userEvent.type(screen.getByRole('textbox'), 'Kate.Skates@Example.test');
@@ -212,7 +228,7 @@ describe('the row, wired', () => {
       emailAddresses: [address('verified')],
       createEmailAddress: vi.fn(),
     };
-    m.confirm.mockResolvedValue({ kind: 'stored', address: 'kate.skates@example.test' });
+    m.confirm.mockResolvedValue({ address: 'kate.skates@example.test' });
     render(<GroupReplies />);
     await userEvent.click(screen.getByRole('button', { name: 'Change' }));
     await userEvent.type(screen.getByRole('textbox'), 'kate.skates@example.test');
@@ -414,10 +430,7 @@ describe('Clerk first, and an address another account holds comes back off', () 
   it('after a right code for another account’s address, takes it off this account and says whose it is', async () => {
     sharing();
     fakes.mutations.set('groupReply:begin', pendingBegin());
-    m.confirm.mockResolvedValue({
-      kind: 'taken',
-      words: 'That address belongs to another account.',
-    });
+    m.confirm.mockRejectedValue(TAKEN);
     render(<GroupReplies />);
     await send();
     await typeCode('419207');
@@ -438,10 +451,7 @@ describe('Clerk first, and an address another account holds comes back off', () 
     fakes.mutations.set('groupReply:begin', pendingBegin());
     const before = address('verified');
     user().emailAddresses.push(before);
-    m.confirm.mockResolvedValue({
-      kind: 'taken',
-      words: 'That address belongs to another account.',
-    });
+    m.confirm.mockRejectedValue(TAKEN);
     render(<GroupReplies />);
     await send();
     await waitFor(() =>
@@ -463,10 +473,7 @@ describe('Clerk first, and an address another account holds comes back off', () 
       user().emailAddresses.push(added);
       return added;
     });
-    m.confirm.mockResolvedValue({
-      kind: 'taken',
-      words: 'That address belongs to another account.',
-    });
+    m.confirm.mockRejectedValue(TAKEN);
     render(<GroupReplies />);
     await send();
     await typeCode('419207');
@@ -479,6 +486,14 @@ describe('Clerk first, and an address another account holds comes back off', () 
     );
     expect(added.destroy).toHaveBeenCalledTimes(1);
     expect(user().emailAddresses).toContain(added);
+    // The person reads only the taken line; Sentry hears why, and nothing about the address.
+    expect(m.sentry).toHaveBeenCalledTimes(1);
+    expect(m.sentry).toHaveBeenCalledWith(
+      'A group reply address stayed on the account after a taken answer',
+      { level: 'warning', tags: { flow: 'group-reply-take-off', why: 'unchanged' } },
+    );
+    expect(JSON.stringify(m.sentry.mock.calls)).not.toMatch(/example\.test/);
+    expect(m.toast).toHaveBeenCalledTimes(1);
   });
 
   it('a right code whose confirm doesn’t answer says it couldn’t check, and a retry stores it without the code', async () => {
@@ -496,14 +511,19 @@ describe('Clerk first, and an address another account holds comes back off', () 
     });
     m.confirm
       .mockRejectedValueOnce(new TypeError('Failed to fetch'))
-      .mockResolvedValue({ kind: 'stored', address: 'kate.skates@example.test' });
+      .mockResolvedValue({ address: 'kate.skates@example.test' });
     render(<GroupReplies />);
     await send();
     await typeCode('419207');
     await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'We couldn’t check that went through. Check your connection and try again.',
+    // A toast, as every refusal is (D268), and nothing under the field.
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'We couldn’t check that went through. Check your connection and try again.',
+        tone: 'bad',
+      }),
     );
+    expect(screen.queryByRole('alert')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
     await waitFor(() =>
       expect(m.toast).toHaveBeenCalledWith({
@@ -511,5 +531,223 @@ describe('Clerk first, and an address another account holds comes back off', () 
       }),
     );
     expect(added.attemptVerification).toHaveBeenCalledTimes(1);
+  });
+
+  /** A right code verifies the address on Clerk's resource, as Clerk's answer does. */
+  function verifiesOnRightCode(made: FakeAddress) {
+    made.attemptVerification = vi.fn(async () => {
+      made.verification.status = 'verified';
+      return { verification: { status: 'verified' } };
+    });
+    return made;
+  }
+
+  it('takes off an address its code verified even when an earlier send added it (a retry)', async () => {
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    // The first send adds the address and then goes nowhere (offline: no expiry after it).
+    const added = verifiesOnRightCode(
+      address('unverified', { prepareVerification: vi.fn().mockResolvedValueOnce(null) }),
+    );
+    added.prepareVerification.mockImplementation(SENT);
+    user().createEmailAddress.mockImplementationOnce(async () => {
+      user().emailAddresses.push(added);
+      return added;
+    });
+    m.confirm.mockRejectedValue(TAKEN);
+    render(<GroupReplies />);
+    await send();
+    expect(await screen.findByText('We couldn’t send a code to that address.')).toBeInTheDocument();
+    // The second send finds it already held, so it isn't "added now"; its code still verifies it here.
+    await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    expect(user().createEmailAddress).toHaveBeenCalledTimes(1);
+    await typeCode('419207');
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'That address belongs to another account.',
+        tone: 'bad',
+      }),
+    );
+    expect(added.destroy).toHaveBeenCalledTimes(1);
+    expect(user().emailAddresses.map((a) => a.id)).toEqual(['e1']);
+    expect(m.sentry).not.toHaveBeenCalled();
+  });
+
+  it('remembers its own verification across a retry of the check, which skips the code', async () => {
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    const added = verifiesOnRightCode(address('unverified'));
+    user().createEmailAddress.mockImplementationOnce(async () => {
+      user().emailAddresses.push(added);
+      return added;
+    });
+    m.confirm.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValue(TAKEN);
+    render(<GroupReplies />);
+    await send();
+    await typeCode('419207');
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(m.toast).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenLastCalledWith({
+        title: 'That address belongs to another account.',
+        tone: 'bad',
+      }),
+    );
+    expect(added.attemptVerification).toHaveBeenCalledTimes(1);
+    expect(added.destroy).toHaveBeenCalledTimes(1);
+    expect(user().emailAddresses.map((a) => a.id)).toEqual(['e1']);
+  });
+
+  it('a refusal without the taken mark removes nothing', async () => {
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    const added = verifiesOnRightCode(address('unverified'));
+    user().createEmailAddress.mockImplementationOnce(async () => {
+      user().emailAddresses.push(added);
+      return added;
+    });
+    m.confirm
+      .mockRejectedValueOnce(
+        new ConvexError('That address isn’t confirmed yet. Enter its code first.'),
+      )
+      .mockRejectedValueOnce(
+        new ConvexError({ message: 'That address belongs to another account.' }),
+      );
+    render(<GroupReplies />);
+    await send();
+    await typeCode('419207');
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'That address isn’t confirmed yet. Enter its code first.',
+        tone: 'bad',
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(m.confirm).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(m.toast).toHaveBeenCalledTimes(2));
+    expect(added.destroy).not.toHaveBeenCalled();
+    expect(user().emailAddresses).toContain(added);
+  });
+
+  it('reports a removal closed at “confirm it’s you” or refused, and says only the taken line', async () => {
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    const added = verifiesOnRightCode(
+      address('unverified', {
+        destroy: vi
+          .fn()
+          .mockRejectedValueOnce(
+            new ClerkRuntimeError('closed', { code: 'reverification_cancelled' }),
+          )
+          .mockRejectedValueOnce(new Error('Clerk says something about kate.skates@example.test')),
+      }),
+    );
+    user().createEmailAddress.mockImplementation(async () => {
+      if (!user().emailAddresses.includes(added)) user().emailAddresses.push(added);
+      return added;
+    });
+    m.confirm.mockRejectedValue(TAKEN);
+    render(<GroupReplies />);
+    await send();
+    await typeCode('419207');
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(m.sentry).toHaveBeenCalledTimes(1));
+    expect(m.sentry.mock.calls[0]?.[1]).toEqual({
+      level: 'warning',
+      tags: { flow: 'group-reply-take-off', why: 'cancelled' },
+    });
+    // Again, in the same visit: the address is verified, so no code, and the removal fails outright.
+    await send();
+    await waitFor(() => expect(m.sentry).toHaveBeenCalledTimes(2));
+    expect(m.sentry.mock.calls[1]?.[1]).toEqual({
+      level: 'warning',
+      tags: { flow: 'group-reply-take-off', why: 'failed' },
+    });
+    expect(m.toast.mock.calls.map(([t]) => t.title)).toEqual([
+      'That address belongs to another account.',
+      'That address belongs to another account.',
+    ]);
+    expect(JSON.stringify(m.sentry.mock.calls)).not.toMatch(/example\.test|Clerk says/);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('reports nothing to Sentry without a DSN', async () => {
+    m.sentryOn = false;
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    const added = verifiesOnRightCode(
+      address('unverified', { destroy: vi.fn().mockResolvedValue(undefined) }),
+    );
+    user().createEmailAddress.mockImplementationOnce(async () => {
+      user().emailAddresses.push(added);
+      return added;
+    });
+    m.confirm.mockRejectedValue(TAKEN);
+    render(<GroupReplies />);
+    await send();
+    await typeCode('419207');
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(added.destroy).toHaveBeenCalledTimes(1));
+    expect(m.sentry).not.toHaveBeenCalled();
+  });
+
+  it('a check whose answer was lost but stored: the retry’s “start again” is the success it was', async () => {
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    const added = verifiesOnRightCode(address('unverified'));
+    user().createEmailAddress.mockImplementationOnce(async () => {
+      user().emailAddresses.push(added);
+      return added;
+    });
+    m.confirm
+      .mockImplementationOnce(async () => {
+        // The server stored it; the answer never arrived.
+        fakes.queries.set('groupReply:current', {
+          address: 'kate.skates@example.test',
+          chosen: true,
+          sharing: true,
+        });
+        throw new TypeError('Failed to fetch');
+      })
+      .mockRejectedValue(
+        new ConvexError('Start again: enter the address you want replies to go to.'),
+      );
+    render(<GroupReplies />);
+    await send();
+    await typeCode('419207');
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    await waitFor(() => expect(m.toast).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenLastCalledWith({
+        title: 'Replies to your group posts now go to kate.skates@example.test.',
+      }),
+    );
+    expect(
+      await screen.findByRole('button', { name: 'Use my sign-in address' }),
+    ).toBeInTheDocument();
+    expect(added.destroy).not.toHaveBeenCalled();
+  });
+
+  it('“start again” stays a refusal when replies don’t go to that address', async () => {
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    m.confirm.mockRejectedValue(
+      new ConvexError('Start again: enter the address you want replies to go to.'),
+    );
+    render(<GroupReplies />);
+    await send();
+    await typeCode('419207');
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'Start again: enter the address you want replies to go to.',
+        tone: 'bad',
+      }),
+    );
+    expect(screen.getByRole('button', { name: 'Verify' })).toBeInTheDocument();
   });
 });

@@ -5,11 +5,10 @@
  * stubbed; nothing else is reached.
  */
 
-import { ACCOUNT_CLAIM } from '@skating/core';
+import { ACCOUNT_CLAIM, GROUP_REPLY_WORDS, isGroupReplyRefusal } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
-import { GROUP_REPLY_WORDS } from './groupReply';
 import { GROUP_REPLY_PENDING_MS } from './lib/authEmail';
 import schema from './schema';
 
@@ -118,7 +117,6 @@ describe('the group reply address', () => {
     expect((await w.profile())?.groupReplyEmail).toBeUndefined();
     verified = { 'pat.groups@example.test': true };
     expect(await w.pat.action(api.groupReply.confirm, {})).toEqual({
-      kind: 'stored',
       address: 'pat.groups@example.test',
     });
     expect(await w.profile()).toMatchObject({ groupReplyEmail: 'pat.groups@example.test' });
@@ -200,10 +198,11 @@ describe('the group reply address', () => {
     const w = await world();
     await w.pat.mutation(api.groupReply.begin, { address: 'sam@example.test' });
     verified = { 'sam@example.test': true };
-    await expect(w.pat.action(api.groupReply.confirm, {})).resolves.toEqual({
-      kind: 'taken',
-      words: GROUP_REPLY_WORDS.taken,
-    });
+    // Thrown as its words, as every refusal here is: a page from an older build toasts them as they
+    // are, and the web knows this one by them (core's `isGroupReplyRefusal`).
+    const refusal = await w.pat.action(api.groupReply.confirm, {}).catch((e: unknown) => e);
+    expect(refusal).toMatchObject({ data: GROUP_REPLY_WORDS.taken });
+    expect(isGroupReplyRefusal(refusal, 'taken')).toBe(true);
     const row = await w.profile();
     expect(row?.groupReplyEmail).toBeUndefined();
     expect(row?.groupReplyPendingEmail).toBeUndefined();

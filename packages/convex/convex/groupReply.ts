@@ -18,7 +18,7 @@
  * Neither the code nor the address is ever logged.
  */
 
-import { parseEmailAddress } from '@skating/core';
+import { GROUP_REPLY_WORDS, parseEmailAddress } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
 import { action, internalMutation, internalQuery, mutation, query } from './_generated/server';
@@ -28,18 +28,6 @@ import { clerkAddressVerified } from './lib/clerkEmail';
 import { sharingConfigured } from './lib/groupShares';
 import { takeLimit, takeLimitInAction } from './lib/limits';
 import { profileEmailKeyOf } from './lib/profileEmail';
-
-/**
- * The words a skater reads for each refusal (always a toast). Only `taken` says whose an address is,
- * and only after a right code (`confirm`).
- */
-export const GROUP_REPLY_WORDS = {
-  invalid: 'That doesn’t look like an email address.',
-  taken: 'That address belongs to another account.',
-  // Not "the code we sent": for an address on another account Clerk sends none (D475, Strict).
-  notConfirmed: 'That address isn’t confirmed yet. Enter its code first.',
-  noPending: 'Start again: enter the address you want replies to go to.',
-} as const;
 
 /**
  * Where replies go now: the chosen address, else the sign-in one, and which it is. `sharing`: whether
@@ -142,15 +130,15 @@ export const pendingInternal = internalQuery({
 
 /**
  * **Finish a change**, after the skater entered Clerk's code: stored only when Clerk says the
- * address is verified on their account. Refused (a toast) otherwise. Another profile's address
- * answers `taken` rather than throwing, with its words: the right code has verified it on this
- * person's Clerk user too, where it would stay as a way to sign in, so the web app takes it off.
+ * address is verified on their account. Refused (a toast) otherwise, each refusal thrown as its
+ * words (core's `GROUP_REPLY_WORDS`), the shape every build of the page reads. Another profile's
+ * address is refused as `taken`: the right code has verified it on this person's Clerk user too,
+ * where it would stay as a way to sign in, so the web app, knowing the refusal by its words, takes
+ * it off.
  */
 export const confirm = action({
   args: {},
-  handler: async (
-    ctx,
-  ): Promise<{ kind: 'stored'; address: string } | { kind: 'taken'; words: string }> => {
+  handler: async (ctx): Promise<{ address: string }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError('Not authenticated');
     const pending = await ctx.runQuery(internal.groupReply.pendingInternal, {
@@ -167,9 +155,9 @@ export const confirm = action({
       clerkUserId: identity.subject,
       address: pending.address,
     });
-    if (stored === 'taken') return { kind: 'taken', words: GROUP_REPLY_WORDS.taken };
+    if (stored === 'taken') throw new ConvexError(GROUP_REPLY_WORDS.taken);
     if (stored !== 'stored') throw new ConvexError(GROUP_REPLY_WORDS.noPending);
-    return { kind: 'stored', address: pending.address };
+    return { address: pending.address };
   },
 });
 
