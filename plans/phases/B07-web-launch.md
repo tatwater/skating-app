@@ -1238,9 +1238,9 @@ deployments, and `personLimits` stays behind at the seed and on a refresh (§2.1
 | Group reply codes sent (`groupReply.begin`, `groupReplyBegin`: each starts a change and sets off a code email, a resend included) | 20 a day | none |
 | Strava pushes (the app's Strava quota is one for everyone) | 10 a day | none |
 
-The first eight rows' numbers are the founder's (2026-12-17). The rows after them, but the
-last, are the build's answer to the paths the first audit missed (seven of them; this line said
-six), and the founder kept them as built (2026-12-17). The last, the group reply codes, came with
+The first eight rows' numbers are the founder's (2026-12-17). The rows after them, but the group
+reply codes, are the build's answer to the paths the first audit missed (seven of them; this line
+said six), and the founder kept them as built (2026-12-17). The group reply codes row came with
 B07-7 (D475), when `begin` stopped refusing another account's address. Of that audit's other paths, a bounty counts under the weather limit, the terms copy at
 signup is one per account per terms version, and the export email rides the export limit. Already capped by their own phases, so not limited again: support
 tickets (5 an hour, `support.create`), group shares (3 posts a day and 20 share rows a person a day,
@@ -1564,8 +1564,15 @@ first and last name no longer required (the name is ours, asked in onboarding).
   counted (under Strict Clerk answers another account's address as a free one, so this tells no one
   more than `begin` does; an address `begin` then refuses comes off again). A right code for
   another account's address has verified it on this person's Clerk user too, where it would stay
-  as a second way to sign in, so `confirm` answers `taken` and the page takes the address it added
-  back off, judged by the account; never the primary or an address that was there before. The other functions that read an address or a handle were
+  as a second way to sign in, so `confirm` refuses it as `taken` and the page takes back off an
+  address its own code verified (remembered by id for the visit, so a retry still knows), judged by
+  the account, through reverification; never the primary or an address verified before. A removal
+  that doesn't land goes to Sentry as a message (the flow and why, no address); the person reads
+  only the taken line. `taken` is thrown as its words, as `confirm`'s refusals always were, so a
+  page from the build before shows its ordinary toast while the backend deploys first; the page
+  knows it by those exact words (core's `isGroupReplyRefusal`). A retry after a lost answer that
+  the server had stored answers *Start again*; with the address already where replies go, the
+  page takes that as the success it was. The other functions that read an address or a handle were
   checked: the support and consent lookups are staff-only or internal, and the username check at
   onboarding says whether a handle is free by design.
 - **Sentry** never saw a typed value, but its element paths copy an element's `aria-label`,
@@ -1607,6 +1614,12 @@ and the test of the code steps' words read only some of them.
   checked (*Change email*, the group reply address), *We couldn’t check that went through. Check
   your connection and try again.*; the group reply limit, *That's a lot of codes for one day. You
   can send another {when}.*
+- **The group reply row's Clerk refusals show inline**, under the field (a refused address, a code
+  that didn't verify): they predate this PR and still break D268's every-refusal-is-a-toast rule.
+  Its newer lines (the server's, and *We couldn’t check that went through*) are toasts.
+- **A right code after the group reply change lapsed** (before this PR): past its pending window,
+  or after the change was cleared, `confirm` answers *Start again*, and the address the code
+  verified stays on the Clerk account as a way to sign in.
 
 - **Sign-in analytics never send** (before this phase): PostHog starts only for a signed-in person
   who said yes, so `sign_in_code_sent` and `sign_in_completed`, fired while signed out, are dropped.
@@ -1643,7 +1656,10 @@ and the test of the code steps' words read only some of them.
   says nothing false is checked once sign-up opens (the runbook's step 5.5). Sign out, come back: the *Last used* mark sits on the way in
   that was used (if Clerk's record doesn't survive sign-out, that is a finding to record, not to
   work around), and after an emailed-code sign-in the badge sits on *Email me a code*, whichever
-  of `email_code` and `email_address` Clerk records.
+  of `email_code` and `email_address` Clerk records. On the *Change email* and group reply code
+  steps, two *Send a new code* presses a minute apart each keep the code step, never *We couldn't
+  send a new code*: that checks whether Clerk reuses a code's expiry inside its resend window,
+  which `codeWasSent` would read as no send.
 
 
 ## §9 — The repository
