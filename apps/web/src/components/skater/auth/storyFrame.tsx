@@ -5,7 +5,7 @@
  * from `lg`, the form centered. The region picture and the logo follow the *root's* mode, as they
  * do in the app, so full screens are one story per mode instead (`stageGlobals`).
  */
-import { expect } from 'storybook/test';
+import { expect, userEvent, waitFor } from 'storybook/test';
 import type { ThemePairProps } from '../../../../.storybook/theme';
 import type { AuthOutcome } from './authFlow';
 import type { AuthCodeClient, AuthMethods, AuthPhoneClient } from './CodeFlow';
@@ -90,26 +90,93 @@ export function fakeAuthMethods(): AuthMethods {
 }
 
 /**
- * The badge's place, checked in the browser: inside its button, clear of the border and so of the
- * focus ring the kit draws there, and clear of the words; or stepped aside when both can't fit.
+ * How far the kit's focus ring reaches out from a control, in CSS pixels: the largest spread in
+ * `--box-shadow-focus` (a ground band, then the ink line).
+ */
+function focusRingReach(): number {
+  const ring = getComputedStyle(document.documentElement).getPropertyValue('--box-shadow-focus');
+  const spreads = [...ring.matchAll(/0px 0px 0px (\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]));
+  if (spreads.length === 0) throw new Error('No focus ring spread in --box-shadow-focus');
+  return Math.max(...spreads);
+}
+
+/** The nearest drawn thing above an element in its column: a sibling, else its parent's. */
+function drawnAbove(element: HTMLElement): HTMLElement | null {
+  for (
+    let at: HTMLElement | null = element;
+    at && at.dataset.slot !== 'system-card' && at.tagName !== 'SECTION';
+    at = at.parentElement
+  ) {
+    for (let prev = at.previousElementSibling; prev; prev = prev.previousElementSibling) {
+      if (prev instanceof HTMLElement && prev.getBoundingClientRect().height > 0) return prev;
+    }
+  }
+  return null;
+}
+
+/**
+ * The badge's place, checked in the browser: on the button's top-right corner, straddling its top
+ * edge, shown, above the words' line and never over them, clear of the corner, inside the gap above
+ * and clear of whatever is drawn there and of that thing's focus ring; and drawn under the button's
+ * own focus ring (a positioned ring layer after it, which `expectRingOverBadge` checks lit).
  */
 export async function expectBadgeInPlace(button: HTMLElement) {
   const badge = button.querySelector<HTMLElement>('[data-slot="last-used"]');
+  const ring = button.querySelector<HTMLElement>('[data-slot="last-used-ring"]');
   await expect(badge).not.toBeNull();
-  if (!badge) return;
+  await expect(ring).not.toBeNull();
+  if (!badge || !ring) return;
+  const reach = focusRingReach();
   const b = badge.getBoundingClientRect();
   const box = button.getBoundingClientRect();
-  await expect(b.top).toBeGreaterThan(box.top + 1);
-  await expect(b.bottom).toBeLessThan(box.bottom - 1);
-  await expect(b.right).toBeLessThan(box.right - 1);
+  // Shown, whatever the width.
+  await expect(badge.checkVisibility({ opacityProperty: true, visibilityProperty: true })).toBe(
+    true,
+  );
+  await expect(badge.getAttribute('aria-hidden')).toBe('true');
+  // Out of the flow, so nothing moves when it appears.
+  await expect(getComputedStyle(badge).position).toBe('absolute');
+  // Straddling the top edge, rising no further than the button's own ring reaches, so the ring
+  // covers all of it that stands above the edge.
+  await expect(b.top).toBeLessThan(box.top);
+  await expect(b.bottom).toBeGreaterThan(box.top);
+  await expect(box.top - b.top).toBeLessThanOrEqual(reach);
+  // Inside the button's width, inset past the corner's curve and its dots.
+  const radius = Number.parseFloat(getComputedStyle(button).borderTopRightRadius) || 0;
+  await expect(b.left).toBeGreaterThan(box.left);
+  await expect(box.right - b.right).toBeGreaterThanOrEqual(radius + reach);
+  // Above the words' line, never over it; and the words are never cut.
   const label = button.querySelector<HTMLElement>('[data-slot="label"]');
   const words = label?.getBoundingClientRect();
-  if (badge.dataset.fits === 'true') {
-    await expect(getComputedStyle(badge).visibility).toBe('visible');
-    await expect((words?.right ?? 0) <= b.left).toBe(true);
-  } else {
-    await expect(getComputedStyle(badge).visibility).toBe('hidden');
-  }
-  // The words are never cut.
+  await expect(words !== undefined && (b.bottom <= words.top || b.left >= words.right)).toBe(true);
   await expect(label && label.scrollWidth <= label.clientWidth + 1).toBe(true);
+  // Inside the gap above: clear of what is drawn there and of its focus ring, by a pixel at least.
+  const above = drawnAbove(button);
+  if (above) await expect(b.top - above.getBoundingClientRect().bottom).toBeGreaterThan(reach);
+  // The ring layer paints after the badge in the same layer, so the button's ring lies over it.
+  await expect(badge.compareDocumentPosition(ring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await expect(getComputedStyle(ring).position).toBe('absolute');
+  await expect(getComputedStyle(badge).zIndex).toBe('auto');
+  await expect(getComputedStyle(ring).zIndex).toBe('auto');
+}
+
+/**
+ * Focused from the keyboard, the marked button's ring is lit on the layer drawn over the badge: the
+ * kit's focus ring at its full reach (the button's own shadow also carries its inset hairline, so
+ * the two shadows aren't compared whole).
+ */
+export async function expectRingOverBadge(button: HTMLElement) {
+  const ring = button.querySelector<HTMLElement>('[data-slot="last-used-ring"]');
+  await expect(ring).not.toBeNull();
+  if (!ring) return;
+  for (let tries = 0; document.activeElement !== button && tries < 40; tries += 1) {
+    await userEvent.tab();
+  }
+  await expect(button).toHaveFocus();
+  await expect(button.matches(':focus-visible')).toBe(true);
+  const reach = focusRingReach();
+  await waitFor(() => {
+    expect(getComputedStyle(ring).boxShadow).toContain(`0px 0px 0px ${reach}px`);
+    expect(getComputedStyle(button).boxShadow).toContain(`0px 0px 0px ${reach}px`);
+  });
 }

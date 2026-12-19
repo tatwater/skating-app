@@ -1,73 +1,57 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faKey } from '@fortawesome/sharp-regular-svg-icons';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
-import { cn } from '@/lib/utils';
+import type { ReactNode } from 'react';
 import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { OrRule } from '../settings/SettingsParts';
 import type { LastUsedWay } from './lastUsed';
 import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
 
-/** The least room between the words and the badge, in CSS pixels. */
-const BADGE_CLEARANCE_PX = 6;
-
 /**
- * A button's words, marked **Last used** when this device came in that way last time (D475): the
- * kit's outline badge inside the button at its trailing edge, centered on its height and out of the
- * flow, so nothing moves when it appears and it covers neither a neighbor's border nor the button's
- * own focus ring. The words stay centered and are never cut: when the button is too narrow for both,
- * the badge steps aside (`data-fits`). Whether it fits depends on the words' own width, which no
- * container query can know, so it is measured, and again on each resize.
+ * A button's words, marked **Last used** when this device came in that way last time (D475): a
+ * small badge on the button's top-right corner, straddling its top edge (the founder's choice,
+ * 2026-12-19). It is shown on every marked button at every width, since it sits above the words'
+ * line and never beside them.
+ *
+ * - **Its size and rise.** 0.875rem tall (the kit's outline badge, shorter than its default 1.0625rem),
+ *   rising 0.25rem above the edge. The kit's focus ring reaches 4px out from a button, so the rise
+ *   stays inside the button's own ring and, in the cards' 0.625rem gap, 0.375rem clear of the button
+ *   above and 2px clear of its ring. Its foot ends 0.625rem into the button, above the words.
+ * - **Its inset.** 0.75rem from the right edge: clear of the corner's radius and its dots.
+ * - **Its ground.** The card's own, with the kit's outline hairline and ink, so it reads the same
+ *   across the edge, on an outline button and on the filled primary alike.
+ * - **The focus ring is drawn over it.** The button's ring is a shadow under its own content, so a
+ *   copy of it is drawn by a layer after the badge (`last-used-ring`), positioned, so it paints on
+ *   top; the button's own ring under it is the same ring.
+ * - **Nothing moves when it appears:** both are out of the flow.
  *
  * A reader hears it as part of the button's name ("Continue with Google, last used") through hidden
  * text after the words, never an `aria-label` (a browser may put a space before the comma, which a
- * reader doesn't voice), whether or not the badge fits; the badge itself is hidden from a reader. It
- * says nothing about the person.
+ * reader doesn't voice); the badge itself is hidden from a reader. It says nothing about the person.
  */
 export function MarkedWords({ lastUsed, children }: { lastUsed: boolean; children: ReactNode }) {
-  const wordsRef = useRef<HTMLSpanElement>(null);
-  const badgeRef = useRef<HTMLSpanElement>(null);
-  const [fits, setFits] = useState(true);
-
-  useLayoutEffect(() => {
-    const words = wordsRef.current;
-    const badge = badgeRef.current;
-    const button = words?.closest('button');
-    if (!lastUsed || !words || !badge || !button || typeof ResizeObserver === 'undefined') return;
-    // The label holds the mark and the words; the badge sits apart from it, at the trailing edge.
-    const label = words.parentElement ?? words;
-    const check = () =>
-      setFits(
-        label.getBoundingClientRect().right + BADGE_CLEARANCE_PX <=
-          badge.getBoundingClientRect().left,
-      );
-    const observer = new ResizeObserver(check);
-    observer.observe(button);
-    check();
-    return () => observer.disconnect();
-  }, [lastUsed]);
-
   return (
     <>
-      <span ref={wordsRef}>
+      <span>
         {children}
         {lastUsed && <span className="sr-only">, last used</span>}
       </span>
       {lastUsed && (
-        <Badge
-          ref={badgeRef}
-          aria-hidden="true"
-          variant="outline"
-          data-slot="last-used"
-          data-fits={fits ? 'true' : 'false'}
-          // The button's own ink, so it reads on an outline button and on the filled primary alike.
-          className={cn(
-            'pointer-events-none absolute top-1/2 right-[0.75rem] -translate-y-1/2 border-current text-current',
-            !fits && 'invisible',
-          )}
-        >
-          Last used
-        </Badge>
+        <>
+          <Badge
+            aria-hidden="true"
+            variant="outline"
+            data-slot="last-used"
+            className="pointer-events-none absolute -top-[0.25rem] right-[0.75rem] h-[0.875rem] bg-bg group-data-disabled/button:text-fg-disabled"
+          >
+            Last used
+          </Badge>
+          <span
+            aria-hidden="true"
+            data-slot="last-used-ring"
+            className="pointer-events-none absolute inset-0 rounded-control transition-shadow duration-(--duration-fast) ease-standard group-focus-visible/button:shadow-focus"
+          />
+        </>
       )}
     </>
   );

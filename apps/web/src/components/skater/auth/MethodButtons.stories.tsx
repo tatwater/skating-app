@@ -3,7 +3,7 @@ import { expect, fn, userEvent, within } from 'storybook/test';
 import { SkaterPair } from '../storySupport';
 import { OtherMethods } from './MethodButtons';
 import { SystemCard } from './SystemStage';
-import { AUTH_PAIR, expectBadgeInPlace } from './storyFrame';
+import { AUTH_PAIR, expectBadgeInPlace, expectRingOverBadge } from './storyFrame';
 
 /** The other ways in, as the cards draw them under the email form: a kit candidate. */
 const meta = {
@@ -64,45 +64,44 @@ export const SignUp: Story = {
   render: inCard,
 };
 
-/** The way in this device used last, on a card wide enough for the badge beside the words. */
+/** The ways the cards mark, and the widths a card is drawn at: its widest, and a phone's. */
+const MARKED = ['google', 'apple', 'passkey'] as const;
+const WIDTHS = ['27.5rem', '20rem'] as const;
+
+/**
+ * The way in this device used last, marked on each of the three method buttons at the card's widest
+ * and at a phone's width: the badge on the top-right corner, straddling the top edge, always shown,
+ * clear of the button above and of its focus ring, and under the marked button's own ring.
+ */
 export const LastUsed: Story = {
-  args: { lastUsed: 'passkey' },
   render: (args) => (
     <SkaterPair {...AUTH_PAIR}>
       {() => (
-        <div style={{ width: '32rem' }}>
-          <OtherMethods {...args} />
+        <div className="flex flex-col gap-[1.5rem]">
+          {WIDTHS.flatMap((width) =>
+            MARKED.map((way) => (
+              <div key={`${width}-${way}`} style={{ width }} data-marked={way}>
+                <SystemCard>
+                  <OtherMethods {...args} lastUsed={way} />
+                </SystemCard>
+              </div>
+            )),
+          )}
         </div>
       )}
     </SkaterPair>
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    const [passkey] = c.getAllByRole('button', {
-      name: /^Sign in with a passkey ?, last used$/,
-    });
-    await expectBadgeInPlace(passkey as HTMLElement);
-    await expect(
-      (passkey as HTMLElement).querySelector('[data-slot="last-used"]')?.getAttribute('data-fits'),
-    ).toBe('true');
-    const [apple] = c.getAllByRole('button', { name: 'Continue with Apple' });
-    await expect(apple).toBeVisible();
-  },
-};
-
-/**
- * In the card as it is drawn: the words are centered and never cut, so where both don't fit the
- * badge steps aside, and a reader still hears it in the button's name.
- */
-export const LastUsedInTheCard: Story = {
-  args: { lastUsed: 'google' },
-  render: inCard,
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement);
-    for (const google of c.getAllByRole('button', {
-      name: /^Continue with Google ?, last used$/,
-    })) {
-      await expectBadgeInPlace(google);
-    }
+    const marked = c.getAllByRole('button', { name: /, last used$/ });
+    // Each way, at each width, in both quads.
+    await expect(marked).toHaveLength(MARKED.length * WIDTHS.length * 2);
+    for (const button of marked) await expectBadgeInPlace(button);
+    await expect(canvasElement.querySelectorAll('[data-slot="last-used"]')).toHaveLength(
+      marked.length,
+    );
+    // Apple, the middle of the three: its ring lit over its badge.
+    const [apple] = c.getAllByRole('button', { name: /^Continue with Apple ?, last used$/ });
+    await expectRingOverBadge(apple as HTMLElement);
   },
 };

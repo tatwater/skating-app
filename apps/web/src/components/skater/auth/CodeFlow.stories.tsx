@@ -7,6 +7,7 @@ import { SystemStage } from './SystemStage';
 import {
   AUTH_PAIR,
   expectBadgeInPlace,
+  expectRingOverBadge,
   fakeAuthClient,
   fakeAuthMethods,
   fakePhoneClient,
@@ -288,4 +289,34 @@ export const SignInLastUsed: Story = {
     await expect(c.getByRole('button', { name: 'Email me a code' })).toBeVisible();
     await expect(c.queryByText('Last used')).toBeNull();
   },
+};
+
+/**
+ * The real card with its three other ways stacked, the middle one marked: Apple's badge sits in the
+ * gap under Google, clear of Google's border and its focus ring, and Apple's own ring, lit from the
+ * keyboard, is drawn over the badge.
+ */
+export const SignInLastUsedBetween: Story = {
+  globals: stageGlobals('dark'),
+  args: { methods: fakeAuthMethods(), lastUsed: 'apple' },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const apple = c.getByRole('button', { name: /^Continue with Apple ?, last used$/ });
+    await expect(c.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(c.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
+    await expectBadgeInPlace(apple);
+    await expectRingOverBadge(apple);
+    // Google focused instead: its ring stops short of Apple's badge (checked above), and Apple's
+    // badge stays shown.
+    await userEvent.tab({ shift: true });
+    await expect(c.getByRole('button', { name: 'Continue with Google' })).toHaveFocus();
+    await expectBadgeInPlace(apple);
+  },
+};
+
+/** The same card, light. */
+export const SignInLastUsedBetweenLight: Story = {
+  ...SignInLastUsedBetween,
+  globals: stageGlobals('light'),
 };
