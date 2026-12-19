@@ -203,11 +203,13 @@ export const AccountPasskeys: Story = {
 
 const PHONE_IDLE: PhoneSectionProps = {
   number: null,
+  unconfirmed: null,
   step: 'idle',
   pending: null,
   busy: null,
   cooldown: 0,
   onStart: () => {},
+  onConfirm: () => {},
   onCancel: () => {},
   onSend: () => {},
   onResend: () => {},
@@ -245,6 +247,23 @@ export const AccountPhoneCode: Story = {
       const w = within(q);
       await expect(w.getByText(/number ending in 0123/)).toBeVisible();
       await expect(w.getByRole('button', { name: 'Send a new code · 0:24' })).toBeDisabled();
+    }
+  },
+};
+
+/** A number added and never confirmed (the page closed mid-code): shown, with Confirm and Remove. */
+export const AccountPhoneUnconfirmed: Story = {
+  args: {} as never,
+  render: () => (
+    <Frame section="account" height="20rem">
+      <PhoneSection {...PHONE_IDLE} unconfirmed="+16125550123" />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText(/Not confirmed yet/)).toBeVisible();
+      await expect(w.getByRole('button', { name: 'Confirm' })).toBeVisible();
     }
   },
 };

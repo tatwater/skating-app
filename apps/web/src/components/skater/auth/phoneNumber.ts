@@ -1,7 +1,8 @@
 /**
  * **Phone numbers, US and Canada only** (+1, the North American plan Clerk's texts are limited to).
  * Forgiving about how a number is typed — spaces, dashes, dots, brackets, a leading 1 or +1 — and
- * strict about what it is: ten digits whose area code and exchange each start 2–9. The result is
+ * strict about what it is: ten digits whose area code and exchange each start 2–9 and neither of
+ * which is a service code like 911. The result is
  * E.164 (`+16125550123`), the one form Clerk takes. A number is held in component state only: it
  * never reaches the URL, a store, Convex, an event or a log.
  */
@@ -20,6 +21,8 @@ export function parsePhoneNumber(input: string): string | null {
       ? compact.slice(1)
       : compact;
   if (digits === null || !/^[2-9]\d{2}[2-9]\d{6}$/.test(digits)) return null;
+  // N11 codes (211, 411, 911…) are service codes, never an area code or an exchange.
+  if (digits.slice(1, 3) === '11' || digits.slice(4, 6) === '11') return null;
   return `+1${digits}`;
 }
 

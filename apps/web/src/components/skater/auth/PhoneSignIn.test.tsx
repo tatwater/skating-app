@@ -120,6 +120,30 @@ describe('signing in with a phone number', () => {
     expect(field()).toBeInTheDocument();
   });
 
+  it.each(['+44 20 7946 0958', '555-0100', '(911) 555-0123'])(
+    'says a number it can’t text (%s) once the person moves on, not while they type',
+    async (typed) => {
+      const user = userEvent.setup();
+      render(<SignInFlow otherLink={link} />);
+      await user.type(field(), typed);
+      expect(screen.queryByText(FAILURE_COPY.invalid_phone)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Text me a code' })).toBeDisabled();
+      await user.tab();
+      expect(screen.getByText(FAILURE_COPY.invalid_phone)).toBeInTheDocument();
+      expect(m.signIn.phoneCode.sendCode).not.toHaveBeenCalled();
+    },
+  );
+
+  it('says it on Enter too, and not for an empty field left behind', async () => {
+    const user = userEvent.setup();
+    render(<SignInFlow otherLink={link} />);
+    await user.click(field());
+    await user.tab();
+    expect(screen.queryByText(FAILURE_COPY.invalid_phone)).toBeNull();
+    await user.type(field(), '555-0100{Enter}');
+    expect(screen.getByText(FAILURE_COPY.invalid_phone)).toBeInTheDocument();
+  });
+
   it('keeps an email on the email path', async () => {
     const user = userEvent.setup();
     m.signIn.emailCode.sendCode.mockResolvedValue(none);

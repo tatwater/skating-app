@@ -83,6 +83,35 @@ describe('usePhoneNumber', () => {
     expect(leftover.prepareVerification).toHaveBeenCalled();
   });
 
+  it('shows a number left unconfirmed, confirms it with a new code, or removes it', async () => {
+    const leftover = phone('unverified');
+    user.phoneNumbers = [leftover];
+    const { result } = renderHook(() => usePhoneNumber());
+    expect(result.current.number).toBeNull();
+    expect(result.current.unconfirmed).toBe(NUMBER);
+    act(() => result.current.onConfirm());
+    await flush();
+    expect(leftover.prepareVerification).toHaveBeenCalled();
+    expect(user.createPhoneNumber).not.toHaveBeenCalled();
+    expect(result.current.step).toBe('code');
+    expect(result.current.pending).toBe(NUMBER);
+    act(() => result.current.onVerify('419207'));
+    await flush();
+    expect(leftover.attemptVerification).toHaveBeenCalledWith({ code: '419207' });
+
+    const again = renderHook(() => usePhoneNumber());
+    await act(async () => {
+      await again.result.current.onRemove();
+    });
+    expect(leftover.destroy).toHaveBeenCalled();
+  });
+
+  it('confirms nothing when there is nothing unconfirmed', () => {
+    const { result } = renderHook(() => usePhoneNumber());
+    act(() => result.current.onConfirm());
+    expect(result.current.step).toBe('idle');
+  });
+
   it('shows the confirmed number, offers no second one, and removes it', async () => {
     const mine = phone('verified');
     user.phoneNumbers = [mine];

@@ -8,11 +8,13 @@ const NUMBER = '+16125550123';
 function renderBlock(over: Partial<PhoneSectionProps> = {}) {
   const props: PhoneSectionProps = {
     number: null,
+    unconfirmed: null,
     step: 'idle',
     pending: null,
     busy: null,
     cooldown: 0,
     onStart: vi.fn(),
+    onConfirm: vi.fn(),
     onCancel: vi.fn(),
     onSend: vi.fn(),
     onResend: vi.fn(),
@@ -75,12 +77,47 @@ describe('PhoneSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove phone number' }));
     expect(await screen.findByText('Remove this number?')).toBeInTheDocument();
     expect(screen.getByRole('alertdialog')).toHaveTextContent(
-      /number ending in 0123 any more. You can still sign in with a code sent to your email/,
+      /number ending in 0123 anymore. You can still sign in with a code sent to your email/,
     );
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Remove number' }));
     });
     expect(props.onRemove).toHaveBeenCalled();
+  });
+
+  it('shows a number never confirmed, with Confirm and Remove, so it is never left unseen', async () => {
+    const { props } = renderBlock({ unconfirmed: NUMBER });
+    expect(screen.getByText('(•••) •••-0123')).toBeInTheDocument();
+    expect(screen.getByText(/Not confirmed yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add a phone number' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(props.onConfirm).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove phone number' }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(
+      'The number ending in 0123 comes off your account.',
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Remove number' }));
+    });
+    expect(props.onRemove).toHaveBeenCalled();
+  });
+
+  it('says a number it can’t text once the person moves on, and not while they type', async () => {
+    const user = userEvent.setup();
+    const { props } = renderBlock({ step: 'enter' });
+    const field = screen.getByRole('textbox', { name: 'Your mobile number' });
+    await user.type(field, '+44 20 7946 0958');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.tab();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter a US or Canadian number, like (612) 555-0123.',
+    );
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    await user.clear(field);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.type(field, '555-0100{Enter}');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(props.onSend).not.toHaveBeenCalled();
   });
 
   it('holds every control while something is under way', () => {

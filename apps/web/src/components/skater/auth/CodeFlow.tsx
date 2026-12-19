@@ -385,6 +385,10 @@ export function CodeFlow({
               onBlur={() => {
                 if (email.trim() !== '') setTriedField(true);
               }}
+              // Enter with the button off submits nothing, so it counts as trying here.
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') setTriedField(true);
+              }}
               className={NEED_INPUT}
             />
           </AuthField>

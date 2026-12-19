@@ -73,6 +73,10 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
   });
 
   const confirmed = (user?.phoneNumbers ?? []).find(verified) ?? null;
+  // A number added and never confirmed: shown, so it's never left on the account unseen.
+  const leftover = confirmed
+    ? null
+    : ((user?.phoneNumbers ?? []).find((p) => !verified(p)) ?? null);
 
   /** Runs `call` as `kind`; a refusal is a toast unless it was the person stepping back. */
   const run = async (
@@ -103,11 +107,27 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
 
   return {
     number: confirmed?.phoneNumber ?? null,
+    unconfirmed: leftover?.phoneNumber ?? null,
     step: confirmed ? 'idle' : step,
     pending: pendingNumber,
     busy,
     cooldown,
     onStart: () => setStep('enter'),
+    onConfirm: () => {
+      const phone = leftover;
+      if (!phone) return;
+      void run(
+        'sending',
+        async () => {
+          await resend(phone);
+          pending.current = phone;
+          setPendingNumber(phone.phoneNumber);
+          setCooldown(RESEND_COOLDOWN_S);
+          setStep('code');
+        },
+        'We couldn’t text a code to that number. Try again in a moment.',
+      );
+    },
     onCancel: () => {
       const left = pending.current;
       forget();
@@ -154,10 +174,11 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
       );
     },
     onRemove: async () => {
-      if (!confirmed) return false;
+      const target = confirmed ?? leftover;
+      if (!target) return false;
       const done = await run(
         'removing',
-        () => remove(confirmed),
+        () => remove(target),
         'We couldn’t remove that number. Try again.',
       );
       if (done) toast({ title: 'Number removed.' });
