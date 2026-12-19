@@ -332,7 +332,8 @@ pnpm --filter @skating/bathymetry probe <layer-url>
 #    Adding a state is a DATA entry, never a code path. If you find yourself writing an `if` on the
 #    state name, the registry is the thing to extend instead.
 
-# 3. Archive it, mirror it, and record it.
+# 3. Archive it, mirror it, and record it. The push confirms the deployment its receipt goes to
+#    first, and copies nothing until Convex answers; `rclone copy` is safe to run again.
 pnpm --filter @skating/bathymetry snapshot --state=XX
 scripts/bathymetry/mirror-r2.sh push
 pnpm --filter @skating/bathymetry provenance

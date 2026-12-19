@@ -16,6 +16,10 @@
 #     backing it up.
 #   * A legible preflight. The raw 403 that a correctly-scoped-but-too-narrow token produces is
 #     unreadable, and it is the single most likely thing to go wrong.
+#   * The receipt's deployment proven before the push (D473). A push is refused, with nothing
+#     copied, when the deployment its run row would be filed on can't be confirmed first, so a
+#     backup waits on Convex answering. That is deliberate: proof before anything, and a refused
+#     push costs nothing, since `rclone copy` is safe to run again once Convex answers.
 
 set -euo pipefail
 
