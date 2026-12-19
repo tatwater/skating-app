@@ -118,6 +118,7 @@ describe('the group reply address', () => {
     expect((await w.profile())?.groupReplyEmail).toBeUndefined();
     verified = { 'pat.groups@example.test': true };
     expect(await w.pat.action(api.groupReply.confirm, {})).toEqual({
+      kind: 'stored',
       address: 'pat.groups@example.test',
     });
     expect(await w.profile()).toMatchObject({ groupReplyEmail: 'pat.groups@example.test' });
@@ -199,7 +200,10 @@ describe('the group reply address', () => {
     const w = await world();
     await w.pat.mutation(api.groupReply.begin, { address: 'sam@example.test' });
     verified = { 'sam@example.test': true };
-    await expect(w.pat.action(api.groupReply.confirm, {})).rejects.toThrow(GROUP_REPLY_WORDS.taken);
+    await expect(w.pat.action(api.groupReply.confirm, {})).resolves.toEqual({
+      kind: 'taken',
+      words: GROUP_REPLY_WORDS.taken,
+    });
     const row = await w.profile();
     expect(row?.groupReplyEmail).toBeUndefined();
     expect(row?.groupReplyPendingEmail).toBeUndefined();

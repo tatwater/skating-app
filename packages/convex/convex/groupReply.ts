@@ -142,11 +142,15 @@ export const pendingInternal = internalQuery({
 
 /**
  * **Finish a change**, after the skater entered Clerk's code: stored only when Clerk says the
- * address is verified on their account. Refused (a toast) otherwise.
+ * address is verified on their account. Refused (a toast) otherwise. Another profile's address
+ * answers `taken` rather than throwing, with its words: the right code has verified it on this
+ * person's Clerk user too, where it would stay as a way to sign in, so the web app takes it off.
  */
 export const confirm = action({
   args: {},
-  handler: async (ctx): Promise<{ address: string }> => {
+  handler: async (
+    ctx,
+  ): Promise<{ kind: 'stored'; address: string } | { kind: 'taken'; words: string }> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new ConvexError('Not authenticated');
     const pending = await ctx.runQuery(internal.groupReply.pendingInternal, {
@@ -163,9 +167,9 @@ export const confirm = action({
       clerkUserId: identity.subject,
       address: pending.address,
     });
-    if (stored === 'taken') throw new ConvexError(GROUP_REPLY_WORDS.taken);
+    if (stored === 'taken') return { kind: 'taken', words: GROUP_REPLY_WORDS.taken };
     if (stored !== 'stored') throw new ConvexError(GROUP_REPLY_WORDS.noPending);
-    return { address: pending.address };
+    return { kind: 'stored', address: pending.address };
   },
 });
 

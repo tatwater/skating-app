@@ -1,3 +1,4 @@
+import { ClerkRuntimeError } from '@clerk/shared/error';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ConvexError } from 'convex/values';
@@ -16,20 +17,42 @@ vi.mock('@/components/kit/toast', async (original) => ({
   ...(await original<typeof import('@/components/kit/toast')>()),
   toast: m.toast,
 }));
-vi.mock('@clerk/tanstack-react-start', () => ({ useUser: () => ({ user: m.user }) }));
+vi.mock('@clerk/tanstack-react-start', () => ({
+  useUser: () => ({ user: m.user }),
+  // Clerk's live user: the same fake here, so a change the fake makes is what it reads after.
+  useClerk: () => ({
+    get user() {
+      return m.user;
+    },
+  }),
+  // Clerk's reverification wraps the call and, when it's due, opens its own dialog: a pass-through.
+  useReverification: <T,>(fetcher: T) => fetcher,
+}));
 
 import { GroupReplies, GroupRepliesView, type GroupRepliesViewProps } from './GroupReplies';
 
-const SENT = vi.fn().mockResolvedValue(null);
+// A send lands on the address as Clerk's answer does: its code gets a fresh expiry.
+let sends = 0;
+const SENT = vi.fn(async function (this: { verification: { expireAt?: Date | null } }) {
+  sends += 1;
+  this.verification.expireAt = new Date(Date.UTC(2026, 11, 19) + sends * 1000);
+  return null;
+});
 function address(status: 'verified' | 'unverified', over: Record<string, unknown> = {}) {
-  return {
+  const made: Record<string, unknown> & { id?: string } = {
     id: 'e2',
     emailAddress: 'kate.skates@example.test',
-    verification: { status },
+    verification: { status, expireAt: null },
     prepareVerification: SENT,
     attemptVerification: vi.fn().mockResolvedValue({ verification: { status: 'verified' } }),
+    // A removal lands on the account, as Clerk's does.
+    destroy: vi.fn(async () => {
+      const u = m.user as { emailAddresses: unknown[] };
+      u.emailAddresses = u.emailAddresses.filter((a) => a !== made);
+    }),
     ...over,
   };
+  return made;
 }
 
 function viewProps(over: Partial<GroupRepliesViewProps> = {}): GroupRepliesViewProps {
@@ -63,8 +86,15 @@ beforeEach(() => {
   m.confirm.mockReset();
   SENT.mockClear();
   m.user = {
+    primaryEmailAddressId: 'e1',
     emailAddresses: [{ id: 'e1', emailAddress: 'kate@example.test' }],
-    createEmailAddress: vi.fn(async () => address('unverified')),
+    // An address Clerk adds is on the account from then on.
+    createEmailAddress: vi.fn(async () => {
+      const made = address('unverified');
+      (m.user as { emailAddresses: unknown[] }).emailAddresses.push(made);
+      return made;
+    }),
+    reload: vi.fn(async () => ({})),
   };
 });
 
@@ -140,7 +170,7 @@ describe('the row, wired', () => {
       .fn()
       .mockResolvedValue({ kind: 'pending', address: 'kate.skates@example.test' });
     fakes.mutations.set('groupReply:begin', begin);
-    m.confirm.mockResolvedValue({ address: 'kate.skates@example.test' });
+    m.confirm.mockResolvedValue({ kind: 'stored', address: 'kate.skates@example.test' });
     render(<GroupReplies />);
     await userEvent.click(screen.getByRole('button', { name: 'Change' }));
     await userEvent.type(screen.getByRole('textbox'), 'Kate.Skates@Example.test');
@@ -174,7 +204,7 @@ describe('the row, wired', () => {
       emailAddresses: [address('verified')],
       createEmailAddress: vi.fn(),
     };
-    m.confirm.mockResolvedValue({ address: 'kate.skates@example.test' });
+    m.confirm.mockResolvedValue({ kind: 'stored', address: 'kate.skates@example.test' });
     render(<GroupReplies />);
     await userEvent.click(screen.getByRole('button', { name: 'Change' }));
     await userEvent.type(screen.getByRole('textbox'), 'kate.skates@example.test');
@@ -310,5 +340,168 @@ describe('judged by the account, not by the call resolving', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send a new code' }));
     expect(await screen.findByText('We couldn’t send a new code.')).toBeInTheDocument();
     expect(m.confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe('Clerk first, and an address another account holds comes back off', () => {
+  const pendingBegin = () =>
+    vi.fn().mockResolvedValue({ kind: 'pending', address: 'kate.skates@example.test' });
+  const sharing = () =>
+    fakes.queries.set('groupReply:current', {
+      address: 'kate@example.test',
+      chosen: false,
+      sharing: true,
+    });
+  const user = () =>
+    m.user as {
+      primaryEmailAddressId: string;
+      emailAddresses: { id?: string; verification?: { status: string } }[];
+      createEmailAddress: ReturnType<typeof vi.fn>;
+    };
+  async function send(text = 'kate.skates@example.test') {
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await userEvent.type(screen.getByRole('textbox'), text);
+    await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
+  }
+
+  it('asks Clerk before Convex counts a change, and closing “confirm it’s you” says nothing', async () => {
+    sharing();
+    const begin = pendingBegin();
+    fakes.mutations.set('groupReply:begin', begin);
+    user().createEmailAddress.mockRejectedValueOnce(
+      new ClerkRuntimeError('closed', { code: 'reverification_cancelled' }),
+    );
+    render(<GroupReplies />);
+    await send();
+    await waitFor(() => expect(user().createEmailAddress).toHaveBeenCalledTimes(1));
+    expect(begin).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(m.toast).not.toHaveBeenCalled();
+    // Busy cleared: the next press goes through, Clerk first, then Convex.
+    await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    expect(await screen.findByRole('button', { name: 'Verify' })).toBeInTheDocument();
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(user().createEmailAddress.mock.invocationCallOrder[1]).toBeLessThan(
+      begin.mock.invocationCallOrder[0] as number,
+    );
+  });
+
+  it('takes an address it just added back off when Convex refuses the change', async () => {
+    sharing();
+    fakes.mutations.set(
+      'groupReply:begin',
+      vi.fn().mockRejectedValue(new ConvexError('That doesn’t look like an email address.')),
+    );
+    render(<GroupReplies />);
+    await send();
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'That doesn’t look like an email address.',
+        tone: 'bad',
+      }),
+    );
+    expect(user().emailAddresses.map((a) => a.id)).toEqual(['e1']);
+  });
+
+  it('after a right code for another account’s address, takes it off this account and says whose it is', async () => {
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    m.confirm.mockResolvedValue({
+      kind: 'taken',
+      words: 'That address belongs to another account.',
+    });
+    render(<GroupReplies />);
+    await send();
+    await typeCode('419207');
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'That address belongs to another account.',
+        tone: 'bad',
+      }),
+    );
+    // Only the primary is left: the address this attempt added is gone.
+    expect(user().emailAddresses.map((a) => a.id)).toEqual(['e1']);
+    expect(await screen.findByRole('button', { name: 'Change' })).toBeInTheDocument();
+  });
+
+  it('never takes off an address that was on the account before, or the primary', async () => {
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    const before = address('verified');
+    user().emailAddresses.push(before);
+    m.confirm.mockResolvedValue({
+      kind: 'taken',
+      words: 'That address belongs to another account.',
+    });
+    render(<GroupReplies />);
+    await send();
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'That address belongs to another account.',
+        tone: 'bad',
+      }),
+    );
+    expect(before.destroy).not.toHaveBeenCalled();
+    expect(user().emailAddresses).toContain(before);
+    expect(user().createEmailAddress).not.toHaveBeenCalled();
+  });
+
+  it('still says whose it is when the removal answers nothing (offline), and leaves the account as it is', async () => {
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    const added = address('unverified', { destroy: vi.fn().mockResolvedValue(undefined) });
+    user().createEmailAddress.mockImplementationOnce(async () => {
+      user().emailAddresses.push(added);
+      return added;
+    });
+    m.confirm.mockResolvedValue({
+      kind: 'taken',
+      words: 'That address belongs to another account.',
+    });
+    render(<GroupReplies />);
+    await send();
+    await typeCode('419207');
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'That address belongs to another account.',
+        tone: 'bad',
+      }),
+    );
+    expect(added.destroy).toHaveBeenCalledTimes(1);
+    expect(user().emailAddresses).toContain(added);
+  });
+
+  it('a right code whose confirm doesn’t answer says it couldn’t check, and a retry stores it without the code', async () => {
+    sharing();
+    fakes.mutations.set('groupReply:begin', pendingBegin());
+    const added = address('unverified');
+    // A right code verifies the address on Clerk's resource, as Clerk's answer does.
+    added.attemptVerification = vi.fn(async () => {
+      (added.verification as { status: string }).status = 'verified';
+      return { verification: { status: 'verified' } };
+    });
+    user().createEmailAddress.mockImplementationOnce(async () => {
+      user().emailAddresses.push(added);
+      return added;
+    });
+    m.confirm
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue({ kind: 'stored', address: 'kate.skates@example.test' });
+    render(<GroupReplies />);
+    await send();
+    await typeCode('419207');
+    await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'We couldn’t check that went through. Check your connection and try again.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    await waitFor(() =>
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'Replies to your group posts now go to kate.skates@example.test.',
+      }),
+    );
+    expect(added.attemptVerification).toHaveBeenCalledTimes(1);
   });
 });

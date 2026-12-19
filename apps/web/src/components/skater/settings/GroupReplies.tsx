@@ -1,11 +1,8 @@
-import { useUser } from '@clerk/tanstack-react-start';
+import type { EmailAddressResource } from '@clerk/shared/types';
+import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
+import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import { api } from '@skating/convex/api';
-import {
-  type EmailAddressLike,
-  isVerifiedEmail,
-  normalizeEmail,
-  settingsCodeOnItsWay,
-} from '@skating/core';
+import { isVerifiedEmail, normalizeEmail, settingsCodeOnItsWay } from '@skating/core';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useEffect, useRef, useState } from 'react';
@@ -17,7 +14,7 @@ import { Section } from '../../kit/section-slug';
 import { AuthField, NEED_INPUT } from '../auth/AuthField';
 import { CODE_LENGTH, CodeInput } from '../auth/CodeInput';
 import { INK_PRIMARY } from '../styles';
-import { codeOf, codeWasSent, NotChanged } from './clerkState';
+import { codeOf, codeWasSent, confirmByState, NotChanged, UNCHECKED_WORDS } from './clerkState';
 import { Actions } from './SettingsParts';
 import { emailChangeRefusal } from './useChangeEmail';
 
@@ -204,19 +201,45 @@ function refusalWords(error: unknown, fallback: string): string {
   return error instanceof OurWords ? error.message : emailChangeRefusal(error, fallback).words;
 }
 
+/** What `onSendCode` added to Clerk for this attempt, so only that is ever taken back off. */
+type Attempt = { address: EmailAddressResource; addedNow: boolean };
+
 /**
  * **The row, wired**: Convex says where replies go and keeps the pending address; Clerk adds the new
  * address to the account as a second one and checks its code (create → prepare → attempt); Convex's
  * `confirm` asks Clerk whether it's verified before storing it. Nothing shows while sharing is off.
+ *
+ * Each Clerk call goes through `useReverification`, as in *Change email* and *Phone number*: adding
+ * an address is one of the actions Clerk guards, so a session past its window confirms it's them
+ * first, and closing that dialog stops quietly. A new address is added to Clerk **before** `begin`,
+ * so a confirmation Clerk asks for doesn't spend one of the day's `groupReplyBegin` first; `begin`
+ * still comes before each code is sent, so the code's email reads as this setting's. Adding the
+ * address first tells no one anything `begin` didn't: under Strict, Clerk answers an address on
+ * another account exactly as a free one, and `begin` refuses neither. If `begin` then refuses, the
+ * address just added comes off again.
+ *
+ * A right code for an address on another account (`confirm` answers `taken`) has verified it on this
+ * person's Clerk user too, where it would stay as a second way to sign in: the address this attempt
+ * added comes off again, judged by the account (`clerkState`). Never the primary, and never an
+ * address that was on the account before.
  */
 export function GroupReplies() {
   const { user } = useUser();
+  const clerk = useClerk();
+  const live = () => clerk.user ?? user;
   const current = useQuery(api.groupReply.current, {});
   const begin = useMutation(api.groupReply.begin);
   const confirm = useAction(api.groupReply.confirm);
   const backToSignIn = useMutation(api.groupReply.useSignIn);
+  const addAddress = useReverification((email: string) => live()?.createEmailAddress({ email }));
+  const sendCode = useReverification((address: EmailAddressResource) =>
+    address.prepareVerification({ strategy: 'email_code' }),
+  );
+  const tryCode = useReverification((address: EmailAddressResource, code: string) =>
+    address.attemptVerification({ code }),
+  );
   const [step, setStep] = useState<GroupRepliesStep>('idle');
-  const [pending, setPending] = useState<EmailAddressLike | null>(null);
+  const [pending, setPending] = useState<Attempt | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -236,6 +259,8 @@ export function GroupReplies() {
     try {
       await work();
     } catch (e) {
+      // Closing Clerk's "confirm it's you" dialog isn't a failure.
+      if (isReverificationCancelledError(e)) return;
       if (toastLimitRefusal(e)) return;
       if (e instanceof ConvexError) toast({ title: String(e.data), tone: 'bad' });
       else setError(refusalWords(e, fallback));
@@ -244,9 +269,43 @@ export function GroupReplies() {
     }
   };
 
-  const stored = async () => {
-    const { address } = await confirm({});
-    toast({ title: `Replies to your group posts now go to ${address}.` });
+  /** Takes an address this attempt added back off the account; best effort, judged by state. */
+  const takeOff = async (attempt: Attempt): Promise<boolean> => {
+    const { address } = attempt;
+    const holder = live();
+    if (!attempt.addedNow || !holder || holder.primaryEmailAddressId === address.id) return false;
+    try {
+      await address.destroy();
+      await confirmByState(
+        () => live()?.reload(),
+        () => !(live()?.emailAddresses ?? []).some((held) => held.id === address.id),
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /**
+   * Convex's confirm, after Clerk has the address verified. Its refusals are its own (toasts); a
+   * failure that isn't one (the network, mostly) comes after a right code, so it says so, and a
+   * retry asks again without a code (the address is verified now).
+   */
+  const stored = async (attempt: Attempt) => {
+    let answer: Awaited<ReturnType<typeof confirm>>;
+    try {
+      answer = await confirm({});
+    } catch (e) {
+      if (e instanceof ConvexError || toastLimitRefusal(e)) throw e;
+      throw new OurWords(UNCHECKED_WORDS);
+    }
+    if (answer.kind === 'taken') {
+      await takeOff(attempt);
+      toast({ title: answer.words, tone: 'bad' });
+      reset();
+      return;
+    }
+    toast({ title: `Replies to your group posts now go to ${answer.address}.` });
     reset();
   };
 
@@ -255,7 +314,7 @@ export function GroupReplies() {
       address={current.address}
       chosen={current.chosen}
       step={step}
-      pendingEmail={pending?.emailAddress ?? null}
+      pendingEmail={pending?.address.emailAddress ?? null}
       busy={busy}
       error={error}
       onStart={() => setStep('enter')}
@@ -263,26 +322,36 @@ export function GroupReplies() {
       onSendCode={(input) =>
         void guard(async () => {
           if (!user) return;
-          const started = await begin({ address: input });
+          const email = normalizeEmail(input);
+          const held = user.emailAddresses.find((a) => normalizeEmail(a.emailAddress) === email);
+          // A new address goes on Clerk first: any "confirm it's you" comes before `begin` counts.
+          // Judged by the account, not by Clerk's call resolving (`clerkState`): offline, a new
+          // address comes back with no id.
+          const added = held ? undefined : await addAddress(email);
+          if (!held && !added?.id) throw new NotChanged();
+          const address = held ?? (added as EmailAddressResource);
+          const attempt: Attempt = { address, addedNow: !held };
+          let started: Awaited<ReturnType<typeof begin>>;
+          try {
+            started = await begin({ address: input });
+          } catch (e) {
+            await takeOff(attempt);
+            throw e;
+          }
           if (started.kind === 'signIn') {
+            await takeOff(attempt);
             toast({ title: 'Replies to your group posts go to your sign-in address.' });
             reset();
             return;
           }
-          const email = normalizeEmail(started.address);
-          const held = user.emailAddresses.find((a) => normalizeEmail(a.emailAddress) === email);
-          const address = held ?? (await user.createEmailAddress({ email }));
-          // Judged by the account, not by Clerk's call resolving (`clerkState`): offline, a new
-          // address comes back with no id, and a send leaves the code's expiry as it was.
-          if (!address.id) throw new NotChanged();
-          setPending(address);
+          setPending(attempt);
           // An address Clerk already holds verified has no code to enter.
           if (isVerifiedEmail(address)) {
-            await stored();
+            await stored(attempt);
             return;
           }
           const before = codeOf(address)?.expireAt;
-          await address.prepareVerification({ strategy: 'email_code' });
+          await sendCode(address);
           if (!codeWasSent(before, codeOf(address))) throw new NotChanged();
           setStep('code');
         }, 'We couldn’t send a code to that address.')
@@ -292,20 +361,23 @@ export function GroupReplies() {
           if (!pending) return;
           // Begun again first, so the change's window restarts with the new code and its email
           // reads as the group reply address's.
-          await begin({ address: pending.emailAddress });
-          const before = codeOf(pending)?.expireAt;
-          await pending.prepareVerification({ strategy: 'email_code' });
-          if (!codeWasSent(before, codeOf(pending))) throw new NotChanged();
+          await begin({ address: pending.address.emailAddress });
+          const before = codeOf(pending.address)?.expireAt;
+          await sendCode(pending.address);
+          if (!codeWasSent(before, codeOf(pending.address))) throw new NotChanged();
         }, 'We couldn’t send a new code.')
       }
       onVerify={(code) =>
         void guard(async () => {
           if (!pending) return;
-          const attempt = await pending.attemptVerification({ code: code.trim() });
-          if (attempt.verification?.status !== 'verified') {
-            throw new OurWords('That code didn’t verify. Check it and try again.');
+          // A retry after the check failed: the code was right, and Clerk won't take it twice.
+          if (!isVerifiedEmail(pending.address)) {
+            const attempt = await tryCode(pending.address, code.trim());
+            if (attempt?.verification?.status !== 'verified') {
+              throw new OurWords('That code didn’t verify. Check it and try again.');
+            }
           }
-          await stored();
+          await stored(pending);
         }, 'That code didn’t work.')
       }
       onUseSignIn={() =>
