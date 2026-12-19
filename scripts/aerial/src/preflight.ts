@@ -24,6 +24,7 @@ import {
   AERIAL_FLY_APP,
   isBucketName,
   isFlyAppName,
+  isRcloneRemoteName,
   type NaipManifest,
   naipBuildInputsHash,
 } from '@skating/core';
@@ -74,16 +75,15 @@ export function needEnv(
   return v;
 }
 
-/** An rclone remote's name as the bucket's path is built from it: no `:`, `/` or space. */
-const REMOTE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
-
 /**
  * **The names the imagery goes to, plain or refused** (`env.notPlain`, D474). `R2_BUCKET`,
  * `FLY_APP` and `R2_REMOTE` are spliced into an rclone path (`r2:<bucket>/<key>`) and a `fly`
  * command line, so a set value that isn't a plain name is refused before anything is read, written
  * or launched: `skating-imagery/dev` would read as a folder inside production's bucket, past every
- * check that compares the name. The bucket's and the app's rule is core's, the one the backend
- * holds its own to. Called by {@link checkedTarget} (every stage that writes or launches, with
+ * check that compares the name. Each rule is core's (`storageNames.ts`), the bucket's and the
+ * app's the ones the backend holds its own to. A local stand-in for the bucket (the README's run
+ * with no cloud) is an rclone `alias` remote over a directory and a plain name under it: an
+ * absolute path as `R2_BUCKET` is refused, since on an S3 remote it may name another bucket. Called by {@link checkedTarget} (every stage that writes or launches, with
  * `--prod`, without it, and a pilot, whose tiles still go to the bucket the environment names) and
  * by {@link needBucket} (every read and listing, a dry run's and cleanup's included).
  */
@@ -101,7 +101,7 @@ export function checkPlainNames(view: Pick<ReadView, 'env'>): void {
     },
     {
       name: 'R2_REMOTE',
-      ok: (v) => REMOTE_NAME.test(v),
+      ok: isRcloneRemoteName,
       plain: 'letters, digits, hyphens and underscores, as rclone names a remote',
     },
   ];

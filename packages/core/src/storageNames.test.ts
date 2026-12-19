@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { isBucketName, isFlyAppName } from './storageNames';
+import { isBucketName, isFlyAppName, isRcloneRemoteName } from './storageNames';
 
 const NOT_PLAIN = [
   'skating-imagery/dev',
@@ -41,6 +41,37 @@ describe('isFlyAppName', () => {
     for (const name of [...NOT_PLAIN, 'a'.repeat(64)]) {
       expect(isFlyAppName(name), JSON.stringify(name)).toBe(false);
     }
+  });
+});
+
+describe('isRcloneRemoteName', () => {
+  it('takes a remote’s plain name, capitals and underscores too', () => {
+    for (const name of ['r2', 'loc', 'R2_prod', 'gli-dev', 'a'.repeat(64)]) {
+      expect(isRcloneRemoteName(name), name).toBe(true);
+    }
+  });
+
+  it('refuses a remote that carries a path, a colon or a space', () => {
+    for (const name of [
+      'r2:skating-imagery',
+      'r2/x',
+      '/abs/dir',
+      'r 2',
+      'r2.',
+      '',
+      'a'.repeat(65),
+    ]) {
+      expect(isRcloneRemoteName(name), JSON.stringify(name)).toBe(false);
+    }
+  });
+
+  it('any name it accepts carries no `:`, `/`, `.` or space', () => {
+    fc.assert(
+      fc.property(fc.stringMatching(/^[A-Za-z0-9_./: -]{1,70}$/), (name) => {
+        if (isRcloneRemoteName(name)) expect(name).not.toMatch(/[:/. ]/);
+      }),
+      { numRuns: 2000 },
+    );
   });
 });
 

@@ -964,7 +964,8 @@ B07-6's second part (D474) found:
 - **A bucket that isn't a plain name** (Greptile, review of #290): `skating-imagery/dev` passed the
   check for production's bucket and spliced into production's own. Core now holds the one rule for
   a bucket and a Fly app name; the aerial refuses any other before it reads, writes or launches, and
-  so does every shell that writes to a named bucket.
+  so does every shell that writes to a named bucket. The aerial's run with no cloud, which named
+  its bucket by an absolute path, now stands it in with an rclone `alias` remote and a plain name.
 - **Every command the console prints, swept 2026-12-19:** the corpus resume and pass lines, the
   enrichment's *Afterwards*, *Run it again* and *Steps*, the aerial's run lines and Fly lines, the
   analytics' backfill and catalog lines and the old Dashboard's catalog panel follow the console's

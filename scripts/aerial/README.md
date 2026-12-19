@@ -420,10 +420,27 @@ on one pilot work tile, with Planetary Computer, R2 and Fly stood in for locally
    `AERIAL_IMAGE` digest, and `AERIAL_PACK="node .scratch/image/tiles-pack.mjs"` (the bundle).
 3. **Assemble**: copy the manifest to its build key, then `AERIAL_LOCAL_BUCKET=<bucket dir> node
    .scratch/image/assemble.mjs <campaign> --pilot <name>`.
-4. **Verify** through `run-aerial.sh … --stage verify --dry-run`, with `RCLONE_CONFIG` holding a
-   `type = local` remote named by `R2_REMOTE`, `R2_BUCKET` the bucket dir's absolute path, and
-   `R2_PUBLIC_BASE_URL` a static server over it that answers ranges and serves the gzip-bodied
-   `-cells.json` with `Content-Encoding: gzip`, as R2 does.
+4. **Verify** through `run-aerial.sh … --stage verify --dry-run`, with the bucket dir at
+   `<root>/aerial-local`, `RCLONE_CONFIG` a file of its own holding an `alias` remote over
+   `<root>`, and `R2_PUBLIC_BASE_URL` a static server over the bucket dir that answers ranges and
+   serves the gzip-bodied `-cells.json` with `Content-Encoding: gzip`, as R2 does. The stages take
+   only a plain name as `R2_BUCKET` and `R2_REMOTE`, so the bucket dir's absolute path is refused
+   (`env.notPlain`): on an S3 remote `r2:/skating-imagery/x` may name production's bucket, and
+   nothing in the stages can tell a remote's type. The remote, with `<root>` the bucket dir's
+   parent as an absolute path:
+
+   ```ini
+   [loc]
+   type = alias
+   remote = <root>
+   ```
+
+   and the two names:
+
+   ```bash
+   R2_REMOTE=loc
+   R2_BUCKET=aerial-local
+   ```
 
 What it can't stand in for: the run rows (a dry run writes none), the Machines, R2 itself and real
 frames — the warp proof below covers the frames, the pilot the rest.

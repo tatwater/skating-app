@@ -29,3 +29,17 @@ export function isFlyAppName(name: string): boolean {
 
 /** {@link isFlyAppName}'s pattern, which `spawn.sh` spells out in bash (a guard holds the two). */
 export const FLY_APP_NAME = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * **An rclone remote's name, as a bucket's path is built from it** (`<remote>:<bucket>/<key>`):
+ * letters, digits, hyphens and underscores, 1 to 64 of them. No `:`, `/` or space, so the remote
+ * can't carry a path of its own. A local stand-in for a bucket is an `alias` remote over a directory
+ * with a plain bucket name under it, never an absolute path as the bucket (an S3 remote may read
+ * `/skating-imagery/x` as the bucket `skating-imagery`, and nothing here can tell the remote's type).
+ */
+export function isRcloneRemoteName(name: string): boolean {
+  return RCLONE_REMOTE_NAME.test(name);
+}
+
+/** {@link isRcloneRemoteName}'s pattern. */
+export const RCLONE_REMOTE_NAME = /^[A-Za-z0-9_-]{1,64}$/;
