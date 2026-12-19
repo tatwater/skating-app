@@ -467,7 +467,7 @@ run` (which invokes internal functions with the deployment's admin creds from
 `packages/convex/.env.local`). **Before the first batch it asks the deployment what it is**
 (`openTarget`, `scripts/run-log/README.md`'s *The target*, D473): without `--prod` it must answer
 dev, with `--prod` production, and anything else, or a deployment that states no tier, is refused
-with nothing written. It prints the answer (`[load] the deployment that answered says it is dev
+with nothing written. It prints the answer (`[etl] the deployment that answered says it is dev
 (…)`), and every batch after goes to that same deployment, whatever `.env.local` says by then.
 Confirm the data renders on the read-only web map before touching prod. The import is **idempotent** (upsert on `source + externalId`) and **preserves removed
 state**, so re-running (or resuming after a failed batch, which the loader reports) is safe.

@@ -205,7 +205,7 @@ describe('selectDeployment: what the CLI chooses by, read its way (D473)', () =>
     expect(labeledName('prod:diligent-guanaco-965')).toBe('diligent-guanaco-965');
     for (const label of [
       'dev:fixture',
-      'local:local-teagan',
+      'local:local-fixture',
       'unknown',
       'prod (convex run --prod)',
     ]) {

@@ -19,6 +19,8 @@
  * open; the CLI says so on stderr, prints nothing, and the script carries on with no campaign row (its
  * passes then list on their own). A malformed command line exits 2, and a target that isn't proven
  * exits 1, said on stderr, except under a campaign that has proven its own ({@link campaignMain}).
+ * Through `pnpm --filter … campaign` a shell sees either as 1 (pnpm reports any failing script so);
+ * `run-corpus.sh` reads only zero or not.
  */
 
 import type { DeploymentTarget } from './deployment';

@@ -97,7 +97,8 @@ describe('call: one call from a shell, through the pinned route', () => {
     });
     const calls: unknown[][] = [];
     for (const args of [[], ['not a function'], ['a:b', '{}', 'extra'], ['a:b', '{nope']]) {
-      expect(run(args, deployment({ tier: 'dev', name: 'agile-bee-397' }, {}, calls)).code).toBe(2);
+      // 1, as confirm-target's usage error is: through pnpm every failure is 1 anyway.
+      expect(run(args, deployment({ tier: 'dev', name: 'agile-bee-397' }, {}, calls)).code).toBe(1);
     }
     expect(calls).toEqual([]);
   });

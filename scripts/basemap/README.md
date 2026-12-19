@@ -103,8 +103,8 @@ see `packages/convex/convex/basemap.ts`). `upload.sh` mints an upload URL via th
 scripts/basemap/upload.sh scripts/basemap/.scratch/vermont-basemap.pmtiles
 ```
 
-Loads the **dev** deployment; with `--prod` after the file, production (dev first — confirm the map
-renders before touching prod, same rule as the ETL loader). Each of its calls goes through
+Loads the **dev** deployment; with `--prod` (before or after the file), production (dev first —
+confirm the map renders before touching prod, same rule as the ETL loader). Each of its calls goes through
 `run-log call`, which asks the deployment it reaches what it is first: without `--prod` it must
 answer dev, with it production, and anything else is refused before the upload (D473). It prints
 the answer and, at the end, the `VITE_PMTILES_URL` value to wire in step 3.

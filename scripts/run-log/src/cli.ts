@@ -25,9 +25,10 @@
  * **Where the receipt goes** (B07-6, D473): where `--prod` says, opened and proven as every loader's
  * target is (and held to a campaign's `RUN_TARGET_TIER`/`RUN_TARGET_NAME`). **A receipt not filed is
  * loud**: refused, or its write failed, it says why, prints the receipt so it can be filed by hand
- * and exits {@link NOT_RECORDED}. The caller runs it after its work, so the work is never undone by
- * it; the exit says the history is missing a row (`scripts/lib/mirror-r2.sh` exits non-zero on it,
- * after its upload).
+ * and exits {@link NOT_RECORDED} (3; through `pnpm --filter … record` a shell sees 1, as pnpm
+ * reports any failing script, so a caller reads zero or not). The caller runs it after its work, so
+ * the work is never undone by it; the exit says the history is missing a row
+ * (`scripts/lib/mirror-r2.sh` exits non-zero on it, after its upload).
  */
 
 import type { ConvexRunner } from './deploymentTier';

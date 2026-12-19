@@ -108,7 +108,7 @@ answered (left empty, it stops before it runs):
 
 ```bash
 CURSOR=
-pnpm --silent --filter @skating/run-log call adminAreas:backfillCells "{\"batchSize\": 200, \"cursor\": \"${CURSOR:?set CURSOR to the last page's cursor}\"}"
+pnpm --silent --filter @skating/run-log call adminAreas:backfillCells "{\"batchSize\": 200, \"cursor\": \"${CURSOR:?set CURSOR to the cursor the last page printed}\"}"
 ```
 
 > **Size no longer matters here.** Containment used to run off a *centroid* prefilter with a ±0.2°

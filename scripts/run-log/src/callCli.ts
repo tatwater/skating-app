@@ -10,7 +10,9 @@
  * (`run-corpus.sh`'s by-hand loop, `scripts/basemap/upload.sh`) calls this instead, so each call is
  * proven again on its own, and one that reaches another deployment is refused before it is made.
  *
- * Exits 0 with the result; 1 on a refusal or a failed call (why, on stderr); 2 on a bad command line.
+ * Exits 0 with the result, and 1 otherwise — a refusal, a failed call or a bad command line, each
+ * said on stderr — as `confirm-target` does. One failure code because that is all a shell sees:
+ * `pnpm --filter … call` reports any failing script as 1.
  */
 
 import type { ConvexRunner } from './deploymentTier';
@@ -32,7 +34,7 @@ export function callFromCommandLine(
   const [fn, json, ...extra] = args.filter((a) => a !== '--prod');
   if (fn === undefined || !FUNCTION.test(fn) || extra.length > 0) {
     err("[call] usage: call [--prod] <module:function> ['<json args>']\n");
-    return 2;
+    return 1;
   }
   let callArgs: unknown = {};
   if (json !== undefined) {
@@ -40,7 +42,7 @@ export function callFromCommandLine(
       callArgs = JSON.parse(json);
     } catch {
       err(`[call] the arguments aren't JSON: ${json.slice(0, 80)}\n`);
-      return 2;
+      return 1;
     }
   }
   const opened = tryOpenTarget(run, { prod, tag: 'call' }, { say: (line) => err(`${line}\n`) });

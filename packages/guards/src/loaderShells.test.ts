@@ -159,6 +159,9 @@ describe('scripts/basemap/upload.sh', () => {
       'pnpm call --prod basemap:getServingUrl {"storageId":"kg1"} tier=production name=diligent-guanaco-965',
     ]);
     expect(r.out).toContain('Set this (production (diligent-guanaco-965)) in VITE_PMTILES_URL');
+    // Either order: `--prod` after the file reaches production the same way.
+    writeFileSync(log, '');
+    expect(run(script, [file, '--prod']).calls).toEqual(r.calls);
   });
 
   test('a deployment that gives no name holds the calls to its tier alone', () => {
