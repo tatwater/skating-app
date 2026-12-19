@@ -70,6 +70,9 @@ const CLERK_CODES: Readonly<Record<string, AuthFailure>> = {
   form_code_incorrect: 'wrong_code',
   verification_expired: 'expired_code',
   verification_failed: 'too_many_tries',
+  // A code asked for while Clerk wasn't sending (its send limit; seen on dev 2026-12-19, after
+  // `too_many_requests`): no code went out, so it is the wrong-code line, which is true either way.
+  verification_not_sent: 'wrong_code',
   too_many_requests: 'rate_limited',
   captcha_invalid: 'captcha',
   captcha_missing_token: 'captcha',
@@ -124,7 +127,8 @@ export const FAILURE_COPY: Readonly<Record<AuthFailure, string>> = {
   wrong_code: 'That code doesn’t match. Check it and try again, or send a new code.',
   expired_code: 'That code has expired. Send a new code.',
   too_many_tries: 'Too many tries with that code. Send a new code.',
-  rate_limited: 'Too many tries. Wait a minute, then try again.',
+  // Clerk's send limit outlasts a minute (still refusing after three, on dev 2026-12-19).
+  rate_limited: 'Too many tries. Wait a few minutes, then try again.',
   captcha: 'We couldn’t confirm you’re a person. Reload this page and try again.',
   sign_ups_closed: 'Gli isn’t taking new accounts yet. If you already have one, sign in instead.',
   incomplete: 'We couldn’t finish setting up your sign-in. Try again in a little while.',

@@ -148,7 +148,7 @@ describe('useChangeEmail', () => {
     NEW.prepareVerification.mockRejectedValueOnce(coded('too_many_requests'));
     await act(async () => result.current.view.onResend());
     expect(m.toast).toHaveBeenLastCalledWith({
-      title: 'Too many tries. Wait a minute, then try again.',
+      title: 'Too many tries. Wait a few minutes, then try again.',
       tone: 'bad',
     });
     // None of those is the address field's to say.
@@ -209,6 +209,10 @@ describe('useChangeEmail', () => {
     expect(emailChangeRefusal(coded('verification_failed'), 'x').words).toBe(
       'Too many tries with that code. Send a new code.',
     );
+    expect(emailChangeRefusal(coded('verification_not_sent'), 'x')).toEqual({
+      place: 'toast',
+      words: 'That code doesn’t match. Check it and try again, or send a new code.',
+    });
     expect(emailChangeRefusal(coded('form_param_nil'), 'x').place).toBe('field');
     expect(emailChangeRefusal(undefined, 'fallback')).toEqual({
       place: 'toast',

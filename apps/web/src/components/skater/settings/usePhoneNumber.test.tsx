@@ -236,7 +236,7 @@ describe('usePhoneNumber', () => {
     act(() => result.current.onResend());
     await flush();
     expect(m.toast).toHaveBeenLastCalledWith({
-      title: 'Too many tries. Wait a minute, then try again.',
+      title: 'Too many tries. Wait a few minutes, then try again.',
       tone: 'bad',
     });
   });
@@ -349,6 +349,12 @@ describe('phoneFailureWords', () => {
     );
     expect(phoneFailureWords(refused('verification_failed'), 'x')).toBe(
       'Too many tries with that code. Send a new code.',
+    );
+    expect(phoneFailureWords(refused('verification_not_sent'), 'x')).toBe(
+      'That code doesn’t match. Check it and try again, or send a new code.',
+    );
+    expect(phoneFailureWords(refused('too_many_requests'), 'x')).toBe(
+      'Too many tries. Wait a few minutes, then try again.',
     );
     expect(phoneFailureWords(refused('form_param_format_invalid'), 'x')).toMatch(/doesn’t look/);
     expect(phoneFailureWords(refused('something_new'), 'fallback')).toBe('fallback');

@@ -16,9 +16,12 @@ const REFUSALS: Readonly<Record<string, string>> = {
   form_param_format_invalid: 'That number doesn’t look right. Use a US or Canadian mobile number.',
   form_param_nil: 'That number doesn’t look right. Use a US or Canadian mobile number.',
   form_code_incorrect: FAILURE_COPY.wrong_code,
-  verification_expired: 'That code has expired. Send a new code.',
-  verification_failed: 'Too many tries with that code. Send a new code.',
-  too_many_requests: 'Too many tries. Wait a minute, then try again.',
+  verification_expired: FAILURE_COPY.expired_code,
+  verification_failed: FAILURE_COPY.too_many_tries,
+  // A code asked for while Clerk wasn't sending (its send limit; seen on dev 2026-12-19, after
+  // `too_many_requests`): no code went out, so it is the wrong-code line, which is true either way.
+  verification_not_sent: FAILURE_COPY.wrong_code,
+  too_many_requests: FAILURE_COPY.rate_limited,
 };
 
 /** A refusal's words, or `fallback` for a code we don't know. */

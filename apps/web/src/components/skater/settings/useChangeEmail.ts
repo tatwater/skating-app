@@ -37,6 +37,9 @@ const TOAST_REFUSALS: Readonly<Record<string, string>> = {
   form_code_incorrect: FAILURE_COPY.wrong_code,
   verification_expired: FAILURE_COPY.expired_code,
   verification_failed: FAILURE_COPY.too_many_tries,
+  // A code asked for while Clerk wasn't sending (its send limit; seen on dev 2026-12-19, after
+  // `too_many_requests`): no code went out, so it is the wrong-code line, which is true either way.
+  verification_not_sent: FAILURE_COPY.wrong_code,
   too_many_requests: FAILURE_COPY.rate_limited,
 };
 

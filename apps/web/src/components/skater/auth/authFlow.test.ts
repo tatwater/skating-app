@@ -28,6 +28,8 @@ describe('classifyClerkError', () => {
     [{ errors: [{ code: 'verification_expired' }] }, 'expired_code'],
     [{ errors: [{ code: 'verification_failed' }] }, 'too_many_tries'],
     [{ errors: [{ code: 'too_many_requests' }] }, 'rate_limited'],
+    // No code went out (Clerk's send limit): the wrong-code line, true either way.
+    [{ errors: [{ code: 'verification_not_sent' }] }, 'wrong_code'],
     [{ errors: [{ code: 'captcha_invalid' }] }, 'captcha'],
     [{ errors: [{ code: 'sign_up_mode_restricted' }] }, 'sign_ups_closed'],
     [{ code: 'sign_up_mode_restricted' }, 'sign_ups_closed'],

@@ -243,7 +243,9 @@ describe('CodeFlow, the code step', () => {
     await toCodeStep(user);
     await user.keyboard('419200{Enter}');
     await user.click(await screen.findByRole('button', { name: 'Send a new code' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Too many tries. Wait a minute');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many tries. Wait a few minutes',
+    );
   });
 
   it('goes back for a different email, keeping the address and forgetting the attempt', async () => {
