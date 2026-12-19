@@ -13252,3 +13252,32 @@ it never saw is simply nothing found.
 an error page.
 
 **Related:** D466, D468, [`phase-B07`](./phases/B07-web-launch.md) §7.2.
+
+## D473 — Every loader opens its target once, proves tier and name before its first write, and stays pinned to it (B07)
+
+**Decided (2026-12-18, as built in B07-6; the founder ruled the root's `convex-deploy` script the
+same day).**
+
+- **One way to a deployment.** Every script that writes to Convex (the loaders, the corpus
+  campaign, the mirrors' receipts, the basemap's upload, the aerial, the seeds) opens its target
+  through `@skating/run-log`'s `openTarget`: `--prod` or not, and the variables the Convex CLI
+  would choose by, are read once and frozen into every call after.
+- **Proven before the first write.** The deployment is asked `deployment:current` before anything
+  else: without `--prod` it must answer dev, with it production, by its own `DEPLOYMENT_TIER` and
+  its own name. With `--prod` that name must be this project's production (`diligent-guanaco-965`),
+  so a production that gives none, or another project's, is refused; a choice that names this
+  project's dev must be answered by dev's name. No tier, another name, or the other tier is refused
+  with nothing written. A local or rehearsal backend states `DEPLOYMENT_TIER=dev` to be loaded and
+  is judged by its tier. A run that acts as a person (`--identity`) is refused with `--prod`.
+- **Pinned.** Every call after goes through the opened target, so a retry, a resumed page or an
+  edited `.env.local` can't move it. A campaign's shell proves its target once and holds every
+  pass to that tier and name.
+- **No script in the repository deploys Convex by hand**: the root `convex-deploy` script is gone,
+  and production deploys only from the approved workflow (D466, D469).
+
+**Why:** dev is refreshed from production and the cutover seeds production from dev, so a label, a
+key or a row can name the wrong deployment in either direction. Only the deployment's own answer
+says where a write lands, and a target chosen once can't drift between the check and the write.
+
+**Related:** D3, D465, D466, D469, [`phase-B07`](./phases/B07-web-launch.md) §3.7, §11;
+`scripts/run-log/README.md`.

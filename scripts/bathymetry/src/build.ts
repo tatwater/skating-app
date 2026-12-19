@@ -26,7 +26,7 @@
 import { createWriteStream, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { SCRATCH_ROOT } from './cache';
 import { clipDrawnToBody, type Drawn, interpolate, lakeId, publishedContours } from './contour';
@@ -68,12 +68,16 @@ async function main(): Promise<void> {
     throw new Error('no join cached — run `pnpm --filter @skating/bathymetry join` first');
   }
 
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'bathymetry',
+  });
   const logger = new RunLogger({
     kind: 'bathymetry_build',
     label: 'bathymetry build — soundings/contours → drawable isobaths',
     campaignId,
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       {
         name: 'draw',

@@ -4,8 +4,9 @@
  *
  * `importCanonical` is an `internalMutation` (never client-callable); the CLI invokes it with
  * the deployment's admin credentials from `packages/convex/.env.local`. Loads the **dev**
- * deployment (settled: dev first, confirm it renders, only then prod) — it refuses a non-dev
- * target unless `--prod` is passed. Thin subprocess + file I/O — excluded from coverage; all
+ * deployment (settled: dev first, confirm it renders, only then prod); `--prod` sends every call
+ * to production, and either way the deployment that answers must say so before the first batch
+ * (run-log's `openTarget`). Thin subprocess + file I/O — excluded from coverage; all
  * real work is in the tested transform.
  *
  *   pnpm --filter @skating/etl load <bodies.ndjson> [--prod]
@@ -33,13 +34,14 @@ import process from 'node:process';
 
 import {
   batchNdjson,
+  type ConvexCaller,
   convexRun,
   type ExtractManifest,
   extractStage,
   failureReason,
+  openTarget,
   RunLogger,
   type RunStage,
-  resolveDeployment,
 } from '@skating/run-log';
 import { loadMergeProvenance } from './mergeProvenance';
 
@@ -84,7 +86,11 @@ interface ImportResult {
   unresolved: { externalId: string; action: string; reason: string }[];
 }
 
-function runImport(bodies: unknown[], campaignId: string | undefined): ImportResult {
+function runImport(
+  call: ConvexCaller,
+  bodies: unknown[],
+  campaignId: string | undefined,
+): ImportResult {
   // Anything we can't read as the expected shape is a hard error — the mutation may well have
   // committed, so reporting zeroes would mislead the operator.
   //
@@ -92,7 +98,7 @@ function runImport(bodies: unknown[], campaignId: string | undefined): ImportRes
   // row the master list did not contain, and that is the only question that can find a stored body
   // the new rules refuse. Passing it here rather than deriving it server-side keeps "which campaign
   // was this?" a statement the operator makes once, on the command line, for every pass at once.
-  const parsed = convexRun<unknown>('waterBodies:importCanonical', {
+  const parsed = call<unknown>('waterBodies:importCanonical', {
     bodies,
     ...(campaignId ? { campaignId } : {}),
   });
@@ -169,7 +175,6 @@ interface TransformSummaryFile {
 
 export function main(): void {
   const args = process.argv.slice(2);
-  const allowNonDev = args.includes('--prod');
   // **`--state=` is retired (D266).** It tagged a batch with its extract's state and filled in any
   // body that carried none — which stamped bodies in Quebec and Pennsylvania with a state they are
   // not in. A body's states are its record's, from the merge's region rule; there is no tag.
@@ -203,16 +208,10 @@ export function main(): void {
     process.exit(1);
   }
 
-  // Dev-first (settled note): refuse a non-dev target unless the operator explicitly opts in,
-  // so the normal command can never upsert the extract into production by accident.
-  const target = resolveDeployment();
-  process.stderr.write(`[etl] target deployment: ${target.label}\n`);
-  if (!target.isDev && !allowNonDev) {
-    process.stderr.write(
-      '[etl] refusing: target is not a dev deployment. Confirm, then re-run with --prod to override.\n',
-    );
-    process.exit(1);
-  }
+  // Dev first (settled note): without `--prod`, only a deployment that says it is dev; with it,
+  // production, proven before the first batch, and every call after goes there (run-log's
+  // `openTarget`).
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'etl' });
 
   const lines = readFileSync(inputPath, 'utf8')
     .split('\n')
@@ -322,7 +321,7 @@ export function main(): void {
     ...(merge?.scope !== undefined && { scope: merge.scope }),
     target,
     stages,
-    call: convexRun,
+    call,
     notes: [
       ...(found
         ? [
@@ -369,6 +368,7 @@ export function main(): void {
   for (const [index, batch] of batches.entries()) {
     try {
       const result = runImport(
+        call,
         batch.map((line) => JSON.parse(line)),
         campaignId,
       );

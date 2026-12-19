@@ -29,7 +29,7 @@
 
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import { convexRun, type ImportRunKind, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, type ImportRunKind, openTarget, RunLogger } from '@skating/run-log';
 
 /** See the header: the corpus is what the mutation reads, so the input's own size proves nothing. */
 const DEFAULT_BATCH = 8;
@@ -70,7 +70,6 @@ function usage(): never {
 
 /** The load, from its arguments (the CLI's `argv` after the script). Exported for its test. */
 export function loadAccess(args: string[]): void {
-  const allowNonDev = args.includes('--prod');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
   const batchArg = args.find((a) => a.startsWith('--batch='))?.slice('--batch='.length);
   const batchSize = batchArg ? Math.max(1, Number.parseInt(batchArg, 10)) : DEFAULT_BATCH;
@@ -79,15 +78,6 @@ export function loadAccess(args: string[]): void {
   const inputPath = positional[1];
   if (!stage || !inputPath || !(stage in STAGES)) usage();
   const spec = STAGES[stage];
-
-  const target = resolveDeployment();
-  process.stderr.write(`[access] target deployment: ${target.label}\n`);
-  if (!target.isDev && !allowNonDev) {
-    process.stderr.write(
-      '[access] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
-    process.exit(1);
-  }
 
   const rows = readFileSync(inputPath, 'utf8')
     .split('\n')
@@ -99,12 +89,15 @@ export function loadAccess(args: string[]): void {
     return;
   }
 
+  // The file is read first (an empty one needs no deployment); nothing is called before this.
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'access' });
+
   const logger = new RunLogger({
     kind: spec.kind,
     label: spec.label,
     campaignId,
     target,
-    call: convexRun,
+    call,
     stages: [{ name: 'load', detail: spec.detail, input: inputPath, output: target.label }],
   });
   logger.start();
@@ -117,7 +110,7 @@ export function loadAccess(args: string[]): void {
   for (let i = 0; i < rows.length; i += batchSize) {
     const batch = rows.slice(i, i + batchSize);
     try {
-      const result = convexRun<Record<string, unknown>>(spec.fn, { [spec.arg]: batch });
+      const result = call<Record<string, unknown>>(spec.fn, { [spec.arg]: batch });
       if (!result || typeof result !== 'object') {
         throw new Error(`convex run returned an unexpected response: ${JSON.stringify(result)}`);
       }

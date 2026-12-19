@@ -34,7 +34,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { ArchiveTransferInterrupted, downloadArchiveForCli } from '@skating/archive-io';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import {
   buildThreeDhpClipManifest,
   buildThreeDhpSourceManifest,
@@ -185,12 +185,16 @@ async function main(): Promise<void> {
   const keepSource = args.includes('--keep-source');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.split('=')[1];
 
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'fetch3dhp',
+  });
   const logger = new RunLogger({
     kind: 'raw_archive',
     label: `3dhp-${CURRENT_3DHP_RELEASE.fiscalYear.toLowerCase()} waterbody clip`,
     campaignId,
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       {
         name: 'fetch',

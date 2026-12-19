@@ -72,10 +72,11 @@ walkthrough (API token, `rclone config`, public access) is in
 `scripts/basemap/RCLONE_SETUP.md` holds the actual keys and is gitignored on purpose, so it is
 named here, not linked.
 
-**Convex target — dev first, always.** The ETL loader and the tile upload both refuse a
-non-dev deployment unless you pass `--prod`, so you can't accidentally touch production. Confirm
-the new region renders on dev before you even think about prod. (As of this writing prod is not
-yet initialized — everything targets dev.)
+**Convex target — dev first, always.** The ETL loader and the tile upload both ask the deployment
+they reach what it is before they write: without `--prod` it must answer dev, with it production,
+and anything else is refused with nothing written (D473). Confirm the new region renders on dev
+before you even think about prod. Until the cutover production has never been initialized, so
+everything targets dev; after it, a region's loads run on production with `--prod`.
 
 ---
 
@@ -331,7 +332,8 @@ pnpm --filter @skating/bathymetry probe <layer-url>
 #    Adding a state is a DATA entry, never a code path. If you find yourself writing an `if` on the
 #    state name, the registry is the thing to extend instead.
 
-# 3. Archive it, mirror it, and record it.
+# 3. Archive it, mirror it, and record it. The push confirms the deployment its receipt goes to
+#    first, and copies nothing until Convex answers; `rclone copy` is safe to run again.
 pnpm --filter @skating/bathymetry snapshot --state=XX
 scripts/bathymetry/mirror-r2.sh push
 pnpm --filter @skating/bathymetry provenance

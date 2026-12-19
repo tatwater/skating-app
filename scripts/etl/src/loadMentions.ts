@@ -16,7 +16,7 @@
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { MAX_MENTION_LOAD_ROWS } from '@skating/core';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, RunLogger, tryOpenTarget } from '@skating/run-log';
 import { aggregateMentions, batchesOf, loadIdOf, toPayload } from './mentionAggregate';
 
 type ImportCounts = { written: number; unchanged: number };
@@ -36,16 +36,6 @@ export function main(): void {
     process.exitCode = 1;
     return;
   }
-  const target = resolveDeployment();
-  process.stderr.write(`[mentions] target deployment: ${target.label}\n`);
-  // Dev first, as every loader here: a non-dev target needs the operator to say so.
-  if (!target.isDev && !args.includes('--prod')) {
-    process.stderr.write(
-      '[mentions] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
-    );
-    process.exitCode = 1;
-    return;
-  }
   // In memory only: the inventory is read here and never written anywhere.
   const { rows, report } = aggregateMentions(readFileSync(inputPath, 'utf8').split('\n'));
   // Every refusal the publish would make, asked before anything is sent — dry or applied — so a
@@ -61,6 +51,13 @@ export function main(): void {
     process.exitCode = 1;
     return;
   }
+  // The deployment `--prod` chooses, asked what it is before anything is sent, dry run or not.
+  const opened = tryOpenTarget(convexRun, { prod: args.includes('--prod'), tag: 'mentions' });
+  if (opened === null) {
+    process.exitCode = 1;
+    return;
+  }
+  const { call, target } = opened;
   const loadId = loadIdOf(rows);
   const batches = batchesOf(rows.map(toPayload));
 
@@ -68,7 +65,7 @@ export function main(): void {
     kind: 'mention_counts',
     label: 'The email mention counts — counts only, by spelling, parent, state and winter',
     target,
-    call: convexRun,
+    call,
     stages: [],
     scope: { pass: 'derived', complete: true },
     dryRun: !apply,
@@ -87,7 +84,7 @@ export function main(): void {
   let pruned = 0;
   try {
     batches.forEach((batch, i) => {
-      const counts = convexRun<ImportCounts>('mentionCounts:importBatch', {
+      const counts = call<ImportCounts>('mentionCounts:importBatch', {
         loadId,
         rows: batch,
         dryRun: !apply,
@@ -101,7 +98,7 @@ export function main(): void {
     // Every batch in: publish it, so the reads switch to this load whole — never a load stopped
     // partway (the server reads the load's rows back and refuses a short one). Then the prune.
     if (apply) {
-      const answer = convexRun<{ published: boolean }>('mentionCounts:publishLoad', {
+      const answer = call<{ published: boolean }>('mentionCounts:publishLoad', {
         loadId,
         rows: rows.length,
         firstWinter: report.firstWinter as number,
@@ -113,7 +110,7 @@ export function main(): void {
     // Dry, the prune counts the rows other loads hold; applied, it deletes them (this load published).
     let cursor: string | undefined;
     for (let page = 0; page < PRUNE_PAGES; page++) {
-      const answer = convexRun<PruneAnswer>('mentionCounts:pruneLoad', {
+      const answer = call<PruneAnswer>('mentionCounts:pruneLoad', {
         loadId,
         ...(cursor !== undefined ? { cursor } : {}),
         dryRun: !apply,

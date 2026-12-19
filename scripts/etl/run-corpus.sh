@@ -27,7 +27,14 @@
 # a campaign without it must say `--without-corpus` (a landmark load without the corpus would
 # erase every corpus count). `--skip-landmarks` leaves the stage out.
 #
-# Dev only. Pass --prod to the loader yourself if you mean production; this script does not plumb it.
+# **Which deployment** (B07-5): dev, unless `--prod` is given. Before anything else runs — before the
+# log, the campaign's row or the first pass — `confirm-target` asks the deployment `convex run` reaches
+# what it is: without `--prod` it must say dev, with it production, and one that states no
+# `DEPLOYMENT_TIER` (or can't be asked) refuses the campaign with what to set. The answer is exported
+# as `RUN_TARGET_TIER` with the name it gave as `RUN_TARGET_NAME`, and every pass and every
+# campaign-row call is given the same `--prod` and held to both: a pass that reaches another
+# deployment (a key or `.env.local` changed mid-campaign) refuses before it writes. Within a pass,
+# every call is pinned to the deployment that pass proved (run-log's `openTarget`, D473).
 #
 # ## It logs itself, so you never have to pipe it — and you must not
 #
@@ -83,7 +90,7 @@ set -euo pipefail
 CALLER_PWD="$PWD"
 cd "$(dirname "$0")"
 
-CAMPAIGN="${1:?usage: ./run-corpus.sh <campaign-id> [--refresh] [--apply-sub-areas --actor=<id>] [--mentions=<csv> | --without-corpus] [--skip-landmarks]}"
+CAMPAIGN="${1:?usage: ./run-corpus.sh <campaign-id> [--prod] [--refresh] [--apply-sub-areas --actor=<id>] [--mentions=<csv> | --without-corpus] [--skip-landmarks]}"
 shift
 # What the script was asked, verbatim, for the campaign's row.
 FLAGS=("$@")
@@ -95,8 +102,10 @@ ACTOR=""
 MENTIONS="$(cd ../.. && pwd)/training_data/google_group/mentions/mentions.csv"
 WITHOUT_CORPUS=""
 SKIP_LANDMARKS=""
+PROD=""
 for arg in "$@"; do
   case "$arg" in
+    --prod) PROD="--prod" ;;
     --refresh) REFRESH="--refresh" ;;
     --apply-sub-areas) APPLY_SUB_AREAS="--apply" ;;
     --actor=*) ACTOR="$arg" ;;
@@ -133,6 +142,26 @@ if [ -n "$APPLY_SUB_AREAS" ] && [ -z "$ACTOR" ]; then
   echo "--apply-sub-areas needs --actor=<profileId>: every sub-area write is audited (A02/D60)" >&2
   exit 1
 fi
+
+# The target, proven before anything runs or logs (see the header); the refusal is on stderr. It
+# answers the tier and the name (`-` for none given) on one line.
+CONFIRMED="$(pnpm --silent --filter @skating/run-log confirm-target ${PROD:+$PROD})" || {
+  echo "refused: the campaign's target is not confirmed — nothing ran" >&2
+  exit 1
+}
+# Only `dev <name>`, `dev -` (a dev that gave no name: a local or older backend, held to its tier
+# alone) or `production <name>` is an answer (`confirm-target`'s `CONFIRMED_ANSWER`). Empty output, a
+# tier alone or anything else is refused before anything is exported: a launcher can exit 0 with
+# nothing printed (an interrupt), and an empty tier would turn the campaign's hold off.
+CONFIRMED_ANSWER='^(dev ([a-z]+(-[a-z]+)*-[0-9]+|-)|production [a-z]+(-[a-z]+)*-[0-9]+)$'
+if [[ ! "$CONFIRMED" =~ $CONFIRMED_ANSWER ]]; then
+  echo "refused: confirm-target answered no tier and name to hold the campaign to — nothing ran" >&2
+  exit 1
+fi
+RUN_TARGET_TIER="${CONFIRMED%% *}"
+RUN_TARGET_NAME="${CONFIRMED#* }"
+[ "$RUN_TARGET_NAME" = "-" ] && RUN_TARGET_NAME=""
+export RUN_TARGET_TIER RUN_TARGET_NAME
 
 SCRATCH=".scratch/merge"
 MANIFEST="${SCRATCH}/merge-manifest.json"
@@ -173,7 +202,7 @@ TEE_PID=$!
 
 # ── The campaign's own row (D341) ─────────────────────────────────────────────────────────────────
 # Every call is best-effort and its failure ignored: bookkeeping never breaks the thing it books.
-campaign() { pnpm --silent --filter @skating/run-log campaign "$@"; }
+campaign() { pnpm --silent --filter @skating/run-log campaign ${PROD:+$PROD} "$@"; }
 CAMPAIGN_RUN=""
 CURRENT_PASS=""
 # Where the open's answer lands, so a signal can't lose it (below); removed once read, and at exit.
@@ -186,19 +215,20 @@ OPEN_OUT="${SCRATCH}/.campaign-open-$$"
 # Node, which reset any signal a shell ignored, never see it.
 #
 # **Each is bounded, behind the CLI's own bounds.** The campaign CLI gives each of its calls one beat
-# (60 s, then its tee's 5 s of grace) and makes at most three a verb (the close: its finish, a finish
-# without the exit code should the first be refused, its log line), and it prints the open's id the
-# moment the start answers. So `RUN_CORPUS_CAMPAIGN_CALL_LIMIT` (210 s unless a test says otherwise)
-# is a backstop past all of them and its start-up, never reached while the CLI's own limits work: a
-# hung deployment costs each call its beat, and the script goes on. Reached, the call's group gets a
+# (60 s, then its tee's 5 s of grace: 65 s) and makes at most four a verb (the proof of its target,
+# then, for the close, its finish, a finish without the exit code should the first be refused, and
+# its log line), and it prints the open's id the moment the start answers. Four calls are 260 s; so
+# `RUN_CORPUS_CAMPAIGN_CALL_LIMIT` (300 s unless a test says otherwise: the 260 and 40 s for pnpm's
+# and Node's start-up) is a backstop past all of them, never reached while the CLI's own limits
+# work: a hung deployment costs each call its beat, and the script goes on. Reached, the call's group gets a
 # SIGTERM first — the CLI's tee passes it on to the `convex` command it started in a group of its
 # own, which a SIGKILL of the tee would leave running — and a SIGKILL 5 s later. `$1` is the file the
 # call's stdout goes to, or empty for the log; the rest are the campaign CLI's arguments.
-CAMPAIGN_CALL_LIMIT="${RUN_CORPUS_CAMPAIGN_CALL_LIMIT:-210}"
+CAMPAIGN_CALL_LIMIT="${RUN_CORPUS_CAMPAIGN_CALL_LIMIT:-300}"
 # Whole seconds, else the default: a value bash can't count with would end the script inside the
 # `EXIT` trap, before the row's close and with the wrong status.
 case "$CAMPAIGN_CALL_LIMIT" in
-  '' | *[!0-9]*) CAMPAIGN_CALL_LIMIT=210 ;;
+  '' | *[!0-9]*) CAMPAIGN_CALL_LIMIT=300 ;;
   *) CAMPAIGN_CALL_LIMIT=$((10#$CAMPAIGN_CALL_LIMIT)) ;;
 esac
 shielded_campaign() {
@@ -334,7 +364,7 @@ if [ -n "$PENDING" ]; then stopped "$PENDING"; fi
 if [ -z "$CAMPAIGN_RUN" ]; then
   echo "══ the campaign's own row could not be opened — its passes still record their own rows"
 fi
-echo "══ watch it at /admin/machinery/corpus?campaign=${CAMPAIGN}"
+echo "══ on ${RUN_TARGET_TIER}${RUN_TARGET_NAME:+ (${RUN_TARGET_NAME})} — watch it at /admin/machinery/corpus?campaign=${CAMPAIGN}"
 
 # Each pass: named for its row, a heartbeat on the campaign's, and the console's stop honored here,
 # between passes — the only place the script can stop without cutting a pass in half.
@@ -359,11 +389,11 @@ skip_pass() {
 # without changing anything else about the run.
 echo "══ region masks (TIGER)"
 begin_pass build-region
-pnpm --filter @skating/admin-areas build-region --campaign="$CAMPAIGN"
+pnpm --filter @skating/admin-areas build-region --campaign="$CAMPAIGN" $PROD
 
 echo "══ merge — three catalogs, one filter"
 begin_pass merge
-pnpm --filter @skating/etl merge --campaign="$CAMPAIGN" $REFRESH
+pnpm --filter @skating/etl merge --campaign="$CAMPAIGN" $REFRESH $PROD
 
 # **The merge is not a step that can be half-done.** It writes `bodies.ndjson` before the manifest,
 # so a manifest on disk is the merge's own statement that it reached the end — and loading a corpus
@@ -375,7 +405,7 @@ fi
 
 echo "══ load bodies"
 begin_pass load
-pnpm --filter @skating/etl load "${SCRATCH}/bodies.ndjson" --campaign="$CAMPAIGN"
+pnpm --filter @skating/etl load "${SCRATCH}/bodies.ndjson" --campaign="$CAMPAIGN" $PROD
 
 # Bays after bodies, always: `importBaySubAreas` resolves a parent by catalog id and refuses a bay
 # whose lake is not in the table yet. Dry by default — seeding sub-areas is audited to a person, so
@@ -401,40 +431,40 @@ elif [ -z "$ACTOR" ]; then
   echo "══ sub-areas: SKIPPED — no --actor given, and every sub-area write is audited (A02/D60)"
   echo "   the bodies above are loaded and this changes nothing about them. To seed bays:"
   echo "   pnpm --filter @skating/etl load-sub-areas ${SCRATCH}/sub-areas.ndjson \\"
-  echo "     --campaign=${CAMPAIGN} --actor=<moderatorProfileId> [--apply]"
+  echo "     --campaign=${CAMPAIGN} --actor=<moderatorProfileId> [--apply]${PROD:+ $PROD}"
 else
   echo "══ load sub-areas${APPLY_SUB_AREAS:+ (applying)}"
   begin_pass load-sub-areas
   pnpm --filter @skating/etl load-sub-areas "${SCRATCH}/sub-areas.ndjson" \
-    --campaign="$CAMPAIGN" "$ACTOR" $APPLY_SUB_AREAS
+    --campaign="$CAMPAIGN" "$ACTOR" $APPLY_SUB_AREAS $PROD
 fi
 
 # Landmarks last: they are matched to the bodies this campaign just loaded (so the body outlines are
 # re-exported), and a name a live bay already carries is skipped (so the bays go first).
 if [ -n "$SKIP_LANDMARKS" ]; then
   echo "══ landmarks: SKIPPED (--skip-landmarks). To run the stage on its own:"
-  echo "   pnpm --filter @skating/etl landmarks --refresh-bodies --mentions=<mentions.csv> --campaign=${CAMPAIGN}"
-  echo "   pnpm --filter @skating/etl load-landmarks --campaign=${CAMPAIGN} --apply"
-  echo "   pnpm --filter @skating/etl load-landmark-names --campaign=${CAMPAIGN} --apply"
+  echo "   pnpm --filter @skating/etl landmarks --refresh-bodies --mentions=<mentions.csv> --campaign=${CAMPAIGN}${PROD:+ $PROD}"
+  echo "   pnpm --filter @skating/etl load-landmarks --campaign=${CAMPAIGN} --apply${PROD:+ $PROD}"
+  echo "   pnpm --filter @skating/etl load-landmark-names --campaign=${CAMPAIGN} --apply${PROD:+ $PROD}"
 else
   echo "══ landmarks — OSM + GNIS matched to the bodies just loaded (D202)"
   begin_pass landmarks
   if [ -n "$WITHOUT_CORPUS" ]; then
     pnpm --filter @skating/etl landmarks --refresh-bodies $REFRESH --without-corpus \
-      --campaign="$CAMPAIGN"
+      --campaign="$CAMPAIGN" $PROD
   else
     pnpm --filter @skating/etl landmarks --refresh-bodies $REFRESH --mentions="$MENTIONS" \
-      --campaign="$CAMPAIGN"
+      --campaign="$CAMPAIGN" $PROD
   fi
   echo "══ load landmarks"
   begin_pass load-landmarks
-  pnpm --filter @skating/etl load-landmarks --campaign="$CAMPAIGN" --apply $WITHOUT_CORPUS
+  pnpm --filter @skating/etl load-landmarks --campaign="$CAMPAIGN" --apply $WITHOUT_CORPUS $PROD
   if [ -n "$WITHOUT_CORPUS" ]; then
     echo "══ place-names queue: SKIPPED — built without the corpus"
   else
     echo "══ load the corpus's unplaced names into the moderator queue"
     begin_pass load-landmark-names
-    pnpm --filter @skating/etl load-landmark-names --campaign="$CAMPAIGN" --apply
+    pnpm --filter @skating/etl load-landmark-names --campaign="$CAMPAIGN" --apply $PROD
   fi
 fi
 
@@ -447,25 +477,29 @@ fi
 # to re-run whole, and a failed page fails the campaign here.
 echo "══ prominence — each body's score and map cells, re-derived after the load"
 begin_pass backfill-cells
-pnpm --filter @skating/etl backfill-cells --campaign="$CAMPAIGN"
+pnpm --filter @skating/etl backfill-cells --campaign="$CAMPAIGN" $PROD
 
 echo
 echo "campaign ${CAMPAIGN} complete — its record is at /admin/machinery/corpus?campaign=${CAMPAIGN}"
 echo "Still manual, and deliberately so — all four change what the map shows, so all are dry by"
-echo "default and none runs without you. Order does not matter; skipping any is silent."
+echo "default (add --apply to write) and none runs without you. Order does not matter; skipping any"
+echo "is silent."
 echo
-echo "  pnpm --filter @skating/etl prune-floor --campaign=${CAMPAIGN}   # dry run; --apply to demote"
-echo "      rows the current admission rules refuse — to dormant, never deleted (A07b)."
+echo "  pnpm --filter @skating/etl prune-floor --campaign=${CAMPAIGN}${PROD:+ $PROD}"
+echo "      A dry run; --apply demotes the rows the current admission rules refuse — to dormant,"
+echo "      never deleted (A07b)."
 echo
 echo "  pnpm --filter @skating/seed-destinations seed-standing --campaign=${CAMPAIGN} \\"
-echo "    --gazetteer=training_data/google_group/gazetteer.csv   # dry run; --apply to shelve"
-echo "      bodies this campaign inserted with no evidence of access or use (A07b) — a fresh"
-echo "      import lands ACTIVE, and this is what puts a new region's 5,000 unskated ponds to sleep."
+echo "    --gazetteer=training_data/google_group/gazetteer.csv${PROD:+ $PROD}"
+echo "      A dry run; --apply shelves the bodies this campaign inserted with no evidence of access"
+echo "      or use (A07b) — a fresh import lands ACTIVE, and this is what puts a new region's 5,000"
+echo "      unskated ponds to sleep."
 echo
 echo "  pnpm --filter @skating/etl retire-absorbed \\"
-echo "    --campaign=${CAMPAIGN}                          # dry run; --apply to fold"
-echo "      the duplicate rows this merge collapsed (D136). REQUIRED after any merge that absorbed"
-echo "      pairs: the load is an upsert, so it never removes a row it simply stopped emitting."
+echo "    --campaign=${CAMPAIGN}${PROD:+ $PROD}"
+echo "      A dry run; --apply folds the duplicate rows this merge collapsed (D136). REQUIRED after"
+echo "      any merge that absorbed pairs: the load is an upsert, so it never removes a row it simply"
+echo "      stopped emitting."
 echo
 # Bodies this campaign's merge no longer emits (B01-7b, the founder's ruling): the load never removes
 # a row it stopped emitting. `waterBodies:pruneNotInCampaign` sets each to dormant — never deletes;
@@ -473,12 +507,17 @@ echo
 # duplicate-flagged or merged, delisted and attached bodies; a page mostly unstamped (a failed load
 # batch, not a changed catalog) is refused. Paged, so it is a loop; run it after this load, never
 # after one with failed batches.
-echo "  # Shelve the bodies this campaign no longer emits — a DRY RUN; the apply form sets"
-echo "  # \"apply\":true. Dormant, never deleted; protected bodies skipped; blast-radius guard."
-echo "  args='{\"campaignId\":\"${CAMPAIGN}\",\"apply\":false}'   # apply: '{\"campaignId\":\"${CAMPAIGN}\",\"apply\":true}'"
+echo "  Shelve the bodies this campaign no longer emits — a DRY RUN; the apply form sets"
+echo "  \"apply\":true. Dormant, never deleted; protected bodies skipped; blast-radius guard. Each"
+echo "  call proves the deployment again and is held to the one this campaign proved. Paste from"
+echo "  the args line on:"
+echo "  args='{\"campaignId\":\"${CAMPAIGN}\",\"apply\":false}'"
+echo "  prod='${PROD}'"
+echo "  tier='${RUN_TARGET_TIER}'"
+echo "  name='${RUN_TARGET_NAME}'"
 cat <<'STEPS'
   while :; do
-    out=$(pnpm --silent --filter @skating/convex exec convex run waterBodies:pruneNotInCampaign "$args") || break
+    out=$(RUN_TARGET_TIER="$tier" RUN_TARGET_NAME="$name" pnpm --silent --filter @skating/run-log call $prod waterBodies:pruneNotInCampaign "$args") || break
     printf '%s' "$out" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const b of d.sample)console.log((d.applied?"shelved ":"would shelve ")+(b.name||"(unnamed)")+" "+b.externalId+" "+b.acres+" ac")'
     args=$(printf '%s' "$out" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));const a=JSON.parse(process.argv[1]);process.stdout.write(d.isDone?"":JSON.stringify({...a,cursor:d.cursor}))' "$args")
     [ -z "$args" ] && break

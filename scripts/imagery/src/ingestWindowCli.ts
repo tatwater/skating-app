@@ -1,7 +1,7 @@
 /**
  * What the season watch has decided, read from the deployment (A06e §3.3 / D149; A06i §7).
  *
- *   pnpm --filter @skating/imagery ingest-window [--season=winter-2026-27]
+ *   pnpm --filter @skating/imagery ingest-window [--season=winter-2026-27] [--prod]
  *
  * Prints the recorded watch — when it opened and which sentinels fired, the first imagery-line
  * night, winter, the end — the settings version that decided it, whether live imagery is running,
@@ -14,29 +14,20 @@
  * sentinels and a boost-ordered sample. Two instruments, two rosters, two answers to "when did the
  * season open" — the founder caught the mismatch from the first staff email (2026-10-05). The cron's
  * recorded verdict is now the one answer, the settings it was decided under are on `/admin/seasons`,
- * and this CLI reads both through `convex run` against whichever deployment `packages/convex` is
- * configured for.
+ * and this CLI reads both through `convex run`: dev's, or production's with `--prod`, the deployment
+ * asked what it is first (run-log's `openTarget`, B07-5) so a read never shows one tier's watch as
+ * the other's.
  *
  * Thin glue; excluded from coverage, like the sibling CLIs.
  */
 
-import { execFileSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import { archiveSeasonAt, celsiusToFahrenheit } from '@skating/core';
+import { convexRun, openTarget } from '@skating/run-log';
 
 import { flag } from './cli';
-
-const CONVEX_DIR = join(
-  dirname(fileURLToPath(import.meta.url)),
-  '..',
-  '..',
-  '..',
-  'packages',
-  'convex',
-);
 
 interface NamedLow {
   name: string;
@@ -71,14 +62,16 @@ interface Status {
 const f = (c: number) => `${(Math.round(celsiusToFahrenheit(c) * 10) / 10).toFixed(1)}°F`;
 const named = (s: { name: string; state?: string }) => (s.state ? `${s.name}, ${s.state}` : s.name);
 
-function main(): void {
-  const season = flag('season') ?? archiveSeasonAt(Date.now());
-  const raw = execFileSync(
-    'pnpm',
-    ['exec', 'convex', 'run', 'seasonWatch:cliStatus', JSON.stringify({ season })],
-    { cwd: CONVEX_DIR, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
-  );
-  const { config, record } = JSON.parse(raw) as Status;
+export function main(argv: readonly string[] = process.argv.slice(2)): void {
+  const season =
+    argv.find((a) => a.startsWith('--season='))?.slice('--season='.length) ??
+    flag('season') ??
+    archiveSeasonAt(Date.now());
+  const { call } = openTarget(convexRun, {
+    prod: argv.includes('--prod'),
+    tag: 'ingest-window',
+  });
+  const { config, record } = call<Status>('seasonWatch:cliStatus', { season });
   const s = config.settings;
 
   console.error(`[ingest-window] ${season} — settings v${config.version}`);
@@ -133,9 +126,11 @@ function main(): void {
   );
 }
 
-try {
-  main();
-} catch (error: unknown) {
-  console.error('[ingest-window] FATAL:', error instanceof Error ? error.message : error);
-  process.exit(1);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (error: unknown) {
+    console.error('[ingest-window] FATAL:', error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
 }

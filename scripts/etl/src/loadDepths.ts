@@ -15,31 +15,18 @@
 
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import { convexRun, LadderTally, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, LadderTally, openTarget, RunLogger } from '@skating/run-log';
 
 /** Tiny records (an id and two numbers), and each costs one indexed lookup — bytes never bind. */
 const MAX_BATCH_COUNT = 200;
 
 /** The load, from its arguments (the CLI's `argv` after the script). Exported for its test. */
 export function loadOsmDepths(args: string[]): void {
-  const allowNonDev = args.includes('--prod');
   const campaignId = args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length);
   const inputPath = args.find((arg) => !arg.startsWith('--'));
   if (!inputPath) {
     process.stderr.write(
       'usage: pnpm --filter @skating/etl load-depths <depths.ndjson> [--prod] [--campaign=<id>]\n',
-    );
-    process.exit(1);
-  }
-
-  // Was a bare `process.env.CONVEX_DEPLOYMENT` read, which meant the dev guard silently did nothing
-  // in the normal case — the deployment lives in `packages/convex/.env.local`, not the environment,
-  // so `isDev` was false, the third clause was false, and the refusal never fired.
-  const target = resolveDeployment();
-  process.stderr.write(`[etl] target deployment: ${target.label}\n`);
-  if (!target.isDev && !allowNonDev) {
-    process.stderr.write(
-      '[etl] refusing: target is not a dev deployment. Confirm, then re-run with --prod.\n',
     );
     process.exit(1);
   }
@@ -54,12 +41,16 @@ export function loadOsmDepths(args: string[]): void {
     return;
   }
 
+  // The deployment `--prod` chooses, asked what it is before anything is sent (an empty export
+  // needs none).
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'etl' });
+
   const logger = new RunLogger({
     kind: 'osm_depths',
     label: 'OSM depth tags (A06a rung 7)',
     campaignId,
     target,
-    call: convexRun,
+    call,
     stages: [
       {
         name: 'load',
@@ -79,7 +70,7 @@ export function loadOsmDepths(args: string[]): void {
   const batches = Math.ceil(depths.length / MAX_BATCH_COUNT);
   try {
     for (let i = 0; i < depths.length; i += MAX_BATCH_COUNT) {
-      const result = convexRun<Partial<typeof totals>>('waterBodies:importDepths', {
+      const result = call<Partial<typeof totals>>('waterBodies:importDepths', {
         depths: depths.slice(i, i + MAX_BATCH_COUNT),
       });
       if (!result || typeof result.updated !== 'number') {

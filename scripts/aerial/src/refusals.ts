@@ -46,6 +46,7 @@ export const REFUSALS = {
   'target.pilotNotLocal': "a pilot's rows aimed at anything but a local backend",
   'target.prod': "a build's rows aimed at prod",
   'target.notDev': "a build's rows aimed at anything but dev",
+  'target.unconfirmed': "the deployment didn't confirm its tier (deployment:current)",
 
   // ── The environment and the campaign lock ───────────────────────────────────────────────────────
   'env.missing': 'a variable the stage needs is not set',

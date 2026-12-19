@@ -1,6 +1,7 @@
 export type { ImportRunKind, ImportRunScope, ImportRunScopePass, RunStage } from './types';
 
 export { batchNdjson } from './batchNdjson';
+export { CONFIRMED_ANSWER } from './confirmTarget';
 export {
   aerialBuildPath,
   CONSOLE_PAGE_PATHS,
@@ -9,14 +10,41 @@ export {
   corpusCampaignPath,
   MACHINERY_PATH,
 } from './consoleUrl';
-export { CONVEX_RUN_TIMEOUT_MS, ConvexRunTimeout, convexRun } from './convexRun';
-export { resolveDeployment } from './deployment';
 export {
+  CONVEX_RUN_TIMEOUT_MS,
+  type ConvexCli,
+  ConvexRunTimeout,
+  convexRun,
+  convexRunVia,
+  PNPM_CONVEX_RUN,
+} from './convexRun';
+export {
+  type DeploymentSelection,
+  resolveDeployment,
+  SELECTION_VARIABLES,
+  selectDeployment,
+} from './deployment';
+export {
+  type Asked,
+  askTier,
+  type CallOptions,
+  type ConvexRunner,
   type CurrentDeployment,
   callerFor,
-  confirmTier,
-  prodTarget,
+  DEV_DEPLOYMENT_NAME,
+  type DeploymentTier,
+  describeAnswer,
+  mainCodeRoute,
+  OPERATOR_ON_PRODUCTION,
+  type OpenedTarget,
+  type OpenOptions,
+  openTarget,
+  PRODUCTION_DEPLOYMENT_NAME,
+  resolveTarget,
+  TARGET_NAME_VARIABLE,
+  TARGET_TIER_VARIABLE,
   tierRefusal,
+  tryOpenTarget,
 } from './deploymentTier';
 export { LadderTally, ladderOf } from './ladderTally';
 export {

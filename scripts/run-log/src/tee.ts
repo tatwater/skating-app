@@ -127,11 +127,20 @@ export interface Teed {
  * command — for a call that must land though the operator is pressing Ctrl-C again, as the run row's
  * close made on the way out of a process a first Ctrl-C ended (`RunLogger`). Its time limit still
  * bounds it.
+ *
+ * `env`: variables the command is given over this process's own (a loader's frozen choice of
+ * deployment, `deploymentTier.ts`); `cwd`: the folder it runs in, this process's when absent.
  */
 export function runTeed(
   command: string,
   args: readonly string[],
-  options: { timeoutMs?: number; shielded?: boolean } = {},
+  options: {
+    timeoutMs?: number;
+    shielded?: boolean;
+    maxBufferBytes?: number;
+    env?: Readonly<Record<string, string>>;
+    cwd?: string;
+  } = {},
 ): Teed {
   const asked = options.timeoutMs ?? 0;
   const limit = Number.isFinite(asked) && asked > 0 && asked <= MAX_TIMER_MS ? Math.ceil(asked) : 0;
@@ -147,7 +156,10 @@ export function runTeed(
     {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'inherit', 'pipe'],
-      maxBuffer: 64 * 1024 * 1024,
+      maxBuffer: options.maxBufferBytes ?? 64 * 1024 * 1024,
+      // The tee passes its own environment and folder on to the command.
+      ...(options.env !== undefined && { env: { ...process.env, ...options.env } }),
+      ...(options.cwd !== undefined && { cwd: options.cwd }),
       ...(limit > 0 && { timeout: limit + TEE_GRACE_MS, killSignal: 'SIGKILL' as const }),
       // Shielded, the tee starts in a process group of its own, so the terminal's signal never
       // reaches it — not even in the moment before its own handlers are installed.

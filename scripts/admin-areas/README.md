@@ -85,19 +85,30 @@ pnpm --filter @skating/admin-areas load .scratch/areas.ndjson --state=VT
 ```
 
 `--state=XX` is **required** — it's the 2-letter code stamped onto every row (each extract is one
-state). Chunks the NDJSON and calls the internal `adminAreas.importCanonical` mutation via
-`pnpm exec convex run`. It **refuses a non-dev target unless you pass `--prod`**, and prints the
-resolved deployment before loading. The import is **idempotent** (upsert on `externalId`), so
+state). Chunks the NDJSON and calls the internal `adminAreas.importCanonical` mutation through
+`convex run`. **Before the first batch it asks the deployment what it is** (`openTarget`,
+`scripts/run-log/README.md`'s *The target*, D473): without `--prod` it must answer dev, with `--prod`
+production, and anything else is refused with nothing written. It prints the answer, and every
+batch after goes to that same deployment. The import is **idempotent** (upsert on `externalId`), so
 re-running (or resuming after a failed batch) is safe.
 
 The import also **cell-indexes each boundary** (A01): one `adminAreaCells` row per grid cell the
 boundary's bbox covers, which is what `resolvePlaceForCoord` reads. Cells are reconciled rather than
 appended, so re-importing a redrawn boundary moves its rows instead of leaving stale ones. To rebuild
-the index for every boundary without re-importing, loop the paginated migration until `isDone`:
+the index for every boundary without re-importing, page the migration until it answers
+`isDone: true`, each page through `run-log call`, which proves its target as the loader does (add
+`--prod` after `call` on production). The first page:
 
 ```bash
-pnpm exec convex run adminAreas:backfillCells '{"batchSize": 200}'
-pnpm exec convex run adminAreas:backfillCells '{"batchSize": 200, "cursor": "<cursor>"}'
+pnpm --silent --filter @skating/run-log call adminAreas:backfillCells '{"batchSize": 200}'
+```
+
+Then each next page, with `CURSOR` set on the block's first line to the `cursor` the last page
+answered (left empty, it stops before it runs):
+
+```bash
+CURSOR=
+pnpm --silent --filter @skating/run-log call adminAreas:backfillCells "{\"batchSize\": 200, \"cursor\": \"${CURSOR:?set CURSOR to the cursor the last page printed}\"}"
 ```
 
 > **Size no longer matters here.** Containment used to run off a *centroid* prefilter with a ±0.2°

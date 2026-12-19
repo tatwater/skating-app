@@ -33,7 +33,7 @@ import { dirname, resolve } from 'node:path';
 import process from 'node:process';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { type ConvexCaller, convexRun, openTarget, RunLogger } from '@skating/run-log';
 import {
   type ElevationArchiveEntry,
   type ElevationArchiveManifest,
@@ -84,11 +84,11 @@ async function pointsFromArtifact(path: string): Promise<ElevationPoint[]> {
 }
 
 /** Walk the stored corpus for points, for an incremental top-up after a campaign. */
-function pointsFromConvex(importFloorOnly: boolean): ElevationPoint[] {
+function pointsFromConvex(call: ConvexCaller, importFloorOnly: boolean): ElevationPoint[] {
   const out: ElevationPoint[] = [];
   let cursor: string | undefined;
   for (;;) {
-    const page = convexRun<{
+    const page = call<{
       targets: { lat: number; lng: number }[];
       cursor: string;
       isDone: boolean;
@@ -167,7 +167,11 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const points = from ? await pointsFromArtifact(resolve(from)) : pointsFromConvex(importFloorOnly);
+  // Opened (and proven) before the corpus is read from it, and the run row goes to the same place.
+  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: '3dep' });
+  const points = from
+    ? await pointsFromArtifact(resolve(from))
+    : pointsFromConvex(call, importFloorOnly);
   const existing = refresh ? [] : readArchive(archiveDir);
   const archived = new Set(existing.map((e) => e.key));
   let todo = missingKeys(points, archived, coordinateKey);
@@ -195,8 +199,8 @@ async function main(): Promise<void> {
     kind: 'elevation',
     label: '3DEP snapshot (archive)',
     campaignId: args.find((a) => a.startsWith('--campaign='))?.slice('--campaign='.length),
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       {
         name: 'usgs-3dep · epqs',

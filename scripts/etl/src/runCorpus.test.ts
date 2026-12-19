@@ -36,12 +36,37 @@ const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4} /;
  * Stands in for `pnpm`. The campaign CLI (`--silent --filter @skating/run-log campaign …`) is
  * recorded to `$CAMPAIGN_CALLS` and answered per `$CAMPAIGN_MODE`; every other call is a pass:
  * recorded to `$CALLS` (and the pass's environment to `$ENVS`), writing the merge's manifest unless
- * `$NO_MANIFEST`, failing `$FAIL_ON`, sleeping in `$SLEEP_ON` (for the interrupt).
+ * `$NO_MANIFEST`, failing `$FAIL_ON`, sleeping in `$SLEEP_ON` (for the interrupt). `confirm-target` is
+ * recorded to `$CONFIRMS` and answers the tier `--prod` asks for and a name, or refuses under
+ * `$TARGET_MODE=none` (or answers no name under `$TARGET_MODE=nameless`, and nothing, a launcher's
+ * line or a tier alone under `empty`, `garbage`, `tierOnly`); each pass's
+ * `RUN_TARGET_TIER` and `RUN_TARGET_NAME` go to `$TIERS`.
  */
 const FAKE_PNPM = `#!/usr/bin/env bash
+if [ "$1" = "--silent" ] && [ "$3" = "@skating/run-log" ] && [ "$4" = "confirm-target" ]; then
+  shift 4
+  printf 'confirm-target %s\\n' "$*" >> "$CONFIRMS"
+  if [ "\${TARGET_MODE:-}" = none ]; then
+    echo "[confirm-target] refusing: the deployment that answered states no tier (DEPLOYMENT_TIER is unset)" >&2
+    exit 1
+  fi
+  if [ "\${TARGET_MODE:-}" = nameless ]; then
+    if [ "$1" = --prod ]; then echo "production -"; else echo "dev -"; fi
+    exit 0
+  fi
+  case "\${TARGET_MODE:-}" in
+    empty) exit 0 ;;
+    garbage) echo "> @skating/run-log confirm-target"; exit 0 ;;
+    tierOnly) echo "dev"; exit 0 ;;
+  esac
+  if [ "$1" = --prod ]; then echo "production diligent-guanaco-965"; else echo "dev agile-bee-397"; fi
+  exit 0
+fi
 if [ "$1" = "--silent" ] && [ "$3" = "@skating/run-log" ] && [ "$4" = "campaign" ]; then
   shift 4
   printf '%s\\n' "$*" >> "$CAMPAIGN_CALLS"
+  # The CLI's own --prod (before any --), recorded above; the verb follows it.
+  if [ "$1" = --prod ]; then shift; fi
   if [ "$1" = close ] && [ -n "\${CLOSE_DETACHED:-}" ]; then
     # The CLI's tee, as it is: Node, its convex command in a group of its own, a signal passed on.
     exec node "$(dirname "$0")/tee-like.cjs" "$FAKE_GROUPS"
@@ -78,6 +103,7 @@ if [ "$1" = "--silent" ] && [ "$3" = "@skating/run-log" ] && [ "$4" = "campaign"
   exit 0
 fi
 echo "$*" >> "$CALLS"
+echo "$3 tier=\${RUN_TARGET_TIER:-} name=\${RUN_TARGET_NAME:-}" >> "$TIERS"
 echo "$3 pass=\${RUN_CORPUS_PASS:-} parent=\${RUN_CORPUS_PARENT:-}" >> "$ENVS"
 for arg in "$@"; do
   if [ "$arg" = "merge" ] && [ -z "\${NO_MANIFEST:-}" ]; then
@@ -186,6 +212,8 @@ function harness(env: Env = {}) {
     CALLS: join(dir, 'calls.txt'),
     CAMPAIGN_CALLS: join(dir, 'campaign.txt'),
     ENVS: join(dir, 'envs.txt'),
+    CONFIRMS: join(dir, 'confirms.txt'),
+    TIERS: join(dir, 'tiers.txt'),
     FAKE_GROUPS: join(dir, 'groups.txt'),
   };
   for (const file of Object.values(files)) writeFileSync(file, '');
@@ -198,6 +226,8 @@ function harness(env: Env = {}) {
   // The suite's own environment must not leak a campaign into the script's passes.
   delete childEnv.RUN_CORPUS_PASS;
   delete childEnv.RUN_CORPUS_PARENT;
+  delete childEnv.RUN_TARGET_TIER;
+  delete childEnv.RUN_TARGET_NAME;
   const lines = (file: string) =>
     readFileSync(file, 'utf8')
       .split('\n')
@@ -213,6 +243,8 @@ function harness(env: Env = {}) {
       calls: lines(files.CALLS),
       campaign: lines(files.CAMPAIGN_CALLS),
       envs: lines(files.ENVS),
+      confirms: lines(files.CONFIRMS),
+      tiers: lines(files.TIERS),
     };
   };
   return { dir, script: join(etl, 'run-corpus.sh'), env: childEnv, read };
@@ -313,9 +345,18 @@ describe('run-corpus.sh', () => {
     expect(run.log).toContain('retire-absorbed \\');
     expect(run.log).not.toContain('waterBodies:backfillCells');
     // The bodies the campaign stopped emitting (B01-7b): a dry run, its apply form beside it.
-    expect(run.log).toContain('convex run waterBodies:pruneNotInCampaign "$args"');
+    // Each of its calls goes through run-log's pinned route, proven again and held to the
+    // deployment this campaign proved: never a bare `convex run`.
+    expect(run.log).toContain(
+      'out=$(RUN_TARGET_TIER="$tier" RUN_TARGET_NAME="$name" pnpm --silent --filter @skating/run-log call $prod waterBodies:pruneNotInCampaign "$args") || break',
+    );
+    expect(run.log).not.toContain('convex run');
+    expect(run.log).toContain("prod=''");
+    expect(run.log).toContain("tier='dev'");
+    expect(run.log).toContain("name='agile-bee-397'");
     expect(run.log).toContain(`args='{"campaignId":"c-ok","apply":false}'`);
-    expect(run.log).toContain(`apply: '{"campaignId":"c-ok","apply":true}'`);
+    // No trailing comment on a line meant to be pasted (zsh reads one as words).
+    expect(run.log).not.toMatch(/args='[^\n]*'\s+#/);
   });
 
   it('exits with the failing pass’s own status, its last words logged and stamped', () => {
@@ -346,6 +387,66 @@ describe('run-corpus.sh', () => {
     });
     expect(probe.status).toBe(1);
     expect(probe.stdout).not.toContain('unreachable');
+  });
+
+  describe('which deployment (B07-5)', () => {
+    it('proves dev before anything runs, and holds every pass to it', () => {
+      const run = runCorpus(['c-dev', '--without-corpus']);
+      expect(run.status).toBe(0);
+      expect(run.confirms).toEqual(['confirm-target ']);
+      expect(run.tiers.length).toBe(run.calls.length);
+      for (const t of run.tiers) expect(t).toMatch(/ tier=dev name=agile-bee-397$/);
+      for (const c of [...run.calls, ...run.campaign]) expect(c).not.toContain('--prod');
+      expect(run.log).toContain('on dev (agile-bee-397) — watch it at');
+    });
+
+    it('with --prod: production proven first, and --prod on every pass and every row call', () => {
+      const run = runCorpus(['c-prod', '--without-corpus', '--prod']);
+      expect(run.status).toBe(0);
+      expect(run.confirms).toEqual(['confirm-target --prod']);
+      expect(run.calls.length).toBeGreaterThan(5);
+      for (const c of run.calls) expect(c.split(' ')).toContain('--prod');
+      for (const t of run.tiers) expect(t).toMatch(/ tier=production name=diligent-guanaco-965$/);
+      expect(run.campaign.length).toBeGreaterThan(2);
+      for (const c of run.campaign) expect(c).toMatch(/^--prod /);
+      // The printed by-hand steps carry it too, so a pasted one reaches the same deployment.
+      expect(run.log).toContain('prune-floor --campaign=c-prod --prod');
+      expect(run.log).toContain('gazetteer.csv --prod');
+      expect(run.log).toContain("prod='--prod'");
+      expect(run.log).toContain("name='diligent-guanaco-965'");
+    });
+
+    it('a deployment that gives no name holds the passes to its tier alone', () => {
+      const run = runCorpus(['c-old', '--without-corpus'], { TARGET_MODE: 'nameless' });
+      expect(run.status).toBe(0);
+      for (const t of run.tiers) expect(t).toMatch(/ tier=dev name=$/);
+      expect(run.log).toContain('on dev — watch it at');
+      expect(run.log).toContain("name=''");
+    });
+
+    it.each([
+      ['empty', []],
+      ['garbage', []],
+      ['tierOnly', []],
+      ['nameless', ['--prod']],
+    ])(
+      'refuses an answer that is no tier and name (%s): the hold never turns off',
+      (mode, flags) => {
+        const run = runCorpus(['c-bad', '--without-corpus', ...flags], { TARGET_MODE: mode });
+        expect(run.status).toBe(1);
+        expect(run.calls).toEqual([]);
+        expect(run.campaign).toEqual([]);
+        expect(run.log).toBe('');
+      },
+    );
+
+    it('refuses a deployment that states no tier before the log, the row or any pass', () => {
+      const run = runCorpus(['c-none', '--without-corpus'], { TARGET_MODE: 'none' });
+      expect(run.status).toBe(1);
+      expect(run.calls).toEqual([]);
+      expect(run.campaign).toEqual([]);
+      expect(run.log).toBe('');
+    });
   });
 
   describe('the campaign’s own row (D341)', () => {

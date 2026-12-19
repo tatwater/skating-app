@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { gzipSync } from 'node:zlib';
 import { convexRun, RUN_LOG_CALL_TIMEOUT_MS } from '@skating/run-log';
+import { chooseDeployment, provenPath } from '@skating/run-log/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { responsePath } from './archive';
 import { deriveWindClimate } from './derive';
@@ -24,6 +25,7 @@ function serveCorpus(
   reply = { updated: targets.length, malformed: 0, missing: 0 },
 ) {
   call.mockImplementation((name) => {
+    if (name === 'deployment:current') return { tier: 'dev' };
     if (name === 'waterBodies:listNeedingWindRose') {
       return { targets, scanned: targets.length, cursor: 'last', isDone: true };
     }
@@ -50,8 +52,7 @@ function saveYear(year: number, rows: string[]) {
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'wind-derive-'));
   call.mockReset();
-  vi.stubEnv('CONVEX_DEPLOYMENT', 'dev:fixture');
-  vi.stubEnv('CONVEX_DEPLOY_KEY', undefined);
+  chooseDeployment(vi.stubEnv, 'dev:fixture');
   vi.stubGlobal(
     'fetch',
     vi.fn(() => Promise.reject(new Error('derive must not fetch'))),
@@ -76,11 +77,38 @@ describe('derive wind climate from the archive', () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it('asks the deployment what it is before reading the corpus, and reads it there with --prod', () => {
+    serveCorpus([]);
+    const said = (tier: string | null) =>
+      call.mockImplementationOnce((name) => {
+        expect(name).toBe('deployment:current');
+        return { tier, ...(tier === 'production' && { name: 'diligent-guanaco-965' }) };
+      });
+    // Production without --prod (a key in the shell, say), and no tier at all: nothing read.
+    said('production');
+    expect(deriveWindClimate([], directory)).toBe(1);
+    said(null);
+    expect(deriveWindClimate([], directory)).toBe(1);
+    expect(call.mock.calls.map(([name]) => name)).toEqual([
+      'deployment:current',
+      'deployment:current',
+    ]);
+    // With --prod, production proven: every call after carries it.
+    call.mockClear();
+    said('production');
+    expect(deriveWindClimate(['--prod'], directory)).toBe(0);
+    expect(provenPath(call)).toMatchObject({ askedFirst: true, prod: true, pinned: true });
+    expect(provenPath(call).after).toBeGreaterThan(0);
+  });
+
   it('names a missing cell and stops before opening a receipt or writing data', () => {
     serveCorpus([fixtureBody]);
     writeFileSync(join(directory, cellKey), 'This is not a cell directory');
     expect(deriveWindClimate([], directory)).toBe(1);
-    expect(call.mock.calls.map(([name]) => name)).toEqual(['waterBodies:listNeedingWindRose']);
+    expect(call.mock.calls.map(([name]) => name)).toEqual([
+      'deployment:current',
+      'waterBodies:listNeedingWindRose',
+    ]);
     expect(process.stderr.write).toHaveBeenCalledWith(expect.stringContaining(`e.g. ${cellKey}`));
   });
 
@@ -92,6 +120,7 @@ describe('derive wind climate from the archive', () => {
     expect(call).toHaveBeenCalledWith(
       'waterBodies:listNeedingWindRose',
       expect.objectContaining({ importFloorOnly: true }),
+      expect.anything(),
     );
     const expected = {
       strongWindHours: Array.from({ length: 16 }, (_, index) => (index === 4 ? 1 : 0)),
@@ -110,7 +139,7 @@ describe('derive wind climate from the archive', () => {
         status: 'succeeded',
         notes: expect.arrayContaining([expect.stringContaining('4 cell-year(s) absent')]),
       }),
-      { timeoutMs: RUN_LOG_CALL_TIMEOUT_MS },
+      expect.objectContaining({ timeoutMs: RUN_LOG_CALL_TIMEOUT_MS }),
     );
   });
 
@@ -148,7 +177,7 @@ describe('derive wind climate from the archive', () => {
       expect.objectContaining({
         coverage: { unit: 'qualifying bodies', covered: 0, eligible: 0, omissions: [] },
       }),
-      { timeoutMs: RUN_LOG_CALL_TIMEOUT_MS },
+      expect.objectContaining({ timeoutMs: RUN_LOG_CALL_TIMEOUT_MS }),
     );
   });
 
@@ -172,7 +201,7 @@ describe('derive wind climate from the archive', () => {
           ]),
         }),
       }),
-      { timeoutMs: RUN_LOG_CALL_TIMEOUT_MS },
+      expect.objectContaining({ timeoutMs: RUN_LOG_CALL_TIMEOUT_MS }),
     );
   });
 });

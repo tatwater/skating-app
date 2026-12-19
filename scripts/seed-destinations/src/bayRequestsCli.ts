@@ -3,7 +3,7 @@
  *
  *   pnpm --filter @skating/seed-destinations build-bay-requests \
  *     --mentions=<mentions.csv> --points=<classification.csv> --out=<bays.json> [--campaign=<id>]
- *   pnpm --filter @skating/seed-destinations seed-bay-requests <bays.json> --requester=<profileId> [--apply]
+ *   pnpm --filter @skating/seed-destinations seed-bay-requests <bays.json> --requester=<profileId> [--apply] [--prod]
  *
  * The first is the tested transform (`bayRequests.ts`) with file I/O around it; review the JSON —
  * fill in any empty `parentName` by hand. The second files the rows through
@@ -15,7 +15,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun } from '@skating/run-log';
+import { convexRun, openTarget } from '@skating/run-log';
 import { type BayRequestSeedRow, buildBayRequests, parseBayPointsCsv } from './bayRequests';
 import { parseMentionsCsv } from './buildFromMentions';
 
@@ -45,13 +45,13 @@ function build(args: string[]) {
   );
 }
 
-function seed(args: string[]) {
+export function seed(args: string[]): void {
   const file = args.find((a) => !a.startsWith('--'));
   const requesterId = flag(args, 'requester');
   const apply = args.includes('--apply');
   if (!file || !requesterId) {
     process.stderr.write(
-      'Usage: seed-bay-requests <bays.json> --requester=<profileId> [--apply]\n',
+      'Usage: seed-bay-requests <bays.json> --requester=<profileId> [--apply] [--prod]\n',
     );
     process.exit(1);
   }
@@ -65,7 +65,9 @@ function seed(args: string[]) {
     );
     process.exit(1);
   }
-  const report = convexRun<{ name: string; parent?: string; status: string }[]>(
+  // The deployment the rows are filed on, proven first (a dry run asks it too).
+  const { call } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'bay-requests' });
+  const report = call<{ name: string; parent?: string; status: string }[]>(
     'corpusRequests:seedBayRequests',
     { requesterId, rows, ...(apply ? { apply: true } : {}) },
   );

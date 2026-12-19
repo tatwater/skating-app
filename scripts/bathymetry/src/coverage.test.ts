@@ -13,6 +13,7 @@ import {
   beatLines,
   callsTo as callsToOf,
   Exited,
+  provenPath,
   recordedCounts as recordedCountsOf,
   useLoaderHarness,
 } from '@skating/run-log/testing';
@@ -62,6 +63,9 @@ interface Deployment {
   failing?: { fn: string; at: number };
   /** Every write, in order, with the table's size after it. */
   log: { fn: string; size: number }[];
+  /** What the deployment says it is (dev by default), and its name if it gives one. */
+  tier?: 'production' | 'dev';
+  name?: string;
 }
 
 function deployment(over: Partial<Deployment> = {}): Deployment {
@@ -75,6 +79,9 @@ function serve(d: Deployment): void {
     const n = seen.get(fn) ?? 0;
     seen.set(fn, n + 1);
     if (d.failing?.fn === fn && d.failing.at === n) throw new Error(`${fn} refused`);
+    // The push asks the deployment what it is before anything else: dev unless told.
+    if (fn === 'deployment:current')
+      return { tier: d.tier ?? 'dev', ...(d.name !== undefined && { name: d.name }) };
     if (fn === 'importRuns:start') return 'run1';
     if (fn === 'runEvents:append')
       return { stop: false, markedFailed: false, stored: 1, dropped: 0 };
@@ -369,6 +376,23 @@ describe('the contour coverage push, before it writes', () => {
     vi.stubEnv('CONVEX_DEPLOYMENT', 'prod:fixture');
     await expect(loadCoverage([], contours, MANIFESTS)).rejects.toThrow(new Exited(1));
     expect(call).not.toHaveBeenCalled();
+  });
+
+  it('on --prod, asks first and keeps every call on the production that answered', async () => {
+    const d = deployment({ tier: 'production', name: 'diligent-guanaco-965' });
+    d.corpus.set('way/1', one('osm'));
+    serve(d);
+    await loadCoverage(['--prod'], writeContours(['way/1']), MANIFESTS);
+    expect(provenPath(call)).toMatchObject({ askedFirst: true, prod: true, pinned: true });
+    expect(callsTo('contourCoverage:add')).toHaveLength(1);
+  });
+
+  it('on --prod, refuses a deployment that answers dev, writing nothing', async () => {
+    serve(deployment({ tier: 'dev', name: 'agile-bee-397' }));
+    await expect(loadCoverage(['--prod'], writeContours(['way/1']), MANIFESTS)).rejects.toThrow(
+      new Exited(1),
+    );
+    expect(call.mock.calls.map(([fn]) => fn)).toEqual(['deployment:current']);
   });
 
   it('refuses a search with no capture day rather than stamping today', async () => {

@@ -132,7 +132,7 @@ reporting; the elevation Sentry setup isn't enabled for wind.
 | `snapshot` | `--dry-run` | Report the plan, spend nothing, write nothing |
 | `snapshot` | `--limit=N` | Limit the run to N cell-years, not N lakes or cells |
 | `snapshot` | `--refresh` | Re-fetch existing cell-years instead of resuming |
-| `derive` | `--prod` | Required to target anything that is not a dev deployment |
+| `derive` | `--prod` | Write to production; without it the deployment must answer dev (it is asked its tier and name before the first write, D473) |
 
 ---
 
@@ -142,9 +142,9 @@ It is **step 4 of 5**, and the order is load-bearing:
 
 1. canonical water re-import — geometry, shape stats, `interiorPoint`
 2. depth + elevation — `pnpm --filter @skating/lake-depth load-elevation`
-3. `convex run regionStats:recompute`
+3. `pnpm --filter @skating/run-log call regionStats:recompute` (`call --prod` on production)
 4. **this** — needs `fetchProfileM` from step 1 to know which bodies qualify
-5. *(A06c-2's data, then)* `convex run waterBodies:backfillCells` — **one** re-score at the very end
+5. *(A06c-2's data, then)* `pnpm --filter @skating/etl backfill-cells` — **one** re-score at the very end
 
 Running this before step 1 finds nothing to do, because no body has a fetch profile yet.
 

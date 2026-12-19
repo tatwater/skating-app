@@ -773,7 +773,8 @@ on it.
    <production's name> --function <name>`, except the first: `waterBodies:backfillCells` (about 10
    minutes) through `pnpm --filter @skating/etl backfill-cells --prod`, since the function does one
    page of bodies a call and the corpus takes hundreds; that command walks it, keeps its run row, and
-   asks the deployment that answers for its tier before it writes (B07-5). Then `bodyLibrary:backfillAll` (about 27 minutes) and
+   asks the deployment that answers for its tier and name before it writes, every page after on
+   that answer (B07-5, §3.7). Then `bodyLibrary:backfillAll` (about 27 minutes) and
    `bodyLibrary:repairDrift` (the library's counts already lost the dropped drawings' share at the
    seed, §2.1); `waterBodies:sweepAllBodySummaries` (20 s; the hourly tick also runs
    it, since the dropped run row leaves no `succeeded` walk); `corpusTaskJobs:repair`; the People
@@ -863,6 +864,57 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
 8. **The snapshots and exports deleted:** `dev.zip`, `seed.zip`, `prod.zip` and any `*.partial` or
    `*.partial.zip` beside them, from the folder they were written to; then `ls` there shows none, and `git status
    --ignored` in the repository lists no `.zip`. Each held everyone's data.
+
+### §3.7 — Every loader's target, proven and pinned (B07-6, D473)
+
+After the cutover the loaders run against production with `--prod`, and dev is a copy of
+production's data, so a script that picked its deployment by a label could write a campaign onto
+the wrong one. B07-6 gives every writer one way in (`openTarget`, `scripts/run-log/README.md`'s
+*The target*). What the build found:
+
+- **The CLI's choice, read from its own source** (Convex CLI 1.50.0,
+  `dist/cjs/cli/lib/deploymentSelection.js`): `CONVEX_DEPLOY_KEY` and `CONVEX_DEPLOYMENT_TOKEN`
+  outrank `--prod`; then a self-hosted URL with its admin key; then `CONVEX_DEPLOYMENT`. A name in
+  `.env.local` is read only when the process doesn't define it, and an empty value keeps the file's
+  out. So the pin is a frozen child environment: the choice is read once, and every call gets all
+  of the variables, empty where unset.
+- **`deployment:current` answers the deployment's name** (from its own URL) beside its tier, so a
+  label that names one deployment while another answers is refused.
+- **What the pin can't hold:** the CLI's own sign-in, through which `--prod` finds the project's
+  production on each call, and a local backend restarted under the same name. A campaign's shell
+  re-proves at each pass, against the tier and name it confirmed first (`RUN_TARGET_TIER`,
+  `RUN_TARGET_NAME`).
+- **Shell scripts called `convex run` themselves** (`run-corpus.sh`'s by-hand loop, the basemap's
+  `upload.sh`): they now go through `run-log call`, which proves each call. `mirror-r2.sh` confirms
+  its target before the upload and exits non-zero when its receipt isn't filed. A guard
+  (`loaderTargets.test.ts`) reads each file whole under `scripts/` and every package's `scripts/`,
+  and refuses a spawned `convex run` (an argv laid out one item a line included), `convexRun` used
+  anywhere but as the first argument of an open, run-log's own parts (`callerFor`, `convexRunVia`,
+  `selectDeployment`) imported elsewhere, `resolveDeployment(`, and a root script that runs
+  `convex deploy`. Strengthened in review, it caught the aerial choosing its own deployment
+  (`selectDeployment`); it now reads the choice off the opened target (`chosen`).
+- **Local and rehearsal backends state `DEPLOYMENT_TIER=dev`** to be loaded; one with no tier is
+  refused, and one that gives no name is judged by its tier.
+- **Production by its name** (review): `--prod` opens only `diligent-guanaco-965`, so a production
+  that gives no name (code older than the field) or another project's is refused, and a choice
+  naming dev must be answered by `agile-bee-397`. Until dev and production run this code, every
+  loader against them refuses and names the route to main's code; the runbook's step 4.5 says so
+  for `backfill-cells --prod`. run-log keeps its own copy of the two names, held to the backend's
+  by `packages/guards`' `deploymentNames.test.ts`.
+- **The shells read `confirm-target` strictly** (review): only `dev <name>`, `dev -` or
+  `production <name>`; an empty line (a launcher can exit 0 on an interrupt), a tier alone or
+  anything else is refused before anything is exported, so a campaign's hold can't silently turn
+  off.
+- **The campaign's proof is bookkeeping** (review): `deployment:current` from the campaign CLI and
+  from `record` gets one beat, like their other calls, and `run-corpus.sh`'s backstop is 300 s for
+  four bounded calls a verb, so a stalled proof can't outlast the limit on the close and leave the
+  row open (what D369 bought).
+- **Turbo's test cache missed dependency changes** (review): `test` had no edge to its
+  dependencies, so after a run-log change a local run replayed etl's and the aerial's passes. A
+  transit node (`turbo.json`) now carries every workspace dependency's files into the hash, and
+  `turboCache.test.ts` holds it.
+- **A label on a closed pull request still runs CI**, on purpose: `CI` is a required check and a
+  skipped job reports as passing, so a skip could pass a head an open pull request shares.
 
 ## §4 — Deploys
 
@@ -1406,6 +1458,9 @@ Minted 2026-12-18 with B07-4 (§7.2):
 - **D472** — the feature flags live in Convex, and a missing or failing read falls back to each
   flag's default.
 
+Minted 2026-12-18 with B07-6 (§3.7): **D473** — every loader opens its target once, proves tier and
+name before its first write, and stays pinned to it; no script deploys Convex by hand.
+
 ## §12 — The founder's answers
 
 **2026-12-14:**
@@ -1559,7 +1614,7 @@ B07-1a) and Ma281 (B07-3).
 
 ## §14 — Slicing
 
-Six PRs, one at a time. The limiter, the pages and the consent PR don't depend on each other.
+Seven PRs, one at a time. The limiter, the pages and the consent PR don't depend on each other.
 B07-1 was one PR until 2026-12-17, when it split in two along the review boundary: what deploys, and
 the tools that run beside it.
 
@@ -1585,6 +1640,8 @@ the tools that run beside it.
    rewritten from §3. Built in two parts on one branch: the deploys and the repository's files
    (with the settings checklist, `docs/deploy-settings.md`), then the refresh, its page and the
    runbook. Every workflow lands switched off; the founder turns each on from the checklist.
+6. **B07-6** — every loader's target opened once, proven by tier and name, and pinned (§3.7); the
+   root's `convex-deploy` script removed.
 
 Each PR is expected under the 5,000-line guide, except B07-1b: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after

@@ -5,7 +5,7 @@
  * `packages/convex/.env.local`, which is why every loader shells out rather than holding a client.
  */
 
-import type { RunAs } from './runAs';
+import type { CallOptions } from './deploymentTier';
 
 import { parseConvexOutput } from './parseOutput';
 import { identityArgs } from './runAs';
@@ -36,6 +36,19 @@ export class ConvexRunTimeout extends Error {
   }
 }
 
+/** How a call reaches the CLI: the command, the arguments before `<fn> <json>`, and its folder. */
+export interface ConvexCli {
+  command: string;
+  args: readonly string[];
+  cwd?: string;
+}
+
+/** The real CLI: `pnpm --filter @skating/convex exec convex run`, run from `packages/convex`. */
+export const PNPM_CONVEX_RUN: ConvexCli = {
+  command: 'pnpm',
+  args: ['--filter', '@skating/convex', 'exec', 'convex', 'run'],
+};
+
 /**
  * Call a Convex function and parse its return value.
  *
@@ -62,6 +75,13 @@ export class ConvexRunTimeout extends Error {
  * `.env.local` points (B07-5). A caller confirms the deployment that answers first
  * (`deploymentTier.ts`).
  *
+ * **`options.maxBufferBytes`** raises the 64 MB a call's answer may fill (a query that sends
+ * whole shorelines back).
+ *
+ * **`options.env`** is given to the CLI over this process's environment: the choice of deployment a
+ * loader froze when it opened its target (`deploymentTier.ts`, D473), so this call reaches the
+ * deployment the proof reached whatever `.env.local` says now.
+ *
  * **`options.timeoutMs`** bounds the call ({@link CONVEX_RUN_TIMEOUT_MS} when absent): past it the
  * call is stopped and throws {@link ConvexRunTimeout}. **`options.shielded`** keeps a signal to this
  * process's group from reaching the CLI (`runTeed`).
@@ -69,27 +89,40 @@ export class ConvexRunTimeout extends Error {
 export function convexRun<T>(
   functionName: string,
   args: unknown,
-  options: { runAs?: RunAs; timeoutMs?: number; shielded?: boolean; prod?: boolean } = {},
+  options: CallOptions & { prod?: boolean } = {},
 ): T {
-  const identity = identityArgs(options.runAs);
-  const timeoutMs = options.timeoutMs ?? CONVEX_RUN_TIMEOUT_MS;
-  const res = runTeed(
-    'pnpm',
-    [
-      '--filter',
-      '@skating/convex',
-      'exec',
-      'convex',
-      'run',
-      functionName,
-      JSON.stringify(args),
-      ...identity,
-      ...(options.prod === true ? ['--prod'] : []),
-    ],
-    { timeoutMs, ...(options.shielded === true && { shielded: true }) },
-  );
-  if (res.timedOut) throw new ConvexRunTimeout(functionName, timeoutMs);
-  if (res.error) throw res.error;
-  if (res.status !== 0) throw new Error(serverSentence(res.stderr));
-  return parseConvexOutput<T>(res.stdout);
+  return convexRunVia(PNPM_CONVEX_RUN)<T>(functionName, args, options);
+}
+
+/** {@link convexRun} through another CLI: a test's stand-in that resolves as the real one does. */
+export function convexRunVia(cli: ConvexCli) {
+  return <T>(
+    functionName: string,
+    args: unknown,
+    options: CallOptions & { prod?: boolean } = {},
+  ): T => {
+    const identity = identityArgs(options.runAs);
+    const timeoutMs = options.timeoutMs ?? CONVEX_RUN_TIMEOUT_MS;
+    const res = runTeed(
+      cli.command,
+      [
+        ...cli.args,
+        functionName,
+        JSON.stringify(args),
+        ...identity,
+        ...(options.prod === true ? ['--prod'] : []),
+      ],
+      {
+        timeoutMs,
+        ...(options.shielded === true && { shielded: true }),
+        ...(options.maxBufferBytes !== undefined && { maxBufferBytes: options.maxBufferBytes }),
+        ...(options.env !== undefined && { env: options.env }),
+        ...(cli.cwd !== undefined && { cwd: cli.cwd }),
+      },
+    );
+    if (res.timedOut) throw new ConvexRunTimeout(functionName, timeoutMs);
+    if (res.error) throw res.error;
+    if (res.status !== 0) throw new Error(serverSentence(res.stderr));
+    return parseConvexOutput<T>(res.stdout);
+  };
 }

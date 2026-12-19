@@ -14,6 +14,7 @@ import {
   beatLines,
   callsTo as callsToOf,
   Exited,
+  provenPath,
   recordedCounts as recordedCountsOf,
   type Server,
   serve as serveOf,
@@ -215,6 +216,19 @@ describe('the depth load, before it writes', () => {
     vi.stubEnv('CONVEX_DEPLOYMENT', 'prod:fixture');
     expect(() => loadLakeDepths([writeLakes(1)])).toThrow(new Exited(1));
     expect(call).not.toHaveBeenCalled();
+  });
+
+  it('on --prod, asks first and keeps every call on the production that answered', () => {
+    serve({ tier: 'production', name: 'diligent-guanaco-965' });
+    loadLakeDepths([writeLakes(16), '--prod']);
+    expect(provenPath(call)).toMatchObject({ askedFirst: true, prod: true, pinned: true });
+    expect(callsTo(MUTATION)).toHaveLength(2);
+  });
+
+  it('on --prod, refuses a deployment that answers dev, writing nothing', () => {
+    serve({ tier: 'dev', name: 'agile-bee-397' });
+    expect(() => loadLakeDepths([writeLakes(8), '--prod'])).toThrow(new Exited(1));
+    expect(call.mock.calls.map(([fn]) => fn)).toEqual(['deployment:current']);
   });
 
   it('batches by 8 unless told otherwise, and fails a batch whose answer it cannot read', () => {

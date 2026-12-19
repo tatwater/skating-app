@@ -13,6 +13,7 @@ import {
   beatLines,
   callsTo,
   Exited,
+  provenPath,
   recordedCounts,
   serve,
   useLoaderHarness,
@@ -152,6 +153,24 @@ describe('the OSM depth-tag load, before it writes', () => {
     vi.stubEnv('CONVEX_DEPLOYMENT', 'prod:fixture');
     expect(() => loadOsmDepths([writeTags(1)])).toThrow(new Exited(1));
     expect(call).not.toHaveBeenCalled();
+  });
+
+  it('on --prod, asks first and keeps every call on the production that answered', () => {
+    serve(call, harness, {
+      mutation: MUTATION,
+      answer: () => answer(),
+      tier: 'production',
+      name: 'diligent-guanaco-965',
+    });
+    loadOsmDepths([writeTags(1), '--prod']);
+    expect(provenPath(call)).toMatchObject({ askedFirst: true, prod: true, pinned: true });
+    expect(callsTo(call, MUTATION)).toHaveLength(1);
+  });
+
+  it('on --prod, refuses a deployment that answers dev, writing nothing', () => {
+    serve(call, harness, { mutation: MUTATION, answer: () => ({}), tier: 'dev' });
+    expect(() => loadOsmDepths([writeTags(1), '--prod'])).toThrow(new Exited(1));
+    expect(call.mock.calls.map(([fn]) => fn)).toEqual(['deployment:current']);
   });
 
   it('opens no run for an empty export', () => {

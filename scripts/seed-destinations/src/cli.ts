@@ -21,7 +21,7 @@ import {
   SATELLITE_MIN_AREA_SQM,
   satelliteImageryAvailable,
 } from '@skating/core';
-import { convexRun, type RunAs, RunLogger, resolveDeployment } from '@skating/run-log';
+import { type ConvexCaller, convexRun, openTarget, type RunAs, RunLogger } from '@skating/run-log';
 import type { MultiPolygon, Polygon } from 'geojson';
 import {
   boostFor,
@@ -134,10 +134,9 @@ async function verifyImageryLinks(matched: ReturnType<typeof matchAll>): Promise
  * Cached per id. Returns undefined when the read fails, and the matcher then falls back to the bbox
  * and flags the outcome `bbox` so a reviewer sees it (Greptile, PR #69).
  */
-function outlineDistanceResolver(): (
-  candidate: MatchCandidate,
-  near: { lat: number; lng: number },
-) => number | undefined {
+function outlineDistanceResolver(
+  call: ConvexCaller,
+): (candidate: MatchCandidate, near: { lat: number; lng: number }) => number | undefined {
   const polygons = new Map<string, Polygon | MultiPolygon | null>();
   const fetchPolygon = (candidate: MatchCandidate): Polygon | MultiPolygon | null => {
     const cached = polygons.get(candidate._id);
@@ -145,13 +144,13 @@ function outlineDistanceResolver(): (
     let polygon: Polygon | MultiPolygon | null = null;
     try {
       if (isSubArea(candidate)) {
-        const rows = convexRun<{ _id: string; polygon: Polygon | MultiPolygon }[]>(
+        const rows = call<{ _id: string; polygon: Polygon | MultiPolygon }[]>(
           'subAreas:listForBody',
           { waterBodyId: candidate.parentId },
         );
         polygon = rows.find((r) => r._id === candidate._id)?.polygon ?? null;
       } else {
-        const result = convexRun<{
+        const result = call<{
           available: boolean;
           body?: { polygon: Polygon | MultiPolygon };
         }>('waterBodies:get', { waterBodyId: candidate._id });
@@ -170,8 +169,7 @@ function outlineDistanceResolver(): (
   };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+export async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   const apply = args.includes('--apply');
   // `setCuratedBoost` is the admin path (moderator role): `--apply` runs it as the operator named by
   // `CONVEX_RUN_AS` — the operator's own Clerk user id (a moderator or admin profile on the target
@@ -198,6 +196,16 @@ async function main() {
     `[seed] ${destinations.length} destinations on the shortlist (${shortlistPath})\n`,
   );
 
+  // The deployment the corpus is read from and the boosts written to, proven first (a dry run
+  // reads, so it proves too); every call after it, the operator's included, goes there. `--apply`
+  // writes as the operator (`--identity`), which has never been verified on production: with
+  // `--prod` it is refused here, before any call.
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'seed',
+    asOperator: apply,
+  });
+
   // Page the named corpus. Named-only, because a destination has a name by definition and the
   // unnamed 92% of the corpus can never match one — that filter is the difference between reading
   // a few thousand rows and reading all 24,948.
@@ -205,7 +213,7 @@ async function main() {
   let cursor: string | undefined;
   let isDone = false;
   while (!isDone) {
-    const page = convexRun<{ bodies: CandidateBody[]; cursor: string; isDone: boolean }>(
+    const page = call<{ bodies: CandidateBody[]; cursor: string; isDone: boolean }>(
       'waterBodies:listNamedForSeeding',
       cursor ? { cursor } : {},
     );
@@ -221,7 +229,7 @@ async function main() {
   let subAreaCursor: string | undefined;
   let subAreasDone = false;
   while (!subAreasDone) {
-    const page = convexRun<{ subAreas: CandidateSubArea[]; cursor: string; isDone: boolean }>(
+    const page = call<{ subAreas: CandidateSubArea[]; cursor: string; isDone: boolean }>(
       'subAreas:listNamedForSeeding',
       subAreaCursor ? { cursor: subAreaCursor } : {},
     );
@@ -232,7 +240,7 @@ async function main() {
   process.stderr.write(`[seed] ${subAreas.length} named sub-areas read\n`);
 
   const outcomes = matchAll(destinations, bodies, subAreas, {
-    outlineDistanceKm: outlineDistanceResolver(),
+    outlineDistanceKm: outlineDistanceResolver(call),
   });
   const bboxBased = outcomes.filter((o) => o.kind === 'matched' && o.distanceBasis === 'bbox');
   if (bboxBased.length > 0) {
@@ -319,8 +327,8 @@ async function main() {
     ...(campaignId ? { campaignId } : {}),
     // The whole shortlist onto the corpus (D218).
     scope: { pass: 'seed', complete: true },
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
   });
   logger.start();
   // `--apply` refused to start without `CONVEX_RUN_AS`; an empty one is refused before any write.
@@ -342,7 +350,7 @@ async function main() {
       // moderator mutation, its own audit-log target type), never through the body mutation with a
       // sub-area id — the two tables' rows are not interchangeable ids.
       if (isSubArea(target)) {
-        convexRun(
+        call(
           'subAreas:setCuratedBoost',
           {
             subAreaId: target._id,
@@ -351,7 +359,7 @@ async function main() {
           { runAs: operator },
         );
       } else {
-        convexRun(
+        call(
           'waterBodies:setCuratedBoost',
           {
             waterBodyId: target._id,
@@ -400,7 +408,9 @@ async function main() {
   process.stderr.write(`[seed] applied ${applied} boosts\n`);
 }
 
-main().catch((err) => {
-  process.stderr.write(`[seed] failed: ${err instanceof Error ? err.message : String(err)}\n`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    process.stderr.write(`[seed] failed: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  });
+}

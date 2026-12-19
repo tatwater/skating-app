@@ -305,8 +305,11 @@ function simulate(text: string, flags: readonly string[]): ScriptPass[] {
   return out;
 }
 
-/** The by-hand commands the script prints at its end (`echo "  pnpm …"`, `\\` continuing a line). */
-function handHints(text: string): { verb: string; words: string[] }[] {
+/**
+ * The by-hand commands the script prints at its end (`echo "  pnpm …"`, `\\` continuing a line), as
+ * a campaign run with `--prod` (`prod`) or without it prints them (`${PROD:+ $PROD}`).
+ */
+function handHints(text: string, prod = false): { verb: string; words: string[] }[] {
   const lines = text.split('\n');
   const from = lines.findIndex((l) => l.startsWith(COMPLETE_LINE));
   const echoed = lines
@@ -319,7 +322,12 @@ function handHints(text: string): { verb: string; words: string[] }[] {
     if (!line.trim().startsWith('pnpm ')) continue;
     while (line.endsWith('\\\\') && i + 1 < echoed.length)
       line = `${line.slice(0, -2)} ${echoed[++i]}`;
-    const command = line.replace(/#.*$/, '').trim().replaceAll(sh('CAMPAIGN'), CAMPAIGN);
+    const command = line
+      .replace(/#.*$/, '')
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the script's own bash expansion.
+      .replaceAll('${PROD:+ $PROD}', prod ? ' --prod' : '')
+      .trim()
+      .replaceAll(sh('CAMPAIGN'), CAMPAIGN);
     const w = command.split(/\s+/);
     out.push({ verb: w[3] as string, words: w });
   }
@@ -383,16 +391,18 @@ function flagCombos(): string[][] {
     for (const sub of ['none', 'actor', 'apply'] as const)
       for (const mentions of [false, true])
         for (const without of [false, true])
-          for (const skip of [false, true]) {
-            out.push([
-              ...(refresh ? ['--refresh'] : []),
-              ...(sub === 'none' ? [] : ['--actor=p1']),
-              ...(sub === 'apply' ? ['--apply-sub-areas'] : []),
-              ...(mentions ? ['--mentions=/data/m.csv'] : []),
-              ...(without ? ['--without-corpus'] : []),
-              ...(skip ? ['--skip-landmarks'] : []),
-            ]);
-          }
+          for (const skip of [false, true])
+            for (const prod of [false, true]) {
+              out.push([
+                ...(refresh ? ['--refresh'] : []),
+                ...(sub === 'none' ? [] : ['--actor=p1']),
+                ...(sub === 'apply' ? ['--apply-sub-areas'] : []),
+                ...(mentions ? ['--mentions=/data/m.csv'] : []),
+                ...(without ? ['--without-corpus'] : []),
+                ...(skip ? ['--skip-landmarks'] : []),
+                ...(prod ? ['--prod'] : []),
+              ]);
+            }
   return out;
 }
 
@@ -532,6 +542,7 @@ function driftOf(text: string): string[] {
             ? flags.map((f) => (f === '--actor=p1' ? '--actor=p2' : f))
             : ['--actor=p1', ...flags],
         ],
+        ['--prod', flags.includes('--prod') ? flags : [...flags, '--prod']],
         [
           '--apply-sub-areas',
           flags.includes('--actor=p1') && !flags.includes('--apply-sub-areas')
@@ -560,31 +571,33 @@ function driftOf(text: string): string[] {
       }
     }
 
-    // The by-hand passes: the script's closing hints, against core's lines.
-    const hints = handHints(text);
-    for (const pass of CORPUS_HAND_PASSES) {
-      const tool = CORPUS_PASS_TOOLS[pass];
-      const hint = hints.find((h) => h.verb === tool.verb && h.words[2] === tool.filter);
-      if (hint === undefined) {
-        drift.push(
-          `${pass}: the script's closing lines no longer print \`pnpm --filter ${tool.filter} ${tool.verb}\``,
-        );
-        continue;
+    // The by-hand passes: the script's closing hints, against core's lines, with and without --prod.
+    for (const prod of [false, true]) {
+      const hints = handHints(text, prod);
+      for (const pass of CORPUS_HAND_PASSES) {
+        const tool = CORPUS_PASS_TOOLS[pass];
+        const hint = hints.find((h) => h.verb === tool.verb && h.words[2] === tool.filter);
+        if (hint === undefined) {
+          drift.push(
+            `${pass}: the script's closing lines no longer print \`pnpm --filter ${tool.filter} ${tool.verb}\``,
+          );
+          continue;
+        }
+        const core = coreLine(pass, prod ? ['--prod'] : []);
+        // The hint is read from the repo's root (its gazetteer path is repo-relative).
+        const theirs = normalized(hint.words, '.');
+        const mine = normalized(core?.words ?? [], packageOf(tool.filter).dir);
+        if (JSON.stringify(theirs) !== JSON.stringify(mine)) {
+          drift.push(
+            `${pass}: the script prints \`${theirs.join(' ')}\`; core prints \`${mine.join(' ')}\``,
+          );
+        }
       }
-      const core = coreLine(pass, []);
-      // The hint is read from the repo's root (its gazetteer path is repo-relative).
-      const theirs = normalized(hint.words, '.');
-      const mine = normalized(core?.words ?? [], packageOf(tool.filter).dir);
-      if (JSON.stringify(theirs) !== JSON.stringify(mine)) {
+      if (hints.length !== CORPUS_HAND_PASSES.length) {
         drift.push(
-          `${pass}: the script prints \`${theirs.join(' ')}\`; core prints \`${mine.join(' ')}\``,
+          `the script's closing lines print ${hints.length} by-hand commands; the plan has ${CORPUS_HAND_PASSES.length}`,
         );
       }
-    }
-    if (hints.length !== CORPUS_HAND_PASSES.length) {
-      drift.push(
-        `the script's closing lines print ${hints.length} by-hand commands; the plan has ${CORPUS_HAND_PASSES.length}`,
-      );
     }
   } catch (err) {
     if (err instanceof Unreadable) drift.push(`the guard can't read run-corpus.sh: ${err.message}`);

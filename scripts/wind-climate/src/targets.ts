@@ -1,5 +1,4 @@
 import { WIND_ARCHIVE_MIN_FETCH_M } from '@skating/core';
-import { convexRun } from '@skating/run-log';
 import { gridKey } from './wtk';
 
 interface Target {
@@ -22,7 +21,8 @@ type ReadPage = (
 ) => TargetPage;
 
 /** Snapshot and derive must agree on the corpus and grid, or derive can ask for unfetched cells. */
-export function collectWindTargets(importFloorOnly: boolean, readPage: ReadPage = convexRun) {
+/** `readPage` is the opened deployment's caller (`openTarget`), never a bare `convexRun`. */
+export function collectWindTargets(importFloorOnly: boolean, readPage: ReadPage) {
   const cells = new Map<string, Target[]>();
   let scanned = 0;
   let belowFloor = 0;

@@ -47,8 +47,8 @@ import {
   DropLedger,
   expectAcceptance,
   formatLedger,
+  openTarget,
   RunLogger,
-  resolveDeployment,
 } from '@skating/run-log';
 import { ONE_ACRE_SQ_KM } from './extract';
 import {
@@ -161,12 +161,16 @@ async function main(): Promise<void> {
     .slice(2)
     .find((a) => a.startsWith('--campaign='))
     ?.split('=')[1];
+  const { call, target } = openTarget(convexRun, {
+    prod: process.argv.includes('--prod'),
+    tag: 'audit',
+  });
   const logger = new RunLogger({
     kind: 'raw_archive',
     label: 'archive audit (identifiers, duplicates, conflicts)',
     campaignId,
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     notes: [
       'Read-only. Re-derives every identifier rule from the archives and asserts it against the census stored beside the rule.',
     ],

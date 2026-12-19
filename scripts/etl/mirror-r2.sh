@@ -2,7 +2,7 @@
 #
 # Mirror the OSM extract archive to a PRIVATE R2 bucket (water ETL).
 #
-#   scripts/etl/mirror-r2.sh push [<state>]
+#   scripts/etl/mirror-r2.sh push [<state>] [--prod]
 #   scripts/etl/mirror-r2.sh pull [<state>]
 #   scripts/etl/mirror-r2.sh status
 #

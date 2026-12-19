@@ -25,7 +25,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { convexRun, RunLogger, resolveDeployment } from '@skating/run-log';
+import { convexRun, openTarget, RunLogger } from '@skating/run-log';
 import { agencyDepths, depthsBySource } from './lakeDepths';
 import { readAllLakes } from './lakeSources';
 import { SOURCES } from './sources';
@@ -48,12 +48,16 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const outPath = flag(args, 'out') ?? DEFAULT_OUT;
 
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'export-depths',
+  });
   const logger = new RunLogger({
     kind: 'lake_depth',
     label: 'state-agency max depth, from the bathymetry archives',
     campaignId: flag(args, 'campaign'),
-    target: resolveDeployment(),
-    call: convexRun,
+    target,
+    call,
     stages: [
       ...SOURCES.map((source) => ({
         name: `${source.key} · read`,

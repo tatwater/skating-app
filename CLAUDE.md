@@ -68,7 +68,8 @@ Read, in this order: `plans/README.md` (conventions), the phase doc, its `07-roa
   per execution, Convex's transaction limits — index ranges and documents read counted as the real
   backend counts them, with a fixed start cost — and the 8,192-item array cap. It can't enforce the
   1 s execution limit (the merge bounds that by outline points). A write whose size scales with user
-  data is proven on a throwaway local backend at the edge of its own refusal before its PR opens.
+  data is proven on a throwaway local backend at the edge of its own refusal before its PR opens;
+  a loader or an aerial pilot loads one only once it states `DEPLOYMENT_TIER=dev` (D473).
 - **Convex refuses any array over 8,192 items** (a document, scheduled args, a function's args or
   result); the harness enforces it — split rings, cap tracks at `MAX_TRACK_POINTS`.
 - **Bound every corpus-wide read** — pass `marginMeters` to `listedBodiesNearCoord`; without it one

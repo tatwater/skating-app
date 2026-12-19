@@ -14,30 +14,46 @@
  *
  * Both file a receipt for a finished run, rather than observing a process as it runs.
  *
- *   pnpm --filter @skating/run-log record '<json>'
+ *   pnpm --filter @skating/run-log record '<json>' [--prod]
  *   echo '<json>' | pnpm --filter @skating/run-log record
  *
  * The JSON is `{ kind, label, status, startedAt?, finishedAt?, campaignId?, counts?, stages?,
  * failures?, failuresTotal?, coverage?, error?, notes? }`. `startedAt`/`finishedAt` are epoch ms and
  * default to now — pass them when recording something that happened in the past, or the row will
  * claim a historical fetch happened this afternoon.
+ *
+ * **Where the receipt goes** (B07-6, D473): where `--prod` says, opened and proven as every loader's
+ * target is (and held to a campaign's `RUN_TARGET_TIER`/`RUN_TARGET_NAME`). **A receipt not filed is
+ * loud**: refused, or its write failed, it says why, prints the receipt so it can be filed by hand
+ * and exits {@link NOT_RECORDED} (3; through `pnpm --filter … record` a shell sees 1, as pnpm
+ * reports any failing script, so a caller reads zero or not). The caller runs it after its work, so
+ * the work is never undone by it; the exit says the history is missing a row
+ * (`scripts/lib/mirror-r2.sh` exits non-zero on it, after its upload).
  */
 
+import type { ConvexRunner } from './deploymentTier';
 import type { RunReceipt } from './runReceipt';
 
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { convexRun } from './convexRun';
-import { resolveDeployment } from './deployment';
+import { resolveTarget } from './deploymentTier';
+import { RUN_LOG_CALL_TIMEOUT_MS } from './runLogger';
 import { writeRunReceipt } from './runReceipt';
 
-export function recordFromCommandLine(args: string[]): number {
+/** The exit status of a receipt that was not filed. */
+export const NOT_RECORDED = 3;
+
+export function recordFromCommandLine(
+  args: string[],
+  run: ConvexRunner = convexRun,
+  err: (text: string) => void = (text) => process.stderr.write(text),
+  stdin: () => string = readStdin,
+): number {
   const inline = args.find((arg) => !arg.startsWith('--'));
-  const raw = inline ?? readStdin();
+  const raw = inline ?? stdin();
   if (!raw.trim()) {
-    process.stderr.write(
-      "usage: pnpm --filter @skating/run-log record '<json>'   (or pipe the JSON on stdin)\n",
-    );
+    err("usage: pnpm --filter @skating/run-log record '<json>'   (or pipe the JSON on stdin)\n");
     return 1;
   }
 
@@ -45,26 +61,32 @@ export function recordFromCommandLine(args: string[]): number {
   try {
     payload = JSON.parse(raw);
   } catch (error) {
-    process.stderr.write(`[run-log] not valid JSON: ${(error as Error).message}\n`);
+    err(`[run-log] not valid JSON: ${(error as Error).message}\n`);
     return 1;
   }
 
-  const target = resolveDeployment();
-  // Keep input errors outside the best-effort boundary for receipt writes.
   const { kind, label } = payload;
   try {
-    const runId = writeRunReceipt(payload, target, convexRun);
-    process.stderr.write(`[run-log] recorded ${kind} "${label}" (${runId})\n`);
+    // The receipt goes where `--prod` says, proven first.
+    // The proof is bounded as bookkeeping is, so a stalled deployment fails the receipt loudly in
+    // one beat rather than holding the shell that called it for ten minutes.
+    const opened = resolveTarget(run, args.includes('--prod'), {
+      proofTimeoutMs: RUN_LOG_CALL_TIMEOUT_MS,
+    });
+    if (!opened.ok) throw new Error(opened.why);
+    const runId = writeRunReceipt(payload, opened.opened.target, opened.opened.call);
+    err(`[run-log] recorded ${kind} "${label}" on ${opened.opened.target.label} (${runId})\n`);
+    return 0;
   } catch (error) {
-    // Same rule as the class: bookkeeping never breaks the thing it books. A mirror push that
-    // succeeded must not report failure because its receipt could not be filed.
-    process.stderr.write(
-      `[run-log] could not record the run (the work itself is unaffected): ${
+    // Never swallowed: the work it books is done and stays done, but the history is missing a row
+    // until someone files it, so say so, give the row, and fail.
+    err(
+      `[run-log] the run was NOT recorded (the work itself is done): ${
         error instanceof Error ? error.message : String(error)
-      }\n`,
+      }\n[run-log] to record it by hand, once the deployment is right, pass this to \`pnpm --filter @skating/run-log record\` (add --prod for production):\n${JSON.stringify(payload)}\n`,
     );
+    return NOT_RECORDED;
   }
-  return 0;
 }
 
 /** fd 0. Returns '' rather than throwing when nothing is piped in. */

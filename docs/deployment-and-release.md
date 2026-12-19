@@ -373,14 +373,16 @@ CLERK_USER_ID=
 pnpm --filter @skating/seed-inbox seed --clear
 CONVEX_RUN_AS="${CLERK_USER_ID:?set CLERK_USER_ID first}" pnpm --filter @skating/seed-inbox seed --apply
 pnpm --filter @skating/etl backfill-cells
-pnpm --filter @skating/convex exec convex run bodyLibrary:backfillAll '{}'
-pnpm --filter @skating/convex exec convex run bodyLibrary:repairDrift '{}'
-pnpm --filter @skating/convex exec convex run waterBodies:sweepAllBodySummaries '{}'
-pnpm --filter @skating/convex exec convex run corpusTaskJobs:repair '{}'
+pnpm --silent --filter @skating/run-log call bodyLibrary:backfillAll '{}'
+pnpm --silent --filter @skating/run-log call bodyLibrary:repairDrift '{}'
+pnpm --silent --filter @skating/run-log call waterBodies:sweepAllBodySummaries '{}'
+pnpm --silent --filter @skating/run-log call corpusTaskJobs:repair '{}'
 ```
 
 The first shows what the clear would remove without removing it; the second files the seed as you
-(an admin on dev).
+(an admin on dev). Each command asks the deployment it reaches what it is before anything else and
+refuses one that doesn't answer dev (`run-log`'s README, *The target*), so a stray key or a
+production `.env.local` stops it before a call.
 
 The read and the import are never run by hand against dev as a fix: press **Refresh** instead. The
 switches, the read key and the token are set by [`deploy-settings.md`](./deploy-settings.md)
@@ -485,7 +487,10 @@ on (dev deploys itself from main). The cutover's holds and checks assume it. Par
 
 **Before step 4.5's `backfill-cells --prod`**, the one command that day that finds its deployment by
 `--prod`, check that no deploy key can steer it. A `CONVEX_DEPLOY_KEY` outranks both `--prod` and
-`.env.local`, so a stray one sends it somewhere else. By name only, never the value:
+`.env.local`, so a stray one sends it somewhere else; the command asks the deployment it reaches
+for its tier and name before its first write and refuses anything but production, so a stray key
+stops it rather than writing elsewhere, but the check costs a minute and the refusal a restart. By
+name only, never the value:
 
 ```sh
 grep -o '^[A-Z_][A-Z0-9_]*=' "$GLI_REPO/packages/convex/.env.local"
@@ -494,8 +499,10 @@ if [ -n "${CONVEX_DEPLOY_KEY+set}" ]; then echo "CONVEX_DEPLOY_KEY is set in thi
 
 The first lists `CONVEX_DEPLOYMENT` and no `CONVEX_DEPLOY_KEY`; the second says *not set*. If
 either shows the key, take it out for that step (`unset CONVEX_DEPLOY_KEY` in the shell; in the
-file, move the line to a note outside the repository and put it back after step 4.5) and check
-again.
+file, move the line to a note outside the repository and put it back only after the command has
+finished) and check again. Only after it has finished: the command's own calls stay on the
+deployment it chose when it started, but running it again after an interruption, the way it
+resumes, reads the file afresh, and a key back in it by then steers that run.
 
 **A failed or interrupted import is never retried blind.** Whenever `import-data` doesn't end with
 `imported into … deployment …`, or was killed, or printed nothing, look first on that deployment's
@@ -833,8 +840,10 @@ the preflight.*
 **3.4 The Inbox seed back on dev.** *Thread.* Only now, with the seed file written and imported: the
 census and the seed require it cleared, and its rows are dev's test data.
 - **Do**, from the repository: `scripts/seed-inbox` isn't a `deployment-data` command, since it files
-  each sample through the app's own functions as an admin. It targets the deployment `convex run`
-  would (dev, by `packages/convex/.env.local`) and refuses any other before a call. Set
+  each sample through the app's own functions as an admin. It opens the deployment
+  `packages/convex/.env.local` names, asks it for its tier and name before its first call, refuses
+  anything but dev, and keeps every call on that answer (it never takes `--prod`: it acts as a
+  person). Set
   `ADMIN_CLERK_ID` on the block's first line to an admin's Clerk user id on dev; left empty, the
   seed stops before it runs:
   ```sh
@@ -936,8 +945,11 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
 - **Do**, against production, in this order. First the corpus's cells, about 10 minutes. This one
   isn't `run-function`: `waterBodies:backfillCells` does one page of bodies a call, and the corpus
   takes hundreds, so the ETL's command walks it, keeps its run row, and asks the deployment that
-  answers for its tier before it writes, refusing anything but production. It finds production by
-  `--prod`, so run the deploy-key check above first, then from the repository:
+  answers for its tier and name before it writes, refusing anything but this project's production
+  (`diligent-guanaco-965`). It refuses, too, unless production's first deploy carried the code that
+  answers its own name (main once B07-6 has merged): a production too old to give one can't be
+  told from another project's. It finds production by `--prod`, so run the deploy-key check above
+  first, then from the repository:
   ```sh
   cd "$GLI_REPO"
   pnpm --filter @skating/etl backfill-cells --prod

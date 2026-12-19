@@ -250,8 +250,25 @@ describe('corpusResumeCommands', () => {
     expect(result.reason).toMatch(reason);
   });
 
+  it('a --prod campaign: every command reaches production, the by-hand passes too; a dev one none', () => {
+    const prod = corpusResumeCommands(
+      campaign(['--without-corpus', '--prod']),
+      passes({ load: 'failed', 'prune-floor': 'notRun', 'retire-absorbed': 'notRun' }),
+    );
+    expect(prod.reason).toBeNull();
+    expect(prod.commands.length).toBeGreaterThan(2);
+    for (const c of prod.commands) expect(c.command).toMatch(/ --prod$/);
+    const dev = corpusResumeCommands(
+      campaign(['--without-corpus']),
+      passes({ load: 'failed', 'prune-floor': 'notRun' }),
+    );
+    for (const c of dev.commands) expect(c.command).not.toContain('--prod');
+    // A stop at the merge is the whole script again, with the campaign's --prod among its flags.
+    const whole = corpusResumeCommands(campaign(['--prod']), passes({ merge: 'failed' }));
+    expect(whole.commands[0]?.command).toMatch(/^scripts\/etl\/run-corpus\.sh \S+ --prod$/);
+  });
+
   it.each([
-    [['--prod'], /doesn’t know its flag --prod/],
     [['--actor=a\nb'], /isn’t safe to paste/],
     [['--actor='], /--actor= was empty/],
     [['--apply-sub-areas'], /no --actor=/],
@@ -329,6 +346,7 @@ describe('the small pieces', () => {
       mentions: null,
       withoutCorpus: false,
       skipLandmarks: false,
+      prod: false,
       ...more,
     });
     expect(corpusSkipOf('load-landmark-names', flags({ withoutCorpus: true }))).toMatch(/without/);
@@ -465,6 +483,7 @@ const flagList = fc
     mentions: fc.option(mentionsValue, { nil: undefined }),
     withoutCorpus: fc.boolean(),
     skipLandmarks: fc.boolean(),
+    prod: fc.boolean(),
     extra: fc.option(hostile, { nil: undefined }),
   })
   .chain((r) => {
@@ -475,6 +494,7 @@ const flagList = fc
       ...(r.mentions === undefined ? [] : [`--mentions=${r.mentions}`]),
       ...(r.withoutCorpus ? ['--without-corpus'] : []),
       ...(r.skipLandmarks ? ['--skip-landmarks'] : []),
+      ...(r.prod ? ['--prod'] : []),
       ...(r.extra === undefined ? [] : [r.extra]),
     ];
     return fc.shuffledSubarray(flags, { minLength: flags.length }).map((f) => f);
@@ -529,7 +549,7 @@ describe('properties', () => {
     );
   });
 
-  it('is deterministic, and every command is safe to paste and never --prod', () => {
+  it('is deterministic, and every command is safe to paste, with --prod only for a --prod campaign', () => {
     fc.assert(
       fc.property(campaignArb, page, (c, p) => {
         const once = corpusResumeCommands(c, p);
@@ -537,7 +557,7 @@ describe('properties', () => {
         for (const { command, comment } of once.commands) {
           const words = pasteWords(command);
           expect(words, command).not.toBeNull();
-          expect(words).not.toContain('--prod');
+          expect(words?.includes('--prod'), command).toBe(c.flags?.includes('--prod') === true);
           // No placeholder (`<profileId>`) ever stands in for a value.
           expect(madeUpPlaceholders(command, c), command).toEqual([]);
           expect(comment.length).toBeGreaterThan(0);

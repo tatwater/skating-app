@@ -6,12 +6,14 @@ import {
   DEV_DEPLOYMENT,
   DEV_HOST,
   DEV_WRITES_VALUE,
+  deploymentName,
   deploymentTier,
   hostNamesProduction,
   isDev,
   isDevHost,
   isProdHost,
   isProduction,
+  PROD_DEPLOYMENT,
   PROD_HOST,
   plainOrigin,
   r2EndpointOrigin,
@@ -261,7 +263,7 @@ describe('every run row’s isProd is the server’s tier, never its caller’s'
 });
 
 describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
-  test('anyone may ask, signed in or not; it answers the tier, who writes shared data, and the commit (null in the repository)', async () => {
+  test('anyone may ask, signed in or not; it answers the tier, who writes shared data, the commit (null in the repository) and its own name', async () => {
     const t = convexTest(schema, modules);
     vi.stubEnv('DEPLOYMENT_TIER', 'production');
     vi.stubEnv('CONVEX_CLOUD_URL', PROD_URL);
@@ -270,6 +272,7 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
       writesSharedData: true,
       lastRefreshedAt: null,
       commit: null,
+      name: PROD_DEPLOYMENT,
     });
     vi.stubEnv('DEPLOYMENT_TIER', 'dev');
     vi.stubEnv('CONVEX_CLOUD_URL', DEV_URL);
@@ -279,6 +282,7 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
       writesSharedData: true,
       lastRefreshedAt: null,
       commit: null,
+      name: DEV_DEPLOYMENT,
     });
     vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
     expect(await t.query(api.deployment.current, {})).toEqual({
@@ -286,6 +290,7 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
       writesSharedData: false,
       lastRefreshedAt: null,
       commit: null,
+      name: DEV_DEPLOYMENT,
     });
     vi.stubEnv('DEPLOYMENT_TIER', 'production');
     expect(await t.query(api.deployment.current, {})).toEqual({
@@ -293,7 +298,52 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
       writesSharedData: false,
       lastRefreshedAt: null,
       commit: null,
+      name: DEV_DEPLOYMENT,
     });
+    // Off Convex's cloud (a local backend), it has no name to give, and says so.
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    vi.stubEnv('CONVEX_CLOUD_URL', 'http://127.0.0.1:3210');
+    expect((await t.query(api.deployment.current, {})).name).toBeNull();
+  });
+});
+
+describe("a deployment's own name, read off its own host (D473)", () => {
+  test('a cloud host gives its one label; dev and production give theirs', () => {
+    expect(deploymentName({ CONVEX_CLOUD_URL: DEV_URL })).toBe(DEV_DEPLOYMENT);
+    expect(deploymentName({ CONVEX_CLOUD_URL: PROD_URL })).toBe(PROD_DEPLOYMENT);
+    expect(deploymentName({ CONVEX_CLOUD_URL: OTHER_URL })).toBe('rehearsal-otter-123');
+    expect(deploymentName({ CONVEX_CLOUD_URL: `${DEV_URL}/` })).toBe(DEV_DEPLOYMENT);
+  });
+
+  test('anything that is not exactly a deployment under the cloud domain has no name', () => {
+    for (const url of [
+      undefined,
+      '',
+      'not a url',
+      'http://127.0.0.1:3210',
+      'http://localhost:3210',
+      `http://${DEV_HOST}`,
+      `https://${DEV_HOST}:8443`,
+      `https://${DEV_DEPLOYMENT}.convex.cloud.evil.example`,
+      `https://x.${DEV_DEPLOYMENT}.convex.cloud`,
+      'https://convex.cloud',
+      'https://Agile-Bee-397.example.com',
+      'https://agile-bee.convex.cloud',
+    ]) {
+      expect(deploymentName({ CONVEX_CLOUD_URL: url })).toBeNull();
+    }
+  });
+
+  test('whatever the host, the answer is a name the CLI could address or null', () => {
+    fc.assert(
+      fc.property(fc.webUrl(), (url) => {
+        const name = deploymentName({ CONVEX_CLOUD_URL: url });
+        if (name !== null) {
+          expect(name).toMatch(/^[a-z]+(?:-[a-z]+)*-[0-9]+$/);
+          expect(new URL(url).hostname).toBe(`${name}.convex.cloud`);
+        }
+      }),
+    );
   });
 });
 
