@@ -1,8 +1,10 @@
 import { useSignUp } from '@clerk/tanstack-react-start';
-import { type ReactElement, useMemo } from 'react';
-import { classifyClerkError, failed, OK } from './authFlow';
-import { type AuthCodeClient, CodeFlow } from './CodeFlow';
+import { type ReactElement, useEffect, useMemo, useState } from 'react';
+import { classifyClerkError, classifySsoError, failed, OK } from './authFlow';
+import { clearHandedFailure, peekHandedFailure } from './authHandoff';
+import { type AuthCodeClient, type AuthMethods, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
+import { SSO_CALLBACK_PATH, SSO_COMPLETE_PATH } from './ssoPaths';
 
 /**
  * Sign up (8.4), on Clerk's `useSignUp`: the same two steps as signing in. It creates the Clerk
@@ -12,7 +14,13 @@ import { finishSession } from './clerkSession';
  *
  * **It can only finish if the Clerk instance doesn't require a password at sign-up.** With `password`
  * required, the code verifies and the attempt stops at `missing_requirements`. That reads as
- * `incomplete`, an honest dead end, rather than by inventing a password nobody asked for.
+ * `incomplete`, an honest dead end, rather than by inventing a password nobody asked for. The same
+ * holds for any other field the instance requires (first and last name, say): the email path asks
+ * for none, so a required one ends there too.
+ *
+ * **Sign up with Google** is `signUp.sso`: Clerk asks its bot check first (the `clerk-captcha`
+ * element on this card), and a closed sign-up is refused here, before anyone leaves for Google. A
+ * Google account that already has a Gli account is signed in instead, on the way back.
  */
 export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signUp } = useSignUp();
@@ -39,5 +47,32 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
     [signUp],
   );
 
-  return <CodeFlow mode="sign-up" client={client} otherLink={otherLink} />;
+  const methods = useMemo<AuthMethods>(
+    () => ({
+      google: async () => {
+        await signUp.reset();
+        const { error } = await signUp.sso({
+          strategy: 'oauth_google',
+          redirectCallbackUrl: SSO_CALLBACK_PATH,
+          redirectUrl: SSO_COMPLETE_PATH,
+        });
+        return error ? failed(classifySsoError(error)) : OK;
+      },
+    }),
+    [signUp],
+  );
+
+  // A word from the way back from Google (a sign-up that stopped part way), said once.
+  const [handed] = useState(peekHandedFailure);
+  useEffect(clearHandedFailure, []);
+
+  return (
+    <CodeFlow
+      mode="sign-up"
+      client={client}
+      methods={methods}
+      otherLink={otherLink}
+      initialFailure={handed}
+    />
+  );
 }

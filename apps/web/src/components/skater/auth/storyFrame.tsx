@@ -7,7 +7,7 @@
  */
 import type { ThemePairProps } from '../../../../.storybook/theme';
 import type { AuthOutcome } from './authFlow';
-import type { AuthCodeClient } from './CodeFlow';
+import type { AuthCodeClient, AuthMethods } from './CodeFlow';
 
 /** How the auth forms sit in the skater pair. */
 export const AUTH_PAIR = {
@@ -43,5 +43,24 @@ export function fakeAuthClient(right = '419207'): AuthCodeClient {
       return code === right ? { ok: true } : { ok: false, failure: 'wrong_code' };
     },
     reset: async () => undefined,
+  };
+}
+
+/**
+ * Google and a passkey for stories: Google "leaves" (spins for good), and the passkey's sheet is
+ * closed the first time and refused the second, so both quiet and said outcomes draw.
+ */
+export function fakeAuthMethods(): AuthMethods {
+  let tries = 0;
+  return {
+    google: async () => {
+      await pause();
+      return { ok: true };
+    },
+    passkey: async () => {
+      await pause();
+      tries += 1;
+      return tries === 1 ? null : { ok: false, failure: 'passkey_failed' };
+    },
   };
 }

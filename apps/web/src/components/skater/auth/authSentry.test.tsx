@@ -32,6 +32,8 @@ const m = vi.hoisted(() => ({
     status: 'needs_first_factor' as string,
     emailCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
     ticket: vi.fn(),
+    sso: vi.fn(),
+    passkey: vi.fn(),
     finalize: vi.fn(),
     reset: vi.fn(),
   },
@@ -39,11 +41,13 @@ const m = vi.hoisted(() => ({
     status: 'missing_requirements' as string,
     create: vi.fn(),
     verifications: { sendEmailCode: vi.fn(), verifyEmailCode: vi.fn() },
+    sso: vi.fn(),
     finalize: vi.fn(),
     reset: vi.fn(),
   },
   capture: vi.fn(),
 }));
+vi.mock('./passkeySupport', () => ({ usePasskeySupport: () => true }));
 
 vi.mock('@clerk/tanstack-react-start', () => ({
   useSignIn: () => ({ signIn: m.signIn }),
@@ -195,6 +199,35 @@ describe('the custom Clerk flow, through the real Sentry SDK', () => {
     const errors = sent.flatMap(([, items]) => items.filter(([h]) => h.type === 'event'));
     expect(errors).toHaveLength(1);
     expect(text).not.toContain('sign_up_mode_restricted');
+    expect(m.capture).not.toHaveBeenCalled();
+  });
+
+  it('Google and a passkey: refusals carrying the address, and a thrown one, leak nothing', async () => {
+    const user = userEvent.setup();
+    m.signIn.reset.mockResolvedValue({ error: null });
+    m.signIn.sso
+      .mockResolvedValueOnce(clerkError('oauth_access_denied'))
+      .mockRejectedValueOnce(new Error(`redirect failed for ${EMAIL}`));
+    m.signIn.passkey
+      .mockResolvedValueOnce(clerkError('form_identifier_not_found'))
+      .mockResolvedValueOnce({
+        error: Object.assign(new Error(EMAIL), { code: 'passkey_retrieval_failed' }),
+      });
+
+    render(<SignInFlow otherLink={link} />);
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await screen.findByText(/Signing in with Google didn’t finish/);
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await screen.findByText(/Couldn’t reach Gli/);
+    await user.click(screen.getByRole('button', { name: /Sign in with a passkey/ }));
+    await screen.findByText(/That passkey didn’t work/);
+    await user.click(screen.getByRole('button', { name: /Sign in with a passkey/ }));
+    await waitFor(() => expect(m.signIn.passkey).toHaveBeenCalledTimes(2));
+
+    const text = await wire();
+    expectWithheld(text);
+    const errors = sent.flatMap(([, items]) => items.filter(([h]) => h.type === 'event'));
+    expect(errors).toHaveLength(1);
     expect(m.capture).not.toHaveBeenCalled();
   });
 

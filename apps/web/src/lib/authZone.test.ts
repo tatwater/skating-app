@@ -18,6 +18,8 @@ describe('authZoneTarget', () => {
     expect(authZoneTarget('auth', '/know-before-you-go')).toBe('/sign-in');
     expect(authZoneTarget('auth', '/sign-in')).toBeNull();
     expect(authZoneTarget('auth', '/sign-up')).toBeNull();
+    // The page Google comes back to, which is signed out until it has done its work.
+    expect(authZoneTarget('auth', '/sso-callback')).toBeNull();
     expect(authZoneTarget('auth', '/about')).toBeNull();
     // The home page, and the terms to read.
     expect(authZoneTarget('auth', '/')).toBeNull();
@@ -63,6 +65,9 @@ describe('authZoneTarget', () => {
   it('bounces a skater who is through off the auth pages and every step of the way in', () => {
     expect(authZoneTarget('app', '/sign-in')).toBe('/');
     expect(authZoneTarget('app', '/sign-up')).toBe('/');
+    // Back from Google signed in: on home like after a code, or into the way in for a new account.
+    expect(authZoneTarget('app', '/sso-callback')).toBe('/');
+    expect(authZoneTarget('account', '/sso-callback')).toBe('/onboarding');
     for (const path of Object.values(ENTRY_PATHS)) {
       // `/terms` is also the terms to read, so it stays; the step sends its skater on itself.
       expect(authZoneTarget('app', path)).toBe(path === '/terms' ? null : '/');

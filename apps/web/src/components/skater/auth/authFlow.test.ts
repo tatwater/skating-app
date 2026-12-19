@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   type AuthFailure,
   classifyClerkError,
+  classifyPasskeyError,
+  classifySsoError,
+  clerkCodes,
   FAILURE_COPY,
   failurePlace,
   formatCooldown,
+  isPasskeyDismissed,
   isPlausibleEmail,
   ticketFromSearch,
   withoutTicket,
@@ -27,6 +31,10 @@ describe('classifyClerkError', () => {
     [{ code: 'sign_up_restricted_waitlist' }, 'sign_ups_closed'],
     [{ errors: [{ code: 'verification_already_verified' }] }, 'incomplete'],
     [{ code: 'form_param_format_invalid' }, 'invalid_email'],
+    // Clerk's sign-up protection: a challenge not passed reads as the captcha's question.
+    [{ errors: [{ code: 'protect_check_timed_out' }] }, 'captcha'],
+    [{ code: 'device_blocked' }, 'captcha'],
+    [{ code: 'signup_rate_limit_exceeded' }, 'rate_limited'],
   ] as const)('reads the code off %j', (error, failure) => {
     expect(classifyClerkError(error)).toBe(failure);
   });
@@ -76,6 +84,8 @@ describe('failurePlace', () => {
       'sign_ups_closed',
       'incomplete',
       'ticket',
+      'sso_failed',
+      'passkey_failed',
       'unreachable',
     ];
     for (const f of ownLine) {
@@ -133,5 +143,50 @@ describe('the sign-in token', () => {
     expect(
       withoutTicket({ pathname: '/sign-in', search: '?a=1&__clerk_ticket=t', hash: '#x' }),
     ).toBe('/sign-in?a=1#x');
+  });
+});
+
+describe('passkey errors', () => {
+  it.each([
+    'passkey_retrieval_failed',
+    'passkey_retrieval_cancelled',
+    'passkey_registration_cancelled',
+    'passkey_operation_aborted',
+  ])('reads %s as the person closing the sheet, not a failure', (code) => {
+    expect(isPasskeyDismissed({ code })).toBe(true);
+    expect(isPasskeyDismissed({ errors: [{ code }] })).toBe(true);
+  });
+
+  it('reads anything else as a real refusal', () => {
+    expect(isPasskeyDismissed({ code: 'passkey_not_supported' })).toBe(false);
+    expect(isPasskeyDismissed(null)).toBe(false);
+    expect(isPasskeyDismissed(new Error('x'))).toBe(false);
+  });
+
+  it('says a refusal in passkey words, keeping only the waits’ own lines', () => {
+    expect(classifyPasskeyError({ code: 'form_identifier_not_found' })).toBe('passkey_failed');
+    expect(classifyPasskeyError({ code: 'something_new' })).toBe('passkey_failed');
+    expect(classifyPasskeyError({ errors: [{ code: 'too_many_requests' }] })).toBe('rate_limited');
+    expect(classifyPasskeyError({ code: 'captcha_invalid' })).toBe('captcha');
+  });
+});
+
+describe('clerkCodes', () => {
+  it('collects every code, from a list, an API error or a bare one', () => {
+    expect(clerkCodes([{ code: 'a' }, { code: 'b' }, null])).toEqual(['a', 'b']);
+    expect(clerkCodes({ errors: [{ code: 'a' }, { code: 2 }] })).toEqual(['a']);
+    expect(clerkCodes({ code: 'c' })).toEqual(['c']);
+    expect(clerkCodes(null)).toEqual([]);
+    expect(clerkCodes(undefined)).toEqual([]);
+  });
+});
+
+describe('classifySsoError', () => {
+  it('calls a code it doesn’t know the trip not finishing, and keeps the known ones', () => {
+    expect(classifySsoError({ code: 'oauth_access_denied' })).toBe('sso_failed');
+    expect(classifySsoError({ errors: [{ code: 'sign_up_mode_restricted' }] })).toBe(
+      'sign_ups_closed',
+    );
+    expect(classifySsoError({ code: 'captcha_invalid' })).toBe('captcha');
   });
 });

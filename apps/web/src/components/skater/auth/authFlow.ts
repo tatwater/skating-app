@@ -23,6 +23,14 @@ export type AuthFailure =
   | 'incomplete'
   /** The headless test path's sign-in token didn't work. */
   | 'ticket'
+  /**
+   * The trip to Google ended without a sign-in: the person backed out there, Google said no, or
+   * Clerk refused what came back. Which of those it was isn't ours to tell apart, so one line says
+   * it didn't finish and offers the two ways on.
+   */
+  | 'sso_failed'
+  /** The browser handed over a passkey and Clerk didn't take it. Dismissing the sheet isn't this. */
+  | 'passkey_failed'
   | 'unreachable';
 
 export type AuthOutcome = { ok: true } | { ok: false; failure: AuthFailure };
@@ -43,6 +51,14 @@ const CLERK_CODES: Readonly<Record<string, AuthFailure>> = {
   captcha_invalid: 'captcha',
   captcha_missing_token: 'captcha',
   captcha_unavailable: 'captcha',
+  // Clerk's sign-up protection ("challenge suspicious sign-ups"): a challenge that wasn't passed,
+  // or a device or action it blocked. To the person it is the same question as the captcha's.
+  protect_check_required: 'captcha',
+  protect_check_timed_out: 'captcha',
+  protect_check_unsupported_environment: 'captcha',
+  device_blocked: 'captcha',
+  action_blocked: 'captcha',
+  signup_rate_limit_exceeded: 'rate_limited',
   // Sign-up mode Restricted (seen on dev 2026-12-19: HTTP 403) and Waitlist. Clerk's own SDK treats
   // the two alike. `not_allowed_access` is left out: a blocked address or domain gets it too, and
   // "not taking new accounts" would be untrue for one.
@@ -84,6 +100,8 @@ export const FAILURE_COPY: Readonly<Record<AuthFailure, string>> = {
   sign_ups_closed: 'Gli isn’t taking new accounts yet. If you already have one, sign in instead.',
   incomplete: 'We couldn’t finish setting up your sign-in. Try again in a little while.',
   ticket: 'That sign-in link didn’t work. Enter your email to get a code.',
+  sso_failed: 'Signing in with Google didn’t finish. Try again, or use your email instead.',
+  passkey_failed: 'That passkey didn’t work. Try again, or use your email instead.',
   unreachable: 'Couldn’t reach Gli. Check your connection and try again.',
 };
 
@@ -97,6 +115,55 @@ const CODE_FIELD: ReadonlySet<AuthFailure> = new Set([
   'expired_code',
   'too_many_tries',
 ]);
+
+/**
+ * The codes Clerk gives a passkey request the person didn't go through with: the browser's sheet
+ * dismissed (`NotAllowedError`, which the SDK reports as `passkey_retrieval_failed` once it rethrows,
+ * and as `…_cancelled` before), or a newer request taking its place. Not a failure: nothing is said
+ * and nothing is counted.
+ */
+const PASSKEY_DISMISSED: ReadonlySet<string> = new Set([
+  'passkey_retrieval_failed',
+  'passkey_retrieval_cancelled',
+  'passkey_registration_cancelled',
+  'passkey_operation_aborted',
+]);
+
+/** Whether a passkey error is only the person changing their mind. */
+export function isPasskeyDismissed(error: unknown): boolean {
+  const code = clerkCode(error);
+  return code !== undefined && PASSKEY_DISMISSED.has(code);
+}
+
+/**
+ * A passkey sign-in's refusal, in passkey terms: the email path's words ("no account for that
+ * email") would be wrong about a passkey, so only the waits keep their own line.
+ */
+export function classifyPasskeyError(error: unknown): AuthFailure {
+  const failure = classifyClerkError(error);
+  return failure === 'rate_limited' || failure === 'captcha' ? failure : 'passkey_failed';
+}
+
+/**
+ * Why a trip to Google couldn't start, in its own words where the email path has none: a code we
+ * don't know is the trip not finishing, not the network (a thrown call is that, caught apart).
+ */
+export function classifySsoError(error: unknown): AuthFailure {
+  const failure = classifyClerkError(error);
+  return failure === 'unreachable' ? 'sso_failed' : failure;
+}
+
+/** Every code in what Clerk returned: an API error's entries, a list of them, or the error's own. */
+export function clerkCodes(error: unknown): string[] {
+  const list: unknown[] = Array.isArray(error)
+    ? error
+    : typeof error === 'object' &&
+        error !== null &&
+        Array.isArray((error as { errors?: unknown }).errors)
+      ? (error as { errors: unknown[] }).errors
+      : [error];
+  return list.map(clerkCode).filter((code): code is string => code !== undefined);
+}
 
 /** Where a failure is said: under the field it's about, or on its own line above the action. */
 export function failurePlace(failure: AuthFailure): 'email' | 'code' | 'form' {

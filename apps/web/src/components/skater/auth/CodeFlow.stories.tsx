@@ -4,7 +4,7 @@ import { SkaterPair } from '../storySupport';
 import { ChipLink } from './ChipLink';
 import { CodeFlow } from './CodeFlow';
 import { SystemStage } from './SystemStage';
-import { AUTH_PAIR, fakeAuthClient, stageGlobals } from './storyFrame';
+import { AUTH_PAIR, fakeAuthClient, fakeAuthMethods, stageGlobals } from './storyFrame';
 
 const meta = {
   title: 'Skater/Sign-in/Code flow',
@@ -172,5 +172,55 @@ export const Pair: Story = {
     await userEvent.click(within(dark as HTMLElement).getByRole('textbox'));
     await userEvent.keyboard(`${EMAIL}{Enter}`);
     await within(dark as HTMLElement).findByText('Check your email');
+  },
+};
+
+/**
+ * Sign in, with the other ways in under the email form: Google, and a passkey where the browser has
+ * one. Closing the passkey sheet says nothing; a passkey Clerk refuses gets its own line.
+ */
+export const SignInOtherMethods: Story = {
+  globals: stageGlobals('dark'),
+  args: { methods: fakeAuthMethods() },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByText('or')).toBeVisible();
+    const passkey = c.getByRole('button', { name: /Sign in with a passkey/ });
+    await userEvent.click(passkey);
+    // Busy is "disabled, but still focusable": wait for the spinner itself to go.
+    await waitFor(() => expect(passkey).toHaveAttribute('aria-busy', 'true'));
+    await waitFor(() => expect(passkey).not.toHaveAttribute('aria-busy'));
+    await expect(c.queryByRole('alert')).toBeNull();
+    await userEvent.click(passkey);
+    await c.findByText(/That passkey didn’t work/);
+    await userEvent.click(c.getByRole('button', { name: 'Sign in with Google' }));
+    await waitFor(() =>
+      expect(c.getByRole('button', { name: 'Sign in with Google' })).toHaveAttribute('aria-busy'),
+    );
+    await expect(passkey).toBeDisabled();
+  },
+};
+
+/** The same, light. */
+export const SignInOtherMethodsLight: Story = {
+  ...SignInOtherMethods,
+  args: { methods: fakeAuthMethods() },
+  globals: stageGlobals('light'),
+};
+
+/** Sign up: Google only (a passkey can't be made at sign-up). */
+export const SignUpWithGoogle: Story = {
+  globals: stageGlobals('dark'),
+  args: {
+    mode: 'sign-up',
+    methods: { google: fakeAuthMethods().google },
+    otherLink: <ChipLink link={<a href="#story" />}>Sign in</ChipLink>,
+  },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByRole('button', { name: 'Sign up with Google' })).toBeVisible();
+    await expect(c.queryByRole('button', { name: /passkey/ })).toBeNull();
   },
 };

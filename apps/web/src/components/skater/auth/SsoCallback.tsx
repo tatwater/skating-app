@@ -1,0 +1,139 @@
+import { HandleSSOCallback, useClerk, useSignIn, useSignUp } from '@clerk/tanstack-react-start';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '../../kit/button';
+import { CellLoader } from '../../kit/meter';
+import { type AuthFailure, clerkCodes } from './authFlow';
+import { handOffFailure } from './authHandoff';
+import { SystemCard } from './SystemStage';
+import { attemptCodes, ssoDeadEnd, ssoFailure, ssoLanding } from './ssoReturn';
+
+/** How long the page waits on Clerk before it offers a way back. A challenge can take longer. */
+export const SSO_SLOW_MS = 12_000;
+
+/** Where this page can send someone, by the router (no reload: the handed word must survive). */
+export type SsoNavigate = (to: '/sign-in' | '/sign-up') => void;
+
+/**
+ * **The way back from Google** (`/sso-callback`). Clerk's `<HandleSSOCallback />` does the work: it
+ * runs Clerk's bot check or challenge if one is pending (its `clerk-captcha` element is in this
+ * card), finishes a sign-in, turns a first-time Google account into a sign-up, signs an existing
+ * account in when the trip began on the sign-up card, and makes the session active. This page only
+ * draws the wait and answers the two ways it gives up:
+ *
+ * - **Back to a card, with a word.** When Clerk sends the person to sign in or sign up, the page
+ *   reads both attempts' codes once they've settled, picks a word (`ssoFailure`) and hands it to
+ *   the card (`authHandoff`), so the card says "isn't taking new accounts yet" or "didn't finish"
+ *   on its usual line, in its usual words. Clerk's own error text never reaches the screen.
+ * - **No answer at all.** Backing out at Google leaves a failed verification Clerk's component has
+ *   no branch for, and an address typed by hand has no attempt; the page sends both to the sign-in
+ *   card itself, and after {@link SSO_SLOW_MS} offers the link anyway.
+ *
+ * On success it does nothing: as with the code (`finishSession`), the session turning active is what
+ * moves `AuthGate`, which sends a skater home and a new account to the way in. A session that still
+ * has a task can't be finished here, so it goes back to sign in as `incomplete`.
+ */
+export function SsoCallback({ navigate }: { navigate: SsoNavigate }) {
+  const clerk = useClerk();
+  const { signIn, errors: signInErrors } = useSignIn();
+  const { signUp, errors: signUpErrors } = useSignUp();
+  const [gaveUp, setGaveUp] = useState<'signIn' | 'signUp' | null>(null);
+  const [slow, setSlow] = useState(false);
+  // Set once, so a second answer (Clerk's and the dead-end check's) can't send the person twice.
+  const leaving = useRef(false);
+  const [left, setLeft] = useState(false);
+
+  const leave = (failure: AuthFailure | null, to: '/sign-in' | '/sign-up') => {
+    if (leaving.current) return;
+    leaving.current = true;
+    setLeft(true);
+    if (failure !== null) handOffFailure(failure);
+    navigate(to);
+  };
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SSO_SLOW_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Clerk gave up on finishing: read why, from the render after, once its last request has landed.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: decided once, when Clerk gives up
+  useEffect(() => {
+    if (gaveUp === null) return;
+    const failure = ssoFailure({
+      side: gaveUp,
+      signInStatus: signIn.status,
+      signUpStatus: signUp.status,
+      codes: [
+        ...attemptCodes({
+          status: signIn.status,
+          errors: signInErrors.raw,
+          verificationError: signIn.firstFactorVerification.error,
+        }),
+        ...attemptCodes({
+          status: signUp.status,
+          errors: signUpErrors.raw,
+          verificationError: signUp.verifications.externalAccount.error,
+        }),
+      ],
+    });
+    leave(failure, ssoLanding(gaveUp, failure));
+  }, [gaveUp]);
+
+  // What Clerk's component leaves hanging: no attempt to finish, or a Google verification that
+  // failed (backing out there). Asked once Clerk has loaded the attempts.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: decided once, when Clerk has loaded
+  useEffect(() => {
+    if (!clerk.loaded) return;
+    if (!signIn.id && !signUp.id) {
+      leave(null, '/sign-in');
+      return;
+    }
+    const dead = ssoDeadEnd({
+      signInStatus: signIn.status,
+      verificationStatus: signIn.firstFactorVerification.status,
+      verificationError: signIn.firstFactorVerification.error,
+      signInTransferable: signIn.isTransferable,
+      signUpTransferable: signUp.isTransferable,
+      signUpStatus: signUp.status,
+      pendingChallenge: signIn.protectCheck !== null || signUp.protectCheck !== null,
+      existingSession: signIn.existingSession !== undefined || signUp.existingSession !== undefined,
+    });
+    if (dead) {
+      const failure = ssoFailure({
+        side: 'signIn',
+        signInStatus: signIn.status,
+        signUpStatus: signUp.status,
+        codes: clerkCodes(signIn.firstFactorVerification.error),
+      });
+      leave(failure, '/sign-in');
+    }
+  }, [clerk.loaded]);
+
+  return (
+    <SystemCard>
+      <CellLoader label="Signing in" className="self-center" />
+      {slow && !left && (
+        <p className="m-0 text-center text-[0.8125rem] text-fg2 leading-[1.45]">
+          This is taking longer than it should.{' '}
+          <Button variant="link" size="xs" onClick={() => leave('sso_failed', '/sign-in')}>
+            Back to sign in
+          </Button>
+        </p>
+      )}
+      <HandleSSOCallback
+        navigateToApp={({ session, decorateUrl }) => {
+          if (session?.currentTask) {
+            leave('incomplete', '/sign-in');
+            return;
+          }
+          // Safari's cookie refresh is a full page load, so it can't race `AuthGate`; any other
+          // move is the session turning active.
+          const url = decorateUrl('/');
+          if (url.startsWith('http')) window.location.href = url;
+        }}
+        navigateToSignIn={() => setGaveUp('signIn')}
+        navigateToSignUp={() => setGaveUp('signUp')}
+      />
+    </SystemCard>
+  );
+}

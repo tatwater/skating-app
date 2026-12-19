@@ -14,6 +14,7 @@ import {
   RESEND_COOLDOWN_S,
 } from './authFlow';
 import { CODE_LENGTH, CodeInput } from './CodeInput';
+import { type MethodBusy, OtherMethods } from './MethodButtons';
 import { FormLine, SystemCard, SystemCardHead } from './SystemStage';
 
 /** The two calls the flow makes of Clerk, reduced to what the screen needs. See `SignInFlow`. */
@@ -26,6 +27,23 @@ export interface AuthCodeClient {
   verifyCode: (code: string) => Promise<AuthOutcome>;
   /** Forgets the attempt, for "Use a different email". */
   reset: () => Promise<unknown>;
+}
+
+/**
+ * The other ways in the card offers beside the code, each reduced to its outcome. A method left out
+ * draws no button. Same rule as the code calls: an outcome is a word, never Clerk's text.
+ */
+export interface AuthMethods {
+  /**
+   * Leaves for Google. `ok` means the page is on its way there, so the button keeps spinning; a
+   * failure means it never left.
+   */
+  google?: () => Promise<AuthOutcome>;
+  /**
+   * Asks the browser for a passkey and signs in with it. `null` when the person closed the
+   * browser's sheet: not a failure, so nothing is said and nothing is counted.
+   */
+  passkey?: () => Promise<AuthOutcome | null>;
 }
 
 const COPY = {
@@ -52,7 +70,9 @@ const COPY = {
  * message goes nowhere: it could name the address, and an unhandled rejection would carry it to
  * Sentry's global handler.
  */
-async function guarded(call: () => Promise<AuthOutcome>): Promise<AuthOutcome> {
+async function guarded<T extends AuthOutcome | null>(
+  call: () => Promise<T>,
+): Promise<T | AuthOutcome> {
   try {
     return await call();
   } catch {
@@ -70,10 +90,13 @@ export function CodeFlow({
   mode,
   client,
   otherLink,
+  methods = {},
   initialFailure = null,
 }: {
   mode: 'sign-in' | 'sign-up';
   client: AuthCodeClient;
+  /** Google, a passkey: the buttons under the email form. */
+  methods?: AuthMethods;
   /** The kit link to the other flow, in the card's foot. */
   otherLink: ReactElement;
   /** Something that went wrong before this mounted (a sign-in link that didn't work). */
@@ -86,6 +109,7 @@ export function CodeFlow({
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<'send' | 'resend' | 'verify' | null>(null);
+  const [methodBusy, setMethodBusy] = useState<MethodBusy>(null);
   const [failure, setFailure] = useState<AuthFailure | null>(initialFailure);
   // A code Clerk refused can't be tried again until it changes.
   const [refused, setRefused] = useState<string | null>(null);
@@ -114,7 +138,7 @@ export function CodeFlow({
 
   const trimmed = email.trim();
   const place = failure && failurePlace(failure);
-  const canSend = busy === null && isPlausibleEmail(email);
+  const canSend = busy === null && methodBusy === null && isPlausibleEmail(email);
   const canVerify = busy === null && code.length === CODE_LENGTH && code !== refused;
   const canResend = busy === null && cooldown === 0;
 
@@ -171,6 +195,34 @@ export function CodeFlow({
     focusStep();
   }
 
+  async function onGoogle() {
+    const google = methods.google;
+    if (!google || busy !== null || methodBusy !== null) return;
+    setMethodBusy('google');
+    setFailure(null);
+    const outcome = await guarded(google);
+    // On its way to Google: the button keeps spinning until the page goes.
+    if (outcome.ok) return;
+    setMethodBusy(null);
+    setFailure(outcome.failure);
+    focusStep();
+  }
+
+  async function onPasskey() {
+    const passkey = methods.passkey;
+    if (!passkey || busy !== null || methodBusy !== null) return;
+    setMethodBusy('passkey');
+    setFailure(null);
+    const outcome = await guarded(passkey);
+    if (outcome?.ok) {
+      analytics.capture('sign_in_completed', { method: 'passkey' });
+      return; // stays busy: `AuthGate` is about to replace this screen
+    }
+    setMethodBusy(null);
+    if (outcome) setFailure(outcome.failure);
+    focusStep();
+  }
+
   function onDifferentEmail() {
     setStep('email');
     setCode('');
@@ -218,8 +270,9 @@ export function CodeFlow({
               placeholder={copy.placeholder}
               value={email}
               // Held while the code is on its way: an address changed now would be the one the code
-              // screen names, while the code went to the one sent.
-              disabled={busy === 'send'}
+              // screen names, while the code went to the one sent. Held too while another way in
+              // is under way.
+              disabled={busy === 'send' || methodBusy !== null}
               onValueChange={(next) => {
                 setEmail(next);
                 setFailure(null);
@@ -233,13 +286,20 @@ export function CodeFlow({
           <Button
             type="submit"
             variant="primary"
-            disabled={!isPlausibleEmail(email) || busy === 'send'}
+            disabled={!isPlausibleEmail(email) || busy === 'send' || methodBusy !== null}
             loading={busy === 'send'}
             className="h-[2.625rem] w-full"
           >
             Email me a code
           </Button>
         </form>
+        <OtherMethods
+          mode={mode}
+          {...(methods.google ? { google: () => void onGoogle() } : {})}
+          {...(methods.passkey ? { passkey: () => void onPasskey() } : {})}
+          busy={methodBusy}
+          disabled={busy === 'send'}
+        />
       </SystemCard>
     );
   }

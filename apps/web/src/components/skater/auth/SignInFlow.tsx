@@ -5,14 +5,20 @@ import {
   type AuthFailure,
   type AuthOutcome,
   classifyClerkError,
+  classifyPasskeyError,
+  classifySsoError,
   failed,
+  isPasskeyDismissed,
   OK,
   ticketFromSearch,
   withoutTicket,
 } from './authFlow';
-import { type AuthCodeClient, CodeFlow } from './CodeFlow';
+import { clearHandedFailure, peekHandedFailure } from './authHandoff';
+import { type AuthCodeClient, type AuthMethods, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
+import { usePasskeySupport } from './passkeySupport';
 import { SystemCard } from './SystemStage';
+import { SSO_CALLBACK_PATH, SSO_COMPLETE_PATH } from './ssoPaths';
 
 /**
  * Sign in (8.1–8.3, 8.15), on Clerk's `useSignIn`. Email code only: the instance has password enabled
@@ -22,6 +28,11 @@ import { SystemCard } from './SystemStage';
  * session (`POST /v1/sign_in_tokens`, A06h's recipe). The prebuilt `<SignIn>` consumed that parameter
  * on its own, so replacing it means consuming it here. A ticket isn't a sign-in a person made, so it
  * fires no analytics.
+ *
+ * **Google and passkeys** sit under the email form. Google leaves the site (`signIn.sso`) and comes
+ * back through `/sso-callback`; a passkey stays on the page (`signIn.passkey`, the discoverable
+ * flow: the browser lists the passkeys it holds for Gli), offered only where the browser has them.
+ * A failure met on the way back from Google arrives here as a word (`authHandoff`).
  */
 export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signIn } = useSignIn();
@@ -47,6 +58,38 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
       reset: () => signIn.reset(),
     };
   }, [signIn]);
+
+  const passkeys = usePasskeySupport();
+  const methods = useMemo<AuthMethods>(
+    () => ({
+      google: async () => {
+        // A fresh attempt: one left by a trip that failed has no Google address to go to, and
+        // `sso` would quietly do nothing with it.
+        await signIn.reset();
+        const { error } = await signIn.sso({
+          strategy: 'oauth_google',
+          redirectCallbackUrl: SSO_CALLBACK_PATH,
+          redirectUrl: SSO_COMPLETE_PATH,
+        });
+        return error ? failed(classifySsoError(error)) : OK;
+      },
+      ...(passkeys
+        ? {
+            passkey: async () => {
+              const { error } = await signIn.passkey({ flow: 'discoverable' });
+              if (error)
+                return isPasskeyDismissed(error) ? null : failed(classifyPasskeyError(error));
+              return signIn.status === 'complete' ? finishSession(signIn) : failed('incomplete');
+            },
+          }
+        : {}),
+    }),
+    [signIn, passkeys],
+  );
+
+  // A word from the way back from Google, said once and then let go.
+  const [handed] = useState(peekHandedFailure);
+  useEffect(clearHandedFailure, []);
 
   // Read once. Not client-only: Clerk's SSR state answers a signed-out request `isLoaded`, so
   // `AuthGate` renders this page on the server, where there is no `window` and no ticket to read.
@@ -87,6 +130,12 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
     );
   }
   return (
-    <CodeFlow mode="sign-in" client={client} otherLink={otherLink} initialFailure={ticketFailure} />
+    <CodeFlow
+      mode="sign-in"
+      client={client}
+      methods={methods}
+      otherLink={otherLink}
+      initialFailure={ticketFailure ?? handed}
+    />
   );
 }
