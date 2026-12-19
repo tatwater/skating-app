@@ -88,6 +88,34 @@ export function isProdHost(cloudUrl: string | undefined): boolean {
   return isHost(cloudUrl, PROD_HOST);
 }
 
+/** A Convex cloud deployment's own name, as the dashboard shows it: `<words>-<number>`. */
+const CLOUD_DEPLOYMENT_NAME = /^[a-z]+(?:-[a-z]+)*-[0-9]+$/;
+
+/** Convex's cloud domain: a deployment's own host is its name, exactly, under it. */
+const CLOUD_DOMAIN = '.convex.cloud';
+
+/**
+ * **This deployment's own name** (`agile-bee-397`), or `null` when it has none to give: read off its
+ * own host the way {@link isDevHost} reads it (`CONVEX_CLOUD_URL`, Convex's own variable): `https`,
+ * no port, and exactly one label, a deployment's name, under {@link CLOUD_DOMAIN}. A local backend
+ * or a rehearsal on another host answers `null`, and a loader then judges it by its tier alone
+ * (D473). Pure: `env` is the deployment's variables.
+ */
+export function deploymentName(env: DeploymentEnv = process.env): string | null {
+  const cloudUrl = env.CONVEX_CLOUD_URL;
+  if (!cloudUrl) return null;
+  let url: URL;
+  try {
+    url = new URL(cloudUrl);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.port !== '') return null;
+  if (!url.hostname.endsWith(CLOUD_DOMAIN)) return null;
+  const name = url.hostname.slice(0, -CLOUD_DOMAIN.length);
+  return CLOUD_DEPLOYMENT_NAME.test(name) ? name : null;
+}
+
 /** Why a stated tier was refused: no value, a value that isn't a tier, or one the host contradicts. */
 export type TierRefusal = 'absent' | 'unknown' | 'contradicted';
 
