@@ -201,6 +201,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   (`…@privaterelay.appleid.com`), an optional nudge, never required, to add a reachable email where
   it matters (support matching, group replies). Apple's App Store guideline 5.1.1(x) allows only an
   optional ask, with no feature conditional on it. *Not built.*
+- **2026-12-19 · found by** B07-7's review — the phone app's sign-in, sign-up and *Change email*
+  screens now say the web's neutral code lines (D475), but their refusals are still Clerk's own
+  `e.message` (which can quote the address), and the sign-in screen still says *This account can’t
+  sign in with an emailed code. Try Google instead.*, an account-specific line, when no emailed-code
+  factor comes back (`apps/mobile/app/(auth)/sign-in.tsx`). The web's closed vocabulary
+  (`auth/authFlow.ts`) is the shape to follow. *Not yet planned.*
 
 ---
 

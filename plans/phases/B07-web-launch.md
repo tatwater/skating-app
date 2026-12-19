@@ -1488,25 +1488,55 @@ first and last name no longer required (the name is ours, asked in onboarding).
   number ending in … is on a Gli account, we’ve texted it a code", "If … is new to Gli, a code is
   on its way", and in Settings "A code is on its way to …, unless it’s already on another Gli
   account", each with a quieter way out (the spelling, the other card, the email for a number). The
-  wrong-code line no longer says to check the newest email or text. The three lines that state an
-  account fact are what Bulk returns and are unreachable under Strict; the docs don't name which
-  error codes stop, so the Bulk path is kept as it was rather than assumed away. A right code that
+  wrong-code line no longer says to check the newest email or text. The lines live in core
+  (`codeStepWords.ts`), so the phone app's two code screens and its *Change email* say the same
+  (they said *Enter the code we emailed to …*); a test reads every string the web's code steps and
+  their refusals can show and fails on one that claims an account or a send, outside a short list
+  kept by key with the reason for each. The three lines that state an account fact are what Bulk
+  returns and are not expected under Strict; the docs don't name which error codes stop, so the
+  Bulk path is kept as it was rather than assumed away, and the by-hand walk below is what checks
+  it. **Measured on dev** (by the B07 thread, 2026-12-19, with Strict on and sign-up Restricted:
+  each attempt created only, no code asked for): a sign-up for a known test address and for an
+  unknown one both answer `sign_up_mode_restricted` (403), so the card's closed line shows either
+  way; a sign-in for a known and for an unknown address both answer `needs_first_factor`. On
+  production a sign-in for an unknown address also answers `needs_first_factor`, with an
+  `email_code` factor offered. A right code that
   ends in a sign-up transfer (`firstFactorVerification` *transferable*; the cards never pass
   `signUpIfMissing`) says the address or number isn't on an account, on its own line. The runbook's
   step 1.1 keeps the click path and a read-back of Clerk's public settings, as the check for the
   cutover. `preflight --launch` reads only Convex's variables, not Clerk, so it has no check of
   its own.
 - **Last used** (the founder's request, 2026-12-19). Both cards mark the way in this device used
-  last with the kit's outline badge on that button's top edge, out of the flow, and in the button's
-  name through hidden text, never an `aria-label`. It is Clerk's `client.lastAuthenticationStrategy`
-  read through a closed list (`auth/lastUsed.ts`): Google, Apple, a passkey, an emailed code, a
-  texted code. Nothing shows before Clerk loads, for no record, or for a way the card doesn't offer;
+  last with the kit's outline badge inside that button at its trailing edge, centered, out of the
+  flow, and in the button's name through hidden text, never an `aria-label`. It is Clerk's
+  `client.lastAuthenticationStrategy` read through a closed list (`auth/lastUsed.ts`, its provider
+  entries built from the providers' list): Google, Apple, a passkey, an emailed code (`email_code`,
+  and `email_address`, the identifier Clerk may record for the same sign-in), a texted code. Nothing shows before Clerk loads, for no record, or for a way the card doesn't offer;
   the sign-up card never marks its emailed code, which makes an account; and the sign-in card's
   empty field offers a texted code to a device that came in by one, so its mark has a place. The
   installed SDK's type lists no `passkey` value (it lists `email_address`, a password sign-in's
-  identifier, left off the list here); `passkey`, Clerk's own strategy name, is read anyway. The
+  identifier, read as the emailed code); `passkey`, Clerk's own strategy name, is read anyway. The
   type doesn't say whether the value survives sign-out (clerk-js clears it when the client itself
-  is destroyed).
+  is destroyed). **The badge shows only where it fits:** the label stays centered, and the badge
+  needs a clear gap after it, measured on each resize; where there is none, the badge is hidden
+  (the hidden text stays), so it never covers the label or the focus ring. A container query can't
+  say this, because the fit depends on the label's own width. Measured in the card at its real
+  width (a 23rem button), only the code button's badge fits: *Continue with Google*, *Continue with
+  Apple* and *Sign in with a passkey* leave about 4.5rem after the label where the badge and its
+  gap need about 5.7rem, so on those three the mark is in the name only (a centered label beside
+  the badge needs a button about 25.5rem wide; start-aligned labels would fit from about 20rem). A founder call: leave it, start-align
+  the method buttons, or a smaller mark. **Not fixed:** on a device whose last way in was a texted
+  code, the sign-in card's main button reads *Email me a code* until Clerk loads, then *Text me a
+  code*; the card has no not-yet-loaded state to hold it in, and building one is more than the
+  swap is worth.
+- **The group-reply address** (Settings, B08 §17) no longer says whether an address is on another
+  account before a code proves it is the person's own: `groupReply.begin` used to look the address
+  up and refuse a taken one at once. Now `begin` takes any well-formed address and `confirm`, after
+  a right code, refuses one on another profile (*That address belongs to another account*).
+  `begin` is limited to 20 a day per person (`groupReplyBegin`, a proposed number; each *Send a new
+  code* counts, as it starts again). The other functions that read an address or a handle were
+  checked: the support and consent lookups are staff-only or internal, and the username check at
+  onboarding says whether a handle is free by design.
 - **Sentry** never saw a typed value, but its element paths copy an element's `aria-label`,
   `title` and `alt` with no escaping, and a passkey's row buttons were labeled with its name. They
   are fixed labels now, and core cuts every element path at its first such attribute: in UI
@@ -1532,6 +1562,12 @@ holding a quote got past the breadcrumb scrub, and web-vitals spans carried elem
 scrubbed; a slow but real trip was called a failure after four seconds; an address refusal on
 the code step said nothing; *Cancel* removed a number that was already there; and the handed word's
 ten seconds could run out on a slow network (now a minute).
+
+The third pass: the group-reply step said whether an address was taken before any code (above),
+and showed Clerk's own text for a refused address; an emailed-code sign-in recorded as
+`email_address` got no mark; the badge sat on the button's top edge; the phone app's code screens
+still said *we emailed*; the account-fact lines were called unreachable rather than not expected;
+and the test of the code steps' words read only some of them.
 
 **Owed.**
 
@@ -1562,9 +1598,11 @@ ten seconds could run out on a slow network (now a minute).
   serves, not the installed copy, so each trip (both cards, backing out, a reload mid-attempt, Back
   from the provider), a passkey on a preview address, a reverification rerun, and a texted code
   (`+1 201 555 0100`, code `424242`, sends no text) are walked once dev's Clerk matches the list in
-  the runbook's step 1.1. With Strict on: an unknown email, an unknown number, a sign-up with a
-  known email, adding a known phone in Settings, each reaching a code step that says nothing false,
-  and the texted case sending nothing. Sign out, come back: the *Last used* mark sits on the way in
+  the runbook's step 1.1. With Strict on: an unknown email, an unknown number, and adding a known
+  phone in Settings, each reaching a code step that says nothing false, and the texted case sending
+  nothing. While sign-up is Restricted, a sign-up with a known email and with an unknown one both
+  get the closed line (as measured above); a sign-up with a known email reaching a code step that
+  says nothing false is checked once sign-up opens (the runbook's step 5.5). Sign out, come back: the *Last used* mark sits on the way in
   that was used (if Clerk's record doesn't survive sign-out, that is a finding to record, not to
   work around), and an emailed-code sign-in records `email_code`, not `email_address`.
 

@@ -1166,10 +1166,13 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   Only once it passes, the last action: the founder lifts the sign-up restriction on the production
   Clerk instance (sign-up mode from Restricted to Public). That is the opening: until now the
   website has served production since step 4.4, but nobody could sign up.
-- **Check:** the preflight exits 0; then a new address can sign up on `skate.report`. Then Apple's
-  relay, by hand: sign up with Apple choosing *Hide My Email*, sign out, and ask the sign-in card
-  for a code at that hidden address. The code arriving is the only proof the relay's sources (step
-  1.1) are right.
+- **Check:** the preflight exits 0; then a new address can sign up on `skate.report`, and a
+  sign-up with an address that already has an account reaches a code step that says nothing false
+  (while sign-up was Restricted, both got the closed line). Then Apple's relay, by hand: sign up
+  with Apple choosing *Hide My Email*, sign out, and ask the sign-in card for a code at that hidden
+  address. The code arriving proves only the support sender's pair (`skate.report` and
+  `send.skate.report`) among the relay's sources (step 1.1); `updates.` and `post.` are proven
+  when a notification and a group mail first reach a hidden address.
 - **If it fails:** the preflight names what's still owed by launch; the restriction stays until it
   passes.
 

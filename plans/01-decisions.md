@@ -13329,12 +13329,16 @@ answer keeps a build's tiles beside its rows.
   2026-12-19).
 - **Clerk's enumeration protection is Strict** (*the founder's ruling, 2026-12-19: "switch on
   Clerk's enumeration protection and make the line neutral"*), set by him on production's and dev's
-  Clerk that day (read `true` on both from outside that afternoon). Every code step that follows an address or number someone could type (signing in
-  by email or by number, signing up, adding a number or changing the email in Settings) is worded
-  to be true whether or not a code went out, with a way out for a typo; the wrong-code line no
-  longer points to an email or text that may never have come. The lines that state a fact about an
-  account (no account for that email, none with that number, one already there) stay only as what
-  Clerk's Bulk level returns; with Strict on they are unreachable. A right code that ends in a
+  Clerk that day (read `true` on both from outside that afternoon). The web's code steps that
+  follow an address or number someone could type (signing in by email or by number, signing up,
+  adding a number, changing the email or the group-reply address in Settings) and the phone app's
+  code lines (signing in, signing up, changing the email) are worded to be true whether or not a
+  code went out, with a way out for a typo; the wrong-code line no longer points to an email or
+  text that may never have come. The phone app's refusals are not yet reworded (B04's running
+  list). The lines that state a fact about an account (no account for that email, none with that
+  number, one already there) stay as what Clerk's Bulk level returns; they are not expected under
+  Strict, and the by-hand walk in B07 §8.1 checks that. The group-reply address says it is another
+  account's only after a right code. A right code that ends in a
   sign-up transfer, which the cards never ask for (`signUpIfMissing` is not used), says the address
   or number isn't on an account: the code has proved it is theirs.
 - **Last used.** Both cards mark the way in this device used last (*the founder's request,
