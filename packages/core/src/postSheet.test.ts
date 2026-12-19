@@ -863,7 +863,7 @@ describe('photos placed along a track on a new Post (D478)', () => {
 
   it('leaves an edit alone: its photos are placed by hand', () => {
     const edit = postSheetForEdit(
-      { reportId: 'rep', waterBodyId: 'c', photoIds: [] },
+      { reportId: 'rep', waterBodyId: 'c', skateEndTime: T + 60_000, photoIds: [] },
       null,
       NOW,
       mint,
