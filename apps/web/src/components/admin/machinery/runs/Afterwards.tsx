@@ -23,7 +23,8 @@ import { copyCommand } from './diagnosisPrompt';
  * **Afterwards on Convex** (board 6.2, after *Path*; Enrichment's run page too in B01-8d-2): the
  * three things left to happen after a load, each a line — what happened and when — and, for the two
  * the founder runs himself, the command to copy. **No button on any of them** (D353): the board's
- * three presses are drawn as status and commands, an accepted difference.
+ * three presses are drawn as status and commands, an accepted difference. On a console that can't
+ * tell which deployment it is on there are no commands, and one line says why (D474).
  */
 
 const TONE: Record<AfterLine['tone'], string> = {
@@ -103,11 +104,13 @@ export function Afterwards({ model, onCopy, chartHref, className }: AfterwardsPr
                 },
               ]}
             />
-            <CommandBlock
-              data-slot="after-catalog-command"
-              lines={[{ comment: model.catalog.sub ?? '', command: model.catalog.command }]}
-              {...copy}
-            />
+            {model.catalog.command !== null && (
+              <CommandBlock
+                data-slot="after-catalog-command"
+                lines={[{ comment: model.catalog.sub ?? '', command: model.catalog.command }]}
+                {...copy}
+              />
+            )}
           </div>
           <div className="flex flex-col gap-(--space-2)">
             <FactList
@@ -120,12 +123,22 @@ export function Afterwards({ model, onCopy, chartHref, className }: AfterwardsPr
                 },
               ]}
             />
-            <CommandBlock
-              data-slot="after-region-command"
-              lines={[{ comment: W.regionHow, command: model.regionStats.command }]}
-              {...copy}
-            />
+            {model.regionStats.command !== null && (
+              <CommandBlock
+                data-slot="after-region-command"
+                lines={[{ comment: W.regionHow, command: model.regionStats.command }]}
+                {...copy}
+              />
+            )}
           </div>
+          {(model.catalog.command === null || model.regionStats.command === null) && (
+            <p
+              data-slot="after-no-command"
+              className="m-0 text-assist leading-(--lead-list) text-fg2"
+            >
+              {W.consoleUnknown}
+            </p>
+          )}
           <p
             data-slot="afterwards-assist"
             className="m-0 text-assist leading-(--lead-list) text-fg3"

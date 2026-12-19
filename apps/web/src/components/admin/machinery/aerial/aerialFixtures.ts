@@ -128,6 +128,10 @@ export function buildView(
     pilotName: runs.map((r) => aerialPilotOfLabel(r.label)).find((p) => p !== null) ?? null,
     deployment: 'dev',
     isProd: false,
+    // Dev's deployment today: its FLY_APP unset, so production's app until the handover.
+    flyApp: 'skating-imagery',
+    // And its R2_BUCKET unset, so production's bucket until the handover.
+    imageryBucket: 'skating-imagery',
     scope: newest?.scope ?? null,
     stages: state.stages,
     phase: state.phase,

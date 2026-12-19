@@ -219,3 +219,50 @@ describe('the label reader', () => {
     expect(readLabel('labelFor(source),')).toBeNull();
   });
 });
+
+/**
+ * The script a step's command runs: `pnpm --filter <package> <script>` resolved through that
+ * package's `package.json` to the file its `tsx` (or shell) line names.
+ */
+function scriptOf(command: string): { file: string; source: string } {
+  const m = command.match(/^pnpm --filter (@skating\/[\w-]+) ([\w-]+)/);
+  if (m === null) throw new Error(`not a package script: ${command}`);
+  const [, name, script] = m as unknown as [string, string, string];
+  const dirs = execSync('git ls-files "scripts/*/package.json"', { cwd: REPO, encoding: 'utf8' })
+    .split('\n')
+    .filter(Boolean);
+  const pkg = dirs.find(
+    (p) => (JSON.parse(readFileSync(resolve(REPO, p), 'utf8')) as { name: string }).name === name,
+  );
+  if (pkg === undefined) throw new Error(`no package ${name}`);
+  const dir = pkg.slice(0, -'/package.json'.length);
+  const line = (
+    JSON.parse(readFileSync(resolve(REPO, pkg), 'utf8')) as {
+      scripts: Record<string, string>;
+    }
+  ).scripts[script];
+  const target = line?.split(' ').find((w) => w.endsWith('.ts') || w.endsWith('.sh'));
+  if (target === undefined) throw new Error(`${name} ${script}: no script file in "${line}"`);
+  const file = `${dir}/${target.replace(/^\.\//, '')}`;
+  return { file, source: readFileSync(resolve(REPO, file), 'utf8') };
+}
+
+describe('a step’s --prod form is one its script reads (D474)', () => {
+  // Core's `stepCommandOn` offers a step that records a row with `--prod` on production's console,
+  // and one that records none bare on every console: each must be true of the script it runs.
+  it('every step that records a row opens its deployment by --prod', () => {
+    for (const step of ENRICHMENT_STEPS) {
+      if (step.command === null || step.kind === null) continue;
+      const { file, source } = scriptOf(step.command);
+      expect(source, `${step.step} (${file})`).toMatch(/args\.includes\('--prod'\)/);
+    }
+  });
+
+  it('every step that records none opens no deployment', () => {
+    for (const step of ENRICHMENT_STEPS) {
+      if (step.command === null || step.kind !== null) continue;
+      const { file, source } = scriptOf(step.command);
+      expect(source, `${step.step} (${file})`).not.toMatch(/openTarget|convexRun|RunLogger/);
+    }
+  });
+});

@@ -5,26 +5,45 @@ import {
   CORPUS_FLAG_EFFECTS,
   CORPUS_PASS_ENV,
   CORPUS_PASS_TOOLS,
+  type ConsoleTier,
   type CorpusPassState,
+  type CorpusPassUnder,
   type CorpusResumeCampaign,
   type CorpusResumePass,
+  catalogCoverageCommand,
   corpusCampaignStopped,
+  corpusCampaignTier,
   corpusCopyText,
+  corpusElsewhere,
   corpusPassArgs,
   corpusPassCommand,
   corpusPassesOwed,
+  corpusPassTier,
   corpusResumeCommands,
   corpusSkipOf,
+  corpusTierFlags,
   parseCorpusFlags,
   pasteSafe,
   pasteWords,
   REGION_STATS_COMMAND,
   RUN_CORPUS_SCRIPT,
+  regionStatsCommand,
   shellWord,
 } from './corpusCommands';
 import { CORPUS_HAND_PASSES, CORPUS_SCRIPT_PASSES, type CorpusPassName } from './corpusRunPlan';
 
 const RUN = 'k17abc123def';
+
+/**
+ * The builders on the console of the deployment the campaign ran on, where they offer commands; a
+ * console elsewhere is its own describe, below.
+ */
+const ownConsole = (under: CorpusPassUnder): ConsoleTier => corpusPassTier(under);
+const resume = (c: CorpusResumeCampaign, p: readonly CorpusResumePass[]) =>
+  corpusResumeCommands(c, p, ownConsole(c));
+const passCommand = (pass: CorpusPassName, under: CorpusPassUnder) =>
+  corpusPassCommand(pass, under, ownConsole(under));
+
 const ACTOR = 'j9profile42';
 
 /** The campaign page's passes, every one `done` unless named. */
@@ -74,7 +93,7 @@ function passOfLine(line: string): string {
 
 describe('corpusResumeCommands', () => {
   it('picks a campaign up at the pass it stopped at, each pass as the script runs it', () => {
-    const result = corpusResumeCommands(
+    const result = resume(
       campaign(['--refresh', '--apply-sub-areas', `--actor=${ACTOR}`, '--without-corpus']),
       passes({
         load: 'failed',
@@ -106,7 +125,7 @@ describe('corpusResumeCommands', () => {
   it('echoes a recorded actor holding " <A" back as one quoted word, not a placeholder', () => {
     // The counterexample fast-check once found: the placeholder check matched inside the quotes.
     const recorded = campaign(['--actor= <A']);
-    const result = corpusResumeCommands(recorded, passes({ 'load-sub-areas': 'failed' }));
+    const result = resume(recorded, passes({ 'load-sub-areas': 'failed' }));
     const line = result.commands[0]?.command ?? '';
     expect(line).toContain("'--actor= <A'");
     expect(pasteWords(line)).toContain('--actor= <A');
@@ -119,7 +138,7 @@ describe('corpusResumeCommands', () => {
   });
 
   it('reads the default inventory, and a dry sub-area pass, as the script does', () => {
-    const result = corpusResumeCommands(
+    const result = resume(
       campaign([`--actor=${ACTOR}`, "--mentions=/Users/x/My Data/it's.csv"]),
       passes({ 'load-sub-areas': 'stalled', landmarks: 'notRun', 'load-landmark-names': 'failed' }),
     );
@@ -129,7 +148,7 @@ describe('corpusResumeCommands', () => {
       `RUN_CORPUS_PARENT=${RUN} RUN_CORPUS_PASS=load-landmark-names pnpm --filter @skating/etl load-landmark-names --campaign=n7-20260807 --apply`,
     ]);
     expect(result.commands[0]?.comment).toMatch(/dry run/);
-    const defaulted = corpusResumeCommands(campaign([]), passes({ landmarks: 'failed' }));
+    const defaulted = resume(campaign([]), passes({ landmarks: 'failed' }));
     expect(defaulted.commands[0]?.command).toContain(
       '--mentions=../../training_data/google_group/mentions/mentions.csv',
     );
@@ -137,16 +156,13 @@ describe('corpusResumeCommands', () => {
 
   it('runs the whole script again from a stop at or before the merge', () => {
     const flags = ['--skip-landmarks', '--mentions=/a b/m.csv'];
-    const atMerge = corpusResumeCommands(
-      campaign(flags),
-      passes({ merge: 'failed', load: 'notRun' }),
-    );
+    const atMerge = resume(campaign(flags), passes({ merge: 'failed', load: 'notRun' }));
     expect(atMerge.commands[0]).toEqual({
       comment: expect.stringMatching(/^The merge starts over/),
       command: `${RUN_CORPUS_SCRIPT} n7-20260807 --skip-landmarks '--mentions=/a b/m.csv'`,
     });
     expect(atMerge.rejoins).toBe(false);
-    const atStart = corpusResumeCommands(campaign([]), passes({ 'build-region': 'notRun' }));
+    const atStart = resume(campaign([]), passes({ 'build-region': 'notRun' }));
     expect(atStart.commands).toEqual([
       {
         comment: expect.stringMatching(/before the merge/),
@@ -156,7 +172,7 @@ describe('corpusResumeCommands', () => {
   });
 
   it('leaves out what the flags skip, and what the page says was skipped', () => {
-    const result = corpusResumeCommands(
+    const result = resume(
       campaign(['--skip-landmarks']),
       passes({
         load: 'failed',
@@ -166,7 +182,7 @@ describe('corpusResumeCommands', () => {
       }),
     );
     expect(result.commands.map((c) => passOfLine(c.command))).toEqual(['load']);
-    const skippedOnPage = corpusResumeCommands(
+    const skippedOnPage = resume(
       campaign([`--actor=${ACTOR}`]),
       passes({ load: 'failed', 'load-sub-areas': 'skipped' }),
     );
@@ -175,17 +191,14 @@ describe('corpusResumeCommands', () => {
 
   it('prints nothing while a pass is running or late', () => {
     for (const state of ['running', 'late'] as const) {
-      const result = corpusResumeCommands(
-        campaign([]),
-        passes({ load: state, 'prune-floor': 'notRun' }),
-      );
+      const result = resume(campaign([]), passes({ load: state, 'prune-floor': 'notRun' }));
       expect(result.commands).toEqual([]);
       expect(result.reason).toMatch(/still running/);
     }
   });
 
   it('under a finished campaign, the by-hand passes left; then nothing', () => {
-    const left = corpusResumeCommands(
+    const left = resume(
       campaign([]),
       passes({
         'load-sub-areas': 'skipped',
@@ -201,7 +214,7 @@ describe('corpusResumeCommands', () => {
       'retire-absorbed',
     ]);
     expect(left.commands[1]?.comment).not.toMatch(/^Needed/);
-    expect(corpusResumeCommands(campaign([]), passes())).toEqual({
+    expect(resume(campaign([]), passes())).toEqual({
       commands: [],
       flagsRecorded: true,
       reason: null,
@@ -210,7 +223,7 @@ describe('corpusResumeCommands', () => {
   });
 
   it('fills no script pass for a reconstructed campaign, and says so', () => {
-    const result = corpusResumeCommands(
+    const result = resume(
       campaign(null),
       passes({ load: 'failed', 'retire-absorbed': 'required' }),
     );
@@ -218,21 +231,18 @@ describe('corpusResumeCommands', () => {
     expect(result.reason).toMatch(/weren’t recorded/);
     expect(result.commands.map((c) => passOfLine(c.command))).toEqual(['retire-absorbed']);
     // Nothing left in the script: no reason to give.
-    expect(corpusResumeCommands(campaign(null), passes()).reason).toBeNull();
+    expect(resume(campaign(null), passes()).reason).toBeNull();
   });
 
   it('treats a pass missing from the page as not run, and passes over a name it does not know', () => {
     const page = passes({ load: 'failed' }).filter((p) => p.pass !== 'landmarks');
     page.push({ pass: 'a-newer-pass', by: 'script', state: 'failed', skipped: null });
-    const result = corpusResumeCommands(campaign([]), page);
+    const result = resume(campaign([]), page);
     expect(result.commands.map((c) => passOfLine(c.command))).toEqual(['load', 'landmarks']);
   });
 
   it('without the campaign row, the passes still name themselves but do not rejoin it', () => {
-    const result = corpusResumeCommands(
-      { campaignId: 'c1', flags: [] },
-      passes({ landmarks: 'failed' }),
-    );
+    const result = resume({ campaignId: 'c1', flags: [] }, passes({ landmarks: 'failed' }));
     expect(result.rejoins).toBe(false);
     expect(result.commands[0]?.command).toMatch(/^RUN_CORPUS_PASS=landmarks pnpm /);
   });
@@ -242,29 +252,26 @@ describe('corpusResumeCommands', () => {
     ['a campaign id that starts with a dash', { campaignId: '-rf' }, /campaign id/],
     ['a run id that is not a Convex id', { runId: 'x;rm -rf ~' }, /run id/],
   ])('refuses %s', (_, extra, reason) => {
-    const result = corpusResumeCommands(
-      campaign([], extra),
-      passes({ load: 'failed', 'prune-floor': 'notRun' }),
-    );
+    const result = resume(campaign([], extra), passes({ load: 'failed', 'prune-floor': 'notRun' }));
     expect(result.commands).toEqual([]);
     expect(result.reason).toMatch(reason);
   });
 
   it('a --prod campaign: every command reaches production, the by-hand passes too; a dev one none', () => {
-    const prod = corpusResumeCommands(
+    const prod = resume(
       campaign(['--without-corpus', '--prod']),
       passes({ load: 'failed', 'prune-floor': 'notRun', 'retire-absorbed': 'notRun' }),
     );
     expect(prod.reason).toBeNull();
     expect(prod.commands.length).toBeGreaterThan(2);
     for (const c of prod.commands) expect(c.command).toMatch(/ --prod$/);
-    const dev = corpusResumeCommands(
+    const dev = resume(
       campaign(['--without-corpus']),
       passes({ load: 'failed', 'prune-floor': 'notRun' }),
     );
     for (const c of dev.commands) expect(c.command).not.toContain('--prod');
     // A stop at the merge is the whole script again, with the campaign's --prod among its flags.
-    const whole = corpusResumeCommands(campaign(['--prod']), passes({ merge: 'failed' }));
+    const whole = resume(campaign(['--prod']), passes({ merge: 'failed' }));
     expect(whole.commands[0]?.command).toMatch(/^scripts\/etl\/run-corpus\.sh \S+ --prod$/);
   });
 
@@ -276,10 +283,7 @@ describe('corpusResumeCommands', () => {
     [['--mentions=rel/m.csv'], /relative/],
     [['--refresh; rm -rf ~'], /doesn’t know its flag '--refresh; rm -rf ~'/],
   ])('holds the script back for flags %j, still printing the by-hand passes', (flags, reason) => {
-    const result = corpusResumeCommands(
-      campaign(flags),
-      passes({ load: 'failed', 'prune-floor': 'notRun' }),
-    );
+    const result = resume(campaign(flags), passes({ load: 'failed', 'prune-floor': 'notRun' }));
     expect(result.reason).toMatch(reason);
     expect(result.commands.map((c) => passOfLine(c.command))).toEqual(['prune-floor']);
   });
@@ -287,45 +291,43 @@ describe('corpusResumeCommands', () => {
 
 describe('corpusPassCommand', () => {
   it('is a pass’s own line, under its campaign or on its own', () => {
-    expect(corpusPassCommand('merge', campaign(['--refresh']))).toEqual({
+    expect(passCommand('merge', campaign(['--refresh']))).toEqual({
       command: {
         comment: expect.any(String),
         command: `RUN_CORPUS_PARENT=${RUN} RUN_CORPUS_PASS=merge pnpm --filter @skating/etl merge --campaign=n7-20260807 --refresh`,
       },
       reason: null,
     });
-    expect(corpusPassCommand('load', null).command?.command).toBe(
+    expect(passCommand('load', 'dev').command?.command).toBe(
       'RUN_CORPUS_PASS=load pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson',
     );
-    expect(corpusPassCommand('build-region', null).command?.command).toBe(
+    expect(passCommand('build-region', 'dev').command?.command).toBe(
       'RUN_CORPUS_PASS=build-region pnpm --filter @skating/admin-areas build-region',
     );
-    expect(corpusPassCommand('prune-floor', campaign([])).command?.command).toBe(
+    expect(passCommand('prune-floor', campaign([])).command?.command).toBe(
       'pnpm --filter @skating/etl prune-floor --campaign=n7-20260807',
     );
   });
 
   it('fills a flag-free pass for a reconstructed campaign, and no other', () => {
-    expect(corpusPassCommand('load', campaign(null)).command?.command).toContain('--campaign=');
-    expect(corpusPassCommand('retire-absorbed', campaign(null)).reason).toBeNull();
+    expect(passCommand('load', campaign(null)).command?.command).toContain('--campaign=');
+    expect(passCommand('retire-absorbed', campaign(null)).reason).toBeNull();
     for (const pass of ['merge', 'landmarks', 'load-sub-areas', 'load-landmarks'] as const) {
-      expect(corpusPassCommand(pass, campaign(null)).reason).toMatch(/weren’t recorded/);
+      expect(passCommand(pass, campaign(null)).reason).toMatch(/weren’t recorded/);
     }
   });
 
   it('refuses what it can’t fill faithfully', () => {
-    expect(corpusPassCommand('load-sub-areas', null).reason).toMatch(/--actor=/);
-    expect(corpusPassCommand('load-sub-areas', campaign([])).reason).toMatch(
+    expect(passCommand('load-sub-areas', 'dev').reason).toMatch(/--actor=/);
+    expect(passCommand('load-sub-areas', campaign([])).reason).toMatch(
       /skipped it \(no --actor given\)/,
     );
-    expect(corpusPassCommand('landmarks', campaign(['--skip-landmarks'])).reason).toMatch(
-      /skipped/,
-    );
-    expect(corpusPassCommand('load', campaign(['--nope'])).reason).toMatch(/doesn’t know/);
-    expect(corpusPassCommand('load', campaign([], { campaignId: '$(id)' })).reason).toMatch(
+    expect(passCommand('landmarks', campaign(['--skip-landmarks'])).reason).toMatch(/skipped/);
+    expect(passCommand('load', campaign(['--nope'])).reason).toMatch(/doesn’t know/);
+    expect(passCommand('load', campaign([], { campaignId: '$(id)' })).reason).toMatch(
       /campaign id/,
     );
-    expect(corpusPassCommand('nope' as CorpusPassName, null).reason).toMatch(/no such pass/);
+    expect(passCommand('nope' as CorpusPassName, 'dev').reason).toMatch(/no such pass/);
   });
 });
 
@@ -408,12 +410,27 @@ describe('the small pieces', () => {
     expect(pasteWords(REGION_STATS_COMMAND)).toEqual([
       'pnpm',
       '--filter',
-      '@skating/convex',
-      'exec',
-      'convex',
-      'run',
+      '@skating/run-log',
+      'call',
       'regionStats:recompute',
     ]);
+    // Production's console: the same, with `--prod` (a console that can't say gets none: its
+    // caller has no tier to give, and the type takes none).
+    expect(pasteWords(regionStatsCommand('production'))).toEqual([
+      'pnpm',
+      '--filter',
+      '@skating/run-log',
+      'call',
+      '--prod',
+      'regionStats:recompute',
+    ]);
+    expect(catalogCoverageCommand('production')).toBe(`${CATALOG_COVERAGE_COMMAND} --prod`);
+    expect(regionStatsCommand('dev')).toBe(REGION_STATS_COMMAND);
+    expect(catalogCoverageCommand('dev')).toBe(CATALOG_COVERAGE_COMMAND);
+    // @ts-expect-error: an unknown console has no command, so the builder takes no such tier.
+    regionStatsCommand('unknown');
+    // @ts-expect-error: the same for catalog coverage.
+    catalogCoverageCommand(null);
     expect(pasteWords(CATALOG_COVERAGE_COMMAND)).toEqual([
       'pnpm',
       '--filter',
@@ -552,8 +569,8 @@ describe('properties', () => {
   it('is deterministic, and every command is safe to paste, with --prod only for a --prod campaign', () => {
     fc.assert(
       fc.property(campaignArb, page, (c, p) => {
-        const once = corpusResumeCommands(c, p);
-        expect(corpusResumeCommands(c, p)).toEqual(once);
+        const once = resume(c, p);
+        expect(resume(c, p)).toEqual(once);
         for (const { command, comment } of once.commands) {
           const words = pasteWords(command);
           expect(words, command).not.toBeNull();
@@ -570,7 +587,7 @@ describe('properties', () => {
   it('never prints a pass before the stop, a pass done, or one the flags skip; in plan order', () => {
     fc.assert(
       fc.property(campaignArb, page, (c, p) => {
-        const result = corpusResumeCommands(c, p);
+        const result = resume(c, p);
         const state = new Map(p.map((x) => [x.pass, x.state]));
         const printed = result.commands.map((x) => passOfLine(x.command));
         const script = printed.filter(
@@ -615,7 +632,7 @@ describe('properties', () => {
         for (const x of result.commands) {
           const pass = passOfLine(x.command);
           if (pass === 'script') continue;
-          const own = corpusPassCommand(pass as CorpusPassName, c);
+          const own = passCommand(pass as CorpusPassName, c);
           expect(own.command?.command).toBe(x.command);
         }
         // Nothing printed for a by-hand pass done.
@@ -637,10 +654,7 @@ describe('properties', () => {
           flags: ['--apply-sub-areas', `--actor=${actor}`, `--mentions=${mentions}`],
           runId: RUN,
         };
-        const result = corpusResumeCommands(
-          c,
-          passes({ 'load-sub-areas': 'failed', landmarks: 'notRun' }),
-        );
+        const result = resume(c, passes({ 'load-sub-areas': 'failed', landmarks: 'notRun' }));
         for (const x of result.commands) {
           const words = pasteWords(x.command) as string[];
           expect(words).toContain(`--campaign=${id}`);
@@ -706,7 +720,7 @@ describe('corpusPassesOwed: what Health names, by the rule the page prints by', 
     fc.assert(
       fc.property(page, (p) => {
         const c = campaign([]);
-        const printed = corpusResumeCommands(c, p)
+        const printed = resume(c, p)
           .commands.map((x) => passOfLine(x.command))
           .filter((x) => (CORPUS_HAND_PASSES as readonly string[]).includes(x));
         expect(corpusPassesOwed(STOPPED, p)).toEqual(printed);
@@ -760,5 +774,169 @@ describe('pasteSafe: the last check before a command leaves core', () => {
     '',
   ])('refuses %j', (command) => {
     expect(pasteSafe([{ comment: '', command }])).toBe(false);
+  });
+});
+
+describe('a console offers commands only for what ran on its own deployment', () => {
+  /** Stopped at the load, a by-hand pass still to run (a rebuilt campaign gets that one). */
+  const stopped = () => passes({ load: 'failed', [CORPUS_HAND_PASSES[0]]: 'notRun' });
+
+  it('reads a campaign’s deployment off its flags: --prod is production, anything else dev', () => {
+    expect(corpusCampaignTier(['--prod'])).toBe('production');
+    expect(corpusCampaignTier(['--refresh', '--prod'])).toBe('production');
+    expect(corpusCampaignTier([])).toBe('dev');
+    expect(corpusCampaignTier(null)).toBe('dev');
+  });
+
+  it('resumes a production campaign on production’s console, with --prod on every line', () => {
+    const result = corpusResumeCommands(campaign(['--prod']), stopped(), 'production');
+    expect(result.commands.length).toBeGreaterThan(0);
+    for (const { command } of result.commands) expect(pasteWords(command)).toContain('--prod');
+  });
+
+  it('resumes a dev campaign, and one whose flags weren’t recorded, on dev’s, with no --prod', () => {
+    for (const flags of [[], null]) {
+      const result = corpusResumeCommands(campaign(flags), stopped(), 'dev');
+      expect(result.commands.length).toBeGreaterThan(0);
+      for (const { command } of result.commands)
+        expect(pasteWords(command)).not.toContain('--prod');
+    }
+  });
+
+  it('offers nothing for a production campaign on dev’s console, and says where to go', () => {
+    expect(corpusResumeCommands(campaign(['--prod']), stopped(), 'dev')).toEqual({
+      commands: [],
+      flagsRecorded: true,
+      reason: 'This campaign ran on production, so you’ll resume it from production’s console.',
+      rejoins: false,
+    });
+  });
+
+  it('offers nothing for a dev campaign, recorded or not, on production’s console', () => {
+    for (const flags of [[], null]) {
+      const result = corpusResumeCommands(campaign(flags), stopped(), 'production');
+      expect(result.commands).toEqual([]);
+      expect(result.reason).toBe(
+        'This campaign ran on dev, so you’ll resume it from dev’s console.',
+      );
+    }
+  });
+
+  it('offers nothing on a console that can’t tell which deployment it is', () => {
+    for (const flags of [['--prod'], [], null]) {
+      expect(corpusResumeCommands(campaign(flags), stopped(), 'unknown').reason).toBe(
+        'This console can’t tell which deployment it’s on, so it offers no commands to copy.',
+      );
+    }
+  });
+
+  it('runs a pass again only on its campaign’s console', () => {
+    expect(corpusPassCommand('load', campaign(['--prod']), 'production').command).not.toBeNull();
+    expect(corpusPassCommand('load', campaign(['--prod']), 'dev')).toEqual({
+      command: null,
+      reason: 'This pass ran on production, so you’ll run it again from production’s console.',
+    });
+    expect(corpusPassCommand('load', campaign([]), 'production').reason).toBe(
+      'This pass ran on dev, so you’ll run it again from dev’s console.',
+    );
+    expect(corpusPassCommand('retire-absorbed', campaign(null), 'unknown').command).toBeNull();
+  });
+
+  it('runs a pass on its own again only where its row says it ran, --prod on production’s', () => {
+    expect(corpusPassCommand('load', 'dev', 'dev').command?.command).toBe(
+      'RUN_CORPUS_PASS=load pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson',
+    );
+    expect(corpusPassCommand('retire-absorbed', 'production', 'production').command?.command).toBe(
+      'pnpm --filter @skating/etl retire-absorbed --prod',
+    );
+    // A row copied from production to dev (a refresh) is not run again on dev, nor dev's on
+    // production (the cutover's seed), nor anything on a console that can't tell.
+    expect(corpusPassCommand('retire-absorbed', 'production', 'dev')).toEqual({
+      command: null,
+      reason: 'This pass ran on production, so you’ll run it again from production’s console.',
+    });
+    expect(corpusPassCommand('load', 'dev', 'production').reason).toBe(
+      'This pass ran on dev, so you’ll run it again from dev’s console.',
+    );
+    for (const ran of ['production', 'dev'] as const) {
+      expect(corpusPassCommand('prune-floor', ran, 'unknown').reason).toMatch(/can’t tell/);
+    }
+  });
+
+  it('a by-hand pass with no campaign row over it reads its deployment off its own row', () => {
+    // As the pass page builds it: the campaign's id, and the flags its row's tier gives.
+    const handOf = (ran: 'production' | 'dev'): CorpusResumeCampaign => ({
+      campaignId: 'n7-20260807',
+      flags: corpusTierFlags(ran),
+    });
+    expect(corpusTierFlags('production')).toEqual(['--prod']);
+    expect(corpusTierFlags('dev')).toBeNull();
+    for (const ran of ['production', 'dev'] as const) {
+      expect(corpusCampaignTier(corpusTierFlags(ran))).toBe(ran);
+      expect(corpusPassTier(handOf(ran))).toBe(ran);
+    }
+    expect(
+      corpusPassCommand('retire-absorbed', handOf('production'), 'production').command,
+    ).toEqual({
+      comment: expect.any(String),
+      command: 'pnpm --filter @skating/etl retire-absorbed --campaign=n7-20260807 --prod',
+    });
+    expect(corpusPassCommand('retire-absorbed', handOf('production'), 'dev').reason).toBe(
+      'This pass ran on production, so you’ll run it again from production’s console.',
+    );
+    expect(
+      corpusPassCommand('retire-absorbed', handOf('production'), 'unknown').command,
+    ).toBeNull();
+    expect(corpusPassCommand('seed-standing', handOf('dev'), 'dev').command?.command).not.toContain(
+      '--prod',
+    );
+  });
+
+  it('says nothing when the two agree', () => {
+    expect(corpusElsewhere('production', 'production', 'campaign')).toBeNull();
+    expect(corpusElsewhere('dev', 'dev', 'pass')).toBeNull();
+    expect(corpusElsewhere('production', 'production', 'step')).toBeNull();
+  });
+
+  it('an enrichment step recorded elsewhere is run again from its own console', () => {
+    expect(corpusElsewhere('production', 'dev', 'step')).toBe(
+      'This step ran on production, so you’ll run it again from production’s console.',
+    );
+    expect(corpusElsewhere('dev', 'unknown', 'step')).toBe(
+      'This console can’t tell which deployment it’s on, so it offers no commands to copy.',
+    );
+  });
+
+  it('for any campaign and page, a command carries --prod exactly when the console is production, and none is offered off its own', () => {
+    const consoles = fc.constantFrom<ConsoleTier>('production', 'dev', 'unknown');
+    fc.assert(
+      fc.property(campaignArb, page, consoles, (c, p, consoleTier) => {
+        const result = corpusResumeCommands(c, p, consoleTier);
+        const agrees = consoleTier !== 'unknown' && corpusCampaignTier(c.flags) === consoleTier;
+        if (!agrees) {
+          expect(result.commands).toEqual([]);
+          expect(result.reason).toMatch(/console/);
+          expect(result.rejoins).toBe(false);
+        }
+        for (const { command } of result.commands) {
+          expect(pasteWords(command)?.includes('--prod'), command).toBe(
+            consoleTier === 'production',
+          );
+        }
+        for (const pass of [...CORPUS_SCRIPT_PASSES, ...CORPUS_HAND_PASSES]) {
+          for (const under of [c, 'production', 'dev'] as const) {
+            const one = corpusPassCommand(pass, under, consoleTier);
+            const ran = corpusPassTier(under);
+            if (consoleTier === 'unknown' || ran !== consoleTier) expect(one.command).toBeNull();
+            if (one.command !== null) {
+              expect(pasteWords(one.command.command)?.includes('--prod')).toBe(
+                consoleTier === 'production',
+              );
+            }
+          }
+        }
+      }),
+      { numRuns: 1500 },
+    );
   });
 });

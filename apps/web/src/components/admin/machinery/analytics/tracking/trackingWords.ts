@@ -157,8 +157,20 @@ export const BACKFILL_COMMAND_TITLE = 'The command';
 export const BACKFILL_NOT_A_BUTTON =
   'It’s a developer’s command, not a button. Nothing keeps a record of a backfill, so there’s no last-run date here.';
 export const BACKFILL_COMMENT =
-  'From packages/convex, against the deployment you mean. 30 days, one at a time.';
-export const BACKFILL_COMMAND = `pnpm exec convex run analyticsRollup:backfill '{"days":30}'`;
+  'From the repo, on a laptop. It checks which deployment it reaches before it writes, then replays 30 days, one at a time.';
+/**
+ * The backfill on a console of `tier`: through run-log's pinned `call`, which asks the deployment it
+ * reaches what it is first (D473), so it lands on this console's own deployment or nowhere —
+ * `--prod` on production's console, none on dev's.
+ */
+export function backfillCommand(tier: 'production' | 'dev'): string {
+  return `pnpm --filter @skating/run-log call${tier === 'production' ? ' --prod' : ''} analyticsRollup:backfill '{"days":30}'`;
+}
+/** {@link backfillCommand} on dev's console. */
+export const BACKFILL_COMMAND = backfillCommand('dev');
+/** A console that can't say which deployment it is on: no command, since it could write elsewhere. */
+export const BY_HAND_CONSOLE_UNKNOWN =
+  'This console can’t tell which deployment it’s on, so it offers no command to copy.';
 
 export const CATALOG_TITLE = 'Measure the 3DHP catalog';
 export const CATALOG_KICKER = 'Local · by hand';

@@ -100,18 +100,22 @@ const REGION: Record<RegionCase, AfterwardsView['regionStats']['lastRun']> = {
   },
 };
 
-/** The read's answer in a pair of states; the catalog last measured on 1 Oct unless `measured` is false. */
+/**
+ * The read's answer in a pair of states; the catalog last measured on 1 Oct unless `measured` is
+ * false; dev's commands, or none when `tierKnown` is false (a deployment that states no tier).
+ */
 export function afterwardsView(
   cells: CellsCase = 'synced',
   region: RegionCase = 'finished',
   measured = true,
+  tierKnown = true,
 ): AfterwardsView {
   return {
     cells: CELLS[cells],
-    regionStats: { lastRun: REGION[region], command: REGION_STATS_COMMAND },
+    regionStats: { lastRun: REGION[region], command: tierKnown ? REGION_STATS_COMMAND : null },
     catalog: {
       measuredOn: measured ? '2026-10-01' : null,
-      command: CATALOG_COVERAGE_COMMAND,
+      command: tierKnown ? CATALOG_COVERAGE_COMMAND : null,
     },
   };
 }

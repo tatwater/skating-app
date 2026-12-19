@@ -1,4 +1,4 @@
-import { AERIAL_COUNTS } from '@skating/core';
+import { AERIAL_COUNTS, type ConsoleTier } from '@skating/core';
 import { type ReactNode, type RefObject, useState } from 'react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/kit/collapsible';
 import { CommandBlock, CopyIconButton } from '@/components/kit/command-block';
@@ -28,9 +28,11 @@ import {
   checksOf,
   endedWordsOf,
   failureOf,
+  flyAppFor,
   flyCommandOf,
   flyLineOf,
   headlineStat,
+  imageryBucketFor,
   isOpen,
   kickerOf,
   logPathOf,
@@ -71,6 +73,11 @@ export type AerialBuildViewProps = {
   initialRun?: string | null;
   /** Where a command's copy goes (a story's own); the clipboard otherwise. */
   onCopyCommand?: (text: string) => Promise<boolean> | boolean | undefined;
+  /**
+   * This console's own deployment (the root route's tier; a story's `dev`): a build's commands are
+   * offered only on the console of the deployment it recorded on.
+   */
+  consoleTier: ConsoleTier;
 };
 
 /**
@@ -95,9 +102,12 @@ export function AerialBuildView({
   pane,
   initialRun = null,
   onCopyCommand,
+  consoleTier,
 }: AerialBuildViewProps) {
   if (view === null) {
-    return <NothingYet campaignId={campaignId} onCopyCommand={onCopyCommand} />;
+    return (
+      <NothingYet campaignId={campaignId} onCopyCommand={onCopyCommand} consoleTier={consoleTier} />
+    );
   }
   return (
     <BuildPage
@@ -109,6 +119,7 @@ export function AerialBuildView({
       pane={pane}
       initialRun={initialRun}
       onCopyCommand={onCopyCommand}
+      consoleTier={consoleTier}
     />
   );
 }
@@ -117,7 +128,8 @@ export function AerialBuildView({
 function NothingYet({
   campaignId,
   onCopyCommand,
-}: Pick<AerialBuildViewProps, 'campaignId' | 'onCopyCommand'>) {
+  consoleTier,
+}: Pick<AerialBuildViewProps, 'campaignId' | 'onCopyCommand' | 'consoleTier'>) {
   const badge: HeadBadge = { words: W.BADGE.nothing, tone: 'quiet' };
   const machine = machineOf(
     { campaignId, pilot: campaignId.startsWith('naip-pilot-'), pilotName: null, stages: [] },
@@ -131,6 +143,7 @@ function NothingYet({
       stages: [],
       abandoned: [],
     },
+    consoleTier,
   );
   return (
     <InspectorFrame head={<RunHead title={campaignId} kicker={W.KICKER_BUILD} badge={badge} />}>
@@ -145,6 +158,7 @@ function NothingYet({
             commands={machine.commands}
             pilotMissing={machine.pilotMissing}
             narrowed={machine.narrowed}
+            elsewhere={machine.elsewhere}
             onCopy={onCopyCommand}
           />
         )}
@@ -162,6 +176,7 @@ function BuildPage({
   pane,
   initialRun,
   onCopyCommand,
+  consoleTier,
 }: Omit<AerialBuildViewProps, 'campaignId' | 'view'> & { view: AerialBuildPageView }) {
   const narrow = useInspectorContext().narrow === true;
   const state = buildStateAt(view, now);
@@ -188,8 +203,9 @@ function BuildPage({
   const between = betweenLineOf(state, now, timeZone);
   const failure = failureOf(state);
   const quiet = quietOf(state, liveness);
-  const watch = watchOf(state, view.campaignId);
-  const machine = machineOf(view, state);
+  const flyApp = flyAppFor(view, consoleTier);
+  const watch = watchOf(state, view.campaignId, flyApp, imageryBucketFor(view, consoleTier));
+  const machine = machineOf(view, state, consoleTier);
   const checks = state.phase === 'checksFailed' ? checksOf(state) : null;
   const report = state.phase === 'checksFailed' ? reportOf(state) : null;
   const afterwards = afterwardsOf(state);
@@ -248,7 +264,13 @@ function BuildPage({
               </span>
               {failure.tiles !== null && (
                 <span data-slot="aerial-never-landed">
-                  {failure.tiles} {W.TILES_AGAIN} <Code>{W.FLY_LOGS}</Code>
+                  {failure.tiles} {W.TILES_AGAIN}
+                  {flyApp !== null && (
+                    <>
+                      {' '}
+                      {W.MACHINE_LOG} <Code>{W.flyLogs(flyApp)}</Code>
+                    </>
+                  )}
                 </span>
               )}
             </div>
@@ -325,7 +347,7 @@ function BuildPage({
             <WhatToCheck
               campaign={view.campaignId}
               relay={quiet.relay}
-              fly={flyCommandOf(view.campaignId)}
+              fly={flyCommandOf(view.campaignId, flyApp)}
               onCopy={onCopyCommand}
             />
           )}
@@ -344,6 +366,7 @@ function BuildPage({
             commands={machine.commands}
             pilotMissing={machine.pilotMissing}
             narrowed={machine.narrowed}
+            elsewhere={machine.elsewhere}
             onCopy={onCopyCommand}
           />
         )}
@@ -743,11 +766,14 @@ function Machine({
   commands,
   pilotMissing,
   narrowed = false,
+  elsewhere = null,
   onCopy,
 }: {
   commands: readonly { comment: string; command: string }[];
   pilotMissing: boolean;
   narrowed?: boolean;
+  /** Why the lines that run a stage are left out (another deployment's build, or an unknown one). */
+  elsewhere?: string | null;
   onCopy: AerialBuildViewProps['onCopyCommand'];
 }) {
   return (
@@ -755,6 +781,7 @@ function Machine({
       <div className="flex flex-col gap-(--space-2_5)">
         <p className="m-0 text-assist leading-(--lead-list) text-fg2">{W.YOUR_MACHINE_LEAD}</p>
         {pilotMissing && <Note data-slot="aerial-pilot-missing">{W.PILOT_NEEDS_NAME}</Note>}
+        {elsewhere !== null && <Note data-slot="aerial-elsewhere">{elsewhere}</Note>}
         {narrowed && <Note data-slot="aerial-narrowed">{W.NARROWED_NO_SELECT}</Note>}
         <CommandBlock lines={commands} onCopy={onCopy ?? copyCommand} />
       </div>

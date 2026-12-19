@@ -38,6 +38,8 @@ const h = {
 
 vi.doMock('@tanstack/react-router', () => ({
   useSearch: () => h.search,
+  // The root route's answer: this console is dev's.
+  useLoaderData: () => ({ tier: 'dev', origin: '' }),
   useNavigate: () => (opts: { search: Record<string, unknown>; replace?: boolean }) => {
     h.navigated.push(opts);
   },

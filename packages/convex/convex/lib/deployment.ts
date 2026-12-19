@@ -31,6 +31,8 @@
  * the cutover (B07 §14).
  */
 
+import { isBucketName, isFlyAppName } from '@skating/core';
+
 /** The tiers a deployment can state. */
 export const DEPLOYMENT_TIERS = ['production', 'dev'] as const;
 export type DeploymentTier = (typeof DEPLOYMENT_TIERS)[number];
@@ -211,18 +213,30 @@ export type SharedDataWriter = 'production' | 'devUntilCutover' | 'elsewhere' | 
 export const PRODUCTION_IMAGERY_NAME = 'skating-imagery';
 
 /**
- * **A bucket name, strictly** (R2's rule): 3 to 63 lowercase letters, digits and hyphens, a letter or
- * digit at each end. The name is spliced into a URL's path, so anything else — a `/`, a `?`, a `..`,
- * a space or a capital — is refused, or `skating-imagery/dev` would pass the names guard and sign
- * into production's bucket.
+ * **A bucket name and a Fly app name, strictly**: core's one rule (`storageNames.ts`), which the
+ * aerial's stages hold the laptop's `R2_BUCKET` and `FLY_APP` to as well, so the two can't drift. A
+ * name is spliced into a URL's path, so `skating-imagery/dev` must never pass the names guard and
+ * sign into production's bucket.
  */
-export function isBucketName(name: string): boolean {
-  return /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(name);
-}
+export { isBucketName, isFlyAppName };
 
-/** **A Fly app name, strictly**: 1 to 63 lowercase letters, digits and hyphens, no hyphen at an end. */
-export function isFlyAppName(name: string): boolean {
-  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name);
+/**
+ * **The name this deployment's imagery is under, for a line the console prints** (D474): the
+ * bucket (`R2_BUCKET`) or the Fly app (`FLY_APP`), unset read as production's, by the same rule
+ * `lib/r2`'s and `lib/fly`'s configs refuse a name by; `null` wherever they would. So production's
+ * name only where this deployment may use it (production on its own host, dev until the handover),
+ * and never as a fallback elsewhere (dev after the handover, no tier, a rehearsal off production's
+ * host); a value that isn't strictly a name is `null` on any tier. A name is no secret; nothing
+ * else of the environment is read. `lib/r2`'s `imageryBucketOf` and `lib/fly`'s `flyAppOf`.
+ */
+export function imageryNameOf(
+  variable: 'R2_BUCKET' | 'FLY_APP',
+  env: DeploymentEnv = process.env,
+): string | null {
+  const name = env[variable] || PRODUCTION_IMAGERY_NAME;
+  const plain = variable === 'R2_BUCKET' ? isBucketName(name) : isFlyAppName(name);
+  if (!plain) return null;
+  return refusedProductionNames({ [variable]: name }, env).length === 0 ? name : null;
 }
 
 /**

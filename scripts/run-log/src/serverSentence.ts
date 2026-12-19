@@ -15,11 +15,18 @@ const ANSI = /\u001b\[[0-9;]*m/g;
 /** The server's boilerplate before its sentence: `Error: [CONVEX …] [Request ID: …] Server Error`. */
 const BOILERPLATE = /^(?:Error: )?(?:\[CONVEX [^\]]*\] )?\[Request ID: [^\]]*\] Server Error$/;
 
+/**
+ * pnpm's own error box around a failed `--filter … exec` (pnpm 12): `× "pnpm recursive exec" failed
+ * in <folder>`, its path wrapped onto `│ …` lines, and the box's other edges. Never the CLI's words.
+ */
+const PNPM_BOX = /^[×\u2500-\u257f]/;
+
 /** Lines that say nothing about why: pnpm's wrapper, a stack frame, the CLI's function list. */
 const noise = (l: string) =>
   l === '' ||
   l.startsWith('Command failed') ||
   l.includes('ERR_PNPM') ||
+  PNPM_BOX.test(l) ||
   l.startsWith('at ') ||
   l.startsWith('\u2022') ||
   l === 'Available functions:' ||
@@ -43,7 +50,8 @@ export function logSafe(text: string): string {
  * - a call the CLI couldn't make (`Failed to run function "…":` — a name the deployment lacks, or an
  *   internal one called as a person): the lines after it, without the request boilerplate, up to the
  *   list of available functions the CLI prints next;
- * - else the last line that says something (not pnpm's, not a stack frame).
+ * - else the last line that says something (not pnpm's wrapper or its error box, not a stack frame):
+ *   the CLI's own `✖ …` when it couldn't start, as with no deployment chosen.
  *
  * Bounded, and never an environment value ({@link logSafe}).
  */

@@ -1,3 +1,4 @@
+import type { ConsoleTier } from '@skating/core';
 import type { ReactNode, RefObject } from 'react';
 
 import { CommandBlock, CopyButton } from '@/components/kit/command-block';
@@ -71,6 +72,11 @@ export type EnrichmentRunViewProps = {
   afterwards?: (a: AfterwardsFor) => ReactNode;
   /** Where a command's copy goes (a story's own); the clipboard otherwise. */
   onCopyCommand?: (text: string) => Promise<boolean> | boolean | undefined;
+  /**
+   * This console's own deployment (the root route's tier): *Run it again* and the *Steps* commands
+   * are offered only for it, with `--prod` on production's, and none on one that can't tell (D474).
+   */
+  consoleTier: ConsoleTier;
 };
 
 /** A section's end slug, in the kicker's small caps. */
@@ -107,6 +113,7 @@ export function EnrichmentRunView({
   rule = CORE_RULE,
   afterwards,
   onCopyCommand,
+  consoleTier,
 }: EnrichmentRunViewProps) {
   const { doc } = view;
   const step = stepOf(doc);
@@ -133,7 +140,7 @@ export function EnrichmentRunView({
       liveness.state === 'notRecorded');
   const checks = checksOf(doc, step, quiet);
   const ladder = showsLadder(step) ? ladderModel(head, bySource, doc, step) : null;
-  const again = runAgainModel(doc, step);
+  const again = runAgainModel(doc, step, consoleTier);
   const stats = runStats(doc, step);
 
   return (
@@ -242,6 +249,7 @@ export function EnrichmentRunView({
             timeZone={timeZone}
             rule={rule}
             onCopy={onCopyCommand}
+            consoleTier={consoleTier}
           />
         </Section>
         <FailuresSection failures={doc.failures} total={doc.failuresTotal} />
@@ -351,6 +359,7 @@ function StepsBody({
   timeZone,
   rule,
   onCopy,
+  consoleTier,
 }: {
   steps: StepsState;
   view: RunData;
@@ -359,6 +368,7 @@ function StepsBody({
   timeZone: string | undefined;
   rule: LivenessRule;
   onCopy: EnrichmentRunViewProps['onCopyCommand'];
+  consoleTier: ConsoleTier;
 }) {
   if (steps.kind === 'loading') {
     return (
@@ -391,6 +401,7 @@ function StepsBody({
           steps.view,
           { doc: view.doc, marked: view.marked !== null, liveness },
           now,
+          consoleTier,
           timeZone,
           rule,
         )}

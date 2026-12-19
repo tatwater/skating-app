@@ -12,8 +12,10 @@ import {
   CATALOG_COVERAGE_COMMAND,
   type CorpusPassState,
   type CorpusResumePass,
+  catalogCoverageCommand,
   REGION_STATS_COMMAND,
   RUN_QUIET_MS,
+  regionStatsCommand,
   WEATHER_TIERS,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
@@ -79,6 +81,10 @@ async function seedPerson(t: T, subject: string, role: 'member' | 'moderator' | 
   return t.withIdentity({ subject });
 }
 
+/** The commands this suite's deployment (production, `test.setup.ts`) offers. */
+const PROD_REGION_STATS = regionStatsCommand('production');
+const PROD_CATALOG = catalogCoverageCommand('production');
+
 async function setup() {
   const t = harness();
   const admin = await seedPerson(t, 'admin', 'admin');
@@ -137,14 +143,52 @@ describe('afterwards — the gate and the contract', () => {
     const { read } = await setup();
     expect(await read()).toEqual({
       cells: { state: 'notInvalidating', completedAt: null, requestedAt: null, why: null },
-      regionStats: { lastRun: null, command: REGION_STATS_COMMAND },
-      catalog: { measuredOn: null, command: CATALOG_COVERAGE_COMMAND },
+      regionStats: { lastRun: null, command: PROD_REGION_STATS },
+      catalog: { measuredOn: null, command: PROD_CATALOG },
     });
   });
 
-  test('neither command reaches prod', () => {
-    expect(REGION_STATS_COMMAND).not.toContain('--prod');
-    expect(CATALOG_COVERAGE_COMMAND).not.toContain('--prod');
+  test('each command reaches this deployment: --prod only on production’s console (D474)', async () => {
+    // The suite's deployment states production (`test.setup.ts`).
+    const { read } = await setup();
+    const prod = await read();
+    expect(prod.regionStats.command).toBe(
+      'pnpm --filter @skating/run-log call --prod regionStats:recompute',
+    );
+    expect(prod.catalog.command).toBe('pnpm --filter @skating/etl measure-3dhp --prod');
+    // Dev's: the same, without it; region stats through run-log's pinned call, never `convex run`.
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+    try {
+      const dev = await read();
+      expect(dev.regionStats.command).toBe(REGION_STATS_COMMAND);
+      expect(dev.catalog.command).toBe(CATALOG_COVERAGE_COMMAND);
+      expect(REGION_STATS_COMMAND).toBe(
+        'pnpm --filter @skating/run-log call regionStats:recompute',
+      );
+      expect(CATALOG_COVERAGE_COMMAND).not.toContain('--prod');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test('a deployment that states no tier it can trust offers neither command (D474)', async () => {
+    const { read } = await setup();
+    // Unset, not a tier, or contradicted by its own host: a pasted command could reach the other.
+    for (const [tier, url] of [
+      ['', undefined],
+      ['staging', undefined],
+      ['production', 'https://agile-bee-397.convex.cloud'],
+    ] as const) {
+      vi.stubEnv('DEPLOYMENT_TIER', tier);
+      if (url !== undefined) vi.stubEnv('CONVEX_CLOUD_URL', url);
+      try {
+        const view = await read();
+        expect(view.regionStats.command).toBeNull();
+        expect(view.catalog.command).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
   });
 
   test('a run id that names no row reads as no run', async () => {
@@ -500,7 +544,7 @@ describe('afterwards — region stats', () => {
 describe('afterwards — catalog coverage', () => {
   test('the newest snapshot’s own date, and the command; nothing invented when none is recorded', async () => {
     const { t, read } = await setup();
-    expect((await read()).catalog).toEqual({ measuredOn: null, command: CATALOG_COVERAGE_COMMAND });
+    expect((await read()).catalog).toEqual({ measuredOn: null, command: PROD_CATALOG });
     await t.run(async (ctx) => {
       await ctx.db.insert('metricSnapshots', {
         metric: CATALOG_COVERAGE_METRIC,
@@ -531,7 +575,7 @@ describe('afterwards — catalog coverage', () => {
     });
     expect((await read()).catalog).toEqual({
       measuredOn: '2026-11-01',
-      command: CATALOG_COVERAGE_COMMAND,
+      command: PROD_CATALOG,
     });
   });
 });

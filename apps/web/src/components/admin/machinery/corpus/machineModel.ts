@@ -1,8 +1,10 @@
 import {
   CORPUS_SCRIPT_PASSES,
+  type ConsoleTier,
   type CopyCommand,
   type CorpusPassCommand,
   type CorpusPassName,
+  type CorpusPassUnder,
   type CorpusResumeCampaign,
   type CorpusResumeCommands,
   type CorpusResumePass,
@@ -10,6 +12,7 @@ import {
   corpusCopyText,
   corpusPassCommand,
   corpusResumeCommands,
+  corpusTierFlags,
   passOfRun,
 } from '@skating/core';
 
@@ -33,9 +36,13 @@ import type { CampaignView, LivenessView, RunView } from '../runs/runViews';
  *   campaign list on their own.
  * - **Under a pass** (`corpusPassCommand`): *Run it again*, once the pass has ended; core's reason
  *   when it can't print one safely, never a best-effort command. The run read carries its parent
- *   campaign's recorded flags, so the command is the one the campaign ran; a pass with no parent
- *   row (an old pass of a rebuilt campaign) has none, and one whose command needs them points to
- *   the campaign's page.
+ *   campaign's recorded flags, so the command is the one the campaign ran; a script pass with no
+ *   parent row (an old pass of a rebuilt campaign) has none, and one whose command needs them points
+ *   to the campaign's page. A by-hand pass never has a parent row, so where it ran is read off its
+ *   own row's `isProd`, as is a pass run outside any campaign.
+ * - **Only on the console of the deployment it ran on** (D474): the builders are bound to this
+ *   console's own tier ({@link coreCommandsOn}), and on another deployment's console core gives no
+ *   command and a line saying where it ran instead.
  */
 
 /** A command block's whole copy: core's, the commands alone joined so a failing one stops the rest. */
@@ -44,16 +51,22 @@ export const copyTextOf: (commands: readonly CopyCommand[]) => string = corpusCo
 export type ResumeResult = CorpusResumeCommands;
 export type PassResult = CorpusPassCommand;
 
-/** Core's two builders, as the pages take them (a story passes its own). */
+/** Core's two builders, bound to the console's tier, as the pages take them (a story passes its own). */
 export type CommandBuilders = {
   resume: (campaign: CorpusResumeCampaign, passes: readonly CorpusResumePass[]) => ResumeResult;
-  pass: (pass: CorpusPassName, campaign: CorpusResumeCampaign | null) => PassResult;
+  pass: (pass: CorpusPassName, under: CorpusPassUnder) => PassResult;
 };
 
-export const CORE_COMMANDS: CommandBuilders = {
-  resume: corpusResumeCommands,
-  pass: corpusPassCommand,
-};
+/**
+ * Core's builders on a console of `tier`: the root route's answer from the deployment itself
+ * (`lib/deploymentTier`), `unknown` when it gave none it can trust, which offers no commands.
+ */
+export function coreCommandsOn(tier: ConsoleTier): CommandBuilders {
+  return {
+    resume: (campaign, passes) => corpusResumeCommands(campaign, passes, tier),
+    pass: (pass, under) => corpusPassCommand(pass, under, tier),
+  };
+}
 
 export type YourMachineModel =
   /** The campaign is still going, or the page isn't a pass: nothing is drawn. */
@@ -93,7 +106,7 @@ const isWholeScript = (c: CopyCommand) =>
 export function campaignMachine(
   view: CampaignView,
   liveness: LivenessView,
-  builders: CommandBuilders = CORE_COMMANDS,
+  builders: CommandBuilders,
 ): YourMachineModel {
   if (!stopped(view, liveness)) return { kind: 'hidden' };
   // A campaign with no id (rebuilt from runs that kept none) has nothing to resume by.
@@ -139,10 +152,7 @@ export function campaignMachine(
 }
 
 /** *Run it again* under a pass's page, once it has ended; hidden while it runs or for a non-pass. */
-export function passMachine(
-  view: RunView,
-  builders: CommandBuilders = CORE_COMMANDS,
-): YourMachineModel {
+export function passMachine(view: RunView, builders: CommandBuilders): YourMachineModel {
   const { doc } = view;
   if (doc.status === 'running' && view.marked === null) return { kind: 'hidden' };
   const pass: CorpusPassName | null = passOfRun(doc);
@@ -154,16 +164,23 @@ export function passMachine(
   if (view.parent === null && (CORPUS_SCRIPT_PASSES as readonly string[]).includes(pass)) {
     return { kind: 'none', again: true, reason: W.notLinked };
   }
-  // The pass's campaign, with the flags its parent row recorded (`null`: a rebuilt campaign).
-  const campaign: CorpusResumeCampaign | null =
+  // Where the pass ran, by its own row: `isProd`, which `importRuns.start` stamps from the
+  // deployment's own tier, so a row copied to another deployment still says where it ran.
+  const ran = doc.isProd ? 'production' : 'dev';
+  // The pass's campaign, with the flags its parent row recorded (`null`: a rebuilt campaign). A
+  // by-hand pass has no parent row (the script sets no `RUN_CORPUS_PARENT` for one; a script pass
+  // with none was refused above), and its line reads no flag but `--prod`: its own row's tier gives
+  // that, by core's rule (`corpusTierFlags`), so its page and its campaign's agree on where it ran.
+  // A pass outside any campaign is run again by its row's tier alone.
+  const under: CorpusPassUnder =
     doc.campaignId === undefined
-      ? null
+      ? ran
       : {
           campaignId: doc.campaignId,
-          flags: view.parent?.flags ?? null,
+          flags: view.parent === null ? corpusTierFlags(ran) : view.parent.flags,
           ...(view.parent !== null && { runId: view.parent.id }),
         };
-  const result = builders.pass(pass, campaign);
+  const result = builders.pass(pass, under);
   if (result.command === null) {
     return { kind: 'none', again: true, reason: result.reason };
   }

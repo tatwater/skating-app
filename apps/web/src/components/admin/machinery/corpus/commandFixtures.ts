@@ -1,12 +1,16 @@
 import type { CampaignView, PassRowView } from '../runs/runViews';
-import { CORE_COMMANDS, type CommandBuilders } from './machineModel';
+import { type CommandBuilders, coreCommandsOn } from './machineModel';
 import { boardCampaign, NOW_MARKED, NOW_STALLED } from './runFixtures';
 
 /**
- * The stories' and tests' command builders: core's own, so every story draws the commands the page
- * will (core's property tests and the `run-corpus.sh` guard prove them).
+ * The stories' and tests' command builders: core's own, on dev's console (where the board's
+ * campaigns ran), so every story draws the commands the page will (core's property tests and the
+ * `run-corpus.sh` guard prove them).
  */
-export const BOARD_COMMANDS: CommandBuilders = CORE_COMMANDS;
+export const BOARD_COMMANDS: CommandBuilders = coreCommandsOn('dev');
+
+/** Core's builders on production's console: a dev campaign's commands aren't offered there. */
+export const PRODUCTION_CONSOLE_COMMANDS: CommandBuilders = coreCommandsOn('production');
 
 /** The board's campaign, marked failed at the load: every later pass still to run. */
 export function stoppedCampaign(): CampaignView {

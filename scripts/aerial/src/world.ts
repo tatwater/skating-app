@@ -121,7 +121,11 @@ export interface ProcessInfo {
 /** Everything a stage may read. */
 export interface ReadView {
   env(name: string): string | undefined;
-  deployment(): DeploymentTarget;
+  /**
+   * Where the run rows go, asked with `--prod` or without (`runTarget.ts`' `confirmedOpen`), once:
+   * the rows (`row`) then go through the same pinned caller.
+   */
+  deployment(prod: boolean): DeploymentTarget;
   /** The scratch root (`keys.ts`' `AERIAL_SCRATCH`; a temp directory in the tests). */
   scratch: string;
   /**

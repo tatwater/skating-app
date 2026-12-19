@@ -14,6 +14,10 @@ die() { echo "[assemble-aerial] FATAL: $*" >&2; exit 1; }
 for var in R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ENDPOINT R2_BUCKET; do
   [[ -n "${!var:-}" ]] || die "missing required secret: $var"
 done
+# A plain bucket name (core's `isBucketName`, a guard holds the two the same), before the rclone
+# config is written: `skating-imagery/dev` is a folder inside production's bucket.
+[[ "$R2_BUCKET" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] \
+  || die "R2_BUCKET is not a plain bucket name: fix the app's R2_BUCKET secret; nothing was read or written"
 for tool in rclone gdal_translate node; do
   command -v "$tool" >/dev/null 2>&1 || die "$tool is not on PATH"
 done

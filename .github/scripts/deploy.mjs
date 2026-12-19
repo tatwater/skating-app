@@ -1077,10 +1077,10 @@ export async function main(argv, env, deps = {}) {
             '## Website not moved',
             ...moved.lines,
             where,
-            `GitHub may refuse this run's token a branch move past a commit that changes \`.github/workflows\`. Move the branch by hand, from a machine where \`gh\` is signed in as you (forward only, never forced):`,
+            `GitHub refused this run's token the write. (It has moved a branch past commits that change \`.github/workflows\` before, on 2026-12-19, so that alone isn't the cause.) Move the branch by hand, from a machine where \`gh\` is signed in as you (forward only, never forced):`,
             `\`\`\`sh\n${handMoveCommand(env.REPO, t.branch, env.SHA ?? '', moved.byHand)}\n\`\`\``,
             "If `gh` is refused too, its sign-in may lack the `workflow` scope, which a branch move past a change to `.github/workflows` needs. `gh auth status` lists the sign-in's scopes (it never prints the token); `gh auth refresh -s workflow` adds the scope.",
-            "Then check that Vercel builds it. If GitHub refused for that reason, `docs/deploy-settings.md` step 3.1 says what to change so it doesn't happen again.",
+            'Then check that Vercel builds it. If GitHub keeps refusing, `docs/deploy-settings.md` step 3.1 names the fallback.',
           );
           return 1;
         }

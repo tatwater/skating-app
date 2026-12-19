@@ -6,6 +6,7 @@ import {
   type AerialBuildStage,
   aerialCheckCountName,
   aerialStagePace,
+  type ConsoleTier,
   D3_MUST_CATCH,
   d3Banned,
 } from '@skating/core';
@@ -70,9 +71,11 @@ import {
   endedWordsOf,
   FLY_COUNT_STALE_MS,
   failureOf,
+  flyAppFor,
   flyCommandOf,
   flyLineOf,
   headlineStat,
+  imageryBucketFor,
   kickerOf,
   machineOf,
   narrowedOf,
@@ -593,7 +596,7 @@ describe('the Stages table', () => {
 describe('the sections each state draws', () => {
   it('what to watch: select’s steps, tiles’ three, assemble’s start then two, verify’s steps, the uploads after assemble failed, else none', () => {
     const keys = (v: AerialBuildPageView, now: number) =>
-      watchOf(stateOf(v, now), v.campaignId).map((w) => w.key);
+      watchOf(stateOf(v, now), v.campaignId, v.flyApp, v.imageryBucket).map((w) => w.key);
     expect(keys(tilesRunning().view, NOW)).toEqual([
       'planetary-computer',
       'fly-api',
@@ -613,7 +616,12 @@ describe('the sections each state draws', () => {
   });
 
   it('the uploads’ commands name this build’s campaign for spawn.sh', () => {
-    const uploads = watchOf(stateOf(assembleRefused(), at(21, 20)), CAMPAIGN)[0];
+    const uploads = watchOf(
+      stateOf(assembleRefused(), at(21, 20)),
+      CAMPAIGN,
+      'skating-imagery',
+      'skating-imagery',
+    )[0];
     expect(uploads?.commands.map((c) => c.command)).toEqual([
       'rclone backend list-multipart-uploads r2:skating-imagery',
       `scripts/aerial/spawn.sh status ${CAMPAIGN}`,
@@ -634,7 +642,7 @@ describe('the sections each state draws', () => {
   });
 
   it('your machine: core’s lines, the stage at hand alone; none once built; a nameless pilot says why', () => {
-    const lines = (v: AerialBuildPageView, now: number) => machineOf(v, stateOf(v, now));
+    const lines = (v: AerialBuildPageView, now: number) => machineOf(v, stateOf(v, now), 'dev');
     const running = lines(tilesRunning().view, NOW);
     expect(running?.commands.map((c) => c.command)).toEqual([
       `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN}`,
@@ -654,8 +662,48 @@ describe('the sections each state draws', () => {
     expect(none?.commands[0]?.command).toMatch(/^tail -f/);
   });
 
+  it('your machine, by console: a production build’s run lines carry --prod; elsewhere none run a stage', () => {
+    const on = (v: AerialBuildPageView, consoleTier: 'production' | 'dev' | 'unknown') =>
+      machineOf(v, stateOf(v, NOW), consoleTier);
+    const runs = (m: ReturnType<typeof on>) =>
+      (m?.commands ?? []).map((c) => c.command).filter((c) => c.includes('run-aerial.sh'));
+    const dev = tilesRunning().view;
+    const prod = { ...dev, isProd: true };
+    // On its own console: a production build's run lines carry --prod, a dev build's never do.
+    expect(runs(on(prod, 'production'))).toEqual([
+      `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN} --prod`,
+      `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN} --stage tiles --prod`,
+    ]);
+    expect(on(prod, 'production')?.elsewhere).toBeNull();
+    expect(runs(on(dev, 'dev')).every((c) => !c.includes('--prod'))).toBe(true);
+    // On the other deployment's console: no line runs a stage, and it says where to go.
+    for (const [view, consoleTier, ran] of [
+      [dev, 'production', 'dev'],
+      [prod, 'dev', 'production'],
+    ] as const) {
+      const m = on(view, consoleTier);
+      expect(runs(m)).toEqual([]);
+      expect(m?.elsewhere).toBe(W.machineElsewhere(ran));
+      // Nor a Fly line: this console's app isn't the one the build cut on. The log stays.
+      expect(m?.commands.map((c) => c.command)).toEqual([
+        `tail -f scripts/aerial/.scratch/run-${CAMPAIGN}.log`,
+      ]);
+    }
+    // A console that can't say which deployment it is on offers no stage either.
+    const unknown = on(dev, 'unknown');
+    expect(runs(unknown)).toEqual([]);
+    expect(unknown?.elsewhere).toBe(W.MACHINE_CONSOLE_UNKNOWN);
+    // Elsewhere, the pilot and narrowed notes give way: there is nothing here to run.
+    const nameless = { ...pilot(), pilotName: null };
+    expect(on(nameless, 'production')?.pilotMissing).toBe(false);
+    expect(on(partial(), 'production')?.narrowed).toBe(false);
+    // A view that doesn't say (no isProd) is read as this console's own.
+    const { isProd: _drop, ...unsaid } = dev;
+    expect(on(unsaid as AerialBuildPageView, 'dev')?.elsewhere).toBeNull();
+  });
+
   it('your machine, narrowed: no line runs select again, the next stage alone between stages, and why', () => {
-    const lines = (v: AerialBuildPageView, now: number) => machineOf(v, stateOf(v, now));
+    const lines = (v: AerialBuildPageView, now: number) => machineOf(v, stateOf(v, now), 'dev');
     const runs = (v: AerialBuildPageView, now: number) =>
       (lines(v, now)?.commands ?? [])
         .map((c) => c.command)
@@ -691,9 +739,154 @@ describe('the sections each state draws', () => {
   });
 
   it('the Fly command What to check draws is core’s listing, never the stop line', () => {
-    expect(flyCommandOf(CAMPAIGN)?.command).toBe('fly machine list --app skating-imagery');
-    expect(flyCommandOf(PILOT_CAMPAIGN)?.command).toBe('fly machine list --app skating-imagery');
-    expect(flyCommandOf('not-a-campaign')).toBeNull();
+    expect(flyCommandOf(CAMPAIGN, 'skating-imagery')?.command).toBe(
+      'fly machine list --app skating-imagery',
+    );
+    expect(flyCommandOf(PILOT_CAMPAIGN, 'skating-imagery-dev')?.command).toBe(
+      'fly machine list --app skating-imagery-dev',
+    );
+    expect(flyCommandOf('not-a-campaign', 'skating-imagery')).toBeNull();
+    expect(flyCommandOf(CAMPAIGN, null)).toBeNull();
+  });
+
+  it('every Fly line names this console’s own app, for its own builds only (D474)', () => {
+    const dev = { ...tilesRunning().view, flyApp: 'skating-imagery-dev' };
+    const prod = { ...dev, isProd: true, flyApp: 'skating-imagery' };
+    expect(flyAppFor(dev, 'dev')).toBe('skating-imagery-dev');
+    expect(flyAppFor(prod, 'production')).toBe('skating-imagery');
+    // Another deployment's build, a console that can't tell, or an app the server couldn't name.
+    expect(flyAppFor(prod, 'dev')).toBeNull();
+    expect(flyAppFor(dev, 'production')).toBeNull();
+    expect(flyAppFor(dev, 'unknown')).toBeNull();
+    expect(flyAppFor({ ...dev, flyApp: null }, 'dev')).toBeNull();
+    expect(flyAppFor({ isProd: false }, 'dev')).toBeNull();
+    // On dev's console after the handover: the list, the stop line and the logs name dev's app.
+    const fly = (machineOf(dev, stateOf(dev, NOW), 'dev')?.commands ?? [])
+      .map((c) => c.command)
+      .filter((c) => c.startsWith('fly '));
+    expect(fly).toHaveLength(2);
+    for (const c of fly) {
+      expect(c).toContain('--app skating-imagery-dev');
+      expect(c).not.toMatch(/--app skating-imagery( |$)/);
+    }
+    const logs = watchOf(stateOf(dev, NOW), CAMPAIGN, flyAppFor(dev, 'dev'), null).flatMap((w) =>
+      w.commands.map((c) => c.command),
+    );
+    expect(logs).toContain('fly logs --app skating-imagery-dev');
+    expect(logs).not.toContain(W.FLY_LOGS);
+    // No app: no Fly line anywhere, the run lines and the log still there.
+    const none = { ...dev, flyApp: null };
+    const lines = (machineOf(none, stateOf(none, NOW), 'dev')?.commands ?? []).map(
+      (c) => c.command,
+    );
+    expect(lines.some((c) => c.includes('fly '))).toBe(false);
+    expect(lines.filter((c) => c.includes('run-aerial.sh'))).toHaveLength(2);
+    expect(
+      watchOf(stateOf(none, NOW), CAMPAIGN, null, null).flatMap((w) =>
+        w.commands.map((c) => c.command),
+      ),
+    ).toEqual([]);
+  });
+
+  it('dev’s console after the handover with no FLY_APP prints no Fly line naming production’s app', () => {
+    // The server names no app there (`flyAppOf`: production's is never a fallback past the
+    // handover), so the list, the stop line, the logs and the failure's log line all go.
+    for (const v of [
+      { ...tilesRunning().view, isProd: false, flyApp: null },
+      { ...tilesFailed(), isProd: false, flyApp: null },
+      { ...assembleRefused(), isProd: false, flyApp: null, imageryBucket: null },
+    ]) {
+      const state = stateOf(v, at(21, 20));
+      const app = flyAppFor(v, 'dev');
+      expect(app).toBeNull();
+      const printed = [
+        ...(machineOf(v, state, 'dev')?.commands ?? []).map((c) => c.command),
+        ...watchOf(state, CAMPAIGN, app, imageryBucketFor(v, 'dev')).flatMap((w) =>
+          w.commands.map((c) => c.command),
+        ),
+        ...[flyCommandOf(CAMPAIGN, app)?.command ?? ''],
+      ];
+      for (const c of printed) {
+        expect(c).not.toMatch(/^fly /);
+        expect(c).not.toContain('skating-imagery');
+      }
+      // The run lines and the log stay: the build is this console's own.
+      expect(printed.some((c) => c.includes('run-aerial.sh'))).toBe(true);
+    }
+  });
+
+  it('the uploads’ rclone lines name this console’s own bucket, for its own builds only (D474)', () => {
+    const failed = assembleRefused();
+    const now = at(21, 20);
+    const rclone = (v: typeof failed, tier: ConsoleTier) =>
+      watchOf(stateOf(v, now), CAMPAIGN, flyAppFor(v, tier), imageryBucketFor(v, tier))
+        .flatMap((w) => w.commands.map((c) => c.command))
+        .filter((c) => c.startsWith('rclone '));
+    // Dev's console after the handover prints dev's bucket, never production's.
+    const dev = { ...failed, isProd: false, imageryBucket: 'gli-imagery-dev' };
+    expect(rclone(dev, 'dev')).toEqual([
+      'rclone backend list-multipart-uploads r2:gli-imagery-dev',
+      'rclone backend cleanup r2:gli-imagery-dev -o max-age=1h',
+    ]);
+    // Production's console, its own build.
+    const prod = { ...failed, isProd: true, imageryBucket: 'skating-imagery' };
+    expect(rclone(prod, 'production')).toEqual([
+      'rclone backend list-multipart-uploads r2:skating-imagery',
+      'rclone backend cleanup r2:skating-imagery -o max-age=1h',
+    ]);
+    // Another deployment's build, a console that can't tell, or no bucket the server could name:
+    // no rclone line, and spawn.sh's status still there.
+    for (const [v, tier] of [
+      [prod, 'dev'],
+      [dev, 'production'],
+      [dev, 'unknown'],
+      [{ ...dev, imageryBucket: null }, 'dev'],
+    ] as const) {
+      expect(rclone(v, tier), `${v.isProd} on ${tier}`).toEqual([]);
+      expect(
+        watchOf(stateOf(v, now), CAMPAIGN, null, imageryBucketFor(v, tier))[0]?.commands,
+      ).toEqual([
+        {
+          comment: 'Is an assembler up? (it must print none)',
+          command: `scripts/aerial/spawn.sh status ${CAMPAIGN}`,
+        },
+      ]);
+    }
+  });
+
+  it('past the handover, no console but production’s ever prints production’s bucket in a cleanup line', () => {
+    const failed = assembleRefused();
+    const now = at(21, 20);
+    let printed = 0;
+    fc.assert(
+      fc.property(
+        fc.constantFrom<ConsoleTier>('production', 'dev', 'unknown'),
+        fc.boolean(),
+        fc.option(fc.constantFrom('skating-imagery', 'gli-imagery-dev', 'other-bucket'), {
+          nil: null,
+        }),
+        (tier, isProd, served) => {
+          // The bucket a console's server names (`imageryBucketOf`): production's only on
+          // production's own host, or on dev until the handover, when dev's builds do go there.
+          // Past it, dev's server names dev's own or none, which is what's modeled here.
+          const imageryBucket =
+            tier !== 'production' && served === 'skating-imagery' ? null : served;
+          const v = { ...failed, isProd, imageryBucket };
+          const cleanup = watchOf(stateOf(v, now), CAMPAIGN, null, imageryBucketFor(v, tier))
+            .flatMap((w) => w.commands.map((c) => c.command))
+            .filter((c) => c.startsWith('rclone backend cleanup'));
+          if (tier !== 'production') {
+            for (const c of cleanup) expect(c).not.toMatch(/r2:skating-imagery( |$)/);
+          }
+          // A build recorded on production prints a cleanup on production's console alone.
+          if (isProd && tier !== 'production') expect(cleanup).toEqual([]);
+          printed += cleanup.length;
+        },
+      ),
+      { numRuns: 500 },
+    );
+    // The property met consoles that do print a cleanup, not only ones that print none.
+    expect(printed).toBeGreaterThan(0);
   });
 
   it('checks: listed for checks failed (the optional one only once it reported), with the report', () => {
@@ -1191,7 +1384,7 @@ describe('an attempt left open: last night’s build (D370)', () => {
           expect(state.abandoned.map((r) => r.startedAt)).toEqual([KILLED_SELECT_AT]);
           expect(actionTargetOf(state, null)).toBeNull();
           expect(quietOf(state, livenessOf(view, now))).toBeNull();
-          expect(machineOf(view, state)).toBeNull();
+          expect(machineOf(view, state, 'dev')).toBeNull();
           expect(buildRowModel(buildRow(view), now, ZONE).state.label).toBe(W.BUILD_CHIP.built);
         },
       ),

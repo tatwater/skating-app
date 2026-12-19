@@ -277,6 +277,27 @@ describe('SignUpFlow', () => {
     expect(m.signUp.verifications.sendEmailCode).not.toHaveBeenCalled();
   });
 
+  it.each(['sign_up_mode_restricted', 'sign_up_restricted_waitlist'])(
+    'says sign-ups are closed (%s) on its own line, not that Gli is unreachable',
+    async (code) => {
+      const user = userEvent.setup();
+      m.signUp.create.mockResolvedValue(apiError(code));
+      render(<SignUpFlow otherLink={link} />);
+      await user.type(emailBox(), `${EMAIL}{Enter}`);
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(
+        'Gli isn’t taking new accounts yet. If you already have one, sign in instead.',
+      );
+      expect(alert).not.toHaveTextContent('Couldn’t reach Gli');
+      expect(alert).not.toHaveTextContent(code);
+      // The address isn't what was refused, so the field isn't marked, and the way to sign in stays.
+      expect(emailBox()).not.toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByRole('link', { name: 'Other' })).toBeInTheDocument();
+      expect(m.signUp.verifications.sendEmailCode).not.toHaveBeenCalled();
+      expect(m.capture).not.toHaveBeenCalled();
+    },
+  );
+
   it('says a code that could not be sent, and a wrong code', async () => {
     const user = userEvent.setup();
     m.signUp.verifications.sendEmailCode.mockResolvedValueOnce(apiError('captcha_invalid'));

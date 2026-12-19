@@ -3,8 +3,8 @@
  * enrichment load, read for the run page — the weather-cell walk the load asked for, region stats,
  * and catalog coverage — each with when it last happened. **The console presses none of them**
  * (the founder's fork 2 (c)): the walk runs on its schedule and after each load's request (D350, 8c's
- * fork 1), and region stats and catalog coverage are commands to copy (`REGION_STATS_COMMAND`,
- * `CATALOG_COVERAGE_COMMAND`, core).
+ * fork 1), and region stats and catalog coverage are commands to copy (`regionStatsCommand`,
+ * `catalogCoverageCommand`, core, on this deployment's tier; none when it states no tier).
  *
  * Gated `machinery.read`, taking the caller's `now` through `callerNow` on Machinery's ten-minute
  * read clock (core's `machineryReadClock`, B01-8c-2's free-plan cadence). B01-8d-2 adds Enrichment's
@@ -23,10 +23,10 @@
 
 import {
   ALL_LANE,
-  CATALOG_COVERAGE_COMMAND,
   COUNT_KEYS_CAP,
   CURRENT_COVERAGE_KEYS,
   callerNow,
+  catalogCoverageCommand,
   DEPTH_SOURCES,
   type DepthSource,
   type EnrichmentPipeline,
@@ -34,8 +34,8 @@ import {
   facetKey,
   MACHINERY_READ_AHEAD_MS,
   MACHINERY_READ_SLACK_MS,
-  REGION_STATS_COMMAND,
   type RunLiveness,
+  regionStatsCommand,
   SCOPE_ALL,
   stepOfRun,
   stepsOfPipeline,
@@ -48,6 +48,7 @@ import { type QueryCtx, query } from './_generated/server';
 import { isDryRunRow, markChangedBodies } from './importRuns';
 import { requireCapability } from './lib/auth';
 import { readCount } from './lib/bodyLibrary';
+import { deploymentTier } from './lib/deployment';
 import { WEATHER_CELL_INVALIDATING_KINDS } from './lib/enums';
 import { jobRunsHere } from './lib/sharedJobs';
 import { type LivenessInputs, livenessInputsOf, livenessOfRun } from './machineryRuns';
@@ -91,7 +92,8 @@ export type AfterwardsRegionStatsView = {
     /** `statesWritten`, when the run counted it (at its close). */
     statesWritten: number | null;
   } | null;
-  command: string;
+  /** The command to copy, on this deployment's tier; `null` when it states none it can trust (D474). */
+  command: string | null;
 };
 
 /** Catalog coverage's newest snapshot, and the laptop command that takes the next. */
@@ -104,7 +106,8 @@ export type AfterwardsCatalogView = {
    * runs on the laptop and no run of it is read.
    */
   measuredOn: string | null;
-  command: string;
+  /** The command to copy, on this deployment's tier; `null` when it states none it can trust (D474). */
+  command: string | null;
 };
 
 export type AfterwardsView = {
@@ -256,13 +259,19 @@ export const afterwards = query({
       .withIndex('by_metric_date', (q) => q.eq('metric', CATALOG_COVERAGE_METRIC))
       .order('desc')
       .first();
+    // On this deployment's own console: `--prod` on production's, and none at all on one that
+    // states no tier it can trust, since a pasted command could then reach the other (D474).
+    const tier = deploymentTier();
     return {
       cells: cellsViewOf(run === null ? null : cellAskOf(run), states, now),
       regionStats: {
         lastRun: regionStatsRunView(lastRegionStats, now),
-        command: REGION_STATS_COMMAND,
+        command: tier === null ? null : regionStatsCommand(tier),
       },
-      catalog: { measuredOn: snapshot?.date ?? null, command: CATALOG_COVERAGE_COMMAND },
+      catalog: {
+        measuredOn: snapshot?.date ?? null,
+        command: tier === null ? null : catalogCoverageCommand(tier),
+      },
     };
   },
 });

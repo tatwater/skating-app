@@ -38,7 +38,7 @@ import {
 import { gdalRenderer } from '../assemble/overviews';
 import { fileStore, fileUploads, httpStore } from '../assemble/stores';
 import { type RcloneTarget, rcatSink, serveHttp } from '../assemble/upload';
-import { needEnv } from '../preflight';
+import { checkPlainNames, needEnv } from '../preflight';
 import { outcomeWord, StageRefusal } from '../refusals';
 import { runCli } from '../runCli';
 import { runAssembleStage } from '../stage/assembleStage';
@@ -73,6 +73,9 @@ async function onMachine(
   // far; as an exit, `rcatSink` kills it first (PR #188's tenth review).
   process.once('SIGINT', () => process.exit(130));
   process.once('SIGTERM', () => process.exit(143));
+  // The app's staged bucket, plain or refused before anything is read or written, its error object
+  // included: `skating-imagery/dev` would land in production's bucket (`env.notPlain`).
+  checkPlainNames({ env: (n) => process.env[n] });
   const target: RcloneTarget = {
     remote: 'r2',
     bucket: need('R2_BUCKET'),
@@ -179,6 +182,7 @@ async function fromLaptop(
   dryRun: boolean,
 ): Promise<void> {
   if (!dryRun) return runAssembleStage(argv, realWorld());
+  checkPlainNames({ env: (n) => process.env[n] });
   const target: RcloneTarget = { remote: process.env.R2_REMOTE || 'r2', bucket: need('R2_BUCKET') };
   const server = await serveHttp(target);
   try {

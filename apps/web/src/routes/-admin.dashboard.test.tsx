@@ -26,6 +26,7 @@ vi.mock('../lib/useRole', () => ({ useRole: () => ({ isAdmin: false }) }));
 vi.mock('@tanstack/react-router', async (orig) => ({
   ...(await orig<typeof import('@tanstack/react-router')>()),
   createFileRoute: () => (options: unknown) => ({ options }),
+  useLoaderData: () => ({ tier: 'dev', origin: '' }),
   Link: ({
     children,
     to,

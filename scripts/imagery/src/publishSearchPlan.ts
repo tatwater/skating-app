@@ -21,13 +21,22 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 
-import { emptyTilesFromCollection, type TileSurveyCollection, tileSurveyKey } from '@skating/core';
+import {
+  emptyTilesFromCollection,
+  isBucketName,
+  type TileSurveyCollection,
+  tileSurveyKey,
+} from '@skating/core';
 
 import { findLatestMasks, flag, has, maskExtent, SCRATCH } from './cli';
 
 function main(): void {
   const masks = flag('masks') ?? findLatestMasks();
   const bucket = flag('bucket') ?? process.env.R2_BUCKET ?? 'skating-imagery';
+  // A plain name or nothing (core's rule): `skating-imagery/dev` is a folder inside production's.
+  if (!isBucketName(bucket)) {
+    throw new Error(`${JSON.stringify(bucket)} is not a plain bucket name; nothing was uploaded`);
+  }
   const sidecar = JSON.parse(readFileSync(masks.replace(/\.fgb$/, '.json'), 'utf8')) as {
     season?: string;
     bodies?: number;

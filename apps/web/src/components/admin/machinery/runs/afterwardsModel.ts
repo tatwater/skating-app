@@ -18,6 +18,9 @@ import { CORE_RULE, headBadge, type LivenessRule, type RunTone } from './runMode
  * - **Region stats**: its newest run's state — re-read on the page's clock (`now`), as every run on
  *   these pages is — and when, the states it wrote, and the command to copy.
  *
+ * Each command is the server's, on its own deployment's tier; on a deployment that states none it
+ * can trust there is none, and the section says why (D474).
+ *
  * The read answers on Machinery's ten-minute clock (`readAt`); a running recompute's liveness is
  * re-read on the page's clock from the inputs the read sends (8a's list-row shape), so a recompute
  * goes late or stalled on the second it does, not at the next read.
@@ -32,8 +35,9 @@ export type AfterLine = { words: string; tone: RunTone | 'dim'; sub: string | nu
 
 export type AfterwardsModel = {
   cells: AfterLine & { state: AfterwardsView['cells']['state'] };
-  catalog: AfterLine & { command: string };
-  regionStats: AfterLine & { command: string; state: RunLiveness['state'] | 'never' };
+  /** `command` is `null` on a console that can't tell which deployment it is on (D474). */
+  catalog: AfterLine & { command: string | null };
+  regionStats: AfterLine & { command: string | null; state: RunLiveness['state'] | 'never' };
 };
 
 /** The region stats run's liveness at `now`: core's rule over the read's inputs, else its verdict. */

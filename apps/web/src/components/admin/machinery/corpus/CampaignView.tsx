@@ -32,7 +32,7 @@ import { RunHead, RunNotes } from '../runs/runParts';
 import { PathSection } from '../runs/runSections';
 import type { CampaignView as CampaignData, LivenessView, PassRowView } from '../runs/runViews';
 import { RUN_WORDS as W } from '../words/runWords';
-import { CORE_COMMANDS, type CommandBuilders, campaignMachine } from './machineModel';
+import { type CommandBuilders, campaignMachine } from './machineModel';
 import { PassesTable } from './PassesTable';
 import { StageBar } from './StageBar';
 import { YourMachine } from './YourMachine';
@@ -62,8 +62,11 @@ export type CampaignViewProps = {
   afterwards?: (a: AfterwardsFor) => ReactNode;
   /** Where a command's copy goes (a story's own); the clipboard otherwise. */
   onCopyCommand?: (text: string) => Promise<boolean> | boolean | undefined;
-  /** Core's command builders; a story passes its own until core's land. */
-  commands?: CommandBuilders;
+  /**
+   * Core's command builders, bound to this console's tier (`coreCommandsOn`; a story passes the
+   * board's): only a campaign that ran on this deployment gets commands.
+   */
+  commands: CommandBuilders;
 };
 
 /** What a page hands its *Afterwards*: the run it follows, and the page's clock. */
@@ -116,7 +119,7 @@ export function CampaignView({
   rule = CORE_RULE,
   afterwards,
   onCopyCommand,
-  commands = CORE_COMMANDS,
+  commands,
 }: CampaignViewProps) {
   const liveness = campaignLivenessAt(view, now, rule);
   // One pane at a time (a phone): the stats one under another, the table scrolling in its own box.

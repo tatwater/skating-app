@@ -27,6 +27,7 @@ import type { RunDetailState, RunPages } from '../runs/RunDetail';
 import { RunsView } from '../runs/RunsView';
 import { withMonths } from '../runs/runRows';
 import { CampaignView } from './CampaignView';
+import { BOARD_COMMANDS } from './commandFixtures';
 import { RunView } from './RunView';
 import { fixtureTail, StoryWrites } from './runBoard';
 import { assembledCampaign, boardCampaign, finishedPassDoc, loadView } from './runFixtures';
@@ -143,7 +144,15 @@ function boardPages(writes: RunWrites | null, pane: RefObject<HTMLElement | null
   const tail = fixtureTail();
   return {
     campaign: (view) => (
-      <CampaignView view={view} now={NOW} timeZone={ZONE} tail={tail} writes={writes} pane={pane} />
+      <CampaignView
+        view={view}
+        now={NOW}
+        timeZone={ZONE}
+        tail={tail}
+        writes={writes}
+        pane={pane}
+        commands={BOARD_COMMANDS}
+      />
     ),
     run: (view) => (
       <RunView
@@ -153,6 +162,7 @@ function boardPages(writes: RunWrites | null, pane: RefObject<HTMLElement | null
         tail={tail}
         writes={writes}
         pane={pane}
+        commands={BOARD_COMMANDS}
         linkToRun={(_id, label) => (
           <a href="#campaign" className="text-assist text-fg2">
             {label}

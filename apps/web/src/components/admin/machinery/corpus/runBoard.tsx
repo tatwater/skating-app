@@ -13,6 +13,7 @@ import type {
   RunEventView,
 } from '../runs/runViews';
 import { type AfterwardsFor, CampaignView, type TailFor } from './CampaignView';
+import { BOARD_COMMANDS } from './commandFixtures';
 import type { CommandBuilders } from './machineModel';
 import { RunView } from './RunView';
 import { cappedEvents, loadEvents, ZONE } from './runFixtures';
@@ -175,12 +176,12 @@ export function RunBoard({
   readOnly = false,
   narrow = false,
   calls = { marks: [], waits: [], undone: [] },
-  commands,
+  commands = BOARD_COMMANDS,
   afterwards,
   onCopyCommand,
 }: RunBoardProps) {
   const extra = {
-    ...(commands !== undefined && { commands }),
+    commands,
     ...(afterwards !== undefined && { afterwards }),
     ...(onCopyCommand !== undefined && { onCopyCommand }),
   };

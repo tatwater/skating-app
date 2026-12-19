@@ -20,7 +20,15 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type NaipManifest, naipBuildInputsHash } from '@skating/core';
+import {
+  AERIAL_FLY_APP,
+  isBucketName,
+  isFlyAppName,
+  isRcloneRemoteName,
+  type NaipManifest,
+  naipBuildInputsHash,
+} from '@skating/core';
+import { mainCodeRoute } from '@skating/run-log';
 import {
   type AssemblyRecord,
   assembleMessages,
@@ -67,8 +75,52 @@ export function needEnv(
   return v;
 }
 
-/** The bucket the environment names, or a refusal (`env.missing`: `R2_BUCKET`). */
+/**
+ * **The names the imagery goes to, plain or refused** (`env.notPlain`, D474). `R2_BUCKET`,
+ * `FLY_APP` and `R2_REMOTE` are spliced into an rclone path (`r2:<bucket>/<key>`) and a `fly`
+ * command line, so a set value that isn't a plain name is refused before anything is read, written
+ * or launched: `skating-imagery/dev` would read as a folder inside production's bucket, past every
+ * check that compares the name. Each rule is core's (`storageNames.ts`), the bucket's and the
+ * app's the ones the backend holds its own to. A local stand-in for the bucket (the README's run
+ * with no cloud) is an rclone `alias` remote over a directory and a plain name under it: an
+ * absolute path as `R2_BUCKET` is refused, since on an S3 remote it may name another bucket. Called by {@link checkedTarget} (every stage that writes or launches, with
+ * `--prod`, without it, and a pilot, whose tiles still go to the bucket the environment names) and
+ * by {@link needBucket} (every read and listing, a dry run's and cleanup's included).
+ */
+export function checkPlainNames(view: Pick<ReadView, 'env'>): void {
+  const rules: { name: string; ok: (v: string) => boolean; plain: string }[] = [
+    {
+      name: 'R2_BUCKET',
+      ok: isBucketName,
+      plain: '3 to 63 lowercase letters, digits and hyphens, a letter or digit at each end',
+    },
+    {
+      name: 'FLY_APP',
+      ok: isFlyAppName,
+      plain: '1 to 63 lowercase letters, digits and hyphens, no hyphen at an end',
+    },
+    {
+      name: 'R2_REMOTE',
+      ok: isRcloneRemoteName,
+      plain: 'letters, digits, hyphens and underscores, as rclone names a remote',
+    },
+  ];
+  const bad = rules.flatMap((r) => {
+    const value = view.env(r.name);
+    return value === undefined || value === '' || r.ok(value)
+      ? []
+      : [`${r.name} is ${JSON.stringify(value)}, which isn't a plain name (${r.plain})`];
+  });
+  if (bad.length === 0) return;
+  throw new StageRefusal(
+    'env.notPlain',
+    `${bad.join('; ')}. Each goes into an rclone path or a fly command, where a "/" or ".." would reach another bucket than the one named: set it to the bare name in scripts/aerial/.env.local; nothing was written`,
+  );
+}
+
+/** The bucket the environment names, or a refusal (`env.missing`: `R2_BUCKET`; `env.notPlain`). */
 export function needBucket(view: Pick<ReadView, 'env'>): BucketTarget {
+  checkPlainNames(view);
   const target = bucketTarget(view);
   if (target === null) {
     throw new StageRefusal('env.missing', 'R2_BUCKET is not set (scripts/aerial/.env.local)');
@@ -76,14 +128,72 @@ export function needBucket(view: Pick<ReadView, 'env'>): BucketTarget {
   return target;
 }
 
-/** Where this run's rows go, checked (`runTarget.ts`). */
+/**
+ * Production's imagery: the bucket and the Fly app a build recorded on production writes its tiles
+ * with (`AERIAL_FLY_APP`; the bucket shares the name, `docs/deployment-and-release.md` 1.3, 4.1).
+ */
+export const PRODUCTION_IMAGERY = AERIAL_FLY_APP;
+
+/**
+ * Where this run's rows go, checked (`runTarget.ts`), with the same `--prod` the rows are written
+ * with, and **a build's imagery held to the deployment it records on** (D474). `R2_BUCKET` and
+ * `FLY_APP` (unset: `spawn.sh`'s default, production's) choose where the tiles go; the deployment
+ * doesn't, so each direction is checked here:
+ *
+ * - **with `--prod`** both must name production's imagery, or a production-recorded build would cut
+ *   its tiles into dev's bucket on dev's app. Checked before the deployment is asked, so nothing is
+ *   called either;
+ * - **without it**, once dev has answered: while dev writes the shared data (until the cutover's
+ *   handover) production's names are its own, and nothing changes. Once it says it doesn't, neither
+ *   may name production's imagery, or a build recorded on dev would cut into production's bucket on
+ *   production's app; an answer that doesn't say (code older than the field) is refused the same
+ *   way when production's names are given, never guessed. A pilot is left out: its rows go to a
+ *   throwaway local backend, which never writes the shared data, so its answer can't tell.
+ */
 export function checkedTarget(
-  view: Pick<ReadView, 'deployment'>,
-  pilot: string | null,
+  view: Pick<ReadView, 'deployment' | 'env'>,
+  args: Pick<StageArgs, 'pilot' | 'prod'>,
 ): DeploymentTarget {
-  const target = view.deployment();
-  checkRunTarget(pilot, target);
+  checkPlainNames(view);
+  if (args.prod) {
+    const bucket = view.env('R2_BUCKET') ?? '';
+    const app = view.env('FLY_APP') || AERIAL_FLY_APP;
+    if (bucket !== PRODUCTION_IMAGERY || app !== PRODUCTION_IMAGERY) {
+      throw new StageRefusal(
+        'target.prodImagery',
+        `--prod records this build on production, so its tiles go to production's imagery: R2_BUCKET and FLY_APP must be ${PRODUCTION_IMAGERY} (they are ${JSON.stringify(bucket)} and ${JSON.stringify(app)}; scripts/aerial/.env.local); nothing was written`,
+      );
+    }
+  }
+  const target = view.deployment(args.prod);
+  checkRunTarget(args.pilot, target, args.prod);
+  if (!args.prod && args.pilot === null) checkDevImagery(view, target);
   return target;
+}
+
+/** A build without `--prod`: production's imagery only while dev still writes the shared data. */
+function checkDevImagery(view: Pick<ReadView, 'env'>, target: DeploymentTarget): void {
+  const bucket = view.env('R2_BUCKET') ?? '';
+  const flyApp = view.env('FLY_APP') ?? '';
+  const named = [
+    ...(bucket === PRODUCTION_IMAGERY ? [`R2_BUCKET is ${PRODUCTION_IMAGERY}`] : []),
+    ...(flyApp === PRODUCTION_IMAGERY ? [`FLY_APP is ${PRODUCTION_IMAGERY}`] : []),
+    ...(flyApp === ''
+      ? [`FLY_APP is unset, so the Machines run on ${AERIAL_FLY_APP} (spawn.sh's default)`]
+      : []),
+  ];
+  if (named.length === 0 || target.writesSharedData === true) return;
+  const which = `${named.join(', and ')}: production's imagery`;
+  if (target.writesSharedData === false) {
+    throw new StageRefusal(
+      'target.devImagery',
+      `dev no longer writes the shared data (production took it over at the cutover), so a build without --prod cuts into dev's own imagery, never production's, and ${which}. Set R2_BUCKET and FLY_APP to dev's own bucket and Fly app in scripts/aerial/.env.local (the cutover's step 1.3 made them); nothing was written`,
+    );
+  }
+  throw new StageRefusal(
+    'target.unconfirmed',
+    `the deployment that answered didn't say whether it writes the shared data (deployment:current has no writesSharedData: it runs code older than that field), and ${which}, which a build may use only while dev writes the shared data. It needs main's code: ${mainCodeRoute(false)}. Then run this again; nothing was written`,
+  );
 }
 
 // ── The facts ───────────────────────────────────────────────────────────────────────────────────
@@ -273,7 +383,7 @@ export async function preflightTiles(args: StageArgs, view: ReadView): Promise<T
   const units = workUnitsFor(manifest);
   if (args.dryRun) return { kind: 'dry', manifest, units };
 
-  const deployment = checkedTarget(view, args.pilot);
+  const deployment = checkedTarget(view, args);
   const target = needBucket(view);
   const facts = new CampaignFacts(view, target, args.campaign, args.pilot);
 
@@ -355,7 +465,7 @@ export type AssemblePlan =
  */
 export async function preflightAssemble(args: StageArgs, view: ReadView): Promise<AssemblePlan> {
   const target = needBucket(view);
-  const deployment = checkedTarget(view, args.pilot);
+  const deployment = checkedTarget(view, args);
   const facts = new CampaignFacts(view, target, args.campaign, args.pilot);
   const pilot = args.pilot ?? undefined;
   const manifest = await facts.buildManifest();
@@ -466,7 +576,7 @@ export interface VerifyPlan {
  */
 export function preflightVerify(args: StageArgs, view: ReadView): VerifyPlan {
   const base = needEnv(view, 'R2_PUBLIC_BASE_URL');
-  const deployment = args.dryRun ? null : checkedTarget(view, args.pilot);
+  const deployment = args.dryRun ? null : checkedTarget(view, args);
   return { base, target: needBucket(view), deployment };
 }
 

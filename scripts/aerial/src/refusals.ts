@@ -33,6 +33,7 @@ export const REFUSALS = {
   'args.pilotNotPilotCampaign': '--pilot on a production campaign',
   'args.pilotStates': '--states on a pilot (a pilot takes --cells only)',
   'args.pilotNoCells': "a pilot's select (alone or in all) without --cells",
+  'args.pilotProd': '--prod on a pilot (its rows stay on a local backend)',
   'args.cleanupOld': 'cleanup without --old',
   'args.oldKey': '--old is not an archive key',
   'args.cleanupFlags': 'cleanup given a build flag',
@@ -44,12 +45,18 @@ export const REFUSALS = {
 
   // ── Where the run rows go (`runTarget.ts`) ──────────────────────────────────────────────────────
   'target.pilotNotLocal': "a pilot's rows aimed at anything but a local backend",
-  'target.prod': "a build's rows aimed at prod",
-  'target.notDev': "a build's rows aimed at anything but dev",
+  'target.prod': "a build's rows aimed at production without --prod",
+  'target.notProd': '--prod, and the deployment that answered is not production',
+  'target.notDev': "a build's rows aimed at anything but dev, without --prod",
   'target.unconfirmed': "the deployment didn't confirm its tier (deployment:current)",
+  'target.prodImagery':
+    "--prod with R2_BUCKET or FLY_APP naming other than production's imagery (skating-imagery)",
+  'target.devImagery':
+    "a build without --prod naming production's imagery after dev stopped writing the shared data",
 
   // ── The environment and the campaign lock ───────────────────────────────────────────────────────
   'env.missing': 'a variable the stage needs is not set',
+  'env.notPlain': 'R2_BUCKET, FLY_APP or R2_REMOTE set to other than a plain name',
   'lock.held': "another run holds the campaign's lock",
   'lock.stale': "the campaign's lock was left by a process that has gone",
 

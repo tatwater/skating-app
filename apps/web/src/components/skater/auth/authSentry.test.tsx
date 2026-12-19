@@ -181,6 +181,23 @@ describe('the custom Clerk flow, through the real Sentry SDK', () => {
     expectWithheld(await wire());
   });
 
+  it('sign-up while sign-ups are closed: an expected refusal, not an error, and no value leaks', async () => {
+    const user = userEvent.setup();
+    m.signUp.create.mockResolvedValue(clerkError('sign_up_mode_restricted'));
+
+    render(<SignUpFlow otherLink={link} />);
+    await user.type(screen.getByRole('textbox', { name: 'Email address' }), `${EMAIL}{Enter}`);
+    await screen.findByText(/Gli isn’t taking new accounts yet/);
+
+    const text = await wire();
+    expectWithheld(text);
+    // Only the marker went out: the refusal is said on the screen and reported nowhere.
+    const errors = sent.flatMap(([, items]) => items.filter(([h]) => h.type === 'event'));
+    expect(errors).toHaveLength(1);
+    expect(text).not.toContain('sign_up_mode_restricted');
+    expect(m.capture).not.toHaveBeenCalled();
+  });
+
   it('the headless path: the sign-in token never reaches an event, a breadcrumb or a URL', async () => {
     window.history.pushState(null, '', `/sign-in?__clerk_ticket=${TICKET}`);
     m.signIn.ticket.mockResolvedValue(clerkError('form_identifier_not_found'));

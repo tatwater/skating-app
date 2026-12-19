@@ -37,10 +37,12 @@ import { parseStageArgs } from './stages';
 import type { AssemblerWait, Bucket, RowOptions, RunRow, StageWorld } from './world';
 
 export const IMAGE = `registry.fly.io/skating-imagery@sha256:${'ab'.repeat(32)}`;
+/** Dev as it answers today: it writes the shared data until the cutover's handover. */
 export const DEV: DeploymentTarget = {
   label: 'dev:quick-fox-123',
   isDev: true,
   isProd: false,
+  writesSharedData: true,
 } as DeploymentTarget;
 export const PROD: DeploymentTarget = {
   label: 'prod:big-owl-1',
@@ -112,6 +114,8 @@ export class FakeWorld {
   };
   /** Where `convex run` reaches, or the refusal asking it what it is throws (`confirmedTarget`). */
   deployment: DeploymentTarget | Error = DEV;
+  /** Each time the deployment was asked, whether with `--prod`. */
+  readonly askedProd: boolean[] = [];
   /** Fly's listing of the campaign's Machines, or the error its listing throws. */
   machines: { assembler: boolean; workTiles: string[] } | Error = {
     assembler: false,
@@ -257,7 +261,8 @@ export class FakeWorld {
       }) as RunRow;
     return {
       env: (name) => this.env[name],
-      deployment: () => {
+      deployment: (prod: boolean) => {
+        this.askedProd.push(prod);
         if (this.deployment instanceof Error) throw this.deployment;
         return this.deployment;
       },
