@@ -969,12 +969,15 @@ B07-6's second part (D474) found:
 - **Every command the console prints, swept 2026-12-19:** the corpus resume and pass lines, the
   enrichment's *Afterwards*, *Run it again* and *Steps*, the aerial's run lines and Fly lines, the
   analytics' backfill and catalog lines and the old Dashboard's catalog panel follow the console's
-  tier. The aerial's `scripts/aerial/spawn.sh status` and `tail -f` read only; its `rclone` lines
-  are the one left, below. Health's owed pass links to its campaign's page and prints nothing.
+  tier. The aerial's `scripts/aerial/spawn.sh status` and `tail -f` read only. Health's owed pass
+  links to its campaign's page and prints nothing.
+- **The unfinished uploads' `rclone` lines** (Greptile, review of #290) named production's bucket on
+  every console, so dev's, after the handover, would have printed a `cleanup` that aborts
+  production's uploads in flight. The build view now carries the deployment's own bucket
+  (`imageryBucket`, by `lib/r2`'s config rule: production's only on production's own host or on
+  dev until the handover, never a fallback after it), and the page names it for its own builds
+  only, as it does the Fly app; with none, the two lines are left out.
 - **Owed, not fixed here:**
-  - The aerial page's unfinished-upload lines (`rclone backend list-multipart-uploads` and
-    `cleanup`) still name production's bucket on every console; after the handover dev's console
-    needs dev's own `R2_BUCKET` there, the same way as the Fly app.
   - A build page with nothing reported yet has no build row, so it learns no Fly app and draws no
     Fly line.
   - `scripts/imagery/src/publishSearchPlan.ts` still defaults to production's bucket with no check

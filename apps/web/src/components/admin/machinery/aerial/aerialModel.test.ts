@@ -6,6 +6,7 @@ import {
   type AerialBuildStage,
   aerialCheckCountName,
   aerialStagePace,
+  type ConsoleTier,
   D3_MUST_CATCH,
   d3Banned,
 } from '@skating/core';
@@ -74,6 +75,7 @@ import {
   flyCommandOf,
   flyLineOf,
   headlineStat,
+  imageryBucketFor,
   kickerOf,
   machineOf,
   narrowedOf,
@@ -594,7 +596,7 @@ describe('the Stages table', () => {
 describe('the sections each state draws', () => {
   it('what to watch: select’s steps, tiles’ three, assemble’s start then two, verify’s steps, the uploads after assemble failed, else none', () => {
     const keys = (v: AerialBuildPageView, now: number) =>
-      watchOf(stateOf(v, now), v.campaignId, v.flyApp).map((w) => w.key);
+      watchOf(stateOf(v, now), v.campaignId, v.flyApp, v.imageryBucket).map((w) => w.key);
     expect(keys(tilesRunning().view, NOW)).toEqual([
       'planetary-computer',
       'fly-api',
@@ -614,7 +616,12 @@ describe('the sections each state draws', () => {
   });
 
   it('the uploads’ commands name this build’s campaign for spawn.sh', () => {
-    const uploads = watchOf(stateOf(assembleRefused(), at(21, 20)), CAMPAIGN, 'skating-imagery')[0];
+    const uploads = watchOf(
+      stateOf(assembleRefused(), at(21, 20)),
+      CAMPAIGN,
+      'skating-imagery',
+      'skating-imagery',
+    )[0];
     expect(uploads?.commands.map((c) => c.command)).toEqual([
       'rclone backend list-multipart-uploads r2:skating-imagery',
       `scripts/aerial/spawn.sh status ${CAMPAIGN}`,
@@ -762,7 +769,7 @@ describe('the sections each state draws', () => {
       expect(c).toContain('--app skating-imagery-dev');
       expect(c).not.toMatch(/--app skating-imagery( |$)/);
     }
-    const logs = watchOf(stateOf(dev, NOW), CAMPAIGN, flyAppFor(dev, 'dev')).flatMap((w) =>
+    const logs = watchOf(stateOf(dev, NOW), CAMPAIGN, flyAppFor(dev, 'dev'), null).flatMap((w) =>
       w.commands.map((c) => c.command),
     );
     expect(logs).toContain('fly logs --app skating-imagery-dev');
@@ -775,8 +782,84 @@ describe('the sections each state draws', () => {
     expect(lines.some((c) => c.includes('fly '))).toBe(false);
     expect(lines.filter((c) => c.includes('run-aerial.sh'))).toHaveLength(2);
     expect(
-      watchOf(stateOf(none, NOW), CAMPAIGN, null).flatMap((w) => w.commands.map((c) => c.command)),
+      watchOf(stateOf(none, NOW), CAMPAIGN, null, null).flatMap((w) =>
+        w.commands.map((c) => c.command),
+      ),
     ).toEqual([]);
+  });
+
+  it('the uploads’ rclone lines name this console’s own bucket, for its own builds only (D474)', () => {
+    const failed = assembleRefused();
+    const now = at(21, 20);
+    const rclone = (v: typeof failed, tier: ConsoleTier) =>
+      watchOf(stateOf(v, now), CAMPAIGN, flyAppFor(v, tier), imageryBucketFor(v, tier))
+        .flatMap((w) => w.commands.map((c) => c.command))
+        .filter((c) => c.startsWith('rclone '));
+    // Dev's console after the handover prints dev's bucket, never production's.
+    const dev = { ...failed, isProd: false, imageryBucket: 'gli-imagery-dev' };
+    expect(rclone(dev, 'dev')).toEqual([
+      'rclone backend list-multipart-uploads r2:gli-imagery-dev',
+      'rclone backend cleanup r2:gli-imagery-dev -o max-age=1h',
+    ]);
+    // Production's console, its own build.
+    const prod = { ...failed, isProd: true, imageryBucket: 'skating-imagery' };
+    expect(rclone(prod, 'production')).toEqual([
+      'rclone backend list-multipart-uploads r2:skating-imagery',
+      'rclone backend cleanup r2:skating-imagery -o max-age=1h',
+    ]);
+    // Another deployment's build, a console that can't tell, or no bucket the server could name:
+    // no rclone line, and spawn.sh's status still there.
+    for (const [v, tier] of [
+      [prod, 'dev'],
+      [dev, 'production'],
+      [dev, 'unknown'],
+      [{ ...dev, imageryBucket: null }, 'dev'],
+    ] as const) {
+      expect(rclone(v, tier), `${v.isProd} on ${tier}`).toEqual([]);
+      expect(
+        watchOf(stateOf(v, now), CAMPAIGN, null, imageryBucketFor(v, tier))[0]?.commands,
+      ).toEqual([
+        {
+          comment: 'Is an assembler up? (it must print none)',
+          command: `scripts/aerial/spawn.sh status ${CAMPAIGN}`,
+        },
+      ]);
+    }
+  });
+
+  it('past the handover, no console but production’s ever prints production’s bucket in a cleanup line', () => {
+    const failed = assembleRefused();
+    const now = at(21, 20);
+    let printed = 0;
+    fc.assert(
+      fc.property(
+        fc.constantFrom<ConsoleTier>('production', 'dev', 'unknown'),
+        fc.boolean(),
+        fc.option(fc.constantFrom('skating-imagery', 'gli-imagery-dev', 'other-bucket'), {
+          nil: null,
+        }),
+        (tier, isProd, served) => {
+          // The bucket a console's server names (`imageryBucketOf`): production's only on
+          // production's own host, or on dev until the handover, when dev's builds do go there.
+          // Past it, dev's server names dev's own or none, which is what's modeled here.
+          const imageryBucket =
+            tier !== 'production' && served === 'skating-imagery' ? null : served;
+          const v = { ...failed, isProd, imageryBucket };
+          const cleanup = watchOf(stateOf(v, now), CAMPAIGN, null, imageryBucketFor(v, tier))
+            .flatMap((w) => w.commands.map((c) => c.command))
+            .filter((c) => c.startsWith('rclone backend cleanup'));
+          if (tier !== 'production') {
+            for (const c of cleanup) expect(c).not.toMatch(/r2:skating-imagery( |$)/);
+          }
+          // A build recorded on production prints a cleanup on production's console alone.
+          if (isProd && tier !== 'production') expect(cleanup).toEqual([]);
+          printed += cleanup.length;
+        },
+      ),
+      { numRuns: 500 },
+    );
+    // The property met consoles that do print a cleanup, not only ones that print none.
+    expect(printed).toBeGreaterThan(0);
   });
 
   it('checks: listed for checks failed (the optional one only once it reported), with the report', () => {

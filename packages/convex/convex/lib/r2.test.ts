@@ -8,6 +8,7 @@ import {
   getJson,
   getPublicJson,
   getText,
+  imageryBucketOf,
   listObjects,
   parseListObjects,
   publicExists,
@@ -32,6 +33,63 @@ function config() {
   if (!result.ok) throw new Error('unconfigured');
   return result.config;
 }
+
+describe('imageryBucketOf', () => {
+  const dev = { DEPLOYMENT_TIER: 'dev', CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud' };
+  const devWriting = { ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' };
+  const prod = { DEPLOYMENT_TIER: 'production', CONVEX_CLOUD_URL: env.CONVEX_CLOUD_URL };
+
+  it('names the bucket each tier’s imagery is in, production’s only where production’s may be used', () => {
+    // Production, on its own host: its bucket, set or unset.
+    expect(imageryBucketOf(prod)).toBe('skating-imagery');
+    expect(imageryBucketOf({ ...prod, R2_BUCKET: 'skating-imagery' })).toBe('skating-imagery');
+    // Dev until the handover still writes the shared bucket, as its config does.
+    expect(imageryBucketOf(devWriting)).toBe('skating-imagery');
+    // Dev after the handover: its own bucket, and never a fallback to production's.
+    expect(imageryBucketOf({ ...dev, R2_BUCKET: 'gli-imagery-dev' })).toBe('gli-imagery-dev');
+    expect(imageryBucketOf(dev)).toBeNull();
+    expect(imageryBucketOf({ ...dev, R2_BUCKET: 'skating-imagery' })).toBeNull();
+    // No tier, or a rehearsal stating production off production's host: production's never.
+    expect(imageryBucketOf({})).toBeNull();
+    expect(
+      imageryBucketOf({ ...prod, CONVEX_CLOUD_URL: 'https://happy-otter-123.convex.cloud' }),
+    ).toBeNull();
+    // A name that isn't plain, on any tier.
+    for (const R2_BUCKET of ['skating-imagery/dev', 'dev/../skating-imagery', 'Bucket', 'ab']) {
+      expect(imageryBucketOf({ ...prod, R2_BUCKET }), R2_BUCKET).toBeNull();
+      expect(imageryBucketOf({ ...devWriting, R2_BUCKET }), R2_BUCKET).toBeNull();
+    }
+  });
+
+  it('is the bucket the config writes to, and none where the config refuses the bucket', () => {
+    const tiers = fc.constantFrom<Record<string, string>>(
+      dev,
+      devWriting,
+      prod,
+      {},
+      {
+        DEPLOYMENT_TIER: 'production',
+        CONVEX_CLOUD_URL: 'https://happy-otter-123.convex.cloud',
+      },
+    );
+    const bucket = fc.oneof(
+      fc.constantFrom(undefined, '', 'skating-imagery', 'gli-imagery-dev', 'skating-imagery/dev'),
+      fc.stringMatching(/^[a-z0-9./A-Z-]{0,12}$/),
+    );
+    fc.assert(
+      fc.property(tiers, bucket, (tier, R2_BUCKET) => {
+        const e = { ...env, ...tier, DEPLOYMENT_TIER: tier.DEPLOYMENT_TIER, R2_BUCKET };
+        if (tier.CONVEX_CLOUD_URL === undefined)
+          delete (e as Record<string, unknown>).CONVEX_CLOUD_URL;
+        const config = r2ConfigFromEnv(e);
+        const named = imageryBucketOf(e);
+        if (config.ok) expect(named).toBe(config.config.bucket);
+        else expect(named).toBeNull();
+      }),
+      { numRuns: 1000 },
+    );
+  });
+});
 
 describe('r2ConfigFromEnv', () => {
   it('refuses a bucket or endpoint that would reshape the URL it is spliced into, by name (B07 §2.3)', () => {

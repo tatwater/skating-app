@@ -130,6 +130,8 @@ export function buildView(
     isProd: false,
     // Dev's deployment today: its FLY_APP unset, so production's app until the handover.
     flyApp: 'skating-imagery',
+    // And its R2_BUCKET unset, so production's bucket until the handover.
+    imageryBucket: 'skating-imagery',
     scope: newest?.scope ?? null,
     stages: state.stages,
     phase: state.phase,

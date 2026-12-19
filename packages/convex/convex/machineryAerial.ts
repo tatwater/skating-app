@@ -40,6 +40,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { query } from './_generated/server';
 import { requireCapability } from './lib/auth';
 import { flyAppOf } from './lib/fly';
+import { imageryBucketOf } from './lib/r2';
 import {
   aerialFactsOf,
   buildOf,
@@ -151,6 +152,13 @@ export type AerialBuildView = {
    * line here anyway (D474).
    */
   flyApp: string | null;
+  /**
+   * The bucket this deployment's imagery is in (`R2_BUCKET`, unset read as production's only where
+   * this deployment may use production's), for the page's rclone lines; `null` when it isn't a
+   * bucket's name or is production's on a deployment that may not use it, and the page then prints
+   * none (`lib/r2`'s `imageryBucketOf`). The deployment's own, not the build's, as `flyApp` is.
+   */
+  imageryBucket: string | null;
 };
 
 /** A build in the list: what its row draws, the words the web's. */
@@ -289,6 +297,7 @@ export const build = query({
       clockSkewMs: current === null ? null : await clockSkewOf(ctx, current._id),
       capped: facts.capped,
       flyApp: flyAppOf(),
+      imageryBucket: imageryBucketOf(),
     };
   },
 });

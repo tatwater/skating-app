@@ -430,8 +430,17 @@ export type WatchItem = {
 export const flyLogs = (app: string) => `fly logs --app ${app}`;
 /** The watch items' Fly log line as written here, on the default app; the page puts its own app in. */
 export const FLY_LOGS = flyLogs(AERIAL_FLY_APP);
-/** The bucket the archive is uploaded to, as rclone names it. */
-const R2_BUCKET = `r2:${AERIAL_FLY_APP}`;
+/**
+ * The bucket the archive is uploaded to, as the laptop's rclone names it (its remote `r2`): the
+ * console's own deployment's bucket (the page's `imageryBucketFor`), never a name written here.
+ */
+const rcloneBucket = (bucket: string) => `r2:${bucket}`;
+/** The unfinished uploads' listing, on `bucket`. */
+export const listUploads = (bucket: string) =>
+  `rclone backend list-multipart-uploads ${rcloneBucket(bucket)}`;
+/** The unfinished uploads' abort, on `bucket`: every upload older than an hour, so it destroys. */
+export const cleanupUploads = (bucket: string) =>
+  `rclone backend cleanup ${rcloneBucket(bucket)} -o max-age=1h`;
 
 /** While tiles runs: the Planetary Computer, Fly's API, the slowest work tile. */
 export const WATCH_TILES: readonly WatchItem[] = [
@@ -516,8 +525,12 @@ export const WATCH_PACE: WatchItem = {
   commands: [{ comment: 'Fly’s log', command: FLY_LOGS }],
 };
 
-/** Unfinished uploads (while assemble runs, and after it failed). */
-export const watchUploads = (campaign: string): WatchItem => ({
+/**
+ * Unfinished uploads (while assemble runs, and after it failed), on `bucket`, the console's own
+ * deployment's; with none (a console that can't tell, a build recorded elsewhere, a bucket the
+ * server couldn't name) the two rclone lines are left out, so no console aborts another's uploads.
+ */
+export const watchUploads = (campaign: string, bucket: string | null): WatchItem => ({
   key: 'unfinished-uploads',
   title: 'Unfinished uploads',
   watch:
@@ -525,18 +538,19 @@ export const watchUploads = (campaign: string): WatchItem => ({
   trips: 'Any listed after a failed assembly.',
   act: 'Abort them only while no assembler is up for any build that may be assembling: the cleanup aborts every upload older than an hour, a running assembly’s included.',
   commands: [
-    {
-      comment: 'List what’s left',
-      command: `rclone backend list-multipart-uploads ${R2_BUCKET}`,
-    },
+    ...(bucket === null ? [] : [{ comment: 'List what’s left', command: listUploads(bucket) }]),
     {
       comment: 'Is an assembler up? (it must print none)',
       command: `scripts/aerial/spawn.sh status ${campaign}`,
     },
-    {
-      comment: 'Abort what was left, only with no assembler up',
-      command: `rclone backend cleanup ${R2_BUCKET} -o max-age=1h`,
-    },
+    ...(bucket === null
+      ? []
+      : [
+          {
+            comment: 'Abort what was left, only with no assembler up',
+            command: cleanupUploads(bucket),
+          },
+        ]),
   ],
 });
 

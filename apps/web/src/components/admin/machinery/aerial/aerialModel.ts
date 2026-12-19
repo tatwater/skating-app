@@ -620,14 +620,16 @@ export function actionTargetOf(
  * while it runs; the Planetary Computer, Fly's API and the slowest work tile while tiles runs; the
  * assembler's start (until its first write), its pace and the unfinished uploads while assemble runs;
  * verify's quiet steps while it runs; the unfinished uploads alone after assemble failed. Words,
- * never automation. A Fly log line names `flyApp` ({@link flyAppFor}), and is left out without one.
+ * never automation. A Fly log line names `flyApp` ({@link flyAppFor}) and the uploads' rclone lines
+ * `bucket` ({@link imageryBucketFor}); each is left out without one.
  */
 export function watchOf(
   state: AerialBuildState<Run>,
   campaign: string,
   flyApp: string | null,
+  bucket: string | null,
 ): readonly W.WatchItem[] {
-  return watchItemsOf(state, campaign).map((item) => ({
+  return watchItemsOf(state, campaign, bucket).map((item) => ({
     ...item,
     commands: item.commands.flatMap((c) =>
       c.command !== W.FLY_LOGS
@@ -639,7 +641,11 @@ export function watchOf(
   }));
 }
 
-function watchItemsOf(state: AerialBuildState<Run>, campaign: string): readonly W.WatchItem[] {
+function watchItemsOf(
+  state: AerialBuildState<Run>,
+  campaign: string,
+  bucket: string | null,
+): readonly W.WatchItem[] {
   if (state.phase === 'running' && state.current !== null) {
     const run = state.current;
     switch (run.stage) {
@@ -653,7 +659,7 @@ function watchItemsOf(state: AerialBuildState<Run>, campaign: string): readonly 
         return [
           ...(writing ? [] : [W.WATCH_ASSEMBLER_START]),
           W.WATCH_PACE,
-          W.watchUploads(campaign),
+          W.watchUploads(campaign, bucket),
         ];
       }
       case 'verify':
@@ -661,7 +667,7 @@ function watchItemsOf(state: AerialBuildState<Run>, campaign: string): readonly 
     }
   }
   if ((state.phase === 'failed' || state.phase === 'refused') && state.stage === 'assemble') {
-    return [W.watchUploads(campaign)];
+    return [W.watchUploads(campaign, bucket)];
   }
   return [];
 }
@@ -778,8 +784,26 @@ export function flyAppFor(
   view: { isProd?: boolean; flyApp?: string | null },
   consoleTier: ConsoleTier,
 ): string | null {
-  if (consoleTier === 'unknown' || recordedOn(view, consoleTier) !== consoleTier) return null;
-  return view.flyApp ?? null;
+  return ownFor(view, consoleTier) ? (view.flyApp ?? null) : null;
+}
+
+/**
+ * **The bucket this console's rclone lines may name for a build** (D474), by {@link flyAppFor}'s
+ * rule: the bucket its own deployment states (`machineryAerial.build`'s `imageryBucket`, which is
+ * production's only on production, or on dev until the handover), and only for a build recorded
+ * on this deployment. `null`: the uploads' rclone lines are left out, so no console lists or
+ * aborts the uploads of a bucket that isn't its own.
+ */
+export function imageryBucketFor(
+  view: { isProd?: boolean; imageryBucket?: string | null },
+  consoleTier: ConsoleTier,
+): string | null {
+  return ownFor(view, consoleTier) ? (view.imageryBucket ?? null) : null;
+}
+
+/** Whether a build is this console's own: a console that can tell, and the build recorded on it. */
+function ownFor(view: { isProd?: boolean }, consoleTier: ConsoleTier): boolean {
+  return consoleTier !== 'unknown' && recordedOn(view, consoleTier) === consoleTier;
 }
 
 /**

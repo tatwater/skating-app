@@ -32,6 +32,7 @@ import {
   flyCommandOf,
   flyLineOf,
   headlineStat,
+  imageryBucketFor,
   isOpen,
   kickerOf,
   logPathOf,
@@ -203,7 +204,7 @@ function BuildPage({
   const failure = failureOf(state);
   const quiet = quietOf(state, liveness);
   const flyApp = flyAppFor(view, consoleTier);
-  const watch = watchOf(state, view.campaignId, flyApp);
+  const watch = watchOf(state, view.campaignId, flyApp, imageryBucketFor(view, consoleTier));
   const machine = machineOf(view, state, consoleTier);
   const checks = state.phase === 'checksFailed' ? checksOf(state) : null;
   const report = state.phase === 'checksFailed' ? reportOf(state) : null;

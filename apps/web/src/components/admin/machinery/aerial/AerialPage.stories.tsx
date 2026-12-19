@@ -686,6 +686,33 @@ export const AssembleRefused: Story = {
 };
 export const AssembleRefusedFourUp: Story = { name: 'Assemble refused · four-up', ...refused.four };
 
+/** Dev's console after the handover: the unfinished uploads' lines name dev's own bucket. */
+export const AssembleRefusedDevBucket: Story = {
+  name: 'Assemble refused · dev’s own bucket',
+  args: open({ ...assembleRefused(), imageryBucket: 'gli-imagery-dev' }, at(21, 20)),
+  play: async ({ canvasElement }) => {
+    const watch = slot(detailOf(canvasElement), 'aerial-watch');
+    await expect(watch).toHaveTextContent(
+      'rclone backend list-multipart-uploads r2:gli-imagery-dev',
+    );
+    await expect(watch).toHaveTextContent(
+      'rclone backend cleanup r2:gli-imagery-dev -o max-age=1h',
+    );
+    await expect(watch).not.toHaveTextContent(/r2:skating-imagery\b/);
+  },
+};
+
+/** A bucket the server couldn't name: the uploads keep spawn.sh's check, and no rclone line. */
+export const AssembleRefusedNoBucket: Story = {
+  name: 'Assemble refused · no bucket named',
+  args: open({ ...assembleRefused(), imageryBucket: null }, at(21, 20)),
+  play: async ({ canvasElement }) => {
+    const watch = slot(detailOf(canvasElement), 'aerial-watch');
+    await expect(watch).toHaveTextContent('scripts/aerial/spawn.sh status');
+    await expect(watch).not.toHaveTextContent('rclone');
+  },
+};
+
 const checks = three(open(checksFailed(), at(20, 30)), async ({ canvasElement }) => {
   const detail = detailOf(canvasElement);
   // One word for one state (D370): the badge, verify's row and the sidebar's lane (the checks stat

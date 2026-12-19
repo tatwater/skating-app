@@ -359,6 +359,39 @@ describe('machineryAerial.build', () => {
     }
   });
 
+  test('names the bucket this deployment’s imagery is in for the page’s rclone lines, never production’s on a dev past the handover', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    await stage(t, 'select', 100);
+    const read = async () =>
+      must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW })).imageryBucket;
+    try {
+      vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+      vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
+      // Dev after the handover: its own bucket, and none when it names production's or nothing.
+      vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
+      vi.stubEnv('R2_BUCKET', 'gli-imagery-dev');
+      expect(await read()).toBe('gli-imagery-dev');
+      vi.stubEnv('R2_BUCKET', '');
+      expect(await read()).toBeNull();
+      vi.stubEnv('R2_BUCKET', 'skating-imagery');
+      expect(await read()).toBeNull();
+      vi.stubEnv('R2_BUCKET', 'skating-imagery/dev');
+      expect(await read()).toBeNull();
+      // Dev until the handover still writes the shared bucket.
+      vi.stubEnv('DEV_WRITES_SHARED_DATA', 'until-cutover');
+      vi.stubEnv('R2_BUCKET', '');
+      expect(await read()).toBe('skating-imagery');
+      // Production, on its own host.
+      vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
+      vi.stubEnv('DEPLOYMENT_TIER', 'production');
+      vi.stubEnv('CONVEX_CLOUD_URL', 'https://diligent-guanaco-965.convex.cloud');
+      expect(await read()).toBe('skating-imagery');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test('reads a pilot’s name from its labels', async () => {
     const t = harness();
     const { as } = await seedUser(t, 'admin');
