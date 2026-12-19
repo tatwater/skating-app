@@ -37,6 +37,7 @@ import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { convexRun } from './convexRun';
 import { resolveTarget } from './deploymentTier';
+import { RUN_LOG_CALL_TIMEOUT_MS } from './runLogger';
 import { writeRunReceipt } from './runReceipt';
 
 /** The exit status of a receipt that was not filed. */
@@ -66,7 +67,11 @@ export function recordFromCommandLine(
   const { kind, label } = payload;
   try {
     // The receipt goes where `--prod` says, proven first.
-    const opened = resolveTarget(run, args.includes('--prod'));
+    // The proof is bounded as bookkeeping is, so a stalled deployment fails the receipt loudly in
+    // one beat rather than holding the shell that called it for ten minutes.
+    const opened = resolveTarget(run, args.includes('--prod'), {
+      proofTimeoutMs: RUN_LOG_CALL_TIMEOUT_MS,
+    });
     if (!opened.ok) throw new Error(opened.why);
     const runId = writeRunReceipt(payload, opened.opened.target, opened.opened.call);
     err(`[run-log] recorded ${kind} "${label}" on ${opened.opened.target.label} (${runId})\n`);

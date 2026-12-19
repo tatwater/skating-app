@@ -9,7 +9,9 @@ import type { ConvexRunner } from './deploymentTier';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { callFromCommandLine } from './callCli';
 import { campaignMain, ownProd } from './campaign';
+import { CONVEX_RUN_TIMEOUT_MS, ConvexRunTimeout } from './convexRun';
 import { chooseDeployment } from './loaderTesting';
+import { RUN_LOG_CALL_TIMEOUT_MS } from './runLogger';
 
 /** A deployment that says `answer` when asked, and answers each other call with `result`. */
 function deployment(answer: unknown, result: unknown = { ok: 1 }, calls: unknown[][] = []) {
@@ -144,6 +146,28 @@ describe('campaign: its own --prod, and a refusal that is never silent', () => {
       campaign: { flags: ['--prod'] },
     });
     for (const [, , options] of calls) expect(options).toMatchObject({ prod: true });
+  });
+
+  it('a stalled proof at close is cut at the bookkeeping limit, and the verb still exits as designed', () => {
+    const calls: unknown[][] = [];
+    // The proof never answers: the CLI gives it up at the bound it was handed, as `convexRun` does.
+    const stalled = (<T>(fn: string, args: unknown, options?: { timeoutMs?: number }): T => {
+      calls.push([fn, args, options]);
+      throw new ConvexRunTimeout(fn, options?.timeoutMs ?? CONVEX_RUN_TIMEOUT_MS);
+    }) as ConvexRunner;
+    const close = ['close', 'camp_1', '--exit=0', '--last-pass=load'];
+    const underCampaign = main(close, stalled, { RUN_TARGET_TIER: 'dev' });
+    expect(underCampaign.code).toBe(0);
+    expect(underCampaign.warn).toMatch(
+      /the campaign's own row was not written: refusing: .*didn't answer within 60 s/,
+    );
+    const byHand = main(close, stalled, {});
+    expect(byHand.code).toBe(1);
+    // One call each, the proof, bounded to one beat: never the ten-minute default.
+    expect(calls).toEqual([
+      ['deployment:current', {}, expect.objectContaining({ timeoutMs: RUN_LOG_CALL_TIMEOUT_MS })],
+      ['deployment:current', {}, expect.objectContaining({ timeoutMs: RUN_LOG_CALL_TIMEOUT_MS })],
+    ]);
   });
 
   it('a refusal by hand is said and fails; under a campaign that proved its target it is said and goes on', () => {

@@ -123,8 +123,10 @@ export function campaignFromCommandLine(args: readonly string[], deps: CampaignD
   };
   /**
    * Every call is bookkeeping, so it is bounded as the run logger's are (D369): one beat, then given
-   * up with a warning. A verb makes at most three, and the script's own limit on the open and the
-   * close is a backstop past all of them (`run-corpus.sh`'s `RUN_CORPUS_CAMPAIGN_CALL_LIMIT`).
+   * up with a warning. A verb makes at most four — the proof of its target (`campaignMain`, bounded
+   * the same) and up to three of its own (the close: its finish, a finish without the exit code
+   * should the first be refused, its log line) — and the script's own limit on the open and the
+   * close is a backstop past all four (`run-corpus.sh`'s `RUN_CORPUS_CAMPAIGN_CALL_LIMIT`).
    */
   const call = <T>(fn: string, args: unknown): T =>
     deps.call<T>(fn, args, { timeoutMs: RUN_LOG_CALL_TIMEOUT_MS });
@@ -246,7 +248,9 @@ export function campaignMain(
   warn: (text: string) => void = (text) => process.stderr.write(text),
 ): number {
   const { prod, rest } = ownProd(argv);
-  const opened = resolveTarget(run, prod, { env });
+  // The proof is bookkeeping too: bounded as the verb's own calls are (below), so it can't outlast
+  // the shell's limit on the verb and leave the row open.
+  const opened = resolveTarget(run, prod, { env, proofTimeoutMs: RUN_LOG_CALL_TIMEOUT_MS });
   if (!opened.ok) {
     const proven = (env[TARGET_TIER_VARIABLE] ?? '') !== '';
     warn(

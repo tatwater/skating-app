@@ -3,6 +3,7 @@ import process from 'node:process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOT_RECORDED, recordFromCommandLine } from './cli';
 import { chooseDeployment } from './loaderTesting';
+import { RUN_LOG_CALL_TIMEOUT_MS } from './runLogger';
 import { runTeed } from './tee';
 
 vi.mock('./tee', () => ({ runTeed: vi.fn() }));
@@ -131,6 +132,19 @@ describe('record command', () => {
     ).toBe(NOT_RECORDED);
     expect(execute).toHaveBeenCalledTimes(1);
     expect(err.join('')).toMatch(/NOT recorded.*--prod was given, but the deployment/s);
+  });
+
+  it('a stalled proof is given up in one beat: the receipt is loud at once, never held ten minutes', () => {
+    execute
+      .mockReset()
+      .mockReturnValueOnce({ status: null, stdout: '', stderr: '', timedOut: true });
+    const err: string[] = [];
+    expect(recordFromCommandLine([JSON.stringify(receipt)], undefined, (t) => err.push(t))).toBe(
+      NOT_RECORDED,
+    );
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]?.[2]).toMatchObject({ timeoutMs: RUN_LOG_CALL_TIMEOUT_MS });
+    expect(err.join('')).toMatch(/NOT recorded.*didn't answer within 60 s/s);
   });
 
   it('uses the command clock if only a finish timestamp is supplied', () => {

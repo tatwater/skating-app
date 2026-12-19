@@ -206,19 +206,20 @@ OPEN_OUT="${SCRATCH}/.campaign-open-$$"
 # Node, which reset any signal a shell ignored, never see it.
 #
 # **Each is bounded, behind the CLI's own bounds.** The campaign CLI gives each of its calls one beat
-# (60 s, then its tee's 5 s of grace) and makes at most three a verb (the close: its finish, a finish
-# without the exit code should the first be refused, its log line), and it prints the open's id the
-# moment the start answers. So `RUN_CORPUS_CAMPAIGN_CALL_LIMIT` (210 s unless a test says otherwise)
-# is a backstop past all of them and its start-up, never reached while the CLI's own limits work: a
-# hung deployment costs each call its beat, and the script goes on. Reached, the call's group gets a
+# (60 s, then its tee's 5 s of grace: 65 s) and makes at most four a verb (the proof of its target,
+# then, for the close, its finish, a finish without the exit code should the first be refused, and
+# its log line), and it prints the open's id the moment the start answers. Four calls are 260 s; so
+# `RUN_CORPUS_CAMPAIGN_CALL_LIMIT` (300 s unless a test says otherwise: the 260 and 40 s for pnpm's
+# and Node's start-up) is a backstop past all of them, never reached while the CLI's own limits
+# work: a hung deployment costs each call its beat, and the script goes on. Reached, the call's group gets a
 # SIGTERM first — the CLI's tee passes it on to the `convex` command it started in a group of its
 # own, which a SIGKILL of the tee would leave running — and a SIGKILL 5 s later. `$1` is the file the
 # call's stdout goes to, or empty for the log; the rest are the campaign CLI's arguments.
-CAMPAIGN_CALL_LIMIT="${RUN_CORPUS_CAMPAIGN_CALL_LIMIT:-210}"
+CAMPAIGN_CALL_LIMIT="${RUN_CORPUS_CAMPAIGN_CALL_LIMIT:-300}"
 # Whole seconds, else the default: a value bash can't count with would end the script inside the
 # `EXIT` trap, before the row's close and with the wrong status.
 case "$CAMPAIGN_CALL_LIMIT" in
-  '' | *[!0-9]*) CAMPAIGN_CALL_LIMIT=210 ;;
+  '' | *[!0-9]*) CAMPAIGN_CALL_LIMIT=300 ;;
   *) CAMPAIGN_CALL_LIMIT=$((10#$CAMPAIGN_CALL_LIMIT)) ;;
 esac
 shielded_campaign() {

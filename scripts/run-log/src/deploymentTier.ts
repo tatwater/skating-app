@@ -164,10 +164,17 @@ export function tierRefusal(prod: boolean, asked: Asked): string | null {
     : 'refusing: the deployment that answered is production; re-run with --prod if that is meant';
 }
 
-/** Asks the deployment `call` reaches what it is: never throws. */
-export function askTier(call: ConvexCaller): Asked {
+/**
+ * Asks the deployment `call` reaches what it is: never throws. `timeoutMs` bounds the question
+ * (the call's default, ten minutes, when absent); a stalled answer is no answer.
+ */
+export function askTier(call: ConvexCaller, timeoutMs?: number): Asked {
   try {
-    const answered = call<CurrentDeployment | null | undefined>('deployment:current', {});
+    const answered = call<CurrentDeployment | null | undefined>(
+      'deployment:current',
+      {},
+      ...(timeoutMs === undefined ? [] : [{ timeoutMs }]),
+    );
     if (answered === null || answered === undefined || typeof answered !== 'object') {
       return { unanswered: 'it answered nothing' };
     }
@@ -218,6 +225,12 @@ export interface TargetWorld {
   select?: (world: SelectionWorld) => DeploymentSelection;
   /** This run makes calls as a person (`--identity`): refused on production before any call. */
   asOperator?: boolean;
+  /**
+   * How long the proof may take. A bookkeeping caller (the campaign row, a receipt) gives it its
+   * own one-beat bound (`RUN_LOG_CALL_TIMEOUT_MS`), so the proof never outlasts the limit a shell
+   * holds the whole verb to; a loader leaves it at the call's default.
+   */
+  proofTimeoutMs?: number;
 }
 
 /** How the open line and a refusal name an answered deployment. */
@@ -252,7 +265,7 @@ export function resolveTarget(
     );
   }
   const call = callerFor(run, prod, selection.env);
-  const asked = askTier(call);
+  const asked = askTier(call, world.proofTimeoutMs);
   const refusal = tierRefusal(prod, asked);
   if (refusal !== null || !('answered' in asked) || asked.answered.tier === null) {
     return refused(refusal ?? 'refusing: no tier');
