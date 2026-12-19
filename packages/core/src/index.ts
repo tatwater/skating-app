@@ -167,6 +167,7 @@ export * from './people';
 export * from './photo';
 export * from './photoAccess';
 export * from './photoAssignment';
+export * from './photoTime';
 export * from './photoWindow';
 export * from './post';
 export * from './postedAccess';

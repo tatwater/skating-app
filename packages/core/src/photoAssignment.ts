@@ -26,7 +26,7 @@ import {
   pointInPolygon,
 } from './geometry';
 import type { PassedTrackPoint } from './passedHazards';
-import { PHOTO_WINDOW_PAD_MS, placePhoto } from './photoWindow';
+import { PHOTO_WINDOW_PAD_MS } from './photoWindow';
 
 /** Before a Report's start (or its end, without one) and after its end — the library query's own pad. */
 export const PHOTO_WINDOW_MARGIN_MS = PHOTO_WINDOW_PAD_MS;
@@ -43,6 +43,22 @@ export const PHOTO_PLACE_SHORE_SETBACK_M = 50;
 /** How near a hazard's pin a photo has to be to be suggested for it. */
 export const PHOTO_NEAR_HAZARD_M = 150;
 
+// ── Placing along a track: the knobs, in one place (tunable; founder 2026-12-15) ────────────────
+/**
+ * The longest stretch between two fixes a photo's time may be placed across. A recorder keeps no
+ * fix while the skater stands still, so a stop to take a photo is a gap of minutes between two
+ * fixes a few meters apart, and placing inside it is honest; a longer silence is no longer a stop
+ * the track can speak for.
+ */
+export const PHOTO_TRACK_MAX_GAP_MS = 15 * 60_000;
+/**
+ * The farthest apart two fixes may be for a photo to be placed between them. Linear interpolation
+ * is a guess at where the skater was between two fixes, and a guess is only as good as the fixes
+ * are close: a recording keeps one every few meters while moving, so a jump past this is a lost
+ * signal, and the skater could have been anywhere along a curve the track never saw.
+ */
+export const PHOTO_TRACK_MAX_SPAN_M = 100;
+
 export interface AssignCandidate {
   reportId: string;
   startMs?: number;
@@ -51,6 +67,8 @@ export interface AssignCandidate {
   bbox?: BBox;
   /** The lake's outline, when known — whether a photo on this Report is placed by itself. */
   polygon?: Polygon | MultiPolygon;
+  /** The Report's track with a real instant on every fix, when this device holds one. */
+  track?: readonly PassedTrackPoint[];
 }
 
 export interface AssignablePhoto {
@@ -99,34 +117,55 @@ export function onWater(
 }
 
 /**
- * Where a photo added on the phone sits on its Report's lake (A10-7; every phone door since A10-8):
- * its own location when that is on the water; else, with a time **inside the recorded track** and
- * the track, where the track was when the shutter fired — on the water too. A time outside the
- * track is not placed by it at all: the track would clamp it to its first or last fix, and a photo
- * taken at home that evening would be published on the ice at the spot the skater stepped off
- * (D42; the launch is also the spot the author may keep to themselves, D58). Otherwise unplaced,
- * its own location kept for a later hand.
+ * Where the track was at instant `t`: interpolated between the two fixes either side of it, or
+ * `null` when the track can't say — fewer than two fixes, `t` before the first or after the last
+ * (never clamped to an end: the launch, or the spot the skater stepped off, D42 and D58), or the two
+ * fixes further apart than `PHOTO_TRACK_MAX_GAP_MS` in time or `PHOTO_TRACK_MAX_SPAN_M` on the
+ * ground. An instant on a fix is that fix, whatever its neighbors. The fixes must be in time order, as a recording and a parsed GPX file both are.
+ */
+export function trackPositionAt(t: number, track: readonly PassedTrackPoint[]): LatLng | null {
+  if (!Number.isFinite(t) || track.length < 2) return null;
+  for (let i = 0; i + 1 < track.length; i++) {
+    const a = track[i] as PassedTrackPoint;
+    const b = track[i + 1] as PassedTrackPoint;
+    if (!(t >= a.timestamp && t <= b.timestamp)) continue;
+    // On a fix, the fix: nothing is guessed.
+    if (t === a.timestamp) return { lat: a.lat, lng: a.lng };
+    if (t === b.timestamp) return { lat: b.lat, lng: b.lng };
+    if (b.timestamp - a.timestamp > PHOTO_TRACK_MAX_GAP_MS) return null;
+    if (!(haversineMeters(a, b) <= PHOTO_TRACK_MAX_SPAN_M)) return null;
+    const f = (t - a.timestamp) / (b.timestamp - a.timestamp);
+    return { lat: a.lat + (b.lat - a.lat) * f, lng: a.lng + (b.lng - a.lng) * f };
+  }
+  return null;
+}
+
+/**
+ * Where a photo sits on its Report's lake when the app places it (A10-7; every phone door since
+ * A10-8; the web since A10-10, D478) — one rule for both surfaces:
+ *
+ * 1. its own location, when that is on the water;
+ * 2. else, with a capture instant and the track, where the track was when the shutter fired
+ *    (`trackPositionAt`), when that point is on the water too — a time outside the track, or in a
+ *    gap the track can't speak for, places nothing;
+ * 3. else unplaced, its own location kept for a later hand.
+ *
+ * The caller passes `takenAtMs` only when it is an instant it trusts (a phone's camera roll, an
+ * EXIF time with its offset, Google's capture time): a wall-clock read in the wrong zone would put
+ * the photo on the ice an hour away. `by: 'track'` says the coordinate is the track's, not the
+ * photo's.
  */
 export function placeOnLake(
   photo: { takenAtMs?: number; coord?: LatLng },
   polygon: Polygon | MultiPolygon | null | undefined,
   track: readonly PassedTrackPoint[],
-): { coord?: LatLng; placeOnMap: boolean } {
+): { coord?: LatLng; placeOnMap: boolean; by?: 'track' } {
   if (photo.coord !== undefined && onWater(photo.coord, polygon)) {
     return { coord: photo.coord, placeOnMap: true };
   }
-  const first = track[0];
-  const last = track[track.length - 1];
-  if (
-    photo.takenAtMs !== undefined &&
-    first !== undefined &&
-    last !== undefined &&
-    track.length > 1 &&
-    photo.takenAtMs >= first.timestamp &&
-    photo.takenAtMs <= last.timestamp
-  ) {
-    const along = placePhoto({ id: '', takenAtMs: photo.takenAtMs }, track);
-    if (along && onWater(along.coord, polygon)) return { coord: along.coord, placeOnMap: true };
+  if (photo.takenAtMs !== undefined) {
+    const along = trackPositionAt(photo.takenAtMs, track);
+    if (along && onWater(along, polygon)) return { coord: along, placeOnMap: true, by: 'track' };
   }
   return { ...(photo.coord !== undefined ? { coord: photo.coord } : {}), placeOnMap: false };
 }

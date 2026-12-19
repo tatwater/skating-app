@@ -80,6 +80,11 @@ export type GpxImportPlan =
        * dedupes on it per user).
        */
       idempotencyKey: string;
+      /**
+       * The cleaned points, each with its instant — what `path` drops. The ingest stores none of
+       * them; a surface may keep them on the device to place photos along the track (D478).
+       */
+      points: TrackPoint[];
     }
   | { ok: false; message: string };
 
@@ -100,5 +105,6 @@ export function planGpxImport(xml: string, reportId: string): GpxImportPlan {
     endTime: last.t,
     elapsedSeconds: Math.round(processed.stats.movingSeconds),
     idempotencyKey: `gpx:${reportId}:${first.t}:${last.t}:${processed.path.coordinates.length}`,
+    points: processed.points,
   };
 }

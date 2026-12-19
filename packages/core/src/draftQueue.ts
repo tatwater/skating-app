@@ -64,6 +64,19 @@ export interface DraftPhoto {
   placeOnMap: boolean;
   /** EXIF capture time, epoch ms, when the original carried it — what assigns a photo to a Report (A10-7). Never sent. */
   takenAtMs?: number;
+  /**
+   * `takenAtMs` is an instant — an EXIF time with its offset, or Google's capture time — not a wall
+   * clock read in this device's zone. Only an instant places a photo along a track (D478).
+   */
+  takenAtExact?: true;
+  /**
+   * How the photo got where it is, when it wasn't by its own location (D478). `track`: the app,
+   * along the Report's track — its `coord` is the track's, not the file's. `hand`: the author's click
+   * on the lake. `off`: the author took it off the map. Nothing automatic places a `hand` or an `off`
+   * photo again; a `hand` one still holds only on the water of the lake it is on. Absent: the app by
+   * the photo's own location, or nothing yet.
+   */
+  placement?: 'track' | 'hand' | 'off';
   /** A Post-pool photo the author sent to the put-in or the lot instead of a Report (A10-7): filed as an access photo after the Post lands. */
   attachTo?: AccessPhotoTarget;
   /**

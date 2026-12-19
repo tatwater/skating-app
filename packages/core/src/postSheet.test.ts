@@ -13,6 +13,8 @@ import {
   openPostSheet,
   type PostSheet,
   photoCounts,
+  placeAlongTracks,
+  placeOnReportLake,
   placePhotoByHand,
   postRefusals,
   postSheetForEdit,
@@ -29,6 +31,7 @@ import {
   sheetLabel,
   toPostDraft,
   unassignedPhotos,
+  unplacePhotoByHand,
   updateReport,
 } from './postSheet';
 import { REPORT_CHIP_NOTE_MAX_CHARS } from './report';
@@ -638,5 +641,238 @@ describe('the photo pool (A10-7)', () => {
     expect(back?.photos?.map((p) => p.id)).toEqual(['z']);
     const empty = toPostDraft(post, 'draft', NOW);
     expect(empty.photos).toBeUndefined();
+  });
+});
+
+describe('photos placed along a track on a new Post (D478)', () => {
+  const H = 3600_000;
+  let n = 0;
+  const mint = () => `t${++n}`;
+  const crystal: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-72.15, 43.63],
+        [-72.12, 43.63],
+        [-72.12, 43.65],
+        [-72.15, 43.65],
+        [-72.15, 43.63],
+      ],
+    ],
+  };
+  const home = { lat: 43.7, lng: -72.3 };
+  const water = { lat: 43.64, lng: -72.13 };
+  // A minute out on the water, ~40 m between the fixes.
+  const T = NOW - H;
+  const track = [
+    { lat: 43.645, lng: -72.13, timestamp: T },
+    { lat: 43.6454, lng: -72.13, timestamp: T + 60_000 },
+  ];
+  const photo = (id: string, over: Partial<DraftPhoto> = {}): DraftPhoto => ({
+    id,
+    fullUri: `${id}:full`,
+    thumbUri: `${id}:thumb`,
+    placeOnMap: false,
+    ...over,
+  });
+  /** Crystal, its window around the track, and the track's activity linked. */
+  const sheet = (activityId = 'act'): PostSheet => {
+    const post = openPostSheet('body', { waterBodyId: 'c', bodyName: 'Crystal' }, NOW, mint);
+    const id = post.reports[0]?.id as string;
+    return updateReport(post, id, (r) => ({
+      ...r,
+      activityId,
+      sheet: {
+        ...sheetReducer(r.sheet, {
+          type: 'select',
+          field: 'endTime',
+          key: 'gps',
+          value: { ms: T + 60_000, precision: 'gps' },
+        }),
+        scalars: { ...r.sheet.scalars, skateStartTime: T },
+      },
+    }));
+  };
+  const onReport = (p: PostSheet, id: string) => findPhoto(p, id)?.photo;
+
+  it('places a photo with an instant and no location along the track as it is added', () => {
+    const post = sheet();
+    const next = addPostPhotos(
+      post,
+      [photo('g', { takenAtMs: T + 30_000, takenAtExact: true })],
+      assignCandidates(post, { c: crystal }, { act: track }),
+    );
+    expect(onReport(next, 'g')).toMatchObject({ placeOnMap: true, placement: 'track' });
+    expect(onReport(next, 'g')?.coord?.lat).toBeCloseTo(43.6452, 9);
+  });
+
+  it('never places along the track by a clock read in the browser’s zone', () => {
+    const post = sheet();
+    const next = addPostPhotos(
+      post,
+      [photo('local', { takenAtMs: T + 30_000 })],
+      assignCandidates(post, { c: crystal }, { act: track }),
+    );
+    expect(onReport(next, 'local')).toMatchObject({ placeOnMap: false });
+    expect(onReport(next, 'local')?.placement).toBeUndefined();
+    expect(placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: track }))).toBe(
+      next,
+    );
+  });
+
+  it('its own location on the water wins; one off the water loses to the track', () => {
+    const post = sheet();
+    const next = addPostPhotos(
+      post,
+      [
+        photo('own', { takenAtMs: T + 30_000, takenAtExact: true, coord: water }),
+        photo('off', { takenAtMs: T + 30_000, takenAtExact: true, coord: home }),
+      ],
+      assignCandidates(post, { c: crystal }, { act: track }),
+    );
+    expect(onReport(next, 'own')).toMatchObject({ coord: water, placeOnMap: true });
+    expect(onReport(next, 'own')?.placement).toBeUndefined();
+    expect(onReport(next, 'off')).toMatchObject({ placeOnMap: true, placement: 'track' });
+    expect(onReport(next, 'off')?.coord).not.toEqual(home);
+  });
+
+  it('places photos added before the track once the track arrives — and only by the track', () => {
+    const post = sheet();
+    const added = addPostPhotos(
+      post,
+      [
+        photo('later', { takenAtMs: T + 30_000, takenAtExact: true }),
+        photo('outside', { takenAtMs: T + 5 * 60_000, takenAtExact: true }),
+        // Off the water with no time: nothing the track can say, nothing else moves it.
+        photo('bank', { coord: home }),
+      ],
+      assignCandidates(post, { c: crystal }),
+    );
+    expect(onReport(added, 'later')?.placeOnMap).toBe(false);
+    const next = placeAlongTracks(added, assignCandidates(added, { c: crystal }, { act: track }));
+    expect(onReport(next, 'later')).toMatchObject({ placeOnMap: true, placement: 'track' });
+    expect(onReport(next, 'outside')).toEqual(onReport(added, 'outside'));
+    expect(onReport(next, 'bank')).toEqual(onReport(added, 'bank'));
+    // Nothing left to do: the same sheet back.
+    expect(placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: track }))).toBe(
+      next,
+    );
+    // No track, or no outline yet: nothing is placed.
+    expect(placeAlongTracks(added, assignCandidates(added, { c: crystal }))).toBe(added);
+    expect(placeAlongTracks(added, assignCandidates(added, {}, { act: track }))).toBe(added);
+  });
+
+  it('never moves a hand placement, nor a photo the author took off the map', () => {
+    const post = sheet();
+    const added = addPostPhotos(
+      post,
+      [
+        photo('hand', { takenAtMs: T + 30_000, takenAtExact: true }),
+        photo('off', { takenAtMs: T + 30_000, takenAtExact: true }),
+      ],
+      assignCandidates(post, { c: crystal }),
+    );
+    let next = placePhotoByHand(added, 'hand', water);
+    expect(onReport(next, 'hand')).toMatchObject({
+      coord: water,
+      placeOnMap: true,
+      placement: 'hand',
+    });
+    // A track placement, then the author takes it off the map.
+    next = placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: track }));
+    next = unplacePhotoByHand(next, 'off');
+    expect(onReport(next, 'off')).toMatchObject({ placeOnMap: false, placement: 'off' });
+    // A new track, the outline again: the author's calls stand.
+    const again = placeAlongTracks(next, assignCandidates(next, { c: crystal }, { act: track }));
+    expect(again).toBe(next);
+    expect(onReport(again, 'hand')?.coord).toEqual(water);
+  });
+
+  it('a track-placed photo is moved or taken off with the tools that exist', () => {
+    const post = sheet();
+    let next = addPostPhotos(
+      post,
+      [photo('g', { takenAtMs: T + 30_000, takenAtExact: true })],
+      assignCandidates(post, { c: crystal }, { act: track }),
+    );
+    expect(onReport(next, 'g')?.placement).toBe('track');
+    // Moved by hand: the click is its place, and it is the author's from here on.
+    next = placePhotoByHand(next, 'g', water);
+    expect(onReport(next, 'g')).toMatchObject({
+      coord: water,
+      placeOnMap: true,
+      placement: 'hand',
+    });
+    // Off the map: kept on the Report, unplaced, its coordinate no longer sent.
+    next = unplacePhotoByHand(next, 'g');
+    expect(onReport(next, 'g')).toMatchObject({ placeOnMap: false, placement: 'off' });
+    expect(next.reports[0]?.photos).toHaveLength(1);
+    // Already off, or not on a Report: nothing to do.
+    expect(unplacePhotoByHand(next, 'g')).toBe(next);
+    expect(unplacePhotoByHand(next, 'nope')).toBe(next);
+  });
+
+  it('a track’s coordinate does not ride along to another Report: the rule runs again there', () => {
+    let post = sheet();
+    post = addLake(post, { waterBodyId: 'm', bodyName: 'Mascoma' }, NOW, mint);
+    const m = post.reports[1]?.id as string;
+    post = addPostPhotos(
+      post,
+      [photo('g', { takenAtMs: T + 30_000, takenAtExact: true })],
+      assignCandidates(post, { c: crystal }, { act: track }),
+    );
+    const moved = movePhotoToReport(
+      post,
+      'g',
+      m,
+      assignCandidates(post, { c: crystal }, { act: track }),
+    );
+    const there = onReport(moved, 'g');
+    expect(there?.placeOnMap).toBe(false);
+    expect(there?.coord).toBeUndefined();
+    expect(there?.placement).toBeUndefined();
+  });
+
+  it('takes an `off` photo landing on a Report as off, and a hand one only on the water', () => {
+    const candidate = { reportId: 'r', polygon: crystal, track };
+    expect(
+      placeOnReportLake(
+        photo('o', { coord: water, placement: 'off', placeOnMap: false }),
+        candidate,
+      ),
+    ).toMatchObject({ placeOnMap: false, placement: 'off' });
+    expect(
+      placeOnReportLake(
+        photo('h', { coord: water, placement: 'hand', placeOnMap: true }),
+        candidate,
+      ),
+    ).toMatchObject({ placeOnMap: true, placement: 'hand' });
+    expect(
+      placeOnReportLake(
+        photo('h', { coord: home, placement: 'hand', placeOnMap: true }),
+        candidate,
+      ),
+    ).toMatchObject({ coord: home, placeOnMap: false, placement: 'hand' });
+    expect(placeOnReportLake(photo('x', { coord: home }), undefined)).toEqual(
+      photo('x', { coord: home }),
+    );
+  });
+
+  it('leaves an edit alone: its photos are placed by hand', () => {
+    const edit = postSheetForEdit(
+      { reportId: 'rep', waterBodyId: 'c', photoIds: [] },
+      null,
+      NOW,
+      mint,
+    );
+    const withPhoto = updateReport(edit, 'rep', (r) => ({
+      ...r,
+      activityId: 'act',
+      photos: [photo('e', { takenAtMs: T + 30_000, takenAtExact: true })],
+    }));
+    expect(withPhoto.reports[0]?.photos).toHaveLength(1);
+    expect(
+      placeAlongTracks(withPhoto, assignCandidates(withPhoto, { c: crystal }, { act: track })),
+    ).toBe(withPhoto);
   });
 });

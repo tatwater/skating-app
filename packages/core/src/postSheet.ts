@@ -30,7 +30,8 @@ import {
 } from './draftQueue';
 import { type LatLng, polygonBBox } from './geometry';
 import { hazardRefFor } from './hazardBundle';
-import { type AssignCandidate, assignPhoto, onWater } from './photoAssignment';
+import type { PassedTrackPoint } from './passedHazards';
+import { type AssignCandidate, assignPhoto, onWater, placeOnLake } from './photoAssignment';
 import {
   type CapsHeld,
   capsHeldBy,
@@ -533,39 +534,106 @@ export function unassignedPhotos(post: PostSheet): DraftPhoto[] {
 
 /**
  * A Report as the assignment rules see it: its window and, when its lake's outline is known, the
- * outline and its box. `outlines` is keyed by water body id.
+ * outline and its box; and, when this device holds its track with a time on every fix, the track.
+ * `outlines` is keyed by water body id, `tracks` by the Report's `activityId`.
  */
 export function assignCandidates(
   post: PostSheet,
   outlines: Readonly<Record<string, Polygon | MultiPolygon | undefined>>,
+  tracks: Readonly<Record<string, readonly PassedTrackPoint[] | undefined>> = {},
 ): AssignCandidate[] {
   return post.reports.map((r) => {
     const end = reportEndMs(r);
     const start = r.sheet.scalars.skateStartTime;
     const polygon = r.sheet.waterBodyId !== undefined ? outlines[r.sheet.waterBodyId] : undefined;
+    const track = r.activityId !== undefined ? tracks[r.activityId] : undefined;
     return {
       reportId: r.id,
       ...(start !== undefined ? { startMs: start } : {}),
       ...(end !== undefined ? { endMs: end } : {}),
       ...(polygon !== undefined ? { bbox: polygonBBox(polygon), polygon } : {}),
+      ...(track !== undefined ? { track } : {}),
     };
   });
 }
 
 /**
- * A photo landing on a Report is placed when its location is on that lake's water (D42, pre-answered
- * by the water; `onWater`) — and only then: a placement from a previous lake does not ride along to
- * one the coordinate is not on, so a coordinate off the water is never sent. The author places by
- * hand.
+ * Where a photo landing on a Report sits on that lake (D42 amendment, D478). The author's own call
+ * stands: taken off the map (`off`) stays off, and a hand placement (`hand`) holds only on the water
+ * of the lake it lands on — a pin from another lake never rides along. Every other photo
+ * gets the phone's rule (`placeOnLake`): its own location on the water, else the track at its
+ * capture instant on the water, else unplaced. A coordinate the track gave is not the photo's, so
+ * it is dropped before the rule runs again; a time read without its zone never reaches the track.
  */
+export function placeOnReportLake(
+  photo: DraftPhoto,
+  candidate: AssignCandidate | undefined,
+): DraftPhoto {
+  const { attachTo: _attachTo, ...rest } = photo;
+  const polygon = candidate?.polygon;
+  if (photo.placement === 'off') return { ...rest, placeOnMap: false };
+  if (photo.placement === 'hand') return { ...rest, placeOnMap: onWater(photo.coord, polygon) };
+  const { coord: _coord, placement: _placement, ...bare } = rest;
+  const own = photo.placement === 'track' ? undefined : photo.coord;
+  const placed = placeOnLake(
+    {
+      ...(photo.takenAtExact === true && photo.takenAtMs !== undefined
+        ? { takenAtMs: photo.takenAtMs }
+        : {}),
+      ...(own !== undefined ? { coord: own } : {}),
+    },
+    polygon,
+    candidate?.track ?? [],
+  );
+  return {
+    ...bare,
+    ...(placed.coord !== undefined ? { coord: placed.coord } : {}),
+    placeOnMap: placed.placeOnMap,
+    ...(placed.by === 'track' ? { placement: 'track' as const } : {}),
+  };
+}
+
 function onReport(
   photo: DraftPhoto,
   reportId: string,
   candidates: readonly AssignCandidate[],
 ): DraftPhoto {
-  const polygon = candidates.find((c) => c.reportId === reportId)?.polygon;
-  const { attachTo: _attachTo, ...rest } = photo;
-  return { ...rest, placeOnMap: onWater(photo.coord, polygon) };
+  return placeOnReportLake(
+    photo,
+    candidates.find((c) => c.reportId === reportId),
+  );
+}
+
+/**
+ * A track arrived after the photos (an import), or its lake's outline did (D478): each Report photo
+ * the app left unplaced, with a capture instant, is placed along the Report's track when the rule
+ * says so. Only the track's answer is taken — a photo the author placed or took off the map, a
+ * placed one, and one the track can't place stay exactly as they are. A new Post only: an edit's
+ * photos are placed by hand. Returns `post` itself when nothing moved.
+ */
+export function placeAlongTracks(
+  post: PostSheet,
+  candidates: readonly AssignCandidate[],
+): PostSheet {
+  if (post.mode.kind !== 'create') return post;
+  let changed = false;
+  const reports = post.reports.map((r) => {
+    const candidate = candidates.find((c) => c.reportId === r.id);
+    if (candidate?.track === undefined || candidate.polygon === undefined) return r;
+    let touched = false;
+    const photos = r.photos.map((p) => {
+      if (p.placeOnMap || p.takenAtExact !== true) return p;
+      if (p.placement === 'hand' || p.placement === 'off') return p;
+      const next = placeOnReportLake(p, candidate);
+      if (next.placement !== 'track') return p;
+      touched = true;
+      return next;
+    });
+    if (!touched) return r;
+    changed = true;
+    return { ...r, photos };
+  });
+  return changed ? { ...post, reports } : post;
 }
 
 /**
@@ -683,13 +751,33 @@ export function dropPhoto(post: PostSheet, photoId: string): PostSheet {
   return { ...withoutPhoto(post, photoId), dirty: true };
 }
 
-/** The author placed a photo on the lake by hand (place-mode): its location is the click, and it is placed. */
+/**
+ * The author placed a photo on the lake by hand (place-mode): its location is the click, and it is
+ * placed — theirs from now on, so no track or outline arriving later moves it.
+ */
 export function placePhotoByHand(post: PostSheet, photoId: string, coord: LatLng): PostSheet {
   const found = findPhoto(post, photoId);
   if (!found || found.reportId === null) return post;
   return updateReport(post, found.reportId, (r) => ({
     ...r,
-    photos: r.photos.map((p) => (p.id === photoId ? { ...p, coord, placeOnMap: true } : p)),
+    photos: r.photos.map((p) =>
+      p.id === photoId ? { ...p, coord, placeOnMap: true, placement: 'hand' as const } : p,
+    ),
+  }));
+}
+
+/**
+ * The author took a photo off the map: it stays on the Report, its coordinate is no longer sent
+ * (D42), and nothing the app does later puts it back.
+ */
+export function unplacePhotoByHand(post: PostSheet, photoId: string): PostSheet {
+  const found = findPhoto(post, photoId);
+  if (!found || found.reportId === null || !found.photo.placeOnMap) return post;
+  return updateReport(post, found.reportId, (r) => ({
+    ...r,
+    photos: r.photos.map((p) =>
+      p.id === photoId ? { ...p, placeOnMap: false, placement: 'off' as const } : p,
+    ),
   }));
 }
 

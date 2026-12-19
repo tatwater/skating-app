@@ -104,11 +104,16 @@ export function autoclosePickerUri(pickerUri: string): string {
   return `${pickerUri.replace(/\/+$/, '')}/autoclose`;
 }
 
+/** An RFC 3339 time that says its zone: a `Z`, or an offset. */
+const ZONED = /(?:Z|[+-]\d{2}:\d{2})$/i;
+
 /** One picked photo, as the app keeps it. */
 export interface PickedPhoto {
   id: string;
   /** Capture time, epoch ms (Google's `createTime` is when the photo was taken, not uploaded). */
   takenAtMs?: number;
+  /** `createTime` named its zone (RFC 3339's `Z` or an offset), so `takenAtMs` is an instant (D478). */
+  takenAtExact?: true;
   baseUrl: string;
   mimeType: string;
   filename: string;
@@ -131,9 +136,11 @@ export function readPickedPhotos(body: unknown): { photos: PickedPhoto[]; nextPa
     const file = (item.mediaFile ?? {}) as Record<string, unknown>;
     if (typeof file.baseUrl !== 'string' || !isGoogleMediaUrl(file.baseUrl)) continue;
     const taken = typeof item.createTime === 'string' ? Date.parse(item.createTime) : Number.NaN;
+    const zoned = typeof item.createTime === 'string' && ZONED.test(item.createTime.trim());
     photos.push({
       id: item.id,
       ...(Number.isFinite(taken) ? { takenAtMs: taken } : {}),
+      ...(Number.isFinite(taken) && zoned ? { takenAtExact: true as const } : {}),
       baseUrl: file.baseUrl,
       mimeType: typeof file.mimeType === 'string' ? file.mimeType : 'image/jpeg',
       filename:

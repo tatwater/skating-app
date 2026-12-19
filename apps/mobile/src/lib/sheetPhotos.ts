@@ -40,6 +40,8 @@ export async function toDraftPhoto(asset: PhotoAssetLike, lake: LakeContext): Pr
     ...(placed.coord !== undefined ? { coord: placed.coord } : {}),
     ...(processed.takenAtMs !== undefined ? { takenAtMs: processed.takenAtMs } : {}),
     placeOnMap: placed.placeOnMap,
+    // The coordinate is the track's, not the file's — the web's sheet reads the same field (D478).
+    ...(placed.by === 'track' ? { placement: 'track' as const } : {}),
   };
 }
 

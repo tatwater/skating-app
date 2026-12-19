@@ -105,6 +105,10 @@ describe('planGpxImport', () => {
     expect(plan.startTime).toBe(points[0]?.t);
     expect(plan.endTime).toBe(points[11]?.t);
     expect(plan.elapsedSeconds).toBeGreaterThan(0);
+    // The points keep their instants for the device; the path the server stores has none.
+    expect(plan.points.length).toBe(plan.path.coordinates.length);
+    expect(plan.points[0]?.t).toBe(plan.startTime);
+    expect(plan.points.at(-1)?.t).toBe(plan.endTime);
     expect(planGpxImport(xml, 'report-1')).toEqual(plan);
     expect((planGpxImport(xml, 'report-2') as { idempotencyKey: string }).idempotencyKey).not.toBe(
       plan.idempotencyKey,
