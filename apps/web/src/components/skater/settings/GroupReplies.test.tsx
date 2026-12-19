@@ -187,7 +187,7 @@ describe('the row, wired', () => {
     fakes.queries.set('groupReply:current', { address: 'k@e.test', chosen: true, sharing: true });
     const begin = vi
       .fn()
-      .mockRejectedValueOnce(new ConvexError('That address belongs to another account.'))
+      .mockRejectedValueOnce(new ConvexError('That address isn’t confirmed yet.'))
       .mockResolvedValue({ kind: 'signIn' });
     fakes.mutations.set('groupReply:begin', begin);
     render(<GroupReplies />);
@@ -196,7 +196,7 @@ describe('the row, wired', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
     await waitFor(() =>
       expect(m.toast).toHaveBeenCalledWith({
-        title: 'That address belongs to another account.',
+        title: 'That address isn’t confirmed yet.',
         tone: 'bad',
       }),
     );
@@ -210,7 +210,7 @@ describe('the row, wired', () => {
     expect(await screen.findByRole('button', { name: 'Change' })).toBeInTheDocument();
   });
 
-  it('a code that doesn’t verify, or a Clerk refusal, shows under the field', async () => {
+  it('a code that doesn’t verify, or a Clerk refusal, shows under the field in our words, never Clerk’s', async () => {
     fakes.queries.set('groupReply:current', { address: 'k@e.test', chosen: false, sharing: true });
     fakes.mutations.set(
       'groupReply:begin',
@@ -223,14 +223,27 @@ describe('the row, wired', () => {
       emailAddresses: [],
       createEmailAddress: vi
         .fn()
-        .mockRejectedValueOnce(new Error('That email address is taken.'))
+        .mockRejectedValueOnce(
+          Object.assign(new Error('kate.skates@example.test is taken. Try another.'), {
+            errors: [{ code: 'form_identifier_exists' }],
+          }),
+        )
+        .mockRejectedValueOnce(new Error('Clerk says something about kate.skates@example.test'))
         .mockResolvedValue(failing),
     };
     render(<GroupReplies />);
     await userEvent.click(screen.getByRole('button', { name: 'Change' }));
     await userEvent.type(screen.getByRole('textbox'), 'kate.skates@example.test');
     await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('That email address is taken.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That address is already on another Gli account.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    // A code we don't know: our fallback, and Clerk's text, which quotes the address, nowhere.
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'We couldn’t send a code to that address.',
+    );
+    expect(document.body.textContent).not.toMatch(/Clerk says|is taken/);
     await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
     await typeCode('654321');
     await userEvent.click(await screen.findByRole('button', { name: 'Verify' }));

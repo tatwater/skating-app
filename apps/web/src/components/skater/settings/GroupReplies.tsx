@@ -1,6 +1,11 @@
 import { useUser } from '@clerk/tanstack-react-start';
 import { api } from '@skating/convex/api';
-import { type EmailAddressLike, isVerifiedEmail, normalizeEmail } from '@skating/core';
+import {
+  type EmailAddressLike,
+  isVerifiedEmail,
+  normalizeEmail,
+  settingsCodeOnItsWay,
+} from '@skating/core';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useEffect, useRef, useState } from 'react';
@@ -12,8 +17,8 @@ import { Section } from '../../kit/section-slug';
 import { AuthField, NEED_INPUT } from '../auth/AuthField';
 import { CODE_LENGTH, CodeInput } from '../auth/CodeInput';
 import { INK_PRIMARY } from '../styles';
-import { awayTo } from './ChangeEmail';
 import { Actions } from './SettingsParts';
+import { emailChangeRefusal } from './useChangeEmail';
 
 export const GROUP_REPLIES_HEADING = 'Sharing to skating groups';
 const EXPLAINER =
@@ -136,7 +141,9 @@ export function GroupRepliesView(props: GroupRepliesViewProps) {
                   onValueChange={setCode}
                   disabled={props.busy}
                 />
-                <FieldDescription>{awayTo(props.pendingEmail ?? '')}</FieldDescription>
+                <FieldDescription>
+                  {settingsCodeOnItsWay(props.pendingEmail ?? '')}
+                </FieldDescription>
               </AuthField>
             )}
             <Actions>
@@ -185,9 +192,15 @@ export function GroupRepliesView(props: GroupRepliesViewProps) {
   );
 }
 
-/** Clerk's message, or ours when it has none worth showing. Never echoes the address. */
-function clerkWords(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+/** A refusal in our own words, thrown here to be shown as it is. */
+class OurWords extends Error {}
+
+/**
+ * What a refusal says: ours as written, Clerk's by its code through Change email's table, and
+ * `fallback` for a code we don't know. Never Clerk's text, which can quote the address.
+ */
+function refusalWords(error: unknown, fallback: string): string {
+  return error instanceof OurWords ? error.message : emailChangeRefusal(error, fallback).words;
 }
 
 /**
@@ -224,7 +237,7 @@ export function GroupReplies() {
     } catch (e) {
       if (toastLimitRefusal(e)) return;
       if (e instanceof ConvexError) toast({ title: String(e.data), tone: 'bad' });
-      else setError(clerkWords(e, fallback));
+      else setError(refusalWords(e, fallback));
     } finally {
       setBusy(false);
     }
@@ -283,7 +296,7 @@ export function GroupReplies() {
           if (!pending) return;
           const attempt = await pending.attemptVerification({ code: code.trim() });
           if (attempt.verification?.status !== 'verified') {
-            throw new Error('That code didn’t verify. Check it and try again.');
+            throw new OurWords('That code didn’t verify. Check it and try again.');
           }
           await stored();
         }, 'That code didn’t work.')

@@ -72,6 +72,8 @@ export const LIMITS = {
   googlePhotosFetch: { max: 300, windowMs: HOUR_MS },
   /** Confirming a group-reply address: each asks Clerk, whose API limit the whole app shares. */
   groupReplyConfirm: { max: 20, windowMs: DAY_MS },
+  /** Starting a group-reply address change: each sets off a code email (B07-7, D475). */
+  groupReplyBegin: { max: 20, windowMs: DAY_MS },
   /** Sending a skate to Strava: the app's Strava quota is one for everyone. */
   stravaPush: { max: 10, windowMs: DAY_MS },
 } as const satisfies Record<string, LimitRule>;
@@ -92,6 +94,7 @@ export const LIMIT_ACTIONS = [
   'googlePhotosPick',
   'googlePhotosFetch',
   'groupReplyConfirm',
+  'groupReplyBegin',
   'stravaPush',
 ] as const satisfies readonly LimitAction[];
 
@@ -292,6 +295,7 @@ const PERSON_WORDS: Readonly<Record<LimitAction, (when: string) => string>> = {
     `That's a lot of photos from Google Photos this hour. You can add more ${when}.`,
   groupReplyConfirm: (when) =>
     `That's a lot of tries to confirm an address today. You can try again ${when}.`,
+  groupReplyBegin: (when) => `That's a lot of address changes today. You can try another ${when}.`,
   stravaPush: (when) => `You've sent a lot to Strava today. You can send more ${when}.`,
 };
 
