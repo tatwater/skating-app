@@ -1,5 +1,6 @@
 import {
   CORPUS_SCRIPT_PASSES,
+  type ConsoleTier,
   type CopyCommand,
   type CorpusPassCommand,
   type CorpusPassName,
@@ -36,6 +37,9 @@ import type { CampaignView, LivenessView, RunView } from '../runs/runViews';
  *   campaign's recorded flags, so the command is the one the campaign ran; a pass with no parent
  *   row (an old pass of a rebuilt campaign) has none, and one whose command needs them points to
  *   the campaign's page.
+ * - **Only on the console of the deployment it ran on** (D473): the builders are bound to this
+ *   console's own tier ({@link coreCommandsOn}), and on another deployment's console core gives no
+ *   command and a line saying where it ran instead.
  */
 
 /** A command block's whole copy: core's, the commands alone joined so a failing one stops the rest. */
@@ -44,16 +48,22 @@ export const copyTextOf: (commands: readonly CopyCommand[]) => string = corpusCo
 export type ResumeResult = CorpusResumeCommands;
 export type PassResult = CorpusPassCommand;
 
-/** Core's two builders, as the pages take them (a story passes its own). */
+/** Core's two builders, bound to the console's tier, as the pages take them (a story passes its own). */
 export type CommandBuilders = {
   resume: (campaign: CorpusResumeCampaign, passes: readonly CorpusResumePass[]) => ResumeResult;
   pass: (pass: CorpusPassName, campaign: CorpusResumeCampaign | null) => PassResult;
 };
 
-export const CORE_COMMANDS: CommandBuilders = {
-  resume: corpusResumeCommands,
-  pass: corpusPassCommand,
-};
+/**
+ * Core's builders on a console of `tier`: the root route's answer from the deployment itself
+ * (`lib/deploymentTier`), `unknown` when it gave none it can trust, which offers no commands.
+ */
+export function coreCommandsOn(tier: ConsoleTier): CommandBuilders {
+  return {
+    resume: (campaign, passes) => corpusResumeCommands(campaign, passes, tier),
+    pass: (pass, campaign) => corpusPassCommand(pass, campaign, tier),
+  };
+}
 
 export type YourMachineModel =
   /** The campaign is still going, or the page isn't a pass: nothing is drawn. */
@@ -93,7 +103,7 @@ const isWholeScript = (c: CopyCommand) =>
 export function campaignMachine(
   view: CampaignView,
   liveness: LivenessView,
-  builders: CommandBuilders = CORE_COMMANDS,
+  builders: CommandBuilders,
 ): YourMachineModel {
   if (!stopped(view, liveness)) return { kind: 'hidden' };
   // A campaign with no id (rebuilt from runs that kept none) has nothing to resume by.
@@ -139,10 +149,7 @@ export function campaignMachine(
 }
 
 /** *Run it again* under a pass's page, once it has ended; hidden while it runs or for a non-pass. */
-export function passMachine(
-  view: RunView,
-  builders: CommandBuilders = CORE_COMMANDS,
-): YourMachineModel {
+export function passMachine(view: RunView, builders: CommandBuilders): YourMachineModel {
   const { doc } = view;
   if (doc.status === 'running' && view.marked === null) return { kind: 'hidden' };
   const pass: CorpusPassName | null = passOfRun(doc);

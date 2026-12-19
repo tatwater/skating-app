@@ -8,6 +8,7 @@ import {
   BOARD_COMMANDS,
   finishedCampaign,
   mergeFailedCampaign,
+  PRODUCTION_CONSOLE_COMMANDS,
   stalledCampaign,
   stoppedCampaign,
 } from './commandFixtures';
@@ -180,16 +181,19 @@ describe('Run it again under a pass', () => {
         flags: ['--actor=user_2x', '--apply-sub-areas'],
       },
     };
-    const m = passMachine(subAreas);
+    const m = passMachine(subAreas, BOARD_COMMANDS);
     if (m.kind !== 'commands') throw new Error(m.kind);
     expect(m.commands[0]?.command).toBe(
       'RUN_CORPUS_PARENT=runcampaign RUN_CORPUS_PASS=load-sub-areas pnpm --filter @skating/etl load-sub-areas .scratch/merge/sub-areas.ndjson --campaign=a07a-20261012 --actor=user_2x --apply',
     );
-    const merge = passMachine({
-      ...subAreas,
-      doc: { ...v.doc, campaignPass: 'merge' },
-      parent: { ...subAreas.parent, flags: ['--refresh'] },
-    });
+    const merge = passMachine(
+      {
+        ...subAreas,
+        doc: { ...v.doc, campaignPass: 'merge' },
+        parent: { ...subAreas.parent, flags: ['--refresh'] },
+      },
+      BOARD_COMMANDS,
+    );
     if (merge.kind !== 'commands') throw new Error(merge.kind);
     expect(merge.commands[0]?.command).toMatch(/ merge --campaign=a07a-20261012 --refresh$/);
   });
@@ -271,5 +275,41 @@ describe('the copy text and the shapes', () => {
     ]);
     expect(text).toBe('a --x && \\\nb');
     expect(text.split('\n').some((l) => l.trimStart().startsWith('#'))).toBe(false);
+  });
+});
+
+describe('only on the console of the deployment it ran on (D473)', () => {
+  it('a dev campaign on production’s console: no command, only where it ran', () => {
+    const view = stoppedCampaign();
+    expect(
+      campaignMachine(view, campaignLivenessAt(view, NOW_MARKED), PRODUCTION_CONSOLE_COMMANDS),
+    ).toEqual({
+      kind: 'none',
+      again: false,
+      reason: 'This campaign ran on dev, so you’ll resume it from dev’s console.',
+    });
+    expect(passMachine(markedLoadView(), PRODUCTION_CONSOLE_COMMANDS)).toEqual({
+      kind: 'none',
+      again: true,
+      reason: 'This pass ran on dev, so you’ll run it again from dev’s console.',
+    });
+  });
+
+  it('a production campaign on production’s console: every command carries --prod', () => {
+    const base = stoppedCampaign();
+    const view = { ...base, flags: ['--prod'] };
+    const m = campaignMachine(
+      view,
+      campaignLivenessAt(view, NOW_MARKED),
+      PRODUCTION_CONSOLE_COMMANDS,
+    );
+    if (m.kind !== 'commands') throw new Error(m.kind);
+    for (const c of m.commands) expect(c.command.split(' ')).toContain('--prod');
+    // …and on dev's console, none: it is resumed where it ran.
+    expect(campaignMachine(view, campaignLivenessAt(view, NOW_MARKED), BOARD_COMMANDS)).toEqual({
+      kind: 'none',
+      again: false,
+      reason: 'This campaign ran on production, so you’ll resume it from production’s console.',
+    });
   });
 });

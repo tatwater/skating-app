@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useLoaderData, useNavigate, useSearch } from '@tanstack/react-router';
 import { type RefObject, useEffect, useMemo, useRef } from 'react';
 
 import { useRole } from '@/lib/useRole';
@@ -29,6 +29,7 @@ import { joinRuns, RUN_PAGE_SIZE, useRunList } from '../runs/runListRead';
 import { useRunReadToasts } from '../runs/runReadToasts';
 import { withMonths } from '../runs/runRows';
 import { CampaignView } from './CampaignView';
+import { type CommandBuilders, coreCommandsOn } from './machineModel';
 import { RunView } from './RunView';
 
 /**
@@ -170,12 +171,23 @@ export function CorpusRunsRoute({ pages }: { pages?: RunPages } = {}) {
 /** How often the list's states and the pages' heartbeat are re-read: the heartbeat counts seconds. */
 const TICK_MS = 1_000;
 
+/**
+ * Core's command builders on this console's own deployment: the root route's tier, asked of the
+ * backend itself (`lib/deploymentTier`); `unknown` (no commands) before it has answered. A campaign
+ * copied here from another deployment gets no command, only where it ran (D473).
+ */
+function useConsoleCommands(): CommandBuilders {
+  const tier = useLoaderData({ from: '__root__' })?.tier ?? 'unknown';
+  return useMemo(() => coreCommandsOn(tier), [tier]);
+}
+
 /** The live run pages: the tail read from Convex, the writes (or none), the campaign link. */
 function useLivePages(
   now: number,
   writes: RunWrites | null,
   pane: RefObject<HTMLElement | null>,
 ): RunPages {
+  const commands = useConsoleCommands();
   return useMemo(
     () => ({
       campaign: (view) => (
@@ -186,6 +198,7 @@ function useLivePages(
           afterwards={(a) => <LiveAfterwards {...a} />}
           writes={writes}
           pane={pane}
+          commands={commands}
         />
       ),
       run: (view) => (
@@ -196,6 +209,7 @@ function useLivePages(
           afterwards={(a) => <LiveAfterwards {...a} />}
           writes={writes}
           pane={pane}
+          commands={commands}
           linkToRun={(id, label) => (
             <Link
               to="/admin/machinery/corpus"
@@ -208,7 +222,7 @@ function useLivePages(
         />
       ),
     }),
-    [now, writes, pane],
+    [now, writes, pane, commands],
   );
 }
 

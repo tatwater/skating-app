@@ -693,6 +693,13 @@ describe('every chained job is read as a chain (D373)', () => {
 });
 
 describe('summary’s owed passes (the by-hand passes a campaign still owes, Ma103)', () => {
+  // Dev's own console: the campaigns below ran there (no `--prod`), so their commands are offered.
+  beforeEach(() => {
+    vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
   type RunFields = Partial<Omit<Doc<'importRuns'>, '_id' | '_creationTime'>>;
   const seedRun = (t: T, over: RunFields = {}) =>
     t.run((ctx) =>
@@ -824,6 +831,20 @@ describe('summary’s owed passes (the by-hand passes a campaign still owes, Ma1
     expect(await owedAt(t)).toBeNull();
     // An id a terminal would read as code: core refuses to print it, so Health names nothing.
     await t.run((ctx) => ctx.db.patch(campaign, { campaignId: 'c-1; rm -rf ~' }));
+    expect(await owedAt(t)).toBeNull();
+  });
+
+  test('owes nothing for a campaign that ran on another deployment: its page offers no command (D473)', async () => {
+    const t = harness();
+    const campaign = await seedCampaign(t, 'c-prod', { absorbed: 1 });
+    expect((await owedAt(t))?.passes).toHaveLength(3);
+    // Copied to dev by a refresh from production: resumed from production's console, not here.
+    await t.run((ctx) => ctx.db.patch(campaign, { campaign: { flags: ['--prod'], plan: PLAN } }));
+    expect(await owedAt(t)).toBeNull();
+    vi.stubEnv('DEPLOYMENT_TIER', 'production');
+    expect((await owedAt(t))?.passes).toHaveLength(3);
+    // A deployment that can't say what it is offers nothing to copy, so owes nothing it can name.
+    vi.stubEnv('DEPLOYMENT_TIER', '');
     expect(await owedAt(t)).toBeNull();
   });
 

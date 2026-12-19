@@ -12,6 +12,13 @@
  * included, so a pasted one reaches the deployment the campaign did — and, like the script, proves it
  * before its first write; one without it reaches dev, proven the same way.
  *
+ * **Offered only on the console of the deployment the campaign ran on** (D473). A console reads its
+ * own deployment's rows, but those can be another's: dev is refreshed from production, and the
+ * cutover seeds production from dev. A command copied from a page showing another deployment's
+ * campaign would resume it there, so the builders take the console's own tier
+ * ({@link ConsoleTier}) and, when it and the campaign's ({@link corpusCampaignTier}) differ, print
+ * nothing and say where it ran instead.
+ *
  * **Every command is pasted into a terminal**, so shell safety is part of being right: a word is
  * quoted unless it is plain ({@link shellWord}), a campaign id or run id must be plain outright, and
  * anything that can't be made safe (a control character or non-ASCII byte in a flag, a flag the
@@ -98,6 +105,41 @@ export interface CorpusResumeCommands {
 export type CorpusPassCommand =
   | { command: CopyCommand; reason: null }
   | { command: null; reason: string };
+
+// ── Where it ran, and where this console is ──────────────────────────────────────────────────────
+
+/**
+ * The deployment the console itself is on, as it answers `deployment:current` (the website's
+ * `deploymentTier.ts`); `unknown` when it gave no answer it can trust.
+ */
+export type ConsoleTier = 'production' | 'dev' | 'unknown';
+
+/**
+ * Where a campaign ran, as its recorded flags say: `--prod` is production; anything else is dev, and
+ * so is a campaign with no record (`null`: rebuilt from its runs, before `--prod` existed) or none
+ * at all (a pass run on its own, whose rebuilt command carries no `--prod`).
+ */
+export function corpusCampaignTier(flags: readonly string[] | null): 'production' | 'dev' {
+  return flags?.includes('--prod') === true ? 'production' : 'dev';
+}
+
+/**
+ * Why this console offers no command for what ran on `ran`, or `null` when it does: only when the
+ * two agree. `what` names the thing: a campaign is resumed, a pass is run again.
+ */
+export function corpusElsewhere(
+  ran: 'production' | 'dev',
+  console: ConsoleTier,
+  what: 'campaign' | 'pass',
+): string | null {
+  if (console === 'unknown') {
+    return 'This console can’t tell which deployment it’s on, so it offers no commands to copy.';
+  }
+  if (console === ran) return null;
+  return what === 'campaign'
+    ? `This campaign ran on ${ran}, so you’ll resume it from ${ran}’s console.`
+    : `This pass ran on ${ran}, so you’ll run it again from ${ran}’s console.`;
+}
 
 // ── What the script runs ──────────────────────────────────────────────────────────────────────────
 
@@ -464,6 +506,9 @@ const FLAG_FREE: ReadonlySet<CorpusPassName> = new Set(
   ),
 );
 
+const ON_ITS_OWN =
+  'This pass ran on its own, outside a campaign, so its command is only offered on dev’s console.';
+
 const NOT_RECORDED = 'This campaign’s flags weren’t recorded, so its passes can’t be filled in.';
 
 /** Why an id can't be printed, or `null`. */
@@ -481,11 +526,13 @@ function idProblem(campaignId: string, runId: string | undefined): string | null
  * it may run on a half merge). Then the by-hand passes not yet done, *retire-absorbed* first while
  * it is required. While a pass is running (or late, which nothing says died) nothing is printed:
  * a second copy of a running load is the one mistake here. A finished campaign with every by-hand
- * pass done prints nothing.
+ * pass done prints nothing. On a console of another deployment than the campaign's, nothing either,
+ * and the reason says where it ran ({@link corpusElsewhere}).
  */
 export function corpusResumeCommands(
   campaign: CorpusResumeCampaign,
   passes: readonly CorpusResumePass[],
+  console: ConsoleTier,
 ): CorpusResumeCommands {
   const flagsRecorded = campaign.flags !== null;
   const none = (reason: string): CorpusResumeCommands => ({
@@ -495,6 +542,8 @@ export function corpusResumeCommands(
     rejoins: false,
   });
 
+  const elsewhere = corpusElsewhere(corpusCampaignTier(campaign.flags), console, 'campaign');
+  if (elsewhere !== null) return none(elsewhere);
   const idIssue = idProblem(campaign.campaignId, campaign.runId);
   if (idIssue !== null) return none(idIssue);
   if (passes.some((p) => p.state === 'running' || p.state === 'late')) {
@@ -613,14 +662,23 @@ export function corpusPassesOwed(
  * *Run it again* under a single pass's page: that pass's command, with its campaign's id and flags
  * when it ran under one (`null`: a pass run on its own, as `run-canonical.sh`'s loads are). A pass
  * whose command reads a flag the record doesn't hold (a reconstructed campaign), or that the
- * campaign's flags skip, or whose values can't be made safe, has none, and the reason says why.
+ * campaign's flags skip, or whose values can't be made safe, has none, and the reason says why. So
+ * has one on a console of another deployment than its campaign's ({@link corpusElsewhere}); a pass
+ * run on its own is offered on dev's console only, since its rebuilt command carries no `--prod`.
  */
 export function corpusPassCommand(
   pass: CorpusPassName,
   campaign: CorpusResumeCampaign | null,
+  console: ConsoleTier,
 ): CorpusPassCommand {
   const refuse = (reason: string): CorpusPassCommand => ({ command: null, reason });
   if (!isScriptPass(pass) && !isHandPass(pass)) return refuse('The plan has no such pass.');
+  // A pass run on its own may have run anywhere; its rebuilt command carries no `--prod`, so dev's.
+  const elsewhere =
+    campaign === null && console === 'production'
+      ? ON_ITS_OWN
+      : corpusElsewhere(corpusCampaignTier(campaign?.flags ?? null), console, 'pass');
+  if (elsewhere !== null) return refuse(elsewhere);
   if (campaign === null) {
     if (pass === 'load-sub-areas') {
       return refuse('It needs the --actor= its campaign gave it: every sub-area write is audited.');
@@ -663,15 +721,27 @@ export function corpusCopyText(commands: readonly CopyCommand[]): string {
 }
 
 /**
- * *Afterwards*' region stats line (D353): the console has no button for it (the founder, fork 2
- * (c)); the page shows when it last ran and this, to copy. An internal action on Convex, run from
- * the laptop against dev; it pages the whole `waterBodies` table (Ma60).
+ * *Afterwards*' region stats line (D353) on a console of `tier`: the console has no button for it
+ * (the founder, fork 2 (c)); the page shows when it last ran and this, to copy. An internal action on
+ * Convex, run from the laptop through run-log's pinned `call` (D473), which proves the deployment
+ * before it calls: `--prod` on production's console, none elsewhere. It pages the whole `waterBodies`
+ * table (Ma60).
  */
-export const REGION_STATS_COMMAND =
-  'pnpm --filter @skating/convex exec convex run regionStats:recompute';
+export function regionStatsCommand(tier: ConsoleTier | null): string {
+  return `pnpm --filter @skating/run-log call${tier === 'production' ? ' --prod' : ''} regionStats:recompute`;
+}
+
+/** {@link regionStatsCommand} on dev's console. */
+export const REGION_STATS_COMMAND = regionStatsCommand('dev');
 
 /**
- * *Afterwards*' catalog coverage line: a laptop command that queries USGS's 3DHP service and records
- * a `catalog_edh_coverage` snapshot; nothing of it runs on Convex.
+ * *Afterwards*' catalog coverage line on a console of `tier`: a laptop command that queries USGS's
+ * 3DHP service and records a `catalog_edh_coverage` snapshot on the deployment it proves first
+ * (`--prod` on production's console); nothing of it runs on Convex.
  */
-export const CATALOG_COVERAGE_COMMAND = 'pnpm --filter @skating/etl measure-3dhp';
+export function catalogCoverageCommand(tier: ConsoleTier | null): string {
+  return `pnpm --filter @skating/etl measure-3dhp${tier === 'production' ? ' --prod' : ''}`;
+}
+
+/** {@link catalogCoverageCommand} on dev's console. */
+export const CATALOG_COVERAGE_COMMAND = catalogCoverageCommand('dev');
