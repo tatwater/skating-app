@@ -126,15 +126,24 @@ pull request labeled `docs` (its `disabledLabels`): the docs lane (`plans/README
 lane*). It is read from the pull request's own branch, so it's not a security boundary; CI fails a
 pull request labeled `docs` that changes anything but Markdown, which keeps the label honest.
 
-- **Where:** the `docs` label, made once. From a terminal signed in to `gh`:
+- **Where:** the `docs` label, made once. It exists: made on 2026-12-18 by renaming GitHub's
+  default `documentation` label, so the repository has one label for documentation, not two. On a
+  repository that still has the default label, rename it, from a terminal signed in to `gh`:
+  ```sh
+  gh label edit documentation --name docs --repo tatwater/skating-app --description "Markdown only: no Greptile review, guards-only CI"
+  ```
+  On one that has neither label, create it:
   ```sh
   gh label create docs --repo tatwater/skating-app --description "Markdown only: no Greptile review, guards-only CI"
   ```
-  Or on GitHub: the repository → **Pull requests** → **Labels** → **New label**: name `docs`, the
-  description above → **Create label**. The repository's `documentation` label is GitHub's default
-  and does nothing here.
-- **Check:** `gh label list --repo tatwater/skating-app` shows `docs`; a pull request from anyone else gets no automatic review,
-  and the first docs pull request gets none either (the lane's own test, in `plans/README.md`).
+  Or on GitHub: the repository → **Pull requests** → **Labels** → **Edit** on `documentation` (or
+  **New label** when there is none): name `docs`, the description above → **Save changes** (or
+  **Create label**). Adding or removing a label on a pull request runs its CI again, a closed or
+  merged one included, so label a merged pull request only if you mean to: the rename on
+  2026-12-18 came just after `documentation` was added to the merged #287, which did exactly that.
+- **Check:** `gh label list --repo tatwater/skating-app` shows `docs` and no `documentation`; a
+  pull request from anyone else gets no automatic review, and the first docs pull request gets
+  none either (the lane's own test, in `plans/README.md`).
 - **(Optional) Allow auto-merge:** **Settings** → **General** → *Pull Requests* → **Allow
   auto-merge**: checked. It does something only once step 1.5's ruleset requires `CI`; then
   `gh pr merge --auto --squash` right after `gh pr ready` merges a docs pull request once its
