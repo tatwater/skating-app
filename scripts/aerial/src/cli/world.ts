@@ -12,12 +12,12 @@ import { homedir, hostname, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { callerFor, convexRun, RunLogger } from '@skating/run-log';
+import { convexRun, RunLogger } from '@skating/run-log';
 import { rcloneList, rcloneRun } from '../assemble/upload';
 import { lockDir, releaseOnExit } from '../campaignLock';
 import { flyStatus } from '../flyStatus';
 import { AERIAL_SCRATCH } from '../keys';
-import { confirmedTarget } from '../runTarget';
+import { type ConfirmedTarget, confirmedOpen } from '../runTarget';
 import type { Bucket, BucketTarget, StageWorld } from '../world';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -123,10 +123,16 @@ function alive(pid: number): boolean {
 
 /** The real world. `stdout`/`stderr` are the process's. */
 export function realWorld(): StageWorld {
+  // The deployment asked what it is, once; every row call after goes through its pinned caller.
+  let opened: ConfirmedTarget | undefined;
+  const open = (): ConfirmedTarget => {
+    opened ??= confirmedOpen(convexRun);
+    return opened;
+  };
   return {
     env: (name) => process.env[name],
     // Asked what it is before any row is written (`runTarget.ts`); a dry run never asks.
-    deployment: () => confirmedTarget(convexRun),
+    deployment: () => open().target,
     scratch: AERIAL_SCRATCH,
     locks: lockDir((name) => process.env[name], homedir()),
     bucket: rcloneBucket,
@@ -158,8 +164,8 @@ export function realWorld(): StageWorld {
         return { exit: () => exit, stop: () => child.stopGroup() };
       },
     },
-    // The deployment `deployment()` asked (no `--prod`: the aerial has none).
-    row: (options) => new RunLogger({ ...options, call: callerFor(convexRun, false) }),
+    // The deployment `deployment()` asked, pinned to it (no `--prod`: the aerial has none).
+    row: (options) => new RunLogger({ ...options, call: open().call }),
     out: (text) => process.stdout.write(text),
     err: (text) => process.stderr.write(text),
     now: () => new Date(),

@@ -40,7 +40,14 @@ import {
   type ReconcileOutcome,
   reconcileOne,
 } from '@skating/core';
-import { convexRun, DropLedger, formatLedger, openTarget, RunLogger } from '@skating/run-log';
+import {
+  type ConvexCaller,
+  convexRun,
+  DropLedger,
+  formatLedger,
+  openTarget,
+  RunLogger,
+} from '@skating/run-log';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { NHD_SOURCES, nhdArchiveKey, normalizeGnisId, normalizeNhdId } from './nhdArchive';
 
@@ -82,8 +89,18 @@ interface NhdFeature {
 // Export
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Page the corpus out of Convex. One pass; everything after this is local. */
-function exportCorpus(): number {
+/**
+ * A page of the corpus can carry 200 whole shorelines back: a generous buffer, or the CLI's answer is
+ * cut short into a parse error that reads like a query failure.
+ */
+const CORPUS_PAGE_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Page the corpus out of Convex. One pass; everything after this is local. Through the deployment
+ * `main` opened and proved (`openTarget`), so `--prod` reads production's corpus, and every page
+ * reaches the deployment the first did (D473).
+ */
+function exportCorpus(call: ConvexCaller): number {
   mkdirSync(SCRATCH, { recursive: true });
   const out = createWriteStream(CORPUS_FILE);
   let cursor: string | undefined;
@@ -91,26 +108,11 @@ function exportCorpus(): number {
   for (let page = 0; page < 500; page++) {
     const args: Record<string, unknown> = { batchSize: 200 };
     if (cursor) args.cursor = cursor;
-    const res = spawnSync(
-      'pnpm',
-      [
-        '--filter',
-        '@skating/convex',
-        'exec',
-        'convex',
-        'run',
-        'waterBodies:listForReconcile',
-        JSON.stringify(args),
-      ],
-      { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, cwd: join(HERE, '..', '..', '..') },
-    );
-    if (res.status !== 0) throw new Error(`convex run failed: ${res.stderr?.slice(0, 400)}`);
-    const text = res.stdout ?? '';
-    const parsed = JSON.parse(text.slice(text.indexOf('{'))) as {
+    const parsed = call<{
       bodies: { key: string; externalId: string; name: string; polygon: Polygon | MultiPolygon }[];
       cursor: string;
       isDone: boolean;
-    };
+    }>('waterBodies:listForReconcile', args, { maxBufferBytes: CORPUS_PAGE_BYTES });
     for (const b of parsed.bodies) {
       out.write(`${JSON.stringify(b)}\n`);
       total++;
@@ -435,7 +437,7 @@ async function main(): Promise<void> {
   logger.start();
   try {
     if (doExport) {
-      exportCorpus();
+      exportCorpus(call);
       exportNhd();
     }
     if (doMatch) await match(logger);

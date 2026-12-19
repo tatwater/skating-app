@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import {
   checkRunTarget,
+  confirmedOpen,
   confirmedTarget,
   type DeploymentTarget,
   isLocalTarget,
@@ -84,7 +85,16 @@ describe('the target, asked what it is (confirmedTarget)', () => {
     };
     return { run, calls };
   };
-  const named = (label: string) => () => target(label);
+  const named = (label: string) => () => ({
+    ...target(label),
+    env: {
+      CONVEX_DEPLOY_KEY: '',
+      CONVEX_DEPLOYMENT_TOKEN: '',
+      CONVEX_SELF_HOSTED_URL: '',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: '',
+      CONVEX_DEPLOYMENT: label,
+    },
+  });
 
   test('dev that says dev: a build target, asked once, never with --prod', () => {
     const { run, calls } = runner({ tier: 'dev' });
@@ -131,5 +141,27 @@ describe('the target, asked what it is (confirmedTarget)', () => {
     const got = confirmedTarget(run, named('prod:steady-owl-1'));
     expect(() => checkRunTarget(null, got)).toThrow(/dev only.*prod/);
     expect(calls).toEqual([]);
+  });
+
+  test('every row call after goes through the caller the proof made: same pin, never --prod', () => {
+    const seen: unknown[] = [];
+    const run = (fn: string, _args: unknown, options?: unknown) => {
+      seen.push([fn, options]);
+      return (fn === 'deployment:current' ? { tier: 'dev' } : 'row_1') as never;
+    };
+    const opened = confirmedOpen(run, named('dev:quick-fox-123'));
+    expect(opened.call('importRuns:start', {})).toBe('row_1');
+    const pin = named('dev:quick-fox-123')().env;
+    expect(seen).toEqual([
+      ['deployment:current', { env: pin }],
+      ['importRuns:start', { env: pin }],
+    ]);
+  });
+
+  test('a prod label’s caller is never called: it refuses', () => {
+    const { run } = runner({ tier: 'production' });
+    expect(() =>
+      confirmedOpen(run, named('prod:steady-owl-1')).call('importRuns:start', {}),
+    ).toThrow(RunTargetRefusal);
   });
 });

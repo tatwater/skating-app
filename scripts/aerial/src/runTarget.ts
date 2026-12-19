@@ -14,7 +14,14 @@
  * A dry run writes no row and needs no target; the callers skip this check for one.
  */
 
-import { type ConvexRunner, resolveDeployment, resolveTarget } from '@skating/run-log';
+import {
+  type ConvexCaller,
+  type ConvexRunner,
+  type DeploymentSelection,
+  type resolveDeployment,
+  resolveTarget,
+  selectDeployment,
+} from '@skating/run-log';
 import { StageRefusal } from './refusals';
 
 /** Where `convex run` will write (run-log exports the resolver, not its type). */
@@ -33,25 +40,48 @@ export function isLocalTarget(target: Pick<DeploymentTarget, 'label'>): boolean 
 const describe = (target: DeploymentTarget): string =>
   target.isProd ? 'prod' : target.isDev ? 'dev' : JSON.stringify(target.label);
 
+/** A target asked what it is, and the caller every row call goes through: pinned to it (D473). */
+export interface ConfirmedTarget {
+  target: DeploymentTarget;
+  call: ConvexCaller;
+}
+
+/** The caller of a target that names production: it is refused before any row, so never called. */
+const neverCalled: ConvexCaller = () => {
+  throw new RunTargetRefusal(
+    'target.prod',
+    'the summer aerial is built for dev only; this one targets prod',
+  );
+};
+
 /**
  * **The deployment `convex run` reaches, asked what it is** (`deployment:current`), as a target for
  * {@link checkRunTarget}: refused (`target.unconfirmed`) when it can't be asked or states no tier,
  * and as production (`target.prod`) when it names or says production. Its label stays the one its
  * key or `.env.local` gives, so a pilot's local backend is still known by its `local:` label — and
- * must state `DEPLOYMENT_TIER=dev` like any other (`convex env set DEPLOYMENT_TIER dev` on it).
- * Every call the stage makes after goes the same way (no `--prod`), so its rows land where this
- * looked.
+ * must state `DEPLOYMENT_TIER=dev` like any other (set on that backend). Every row call the stage
+ * makes after goes through the answer's `call`, pinned to the choice the proof was made on (no
+ * `--prod`: the aerial has none), so its rows land where this looked whatever `.env.local` says
+ * later.
  */
-export function confirmedTarget(
+export function confirmedOpen(
   run: ConvexRunner,
-  resolve: () => DeploymentTarget = resolveDeployment,
-): DeploymentTarget {
-  const named = resolve();
-  if (named.isProd) return named;
-  const result = resolveTarget(run, false, { resolve: () => named });
+  select: (world: {
+    env?: Readonly<Record<string, string | undefined>>;
+  }) => DeploymentSelection = selectDeployment,
+): ConfirmedTarget {
+  const named = select({});
+  const { label, isDev, isProd } = named;
+  if (isProd) return { target: { label, isDev, isProd }, call: neverCalled };
+  const result = resolveTarget(run, false, { select: () => named });
   // A build still needs dev by name as well as by answer: a local backend that states dev stays a
   // local backend (a pilot's), never a build's target.
-  if (result.ok) return { ...named, isDev: named.isDev && result.opened.tier === 'dev' };
+  if (result.ok) {
+    return {
+      target: { label, isDev: isDev && result.opened.tier === 'dev', isProd },
+      call: result.opened.call,
+    };
+  }
   if (/is production;/.test(result.why)) {
     throw new RunTargetRefusal(
       'target.prod',
@@ -59,6 +89,14 @@ export function confirmedTarget(
     );
   }
   throw new RunTargetRefusal('target.unconfirmed', result.why.replace(/^refusing: /, ''));
+}
+
+/** {@link confirmedOpen}'s target alone. */
+export function confirmedTarget(
+  run: ConvexRunner,
+  select?: (world: { env?: Readonly<Record<string, string | undefined>> }) => DeploymentSelection,
+): DeploymentTarget {
+  return confirmedOpen(run, select).target;
 }
 
 /** Refuse a target this run's rows may not reach (see the file's comment). */

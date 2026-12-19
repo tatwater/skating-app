@@ -45,7 +45,7 @@ function build(args: string[]) {
   );
 }
 
-function seed(args: string[]) {
+export function seed(args: string[]): void {
   const file = args.find((a) => !a.startsWith('--'));
   const requesterId = flag(args, 'requester');
   const apply = args.includes('--apply');

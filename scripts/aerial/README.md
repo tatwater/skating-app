@@ -79,7 +79,8 @@ only and is refused against dev or prod; nothing writes prod's (F-4 a). **Before
 deployment is asked what it is** (`deployment:current`, `src/runTarget.ts`' `confirmedTarget`): a build
 needs dev to say it is dev, a pilot's local backend must say so too, and one that states no
 `DEPLOYMENT_TIER` (or runs code from before that query) is refused with what to set. A dry run asks
-nothing. The aerial has no `--prod`.
+nothing, and every row after the answer goes to the deployment that gave it, whatever
+`.env.local` says later. The aerial has no production flag.
 
 **It logs itself and refuses to be piped** — `| tee` reports `tee`'s status, not the run's
 (`run-corpus.sh`'s trap). Every line is stamped into `scripts/aerial/.scratch/run-<campaign>.log`.

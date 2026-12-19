@@ -22,6 +22,7 @@
  */
 
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 import { archiveSeasonAt, celsiusToFahrenheit } from '@skating/core';
 import { convexRun, openTarget } from '@skating/run-log';
@@ -61,10 +62,13 @@ interface Status {
 const f = (c: number) => `${(Math.round(celsiusToFahrenheit(c) * 10) / 10).toFixed(1)}°F`;
 const named = (s: { name: string; state?: string }) => (s.state ? `${s.name}, ${s.state}` : s.name);
 
-function main(): void {
-  const season = flag('season') ?? archiveSeasonAt(Date.now());
+export function main(argv: readonly string[] = process.argv.slice(2)): void {
+  const season =
+    argv.find((a) => a.startsWith('--season='))?.slice('--season='.length) ??
+    flag('season') ??
+    archiveSeasonAt(Date.now());
   const { call } = openTarget(convexRun, {
-    prod: process.argv.includes('--prod'),
+    prod: argv.includes('--prod'),
     tag: 'ingest-window',
   });
   const { config, record } = call<Status>('seasonWatch:cliStatus', { season });
@@ -122,9 +126,11 @@ function main(): void {
   );
 }
 
-try {
-  main();
-} catch (error: unknown) {
-  console.error('[ingest-window] FATAL:', error instanceof Error ? error.message : error);
-  process.exit(1);
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (error: unknown) {
+    console.error('[ingest-window] FATAL:', error instanceof Error ? error.message : error);
+    process.exit(1);
+  }
 }

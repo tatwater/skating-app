@@ -169,8 +169,7 @@ function outlineDistanceResolver(
   };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+export async function main(args: string[] = process.argv.slice(2)): Promise<void> {
   const apply = args.includes('--apply');
   // `setCuratedBoost` is the admin path (moderator role): `--apply` runs it as the operator named by
   // `CONVEX_RUN_AS` — the operator's own Clerk user id (a moderator or admin profile on the target
@@ -198,8 +197,14 @@ async function main() {
   );
 
   // The deployment the corpus is read from and the boosts written to, proven first (a dry run
-  // reads, so it proves too); every call after it, the operator's included, goes there.
-  const { call, target } = openTarget(convexRun, { prod: args.includes('--prod'), tag: 'seed' });
+  // reads, so it proves too); every call after it, the operator's included, goes there. `--apply`
+  // writes as the operator (`--identity`), which has never been verified on production: with
+  // `--prod` it is refused here, before any call.
+  const { call, target } = openTarget(convexRun, {
+    prod: args.includes('--prod'),
+    tag: 'seed',
+    asOperator: apply,
+  });
 
   // Page the named corpus. Named-only, because a destination has a name by definition and the
   // unnamed 92% of the corpus can never match one — that filter is the difference between reading
@@ -403,7 +408,9 @@ async function main() {
   process.stderr.write(`[seed] applied ${applied} boosts\n`);
 }
 
-main().catch((err) => {
-  process.stderr.write(`[seed] failed: ${err instanceof Error ? err.message : String(err)}\n`);
-  process.exit(1);
-});
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    process.stderr.write(`[seed] failed: ${err instanceof Error ? err.message : String(err)}\n`);
+    process.exit(1);
+  });
+}

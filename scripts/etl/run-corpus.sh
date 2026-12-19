@@ -31,8 +31,10 @@
 # log, the campaign's row or the first pass — `confirm-target` asks the deployment `convex run` reaches
 # what it is: without `--prod` it must say dev, with it production, and one that states no
 # `DEPLOYMENT_TIER` (or can't be asked) refuses the campaign with what to set. The answer is exported
-# as `RUN_TARGET_TIER`, and every pass and every campaign-row call is given the same `--prod` and held
-# to it: a pass that reaches a different tier (a key changed mid-campaign) refuses before it writes.
+# as `RUN_TARGET_TIER` with the name it gave as `RUN_TARGET_NAME`, and every pass and every
+# campaign-row call is given the same `--prod` and held to both: a pass that reaches another
+# deployment (a key or `.env.local` changed mid-campaign) refuses before it writes. Within a pass,
+# every call is pinned to the deployment that pass proved (run-log's `openTarget`, D473).
 #
 # ## It logs itself, so you never have to pipe it — and you must not
 #
@@ -141,12 +143,16 @@ if [ -n "$APPLY_SUB_AREAS" ] && [ -z "$ACTOR" ]; then
   exit 1
 fi
 
-# The target, proven before anything runs or logs (see the header); the refusal is on stderr.
-RUN_TARGET_TIER="$(pnpm --silent --filter @skating/run-log confirm-target ${PROD:+$PROD})" || {
+# The target, proven before anything runs or logs (see the header); the refusal is on stderr. It
+# answers the tier and the name (`-` for none given) on one line.
+CONFIRMED="$(pnpm --silent --filter @skating/run-log confirm-target ${PROD:+$PROD})" || {
   echo "refused: the campaign's target is not confirmed — nothing ran" >&2
   exit 1
 }
-export RUN_TARGET_TIER
+RUN_TARGET_TIER="${CONFIRMED%% *}"
+RUN_TARGET_NAME="${CONFIRMED#* }"
+[ "$RUN_TARGET_NAME" = "-" ] && RUN_TARGET_NAME=""
+export RUN_TARGET_TIER RUN_TARGET_NAME
 
 SCRATCH=".scratch/merge"
 MANIFEST="${SCRATCH}/merge-manifest.json"
@@ -348,7 +354,7 @@ if [ -n "$PENDING" ]; then stopped "$PENDING"; fi
 if [ -z "$CAMPAIGN_RUN" ]; then
   echo "══ the campaign's own row could not be opened — its passes still record their own rows"
 fi
-echo "══ on ${RUN_TARGET_TIER} — watch it at /admin/machinery/corpus?campaign=${CAMPAIGN}"
+echo "══ on ${RUN_TARGET_TIER}${RUN_TARGET_NAME:+ (${RUN_TARGET_NAME})} — watch it at /admin/machinery/corpus?campaign=${CAMPAIGN}"
 
 # Each pass: named for its row, a heartbeat on the campaign's, and the console's stop honored here,
 # between passes — the only place the script can stop without cutting a pass in half.
@@ -489,11 +495,14 @@ echo
 # after one with failed batches.
 echo "  # Shelve the bodies this campaign no longer emits — a DRY RUN; the apply form sets"
 echo "  # \"apply\":true. Dormant, never deleted; protected bodies skipped; blast-radius guard."
-echo "  args='{\"campaignId\":\"${CAMPAIGN}\",\"apply\":false}'   # apply: '{\"campaignId\":\"${CAMPAIGN}\",\"apply\":true}'"
+echo "  # Each call proves the deployment again and is held to the one this campaign proved."
+echo "  args='{\"campaignId\":\"${CAMPAIGN}\",\"apply\":false}'"
 echo "  prod='${PROD}'"
+echo "  tier='${RUN_TARGET_TIER}'"
+echo "  name='${RUN_TARGET_NAME}'"
 cat <<'STEPS'
-  pnpm --silent --filter @skating/run-log confirm-target $prod >/dev/null && while :; do
-    out=$(pnpm --silent --filter @skating/convex exec convex run $prod waterBodies:pruneNotInCampaign "$args") || break
+  while :; do
+    out=$(RUN_TARGET_TIER="$tier" RUN_TARGET_NAME="$name" pnpm --silent --filter @skating/run-log call $prod waterBodies:pruneNotInCampaign "$args") || break
     printf '%s' "$out" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));for(const b of d.sample)console.log((d.applied?"shelved ":"would shelve ")+(b.name||"(unnamed)")+" "+b.externalId+" "+b.acres+" ac")'
     args=$(printf '%s' "$out" | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));const a=JSON.parse(process.argv[1]);process.stdout.write(d.isDone?"":JSON.stringify({...a,cursor:d.cursor}))' "$args")
     [ -z "$args" ] && break

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { convexRun } from '@skating/run-log';
+import { chooseDeployment, provenPath } from '@skating/run-log/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadAdminAreas } from './load';
 
@@ -37,13 +38,18 @@ function writesTo(functionName: string) {
   return call.mock.calls.filter(([name]) => name === functionName).map(([, args]) => args);
 }
 
-/** Every call but the question of what the deployment is. */
-const writes = () => call.mock.calls.filter(([name]) => name !== 'deployment:current');
+/** Every call but the question of what the deployment is, without the pin each carries. */
+const writes = () =>
+  call.mock.calls
+    .filter(([name]) => name !== 'deployment:current')
+    .map(([name, args, options]) => {
+      const { env: _pin, ...rest } = (options ?? {}) as { env?: unknown };
+      return Object.keys(rest).length > 0 ? [name, args, rest] : [name, args];
+    });
 
 beforeEach(() => {
   fixtureDirectory = mkdtempSync(join(tmpdir(), 'admin-areas-load-'));
-  vi.stubEnv('CONVEX_DEPLOYMENT', 'dev:fixture');
-  vi.stubEnv('CONVEX_DEPLOY_KEY', undefined);
+  chooseDeployment(vi.stubEnv, 'dev:fixture');
   vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   call.mockReset();
   tier = 'dev';
@@ -77,7 +83,7 @@ describe('load admin areas', () => {
     expect(loadAdminAreas([writeAreas(1), '--state=VT'])).toBe(1);
     expect(writes()).toEqual([]);
     expect(process.stderr.write).toHaveBeenCalledWith(
-      expect.stringContaining('convex env set DEPLOYMENT_TIER dev'),
+      expect.stringContaining('set-variables -- --tier dev'),
     );
     // Production, reached without --prod (a key in the shell, say): refused.
     tier = 'production';
@@ -86,9 +92,7 @@ describe('load admin areas', () => {
     // With --prod, production is proven, and every call after carries --prod.
     call.mockClear();
     expect(loadAdminAreas([writeAreas(1), '--state=VT', '--prod'])).toBe(0);
-    expect(call.mock.calls[0]).toEqual(['deployment:current', {}, { prod: true }]);
-    expect(writes().length).toBeGreaterThan(0);
-    for (const [, , options] of writes()) expect(options).toMatchObject({ prod: true });
+    expect(provenPath(call)).toEqual({ askedFirst: true, prod: true, pinned: true, after: 5 });
     // With --prod and a deployment that says dev: refused before anything is written.
     call.mockClear();
     tier = 'dev';
