@@ -200,6 +200,102 @@ describe('selectDeployment: what the CLI chooses by, read its way (D473)', () =>
     });
   });
 
+  // Each expected value below is written by hand from dotenv 16.6.1's `parse` (the copy the
+  // Convex CLI bundles), not by calling dotenv: it is no dependency of this package.
+  it('ends a quoted value at its own closing quote, so a comment after it holding the same quote stays out', () => {
+    expect(
+      parseEnvFile(
+        [
+          'CONVEX_DEPLOY_KEY="dev:agile-bee-397|not-a-real-secret" # "dev"',
+          "SINGLE='dev:agile-bee-397|not-a-real-secret' # 'dev'",
+          'BACKTICK=`dev:agile-bee-397|not-a-real-secret` # `dev`',
+        ].join('\n'),
+      ),
+    ).toEqual({
+      CONVEX_DEPLOY_KEY: 'dev:agile-bee-397|not-a-real-secret',
+      SINGLE: 'dev:agile-bee-397|not-a-real-secret',
+      BACKTICK: 'dev:agile-bee-397|not-a-real-secret',
+    });
+  });
+
+  it('chooses by a quoted deploy key whose line ends in a quoted comment', () => {
+    const dir = fakeConvexPackage(
+      'CONVEX_DEPLOY_KEY="dev:agile-bee-397|not-a-real-secret" # "dev"\n' +
+        'CONVEX_DEPLOYMENT=prod:diligent-guanaco-965\n',
+    );
+    const chosen = selectDeployment({ env: {}, convexPackageDir: dir });
+    expect(chosen).toMatchObject({ label: 'dev:agile-bee-397', isDev: true, isProd: false });
+    expect(chosen.env.CONVEX_DEPLOY_KEY).toBe('dev:agile-bee-397|not-a-real-secret');
+  });
+
+  it('keeps a # inside any kind of quotes, and cuts an unquoted value at its first #', () => {
+    expect(
+      parseEnvFile(
+        [
+          'DOUBLE="a # b"',
+          "SINGLE='a # b'",
+          'BACKTICK=`a # b`',
+          'UNQUOTED=abc#def',
+          'SPACED=abc   # def',
+        ].join('\n'),
+      ),
+    ).toEqual({
+      DOUBLE: 'a # b',
+      SINGLE: 'a # b',
+      BACKTICK: 'a # b',
+      UNQUOTED: 'abc',
+      SPACED: 'abc',
+    });
+  });
+
+  it('runs past an escaped quote, keeping its backslash, as dotenv does', () => {
+    expect(parseEnvFile('ESCAPED="say \\"hi\\" now" # "x"\nNEXT=1')).toEqual({
+      ESCAPED: 'say \\"hi\\" now',
+      NEXT: '1',
+    });
+  });
+
+  it('reads a quoted value across lines, and the line after it as its own', () => {
+    expect(parseEnvFile('MULTI="line one\nline two"\nAFTER=1\n')).toEqual({
+      MULTI: 'line one\nline two',
+      AFTER: '1',
+    });
+  });
+
+  it('expands \\n and \\r in double quotes only', () => {
+    expect(
+      parseEnvFile(
+        ['DOUBLE="a\\nb\\rc"', "SINGLE='a\\nb\\rc'", 'BACKTICK=`a\\nb`', 'UNQUOTED=a\\nb'].join(
+          '\n',
+        ),
+      ),
+    ).toEqual({
+      DOUBLE: 'a\nb\rc',
+      SINGLE: 'a\\nb\\rc',
+      BACKTICK: 'a\\nb',
+      UNQUOTED: 'a\\nb',
+    });
+  });
+
+  it('takes `export NAME=value`, the later of two lines, and CRLF endings', () => {
+    expect(
+      parseEnvFile(
+        [
+          'export CONVEX_DEPLOYMENT=dev:agile-bee-397',
+          'LATER=first',
+          'LATER="second"',
+          'MULTI="one',
+          'two"',
+          '',
+        ].join('\r\n'),
+      ),
+    ).toEqual({
+      CONVEX_DEPLOYMENT: 'dev:agile-bee-397',
+      LATER: 'second',
+      MULTI: 'one\ntwo',
+    });
+  });
+
   it('a label names a deployment only in the CLI’s own form', () => {
     expect(labeledName('dev:agile-bee-397')).toBe('agile-bee-397');
     expect(labeledName('prod:diligent-guanaco-965')).toBe('diligent-guanaco-965');

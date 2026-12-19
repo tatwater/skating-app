@@ -58,24 +58,34 @@ export interface DeploymentSelection extends DeploymentTarget {
 const NAMED_KEY = /^(dev|prod):([a-z]+(?:-[a-z]+)*-[0-9]+)\|/;
 
 /**
- * One line of an env file, as `dotenv` (the CLI's reader) takes it: `NAME=value`, an optional
- * `export `, a value in matching quotes taken whole, an unquoted one cut at its first `#`.
+ * One variable of an env file, as `dotenv` matches it: its `LINE` regex, copied character for
+ * character from dotenv 16.6.1's `lib/main.js` (the copy the Convex CLI 1.50 bundles into
+ * `dist/cli.bundle.cjs`; dotenv 17.4.2's is the same). An optional `export `, a name, `=` (or
+ * `: `), then a value: in single quotes, double quotes or backticks it runs to the first matching
+ * quote that isn't escaped with `\`, across lines if need be, and a `# comment` may follow it;
+ * unquoted, it runs to the first `#` or the end of the line. It is matched against the whole file
+ * (`m`), not line by line, which is how a quoted value can span lines.
  */
-const ENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)?\s*$/;
+const DOTENV_LINE =
+  /(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/gm;
 
-/** The variables an env file sets, as the CLI's `dotenv` reads them (the later of two lines wins). */
+/**
+ * The variables an env file sets, as the CLI reads them: a port of dotenv 16.6.1's `parse`, step
+ * for step. Line endings become `\n`; each value is trimmed and loses one pair of surrounding
+ * quotes of the same kind (an escaped quote inside keeps its `\`, as dotenv keeps it); a value that
+ * was double-quoted then has `\n` and `\r` expanded, and no other value does. The later of two
+ * lines for a name wins.
+ */
 export function parseEnvFile(text: string): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
-    const match = ENV_LINE.exec(line);
-    if (match === null) continue;
-    const [, name, raw = ''] = match as unknown as [string, string, string | undefined];
-    let value = raw.trim();
-    const quote = value[0];
-    if ((quote === '"' || quote === "'" || quote === '`') && value.lastIndexOf(quote) > 0) {
-      value = value.slice(1, value.lastIndexOf(quote));
-    } else {
-      value = value.replace(/#.*$/, '').trim();
+  for (const match of text.replace(/\r\n?/gm, '\n').matchAll(DOTENV_LINE)) {
+    const name = match[1] as string;
+    let value = (match[2] ?? '').trim();
+    const maybeQuote = value[0];
+    value = value.replace(/^(['"`])([\s\S]*)\1$/gm, '$2');
+    if (maybeQuote === '"') {
+      value = value.replace(/\\n/g, '\n');
+      value = value.replace(/\\r/g, '\r');
     }
     out[name] = value;
   }
