@@ -20,7 +20,6 @@ import {
   type DeploymentSelection,
   type resolveDeployment,
   resolveTarget,
-  selectDeployment,
 } from '@skating/run-log';
 import { StageRefusal } from './refusals';
 
@@ -66,29 +65,27 @@ const neverCalled: ConvexCaller = () => {
  */
 export function confirmedOpen(
   run: ConvexRunner,
-  select: (world: {
-    env?: Readonly<Record<string, string | undefined>>;
-  }) => DeploymentSelection = selectDeployment,
+  select?: (world: { env?: Readonly<Record<string, string | undefined>> }) => DeploymentSelection,
 ): ConfirmedTarget {
-  const named = select({});
-  const { label, isDev, isProd } = named;
-  if (isProd) return { target: { label, isDev, isProd }, call: neverCalled };
-  const result = resolveTarget(run, false, { select: () => named });
+  const result = resolveTarget(run, false, select === undefined ? {} : { select });
+  if (!result.ok) {
+    // A choice that names production is refused before any call; `checkRunTarget` says which way.
+    if (result.chosen?.isProd === true) return { target: result.chosen, call: neverCalled };
+    if (/is production;/.test(result.why)) {
+      throw new RunTargetRefusal(
+        'target.prod',
+        'the summer aerial is built for dev only; the deployment that answered says it is production',
+      );
+    }
+    throw new RunTargetRefusal('target.unconfirmed', result.why.replace(/^refusing: /, ''));
+  }
   // A build still needs dev by name as well as by answer: a local backend that states dev stays a
   // local backend (a pilot's), never a build's target.
-  if (result.ok) {
-    return {
-      target: { label, isDev: isDev && result.opened.tier === 'dev', isProd },
-      call: result.opened.call,
-    };
-  }
-  if (/is production;/.test(result.why)) {
-    throw new RunTargetRefusal(
-      'target.prod',
-      'the summer aerial is built for dev only; the deployment that answered says it is production',
-    );
-  }
-  throw new RunTargetRefusal('target.unconfirmed', result.why.replace(/^refusing: /, ''));
+  const { label, isDev, isProd } = result.opened.chosen;
+  return {
+    target: { label, isDev: isDev && result.opened.tier === 'dev', isProd },
+    call: result.opened.call,
+  };
 }
 
 /** {@link confirmedOpen}'s target alone. */

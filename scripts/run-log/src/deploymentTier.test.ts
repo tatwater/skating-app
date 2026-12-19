@@ -200,7 +200,12 @@ describe('opening a target', () => {
     const result = resolveTarget(deployment({ tier: 'dev' }, calls), false, quiet);
     expect(result).toMatchObject({
       ok: true,
-      opened: { tier: 'dev', target: { label: DEV.label, isDev: true }, prod: false },
+      opened: {
+        tier: 'dev',
+        target: { label: DEV.label, isDev: true },
+        chosen: { label: DEV.label, isDev: true, isProd: false },
+        prod: false,
+      },
     });
     expect(calls).toEqual([['deployment:current', {}, { env: DEV.env }]]);
   });
@@ -214,13 +219,14 @@ describe('opening a target', () => {
     expect(result).toEqual({
       ok: false,
       why: 'refusing: prod:diligent-guanaco-965 names production; re-run with --prod if that is meant',
+      chosen: { label: 'prod:diligent-guanaco-965', isDev: false, isProd: true },
     });
     expect(calls).toEqual([]);
   });
 
   it('a name that disagrees with the one the choice was made by is refused', () => {
     const result = resolveTarget(deployment({ tier: 'dev', name: 'other-dev-5' }), false, quiet);
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       ok: false,
       why: 'refusing: dev:agile-bee-397 names agile-bee-397, but other-dev-5 answered; nothing was written',
     });
@@ -269,7 +275,7 @@ describe('opening a target', () => {
 
   it('holds a pass to the tier its campaign proved', () => {
     const env = { [TARGET_TIER_VARIABLE]: 'production' };
-    expect(resolveTarget(deployment({ tier: 'dev' }), false, { ...quiet, env })).toEqual({
+    expect(resolveTarget(deployment({ tier: 'dev' }), false, { ...quiet, env })).toMatchObject({
       ok: false,
       why: 'refusing: this campaign confirmed production (RUN_TARGET_TIER), but this pass reached dev; nothing was written',
     });
@@ -290,7 +296,9 @@ describe('opening a target', () => {
         .ok,
     ).toBe(true);
     const local = { env, select: () => selection('local:local-teagan', false, false) };
-    expect(resolveTarget(deployment({ tier: 'dev', name: 'other-dev-5' }), false, local)).toEqual({
+    expect(
+      resolveTarget(deployment({ tier: 'dev', name: 'other-dev-5' }), false, local),
+    ).toMatchObject({
       ok: false,
       why: 'refusing: this campaign confirmed agile-bee-397 (RUN_TARGET_NAME), but this pass reached other-dev-5; nothing was written',
     });

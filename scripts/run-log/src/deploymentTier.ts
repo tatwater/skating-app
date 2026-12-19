@@ -206,6 +206,8 @@ export interface OpenedTarget {
   name: string | null;
   /** For the run row: its label, and the tier the deployment itself stated. */
   target: DeploymentTarget;
+  /** What the choice of deployment named, before it answered: its key's or `.env.local`'s label. */
+  chosen: DeploymentTarget;
   call: ConvexCaller;
 }
 
@@ -234,21 +236,26 @@ export function resolveTarget(
   run: ConvexRunner,
   prod: boolean,
   world: TargetWorld = {},
-): { ok: true; opened: OpenedTarget } | { ok: false; why: string } {
+): { ok: true; opened: OpenedTarget } | { ok: false; why: string; chosen?: DeploymentTarget } {
   if (prod && world.asOperator === true) return { ok: false, why: OPERATOR_ON_PRODUCTION };
   const env = world.env ?? process.env;
   const selection = (world.select ?? selectDeployment)({ env });
+  const chosen: DeploymentTarget = {
+    label: selection.label,
+    isDev: selection.isDev,
+    isProd: selection.isProd,
+  };
+  const refused = (why: string) => ({ ok: false as const, why, chosen });
   if (!prod && selection.isProd) {
-    return {
-      ok: false,
-      why: `refusing: ${selection.label} names production; re-run with --prod if that is meant`,
-    };
+    return refused(
+      `refusing: ${selection.label} names production; re-run with --prod if that is meant`,
+    );
   }
   const call = callerFor(run, prod, selection.env);
   const asked = askTier(call);
   const refusal = tierRefusal(prod, asked);
   if (refusal !== null || !('answered' in asked) || asked.answered.tier === null) {
-    return { ok: false, why: refusal ?? 'refusing: no tier' };
+    return refused(refusal ?? 'refusing: no tier');
   }
   const tier = asked.answered.tier;
   const name = answeredName(asked.answered);
@@ -256,24 +263,21 @@ export function resolveTarget(
   // choice that names production (a `CONVEX_DEPLOYMENT` naming dev reaches its project's production).
   const labeled = !prod || selection.isProd ? labeledName(selection.label) : null;
   if (name !== null && labeled !== null && labeled !== name) {
-    return {
-      ok: false,
-      why: `refusing: ${selection.label} names ${labeled}, but ${name} answered; nothing was written`,
-    };
+    return refused(
+      `refusing: ${selection.label} names ${labeled}, but ${name} answered; nothing was written`,
+    );
   }
   const campaignTier = env[TARGET_TIER_VARIABLE];
   if (campaignTier !== undefined && campaignTier !== '' && campaignTier !== tier) {
-    return {
-      ok: false,
-      why: `refusing: this campaign confirmed ${campaignTier} (${TARGET_TIER_VARIABLE}), but this pass reached ${tier}; nothing was written`,
-    };
+    return refused(
+      `refusing: this campaign confirmed ${campaignTier} (${TARGET_TIER_VARIABLE}), but this pass reached ${tier}; nothing was written`,
+    );
   }
   const campaignName = env[TARGET_NAME_VARIABLE];
   if (campaignName !== undefined && campaignName !== '' && campaignName !== name) {
-    return {
-      ok: false,
-      why: `refusing: this campaign confirmed ${campaignName} (${TARGET_NAME_VARIABLE}), but this pass reached ${name ?? 'a deployment that gives no name'}; nothing was written`,
-    };
+    return refused(
+      `refusing: this campaign confirmed ${campaignName} (${TARGET_NAME_VARIABLE}), but this pass reached ${name ?? 'a deployment that gives no name'}; nothing was written`,
+    );
   }
   // The run row names the deployment by the name it answered, in the CLI's own form; one that gave
   // none keeps the label its choice was made by.
@@ -286,6 +290,7 @@ export function resolveTarget(
       tier,
       name,
       target: { label, isDev: tier === 'dev', isProd: tier === 'production' },
+      chosen,
       call,
     },
   };

@@ -1,14 +1,26 @@
 /**
- * **Every loader reaches a deployment through run-log's opened target** (D473): no code under
- * `scripts/` outside `scripts/run-log` (which owns the route) and `scripts/deployment-data` (which
- * pins by `--deployment <name>` from an empty folder, its own proven route) calls `convexRun(` or
- * `resolveDeployment()` itself, or spawns `convex run`. A loader passes `convexRun` to `openTarget`
- * (or `tryOpenTarget`, `resolveTarget`) and calls through what that returns: the choice of deployment
- * frozen at open, proven by tier and name before the first call, every later call pinned to it. A
- * shell script calls run-log's `call` / `record` / `confirm-target` instead.
+ * **Every loader reaches a deployment through run-log's opened target** (D473). No developer-machine
+ * code — `scripts/`, `packages/*\/scripts`, `apps/*\/scripts` — outside `scripts/run-log` (which owns
+ * the route) does any of these:
  *
- * A printed hint (a command for a person to type, in a string, an `echo` or a comment) isn't a call
- * and isn't counted. Tests aren't scanned: they stand a fake in for the CLI.
+ * - uses `convexRun` other than as the first argument of `openTarget` / `tryOpenTarget` /
+ *   `resolveTarget` (run-log's) or `confirmedOpen` / `confirmedTarget` (the aerial's wrappers of
+ *   them), so neither a call nor a hand-off (`call: convexRun`, `collect(floor, convexRun)`,
+ *   `callerFor(convexRun, prod)`) escapes the proof;
+ * - names `convexRunVia`, `callerFor` or `selectDeployment` (run-log's own building blocks), or calls
+ *   `resolveDeployment()`;
+ * - spawns `convex run`, whether as one command string or as an argv Biome lays out one item a line.
+ *
+ * A shell script calls run-log's `call` / `record` / `confirm-target` instead.
+ *
+ * The whole file is read at once, so a shape split over lines counts. A printed hint (a command for
+ * a person to type, in a string, an `echo` or a comment) isn't a call and isn't counted. Tests
+ * aren't scanned: they stand a fake in for the CLI.
+ *
+ * Out of scope, each with why:
+ * - `scripts/deployment-data` pins by `--deployment <name>` from an empty folder, its own proven route.
+ * - `.github/scripts` runs on CI's runners under the workflows' own deploy keys and approvals
+ *   (D466, D469), never on a developer's machine against a `.env.local`.
  *
  * {@link ALLOWED} names any file that may, with the reason; an entry that no longer matches fails, so
  * the list can't outlive its reason.
@@ -16,13 +28,23 @@
  * Here because it reads `scripts/`, which only this uncached package may do (D236).
  */
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { uncommented } from './sourceScan';
 
 const REPO = resolve(__dirname, '../../..');
-const SCRIPTS = join(REPO, 'scripts');
+
+/** Where developer-machine code lives: the root's `scripts/` and every workspace's own `scripts/`. */
+function roots(): string[] {
+  const nested = ['packages', 'apps'].flatMap((top) =>
+    readdirSync(join(REPO, top), { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => join(REPO, top, e.name, 'scripts'))
+      .filter((dir) => existsSync(dir)),
+  );
+  return [join(REPO, 'scripts'), ...nested];
+}
 
 /** The packages that own a route to a deployment: run-log's opened target, deployment-data's pin. */
 const OWNERS = ['scripts/run-log/', 'scripts/deployment-data/'];
@@ -34,7 +56,8 @@ const CODE = /\.(?:ts|tsx|mts|cts|mjs|cjs|js)$/;
 const SHELL = /\.sh$/;
 
 /** Every script source outside the owners: no tests, no dependencies, no data or scratch folders. */
-function scriptSources(dir: string = SCRIPTS): string[] {
+function scriptSources(dir?: string): string[] {
+  if (dir === undefined) return roots().flatMap((root) => scriptSources(root));
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const path = join(dir, e.name);
     if (e.isDirectory()) {
@@ -50,23 +73,43 @@ function scriptSources(dir: string = SCRIPTS): string[] {
 
 /** A child-process call whose command string runs `convex run`. */
 const SPAWNED_STRING =
-  /\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|execa)\s*\(\s*[`'"][^`'"]*\bconvex\s+run\b/;
-/** `convex` then `run` as two words of an argument list. */
-const SPAWNED_ARGV = /[`'"]convex[`'"]\s*,\s*[`'"]run[`'"]/;
+  /\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|execa)\s*\(\s*[`'"][^`'"]*\bconvex\s+run\b/g;
+/** `convex` then `run` as two items of an argument list, on one line or two. */
+const SPAWNED_ARGV = /[`'"]convex[`'"]\s*,\s*[`'"]run[`'"]/g;
+/** run-log's building blocks, which only its opened target may put together. */
+const RUN_LOG_PARTS = /\b(?:convexRunVia|callerFor|selectDeployment)\b/g;
+/** The calls `convexRun` may be handed to, as their first argument: each proves before it calls. */
+const OPENS_WITH =
+  /\b(?:openTarget|tryOpenTarget|resolveTarget|confirmedOpen|confirmedTarget)\s*\(\s*$/;
+
+/** A source with its imports blanked (same length, line breaks kept): naming one isn't using it. */
+function unimported(code: string): string {
+  const blank = (m: string) => m.replace(/[^\n]/g, ' ');
+  return code
+    .replace(/\bimport\s+(?:type\s+)?\{[^}]*\}\s*from\s*['"][^'"]+['"]/g, blank)
+    .replace(/\bconst\s+\{[^}]*\}\s*=\s*await\s+import\s*\(\s*['"][^'"]+['"]\s*\)/g, blank);
+}
+
+/** The 1-based line an offset sits on. */
+const lineAt = (text: string, offset: number) => text.slice(0, offset).split('\n').length;
 
 /** What a TypeScript or JavaScript source does that only run-log may: each line, and what. */
 function bareCallsInCode(text: string): string[] {
   const code = uncommented(text);
-  const found: string[] = [];
-  code.split('\n').forEach((line, i) => {
-    if (/\bconvexRun\s*(?:<[^>]*>\s*)?\(/.test(line))
-      found.push(`${i + 1}: calls convexRun( itself`);
-    if (/\bresolveDeployment\s*(?:<[^>]*>\s*)?\(/.test(line))
-      found.push(`${i + 1}: calls resolveDeployment()`);
-    if (SPAWNED_STRING.test(line) || SPAWNED_ARGV.test(line))
-      found.push(`${i + 1}: spawns convex run`);
-  });
-  return found;
+  const used = unimported(code);
+  const found: { line: number; what: string }[] = [];
+  for (const m of used.matchAll(/\bconvexRun\b/g)) {
+    if (OPENS_WITH.test(used.slice(Math.max(0, m.index - 80), m.index))) continue;
+    found.push({ line: lineAt(code, m.index), what: 'uses convexRun outside openTarget' });
+  }
+  for (const m of code.matchAll(RUN_LOG_PARTS))
+    found.push({ line: lineAt(code, m.index), what: `names run-log's ${m[0]}` });
+  for (const m of code.matchAll(/\bresolveDeployment\s*(?:<[^>]*>\s*)?\(/g))
+    found.push({ line: lineAt(code, m.index), what: 'calls resolveDeployment()' });
+  for (const pattern of [SPAWNED_STRING, SPAWNED_ARGV])
+    for (const m of code.matchAll(pattern))
+      found.push({ line: lineAt(code, m.index), what: 'spawns convex run' });
+  return found.sort((a, b) => a.line - b.line).map(({ line, what }) => `${line}: ${what}`);
 }
 
 /** What a shell script runs that only run-log may: a `convex run` that isn't printed or a comment. */
@@ -98,6 +141,9 @@ describe('every loader reaches a deployment through run-log', () => {
     const files = scriptSources().map((p) => relative(REPO, p));
     expect(files).toContain('scripts/etl/src/load.ts');
     expect(files).toContain('scripts/basemap/upload.sh');
+    expect(files).toContain('packages/convex/scripts/codegen-check.mjs');
+    expect(files).toContain('apps/mobile/scripts/preview-android.mjs');
+    expect(files.some((f) => f.startsWith('scripts/deployment-data/'))).toBe(false);
     expect(files.some((f) => f.startsWith('scripts/run-log/'))).toBe(false);
   });
 
@@ -132,12 +178,56 @@ describe('the guard bites', () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: a fixture's source text.
     ['execSync(`pnpm --filter @skating/convex exec convex run ${fn}`);'],
     ["execFileSync('npx convex run x:y');"],
+    ['const loader = { call: convexRun, tag: "load" };'],
+    ['const targets = collectWindTargets(floor, convexRun);'],
+    ['function collect(readPage: ReadPage = convexRun) {}'],
+    ['const call = callerFor(convexRun, true);'],
+    ["const out = convexRunVia(env)('a:b', {});"],
+    ['const { call } = openTarget((fn, args) => convexRun(fn, args), { prod });'],
   ])('flags %s', (line) => {
-    expect(bareCallsInCode(`import x from 'y';\n${line}\n`)).toHaveLength(1);
+    // Line 2, whatever else the line also trips (`callerFor(convexRun, …)` trips two).
+    expect(bareCallsInCode(`import x from 'y';\n${line}\n`).every((f) => f.startsWith('2: '))).toBe(
+      true,
+    );
+    expect(bareCallsInCode(`import x from 'y';\n${line}\n`)).not.toEqual([]);
+  });
+
+  it("flags main's old reconcileNhd spawn, its argv laid out one item a line", () => {
+    const old = [
+      "import { spawnSync } from 'node:child_process';",
+      '    const res = spawnSync(',
+      "      'pnpm',",
+      '      [',
+      "        '--filter',",
+      "        '@skating/convex',",
+      "        'exec',",
+      "        'convex',",
+      "        'run',",
+      "        'waterBodies:listForReconcile',",
+      '        JSON.stringify(args),',
+      '      ],',
+      "      { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, cwd: join(HERE, '..', '..', '..') },",
+      '    );',
+    ].join('\n');
+    expect(bareCallsInCode(old)).toEqual(['8: spawns convex run']);
+  });
+
+  it("flags an import of run-log's building blocks, static or dynamic", () => {
+    expect(bareCallsInCode("import { callerFor, convexRun } from '@skating/run-log';\n")).toEqual([
+      "1: names run-log's callerFor",
+    ]);
+    expect(
+      bareCallsInCode("const { selectDeployment } = await import('@skating/run-log');\n"),
+    ).toEqual(["1: names run-log's selectDeployment"]);
   });
 
   it.each([
     ['const { call } = openTarget(convexRun, { prod, tag: "load" });'],
+    ['const opened = tryOpenTarget(\n  convexRun,\n  { prod, tag: "load" },\n);'],
+    ['opened ??= confirmedOpen(convexRun);'],
+    ['target: () => confirmedTarget(convexRun),'],
+    ["import {\n  convexRun,\n  openTarget,\n} from '@skating/run-log';"],
+    ["const { convexRun, openTarget } = await import('@skating/run-log');"],
     ['// convexRun(x) would be wrong here'],
     ['/* resolveDeployment() */'],
     ["say('remove it by hand: pnpm --filter @skating/convex exec convex run photos:removeBlob');"],
