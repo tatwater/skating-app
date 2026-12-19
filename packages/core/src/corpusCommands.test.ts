@@ -7,6 +7,7 @@ import {
   CORPUS_PASS_TOOLS,
   type ConsoleTier,
   type CorpusPassState,
+  type CorpusPassUnder,
   type CorpusResumeCampaign,
   type CorpusResumePass,
   catalogCoverageCommand,
@@ -17,8 +18,10 @@ import {
   corpusPassArgs,
   corpusPassCommand,
   corpusPassesOwed,
+  corpusPassTier,
   corpusResumeCommands,
   corpusSkipOf,
+  corpusTierFlags,
   parseCorpusFlags,
   pasteSafe,
   pasteWords,
@@ -35,12 +38,11 @@ const RUN = 'k17abc123def';
  * The builders on the console of the deployment the campaign ran on, where they offer commands; a
  * console elsewhere is its own describe, below.
  */
-const ownConsole = (c: CorpusResumeCampaign | null): ConsoleTier =>
-  corpusCampaignTier(c?.flags ?? null);
+const ownConsole = (under: CorpusPassUnder): ConsoleTier => corpusPassTier(under);
 const resume = (c: CorpusResumeCampaign, p: readonly CorpusResumePass[]) =>
   corpusResumeCommands(c, p, ownConsole(c));
-const passCommand = (pass: CorpusPassName, c: CorpusResumeCampaign | null) =>
-  corpusPassCommand(pass, c, ownConsole(c));
+const passCommand = (pass: CorpusPassName, under: CorpusPassUnder) =>
+  corpusPassCommand(pass, under, ownConsole(under));
 
 const ACTOR = 'j9profile42';
 
@@ -296,10 +298,10 @@ describe('corpusPassCommand', () => {
       },
       reason: null,
     });
-    expect(passCommand('load', null).command?.command).toBe(
+    expect(passCommand('load', 'dev').command?.command).toBe(
       'RUN_CORPUS_PASS=load pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson',
     );
-    expect(passCommand('build-region', null).command?.command).toBe(
+    expect(passCommand('build-region', 'dev').command?.command).toBe(
       'RUN_CORPUS_PASS=build-region pnpm --filter @skating/admin-areas build-region',
     );
     expect(passCommand('prune-floor', campaign([])).command?.command).toBe(
@@ -316,7 +318,7 @@ describe('corpusPassCommand', () => {
   });
 
   it('refuses what it can’t fill faithfully', () => {
-    expect(passCommand('load-sub-areas', null).reason).toMatch(/--actor=/);
+    expect(passCommand('load-sub-areas', 'dev').reason).toMatch(/--actor=/);
     expect(passCommand('load-sub-areas', campaign([])).reason).toMatch(
       /skipped it \(no --actor given\)/,
     );
@@ -325,7 +327,7 @@ describe('corpusPassCommand', () => {
     expect(passCommand('load', campaign([], { campaignId: '$(id)' })).reason).toMatch(
       /campaign id/,
     );
-    expect(passCommand('nope' as CorpusPassName, null).reason).toMatch(/no such pass/);
+    expect(passCommand('nope' as CorpusPassName, 'dev').reason).toMatch(/no such pass/);
   });
 });
 
@@ -823,7 +825,7 @@ describe('a console offers commands only for what ran on its own deployment', ()
     }
   });
 
-  it('runs a pass again only on its campaign’s console; one run on its own only on dev’s', () => {
+  it('runs a pass again only on its campaign’s console', () => {
     expect(corpusPassCommand('load', campaign(['--prod']), 'production').command).not.toBeNull();
     expect(corpusPassCommand('load', campaign(['--prod']), 'dev')).toEqual({
       command: null,
@@ -832,13 +834,57 @@ describe('a console offers commands only for what ran on its own deployment', ()
     expect(corpusPassCommand('load', campaign([]), 'production').reason).toBe(
       'This pass ran on dev, so you’ll run it again from dev’s console.',
     );
-    expect(corpusPassCommand('load', null, 'dev').command).not.toBeNull();
-    expect(corpusPassCommand('load', null, 'production')).toEqual({
-      command: null,
-      reason:
-        'This pass ran on its own, outside a campaign, so its command is only offered on dev’s console.',
-    });
     expect(corpusPassCommand('retire-absorbed', campaign(null), 'unknown').command).toBeNull();
+  });
+
+  it('runs a pass on its own again only where its row says it ran, --prod on production’s', () => {
+    expect(corpusPassCommand('load', 'dev', 'dev').command?.command).toBe(
+      'RUN_CORPUS_PASS=load pnpm --filter @skating/etl load .scratch/merge/bodies.ndjson',
+    );
+    expect(corpusPassCommand('retire-absorbed', 'production', 'production').command?.command).toBe(
+      'pnpm --filter @skating/etl retire-absorbed --prod',
+    );
+    // A row copied from production to dev (a refresh) is not run again on dev, nor dev's on
+    // production (the cutover's seed), nor anything on a console that can't tell.
+    expect(corpusPassCommand('retire-absorbed', 'production', 'dev')).toEqual({
+      command: null,
+      reason: 'This pass ran on production, so you’ll run it again from production’s console.',
+    });
+    expect(corpusPassCommand('load', 'dev', 'production').reason).toBe(
+      'This pass ran on dev, so you’ll run it again from dev’s console.',
+    );
+    for (const ran of ['production', 'dev'] as const) {
+      expect(corpusPassCommand('prune-floor', ran, 'unknown').reason).toMatch(/can’t tell/);
+    }
+  });
+
+  it('a by-hand pass with no campaign row over it reads its deployment off its own row', () => {
+    // As the pass page builds it: the campaign's id, and the flags its row's tier gives.
+    const handOf = (ran: 'production' | 'dev'): CorpusResumeCampaign => ({
+      campaignId: 'n7-20260807',
+      flags: corpusTierFlags(ran),
+    });
+    expect(corpusTierFlags('production')).toEqual(['--prod']);
+    expect(corpusTierFlags('dev')).toBeNull();
+    for (const ran of ['production', 'dev'] as const) {
+      expect(corpusCampaignTier(corpusTierFlags(ran))).toBe(ran);
+      expect(corpusPassTier(handOf(ran))).toBe(ran);
+    }
+    expect(
+      corpusPassCommand('retire-absorbed', handOf('production'), 'production').command,
+    ).toEqual({
+      comment: expect.any(String),
+      command: 'pnpm --filter @skating/etl retire-absorbed --campaign=n7-20260807 --prod',
+    });
+    expect(corpusPassCommand('retire-absorbed', handOf('production'), 'dev').reason).toBe(
+      'This pass ran on production, so you’ll run it again from production’s console.',
+    );
+    expect(
+      corpusPassCommand('retire-absorbed', handOf('production'), 'unknown').command,
+    ).toBeNull();
+    expect(corpusPassCommand('seed-standing', handOf('dev'), 'dev').command?.command).not.toContain(
+      '--prod',
+    );
   });
 
   it('says nothing when the two agree', () => {
@@ -849,25 +895,27 @@ describe('a console offers commands only for what ran on its own deployment', ()
   it('for any campaign and page, a command carries --prod exactly when the console is production, and none is offered off its own', () => {
     const consoles = fc.constantFrom<ConsoleTier>('production', 'dev', 'unknown');
     fc.assert(
-      fc.property(campaignArb, page, consoles, (c, p, console) => {
-        const result = corpusResumeCommands(c, p, console);
-        const agrees = console !== 'unknown' && corpusCampaignTier(c.flags) === console;
+      fc.property(campaignArb, page, consoles, (c, p, consoleTier) => {
+        const result = corpusResumeCommands(c, p, consoleTier);
+        const agrees = consoleTier !== 'unknown' && corpusCampaignTier(c.flags) === consoleTier;
         if (!agrees) {
           expect(result.commands).toEqual([]);
           expect(result.reason).toMatch(/console/);
           expect(result.rejoins).toBe(false);
         }
         for (const { command } of result.commands) {
-          expect(pasteWords(command)?.includes('--prod'), command).toBe(console === 'production');
+          expect(pasteWords(command)?.includes('--prod'), command).toBe(
+            consoleTier === 'production',
+          );
         }
         for (const pass of [...CORPUS_SCRIPT_PASSES, ...CORPUS_HAND_PASSES]) {
-          for (const own of [c, null]) {
-            const one = corpusPassCommand(pass, own, console);
-            const ran = corpusCampaignTier(own?.flags ?? null);
-            if (console === 'unknown' || ran !== console) expect(one.command).toBeNull();
+          for (const under of [c, 'production', 'dev'] as const) {
+            const one = corpusPassCommand(pass, under, consoleTier);
+            const ran = corpusPassTier(under);
+            if (consoleTier === 'unknown' || ran !== consoleTier) expect(one.command).toBeNull();
             if (one.command !== null) {
               expect(pasteWords(one.command.command)?.includes('--prod')).toBe(
-                console === 'production',
+                consoleTier === 'production',
               );
             }
           }

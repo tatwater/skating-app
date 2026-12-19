@@ -38,6 +38,7 @@ import {
   corpusCampaignTier,
   corpusPassesOwed,
   corpusResumeCommands,
+  corpusTierFlags,
   cronLiveness,
   cronOpenRunAt,
   type HealthFacts,
@@ -517,7 +518,7 @@ export async function owedViewOf(ctx: QueryCtx, now: number): Promise<HealthOwed
     // The by-hand lines name the campaign alone (no run id), and read no flag but `--prod`.
     {
       campaignId: row.campaignId,
-      flags: corpusCampaignTier(recordedFlagsOf(row)) === 'production' ? ['--prod'] : null,
+      flags: corpusTierFlags(corpusCampaignTier(recordedFlagsOf(row))),
     },
     passes,
     deploymentTier() ?? 'unknown',

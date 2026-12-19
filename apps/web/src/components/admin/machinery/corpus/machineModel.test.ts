@@ -12,7 +12,13 @@ import {
   stalledCampaign,
   stoppedCampaign,
 } from './commandFixtures';
-import { type CommandBuilders, campaignMachine, copyTextOf, passMachine } from './machineModel';
+import {
+  type CommandBuilders,
+  campaignMachine,
+  copyTextOf,
+  coreCommandsOn,
+  passMachine,
+} from './machineModel';
 import {
   assembledCampaign,
   boardCampaign,
@@ -311,5 +317,87 @@ describe('only on the console of the deployment it ran on (D474)', () => {
       again: false,
       reason: 'This campaign ran on production, so you’ll resume it from production’s console.',
     });
+  });
+
+  /**
+   * A by-hand pass of a production campaign, run from its printed line: its row has the campaign's
+   * id and `isProd`, and no parent (the script sets no `RUN_CORPUS_PARENT` for a by-hand pass).
+   */
+  const prodHandPass = () => ({
+    ...loadView(NOW_MARKED, {
+      doc: {
+        ...finishedPassDoc(),
+        // As its printed line writes it: no RUN_CORPUS_PASS, so the pass is read by its kind.
+        kind: 'absorbed_retire',
+        label: 'retire-absorbed',
+        deployment: 'prod:diligent-guanaco-965',
+        isProd: true,
+      },
+    }),
+    parent: null,
+  });
+
+  it('a by-hand pass with no parent reads where it ran off its own row, as its campaign does', () => {
+    const view = prodHandPass();
+    // On production's console: run again with --prod, never "ran on dev".
+    const here = passMachine(view, PRODUCTION_CONSOLE_COMMANDS);
+    if (here.kind !== 'commands') throw new Error(here.kind);
+    expect(here.commands[0]?.command).toBe(
+      'pnpm --filter @skating/etl retire-absorbed --campaign=a07a-20260809 --prod',
+    );
+    // On dev's console (the row copied there by a refresh): none, the same refusal its campaign's
+    // page gives there.
+    expect(passMachine(view, BOARD_COMMANDS)).toEqual({
+      kind: 'none',
+      again: true,
+      reason: 'This pass ran on production, so you’ll run it again from production’s console.',
+    });
+    // On a console that can't tell: none.
+    expect(passMachine(view, coreCommandsOn('unknown'))).toEqual({
+      kind: 'none',
+      again: true,
+      reason: 'This console can’t tell which deployment it’s on, so it offers no commands to copy.',
+    });
+    // A dev campaign's by-hand pass: on dev's console only, with no --prod.
+    const devView = { ...view, doc: { ...view.doc, isProd: false, deployment: 'dev' } };
+    const dev = passMachine(devView, BOARD_COMMANDS);
+    if (dev.kind !== 'commands') throw new Error(dev.kind);
+    expect(dev.commands[0]?.command).not.toContain('--prod');
+    expect(passMachine(devView, PRODUCTION_CONSOLE_COMMANDS)).toMatchObject({ kind: 'none' });
+  });
+
+  it('asks core with the pass’s own tier when it has no parent, and alone when it has no campaign', () => {
+    const pass = vi.fn(BOARD_COMMANDS.pass);
+    const view = prodHandPass();
+    passMachine(view, { ...BOARD_COMMANDS, pass });
+    expect(pass).toHaveBeenLastCalledWith('retire-absorbed', {
+      campaignId: 'a07a-20260809',
+      flags: ['--prod'],
+    });
+    const alone = { ...view, doc: { ...view.doc, campaignId: undefined } };
+    passMachine(alone, { ...BOARD_COMMANDS, pass });
+    expect(pass).toHaveBeenLastCalledWith('retire-absorbed', 'production');
+  });
+
+  it('a pass run on its own: offered only where its row ran, --prod on production’s', () => {
+    const view = prodHandPass();
+    const alone = { ...view, doc: { ...view.doc, campaignId: undefined } };
+    const here = passMachine(alone, PRODUCTION_CONSOLE_COMMANDS);
+    if (here.kind !== 'commands') throw new Error(here.kind);
+    expect(here.commands[0]?.command).toBe('pnpm --filter @skating/etl retire-absorbed --prod');
+    expect(passMachine(alone, BOARD_COMMANDS)).toEqual({
+      kind: 'none',
+      again: true,
+      reason: 'This pass ran on production, so you’ll run it again from production’s console.',
+    });
+    const devAlone = { ...alone, doc: { ...alone.doc, isProd: false, deployment: 'dev' } };
+    expect(passMachine(devAlone, PRODUCTION_CONSOLE_COMMANDS)).toEqual({
+      kind: 'none',
+      again: true,
+      reason: 'This pass ran on dev, so you’ll run it again from dev’s console.',
+    });
+    const devHere = passMachine(devAlone, BOARD_COMMANDS);
+    if (devHere.kind !== 'commands') throw new Error(devHere.kind);
+    expect(devHere.commands[0]?.command).toBe('pnpm --filter @skating/etl retire-absorbed');
   });
 });
