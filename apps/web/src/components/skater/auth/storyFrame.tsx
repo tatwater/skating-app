@@ -5,6 +5,7 @@
  * from `lg`, the form centered. The region picture and the logo follow the *root's* mode, as they
  * do in the app, so full screens are one story per mode instead (`stageGlobals`).
  */
+import { expect } from 'storybook/test';
 import type { ThemePairProps } from '../../../../.storybook/theme';
 import type { AuthOutcome } from './authFlow';
 import type { AuthCodeClient, AuthMethods, AuthPhoneClient } from './CodeFlow';
@@ -86,4 +87,29 @@ export function fakeAuthMethods(): AuthMethods {
       return tries === 1 ? null : { ok: false, failure: 'passkey_failed' };
     },
   };
+}
+
+/**
+ * The badge's place, checked in the browser: inside its button, clear of the border and so of the
+ * focus ring the kit draws there, and clear of the words; or stepped aside when both can't fit.
+ */
+export async function expectBadgeInPlace(button: HTMLElement) {
+  const badge = button.querySelector<HTMLElement>('[data-slot="last-used"]');
+  await expect(badge).not.toBeNull();
+  if (!badge) return;
+  const b = badge.getBoundingClientRect();
+  const box = button.getBoundingClientRect();
+  await expect(b.top).toBeGreaterThan(box.top + 1);
+  await expect(b.bottom).toBeLessThan(box.bottom - 1);
+  await expect(b.right).toBeLessThan(box.right - 1);
+  const label = button.querySelector<HTMLElement>('[data-slot="label"]');
+  const words = label?.getBoundingClientRect();
+  if (badge.dataset.fits === 'true') {
+    await expect(getComputedStyle(badge).visibility).toBe('visible');
+    await expect((words?.right ?? 0) <= b.left).toBe(true);
+  } else {
+    await expect(getComputedStyle(badge).visibility).toBe('hidden');
+  }
+  // The words are never cut.
+  await expect(label && label.scrollWidth <= label.clientWidth + 1).toBe(true);
 }

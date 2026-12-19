@@ -3,7 +3,7 @@ import { expect, fn, userEvent, within } from 'storybook/test';
 import { SkaterPair } from '../storySupport';
 import { OtherMethods } from './MethodButtons';
 import { SystemCard } from './SystemStage';
-import { AUTH_PAIR } from './storyFrame';
+import { AUTH_PAIR, expectBadgeInPlace } from './storyFrame';
 
 /** The other ways in, as the cards draw them under the email form: a kit candidate. */
 const meta = {
@@ -64,15 +64,45 @@ export const SignUp: Story = {
   render: inCard,
 };
 
-/** Google was the way in last time on this device: marked on the button's edge, in its name. */
+/** The way in this device used last, on a card wide enough for the badge beside the words. */
 export const LastUsed: Story = {
+  args: { lastUsed: 'passkey' },
+  render: (args) => (
+    <SkaterPair {...AUTH_PAIR}>
+      {() => (
+        <div style={{ width: '32rem' }}>
+          <OtherMethods {...args} />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const [passkey] = c.getAllByRole('button', {
+      name: /^Sign in with a passkey ?, last used$/,
+    });
+    await expectBadgeInPlace(passkey as HTMLElement);
+    await expect(
+      (passkey as HTMLElement).querySelector('[data-slot="last-used"]')?.getAttribute('data-fits'),
+    ).toBe('true');
+    const [apple] = c.getAllByRole('button', { name: 'Continue with Apple' });
+    await expect(apple).toBeVisible();
+  },
+};
+
+/**
+ * In the card as it is drawn: the words are centered and never cut, so where both don't fit the
+ * badge steps aside, and a reader still hears it in the button's name.
+ */
+export const LastUsedInTheCard: Story = {
   args: { lastUsed: 'google' },
   render: inCard,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    const [google] = c.getAllByRole('button', { name: /^Continue with Google ?, last used$/ });
-    await expect(google).toBeVisible();
-    const [apple] = c.getAllByRole('button', { name: 'Continue with Apple' });
-    await expect(apple).toBeVisible();
+    for (const google of c.getAllByRole('button', {
+      name: /^Continue with Google ?, last used$/,
+    })) {
+      await expectBadgeInPlace(google);
+    }
   },
 };

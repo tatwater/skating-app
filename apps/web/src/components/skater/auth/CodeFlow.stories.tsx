@@ -6,6 +6,7 @@ import { CodeFlow } from './CodeFlow';
 import { SystemStage } from './SystemStage';
 import {
   AUTH_PAIR,
+  expectBadgeInPlace,
   fakeAuthClient,
   fakeAuthMethods,
   fakePhoneClient,
@@ -277,8 +278,9 @@ export const SignInLastUsed: Story = {
   render: SignInEmail.render,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await expect(c.getByRole('button', { name: /^Text me a code ?, last used$/ })).toBeDisabled();
-    await expect(c.getByText('Last used')).toBeVisible();
+    const text = c.getByRole('button', { name: /^Text me a code ?, last used$/ });
+    await expect(text).toBeDisabled();
+    await expectBadgeInPlace(text);
     await waitFor(() =>
       expect(c.getByRole('textbox', { name: 'Email or phone number' })).toHaveFocus(),
     );
