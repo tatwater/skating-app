@@ -1089,7 +1089,7 @@ keeps building on dev without risking what they see.*
 - A production PostHog project at the cutover, wherever Vercel Production's `VITE_POSTHOG_KEY` is set, with its two Convex names (`POSTHOG_PERSONS_KEY`, `POSTHOG_PROJECT_ID`) on production, and the founder checking by eye that its client IP storage is off (the plan's §3.1)
 - `analyticsErasure:sendOwed` run once where deletions waited as owed before both PostHog names were set (dev today)
 - B07-6 (PR #289): the loaders' targets proven and pinned (the plan's §3.7, D473); first runs on dev of `call` and one loader, which no test makes against the real CLI (`confirm-target` has run on dev), and `confirm-target` with no deployment chosen run again with the second part's fix
-- B07-6's second part (PR #): the console's commands on their own deployment's console, the aerial's `--prod` and its imagery held to its deployment (the plan's §3.7, D474); a dev aerial build after the handover with dev's own `R2_BUCKET` and `FLY_APP`, and the consoles seen on dev and, after the cutover, on production
+- B07-6's second part (PR #290): the console's commands on their own deployment's console, the aerial's `--prod` and its imagery held to its deployment (the plan's §3.7, D474); a dev aerial build after the handover with dev's own `R2_BUCKET` and `FLY_APP`, and the consoles seen on dev and, after the cutover, on production
 - One real account erasure seen to land in PostHog: every test stubs the request (the plan's §7.2)
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
