@@ -1110,7 +1110,7 @@ needs a new EAS preview build.
   `photoWindow` / `sameDayWindow` / `photosInWindow`, built in A10-1 and unused until now), a tap
   includes (EXIF read on device, files copied out of the roll, the roll untouched), a blue corner
   for placed; a photo with no location on a recorded skate is placed along the track at its minute
-  when that point is on the water (core's `placePhoto`, also A10-1's); *Place* opens the lake to tap; *Hazard* hands a copy of the
+  when that point is on the water (core's `placeOnLake`; A10-1's `placePhoto`, never used by either app, was deleted in A10-10); *Place* opens the lake to tap; *Hazard* hands a copy of the
   photo and its location to the map's capture through a module-level note (`lib/hazardPrefill.ts`,
   web's shape), which the capture takes on its nonce (the pin lands at the photo once a type is
   chosen). The capture offers
@@ -1563,11 +1563,16 @@ phone's own rule (core's `placeOnLake`), revising D207's line on Google Photos p
   reaches the web. The one timed track the web holds is a GPX file imported in that tab:
   `planGpxImport` now returns the cleaned points with their times beside the path, and
   `lib/sheetTracks` keeps them by activity, never sent and not stored (a reload keeps what was
-  placed and places nothing new along that track).
+  placed and places nothing new along that track). A point whose `<time>` names no zone (no `Z`,
+  no offset) is read in the browser's zone, a guess: the import uses it as before, and it is left
+  out of the points kept for placing; with fewer than two left, the track places nothing.
 - **Time.** `exifr` revives `DateTimeOriginal` with `new Date(y, m, d, h, mi, s)`, the browser's
   zone, and ignores `OffsetTimeOriginal`. The web now reads both raw (core's `readExifTakenAt`):
-  with the offset it is an instant (`takenAtExact`), without it the browser-zone reading as
-  before, which still assigns a photo to a report and a day and never places it along a track.
+  with the offset it is an instant (`takenAtExact`), within the image cleaner's bounds, which the
+  two readers now share (`exifFacts.ts`: a year from 1980 through 2100, an offset within ±14:00
+  and a multiple of 15 minutes), so a time the cleaner would refuse never counts as exact; without
+  it the browser-zone reading as before, which still assigns a photo to a report and a day and never
+  places it along a track.
   Google's `createTime` counts as an instant only when it names its zone (`Z` or an offset; it
   always has); the server passes that on (`googlePhotos.list`'s `takenAtExact`). The phone was
   not changed: `exifTakenAt` honors an offset when one is there and otherwise reads the phone's
@@ -1587,17 +1592,28 @@ phone's own rule (core's `placeOnLake`), revising D207's line on Google Photos p
   web) are the person's, and `placeAlongTracks` — run by `usePlaceAlongTracks` whenever the
   reports, the held tracks or an outline change — places only photos the app left unplaced, only
   by the track. A track placement (`'track'`) drops its coordinate when the photo moves to another
-  report.
+  report. A hand placement moved to a report whose outline hasn't loaded is held, unplaced and
+  never sent; when the outline arrives it is placed if it is on that water, and otherwise stays
+  held and unplaced, as on any lake it isn't on (a move to a lake it is on places it). A10-1's
+  `placePhoto` (it clamped to the ends and crossed any gap) was used by neither app and is gone.
 - **What the person sees.** The tile's mark reads *Placed on the lake from your track*, and the
   strip says *Photos with no location of their own go where your track was when you took them.
   Open a photo's menu to move one or take it off the map.* Moving is the existing *Place it on the
-  lake*. The phone tells nobody which photos the track placed (its reel's hint says the blue corner
-  means placed from the photo's own location), stamps `placement: 'track'` now, and was not
+  lake*. The phone tells nobody which photos the track placed; its reel's hint said the blue corner
+  means placed from the photo's own location, untrue for a track's, and now says *A blue corner
+  means it's placed on the lake.* (a draft for the founder's copy pass). The phone stamps
+  `placement: 'track'` on a track placement, `'hand'` on its *Place* chip and a tap on its lake map,
+  and `'off'` when *Placed* is tapped to take a photo off (`lib/photoPlacement.ts`), and was not
   otherwise changed.
 - **Owed / found:** a GPX imported on the phone (`TrackImport`) links an activity but no local
   track, so it places no photo along it; the phone places only along a local recording. After a
   report is posted, no surface can move or un-place a photo's position (an edit keeps or removes
   whole photos); both are items for the skater-app list.
+- **Known limits, not fixed:** a photo taken off the map and picked again is a new draft, and is
+  placed again by the rule. A camera's clock that drifts from the track's moves a placed photo
+  along the track by the drift, on every path (own EXIF offset, Google's time, the phone's zone).
+  A published track's start and end times let a reader estimate roughly when a placed photo was
+  taken, from where it sits along the line.
 
 ## Plan — A10-8 (scoped 2026-09-24, re-scoped 2026-09-28): photos, asked for when they're wanted
 

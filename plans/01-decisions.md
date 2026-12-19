@@ -13379,13 +13379,15 @@ phone's own rule (core's `placeOnLake`), not a copy of it.
   capture time that is an instant, where the track was then, when that point is on the water too;
   else unplaced, its own location kept for a hand. The track beats a location off the water, as
   on the phone. A hand placement and a *Take it off the map* are the person's: a track imported
-  later, an outline arriving, or anything else automatic never changes either (`placement:
-  'hand' | 'off'`). A coordinate the track gave is not the photo's (`placement: 'track'`): moved to
+  later, an outline arriving, or anything else automatic never moves either (`placement:
+  'hand' | 'off'`); a hand pin moved to a lake whose outline is still loading is held unplaced,
+  and placed when the outline shows it on that water. A coordinate the track gave is not the photo's (`placement: 'track'`): moved to
   another report, the rule runs again without it.
 - **Only an instant places a photo along a track.** EXIF writes the camera's wall clock with no
   zone; read in the browser's zone it is an hour or more off for a photo taken anywhere else, and
   an hour is a kilometer of ice. So the web places along a track only by an EXIF time with its
-  `OffsetTimeOriginal` (or `CreateDate` with `OffsetTimeDigitized`), or Google's `createTime` when
+  `OffsetTimeOriginal` (or `CreateDate` with `OffsetTimeDigitized`), within the image cleaner's
+  bounds (1980 through 2100, ±14:00 in 15-minute steps), or Google's `createTime` when
   it names its zone. A zone-less time still says which report and which day a photo is about, as
   before, and never places it.
 - **Never outside the track, never across a gap it can't speak for.** No clamp to the first or
@@ -13397,7 +13399,8 @@ phone's own rule (core's `placeOnLake`), not a copy of it.
 - **The web's track is a GPX file imported in that tab.** The server keeps a track as a line with
   a start and an end and no time on any point, so a track read back from it (an unreported skate,
   a phone's recording) can't place anything. The imported file's points, each with its time, stay
-  in the tab, never sent; a reload keeps what was placed and places nothing new along that track.
+  in the tab, never sent, save a point whose time names no zone (read in the browser's zone, a
+  guess); a reload keeps what was placed and places nothing new along that track.
   Photos are placed when they are added with the track there, and when the track (or the lake's
   outline) arrives after them. A new report only; an edit's photos are placed by hand.
 - **D207 amended.** A Google Photos pick still arrives with no location, and none is asked for or
