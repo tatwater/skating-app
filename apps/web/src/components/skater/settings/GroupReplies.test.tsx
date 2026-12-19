@@ -38,8 +38,16 @@ const SENT = vi.fn(async function (this: { verification: { expireAt?: Date | nul
   this.verification.expireAt = new Date(Date.UTC(2026, 11, 19) + sends * 1000);
   return null;
 });
-function address(status: 'verified' | 'unverified', over: Record<string, unknown> = {}) {
-  const made: Record<string, unknown> & { id?: string } = {
+type FakeAddress = {
+  id?: string;
+  emailAddress: string;
+  verification: { status: string; expireAt?: Date | null };
+  prepareVerification: ReturnType<typeof vi.fn>;
+  attemptVerification: ReturnType<typeof vi.fn>;
+  destroy: ReturnType<typeof vi.fn>;
+};
+function address(status: 'verified' | 'unverified', over: Partial<FakeAddress> = {}) {
+  const made: FakeAddress = {
     id: 'e2',
     emailAddress: 'kate.skates@example.test',
     verification: { status, expireAt: null },
