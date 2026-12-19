@@ -6,16 +6,33 @@ const m = vi.hoisted(() => ({
   user: null as unknown,
   toast: vi.fn(),
   supported: true,
+  confirmations: 0,
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user }),
-  useReverification: <T,>(fetcher: T) => fetcher,
+  // Clerk's reverification: a call refused for want of a fresh session opens "confirm it's you", and
+  // once that's done runs the same call again. Here it confirms at once.
+  useReverification:
+    <A extends unknown[], R>(fetcher: (...args: A) => Promise<R>) =>
+    async (...args: A) => {
+      try {
+        return await fetcher(...args);
+      } catch (error) {
+        if ((error as typeof REVERIFY | null)?.clerk_error?.reason !== 'reverification-error') {
+          throw error;
+        }
+        m.confirmations += 1;
+        return fetcher(...args);
+      }
+    },
 }));
 vi.mock('../auth/passkeySupport', () => ({ usePasskeySupport: () => m.supported }));
 vi.mock('../../kit/toast', () => ({ toast: m.toast }));
 
 import { addFailureWords, stepBack, usePasskeys } from './usePasskeys';
 
+/** The shape of Clerk's refusal for a session past the reverification window. */
+const REVERIFY = { clerk_error: { type: 'forbidden', reason: 'reverification-error' } };
 const cancelled = () => new ClerkRuntimeError('closed', { code: 'reverification_cancelled' });
 const coded = (code: string) => Object.assign(new Error(`${code}: kate@example.org`), { code });
 
@@ -39,6 +56,7 @@ let user: {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  m.confirmations = 0;
   m.supported = true;
   pk = passkey('pk_1');
   pk.lastUsedAt = new Date(Date.UTC(2026, 11, 2));
@@ -69,6 +87,18 @@ describe('usePasskeys', () => {
     await act(async () => result.current.onAdd());
     expect(user.createPasskey).toHaveBeenCalled();
     expect(user.reload).toHaveBeenCalled();
+    expect(m.toast).toHaveBeenCalledWith({ title: 'Passkey added.' });
+    expect(result.current.busy).toBeNull();
+  });
+
+  it('adds one once the person confirms it’s them, with one toast for the add', async () => {
+    user.createPasskey.mockRejectedValueOnce(REVERIFY);
+    const { result } = renderHook(() => usePasskeys());
+    await act(async () => result.current.onAdd());
+    expect(m.confirmations).toBe(1);
+    expect(user.createPasskey).toHaveBeenCalledTimes(2);
+    expect(user.reload).toHaveBeenCalledTimes(1);
+    expect(m.toast).toHaveBeenCalledTimes(1);
     expect(m.toast).toHaveBeenCalledWith({ title: 'Passkey added.' });
     expect(result.current.busy).toBeNull();
   });

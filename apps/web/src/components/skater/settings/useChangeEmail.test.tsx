@@ -7,12 +7,26 @@ const m = vi.hoisted(() => ({
   begin: vi.fn(),
   complete: vi.fn(),
   remove: vi.fn(),
+  toast: vi.fn(),
+  confirmations: 0,
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user }),
-  // Clerk's reverification wraps the call and, when it's due, opens its own dialog: a pass-through.
-  useReverification: <T,>(fetcher: T) => fetcher,
+  // Clerk's reverification: a call refused for want of a fresh session opens "confirm it's you", and
+  // once that's done runs the same call again with the same arguments. Here it confirms at once.
+  useReverification:
+    <A extends unknown[], R>(fetcher: (...args: A) => Promise<R>) =>
+    async (...args: A) => {
+      try {
+        return await fetcher(...args);
+      } catch (error) {
+        if (!isReverificationHint(error)) throw error;
+        m.confirmations += 1;
+        return fetcher(...args);
+      }
+    },
 }));
+vi.mock('../../kit/toast', () => ({ toast: m.toast }));
 vi.mock('@skating/core', async (load) => ({
   ...(await load<typeof import('@skating/core')>()),
   beginEmailChange: m.begin,
@@ -20,7 +34,15 @@ vi.mock('@skating/core', async (load) => ({
   removeOldEmail: m.remove,
 }));
 
-import { useChangeEmail } from './useChangeEmail';
+import { ALREADY_YOURS, emailChangeRefusal, useChangeEmail } from './useChangeEmail';
+
+/** The shape of Clerk's refusal for a session past the reverification window. */
+const REVERIFY = { clerk_error: { type: 'forbidden', reason: 'reverification-error' } };
+function isReverificationHint(error: unknown): boolean {
+  return (error as typeof REVERIFY | null)?.clerk_error?.reason === 'reverification-error';
+}
+const coded = (code: string) =>
+  Object.assign(new Error(`${code}: k@fastmail.com is taken`), { errors: [{ code }] });
 
 const OLD = { id: 'e1', emailAddress: 'kate@donovan.net', verification: { status: 'verified' } };
 const NEW = {
@@ -32,6 +54,7 @@ const NEW = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  m.confirmations = 0;
   m.user = { primaryEmailAddress: OLD };
 });
 
@@ -77,15 +100,89 @@ describe('useChangeEmail', () => {
     expect(m.remove).toHaveBeenCalledWith(OLD);
     expect(result.current.view.old).toEqual({ kind: 'removed' });
 
-    m.complete.mockRejectedValueOnce(new Error(''));
+    m.complete.mockRejectedValueOnce(new Error('That code didn’t verify'));
     await act(async () => result.current.view.onVerify('000000'));
-    expect(result.current.view.error).toBe('That code didn’t work.');
+    expect(m.toast).toHaveBeenLastCalledWith({ title: 'That code didn’t work.', tone: 'bad' });
     m.remove.mockRejectedValueOnce('nope');
     await act(async () => result.current.view.onRetryRemove());
-    expect(result.current.view.error).toBe('We couldn’t remove the old address.');
-    NEW.prepareVerification.mockRejectedValueOnce(new Error('Too many codes.'));
+    expect(m.toast).toHaveBeenLastCalledWith({
+      title: 'We couldn’t remove the old address.',
+      tone: 'bad',
+    });
+    NEW.prepareVerification.mockRejectedValueOnce(coded('too_many_requests'));
     await act(async () => result.current.view.onResend());
-    expect(result.current.view.error).toBe('Too many codes.');
+    expect(m.toast).toHaveBeenLastCalledWith({
+      title: 'Too many tries. Wait a minute, then try again.',
+      tone: 'bad',
+    });
+    // None of those is the address field's to say.
+    expect(result.current.view.error).toBeNull();
+  });
+
+  it('says a bad or taken address on its field in our words, and never Clerk’s text', async () => {
+    const { result } = renderHook(() => useChangeEmail());
+    act(() => result.current.start());
+    m.begin.mockRejectedValueOnce(coded('form_identifier_exists'));
+    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    expect(result.current.view.error).toBe('That address is already on another Gli account.');
+    m.begin.mockRejectedValueOnce(coded('form_param_format_invalid'));
+    await act(async () => result.current.view.onSendCode('k@fastmail'));
+    expect(result.current.view.error).toBe('Enter a full email address, like you@example.com.');
+    expect(m.toast).not.toHaveBeenCalled();
+    m.begin.mockRejectedValueOnce(new Error('k@fastmail.com: something else'));
+    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    expect(m.toast).toHaveBeenCalledWith({
+      title: 'We couldn’t send a code to that address.',
+      tone: 'bad',
+    });
+    expect(JSON.stringify(m.toast.mock.calls)).not.toContain('fastmail');
+    expect(result.current.step).toBe('enter');
+  });
+
+  it('says the address is already yours without asking Clerk', async () => {
+    const { result } = renderHook(() => useChangeEmail());
+    act(() => result.current.start());
+    await act(async () => result.current.view.onSendCode(' Kate@Donovan.net '));
+    expect(result.current.view.error).toBe(ALREADY_YOURS);
+    expect(m.begin).not.toHaveBeenCalled();
+  });
+
+  it('a wrong or expired code is a toast in our words', () => {
+    expect(emailChangeRefusal(coded('form_code_incorrect'), 'x')).toEqual({
+      place: 'toast',
+      words: 'That code doesn’t match. Check the newest email from Gli, or send a new code.',
+    });
+    expect(emailChangeRefusal(coded('verification_expired'), 'x').words).toBe(
+      'That code has expired. Send a new code.',
+    );
+    expect(emailChangeRefusal(coded('verification_failed'), 'x').words).toBe(
+      'Too many tries with that code. Send a new code.',
+    );
+    expect(emailChangeRefusal(coded('form_param_nil'), 'x').place).toBe('field');
+    expect(emailChangeRefusal(undefined, 'fallback')).toEqual({
+      place: 'toast',
+      words: 'fallback',
+    });
+  });
+
+  it('runs a step again once the person confirms it’s them, and finishes the change', async () => {
+    m.begin.mockRejectedValueOnce(REVERIFY).mockResolvedValueOnce(NEW);
+    m.complete
+      .mockRejectedValueOnce(REVERIFY)
+      .mockResolvedValueOnce({ email: NEW.emailAddress, old: { kind: 'removed' } });
+    const { result } = renderHook(() => useChangeEmail());
+    act(() => result.current.start());
+    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    expect(m.begin).toHaveBeenCalledTimes(2);
+    expect(m.begin).toHaveBeenLastCalledWith(m.user, 'k@fastmail.com');
+    expect(result.current.step).toBe('code');
+    await act(async () => result.current.view.onVerify('123456'));
+    expect(m.complete).toHaveBeenCalledTimes(2);
+    expect(m.complete).toHaveBeenLastCalledWith(m.user, NEW, '123456');
+    expect(m.confirmations).toBe(2);
+    expect(result.current.step).toBe('done');
+    expect(result.current.view.old).toEqual({ kind: 'removed' });
+    expect(m.toast).not.toHaveBeenCalled();
   });
 
   it('says nothing when the person closes Clerk’s “confirm it’s you”', async () => {
@@ -100,14 +197,32 @@ describe('useChangeEmail', () => {
   });
 
   it('names the social sign-ins linked, in the cards’ order, and nothing it doesn’t offer', () => {
-    const linked = (externalAccounts?: { provider: string }[]) => {
+    const verified = { status: 'verified' };
+    const linked = (externalAccounts?: { provider: string; verification?: unknown }[]) => {
       m.user = { primaryEmailAddress: OLD, externalAccounts };
       return renderHook(() => useChangeEmail()).result.current.socialSignIns;
     };
-    expect(linked([{ provider: 'google' }])).toEqual(['Google']);
-    expect(linked([{ provider: 'apple' }, { provider: 'google' }])).toEqual(['Google', 'Apple']);
-    expect(linked([{ provider: 'microsoft' }])).toEqual([]);
+    expect(linked([{ provider: 'google', verification: verified }])).toEqual(['Google']);
+    expect(
+      linked([
+        { provider: 'apple', verification: verified },
+        { provider: 'google', verification: verified },
+      ]),
+    ).toEqual(['Google', 'Apple']);
+    expect(linked([{ provider: 'microsoft', verification: verified }])).toEqual([]);
     expect(linked(undefined)).toEqual([]);
+  });
+
+  it('leaves out a link started and never finished', () => {
+    m.user = {
+      primaryEmailAddress: OLD,
+      externalAccounts: [
+        { provider: 'google', verification: { status: 'unverified' } },
+        { provider: 'apple', verification: null },
+        { provider: 'apple' },
+      ],
+    };
+    expect(renderHook(() => useChangeEmail()).result.current.socialSignIns).toEqual([]);
   });
 
   it('does nothing without a Clerk user or a pending address', async () => {

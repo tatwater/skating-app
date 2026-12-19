@@ -35,7 +35,8 @@ const verified = (phone: PhoneNumberResource) => phone.verification?.status === 
  * own dialog, and stepping back from it says nothing. Every refusal is a toast.
  *
  * A number left unconfirmed (the code never typed) is Clerk's to hold; adding the same number again
- * picks it up rather than tripping over it, and *Cancel* takes it off.
+ * picks it up rather than tripping over it, and the block shows it as not confirmed yet, with
+ * *Confirm* (a new code) and *Remove*.
  */
 export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
   const { user } = useUser();

@@ -4,18 +4,67 @@ import {
   beginEmailChange,
   completeEmailChange,
   type EmailAddressLike,
+  isCurrentEmail,
   isVerifiedEmail,
   type OldEmailOutcome,
   removeOldEmail,
   type UserLike,
 } from '@skating/core';
 import { useState } from 'react';
+import { toast } from '../../kit/toast';
+import { clerkCodes, FAILURE_COPY } from '../auth/authFlow';
 import { SOCIAL_PROVIDERS } from '../auth/socialProviders';
 import type { ChangeEmailStep, ChangeEmailViewProps } from './ChangeEmail';
 
-/** Clerk's message, or ours when it has none worth showing. Never echoes the address. */
-function message(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+/**
+ * A refusal in our words, by Clerk's code, never Clerk's text (which can quote the address). An
+ * address the person can fix (not an address, already on another account, the one they have) is
+ * the field's own line; every other refusal is a toast, like the rest of Settings.
+ */
+export type EmailChangeRefusal = { place: 'field' | 'toast'; words: string };
+
+const FIELD_REFUSALS: Readonly<Record<string, string>> = {
+  form_param_format_invalid: FAILURE_COPY.invalid_email,
+  form_param_nil: FAILURE_COPY.invalid_email,
+  form_identifier_exists: 'That address is already on another Gli account.',
+};
+
+const TOAST_REFUSALS: Readonly<Record<string, string>> = {
+  form_code_incorrect: FAILURE_COPY.wrong_code,
+  verification_expired: FAILURE_COPY.expired_code,
+  verification_failed: FAILURE_COPY.too_many_tries,
+  too_many_requests: FAILURE_COPY.rate_limited,
+};
+
+/** Where a refusal is said and its words; `fallback` for a code we don't know. */
+export function emailChangeRefusal(error: unknown, fallback: string): EmailChangeRefusal {
+  const codes = clerkCodes(error);
+  const field = codes.find((code) => Object.hasOwn(FIELD_REFUSALS, code));
+  if (field) return { place: 'field', words: FIELD_REFUSALS[field] as string };
+  const known = codes.find((code) => Object.hasOwn(TOAST_REFUSALS, code));
+  return { place: 'toast', words: known ? (TOAST_REFUSALS[known] as string) : fallback };
+}
+
+/** The line for an address that is already the account's. Checked here, before Clerk is asked. */
+export const ALREADY_YOURS = 'That’s already your email address.';
+
+/**
+ * The social sign-ins on the cards that this account has linked, by name. Clerk's external account
+ * names its provider without the strategy's `oauth_` prefix. Only a verified link counts: a trip to
+ * Google or Apple that was started and never finished leaves an unverified one behind, and it can't
+ * be used to sign in.
+ */
+export function linkedSocialSignIns(
+  accounts:
+    | readonly { provider: string; verification?: { status?: string | null } | null }[]
+    | undefined,
+): string[] {
+  const linked = new Set(
+    (accounts ?? [])
+      .filter((account) => account.verification?.status === 'verified')
+      .map((account) => account.provider),
+  );
+  return SOCIAL_PROVIDERS.filter((provider) => linked.has(provider.id)).map((p) => p.name);
 }
 
 /**
@@ -30,17 +79,6 @@ function message(error: unknown, fallback: string): string {
  * one that can't ask is removing the old address: core's `removeOldEmail` reports any refusal as
  * `remove_failed` rather than throwing, so a removal past the window says so and offers its retry.
  */
-/**
- * The social sign-ins on the cards that this account has linked, by name. Clerk's external account
- * names its provider without the strategy's `oauth_` prefix.
- */
-export function linkedSocialSignIns(
-  accounts: readonly { provider: string }[] | undefined,
-): string[] {
-  const linked = new Set((accounts ?? []).map((account) => account.provider));
-  return SOCIAL_PROVIDERS.filter((provider) => linked.has(provider.id)).map((p) => p.name);
-}
-
 export function useChangeEmail(): {
   currentEmail: string | null;
   /** The social sign-ins linked to the account, by name, in the cards' order. */
@@ -83,7 +121,10 @@ export function useChangeEmail(): {
       await work();
     } catch (e) {
       // Closing Clerk's "confirm it's you" dialog isn't a failure.
-      if (!isReverificationCancelledError(e)) setError(message(e, fallback));
+      if (isReverificationCancelledError(e)) return;
+      const refusal = emailChangeRefusal(e, fallback);
+      if (refusal.place === 'field') setError(refusal.words);
+      else toast({ title: refusal.words, tone: 'bad' });
     } finally {
       setBusy(false);
     }
@@ -103,6 +144,10 @@ export function useChangeEmail(): {
       onSendCode: (email) =>
         void guard(async () => {
           if (!user) return;
+          if (isCurrentEmail(user, email)) {
+            setError(ALREADY_YOURS);
+            return;
+          }
           const address = await begin(user, email);
           setPending(address);
           // An address Clerk already holds verified has no code to enter.

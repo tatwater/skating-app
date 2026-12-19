@@ -264,9 +264,18 @@ describe('change email, done', () => {
     expect(document.activeElement?.tagName).toBe('INPUT');
   });
 
-  it('verifies a full code on submit, and shows a wrong code amber on the field', () => {
-    render(<ChangeEmailView {...props} step="code" old={null} error="That code didn’t work." />);
-    expect(screen.getByRole('alert')).toHaveTextContent('That code didn’t work.');
+  it('says what’s wrong with the address on its field, and nothing inline on the code step', () => {
+    const { rerender } = render(
+      <ChangeEmailView {...props} step="enter" pendingEmail={null} old={null} error="Bad." />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Bad.');
+    expect(screen.getByLabelText('Your new address')).toHaveAttribute('aria-invalid', 'true');
+    rerender(<ChangeEmailView {...props} step="code" old={null} error="Bad." />);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('verifies a full code on submit', () => {
+    render(<ChangeEmailView {...props} step="code" old={null} />);
     fireEvent.submit(screen.getByRole('button', { name: 'Verify' }).closest('form') as HTMLElement);
     expect(props.onVerify).toHaveBeenCalledWith('');
   });

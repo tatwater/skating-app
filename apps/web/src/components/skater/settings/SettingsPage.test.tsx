@@ -261,23 +261,40 @@ describe('account', () => {
     expect(screen.getByRole('button', { name: 'Change email' })).toBeInTheDocument();
   });
 
-  it('says so when the code can’t be sent', async () => {
+  it('says a taken address on its field and any other refusal in a toast, in our words', async () => {
+    const taken = Object.assign(new Error('x@y.z is taken.'), {
+      errors: [{ code: 'form_identifier_exists' }],
+    });
+    const createEmailAddress = vi
+      .fn()
+      .mockRejectedValueOnce(taken)
+      .mockRejectedValueOnce(new Error('x@y.z could not be reached.'));
     m.user = {
       primaryEmailAddress: { emailAddress: 'kate@donovan.net' },
       emailAddresses: [],
-      createEmailAddress: vi.fn().mockRejectedValue(new Error('That address is taken.')),
+      createEmailAddress,
     };
     page('account');
     fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
     fireEvent.change(screen.getByLabelText('Your new address'), { target: { value: 'x@y.z' } });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Email me a code' })));
-    expect(screen.getByRole('alert')).toHaveTextContent('That address is taken.');
+    const send = () => screen.getByRole('button', { name: 'Email me a code' });
+    await act(async () => fireEvent.click(send()));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That address is already on another Gli account.',
+    );
+    expect(m.toast).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(send()));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'We couldn’t send a code to that address.',
+      tone: 'bad',
+    });
+    expect(screen.queryByText(/x@y\.z (is|could)/)).toBeNull();
   });
 
   it('says Google beside the code when a Google sign-in is linked, and lists the passkeys and the number', () => {
     m.user = {
       primaryEmailAddress: { emailAddress: 'kate@gmail.com' },
-      externalAccounts: [{ provider: 'google' }],
+      externalAccounts: [{ provider: 'google', verification: { status: 'verified' } }],
       phoneNumbers: [{ phoneNumber: '+16125550123', verification: { status: 'verified' } }],
       passkeys: [
         { id: 'pk_1', name: 'Pixel 9', createdAt: new Date(NOW_FOR_PASSKEY), lastUsedAt: null },
