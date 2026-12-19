@@ -725,7 +725,8 @@ water is not a home — because the founder found that asking for a tap per phot
 up unplaced (the same finding as D188's extracted chips). A coordinate **off** the lake is never
 placed by the app: it stays the author's to place by hand (place-mode), or to leave. The capture
 **timestamp** is now also read on device, to put a photo on the Report whose skate window it fell
-in; it is never sent.
+in; it is never sent. D478 (A10-10) brings the track's placement to the web and says which times
+may place a photo along a track and across which gaps.
 
 ## D43 — License: AGPL-3.0 + an App Store / Play distribution exception
 **Decided.** Keep the repo under **AGPL-3.0** (it's the right copyleft for a hosted
@@ -6545,6 +6546,9 @@ files so a first visit doesn't paint in the system stack and swap.
 D186, D187, D188, D189, D190, D192, D193, D198, D203.
 
 ## D207 — Photos come through a picker; Android reads no library; no stored cloud token (A10-8)
+> **Amended by [D478](#d478--photos-are-placed-along-the-track-on-the-web-too-google-photos-picks-included-and-only-by-a-capture-time-that-is-an-instant-a10-10-amends-d207) (2026-12-19, A10-10).** A Google Photos pick still carries no
+> location, but it is no longer never placed: with the report's track in the tab, it is placed
+> where the track was at Google's capture time, when that point is on the water.
 
 **Decided (2026-09-24, founder go-ahead on the A10-8 scoping; amended 2026-09-28 after the first
 device pass).** The app never asks a cloud service for a person's photos by date or by anything
@@ -13362,3 +13366,55 @@ starts.
 
 **Related:** D26, D444, D448, D467, D468, [`phase-B07`](./phases/B07-web-launch.md) §8.1;
 `docs/deployment-and-release.md` step 1.1.
+
+## D478 — Photos are placed along the track on the web too, Google Photos picks included, and only by a capture time that is an instant (A10-10, amends D207)
+
+**Decided (2026-12-19, the founder's request, accepted knowing it reverses D207's line on Google
+Photos picks; as built in A10-10).** A photo on a report gets its place on the lake one of three
+ways, on both apps: from the file's own location, from the report's track at the minute the photo
+was taken, or by the person's hand. The phone had all three; the web gains the track, through the
+phone's own rule (core's `placeOnLake`), not a copy of it.
+
+- **Which wins.** The photo's own location when it is on the water (D42 amendment); else, with a
+  capture time that is an instant, where the track was then, when that point is on the water too;
+  else unplaced, its own location kept for a hand. The track beats a location off the water, as
+  on the phone. A hand placement and a *Take it off the map* are the person's: a track imported
+  later, an outline arriving, or anything else automatic never changes either (`placement:
+  'hand' | 'off'`). A coordinate the track gave is not the photo's (`placement: 'track'`): moved to
+  another report, the rule runs again without it.
+- **Only an instant places a photo along a track.** EXIF writes the camera's wall clock with no
+  zone; read in the browser's zone it is an hour or more off for a photo taken anywhere else, and
+  an hour is a kilometer of ice. So the web places along a track only by an EXIF time with its
+  `OffsetTimeOriginal` (or `CreateDate` with `OffsetTimeDigitized`), or Google's `createTime` when
+  it names its zone. A zone-less time still says which report and which day a photo is about, as
+  before, and never places it.
+- **Never outside the track, never across a gap it can't speak for.** No clamp to the first or
+  last fix (the launch, or where the skater stepped off; D58), and no interpolation between two
+  fixes more than 15 minutes or 100 meters apart (`PHOTO_TRACK_MAX_GAP_MS`,
+  `PHOTO_TRACK_MAX_SPAN_M`, one settings block). A stop to take a photo is minutes between two
+  fixes a few meters apart, and places; a lost signal is a jump, and doesn't. The rule is core's,
+  so the phone follows it too; before, it interpolated across any gap.
+- **The web's track is a GPX file imported in that tab.** The server keeps a track as a line with
+  a start and an end and no time on any point, so a track read back from it (an unreported skate,
+  a phone's recording) can't place anything. The imported file's points, each with its time, stay
+  in the tab, never sent; a reload keeps what was placed and places nothing new along that track.
+  Photos are placed when they are added with the track there, and when the track (or the lake's
+  outline) arrives after them. A new report only; an edit's photos are placed by hand.
+- **D207 amended.** A Google Photos pick still arrives with no location, and none is asked for or
+  invented: it is placed only along the person's own track, by Google's capture time.
+- **Privacy is D42's.** A photo the track places is placed (`placeOnMap`), pre-answered by the water
+  as on the phone; its mark says it came from the track, and the photo's menu moves it or takes it
+  off the map. The coordinate is sent only while it is placed. The capture time is still never
+  sent: the placement is worked out on the device.
+
+**Why:** the founder wants every photo that can be placed honestly to be placed, on both apps. The
+time rule is the honest part: the repo has been bitten by this class of bug twice (Open-Meteo's
+fixed-offset labels, a local-shifted start time), and a photo placed an hour along the track is a
+hazard photo published in the wrong place.
+
+**Cost:** a photo whose EXIF has no offset (an older camera, some exports) is not placed along a
+track on the web; place it by hand. The phone still reads a zone-less EXIF time in the phone's own
+zone and places by it (Android's picker hands the app no offset tag at all); whether it follows the
+web is open. A reload, or a track that came from the server, places nothing new on the web.
+
+**Related:** D3, D42, D58, D207, [`phase-A10`](./phases/A10-reporting-flow.md) §8 and A10-10.

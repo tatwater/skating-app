@@ -1093,6 +1093,8 @@ needs a new EAS preview build.
 - **The capture time** — read on device from EXIF on both surfaces (`exifr`'s `DateTimeOriginal`
   on web; the picker's EXIF or the library's `creationTime` on the phone, `exifTakenAt` parsing the
   zone-less EXIF clock as the device's local time), carried as `DraftPhoto.takenAtMs`, never sent.
+  Since A10-10 (D478) the web reads the offset tag beside it, and only a time with its zone
+  (`takenAtExact`) places a photo along a track.
 - **Web** — the Post column's rail is the pool and every Report's photos: the lake's number in the
   corner (a click opens the menu), an amber dashed `?` on the pool's, ● / □ on one bound for the
   put-in or the lot, the placed mark, and ◎ on a Report photo with no location (place-mode: the
@@ -1546,6 +1548,57 @@ and never switches at a transition. `unixtime` values are unaffected.
 - `aboutBody`'s moderator queue, "holes" in the sheet, a where by distance along a track, surface
   through the day, the resolver's spelling — roadmap § A10 Deferred.
 
+## Built record — A10-10 (2026-12-19, `photo-track-placement`): photos placed along the track on the web
+
+The founder asked for every way a photo gets its place on both apps: the file's own location, the
+report's track at the minute the photo was taken, and the person's hand. The phone had all three
+since A10-7; the web had the first and the last. This adds the track to the web through the
+phone's own rule (core's `placeOnLake`), revising D207's line on Google Photos picks (D478).
+
+- **Where a web report's track can come from.** The server keeps an activity's `path` as a line
+  with a start and an end time and no time on any point (`toGeoJsonLineString`), so a track read
+  back from it — an unreported skate, a phone's recording opened on the web, a published report's
+  — cannot say where the skater was at a minute. Drafts don't sync between devices (the web's
+  sheet is in `localStorage`, the phone's in its own store), so a phone's local recording never
+  reaches the web. The one timed track the web holds is a GPX file imported in that tab:
+  `planGpxImport` now returns the cleaned points with their times beside the path, and
+  `lib/sheetTracks` keeps them by activity, never sent and not stored (a reload keeps what was
+  placed and places nothing new along that track).
+- **Time.** `exifr` revives `DateTimeOriginal` with `new Date(y, m, d, h, mi, s)`, the browser's
+  zone, and ignores `OffsetTimeOriginal`. The web now reads both raw (core's `readExifTakenAt`):
+  with the offset it is an instant (`takenAtExact`), without it the browser-zone reading as
+  before, which still assigns a photo to a report and a day and never places it along a track.
+  Google's `createTime` counts as an instant only when it names its zone (`Z` or an offset; it
+  always has); the server passes that on (`googlePhotos.list`'s `takenAtExact`). The phone was
+  not changed: `exifTakenAt` honors an offset when one is there and otherwise reads the phone's
+  own zone, and Android's picker (`expo-image-picker`) hands the app no offset tag at all, so on
+  Android every picked photo is placed by the phone's zone. Right for a photo taken where the phone
+  is, wrong across a zone; an open question for the founder (the report that came with this PR).
+- **Gaps.** `placeOnLake` already refused a time before the first fix or after the last (no clamp,
+  the A10-8 review), but interpolated across any gap between fixes. `trackPositionAt` now refuses a
+  gap longer than 15 minutes or two fixes more than 100 meters apart, on both apps, and an instant
+  on a fix is the fix. A recorder keeps no fix while the skater stands still (`appendPoint`'s 5 m
+  gate), so a stop to take a photo still places; a lost signal doesn't. Fast-checked: a time
+  outside the track never places, a placed point lies between its two bracketing fixes, a gap past
+  either limit is never crossed.
+- **Which wins, one function for both.** `placeOnReportLake` (core `postSheet`) is the web's
+  `placeOnLake` on a report: its own location on the water, else the track at an instant, else
+  unplaced. A hand placement (`placement: 'hand'`) and *Take it off the map* (`'off'`, new on the
+  web) are the person's, and `placeAlongTracks` — run by `usePlaceAlongTracks` whenever the
+  reports, the held tracks or an outline change — places only photos the app left unplaced, only
+  by the track. A track placement (`'track'`) drops its coordinate when the photo moves to another
+  report.
+- **What the person sees.** The tile's mark reads *Placed on the lake from your track*, and the
+  strip says *Photos with no location of their own go where your track was when you took them.
+  Open a photo's menu to move one or take it off the map.* Moving is the existing *Place it on the
+  lake*. The phone tells nobody which photos the track placed (its reel's hint says the blue corner
+  means placed from the photo's own location), stamps `placement: 'track'` now, and was not
+  otherwise changed.
+- **Owed / found:** a GPX imported on the phone (`TrackImport`) links an activity but no local
+  track, so it places no photo along it; the phone places only along a local recording. After a
+  report is posted, no surface can move or un-place a photo's position (an edit keeps or removes
+  whole photos); both are items for the skater-app list.
+
 ## Plan — A10-8 (scoped 2026-09-24, re-scoped 2026-09-28): photos, asked for when they're wanted
 
 **Founder ask (2026-09-23):** connect Google Photos and Apple Photos, ask them for every photo in
@@ -1867,8 +1920,8 @@ A fresh-eyes review against the code, before any build. What it found and what c
   fetch can only name an item that was picked), and another returns each photo's bytes, sized to
   D31's full edge and never stored. The page runs them through the same `processPhoto` as any
   other photo (the re-encode strips what Google left) and adds them to the Post's pool with
-  `takenAtMs` from `createTime`; with no location they are never placed on their own, and
-  place-mode is how. The session is deleted at Google, and its row here, when the add is done or
+  `takenAtMs` from `createTime`; with no location they are never placed by one of their own, and
+  place-mode is how — or, since A10-10 (D478), the report's track, at Google's capture time. The session is deleted at Google, and its row here, when the add is done or
   abandoned; a cron sweeps rows past their hour; account deletion drops a departed person's rows.
   Online only, and said so. PRIVACY.md gains the sentence, plus the disclosure Google's
   verification asks for (Limited Use).
