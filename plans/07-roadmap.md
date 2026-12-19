@@ -1057,7 +1057,7 @@ member answers from one place.*
 - The founder's pass on the sign-in failure screen's draft words (`SIGN_IN_FAILED_COPY` in core)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
-🟡 **In progress** 2026-12-17 · PRs #279 #280 #281 #282 #283 #284 #285 #286 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468 D469 D470 D471 D472
+🟡 **In progress** 2026-12-17 · PRs #279 #280 #281 #282 #283 #284 #285 #286 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468 D469 D470 D471 D472 D473
 
 The web app opens to the public at `skate.report` on its own production backend, with the phone app
 deferred to early 2027. Production is seeded once from a filtered dev snapshot, proven on two
@@ -1088,6 +1088,7 @@ keeps building on dev without risking what they see.*
 - The first real run of each workflow, which proves what no test can: the production read key's prefix and its reads of the sync and count endpoints, `convex run` with a deploy key on a runner, the dispatch token starting the refresh, and the import's time on dev
 - A production PostHog project at the cutover, wherever Vercel Production's `VITE_POSTHOG_KEY` is set, with its two Convex names (`POSTHOG_PERSONS_KEY`, `POSTHOG_PROJECT_ID`) on production, and the founder checking by eye that its client IP storage is off (the plan's §3.1)
 - `analyticsErasure:sendOwed` run once where deletions waited as owed before both PostHog names were set (dev today)
+- B07-6 (PR #): the loaders' targets proven and pinned (the plan's §3.7, D473); first runs on dev of `confirm-target`, `call` and one loader, which no test makes against the real CLI
 - One real account erasure seen to land in PostHog: every test stubs the request (the plan's §7.2)
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
