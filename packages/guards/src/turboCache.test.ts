@@ -79,6 +79,32 @@ describe('the repo-wide guards cannot be served from cache', () => {
     ).toBe(false);
   });
 
+  test("a package's tests hash its dependencies' files: the transit edge stays (B07-6)", () => {
+    const raw = readFileSync(resolve(REPO, 'turbo.json'), 'utf8');
+    const config = JSON.parse(raw.replace(/(^|\s)\/\/[^\n]*/g, '$1')) as {
+      tasks?: Record<string, { dependsOn?: string[] }>;
+    };
+    // Without it a cached package's `test` hashes its own files only, and replays a pass after a
+    // dependency's source changed.
+    expect(config.tasks?.transit?.dependsOn, 'turbo.json: "transit" depends on "^transit"').toEqual(
+      ['^transit'],
+    );
+    expect(config.tasks?.test?.dependsOn, 'turbo.json: "test" depends on "transit"').toContain(
+      'transit',
+    );
+    // A transit node runs nothing: a package with a `transit` script would run it before its tests.
+    const withScript = execSync('git ls-files "*package.json"', { cwd: REPO, encoding: 'utf8' })
+      .split('\n')
+      .filter((f) => f !== '' && !f.includes('node_modules') && existsSync(resolve(REPO, f)))
+      .filter((f) => {
+        const pkg = JSON.parse(readFileSync(resolve(REPO, f), 'utf8')) as {
+          scripts?: Record<string, string>;
+        };
+        return pkg.scripts?.transit !== undefined;
+      });
+    expect(withScript, 'no package may define a `transit` script').toEqual([]);
+  });
+
   test('no test in a cached package reads above its own package root', () => {
     // Workspace roots, longest first, so `packages/guards` wins over any prefix of it.
     const roots = (

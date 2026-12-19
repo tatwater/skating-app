@@ -24,11 +24,22 @@
     "check-types": {
       "dependsOn": ["^check-types"]
     },
-    // No `inputs`: a package's tests are hashed from its own files plus its dependencies', which
-    // is right for every package but one. `packages/guards` holds the tests that read the whole
-    // repo — `plans/`, the other apps' sources, `git ls-files` — none of which this hash can see,
-    // so it overrides this task to `"cache": false` in its own `turbo.json`. See D236.
+    // A transit node (Turbo's own pattern): no package has a `transit` script, so it runs nothing,
+    // but each package's `transit` hashes that package's files and, through `^transit`, every
+    // workspace dependency's. `test` depends on it, so a change to a dependency's source (run-log's,
+    // say) misses the cache of every package that imports it. Without it a task's hash is its own
+    // package's files only, and a local `turbo run test` replayed etl's and the aerial's passes
+    // after a run-log change (B07-6). `ciWorkflow.test.ts` holds this edge in place.
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
+    // No `inputs`: a package's tests are hashed from its own files plus, through `transit`, its
+    // dependencies', which is right for every package but one. `packages/guards` holds the tests
+    // that read the whole repo — `plans/`, the other apps' sources, `git ls-files` — none of which
+    // this hash can see, so it overrides this task to `"cache": false` in its own `turbo.json`.
+    // See D236.
     "test": {
+      "dependsOn": ["transit"],
       "outputs": ["coverage/**"],
       // The image cleaner's fuzz runs a seed (`packages/core`'s property test; 400 when unset).
       // In `env`, not `passThroughEnv`: strict mode would otherwise strip it, so
