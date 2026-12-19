@@ -668,10 +668,10 @@ describe('run-corpus.sh and the console’s commands', () => {
       for (const c of here) {
         expect(pasteWords(c.command)?.includes('--prod')).toBe(own === 'production');
       }
-      for (const console of [other, 'unknown'] as const) {
-        expect(corpusResumeCommands(campaign, stopped, console).commands).toEqual([]);
+      for (const consoleTier of [other, 'unknown'] as const) {
+        expect(corpusResumeCommands(campaign, stopped, consoleTier).commands).toEqual([]);
         for (const pass of [...CORPUS_SCRIPT_PASSES, ...CORPUS_HAND_PASSES]) {
-          expect(corpusPassCommand(pass, campaign, console).command).toBeNull();
+          expect(corpusPassCommand(pass, campaign, consoleTier).command).toBeNull();
         }
       }
     }

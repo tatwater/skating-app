@@ -17,7 +17,7 @@ import { rcloneList, rcloneRun } from '../assemble/upload';
 import { lockDir, releaseOnExit } from '../campaignLock';
 import { flyStatus } from '../flyStatus';
 import { AERIAL_SCRATCH } from '../keys';
-import { type ConfirmedTarget, confirmedOpen } from '../runTarget';
+import { confirmedOpen, openedOnce } from '../runTarget';
 import type { Bucket, BucketTarget, StageWorld } from '../world';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -124,16 +124,8 @@ function alive(pid: number): boolean {
 /** The real world. `stdout`/`stderr` are the process's. */
 export function realWorld(): StageWorld {
   // The deployment asked what it is, once, with the stage's `--prod` or without; every row call after
-  // goes through its pinned caller, which carries the same flag.
-  let opened: ConfirmedTarget | undefined;
-  const open = (prod: boolean): ConfirmedTarget => {
-    opened ??= confirmedOpen(convexRun, prod);
-    return opened;
-  };
-  const proven = (): ConfirmedTarget => {
-    if (opened === undefined) throw new Error('a run row before its deployment was proven');
-    return opened;
-  };
+  // goes through its pinned caller, which carries the same flag, and an ask with the other throws.
+  const { open, proven } = openedOnce((prod) => confirmedOpen(convexRun, prod));
   return {
     env: (name) => process.env[name],
     // Asked what it is before any row is written (`runTarget.ts`); a dry run never asks.

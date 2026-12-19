@@ -120,6 +120,35 @@ export function confirmedOpen(
   };
 }
 
+/**
+ * **A stage's one opening of its deployment** (D473): the first ask is made with its `--prod` or
+ * without and pinned; a later ask with the same answers the same target and never asks again. A
+ * later ask with the other is a bug (one process records one build, on one deployment) and throws
+ * rather than serve the first's target as the other's. A refused open leaves nothing pinned.
+ * `proven` is the target already opened, for a row call: none yet throws.
+ */
+export function openedOnce(open: (prod: boolean) => ConfirmedTarget): {
+  open: (prod: boolean) => ConfirmedTarget;
+  proven: () => ConfirmedTarget;
+} {
+  let pinned: { prod: boolean; opened: ConfirmedTarget } | undefined;
+  return {
+    open(prod) {
+      if (pinned === undefined) pinned = { prod, opened: open(prod) };
+      else if (pinned.prod !== prod) {
+        throw new Error(
+          `the deployment was opened ${pinned.prod ? 'with' : 'without'} --prod, and is asked for ${prod ? 'with' : 'without'} it`,
+        );
+      }
+      return pinned.opened;
+    },
+    proven() {
+      if (pinned === undefined) throw new Error('a run row before its deployment was proven');
+      return pinned.opened;
+    },
+  };
+}
+
 /** {@link confirmedOpen}'s target alone. */
 export function confirmedTarget(
   run: ConvexRunner,

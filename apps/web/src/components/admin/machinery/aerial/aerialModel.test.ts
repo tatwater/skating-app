@@ -656,8 +656,8 @@ describe('the sections each state draws', () => {
   });
 
   it('your machine, by console: a production build’s run lines carry --prod; elsewhere none run a stage', () => {
-    const on = (v: AerialBuildPageView, console: 'production' | 'dev' | 'unknown') =>
-      machineOf(v, stateOf(v, NOW), console);
+    const on = (v: AerialBuildPageView, consoleTier: 'production' | 'dev' | 'unknown') =>
+      machineOf(v, stateOf(v, NOW), consoleTier);
     const runs = (m: ReturnType<typeof on>) =>
       (m?.commands ?? []).map((c) => c.command).filter((c) => c.includes('run-aerial.sh'));
     const dev = tilesRunning().view;
@@ -670,11 +670,11 @@ describe('the sections each state draws', () => {
     expect(on(prod, 'production')?.elsewhere).toBeNull();
     expect(runs(on(dev, 'dev')).every((c) => !c.includes('--prod'))).toBe(true);
     // On the other deployment's console: no line runs a stage, and it says where to go.
-    for (const [view, console, ran] of [
+    for (const [view, consoleTier, ran] of [
       [dev, 'production', 'dev'],
       [prod, 'dev', 'production'],
     ] as const) {
-      const m = on(view, console);
+      const m = on(view, consoleTier);
       expect(runs(m)).toEqual([]);
       expect(m?.elsewhere).toBe(W.machineElsewhere(ran));
       // Nor a Fly line: this console's app isn't the one the build cut on. The log stays.

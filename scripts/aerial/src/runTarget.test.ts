@@ -6,6 +6,7 @@ import {
   confirmedTarget,
   type DeploymentTarget,
   isLocalTarget,
+  openedOnce,
   RunTargetRefusal,
   refusalIdOf,
 } from './runTarget';
@@ -225,5 +226,53 @@ describe('the target, asked what it is (confirmedTarget)', () => {
     expect(() =>
       confirmedOpen(run, false, named('prod:steady-owl-1')).call('importRuns:start', {}),
     ).toThrow(RunTargetRefusal);
+  });
+});
+
+describe('a stage opens its deployment once', () => {
+  const opener = () => {
+    const asked: boolean[] = [];
+    const once = openedOnce((prod) => {
+      asked.push(prod);
+      return {
+        target: target(prod ? 'prod:diligent-guanaco-965' : 'dev:agile-bee-397'),
+        call: (() => null) as never,
+      };
+    });
+    return { asked, once };
+  };
+
+  test('the same --prod is served the first answer, and the deployment is asked once', () => {
+    for (const prod of [false, true]) {
+      const { asked, once } = opener();
+      const first = once.open(prod);
+      expect(once.open(prod)).toBe(first);
+      expect(once.proven()).toBe(first);
+      expect(asked).toEqual([prod]);
+    }
+  });
+
+  test('the other --prod is never served the first’s target', () => {
+    for (const prod of [false, true]) {
+      const { asked, once } = opener();
+      const first = once.open(prod);
+      expect(() => once.open(!prod)).toThrow(/opened (with|without) --prod/);
+      expect(asked).toEqual([prod]);
+      expect(once.proven()).toBe(first);
+    }
+  });
+
+  test('a row before any open, and an open that was refused, pin nothing', () => {
+    const { once } = opener();
+    expect(() => once.proven()).toThrow(/before its deployment was proven/);
+    let tries = 0;
+    const refusing = openedOnce((prod) => {
+      tries += 1;
+      if (tries === 1) throw new RunTargetRefusal('target.unconfirmed', 'no answer');
+      return { target: target(prod ? 'prod:x-1' : 'dev:x-1'), call: (() => null) as never };
+    });
+    expect(() => refusing.open(false)).toThrow(RunTargetRefusal);
+    expect(() => refusing.proven()).toThrow(/before its deployment was proven/);
+    expect(refusing.open(true).target.label).toBe('prod:x-1');
   });
 });
