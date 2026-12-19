@@ -50,8 +50,8 @@ export interface AuthPhoneClient {
  */
 export interface AuthMethods {
   /**
-   * Leaves for a social provider (Google, Apple). `ok` means the page is on its way there, so the
-   * button keeps spinning; a failure means it never left.
+   * Leaves for a social provider (Google, Apple). `ok` means Clerk is sending the browser there, so
+   * the button keeps spinning with no timer; a failure means it never left.
    */
   social?: (provider: SocialProviderId) => Promise<AuthOutcome>;
   /** Starts the social attempt afresh after a trip that didn't start, so the next press can. */
@@ -98,14 +98,6 @@ async function guarded<T extends AuthOutcome | null>(
     return failed('unreachable');
   }
 }
-
-/**
- * How long a trip to Google or Apple has to start leaving the page once Clerk said it would. Clerk's
- * `sso` resolves with no error both when it set off and when it quietly did nothing (an attempt with
- * nothing to go to), so "no error" is never taken for "left": a page that hasn't begun to unload by
- * then says the trip didn't finish, and the buttons come back.
- */
-export const SSO_LEAVE_MS = 4_000;
 
 /** The sign-up card's answer to a phone number: an account starts with an email. */
 export const PHONE_AT_SIGN_UP =
@@ -157,8 +149,6 @@ export function CodeFlow({
   const [cooldown, setCooldown] = useState(0);
   // The person left the field, or tried to send: from then on a number that isn't one says so.
   const [triedField, setTriedField] = useState(false);
-  // The page began to unload: a trip to a provider is under way, so its button keeps spinning.
-  const departing = useRef(false);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLDivElement>(null);
@@ -174,24 +164,15 @@ export function CodeFlow({
     else codeRef.current?.querySelector<HTMLInputElement>('input[tabindex="0"]')?.focus();
   }, [step, focusTick]);
 
-  // Back from a provider by the browser's Back button, the page can come back from its cache as it
-  // was left, spinning (iOS Safari): it draws ready again.
+  // A trip to a provider keeps its button spinning until the page goes, however long the provider
+  // takes to answer. Back from it by the browser's Back button, the page can come back from its
+  // cache as it was left, spinning (iOS Safari): it draws ready again.
   useEffect(() => {
-    const onLeave = () => {
-      departing.current = true;
-    };
     const onShow = (event: PageTransitionEvent) => {
-      departing.current = false;
       if (event.persisted) setMethodBusy(null);
     };
-    window.addEventListener('beforeunload', onLeave);
-    window.addEventListener('pagehide', onLeave);
     window.addEventListener('pageshow', onShow);
-    return () => {
-      window.removeEventListener('beforeunload', onLeave);
-      window.removeEventListener('pagehide', onLeave);
-      window.removeEventListener('pageshow', onShow);
-    };
+    return () => window.removeEventListener('pageshow', onShow);
   }, []);
 
   const counting = cooldown > 0;
@@ -284,20 +265,18 @@ export function CodeFlow({
     if (!social || busy !== null || methodBusy !== null) return;
     setMethodBusy(provider);
     setFailure(null);
-    departing.current = false;
-    let outcome = await guarded(() => social(provider));
-    if (outcome.ok) {
-      // On its way to the provider: the button keeps spinning until the page goes, but only if it
-      // does start to go.
-      await new Promise((resolve) => window.setTimeout(resolve, SSO_LEAVE_MS));
-      if (departing.current) return;
-      outcome = failed('sso_failed');
-    }
+    const outcome = await guarded(() => social(provider));
+    // On its way to the provider: the button keeps spinning until the page goes.
+    if (outcome.ok) return;
     setMethodBusy(null);
-    setFailure(outcome.ok ? null : outcome.failure);
-    // Never left to throw: a restart that fails leaves the next press to say so.
-    void (async () => methods.restart?.())().catch(() => undefined);
+    setFailure(outcome.failure);
+    restart();
     focusStep();
+  }
+
+  /** A fresh attempt for the next press. Never left to throw: one that fails leaves the next press to say so. */
+  function restart() {
+    void (async () => methods.restart?.())().catch(() => undefined);
   }
 
   async function onPasskey() {
@@ -312,6 +291,8 @@ export function CodeFlow({
     }
     setMethodBusy(null);
     if (outcome) setFailure(outcome.failure);
+    // A passkey try leaves an attempt behind, with no provider to go to, whatever its end.
+    restart();
     focusStep();
   }
 

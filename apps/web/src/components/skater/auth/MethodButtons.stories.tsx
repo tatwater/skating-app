@@ -34,7 +34,7 @@ export const AtRest: Story = {
   render: inCard,
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement);
-    const [google] = c.getAllByRole('button', { name: 'Sign in with Google' });
+    const [google] = c.getAllByRole('button', { name: 'Continue with Google' });
     await userEvent.click(google as HTMLElement);
     await expect(args.social).toHaveBeenCalledWith('google');
     const [apple] = c.getAllByRole('button', { name: 'Continue with Apple' });

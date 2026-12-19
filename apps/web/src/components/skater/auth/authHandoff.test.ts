@@ -29,6 +29,11 @@ describe('authHandoff', () => {
     expect(peekHandedFailure('sign-up', T)).toBe('sign_ups_closed');
   });
 
+  it('waits for a card that takes half a minute to draw on a slow network', () => {
+    handOffFailure('sso_failed', 'sign-in', T);
+    expect(peekHandedFailure('sign-in', T + 30_000)).toBe('sso_failed');
+  });
+
   it('is dropped once its trip is over, so a later card never shows it', () => {
     handOffFailure('sso_failed', 'sign-in', T);
     expect(peekHandedFailure('sign-in', T + HANDOFF_TTL_MS + 1)).toBeNull();

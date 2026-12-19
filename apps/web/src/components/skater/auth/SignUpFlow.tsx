@@ -18,7 +18,7 @@ import { useSocialStart } from './socialStart';
  * holds for any other field the instance requires (first and last name, say): the email path asks
  * for none, so a required one ends there too.
  *
- * **Sign up with Google** (or Apple) starts as a sign-in (`useSocialStart`): a provider account
+ * **Continue with Google** (or Apple) starts as a sign-in (`useSocialStart`): a provider account
  * that already has a Gli account is signed in, and a new one becomes a sign-up on the way back, or
  * is refused there while sign-ups are closed and comes back here with the closed line.
  */

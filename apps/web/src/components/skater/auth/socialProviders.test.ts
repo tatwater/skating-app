@@ -10,11 +10,11 @@ describe('SOCIAL_PROVIDERS', () => {
     expect(new Set(SOCIAL_PROVIDERS.map((p) => p.strategy)).size).toBe(SOCIAL_PROVIDERS.length);
   });
 
-  it('words each button as its provider’s branding rules give it', () => {
+  it('words each button the same on both cards, as both providers’ branding rules allow', () => {
     const words = Object.fromEntries(SOCIAL_PROVIDERS.map((p) => [p.id, p.words]));
     expect(words.google).toEqual({
-      'sign-in': 'Sign in with Google',
-      'sign-up': 'Sign up with Google',
+      'sign-in': 'Continue with Google',
+      'sign-up': 'Continue with Google',
     });
     expect(words.apple).toEqual({
       'sign-in': 'Continue with Apple',

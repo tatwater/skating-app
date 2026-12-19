@@ -4,7 +4,6 @@ import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FAILURE_COPY } from './authFlow';
 import { clearHandedFailure, handOffFailure } from './authHandoff';
-import { SSO_LEAVE_MS } from './CodeFlow';
 import { SignInFlow } from './SignInFlow';
 import { SignUpFlow } from './SignUpFlow';
 
@@ -18,6 +17,10 @@ const m = vi.hoisted(() => ({
   signIn: {
     id: undefined as string | undefined,
     status: 'needs_identifier' as string,
+    firstFactorVerification: {
+      status: null as string | null,
+      externalVerificationRedirectURL: null as URL | null,
+    },
     emailCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
     phoneCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
     ticket: vi.fn(),
@@ -38,6 +41,7 @@ const m = vi.hoisted(() => ({
 }));
 
 vi.mock('@clerk/tanstack-react-start', () => ({
+  useClerk: () => ({ loaded: true }),
   useSignIn: () => ({ signIn: m.signIn }),
   useSignUp: () => ({ signUp: m.signUp }),
 }));
@@ -53,6 +57,7 @@ beforeEach(() => {
   clearHandedFailure();
   m.passkeys = true;
   m.signIn.status = 'needs_identifier';
+  m.signIn.firstFactorVerification = { status: null, externalVerificationRedirectURL: null };
   m.signIn.sso.mockImplementation(leaving);
   m.signIn.passkey.mockImplementation(async () => {
     m.signIn.status = 'complete';
@@ -65,17 +70,23 @@ beforeEach(() => {
   m.signUp.sso.mockResolvedValue(none);
 });
 
-/** Clerk leaving for the provider: the page begins to unload. */
+/**
+ * Clerk leaving for the provider: the attempt holds the address the browser is sent to. No page
+ * event fires, as on iOS Safari until the provider's page arrives.
+ */
 const leaving = async () => {
-  window.dispatchEvent(new Event('beforeunload'));
+  m.signIn.firstFactorVerification = {
+    status: 'unverified',
+    externalVerificationRedirectURL: new URL('https://accounts.google.com/o/oauth2/auth'),
+  };
   return none;
 };
 
-describe('Sign in with Google', () => {
+describe('Continue with Google', () => {
   it('leaves for Google as a sign-in, through the callback page, spinning', async () => {
     const user = userEvent.setup();
     render(<SignInFlow otherLink={link} />);
-    const google = screen.getByRole('button', { name: 'Sign in with Google' });
+    const google = screen.getByRole('button', { name: 'Continue with Google' });
     await user.click(google);
     await waitFor(() =>
       expect(m.signIn.sso).toHaveBeenCalledWith({
@@ -90,22 +101,56 @@ describe('Sign in with Google', () => {
     expect(m.capture).not.toHaveBeenCalled();
   });
 
-  it('never takes no error for leaving: a page that stays says so and comes back', async () => {
+  it('says a press Clerk sent nowhere at once, and starts the attempt afresh', async () => {
+    const user = userEvent.setup();
+    // No error and no address to go to: Clerk did nothing, so nothing is going to happen.
+    m.signIn.sso.mockResolvedValue(none);
+    render(<SignInFlow otherLink={link} />);
+    await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
+    expect(await screen.findByRole('alert', {}, { timeout: 500 })).toHaveTextContent(
+      FAILURE_COPY.sso_failed,
+    );
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).not.toHaveAttribute(
+      'aria-busy',
+    );
+    expect(screen.getByRole('textbox', { name: 'Email or phone number' })).toBeEnabled();
+    expect(m.signIn.reset).toHaveBeenCalled();
+  });
+
+  it('keeps a slow trip spinning for as long as the provider takes, with no page event', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-      m.signIn.sso.mockResolvedValue(none);
       render(<SignInFlow otherLink={link} />);
-      await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+      await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
       await waitFor(() => expect(m.signIn.sso).toHaveBeenCalled());
-      await act(() => vi.advanceTimersByTimeAsync(SSO_LEAVE_MS + 50));
-      expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.sso_failed);
-      expect(screen.getByRole('button', { name: 'Sign in with Google' })).not.toHaveAttribute(
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Continue with Google' })).toHaveAttribute(
         'aria-busy',
       );
-      expect(screen.getByRole('textbox', { name: 'Email or phone number' })).toBeEnabled();
-      // The attempt starts afresh, so the next press can leave.
-      expect(m.signIn.reset).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a press after coming Back is its own trip: nothing from the first press fires in it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      render(<SignInFlow otherLink={link} />);
+      await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
+      await waitFor(() => expect(m.signIn.sso).toHaveBeenCalledTimes(1));
+      act(() => {
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      });
+      await user.click(screen.getByRole('button', { name: 'Continue with Apple' }));
+      await waitFor(() => expect(m.signIn.sso).toHaveBeenCalledTimes(2));
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Continue with Apple' })).toHaveAttribute(
+        'aria-busy',
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -114,16 +159,16 @@ describe('Sign in with Google', () => {
   it('draws ready again when the browser brings the page back from its cache', async () => {
     const user = userEvent.setup();
     render(<SignInFlow otherLink={link} />);
-    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Sign in with Google' })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: 'Continue with Google' })).toHaveAttribute(
         'aria-busy',
       ),
     );
     act(() => {
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     });
-    expect(screen.getByRole('button', { name: 'Sign in with Google' })).not.toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).not.toHaveAttribute(
       'aria-busy',
     );
     expect(screen.getByRole('textbox', { name: 'Email or phone number' })).toBeEnabled();
@@ -133,16 +178,16 @@ describe('Sign in with Google', () => {
     const user = userEvent.setup();
     m.signIn.sso.mockResolvedValue(code('too_many_requests'));
     render(<SignInFlow otherLink={link} />);
-    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.rate_limited);
-    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
   });
 
   it('calls a thrown call unreachable', async () => {
     const user = userEvent.setup();
     m.signIn.sso.mockRejectedValue(new Error('kate@example.org'));
     render(<SignInFlow otherLink={link} />);
-    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.unreachable);
   });
 
@@ -174,7 +219,7 @@ describe('Continue with Apple', () => {
         redirectUrl: '/',
       }),
     );
-    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeDisabled();
     unmount();
     render(<SignUpFlow otherLink={link} />);
     await user.click(screen.getByRole('button', { name: 'Continue with Apple' }));
@@ -198,12 +243,12 @@ describe('Continue with Apple', () => {
   });
 });
 
-describe('Sign up with Google', () => {
+describe('Continue with Google, on the sign-up card', () => {
   it('starts as a sign-in, so an account that exists gets in from this card too', async () => {
     const user = userEvent.setup();
     render(<SignUpFlow otherLink={link} />);
     expect(screen.queryByRole('button', { name: /passkey/ })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Sign up with Google' }));
+    await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await waitFor(() =>
       expect(m.signIn.sso).toHaveBeenCalledWith({
         strategy: 'oauth_google',
@@ -276,7 +321,7 @@ describe('Sign in with a passkey', () => {
     m.passkeys = false;
     render(<SignInFlow otherLink={link} />);
     expect(screen.queryByRole('button', { name: /passkey/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeInTheDocument();
   });
 
   it('waits for the code being sent', async () => {
@@ -289,7 +334,7 @@ describe('Sign in with a passkey', () => {
       'kate@example.org{Enter}',
     );
     expect(screen.getByRole('button', { name: /Sign in with a passkey/ })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeDisabled();
     release(none);
     await screen.findByText('Check your email');
   });
@@ -298,6 +343,6 @@ describe('Sign in with a passkey', () => {
 describe('the server render', () => {
   it('draws Google', () => {
     const html = renderToString(<SignInFlow otherLink={link} />);
-    expect(html).toContain('Sign in with Google');
+    expect(html).toContain('Continue with Google');
   });
 });

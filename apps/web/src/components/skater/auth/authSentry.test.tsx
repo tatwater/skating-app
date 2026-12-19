@@ -275,9 +275,9 @@ describe('the custom Clerk flow, through the real Sentry SDK', () => {
       });
 
     render(<SignInFlow otherLink={link} />);
-    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await screen.findByText(/That sign-in didn’t finish/);
-    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
     await screen.findByText(/Couldn’t reach Gli/);
     await user.click(screen.getByRole('button', { name: /Sign in with a passkey/ }));
     await screen.findByText(/That passkey sign-in didn’t go through/);

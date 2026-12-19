@@ -15,8 +15,12 @@ import type { AuthCard } from './ssoPaths';
  */
 let handed: { failure: AuthFailure; card: AuthCard; at: number } | null = null;
 
-/** How long a handed word waits for its card: the router's move takes a frame, not seconds. */
-export const HANDOFF_TTL_MS = 10_000;
+/**
+ * How long a handed word waits for its card. The router's move usually takes a frame, but the card's
+ * route may still be loading its code on a slow network, so a minute, which still ends long before
+ * a later visit to the card.
+ */
+export const HANDOFF_TTL_MS = 60_000;
 
 export function handOffFailure(failure: AuthFailure, card: AuthCard, now = Date.now()): void {
   handed = { failure, card, at: now };

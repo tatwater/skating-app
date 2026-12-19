@@ -45,6 +45,7 @@ const m = vi.hoisted(() => {
 });
 
 vi.mock('@clerk/tanstack-react-start', () => ({
+  useClerk: () => ({ loaded: true }),
   useSignIn: () => ({ signIn: m.signIn }),
   useSignUp: () => ({ signUp: m.signUp }),
 }));

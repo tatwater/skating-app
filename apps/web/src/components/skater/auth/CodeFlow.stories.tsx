@@ -193,7 +193,7 @@ export const SignInOtherMethods: Story = {
     const c = within(canvasElement);
     // Every node is found again after each wait: one held across an await can be a stale copy.
     const passkey = () => c.getByRole('button', { name: /Sign in with a passkey/ });
-    const google = () => c.getByRole('button', { name: 'Sign in with Google' });
+    const google = () => c.getByRole('button', { name: 'Continue with Google' });
     await expect(c.getByText('or')).toBeVisible();
     await userEvent.click(passkey());
     // Busy is "disabled, but still focusable": wait for the spinner itself to go.
@@ -226,7 +226,7 @@ export const SignUpWithGoogle: Story = {
   render: SignInEmail.render,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await expect(c.getByRole('button', { name: 'Sign up with Google' })).toBeVisible();
+    await expect(c.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
     await expect(c.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
     await expect(c.queryByRole('button', { name: /passkey/ })).toBeNull();
   },

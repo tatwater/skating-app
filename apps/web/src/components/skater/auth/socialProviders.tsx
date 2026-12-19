@@ -3,9 +3,10 @@ import { AppleMark, GoogleMark } from '../settings/brandMarks';
 
 /**
  * **The social sign-ins Gli offers**, one closed list: each its Clerk strategy, its mark and its
- * words, as its own branding rules give them (Google: "Sign in with Google" / "Sign up with
- * Google"; Apple: "Continue with Apple", the Apple logo in the button's ink). Both cards draw every
- * entry, both go through `sso` and come back through `/sso-callback`. Dropping one is deleting its
+ * words. Both cards say "Continue with …", one verb for one road: either card goes through
+ * `signIn.sso` and back through `/sso-callback`, and either may end in a sign-in or a new account.
+ * Both providers' branding rules offer that wording (Google's "Continue with Google", Apple's
+ * "Continue with Apple", the Apple logo in the button's ink). Dropping one is deleting its
  * entry; Microsoft is off in Clerk and has none.
  */
 export const SOCIAL_PROVIDERS = [
@@ -14,7 +15,7 @@ export const SOCIAL_PROVIDERS = [
     strategy: 'oauth_google',
     name: 'Google',
     mark: <GoogleMark />,
-    words: { 'sign-in': 'Sign in with Google', 'sign-up': 'Sign up with Google' },
+    words: { 'sign-in': 'Continue with Google', 'sign-up': 'Continue with Google' },
   },
   {
     id: 'apple',
