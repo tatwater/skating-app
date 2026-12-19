@@ -1,3 +1,4 @@
+import { CODE_STEP_WORDS, NOTHING_CAME } from '@skating/core';
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { useAnalytics } from '../../../lib/analytics';
 import { Button } from '../../kit/button';
@@ -73,8 +74,6 @@ const COPY = {
     placeholder: undefined,
     verify: 'Sign in',
     other: 'New to Gli?',
-    sentIf: 'has a Gli account',
-    nothing: 'Nothing after a minute? Check your spam and the spelling, or create an account.',
   },
   'sign-up': {
     kicker: 'Create an account',
@@ -84,8 +83,6 @@ const COPY = {
     placeholder: 'you@example.com',
     verify: 'Create account',
     other: 'Already have an account?',
-    sentIf: 'is new to Gli',
-    nothing: 'Nothing after a minute? Check your spam. If you already have an account, sign in.',
   },
 } as const;
 
@@ -105,8 +102,7 @@ async function guarded<T extends AuthOutcome | null>(
 }
 
 /** The texted code step's way out: a number is only ever added in Settings. */
-export const NOTHING_TEXTED =
-  'Nothing after a minute? Sign in with your email, then add the number in Settings.';
+export const NOTHING_TEXTED = NOTHING_CAME['sign-in-text'];
 
 /** The sign-up card's answer to a phone number: an account starts with an email. */
 export const PHONE_AT_SIGN_UP =
@@ -429,20 +425,21 @@ export function CodeFlow({
     <SystemCard
       foot={
         <>
-          <span>{texted ? NOTHING_TEXTED : copy.nothing}</span>
+          <span>{NOTHING_CAME[texted ? 'sign-in-text' : mode]}</span>
           {texted ? <span /> : otherLink}
         </>
       }
     >
       {texted ? (
         <SystemCardHead kicker={copy.kicker} step="2 / 2" title="Check your texts">
-          If the number ending in <b className="font-medium text-fg1">{phoneTail(texted)}</b> is on
-          a Gli account, we’ve texted it a code. It works for 10 minutes.
+          {CODE_STEP_WORDS['sign-in-text'].before}{' '}
+          <b className="font-medium text-fg1">{phoneTail(texted)}</b>{' '}
+          {CODE_STEP_WORDS['sign-in-text'].after} It works for 10 minutes.
         </SystemCardHead>
       ) : (
         <SystemCardHead kicker={copy.kicker} step="2 / 2" title="Check your email">
-          If <b className="font-medium text-fg1">{trimmed}</b> {copy.sentIf}, a code is on its way.
-          It works for 10 minutes.
+          {CODE_STEP_WORDS[mode].before} <b className="font-medium text-fg1">{trimmed}</b>{' '}
+          {CODE_STEP_WORDS[mode].after} It works for 10 minutes.
         </SystemCardHead>
       )}
       <form

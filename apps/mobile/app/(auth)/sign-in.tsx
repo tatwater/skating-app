@@ -1,5 +1,6 @@
 import { useSSO } from '@clerk/expo';
 import { useSignIn } from '@clerk/expo/legacy';
+import { codeStepSentence, NOTHING_CAME } from '@skating/core';
 import * as AuthSession from 'expo-auth-session';
 import { Link } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
@@ -151,7 +152,9 @@ export default function SignInScreen() {
       <SafeAreaView style={{ flex: 1 }}>
         <YStack flex={1} gap="3" padding="4" justifyContent="center" backgroundColor="background">
           <H1 color="foreground">Check your email</H1>
-          <Paragraph color="foregroundMuted">Enter the code we emailed to {email}.</Paragraph>
+          {/* True whether or not a code went out (D475: Strict sends none to an address with no account). */}
+          <Paragraph color="foregroundMuted">{codeStepSentence('sign-in', email.trim())}</Paragraph>
+          <Paragraph color="foregroundMuted">{NOTHING_CAME['sign-in']}</Paragraph>
           <Input
             value={code}
             onChangeText={setCode}

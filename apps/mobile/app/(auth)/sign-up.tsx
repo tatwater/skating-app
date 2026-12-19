@@ -1,4 +1,5 @@
 import { useSignUp } from '@clerk/expo/legacy';
+import { codeStepSentence, NOTHING_CAME } from '@skating/core';
 import { Link } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView } from 'react-native';
@@ -75,7 +76,9 @@ export default function SignUpScreen() {
       <SafeAreaView style={{ flex: 1 }}>
         <YStack flex={1} gap="3" padding="4" justifyContent="center" backgroundColor="background">
           <H1 color="foreground">Verify email</H1>
-          <Paragraph color="foregroundMuted">Enter the code we emailed to {email}.</Paragraph>
+          {/* True whether or not a code went out (D475: Strict sends none to an address that has an account). */}
+          <Paragraph color="foregroundMuted">{codeStepSentence('sign-up', email.trim())}</Paragraph>
+          <Paragraph color="foregroundMuted">{NOTHING_CAME['sign-up']}</Paragraph>
           <Input
             value={code}
             onChangeText={setCode}

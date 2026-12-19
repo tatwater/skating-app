@@ -8,21 +8,22 @@
  * level can return (`unknown_email`, `unknown_phone`, `email_taken`). With Strict enumeration
  * protection on (D475), Clerk never refuses an address or a number for having, or not having, an
  * account: the code step shows either way and the code steps' words are true either way. Those three
- * are then unreachable, and are kept only as what Bulk returns.
+ * are then not expected under Strict, and are kept for Bulk; the by-hand walk in B07 §8.1 is what
+ * checks the instance answers as the docs say.
  */
 
 export type AuthFailure =
   | 'invalid_email'
-  /** No account has that address. Bulk only: unreachable with Strict enumeration protection on. */
+  /** No account has that address. Not expected under Strict (D475); kept for Bulk. */
   | 'unknown_email'
   /** A number Clerk won't take as one (the card's own check passed it). */
   | 'invalid_phone'
   /**
-   * No account has that number as a way in: it is added in Settings, once signed in by email. Bulk
-   * only: unreachable with Strict enumeration protection on.
+   * No account has that number as a way in: it is added in Settings, once signed in by email. Not
+   * expected under Strict (D475); kept for Bulk.
    */
   | 'unknown_phone'
-  /** An account already has that address. Bulk only: unreachable with Strict on. */
+  /** An account already has that address. Not expected under Strict (D475); kept for Bulk. */
   | 'email_taken'
   /**
    * The code was right, but no account has the address or number it went to: Clerk banked a

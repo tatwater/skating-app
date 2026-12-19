@@ -23,6 +23,7 @@ export * from './callerClock';
 export * from './capabilities';
 export * from './changeEmail';
 export * from './coalesce';
+export * from './codeStepWords';
 export * from './coldChain';
 export * from './comment';
 export * from './compassRing';

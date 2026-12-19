@@ -1,5 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faMobile } from '@fortawesome/sharp-light-svg-icons';
+import { settingsCodeOnItsWay } from '@skating/core';
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertDialog,
@@ -233,10 +234,9 @@ export function PhoneSection({
                   disabled={inert}
                 />
                 <FieldDescription>
-                  {/* True whether or not a code went out: with Strict protection on (D475), a
-                  number already on another account reaches this step and nothing is texted. */}
-                  A code is on its way to the number ending in {pending ? phoneTail(pending) : ''},
-                  unless it’s already on another Gli account. It can take a minute.
+                  {settingsCodeOnItsWay(
+                    `the number ending in ${pending ? phoneTail(pending) : ''}`,
+                  )}
                 </FieldDescription>
               </Field>
             )}

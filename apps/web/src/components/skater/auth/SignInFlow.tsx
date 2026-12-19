@@ -23,8 +23,9 @@ import { SystemCard } from './SystemStage';
 import { useSocialStart } from './socialStart';
 
 /**
- * Sign in (8.1–8.3, 8.15), on Clerk's `useSignIn`. Email code only: the instance has password enabled
- * but not as a first factor, so a password can never complete a sign-in and nothing here offers one.
+ * Sign in (8.1–8.3, 8.15), on Clerk's `useSignIn`: an emailed or texted code, Google, Apple or a
+ * passkey. Never a password: the instance has password enabled but not as a first factor, so a
+ * password can never complete a sign-in and nothing here offers one.
  *
  * **The headless test path keeps working.** `/sign-in?__clerk_ticket=<token>` is how Playwright gets a
  * session (`POST /v1/sign_in_tokens`, A06h's recipe). The prebuilt `<SignIn>` consumed that parameter

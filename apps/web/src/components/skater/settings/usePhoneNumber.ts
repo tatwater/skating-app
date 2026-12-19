@@ -9,7 +9,8 @@ import type { PhoneBusy, PhoneSectionProps, PhoneStep } from './PhoneSection';
 
 /** Our words for a refused number or code, by Clerk's code, never Clerk's text. */
 const REFUSALS: Readonly<Record<string, string>> = {
-  // Bulk protection only: with Strict on (D475) Clerk shows the code step and sends nothing instead.
+  // Not expected under Strict (D475), where Clerk shows the code step and sends nothing; kept for
+  // Bulk. The by-hand walk in B07 §8.1 checks it.
   form_identifier_exists: 'That number is already on another Gli account.',
   form_param_format_invalid: 'That number doesn’t look right. Use a US or Canadian mobile number.',
   form_param_nil: 'That number doesn’t look right. Use a US or Canadian mobile number.',

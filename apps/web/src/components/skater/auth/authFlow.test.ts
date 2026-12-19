@@ -217,7 +217,7 @@ describe('a phone number’s refusals', () => {
 
 describe('with Strict enumeration protection on (D475)', () => {
   /**
-   * The words Clerk's Bulk level alone can bring about, unreachable under Strict, and the one said
+   * The words Clerk's Bulk level alone can bring about, not expected under Strict, and the one said
    * only after a right code has proved the address or number is the person's own.
    */
   const ABOUT_AN_ACCOUNT: ReadonlySet<string> = new Set([
