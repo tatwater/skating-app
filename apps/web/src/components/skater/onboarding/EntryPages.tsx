@@ -45,6 +45,20 @@ function useEmail(): string | null {
   return user?.primaryEmailAddress?.emailAddress ?? null;
 }
 
+/**
+ * The name the sign-in already gave Clerk — Google's first and last name, for an account made with
+ * Google — as the full-name field's start. Empty for an account made by email code, which asks
+ * for neither.
+ */
+export function clerkFullName(
+  user: { firstName?: string | null; lastName?: string | null } | null | undefined,
+): string {
+  return [user?.firstName, user?.lastName]
+    .map((part) => part?.trim() ?? '')
+    .filter((part) => part.length > 0)
+    .join(' ');
+}
+
 /** `value`, once it has held still for `ms`. */
 function useSettled<T>(value: T, ms: number): T {
   const [settled, setSettled] = useState(value);
@@ -84,6 +98,7 @@ export function OnboardingPage({
   onStep: (step: OnboardingStep, options?: { replace?: boolean }) => void;
 }) {
   const email = useEmail();
+  const { user } = useUser();
   const signOut = useSignOut();
   const account = useEntryStore((s) => s.account);
   const fields = useEntryStore((s) => s.fields);
@@ -110,6 +125,7 @@ export function OnboardingPage({
   return (
     <AccountStep
       initial={fields}
+      prefillName={clerkFullName(user)}
       taken={taken}
       now={Date.now()}
       email={email}
