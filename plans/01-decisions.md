@@ -8603,7 +8603,7 @@ refused). A status no code writes is a trap for the next reader of the enum.
 > **Amended by [D431](#d431--every-support-reply-can-be-answered-by-email-b06-amends-d284) (2026-12-14, B06).** Replies are no longer outbound only: each carries
 > a per-ticket reply address, a person's emailed answer joins the ticket, and the footer stops saying
 > replies aren't read. The first bullet is stale: replies send from `support@skate.report`, and
-> `skating.teaganatwater.com` is gone from Resend. The no-assignee rule and the audit trail stand.
+> the earlier sending domain is gone from Resend. The no-assignee rule and the audit trail stand.
 
 **2026-11-20, the founder's call** (B01-5; the assignee half first said 2026-10-19). The console's
 support lane builds **no assignee and no `in_progress`**: anyone pitches in, and a ticket is open
@@ -8613,8 +8613,8 @@ action with its own undo — a note's undo removes it; a reply's undo cancels it
 settling, and once sent it can't be unsent (History says so). Resolving and reopening are audited too,
 so support joins the undo registry (§11's "outside the audit table today" row closes).
 
-- **Replies go out from an address at `skating.teaganatwater.com`**, the sending domain Resend already
-  verifies, until a real domain is bought; the address is its own environment variable beside the
+- **Replies go out from an address at the earlier sending domain**, the one Resend then verified,
+  until a real domain is bought; the address is its own environment variable beside the
   existing sender's, registered in `05-accounts-and-credentials.md`.
 - **Replies are outbound only.** A person's emailed answer is not threaded back into the ticket; the
   domain has no inbound mail on purpose. **Every reply's footer** says replies to the email aren't
@@ -13343,7 +13343,9 @@ answer keeps a build's tiles beside its rows.
   or number isn't on an account: the code has proved it is theirs.
 - **Last used.** Both cards mark the way in this device used last (*the founder's request,
   2026-12-19*), from Clerk's own record on the client, read through one closed list; nothing of
-  ours is stored.
+  ours is stored. The mark is a small badge on the button's top-right corner, straddling its top
+  edge, always shown, with the button's focus ring drawn over it (*the founder's choice, the same
+  day*).
 - **Clerk is on Pro** (confirmed by the founder, 2026-12-19).
 - **The name is ours, not Clerk's.** Clerk's first and last name stay on and are not required; the
   name is asked in onboarding, as one field prefilled from what Google or Apple gave; the code keeps

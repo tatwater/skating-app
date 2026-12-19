@@ -903,7 +903,7 @@ exclusions are struck rather than deleted, so the reasoning survives.*
   planned. D167's point stands: the inbox was never a waiting room for this.
 - **Nearby-hazard notifications** (D171) — on-ice proximity is the hazard channel, deliberately.
 - ~~**Email notifications.** Resend exists for *operator* alerts (D38) and is credential-blocked anyway.~~
-  **→ PR 3.** Resend is live on dev (`updates@skating.teaganatwater.com`). Not a 10×3 matrix: per-type
+  **→ PR 3.** Resend is live on dev (an `updates@` address at the earlier sending domain). Not a 10×3 matrix: per-type
   toggles stay, two channel switches (push, email) are added, and which types are *email-eligible* is
   fixed in code (the digest, `activity_detected`, `bounty_request`, `bounty_answered`,
   `content_flag_resolved` — never per-thumb mail). The primary email is mirrored from Clerk onto

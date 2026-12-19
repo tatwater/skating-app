@@ -1500,15 +1500,32 @@ first and last name no longer required (the name is ours, asked in onboarding).
   unknown one both answer `sign_up_mode_restricted` (403), so the card's closed line shows either
   way; a sign-in for a known and for an unknown address both answer `needs_first_factor`. On
   production a sign-in for an unknown address also answers `needs_first_factor`, with an
-  `email_code` factor offered. A right code that
+  `email_code` factor offered. In Settings (by the B07 thread, the same day, signed in as a test
+  account on dev): adding an address that is already another test account's primary answered
+  exactly as adding a free one, the create 200 with an id and the first send 200 with an expiry
+  set, and the address stayed on the account, unverified, until removed. So the check that a code
+  really went out (`settings/clerkState.ts`) can't tell the two apart on a first send; the code
+  step's *unless it's already on another Gli account* is what covers it. A resend couldn't be
+  compared: Clerk's own send limit answered `too_many_requests` from the fourth send in about a
+  minute, for both addresses alike, and was still refusing more than three minutes later (a code
+  tried then answers `verification_not_sent`). So the rate-limit line says *Wait a few minutes*,
+  and `verification_not_sent` reads as the wrong-code line, true either way. A right code that
   ends in a sign-up transfer (`firstFactorVerification` *transferable*; the cards never pass
   `signUpIfMissing`) says the address or number isn't on an account, on its own line. The runbook's
   step 1.1 keeps the click path and a read-back of Clerk's public settings, as the check for the
   cutover. `preflight --launch` reads only Convex's variables, not Clerk, so it has no check of
   its own.
+- **Production's providers, from outside** (by the B07 thread, 2026-12-19, after the founder saved
+  Google's credentials in Clerk): the Google start now carries a client id, comes back to
+  `https://clerk.skate.report/v1/oauth_callback` and asks for `profile`, `openid` and `email`, and
+  Google's sign-in page loads with no error, reading *to continue to skate.report* (the app's name
+  and logo show only after Google's brand verification); Apple is unchanged; a Microsoft start is
+  refused (`form_param_value_invalid`). The consent screen's domain and links, and what a logo
+  sets off, are in the runbook's step 1.1. Photos' first real run is a by-hand check after the
+  cutover.
 - **Last used** (the founder's request, 2026-12-19). Both cards mark the way in this device used
-  last with the kit's outline badge inside that button at its trailing edge, centered, out of the
-  flow, and in the button's name through hidden text, never an `aria-label`. It is Clerk's
+  last with a small outline badge on that button's top-right corner, straddling its top edge (the
+  founder's choice, 2026-12-19), out of the flow, and in the button's name through hidden text, never an `aria-label`. It is Clerk's
   `client.lastAuthenticationStrategy` read through a closed list (`auth/lastUsed.ts`, its provider
   entries built from the providers' list): Google, Apple, a passkey, an emailed code (`email_code`,
   and `email_address`, the identifier Clerk may record for the same sign-in), a texted code. Nothing shows before Clerk loads, for no record, or for a way the card doesn't offer;
@@ -1517,15 +1534,18 @@ first and last name no longer required (the name is ours, asked in onboarding).
   installed SDK's type lists no `passkey` value (it lists `email_address`, a password sign-in's
   identifier, read as the emailed code); `passkey`, Clerk's own strategy name, is read anyway. The
   type doesn't say whether the value survives sign-out (clerk-js clears it when the client itself
-  is destroyed). **The badge shows only where it fits:** the label stays centered, and the badge
-  needs a clear gap after it, measured on each resize; where there is none, the badge is hidden
-  (the hidden text stays), so it never covers the label or the focus ring. A container query can't
-  say this, because the fit depends on the label's own width. Measured in the card at its real
-  width (a 23rem button), only the code button's badge fits: *Continue with Google*, *Continue with
-  Apple* and *Sign in with a passkey* leave about 4.5rem after the label where the badge and its
-  gap need about 5.7rem, so on those three the mark is in the name only (a centered label beside
-  the badge needs a button about 25.5rem wide; start-aligned labels would fit from about 20rem). A founder call: leave it, start-align
-  the method buttons, or a smaller mark. **Not fixed:** on a device whose last way in was a texted
+  is destroyed). **The badge always shows**, on every marked button at every
+  card width: it sits above the words' line, so it never meets the words. It is 0.875rem tall
+  (the kit's outline badge, shorter than its default 1.0625rem), on the card's own ground, rises
+  0.25rem above the edge and ends 0.625rem into the button, inset 0.75rem from the right, clear of
+  the corner and its dots. The kit's focus ring reaches 4px out, so the rise stays inside the marked
+  button's own ring, and in the cards' 0.625rem gap the badge is 0.375rem clear of the button above,
+  2px clear of that button's ring. The marked button's ring is drawn over the badge by a ring layer
+  painted after it; the stories check the geometry, the ring and every kind of button (the three
+  method buttons at the card's widest and at a phone's width, the code button, and the real card
+  with the middle one of three marked). While a marked button is busy, its badge fades with its
+  words under the spinner. The measured fit check it replaces hid the badge on all three method
+  buttons in the real card. **Not fixed:** on a device whose last way in was a texted
   code, the sign-in card's main button reads *Email me a code* until Clerk loads, then *Text me a
   code*; the card has no not-yet-loaded state to hold it in, and building one is more than the
   swap is worth.
@@ -1565,7 +1585,8 @@ ten seconds could run out on a slow network (now a minute).
 
 The third pass: the group-reply step said whether an address was taken before any code (above),
 and showed Clerk's own text for a refused address; an emailed-code sign-in recorded as
-`email_address` got no mark; the badge sat on the button's top edge; the phone app's code screens
+`email_address` got no mark; the badge sat on the button's top edge, over its focus ring (it is
+back there by the founder's choice, now under the ring); the phone app's code screens
 still said *we emailed*; the account-fact lines were called unreachable rather than not expected;
 and the test of the code steps' words read only some of them.
 
@@ -1600,7 +1621,8 @@ and the test of the code steps' words read only some of them.
   (`+1 201 555 0100`, code `424242`, sends no text) are walked once dev's Clerk matches the list in
   the runbook's step 1.1. With Strict on: an unknown email, an unknown number, and adding a known
   phone in Settings, each reaching a code step that says nothing false, and the texted case sending
-  nothing. While sign-up is Restricted, a sign-up with a known email and with an unknown one both
+  nothing; and a resend to an address already on another account beside one to a free address,
+  once Clerk's send limit has cleared, to see whether the two answer alike. While sign-up is Restricted, a sign-up with a known email and with an unknown one both
   get the closed line (as measured above); a sign-up with a known email reaching a code step that
   says nothing false is checked once sign-up opens (the runbook's step 5.5). Sign out, come back: the *Last used* mark sits on the way in
   that was used (if Clerk's record doesn't survive sign-out, that is a finding to record, not to

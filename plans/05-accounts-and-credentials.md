@@ -35,7 +35,7 @@ Legend: ✅ set up · ⬜ not yet · ❔ unknown · 🚫 deliberately not · �
 | **FontAwesome Pro** 💰 one seat | icons | ✅ | — | npm token in `~/.npmrc` (local) + EAS envs + the Actions secret | [`docs/fontawesome-pro.md`](../docs/fontawesome-pro.md); the one recurring paid line item |
 | **Figma** | the design system | ✅ | — | — | exports via the SVG pipeline; no key in the repo |
 | **Resend** 💰 Pro — Gli's own team | transactional email out; support email in (Phase B06); the group archive's mail in (B08-3a) | ✅ dev, 2026-09-11; Pro since 2026-12-14 (no daily cap; a monthly quota, number unverified, that sent and received mail both count toward) | ⬜ prod needs its own keys | `RESEND_API_KEY` (Sending Access) + `RESEND_INBOUND_API_KEY` (All Access, the inbound ingests only: support's and the group archive's) + `RESEND_FROM_EMAIL` + `SUPPORT_FROM_EMAIL` + `SUPPORT_REPLY_TO_EMAIL` + `OPERATOR_ALERT_EMAIL` on Convex | three domains: `skate.report`, `updates.skate.report`, `post.skate.report`; the root and `post.` receive (§ 3d). Dev and prod share the one account |
-| **Vercel** — DNS for `skate.report` | the domain's registration and every mail record (Resend's DKIM TXT, the `send` / `rsend` CNAMEs, the receiving MX, DMARC) | ✅ | — | — | the domain is registered at Vercel and its DNS lives there; the place to look when mail stops verifying. The old sending domain, `skating.teaganatwater.com` (DNS at Squarespace), was deleted from Resend by 2026-12-14 and carries no mail for the app |
+| **Vercel** — DNS for `skate.report` | the domain's registration and every mail record (Resend's DKIM TXT, the `send` / `rsend` CNAMEs, the receiving MX, DMARC) | ✅ | — | — | the domain is registered at Vercel and its DNS lives there; the place to look when mail stops verifying. The earlier sending domain (DNS at Squarespace), was deleted from Resend by 2026-12-14 and carries no mail for the app |
 
 ### Infrastructure we operate
 
@@ -124,7 +124,7 @@ is a Fly Machine variable, not a Convex one.
 | `SUPPORT_FROM_EMAIL` | ✅ 2026-12-14 — `Gli Support <support@skate.report>`, as set up that day (B01-5f, D284); absent, a support reply reads `failed`, never sent from `RESEND_FROM_EMAIL`. No real reply has gone end to end yet (backlog row In1) | ⬜ | no |
 | `SUPPORT_REPLY_TO_EMAIL` | ✅ 2026-11-23; since 2026-12-14 a `+dev` form of the support address — optional: the mailbox a skater's answer to a support reply goes to (sent as the reply's reply-to); unset, blank or not one address, a reply goes with no reply-to, and sending doesn't wait on it | ⬜ | no |
 | `STRAVA_CLIENT_ID` · `STRAVA_CLIENT_SECRET` | ✅ | ⬜ | id no · secret **yes** |
-| `GOOGLE_PHOTOS_CLIENT_ID` · `GOOGLE_PHOTOS_CLIENT_SECRET` | ✅ 2026-09-28 | ⬜ | id no · secret **yes** |
+| `GOOGLE_PHOTOS_CLIENT_ID` · `GOOGLE_PHOTOS_CLIENT_SECRET` | ✅ 2026-09-28 | ✅ 2026-12-19, set by the founder ahead of the cutover's step 1.4 (his word; that step confirms them by name) | id no · secret **yes** |
 | `WEB_APP_URL` | ✅ the Vercel deployment URL | ⬜ `https://skate.report`, the apex (B07 §12, 2026-12-18): email links and OAuth returns are built from it, and the email-image route answers only its origin | no |
 | `IMAGERY_ARCHIVE_URL` | ⬜ owed — A06i live imagery; the same base as web's `VITE_IMAGERY_ARCHIVE_URL` | ⬜ `https://imagery.gliapp.co`, the website's own base (B07 §3.1) | no |
 | `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_ENDPOINT` · `R2_BUCKET` | ⬜ owed — A06i lists `frames/` and writes `index/` in `skating-imagery` (`R2_BUCKET` defaults to it). `skating-imagery` is production's: set or defaulted, it is refused on any deployment that doesn't write shared data (B07 §2.3, D465), so dev sets a bucket of its own at the cutover. `R2_BUCKET` must be a plain bucket name, and `R2_ENDPOINT` exactly R2's account address — `https://<account>.r2.cloudflarestorage.com`, or a jurisdiction's (`<account>.eu.…`, `<account>.fedramp.…`), nothing after it but one slash, never the bucket-first `<bucket>.<account>.…` — or imagery is off here by the variable's name. A loopback address is accepted for a local stand-in. The pump passes its bucket to each cut as `CUT_EXPECTED_BUCKET`, a Machine env var, not a Convex one | ⬜ | key id no · secret **yes** |
@@ -311,7 +311,7 @@ Received mail counts toward Resend's quota the moment it arrives, before our cod
 report mailed to an address on a receiving domain would arrive as inbound mail and count against the
 quota.
 
-The old domain, `skating.teaganatwater.com` (CNAME-verified, no MX, DNS at Squarespace; its
+The earlier sending domain (CNAME-verified, no MX, DNS at Squarespace; its
 checklist was [`phases/07-operator-surface.md`](./phases/07-operator-surface.md) § *Resend
 checklist*), was deleted from Resend by 2026-12-14. The email variables still ship unset on a fresh
 deployment on purpose — `lib/resend.ts` logs and returns rather than blocking every deploy on a

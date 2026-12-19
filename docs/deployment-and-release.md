@@ -595,7 +595,8 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   - **Email address** required, sign-in by emailed code; no password, no username.
   - **Google and Apple**, each with **its own credentials** (below). Without them a production
     instance still starts the trip and sends the provider an empty client id: seen on 2026-12-19
-    for Google, when the dashboard's *Used for sign-in* meant only that it was switched on.
+    for Google, when the dashboard's *Used for sign-in* meant only that it was switched on, and
+    fixed the same day once the founder saved Google's credentials (the check below).
   - **Microsoft off.**
   - **Passkeys on**, their RP ID *Primary domain* (`skate.report`).
   - **Phone number** optional, a way to sign in, with only the US and Canada on the SMS allowlist.
@@ -613,7 +614,10 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   testing, and verifies every domain in a project), with two clients: the **sign-in client**,
   whose redirect is the one Clerk's Google connection shows,
   `https://clerk.skate.report/v1/oauth_callback`, with the consent screen **In production** and
-  `support@skate.report` as its support address; and the Photos client. For the consent screen to
+  `support@skate.report` as its support address, its authorized domain `skate.report` and its three
+  links on the apex (`https://skate.report/`, `https://skate.report/privacy`,
+  `https://skate.report/terms`); a logo on it sets off Google's brand verification, which wants
+  the domain verified in Google Search Console first; and the Photos client. For the consent screen to
   offer `support@skate.report`, its own Google account must be on the project, and a new Google
   Cloud organization refuses that (*IAM policy update failed: The 'Domain Restricted Sharing'
   organization policy (constraints/iam.allowedPolicyMemberDomains) is enforced*, met 2026-12-19).
@@ -659,7 +663,12 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   `https://appleid.apple.com/auth/authorize`, each with `client id present: true` and coming back
   to `https://clerk.skate.report/v1/oauth_callback`. Microsoft answers `no provider address`. On
   2026-12-19 Apple passed, Google printed `client id present: false`, and Microsoft still sent the
-  browser to Microsoft with none; Microsoft was off on both instances by that afternoon.
+  browser to Microsoft with none; Microsoft was off on both instances by that afternoon. Later
+  that day, after the founder saved Google's credentials, all three passed: Google carried a
+  client id, came back to the address above and asked for `profile`, `openid` and `email`, and its
+  sign-in page loaded with no error, reading *to continue to skate.report* (the app's name and logo
+  show only after Google's brand verification); Apple was unchanged; and Microsoft was refused
+  (`form_param_value_invalid`).
 
   Enumeration protection, from outside: Clerk's public settings say whether Strict is on. The block
   reads production's; for dev's, set `CLERK_HOST` on its first line to dev's Frontend API host (the
@@ -783,6 +792,10 @@ the preflight.*
       disables an endpoint that keeps failing and emails the team (B06 §1.3, from Resend's docs; how
       soon is not confirmed). So make it last in step 1, close to the day; step 5.3 checks it is
       still enabled.
+  - **Already set:** `GOOGLE_PHOTOS_CLIENT_ID` and `GOOGLE_PHOTOS_CLIENT_SECRET`, by the founder on
+    2026-12-19 right after making the Photos client (his word); this step confirms them by name.
+    Photos' first real run, a pick *From Google Photos* on the website, is a by-hand check after
+    the cutover.
   - **Mail.** `RESEND_INBOUND_API_KEY`, production's own key, never dev's (dashboard);
     `SUPPORT_INBOUND_EMAIL`, the bare `support@skate.report`, and `SUPPORT_FROM_EMAIL` (`05` § 2a).
     Setting the support address now files nothing twice: each deployment files only mail to its own
@@ -1008,7 +1021,9 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
   page, which builds it for Preview with Preview's variables (dev's deploys are held, so nothing
   else will); then the production branch becomes `production` (the branch doesn't exist yet, so
   nothing builds); then the site's two addresses on **Domains**, `skate.report` served by the
-  production branch and `www.skate.report` a redirect to it, the other way round from today. Then
+  production branch and `www.skate.report` a redirect to it, the other way round from today: on
+  2026-12-19 `https://skate.report` answered `308` to `https://www.skate.report`, so the primary
+  domain is flipped here and read back by the check below. Then
   **Settings** → **Environment Variables**, the **Production** environment:
   production's Convex and Clerk values; its archive URLs on the two addresses (step 1.1):
   `VITE_PMTILES_URL`, `VITE_BATHYMETRY_PMTILES_URL` and `VITE_WORLD_PMTILES_URL` on

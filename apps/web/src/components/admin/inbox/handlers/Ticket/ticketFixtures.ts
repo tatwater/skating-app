@@ -36,7 +36,7 @@ const id = <T extends TableNames>(s: string) => s as Id<T>;
 
 export const TICKET_NOW = BOARD_NOW;
 export const TICKET_TZ = BOARD_ZONE;
-export const SUPPORT_FROM = 'support@skating.teaganatwater.com';
+export const SUPPORT_FROM = 'support@skate.report';
 
 const ref = (p: typeof ROB): TicketPerson => ({
   userId: p.userId,
