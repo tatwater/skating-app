@@ -207,6 +207,30 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   sign in with an emailed code. Try Google instead.*, an account-specific line, when no emailed-code
   factor comes back (`apps/mobile/app/(auth)/sign-in.tsx`). The web's closed vocabulary
   (`auth/authFlow.ts`) is the shape to follow. *Not yet planned.*
+- **2026-12-19 · found by** filling in Google's verification form for the Photos scope (B07) — the
+  founder wants every route to a photo's location on both apps ("I like all of these, let's make
+  sure we build them if we haven't already"). Built today: a photo's own EXIF GPS places it when
+  the spot is on the lake's water, on the web (`apps/web/src/components/photoPipeline.ts`, core's
+  `postSheet.ts` `onReport`) and the phone (`apps/mobile/src/components/photoPipeline.ts`, core's
+  `photoAssignment.ts` `placeOnLake`, called from `apps/mobile/src/lib/sheetPhotos.ts`); placing
+  by hand exists on both (*Place* on the phone, *Place it on the lake* on the web). Missing:
+  - **Placing by capture time along a recorded track is the phone's alone.** The web never calls
+    `placeOnLake`, so a photo with no GPS of its own isn't placed there even when the report has a
+    track (a GPX import included).
+  - **A Google Photos pick can never carry a location** (Google strips it from a picked photo and
+    offers no field or scope for it; checked against Google's Picker docs 2026-12-19), but it does
+    carry a capture time, which the web keeps on the draft (core's `googlePhotosPicker.ts` →
+    `takenAtMs`). Placing a pick along the report's track by that time is wanted. D207 says a
+    picked photo "is never placed on the lake by the app", so building it revises that line of
+    D207; the privacy notice's "without their location" stays true (the place would come from the
+    person's own track, not from Google) but wants a sentence saying so.
+  - **Whether Android's system picker returns a photo's location** is still unverified on a device
+    (`apps/mobile/app.config.ts` says so, beside `ACCESS_MEDIA_LOCATION`).
+  - **`photos.takenAt` is in the schema and never sent** for report photos (the data export and
+    the console's photo view read it, the erasures clear it); the build says whether it needs it.
+
+  *Not yet planned* — the founder asked for it to be built, not only recorded; it follows the B07
+  cutover.
 
 ---
 
