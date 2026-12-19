@@ -1477,8 +1477,10 @@ first and last name no longer required (the name is ours, asked in onboarding).
   that 6.18.9 lacked. The phone app's `@clerk/expo` 4.16.2 and its `@clerk/react` 6.18.9 are
   unchanged, but the one `@clerk/shared` under both moved from 4.46.0 to 4.54.0. The Clerk plan is Pro
   (confirmed by the founder, 2026-12-19).
-- **Strict enumeration protection** (the founder's ruling, 2026-12-19; he sets it on production's
-  and dev's Clerk). Under Strict an email with no account still reaches the code step (Clerk emails
+- **Strict enumeration protection** (the founder's ruling, 2026-12-19; he set it on production's
+  and dev's Clerk that day: read from outside that afternoon, `enumeration_protection.enabled` is
+  `true` on both, Microsoft is off on both, and Google and Apple are the only social connections
+  on). Under Strict an email with no account still reaches the code step (Clerk emails
   the address a notice instead of a code), a number with no account reaches it and nothing is
   texted, a sign-up with an address that has an account gets no code (Clerk tells the owner to sign
   in), and adding a taken address or number in Settings shows its code step and sends nothing. So
@@ -1491,8 +1493,8 @@ first and last name no longer required (the name is ours, asked in onboarding).
   error codes stop, so the Bulk path is kept as it was rather than assumed away. A right code that
   ends in a sign-up transfer (`firstFactorVerification` *transferable*; the cards never pass
   `signUpIfMissing`) says the address or number isn't on an account, on its own line. The runbook's
-  step 1.1 has the click path and a read-back of Clerk's public settings; production read Strict on
-  2026-12-19. `preflight --launch` reads only Convex's variables, not Clerk, so it has no check of
+  step 1.1 keeps the click path and a read-back of Clerk's public settings, as the check for the
+  cutover. `preflight --launch` reads only Convex's variables, not Clerk, so it has no check of
   its own.
 - **Last used** (the founder's request, 2026-12-19). Both cards mark the way in this device used
   last with the kit's outline badge on that button's top edge, out of the flow, and in the button's
@@ -1545,7 +1547,10 @@ ten seconds could run out on a slow network (now a minute).
   served without a redirect, once a native app shares the website's passkeys; the website alone
   doesn't need them.
 - **Apple's private relay** (`…@privaterelay.appleid.com`): mail reaches a relay address only from
-  the sources registered with Apple (step 1.1); support mail from the person's real address won't
+  the sources registered with Apple (step 1.1: the three From domains, their three `send.`
+  return-path names and Clerk's own source; the From domains show a failed SPF mark, which is
+  expected). No mark proves delivery: one real mail reaching a hidden address after an Apple
+  sign-up on production does (step 5.5's check); support mail from the person's real address won't
   match the account (D430's match key); the group reply address defaults to the sign-in address,
   which the Google Group won't know as a member; and after a change of email the relay address
   stays on the account, linked to Apple.
@@ -1562,7 +1567,6 @@ ten seconds could run out on a slow network (now a minute).
   and the texted case sending nothing. Sign out, come back: the *Last used* mark sits on the way in
   that was used (if Clerk's record doesn't survive sign-out, that is a finding to record, not to
   work around), and an emailed-code sign-in records `email_code`, not `email_address`.
-- **Microsoft off** on production's and dev's Clerk, by the founder: still on at the last read.
 
 
 ## §9 — The repository

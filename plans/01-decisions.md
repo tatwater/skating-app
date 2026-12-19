@@ -13325,11 +13325,11 @@ answer keeps a build's tiles beside its rows.
 - **Passkeys** are added, renamed and removed in Settings, ten at most; Clerk holds the public key,
   and the private key stays with the person's device or password manager. The card has a button only, no autofill.
 - **Microsoft is off.** The providers are one closed list (Google, Apple); taking Apple away is one
-  entry. The founder switches it off in Clerk's dashboard; it was still on at the last read
-  (2026-12-19).
+  entry. The founder switched it off on production's and dev's Clerk (read off on both,
+  2026-12-19).
 - **Clerk's enumeration protection is Strict** (*the founder's ruling, 2026-12-19: "switch on
-  Clerk's enumeration protection and make the line neutral"*), on production's and dev's Clerk, set
-  by the founder. Every code step that follows an address or number someone could type (signing in
+  Clerk's enumeration protection and make the line neutral"*), set by him on production's and dev's
+  Clerk that day (read `true` on both from outside that afternoon). Every code step that follows an address or number someone could type (signing in
   by email or by number, signing up, adding a number or changing the email in Settings) is worded
   to be true whether or not a code went out, with a way out for a typo; the wrong-code line no
   longer points to an email or text that may never have come. The lines that state a fact about an

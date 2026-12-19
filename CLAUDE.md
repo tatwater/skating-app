@@ -83,7 +83,7 @@ Read, in this order: `plans/README.md` (conventions), the phase doc, its `07-roa
 - **Declare every direct dependency.** The linker is hoisted, so a phantom import works locally
   and CI won't catch it.
 - **Device testing** is Android via EAS `preview` builds (standalone, not the dev client), with env
-  vars in EAS environments. Clerk sign-in on dev is email-code only; password can never complete.
+  vars in EAS environments. On dev's Clerk a password can never complete.
 - **Never display an env file or a variable's value** — not `cat`, `echo`, `env`, `printenv`, nor a
   `grep -v` that keeps values; a transcript is forever, and one such dump rotated five secrets. To
   learn which variables exist: `grep -o '^[A-Z_][A-Z0-9_]*=' <file>`. To load them:

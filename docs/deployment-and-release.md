@@ -616,8 +616,16 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   `support@skate.report` as its support address; and the Photos client. **Apple:** the App ID
   `com.teaganatwater.gli` with *Sign in with Apple*, a Services ID whose return URL is the same
   `https://clerk.skate.report/v1/oauth_callback`, a key, all three in Clerk's Apple connection; and
-  the Private Email Relay's sources, so mail reaches an address Apple hides: the source Clerk's
-  Apple connection names, plus `skate.report`, `updates.skate.report` and `post.skate.report`.
+  the Private Email Relay's sources, so mail reaches an address Apple hides. Apple passes a mail
+  that clears SPF for its **envelope sender's** domain, registered exactly, or DKIM for its
+  **From** domain, registered and equal to the signature's `d=`. Resend's domains carry SPF only on
+  their `send.` return-path names and DKIM on the From names, so register all six: the From domains
+  `skate.report`, `updates.skate.report` and `post.skate.report`, and the return-path names
+  `send.skate.report`, `send.updates.skate.report` and `send.post.skate.report`; and Clerk's own
+  source, the `bounces+…` address on `clkmail.skate.report` that its Apple connection names. Expect
+  a passed mark on the `send.` names and on Clerk's source, and a failed SPF mark on the three From
+  domains, which publish no SPF record: that is expected, and their DKIM path is what passes. No
+  mark proves delivery; the only proof is one real mail reaching a hidden address (step 5.5).
   Production's own read-only Cloudflare analytics token; the favicon and share image. **His own
   user on production's Clerk, made first** from the Clerk dashboard by his address, so its subject
   is known for the seed (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile.
@@ -642,7 +650,7 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   `https://appleid.apple.com/auth/authorize`, each with `client id present: true` and coming back
   to `https://clerk.skate.report/v1/oauth_callback`. Microsoft answers `no provider address`. On
   2026-12-19 Apple passed, Google printed `client id present: false`, and Microsoft still sent the
-  browser to Microsoft with none: both settings owed.
+  browser to Microsoft with none; Microsoft was off on both instances by that afternoon.
 
   Enumeration protection, from outside: Clerk's public settings say whether Strict is on. The block
   reads production's; for dev's, set `CLERK_HOST` on its first line to dev's Frontend API host (the
@@ -1158,7 +1166,10 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   Only once it passes, the last action: the founder lifts the sign-up restriction on the production
   Clerk instance (sign-up mode from Restricted to Public). That is the opening: until now the
   website has served production since step 4.4, but nobody could sign up.
-- **Check:** the preflight exits 0; then a new address can sign up on `skate.report`.
+- **Check:** the preflight exits 0; then a new address can sign up on `skate.report`. Then Apple's
+  relay, by hand: sign up with Apple choosing *Hide My Email*, sign out, and ask the sign-in card
+  for a code at that hidden address. The code arriving is the only proof the relay's sources (step
+  1.1) are right.
 - **If it fails:** the preflight names what's still owed by launch; the restriction stays until it
   passes.
 

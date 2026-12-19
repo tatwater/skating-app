@@ -187,12 +187,20 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   is the founder's "live with it and see how it feels" for now; it's for Review 4 (the redesign) to
   weigh. *Not yet planned.*
 - **2026-12-19 · asked for by** the founder, while B07-7 added Google and Apple (D475) — *Sign in
-  with Strava*, and Garmin if it can be done. Research is owed before any build. Known so far:
-  Strava's OAuth returns no email (it left the athlete model), so with an email required a Strava
-  sign-up needs an extra step to ask for one, and Clerk would need Strava as a custom OAuth
-  provider. Garmin's developer program uses OAuth 2.0 with PKCE and returns only a user id, and it
-  is a business-approved data-access program, so signing in through it is unconfirmed. *Not yet
-  planned.*
+  with Strava*. Research is owed before any build. Known so far: Strava's OAuth returns no email
+  (it left the athlete model), so with an email required a Strava sign-up needs an extra step to
+  ask for one, and Clerk would need Strava as a custom OAuth provider. Garmin was considered the
+  same day and dropped (the founder's call): its developer program returns only a user id and is a
+  business-approved data-access program. *Not yet planned.*
+- **2026-12-19 · asked about by** the founder, during B07-7 — connecting another way in from
+  Settings (Clerk's `user.createExternalAccount`), so a person who signed up by email can add
+  Google or Apple, under a different address too, and reach the same account with it. Today
+  Settings shows which social sign-ins are linked but can't add one. When is the founder's call,
+  pending. *Not built.*
+- **2026-12-19 · asked about by** the founder, during B07-7 — for an Apple hidden address
+  (`…@privaterelay.appleid.com`), an optional nudge, never required, to add a reachable email where
+  it matters (support matching, group replies). Apple's App Store guideline 5.1.1(x) allows only an
+  optional ask, with no feature conditional on it. *Not built.*
 
 ---
 
