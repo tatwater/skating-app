@@ -1,6 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faKey } from '@fortawesome/sharp-light-svg-icons';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { dayMonthYear } from '../../admin/shell/timeWords';
 import {
   AlertDialog,
@@ -76,6 +76,9 @@ export function PasskeysSection({
 }: PasskeysSectionProps) {
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  // The row buttons' labels are fixed words, and each points at its row's name: a label is copied
+  // into Sentry's click breadcrumbs, and a passkey's name ("Kate's Pixel") is the person's.
+  const nameIds = useId();
   const full = passkeys.length >= PASSKEY_LIMIT;
   const inert = busy !== null;
 
@@ -90,18 +93,21 @@ export function PasskeysSection({
     <Section title="Passkeys" className="ph-no-capture">
       <Block>
         <BlockText muted>
-          Sign in with your fingerprint, face or screen lock instead of waiting for a code. They
-          never leave your device. You can still sign in with a code sent to your email.
+          A passkey signs you in with your device’s screen lock or a security key, instead of
+          waiting for a code. Gli never sees your fingerprint or face. You can still sign in with a
+          code sent to your email.
         </BlockText>
         {passkeys.length > 0 && (
           <Rows label="Passkeys">
-            {passkeys.map((row) => {
+            {passkeys.map((row, index) => {
               const name = passkeyName(row);
               const renaming = editing?.id === row.id;
+              const nameId = `${nameIds}-${index}`;
               return (
                 <Row
                   key={row.id}
                   label={name}
+                  labelId={nameId}
                   sub={
                     row.lastUsedAt === null
                       ? 'Not used yet'
@@ -128,7 +134,8 @@ export function PasskeysSection({
                         <Button
                           size="sm"
                           disabled={inert}
-                          aria-label={`Rename ${name}`}
+                          aria-label="Rename passkey"
+                          aria-describedby={nameId}
                           onClick={() => setEditing({ id: row.id, name: row.name ?? '' })}
                         >
                           Rename
@@ -139,7 +146,8 @@ export function PasskeysSection({
                         >
                           <AlertDialogTrigger
                             disabled={inert}
-                            aria-label={`Remove ${name}`}
+                            aria-label="Remove passkey"
+                            aria-describedby={nameId}
                             render={<Button size="sm" variant="bare" />}
                           >
                             Remove
@@ -148,8 +156,8 @@ export function PasskeysSection({
                             <AlertDialogHeader>
                               <AlertDialogTitle>Remove this passkey?</AlertDialogTitle>
                               <AlertDialogDescription>
-                                You won’t be able to sign in with {name} any more. You can still
-                                sign in with a code sent to your email.
+                                You won’t be able to sign in with {name} anymore. You can still sign
+                                in with a code sent to your email.
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>

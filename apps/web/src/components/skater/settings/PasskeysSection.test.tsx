@@ -44,6 +44,14 @@ describe('PasskeysSection', () => {
     expect(within(list).getByText('Not used yet')).toBeInTheDocument();
   });
 
+  it('labels its row buttons in fixed words, naming the passkey only by description', () => {
+    renderBlock();
+    for (const button of screen.getAllByRole('button')) {
+      expect(button.getAttribute('aria-label') ?? '').not.toMatch(/iCloud|Keychain/);
+    }
+    expect(screen.getByText(/Gli never sees your fingerprint or face/)).toBeInTheDocument();
+  });
+
   it('adds one', () => {
     const props = renderBlock();
     fireEvent.click(screen.getByRole('button', { name: 'Add a passkey' }));
@@ -52,7 +60,9 @@ describe('PasskeysSection', () => {
 
   it('renames one in place, with Enter, and closes once saved', async () => {
     const props = renderBlock();
-    fireEvent.click(screen.getByRole('button', { name: 'Rename iCloud Keychain' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Rename passkey', description: 'iCloud Keychain' }),
+    );
     const input = screen.getByRole('textbox', { name: 'Passkey name' });
     expect(input).toHaveValue('iCloud Keychain');
     fireEvent.change(input, { target: { value: '  Kate’s phone ' } });
@@ -63,7 +73,7 @@ describe('PasskeysSection', () => {
 
   it('keeps the field open when the rename didn’t save, and won’t save an empty name', async () => {
     const props = renderBlock({ onRename: vi.fn(async () => false) });
-    fireEvent.click(screen.getByRole('button', { name: 'Rename Passkey' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename passkey', description: 'Passkey' }));
     const input = screen.getByRole('textbox', { name: 'Passkey name' });
     expect(input).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -75,16 +85,20 @@ describe('PasskeysSection', () => {
     expect(screen.getByRole('textbox', { name: 'Passkey name' })).toBeInTheDocument();
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByRole('textbox', { name: 'Passkey name' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Rename Passkey' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename passkey', description: 'Passkey' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('textbox', { name: 'Passkey name' })).toBeNull();
   });
 
   it('removes one behind a confirm that says the code still works', async () => {
     const props = renderBlock();
-    fireEvent.click(screen.getByRole('button', { name: 'Remove iCloud Keychain' }));
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Remove passkey', description: 'iCloud Keychain' }),
+    );
     const dialog = await screen.findByRole('alertdialog');
-    expect(dialog).toHaveTextContent('You can still sign in with a code sent to your email.');
+    expect(dialog).toHaveTextContent(
+      'You won’t be able to sign in with iCloud Keychain anymore. You can still sign in with a code sent to your email.',
+    );
     await act(async () =>
       fireEvent.click(within(dialog).getByRole('button', { name: 'Remove passkey' })),
     );
@@ -97,7 +111,9 @@ describe('PasskeysSection', () => {
       'aria-busy',
       'true',
     );
-    expect(screen.getByRole('button', { name: 'Rename iCloud Keychain' })).toBeDisabled();
+    expect(
+      screen.getByRole('button', { name: 'Rename passkey', description: 'iCloud Keychain' }),
+    ).toBeDisabled();
   });
 
   it('stops offering more at the limit, and says why', () => {

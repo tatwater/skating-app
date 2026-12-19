@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isSensitiveFieldName,
   REDACTION_PLACEHOLDER,
+  redactDomPath,
   redactSensitiveData,
   redactUrlQuery,
   type SentryBreadcrumbLike,
@@ -288,6 +289,24 @@ describe('sentryPrivacyHooks', () => {
     const breadcrumb: SentryBreadcrumbLike & { category: string } = { category: 'ui.click' };
 
     expect(sentryPrivacyHooks.beforeBreadcrumb(breadcrumb)).toBe(breadcrumb);
+  });
+
+  it('redacts the free-text attributes a UI breadcrumb copies from the element, and keeps the path', () => {
+    const breadcrumb = sentryPrivacyHooks.beforeBreadcrumb({
+      category: 'ui.click',
+      message:
+        'div.row > button.kit[aria-label="Remove Kate\\"s Pixel"][type="button"] > img[alt="Kate Donovan"][title="Kate"]',
+    });
+    expect(breadcrumb.message).toBe(
+      'div.row > button.kit[aria-label="[redacted]"][type="button"] > img[alt="[redacted]"][title="[redacted]"]',
+    );
+    expect(breadcrumb.message).not.toContain('Kate');
+  });
+
+  it('leaves a non-UI breadcrumb’s message as it is', () => {
+    const breadcrumb = { category: 'console', message: 'button[aria-label="x"]' };
+    expect(sentryPrivacyHooks.beforeBreadcrumb(breadcrumb)).toBe(breadcrumb);
+    expect(redactDomPath('input[name="email"]#field')).toBe('input[name="email"]#field');
   });
 
   it('strips URLs from span attributes and descriptions, which beforeSend never sees', () => {

@@ -1,12 +1,17 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BOARD_NOON } from '@/test/boardNow';
 import { sharedSentryOptions } from '../../../lib/sentryOptions';
+import { AccountStep } from '../onboarding/AccountStep';
+import { PasskeysSection } from '../settings/PasskeysSection';
+import { PhoneSection } from '../settings/PhoneSection';
 import { SignInFlow } from './SignInFlow';
 import { SignUpFlow } from './SignUpFlow';
+import { SsoCallback } from './SsoCallback';
 
 /**
  * **The custom Clerk flow leaks no email address and no code to Sentry (B03 §4.3).** Replacing the
@@ -30,6 +35,10 @@ const TICKET = ['tok', 'withheld', String(Date.now())].join('_');
 const PHONE_DIGITS = ['612', '555', '0147'].join('');
 const PHONE_TYPED = `(${PHONE_DIGITS.slice(0, 3)}) ${PHONE_DIGITS.slice(3, 6)}-${PHONE_DIGITS.slice(6)}`;
 const PHONE = `+1${PHONE_DIGITS}`;
+// A passkey's name and a name a provider gave, as a person would have them.
+const PASSKEY_NAME = ['Kate', 'Donovan’s', 'Pixel'].join(' ');
+const GIVEN = ['Kat', 'erina'].join('');
+const FAMILY = ['Dono', 'vanova'].join('');
 
 const m = vi.hoisted(() => ({
   signIn: {
@@ -51,12 +60,18 @@ const m = vi.hoisted(() => ({
     reset: vi.fn(),
   },
   capture: vi.fn(),
+  ssoProps: null as null | { navigateToSignUp: () => void },
 }));
 vi.mock('./passkeySupport', () => ({ usePasskeySupport: () => true }));
 
 vi.mock('@clerk/tanstack-react-start', () => ({
-  useSignIn: () => ({ signIn: m.signIn }),
-  useSignUp: () => ({ signUp: m.signUp }),
+  useSignIn: () => ({ signIn: m.signIn, errors: { raw: null } }),
+  useSignUp: () => ({ signUp: m.signUp, errors: { raw: null } }),
+  useClerk: () => ({ loaded: true }),
+  HandleSSOCallback: (props: { navigateToSignUp: () => void }) => {
+    m.ssoProps = props;
+    return null;
+  },
 }));
 vi.mock('../../../lib/analytics', () => ({ useAnalytics: () => ({ capture: m.capture }) }));
 
@@ -130,6 +145,10 @@ function expectWithheld(text: string) {
   expect(text).not.toContain(PHONE_DIGITS);
   expect(text).not.toContain(PHONE_TYPED);
   expect(text).not.toContain(encodeURIComponent(PHONE));
+  expect(text).not.toContain(PASSKEY_NAME);
+  expect(text).not.toContain('Donovan’s');
+  expect(text).not.toContain(GIVEN);
+  expect(text).not.toContain(FAMILY);
 }
 
 const link = <a href="/other">Other</a>;
@@ -284,5 +303,92 @@ describe('the custom Clerk flow, through the real Sentry SDK', () => {
     expectWithheld(text);
     expect(text).toContain('/sign-in');
     window.history.replaceState(null, '', '/');
+  });
+
+  it('Settings and the way in: a passkey’s name, a phone number and a name from Google reach nothing', async () => {
+    const user = userEvent.setup();
+    // Passkeys: the row's buttons are clicked, and their breadcrumbs go out without the name.
+    const passkeys = render(
+      <PasskeysSection
+        passkeys={[{ id: 'pk_1', name: PASSKEY_NAME, createdAt: BOARD_NOON, lastUsedAt: null }]}
+        supported
+        busy={null}
+        onAdd={() => {}}
+        onRename={async () => true}
+        onRemove={async () => true}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Rename passkey' })).toHaveAccessibleDescription(
+      PASSKEY_NAME,
+    );
+    await user.click(screen.getByRole('button', { name: 'Rename passkey' }));
+    await user.type(screen.getByRole('textbox', { name: 'Passkey name' }), ' 2');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Remove passkey' }));
+    passkeys.unmount();
+
+    // A phone number: one confirmed, and one typed into the field.
+    const phone = {
+      unconfirmed: null,
+      pending: null,
+      busy: null,
+      cooldown: 0,
+      onStart: () => {},
+      onConfirm: () => {},
+      onCancel: () => {},
+      onSend: () => {},
+      onResend: () => {},
+      onVerify: () => {},
+      onRemove: async () => true,
+    };
+    const confirmed = render(<PhoneSection {...phone} number={PHONE} step="idle" />);
+    await user.click(screen.getByRole('button', { name: 'Remove phone number' }));
+    confirmed.unmount();
+    render(<PhoneSection {...phone} number={null} step="enter" />);
+    await user.type(screen.getByRole('textbox', { name: 'Your mobile number' }), PHONE_TYPED);
+    await user.click(screen.getByRole('button', { name: 'Text me a code' }));
+
+    // The Account step, prefilled from the provider's name.
+    render(
+      <AccountStep
+        initial={null}
+        prefillName={{ given: GIVEN, family: FAMILY }}
+        taken={null}
+        now={BOARD_NOON}
+        email={EMAIL}
+        useAvailability={() => 'free'}
+        onContinue={() => {}}
+        onSignOut={() => {}}
+      />,
+    );
+    const name = screen.getByRole('textbox', { name: 'Your full name' });
+    expect(name).toHaveValue(`${GIVEN} ${FAMILY}`);
+    await user.click(name);
+    fireEvent.blur(name);
+
+    // The way back from a provider, giving up with Clerk's prose holding the address.
+    m.signIn = {
+      ...m.signIn,
+      id: 'sia_1',
+      firstFactorVerification: { status: null, error: null },
+      protectCheck: null,
+    } as typeof m.signIn;
+    m.signUp = {
+      ...m.signUp,
+      id: 'sua_1',
+      status: 'missing_requirements',
+      verifications: {
+        ...m.signUp.verifications,
+        externalAccount: { status: 'failed', error: clerkError('oauth_access_denied').error },
+      },
+      protectCheck: null,
+    } as typeof m.signUp;
+    render(<SsoCallback from="sign-up" navigate={() => {}} />);
+    act(() => m.ssoProps?.navigateToSignUp());
+
+    const text = await wire();
+    // The pipe was live: the clicks were recorded, as paths.
+    expect(text).toContain('ui.click');
+    expectWithheld(text);
   });
 });

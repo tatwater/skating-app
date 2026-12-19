@@ -346,7 +346,26 @@ export type SentryEventLike = {
 
 export type SentryBreadcrumbLike = {
   data?: unknown;
+  category?: string;
+  message?: string;
 };
+
+/**
+ * The attributes a DOM breadcrumb's message copies from the element it names. The SDK builds a UI
+ * breadcrumb's message as the element's path (`div.row > button[aria-label="Remove Kate's
+ * Pixel"]`), and these three are free text an element may hold a person's words in: a passkey's
+ * name, someone's display name in "Open Kate's profile". The rest of the path (tags, classes, an
+ * `id`, a form field's `name`) is the app's own vocabulary and stays, for debugging.
+ */
+const DOM_TEXT_ATTRIBUTE = /\[(aria-label|title|alt)="(?:[^"\\]|\\.)*"\]/g;
+
+/** A UI breadcrumb's message with every free-text attribute value redacted. */
+export function redactDomPath(message: string): string {
+  return message.replace(
+    DOM_TEXT_ATTRIBUTE,
+    (_, name: string) => `[${name}="${REDACTION_PLACEHOLDER}"]`,
+  );
+}
 
 /**
  * A span, in either of the two shapes the SDKs hand to hooks.
@@ -480,15 +499,25 @@ export const sentryPrivacyHooks = {
 
   /**
    * Breadcrumbs record navigation and network activity and carry the same data an event
-   * does — plus the URLs that `redactUrlQuery` exists for.
+   * does — plus the URLs that `redactUrlQuery` exists for. A UI breadcrumb (`ui.click`,
+   * `ui.input`) also carries the element's path in its message, with any `aria-label`, `title`
+   * or `alt` the element holds, so those values are redacted there (`redactDomPath`).
    */
   beforeBreadcrumb: <Breadcrumb extends SentryBreadcrumbLike>(
     breadcrumb: Breadcrumb,
   ): Breadcrumb => {
-    if (breadcrumb.data === undefined) {
+    const dom =
+      typeof breadcrumb.message === 'string' && breadcrumb.category?.startsWith('ui.') === true;
+    if (breadcrumb.data === undefined && !dom) {
       return breadcrumb;
     }
 
-    return { ...breadcrumb, data: asRecord(redactSensitiveData(breadcrumb.data)) };
+    return {
+      ...breadcrumb,
+      ...(breadcrumb.data !== undefined && {
+        data: asRecord(redactSensitiveData(breadcrumb.data)),
+      }),
+      ...(dom && { message: redactDomPath(breadcrumb.message as string) }),
+    };
   },
 };
