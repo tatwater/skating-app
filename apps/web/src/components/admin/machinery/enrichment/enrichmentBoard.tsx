@@ -14,6 +14,7 @@ import {
   faTachographDigital,
   faUsers,
 } from '@fortawesome/sharp-light-svg-icons';
+import type { ConsoleTier } from '@skating/core';
 import { type RefObject, useRef, useState } from 'react';
 
 import { AppShell, ShellRailItem } from '@/components/kit/app-shell';
@@ -78,6 +79,8 @@ export type EnrichmentBoardProps = {
   calls?: BoardCalls;
   /** Where a command's copy goes. */
   onCopyCommand?: (text: string) => boolean;
+  /** The console's own deployment; dev's by default, as the fixtures' runs recorded. */
+  consoleTier?: ConsoleTier;
   /** The frame's size; the board's 1440 × 900 by default. */
   className?: string;
 };
@@ -102,6 +105,7 @@ export function EnrichmentBoard({
   readOnly = false,
   calls,
   onCopyCommand,
+  consoleTier = 'dev',
   className = 'h-[56.25rem] w-[90rem]',
 }: EnrichmentBoardProps) {
   const [open, setOpen] = useState<string | null>(initialOpen);
@@ -202,6 +206,7 @@ export function EnrichmentBoard({
               head?.depthBySource,
               steps,
               onCopyCommand,
+              consoleTier,
             )}
             now={NOW}
             timeZone={ZONE}
@@ -220,6 +225,7 @@ function boardPages(
   bySource: EnrichmentHeadView['depthBySource'] | undefined,
   steps: (view: RunView) => StepsState,
   onCopyCommand: ((text: string) => boolean) | undefined,
+  consoleTier: ConsoleTier,
 ): RunPages {
   return {
     campaign: () => null,
@@ -228,6 +234,7 @@ function boardPages(
         view={view}
         now={NOW}
         timeZone={ZONE}
+        consoleTier={consoleTier}
         tail={fixtureTail(failedLoadEvents(), false)}
         steps={steps(view)}
         head={head}

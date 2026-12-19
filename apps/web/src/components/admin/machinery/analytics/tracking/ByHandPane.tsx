@@ -25,7 +25,8 @@ import * as T from './trackingWords';
  * - `catalog` — the laptop's 3DHP measure (`LOCAL`): its releases from `analytics.catalogHistory`
  *   (mounted here, only while this row is open; `machinery.read`; its failure a toast with *Try
  *   again*, the detail holding its skeleton), drawn in the console's kit — the old Dashboard's
- *   `CatalogCoverage` stays as it is until that page retires (no new feature there).
+ *   `CatalogCoverage` stays as it is until that page retires (no new feature there), but for its
+ *   empty state's command, which follows the console's tier the same way.
  *
  * Drawn by `ByHandView`.
  */

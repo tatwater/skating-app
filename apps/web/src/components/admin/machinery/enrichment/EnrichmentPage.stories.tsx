@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { expectNoSidewaysScroll, faceLoaded, must } from '@/components/kit/storyKit';
 
@@ -166,6 +166,40 @@ export const StepsMix: Story = {
   },
 };
 export const StepsMixFourUp: Story = { name: 'Steps mix · four-up', ...four };
+
+/**
+ * The board's dev run on production's console: *Run it again* says where it ran instead of a
+ * command, and a step's own copy carries `--prod`, the deployment this console reaches.
+ */
+export const OnProductionsConsole: Story = {
+  args: { consoleTier: 'production', onCopyCommand: fn(() => true) },
+  play: async ({ canvasElement, args }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'run-again-none')).toHaveTextContent(
+      'This step ran on dev, so you’ll run it again from dev’s console.',
+    );
+    await userEvent.click(
+      within(detail).getByRole('button', { name: 'Copy the command for ALSC snapshot' }),
+    );
+    await expect(args.onCopyCommand).toHaveBeenCalledWith(
+      'pnpm --filter @skating/lake-depth snapshot-alsc --prod',
+    );
+  },
+};
+
+/** A console that can't tell which deployment it's on: no command to copy for a step that records. */
+export const ConsoleUnknown: Story = {
+  args: { consoleTier: 'unknown' },
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(slot(detail, 'run-again-none')).toHaveTextContent(
+      'This console can’t tell which deployment it’s on, so it offers no commands to copy.',
+    );
+    await expect(
+      within(detail).queryByRole('button', { name: 'Copy the command for ALSC snapshot' }),
+    ).toBeNull();
+  },
+};
 
 /** The counts filling: every coverage figure held back, the note saying how far along. */
 export const Counting: Story = {

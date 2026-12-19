@@ -28,7 +28,7 @@ import * as T from './trackingWords';
  * - **Measure the 3DHP catalog**: the newest measure (elevation-derived of the corpus's water
  *   bodies, the release, the UTC day it was measured), the live service's, the releases over time,
  *   and how it's measured (on a laptop, when USGS publishes) with its command. The old Dashboard's
- *   `CatalogCoverage` says the same in its own frame and stays as it is.
+ *   `CatalogCoverage` says the same in its own frame, its command on the console's tier too.
  *
  * Pure: the wired `ByHandPane` reads `analytics.catalogHistory` for the second. `onCopy` is a
  * story's stand-in for the clipboard.

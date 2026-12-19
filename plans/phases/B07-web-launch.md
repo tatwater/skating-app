@@ -946,16 +946,24 @@ B07-6's second part (D474) found:
   deployment's console. *Afterwards* gave dev's commands on a console that can't tell its tier; it
   now gives none. The aerial page's Fly lines named production's app on every console; they now
   name the console's own deployment's app (`FLY_APP`, unset read as production's), for its own
-  builds only.
+  builds only. An enrichment run's *Run it again* and its *Steps* copies printed dev's command on
+  every console (D474's list didn't name them); they now follow core's one rule: *Run it again*
+  only on the console of the deployment the run recorded on, with `--prod` on production's, and a
+  step's own copy on the console's tier, but for the three steps that record no run (the
+  transforms, the tiling), which reach no deployment. A guard holds each step's script to its
+  `--prod`. The old Dashboard's catalog panel named dev's `measure-3dhp` on every console; it now
+  names the console's own.
+- **Every command the console prints, swept 2026-12-19:** the corpus resume and pass lines, the
+  enrichment's *Afterwards*, *Run it again* and *Steps*, the aerial's run lines and Fly lines, the
+  analytics' backfill and catalog lines and the old Dashboard's catalog panel follow the console's
+  tier. The aerial's `scripts/aerial/spawn.sh status` and `tail -f` read only; its `rclone` lines
+  are the one left, below. Health's owed pass links to its campaign's page and prints nothing.
 - **Owed, not fixed here:**
   - The aerial page's unfinished-upload lines (`rclone backend list-multipart-uploads` and
     `cleanup`) still name production's bucket on every console; after the handover dev's console
     needs dev's own `R2_BUCKET` there, the same way as the Fly app.
   - A build page with nothing reported yet has no build row, so it learns no Fly app and draws no
     Fly line.
-  - An enrichment run's *Run it again* prints its step's command without `--prod` on any console;
-    D474's list doesn't name it, but after the cutover production's console offers dev's command
-    there.
   - The aerial's `preflight.ts` reads `FLY_APP` and `R2_BUCKET` from the process's environment,
     while `spawn.sh` sources `.env.local` again: a stage CLI run directly (not through
     `run-aerial.sh`) with shell values that differ from the file can pass the check and spawn on

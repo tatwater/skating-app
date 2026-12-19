@@ -1,9 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { AERIAL_STAGE_KINDS } from './aerialBuild';
-import { REGION_STATS_COMMAND } from './corpusCommands';
+import { type ConsoleTier, REGION_STATS_COMMAND, regionStatsCommand } from './corpusCommands';
 import {
   bareCommandOf,
+  bareCommandOn,
   COVER_COUNTED_KEY,
   COVER_KEYS,
   COVERAGE_COUNT_KEYS,
@@ -13,6 +14,7 @@ import {
   LADDER_COUNT_PREFIX,
   ladderCountName,
   ladderOfCounts,
+  stepCommandOn,
   stepOfRun,
   stepsOfPipeline,
 } from './enrichmentPlan';
@@ -89,6 +91,62 @@ describe('bareCommandOf', () => {
     const named = (n: string) => ENRICHMENT_STEPS.find((s) => s.step === n);
     expect(bareCommandOf(named('Transform') as (typeof ENRICHMENT_STEPS)[number])).toBeNull();
     expect(bareCommandOf(named('Parking') as (typeof ENRICHMENT_STEPS)[number])).toBeNull();
+  });
+});
+
+describe('stepCommandOn: a step is offered only for the deployment it reaches (D474)', () => {
+  const named = (n: string) => ENRICHMENT_STEPS.find((s) => s.step === n) as EnrichmentStepT;
+  type EnrichmentStepT = (typeof ENRICHMENT_STEPS)[number];
+
+  it('a step that records a row: dev’s command on dev’s console, the --prod form on production’s, none on one that can’t tell', () => {
+    const load = named('Depth load');
+    expect(stepCommandOn(load, 'dev')).toBe('pnpm --filter @skating/lake-depth load');
+    expect(stepCommandOn(load, 'production')).toBe('pnpm --filter @skating/lake-depth load --prod');
+    expect(stepCommandOn(load, 'unknown')).toBeNull();
+  });
+
+  it('region stats is the call CLI’s, with its flag where Afterwards prints it', () => {
+    const stats = named('Region stats');
+    expect(stepCommandOn(stats, 'dev')).toBe(REGION_STATS_COMMAND);
+    expect(stepCommandOn(stats, 'production')).toBe(regionStatsCommand('production'));
+    expect(stepCommandOn(stats, 'unknown')).toBeNull();
+  });
+
+  it('a step that records no row reaches no deployment, so every console offers the same command', () => {
+    for (const tier of ['production', 'dev', 'unknown'] as const) {
+      expect(stepCommandOn(named('Tile'), tier)).toBe('pnpm --filter @skating/bathymetry tile');
+      expect(stepCommandOn(named('Access transform'), tier)).toBe(
+        'pnpm --filter @skating/etl access-transform',
+      );
+    }
+  });
+
+  it('for every step and console: --prod exactly once on production’s for a step that records, never otherwise', () => {
+    const tiers = fc.constantFrom<ConsoleTier>('production', 'dev', 'unknown');
+    fc.assert(
+      fc.property(fc.constantFrom(...ENRICHMENT_STEPS), tiers, (step, tier) => {
+        const out = stepCommandOn(step, tier);
+        if (step.command === null) return out === null;
+        if (step.kind === null) return out === step.command;
+        if (tier === 'unknown') return out === null;
+        const prods = (out ?? '').split(' ').filter((w) => w === '--prod').length;
+        return prods === (tier === 'production' ? 1 : 0);
+      }),
+    );
+  });
+
+  it('bareCommandOn: a step offered bare, on the console’s tier; never one that needs a file or flags', () => {
+    expect(bareCommandOn(named('Coverage'), 'production')).toBe(
+      'pnpm --filter @skating/bathymetry coverage --prod',
+    );
+    expect(bareCommandOn(named('Coverage'), 'dev')).toBe(
+      'pnpm --filter @skating/bathymetry coverage',
+    );
+    expect(bareCommandOn(named('Coverage'), 'unknown')).toBeNull();
+    for (const tier of ['production', 'dev', 'unknown'] as const) {
+      expect(bareCommandOn(named('Depth load'), tier)).toBeNull();
+      expect(bareCommandOn(named('Transform'), tier)).toBeNull();
+    }
   });
 });
 

@@ -148,12 +148,13 @@ export function corpusPassTier(under: CorpusPassUnder): 'production' | 'dev' {
 
 /**
  * Why this console offers no command for what ran on `ran`, or `null` when it does: only when the
- * two agree. `what` names the thing: a campaign is resumed, a pass is run again.
+ * two agree. `what` names the thing: a campaign is resumed, a pass or an enrichment step is run
+ * again.
  */
 export function corpusElsewhere(
   ran: 'production' | 'dev',
   consoleTier: ConsoleTier,
-  what: 'campaign' | 'pass',
+  what: 'campaign' | 'pass' | 'step',
 ): string | null {
   if (consoleTier === 'unknown') {
     return 'This console can’t tell which deployment it’s on, so it offers no commands to copy.';
@@ -161,7 +162,7 @@ export function corpusElsewhere(
   if (consoleTier === ran) return null;
   return what === 'campaign'
     ? `This campaign ran on ${ran}, so you’ll resume it from ${ran}’s console.`
-    : `This pass ran on ${ran}, so you’ll run it again from ${ran}’s console.`;
+    : `This ${what} ran on ${ran}, so you’ll run it again from ${ran}’s console.`;
 }
 
 // ── What the script runs ──────────────────────────────────────────────────────────────────────────

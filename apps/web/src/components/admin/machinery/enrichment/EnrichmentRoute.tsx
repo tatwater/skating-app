@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useLoaderData, useNavigate, useSearch } from '@tanstack/react-router';
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useRole } from '@/lib/useRole';
@@ -206,6 +206,9 @@ function useLivePages(
   head: HeadModel,
   bySource: EnrichmentHeadView['depthBySource'] | undefined,
 ): RunPages {
+  // This console's own deployment (the root route's tier): *Run it again* and the *Steps* commands
+  // are offered only for it, and none before it has answered (D474).
+  const consoleTier = useLoaderData({ from: '__root__' })?.tier ?? 'unknown';
   return useMemo(
     () => ({
       // Enrichment lists no campaign; a campaign row opened here is replaced onto Corpus.
@@ -214,6 +217,7 @@ function useLivePages(
         <EnrichmentRunView
           view={view}
           now={now}
+          consoleTier={consoleTier}
           tail={(t) => <LiveRunTail {...t} />}
           afterwards={(a) => <LiveAfterwards {...a} />}
           steps={steps}
@@ -224,6 +228,6 @@ function useLivePages(
         />
       ),
     }),
-    [now, writes, pane, steps, head, bySource],
+    [now, consoleTier, writes, pane, steps, head, bySource],
   );
 }

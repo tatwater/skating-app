@@ -13288,10 +13288,11 @@ says where a write lands, and a target chosen once can't drift between the check
 and both imagery checks the same day).**
 
 - **The console offers a copyable command only for its own deployment.** A campaign's resume and
-  pass lines, Health's owed pass, an enrichment's *Afterwards*, an aerial build's run lines and the
-  analytics' by-hand commands appear only on the console of the deployment they would write to,
-  with `--prod` there on production's. A campaign copied from another deployment says where to
-  carry it on instead, and a console that can't tell which deployment it is on offers none.
+  pass lines, Health's owed pass, an enrichment's *Afterwards*, *Run it again* and step commands,
+  an aerial build's run lines and the analytics' by-hand commands appear only on the console of the
+  deployment they would write to, with `--prod` there on production's. A campaign copied from
+  another deployment says where to carry it on instead, and a console that can't tell which
+  deployment it is on offers none.
 - **The aerial records on production with `--prod`** (superseding B05's F-4 a, dev only), proven
   and pinned as every loader is (D473).
 - **Its imagery follows the deployment it records on.** With `--prod`, `R2_BUCKET` and `FLY_APP`

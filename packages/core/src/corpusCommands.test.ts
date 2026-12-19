@@ -895,6 +895,16 @@ describe('a console offers commands only for what ran on its own deployment', ()
   it('says nothing when the two agree', () => {
     expect(corpusElsewhere('production', 'production', 'campaign')).toBeNull();
     expect(corpusElsewhere('dev', 'dev', 'pass')).toBeNull();
+    expect(corpusElsewhere('production', 'production', 'step')).toBeNull();
+  });
+
+  it('an enrichment step recorded elsewhere is run again from its own console', () => {
+    expect(corpusElsewhere('production', 'dev', 'step')).toBe(
+      'This step ran on production, so you’ll run it again from production’s console.',
+    );
+    expect(corpusElsewhere('dev', 'unknown', 'step')).toBe(
+      'This console can’t tell which deployment it’s on, so it offers no commands to copy.',
+    );
   });
 
   it('for any campaign and page, a command carries --prod exactly when the console is production, and none is offered off its own', () => {
