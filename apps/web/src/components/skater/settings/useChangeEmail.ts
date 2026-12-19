@@ -16,7 +16,15 @@ import { toast } from '../../kit/toast';
 import { clerkCodes, FAILURE_COPY } from '../auth/authFlow';
 import { SOCIAL_PROVIDERS } from '../auth/socialProviders';
 import type { ChangeEmailStep, ChangeEmailViewProps } from './ChangeEmail';
-import { codeOf, codeWasSent, confirmByState, NotChanged, settle } from './clerkState';
+import {
+  codeOf,
+  codeWasSent,
+  confirmByState,
+  NotChanged,
+  settle,
+  UNCHECKED_WORDS,
+  Unchecked,
+} from './clerkState';
 
 /**
  * A refusal in our words, by Clerk's code, never Clerk's text (which can quote the address). An
@@ -138,7 +146,13 @@ export function useChangeEmail(): {
   const finish = async (u: UserLike, address: EmailAddressLike, code: string) => {
     const wasPrimary = u.primaryEmailAddress;
     const result = await complete(u, address, code);
-    await confirmByState(reload, () => live()?.primaryEmailAddressId === address.id);
+    // The code was right (or not needed): a change that didn't land says so in its own words, and
+    // a retry finishes it without a code, since the address stays verified.
+    try {
+      await confirmByState(reload, () => live()?.primaryEmailAddressId === address.id);
+    } catch (e) {
+      throw e instanceof NotChanged ? new Unchecked() : e;
+    }
     setPrevious(wasPrimary);
     setOld(judgeRemoval(result.old, wasPrimary));
     setStep('done');
@@ -157,6 +171,10 @@ export function useChangeEmail(): {
     } catch (e) {
       // Closing Clerk's "confirm it's you" dialog isn't a failure.
       if (isReverificationCancelledError(e)) return;
+      if (e instanceof Unchecked) {
+        toast({ title: UNCHECKED_WORDS, tone: 'bad' });
+        return;
+      }
       const refusal = emailChangeRefusal(e, fallback);
       if (refusal.place === 'field' && onField) setError(refusal.words);
       else toast({ title: refusal.words, tone: 'bad' });

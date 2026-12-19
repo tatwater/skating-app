@@ -51,11 +51,18 @@ const coded = (code: string) =>
   Object.assign(new Error(`${code}: k@example.com is taken`), { errors: [{ code }] });
 
 const OLD = { id: 'e1', emailAddress: 'kate@example.org', verification: { status: 'verified' } };
+// Core's begin (mocked here) has sent a code: Clerk's answer gives it an expiry, and each send a
+// fresh one.
+let sends = 0;
+const sent = () => new Date(Date.UTC(2026, 11, 19) + ++sends * 1000);
 const NEW = {
   id: 'e2',
   emailAddress: 'k@example.com',
-  verification: { status: 'unverified' },
-  prepareVerification: vi.fn().mockResolvedValue(null),
+  verification: { status: 'unverified', expireAt: sent() as Date | null },
+  prepareVerification: vi.fn(async () => {
+    NEW.verification.expireAt = sent();
+    return null;
+  }),
 };
 
 type Account = {
@@ -349,8 +356,45 @@ describe('judged by the account, not by the call resolving', () => {
       { title: 'We couldn’t send a code to that address.', tone: 'bad' },
       { title: 'We couldn’t send a code to that address.', tone: 'bad' },
       { title: 'We couldn’t send a new code.', tone: 'bad' },
-      { title: 'That code didn’t work.', tone: 'bad' },
+      // The code was right; what failed is the check that the change landed. The next try lands it.
+      {
+        title: 'We couldn’t check that went through. Check your connection and try again.',
+        tone: 'bad',
+      },
     ]);
+  });
+
+  it('a new address whose send answered nothing (offline) gets no code step', async () => {
+    // Core's begin resolved: the address was created, but the send came back empty, no expiry.
+    m.begin.mockResolvedValueOnce({
+      ...NEW,
+      verification: { status: 'unverified', expireAt: null },
+    });
+    const { result } = renderHook(() => useChangeEmail());
+    act(() => result.current.start());
+    await act(async () => result.current.view.onSendCode('k@example.com'));
+    expect(result.current.step).toBe('enter');
+    expect(m.toast).toHaveBeenCalledWith({
+      title: 'We couldn’t send a code to that address.',
+      tone: 'bad',
+    });
+  });
+
+  it('an address already verified whose change didn’t land says so, not that a code failed, and a retry lands it', async () => {
+    const verifiedNew = { ...NEW, verification: { status: 'verified' } };
+    m.begin.mockResolvedValue(verifiedNew);
+    m.complete.mockResolvedValueOnce({ email: NEW.emailAddress, old: { kind: 'none' } });
+    const { result } = renderHook(() => useChangeEmail());
+    act(() => result.current.start());
+    await act(async () => result.current.view.onSendCode('k@example.com'));
+    expect(m.toast).toHaveBeenLastCalledWith({
+      title: 'We couldn’t check that went through. Check your connection and try again.',
+      tone: 'bad',
+    });
+    expect(result.current.step).toBe('enter');
+    m.complete.mockImplementationOnce(landed({ kind: 'removed' }));
+    await act(async () => result.current.view.onSendCode('k@example.com'));
+    expect(result.current.step).toBe('done');
   });
 
   it('says the change worked when it did, even if the reload after throws', async () => {

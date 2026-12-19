@@ -39,11 +39,29 @@ export async function confirmByState(
 }
 
 /**
- * Whether a send to an address or number already on the account really went out: Clerk gives a
- * code's verification a fresh expiry each time it prepares one, and a send answered with nothing
- * leaves the old one. With no expiry before or after, Clerk told us nothing either way, and the send
- * is taken as made (a new address or number answered with nothing has no id, which its flow checks
- * apart).
+ * The line after a right code when the check that the change landed fails (the account unchanged
+ * after the call, or the network gone): the code was right, so it isn't "that code didn't work". A
+ * retry recovers, since Clerk keeps the address or number verified. A draft for the founder's copy
+ * pass.
+ */
+export const UNCHECKED_WORDS =
+  'We couldn’t check that went through. Check your connection and try again.';
+
+/**
+ * Thrown in place of {@link NotChanged} once a right code has been taken: the flow says
+ * {@link UNCHECKED_WORDS}, not its code-refused line.
+ */
+export class Unchecked extends Error {
+  constructor() {
+    super(UNCHECKED_WORDS);
+    this.name = 'Unchecked';
+  }
+}
+
+/**
+ * Whether a send really went out, read just after the call: Clerk gives a code's verification a
+ * fresh expiry each time it prepares one, and a send answered with nothing (offline) leaves the old
+ * one, or none. So a send is made only when an expiry is there after it and later than any before.
  */
 export function codeWasSent(
   before: Date | null | undefined,
@@ -55,7 +73,7 @@ export function codeWasSent(
   };
   const previous = time(before);
   const next = time(after?.expireAt);
-  if (next === null) return previous === null;
+  if (next === null) return false;
   return previous === null || next > previous;
 }
 

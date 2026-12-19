@@ -295,7 +295,8 @@ const PERSON_WORDS: Readonly<Record<LimitAction, (when: string) => string>> = {
     `That's a lot of photos from Google Photos this hour. You can add more ${when}.`,
   groupReplyConfirm: (when) =>
     `That's a lot of tries to confirm an address today. You can try again ${when}.`,
-  groupReplyBegin: (when) => `That's a lot of address changes today. You can try another ${when}.`,
+  // Each code sent counts, a resend included, so the line is about codes, not address changes.
+  groupReplyBegin: (when) => `That's a lot of codes for one day. You can send another ${when}.`,
   stravaPush: (when) => `You've sent a lot to Strava today. You can send more ${when}.`,
 };
 

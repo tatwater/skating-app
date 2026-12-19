@@ -228,11 +228,17 @@ describe('account', () => {
   });
 
   it('changes the email by code', async () => {
+    // Each send gives the code a fresh expiry, as Clerk's answer does.
+    let sends = 0;
     const address = {
       id: 'e2',
       emailAddress: 'kdonovan@fastmail.com',
-      verification: { status: 'unverified' },
-      prepareVerification: vi.fn().mockResolvedValue(null),
+      verification: { status: 'unverified', expireAt: null as Date | null },
+      prepareVerification: vi.fn(async () => {
+        sends += 1;
+        address.verification.expireAt = new Date(Date.UTC(2026, 11, 19) + sends * 1000);
+        return null;
+      }),
       attemptVerification: vi.fn().mockResolvedValue(null),
       destroy: vi.fn().mockResolvedValue(null),
     };

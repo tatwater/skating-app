@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { codeOf, codeWasSent, confirmByState, NotChanged, settle } from './clerkState';
+import {
+  codeOf,
+  codeWasSent,
+  confirmByState,
+  NotChanged,
+  settle,
+  UNCHECKED_WORDS,
+  Unchecked,
+} from './clerkState';
 
 const at = (ms: number) => new Date(Date.UTC(2026, 11, 19) + ms);
 
@@ -52,10 +60,15 @@ describe('codeWasSent', () => {
     expect(codeWasSent(at(0), null)).toBe(false);
   });
 
-  it('with no expiry before or after, Clerk said nothing either way, and the send stands', () => {
-    expect(codeWasSent(null, { expireAt: null })).toBe(true);
-    expect(codeWasSent(undefined, undefined)).toBe(true);
-    expect(codeWasSent(new Date(Number.NaN), { expireAt: new Date(Number.NaN) })).toBe(true);
+  it('no expiry after the call, whatever was before, is no send: an offline prepare answers nothing', () => {
+    expect(codeWasSent(null, { expireAt: null })).toBe(false);
+    expect(codeWasSent(undefined, undefined)).toBe(false);
+    expect(codeWasSent(null, null)).toBe(false);
+    expect(codeWasSent(new Date(Number.NaN), { expireAt: new Date(Number.NaN) })).toBe(false);
+  });
+
+  it('an unreadable expiry before reads as none, so a real one after is a send', () => {
+    expect(codeWasSent(new Date(Number.NaN), { expireAt: at(0) })).toBe(true);
   });
 });
 
@@ -66,5 +79,14 @@ describe('codeOf', () => {
     expect(codeOf({})).toBeUndefined();
     expect(codeOf(null)).toBeUndefined();
     expect(codeOf(undefined)).toBeUndefined();
+  });
+});
+
+describe('Unchecked', () => {
+  it('carries the after-a-right-code line, and is not a NotChanged', () => {
+    const error = new Unchecked();
+    expect(error.message).toBe(UNCHECKED_WORDS);
+    expect(error.name).toBe('Unchecked');
+    expect(error).not.toBeInstanceOf(NotChanged);
   });
 });
