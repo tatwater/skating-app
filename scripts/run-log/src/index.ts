@@ -9,8 +9,20 @@ export {
   corpusCampaignPath,
   MACHINERY_PATH,
 } from './consoleUrl';
-export { CONVEX_RUN_TIMEOUT_MS, ConvexRunTimeout, convexRun } from './convexRun';
-export { resolveDeployment } from './deployment';
+export {
+  CONVEX_RUN_TIMEOUT_MS,
+  type ConvexCli,
+  ConvexRunTimeout,
+  convexRun,
+  convexRunVia,
+  PNPM_CONVEX_RUN,
+} from './convexRun';
+export {
+  type DeploymentSelection,
+  resolveDeployment,
+  SELECTION_VARIABLES,
+  selectDeployment,
+} from './deployment';
 export {
   type Asked,
   askTier,
@@ -20,10 +32,14 @@ export {
   callerFor,
   confirmTier,
   type DeploymentTier,
+  describeAnswer,
+  OPERATOR_ON_PRODUCTION,
   type OpenedTarget,
+  type OpenOptions,
   openTarget,
   prodTarget,
   resolveTarget,
+  TARGET_NAME_VARIABLE,
   TARGET_TIER_VARIABLE,
   tierRefusal,
   tryOpenTarget,

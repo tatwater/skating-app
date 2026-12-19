@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CONVEX_RUN_TIMEOUT_MS, ConvexRunTimeout, convexRun } from './convexRun';
+import { CONVEX_RUN_TIMEOUT_MS, ConvexRunTimeout, convexRun, convexRunVia } from './convexRun';
 import { runTeed } from './tee';
 
 vi.mock('./tee', () => ({ runTeed: vi.fn() }));
@@ -54,6 +54,32 @@ describe('convexRun', () => {
     teed.mockReturnValueOnce({ status: 0, stdout: '1', stderr: '' });
     convexRun('importRuns:finish', {}, { timeoutMs: 20_000, shielded: true });
     expect(teed.mock.lastCall?.[2]).toEqual({ timeoutMs: 20_000, shielded: true });
+  });
+
+  it('a call that sends a big answer back may raise the buffer; none is set by default', () => {
+    teed.mockReturnValueOnce({ status: 0, stdout: '{}', stderr: '' });
+    convexRun('waterBodies:matchBathymetryLakes', {}, { maxBufferBytes: 256 * 1024 * 1024 });
+    expect(teed.mock.lastCall?.[2]).toEqual({
+      timeoutMs: CONVEX_RUN_TIMEOUT_MS,
+      maxBufferBytes: 256 * 1024 * 1024,
+    });
+    teed.mockReturnValueOnce({ status: 0, stdout: '{}', stderr: '' });
+    convexRun('waterBodies:get', {});
+    expect(teed.mock.lastCall?.[2]).not.toHaveProperty('maxBufferBytes');
+  });
+
+  it('a pinned call hands the CLI its frozen variables; another CLI runs from its own folder', () => {
+    const env = { CONVEX_DEPLOYMENT: 'dev:agile-bee-397', CONVEX_DEPLOY_KEY: '' };
+    teed.mockReturnValueOnce({ status: 0, stdout: '1', stderr: '' });
+    convexRun('importRuns:start', {}, { env });
+    expect(teed.mock.lastCall?.[2]).toEqual({ timeoutMs: CONVEX_RUN_TIMEOUT_MS, env });
+    teed.mockReturnValueOnce({ status: 0, stdout: '2', stderr: '' });
+    const fake = convexRunVia({ command: 'node', args: ['fake.js'], cwd: '/tmp/fake' });
+    expect(fake('x:y', { a: 1 }, { prod: true })).toBe(2);
+    expect(teed).toHaveBeenLastCalledWith('node', ['fake.js', 'x:y', '{"a":1}', '--prod'], {
+      timeoutMs: CONVEX_RUN_TIMEOUT_MS,
+      cwd: '/tmp/fake',
+    });
   });
 
   it('a call given up at its limit throws saying so, never the empty sentence', () => {

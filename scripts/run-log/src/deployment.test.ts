@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveDeployment } from './deployment';
+import {
+  labeledName,
+  parseEnvFile,
+  resolveDeployment,
+  SELECTION_VARIABLES,
+  selectDeployment,
+} from './deployment';
 
 vi.mock('node:fs', { spy: true });
 
@@ -19,7 +25,8 @@ function fakeConvexPackage(envLocal?: string): URL {
 
 describe('resolveDeployment', () => {
   beforeEach(() => {
-    vi.stubEnv('CONVEX_DEPLOY_KEY', undefined);
+    // Held empty, so a key in this machine's own packages/convex/.env.local can't answer instead.
+    for (const name of SELECTION_VARIABLES) vi.stubEnv(name, '');
     vi.stubEnv('CONVEX_DEPLOYMENT', undefined);
   });
   afterEach(() => {
@@ -113,5 +120,96 @@ describe('resolveDeployment', () => {
 
   it('treats an .env.local with no deployment line as unknown', () => {
     expect(resolveDeployment(fakeConvexPackage('CONVEX_URL=https://x\n')).label).toBe('unknown');
+  });
+});
+
+describe('selectDeployment: what the CLI chooses by, read its way (D473)', () => {
+  afterEach(() => {
+    for (const directory of fixtureDirectories.splice(0)) rmSync(directory, { recursive: true });
+  });
+
+  it('reads a deploy key from .env.local, as the CLI does, ahead of CONVEX_DEPLOYMENT', () => {
+    const dir = fakeConvexPackage(
+      'CONVEX_DEPLOYMENT=dev:agile-bee-397\nCONVEX_DEPLOY_KEY=prod:diligent-guanaco-965|secret\n',
+    );
+    const chosen = selectDeployment({ env: {}, convexPackageDir: dir });
+    expect(chosen).toMatchObject({ label: 'prod:diligent-guanaco-965', isProd: true });
+    expect(chosen.env).toEqual({
+      CONVEX_DEPLOY_KEY: 'prod:diligent-guanaco-965|secret',
+      CONVEX_DEPLOYMENT_TOKEN: '',
+      CONVEX_SELF_HOSTED_URL: '',
+      CONVEX_SELF_HOSTED_ADMIN_KEY: '',
+      CONVEX_DEPLOYMENT: 'dev:agile-bee-397',
+    });
+  });
+
+  it('the environment wins wherever it holds the name, an empty value included', () => {
+    const dir = fakeConvexPackage('CONVEX_DEPLOY_KEY=prod:diligent-guanaco-965|secret\n');
+    const chosen = selectDeployment({
+      env: { CONVEX_DEPLOY_KEY: '', CONVEX_DEPLOYMENT: 'dev:agile-bee-397' },
+      convexPackageDir: dir,
+    });
+    expect(chosen).toMatchObject({ label: 'dev:agile-bee-397', isDev: true });
+    expect(chosen.env.CONVEX_DEPLOY_KEY).toBe('');
+  });
+
+  it('.env.local wins over .env; a deployment token is a deploy key; self-hosted is named as such', () => {
+    const dir = fakeConvexPackage('CONVEX_DEPLOYMENT=dev:agile-bee-397\n');
+    writeFileSync(new URL('.env', dir), 'CONVEX_DEPLOYMENT=dev:other-dev-5\n');
+    expect(selectDeployment({ env: {}, convexPackageDir: dir }).label).toBe('dev:agile-bee-397');
+    expect(
+      selectDeployment({
+        env: { CONVEX_DEPLOYMENT_TOKEN: 'dev:other-dev-5|s' },
+        convexPackageDir: dir,
+      }).label,
+    ).toBe('dev:other-dev-5');
+    expect(
+      selectDeployment({
+        env: { CONVEX_DEPLOYMENT_TOKEN: 'project:t:p|s' },
+        convexPackageDir: dir,
+      }),
+    ).toMatchObject({ label: 'CONVEX_DEPLOYMENT_TOKEN (target unknown)', isDev: false });
+    expect(
+      selectDeployment({
+        env: { CONVEX_SELF_HOSTED_URL: 'http://127.0.0.1:3210', CONVEX_SELF_HOSTED_ADMIN_KEY: 'k' },
+        convexPackageDir: fakeConvexPackage(),
+      }),
+    ).toMatchObject({ label: 'self-hosted backend', isDev: false, isProd: false });
+  });
+
+  it('reads an env file as dotenv does', () => {
+    expect(
+      parseEnvFile(
+        [
+          '# a comment',
+          'export CONVEX_DEPLOYMENT=dev:agile-bee-397 # team: t, project: p',
+          'QUOTED="a # not a comment"',
+          "SINGLE='x'",
+          'EMPTY=',
+          'BARE',
+          'LATER=1',
+          'LATER=2',
+        ].join('\r\n'),
+      ),
+    ).toEqual({
+      CONVEX_DEPLOYMENT: 'dev:agile-bee-397',
+      QUOTED: 'a # not a comment',
+      SINGLE: 'x',
+      EMPTY: '',
+      LATER: '2',
+    });
+  });
+
+  it('a label names a deployment only in the CLI’s own form', () => {
+    expect(labeledName('dev:agile-bee-397')).toBe('agile-bee-397');
+    expect(labeledName('prod:diligent-guanaco-965')).toBe('diligent-guanaco-965');
+    for (const label of [
+      'dev:fixture',
+      'local:local-teagan',
+      'unknown',
+      'prod (convex run --prod)',
+    ]) {
+      expect(labeledName(label)).toBeNull();
+    }
   });
 });

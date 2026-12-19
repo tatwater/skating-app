@@ -5,10 +5,13 @@ import process from 'node:process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { backfillArchives } from './backfillArchives';
 import { convexRun } from './convexRun';
+import { chooseDeployment, provenPath } from './loaderTesting';
 
 vi.mock('./convexRun', () => ({ convexRun: vi.fn() }));
 
 const call = vi.mocked(convexRun);
+/** Every call's function and arguments (each also carries the pin: `provenPath` reads that). */
+const sent = () => call.mock.calls.map(([fn, args]) => [fn, args]);
 const fetchedAt = '2026-07-31T13:00:00.000Z';
 const startedAt = Date.parse(fetchedAt);
 let fixtureDirectory: string;
@@ -28,8 +31,7 @@ function writeManifest(directory: string, name: string, manifest: object) {
 
 beforeEach(() => {
   fixtureDirectory = mkdtempSync(join(tmpdir(), 'run-log-backfill-'));
-  vi.stubEnv('CONVEX_DEPLOY_KEY', undefined);
-  vi.stubEnv('CONVEX_DEPLOYMENT', 'dev:backfill-fixture');
+  chooseDeployment(vi.stubEnv, 'dev:backfill-fixture');
   vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   call.mockReset().mockImplementation((functionName) => {
     if (functionName === 'deployment:current') return { tier: 'dev' };
@@ -79,10 +81,11 @@ describe('archive backfill command', () => {
 
   it('proves its target before the first read, and reaches production only with --prod', () => {
     expect(backfillArchives([], [])).toBe(0);
-    expect(call.mock.calls).toEqual([
+    expect(sent()).toEqual([
       ['deployment:current', {}],
       ['importRuns:listForBackfill', {}],
     ]);
+    expect(provenPath(call)).toEqual({ askedFirst: true, prod: false, pinned: true, after: 1 });
     call.mockClear();
     expect(backfillArchives(['--prod'], [])).toBe(1);
     expect(process.stderr.write).toHaveBeenCalledWith(
@@ -95,10 +98,11 @@ describe('archive backfill command', () => {
       if (functionName === 'importRuns:listForBackfill') return [];
     });
     expect(backfillArchives(['--prod'], [])).toBe(0);
-    expect(call.mock.calls.map(([fn, , options]) => [fn, options])).toEqual([
-      ['deployment:current', { prod: true }],
-      ['importRuns:listForBackfill', { prod: true }],
+    expect(sent()).toEqual([
+      ['deployment:current', {}],
+      ['importRuns:listForBackfill', {}],
     ]);
+    expect(provenPath(call)).toEqual({ askedFirst: true, prod: true, pinned: true, after: 1 });
     call.mockClear();
     expect(backfillArchives([], [])).toBe(1);
     expect(process.stderr.write).toHaveBeenCalledWith(
@@ -127,7 +131,7 @@ describe('archive backfill command', () => {
       .mockReturnValueOnce([{ kind: 'raw_archive', label: 'NH OSM extract archive', startedAt }]);
 
     expect(backfillArchives([], [osm, duplicateArchive])).toBe(0);
-    expect(call.mock.calls).toEqual([
+    expect(sent()).toEqual([
       ['deployment:current', {}],
       ['importRuns:listForBackfill', {}],
       [
@@ -187,7 +191,7 @@ describe('archive backfill command', () => {
     writeFileSync(join(directory, 'survey.zip'), 'zip');
 
     backfillArchives([], [bathymetry]);
-    expect(call).toHaveBeenCalledWith(
+    expect(sent()).toContainEqual([
       'importRuns:start',
       expect.objectContaining({
         label: 'survey archive',
@@ -209,7 +213,7 @@ describe('archive backfill command', () => {
         ],
         notes: [expect.stringContaining('no duration')],
       }),
-    );
+    ]);
   });
 
   it('reports missing and truncated files without implying a multi-file checksum', () => {
@@ -225,7 +229,7 @@ describe('archive backfill command', () => {
     writeFileSync(join(directory, 'truncated.json'), '{}');
 
     backfillArchives([], [bathymetry]);
-    expect(call).toHaveBeenCalledWith(
+    expect(sent()).toContainEqual([
       'importRuns:start',
       expect.objectContaining({
         stages: [
@@ -242,7 +246,7 @@ describe('archive backfill command', () => {
           expect.stringContaining('1 file(s) missing, 1 with a different size'),
         ],
       }),
-    );
+    ]);
   });
 
   it('propagates failure to restamp a receipt instead of reporting it as filed', () => {

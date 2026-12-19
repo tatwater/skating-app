@@ -29,6 +29,29 @@ export interface Harness {
   tick(ms: number): void;
 }
 
+/** What a test stubs the environment with: vitest's own. */
+type StubEnv = typeof import('vitest').vi.stubEnv;
+
+/**
+ * **The deployment the CLI would choose, and nothing else**: `CONVEX_DEPLOYMENT` as given, and the
+ * other four variables the CLI chooses by held empty, so a `packages/convex/.env.local` on the
+ * machine running the test (a deploy key in it, say) can't choose instead, as it can't for the CLI
+ * (run-log's `selectDeployment`). No campaign hold either.
+ */
+export function chooseDeployment(stubEnv: StubEnv, convexDeployment: string): void {
+  stubEnv('CONVEX_DEPLOYMENT', convexDeployment);
+  for (const name of [
+    'CONVEX_DEPLOY_KEY',
+    'CONVEX_DEPLOYMENT_TOKEN',
+    'CONVEX_SELF_HOSTED_URL',
+    'CONVEX_SELF_HOSTED_ADMIN_KEY',
+  ]) {
+    stubEnv(name, '');
+  }
+  stubEnv('RUN_TARGET_TIER', undefined);
+  stubEnv('RUN_TARGET_NAME', undefined);
+}
+
 interface Hooks {
   beforeEach(fn: () => void): void;
   afterEach(fn: () => void): void;
@@ -51,11 +74,9 @@ export function useLoaderHarness(call: Call, { beforeEach, afterEach, vi }: Hook
     dir = mkdtempSync(join(tmpdir(), 'run-log-loader-'));
     clock = 1_000_000;
     vi.spyOn(Date, 'now').mockImplementation(() => clock);
-    vi.stubEnv('CONVEX_DEPLOYMENT', 'dev:fixture');
-    vi.stubEnv('CONVEX_DEPLOY_KEY', undefined);
+    chooseDeployment(vi.stubEnv, 'dev:fixture');
     vi.stubEnv('RUN_CORPUS_PASS', undefined);
     vi.stubEnv('RUN_CORPUS_PARENT', undefined);
-    vi.stubEnv('RUN_TARGET_TIER', undefined);
     vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     vi.spyOn(process, 'exit').mockImplementation(((code?: number | string | null) => {
       throw new Exited(code);
@@ -88,6 +109,8 @@ export interface Server {
   failing?: string;
   /** What the deployment says it is. */
   tier?: 'production' | 'dev' | null;
+  /** The name it gives (none by default: an older backend, judged by its tier). */
+  name?: string;
 }
 
 /**
@@ -97,12 +120,12 @@ export interface Server {
 export function serve(
   call: Call,
   harness: Harness,
-  { mutation, answer, msPerBatch = 1_000, failing, tier = 'dev' }: Server,
+  { mutation, answer, msPerBatch = 1_000, failing, tier = 'dev', name }: Server,
 ): void {
   let batch = 0;
   call.mockImplementation(((fn: string, args: unknown) => {
     if (fn === failing) throw new Error(`${fn} unreachable`);
-    if (fn === 'deployment:current') return { tier };
+    if (fn === 'deployment:current') return { tier, ...(name !== undefined && { name }) };
     if (fn === 'importRuns:start') return 'run1';
     if (fn === mutation) {
       harness.tick(msPerBatch);
@@ -112,6 +135,34 @@ export function serve(
       return { stop: false, markedFailed: false, stored: 1, dropped: 0 };
     return undefined;
   }) as typeof convexRun);
+}
+
+/**
+ * **How a loader reached its deployment**, read off every call it made: whether it asked
+ * `deployment:current` before anything else, whether every call carried `--prod` (`true`), none did
+ * (`false`) or some did (`mixed`), whether every call carried the same frozen choice of deployment
+ * (the pin, D473), and how many calls came after the question.
+ */
+export interface ProvenPath {
+  askedFirst: boolean;
+  prod: boolean | 'mixed';
+  pinned: boolean;
+  after: number;
+}
+
+export function provenPath(call: Call): ProvenPath {
+  const calls = call.mock.calls;
+  const options = calls.map(
+    ([, , o]) => (o ?? {}) as { prod?: boolean; env?: Readonly<Record<string, string>> },
+  );
+  const prods = new Set(options.map((o) => o.prod === true));
+  const pins = new Set(options.map((o) => (o.env === undefined ? '' : JSON.stringify(o.env))));
+  return {
+    askedFirst: calls[0]?.[0] === 'deployment:current',
+    prod: prods.size === 1 ? [...prods][0] === true : 'mixed',
+    pinned: pins.size === 1 && !pins.has(''),
+    after: Math.max(0, calls.length - 1),
+  };
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: a test reads the loose JSON it sent.

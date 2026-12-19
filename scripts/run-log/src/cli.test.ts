@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { recordFromCommandLine } from './cli';
+import { NOT_RECORDED, recordFromCommandLine } from './cli';
+import { chooseDeployment } from './loaderTesting';
 import { runTeed } from './tee';
 
 vi.mock('./tee', () => ({ runTeed: vi.fn() }));
@@ -24,8 +25,7 @@ function calls() {
 }
 
 beforeEach(() => {
-  vi.stubEnv('CONVEX_DEPLOY_KEY', undefined);
-  vi.stubEnv('CONVEX_DEPLOYMENT', 'dev:receipt-fixture');
+  chooseDeployment(vi.stubEnv, 'dev:receipt-fixture');
   vi.spyOn(process.stderr, 'write').mockReturnValue(true);
   vi.mocked(readFileSync).mockClear();
   execute
@@ -55,7 +55,7 @@ describe('record command', () => {
       ['importRuns:finish', { runId: 'fixture-row', status: 'succeeded', failuresTotal: 0 }],
     ]);
     expect(process.stderr.write).toHaveBeenCalledWith(
-      '[run-log] recorded r2_mirror "fixture receipt" (fixture-row)\n',
+      '[run-log] recorded r2_mirror "fixture receipt" on dev:receipt-fixture (fixture-row)\n',
     );
   });
 
@@ -81,7 +81,7 @@ describe('record command', () => {
       stages: [{ name: 'mirror' }],
     });
     expect(recordFromCommandLine(['--ignored', input])).toBe(0);
-    expect(readFileSync).not.toHaveBeenCalled();
+    expect(readFileSync).not.toHaveBeenCalledWith(0, 'utf8');
     expect(calls()).toEqual([
       [
         'importRuns:start',
@@ -97,26 +97,40 @@ describe('record command', () => {
     ]);
   });
 
-  it('files a receipt on production only with --prod, proven first; a refusal files none and fails nothing', () => {
+  it('files a receipt on production only with --prod, proven first; a refusal is loud and gives the row', () => {
     const input = JSON.stringify(receipt);
     vi.stubEnv('CONVEX_DEPLOYMENT', 'prod:fixture-only');
-    expect(recordFromCommandLine([input])).toBe(0);
+    expect(recordFromCommandLine([input])).toBe(NOT_RECORDED);
     expect(execute).not.toHaveBeenCalled();
     expect(process.stderr.write).toHaveBeenCalledWith(
-      '[run-log] could not record the run (the work itself is unaffected): refusing: prod:fixture-only names production; re-run with --prod if that is meant\n',
+      `[run-log] the run was NOT recorded (the work itself is done): refusing: prod:fixture-only names production; re-run with --prod if that is meant\n[run-log] to record it by hand, once the deployment is right, pass this to \`pnpm --filter @skating/run-log record\` (add --prod for production):\n${input}\n`,
     );
     execute
       .mockReset()
-      .mockReturnValueOnce(ran('{"tier":"production"}\n'))
+      .mockReturnValueOnce(ran('{"tier":"production","name":"diligent-guanaco-965"}\n'))
       .mockReturnValueOnce(ran('"fixture-row"\n'))
       .mockReturnValue(ran(''));
     expect(recordFromCommandLine([input, '--prod'])).toBe(0);
     expect(execute.mock.calls[0]?.[1]?.slice(5)).toEqual(['deployment:current', '{}', '--prod']);
     expect(calls()[0]).toEqual([
       'importRuns:start',
-      { ...receipt, deployment: 'prod (convex run --prod)', isProd: true, stages: [] },
+      { ...receipt, deployment: 'prod:diligent-guanaco-965', isProd: true, stages: [] },
       '--prod',
     ]);
+    // Every call carried the choice frozen when the receipt opened its target.
+    for (const [, , options] of execute.mock.calls) {
+      expect(options).toMatchObject({ env: { CONVEX_DEPLOYMENT: 'prod:fixture-only' } });
+    }
+  });
+
+  it('a receipt on a deployment that says the wrong tier is refused, said, and fails', () => {
+    execute.mockReset().mockReturnValueOnce(ran('{"tier":"dev"}\n'));
+    const err: string[] = [];
+    expect(
+      recordFromCommandLine([JSON.stringify(receipt), '--prod'], undefined, (t) => err.push(t)),
+    ).toBe(NOT_RECORDED);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(err.join('')).toMatch(/NOT recorded.*--prod was given, but the deployment/s);
   });
 
   it('uses the command clock if only a finish timestamp is supplied', () => {
@@ -151,19 +165,21 @@ describe('record command', () => {
   });
 
   it.each([new Error('finish unavailable'), 'finish unavailable'])(
-    'warns without failing the command when the receipt write fails: %s',
+    'says so, gives the row and fails when the receipt write fails: %s',
     (failure) => {
       execute.mockImplementationOnce(() => {
         throw failure;
       });
       const input = JSON.stringify({ ...receipt, startedAt: 1_720_000_000_000 });
-      expect(recordFromCommandLine([input])).toBe(0);
+      expect(recordFromCommandLine([input])).toBe(NOT_RECORDED);
       expect(calls().map(([functionName]) => functionName)).toEqual([
         'importRuns:start',
         'importRuns:finish',
       ]);
       expect(process.stderr.write).toHaveBeenCalledExactlyOnceWith(
-        '[run-log] could not record the run (the work itself is unaffected): finish unavailable\n',
+        expect.stringMatching(
+          /^\[run-log\] the run was NOT recorded \(the work itself is done\): finish unavailable\n.*record it by hand.*\n\{"kind":"r2_mirror"/s,
+        ),
       );
     },
   );

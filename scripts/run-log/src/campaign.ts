@@ -14,19 +14,20 @@
  *   pnpm --silent --filter @skating/run-log campaign skip <runId> <pass> <why…>
  *   pnpm --silent --filter @skating/run-log campaign close <runId> --exit=<code> [--last-pass=<pass>]
  *
- * **Every verb exits 0 whatever Convex says** — the receipt rule of `cli.ts`: a campaign must never
+ * **Every verb exits 0 whatever Convex says once its target is proven**: a campaign must never
  * fail because its row couldn't be written. A deployment that predates the campaign row refuses the
  * open; the CLI says so on stderr, prints nothing, and the script carries on with no campaign row (its
- * passes then list on their own). Only a malformed command line exits non-zero, and the script ignores
- * that too.
+ * passes then list on their own). A malformed command line exits 2, and a target that isn't proven
+ * exits 1, said on stderr, except under a campaign that has proven its own ({@link campaignMain}).
  */
 
 import type { DeploymentTarget } from './deployment';
+import type { ConvexRunner } from './deploymentTier';
 import type { ConvexCaller, RunEventLine } from './runLogger';
 
 import process from 'node:process';
 import { convexRun } from './convexRun';
-import { resolveTarget } from './deploymentTier';
+import { resolveTarget, TARGET_TIER_VARIABLE } from './deploymentTier';
 import { eventText, RUN_LOG_CALL_TIMEOUT_MS, readDirectives } from './runLogger';
 
 /** A planned pass, as the campaign row stores it. */
@@ -230,20 +231,37 @@ export function ownProd(args: readonly string[]): { prod: boolean; rest: string[
   return { prod: own.includes('--prod'), rest: [...own.filter((a) => a !== '--prod'), ...tail] };
 }
 
-if (import.meta.main) {
-  const { prod, rest } = ownProd(process.argv.slice(2));
-  // Each verb reaches the deployment `--prod` chooses, proven first (and held to the campaign's
-  // `RUN_TARGET_TIER`); a refusal leaves the campaign without its row, never stops it.
-  const opened = resolveTarget(convexRun, prod);
-  if (opened.ok) {
-    process.exitCode = campaignFromCommandLine(rest, {
-      call: opened.opened.call,
-      target: () => opened.opened.target,
-      out: (text) => process.stdout.write(text),
-      warn: (text) => process.stderr.write(text),
-    });
-  } else {
-    process.stderr.write(`[run-log] campaign: ${opened.why} (the campaign itself is unaffected)\n`);
-    process.exitCode = 0;
+/**
+ * **The command line as run**: its own `--prod`, the target opened and proven, then the verb. A
+ * refusal is never silent (B07-6): it says why on stderr and exits 1, unless the caller is a
+ * campaign that has already proven its own target (`RUN_TARGET_TIER` set by `run-corpus.sh`'s
+ * `confirm-target`): its passes each prove theirs and record their own rows, so the campaign row
+ * missing is said and the campaign goes on (exit 0).
+ */
+export function campaignMain(
+  argv: readonly string[],
+  run: ConvexRunner = convexRun,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  out: (text: string) => void = (text) => process.stdout.write(text),
+  warn: (text: string) => void = (text) => process.stderr.write(text),
+): number {
+  const { prod, rest } = ownProd(argv);
+  const opened = resolveTarget(run, prod, { env });
+  if (!opened.ok) {
+    const proven = (env[TARGET_TIER_VARIABLE] ?? '') !== '';
+    warn(
+      proven
+        ? `[run-log] campaign: the campaign's own row was not written: ${opened.why}. Its passes prove their own target and keep their own rows.\n`
+        : `[run-log] campaign: ${opened.why}.\n`,
+    );
+    return proven ? 0 : 1;
   }
+  return campaignFromCommandLine(rest, {
+    call: opened.opened.call,
+    target: () => opened.opened.target,
+    out,
+    warn,
+  });
 }
+
+if (import.meta.main) process.exitCode = campaignMain(process.argv.slice(2));
