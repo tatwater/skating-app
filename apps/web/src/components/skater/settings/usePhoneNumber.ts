@@ -1,0 +1,167 @@
+import type { PhoneNumberResource } from '@clerk/shared/types';
+import { useReverification, useUser } from '@clerk/tanstack-react-start';
+import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
+import { useEffect, useRef, useState } from 'react';
+
+import { toast } from '../../kit/toast';
+import { clerkCodes, RESEND_COOLDOWN_S } from '../auth/authFlow';
+import type { PhoneBusy, PhoneSectionProps, PhoneStep } from './PhoneSection';
+
+/** Our words for a refused number or code, by Clerk's code, never Clerk's text. */
+const REFUSALS: Readonly<Record<string, string>> = {
+  form_identifier_exists: 'That number is already on another Gli account.',
+  form_param_format_invalid: 'That number doesn’t look right. Use a US or Canadian mobile number.',
+  form_param_nil: 'That number doesn’t look right. Use a US or Canadian mobile number.',
+  form_code_incorrect:
+    'That code doesn’t match. Check the newest text from Gli, or send a new code.',
+  verification_expired: 'That code has expired. Send a new code.',
+  verification_failed: 'Too many tries with that code. Send a new code.',
+  too_many_requests: 'Too many tries. Wait a minute, then try again.',
+};
+
+/** A refusal's words, or `fallback` for a code we don't know. */
+export function phoneFailureWords(error: unknown, fallback: string): string {
+  const known = clerkCodes(error).find((code) => Object.hasOwn(REFUSALS, code));
+  return known ? (REFUSALS[known] as string) : fallback;
+}
+
+const verified = (phone: PhoneNumberResource) => phone.verification?.status === 'verified';
+
+/**
+ * The Phone number block, bound to Clerk: `createPhoneNumber`, then the code it texts
+ * (`prepareVerification`, `attemptVerification`), and `destroy` to remove it. Each call goes
+ * through `useReverification`, as adding or removing a way in is one of the actions Clerk guards
+ * when reverification is on: a session older than its window confirms it's them first, in Clerk's
+ * own dialog, and stepping back from it says nothing. Every refusal is a toast.
+ *
+ * A number left unconfirmed (the code never typed) is Clerk's to hold; adding the same number again
+ * picks it up rather than tripping over it, and *Cancel* takes it off.
+ */
+export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
+  const { user } = useUser();
+  const [step, setStep] = useState<PhoneStep>('idle');
+  const [busy, setBusy] = useState<PhoneBusy>(null);
+  const [cooldown, setCooldown] = useState(0);
+  // The number being confirmed: Clerk's resource, kept between the send and the code.
+  const pending = useRef<PhoneNumberResource | null>(null);
+  const [pendingNumber, setPendingNumber] = useState<string | null>(null);
+
+  const counting = cooldown > 0;
+  useEffect(() => {
+    if (!counting) return;
+    const id = window.setInterval(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearInterval(id);
+  }, [counting]);
+
+  const add = useReverification(async (phoneNumber: string) => {
+    const leftover = (user?.phoneNumbers ?? []).find(
+      (phone) => phone.phoneNumber === phoneNumber && !verified(phone),
+    );
+    const phone = leftover ?? (await user?.createPhoneNumber({ phoneNumber }));
+    if (!phone) throw new Error('no user');
+    await phone.prepareVerification();
+    return phone;
+  });
+  const resend = useReverification((phone: PhoneNumberResource) => phone.prepareVerification());
+  const confirm = useReverification(async (phone: PhoneNumberResource, code: string) => {
+    await phone.attemptVerification({ code });
+    await user?.reload();
+  });
+  const remove = useReverification(async (phone: PhoneNumberResource) => {
+    await phone.destroy();
+    await user?.reload();
+  });
+
+  const confirmed = (user?.phoneNumbers ?? []).find(verified) ?? null;
+
+  /** Runs `call` as `kind`; a refusal is a toast unless it was the person stepping back. */
+  const run = async (
+    kind: Exclude<PhoneBusy, null>,
+    call: () => Promise<void>,
+    fallback: string,
+  ) => {
+    if (busy !== null) return false;
+    setBusy(kind);
+    try {
+      await call();
+      return true;
+    } catch (error) {
+      if (!isReverificationCancelledError(error)) {
+        toast({ title: phoneFailureWords(error, fallback), tone: 'bad' });
+      }
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const forget = () => {
+    pending.current = null;
+    setPendingNumber(null);
+    setCooldown(0);
+  };
+
+  return {
+    number: confirmed?.phoneNumber ?? null,
+    step: confirmed ? 'idle' : step,
+    pending: pendingNumber,
+    busy,
+    cooldown,
+    onStart: () => setStep('enter'),
+    onCancel: () => {
+      const left = pending.current;
+      forget();
+      setStep('idle');
+      // An unconfirmed number comes off quietly; if it can't, it stays unconfirmed and harmless.
+      if (left) left.destroy().catch(() => undefined);
+    },
+    onSend: (phoneNumber) =>
+      void run(
+        'sending',
+        async () => {
+          const phone = await add(phoneNumber);
+          pending.current = phone;
+          setPendingNumber(phone.phoneNumber);
+          setCooldown(RESEND_COOLDOWN_S);
+          setStep('code');
+        },
+        'We couldn’t text a code to that number. Try again in a moment.',
+      ),
+    onResend: () => {
+      const phone = pending.current;
+      if (!phone || cooldown > 0) return;
+      void run(
+        'resending',
+        async () => {
+          await resend(phone);
+          setCooldown(RESEND_COOLDOWN_S);
+        },
+        'We couldn’t send a new code. Try again in a moment.',
+      );
+    },
+    onVerify: (code) => {
+      const phone = pending.current;
+      if (!phone) return;
+      void run(
+        'verifying',
+        async () => {
+          await confirm(phone, code);
+          forget();
+          setStep('idle');
+          toast({ title: 'Number added. You can sign in with a code sent to it.' });
+        },
+        'We couldn’t confirm that number. Try again.',
+      );
+    },
+    onRemove: async () => {
+      if (!confirmed) return false;
+      const done = await run(
+        'removing',
+        () => remove(confirmed),
+        'We couldn’t remove that number. Try again.',
+      );
+      if (done) toast({ title: 'Number removed.' });
+      return done;
+    },
+  };
+}

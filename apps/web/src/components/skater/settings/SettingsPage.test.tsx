@@ -274,10 +274,11 @@ describe('account', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('That address is taken.');
   });
 
-  it('says Google beside the code when a Google sign-in is linked, and lists the passkeys', () => {
+  it('says Google beside the code when a Google sign-in is linked, and lists the passkeys and the number', () => {
     m.user = {
       primaryEmailAddress: { emailAddress: 'kate@gmail.com' },
       externalAccounts: [{ provider: 'google' }],
+      phoneNumbers: [{ phoneNumber: '+16125550123', verification: { status: 'verified' } }],
       passkeys: [
         { id: 'pk_1', name: 'Pixel 9', createdAt: new Date(NOW_FOR_PASSKEY), lastUsedAt: null },
       ],
@@ -288,6 +289,7 @@ describe('account', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Pixel 9')).toBeInTheDocument();
     expect(screen.getByText('Not used yet')).toBeInTheDocument();
+    expect(screen.getByText('(•••) •••-0123')).toBeInTheDocument();
   });
 
   it('says only the code for an account with no Google sign-in', () => {

@@ -60,8 +60,9 @@ const passkeyName = (row: PasskeyRow) => row.name?.trim() || 'Passkey';
  * added and last used, a rename in place, a remove behind a confirm, and *Add a passkey* until the
  * account holds {@link PASSKEY_LIMIT}. The emailed code always stays, so removing the last passkey
  * never locks anyone out, and the words say so. A refusal is the page's toast, never a line here.
+
  *
- * One block per way of signing in: a phone number would be a block beside this one.
+ * One block per way of signing in: the phone number is the block beside this one (`PhoneSection`).
  */
 export function PasskeysSection({
   passkeys,

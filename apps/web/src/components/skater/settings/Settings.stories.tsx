@@ -15,6 +15,7 @@ import type { AddressLookup, AddressSuggestion } from './geocoder';
 import { HomeSection, type HomeSectionProps, travelDays } from './HomeSection';
 import { NotificationsSection } from './NotificationsSection';
 import { PasskeysSection } from './PasskeysSection';
+import { PHONE_CONSENT, PhoneSection, type PhoneSectionProps } from './PhoneSection';
 import { ProfilePhoto, type ProfilePhotoProps } from './ProfilePhoto';
 import { ProfileSection } from './ProfileSection';
 import { ReportingSection } from './ReportingSection';
@@ -196,6 +197,71 @@ export const AccountPasskeys: Story = {
       await expect(w.getByText('Google Password Manager')).toBeVisible();
       await expect(w.getByText('Not used yet')).toBeVisible();
       await expect(w.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
+    }
+  },
+};
+
+const PHONE_IDLE: PhoneSectionProps = {
+  number: null,
+  step: 'idle',
+  pending: null,
+  busy: null,
+  cooldown: 0,
+  onStart: () => {},
+  onCancel: () => {},
+  onSend: () => {},
+  onResend: () => {},
+  onVerify: () => {},
+  onRemove: async () => true,
+};
+
+/** The Phone number block, adding one: the number as typed, and the consent line under it. */
+export const AccountPhoneAdding: Story = {
+  args: {} as never,
+  render: () => (
+    <Frame section="account" height="24rem">
+      <PhoneSection {...PHONE_IDLE} step="enter" />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText(PHONE_CONSENT)).toBeVisible();
+      await expect(w.getByRole('button', { name: 'Text me a code' })).toBeDisabled();
+    }
+  },
+};
+
+/** The code step: only the last four digits, and the resend waiting out its clock. */
+export const AccountPhoneCode: Story = {
+  args: {} as never,
+  render: () => (
+    <Frame section="account" height="24rem">
+      <PhoneSection {...PHONE_IDLE} step="code" pending="+16125550123" cooldown={24} />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText(/number ending in 0123/)).toBeVisible();
+      await expect(w.getByRole('button', { name: 'Send a new code · 0:24' })).toBeDisabled();
+    }
+  },
+};
+
+/** A confirmed number, masked to its last four digits, with its remove. */
+export const AccountPhoneAdded: Story = {
+  args: {} as never,
+  render: () => (
+    <Frame section="account" height="20rem">
+      <PhoneSection {...PHONE_IDLE} number="+16125550123" />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText('(•••) •••-0123')).toBeVisible();
+      await expect(w.getByRole('button', { name: 'Remove phone number' })).toBeVisible();
     }
   },
 };

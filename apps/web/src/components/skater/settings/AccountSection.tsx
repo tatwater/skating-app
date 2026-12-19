@@ -29,7 +29,7 @@ export function emailSignInWords(providers: readonly string[]): string {
 /**
  * Account (7.1–7.3): who you're signed in as. Name and username are how others see you; the email
  * is how you sign in, and changes by code (`changeEmail`, under the rows while it runs). The other
- * ways of signing in follow as their own blocks (`signInMethods`: passkeys today).
+ * ways of signing in follow as their own blocks (`signInMethods`: passkeys and a phone number).
  */
 export function AccountSection({
   name,
@@ -57,7 +57,7 @@ export function AccountSection({
   changeEmail?: ReactNode;
   /** The social sign-ins linked to the account, by name ("Google", "Apple"). */
   socialSignIns?: readonly string[];
-  /** The blocks for the other ways in (Passkeys), after the email's. */
+  /** The blocks for the other ways in (Passkeys, Phone number), after the email's. */
   signInMethods?: ReactNode;
 }) {
   const connected = connectedSummary(strava);

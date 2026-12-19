@@ -32,6 +32,7 @@ import { type AddressSuggestion, type SuggestFn, useAddressSuggestions } from '.
 import { HomeSection, type HomeView } from './HomeSection';
 import { NotificationsSection, radiusPatch } from './NotificationsSection';
 import { PasskeysSection } from './PasskeysSection';
+import { PhoneSection } from './PhoneSection';
 import { ProfilePhoto } from './ProfilePhoto';
 import { ProfileSection } from './ProfileSection';
 import { ReportingSection } from './ReportingSection';
@@ -42,6 +43,7 @@ import type { SettingsSection } from './sections';
 import { useChangeEmail } from './useChangeEmail';
 import { useGuardedSignOut } from './useGuardedSignOut';
 import { usePasskeys } from './usePasskeys';
+import { usePhoneNumber } from './usePhoneNumber';
 import { useProfilePhoto } from './useProfilePhoto';
 
 type Profile = NonNullable<ReturnType<typeof useCurrentProfile>>;
@@ -166,6 +168,7 @@ function Account({
   const email = useChangeEmail();
   const strava = useStravaState();
   const passkeys = usePasskeys();
+  const phone = usePhoneNumber();
   return (
     <AccountSection
       name={profile.displayName}
@@ -180,7 +183,12 @@ function Account({
         email.step === 'idle' ? undefined : <ChangeEmailView step={email.step} {...email.view} />
       }
       socialSignIns={email.socialSignIns}
-      signInMethods={<PasskeysSection {...passkeys} />}
+      signInMethods={
+        <>
+          <PasskeysSection {...passkeys} />
+          <PhoneSection {...phone} />
+        </>
+      }
     />
   );
 }

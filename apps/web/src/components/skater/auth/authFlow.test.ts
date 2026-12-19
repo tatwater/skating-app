@@ -3,14 +3,17 @@ import {
   type AuthFailure,
   classifyClerkError,
   classifyPasskeyError,
+  classifyPhoneError,
   classifySsoError,
   clerkCodes,
   FAILURE_COPY,
   failurePlace,
+  failureWords,
   formatCooldown,
   isPasskeyDismissed,
   isPlausibleEmail,
   ticketFromSearch,
+  FAILURE_COPY as WORDS,
   withoutTicket,
 } from './authFlow';
 
@@ -188,5 +191,21 @@ describe('classifySsoError', () => {
       'sign_ups_closed',
     );
     expect(classifySsoError({ code: 'captcha_invalid' })).toBe('captcha');
+  });
+});
+
+describe('a phone number’s refusals', () => {
+  it('turns the email path’s identifier words into a number’s, and keeps the rest', () => {
+    expect(classifyPhoneError({ code: 'form_identifier_not_found' })).toBe('unknown_phone');
+    expect(classifyPhoneError({ code: 'form_param_format_invalid' })).toBe('invalid_phone');
+    expect(classifyPhoneError({ code: 'too_many_requests' })).toBe('rate_limited');
+    expect(failurePlace('unknown_phone')).toBe('email');
+    expect(failurePlace('invalid_phone')).toBe('email');
+  });
+
+  it('says a wrong texted code as a text, and every other failure as the email path does', () => {
+    expect(failureWords('wrong_code', 'phone')).toMatch(/newest text from Gli/);
+    expect(failureWords('wrong_code')).toBe(WORDS.wrong_code);
+    expect(failureWords('expired_code', 'phone')).toBe(WORDS.expired_code);
   });
 });
