@@ -61,7 +61,8 @@ outside the repo; §2.2 records what they measured.
 ## §1 — What the founder ruled
 
 - **Web first.** The web app launches now; the phone app waits for the new year.
-- **Name and domain.** The app is Gli, at `skate.report`, whose DNS stays on Vercel.
+- **Name and domain.** The app is Gli, at `skate.report`, whose DNS stays on Vercel. The apex is
+  the site's address and `www.skate.report` redirects to it (2026-12-18, §12).
 - **One writer.** Production alone fetches, cuts and curates; dev is refreshed from it (§2).
 - **Production is seeded from a dev snapshot** of chosen tables, and is the only curator after.
 - **Paid plans,** all in place: Convex Professional (dev and prod are one team), Clerk Pro, Resend
@@ -485,8 +486,9 @@ on production. On 2026-12-17 dev held 4 archived messages, all unmatched, none f
   and the filter refuses a snapshot that holds one rather than guess (with §3.2's other conditions,
   in one stop).
 - **The member address** (`GROUP_MEMBER_EMAIL`) is held by exactly one deployment: it moves from dev
-  to production at the cutover and is unset on dev the same day, with the inbound webhook for
-  `post.skate.report` pointed at production.
+  to production at the cutover and is unset on dev the same day, set on production first. No
+  webhook moves: each deployment's inbound endpoint receives every email the shared account does,
+  and archives mail to the member address only while it holds it (§3.6).
 
 ## §3 — Standing up production
 
@@ -575,7 +577,8 @@ on it.
   it is far less work.
 - *After the handover, before the first production deploy:* nobody writes the shared data. Undo the
   handover on dev in one change: `set-variables -- --tier dev --deployment <dev's name> --set
-  DEV_WRITES_SHARED_DATA --unset R2_BUCKET --unset FLY_APP` (the value `until-cutover` at its prompt);
+  DEV_WRITES_SHARED_DATA --set FLY_IMAGE --unset R2_BUCKET --unset FLY_APP` (the value
+  `until-cutover`, then the cutter image's ref in production's app's registry, at its two prompts);
   from its next tick dev runs its production-only crons again, and the weather gap repair fills the
   days missed. Then as above.
 - *After the first production deploy* the cutover is done; going back is a new decision for the
@@ -584,10 +587,20 @@ on it.
 ### §3.1 — Before the day
 
 1. The founder's items: `gliapp.co` on Cloudflare and the tiles' custom domain, with the bucket's
-   allowed origins including `skate.report` and dev's address; the production Clerk instance on
-   `skate.report` (email code only; no required password, username or name; the legal checkbox
+   allowed origins `https://skate.report`, `https://www.skate.report` (the apex is the site's
+   address, §12; `www` stays listed while it redirects there) and dev's address. `gliapp.co` is on Vercel's nameservers
+   (`tiles.gliapp.co` answered 404 from Vercel on 2026-12-18), and an R2 custom domain needs the
+   zone in the bucket's Cloudflare account (§10), so this is a nameserver move with time to
+   propagate, every record of the zone carried over first. The tiles must answer at the new domain
+   before the runbook's step 4.3 sets Vercel Production's tile URLs for the first production build:
+   a ranged request with each origin gets a `206` with its `content-range` and an
+   `access-control-allow-origin` line naming the origin (the runbook's step 1.1 gives the `curl`). The production Clerk instance, its application domain
+   the apex `skate.report`, never `www` (email code only; no required password, username or name; the legal checkbox
    off; the `convex` JWT template; a multi-month session; its own OAuth credentials; the new
-   sign-up protection); a Google Cloud project holding only `skate.report` addresses with its own
+   sign-up protection; **sign-up mode Restricted**, lifted only after the `--launch` preflight
+   passes, §3.6, §12); its webhook endpoint on production's own `.convex.site` host, and Resend's
+   inbound endpoint there, so their signing secrets exist for item 3's preflight (the runbook's
+   step 1.4); a Google Cloud project holding only `skate.report` addresses with its own
    Photos client; production's own read-only Cloudflare analytics token (dev's is set, Ma124); a
    production PostHog project of its own, required wherever Vercel Production's `VITE_POSTHOG_KEY`
    is set (its token is that key, and its id is production's `POSTHOG_PROJECT_ID`, so a deleted
@@ -601,25 +614,44 @@ on it.
 2. Dev's own R2 bucket and Fly app made, not yet set on dev's deployment: dev keeps writing
    production's until the cutover (§2.3). The names guard is already deployed with B07-1a, which set
    `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before it merged.
-   - **The cutter image first.** Rebuild the cutter image from main (it carries the bucket check,
-     `scripts/imagery/cut-log.sh`) and push it to each app's registry — production's
-     `skating-imagery`, and dev's own — pinning each deployment's `FLY_IMAGE` to its own app's
-     image, before dev's deployment is pointed at its own app (§3.4 step 1). An older image
-     defaults `R2_BUCKET` and ignores `CUT_EXPECTED_BUCKET`. Before the rebuilt image runs on an
-     app, `fly secrets list --app <the app>` must list `R2_BUCKET` (it prints names only): the new
-     cutter refuses when it's unset, when it isn't a plain bucket name, and when `R2_ENDPOINT` isn't
-     exactly R2's account address (`https://<account>.r2.cloudflarestorage.com`, as the imagery
-     README stages it). Values can't be read back from Fly, so if the first cut on the new image
-     refuses, its log names which variable.
+   - **The cutter image first,** in this order, before dev's deployment is pointed at its own app
+     (§3.4 step 1). An older image defaults `R2_BUCKET` and ignores `CUT_EXPECTED_BUCKET`. The new
+     cutter refuses before any read or write when `R2_BUCKET` is unset, when it isn't a plain bucket
+     name, and when `R2_ENDPOINT` isn't exactly R2's account address
+     (`https://<account>.r2.cloudflarestorage.com`, as the imagery README stages it). A Machine runs
+     the image its deployment's `FLY_IMAGE` names, in the app its `FLY_APP` names (`lib/fly.ts`),
+     and dev cuts on production's app until the handover, so each image a deployment names comes
+     from the registry of the app it cuts on.
+     1. `R2_BUCKET` on production's app, `skating-imagery`, before the rebuilt image is pinned
+        anywhere: `fly secrets list --app skating-imagery` (names only) lists it, or it is staged
+        there (`R2_BUCKET=skating-imagery`, the bucket dev's deployment writes until the handover
+        and passes each cut as `CUT_EXPECTED_BUCKET`).
+     2. The image rebuilt from main (it carries the bucket check, `scripts/imagery/cut-log.sh`) and
+        pushed to both registries, production's `skating-imagery` and dev's own app's, each push
+        printing its own ref.
+     3. Production's `FLY_IMAGE` names the ref in `skating-imagery`'s registry; so does dev's, from
+        now until the handover (`set-variables -- --tier dev --deployment <dev's name> --set
+        FLY_IMAGE`, announced), since dev still cuts on that app. Dev's own app's ref is set at the
+        handover (§3.4 step 1).
+
+     Values can't be read back from Fly, so if the first cut on the new image refuses, its log names
+     which variable.
    - **What dev's Fly app stages** (`fly secrets import --app <dev's app> --stage`):
      `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's bucket alone,
      `R2_ENDPOINT`, and `R2_BUCKET=<dev's bucket>`. Dev's deployment gets `FLY_API_TOKEN` as a
-     deploy token scoped to dev's app alone, and `FLY_APP` and `R2_BUCKET` naming dev's own (all
-     three at §3.4 step 1, the token first; not before).
+     deploy token scoped to dev's app alone, and `FLY_APP`, `R2_BUCKET` and `FLY_IMAGE` naming dev's
+     own (all four at §3.4 step 1, the token first; not before).
 3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
    `POSTHOG_PERSONS_KEY` and `POSTHOG_PROJECT_ID` together (one group, owed by launch), and never
    `DEV_WRITES_SHARED_DATA`. Secrets on production's dashboard; the rest there or with
-   `set-variables` (which refuses a secret, and `DEV_WRITES_SHARED_DATA` on production). The preflight (`scripts/deployment-data`, §13; `preflight --
+   `set-variables` (which refuses a secret, and `DEV_WRITES_SHARED_DATA` on production). The two
+   webhook signing secrets come from item 1's endpoints. `SUPPORT_INBOUND_EMAIL` is the bare
+   `support@skate.report` from here: dev holds its own `+dev` form, and each deployment files only
+   mail to its own address (`packages/core/src/supportEmail/routing.ts`), so nothing is filed twice
+   and nothing moves from dev; only `GROUP_MEMBER_EMAIL` moves, at §3.6. `OPERATOR_ALERT_EMAIL` is a
+   monitored staff address the founder supplies, never the public support address. Dev's own
+   PostHog names are set here too, from dev's own project, and `analyticsErasure:sendOwed` run on
+   dev (§3.4 step 4). The preflight (`scripts/deployment-data`, §13; `preflight --
    --tier production --deployment <production's name>`) compares the names set on a deployment with
    each name's level on its tier, and never reads a value. It takes the deployment by its own name
    only, runs the CLI from an empty folder without any variable that chooses a deployment, and
@@ -725,8 +757,9 @@ on it.
    `FLY_API_TOKEN` to the deploy token scoped to dev's app (a secret, which `set-variables`
    refuses), so dev's own app already has its token when dev is pointed at it; imagery is paused
    through the freeze, so nothing cuts in between. Then, in one change: `set-variables -- --tier dev
-   --deployment <dev's name> --set R2_BUCKET --set FLY_APP --unset DEV_WRITES_SHARED_DATA` (dev's own
-   bucket and app names at its two prompts). No dev deploy is needed: from its next
+   --deployment <dev's name> --set R2_BUCKET --set FLY_APP --set FLY_IMAGE --unset
+   DEV_WRITES_SHARED_DATA` (dev's own bucket name, app name, and the cutter image's ref in its own
+   app's registry, §3.1 item 2, at its three prompts). No dev deploy is needed: from its next
    tick dev skips its production-only crons, which read *not run here* on its Health. Nothing writes
    the shared data until step 2 (the weather gap repair fills the days missed). The preflight on dev
    now requires both names, and passes.
@@ -775,8 +808,16 @@ people.
 Its settings are made before §3.4 step 2: that run moves the `production` branch Vercel builds
 (the runbook's step 4.3).
 
-1. Reassign dev's address (`skating-app-eight.vercel.app`) to the Preview environment on its
-   `dev` branch (`docs/deploy-settings.md` Part 3) **before** changing the production branch to `production`; then `skate.report` serves production.
+1. Vercel Authentication off for the project first (`docs/deploy-settings.md` 3.5, the founder's
+   ruling of 2026-12-18, §12), so dev's address isn't put behind a Vercel sign-in. Reassign dev's
+   address (`skating-app-eight.vercel.app`) to the Preview environment on its `dev` branch
+   (`docs/deploy-settings.md` Part 3), and build that branch for Preview by hand at once (Vercel's
+   **Create Deployment**): dev's deploys are held through the cutover, so nothing else would, and
+   dev's console is needed before the hold lifts. All of it **before** changing the production
+   branch to `production`; then `skate.report` serves production. In the same sitting the site's
+   two addresses swap on Vercel's **Domains**: `skate.report` is served by the production branch
+   and `www.skate.report` redirects to it with a `308`, the other way round from before (§12,
+   2026-12-18; `docs/deploy-settings.md` 4.3). Production's `WEB_APP_URL` is `https://skate.report`.
 2. The production variables on Vercel, and the website deployed by the approved workflow after the
    backend.
 
@@ -790,22 +831,35 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
      (`erasureHolds:backfill`);
    - his Cost Ledger editor grant shows (it carried on his row).
 
-   Matt signs up and is made admin.
+   Then Matt, made admin once he is in. Sign-up is restricted until item 7, so he needs letting
+   past it first: his user made from production's Clerk dashboard by his address, as the founder's
+   was (§3.1), and a sign-in with a code, onboarding making his profile on the way in. An
+   invitation or an allowlist entry would also do, but the app's sign-up form takes no invitation
+   link, so whether an invitation completes there is not confirmed.
 2. B08 §15 on the production instance: the settings; the `email.created` subscription with Clerk's
    delivery still on; the proof (each code email twice, ours a `sentEmails` row `accepted`); then
    Clerk's delivery off one template at a time. The founder is on Clerk Pro, so the switches are
    available.
-3. Resend: the production keys, the senders, and the Clerk and Resend webhooks pointed at
-   production; `SUPPORT_INBOUND_EMAIL` and the inbound webhook for `skate.report`; then
-   `GROUP_MEMBER_EMAIL` and the `post.skate.report` webhook moved from dev, and unset on dev (§2.5):
+3. Resend: the keys, the senders, the support address and both webhook endpoints are in place since
+   §3.1. Production's inbound endpoint is checked still enabled (Resend disables an endpoint that
+   keeps failing, B06 §1.3, and it failed every delivery until §3.4 step 2). Then `GROUP_MEMBER_EMAIL`
+   moved from dev, set on production first and then unset on dev (§2.5):
    `set-variables -- --tier production --deployment <production's name> --set GROUP_MEMBER_EMAIL`,
-   then `set-variables -- --tier dev --deployment <dev's name> --unset GROUP_MEMBER_EMAIL`. Keys go
-   on the dashboard; addresses may go either way.
-4. Tiles on `tiles.gliapp.co`.
-5. Sentry and PostHog tagged by environment and release.
+   then `set-variables -- --tier dev --deployment <dev's name> --unset GROUP_MEMBER_EMAIL`. Both
+   endpoints receive every email, so in that order a message in between is archived on both, never
+   on neither. Keys go on the dashboard; addresses may go either way. A group message that arrives
+   between the snapshot (§3.2) and this item is archived on dev only and never reaches production,
+   since the archive carried once (§2.5); the founder accepted that gap on 2026-12-18 (§12):
+   nothing is live and nobody is writing to Gli yet.
+4. Tiles on `tiles.gliapp.co`, answering since §3.1 and built into the website at §3.4 step 2:
+   checked in the browser only (the map's archive requests go there, and it draws).
+5. Sentry and PostHog tagged by environment and release. Dev's website builds as Vercel's
+   `preview` from §3.5, so its analytics events say `preview` where they said `production`.
 6. Google's verification submitted (`docs/google-oauth-verification.md`).
 7. **The last check before the doors open:** `preflight -- --tier production --deployment
-   <production's name> --launch`, which fails on anything still owed by launch.
+   <production's name> --launch`, which fails on anything still owed by launch. Once it passes, the
+   founder lifts the sign-up restriction on production's Clerk: that is the opening (§12,
+   2026-12-18). The check: a new address can sign up.
 8. **The snapshots and exports deleted:** `dev.zip`, `seed.zip`, `prod.zip` and any `*.partial` or
    `*.partial.zip` beside them, from the folder they were written to; then `ls` there shows none, and `git status
    --ignored` in the repository lists no `.zip`. Each held everyone's data.
@@ -1252,7 +1306,9 @@ the production instance at the cutover.
 Applied by the founder, or on his word, never silently:
 
 - A ruleset on `main`: pull requests only, the `CI` check required, no force pushes, linear history.
-  `main` has no ruleset or branch protection today (`ci.yml`'s note).
+  `main` has no ruleset or branch protection today (`ci.yml`'s note). A second, `deploy-branches`,
+  on `dev` and `production`: no deletion, no force push (`docs/deploy-settings.md` 1.6). It doesn't
+  stop a forward push by hand.
 - Secret scanning, push protection, Dependabot security updates and private vulnerability
   reporting on.
 - Actions restricted to GitHub's and verified creators', pinned by commit; fork pull requests need
@@ -1377,6 +1433,29 @@ map (Bo37 closes). On B07-5: staff-drawn lakes cross to dev on a refresh once `R
 is set (§5); the `dev` branch for dev's website (D466's amendment); the license line in
 `CONTRIBUTING.md` as proposed; and the map's lettering files move to our own R2 storage at the
 cutover (§9).
+
+**2026-12-18:**
+
+1. **Vercel Authentication is off for the project.** At the cutover dev's address moves to Vercel's
+   Preview environment, whose protection would put dev behind a Vercel sign-in as well as its own.
+   The app has its own sign-in and dev's sign-up is by allowlist, so a second sign-in protects
+   nothing; a pull request's preview address is then open to anyone who has it, talking to dev and
+   carrying `noindex` (`docs/deploy-settings.md` 3.5).
+2. **Sign-up on production is restricted until the doors open.** The production Clerk instance is
+   made in Restricted sign-up mode (§3.1), and the restriction is lifted only after the `--launch`
+   preflight passes (§3.6 item 7): lifting it is the opening. The website serves production from
+   the first production deploy, but nobody signs up until then; staff are let past it by hand
+   (§3.6 item 1).
+3. **The site's address is the apex, `https://skate.report`;** `www.skate.report` redirects to it
+   (§3.5). No redirect hop on the address people say and share, a phone app's links later attach
+   to one origin, and the origin is hard to change after launch because drafts, sign-in and web
+   push are bound to it. Emails and speech always say `skate.report`. Production's Clerk instance
+   is on the apex (§3.1), production's `WEB_APP_URL` is `https://skate.report`, and the tile
+   bucket allows both addresses and dev's while the redirect is in place.
+4. **Group mail between the snapshot and the address's move is left on dev.** Dev holds the group's
+   member address until §3.6 item 3 and the archive carries once, from the snapshot, so a group
+   message in between is archived on dev only and never reaches production. Accepted as written:
+   nothing is live and nobody is writing to Gli yet, so no step moves.
 
 **The backlog rows that gated launch, as they stand on 2026-12-17.** Closed: Ma213 and Ma214 (#248);
 Pe14 (17 real runs of the Clerk ban reconcile read on dev, none failed); Ma178 (§2.2); Bo22 (#268);

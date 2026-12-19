@@ -65,7 +65,9 @@ GitHub's environment names ignore case, so ours are named apart.
 
 ### 1.4 Actions
 
-All on **Settings** → **Actions** → **General**; click **Save** under each section.
+All on **Settings** → **Actions** → **General**; click **Save** under each section. Where a check
+says the next CI run is green, you needn't wait for one: **Actions** → **CI** → **Run workflow**
+(branch `main`) starts one now (the workflow takes `workflow_dispatch`).
 
 1. **Actions permissions:** **Allow tatwater, and select non-tatwater, actions and reusable
    workflows**, with **Allow actions created by GitHub** checked, and under **Allow or block
@@ -97,14 +99,46 @@ All on **Settings** → **Actions** → **General**; click **Save** under each s
   - **Require status checks to pass** → **Add checks** → `CI` (from GitHub Actions)
   - **Block force pushes**
 - **Why:** main is what dev deploys on every merge and what production deploys from; nothing
-  reaches it but a pull request that passed CI.
+  reaches it but a pull request that passed CI. It ends direct pushes to main, yours included: a
+  change to a doc is a pull request too.
 - **Check:** a direct `git push` to main is refused; a pull request shows `CI` as required.
 
-### 1.6 Greptile
+### 1.6 A ruleset on the deploy branches
 
-Nothing to set: `greptile.json` limits automatic reviews to pull requests you open, as a cost
-control. It is read from the pull request's own branch, so it's not a security boundary.
-*Check:* a pull request from anyone else gets no automatic review.
+- **Where:** **Settings** → **Rules** → **Rulesets** → **New ruleset** → **New branch ruleset**.
+  Name `deploy-branches`; **Enforcement status** **Active**; **Target branches** → **Add target** →
+  **Include by pattern**: `dev`, then again for `production` (a ruleset may name a branch that
+  doesn't exist yet, so it can be made before either); leave the **Bypass list** empty. Rules:
+  - **Restrict deletions**
+  - **Block force pushes**
+- **Why:** the workflows only ever move these branches forward, so neither rule touches them; a
+  deletion, or a move backward by hand, is refused. **What it doesn't stop:** a forward push to
+  either branch by anyone with write access, which Vercel would build (for `production`, for the
+  public address) with no approval. Only the people who can write to the repository keep that
+  closed.
+- **Check:** the ruleset lists both branches and both rules; once `dev` exists, `git push --force`
+  to it, or deleting it, is refused.
+
+### 1.7 Greptile, and the `docs` label
+
+`greptile.json` limits automatic reviews to pull requests you open, as a cost control, and skips a
+pull request labeled `docs` (its `disabledLabels`): the docs lane (`plans/README.md`, *The docs
+lane*). It is read from the pull request's own branch, so it's not a security boundary; CI fails a
+pull request labeled `docs` that changes anything but Markdown, which keeps the label honest.
+
+- **Where:** the `docs` label, made once. From a terminal signed in to `gh`:
+  ```sh
+  gh label create docs --repo tatwater/skating-app --description "Markdown only: no Greptile review, guards-only CI"
+  ```
+  Or on GitHub: the repository → **Pull requests** → **Labels** → **New label**: name `docs`, the
+  description above → **Create label**. The repository's `documentation` label is GitHub's default
+  and does nothing here.
+- **Check:** `gh label list --repo tatwater/skating-app` shows `docs`; a pull request from anyone else gets no automatic review,
+  and the first docs pull request gets none either (the lane's own test, in `plans/README.md`).
+- **(Optional) Allow auto-merge:** **Settings** → **General** → *Pull Requests* → **Allow
+  auto-merge**: checked. It does something only once step 1.5's ruleset requires `CI`; then
+  `gh pr merge --auto --squash` right after `gh pr ready` merges a docs pull request once its
+  guards have passed (the draft's own run counts).
 
 ---
 
@@ -121,9 +155,10 @@ control. It is read from the pull request's own branch, so it's not a security b
 
 ### 2.2 The `convex-dev` environment
 
-- **First, look:** **Settings** → **Environments**. A workflow run that names an environment may
-  create it, unprotected, even when its job is skipped (not confirmed: watch for it). If
-  `convex-dev` is already listed, open it and configure it as below instead of making a new one.
+- **First, look:** **Settings** → **Environments**. A run whose job names an environment might
+  create it, unprotected. On 2026-12-18 two **Deploy dev** runs whose backend job was skipped
+  created no `convex-dev` environment; a job that runs may still. If `convex-dev` is already listed,
+  open it and configure it as below instead of making a new one.
 - **Where:** **Settings** → **Environments** → **New environment** → `convex-dev` → **Configure
   environment**.
   - **Deployment branches and tags:** **Selected branches and tags** → **Add deployment branch or
@@ -235,6 +270,28 @@ Before the cutover, `skating-app-eight.vercel.app` is the project's production a
 - **Why:** a fork's pull request would otherwise build with the project's build-time secrets.
 - **Check:** the setting reads on.
 
+### 3.5 Vercel Authentication off, and dev's sign-up by allowlist
+
+Before step 4.3, whether or not the rest of Part 3 was done. *(The founder's ruling, 2026-12-18.)*
+
+- **Where:** Vercel → **Settings** → **Deployment Protection** → **Vercel Authentication**:
+  **Disabled** → **Save**. Then, on the **dev** Clerk instance's dashboard, confirm sign-up is
+  restricted to its allowlist (the founder's own setting, B07 §5).
+- **Why:** Preview deployments of the project send a visitor to Vercel's own sign-in first (seen
+  2026-12-18), and at step 4.3 dev's address moves to the Preview environment, where that protection
+  would put dev behind a Vercel sign-in as well as its own. The app has its own sign-in, and dev's
+  sign-up is by allowlist, so the second sign-in protects nothing. **What it opens:** a pull
+  request's preview address is then open to anyone holding the link, and shows what dev's own
+  address shows today: the public pages, and a sign-in that dev's Clerk allowlist guards (each
+  preview talks to dev). Turning off Vercel's comment on the pull request wouldn't hide it, since
+  GitHub's public deployment records for the repository carry each preview's address. Every
+  response there carries `noindex` (as on every deployment that isn't production:
+  `apps/web/src/lib/securityHeaders.ts`), and Git Fork Protection (step 3.4) stays on.
+- **Not confirmed:** whether Vercel would in fact have protected a domain assigned to a Preview
+  branch, as it does a preview's own address. Off, it doesn't matter.
+- **Check:** a pull request's preview address loads the app without a Vercel sign-in; on the dev
+  Clerk instance, an address not on the allowlist can't sign up.
+
 ---
 
 ## Part 4 — Production (at the cutover)
@@ -243,8 +300,9 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
 
 ### 4.1 The `convex-production` environment (any time before the first deploy)
 
-- **First, look**, as in step 2.2: if `convex-production` is already listed (made by a skipped
-  job), configure that one.
+- **First, look**, as in step 2.2: if `convex-production` is already listed, configure that one.
+  Skipped **Deploy dev** jobs made no environment (step 2.2), but the production workflow has never
+  run, so whether its skipped jobs would is not confirmed.
 - **Where:** **Settings** → **Environments** → **New environment** → `convex-production` →
   **Configure environment**.
   - **Required reviewers:** yourself. Leave **Prevent self-review** unchecked: you start the runs
@@ -267,14 +325,36 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
 
 ### 4.3 Vercel serves production from `production`
 
+- **First:** step 3.5 is done (Vercel Authentication off), or dev's address would sit behind a
+  Vercel sign-in once it serves from Preview.
 - **Where:** Vercel → **Settings** → **Domains** → `skating-app-eight.vercel.app` → **Edit** →
   **Connect to an environment**: **Preview**, **Git Branch** `dev` (`main` if Part 3 wasn't done)
-  → **Save**. **Then** **Settings** → **Environments** → **Production** → **Branch Tracking**:
-  `production` → **Save**.
-- **Why:** in that order, dev's address keeps serving dev, and `skate.report` serves only what the
-  workflow moved there.
-- **Check:** dev's address still loads dev; the next production deployment in **Deployments** is
-  of branch `production`.
+  → **Save**. **Right after**, build that branch for Preview: **Deployments** → **Create
+  Deployment** → the `dev` branch (or `main`) → **Create**. It builds with Preview's variables.
+  **Then** **Settings** → **Environments** → **Production** → **Branch Tracking**: `production` →
+  **Save**.
+- **Then the site's two addresses**, the other way round from today (today `skate.report`
+  redirects to `www.skate.report`, which serves). On **Settings** → **Domains**, the apex first:
+  `skate.report` → **Edit** → **Connect to an environment**: **Production** → **Save**; then
+  `www.skate.report` → **Edit** → **Redirect to Another Domain**: `skate.report`, **308 Permanent
+  Redirect** → **Save**. The apex is the site's address (*the founder's ruling, 2026-12-18*): no
+  redirect hop on the address people say and share, one origin for the phone app's links later,
+  and drafts, sign-in and web push are bound to the origin, so it is hard to change after launch.
+  Production's `WEB_APP_URL` is `https://skate.report` to match (the runbook's step 1.4).
+- **Why:** dev's deploys are held from the runbook's step 2.1 to 5.7, so the `dev` branch doesn't
+  move and no Preview build of it exists until one is made by hand; the runbook's step 4.5 check and
+  the runbook's step 5.7 **Refresh** press both need dev's console. The `dev` branch is where the last **Deploy dev** run
+  left it: the commit dev's held backend runs, or an older one, never a newer one (the workflow
+  moves it only after the backend deploys). If it is `main` instead (Part 3 not done), check that
+  no merge has landed since step 2.1, or the build is newer than dev's backend. In this order
+  `skate.report` serves only what the workflow moved there.
+- **Not confirmed:** what dev's address serves in the moment it is reassigned, before that build
+  finishes.
+- **Check:** the build finishes; dev's address loads dev, and its network tab shows Convex
+  `agile-bee-397` and dev's Clerk instance. Then the next production deployment in **Deployments**
+  is of branch `production`. For the two addresses, from a terminal: `curl -sI
+  https://www.skate.report` answers `308` with `location: https://skate.report/`, and `curl -sI
+  https://skate.report` answers `200`.
 
 ### 4.4 The first production deploy
 
@@ -348,6 +428,11 @@ production*.
 - **Why:** a refresh leaves out every body drawn on production unless its drawer is named here;
   unset is the same as `none`. Only the refresh's read step reads it. **Optional; the founder
   approved staff drawings crossing (2026-12-17)**, so set it once production's staff have profiles.
+- **In this order:** the masking has never run for real in a public log, so it is proven with one
+  id before it carries more. The first refresh (step 5.4) runs with the secret unset. Then set it to
+  the founder's own id alone and press **Refresh** again; the thread reads that run's raw log
+  (**Actions** → **Refresh dev** → the run → the read step's log) for the id, in full and in part.
+  Only once it shows nowhere, set the rest.
 - **Check:** the next refresh's summary says how many staff's drawings came (counts only, never the
   ids). A value that isn't ids stops the read step by name, before anything is read.
 
@@ -382,6 +467,7 @@ started again by hand (**Deploy dev** → **Run workflow**); a refresh is presse
 | The branch move, any other failure | **new** | old | **Re-run failed jobs**: the backend isn't repeated |
 | The branch move, because someone moved the branch | **new** | old | decide which commit should serve; then the hand command or a new run |
 | Vercel's build | new | old (the last good build serves) | fix and deploy again, or redeploy on Vercel |
+| A Vercel variable changed after the website was built | unchanged | the old value, still | a variable reaches the website only in a new build, and the `production` branch moves only on a new commit. For `skate.report`: Vercel → **Deployments** → the current production deployment → **Redeploy**. For dev's address: a new deployment of branch `dev` (step 4.3's **Create Deployment**) |
 | An emergency: what's live is wrong, and the fix is an older commit | live, wrong | live, wrong | go forward: revert the change on main by a pull request, wait for its CI, and deploy that new commit (**Deploy production**; dev deploys itself). Reverting a schema change can fail in its turn: rows written under the new schema since may not fit the old one, and Convex refuses a push whose schema its data doesn't match, so revert to a schema that still accepts them (keep the new field, optional). If only the website is wrong, roll it back in Vercel (**Deployments** → the last good one → **Instant Rollback**) without touching the backend; Vercel then holds new production builds back from the domain until one is promoted. Never a `convex deploy` by hand: it skips CI, the approval and the commit record |
 
 Forward only: each run measures its commit against the one the backend says it runs (the branch,

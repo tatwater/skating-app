@@ -123,7 +123,7 @@ is a Fly Machine variable, not a Convex one.
 | `SUPPORT_REPLY_TO_EMAIL` | ✅ 2026-11-23; since 2026-12-14 a `+dev` form of the support address — optional: the mailbox a skater's answer to a support reply goes to (sent as the reply's reply-to); unset, blank or not one address, a reply goes with no reply-to, and sending doesn't wait on it | ⬜ | no |
 | `STRAVA_CLIENT_ID` · `STRAVA_CLIENT_SECRET` | ✅ | ⬜ | id no · secret **yes** |
 | `GOOGLE_PHOTOS_CLIENT_ID` · `GOOGLE_PHOTOS_CLIENT_SECRET` | ✅ 2026-09-28 | ⬜ | id no · secret **yes** |
-| `WEB_APP_URL` | ✅ the Vercel deployment URL | ⬜ the prod URL | no |
+| `WEB_APP_URL` | ✅ the Vercel deployment URL | ⬜ `https://skate.report`, the apex (B07 §12, 2026-12-18): email links and OAuth returns are built from it, and the email-image route answers only its origin | no |
 | `IMAGERY_ARCHIVE_URL` | ⬜ owed — A06i live imagery; the same base as web's `VITE_IMAGERY_ARCHIVE_URL` | ⬜ | no |
 | `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_ENDPOINT` · `R2_BUCKET` | ⬜ owed — A06i lists `frames/` and writes `index/` in `skating-imagery` (`R2_BUCKET` defaults to it). `skating-imagery` is production's: set or defaulted, it is refused on any deployment that doesn't write shared data (B07 §2.3, D465), so dev sets a bucket of its own at the cutover. `R2_BUCKET` must be a plain bucket name, and `R2_ENDPOINT` exactly R2's account address — `https://<account>.r2.cloudflarestorage.com`, or a jurisdiction's (`<account>.eu.…`, `<account>.fedramp.…`), nothing after it but one slash, never the bucket-first `<bucket>.<account>.…` — or imagery is off here by the variable's name. A loopback address is accepted for a local stand-in. The pump passes its bucket to each cut as `CUT_EXPECTED_BUCKET`, a Machine env var, not a Convex one | ⬜ | key id no · secret **yes** |
 | `FLY_API_TOKEN` · `FLY_IMAGE` · `FLY_APP` · `FLY_REGION` | ⬜ owed — A06i spawns cut Machines; `FLY_IMAGE` is the pinned cutter image, `FLY_APP`/`FLY_REGION` default to `skating-imagery`/`sjc`. The `skating-imagery` app is production's: set or defaulted, it is refused where shared data isn't written (B07 §2.3, D465), so dev sets an app of its own at the cutover. `FLY_APP` must be a plain app name, or imagery is off here by the variable's name. Dev's `FLY_API_TOKEN` is a deploy token scoped to dev's own app | ⬜ | token **yes** |
@@ -330,7 +330,7 @@ Every line is a provisioning act, not code; the ordered checklist is
    Vercel and in EAS `production`; a Cloudflare zone for the custom domain (`upload.sh --prod` is
    the retired Convex-storage host).
 5. **Expo / EAS** — fill the `production` environment; `EXPO_ACCESS_TOKEN` on prod Convex.
-6. **Strava** — the callback domain on the API app; `WEB_APP_URL` on prod.
+6. **Strava** — the callback domain on the API app; `WEB_APP_URL` on prod (`https://skate.report`).
 7. **Sentry** — prod DSNs if they're to be separate projects (or keep one per surface).
 8. **Google Play** (when there is a store track) and **Apple** (the first iOS build).
 

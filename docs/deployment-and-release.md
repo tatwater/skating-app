@@ -365,11 +365,13 @@ then start a second one), and any import Convex itself leaves out of that list.
 
 **Reading a step's output.** The public log shows only counts; the rest of a step's output stays on
 the runner and is deleted with it. To see what a command says, run it by hand against dev from a
-checkout (its `packages/convex/.env.local` names dev):
+checkout (its `packages/convex/.env.local` names dev). Set `CLERK_USER_ID` on the block's first
+line to your Clerk user id first; left empty, the second command stops before it runs:
 
 ```sh
+CLERK_USER_ID=
 pnpm --filter @skating/seed-inbox seed --clear
-CONVEX_RUN_AS=<your Clerk user id> pnpm --filter @skating/seed-inbox seed --apply
+CONVEX_RUN_AS="${CLERK_USER_ID:?set CLERK_USER_ID first}" pnpm --filter @skating/seed-inbox seed --apply
 pnpm --filter @skating/etl backfill-cells
 pnpm --filter @skating/convex exec convex run bodyLibrary:backfillAll '{}'
 pnpm --filter @skating/convex exec convex run bodyLibrary:repairDrift '{}'
@@ -400,9 +402,11 @@ CI proves it compiles, not that it works. Check for a pre-created PR before `gh 
 
 ### What CI runs, and in how many pieces
 
-`ci.yml`'s own comments are the reference; this is the map. Every job runs side by side on its own
-runner except `coverage · Convex`, which starts when the last Convex shard ends, and `CI` is the one
-check that says the run passed (the one a ruleset requires, and the one production's gate reads).
+`ci.yml`'s own comments are the reference; this is the map. Two small jobs decide first: on a
+pull request `docs only?`, on a push to main `already tested?`. The jobs in the table's first seven
+rows then run side by side, each on its own runner, except `coverage · Convex`, which starts when
+the last Convex shard ends. `CI` runs last, every time, and is the one check that says the run
+passed (the one a ruleset requires, and the one production's gate reads).
 
 | Job | Runners | What it runs |
 |---|---|---|
@@ -413,6 +417,12 @@ check that says the run passed (the one a ruleset requires, and the one producti
 | `test · web stories i/2` | 2 | half of the story files each, in headless Chromium |
 | `test · everything else` | 1 | every other package's tests, `packages/guards` among them |
 | `web units in <zone> · i/2` | 6 | the web unit files again in three time zones, half each |
+| `docs only?` | 1 | on a pull request: whether it targets main and every file it changes is Markdown; a `docs` label on one that doesn't fails here |
+| `test · guards (docs only)` | 1 | `packages/guards` alone, in place of every job above, for a docs-only pull request |
+
+A pull request into main that changes only Markdown (`plans/README.md`, *The docs lane*) runs the
+last two and `CI` alone; every other run skips the guards-only job. Its merge gets a full run on
+main: a push skips only on a green full run of the same tree, never a docs-only one.
 
 The shards are Vitest's own (`--shard=i/N`): each file lands in exactly one shard, by a hash of its
 path, so a new test file needs no list. To change a suite's N, change its matrix and its `/N`
@@ -504,15 +514,17 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
 |---|---|---|
 | before step 3.2 | production is empty; dev is as it was, without the Inbox seed if step 2.3 ran | delete the ZIPs (step 5.6's commands); put the Inbox seed back (step 3.4) if it isn't; delete `DEV_DEPLOY_HOLD` and run **Deploy dev**; resume imagery. A later try starts again at step 2.1 |
 | after step 3.2, before step 4.1 | production holds the seed and no functions; dev still writes the shared data | as above, and production emptied so a later try imports into an empty production (its tables must go, not only their rows: the seed's import refuses a table that exists even when it's empty). First, on production's dashboard, no import in progress (above). Then `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data empty-production -- --tier production --deployment diligent-guanaco-965`. **It deletes every table on production, and everything in them.** It refuses once anything has been deployed there, and ends by saying production lists no tables. Its snapshot is out of date by then: start again at step 2.1 |
-| after step 4.1, before step 4.4 | nothing writes the shared data: dev has handed over, production has no functions. If step 4.3 ran: dev's address is served from Preview, tracking `dev`; Vercel's production branch is `production`, which doesn't exist yet, so nothing builds for Production; and Vercel's Production variables hold production's values. Harmless while no `production` branch exists: nothing is built with them | go forward to step 4.4 if you can. Otherwise undo step 4.1 on dev in one change, `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set DEV_WRITES_SHARED_DATA --unset R2_BUCKET --unset FLY_APP` (`until-cutover` at its prompt), and put dev's `FLY_API_TOKEN` back to production's on dev's dashboard; from its next tick dev runs its production-only crons again. Then as in the row above. If step 4.3 ran, undo it in reverse: Vercel's Production variables back to dev's, its production branch back to `dev` (or `main`), then dev's address back to Production |
+| after step 4.1, before step 4.4 | nothing writes the shared data: dev has handed over, production has no functions. If step 4.3 ran: dev's address is served from Preview, tracking `dev`; Vercel's production branch is `production`, which doesn't exist yet, so nothing builds for Production; and Vercel's Production variables hold production's values. Harmless while no `production` branch exists: nothing is built with them | go forward to step 4.4 if you can. Otherwise undo step 4.1 on dev in one change, `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set DEV_WRITES_SHARED_DATA --set FLY_IMAGE --unset R2_BUCKET --unset FLY_APP` (`until-cutover`, then the image's ref in `skating-imagery`'s registry from step 1.3, at its two prompts), and put dev's `FLY_API_TOKEN` back to production's on dev's dashboard; from its next tick dev runs its production-only crons again. Then as in the row above. If step 4.3 ran, undo it in reverse: Vercel's Production variables back to dev's, its production branch back to `dev` (or `main`), then dev's address back to Production; the apex and `www` stay as step 4.3 left them |
 | after step 4.4 | production serves and writes the shared data | the cutover is done; what's left is steps 4.5 onward, each safe to run later |
 
 **The ordering rules, in one place** (each is a step below):
 
-1. The cutter image is rebuilt from main and pushed to both Fly apps **before** dev is pointed at
-   its own app (steps 1.3 and 4.1).
-2. Dev's switch is unset **in the same change** that sets dev's own `R2_BUCKET` and `FLY_APP`,
-   and dev's `FLY_API_TOKEN` is its own app's **before** that change (step 4.1).
+1. Production's Fly app holds `R2_BUCKET` **before** the rebuilt cutter image is pinned anywhere;
+   the image is rebuilt from main and pushed to both apps' registries, and each deployment's
+   `FLY_IMAGE` names the image in the registry of the app it cuts on: dev's names production's app's
+   until step 4.1 (step 1.3).
+2. Dev's switch is unset **in the same change** that sets dev's own `R2_BUCKET`, `FLY_APP` and
+   `FLY_IMAGE`, and dev's `FLY_API_TOKEN` is its own app's **before** that change (step 4.1).
 3. Dev's two imagery leases clear **before** production's first deploy (step 4.2).
 4. Production's `CONVEX_CLOUD_URL` is its own host, never a custom domain (step 1.5).
 5. Production's PostHog project id, its persons key, and the website's token all come from
@@ -521,9 +533,11 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
    imported and verified **before** the first deploy (steps 3.2 and 3.3); the Inbox seed comes back
    on dev only **after** the seed file is written (steps 3.1 and 3.4); the ZIPs are deleted last
    (step 5.6).
-7. Dev's address is moved to Preview **before** Vercel's production branch changes, and both before
-   Vercel's Production variables become production's (step 4.3). All of it comes before the first
-   production deploy, whose run moves the `production` branch Vercel builds.
+7. Vercel Authentication is off **before** dev's address moves to Preview; dev's address is moved
+   to Preview and built there by hand **before** Vercel's production branch changes, and all of it
+   before Vercel's Production variables become production's (step 4.3). All of it comes before the
+   first production deploy, whose run moves the `production` branch Vercel builds; the tiles answer
+   at their new domain before step 4.3 names them (step 1.1).
 8. The notice's hash window: the website follows its backend in the same run, without a pause
    (step 4.4).
 9. Imagery is resumed on production **first** at the founder's first sign-in, before the rest of
@@ -532,41 +546,110 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
 ### Step 1 — Before the day
 
 **1.1 The founder's accounts.** *Founder.*
-- **Do:** `gliapp.co` on Cloudflare and the tiles' custom domain, the bucket's allowed origins
-  including `skate.report` and dev's address; the production Clerk instance on `skate.report` (email
-  code only; no required password, username or name; the legal checkbox off; the `convex` JWT
-  template; a multi-month session; its own OAuth credentials; the new sign-up protection); a Google
-  Cloud project holding only `skate.report` addresses with its own Photos client; production's own
+- **Do:** the tiles first, since step 4.3 points the website at them:
+  - **`gliapp.co` moves to Cloudflare.** It is on Vercel's nameservers today (`tiles.gliapp.co`
+    answered 404 from Vercel on 2026-12-18), and an R2 custom domain needs its zone in the same
+    Cloudflare account as the bucket (the plan's §10). So this is a nameserver move, which takes
+    time to propagate: add the zone in Cloudflare, carry over **every** record the zone holds now
+    (list them on Vercel's **Domains** page for `gliapp.co` first, and check each is in
+    Cloudflare's zone), and only then change the nameservers at the domain's registrar.
+  - **The tiles' custom domain**, `tiles.gliapp.co`, on the tiles bucket, once Cloudflare holds
+    the zone.
+  - **The bucket's allowed origins:** `https://skate.report` and `https://www.skate.report`, and
+    dev's address, `https://skating-app-eight.vercel.app`. The site's address is the apex,
+    `skate.report`, and `www` only redirects to it (step 4.3, *the founder's ruling, 2026-12-18*);
+    `www` stays on the list as cheap insurance while that redirect is in place.
+
+  Then the production Clerk instance, its application domain `skate.report`, the apex, never `www`
+  (email code only; no required password,
+  username or name; the legal checkbox off; the `convex` JWT template; a multi-month session; its
+  own OAuth credentials; the new sign-up protection; **sign-up mode Restricted**, lifted only at
+  step 5.5, *the founder's ruling, 2026-12-18*); its webhook endpoint (step 1.4); a Google Cloud
+  project holding only `skate.report` addresses with its own Photos client; production's own
   read-only Cloudflare analytics token; the favicon and share image. **His own user on production's
   Clerk, made first** from the Clerk dashboard by his address, so its subject is known for the seed
-  (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile.
-- **Check:** the thread reads the Clerk instance's settings with him, line by line against this list;
-  the user's subject is noted for step 3.1.
-- **If it fails:** nothing downstream starts; each is a setting, changed in place.
+  (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile. A user made on the
+  dashboard isn't a sign-up, so the restriction doesn't stop it.
+- **Check:** the thread reads the Clerk instance's settings with him, line by line against this
+  list, Restricted among them; the user's subject is noted for step 3.1. For the tiles, once the
+  nameservers have moved, a ranged request to a tile archive on the new domain answers for each
+  origin with the part it asked for, the way the map reads an archive. From a terminal: set
+  `ARCHIVE_KEY` on the block's first line to one archive's key on the domain (the bands tile's,
+  say), then paste the block. Each request fetches the first 100 bytes, throws them away and prints
+  the response's headers; with the key left empty, each line stops before it sends anything:
+  ```sh
+  ARCHIVE_KEY=
+  curl -s -o /dev/null -D - -H 'Origin: https://skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${ARCHIVE_KEY:?set ARCHIVE_KEY first}"
+  curl -s -o /dev/null -D - -H 'Origin: https://www.skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${ARCHIVE_KEY:?set ARCHIVE_KEY first}"
+  curl -s -o /dev/null -D - -H 'Origin: https://skating-app-eight.vercel.app' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${ARCHIVE_KEY:?set ARCHIVE_KEY first}"
+  ```
+  Each answers status `206`, with a `content-range: bytes 0-99/…` line and an
+  `access-control-allow-origin` line naming the origin it was sent. Every archive step 4.3 will
+  point the website at passes the same check.
+- **If it fails:** nothing downstream starts; each is a setting, changed in place. A tile URL that
+  answers 404 from Vercel means the nameservers haven't moved yet (or not everywhere): wait and ask
+  again. A `200` with no `content-range` line means the range was ignored: the domain isn't serving
+  the bucket the way the map needs, so stop and look at the custom domain's settings in Cloudflare.
+  No `access-control-allow-origin` line means the origin is missing from the bucket's allowed
+  origins.
 
 **1.2 The GitHub and Vercel settings that don't switch anything on.** *Founder.*
 - **Do:** [`deploy-settings.md`](./deploy-settings.md) Part 1 (the repository), and step 4.1 (the
   `convex-production` environment with its key). Leave `DEPLOY_PRODUCTION` off. Part 2 is already
   done (the precondition above).
-- **Look:** whether a skipped production job already made `convex-production`, unprotected
-  (not confirmed); if it's listed, configure that one (deploy-settings 4.1 says how).
+- **Look:** whether a skipped production job already made `convex-production`, unprotected (not
+  confirmed: skipped dev jobs made no `convex-dev` on 2026-12-18, but the production workflow has
+  never run); if it's listed, configure that one (deploy-settings 4.1 says how).
 - **Check:** each step's own check there.
 - **If it fails:** the checklist's step says how.
 
 **1.3 Dev's own bucket and Fly app, and the cutter image first.** *Founder, the thread beside him.*
-- **Do:** make dev's R2 bucket and Fly app, **not yet set on dev's deployment** (dev keeps writing
-  production's until step 4.1). Then rebuild the cutter image from main (it carries the bucket
-  check, `scripts/imagery/cut-log.sh`) and push it to each app's registry, production's
-  `skating-imagery` and dev's own, pinning each deployment's `FLY_IMAGE` to its own app's image.
-  Stage dev's app: `fly secrets import --app <dev's app> --stage` with `R2_ACCESS_KEY_ID` and
-  `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's bucket alone, `R2_ENDPOINT`, and
-  `R2_BUCKET=<dev's bucket>`. Make `FLY_API_TOKEN` for dev as a deploy token scoped to dev's app
-  alone; keep it for step 4.1.
-- **Check:** `fly secrets list --app <each app>` lists `R2_BUCKET` (names only). The image tag each
-  app runs is the one just built.
+- **Do**, in this order. The rebuilt cutter (it carries the bucket check,
+  `scripts/imagery/cut-log.sh`) refuses before it reads or writes anything when its app has no
+  `R2_BUCKET`, and a Machine runs the image its deployment's `FLY_IMAGE` names, in the app its
+  `FLY_APP` names (`packages/convex/convex/lib/fly.ts`). Dev cuts on production's app until step
+  4.1, so every image a deployment names comes from the registry of the app it cuts on.
+  1. **Production's app first.** `fly secrets list --app skating-imagery` (names only). If it
+     doesn't list `R2_BUCKET`, stage it there before the new image is pinned anywhere:
+     `fly secrets import --app skating-imagery --stage` with `R2_BUCKET=skating-imagery`, production's
+     bucket, which is the one dev's deployment writes until step 4.1 and passes each cut as
+     `CUT_EXPECTED_BUCKET`.
+  2. **Dev's own bucket and app**, made, **not yet set on dev's deployment** (dev keeps writing
+     production's until step 4.1). Stage dev's app: `fly secrets import --stage --app` and dev's
+     app's name, with `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's
+     bucket alone, `R2_ENDPOINT`, and `R2_BUCKET` set to dev's bucket's name. Make `FLY_API_TOKEN`
+     for dev as a deploy token scoped to dev's app alone; keep it for step 4.1.
+  3. **The image, rebuilt from main and pushed to both registries,** never plain `fly deploy`
+     (`scripts/imagery/README.md`). The cutter's `fly.toml` and `Dockerfile` are in
+     `scripts/imagery`, so each build runs there, in a subshell that leaves the terminal in
+     `$CUTOVER` (`$GLI_REPO` is the up-to-date main named above). Set `DEV_FLY_APP` on the block's
+     first line to dev's app's name, then paste the block; with it left empty, neither build starts:
+     ```sh
+     DEV_FLY_APP=
+     : "${DEV_FLY_APP:?set DEV_FLY_APP first}" && (cd "$GLI_REPO/scripts/imagery" && fly deploy --build-only --push --app skating-imagery)
+     (cd "$GLI_REPO/scripts/imagery" && fly deploy --build-only --push --app "${DEV_FLY_APP:?set DEV_FLY_APP first}")
+     ```
+     Each prints its own ref; note both.
+  4. **Each deployment's `FLY_IMAGE`.** Note dev's current ref first: it is the rollback (the imagery
+     README's *Pinning a new image*). Production's is the ref in `skating-imagery`'s registry (set
+     with its other variables, step 1.4). **Dev's, from now until step 4.1, is that same ref in
+     `skating-imagery`'s registry,** the app dev still cuts on; dev's own app's ref waits for step
+     4.1. A write on dev, so announce it, then:
+     ```sh
+     pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set FLY_IMAGE
+     ```
+     the ref at its prompt.
+- **Check:** in the same terminal, both apps list `R2_BUCKET` (names only):
+  ```sh
+  fly secrets list --app skating-imagery
+  fly secrets list --app "${DEV_FLY_APP:?set DEV_FLY_APP first}"
+  ```
+  `set-variables` ends by listing `FLY_IMAGE`. Dev's next cut on Machinery › Imagery runs the new
+  image (its attempt shows the cutter's own log) and doesn't refuse.
 - **If it fails:** an older image defaults `R2_BUCKET` and ignores `CUT_EXPECTED_BUCKET`, so nothing
-  moves on to step 4.1 until both apps hold the new image. If the first cut on the new image
-  refuses, its log names the variable; values can't be read back from Fly, so set it again.
+  moves on to step 4.1 until both apps' registries hold the new image and dev's deployment names it.
+  If the first cut on the new image refuses, its log names the variable; values can't be read back
+  from Fly, so stage it again. To roll back, set dev's `FLY_IMAGE` to the noted ref the same way.
 
 **1.4 Every variable on production, by name, then the preflight on both.** *Founder; the thread runs
 the preflight.*
@@ -574,6 +657,47 @@ the preflight.*
   `DEV_WRITES_SHARED_DATA`, never `REFRESH_DISPATCH_TOKEN`. PostHog: `POSTHOG_PROJECT_ID` and
   `POSTHOG_PERSONS_KEY` from production's own project. Secrets on production's dashboard; the rest
   there or with `set-variables` (which refuses a secret, and `DEV_WRITES_SHARED_DATA` on production).
+  - **The webhook endpoints first, so their secrets exist.** The preflight requires
+    `CLERK_WEBHOOK_SIGNING_SECRET` and `RESEND_WEBHOOK_SECRET` on production
+    (`scripts/deployment-data/src/variables.ts`), and a signing secret exists only once its endpoint
+    does. Each names a route on production's own host, `https://diligent-guanaco-965.convex.site`,
+    which answers nothing of ours until production's first deploy (step 4.4):
+    - **Clerk:** on the **production** instance's dashboard, **Webhooks** → **Add endpoint**
+      `https://diligent-guanaco-965.convex.site/clerk-webhook`, subscribed to `user.updated`
+      (`user.created` is harmless; `05` § 3c); `email.created` is added at step 5.2 (B08 §15). Its
+      signing secret → `CLERK_WEBHOOK_SIGNING_SECRET` on production's dashboard. Only the founder's
+      own user exists on that instance, so few deliveries fail before step 4.4, and Clerk retries
+      them.
+    - **Resend:** **Webhooks** → **Add endpoint**
+      `https://diligent-guanaco-965.convex.site/resend-inbound`, subscribed to `email.received`
+      only; its signing secret → `RESEND_WEBHOOK_SECRET` on production's dashboard. Dev keeps its
+      own endpoint. Dev and production share one Resend account and each endpoint receives every
+      email the account receives, so this one fails every delivery until step 4.4, and Resend
+      disables an endpoint that keeps failing and emails the team (B06 §1.3, from Resend's docs; how
+      soon is not confirmed). So make it last in step 1, close to the day; step 5.3 checks it is
+      still enabled.
+  - **Mail.** `RESEND_INBOUND_API_KEY`, production's own key, never dev's (dashboard);
+    `SUPPORT_INBOUND_EMAIL`, the bare `support@skate.report`, and `SUPPORT_FROM_EMAIL` (`05` § 2a).
+    Setting the support address now files nothing twice: each deployment files only mail to its own
+    support address or its reply tags (`packages/core/src/supportEmail/routing.ts`), dev's being the
+    `+dev` form, so neither files the other's, and nothing moves from dev. Mail sent to the bare
+    address before step 4.4 becomes a ticket on production only if Resend's retry of it reaches
+    production after the deploy; dev ignores that address, as it does today.
+    `GROUP_MEMBER_EMAIL` is the exception: one deployment holds it, and it moves at step 5.3.
+  - **`WEB_APP_URL`** on production is exactly `https://skate.report`, the apex: email links and
+    OAuth returns are built from it, and the email-image route answers only that origin
+    (`packages/convex/convex/lib/emailImageRoute.ts`).
+  - **`OPERATOR_ALERT_EMAIL`** is required on production: a monitored staff address the founder
+    supplies at `set-variables`' prompt or on the dashboard. Never the public support address, and
+    never written in the repository.
+  - **PostHog on dev.** Dev's finished deletions wait for dev's own PostHog names, optional on dev,
+    which nothing has set yet. Set both from **dev's own** PostHog project: `POSTHOG_PERSONS_KEY`
+    on dev's dashboard (a secret), `POSTHOG_PROJECT_ID` there or with `set-variables -- --tier dev`.
+    Then the thread, announced as a write on dev, sends what's owed, again while it answers
+    `queued: 50` (a page):
+    ```sh
+    pnpm --dir "$GLI_REPO" --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function analyticsErasure:sendOwed
+    ```
 - **Check**, production first, then dev:
   ```sh
   pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier production --deployment diligent-guanaco-965
@@ -643,9 +767,13 @@ the preflight.*
   holding either is refused at step 2.6, never seeded.
 
 **2.6 The census, over the snapshot.** *Thread, the founder deciding.*
-- **Do:**
+- **Do:** set the block's first two lines: `FOUNDER_ID` to the founder's profile id, and
+  `REPOINT_IDS` to the profile ids he re-points, comma-separated (empty when there are none).
+  Without `FOUNDER_ID` the command stops before it runs:
   ```sh
-  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data census -- --snapshot "$CUTOVER/dev.zip" --founder <id> --repoint <id,id>
+  FOUNDER_ID=
+  REPOINT_IDS=
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data census -- --snapshot "$CUTOVER/dev.zip" --founder "${FOUNDER_ID:?set FOUNDER_ID first}" --repoint "$REPOINT_IDS"
   ```
 - **Check:** exit 0. Every profile reference is the founder's or one he re-points.
 - **If it fails** (exit 2): it lists every unknown id, every field naming a row that won't cross,
@@ -661,9 +789,14 @@ the preflight.*
 
 **3.1 Build the seed.** *Thread.*
 - **Do**, with the subject of the founder's user on production's Clerk (step 1.1) and any flag
-  step 2.6 settled on:
+  step 2.6 settled on. Set the block's first three lines: `FOUNDER_ID` and `REPOINT_IDS` as at
+  step 2.6, and `FOUNDER_CLERK` to that subject. Without `FOUNDER_ID` or `FOUNDER_CLERK` the
+  command stops before it runs:
   ```sh
-  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data seed -- --snapshot "$CUTOVER/dev.zip" --out "$CUTOVER/seed.zip" --founder <id> --repoint <id,id> --founder-clerk <subject> --target-empty
+  FOUNDER_ID=
+  REPOINT_IDS=
+  FOUNDER_CLERK=
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data seed -- --snapshot "$CUTOVER/dev.zip" --out "$CUTOVER/seed.zip" --founder "${FOUNDER_ID:?set FOUNDER_ID first}" --repoint "$REPOINT_IDS" --founder-clerk "${FOUNDER_CLERK:?set FOUNDER_CLERK first}" --target-empty
   ```
 - **Check:** exit 0; it prints counts only.
 - **If it fails:** it stops on what the census reports, every finding in one message; back to 2.6.
@@ -701,10 +834,13 @@ the preflight.*
 census and the seed require it cleared, and its rows are dev's test data.
 - **Do**, from the repository: `scripts/seed-inbox` isn't a `deployment-data` command, since it files
   each sample through the app's own functions as an admin. It targets the deployment `convex run`
-  would (dev, by `packages/convex/.env.local`) and refuses any other before a call:
+  would (dev, by `packages/convex/.env.local`) and refuses any other before a call. Set
+  `ADMIN_CLERK_ID` on the block's first line to an admin's Clerk user id on dev; left empty, the
+  seed stops before it runs:
   ```sh
+  ADMIN_CLERK_ID=
   cd "$GLI_REPO"
-  CONVEX_RUN_AS=<an admin's Clerk user id> pnpm --filter @skating/seed-inbox seed --apply
+  CONVEX_RUN_AS="${ADMIN_CLERK_ID:?set ADMIN_CLERK_ID first}" pnpm --filter @skating/seed-inbox seed --apply
   cd "$CUTOVER"
   ```
 - **Check:** its last line reads `failed 0`.
@@ -718,12 +854,13 @@ census and the seed require it cleared, and its rows are dev's test data.
   secret, which `set-variables` refuses, and it goes on **before** the names, so dev's own app
   already has its token the moment dev is pointed at it. Imagery is paused through the freeze, so
   nothing cuts in the minute between, while dev still names production's app. Then dev's own bucket
-  and app names at the two prompts, nothing on the command line:
+  name, app name, and the image's ref in dev's own app's registry (step 1.3) at the three prompts,
+  nothing on the command line:
   ```sh
-  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set R2_BUCKET --set FLY_APP --unset DEV_WRITES_SHARED_DATA
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set R2_BUCKET --set FLY_APP --set FLY_IMAGE --unset DEV_WRITES_SHARED_DATA
   ```
   No deploy is needed.
-- **Check:** it ends by listing the names: both set, the switch gone. Then
+- **Check:** it ends by listing the names: all three set, the switch gone. Then
   `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier dev --deployment agile-bee-397`
   passes and now requires both names. On dev's Health, the production-only crons read *not run
   here* from their next tick.
@@ -740,23 +877,42 @@ census and the seed require it cleared, and its rows are dev's test data.
 
 **4.3 Vercel: the branches, then production's variables.** *Founder.* Before the first deploy, since
 its run moves the `production` branch Vercel builds (the plan's §3.5).
+- **First:** [`deploy-settings.md`](./deploy-settings.md) step 3.5 is done (Vercel Authentication
+  off), or dev's address would sit behind a Vercel sign-in once it serves from Preview.
 - **Do:** first compare the two environments' variable names, so Preview holds every name dev's
-  address will need once it serves from Preview (names only; this prints no values):
+  address will need once it serves from Preview. On Vercel's dashboard: **Settings** →
+  **Environment Variables**, filtered to **Preview**, then to **Production** (names are shown;
+  leave values hidden). Every name the Production list shows, Preview shows too, with dev's values;
+  add any it lacks. The CLI is the other way, names only, but no checkout is linked to the Vercel
+  project, so `vercel env ls` asks to sign in and link the folder first:
   ```sh
   pnpm dlx vercel env ls preview --scope teagan-atwaters-projects
   pnpm dlx vercel env ls production --scope teagan-atwaters-projects
   ```
-  Every name the Production list shows, Preview shows too, with dev's values; add any it lacks.
   Then [`deploy-settings.md`](./deploy-settings.md) step 4.3: dev's address to Preview on its
-  branch **before** the production branch becomes `production` (the branch doesn't exist yet, so
-  nothing builds). Then **Settings** → **Environment Variables**, the **Production** environment:
-  production's Convex and Clerk values, its tile URLs, and `VITE_POSTHOG_KEY` from **production's
-  own** PostHog project, the project whose id is production's `POSTHOG_PROJECT_ID`.
-- **Check:** the two lists match by name; no production deployment has built yet. Dev's address is
-  checked at step 5.7, once a dev deploy has built it from Preview.
+  branch, and right after, a deployment of that branch created by hand on Vercel's **Deployments**
+  page, which builds it for Preview with Preview's variables (dev's deploys are held, so nothing
+  else will); then the production branch becomes `production` (the branch doesn't exist yet, so
+  nothing builds); then the site's two addresses on **Domains**, `skate.report` served by the
+  production branch and `www.skate.report` a redirect to it, the other way round from today. Then
+  **Settings** → **Environment Variables**, the **Production** environment:
+  production's Convex and Clerk values, its tile URLs on `tiles.gliapp.co`, and `VITE_POSTHOG_KEY`
+  from **production's own** PostHog project, the project whose id is production's
+  `POSTHOG_PROJECT_ID`. The tile URLs set here must already pass step 1.1's check, since step 4.4
+  builds the website with them.
+- **Check:** the two lists match by name; dev's address loads dev from the Preview build just made,
+  and its network tab shows Convex `agile-bee-397` and dev's Clerk instance; no production
+  deployment has built yet. The site's two addresses, from a terminal:
+  ```sh
+  curl -sI https://www.skate.report
+  curl -sI https://skate.report
+  ```
+  The first answers `308` with `location: https://skate.report/`; the second answers `200`. (Step 5.7 checks dev's address again, after dev's first deploy since
+  the hold.)
 - **If it fails:** move dev's address back first. A Production variable left at dev's value would
   point `skate.report` at dev; a PostHog token from another project would keep a deleted account's
-  analytics where the deletion never asks.
+  analytics where the deletion never asks. A variable changed after a build reaches the website only
+  in a new build: deploy-settings, *When something goes wrong*, says how to make one.
 
 **4.4 The first production deploy.** *Founder approves.*
 - **Do:** [`deploy-settings.md`](./deploy-settings.md) steps 4.2 and 4.4: switch production on,
@@ -787,9 +943,11 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
   pnpm --filter @skating/etl backfill-cells --prod
   cd "$CUTOVER"
   ```
-  Then each of these, one at a time, reading each result:
+  Then each of these, one at a time, reading each result: set `FUNCTION_NAME` on the block's
+  first line to the function's name (left empty, it stops before it runs):
   ```sh
-  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function <name>
+  FUNCTION_NAME=
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function "${FUNCTION_NAME:?set FUNCTION_NAME first}"
   ```
   `bodyLibrary:backfillAll` (about 27 minutes; it pages itself) and `bodyLibrary:repairDrift`;
   `waterBodies:sweepAllBodySummaries`; `corpusTaskJobs:repair`; the People backfills
@@ -826,7 +984,13 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
     *Not counted yet* (`erasureHolds:backfill`);
   - his Cost Ledger editor grant shows (it carried on his row).
 
-  Matt signs up and is made admin.
+  Then Matt, who can't sign up on his own while sign-up is restricted (until step 5.5): the founder
+  lets him past the restriction first, the way the founder's own user was made: Matt's user made
+  from production's Clerk dashboard by his address, and Matt then **signs in** with a code; a
+  signed-in account with no profile goes through onboarding, which makes it, as a new sign-up's
+  does (`apps/web/src/routes/onboarding.tsx`). Clerk's
+  invitation or allowlist would also let him past, but the app's sign-up form takes no invitation
+  link, so whether an invitation completes there is not confirmed. Once he is in, he is made admin.
 - **Check:** Machinery › Imagery reads running; the console's People lists both, the founder
   holding his carried history.
 - **If it fails:** the thread re-points the row by hand (the plan's §2.4) before any acceptance.
@@ -836,39 +1000,62 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
 `sentEmails` row `accepted`; then Clerk's delivery off one template at a time.
 - **If it fails:** Clerk's delivery stays on; nobody is locked out.
 
-**5.3 Resend, and the group address moved.** *Founder.*
-- **Do:** production's keys and senders (keys on the dashboard); the Clerk and Resend webhooks
-  pointed at production; `SUPPORT_INBOUND_EMAIL` and the inbound webhook for `skate.report`. Then
-  the `post.skate.report` webhook moved from dev to production, and `GROUP_MEMBER_EMAIL` with it,
-  set on production (the address at its prompt) and then unset on dev:
+**5.3 Resend, and the group address moved.** *Founder.* Production's keys, senders, support address
+and both webhook endpoints are in place since step 1.4; what moves today is the group's member
+address, which one deployment holds at a time.
+- **Do:** first, on Resend's **Webhooks** page, production's endpoint (`…/resend-inbound` on
+  `diligent-guanaco-965.convex.site`) reads enabled; if Resend disabled it while production answered
+  nothing, enable it again (and if its signing secret changed, replace `RESEND_WEBHOOK_SECRET` on
+  production's dashboard). Then `GROUP_MEMBER_EMAIL` set on production (the address at its prompt)
+  and then unset on dev:
   ```sh
   pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier production --deployment diligent-guanaco-965 --set GROUP_MEMBER_EMAIL
   pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --unset GROUP_MEMBER_EMAIL
   ```
-- **Check:** each ends by listing the names; a test mail to support becomes a ticket on
-  production, not dev.
-- **If it fails:** point the webhook back; nothing is lost while it's on dev.
+  In that order: both endpoints receive every email, and each archives mail to the member address
+  only while it holds it (`packages/convex/convex/lib/supportInboundRoute.ts`). Set on production
+  first, a message in the seconds between is archived on both, and dev's copy stays on dev; unset on
+  dev first, a message in between is acknowledged by both with nothing stored, and lost.
+- **The gap, accepted** (*the founder's ruling, 2026-12-18*): the group archive was carried once, from
+  the snapshot (step 2.5), and dev holds the member address until here, so a group message that
+  arrives in between is archived on dev only and never reaches production. Nothing is live and
+  nobody is writing to Gli yet, so the steps stay as they are.
+- **Check:** each ends by listing the names; a test mail to `support@skate.report` becomes a ticket
+  on production, not dev.
+- **If it fails:** set `GROUP_MEMBER_EMAIL` on dev again (then unset it on production); nothing is
+  lost while dev holds it.
 
-**5.4 Tiles, the map's lettering, Sentry, PostHog, Google.** *Founder.* Tiles on `tiles.gliapp.co`;
-Sentry and PostHog tagged by environment and release; Google's verification submitted
+**5.4 Tiles, the map's lettering, Sentry, PostHog, Google.** *Founder.* Tiles on `tiles.gliapp.co`,
+checked in the browser only (the domain answered each origin's ranged request with a `206`, its
+`content-range` and the origin's allow line at step 1.1, and the
+website was built with them at step 4.4): in `skate.report`'s network tab the map's `.pmtiles`
+requests go to `tiles.gliapp.co` and the map draws. Sentry and PostHog tagged by environment and
+release. Since step 4.3 dev's website builds as Vercel's `preview` environment, so dev's analytics
+events carry the environment `preview` where they said `production` (`apps/web/vite.config.ts`,
+`apps/web/src/lib/env.ts`); the web app's Sentry setup names no environment of its own, so whether
+Sentry tells the two apart is not confirmed. Google's verification submitted
 (`docs/google-oauth-verification.md`).
 - **Owed, not built yet: the map's lettering files on our own storage** (the founder's call,
   2026-12-17). The map loads its label fonts (about 11 MB of glyph files) from Protomaps' GitHub
   Pages (`GLYPHS_URL` in `apps/web/src/lib/waterMap.ts`). Moving them needs: the font stacks the
   map's style names copied into our R2 bucket, behind the tiles' custom domain; the bucket's
-  allowed origins covering `skate.report` and dev's address (step 1.1); and a pull request that
-  points `GLYPHS_URL` there, merged and deployed. Until it lands, the labels keep loading from
-  Protomaps.
+  allowed origins covering `skate.report`, `www.skate.report` (while it redirects) and dev's
+  address (step 1.1); and a pull request that points `GLYPHS_URL` there, merged and deployed. Until it lands, the labels keep
+  loading from Protomaps.
 - **Check:** in `skate.report`'s network tab, the map's `.pbf` font requests go to our domain, and
   the labels draw.
 
-**5.5 The last check before the doors open.** *Thread.*
+**5.5 The last check, then the doors open.** *Thread, then the founder.*
 - **Do:**
   ```sh
   pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier production --deployment diligent-guanaco-965 --launch
   ```
-- **Check:** exit 0.
-- **If it fails:** it names what's still owed by launch.
+  Only once it passes, the last action: the founder lifts the sign-up restriction on the production
+  Clerk instance (sign-up mode from Restricted to Public). That is the opening: until now the
+  website has served production since step 4.4, but nobody could sign up.
+- **Check:** the preflight exits 0; then a new address can sign up on `skate.report`.
+- **If it fails:** the preflight names what's still owed by launch; the restriction stays until it
+  passes.
 
 **5.6 Delete every ZIP.** *Founder, the thread checking.* `dev.zip`, `seed.zip` and `prod.zip` each
 hold everyone's data, and so does any partial file a stopped run left beside them
@@ -891,13 +1078,13 @@ hold everyone's data, and so does any partial file a stopped run left beside the
 
 **5.7 Dev's refresh, and the hold lifted.** *Founder.*
 - **Do:** `DEPLOY_DEV` must be on ([`deploy-settings.md`](./deploy-settings.md) Part 2). Delete
-  `DEV_DEPLOY_HOLD` and run **Deploy dev** by hand (deploy-settings 2.4); then deploy-settings 5.1
-  to 5.4 (the read key, the token, the staff list, `REFRESH_DEV`), and press **Refresh**
-  on dev.
+  `DEV_DEPLOY_HOLD` and run **Deploy dev** by hand (deploy-settings 2.4); then deploy-settings 5.1,
+  5.2 and 5.4 (the read key, the token, `REFRESH_DEV`), and press **Refresh** on dev. The staff list
+  (deploy-settings 5.3) comes after this first refresh, in the order that step gives.
 - **Check:** the **Deploy dev** run's summary reads *Backend deployed*, and dev's address
-  (`skating-app-eight.vercel.app`) loads dev from a Preview build that holds dev's values (its
-  network tab: Convex is `agile-bee-397`, Clerk is dev's instance). The Refresh page shows the run
-  done, each table counted before, copied and after.
+  (`skating-app-eight.vercel.app`), checked first at step 4.3, still loads dev, now from that run's
+  Preview build (its network tab: Convex is `agile-bee-397`, Clerk is dev's instance). The Refresh
+  page shows the run done, each table counted before, copied and after.
 - **Look**, on the first refresh: whether a run stopped by its time limit reads `job.status` as
   `cancelled` (the page then says *Canceled or out of time*) or as a failure; either is handled.
 - **If it fails:** the table in *Refreshing dev from production* above.

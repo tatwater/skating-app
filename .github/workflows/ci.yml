@@ -3,7 +3,13 @@ name: CI
 on:
   push:
     branches: [main]
+  # Labeled and unlabeled too, so adding or removing the `docs` label decides again (`changes`,
+  # below). Not ready_for_review: marking a draft ready changes no file, label or head, and a code
+  # pull request opened as a draft would run everything twice. Every one of these types runs in the
+  # pull request's own concurrency group (its ref, `refs/pull/N/merge`, below), so each cancels the
+  # run it supersedes, as a push to the branch does.
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   # The nightly full run: the backstop for a push to main that skipped as already tested (below),
   # and for anything that rots on main between merges (a dependency's release, the date line).
   schedule:
@@ -11,7 +17,8 @@ on:
   workflow_dispatch:
 
 # Read-only by default: no job here writes to the repository. `already-tested` widens its own token to
-# read Actions and pull requests (packages/guards deployWorkflows.test holds every workflow to this).
+# read Actions and pull requests, and `changes` to read pull requests (packages/guards
+# deployWorkflows.test holds every workflow to this).
 permissions:
   contents: read
 
@@ -23,12 +30,141 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
-  # A push to main whose tree is byte-for-byte a PR head that already passed this workflow skips the
-  # full run: a squash merge of an up-to-date branch is that tree, and its run tested it. "The same
-  # tree" is decided by git's own hashes — the pushed commit's tree id against the tree id of the
-  # head commit of the PR GitHub associates with it — and "passed" by this workflow's successful
-  # pull_request run on that head sha. Any doubt (no PR, a different tree, no green run, an API
-  # error) runs everything. Pull requests, the nightly run and a manual run never skip.
+  # The docs lane (plans/README.md, *The docs lane*): a pull request into main that changes only
+  # Markdown runs the guards alone. Into main only, read from the pull request itself, so a lane run
+  # always means "a commit of main plus documentation"; it is a second line behind `already-tested`,
+  # which never counts a lane run as a test of a tree (below). Then the files, never the label:
+  # every file's name and, for a rename, its old name too (a rename out of code into docs is not
+  # docs only), classified by `.github/scripts/docs-lane.mjs`. Any doubt is `false`, and the full
+  # run happens: an API error after three tries, no files, GitHub's 3,000-file cap on the list, a
+  # list that doesn't match the pull request's own count, a head that moved while it read, or an
+  # answer from the script that isn't true or false.
+  #
+  # And it fails, by name, when the pull request carries the `docs` label (in any case: Greptile
+  # matches labels so) but doesn't take the lane, since Greptile skips a pull request with that
+  # label and so would skip a review that's owed. `why` keeps the reason for its message: `notmain`
+  # (another base), `notdocs` (something else changed, or nothing did), `uncertain` (the list
+  # couldn't be read or trusted: re-run). The pull request, its base and its labels are read live,
+  # not from the event; that read and the file list each get three tries, a few seconds apart, and
+  # an unreadable pull request fails the job (its labels unknown).
+  #
+  # The script comes from the pull request's merge checkout, so a pull request can edit it. That is
+  # no weaker than today: a pull request can already edit this file, and only a merge by the founder
+  # puts either on main. The checkout is the one folder, and keeps no credentials. GitHub runs this
+  # script under `bash -e`, the default when no `shell:` is set (no `pipefail`); packages/guards
+  # ciScripts.test runs it the same way against a fake `gh`, and holds that no shell is set.
+  changes:
+    name: docs only?
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.decide.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Decide from the pull request's files, and check its label
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -u
+          docs_only=false
+          why=notdocs
+          pr=
+          for try in 1 2 3; do
+            if pr=$(gh api "repos/$REPO/pulls/$PR"); then break; fi
+            pr=
+            if [ "$try" -lt 3 ]; then echo "couldn't read pull request #$PR (try $try of 3): trying again"; sleep 5; fi
+          done
+          if [ -z "$pr" ]; then
+            echo "::error::Couldn't read pull request #$PR in 3 tries, so its labels are unknown: re-run this job"
+            exit 1
+          fi
+          labels=$(jq -r '(.labels // [])[].name' <<<"$pr")
+          base=$(jq -r '.base.ref' <<<"$pr")
+          count=$(jq -r '.changed_files' <<<"$pr")
+          before=$(jq -r '.head.sha' <<<"$pr")
+          if [ "$base" != main ]; then
+            why=notmain
+            echo "the pull request targets $base, not main, and the lane is only for main: running everything"
+          else
+            files=
+            for try in 1 2 3; do
+              if raw=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100") && files=$(jq -cs 'add // []' <<<"$raw"); then break; fi
+              files=
+              if [ "$try" -lt 3 ]; then echo "couldn't list the files (try $try of 3): trying again"; sleep 5; fi
+            done
+            if [ -z "$files" ]; then
+              why=uncertain
+              echo "couldn't list the files in 3 tries: running everything"
+            else
+              listed=$(jq -r 'length' <<<"$files")
+              paths=$(jq -r '.[] | .filename, (.previous_filename // empty) | if test("[[:cntrl:]]") then "(a name with a control character)" else . end' <<<"$files")
+              after=$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha) || after=
+              echo "files listed: $listed of $count; head $HEAD, read at $before and $after"
+              if [ "$listed" = 0 ] && [ "$count" = 0 ]; then
+                echo "the pull request changes no file: nothing for the lane to vouch for, running everything"
+              elif [ "$listed" -gt 0 ] && [ "$listed" -lt 3000 ] && [ "$listed" = "$count" ] && [ "$before" = "$HEAD" ] && [ "$after" = "$HEAD" ]; then
+                answer=$(printf '%s\n' "$paths" | node .github/scripts/docs-lane.mjs classify) || answer=
+                if [ "$answer" = true ]; then
+                  docs_only=true
+                elif [ "$answer" != false ]; then
+                  why=uncertain
+                  echo "the lane's script gave no answer: running everything"
+                fi
+              else
+                why=uncertain
+                echo "not certain of the list: running everything"
+              fi
+            fi
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "docs_only=$docs_only"
+          if grep -qix docs <<<"$labels" && [ "$docs_only" != true ]; then
+            case "$why" in
+              notmain) echo "::error::This pull request carries the docs label but targets $base, not main, and the docs lane is only for pull requests into main, so Greptile would skip a review it owes. Remove the label (CI runs again by itself)." ;;
+              uncertain) echo "::error::This pull request carries the docs label, but CI couldn't decide whether it is docs only (above): re-run this job. Greptile skips it while the label is on, and CI can't vouch for that until it decides." ;;
+              *) echo "::error::This pull request carries the docs label but isn't docs only (above), so Greptile would skip a review it owes. Remove the label (CI runs again by itself), or take the other changes out." ;;
+            esac
+            exit 1
+          fi
+
+  # The docs lane's one job: the guards, which read the repository's documents (an uncached task,
+  # so it always runs). Every other job but `CI` is skipped when it runs.
+  docs-guards:
+    name: test · guards (docs only)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: ./.github/actions/setup
+        with:
+          fontawesome-token: ${{ secrets.FONTAWESOME_NPM_AUTH_TOKEN }}
+
+      - name: Test the guards
+        run: pnpm exec turbo run test --filter=@skating/guards
+
+  # A push to main whose tree is byte-for-byte a PR head that already passed this workflow in full
+  # skips the full run: a squash merge of an up-to-date branch is that tree, and its run tested it.
+  # "The same tree" is decided by git's own hashes — the pushed commit's tree id against the tree id
+  # of the head commit of the PR GitHub associates with it — and "passed in full" by a successful
+  # pull_request run of this workflow on that head sha whose own jobs say it was a full one: the
+  # checks job (`CHECKS_JOB`) succeeded and the docs lane's job (`LANE_JOB`) was skipped. A lane run
+  # ran only the guards, so it never counts, and a merged docs pull request gets a full run here:
+  # its main commit may carry code an earlier merge's run never finished testing (a push cancels the
+  # push run before it). Any doubt (no PR, a different tree, no green full run, an API error) runs
+  # everything. Pull requests, the nightly run and a manual run never skip. packages/guards
+  # ciWorkflow.test pins the two names to the jobs' own, and ciScripts.test runs this script.
   already-tested:
     name: already tested?
     if: github.event_name == 'push'
@@ -46,6 +182,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
+          CHECKS_JOB: lint · Convex codegen · typecheck
+          LANE_JOB: test · guards (docs only)
         run: |
           set -u
           skip=false
@@ -53,19 +191,27 @@ jobs:
           head=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '[.[] | select(.merged_at != null)][0].head.sha // empty' 2>/dev/null || true)
           if [ -n "$tree" ] && [ -n "$head" ]; then
             headTree=$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha 2>/dev/null || true)
-            passed=$(gh run list --repo "$REPO" --workflow ci.yml --event pull_request --commit "$head" --status success --json databaseId --jq length 2>/dev/null || echo 0)
-            echo "pushed tree $tree; PR head $head, tree ${headTree:-?}; green PR runs on it: $passed"
-            if [ "$headTree" = "$tree" ] && [ "${passed:-0}" -gt 0 ]; then skip=true; fi
+            runs=$(gh run list --repo "$REPO" --workflow ci.yml --event pull_request --commit "$head" --status success --json databaseId --jq '.[].databaseId' 2>/dev/null || true)
+            full=0
+            for id in $runs; do
+              jobs=$(gh api --paginate "repos/$REPO/actions/runs/$id/jobs" 2>/dev/null || true)
+              ran=$(jq -s -r --arg checks "$CHECKS_JOB" --arg lane "$LANE_JOB" '[.[].jobs[]] | any(.name == $checks and .conclusion == "success") and any(.name == $lane and .conclusion == "skipped")' <<<"$jobs" 2>/dev/null || true)
+              if [ "$ran" = true ]; then full=$((full + 1)); fi
+            done
+            echo "pushed tree $tree; PR head $head, tree ${headTree:-?}; green full PR runs on it: $full of $(wc -w <<<"$runs")"
+            if [ "$headTree" = "$tree" ] && [ "$full" -gt 0 ]; then skip=true; fi
           else
             echo "no merged PR or no tree for $SHA: running everything"
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
           echo "skip=$skip"
 
-  # Every job below runs side by side — but `coverage · Convex`, which waits for the Convex shards —
-  # and each one honors the skip the same way: `needs: already-tested` and this `if`.
-  # `already-tested` runs only on a push; elsewhere it is skipped and its output is empty, so a pull
-  # request, the nightly run and a manual run run everything. The
+  # Every job below waits for the two deciding jobs, `already-tested` and `changes` (seconds each),
+  # then runs side by side — but `coverage · Convex`, which also waits for the Convex shards — and
+  # each one honors both skips the same way: `needs: [already-tested, changes]` and this `if`.
+  # `already-tested` runs only on a push and `changes` only on a pull request; a skipped job's output
+  # is empty, so the nightly run and a manual run run everything, and so does a pull request that
+  # isn't docs only. The
   # tests are split four ways — the Convex suite, the web unit projects, the web stories, everything
   # else — and together they are exactly `pnpm test`'s 20 Turbo tasks (packages/guards
   # ciWorkflow.test holds the split). The last job, `CI`, is the one check that says the run passed.
@@ -78,8 +224,8 @@ jobs:
   # merges them and checks the thresholds there (packages/convex/vitest.config.ts).
   checks:
     name: lint · Convex codegen · typecheck
-    needs: already-tested
-    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
+    needs: [already-tested, changes]
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -117,8 +263,8 @@ jobs:
   # it; the package's config starts it first (packages/convex/vitest.config.ts, SlowestFirst).
   test-convex:
     name: test · Convex ${{ matrix.shard }}/4
-    needs: already-tested
-    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
+    needs: [already-tested, changes]
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     strategy:
       # Every shard reports on its own: one shard's failure says nothing about the other three.
@@ -153,8 +299,8 @@ jobs:
   # failed too (`!cancelled()`), so the coverage still uploads; `CI` is red either way.
   coverage-convex:
     name: coverage · Convex
-    needs: [already-tested, test-convex]
-    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
+    needs: [already-tested, changes, test-convex]
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -203,8 +349,8 @@ jobs:
   # report and nothing merges them.
   test-web-units:
     name: test · web units ${{ matrix.shard }}/2
-    needs: already-tested
-    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
+    needs: [already-tested, changes]
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -229,8 +375,8 @@ jobs:
 
   test-web-stories:
     name: test · web stories ${{ matrix.shard }}/2
-    needs: already-tested
-    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
+    needs: [already-tested, changes]
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -260,8 +406,8 @@ jobs:
   # Every other package's tests, `packages/guards` among them (an uncached task, so it always runs).
   test-rest:
     name: test · everything else
-    needs: already-tested
-    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
+    needs: [already-tested, changes]
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -285,8 +431,8 @@ jobs:
 
   web-time-zones:
     name: web units in ${{ matrix.zone }} · ${{ matrix.shard }}/2
-    needs: already-tested
-    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' }}
+    needs: [already-tested, changes]
+    if: ${{ !cancelled() && needs.already-tested.outputs.skip != 'true' && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     strategy:
       # Each zone reports on its own: one zone's failure says nothing about the other two. Each
@@ -341,14 +487,20 @@ jobs:
           echo "Re-running shard $SHARD/2 of the web unit projects in $ZONE — local time $(TZ="$ZONE" date +%H:%M)"
           TZ="$ZONE" pnpm --filter @skating/web exec vitest run --project 'unit*' --shard="$SHARD/2"
 
-  # The one check that says "CI passed": green only when every job above passed — or, on a push
-  # `already-tested` matched, when every one of them was skipped for that reason. A job that failed,
-  # was cancelled, or was skipped for any other reason turns it red. Nothing requires a check by
-  # name today (main has no branch protection or ruleset); this is the name to require if that
-  # changes.
+  # The one check that says "CI passed", green in exactly three cases: every job above passed (a
+  # full run); on a push `already-tested` matched, every one of them was skipped for that reason; on
+  # a docs-only pull request, the guards passed and every other job was skipped. In each, `changes`
+  # neither failed nor was cancelled. Anything else — a job that failed, was cancelled, or was
+  # skipped for any other reason — turns it red. The rule is `docs-lane.mjs gather`, which prints
+  # each job's result and what this run wanted of it (packages/guards docsLane.test holds it; a job
+  # added later counts as one that must pass on a full run). It comes from this run's checkout, as
+  # `changes`' does. Nothing requires a check by name today (main has no branch protection or
+  # ruleset); this is the name to require if that changes.
   ci:
     name: CI
     needs:
+      - changes
+      - docs-guards
       - already-tested
       - checks
       - test-convex
@@ -360,16 +512,14 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
-      - name: Every job passed, or every job skipped as already tested
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Every job passed, every job skipped as already tested, or docs only and the guards passed
         env:
           NEEDS: ${{ toJSON(needs) }}
           SKIP: ${{ needs.already-tested.outputs.skip }}
-        run: |
-          want=success
-          if [ "$SKIP" = "true" ]; then want=skipped; fi
-          bad=$(jq -r --arg want "$want" 'to_entries[] | select(.key != "already-tested") | select(.value.result != $want) | "\(.key): \(.value.result)"' <<<"$NEEDS")
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          if [ -n "$bad" ]; then
-            echo "::error::Not every job is $want — $(tr '\n' ' ' <<<"$bad")"
-            exit 1
-          fi
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+        run: node .github/scripts/docs-lane.mjs gather

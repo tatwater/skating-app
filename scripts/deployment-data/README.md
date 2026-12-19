@@ -82,11 +82,12 @@ below); an *Ignoring `--…`* line from the CLI stops the run. Each says what it
   `DEPLOYMENT_TIER` must be the tier and `DEV_WRITES_SHARED_DATA` `until-cutover`. Each value comes
   from a hidden prompt on a terminal, or one line each on standard input in the order given, never
   an argument; only names are printed. It ends by listing the names again: each set is there, each
-  unset gone. The handover, and its undo:
+  unset gone. The handover, and its undo (`FLY_IMAGE` names the cutter image in the registry of the
+  app dev cuts on: its own app's at the handover, production's in the undo):
 
   ```sh
-  <cmd> set-variables -- --tier dev --deployment <dev's name> --set R2_BUCKET --set FLY_APP --unset DEV_WRITES_SHARED_DATA
-  <cmd> set-variables -- --tier dev --deployment <dev's name> --set DEV_WRITES_SHARED_DATA --unset R2_BUCKET --unset FLY_APP
+  <cmd> set-variables -- --tier dev --deployment <dev's name> --set R2_BUCKET --set FLY_APP --set FLY_IMAGE --unset DEV_WRITES_SHARED_DATA
+  <cmd> set-variables -- --tier dev --deployment <dev's name> --set DEV_WRITES_SHARED_DATA --set FLY_IMAGE --unset R2_BUCKET --unset FLY_APP
   ```
 
 These are for the founder's hand. B07-5's workflow keeps its own import and export steps with dev's
