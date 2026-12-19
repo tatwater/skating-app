@@ -810,6 +810,9 @@ describe('photos placed along a track on a new Post (D478)', () => {
     // Already off, or not on a Report: nothing to do.
     expect(unplacePhotoByHand(next, 'g')).toBe(next);
     expect(unplacePhotoByHand(next, 'nope')).toBe(next);
+    // A pool photo is on no lake: there is nothing to take it off.
+    const pooled = { ...next, photos: [photo('pool', { placeOnMap: true })] };
+    expect(unplacePhotoByHand(pooled, 'pool')).toBe(pooled);
   });
 
   it('a track’s coordinate does not ride along to another Report: the rule runs again there', () => {
