@@ -17,6 +17,7 @@ import { Section } from '../../kit/section-slug';
 import { AuthField, NEED_INPUT } from '../auth/AuthField';
 import { CODE_LENGTH, CodeInput } from '../auth/CodeInput';
 import { INK_PRIMARY } from '../styles';
+import { codeOf, codeWasSent, NotChanged } from './clerkState';
 import { Actions } from './SettingsParts';
 import { emailChangeRefusal } from './useChangeEmail';
 
@@ -269,16 +270,20 @@ export function GroupReplies() {
             return;
           }
           const email = normalizeEmail(started.address);
-          const address =
-            user.emailAddresses.find((a) => normalizeEmail(a.emailAddress) === email) ??
-            (await user.createEmailAddress({ email }));
+          const held = user.emailAddresses.find((a) => normalizeEmail(a.emailAddress) === email);
+          const address = held ?? (await user.createEmailAddress({ email }));
+          // Judged by the account, not by Clerk's call resolving (`clerkState`): offline, a new
+          // address comes back with no id, and a send leaves the code's expiry as it was.
+          if (!address.id) throw new NotChanged();
           setPending(address);
           // An address Clerk already holds verified has no code to enter.
           if (isVerifiedEmail(address)) {
             await stored();
             return;
           }
+          const before = codeOf(address)?.expireAt;
           await address.prepareVerification({ strategy: 'email_code' });
+          if (!codeWasSent(before, codeOf(address))) throw new NotChanged();
           setStep('code');
         }, 'We couldn’t send a code to that address.')
       }
@@ -288,7 +293,9 @@ export function GroupReplies() {
           // Begun again first, so the change's window restarts with the new code and its email
           // reads as the group reply address's.
           await begin({ address: pending.emailAddress });
+          const before = codeOf(pending)?.expireAt;
           await pending.prepareVerification({ strategy: 'email_code' });
+          if (!codeWasSent(before, codeOf(pending))) throw new NotChanged();
         }, 'We couldn’t send a new code.')
       }
       onVerify={(code) =>

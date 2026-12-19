@@ -1,11 +1,12 @@
 import type { PasskeyResource } from '@clerk/shared/types';
-import { useReverification, useUser } from '@clerk/tanstack-react-start';
+import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import { useState } from 'react';
 
 import { toast } from '../../kit/toast';
 import { isPasskeyDismissed } from '../auth/authFlow';
 import { usePasskeySupport } from '../auth/passkeySupport';
+import { confirmByState } from './clerkState';
 import type { PasskeyRow, PasskeysBusy, PasskeysSectionProps } from './PasskeysSection';
 
 /** The first code on a Clerk error, if it carries one. */
@@ -44,24 +45,32 @@ const toRow = (passkey: PasskeyResource): PasskeyRow => ({
  * guards when reverification is on (production's setting): a session older than its window is
  * asked to confirm it's them first. `useReverification` opens Clerk's own dialog for that, themed
  * like every Clerk surface here, and runs the call again once it's done. Every refusal is a toast;
- * stepping back from either dialog says nothing.
+ * stepping back from either dialog says nothing. Each change is judged by the passkeys Clerk then
+ * holds (`confirmByState`): offline, Clerk's calls resolve with nothing done.
  */
 export function usePasskeys(): Omit<PasskeysSectionProps, 'timeZone' | 'container'> {
   const { user } = useUser();
+  const clerk = useClerk();
+  /** The account as Clerk now holds it: a call's answer updates Clerk's user, not always ours. */
+  const live = () => clerk.user ?? user;
+  const reload = () => live()?.reload();
   const supported = usePasskeySupport();
   const [busy, setBusy] = useState<PasskeysBusy>(null);
 
   const create = useReverification(async () => {
+    const before = new Set((live()?.passkeys ?? []).map((p) => p.id));
     await user?.createPasskey();
-    await user?.reload();
+    await confirmByState(reload, () => (live()?.passkeys ?? []).some((p) => !before.has(p.id)));
   });
   const remove = useReverification(async (passkey: PasskeyResource) => {
     await passkey.delete();
-    await user?.reload();
+    await confirmByState(reload, () => !(live()?.passkeys ?? []).some((p) => p.id === passkey.id));
   });
   const rename = useReverification(async (passkey: PasskeyResource, name: string) => {
     await passkey.update({ name });
-    await user?.reload();
+    await confirmByState(reload, () =>
+      (live()?.passkeys ?? []).some((p) => p.id === passkey.id && p.name === name),
+    );
   });
 
   const find = (id: string) => user?.passkeys.find((p) => p.id === id);

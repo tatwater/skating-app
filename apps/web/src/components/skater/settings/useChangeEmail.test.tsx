@@ -12,6 +12,12 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user }),
+  // Clerk's live user: the same fake here, so a change the fake makes is what it reads after.
+  useClerk: () => ({
+    get user() {
+      return m.user;
+    },
+  }),
   // Clerk's reverification: a call refused for want of a fresh session opens "confirm it's you", and
   // once that's done runs the same call again with the same arguments. Here it confirms at once.
   useReverification:
@@ -52,16 +58,49 @@ const NEW = {
   prepareVerification: vi.fn().mockResolvedValue(null),
 };
 
+type Account = {
+  primaryEmailAddress: unknown;
+  primaryEmailAddressId: string;
+  emailAddresses: { id: string; emailAddress: string; verification?: unknown }[];
+  reload: ReturnType<typeof vi.fn>;
+};
+const account = () => m.user as Account;
+
+/**
+ * Core's sequence as it lands on Clerk: the new address becomes primary, and an old one removed
+ * comes off the account. The fakes of core's steps change the account the way Clerk would, so the
+ * hook's reading of the account after each step sees what really happened.
+ */
+const landed =
+  (old: { kind: string; addressId?: string; message?: string }) =>
+  async (_user: unknown, address: { id: string; emailAddress: string }) => {
+    account().primaryEmailAddressId = address.id;
+    if (old.kind === 'removed') removeOld();
+    return { email: address.emailAddress, old };
+  };
+function removeOld() {
+  account().emailAddresses = account().emailAddresses.filter((a) => a.id !== OLD.id);
+}
+const removed = async () => {
+  removeOld();
+  return { kind: 'removed' };
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   m.confirmations = 0;
-  m.user = { primaryEmailAddress: OLD };
+  m.user = {
+    primaryEmailAddress: OLD,
+    primaryEmailAddressId: OLD.id,
+    emailAddresses: [OLD],
+    reload: vi.fn(async () => ({})),
+  };
 });
 
 describe('useChangeEmail', () => {
   it('sends, verifies, and lands on done with what became of the old address', async () => {
     m.begin.mockResolvedValue(NEW);
-    m.complete.mockResolvedValue({ email: NEW.emailAddress, old: { kind: 'removed' } });
+    m.complete.mockImplementation(landed({ kind: 'removed' }));
     const { result } = renderHook(() => useChangeEmail());
     expect(result.current.currentEmail).toBe('kate@example.org');
     act(() => result.current.start());
@@ -79,7 +118,7 @@ describe('useChangeEmail', () => {
 
   it('an address already verified skips the code', async () => {
     m.begin.mockResolvedValue({ ...NEW, verification: { status: 'verified' } });
-    m.complete.mockResolvedValue({ email: NEW.emailAddress, old: { kind: 'none' } });
+    m.complete.mockImplementation(landed({ kind: 'none' }));
     const { result } = renderHook(() => useChangeEmail());
     await act(async () => result.current.view.onSendCode('k@example.com'));
     expect(m.complete).toHaveBeenCalledWith(m.user, expect.anything(), '');
@@ -88,11 +127,8 @@ describe('useChangeEmail', () => {
 
   it('retries removing the old address, and says when a step fails', async () => {
     m.begin.mockResolvedValue(NEW);
-    m.complete.mockResolvedValue({
-      email: NEW.emailAddress,
-      old: { kind: 'remove_failed', addressId: 'e1', message: 'x' },
-    });
-    m.remove.mockResolvedValue({ kind: 'removed' });
+    m.complete.mockImplementation(landed({ kind: 'remove_failed', addressId: 'e1', message: 'x' }));
+    m.remove.mockImplementation(removed);
     const { result } = renderHook(() => useChangeEmail());
     await act(async () => result.current.view.onSendCode('k@example.com'));
     await act(async () => result.current.view.onVerify('123456'));
@@ -182,9 +218,7 @@ describe('useChangeEmail', () => {
 
   it('runs a step again once the person confirms it’s them, and finishes the change', async () => {
     m.begin.mockRejectedValueOnce(REVERIFY).mockResolvedValueOnce(NEW);
-    m.complete
-      .mockRejectedValueOnce(REVERIFY)
-      .mockResolvedValueOnce({ email: NEW.emailAddress, old: { kind: 'removed' } });
+    m.complete.mockRejectedValueOnce(REVERIFY).mockImplementationOnce(landed({ kind: 'removed' }));
     const { result } = renderHook(() => useChangeEmail());
     act(() => result.current.start());
     await act(async () => result.current.view.onSendCode('k@example.com'));
@@ -260,5 +294,72 @@ describe('useChangeEmail', () => {
     act(() => result.current.view.onSendCode('a@b.c'));
     expect(m.begin).toHaveBeenCalledTimes(1);
     await act(async () => resolve(NEW));
+  });
+});
+
+describe('judged by the account, not by the call resolving', () => {
+  const at = (ms: number) => new Date(Date.UTC(2026, 11, 19) + ms);
+
+  it('offline, says no code went out, the change didn’t land, and the old address stayed', async () => {
+    // clerk-js answers an offline request with nothing: a new address with no id, a send that
+    // leaves the code's expiry where it was, and an update or removal that changes nothing.
+    const held = {
+      ...NEW,
+      verification: { status: 'unverified', expireAt: at(0) },
+      prepareVerification: vi.fn().mockResolvedValue(null),
+    };
+    const { result } = renderHook(() => useChangeEmail());
+    act(() => result.current.start());
+    m.begin.mockResolvedValueOnce({ ...NEW, id: undefined });
+    await act(async () => result.current.view.onSendCode('k@example.com'));
+    account().emailAddresses.push(held);
+    m.begin.mockResolvedValueOnce(held);
+    await act(async () => result.current.view.onSendCode('k@example.com'));
+    expect(result.current.step).toBe('enter');
+
+    held.verification.expireAt = at(1000);
+    m.begin.mockImplementationOnce(async () => {
+      held.verification.expireAt = at(2000);
+      return held;
+    });
+    await act(async () => result.current.view.onSendCode('k@example.com'));
+    expect(result.current.step).toBe('code');
+    await act(async () => result.current.view.onResend());
+    m.complete.mockResolvedValueOnce({ email: held.emailAddress, old: { kind: 'removed' } });
+    await act(async () => result.current.view.onVerify('123456'));
+    expect(result.current.step).toBe('code');
+
+    // The primary moved, but the removal answered with nothing: the old address is still there.
+    m.complete.mockImplementationOnce(async (_user: unknown, address: { id: string }) => {
+      account().primaryEmailAddressId = address.id;
+      return { email: held.emailAddress, old: { kind: 'removed' } };
+    });
+    await act(async () => result.current.view.onVerify('123456'));
+    expect(result.current.step).toBe('done');
+    expect(result.current.view.old).toMatchObject({ kind: 'remove_failed', addressId: OLD.id });
+    m.remove.mockResolvedValueOnce({ kind: 'removed' });
+    await act(async () => result.current.view.onRetryRemove());
+    expect(result.current.view.old).toMatchObject({ kind: 'remove_failed', addressId: OLD.id });
+
+    expect(m.toast.mock.calls.map(([t]) => t)).toEqual([
+      { title: 'We couldn’t send a code to that address.', tone: 'bad' },
+      { title: 'We couldn’t send a code to that address.', tone: 'bad' },
+      { title: 'We couldn’t send a new code.', tone: 'bad' },
+      { title: 'That code didn’t work.', tone: 'bad' },
+    ]);
+  });
+
+  it('says the change worked when it did, even if the reload after throws', async () => {
+    account().reload.mockRejectedValue(new TypeError('Failed to fetch'));
+    m.begin.mockResolvedValue(NEW);
+    m.complete.mockImplementation(landed({ kind: 'remove_failed', addressId: 'e1', message: 'x' }));
+    m.remove.mockImplementation(removed);
+    const { result } = renderHook(() => useChangeEmail());
+    await act(async () => result.current.view.onSendCode('k@example.com'));
+    await act(async () => result.current.view.onVerify('123456'));
+    expect(result.current.step).toBe('done');
+    await act(async () => result.current.view.onRetryRemove());
+    expect(result.current.view.old).toEqual({ kind: 'removed' });
+    expect(m.toast).not.toHaveBeenCalled();
   });
 });

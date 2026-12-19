@@ -5,6 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({ user: null as unknown, toast: vi.fn() }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user }),
+  // Clerk's live user: the same fake here, so a change the fake makes is what it reads after.
+  useClerk: () => ({
+    get user() {
+      return m.user;
+    },
+  }),
   useReverification: <T,>(fetcher: T) => fetcher,
 }));
 vi.mock('../../kit/toast', () => ({ toast: m.toast }));
@@ -16,15 +22,28 @@ const cancelled = () => new ClerkRuntimeError('closed', { code: 'reverification_
 const refused = (code: string) =>
   Object.assign(new Error(`${code}: ${NUMBER}`), { errors: [{ code, message: NUMBER }] });
 
+let sends = 0;
 function phone(status: 'verified' | 'unverified' = 'unverified', phoneNumber = NUMBER) {
-  return {
+  const made = {
     id: `ph_${status}`,
     phoneNumber,
-    verification: { status },
-    prepareVerification: vi.fn(async () => ({})),
-    attemptVerification: vi.fn(async () => ({})),
-    destroy: vi.fn(async () => undefined),
+    verification: { status, expireAt: null as Date | null },
+    // Each call lands on the fake, as Clerk's answer lands on its resource and user: a send gives
+    // the code a fresh expiry, a right code verifies the number, a removal takes it off.
+    prepareVerification: vi.fn(async () => {
+      sends += 1;
+      made.verification.expireAt = new Date(Date.UTC(2026, 11, 19) + sends * 1000);
+      return {};
+    }),
+    attemptVerification: vi.fn(async () => {
+      made.verification.status = 'verified';
+      return {};
+    }),
+    destroy: vi.fn(async () => {
+      user.phoneNumbers = user.phoneNumbers.filter((p) => p !== made);
+    }),
   };
+  return made;
 }
 
 let created: ReturnType<typeof phone>;
@@ -259,6 +278,67 @@ describe('usePhoneNumber', () => {
       title: 'We couldn’t text a code to that number. Try again in a moment.',
       tone: 'bad',
     });
+  });
+});
+
+describe('judged by the account, not by the call resolving', () => {
+  it('offline, says a new number’s send, a resend, a code and a removal didn’t go through', async () => {
+    // clerk-js answers an offline request with nothing: an empty number, and calls that change none.
+    vi.useFakeTimers();
+    user.createPhoneNumber.mockResolvedValueOnce({ ...phone(), id: undefined });
+    const { result } = renderHook(() => usePhoneNumber());
+    act(() => result.current.onSend(NUMBER));
+    await flush();
+    expect(result.current.step).not.toBe('code');
+
+    act(() => result.current.onSend(NUMBER));
+    await flush();
+    expect(result.current.step).toBe('code');
+    created.prepareVerification.mockResolvedValueOnce({});
+    act(() => vi.advanceTimersByTime(30_000));
+    act(() => result.current.onResend());
+    await flush();
+    created.attemptVerification.mockResolvedValueOnce({});
+    act(() => result.current.onVerify('419207'));
+    await flush();
+    expect(result.current.step).toBe('code');
+
+    const kept = phone('verified');
+    kept.destroy.mockResolvedValueOnce(undefined);
+    user.phoneNumbers = [kept];
+    const removing = renderHook(() => usePhoneNumber());
+    let done = true;
+    await act(async () => {
+      done = await removing.result.current.onRemove();
+    });
+    expect(done).toBe(false);
+    expect(m.toast.mock.calls.map(([t]) => t)).toEqual([
+      { title: 'We couldn’t text a code to that number. Try again in a moment.', tone: 'bad' },
+      { title: 'We couldn’t send a new code. Try again in a moment.', tone: 'bad' },
+      { title: 'We couldn’t confirm that number. Try again.', tone: 'bad' },
+      { title: 'We couldn’t remove that number. Try again.', tone: 'bad' },
+    ]);
+  });
+
+  it('says a confirm and a removal worked when they did, even if the reload after throws', async () => {
+    user.reload.mockRejectedValue(new TypeError('Failed to fetch'));
+    const { result } = renderHook(() => usePhoneNumber());
+    act(() => result.current.onSend(NUMBER));
+    await flush();
+    act(() => result.current.onVerify('419207'));
+    await flush();
+    const kept = phone('verified');
+    user.phoneNumbers = [kept];
+    const removing = renderHook(() => usePhoneNumber());
+    let done = false;
+    await act(async () => {
+      done = await removing.result.current.onRemove();
+    });
+    expect(done).toBe(true);
+    expect(m.toast.mock.calls.map(([t]) => t.title)).toEqual([
+      'Number added. You can sign in with a code sent to it.',
+      'Number removed.',
+    ]);
   });
 });
 

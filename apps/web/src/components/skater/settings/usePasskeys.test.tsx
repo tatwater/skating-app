@@ -10,6 +10,12 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user }),
+  // Clerk's live user: the same fake here, so a change the fake makes is what it reads after.
+  useClerk: () => ({
+    get user() {
+      return m.user;
+    },
+  }),
   // Clerk's reverification: a call refused for want of a fresh session opens "confirm it's you", and
   // once that's done runs the same call again. Here it confirms at once.
   useReverification:
@@ -37,19 +43,27 @@ const cancelled = () => new ClerkRuntimeError('closed', { code: 'reverification_
 const coded = (code: string) => Object.assign(new Error(`${code}: kate@example.org`), { code });
 
 function passkey(id: string) {
-  return {
+  const made = {
     id,
-    name: 'iCloud Keychain',
+    name: 'iCloud Keychain' as string | null,
     createdAt: new Date(Date.UTC(2026, 9, 14)),
     lastUsedAt: null as Date | null,
-    update: vi.fn(async () => ({})),
-    delete: vi.fn(async () => ({})),
+    // Each change lands on the fake account, as Clerk's answer lands on its user.
+    update: vi.fn(async ({ name }: { name: string }) => {
+      made.name = name;
+      return {};
+    }),
+    delete: vi.fn(async () => {
+      user.passkeys = user.passkeys.filter((p) => p !== made);
+      return {};
+    }),
   };
+  return made;
 }
 
 let pk: ReturnType<typeof passkey>;
 let user: {
-  passkeys: unknown[];
+  passkeys: ReturnType<typeof passkey>[];
   createPasskey: ReturnType<typeof vi.fn>;
   reload: ReturnType<typeof vi.fn>;
 };
@@ -62,7 +76,10 @@ beforeEach(() => {
   pk.lastUsedAt = new Date(Date.UTC(2026, 11, 2));
   user = {
     passkeys: [pk],
-    createPasskey: vi.fn(async () => ({})),
+    createPasskey: vi.fn(async () => {
+      user.passkeys = [...user.passkeys, passkey('pk_new')];
+      return {};
+    }),
     reload: vi.fn(async () => ({})),
   };
   m.user = user;
@@ -138,6 +155,7 @@ describe('usePasskeys', () => {
     expect(pk.delete).toHaveBeenCalled();
     expect(m.toast).toHaveBeenCalledWith({ title: 'Passkey removed.' });
 
+    user.passkeys = [pk];
     pk.update.mockRejectedValueOnce(coded('form_param_invalid'));
     pk.delete.mockRejectedValueOnce(coded('x'));
     await act(async () => {
@@ -205,6 +223,54 @@ describe('usePasskeys', () => {
     expect(saved).toBe(false);
     await act(async () => release());
     expect(user.createPasskey).toHaveBeenCalledOnce();
+  });
+});
+
+describe('judged by the account, not by the call resolving', () => {
+  /** Offline, clerk-js answers with nothing: every call resolves and the account is unchanged. */
+  const offline = () => {
+    user.createPasskey.mockResolvedValueOnce({});
+    pk.update.mockResolvedValueOnce({});
+    pk.delete.mockResolvedValueOnce({});
+  };
+
+  it('offline, says an add, a rename and a remove didn’t happen', async () => {
+    offline();
+    const { result } = renderHook(() => usePasskeys());
+    await act(async () => result.current.onAdd());
+    let saved = true;
+    await act(async () => {
+      saved = await result.current.onRename('pk_1', 'Laptop');
+    });
+    expect(saved).toBe(false);
+    await act(async () => {
+      saved = await result.current.onRemove('pk_1');
+    });
+    expect(saved).toBe(false);
+    expect(m.toast.mock.calls.map(([t]) => t)).toEqual([
+      { title: 'We couldn’t add a passkey. Try again in a moment.', tone: 'bad' },
+      { title: 'We couldn’t rename that passkey. Try again.', tone: 'bad' },
+      { title: 'We couldn’t remove that passkey. Try again.', tone: 'bad' },
+    ]);
+  });
+
+  it('says each worked when the change is there, even if the reload after throws', async () => {
+    user.reload.mockRejectedValue(new TypeError('Failed to fetch'));
+    const { result } = renderHook(() => usePasskeys());
+    await act(async () => result.current.onAdd());
+    let saved = false;
+    await act(async () => {
+      saved = await result.current.onRename('pk_1', 'Laptop');
+    });
+    expect(saved).toBe(true);
+    await act(async () => {
+      saved = await result.current.onRemove('pk_1');
+    });
+    expect(saved).toBe(true);
+    expect(m.toast.mock.calls.map(([t]) => t.title)).toEqual([
+      'Passkey added.',
+      'Passkey removed.',
+    ]);
   });
 });
 

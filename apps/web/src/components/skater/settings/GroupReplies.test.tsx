@@ -264,3 +264,51 @@ describe('the row, wired', () => {
     });
   });
 });
+
+describe('judged by the account, not by the call resolving', () => {
+  it('offline, says no code went out rather than asking for one', async () => {
+    // clerk-js answers an offline request with nothing: a new address with no id, and a send that
+    // leaves the code's expiry where it was.
+    fakes.queries.set('groupReply:current', {
+      address: 'kate@example.test',
+      chosen: false,
+      sharing: true,
+    });
+    fakes.mutations.set(
+      'groupReply:begin',
+      vi.fn().mockResolvedValue({ kind: 'pending', address: 'kate.skates@example.test' }),
+    );
+    const user = m.user as {
+      emailAddresses: unknown[];
+      createEmailAddress: ReturnType<typeof vi.fn>;
+    };
+    user.createEmailAddress.mockResolvedValueOnce(address('unverified', { id: undefined }));
+    render(<GroupReplies />);
+    await userEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await userEvent.type(screen.getByRole('textbox'), 'kate.skates@example.test');
+    await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    expect(await screen.findByText('We couldn’t send a code to that address.')).toBeInTheDocument();
+    expect(SENT).not.toHaveBeenCalled();
+
+    const verification = { status: 'unverified', expireAt: new Date(Date.UTC(2026, 11, 19)) };
+    const held = address('unverified', {
+      verification,
+      prepareVerification: vi.fn().mockResolvedValue(null),
+    });
+    user.emailAddresses.push(held);
+    await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    await waitFor(() => expect(held.prepareVerification).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('We couldn’t send a code to that address.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Verify' })).toBeNull();
+
+    held.prepareVerification.mockImplementationOnce(async () => {
+      verification.expireAt = new Date(Date.UTC(2026, 11, 19, 0, 10));
+      return null;
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    expect(await screen.findByRole('button', { name: 'Verify' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send a new code' }));
+    expect(await screen.findByText('We couldn’t send a new code.')).toBeInTheDocument();
+    expect(m.confirm).not.toHaveBeenCalled();
+  });
+});

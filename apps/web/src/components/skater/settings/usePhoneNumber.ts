@@ -1,10 +1,11 @@
 import type { PhoneNumberResource } from '@clerk/shared/types';
-import { useReverification, useUser } from '@clerk/tanstack-react-start';
+import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import { useEffect, useRef, useState } from 'react';
 
 import { toast } from '../../kit/toast';
 import { clerkCodes, FAILURE_COPY, RESEND_COOLDOWN_S } from '../auth/authFlow';
+import { codeWasSent, confirmByState, NotChanged } from './clerkState';
 import type { PhoneBusy, PhoneSectionProps, PhoneStep } from './PhoneSection';
 
 /** Our words for a refused number or code, by Clerk's code, never Clerk's text. */
@@ -39,9 +40,17 @@ const verified = (phone: PhoneNumberResource) => phone.verification?.status === 
  * picks it up rather than tripping over it, and the block shows it as not confirmed yet, with
  * *Confirm* (a new code) and *Remove*. *Cancel* takes off only a number this flow made; one that
  * was already there is removed only by *Remove*, behind its confirm.
+ *
+ * Each step is judged by what Clerk then holds (`clerkState.ts`): offline, its calls resolve with
+ * nothing done, so a number with no id, a code whose expiry didn't move, a number not verified after
+ * its code, or one still there after *Remove* is the step's failure line.
  */
 export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
   const { user } = useUser();
+  const clerk = useClerk();
+  /** The account as Clerk now holds it: a call's answer updates Clerk's user, not always ours. */
+  const live = () => clerk.user ?? user;
+  const reload = () => live()?.reload();
   const [step, setStep] = useState<PhoneStep>('idle');
   const [busy, setBusy] = useState<PhoneBusy>(null);
   const [cooldown, setCooldown] = useState(0);
@@ -59,23 +68,38 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
     return () => window.clearInterval(id);
   }, [counting]);
 
+  /** Texts a code to `phone`, and throws unless Clerk's answer shows a fresh one. */
+  const textCode = async (phone: PhoneNumberResource) => {
+    const before = phone.verification?.expireAt;
+    await phone.prepareVerification();
+    if (!codeWasSent(before, phone.verification)) throw new NotChanged();
+  };
   const add = useReverification(async (phoneNumber: string) => {
     const leftover = (user?.phoneNumbers ?? []).find(
       (phone) => phone.phoneNumber === phoneNumber && !verified(phone),
     );
     const phone = leftover ?? (await user?.createPhoneNumber({ phoneNumber }));
     if (!phone) throw new Error('no user');
-    await phone.prepareVerification();
+    if (!phone.id) throw new NotChanged();
+    await textCode(phone);
     return { phone, created: leftover === undefined };
   });
-  const resend = useReverification((phone: PhoneNumberResource) => phone.prepareVerification());
+  const resend = useReverification(textCode);
   const confirm = useReverification(async (phone: PhoneNumberResource, code: string) => {
     await phone.attemptVerification({ code });
-    await user?.reload();
+    await confirmByState(
+      reload,
+      () =>
+        verified(phone) ||
+        (live()?.phoneNumbers ?? []).some((p) => p.id === phone.id && verified(p)),
+    );
   });
   const remove = useReverification(async (phone: PhoneNumberResource) => {
     await phone.destroy();
-    await user?.reload();
+    await confirmByState(
+      reload,
+      () => !(live()?.phoneNumbers ?? []).some((p) => p.id === phone.id),
+    );
   });
 
   const confirmed = (user?.phoneNumbers ?? []).find(verified) ?? null;

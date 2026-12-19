@@ -1,4 +1,4 @@
-import { useReverification, useUser } from '@clerk/tanstack-react-start';
+import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import {
   beginEmailChange,
@@ -6,6 +6,7 @@ import {
   type EmailAddressLike,
   isCurrentEmail,
   isVerifiedEmail,
+  normalizeEmail,
   type OldEmailOutcome,
   removeOldEmail,
   type UserLike,
@@ -15,6 +16,7 @@ import { toast } from '../../kit/toast';
 import { clerkCodes, FAILURE_COPY } from '../auth/authFlow';
 import { SOCIAL_PROVIDERS } from '../auth/socialProviders';
 import type { ChangeEmailStep, ChangeEmailViewProps } from './ChangeEmail';
+import { codeOf, codeWasSent, confirmByState, NotChanged, settle } from './clerkState';
 
 /**
  * A refusal in our words, by Clerk's code, never Clerk's text (which can quote the address). An
@@ -80,6 +82,11 @@ export function linkedSocialSignIns(
  * dialog stops quietly. The first step asks, so the rest normally fall inside the same window. The
  * one that can't ask is removing the old address: core's `removeOldEmail` reports any refusal as
  * `remove_failed` rather than throwing, so a removal past the window says so and offers its retry.
+ *
+ * **Each step is judged by the account after it, not by Clerk's call resolving** (`clerkState`):
+ * offline, a new address comes back with no id and a send leaves the code's expiry as it was, the
+ * change is done only once the live user's primary is the new address, and the old one is removed
+ * only once it's off the live user.
  */
 export function useChangeEmail(): {
   currentEmail: string | null;
@@ -90,6 +97,9 @@ export function useChangeEmail(): {
   start: () => void;
 } {
   const { user } = useUser();
+  const clerk = useClerk();
+  const live = () => clerk.user ?? user;
+  const reload = () => live()?.reload();
   const [step, setStep] = useState<ChangeEmailStep>('idle');
   const [pending, setPending] = useState<EmailAddressLike | null>(null);
   const [previous, setPrevious] = useState<EmailAddressLike | null>(null);
@@ -107,11 +117,27 @@ export function useChangeEmail(): {
     setOld(null);
   };
 
+  /** A removal that resolved with the old address still on the account didn't happen. */
+  const judgeRemoval = (
+    outcome: OldEmailOutcome,
+    address: EmailAddressLike | null,
+  ): OldEmailOutcome =>
+    outcome.kind === 'removed' &&
+    address &&
+    (live()?.emailAddresses ?? []).some((held) => held.id === address.id)
+      ? {
+          kind: 'remove_failed',
+          addressId: address.id,
+          message: 'The old address is still on the account',
+        }
+      : outcome;
+
   const finish = async (u: UserLike, address: EmailAddressLike, code: string) => {
     const wasPrimary = u.primaryEmailAddress;
     const result = await complete(u, address, code);
+    await confirmByState(reload, () => live()?.primaryEmailAddressId === address.id);
     setPrevious(wasPrimary);
-    setOld(result.old);
+    setOld(judgeRemoval(result.old, wasPrimary));
     setStep('done');
   };
 
@@ -155,7 +181,17 @@ export function useChangeEmail(): {
               setError(ALREADY_YOURS);
               return;
             }
+            const before = codeOf(
+              user.emailAddresses.find(
+                (held) => normalizeEmail(held.emailAddress) === normalizeEmail(email),
+              ),
+            )?.expireAt;
             const address = await begin(user, email);
+            // Offline, a new address comes back with no id, and a send leaves the code as it was.
+            if (!address.id) throw new NotChanged();
+            if (!isVerifiedEmail(address) && !codeWasSent(before, codeOf(address))) {
+              throw new NotChanged();
+            }
             setPending(address);
             // An address Clerk already holds verified has no code to enter.
             if (isVerifiedEmail(address)) await finish(user, address, '');
@@ -166,7 +202,10 @@ export function useChangeEmail(): {
         ),
       onResend: () =>
         void guard(async () => {
-          await pending?.prepareVerification({ strategy: 'email_code' });
+          if (!pending) return;
+          const before = codeOf(pending)?.expireAt;
+          await pending.prepareVerification({ strategy: 'email_code' });
+          if (!codeWasSent(before, codeOf(pending))) throw new NotChanged();
         }, 'We couldn’t send a new code.'),
       onVerify: (code) =>
         void guard(async () => {
@@ -175,7 +214,10 @@ export function useChangeEmail(): {
         }, 'That code didn’t work.'),
       onRetryRemove: () =>
         void guard(async () => {
-          if (previous) setOld(await removeOldEmail(previous));
+          if (!previous) return;
+          const outcome = await removeOldEmail(previous);
+          if (outcome.kind === 'removed') await settle(reload);
+          setOld(judgeRemoval(outcome, previous));
         }, 'We couldn’t remove the old address.'),
     },
   };

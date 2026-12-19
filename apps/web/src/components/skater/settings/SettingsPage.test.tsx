@@ -35,6 +35,12 @@ vi.mock('../../kit/toast', async (original) => ({
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user }),
+  // Clerk's live user, which the settings flows read after each call: the same fake.
+  useClerk: () => ({
+    get user() {
+      return m.user;
+    },
+  }),
   // Clerk's reverification wraps the call and, when it's due, opens its own dialog: a pass-through.
   useReverification: <T,>(fetcher: T) => fetcher,
 }));
