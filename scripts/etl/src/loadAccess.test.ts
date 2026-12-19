@@ -12,6 +12,7 @@ import {
   beatLines,
   callsTo,
   Exited,
+  provenPath,
   recordedCounts,
   serve,
   useLoaderHarness,
@@ -172,6 +173,34 @@ describe('the access load, before it writes', () => {
     vi.stubEnv('CONVEX_DEPLOYMENT', 'prod:fixture');
     expect(() => loadAccess(['parking', writeRows(8)])).toThrow(new Exited(1));
     expect(call).not.toHaveBeenCalled();
+  });
+
+  it('on --prod, asks first and keeps every call on the production that answered', () => {
+    serve(call, harness, {
+      mutation: STAGES[0].mutation,
+      answer,
+      tier: 'production',
+      name: 'diligent-guanaco-965',
+    });
+    loadAccess(['parking', writeRows(16), '--prod']);
+    expect(provenPath(call)).toEqual({
+      askedFirst: true,
+      prod: true,
+      pinned: true,
+      after: call.mock.calls.length - 1,
+    });
+    expect(callsTo(call, STAGES[0].mutation)).toHaveLength(2);
+  });
+
+  it('on --prod, refuses a deployment that answers dev, writing nothing', () => {
+    serve(call, harness, {
+      mutation: STAGES[0].mutation,
+      answer,
+      tier: 'dev',
+      name: 'agile-bee-397',
+    });
+    expect(() => loadAccess(['parking', writeRows(8), '--prod'])).toThrow(new Exited(1));
+    expect(call.mock.calls.map(([fn]) => fn)).toEqual(['deployment:current']);
   });
 
   it('opens no run for an empty file', () => {

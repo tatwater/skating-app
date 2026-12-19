@@ -14,7 +14,7 @@ export type Parsed =
 
 export const USAGE = 'Usage: seed-inbox [--apply] | --clear [--apply]';
 
-/** The deployment `convex run` would target, as `@skating/run-log`'s `resolveDeployment` tells it. */
+/** The deployment the run opened and proved (`@skating/run-log`'s `tryOpenTarget`). */
 export interface Target {
   label: string;
   isDev: boolean;
