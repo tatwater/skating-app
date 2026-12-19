@@ -3,7 +3,7 @@ import { expect, fn, userEvent, within } from 'storybook/test';
 import { SkaterPair } from '../storySupport';
 import { OtherMethods } from './MethodButtons';
 import { SystemCard } from './SystemStage';
-import { AUTH_PAIR, expectBadgeInPlace, expectRingOverBadge } from './storyFrame';
+import { AUTH_PAIR, expectBadgeInPlace, expectBadgeOverRing } from './storyFrame';
 
 /** The other ways in, as the cards draw them under the email form: a kit candidate. */
 const meta = {
@@ -71,7 +71,7 @@ const WIDTHS = ['27.5rem', '20rem'] as const;
 /**
  * The way in this device used last, marked on each of the three method buttons at the card's widest
  * and at a phone's width: the badge on the top-right corner, straddling the top edge, always shown,
- * clear of the button above and of its focus ring, and under the marked button's own ring.
+ * clear of the button above and of its focus ring, and over the marked button's own ring.
  */
 export const LastUsed: Story = {
   render: (args) => (
@@ -100,8 +100,8 @@ export const LastUsed: Story = {
     await expect(canvasElement.querySelectorAll('[data-slot="last-used"]')).toHaveLength(
       marked.length,
     );
-    // Apple, the middle of the three: its ring lit over its badge.
+    // Apple, the middle of the three: its ring lit, and its badge over it.
     const [apple] = c.getAllByRole('button', { name: /^Continue with Apple ?, last used$/ });
-    await expectRingOverBadge(apple as HTMLElement);
+    await expectBadgeOverRing(apple as HTMLElement);
   },
 };

@@ -14,16 +14,17 @@ import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
  * line and never beside them.
  *
  * - **Its size and rise.** 0.875rem tall (the kit's outline badge, shorter than its default 1.0625rem),
- *   rising 0.25rem above the edge. The kit's focus ring reaches 4px out from a button, so the rise
- *   stays inside the button's own ring and, in the cards' 0.625rem gap, 0.375rem clear of the button
- *   above and 2px clear of its ring. Its foot ends 0.625rem into the button, above the words.
+ *   rising 0.25rem above the edge. The kit's focus ring reaches 4px out from a button; in the cards'
+ *   0.625rem gap the badge is 0.375rem clear of the button above and 2px clear of its ring. Its foot
+ *   ends 0.625rem into the button, above the words.
  * - **Its inset.** 0.75rem from the right edge: clear of the corner's radius and its dots.
  * - **Its ground.** The card's own, with the kit's outline hairline and ink, so it reads the same
  *   across the edge, on an outline button and on the filled primary alike.
- * - **The focus ring is drawn over it.** The button's ring is a shadow under its own content, so a
- *   copy of it is drawn by a layer after the badge (`last-used-ring`), positioned, so it paints on
- *   top; the button's own ring under it is the same ring.
- * - **Nothing moves when it appears:** both are out of the flow.
+ * - **It sits over the focus ring.** The button's ring is a shadow on the button itself, painted
+ *   under its content, so the badge, positioned and opaque with its own hairline, covers the ring
+ *   for its width and its letters are never cut (the founder's call, after a render of the ring
+ *   drawn over it).
+ * - **Nothing moves when it appears:** it is out of the flow.
  *
  * A reader hears it as part of the button's name ("Continue with Google, last used") through hidden
  * text after the words, never an `aria-label` (a browser may put a space before the comma, which a
@@ -37,21 +38,14 @@ export function MarkedWords({ lastUsed, children }: { lastUsed: boolean; childre
         {lastUsed && <span className="sr-only">, last used</span>}
       </span>
       {lastUsed && (
-        <>
-          <Badge
-            aria-hidden="true"
-            variant="outline"
-            data-slot="last-used"
-            className="pointer-events-none absolute -top-[0.25rem] right-[0.75rem] h-[0.875rem] bg-bg group-data-disabled/button:text-fg-disabled"
-          >
-            Last used
-          </Badge>
-          <span
-            aria-hidden="true"
-            data-slot="last-used-ring"
-            className="pointer-events-none absolute inset-0 rounded-control transition-shadow duration-(--duration-fast) ease-standard group-focus-visible/button:shadow-focus"
-          />
-        </>
+        <Badge
+          aria-hidden="true"
+          variant="outline"
+          data-slot="last-used"
+          className="pointer-events-none absolute -top-[0.25rem] right-[0.75rem] h-[0.875rem] bg-bg group-data-disabled/button:text-fg-disabled"
+        >
+          Last used
+        </Badge>
       )}
     </>
   );

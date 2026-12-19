@@ -1542,10 +1542,11 @@ first and last name no longer required (the name is ours, asked in onboarding).
   card width: it sits above the words' line, so it never meets the words. It is 0.875rem tall
   (the kit's outline badge, shorter than its default 1.0625rem), on the card's own ground, rises
   0.25rem above the edge and ends 0.625rem into the button, inset 0.75rem from the right, clear of
-  the corner and its dots. The kit's focus ring reaches 4px out, so the rise stays inside the marked
-  button's own ring, and in the cards' 0.625rem gap the badge is 0.375rem clear of the button above,
-  2px clear of that button's ring. The marked button's ring is drawn over the badge by a ring layer
-  painted after it; the stories check the geometry, the ring and every kind of button (the three
+  the corner and its dots. The kit's focus ring reaches 4px out; in the cards' 0.625rem gap the badge
+  is 0.375rem clear of the button above, 2px clear of that button's ring. The badge lies over the
+  marked button's own ring, which covers it for its width, so its letters are never cut (the
+  founder's call, after a render of the ring drawn over it flattened their tops); the stories
+  check the geometry, the badge over the lit ring and every kind of button (the three
   method buttons at the card's widest and at a phone's width, the code button, and the real card
   with the middle one of three marked). While a marked button is busy, its badge fades with its
   words under the spinner. The measured fit check it replaces hid the badge on all three method
@@ -1596,7 +1597,7 @@ ten seconds could run out on a slow network (now a minute).
 The third pass: the group-reply step said whether an address was taken before any code (above),
 and showed Clerk's own text for a refused address; an emailed-code sign-in recorded as
 `email_address` got no mark; the badge sat on the button's top edge, over its focus ring (it is
-back there by the founder's choice, now under the ring); the phone app's code screens
+back there by the founder's choice, its own ground covering the ring for its width); the phone app's code screens
 still said *we emailed*; the account-fact lines were called unreachable rather than not expected;
 and the test of the code steps' words read only some of them.
 

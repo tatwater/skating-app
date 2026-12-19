@@ -7,7 +7,7 @@ import { SystemStage } from './SystemStage';
 import {
   AUTH_PAIR,
   expectBadgeInPlace,
-  expectRingOverBadge,
+  expectBadgeOverRing,
   fakeAuthClient,
   fakeAuthMethods,
   fakePhoneClient,
@@ -293,8 +293,8 @@ export const SignInLastUsed: Story = {
 
 /**
  * The real card with its three other ways stacked, the middle one marked: Apple's badge sits in the
- * gap under Google, clear of Google's border and its focus ring, and Apple's own ring, lit from the
- * keyboard, is drawn over the badge.
+ * gap under Google, clear of Google's border and its focus ring, and lies over Apple's own ring,
+ * lit from the keyboard.
  */
 export const SignInLastUsedBetween: Story = {
   globals: stageGlobals('dark'),
@@ -306,7 +306,7 @@ export const SignInLastUsedBetween: Story = {
     await expect(c.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
     await expect(c.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
     await expectBadgeInPlace(apple);
-    await expectRingOverBadge(apple);
+    await expectBadgeOverRing(apple);
     // Google focused instead: its ring stops short of Apple's badge (checked above), and Apple's
     // badge stays shown.
     await userEvent.tab({ shift: true });

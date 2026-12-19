@@ -13344,8 +13344,7 @@ answer keeps a build's tiles beside its rows.
 - **Last used.** Both cards mark the way in this device used last (*the founder's request,
   2026-12-19*), from Clerk's own record on the client, read through one closed list; nothing of
   ours is stored. The mark is a small badge on the button's top-right corner, straddling its top
-  edge, always shown, with the button's focus ring drawn over it (*the founder's choice, the same
-  day*).
+  edge, always shown, lying over the button's focus ring (*the founder's choice, the same day*).
 - **Clerk is on Pro** (confirmed by the founder, 2026-12-19).
 - **The name is ours, not Clerk's.** Clerk's first and last name stay on and are not required; the
   name is asked in onboarding, as one field prefilled from what Google or Apple gave; the code keeps

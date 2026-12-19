@@ -116,16 +116,13 @@ function drawnAbove(element: HTMLElement): HTMLElement | null {
 
 /**
  * The badge's place, checked in the browser: on the button's top-right corner, straddling its top
- * edge, shown, above the words' line and never over them, clear of the corner, inside the gap above
- * and clear of whatever is drawn there and of that thing's focus ring; and drawn under the button's
- * own focus ring (a positioned ring layer after it, which `expectRingOverBadge` checks lit).
+ * edge, 14px tall, shown, above the words' line and never over them, clear of the corner, and inside
+ * the gap above, clear of whatever is drawn there and of that thing's focus ring.
  */
 export async function expectBadgeInPlace(button: HTMLElement) {
   const badge = button.querySelector<HTMLElement>('[data-slot="last-used"]');
-  const ring = button.querySelector<HTMLElement>('[data-slot="last-used-ring"]');
   await expect(badge).not.toBeNull();
-  await expect(ring).not.toBeNull();
-  if (!badge || !ring) return;
+  if (!badge) return;
   const reach = focusRingReach();
   const b = badge.getBoundingClientRect();
   const box = button.getBoundingClientRect();
@@ -138,8 +135,7 @@ export async function expectBadgeInPlace(button: HTMLElement) {
   await expect(b.height).toBe(14);
   // Out of the flow, so nothing moves when it appears.
   await expect(getComputedStyle(badge).position).toBe('absolute');
-  // Straddling the top edge, rising no further than the button's own ring reaches, so the ring
-  // covers all of it that stands above the edge.
+  // Straddling the top edge, rising no further than the button's own ring reaches.
   await expect(b.top).toBeLessThan(box.top);
   await expect(b.bottom).toBeGreaterThan(box.top);
   await expect(box.top - b.top).toBeLessThanOrEqual(reach);
@@ -155,34 +151,39 @@ export async function expectBadgeInPlace(button: HTMLElement) {
   // Inside the gap above: clear of what is drawn there and of its focus ring, by a pixel at least.
   const above = drawnAbove(button);
   if (above) await expect(b.top - above.getBoundingClientRect().bottom).toBeGreaterThan(reach);
-  // The ring layer paints after the badge in the same layer, so the button's ring lies over it.
-  await expect(badge.compareDocumentPosition(ring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  await expect(getComputedStyle(ring).position).toBe('absolute');
-  await expect(getComputedStyle(badge).zIndex).toBe('auto');
-  await expect(getComputedStyle(ring).zIndex).toBe('auto');
-  // Unlit unless the button is focused from the keyboard (its fade can still be running).
-  if (!button.matches(':focus-visible')) {
-    await waitFor(() => expect(getComputedStyle(ring).boxShadow).toBe('none'));
-  }
 }
 
 /**
- * Focused from the keyboard, the marked button's ring is lit on the layer drawn over the badge: the
- * kit's focus ring at its full reach (the button's own shadow also carries its inset hairline, so
- * the two shadows aren't compared whole).
+ * Focused from the keyboard, the button's own ring is lit (a shadow on the button itself, painted
+ * under its content) and the badge lies over it: at the middle of each of its four edges, nothing
+ * is stacked above the badge. Its `pointer-events: none` is lifted for the probe and put back.
  */
-export async function expectRingOverBadge(button: HTMLElement) {
-  const ring = button.querySelector<HTMLElement>('[data-slot="last-used-ring"]');
-  await expect(ring).not.toBeNull();
-  if (!ring) return;
+export async function expectBadgeOverRing(button: HTMLElement) {
+  const badge = button.querySelector<HTMLElement>('[data-slot="last-used"]');
+  await expect(badge).not.toBeNull();
+  if (!badge) return;
   for (let tries = 0; document.activeElement !== button && tries < 40; tries += 1) {
     await userEvent.tab();
   }
   await expect(button).toHaveFocus();
   await expect(button.matches(':focus-visible')).toBe(true);
   const reach = focusRingReach();
-  await waitFor(() => {
-    expect(getComputedStyle(ring).boxShadow).toContain(`0px 0px 0px ${reach}px`);
-    expect(getComputedStyle(button).boxShadow).toContain(`0px 0px 0px ${reach}px`);
-  });
+  await waitFor(() =>
+    expect(getComputedStyle(button).boxShadow).toContain(`0px 0px 0px ${reach}px`),
+  );
+  const b = badge.getBoundingClientRect();
+  const mid = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+  const edges = [
+    { x: mid.x, y: b.top + 0.5 },
+    { x: mid.x, y: b.bottom - 0.5 },
+    { x: b.left + 0.5, y: mid.y },
+    { x: b.right - 0.5, y: mid.y },
+  ];
+  const before = badge.style.pointerEvents;
+  badge.style.pointerEvents = 'auto';
+  try {
+    for (const { x, y } of edges) await expect(document.elementFromPoint(x, y)).toBe(badge);
+  } finally {
+    badge.style.pointerEvents = before;
+  }
 }
