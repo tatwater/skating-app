@@ -116,6 +116,10 @@ if [[ -z "$LOCAL" ]]; then
   for var in R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_ENDPOINT R2_BUCKET; do
     [[ -n "${!var:-}" ]] || die "missing required secret: $var"
   done
+  # A plain bucket name (core's `isBucketName`, a guard holds the two the same), or every `r2:` path
+  # below could reach another bucket: `skating-imagery/dev` is a folder inside production's.
+  [[ "$R2_BUCKET" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] \
+    || die "R2_BUCKET is not a plain bucket name: fix the app's R2_BUCKET secret; nothing was read or written"
 fi
 
 command -v jq >/dev/null || die "jq is not installed"

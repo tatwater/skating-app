@@ -22,7 +22,7 @@
  * from a named source, coverage is *on file*, never *measured*, *safe* or *ready*.
  */
 
-import { REGION_STATS_COMMAND } from './corpusCommands';
+import { type ConsoleTier, REGION_STATS_COMMAND, regionStatsCommand } from './corpusCommands';
 import { DEPTH_SOURCES, type DepthSource } from './lakeDepth';
 
 // ── The pipelines ────────────────────────────────────────────────────────────────────────────
@@ -87,8 +87,9 @@ export interface EnrichmentStep {
   /** What it does, in a sentence. */
   does: string;
   /**
-   * The command that runs it, typed from the repo's root; `null` when no single command does (the
-   * archive fetches have a writer in each of four packages; a derived walk runs on Convex).
+   * The command that runs it, typed from the repo's root, as dev's console offers it; `null` when no
+   * single command does (the archive fetches have a writer in each of four packages; a derived walk
+   * runs on Convex). Offered through {@link stepCommandOn}, which adds `--prod` on production's.
    */
   command: string | null;
   /** The command reads a file named on its line: *Run it again* adds the run's recorded input. */
@@ -108,6 +109,29 @@ export interface EnrichmentStep {
  */
 export function bareCommandOf(step: EnrichmentStep): string | null {
   return step.takesInput || step.needsFlags === true ? null : step.command;
+}
+
+/**
+ * A step's command on a console of `consoleTier` (D474): it is offered only for the deployment it
+ * reaches. A step that records a row opens a deployment (`openTarget`, D473), so dev's console gets
+ * the table's command, production's the `--prod` form (region stats' `call` takes the flag before
+ * its function, as *Afterwards* prints it, by {@link regionStatsCommand}), and a console that can't
+ * tell gets none. A step that records no row (`kind: null`: the transforms, the tiling) writes only
+ * to the laptop and reaches no deployment, so its command is the same on every console.
+ */
+export function stepCommandOn(step: EnrichmentStep, consoleTier: ConsoleTier): string | null {
+  if (step.command === null) return null;
+  if (step.kind === null) return step.command;
+  if (consoleTier === 'unknown') return null;
+  if (consoleTier === 'dev') return step.command;
+  return step.command === REGION_STATS_COMMAND
+    ? regionStatsCommand('production')
+    : `${step.command} --prod`;
+}
+
+/** {@link bareCommandOf} on a console of `consoleTier`, by {@link stepCommandOn}. */
+export function bareCommandOn(step: EnrichmentStep, consoleTier: ConsoleTier): string | null {
+  return bareCommandOf(step) === null ? null : stepCommandOn(step, consoleTier);
 }
 
 /** The steps, each pipeline's in the order they run, the pipelines in {@link ENRICHMENT_PIPELINES}' order. */

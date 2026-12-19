@@ -193,6 +193,7 @@ export function AerialBoard({
                         view={view ?? null}
                         now={now}
                         timeZone={ZONE}
+                        consoleTier="dev"
                         tail={(t) => {
                           const run =
                             view == null ? undefined : runsOf(view).find((r) => r.id === t.runId);

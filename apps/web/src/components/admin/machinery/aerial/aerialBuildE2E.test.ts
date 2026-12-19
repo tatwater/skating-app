@@ -79,6 +79,9 @@ const viewOf = (r: Reads) => {
   return r.build;
 };
 const NOT_YET = /not reported yet/i;
+/** The console of the deployment the build recorded on: its own commands, every line offered. */
+const ownConsole = (view: { isProd: boolean }): 'production' | 'dev' =>
+  view.isProd ? 'production' : 'dev';
 
 describe('the build page over the stages’ own record', () => {
   it('re-runs core’s state on the page’s clock: the server’s phase and verdict at every read', () => {
@@ -115,7 +118,11 @@ describe('the build page over the stages’ own record', () => {
     const stat = headlineStat('select', state.current as NonNullable<typeof state.current>);
     expect(stat).toMatchObject({ label: W.THUMBNAILS, sub: W.SCORING });
     expect(stat.unit).toMatch(/^of \d/);
-    expect(watchOf(state, viewOf(r).campaignId).map((w) => w.key)).toEqual(['select-steps']);
+    expect(
+      watchOf(state, viewOf(r).campaignId, viewOf(r).flyApp, viewOf(r).imageryBucket).map(
+        (w) => w.key,
+      ),
+    ).toEqual(['select-steps']);
   });
 
   it('tiles running: landed of the whole, the round, and the Machines counted with their own time', () => {
@@ -149,10 +156,11 @@ describe('the build page over the stages’ own record', () => {
     expect(stat).toMatchObject({ label: W.WRITTEN, unit: 'of 262 GB' });
     expect(stat.sub).toMatch(/^Zoom 17 · 46 MB\/s, about (\d+ h )?\d+ m to go$/);
     expect(flyLineOf(state, r.now)).toBe(W.FLY_ASSEMBLER);
-    expect(watchOf(state, viewOf(r).campaignId).map((w) => w.key)).toEqual([
-      'assembler-pace',
-      'unfinished-uploads',
-    ]);
+    expect(
+      watchOf(state, viewOf(r).campaignId, viewOf(r).flyApp, viewOf(r).imageryBucket).map(
+        (w) => w.key,
+      ),
+    ).toEqual(['assembler-pace', 'unfinished-uploads']);
     const starting = byName(BUILD, 'assemble starting');
     // Before the assembler's first beat: nothing written, said so, and no rate.
     const first = buildStateAt(viewOf(starting), starting.now).current;
@@ -161,7 +169,8 @@ describe('the build page over the stages’ own record', () => {
       sub: 'Zoom: not reported yet',
     });
     expect(
-      watchOf(buildStateAt(viewOf(starting), starting.now), CAMPAIGN_OF(starting))[0]?.key,
+      watchOf(buildStateAt(viewOf(starting), starting.now), CAMPAIGN_OF(starting), null, null)[0]
+        ?.key,
     ).toBe('assembler-start');
   });
 
@@ -198,7 +207,7 @@ describe('the build page over the stages’ own record', () => {
     const verify = state.stages[3]?.run as NonNullable<(typeof state.stages)[number]['run']>;
     expect(headlineStat('verify', verify)).toMatchObject({ value: '5', unit: 'of 5' });
     expect(checksOf(state)?.every((c) => c.problems === 0)).toBe(true);
-    expect(machineOf(viewOf(r), state)).toBeNull();
+    expect(machineOf(viewOf(r), state, ownConsole(viewOf(r)))).toBeNull();
     expect(
       stageRowsOf(state, { state: 'finished' })
         .filter((s) => !s.attempt)
@@ -213,7 +222,7 @@ describe('the build page over the stages’ own record', () => {
     const r = byName(PILOT, 'pilot');
     const view = viewOf(r);
     expect(view.pilotName).toBe('north');
-    const machine = machineOf(view, buildStateAt(view, r.now));
+    const machine = machineOf(view, buildStateAt(view, r.now), ownConsole(view));
     expect(machine?.pilotMissing).toBe(false);
     expect(machine?.commands[0]?.command).toMatch(/--pilot north/);
   });

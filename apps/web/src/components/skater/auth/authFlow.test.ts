@@ -21,6 +21,10 @@ describe('classifyClerkError', () => {
     [{ errors: [{ code: 'verification_failed' }] }, 'too_many_tries'],
     [{ errors: [{ code: 'too_many_requests' }] }, 'rate_limited'],
     [{ errors: [{ code: 'captcha_invalid' }] }, 'captcha'],
+    [{ errors: [{ code: 'sign_up_mode_restricted' }] }, 'sign_ups_closed'],
+    [{ code: 'sign_up_mode_restricted' }, 'sign_ups_closed'],
+    [{ errors: [{ code: 'sign_up_restricted_waitlist' }] }, 'sign_ups_closed'],
+    [{ code: 'sign_up_restricted_waitlist' }, 'sign_ups_closed'],
     [{ errors: [{ code: 'verification_already_verified' }] }, 'incomplete'],
     [{ code: 'form_param_format_invalid' }, 'invalid_email'],
   ] as const)('reads the code off %j', (error, failure) => {
@@ -36,6 +40,8 @@ describe('classifyClerkError', () => {
     { errors: [null] },
     { errors: [{ code: 42 }] },
     { code: 'something_new' },
+    // A blocked address or domain gets this too, so it can't say sign-ups are closed.
+    { errors: [{ code: 'not_allowed_access' }] },
     // An inherited key is not a known code.
     { code: 'toString' },
   ])('calls anything else unreachable: %j', (error) => {
@@ -63,7 +69,16 @@ describe('failurePlace', () => {
     expect(failurePlace('wrong_code')).toBe('code');
     expect(failurePlace('expired_code')).toBe('code');
     expect(failurePlace('too_many_tries')).toBe('code');
-    for (const f of ['rate_limited', 'captcha', 'incomplete', 'ticket', 'unreachable'] as const) {
+    // Closed sign-ups refuse the whole attempt, not the address typed.
+    const ownLine: AuthFailure[] = [
+      'rate_limited',
+      'captcha',
+      'sign_ups_closed',
+      'incomplete',
+      'ticket',
+      'unreachable',
+    ];
+    for (const f of ownLine) {
       expect(failurePlace(f)).toBe('form');
     }
   });
@@ -73,6 +88,9 @@ describe('the copy', () => {
   it('says nothing about the ice (D3) and uses the boards’ words for the wrong code', () => {
     expect(FAILURE_COPY.wrong_code).toBe(
       'That code doesn’t match. Check the newest email from Gli, or send a new code.',
+    );
+    expect(FAILURE_COPY.sign_ups_closed).toBe(
+      'Gli isn’t taking new accounts yet. If you already have one, sign in instead.',
     );
     for (const line of Object.values(FAILURE_COPY)) {
       expect(line).not.toMatch(/\bsafe\b|skateable|good to go|all clear/i);

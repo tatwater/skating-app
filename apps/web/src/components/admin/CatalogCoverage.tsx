@@ -1,4 +1,6 @@
 import { api } from '@skating/convex/api';
+import { catalogCoverageCommand } from '@skating/core';
+import { useLoaderData } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
 import {
   ChartCard,
@@ -9,6 +11,7 @@ import {
   TimeSeriesChart,
 } from '../charts/Charts';
 import { AdminEmpty, StatTile } from './adminUi';
+import { BY_HAND_CONSOLE_UNKNOWN } from './machinery/analytics/tracking/trackingWords';
 
 /**
  * The long-horizon watch on the base map under the whole product (A07a).
@@ -69,12 +72,17 @@ const LINES: SeriesLine[] = [
 
 export function CatalogCoverage() {
   const history = useQuery(api.analytics.catalogHistory, { metric: METRIC });
+  // The measure records on the deployment it reaches, so its command is this console's own
+  // (`--prod` on production's), and none on one that can't tell (D474).
+  const tier = useLoaderData({ from: '__root__' })?.tier ?? 'unknown';
 
   if (history === undefined) return <AdminEmpty>Loading…</AdminEmpty>;
   if (history.length === 0) {
-    return (
+    return tier === 'unknown' ? (
+      <AdminEmpty>No catalog measurement yet. {BY_HAND_CONSOLE_UNKNOWN}</AdminEmpty>
+    ) : (
       <AdminEmpty>
-        No catalog measurement yet — run <code>pnpm --filter @skating/etl measure-3dhp</code>.
+        No catalog measurement yet — run <code>{catalogCoverageCommand(tier)}</code>.
       </AdminEmpty>
     );
   }

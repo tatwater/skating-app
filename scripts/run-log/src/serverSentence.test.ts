@@ -46,6 +46,36 @@ describe('serverSentence', () => {
     ).toBe('✖ Could not reach the deployment');
   });
 
+  test('the CLI’s own line when it couldn’t start, never a line of pnpm’s error box', () => {
+    // As the founder's first run printed it (2026-12-19), with no deployment chosen: the CLI's line,
+    // then pnpm 12's box, its path cut short as he gave it…
+    const given = [
+      '✖ No CONVEX_DEPLOYMENT set, run `npx convex dev` to configure a Convex project',
+      'Error: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL',
+      '',
+      '  × "pnpm recursive exec" failed in …/packages/convex',
+      '',
+    ].join('\n');
+    // …and as pnpm writes a long path: wrapped onto the box's `│` lines, the last one alone.
+    const wrapped = [
+      '✖ No CONVEX_DEPLOYMENT set, run `npx convex dev` to configure a Convex project',
+      'Error: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL',
+      '',
+      '  × "pnpm recursive exec" failed in /Users/someone/Code/skating/.claude/worktrees/',
+      '  │ b07-loader-targets/',
+      '  │ packages/convex',
+      '',
+    ].join('\n');
+    for (const stderr of [given, wrapped]) {
+      expect(serverSentence(stderr)).toBe(
+        '✖ No CONVEX_DEPLOYMENT set, run `npx convex dev` to configure a Convex project',
+      );
+    }
+    expect(serverSentence('  ╰─▶ packages/convex\n  ├ x')).toBe(
+      'convex run failed with no message',
+    );
+  });
+
   test('an error in the log is bounded, and never carries an environment value', () => {
     expect(serverSentence('Uncaught Error: bad CONVEX_DEPLOY_KEY=dev:abc|secret here')).toBe(
       'bad CONVEX_DEPLOY_KEY=… here',

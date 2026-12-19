@@ -35,8 +35,10 @@ import {
   callerNow,
   chainFailStreakOf,
   chainLiveness,
+  corpusCampaignTier,
   corpusPassesOwed,
   corpusResumeCommands,
+  corpusTierFlags,
   cronLiveness,
   cronOpenRunAt,
   type HealthFacts,
@@ -86,7 +88,7 @@ import {
   HEALTH_WORK_CAP as WORK_CAP,
   workOf,
 } from './lib/cronJobState';
-import { type SharedDataWriter, sharedDataWriter } from './lib/deployment';
+import { deploymentTier, type SharedDataWriter, sharedDataWriter } from './lib/deployment';
 import type { FailingJob } from './lib/enums';
 import { NOT_RUN_HERE, refuseUnlessHere } from './lib/sharedJobs';
 import { literals } from './lib/validators';
@@ -98,7 +100,13 @@ import {
   heartbeatOf,
   type RunChainView,
 } from './machineryCrons';
-import { aerialTail, aerialTitleOf, campaignPassesOf, listedTail } from './machineryRuns';
+import {
+  aerialTail,
+  aerialTitleOf,
+  campaignPassesOf,
+  listedTail,
+  recordedFlagsOf,
+} from './machineryRuns';
 import { RUN_NOW_BUSY } from './machineryWeather';
 
 /**
@@ -504,11 +512,16 @@ export async function owedViewOf(ctx: QueryCtx, now: number): Promise<HealthOwed
   );
   if (owed.length === 0) return null;
   // Only what the campaign page can print a command for (core's own refusals: an id unsafe to paste,
-  // a command that isn't paste-safe): Health never names a pass its link can't help with.
+  // a command that isn't paste-safe, a campaign that ran on another deployment than this one, as a
+  // refresh from production leaves on dev, D474): Health never names a pass its link can't help with.
   const printable = corpusResumeCommands(
-    // The by-hand lines name the campaign alone (no run id, no flags), as the page prints them.
-    { campaignId: row.campaignId, flags: null },
+    // The by-hand lines name the campaign alone (no run id), and read no flag but `--prod`.
+    {
+      campaignId: row.campaignId,
+      flags: corpusTierFlags(corpusCampaignTier(recordedFlagsOf(row))),
+    },
     passes,
+    deploymentTier() ?? 'unknown',
   );
   if (printable.commands.length === 0) return null;
   return {

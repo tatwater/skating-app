@@ -1,6 +1,8 @@
 import type { api } from '@skating/convex/api';
 import {
-  bareCommandOf,
+  bareCommandOn,
+  type ConsoleTier,
+  corpusElsewhere,
   DEPTH_SOURCES,
   type DepthSource,
   ENRICHMENT_STEPS,
@@ -11,6 +13,7 @@ import {
   pasteSafe,
   type RunListing,
   shellWord,
+  stepCommandOn,
   stepOfRun,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
@@ -235,14 +238,23 @@ export type RunAgainModel =
  * batch when the run hit the read limit (the depth load's batch flag; the board's `grep` of the
  * failing keys is never printed: the keys are the source's, and the file isn't always recorded).
  * Every line passes core's paste check, or nothing is printed.
+ *
+ * Offered only on the console of the deployment the run recorded on (`isProd`), with `--prod` on
+ * production's, by core's one rule (D474): a run copied to dev by a refresh, or a console that can't
+ * tell which deployment it's on, gets the reason instead.
  */
 export function runAgainModel(
-  doc: Pick<Doc, 'stages' | 'failures' | 'error'>,
+  doc: Pick<Doc, 'stages' | 'failures' | 'error' | 'isProd'>,
   step: EnrichmentStep | null,
+  consoleTier: ConsoleTier,
 ): RunAgainModel {
   if (step === null || step.command === null)
     return { kind: 'none', reason: W.RUN_AGAIN_NO_COMMAND };
-  const words = [step.command];
+  const elsewhere = corpusElsewhere(doc.isProd ? 'production' : 'dev', consoleTier, 'step');
+  if (elsewhere !== null) return { kind: 'none', reason: elsewhere };
+  const command = stepCommandOn(step, consoleTier);
+  if (command === null) return { kind: 'none', reason: W.RUN_AGAIN_NO_COMMAND };
+  const words = [command];
   const notes: string[] = [];
   if (step.takesInput) {
     const input = [...doc.stages].reverse().find((s) => s.input !== undefined)?.input;
@@ -251,10 +263,10 @@ export function runAgainModel(
   }
   const cap = step.step === 'Depth load' && hitReadCap(doc);
   if (cap) words.push(ONE_PER_BATCH);
-  const command = words.join(' ');
+  const line = words.join(' ');
   const comment = cap ? W.RUN_AGAIN_ONE_PER_BATCH : W.RERUN_WORDS[step.rerun];
-  if (!pasteSafe([{ comment, command }])) return { kind: 'none', reason: W.RUN_AGAIN_UNSAFE };
-  return { kind: 'command', comment, command, notes };
+  if (!pasteSafe([{ comment, command: line }])) return { kind: 'none', reason: W.RUN_AGAIN_UNSAFE };
+  return { kind: 'command', comment, command: line, notes };
 }
 
 /**
@@ -374,13 +386,15 @@ function currentState(
 
 /**
  * The *Steps* table: each step of the run's pipeline (the server's rows, in the plan's order), its
- * state, in / out, failures and when it ran, and the command to copy where core gives one. The row
- * that is this run reads the page's own verdict.
+ * state, in / out, failures and when it ran, and the command to copy where core gives one on this
+ * console's tier (`--prod` on production's, none on one that can't tell for a step that records).
+ * The row that is this run reads the page's own verdict.
  */
 export function stepRows(
   steps: EnrichmentStepsView,
   current: { doc: Pick<Doc, '_id' | 'status'>; marked: boolean; liveness: LivenessView },
   now: number,
+  consoleTier: ConsoleTier,
   timeZone?: string,
   rule: LivenessRule = CORE_RULE,
 ): StepRowModel[] {
@@ -398,7 +412,7 @@ export function stepRows(
       failed: row.failed === null ? '' : count(row.failed),
       ran: row.startedAt === null ? '' : historyWhen(row.startedAt, now, timeZone),
       // Copied bare only where it runs as it stands; *Run it again* fills this run's own input.
-      command: plan === undefined ? null : bareCommandOf(plan),
+      command: plan === undefined ? null : bareCommandOn(plan, consoleTier),
       current: isCurrent,
       dim: !row.recorded || row.runId === null,
     };

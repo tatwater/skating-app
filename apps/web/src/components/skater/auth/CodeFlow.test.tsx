@@ -125,6 +125,20 @@ describe('CodeFlow, the email step', () => {
     expect(line).not.toHaveTextContent(EMAIL);
   });
 
+  it('says closed sign-ups on their own line, leaving the address unmarked and editable', async () => {
+    const user = userEvent.setup();
+    renderFlow(
+      client({ sendCode: vi.fn(async () => ({ ok: false, failure: 'sign_ups_closed' }) as const) }),
+      'sign-up',
+    );
+    await user.type(emailBox(), `${EMAIL}{Enter}`);
+    const line = await screen.findByRole('alert');
+    expect(line).toHaveTextContent('Gli isn’t taking new accounts yet');
+    expect(emailBox()).not.toHaveAttribute('aria-invalid', 'true');
+    expect(emailBox()).toBeEnabled();
+    expect(capture).not.toHaveBeenCalled();
+  });
+
   it('starts with a failure handed in (a sign-in link that did not work)', () => {
     render(
       <CodeFlow

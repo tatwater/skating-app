@@ -396,6 +396,18 @@ export const TilesRunning: Story = tiles.page;
 export const TilesRunningFourUp: Story = { name: 'Tiles running · four-up', ...tiles.four };
 export const TilesRunningPhone: Story = { name: 'Tiles running · phone', ...tiles.phone };
 
+/** Dev's console after the handover with no `FLY_APP`: the server names no app, so no Fly line. */
+export const TilesRunningNoFlyApp: Story = {
+  name: 'Tiles running · no Fly app named',
+  args: open({ ...tilesRunning().view, flyApp: null }, NOW),
+  play: async ({ canvasElement }) => {
+    const detail = detailOf(canvasElement);
+    await expect(detail).toHaveTextContent('scripts/aerial/run-aerial.sh');
+    await expect(detail).not.toHaveTextContent(/\bfly (machine|logs)\b/);
+    await expect(detail).not.toHaveTextContent(/--app skating-imagery\b/);
+  },
+};
+
 const round2 = three(open(tilesRound2().view, NOW), async ({ canvasElement }) => {
   const detail = detailOf(canvasElement);
   await expect(slot(detail, 'stat-headline')).toHaveTextContent('1,740 of 1,764');
@@ -685,6 +697,33 @@ export const AssembleRefused: Story = {
   },
 };
 export const AssembleRefusedFourUp: Story = { name: 'Assemble refused · four-up', ...refused.four };
+
+/** Dev's console after the handover: the unfinished uploads' lines name dev's own bucket. */
+export const AssembleRefusedDevBucket: Story = {
+  name: 'Assemble refused · dev’s own bucket',
+  args: open({ ...assembleRefused(), imageryBucket: 'gli-imagery-dev' }, at(21, 20)),
+  play: async ({ canvasElement }) => {
+    const watch = slot(detailOf(canvasElement), 'aerial-watch');
+    await expect(watch).toHaveTextContent(
+      'rclone backend list-multipart-uploads r2:gli-imagery-dev',
+    );
+    await expect(watch).toHaveTextContent(
+      'rclone backend cleanup r2:gli-imagery-dev -o max-age=1h',
+    );
+    await expect(watch).not.toHaveTextContent(/r2:skating-imagery\b/);
+  },
+};
+
+/** A bucket the server couldn't name: the uploads keep spawn.sh's check, and no rclone line. */
+export const AssembleRefusedNoBucket: Story = {
+  name: 'Assemble refused · no bucket named',
+  args: open({ ...assembleRefused(), imageryBucket: null }, at(21, 20)),
+  play: async ({ canvasElement }) => {
+    const watch = slot(detailOf(canvasElement), 'aerial-watch');
+    await expect(watch).toHaveTextContent('scripts/aerial/spawn.sh status');
+    await expect(watch).not.toHaveTextContent('rclone');
+  },
+};
 
 const checks = three(open(checksFailed(), at(20, 30)), async ({ canvasElement }) => {
   const detail = detailOf(canvasElement);

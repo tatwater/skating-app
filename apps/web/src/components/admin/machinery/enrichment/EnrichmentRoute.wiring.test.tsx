@@ -1,5 +1,5 @@
 import { MACHINERY_READ_CLOCK_MS } from '@skating/core';
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import type { ReactNode } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -35,10 +35,12 @@ const h = {
   asked: [] as Asked[],
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
   toasts: [] as string[],
+  tier: 'dev' as 'production' | 'dev' | 'unknown',
 };
 
 vi.doMock('@tanstack/react-router', () => ({
   useSearch: () => h.search,
+  useLoaderData: () => ({ tier: h.tier, origin: '' }),
   useNavigate:
     () => (opts: { to?: string; search: Record<string, unknown>; replace?: boolean }) => {
       h.navigated.push(opts);
@@ -121,6 +123,7 @@ beforeEach(() => {
   h.can = () => true;
   h.asked = [];
   h.toasts = [];
+  h.tier = 'dev';
   h.answers = {
     'machineryRuns:lanes': () => ({
       corpus: { state: 'ok', at: 1 },
@@ -228,6 +231,24 @@ describe('an open run', () => {
     expect(slot('run-title')).toHaveTextContent('Depth load');
     expect(document.querySelectorAll('[data-slot="step-row"]')).toHaveLength(8);
     expect(slot('live-tail')).toHaveAttribute('data-run', FAILED_LOAD_ID);
+  });
+
+  it('offers Run it again on the console’s own tier, from the root route’s answer', () => {
+    mount();
+    expect(slot('run-again')).toHaveTextContent('pnpm --filter @skating/lake-depth load ');
+    expect(slot('run-again')).not.toHaveTextContent('--prod');
+  });
+
+  it('on production’s console, a dev run says where to run it again; one that can’t tell offers none', () => {
+    h.tier = 'production';
+    mount();
+    expect(slot('run-again-none')).toHaveTextContent(
+      'This step ran on dev, so you’ll run it again from dev’s console.',
+    );
+    cleanup();
+    h.tier = 'unknown';
+    mount();
+    expect(slot('run-again-none')).toHaveTextContent('can’t tell which deployment');
   });
 
   it('opens a run that lists on Corpus there, replacing the entry', () => {

@@ -1,0 +1,22 @@
+# Dependabot: security updates only (docs/deploy-settings.md, step 1.3).
+version: 2
+
+registries:
+  # The @fortawesome scope's registry, as .npmrc names it. The token is the Dependabot secret.
+  fontawesome:
+    type: npm-registry
+    url: https://npm.fontawesome.com
+    token: ${{secrets.FONTAWESOME_NPM_AUTH_TOKEN}}
+    # Only that scope: the public registry still serves every other package.
+    replaces-base: false
+
+updates:
+  # pnpm's workspace and lockfile, from the root (pnpm is the npm ecosystem here).
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # No version-update pull requests. Security updates have their own limit and still open.
+    open-pull-requests-limit: 0
+    registries:
+      - fontawesome

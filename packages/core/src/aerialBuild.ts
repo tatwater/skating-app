@@ -29,6 +29,7 @@ import {
   type RunLiveness,
   runLiveness,
 } from './runLiveness';
+import { isFlyAppName } from './storageNames';
 
 const MINUTE = 60_000;
 
@@ -882,7 +883,11 @@ export function aerialStagePace(stage: AerialBuildStage): {
 
 // ── The commands ───────────────────────────────────────────────────────────────────────────────
 
-/** The Fly app every aerial Machine runs on (`spawn.sh`'s default `FLY_APP`). */
+/**
+ * The Fly app an aerial Machine runs on when `FLY_APP` is unset (`spawn.sh`'s default): production's.
+ * Dev's builds move to dev's own app at the cutover's handover (D474), so the console names the app
+ * its own deployment states ({@link aerialCommands}' `flyApp`), not this.
+ */
 export const AERIAL_FLY_APP = 'skating-imagery';
 
 /** The laptop's log of a campaign's runs (`run-aerial.sh`, under the default scratch directory). */
@@ -905,12 +910,23 @@ export const aerialLogPath = (campaign: string): string =>
  *
  * Every line but the stop line passes core's `pasteWords`; that one is a pipeline on purpose (`|`,
  * a quoted `jq` program), built only from the validated stamp. `xargs -r`: nothing up, nothing run.
+ *
+ * **A build that recorded on production** (`prod`) gets `--prod` on every line that runs a stage, so
+ * a pasted one records where the build did, proven first (D474). Which console may offer them is the
+ * caller's rule (the web's `machineOf`: only production's).
+ *
+ * **The Fly lines name `flyApp`**: the app the console's own deployment states (its `FLY_APP`, unset
+ * read as production's {@link AERIAL_FLY_APP}). After the handover dev's builds cut on dev's own app,
+ * and a stop line naming production's would stop production's Machines from dev's console. `null`
+ * (the console can't know its app), or a name that isn't strictly an app's, leaves both Fly lines out.
  */
 export function aerialCommands(
   campaign: string,
   stage: AerialBuildStage | null,
   pilot: string | null = null,
   narrowed = false,
+  prod = false,
+  flyApp: string | null = AERIAL_FLY_APP,
 ): CopyCommand[] {
   if (!isAerialCampaignId(campaign)) return [];
   const isPilot = isAerialPilotCampaign(campaign);
@@ -918,7 +934,10 @@ export function aerialCommands(
   const runnable = !isPilot || (pilot !== null && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(pilot));
   const lines: CopyCommand[] = [];
   if (runnable) {
-    const options = isPilot ? { pilot: pilot as string } : {};
+    const options = {
+      ...(isPilot ? { pilot: pilot as string } : {}),
+      ...(prod ? { prod: true } : {}),
+    };
     if (!narrow) {
       lines.push({
         comment: 'Carry on: every finished stage is kept, and the next one starts',
@@ -934,19 +953,18 @@ export function aerialCommands(
       });
     }
   }
-  lines.push(
-    { comment: 'Follow the log', command: `tail -f ${aerialLogPath(campaign)}` },
-    {
-      comment: 'What’s up on Fly',
-      command: `fly machine list --app ${AERIAL_FLY_APP}`,
-    },
-    {
-      comment: 'Stop this build’s Machines (stop the run in its terminal first)',
-      command:
-        `fly machine list --app ${AERIAL_FLY_APP} --json | jq -r '.[] | select((.name // "") | ` +
-        `test("${aerialMachinePattern(campaign).source}")) | .id' | ` +
-        `xargs -r -n1 fly machine stop --app ${AERIAL_FLY_APP}`,
-    },
-  );
+  lines.push({ comment: 'Follow the log', command: `tail -f ${aerialLogPath(campaign)}` });
+  if (flyApp !== null && isFlyAppName(flyApp)) {
+    lines.push(
+      { comment: 'What’s up on Fly', command: `fly machine list --app ${flyApp}` },
+      {
+        comment: 'Stop this build’s Machines (stop the run in its terminal first)',
+        command:
+          `fly machine list --app ${flyApp} --json | jq -r '.[] | select((.name // "") | ` +
+          `test("${aerialMachinePattern(campaign).source}")) | .id' | ` +
+          `xargs -r -n1 fly machine stop --app ${flyApp}`,
+      },
+    );
+  }
   return lines;
 }

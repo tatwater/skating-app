@@ -25,6 +25,10 @@ set -euo pipefail
 
 RCLONE_REMOTE="${RCLONE_REMOTE:-r2}"
 RAW_BUCKET="${RAW_BUCKET:-$DEFAULT_BUCKET}"
+# A plain bucket name (core's `isBucketName`; a guard holds the two the same): `skating-imagery/x`
+# would copy the archive into a folder of another bucket.
+[[ "$RAW_BUCKET" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] \
+  || { echo "RAW_BUCKET is not a plain bucket name; nothing was copied" >&2; exit 1; }
 REMOTE="$RCLONE_REMOTE:$RAW_BUCKET"
 
 command -v rclone >/dev/null || { echo "rclone not found — brew install rclone" >&2; exit 1; }

@@ -73,7 +73,7 @@ export async function runSelectStage(
   return withCampaignLock(world, args.campaign, 'select', async () => {
     const paths = scratchPaths(args.campaign, world.scratch);
     // The preflight that needs no catalog: every refusal here is before the row opens.
-    const deployment = args.dryRun ? null : checkedTarget(world, args.pilot);
+    const deployment = args.dryRun ? null : checkedTarget(world, args);
     const target = args.dryRun ? null : needBucket(world);
     const from = args.fromCurrent ? needEnvFromCurrent(world) : null;
     const src = sources(args, paths);

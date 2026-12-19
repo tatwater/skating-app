@@ -22,6 +22,7 @@
  */
 
 import {
+  imageryNameOf,
   isFlyAppName,
   PRODUCTION_IMAGERY_NAME,
   refusedProductionNames,
@@ -63,6 +64,17 @@ export interface FlyConfig {
   apiBase?: string;
   /** The log API's base; absent: {@link FLY_LOGS_API}. */
   logsBase?: string;
+}
+
+/**
+ * **The Fly app this deployment's imagery runs on**, by name only, for the console's Fly lines
+ * (D474): `lib/deployment`'s `imageryNameOf`, {@link flyConfigFromEnv}'s own rule. `FLY_APP`, or
+ * production's when unset, and `null` wherever that config would refuse the app: not strictly an
+ * app's name, or production's on a deployment that may not use it (dev after the handover, no
+ * tier, a rehearsal off production's host), so no line names another deployment's app.
+ */
+export function flyAppOf(env: Record<string, string | undefined> = process.env): string | null {
+  return imageryNameOf('FLY_APP', env);
 }
 
 /**

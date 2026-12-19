@@ -1,15 +1,33 @@
 import { describe, expect, test } from 'vitest';
 import { main } from './tilesRunArgs';
 
-function run(argv: string[], label = 'dev:quick-fox-123') {
+const PROD_IMAGERY = { R2_BUCKET: 'skating-imagery' };
+
+function run(
+  argv: string[],
+  label = 'dev:quick-fox-123',
+  env: Record<string, string> = { R2_BUCKET: 'skating-imagery-dev' },
+  /** The answer's `writesSharedData`: dev's today (`true`) unless a test says otherwise. */
+  writesSharedData: boolean | null = true,
+) {
   const out: string[] = [];
   const err: string[] = [];
+  const asked: boolean[] = [];
   const status = main(argv, {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
-    target: () => ({ label, isDev: label.startsWith('dev:'), isProd: label.startsWith('prod:') }),
+    env: (name) => env[name],
+    target: (prod) => {
+      asked.push(prod);
+      return {
+        label,
+        isDev: label.startsWith('dev:'),
+        isProd: label.startsWith('prod:'),
+        writesSharedData,
+      };
+    },
   });
-  return { status, out, err };
+  return { status, out, err, asked };
 }
 
 describe('run-aerial.sh’s refusals', () => {
@@ -35,10 +53,80 @@ describe('run-aerial.sh’s refusals', () => {
     expect(run(argv, 'local:local-skating').out).toEqual(['select', 'tiles', 'assemble', 'verify']);
   });
 
-  test('nothing writes prod’s rows', () => {
+  test('without --prod, nothing writes prod’s rows', () => {
     const r = run(['naip-20261212'], 'prod:steady-owl-1');
     expect(r.status).toBe(64);
-    expect(r.err[0]).toMatch(/dev only/);
+    expect(r.err[0]).toMatch(/only with --prod/);
+    expect(r.asked).toEqual([false]);
+  });
+
+  test('with --prod, production is asked for and its rows are written; dev is refused', () => {
+    const ok = run(['naip-20261212', '--prod'], 'prod:diligent-guanaco-965', PROD_IMAGERY);
+    expect(ok.out).toEqual(['select', 'tiles', 'assemble', 'verify']);
+    expect(ok.asked).toEqual([true]);
+    const dev = run(['naip-20261212', '--prod'], 'dev:quick-fox-123', PROD_IMAGERY);
+    expect(dev.status).toBe(64);
+    expect(dev.err[0]).toMatch(/production only/);
+  });
+
+  test('with --prod, a bucket or Fly app other than production’s is refused before the deployment is asked', () => {
+    const envs: Record<string, string>[] = [
+      { R2_BUCKET: 'skating-imagery-dev' },
+      { R2_BUCKET: 'skating-imagery', FLY_APP: 'skating-imagery-dev' },
+      {},
+    ];
+    for (const env of envs) {
+      const r = run(['naip-20261212', '--prod'], 'prod:diligent-guanaco-965', env);
+      expect(r.status).toBe(64);
+      expect(r.err[0]).toMatch(/production's imagery/);
+      expect(r.asked).toEqual([]);
+    }
+  });
+
+  test('without --prod, production’s imagery only while dev still writes the shared data', () => {
+    const build = ['naip-20261212'];
+    const prodNames: Record<string, string>[] = [
+      { R2_BUCKET: 'skating-imagery', FLY_APP: 'gli-imagery-dev' },
+      { R2_BUCKET: 'gli-imagery-dev', FLY_APP: 'skating-imagery' },
+      // FLY_APP unset: spawn.sh's default, production's app.
+      { R2_BUCKET: 'gli-imagery-dev' },
+    ];
+    const own = { R2_BUCKET: 'gli-imagery-dev', FLY_APP: 'gli-imagery-dev' };
+    // Before the handover (dev writes the shared data): nothing changes, production's names included.
+    for (const env of [...prodNames, own]) {
+      expect(run(build, 'dev:quick-fox-123', env, true).status).toBe(0);
+    }
+    // After it: production's names are refused, each one said; dev's own run.
+    for (const env of prodNames) {
+      const r = run(build, 'dev:quick-fox-123', env, false);
+      expect(r.status).toBe(64);
+      expect(r.err[0]).toMatch(/^refused: dev no longer writes the shared data/);
+      expect(r.err[0]).toMatch(/scripts\/aerial\/\.env\.local/);
+      expect(r.asked).toEqual([false]);
+    }
+    expect(run(build, 'dev:quick-fox-123', { R2_BUCKET: 'gli-imagery-dev' }, false).err[0]).toMatch(
+      /FLY_APP is unset, so the Machines run on skating-imagery/,
+    );
+    expect(run(build, 'dev:quick-fox-123', own, false).status).toBe(0);
+    // An answer that doesn't say (an older backend): production's names refused, never guessed.
+    for (const env of prodNames) {
+      const r = run(build, 'dev:quick-fox-123', env, null);
+      expect(r.status).toBe(64);
+      expect(r.err[0]).toMatch(/didn't say whether it writes the shared data/);
+    }
+    expect(run(build, 'dev:quick-fox-123', own, null).status).toBe(0);
+    // A pilot's backend never writes the shared data, so its answer can't tell: not checked.
+    const pilot = ['naip-pilot-20261125', '--pilot', 'champlain', '--cells', 'c.txt'];
+    expect(run(pilot, 'local:local-skating', { R2_BUCKET: 'skating-imagery' }, false).status).toBe(
+      0,
+    );
+  });
+
+  test('a pilot never takes --prod', () => {
+    const argv = ['naip-pilot-20261125', '--pilot', 'champlain', '--cells', 'c.txt', '--prod'];
+    const r = run(argv, 'local:local-skating');
+    expect(r.status).toBe(64);
+    expect(r.err[0]).toMatch(/--prod is for a build/);
   });
 
   test('a build to anything but dev is refused, by the same rule every stage applies', () => {
@@ -67,6 +155,7 @@ describe('run-aerial.sh’s refusals', () => {
       main(['naip-20261212'], {
         out: () => {},
         err: () => {},
+        env: () => undefined,
         target: () => {
           throw new Error('boom');
         },

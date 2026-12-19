@@ -14,6 +14,11 @@ export type AuthFailure =
   | 'too_many_tries'
   | 'rate_limited'
   | 'captcha'
+  /**
+   * The instance isn't taking new accounts: its sign-up mode is Restricted or Waitlist. A refusal of
+   * the whole sign-up, not of the address typed, so it is said on its own line.
+   */
+  | 'sign_ups_closed'
   /** Clerk accepted the step but won't finish: a required field, a session task, a second factor. */
   | 'incomplete'
   /** The headless test path's sign-in token didn't work. */
@@ -38,6 +43,11 @@ const CLERK_CODES: Readonly<Record<string, AuthFailure>> = {
   captcha_invalid: 'captcha',
   captcha_missing_token: 'captcha',
   captcha_unavailable: 'captcha',
+  // Sign-up mode Restricted (seen on dev 2026-12-19: HTTP 403) and Waitlist. Clerk's own SDK treats
+  // the two alike. `not_allowed_access` is left out: a blocked address or domain gets it too, and
+  // "not taking new accounts" would be untrue for one.
+  sign_up_mode_restricted: 'sign_ups_closed',
+  sign_up_restricted_waitlist: 'sign_ups_closed',
   // A retry after a dead end says "already verified"; the real cause is whatever blocked it.
   verification_already_verified: 'incomplete',
 };
@@ -71,6 +81,7 @@ export const FAILURE_COPY: Readonly<Record<AuthFailure, string>> = {
   too_many_tries: 'Too many tries with that code. Send a new code.',
   rate_limited: 'Too many tries. Wait a minute, then try again.',
   captcha: 'We couldn’t confirm you’re a person. Reload this page and try again.',
+  sign_ups_closed: 'Gli isn’t taking new accounts yet. If you already have one, sign in instead.',
   incomplete: 'We couldn’t finish setting up your sign-in. Try again in a little while.',
   ticket: 'That sign-in link didn’t work. Enter your email to get a code.',
   unreachable: 'Couldn’t reach Gli. Check your connection and try again.',

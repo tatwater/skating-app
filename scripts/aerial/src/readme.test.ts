@@ -6,13 +6,16 @@
  * a campaign. (The README is this package's own file, so Turbo's hash sees it.)
  */
 
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as core from '@skating/core';
 import { describe, expect, test } from 'vitest';
 import { assemblyKeys } from './assemble/assemble';
 import { copiedDigestsKey } from './assemble/copiedDigests';
 import { ASSEMBLY_RECORD_FLAG } from './assemble/orchestrate';
+import { serveHttp } from './assemble/upload';
 import { lockDir, lockPath } from './campaignLock';
 import {
   archiveKey,
@@ -22,12 +25,14 @@ import {
   manifestKey,
   publishPrefix,
 } from './keys';
+import { checkPlainNames, preflightVerify } from './preflight';
 import type { StageRefusal } from './refusals';
 import { runAssembleStage } from './stage/assembleStage';
 import { parseFoliageArgs } from './stage/foliageRun';
 import { doneRecord, FakeWorld, fixtureManifest } from './stageHarness';
 import { parseStageArgs } from './stages';
 import { COPIES_BEAT_EVERY } from './verify';
+import type { ReadView } from './world';
 
 const PKG = join(import.meta.dirname, '..');
 const README = readFileSync(join(PKG, 'README.md'), 'utf8');
@@ -110,6 +115,7 @@ describe('the README’s commands', () => {
     '--states': 'stage',
     '--from-current': 'stage',
     '--old': 'stage',
+    '--prod': 'stage',
     '--threshold': 'foliage',
     '--local': 'cut-aerial',
     // The assembler Machine's alone, handed by `spawn.sh assemble` (`orchestrate.ts`' `machineArgs`).
@@ -153,7 +159,7 @@ describe('the README’s commands', () => {
               ? ['naip-pilot-20261212', '--pilot', 'p', '--cells', 'c.txt']
               : [
                   'naip-20261212',
-                  ...(['--dry-run', '--from-current'].includes(flag)
+                  ...(['--dry-run', '--from-current', '--prod'].includes(flag)
                     ? [flag]
                     : [flag, flag === '--stage' ? 'tiles' : flag === '--states' ? 'NH' : 'c.txt']),
                 ];
@@ -337,3 +343,91 @@ describe('the README’s variables', () => {
     expect(unread).toEqual([]);
   });
 });
+
+describe('the README’s run with no cloud', () => {
+  /** The section, from its heading to the next. */
+  const section = (() => {
+    const start = README.indexOf('## A local end-to-end run, no cloud');
+    const end = README.indexOf('\n## ', start + 1);
+    return start === -1 ? '' : README.slice(start, end === -1 ? undefined : end);
+  })();
+  /** The body of the section's one fenced block in `lang`, each line unindented (it sits in a list). */
+  const block = (lang: string): string => {
+    const blocks = [...section.matchAll(new RegExp(`\`\`\`${lang}\\n([\\s\\S]*?)\`\`\``, 'g'))];
+    expect(blocks.length, `one \`${lang}\` block`).toBe(1);
+    return ((blocks[0] as RegExpMatchArray)[1] as string)
+      .split('\n')
+      .map((line) => line.trim())
+      .join('\n');
+  };
+  /** The names it sets, as `.env.local` would. */
+  const names = (): Record<string, string> =>
+    Object.fromEntries(
+      block('bash')
+        .split('\n')
+        .map((line) => line.trim().match(/^([A-Z0-9_]+)=(.*)$/))
+        .filter((m): m is RegExpMatchArray => m !== null)
+        .map((m) => [m[1] as string, m[2] as string]),
+    );
+  const verifyArgs = parseStageArgs(
+    ['naip-pilot-20261212', '--pilot', 'champlain', '--dry-run'],
+    'verify',
+  );
+  const PUBLIC = { R2_PUBLIC_BASE_URL: 'http://127.0.0.1:9/' };
+
+  test('its names pass the stages’ plain-name check, and the old recipe’s absolute path does not', () => {
+    expect(section).not.toBe('');
+    expect(Object.keys(names()).sort()).toEqual(['R2_BUCKET', 'R2_REMOTE']);
+    const env = { ...names(), ...PUBLIC };
+    expect(() => checkPlainNames({ env: (n) => env[n as keyof typeof env] })).not.toThrow();
+    const old = { ...env, R2_BUCKET: '/private/tmp/root/aerial-local' };
+    expect(() => preflightVerify(verifyArgs, viewOf(old))).toThrow(
+      expect.objectContaining({ id: 'env.notPlain' }),
+    );
+    expect(section).not.toMatch(/type = local/);
+  });
+
+  test('its remote is an alias over a directory, the one R2_REMOTE names', () => {
+    const ini = block('ini');
+    expect(ini).toMatch(new RegExp(`^\\[${names().R2_REMOTE}\\]$`, 'm'));
+    expect(ini).toMatch(/^type = alias$/m);
+    expect(ini).toMatch(/^remote = <root>$/m);
+  });
+
+  const hasRclone = spawnSync('rclone', ['version'], { stdio: 'ignore' }).status === 0;
+  test.skipIf(!hasRclone)(
+    'the real rclone: a dry-run verify’s preflight and its private read serve the bucket dir under the alias',
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), 'aerial-no-cloud-'));
+      try {
+        const { R2_BUCKET, R2_REMOTE } = names();
+        mkdirSync(join(root, R2_BUCKET as string, 'dev', 'naip'), { recursive: true });
+        writeFileSync(join(root, R2_BUCKET as string, 'dev', 'naip', 'x.txt'), 'under the alias');
+        const config = join(root, 'rclone.conf');
+        writeFileSync(config, block('ini').replace('<root>', root));
+        const plan = preflightVerify(verifyArgs, viewOf({ ...names(), ...PUBLIC }));
+        expect(plan.deployment).toBeNull();
+        expect(plan.target).toEqual({ remote: R2_REMOTE, bucket: R2_BUCKET });
+        const server = await serveHttp({ ...plan.target, config });
+        try {
+          const res = await fetch(`${server.baseUrl}dev/naip/x.txt`);
+          expect(await res.text()).toBe('under the alias');
+        } finally {
+          server.stop();
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+});
+
+/** A read view over `env` alone: a dry-run verify's preflight reads nothing else. */
+function viewOf(env: Record<string, string>): ReadView {
+  const unread = () => {
+    throw new Error('a dry-run verify’s preflight read more than the environment');
+  };
+  return new Proxy({ env: (n: string) => env[n] } as unknown as ReadView, {
+    get: (target, key) => (key in target ? target[key as keyof ReadView] : unread),
+  });
+}

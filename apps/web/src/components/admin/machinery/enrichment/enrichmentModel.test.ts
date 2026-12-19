@@ -204,7 +204,7 @@ describe('a run', () => {
   });
 
   it('runs it again with the recorded input and one per batch after the read limit', () => {
-    expect(runAgainModel(failedLoadDoc(), DEPTH_LOAD ?? null)).toEqual({
+    expect(runAgainModel(failedLoadDoc(), DEPTH_LOAD ?? null, 'dev')).toEqual({
       kind: 'command',
       comment: W.RUN_AGAIN_ONE_PER_BATCH,
       command:
@@ -212,43 +212,83 @@ describe('a run', () => {
       notes: [],
     });
     // No input recorded: the command alone, and a note to add the file.
-    const bare = { stages: [], failures: [] };
-    expect(runAgainModel(bare, DEPTH_LOAD ?? null)).toMatchObject({
+    const bare = { stages: [], failures: [], isProd: false };
+    expect(runAgainModel(bare, DEPTH_LOAD ?? null, 'dev')).toMatchObject({
       command: 'pnpm --filter @skating/lake-depth load',
       notes: [W.RUN_AGAIN_INPUT_MISSING],
     });
     // A step with no command, or none at all.
-    expect(runAgainModel(bare, stepOfRun({ kind: 'r2_mirror', label: '' }))).toEqual({
+    expect(runAgainModel(bare, stepOfRun({ kind: 'r2_mirror', label: '' }), 'dev')).toEqual({
       kind: 'none',
       reason: W.RUN_AGAIN_NO_COMMAND,
     });
-    expect(runAgainModel(bare, null).kind).toBe('none');
+    expect(runAgainModel(bare, null, 'dev').kind).toBe('none');
     // The OSM load refuses without its export, so its recorded file rides the command too.
     const osm = ENRICHMENT_STEPS.find((s) => s.step === 'OSM depth tags') ?? null;
     expect(
-      runAgainModel({ stages: [{ name: 'load', input: 'osm-depths.ndjson' }], failures: [] }, osm),
+      runAgainModel(
+        { stages: [{ name: 'load', input: 'osm-depths.ndjson' }], failures: [], isProd: false },
+        osm,
+        'dev',
+      ),
     ).toMatchObject({ command: 'pnpm --filter @skating/etl load-depths osm-depths.ndjson' });
     // A path with a space is quoted; one that can't be pasted safely prints nothing.
     expect(
       runAgainModel(
-        { stages: [{ name: 'load', input: 'my file.ndjson' }], failures: [] },
+        { stages: [{ name: 'load', input: 'my file.ndjson' }], failures: [], isProd: false },
         DEPTH_LOAD ?? null,
+        'dev',
       ),
     ).toMatchObject({ command: "pnpm --filter @skating/lake-depth load 'my file.ndjson'" });
     expect(
       runAgainModel(
-        { stages: [{ name: 'load', input: 'a\nb' }], failures: [] },
+        { stages: [{ name: 'load', input: 'a\nb' }], failures: [], isProd: false },
         DEPTH_LOAD ?? null,
+        'dev',
       ),
     ).toEqual({ kind: 'none', reason: W.RUN_AGAIN_UNSAFE });
+  });
+
+  it('offers it again only on the console of the deployment the run recorded on, --prod on production’s', () => {
+    const prod = { ...failedLoadDoc(), isProd: true };
+    expect(runAgainModel(prod, DEPTH_LOAD ?? null, 'production')).toMatchObject({
+      kind: 'command',
+      command:
+        'pnpm --filter @skating/lake-depth load --prod scripts/bathymetry/.scratch/state-agency-depths.ndjson --batch=1',
+    });
+    // A production run copied to dev by a refresh: dev's console says where to run it again.
+    expect(runAgainModel(prod, DEPTH_LOAD ?? null, 'dev')).toEqual({
+      kind: 'none',
+      reason: 'This step ran on production, so you’ll run it again from production’s console.',
+    });
+    expect(runAgainModel(failedLoadDoc(), DEPTH_LOAD ?? null, 'production')).toEqual({
+      kind: 'none',
+      reason: 'This step ran on dev, so you’ll run it again from dev’s console.',
+    });
+    // A console that can't tell which deployment it's on offers none, for either.
+    for (const doc of [prod, failedLoadDoc()]) {
+      expect(runAgainModel(doc, DEPTH_LOAD ?? null, 'unknown')).toEqual({
+        kind: 'none',
+        reason:
+          'This console can’t tell which deployment it’s on, so it offers no commands to copy.',
+      });
+    }
+    // Region stats is the call CLI's, as Afterwards prints it.
+    const stats = ENRICHMENT_STEPS.find((s) => s.step === 'Region stats') ?? null;
+    expect(
+      runAgainModel({ stages: [], failures: [], isProd: true }, stats, 'production'),
+    ).toMatchObject({
+      command: 'pnpm --filter @skating/run-log call --prod regionStats:recompute',
+    });
   });
 
   it('never prints a line a terminal would read past (any recorded input)', () => {
     fc.assert(
       fc.property(fc.string({ maxLength: 40 }), (input) => {
         const out = runAgainModel(
-          { stages: [{ name: 'load', input }], failures: [] },
+          { stages: [{ name: 'load', input }], failures: [], isProd: true },
           DEPTH_LOAD ?? null,
+          'production',
         );
         if (out.kind === 'command') {
           expect(pasteSafe([{ comment: out.comment, command: out.command }])).toBe(true);
@@ -294,6 +334,7 @@ describe('Steps', () => {
     depthSteps(),
     { doc: view.doc, marked: false, liveness: view.liveness },
     NOW,
+    'dev',
     ZONE,
     FIXTURE_RULE,
   );
@@ -324,6 +365,24 @@ describe('Steps', () => {
     expect(by('Depth load').failed).toBe('3');
   });
 
+  it('offers a step’s command on the console’s own tier: --prod on production’s, none on one that can’t tell', () => {
+    const on = (tier: 'production' | 'unknown') =>
+      stepRows(
+        depthSteps(),
+        { doc: view.doc, marked: false, liveness: view.liveness },
+        NOW,
+        tier,
+        ZONE,
+        FIXTURE_RULE,
+      );
+    const find = (r: ReturnType<typeof on>, step: string) => must(r.find((x) => x.step === step));
+    expect(find(on('production'), 'ALSC snapshot').command).toBe(
+      'pnpm --filter @skating/lake-depth snapshot-alsc --prod',
+    );
+    expect(find(on('unknown'), 'ALSC snapshot').command).toBeNull();
+    expect(find(on('unknown'), 'State-agency depths').command).toBeNull();
+  });
+
   it('never says no run yet when the search stopped short of the history', () => {
     const steps = depthSteps();
     const never = must(steps.rows.find((r) => r.step === 'CSLAP snapshot'));
@@ -331,6 +390,7 @@ describe('Steps', () => {
       { ...steps, rows: [never, { ...never, searchedAll: false }] },
       { doc: view.doc, marked: false, liveness: view.liveness },
       NOW,
+      'dev',
     );
     expect(a?.state.words).toBe('no run yet');
     expect(b?.state).toEqual({ words: 'none lately', tone: 'dim' });
@@ -349,6 +409,7 @@ describe('Steps', () => {
       { ...steps, rows: [unpaced] },
       { doc: view.doc, marked: false, liveness: view.liveness },
       NOW + 90 * 60_000,
+      'dev',
     );
     expect(a?.state).toEqual({ words: 'open, no set pace', tone: 'dim' });
   });
@@ -364,6 +425,7 @@ describe('Steps', () => {
       { ...steps, rows: [late, row] as typeof steps.rows },
       { doc: view.doc, marked: false, liveness: view.liveness },
       NOW,
+      'dev',
     );
     expect(a?.state.words).toBe('late');
     expect(b?.state.words).toBe('running');
@@ -376,12 +438,14 @@ describe('Steps', () => {
       { ...steps, rows: [marked] as typeof steps.rows },
       { doc: view.doc, marked: true, liveness: view.liveness },
       NOW,
+      'dev',
     );
     expect(a?.state.words).toBe('marked failed');
     const own = stepRows(
       depthSteps(),
       { doc: view.doc, marked: true, liveness: view.liveness },
       NOW,
+      'dev',
     );
     expect(own.find((r) => r.current)?.state.words).toBe('marked failed');
   });

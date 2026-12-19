@@ -586,15 +586,22 @@ on it.
 
 ### §3.1 — Before the day
 
-1. The founder's items: `gliapp.co` on Cloudflare and the tiles' custom domain, with the bucket's
-   allowed origins `https://skate.report`, `https://www.skate.report` (the apex is the site's
-   address, §12; `www` stays listed while it redirects there) and dev's address. `gliapp.co` is on Vercel's nameservers
-   (`tiles.gliapp.co` answered 404 from Vercel on 2026-12-18), and an R2 custom domain needs the
-   zone in the bucket's Cloudflare account (§10), so this is a nameserver move with time to
-   propagate, every record of the zone carried over first. The tiles must answer at the new domain
-   before the runbook's step 4.3 sets Vercel Production's tile URLs for the first production build:
-   a ranged request with each origin gets a `206` with its `content-range` and an
-   `access-control-allow-origin` line naming the origin (the runbook's step 1.1 gives the `curl`). The production Clerk instance, its application domain
+1. The founder's items: `gliapp.co` on Cloudflare, and a custom domain on each of the two buckets
+   the website reads, with the same CORS policy on both. **Done on 2026-12-19** (the runbook's
+   step 1.1 records what was seen). `gliapp.co` was on Vercel's nameservers (`tiles.gliapp.co`
+   answered 404 from Vercel on 2026-12-18), and an R2 custom domain needs the zone in the bucket's
+   Cloudflare account (§10), so it was a nameserver move; the Vercel zone held only Vercel's own
+   records, and Cloudflare's holds the apex and `www`, both DNS only. `skating-basemap` (the
+   basemap, the bands, the world map) is on `tiles.gliapp.co`, and `skating-imagery` (the summer
+   aerial, and the winter imagery's index at its root) on `imagery.gliapp.co`, since a bucket's
+   `r2.dev` address is rate-limited and not meant for production. Both allow the origins
+   `http://localhost:3000`, dev's address, `https://skate.report` and `https://www.skate.report`
+   (the apex is the site's address, §12; `www` stays listed while it redirects there), for `GET`
+   and `HEAD` with the `Range` header. Both answer before the runbook's step 4.3 sets Vercel
+   Production's archive URLs for the first production build: a ranged request with each origin gets
+   a `206` with its `content-range` and an `access-control-allow-origin` line naming the origin (the
+   runbook's step 1.1 gives the `curl`). The `r2.dev` addresses stay on: dev's website reads them.
+   The production Clerk instance, its application domain
    the apex `skate.report`, never `www` (email code only; no required password, username or name; the legal checkbox
    off; the `convex` JWT template; a multi-month session; its own OAuth credentials; the new
    sign-up protection; **sign-up mode Restricted**, lifted only after the `--launch` preflight
@@ -852,8 +859,9 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
    between the snapshot (§3.2) and this item is archived on dev only and never reaches production,
    since the archive carried once (§2.5); the founder accepted that gap on 2026-12-18 (§12):
    nothing is live and nobody is writing to Gli yet.
-4. Tiles on `tiles.gliapp.co`, answering since §3.1 and built into the website at §3.4 step 2:
-   checked in the browser only (the map's archive requests go there, and it draws).
+4. The tiles on `tiles.gliapp.co` and the imagery on `imagery.gliapp.co`, answering since §3.1 and
+   built into the website at §3.4 step 2: checked in the browser only (the map's archive requests
+   go to each, and it draws).
 5. Sentry and PostHog tagged by environment and release. Dev's website builds as Vercel's
    `preview` from §3.5, so its analytics events say `preview` where they said `production`.
 6. Google's verification submitted (`docs/google-oauth-verification.md`).
@@ -916,6 +924,73 @@ the wrong one. B07-6 gives every writer one way in (`openTarget`, `scripts/run-l
 - **A label on a closed pull request still runs CI**, on purpose: `CI` is a required check and a
   skipped job reports as passing, so a skip could pass a head an open pull request shares.
 
+B07-6's second part (D474) found:
+
+- **The console offered campaign commands for whatever row it showed.** A copied campaign's resume
+  lines, Health's owed pass, the enrichment's *Afterwards*, an aerial build's run lines and the
+  analytics' by-hand backfill and catalog commands now appear only on the console of the deployment
+  they would write to, with `--prod` on production's; a console that can't tell offers none.
+- **The aerial** takes `--prod` (the founder, 2026-12-18, superseding B05's F-4 a). Its tiles go
+  to the bucket `R2_BUCKET` names and the Machines to the app `FLY_APP` names (unset: production's
+  `skating-imagery`), neither chosen by the deployment. Both directions are now checked against the
+  deployment's answer: under `--prod` both must be production's; without it, once dev answers that
+  it no longer writes the shared data (after §3.4's handover), neither may be, so a dev build names
+  dev's own bucket and app. A backend whose answer gives no `writesSharedData` is refused the same
+  way while production's names are given; dev already answers it (B07-1a), so no build today is
+  stopped. A pilot isn't checked: its throwaway backend never writes the shared data.
+- **A known wart:** the archive's keys keep their `dev/naip/` prefix (B05) on production too; it is
+  historical and names no deployment, and renaming it would orphan the archives already there.
+- **The first real runs of `confirm-target`, on 2026-12-19:** against dev it answered `dev
+  agile-bee-397`; with `--prod` it reached production and refused, rightly, with the CLI's own
+  sentence (production has no functions yet); in a checkout with no deployment chosen it refused,
+  but gave a line of pnpm's error box (`│ packages/convex`) as its reason and said the deployment
+  needed main's code. Fixed in this part: the reason is the CLI's own line, and no deployment
+  chosen has its own refusal that says how to name one. Through `pnpm --filter`, a refusal exits
+  1, so the shells stop. `call` and a loader have still not been run for real.
+- **Review, before the pull request opened:** a by-hand pass's page read every pass as dev's (a
+  by-hand pass has no parent row), so on production's console it said a production pass ran on dev,
+  and on dev's, after a refresh, offered its line without `--prod`; it now reads its own row's
+  `isProd` by core's one rule, and a pass outside any campaign is offered only on its own
+  deployment's console. *Afterwards* gave dev's commands on a console that can't tell its tier; it
+  now gives none. The aerial page's Fly lines named production's app on every console; they now
+  name the console's own deployment's app (`FLY_APP`, unset read as production's only where
+  production's may be used), for its own builds only. An enrichment run's *Run it again* and its *Steps* copies printed dev's command on
+  every console (D474's list didn't name them); they now follow core's one rule: *Run it again*
+  only on the console of the deployment the run recorded on, with `--prod` on production's, and a
+  step's own copy on the console's tier, but for the three steps that record no run (the
+  transforms, the tiling), which reach no deployment. A guard holds each step's script to its
+  `--prod`. The old Dashboard's catalog panel named dev's `measure-3dhp` on every console; it now
+  names the console's own.
+- **A bucket that isn't a plain name** (Greptile, review of #290): `skating-imagery/dev` passed the
+  check for production's bucket and spliced into production's own. Core now holds the one rule for
+  a bucket and a Fly app name; the aerial refuses any other before it reads, writes or launches, and
+  so does every shell that writes to a named bucket. The aerial's run with no cloud, which named
+  its bucket by an absolute path, now stands it in with an rclone `alias` remote and a plain name.
+- **Every command the console prints, swept 2026-12-19:** the corpus resume and pass lines, the
+  enrichment's *Afterwards*, *Run it again* and *Steps*, the aerial's run lines and Fly lines, the
+  analytics' backfill and catalog lines and the old Dashboard's catalog panel follow the console's
+  tier. The aerial's `scripts/aerial/spawn.sh status` and `tail -f` read only. Health's owed pass
+  links to its campaign's page and prints nothing.
+- **The unfinished uploads' `rclone` lines** (Greptile, review of #290) named production's bucket on
+  every console, so dev's, after the handover, would have printed a `cleanup` that aborts
+  production's uploads in flight. The build view now carries the deployment's own bucket
+  (`imageryBucket`, by `lib/r2`'s config rule: production's only on production's own host or on
+  dev until the handover, never a fallback after it), and the page names it for its own builds
+  only, as it does the Fly app; with none, the two lines are left out. The Fly app now follows the
+  same rule (`imageryNameOf`, shared by both): an unset `FLY_APP` read as production's had left dev's
+  console, after the handover, printing production's app in its Fly lines; there it names none, and
+  the list, the stop line and the logs are left out.
+- **Owed, not fixed here:**
+  - A build page with nothing reported yet has no build row, so it learns no Fly app and draws no
+    Fly line.
+  - `scripts/imagery/src/publishSearchPlan.ts` still defaults to production's bucket with no check
+    of the tier, and the basemap's and the mirrors' rclone remote names are not checked.
+  - The aerial's `preflight.ts` reads `FLY_APP` and `R2_BUCKET` from the process's environment,
+    while `spawn.sh` sources `.env.local` again: a stage CLI run directly (not through
+    `run-aerial.sh`) with shell values that differ from the file can pass the check and spawn on
+    another app.
+  - `preflightVerify` doesn't hold `R2_PUBLIC_BASE_URL` to the deployment the build records on.
+
 ## §4 — Deploys
 
 - **Production** deploys from a workflow a person approves: the backend first, the website only if
@@ -949,12 +1024,12 @@ the wrong one. B07-6 gives every writer one way in (`openTarget`, `scripts/run-l
     refuses when its own attempt differs, so **Re-run failed jobs** on a failed backend (which keeps
     an earlier gate's outputs) is refused and **Re-run all jobs** (which runs the gate again) goes
     on. The backend step also reads the hold again after the approval.
-  - **A refused branch move** (GitHub may refuse the run's own token a move past a workflow change;
-    unconfirmed) leaves a summary saying the backend is deployed and the website isn't, with the
-    `gh api` command that moves the branch by hand. `docs/deploy-settings.md` 3.1 has the founder
-    create `dev` just behind the workflows' landing so the first dev run proves it, and says what
-    follows a refusal: a fine-grained token with Contents and Workflows write, held only by the
-    website jobs.
+  - **A refused branch move** leaves a summary saying the backend is deployed and the website
+    isn't, with the `gh api` command that moves the branch by hand. Whether GitHub would refuse the
+    run's own token a move past a workflow change was open until 2026-12-19: it doesn't. With `dev`
+    made just behind the workflows' landing (`docs/deploy-settings.md` 3.1), the first real **Deploy
+    dev** run's third job moved it from `62580ed` to `a6d360d`, past the commits that added and
+    changed the workflows, with the run's own token. No other token is needed.
   - **The holds.** `DEV_DEPLOY_HOLD` holds dev for a campaign on dev and through the cutover;
     `PRODUCTION_DEPLOY_HOLD` holds the production workflow for a campaign against production, which
     is where campaigns run after the cutover.
@@ -980,7 +1055,9 @@ the wrong one. B07-6 gives every writer one way in (`openTarget`, `scripts/run-l
 - **An amber banner** across the top of every page on dev, skater and staff, driven by the tier
   the backend reports (`deployment.current`, a public query landed in B07-1a: the tier, `null` when
   unknown, and whether this deployment writes shared data), showing when the last refresh ran. Dev also gets its own tab title and icon,
-  `noindex`, and sign-up limited by an allowlist on the dev Clerk instance (the founder's setting).
+  `noindex`, and sign-up mode **Restricted** on the dev Clerk instance (the founder's ruling,
+  2026-12-19: existing accounts sign in, a new one needs an invitation or a user made on the
+  dashboard).
 - **The refresh** (B07-5) is a console page on dev that any staff member can use. Its button starts
   a GitHub Actions workflow through a fine-grained token (Actions: write) held on dev; that token
   can do far more than start a refresh, as the token bullet below says. The workflow
@@ -1403,6 +1480,24 @@ them; a running import can't be listed through `convex run` or `convex data`, on
 dashboard; `convex env set` with dotenv lines on standard input applies them in one update, and an
 empty value is accepted.
 
+**From the founder's walk of the settings checklist** (2026-12-18 and 2026-12-19,
+`docs/deploy-settings.md` Parts 1 to 3): a Convex deploy key holding `deployment:deploy` alone
+deploys (the first real **Deploy dev** run, `a6d360d`, its key masked in the public log); the run's
+own token moves `dev` past commits that change `.github/workflows` (`62580ed` to `a6d360d`); a
+pull request's preview answers `200` with `x-robots-tag: noindex, nofollow` and no Vercel sign-in.
+Dev's Clerk instance was found in sign-up mode **Public** with its allowlist off, though the
+checklist had said it was restricted to an allowlist; the founder set it to **Restricted**
+(2026-12-19).
+
+**From the founder's tiles work** (2026-12-19, the runbook's step 1.1): the Vercel zone for
+`gliapp.co` held only Vercel's automatic records (three `CAA`, a wildcard and an apex `ALIAS`);
+after the nameserver change, made on Vercel's team **Domains** page, the `.co` registry and three
+public resolvers named Cloudflare's within minutes, and `gliapp.co` and `www.gliapp.co` still
+served dev's website. Both custom domains answered a ranged request from each listed origin with a
+`206`, its `content-range` and the origin's allow line, for all four archives and the winter index;
+an unlisted origin got the data and no allow line. For a minute after the switch, a machine that
+had just looked a name up still got Vercel's answer.
+
 **Each cleaning against the app's own** (B07-1b, 2026-12-17): every list entry `ON_A_DROPPED_ROW`
 cleans, beside the app function that removes the same thing.
 
@@ -1422,8 +1517,22 @@ cleans, beside the app function that removes the same thing.
 
 - Whether Google's 100-user cap ever resets.
 - How `pnpm install` behaves when the Pro registry cannot be reached.
+- Which deploy-key permission `convex import` checks (`deployment:data:write`, or
+  `deployment:backups:import` as well): the first refresh will say, by name
+  (`docs/deploy-settings.md` 5.1).
 - Whether the snapshot ZIP's layout stays as it is: Convex calls it undocumented, so the filter
   checks the layout it expects and stops on anything else, and §3.3 keeps the fallback.
+- **Dev's imagery after the handover: the runbook doesn't say yet.** From the runbook's step 4.1,
+  dev's cutter writes the winter frames and their index to dev's own bucket, and a dev aerial
+  build its archive there. But nothing says: whether dev's bucket gets a public address (an
+  `r2.dev` one, or a custom domain beside `imagery.gliapp.co`) and the same CORS policy; what dev's
+  Convex `IMAGERY_ARCHIVE_URL` becomes (the base it reads manifests, masks and the search plan
+  through, today production's bucket's) and whether dev's Convex R2 keys are scoped to dev's bucket
+  (step 4.1 sets only `R2_BUCKET`, `FLY_APP`, `FLY_IMAGE` and Fly's token); and what Vercel
+  Preview's `VITE_IMAGERY_ARCHIVE_URL` and `VITE_NAIP_PMTILES_URL` should be at step 4.3, where
+  Preview keeps today's values, production's bucket. Read as it stands, dev's website would go on
+  showing production's published imagery while dev cuts into a bucket it never reads. A founder
+  call before step 4.1.
 
 ## §11 — Decisions
 
@@ -1459,7 +1568,9 @@ Minted 2026-12-18 with B07-4 (§7.2):
   flag's default.
 
 Minted 2026-12-18 with B07-6 (§3.7): **D473** — every loader opens its target once, proves tier and
-name before its first write, and stays pinned to it; no script deploys Convex by hand.
+name before its first write, and stays pinned to it; no script deploys Convex by hand. **D474** —
+a command is offered, and a build's imagery written, only for the deployment it reaches; the aerial
+records on production with `--prod`.
 
 ## §12 — The founder's answers
 
@@ -1476,7 +1587,8 @@ name before its first write, and stays pinned to it; no script deploys Convex by
 an edited ZIP, before the first deploy, rehearsed first; seed-only for the audit history, requests
 and profiles; the corpus and ledger subset of the audit history; import runs and imagery attempts
 carry; the usage meters carry once; D311's undrawn lines as §2.1 draws them; the census; what still
-runs on dev (§2.3); dev keeps its keys; an allowlist and `noindex` on dev; the limiter's scope and
+runs on dev (§2.3); dev keeps its keys; an allowlist and `noindex` on dev (the allowlist became
+sign-up mode Restricted, 2026-12-19); the limiter's scope and
 numbers (§6); public reads behind sign-in; sign-in codes from our own sender (B08); `/` stays the
 map when signed in; the refresh as a console button and workflow; one Vercel project; branch pushes
 to dev accepted; Ma195 moved to before production's first corpus campaign; Ma281's words; Bo22 and
@@ -1493,8 +1605,8 @@ cutover (§9).
 
 1. **Vercel Authentication is off for the project.** At the cutover dev's address moves to Vercel's
    Preview environment, whose protection would put dev behind a Vercel sign-in as well as its own.
-   The app has its own sign-in and dev's sign-up is by allowlist, so a second sign-in protects
-   nothing; a pull request's preview address is then open to anyone who has it, talking to dev and
+   The app has its own sign-in and nobody can sign up on dev by themselves (sign-up mode
+   Restricted since 2026-12-19), so a second sign-in protects nothing; a pull request's preview address is then open to anyone who has it, talking to dev and
    carrying `noindex` (`docs/deploy-settings.md` 3.5).
 2. **Sign-up on production is restricted until the doors open.** The production Clerk instance is
    made in Restricted sign-up mode (§3.1), and the restriction is lifted only after the `--launch`
@@ -1641,7 +1753,9 @@ the tools that run beside it.
    (with the settings checklist, `docs/deploy-settings.md`), then the refresh, its page and the
    runbook. Every workflow lands switched off; the founder turns each on from the checklist.
 6. **B07-6** — every loader's target opened once, proven by tier and name, and pinned (§3.7); the
-   root's `convex-deploy` script removed.
+   root's `convex-deploy` script removed; CI skipped on a closed pull request. Then its second part,
+   a PR of its own: the console's commands on their own deployment's console, the aerial's
+   `--prod`, and its imagery held to the deployment it records on.
 
 Each PR is expected under the 5,000-line guide, except B07-1b: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after

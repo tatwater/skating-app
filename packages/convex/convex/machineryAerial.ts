@@ -39,6 +39,8 @@ import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { query } from './_generated/server';
 import { requireCapability } from './lib/auth';
+import { flyAppOf } from './lib/fly';
+import { imageryBucketOf } from './lib/r2';
 import {
   aerialFactsOf,
   buildOf,
@@ -143,6 +145,21 @@ export type AerialBuildView = {
   clockSkewMs: number | null;
   /** More rows carry the id than were read: the oldest attempts aren't counted. */
   capped: boolean;
+  /**
+   * The Fly app this deployment states (`FLY_APP`, unset read as production's only where this
+   * deployment may use production's), for the page's Fly lines; `null` when it isn't an app's name
+   * or is production's on a deployment that may not use it, and the page then prints none
+   * (`lib/fly`'s `flyAppOf`). The deployment's own, not the build's: a build on another deployment
+   * gets no run line here anyway (D474).
+   */
+  flyApp: string | null;
+  /**
+   * The bucket this deployment's imagery is in (`R2_BUCKET`, unset read as production's only where
+   * this deployment may use production's), for the page's rclone lines; `null` when it isn't a
+   * bucket's name or is production's on a deployment that may not use it, and the page then prints
+   * none (`lib/r2`'s `imageryBucketOf`). The deployment's own, not the build's, as `flyApp` is.
+   */
+  imageryBucket: string | null;
 };
 
 /** A build in the list: what its row draws, the words the web's. */
@@ -280,6 +297,8 @@ export const build = query({
       campaignToo: null,
       clockSkewMs: current === null ? null : await clockSkewOf(ctx, current._id),
       capped: facts.capped,
+      flyApp: flyAppOf(),
+      imageryBucket: imageryBucketOf(),
     };
   },
 });

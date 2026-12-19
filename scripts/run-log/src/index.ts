@@ -40,9 +40,11 @@ export {
   type OpenOptions,
   openTarget,
   PRODUCTION_DEPLOYMENT_NAME,
+  type ResolvedTarget,
   resolveTarget,
   TARGET_NAME_VARIABLE,
   TARGET_TIER_VARIABLE,
+  type TargetRefusalReason,
   tierRefusal,
   tryOpenTarget,
 } from './deploymentTier';

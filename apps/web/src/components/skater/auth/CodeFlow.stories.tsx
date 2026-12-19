@@ -142,6 +142,27 @@ export const SignInUnknownEmail: Story = {
   },
 };
 
+/**
+ * Sign up while sign-ups are closed: the refusal is about the sign-up, not the address, so it's said
+ * on its own line above the action, the field stays unmarked, and the foot's way to sign in stays.
+ */
+export const SignUpClosed: Story = {
+  globals: stageGlobals('dark'),
+  args: SignUpEmail.args,
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await waitFor(() => expect(emailBox(canvasElement)).toHaveFocus());
+    await userEvent.keyboard('closed@example.com{Enter}');
+    await expect(await c.findByRole('alert')).toHaveTextContent(
+      'Gli isn’t taking new accounts yet. If you already have one, sign in instead.',
+    );
+    await waitFor(() => expect(emailBox(canvasElement)).toBeEnabled());
+    await expect(emailBox(canvasElement)).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(c.getByRole('link', { name: /Sign in/ })).toBeVisible();
+  },
+};
+
 /** The card in skater dark and light, side by side: the code step, refused. */
 export const Pair: Story = {
   render: (args) => <SkaterPair {...AUTH_PAIR}>{() => <CodeFlow {...args} />}</SkaterPair>,

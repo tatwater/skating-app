@@ -368,6 +368,7 @@ const CASES: Record<RefusalId, Case[]> = {
   'args.pilotName': [args(['naip-pilot-20261212', '--pilot', 'Not A Name'])],
   'args.pilotMissing': [args(['naip-pilot-20261212'])],
   'args.pilotNotPilotCampaign': [args([CAMPAIGN, '--pilot', 'champlain'])],
+  'args.pilotProd': [args([...PILOT_ARGS, '--prod'])],
   // The governor's ruling (PR #188's ninth review): a pilot takes --cells only.
   'args.pilotStates': [
     args(['naip-pilot-20261212', '--pilot', 'champlain', '--states', 'ME'], (w, ...a) =>
@@ -448,7 +449,59 @@ const CASES: Record<RefusalId, Case[]> = {
       (w) => select(w, [CAMPAIGN]),
     ),
   ],
+  'target.notProd': [
+    stage(
+      'a --prod build against dev',
+      (w) => {
+        w.deployment = DEV;
+      },
+      (w) => verify(w, CAMPAIGN, '--prod'),
+    ),
+  ],
+  'target.prodImagery': [
+    stage(
+      'a --prod build with dev’s bucket',
+      (w) => {
+        w.deployment = PROD;
+        w.env.R2_BUCKET = 'skating-imagery-dev';
+      },
+      (w) => verify(w, CAMPAIGN, '--prod'),
+    ),
+    stage(
+      'a --prod build on dev’s Fly app',
+      (w) => {
+        w.deployment = PROD;
+        w.env.FLY_APP = 'skating-imagery-dev';
+      },
+      (w) => assembleLaptop(w, CAMPAIGN, '--prod'),
+    ),
+  ],
+  'target.devImagery': [
+    stage(
+      'a build without --prod on production’s bucket, after dev handed the shared data over',
+      (w) => {
+        w.deployment = { ...DEV, writesSharedData: false };
+        w.env.FLY_APP = 'gli-imagery-dev';
+      },
+      (w) => verify(w),
+    ),
+    stage(
+      'a build without --prod and no FLY_APP (production’s app), after the handover',
+      (w) => {
+        w.deployment = { ...DEV, writesSharedData: false };
+        w.env.R2_BUCKET = 'gli-imagery-dev';
+      },
+      (w) => assembleLaptop(w, CAMPAIGN),
+    ),
+  ],
   'target.unconfirmed': [
+    stage(
+      'a build on production’s imagery against a deployment that doesn’t say whether it writes the shared data',
+      (w) => {
+        w.deployment = { ...DEV, writesSharedData: null };
+      },
+      (w) => verify(w),
+    ),
     stage(
       'a build against a deployment that states no tier',
       (w) => {
@@ -498,6 +551,86 @@ const CASES: Record<RefusalId, Case[]> = {
         w.env.R2_BUCKET = undefined;
       },
       (w) => cleanup(w, LIVE_NEW, ...cleanupArgs('--live-since', '2027-08-11')),
+    ),
+  ],
+  'env.notPlain': [
+    // Greptile's case on #290: a folder inside production's bucket, after the handover, no --prod.
+    stage(
+      'a build without --prod, R2_BUCKET a folder inside production’s bucket, after the handover',
+      (w) => {
+        w.deployment = { ...DEV, writesSharedData: false };
+        w.env.R2_BUCKET = 'skating-imagery/dev';
+        w.env.FLY_APP = 'gli-imagery-dev';
+      },
+      (w) => verify(w),
+    ),
+    stage(
+      'tiles, R2_BUCKET climbing out of dev’s bucket',
+      async (w) => {
+        writeScratchManifest(w, await fixtureManifest());
+        w.env.R2_BUCKET = 'gli-imagery-dev/../skating-imagery';
+      },
+      (w) => tiles(w),
+    ),
+    stage(
+      'a --prod assemble, R2_BUCKET with a trailing slash',
+      (w) => {
+        w.deployment = PROD;
+        w.env.R2_BUCKET = 'skating-imagery/';
+      },
+      (w) => assembleLaptop(w, CAMPAIGN, '--prod'),
+    ),
+    stage(
+      'a pilot’s assemble, R2_BUCKET a folder: its tiles still go to the bucket named',
+      (w) => {
+        w.deployment = LOCAL;
+        w.env.R2_BUCKET = 'skating-imagery/dev';
+      },
+      (w) => assembleLaptop(w, 'naip-pilot-20261212', '--pilot', 'champlain'),
+    ),
+    stage(
+      'select, R2_BUCKET with a capital',
+      (w) => {
+        w.env.R2_BUCKET = 'Skating-imagery';
+      },
+      (w) => select(w, [CAMPAIGN]),
+    ),
+    stage(
+      'cleanup’s listing, R2_BUCKET with a space',
+      (w) => {
+        w.env.R2_BUCKET = 'skating imagery';
+      },
+      (w) => cleanup(w, LIVE_NEW, ...cleanupArgs('--live-since', '2027-08-11')),
+    ),
+    stage(
+      'a dry run’s read, R2_BUCKET with a query',
+      (w) => {
+        w.env.R2_BUCKET = 'skating-imagery?x=1';
+      },
+      (w) => verify(w, CAMPAIGN, '--dry-run'),
+    ),
+    stage(
+      'tiles, FLY_APP a folder',
+      async (w) => {
+        writeScratchManifest(w, await fixtureManifest());
+        w.env.FLY_APP = 'skating-imagery/dev';
+      },
+      (w) => tiles(w),
+    ),
+    stage(
+      'a --prod verify, FLY_APP with a capital and a space',
+      (w) => {
+        w.deployment = PROD;
+        w.env.FLY_APP = 'Skating imagery';
+      },
+      (w) => verify(w, CAMPAIGN, '--prod'),
+    ),
+    stage(
+      'R2_REMOTE naming a bucket of its own',
+      (w) => {
+        w.env.R2_REMOTE = 'r2:skating-imagery';
+      },
+      (w) => verify(w),
     ),
   ],
   'lock.held': [

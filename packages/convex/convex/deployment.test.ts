@@ -307,6 +307,16 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
   });
 });
 
+describe('a bucket or Fly app name, by core’s one rule', () => {
+  test('the names guard’s rule is the one the aerial’s laptop holds its names to', async () => {
+    const core = await import('@skating/core');
+    const lib = await import('./lib/deployment');
+    expect(lib.isBucketName).toBe(core.isBucketName);
+    expect(lib.isFlyAppName).toBe(core.isFlyAppName);
+    expect(lib.isBucketName('skating-imagery/dev')).toBe(false);
+  });
+});
+
 describe("a deployment's own name, read off its own host (D473)", () => {
   test('a cloud host gives its one label; dev and production give theirs', () => {
     expect(deploymentName({ CONVEX_CLOUD_URL: DEV_URL })).toBe(DEV_DEPLOYMENT);

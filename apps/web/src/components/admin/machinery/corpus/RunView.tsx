@@ -33,7 +33,7 @@ import {
 import type { RunView as RunData } from '../runs/runViews';
 import { RUN_WORDS as W } from '../words/runWords';
 import { type AfterwardsFor, ElapsedValue, type TailFor } from './CampaignView';
-import { CORE_COMMANDS, type CommandBuilders, passMachine } from './machineModel';
+import { type CommandBuilders, passMachine } from './machineModel';
 import { YourMachine } from './YourMachine';
 
 export type RunViewProps = {
@@ -51,8 +51,11 @@ export type RunViewProps = {
   afterwards?: (a: AfterwardsFor) => ReactNode;
   /** Where a command's copy goes (a story's own); the clipboard otherwise. */
   onCopyCommand?: (text: string) => Promise<boolean> | boolean | undefined;
-  /** Core's command builders; a story passes its own until core's land. */
-  commands?: CommandBuilders;
+  /**
+   * Core's command builders, bound to this console's tier (`coreCommandsOn`; a story passes the
+   * board's): only a campaign that ran on this deployment gets commands.
+   */
+  commands: CommandBuilders;
 };
 
 /** The words for a stored scope: "full canonical", or the states it named. */
@@ -83,7 +86,7 @@ export function RunView({
   rule = CORE_RULE,
   afterwards,
   onCopyCommand,
-  commands = CORE_COMMANDS,
+  commands,
 }: RunViewProps) {
   const { doc } = view;
   const liveness = runLivenessAt(view, now, rule);

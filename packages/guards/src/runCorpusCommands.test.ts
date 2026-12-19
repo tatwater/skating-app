@@ -28,6 +28,7 @@ import {
   CORPUS_PASS_TOOLS,
   CORPUS_SCRIPT_PASSES,
   type CorpusPassName,
+  corpusCampaignTier,
   corpusPassCommand,
   corpusResumeCommands,
   pasteWords,
@@ -370,7 +371,11 @@ function normalized(w: readonly string[], base: string): string[] {
 
 /** Core's line for a pass, split into its environment and its words (env first). */
 function coreLine(pass: CorpusPassName, flags: readonly string[]) {
-  const made = corpusPassCommand(pass, { campaignId: CAMPAIGN, flags, runId: CAMPAIGN_RUN });
+  const made = corpusPassCommand(
+    pass,
+    { campaignId: CAMPAIGN, flags, runId: CAMPAIGN_RUN },
+    corpusCampaignTier(flags),
+  );
   if (made.command === null) return null;
   const all = pasteWords(made.command.command);
   if (all === null)
@@ -455,7 +460,9 @@ function driftOf(text: string): string[] {
       const script = runs.get(flags.join(' ')) as ScriptPass[];
       const order = script.map((p) => p.pass);
       const expected = CORPUS_SCRIPT_PASSES.filter(
-        (p) => corpusPassCommand(p, { campaignId: CAMPAIGN, flags }).command !== null,
+        (p) =>
+          corpusPassCommand(p, { campaignId: CAMPAIGN, flags }, corpusCampaignTier(flags))
+            .command !== null,
       );
       if (JSON.stringify(order) !== JSON.stringify(expected)) {
         const at = expected.findIndex((p, i) => order[i] !== p);
@@ -500,6 +507,7 @@ function driftOf(text: string): string[] {
               : ('notRun' as const),
           skipped: null,
         })),
+        corpusCampaignTier(flags),
       );
       const resumedPasses = resumed.commands.map(
         (c) => /RUN_CORPUS_PASS=([a-z-]+)/.exec(c.command)?.[1],
@@ -638,6 +646,35 @@ describe('run-corpus.sh and the console’s commands', () => {
 
   it('the script still takes the campaign id first, so the whole-script line is its usage', () => {
     expect(SCRIPT).toMatch(/^CAMPAIGN="\$\{1:\?usage: \.\/run-corpus\.sh <campaign-id>/m);
+  });
+
+  it('a campaign’s commands are offered only on its own deployment’s console (D474)', () => {
+    // The script's own `--prod` is what the console reads the campaign's deployment from.
+    expect(SCRIPT).toMatch(/--prod\) PROD="--prod"/);
+    for (const flags of [[], ['--prod']]) {
+      const own = corpusCampaignTier(flags);
+      const other = own === 'production' ? 'dev' : 'production';
+      const campaign = { campaignId: CAMPAIGN, flags, runId: CAMPAIGN_RUN };
+      const stopped = [...CORPUS_SCRIPT_PASSES, ...CORPUS_HAND_PASSES].map((pass) => ({
+        pass,
+        by: (CORPUS_HAND_PASSES as readonly string[]).includes(pass)
+          ? ('hand' as const)
+          : ('script' as const),
+        state: pass === 'load' ? ('failed' as const) : ('done' as const),
+        skipped: null,
+      }));
+      const here = corpusResumeCommands(campaign, stopped, own).commands;
+      expect(here.length).toBeGreaterThan(0);
+      for (const c of here) {
+        expect(pasteWords(c.command)?.includes('--prod')).toBe(own === 'production');
+      }
+      for (const consoleTier of [other, 'unknown'] as const) {
+        expect(corpusResumeCommands(campaign, stopped, consoleTier).commands).toEqual([]);
+        for (const pass of [...CORPUS_SCRIPT_PASSES, ...CORPUS_HAND_PASSES]) {
+          expect(corpusPassCommand(pass, campaign, consoleTier).command).toBeNull();
+        }
+      }
+    }
   });
 });
 

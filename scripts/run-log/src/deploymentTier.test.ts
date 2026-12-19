@@ -22,6 +22,7 @@ import {
   tryOpenTarget,
 } from './deploymentTier';
 import { chooseDeployment } from './loaderTesting';
+import { serverSentence } from './serverSentence';
 
 /** A stand-in for `convexRun`: answers `deployment:current` with `answer`, records every call. */
 function deployment(answer: unknown, calls: unknown[][] = []): ConvexRunner {
@@ -125,6 +126,45 @@ describe('a --prod that chooses production', () => {
     expect(hints[2]).toContain('Deploy dev workflow');
     expect(hints[2]).toContain('never while a campaign runs');
     expect(hints[3]).toContain('Deploy production workflow');
+  });
+
+  it('with no deployment chosen, says so and how to choose one, never that one needs newer code', () => {
+    // The founder's first run (2026-12-19) in a checkout with no packages/convex/.env.local: what
+    // convex run's failure throws (`serverSentence` of its stderr), through the proof to the line.
+    const stderr = [
+      '✖ No CONVEX_DEPLOYMENT set, run `npx convex dev` to configure a Convex project',
+      'Error: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL',
+      '',
+      '  × "pnpm recursive exec" failed in /Users/someone/Code/skating/.claude/worktrees/',
+      '  │ packages/convex',
+      '',
+    ].join('\n');
+    for (const prod of [false, true]) {
+      const result = resolveTarget(deployment(new Error(serverSentence(stderr))), prod, {
+        env: {},
+        select: () => selection('unknown', false, false),
+      });
+      if (result.ok) throw new Error('opened');
+      expect(result.reason).toEqual({ kind: 'unanswered' });
+      expect(result.why).toMatch(/^refusing: no deployment is chosen/);
+      expect(result.why).toContain('packages/convex/.env.local');
+      expect(result.why).toContain(DEV_DEPLOYMENT_NAME);
+      expect(result.why).not.toMatch(/│|ERR_PNPM|needs main's|Deploy (dev|production) workflow/);
+      expect(result.why.includes('--prod finds production')).toBe(prod);
+    }
+    // Matched loosely: a reworded line from a later CLI still reads as none chosen.
+    expect(tierRefusal(false, { unanswered: '✖ no CONVEX_DEPLOYMENT is set.' })).toMatch(
+      /no deployment is chosen/,
+    );
+    // A production with no functions still gets the CLI's own sentence and the route to main's code.
+    const missing = tierRefusal(true, {
+      unanswered:
+        "Could not find function for 'deployment:current'. Did you forget to run `npx convex dev`?",
+    });
+    expect(missing).toContain(
+      "(Could not find function for 'deployment:current'. Did you forget to run `npx convex dev`?)",
+    );
+    expect(missing).toContain('Deploy production workflow');
   });
 
   it('asks through the caller it is given, and a failure or an empty answer is no answer', () => {
@@ -255,6 +295,7 @@ describe('opening a target', () => {
     expect(result).toEqual({
       ok: false,
       why: 'refusing: prod:diligent-guanaco-965 names production; re-run with --prod if that is meant',
+      reason: { kind: 'namesProduction' },
       chosen: { label: 'prod:diligent-guanaco-965', isDev: false, isProd: true },
     });
     expect(calls).toEqual([]);
@@ -265,6 +306,7 @@ describe('opening a target', () => {
     expect(result).toMatchObject({
       ok: false,
       why: 'refusing: dev:agile-bee-397 names agile-bee-397, but other-dev-5 answered; nothing was written',
+      reason: { kind: 'name' },
     });
   });
 
@@ -279,15 +321,15 @@ describe('opening a target', () => {
     });
   });
 
-  it('refuses no tier, no answer, and the wrong tier', () => {
-    for (const [answer, prod] of [
-      [{ tier: null }, false],
-      [new Error('Could not find function'), false],
-      [{ tier: 'production' }, false],
-      [{ tier: 'dev' }, true],
-      [{ tier: null }, true],
+  it('refuses no tier, no answer, and the wrong tier, each by its own kind', () => {
+    for (const [answer, prod, reason] of [
+      [{ tier: null }, false, { kind: 'noTier' }],
+      [new Error('Could not find function'), false, { kind: 'unanswered' }],
+      [{ tier: 'production' }, false, { kind: 'wrongTier', answered: 'production' }],
+      [{ tier: 'dev' }, true, { kind: 'wrongTier', answered: 'dev' }],
+      [{ tier: null }, true, { kind: 'noTier' }],
     ] as const) {
-      expect(resolveTarget(deployment(answer), prod, quiet).ok).toBe(false);
+      expect(resolveTarget(deployment(answer), prod, quiet)).toMatchObject({ ok: false, reason });
     }
   });
 
@@ -298,7 +340,7 @@ describe('opening a target', () => {
         ...quiet,
         asOperator: true,
       }),
-    ).toEqual({ ok: false, why: OPERATOR_ON_PRODUCTION });
+    ).toEqual({ ok: false, why: OPERATOR_ON_PRODUCTION, reason: { kind: 'operator' } });
     expect(calls).toEqual([]);
     expect(OPERATOR_ON_PRODUCTION).toContain(
       'running as an operator on production has not been verified yet',
@@ -314,6 +356,7 @@ describe('opening a target', () => {
     expect(resolveTarget(deployment(DEV_ANSWER), false, { ...quiet, env })).toMatchObject({
       ok: false,
       why: 'refusing: this campaign confirmed production (RUN_TARGET_TIER), but this pass reached dev; nothing was written',
+      reason: { kind: 'campaign' },
     });
     for (const campaign of ['dev', '']) {
       expect(
@@ -337,11 +380,26 @@ describe('opening a target', () => {
     ).toMatchObject({
       ok: false,
       why: 'refusing: this campaign confirmed agile-bee-397 (RUN_TARGET_NAME), but this pass reached other-dev-5; nothing was written',
+      reason: { kind: 'campaign' },
     });
     expect(resolveTarget(deployment({ tier: 'dev' }), false, local)).toMatchObject({
       ok: false,
       why: expect.stringContaining('reached a deployment that gives no name'),
+      reason: { kind: 'campaign' },
     });
+  });
+
+  it('carries whether the deployment writes the shared data, and null when its answer doesn’t say', () => {
+    const opened = (answer: unknown) => {
+      const result = resolveTarget(deployment(answer), false, quiet);
+      if (!result.ok) throw new Error(result.why);
+      return result.opened.writesSharedData;
+    };
+    expect(opened({ ...DEV_ANSWER, writesSharedData: true })).toBe(true);
+    expect(opened({ ...DEV_ANSWER, writesSharedData: false })).toBe(false);
+    // An older backend's answer, or a field that isn't a boolean: not said, never guessed.
+    expect(opened(DEV_ANSWER)).toBeNull();
+    expect(opened({ ...DEV_ANSWER, writesSharedData: 'yes' })).toBeNull();
   });
 
   it('openTarget says which deployment answered, or why not and exits 1', () => {

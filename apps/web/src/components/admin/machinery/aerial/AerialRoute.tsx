@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useLoaderData, useNavigate, useSearch } from '@tanstack/react-router';
 import { useRef } from 'react';
 
 import { useRole } from '@/lib/useRole';
@@ -93,6 +93,9 @@ export function AerialRoute() {
   if (!buildsFailed && buildsAsked !== undefined) lastBuilds.current = buildsAsked;
   const builds = buildsFailed || buildsAsked === undefined ? lastBuilds.current : buildsAsked;
   const view = buildFailed || buildAsked === undefined ? undefined : buildAsked;
+  // This console's own deployment (the root route's tier): a build's run lines are offered only
+  // here when it recorded here; `unknown` before the backend has answered offers none.
+  const consoleTier = useLoaderData({ from: '__root__' })?.tier ?? 'unknown';
   const campaignId = view?.campaignId ?? build;
   const detail: AerialDetail =
     by === null
@@ -116,6 +119,7 @@ export function AerialRoute() {
                     writes={writes}
                     pane={detailRef}
                     initialRun={run}
+                    consoleTier={consoleTier}
                   />
                 ),
               };

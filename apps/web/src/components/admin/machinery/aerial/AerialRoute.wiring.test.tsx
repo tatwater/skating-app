@@ -43,10 +43,12 @@ const h = {
   waits: [] as { runId: string }[],
   undone: [] as string[],
   refuse: false,
+  tier: 'dev' as 'production' | 'dev' | 'unknown',
 };
 
 vi.doMock('@tanstack/react-router', () => ({
   useSearch: () => h.search,
+  useLoaderData: () => ({ tier: h.tier }),
   useNavigate:
     () => (opts: { to?: string; search: Record<string, unknown>; replace?: boolean }) => {
       h.navigated.push(opts);
@@ -181,6 +183,7 @@ beforeEach(() => {
   h.waits = [];
   h.undone = [];
   h.refuse = false;
+  h.tier = 'dev';
   h.answers = {
     'machineryRuns:lanes': () => ({
       corpus: { state: 'ok', at: 1 },
@@ -305,6 +308,23 @@ describe('an open build', () => {
     mount();
     expect(h.toasts).toContain('The build didn’t load.');
     expect(slot('aerial-detail-error')).toBeEmptyDOMElement();
+  });
+
+  it('offers a build’s run lines on its own deployment’s console alone, from the root’s tier', () => {
+    h.search = { build: CAMPAIGN };
+    const own = mount();
+    expect(slot('aerial-your-machine').textContent).toContain('run-aerial.sh');
+    expect(document.querySelector('[data-slot="aerial-elsewhere"]')).toBeNull();
+    own.unmount();
+    h.tier = 'production';
+    mount();
+    expect(slot('aerial-elsewhere')).toHaveTextContent(
+      'This build recorded on dev, so you’ll carry it on from dev’s console.',
+    );
+    expect(slot('aerial-your-machine').textContent).not.toContain('run-aerial.sh');
+    // Nor a Fly line: production's console knows its own app, not the one dev's build cut on.
+    expect(slot('aerial-your-machine').textContent).not.toContain('fly machine');
+    expect(slot('aerial-your-machine').textContent).toContain('tail -f');
   });
 
   it('draws no bar on a build running on time', () => {

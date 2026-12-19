@@ -1,4 +1,6 @@
 import { api } from '@skating/convex/api';
+import type { ConsoleTier } from '@skating/core';
+import { useLoaderData } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
 import { useRole } from '@/lib/useRole';
@@ -17,13 +19,14 @@ import * as T from './trackingWords';
  *   one UTC day at a time, each part its own transaction, from rows still on disk — a day predating
  *   a table's first row reads an honest zero; the point-in-time ones once, today), when
  *   it's wanted (a fresh deployment, a metric whose definition changed), and the command to copy
- *   (`pnpm exec convex run analyticsRollup:backfill '{"days":30}'`, run from `packages/convex`
- *   against the deployment it means). Nothing records a backfill as a run (D403), so no *last
+ *   (`pnpm --filter @skating/run-log call analyticsRollup:backfill '{"days":30}'`, `call --prod` on
+ *   production's console; none on a console that can't say which deployment it is on). Nothing records a backfill as a run (D403), so no *last
  *   backfill* date and no button. It reads nothing.
  * - `catalog` — the laptop's 3DHP measure (`LOCAL`): its releases from `analytics.catalogHistory`
  *   (mounted here, only while this row is open; `machinery.read`; its failure a toast with *Try
  *   again*, the detail holding its skeleton), drawn in the console's kit — the old Dashboard's
- *   `CatalogCoverage` stays as it is until that page retires (no new feature there).
+ *   `CatalogCoverage` stays as it is until that page retires (no new feature there), but for its
+ *   empty state's command, which follows the console's tier the same way.
  *
  * Drawn by `ByHandView`.
  */
@@ -35,11 +38,18 @@ export type ByHandPaneProps = {
 export const CATALOG_METRIC = 'catalog_edh_coverage';
 
 export function ByHandPane({ which }: ByHandPaneProps): ReactNode {
-  return which === 'backfill' ? <BackfillView /> : <CatalogHistoryPane />;
+  // This console's own deployment (the root route's tier): each command reaches it, or none is
+  // offered (`unknown`, before the backend has answered).
+  const consoleTier = useLoaderData({ from: '__root__' })?.tier ?? 'unknown';
+  return which === 'backfill' ? (
+    <BackfillView consoleTier={consoleTier} />
+  ) : (
+    <CatalogHistoryPane consoleTier={consoleTier} />
+  );
 }
 
 /** The 3DHP catalog's releases, read while its row is open. */
-function CatalogHistoryPane(): ReactNode {
+function CatalogHistoryPane({ consoleTier }: { consoleTier: ConsoleTier }): ReactNode {
   const { can } = useRole();
   const canRead = can('machinery.read');
   const { reads } = useConsoleReadSet({
@@ -54,5 +64,5 @@ function CatalogHistoryPane(): ReactNode {
       : asked === undefined
         ? { kind: 'loading' }
         : { kind: 'view', history: asked };
-  return <CatalogView state={state} />;
+  return <CatalogView state={state} consoleTier={consoleTier} />;
 }
