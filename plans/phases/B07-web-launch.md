@@ -887,10 +887,34 @@ the wrong one. B07-6 gives every writer one way in (`openTarget`, `scripts/run-l
 - **Shell scripts called `convex run` themselves** (`run-corpus.sh`'s by-hand loop, the basemap's
   `upload.sh`): they now go through `run-log call`, which proves each call. `mirror-r2.sh` confirms
   its target before the upload and exits non-zero when its receipt isn't filed. A guard
-  (`loaderTargets.test.ts`) refuses a new direct `convex run`, `convexRun(` or `resolveDeployment(`
-  under `scripts/`, and a root script that runs `convex deploy`.
+  (`loaderTargets.test.ts`) reads each file whole under `scripts/` and every package's `scripts/`,
+  and refuses a spawned `convex run` (an argv laid out one item a line included), `convexRun` used
+  anywhere but as the first argument of an open, run-log's own parts (`callerFor`, `convexRunVia`,
+  `selectDeployment`) imported elsewhere, `resolveDeployment(`, and a root script that runs
+  `convex deploy`. Strengthened in review, it caught the aerial choosing its own deployment
+  (`selectDeployment`); it now reads the choice off the opened target (`chosen`).
 - **Local and rehearsal backends state `DEPLOYMENT_TIER=dev`** to be loaded; one with no tier is
-  refused.
+  refused, and one that gives no name is judged by its tier.
+- **Production by its name** (review): `--prod` opens only `diligent-guanaco-965`, so a production
+  that gives no name (code older than the field) or another project's is refused, and a choice
+  naming dev must be answered by `agile-bee-397`. Until dev and production run this code, every
+  loader against them refuses and names the route to main's code; the runbook's step 4.5 says so
+  for `backfill-cells --prod`. run-log keeps its own copy of the two names, held to the backend's
+  by `packages/guards`' `deploymentNames.test.ts`.
+- **The shells read `confirm-target` strictly** (review): only `dev <name>`, `dev -` or
+  `production <name>`; an empty line (a launcher can exit 0 on an interrupt), a tier alone or
+  anything else is refused before anything is exported, so a campaign's hold can't silently turn
+  off.
+- **The campaign's proof is bookkeeping** (review): `deployment:current` from the campaign CLI and
+  from `record` gets one beat, like their other calls, and `run-corpus.sh`'s backstop is 300 s for
+  four bounded calls a verb, so a stalled proof can't outlast the limit on the close and leave the
+  row open (what D369 bought).
+- **Turbo's test cache missed dependency changes** (review): `test` had no edge to its
+  dependencies, so after a run-log change a local run replayed etl's and the aerial's passes. A
+  transit node (`turbo.json`) now carries every workspace dependency's files into the hash, and
+  `turboCache.test.ts` holds it.
+- **A label on a closed pull request still runs CI**, on purpose: `CI` is a required check and a
+  skipped job reports as passing, so a skip could pass a head an open pull request shares.
 
 ## §4 — Deploys
 
