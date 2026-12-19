@@ -22,14 +22,17 @@ export const stageGlobals = (mode: 'dark' | 'light') => ({ surface: 'skater', mo
 const pause = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * A Clerk stand-in for stories: any plausible address gets a code, `419207` is the right one, and
- * `nobody@` has no account. Every call takes a beat so the busy states draw.
+ * A Clerk stand-in for stories: any plausible address gets a code, `419207` is the right one,
+ * `nobody@` has no account, and `closed@` meets sign-ups that are closed. Every call takes a beat so
+ * the busy states draw.
  */
 export function fakeAuthClient(right = '419207'): AuthCodeClient {
   return {
     sendCode: async (email): Promise<AuthOutcome> => {
       await pause();
-      return email.startsWith('nobody@') ? { ok: false, failure: 'unknown_email' } : { ok: true };
+      if (email.startsWith('nobody@')) return { ok: false, failure: 'unknown_email' };
+      if (email.startsWith('closed@')) return { ok: false, failure: 'sign_ups_closed' };
+      return { ok: true };
     },
     resendCode: async () => {
       await pause();
