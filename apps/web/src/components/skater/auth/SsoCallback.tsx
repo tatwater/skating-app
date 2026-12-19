@@ -1,10 +1,13 @@
 import { HandleSSOCallback, useClerk, useSignIn, useSignUp } from '@clerk/tanstack-react-start';
 import { useEffect, useRef, useState } from 'react';
+import { useAnalytics } from '../../../lib/analytics';
 import { Button } from '../../kit/button';
 import { CellLoader } from '../../kit/meter';
 import { type AuthFailure, clerkCodes } from './authFlow';
 import { handOffFailure } from './authHandoff';
 import { SystemCard } from './SystemStage';
+import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
+import { type AuthCard, cardPath } from './ssoPaths';
 import { attemptCodes, ssoDeadEnd, ssoFailure, ssoLanding } from './ssoReturn';
 
 /** How long the page waits on Clerk before it offers a way back. A challenge can take longer. */
@@ -12,6 +15,11 @@ export const SSO_SLOW_MS = 12_000;
 
 /** Where this page can send someone, by the router (no reload: the handed word must survive). */
 export type SsoNavigate = (to: '/sign-in' | '/sign-up') => void;
+
+/** The provider a Clerk strategy names (`oauth_google` → `google`), if it's one the cards offer. */
+export function providerOfStrategy(strategy: unknown): SocialProviderId | null {
+  return SOCIAL_PROVIDERS.find((provider) => provider.strategy === strategy)?.id ?? null;
+}
 
 /**
  * **The way back from a social sign-in** (Google, Apple) (`/sso-callback`). Clerk's `<HandleSSOCallback />` does the work: it
@@ -22,18 +30,22 @@ export type SsoNavigate = (to: '/sign-in' | '/sign-up') => void;
  *
  * - **Back to a card, with a word.** When Clerk sends the person to sign in or sign up, the page
  *   reads both attempts' codes once they've settled, picks a word (`ssoFailure`) and hands it to
- *   the card (`authHandoff`), so the card says "isn't taking new accounts yet" or "didn't finish"
- *   on its usual line, in its usual words. Clerk's own error text never reaches the screen.
- * - **No answer at all.** Backing out at the provider leaves a failed verification Clerk's component has
- *   no branch for, and an address typed by hand has no attempt; the page sends both to the sign-in
- *   card itself, and after {@link SSO_SLOW_MS} offers the link anyway.
+ *   the card the trip started from (`from`; `authHandoff`), so the card says "isn't taking new
+ *   accounts yet" or "didn't finish" on its usual line, in its usual words. `incomplete` is said on
+ *   the sign-in card alone. Clerk's own error text never reaches the screen.
+ * - **No answer at all.** Backing out at the provider leaves a failed verification Clerk's component
+ *   may have no branch for, and an address typed by hand has no attempt; the page sends both back
+ *   itself, and after {@link SSO_SLOW_MS} offers the link anyway.
  *
- * On success it does nothing: as with the code (`finishSession`), the session turning active is what
- * moves `AuthGate`, which sends a skater home and a new account to the way in. A session that still
- * has a task can't be finished here, so it goes back to sign in as `incomplete`.
+ * On success it counts the sign-in (`sign_in_completed`, by provider) and otherwise does nothing:
+ * as with the code (`finishSession`), the session turning active is what moves `AuthGate`, which
+ * sends a skater home and a new account to the way in. A sign-in Clerk finishes on its own goes
+ * straight home and never passes here, so it isn't counted. A session that still has a task can't
+ * be finished here, so it goes back to sign in as `incomplete`.
  */
-export function SsoCallback({ navigate }: { navigate: SsoNavigate }) {
+export function SsoCallback({ navigate, from }: { navigate: SsoNavigate; from: AuthCard }) {
   const clerk = useClerk();
+  const analytics = useAnalytics();
   const { signIn, errors: signInErrors } = useSignIn();
   const { signUp, errors: signUpErrors } = useSignUp();
   const [gaveUp, setGaveUp] = useState<'signIn' | 'signUp' | null>(null);
@@ -46,7 +58,7 @@ export function SsoCallback({ navigate }: { navigate: SsoNavigate }) {
     if (leaving.current) return;
     leaving.current = true;
     setLeft(true);
-    if (failure !== null) handOffFailure(failure);
+    if (failure !== null) handOffFailure(failure, to === '/sign-up' ? 'sign-up' : 'sign-in');
     navigate(to);
   };
 
@@ -60,7 +72,6 @@ export function SsoCallback({ navigate }: { navigate: SsoNavigate }) {
   useEffect(() => {
     if (gaveUp === null) return;
     const failure = ssoFailure({
-      side: gaveUp,
       signInStatus: signIn.status,
       signUpStatus: signUp.status,
       codes: [
@@ -75,8 +86,11 @@ export function SsoCallback({ navigate }: { navigate: SsoNavigate }) {
           verificationError: signUp.verifications.externalAccount.error,
         }),
       ],
+      verificationFailed:
+        clerkCodes(signIn.firstFactorVerification.error).length > 0 ||
+        clerkCodes(signUp.verifications.externalAccount.error).length > 0,
     });
-    leave(failure, ssoLanding(gaveUp, failure));
+    leave(failure, ssoLanding(from, failure));
   }, [gaveUp]);
 
   // What Clerk's component leaves hanging: no attempt to finish, or a provider verification that
@@ -85,27 +99,35 @@ export function SsoCallback({ navigate }: { navigate: SsoNavigate }) {
   useEffect(() => {
     if (!clerk.loaded) return;
     if (!signIn.id && !signUp.id) {
-      leave(null, '/sign-in');
+      leave(null, cardPath(from));
       return;
     }
+    const signInVerification = {
+      status: signIn.firstFactorVerification.status,
+      error: signIn.firstFactorVerification.error,
+    };
+    const signUpVerification = {
+      status: signUp.verifications.externalAccount.status,
+      error: signUp.verifications.externalAccount.error,
+    };
     const dead = ssoDeadEnd({
       signInStatus: signIn.status,
-      verificationStatus: signIn.firstFactorVerification.status,
-      verificationError: signIn.firstFactorVerification.error,
+      signUpStatus: signUp.status,
+      signInVerification,
+      signUpVerification,
       signInTransferable: signIn.isTransferable,
       signUpTransferable: signUp.isTransferable,
-      signUpStatus: signUp.status,
       pendingChallenge: signIn.protectCheck !== null || signUp.protectCheck !== null,
       existingSession: signIn.existingSession !== undefined || signUp.existingSession !== undefined,
     });
     if (dead) {
       const failure = ssoFailure({
-        side: 'signIn',
         signInStatus: signIn.status,
         signUpStatus: signUp.status,
-        codes: clerkCodes(signIn.firstFactorVerification.error),
+        codes: [...clerkCodes(signInVerification.error), ...clerkCodes(signUpVerification.error)],
+        verificationFailed: true,
       });
-      leave(failure, '/sign-in');
+      leave(failure, ssoLanding(from, failure));
     }
   }, [clerk.loaded]);
 
@@ -115,8 +137,8 @@ export function SsoCallback({ navigate }: { navigate: SsoNavigate }) {
       {slow && !left && (
         <p className="m-0 text-center text-[0.8125rem] text-fg2 leading-[1.45]">
           This is taking longer than it should.{' '}
-          <Button variant="link" size="xs" onClick={() => leave('sso_failed', '/sign-in')}>
-            Back to sign in
+          <Button variant="link" size="xs" onClick={() => leave('sso_failed', cardPath(from))}>
+            {from === 'sign-up' ? 'Back to sign up' : 'Back to sign in'}
           </Button>
         </p>
       )}
@@ -126,6 +148,11 @@ export function SsoCallback({ navigate }: { navigate: SsoNavigate }) {
             leave('incomplete', '/sign-in');
             return;
           }
+          const method = providerOfStrategy(
+            signIn.firstFactorVerification.strategy ??
+              signUp.verifications.externalAccount.strategy,
+          );
+          if (method) analytics.capture('sign_in_completed', { method });
           // Safari's cookie refresh is a full page load, so it can't race `AuthGate`; any other
           // move is the session turning active.
           const url = decorateUrl('/');

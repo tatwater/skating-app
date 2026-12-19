@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FAILURE_COPY } from './authFlow';
 import { clearHandedFailure, handOffFailure } from './authHandoff';
+import { SSO_LEAVE_MS } from './CodeFlow';
 import { SignInFlow } from './SignInFlow';
 import { SignUpFlow } from './SignUpFlow';
 
@@ -15,6 +16,7 @@ import { SignUpFlow } from './SignUpFlow';
 const m = vi.hoisted(() => ({
   passkeys: true,
   signIn: {
+    id: undefined as string | undefined,
     status: 'needs_identifier' as string,
     emailCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
     phoneCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
@@ -51,7 +53,7 @@ beforeEach(() => {
   clearHandedFailure();
   m.passkeys = true;
   m.signIn.status = 'needs_identifier';
-  m.signIn.sso.mockResolvedValue(none);
+  m.signIn.sso.mockImplementation(leaving);
   m.signIn.passkey.mockImplementation(async () => {
     m.signIn.status = 'complete';
     return none;
@@ -63,8 +65,14 @@ beforeEach(() => {
   m.signUp.sso.mockResolvedValue(none);
 });
 
+/** Clerk leaving for the provider: the page begins to unload. */
+const leaving = async () => {
+  window.dispatchEvent(new Event('beforeunload'));
+  return none;
+};
+
 describe('Sign in with Google', () => {
-  it('starts a fresh attempt and leaves for Google through the callback page, spinning', async () => {
+  it('leaves for Google as a sign-in, through the callback page, spinning', async () => {
     const user = userEvent.setup();
     render(<SignInFlow otherLink={link} />);
     const google = screen.getByRole('button', { name: 'Sign in with Google' });
@@ -76,13 +84,49 @@ describe('Sign in with Google', () => {
         redirectUrl: '/',
       }),
     );
-    expect(m.signIn.reset.mock.invocationCallOrder[0]).toBeLessThan(
-      m.signIn.sso.mock.invocationCallOrder[0] as number,
-    );
     // On its way: every way in waits, the email field too.
     expect(screen.getByRole('button', { name: /Sign in with a passkey/ })).toBeDisabled();
     expect(screen.getByRole('textbox', { name: 'Email or phone number' })).toBeDisabled();
     expect(m.capture).not.toHaveBeenCalled();
+  });
+
+  it('never takes no error for leaving: a page that stays says so and comes back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      m.signIn.sso.mockResolvedValue(none);
+      render(<SignInFlow otherLink={link} />);
+      await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+      await waitFor(() => expect(m.signIn.sso).toHaveBeenCalled());
+      await act(() => vi.advanceTimersByTimeAsync(SSO_LEAVE_MS + 50));
+      expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.sso_failed);
+      expect(screen.getByRole('button', { name: 'Sign in with Google' })).not.toHaveAttribute(
+        'aria-busy',
+      );
+      expect(screen.getByRole('textbox', { name: 'Email or phone number' })).toBeEnabled();
+      // The attempt starts afresh, so the next press can leave.
+      expect(m.signIn.reset).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('draws ready again when the browser brings the page back from its cache', async () => {
+    const user = userEvent.setup();
+    render(<SignInFlow otherLink={link} />);
+    await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Sign in with Google' })).toHaveAttribute(
+        'aria-busy',
+      ),
+    );
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    expect(screen.getByRole('button', { name: 'Sign in with Google' })).not.toHaveAttribute(
+      'aria-busy',
+    );
+    expect(screen.getByRole('textbox', { name: 'Email or phone number' })).toBeEnabled();
   });
 
   it('says a refusal on its own line, in our words', async () => {
@@ -103,10 +147,16 @@ describe('Sign in with Google', () => {
   });
 
   it('says the word the way back from Google handed it, once', () => {
-    handOffFailure('sign_ups_closed');
+    handOffFailure('sign_ups_closed', 'sign-in');
     const { unmount } = render(<SignInFlow otherLink={link} />);
     expect(screen.getByRole('alert')).toHaveTextContent(FAILURE_COPY.sign_ups_closed);
     unmount();
+    render(<SignInFlow otherLink={link} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('never says a word handed to the other card', () => {
+    handOffFailure('sign_ups_closed', 'sign-up');
     render(<SignInFlow otherLink={link} />);
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -129,9 +179,9 @@ describe('Continue with Apple', () => {
     render(<SignUpFlow otherLink={link} />);
     await user.click(screen.getByRole('button', { name: 'Continue with Apple' }));
     await waitFor(() =>
-      expect(m.signUp.sso).toHaveBeenCalledWith({
+      expect(m.signIn.sso).toHaveBeenLastCalledWith({
         strategy: 'oauth_apple',
-        redirectCallbackUrl: '/sso-callback',
+        redirectCallbackUrl: '/sso-callback?from=sign-up',
         redirectUrl: '/',
       }),
     );
@@ -149,34 +199,25 @@ describe('Continue with Apple', () => {
 });
 
 describe('Sign up with Google', () => {
-  it('starts the sign-up’s own attempt, so Clerk’s bot check runs before leaving', async () => {
+  it('starts as a sign-in, so an account that exists gets in from this card too', async () => {
     const user = userEvent.setup();
     render(<SignUpFlow otherLink={link} />);
     expect(screen.queryByRole('button', { name: /passkey/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Sign up with Google' }));
     await waitFor(() =>
-      expect(m.signUp.sso).toHaveBeenCalledWith({
+      expect(m.signIn.sso).toHaveBeenCalledWith({
         strategy: 'oauth_google',
-        redirectCallbackUrl: '/sso-callback',
+        redirectCallbackUrl: '/sso-callback?from=sign-up',
         redirectUrl: '/',
       }),
     );
-    expect(m.signUp.reset).toHaveBeenCalled();
-    expect(m.signIn.sso).not.toHaveBeenCalled();
+    expect(m.signUp.sso).not.toHaveBeenCalled();
   });
 
-  it('says a closed sign-up before anyone leaves', async () => {
-    const user = userEvent.setup();
-    m.signUp.sso.mockResolvedValue({ error: { errors: [{ code: 'sign_up_mode_restricted' }] } });
+  it('says the word handed back to this card', () => {
+    handOffFailure('sign_ups_closed', 'sign-up');
     render(<SignUpFlow otherLink={link} />);
-    await user.click(screen.getByRole('button', { name: 'Sign up with Google' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.sign_ups_closed);
-  });
-
-  it('says the word a sign-up that stopped part way was handed', () => {
-    handOffFailure('incomplete');
-    render(<SignUpFlow otherLink={link} />);
-    expect(screen.getByRole('alert')).toHaveTextContent(FAILURE_COPY.incomplete);
+    expect(screen.getByRole('alert')).toHaveTextContent(FAILURE_COPY.sign_ups_closed);
   });
 });
 
@@ -190,9 +231,18 @@ describe('Sign in with a passkey', () => {
     expect(m.capture).toHaveBeenCalledWith('sign_in_completed', { method: 'passkey' });
   });
 
-  it('says and counts nothing when the person closes the browser’s sheet', async () => {
+  it('says a sheet the SDK reports as failed (closed or not) on the passkey line, counting nothing', async () => {
     const user = userEvent.setup();
     m.signIn.passkey.mockResolvedValue(code('passkey_retrieval_failed'));
+    render(<SignInFlow otherLink={link} />);
+    await user.click(screen.getByRole('button', { name: /Sign in with a passkey/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.passkey_failed);
+    expect(m.capture).not.toHaveBeenCalled();
+  });
+
+  it('says and counts nothing when the SDK says the person closed the sheet', async () => {
+    const user = userEvent.setup();
+    m.signIn.passkey.mockResolvedValue(code('passkey_retrieval_cancelled'));
     render(<SignInFlow otherLink={link} />);
     const button = screen.getByRole('button', { name: /Sign in with a passkey/ });
     await user.click(button);

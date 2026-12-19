@@ -7,7 +7,6 @@ import {
   classifyClerkError,
   classifyPasskeyError,
   classifyPhoneError,
-  classifySsoError,
   failed,
   isPasskeyDismissed,
   OK,
@@ -19,8 +18,7 @@ import { type AuthCodeClient, type AuthMethods, type AuthPhoneClient, CodeFlow }
 import { finishSession } from './clerkSession';
 import { usePasskeySupport } from './passkeySupport';
 import { SystemCard } from './SystemStage';
-import { strategyOf } from './socialProviders';
-import { SSO_CALLBACK_PATH, SSO_COMPLETE_PATH } from './ssoPaths';
+import { useSocialStart } from './socialStart';
 
 /**
  * Sign in (8.1–8.3, 8.15), on Clerk's `useSignIn`. Email code only: the instance has password enabled
@@ -83,20 +81,18 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
     [signIn],
   );
 
+  // Read once. Not client-only: Clerk's SSR state answers a signed-out request `isLoaded`, so
+  // `AuthGate` renders this page on the server, where there is no `window` and no ticket to read.
+  // (A ticket load then hydrates over a mismatch; that is the headless test path alone.)
+  const [ticket] = useState(() =>
+    typeof window === 'undefined' ? null : ticketFromSearch(window.location.search),
+  );
+
   const passkeys = usePasskeySupport();
+  const social = useSocialStart('sign-in', ticket !== null);
   const methods = useMemo<AuthMethods>(
     () => ({
-      social: async (provider) => {
-        // A fresh attempt: one left by a trip that failed has no provider address to go to, and
-        // `sso` would quietly do nothing with it.
-        await signIn.reset();
-        const { error } = await signIn.sso({
-          strategy: strategyOf(provider),
-          redirectCallbackUrl: SSO_CALLBACK_PATH,
-          redirectUrl: SSO_COMPLETE_PATH,
-        });
-        return error ? failed(classifySsoError(error)) : OK;
-      },
+      ...social,
       ...(passkeys
         ? {
             passkey: async () => {
@@ -108,19 +104,12 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
           }
         : {}),
     }),
-    [signIn, passkeys],
+    [signIn, passkeys, social],
   );
 
   // A word from the way back from a provider, said once and then let go.
-  const [handed] = useState(peekHandedFailure);
+  const [handed] = useState(() => peekHandedFailure('sign-in'));
   useEffect(clearHandedFailure, []);
-
-  // Read once. Not client-only: Clerk's SSR state answers a signed-out request `isLoaded`, so
-  // `AuthGate` renders this page on the server, where there is no `window` and no ticket to read.
-  // (A ticket load then hydrates over a mismatch; that is the headless test path alone.)
-  const [ticket] = useState(() =>
-    typeof window === 'undefined' ? null : ticketFromSearch(window.location.search),
-  );
   const [ticketFailure, setTicketFailure] = useState<AuthFailure | null>(null);
   const [ticketPending, setTicketPending] = useState(ticket !== null);
   // Tokens are single-use, and StrictMode runs an effect twice.

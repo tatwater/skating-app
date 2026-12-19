@@ -1,11 +1,10 @@
 import { useSignUp } from '@clerk/tanstack-react-start';
 import { type ReactElement, useEffect, useMemo, useState } from 'react';
-import { classifyClerkError, classifySsoError, failed, OK } from './authFlow';
+import { classifyClerkError, failed, OK } from './authFlow';
 import { clearHandedFailure, peekHandedFailure } from './authHandoff';
 import { type AuthCodeClient, type AuthMethods, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
-import { strategyOf } from './socialProviders';
-import { SSO_CALLBACK_PATH, SSO_COMPLETE_PATH } from './ssoPaths';
+import { useSocialStart } from './socialStart';
 
 /**
  * Sign up (8.4), on Clerk's `useSignUp`: the same two steps as signing in. It creates the Clerk
@@ -19,9 +18,9 @@ import { SSO_CALLBACK_PATH, SSO_COMPLETE_PATH } from './ssoPaths';
  * holds for any other field the instance requires (first and last name, say): the email path asks
  * for none, so a required one ends there too.
  *
- * **Sign up with Google** (or Apple) is `signUp.sso`: Clerk asks its bot check first (the `clerk-captcha`
- * element on this card), and a closed sign-up is refused here, before anyone leaves for the provider. A
- * provider account that already has a Gli account is signed in instead, on the way back.
+ * **Sign up with Google** (or Apple) starts as a sign-in (`useSocialStart`): a provider account
+ * that already has a Gli account is signed in, and a new one becomes a sign-up on the way back, or
+ * is refused there while sign-ups are closed and comes back here with the closed line.
  */
 export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signUp } = useSignUp();
@@ -48,23 +47,10 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
     [signUp],
   );
 
-  const methods = useMemo<AuthMethods>(
-    () => ({
-      social: async (provider) => {
-        await signUp.reset();
-        const { error } = await signUp.sso({
-          strategy: strategyOf(provider),
-          redirectCallbackUrl: SSO_CALLBACK_PATH,
-          redirectUrl: SSO_COMPLETE_PATH,
-        });
-        return error ? failed(classifySsoError(error)) : OK;
-      },
-    }),
-    [signUp],
-  );
+  const methods: AuthMethods = useSocialStart('sign-up');
 
-  // A word from the way back from a provider (a sign-up that stopped part way), said once.
-  const [handed] = useState(peekHandedFailure);
+  // A word from the way back from a provider (a closed sign-up, a trip that didn't finish), once.
+  const [handed] = useState(() => peekHandedFailure('sign-up'));
   useEffect(clearHandedFailure, []);
 
   return (

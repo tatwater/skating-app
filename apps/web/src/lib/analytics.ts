@@ -230,7 +230,9 @@ export const ANALYTICS_ENUMS = {
   imagery_band: ['tc', 'vh'],
   directions_target: ['put_in', 'parking'],
   unread_bucket: ['0', '1-3', '4-9', '10+'],
-  // How a sign-in was made: the emailed code, Google, or a passkey. Never which account.
+  // How a sign-in was made: the emailed or texted code, Google, Apple, or a passkey. Never which
+  // account. Google and Apple count where our callback page finishes the sign-in (a new account, a
+  // challenge); a sign-in Clerk finishes on its own goes straight home and isn't counted.
   sign_in_method: ['email_code', 'google', 'apple', 'passkey', 'phone'],
   terms_read_via: ['inline', 'fullscreen'],
   terms_accepted_context: ['first_run', 'reintroduced', 'returning', 'version_change'],

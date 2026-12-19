@@ -191,20 +191,20 @@ export const SignInOtherMethods: Story = {
   render: SignInEmail.render,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
+    // Every node is found again after each wait: one held across an await can be a stale copy.
+    const passkey = () => c.getByRole('button', { name: /Sign in with a passkey/ });
+    const google = () => c.getByRole('button', { name: 'Sign in with Google' });
     await expect(c.getByText('or')).toBeVisible();
-    const passkey = c.getByRole('button', { name: /Sign in with a passkey/ });
-    await userEvent.click(passkey);
+    await userEvent.click(passkey());
     // Busy is "disabled, but still focusable": wait for the spinner itself to go.
-    await waitFor(() => expect(passkey).toHaveAttribute('aria-busy', 'true'));
-    await waitFor(() => expect(passkey).not.toHaveAttribute('aria-busy'));
+    await waitFor(() => expect(passkey()).toHaveAttribute('aria-busy', 'true'));
+    await waitFor(() => expect(passkey()).not.toHaveAttribute('aria-busy'));
     await expect(c.queryByRole('alert')).toBeNull();
-    await userEvent.click(passkey);
-    await c.findByText(/That passkey didn’t work/);
-    await userEvent.click(c.getByRole('button', { name: 'Sign in with Google' }));
-    await waitFor(() =>
-      expect(c.getByRole('button', { name: 'Sign in with Google' })).toHaveAttribute('aria-busy'),
-    );
-    await expect(passkey).toBeDisabled();
+    await userEvent.click(passkey());
+    await c.findByText(/That passkey sign-in didn’t go through/);
+    await userEvent.click(google());
+    await waitFor(() => expect(google()).toHaveAttribute('aria-busy'));
+    await expect(passkey()).toBeDisabled();
   },
 };
 

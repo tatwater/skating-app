@@ -108,7 +108,7 @@ export const FAILURE_COPY: Readonly<Record<AuthFailure, string>> = {
   incomplete: 'We couldn’t finish setting up your sign-in. Try again in a little while.',
   ticket: 'That sign-in link didn’t work. Enter your email to get a code.',
   sso_failed: 'That sign-in didn’t finish. Try again, or use your email instead.',
-  passkey_failed: 'That passkey didn’t work. Try again, or use your email instead.',
+  passkey_failed: 'That passkey sign-in didn’t go through. Try again, or use your email.',
   unreachable: 'Couldn’t reach Gli. Check your connection and try again.',
 };
 
@@ -150,13 +150,16 @@ const CODE_FIELD: ReadonlySet<AuthFailure> = new Set([
 ]);
 
 /**
- * The codes Clerk gives a passkey request the person didn't go through with: the browser's sheet
- * dismissed (`NotAllowedError`, which the SDK reports as `passkey_retrieval_failed` once it rethrows,
- * and as `…_cancelled` before), or a newer request taking its place. Not a failure: nothing is said
- * and nothing is counted.
+ * The codes Clerk gives a passkey request the person plainly didn't go through with: a creation
+ * sheet closed, a sign-in sheet closed where the SDK still says so apart, or a newer request taking
+ * its place. Not a failure: nothing is said and nothing is counted.
+ *
+ * **`passkey_retrieval_failed` is not here.** clerk-js 6.44 rethrows every WebAuthn failure of a
+ * sign-in, a closed sheet and a real failure alike (a passkey made for another domain), as that one
+ * code; counting it as dismissed would hide the real failures. So a closed sign-in sheet says the
+ * passkey line, worded to fit both (`passkey_failed`).
  */
 const PASSKEY_DISMISSED: ReadonlySet<string> = new Set([
-  'passkey_retrieval_failed',
   'passkey_retrieval_cancelled',
   'passkey_registration_cancelled',
   'passkey_operation_aborted',

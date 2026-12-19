@@ -83,9 +83,24 @@ describe('/google-photos/callback', () => {
 
 describe('/sso-callback', () => {
   it('waits on the stage, and goes back by the router when Clerk gives up', () => {
+    vi.spyOn(SsoCallbackRoute, 'useSearch').mockReturnValue({} as never);
     page(SsoCallbackRoute);
     expect(screen.getByRole('progressbar', { name: 'Signing in' })).toBeInTheDocument();
     act(() => m.ssoProps?.navigateToSignIn());
     expect(m.navigate).toHaveBeenCalledWith({ to: '/sign-in' });
+  });
+
+  it('goes back to the sign-up card when the trip started there', () => {
+    vi.spyOn(SsoCallbackRoute, 'useSearch').mockReturnValue({ from: 'sign-up' } as never);
+    page(SsoCallbackRoute);
+    act(() => m.ssoProps?.navigateToSignIn());
+    expect(m.navigate).toHaveBeenCalledWith({ to: '/sign-up' });
+  });
+
+  it('reads only which card from its search, and nothing else', () => {
+    const validate = SsoCallbackRoute.options.validateSearch as (s: object) => object;
+    expect(validate({ from: 'sign-up', email: 'kate@example.org' })).toEqual({ from: 'sign-up' });
+    expect(validate({ from: 'elsewhere' })).toEqual({});
+    expect(validate({})).toEqual({});
   });
 });

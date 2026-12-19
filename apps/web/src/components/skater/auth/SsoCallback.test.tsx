@@ -4,7 +4,7 @@ import { clearHandedFailure, peekHandedFailure } from './authHandoff';
 import { SSO_SLOW_MS, SsoCallback } from './SsoCallback';
 
 /**
- * The way back from Google, with Clerk's `<HandleSSOCallback />` stood in for: the page answers the
+ * The way back from Google or Apple, with Clerk's `<HandleSSOCallback />` stood in for: the page answers the
  * ways Clerk's component gives up, and the ones it has no branch for, with a word for the card.
  */
 type Props = {
@@ -24,9 +24,11 @@ const m = vi.hoisted(() => ({
   signIn: {} as Record<string, unknown>,
   signUp: {} as Record<string, unknown>,
   signInErrors: { raw: null as unknown[] | null },
+  capture: vi.fn(),
   signUpErrors: { raw: null as unknown[] | null },
 }));
 
+vi.mock('../../../lib/analytics', () => ({ useAnalytics: () => ({ capture: m.capture }) }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useClerk: () => ({ loaded: m.loaded }),
   useSignIn: () => ({ signIn: m.signIn, errors: m.signInErrors }),
@@ -69,37 +71,70 @@ afterEach(() => vi.useRealTimers());
 
 describe('SsoCallback', () => {
   it('draws the wait, with Clerk’s component and its bot-check element inside the card', () => {
-    const { container } = render(<SsoCallback navigate={navigate} />);
+    const { container } = render(<SsoCallback navigate={navigate} from="sign-in" />);
     expect(screen.getByRole('progressbar', { name: 'Signing in' })).toBeInTheDocument();
     expect(container.querySelector('#clerk-captcha')).not.toBeNull();
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('sends a closed sign-up back to the sign-in card, with its word', () => {
-    render(<SsoCallback navigate={navigate} />);
-    m.signUp = { ...m.signUp, id: 'sua_1', status: 'abandoned' };
-    m.signUpErrors = { raw: [{ code: 'sign_up_mode_restricted', message: 'Clerk’s words' }] };
-    act(() => props().navigateToSignUp());
-    expect(navigate).toHaveBeenCalledWith('/sign-in');
-    expect(peekHandedFailure()).toBe('sign_ups_closed');
-  });
+  it.each([
+    ['sign-in', '/sign-in'],
+    ['sign-up', '/sign-up'],
+  ] as const)(
+    'sends a closed sign-up back to the card it started from (%s), with its word',
+    (from, to) => {
+      render(<SsoCallback navigate={navigate} from={from} />);
+      m.signUp = { ...m.signUp, id: 'sua_1', status: 'abandoned' };
+      m.signUpErrors = { raw: [{ code: 'sign_up_mode_restricted', message: 'Clerk’s words' }] };
+      act(() => props().navigateToSignUp());
+      expect(navigate).toHaveBeenCalledWith(to);
+      expect(peekHandedFailure(from)).toBe('sign_ups_closed');
+    },
+  );
 
-  it('sends a sign-up missing a field back to the sign-up card as incomplete', () => {
-    render(<SsoCallback navigate={navigate} />);
+  it('says a sign-up missing a field once, on the sign-in card, from either card', () => {
+    render(<SsoCallback navigate={navigate} from="sign-up" />);
     m.signUp = { ...m.signUp, id: 'sua_1', status: 'missing_requirements' };
     act(() => props().navigateToSignUp());
+    expect(navigate).toHaveBeenCalledWith('/sign-in');
+    expect(peekHandedFailure('sign-in')).toBe('incomplete');
+    expect(peekHandedFailure('sign-up')).toBeNull();
+  });
+
+  it('reads a sign-up that backed out at the provider as a trip that didn’t finish, not incomplete', () => {
+    render(<SsoCallback navigate={navigate} from="sign-up" />);
+    m.signUp = {
+      ...m.signUp,
+      id: 'sua_1',
+      status: 'missing_requirements',
+      verifications: { externalAccount: verification('failed', { code: 'oauth_access_denied' }) },
+    };
+    act(() => props().navigateToSignUp());
     expect(navigate).toHaveBeenCalledWith('/sign-up');
-    expect(peekHandedFailure()).toBe('incomplete');
+    expect(peekHandedFailure('sign-up')).toBe('sso_failed');
+  });
+
+  it('answers a failed sign-up verification Clerk’s component has no branch for, at once', () => {
+    m.signIn = { ...m.signIn, id: undefined };
+    m.signUp = {
+      ...m.signUp,
+      id: 'sua_1',
+      status: 'missing_requirements',
+      verifications: { externalAccount: verification('failed', { code: 'oauth_access_denied' }) },
+    };
+    render(<SsoCallback navigate={navigate} from="sign-up" />);
+    expect(navigate).toHaveBeenCalledWith('/sign-up');
+    expect(peekHandedFailure('sign-up')).toBe('sso_failed');
   });
 
   it('sends a sign-in Clerk gave up on back to the sign-in card, once', () => {
-    render(<SsoCallback navigate={navigate} />);
+    render(<SsoCallback navigate={navigate} from="sign-in" />);
     m.signIn = { ...m.signIn, status: 'needs_second_factor' };
     act(() => props().navigateToSignIn());
     act(() => props().navigateToSignUp());
     expect(navigate).toHaveBeenCalledOnce();
     expect(navigate).toHaveBeenCalledWith('/sign-in');
-    expect(peekHandedFailure()).toBe('incomplete');
+    expect(peekHandedFailure('sign-in')).toBe('incomplete');
   });
 
   it('reads a failed Google verification Clerk has no branch for, at once', () => {
@@ -107,21 +142,21 @@ describe('SsoCallback', () => {
       ...m.signIn,
       firstFactorVerification: verification('failed', { code: 'oauth_access_denied' }),
     };
-    render(<SsoCallback navigate={navigate} />);
+    render(<SsoCallback navigate={navigate} from="sign-in" />);
     expect(navigate).toHaveBeenCalledWith('/sign-in');
-    expect(peekHandedFailure()).toBe('sso_failed');
+    expect(peekHandedFailure('sign-in')).toBe('sso_failed');
   });
 
   it('waits for Clerk to load before deciding there is nothing to do', () => {
     m.loaded = false;
     m.signIn = { ...m.signIn, id: undefined };
-    const view = render(<SsoCallback navigate={navigate} />);
+    const view = render(<SsoCallback navigate={navigate} from="sign-in" />);
     expect(navigate).not.toHaveBeenCalled();
     m.loaded = true;
-    view.rerender(<SsoCallback navigate={navigate} />);
+    view.rerender(<SsoCallback navigate={navigate} from="sign-in" />);
     // An address typed by hand: no attempt at all, and no word.
     expect(navigate).toHaveBeenCalledWith('/sign-in');
-    expect(peekHandedFailure()).toBeNull();
+    expect(peekHandedFailure('sign-in')).toBeNull();
   });
 
   it('leaves a sign-in Clerk is still finishing alone', () => {
@@ -132,14 +167,40 @@ describe('SsoCallback', () => {
       }),
       isTransferable: true,
     };
-    render(<SsoCallback navigate={navigate} />);
+    render(<SsoCallback navigate={navigate} from="sign-in" />);
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('moves nothing on success: the session turning active moves the gate', () => {
-    render(<SsoCallback navigate={navigate} />);
+  it('moves nothing on success: the session turning active moves the gate; it counts the method', () => {
+    m.signIn = {
+      ...m.signIn,
+      firstFactorVerification: { ...verification('verified'), strategy: 'oauth_apple' },
+    };
+    render(<SsoCallback navigate={navigate} from="sign-in" />);
     act(() => props().navigateToApp({ session: {}, decorateUrl: (u) => u }));
     expect(navigate).not.toHaveBeenCalled();
+    expect(m.capture).toHaveBeenCalledWith('sign_in_completed', { method: 'apple' });
+  });
+
+  it('counts a new account by the sign-up’s provider, and nothing for a strategy it doesn’t offer', () => {
+    m.signUp = {
+      ...m.signUp,
+      verifications: {
+        externalAccount: { ...verification('verified'), strategy: 'oauth_google' },
+      },
+    };
+    const view = render(<SsoCallback navigate={navigate} from="sign-up" />);
+    act(() => props().navigateToApp({ session: {}, decorateUrl: (u) => u }));
+    expect(m.capture).toHaveBeenLastCalledWith('sign_in_completed', { method: 'google' });
+    view.unmount();
+    m.capture.mockClear();
+    m.signUp = {
+      ...m.signUp,
+      verifications: { externalAccount: { ...verification(), strategy: 'oauth_microsoft' } },
+    };
+    render(<SsoCallback navigate={navigate} from="sign-up" />);
+    act(() => props().navigateToApp({ session: {}, decorateUrl: (u) => u }));
+    expect(m.capture).not.toHaveBeenCalled();
   });
 
   it('follows Safari’s cookie refresh, a full page load', () => {
@@ -155,7 +216,7 @@ describe('SsoCallback', () => {
       },
     });
     try {
-      render(<SsoCallback navigate={navigate} />);
+      render(<SsoCallback navigate={navigate} from="sign-in" />);
       act(() =>
         props().navigateToApp({ session: {}, decorateUrl: (u) => `https://clerk.example${u}` }),
       );
@@ -166,22 +227,31 @@ describe('SsoCallback', () => {
   });
 
   it('calls a session that still has a task incomplete', () => {
-    render(<SsoCallback navigate={navigate} />);
+    render(<SsoCallback navigate={navigate} from="sign-in" />);
     act(() =>
       props().navigateToApp({ session: { currentTask: { key: 'x' } }, decorateUrl: (u) => u }),
     );
     expect(navigate).toHaveBeenCalledWith('/sign-in');
-    expect(peekHandedFailure()).toBe('incomplete');
+    expect(peekHandedFailure('sign-in')).toBe('incomplete');
+  });
+
+  it('offers the way back to the sign-up card when the trip started there', () => {
+    vi.useFakeTimers();
+    render(<SsoCallback navigate={navigate} from="sign-up" />);
+    act(() => vi.advanceTimersByTime(SSO_SLOW_MS));
+    act(() => screen.getByRole('button', { name: 'Back to sign up' }).click());
+    expect(navigate).toHaveBeenCalledWith('/sign-up');
+    expect(peekHandedFailure('sign-up')).toBe('sso_failed');
   });
 
   it('offers a way back once it has waited too long', () => {
     vi.useFakeTimers();
-    render(<SsoCallback navigate={navigate} />);
+    render(<SsoCallback navigate={navigate} from="sign-in" />);
     expect(screen.queryByRole('button', { name: 'Back to sign in' })).toBeNull();
     act(() => vi.advanceTimersByTime(SSO_SLOW_MS));
     act(() => screen.getByRole('button', { name: 'Back to sign in' }).click());
     expect(navigate).toHaveBeenCalledWith('/sign-in');
-    expect(peekHandedFailure()).toBe('sso_failed');
+    expect(peekHandedFailure('sign-in')).toBe('sso_failed');
     expect(screen.queryByRole('button', { name: 'Back to sign in' })).toBeNull();
   });
 });

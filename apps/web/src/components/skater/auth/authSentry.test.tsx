@@ -261,7 +261,7 @@ describe('the custom Clerk flow, through the real Sentry SDK', () => {
     await user.click(screen.getByRole('button', { name: 'Sign in with Google' }));
     await screen.findByText(/Couldn’t reach Gli/);
     await user.click(screen.getByRole('button', { name: /Sign in with a passkey/ }));
-    await screen.findByText(/That passkey didn’t work/);
+    await screen.findByText(/That passkey sign-in didn’t go through/);
     await user.click(screen.getByRole('button', { name: /Sign in with a passkey/ }));
     await waitFor(() => expect(m.signIn.passkey).toHaveBeenCalledTimes(2));
 

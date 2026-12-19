@@ -2,34 +2,42 @@ import { describe, expect, it } from 'vitest';
 import { attemptCodes, ssoDeadEnd, ssoFailure, ssoLanding } from './ssoReturn';
 
 const state = (over: Partial<Parameters<typeof ssoFailure>[0]> = {}) => ({
-  side: 'signIn' as const,
   signInStatus: null,
   signUpStatus: null,
   codes: [],
+  verificationFailed: false,
   ...over,
 });
 
 describe('ssoFailure', () => {
-  it('says a closed sign-up as itself, from either side', () => {
-    expect(ssoFailure(state({ side: 'signUp', codes: ['sign_up_mode_restricted'] }))).toBe(
-      'sign_ups_closed',
-    );
+  it('says a closed sign-up as itself, wherever its code turns up', () => {
+    expect(ssoFailure(state({ codes: ['sign_up_mode_restricted'] }))).toBe('sign_ups_closed');
     expect(ssoFailure(state({ codes: ['x', 'sign_up_restricted_waitlist'] }))).toBe(
       'sign_ups_closed',
     );
+    // Even when the verification failed too: closed is the truer word.
+    expect(
+      ssoFailure(state({ codes: ['sign_up_mode_restricted'], verificationFailed: true })),
+    ).toBe('sign_ups_closed');
   });
 
   it('says a failed challenge and a wait as themselves', () => {
-    expect(ssoFailure(state({ side: 'signUp', codes: ['protect_check_timed_out'] }))).toBe(
-      'captcha',
-    );
+    expect(ssoFailure(state({ codes: ['protect_check_timed_out'] }))).toBe('captcha');
     expect(ssoFailure(state({ codes: ['too_many_requests'] }))).toBe('rate_limited');
   });
 
+  it('reads a failed verification at the provider before any status', () => {
+    // A sign-up that backed out at the provider is also `missing_requirements`.
+    expect(
+      ssoFailure(state({ signUpStatus: 'missing_requirements', verificationFailed: true })),
+    ).toBe('sso_failed');
+    expect(
+      ssoFailure(state({ signInStatus: 'needs_second_factor', verificationFailed: true })),
+    ).toBe('sso_failed');
+  });
+
   it('calls a sign-up that wants another field, or a sign-in that wants another step, incomplete', () => {
-    expect(ssoFailure(state({ side: 'signUp', signUpStatus: 'missing_requirements' }))).toBe(
-      'incomplete',
-    );
+    expect(ssoFailure(state({ signUpStatus: 'missing_requirements' }))).toBe('incomplete');
     expect(ssoFailure(state({ signInStatus: 'needs_second_factor' }))).toBe('incomplete');
     expect(ssoFailure(state({ signInStatus: 'needs_client_trust' }))).toBe('incomplete');
   });
@@ -37,16 +45,16 @@ describe('ssoFailure', () => {
   it('calls anything else the one plain line', () => {
     expect(ssoFailure(state({ codes: ['oauth_access_denied'] }))).toBe('sso_failed');
     expect(ssoFailure(state({ signInStatus: 'needs_first_factor' }))).toBe('sso_failed');
-    // A sign-in can't be missing a sign-up's field.
-    expect(ssoFailure(state({ signUpStatus: 'missing_requirements' }))).toBe('sso_failed');
   });
 });
 
 describe('ssoLanding', () => {
-  it('sends a closed sign-up, and every sign-in, to the sign-in card', () => {
-    expect(ssoLanding('signUp', 'sign_ups_closed')).toBe('/sign-in');
-    expect(ssoLanding('signIn', 'incomplete')).toBe('/sign-in');
-    expect(ssoLanding('signUp', 'incomplete')).toBe('/sign-up');
+  it('goes back to the card the trip started from, but says incomplete on the sign-in card', () => {
+    expect(ssoLanding('sign-up', 'sign_ups_closed')).toBe('/sign-up');
+    expect(ssoLanding('sign-up', 'sso_failed')).toBe('/sign-up');
+    expect(ssoLanding('sign-in', 'sso_failed')).toBe('/sign-in');
+    expect(ssoLanding('sign-up', 'incomplete')).toBe('/sign-in');
+    expect(ssoLanding('sign-in', 'incomplete')).toBe('/sign-in');
   });
 });
 
@@ -64,19 +72,32 @@ describe('attemptCodes', () => {
 });
 
 describe('ssoDeadEnd', () => {
+  const quiet = { status: null, error: null };
+  const backedOut = { status: 'failed', error: { code: 'oauth_access_denied' } };
   const dead = {
     signInStatus: 'needs_identifier',
-    verificationStatus: 'failed',
-    verificationError: { code: 'oauth_access_denied' },
+    signUpStatus: null,
+    signInVerification: backedOut,
+    signUpVerification: quiet,
     signInTransferable: false,
     signUpTransferable: false,
-    signUpStatus: null,
     pendingChallenge: false,
     existingSession: false,
   };
 
-  it('is a failed Google verification Clerk’s component would leave hanging', () => {
+  it('is a failed sign-in verification Clerk’s component would leave hanging', () => {
     expect(ssoDeadEnd(dead)).toBe(true);
+  });
+
+  it('is a failed sign-up verification too', () => {
+    expect(
+      ssoDeadEnd({
+        ...dead,
+        signUpStatus: 'missing_requirements',
+        signInVerification: quiet,
+        signUpVerification: backedOut,
+      }),
+    ).toBe(true);
   });
 
   it.each([
@@ -86,9 +107,10 @@ describe('ssoDeadEnd', () => {
     { signUpTransferable: true },
     { signInStatus: 'complete' },
     { signUpStatus: 'complete' },
-    { verificationStatus: 'transferable' },
-    { verificationStatus: 'verified' },
-    { verificationError: null },
+    { signInVerification: { status: 'transferable', error: null } },
+    { signInVerification: { status: 'verified', error: { code: 'x' } } },
+    { signUpVerification: { status: 'verified', error: null } },
+    { signInVerification: quiet },
   ])('leaves anything Clerk will act on to Clerk: %j', (over) => {
     expect(ssoDeadEnd({ ...dead, ...over })).toBe(false);
   });

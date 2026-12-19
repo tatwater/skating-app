@@ -150,8 +150,11 @@ describe('the sign-in token', () => {
 });
 
 describe('passkey errors', () => {
+  it('keeps a failed passkey sign-in a failure: the SDK says a closed sheet and a real failure alike', () => {
+    expect(isPasskeyDismissed({ code: 'passkey_retrieval_failed' })).toBe(false);
+  });
+
   it.each([
-    'passkey_retrieval_failed',
     'passkey_retrieval_cancelled',
     'passkey_registration_cancelled',
     'passkey_operation_aborted',

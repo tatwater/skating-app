@@ -7,6 +7,7 @@ import {
   type AuthFailure,
   type AuthOutcome,
   type CodeChannel,
+  FAILURE_COPY,
   failed,
   failurePlace,
   failureWords,
@@ -53,6 +54,8 @@ export interface AuthMethods {
    * button keeps spinning; a failure means it never left.
    */
   social?: (provider: SocialProviderId) => Promise<AuthOutcome>;
+  /** Starts the social attempt afresh after a trip that didn't start, so the next press can. */
+  restart?: () => Promise<unknown>;
   /**
    * Asks the browser for a passkey and signs in with it. `null` when the person closed the
    * browser's sheet: not a failure, so nothing is said and nothing is counted.
@@ -95,6 +98,14 @@ async function guarded<T extends AuthOutcome | null>(
     return failed('unreachable');
   }
 }
+
+/**
+ * How long a trip to Google or Apple has to start leaving the page once Clerk said it would. Clerk's
+ * `sso` resolves with no error both when it set off and when it quietly did nothing (an attempt with
+ * nothing to go to), so "no error" is never taken for "left": a page that hasn't begun to unload by
+ * then says the trip didn't finish, and the buttons come back.
+ */
+export const SSO_LEAVE_MS = 4_000;
 
 /** The sign-up card's answer to a phone number: an account starts with an email. */
 export const PHONE_AT_SIGN_UP =
@@ -144,6 +155,10 @@ export function CodeFlow({
   // A code Clerk refused can't be tried again until it changes.
   const [refused, setRefused] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  // The person left the field, or tried to send: from then on a number that isn't one says so.
+  const [triedField, setTriedField] = useState(false);
+  // The page began to unload: a trip to a provider is under way, so its button keeps spinning.
+  const departing = useRef(false);
 
   const emailRef = useRef<HTMLInputElement>(null);
   const codeRef = useRef<HTMLDivElement>(null);
@@ -158,6 +173,26 @@ export function CodeFlow({
     if (emailRef.current) emailRef.current.focus();
     else codeRef.current?.querySelector<HTMLInputElement>('input[tabindex="0"]')?.focus();
   }, [step, focusTick]);
+
+  // Back from a provider by the browser's Back button, the page can come back from its cache as it
+  // was left, spinning (iOS Safari): it draws ready again.
+  useEffect(() => {
+    const onLeave = () => {
+      departing.current = true;
+    };
+    const onShow = (event: PageTransitionEvent) => {
+      departing.current = false;
+      if (event.persisted) setMethodBusy(null);
+    };
+    window.addEventListener('beforeunload', onLeave);
+    window.addEventListener('pagehide', onLeave);
+    window.addEventListener('pageshow', onShow);
+    return () => {
+      window.removeEventListener('beforeunload', onLeave);
+      window.removeEventListener('pagehide', onLeave);
+      window.removeEventListener('pageshow', onShow);
+    };
+  }, []);
 
   const counting = cooldown > 0;
   useEffect(() => {
@@ -177,10 +212,13 @@ export function CodeFlow({
   const words = (f: AuthFailure) => failureWords(f, channel);
   // The sign-up card's field is for an email; a whole number typed there gets its own line.
   const phoneAtSignUp = mode === 'sign-up' && typedPhone !== null;
+  // A number being typed that can't be one (another country's, too short), once they've moved on.
+  const notANumber = typing === 'phone' && typedPhone === null && triedField;
   const canVerify = busy === null && code.length === CODE_LENGTH && code !== refused;
   const canResend = busy === null && cooldown === 0;
 
   async function onSend() {
+    setTriedField(true);
     if (!canSend) return;
     setBusy('send');
     setFailure(null);
@@ -246,11 +284,19 @@ export function CodeFlow({
     if (!social || busy !== null || methodBusy !== null) return;
     setMethodBusy(provider);
     setFailure(null);
-    const outcome = await guarded(() => social(provider));
-    // On its way to the provider: the button keeps spinning until the page goes.
-    if (outcome.ok) return;
+    departing.current = false;
+    let outcome = await guarded(() => social(provider));
+    if (outcome.ok) {
+      // On its way to the provider: the button keeps spinning until the page goes, but only if it
+      // does start to go.
+      await new Promise((resolve) => window.setTimeout(resolve, SSO_LEAVE_MS));
+      if (departing.current) return;
+      outcome = failed('sso_failed');
+    }
     setMethodBusy(null);
-    setFailure(outcome.failure);
+    setFailure(outcome.ok ? null : outcome.failure);
+    // Never left to throw: a restart that fails leaves the next press to say so.
+    void (async () => methods.restart?.())().catch(() => undefined);
     focusStep();
   }
 
@@ -308,7 +354,9 @@ export function CodeFlow({
                 ? words(failure)
                 : phoneAtSignUp
                   ? PHONE_AT_SIGN_UP
-                  : null
+                  : notANumber
+                    ? FAILURE_COPY.invalid_phone
+                    : null
             }
           >
             <Input
@@ -317,6 +365,9 @@ export function CodeFlow({
               // a text field takes a number's brackets and spaces as typed.
               type={phone ? 'text' : 'email'}
               name={phone ? 'username' : 'email'}
+              // The email keyboard for both: it has the @ and the dot an address needs, and reaches
+              // digits exactly as the plain keyboard does (one key), where a number pad would leave
+              // an address untypeable.
               inputMode="email"
               autoComplete={phone ? 'username' : 'email'}
               autoCapitalize="none"
@@ -330,6 +381,9 @@ export function CodeFlow({
               onValueChange={(next) => {
                 setEmail(next);
                 setFailure(null);
+              }}
+              onBlur={() => {
+                if (email.trim() !== '') setTriedField(true);
               }}
               className={NEED_INPUT}
             />
