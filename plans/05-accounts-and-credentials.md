@@ -194,6 +194,7 @@ case).
 | --- | --- |
 | `~/.npmrc` | the FontAwesome token |
 | `packages/convex/.env.local` | `CONVEX_DEPLOYMENT` (which deployment the CLI targets); `CONVEX_DEPLOY_KEY` for loaders that run as admin (never for a deploy: production's code deploys only from the Deploy production workflow) |
+| The operator's shell or `packages/convex/.env.local`, never set by us | `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY` — the Convex CLI's way to a self-hosted backend. We run none; `@skating/run-log` reads both only to choose a loader's deployment once and pin every call to it (B07-6, D473), as it reads `CONVEX_DEPLOY_KEY`, `CONVEX_DEPLOYMENT_TOKEN` and `CONVEX_DEPLOYMENT`. Never printed |
 | The refresh job's secret (B07-5) and the operator's shell | `REFRESH_SOURCE_KEY` — the key the refresh reads production with: `deployment:data:view` only. Read by `scripts/deployment-data`'s `refresh` and `tables` commands alone, never passed to a child process; never named `CONVEX_DEPLOY_KEY`, which the Convex CLI prefers over `--prod` in a job that also imports into dev |
 | `scripts/wind-climate/.env` | `WIND_TOOLKIT_API_KEY`, `WIND_TOOLKIT_EMAIL` |
 | `scripts/lake-depth/.env.local` → operator's shell | `SCRIPT_SENTRY_DSN` — optional public ingest DSN for `gli-data-scripts`; export it before running `snapshot-elevation` (D278). Not read by Convex, Vercel, or CI. |
