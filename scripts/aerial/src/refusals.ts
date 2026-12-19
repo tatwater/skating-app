@@ -56,6 +56,7 @@ export const REFUSALS = {
 
   // ── The environment and the campaign lock ───────────────────────────────────────────────────────
   'env.missing': 'a variable the stage needs is not set',
+  'env.notPlain': 'R2_BUCKET, FLY_APP or R2_REMOTE set to other than a plain name',
   'lock.held': "another run holds the campaign's lock",
   'lock.stale': "the campaign's lock was left by a process that has gone",
 

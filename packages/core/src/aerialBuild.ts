@@ -29,6 +29,7 @@ import {
   type RunLiveness,
   runLiveness,
 } from './runLiveness';
+import { isFlyAppName } from './storageNames';
 
 const MINUTE = 60_000;
 
@@ -889,11 +890,6 @@ export function aerialStagePace(stage: AerialBuildStage): {
  */
 export const AERIAL_FLY_APP = 'skating-imagery';
 
-/** A Fly app's name, strictly (as the backend's `isFlyAppName`): it is spliced into a shell line. */
-export function isAerialFlyApp(name: string): boolean {
-  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name);
-}
-
 /** The laptop's log of a campaign's runs (`run-aerial.sh`, under the default scratch directory). */
 export const aerialLogPath = (campaign: string): string =>
   `scripts/aerial/.scratch/run-${campaign}.log`;
@@ -958,7 +954,7 @@ export function aerialCommands(
     }
   }
   lines.push({ comment: 'Follow the log', command: `tail -f ${aerialLogPath(campaign)}` });
-  if (flyApp !== null && isAerialFlyApp(flyApp)) {
+  if (flyApp !== null && isFlyAppName(flyApp)) {
     lines.push(
       { comment: 'What’s up on Fly', command: `fly machine list --app ${flyApp}` },
       {

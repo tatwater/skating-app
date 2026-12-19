@@ -18,6 +18,10 @@ if [[ -f "$SCRIPT_DIR/.env.local" ]]; then
 fi
 R2_REMOTE="${R2_REMOTE:-r2}"
 R2_BUCKET="${R2_BUCKET:-skating-basemap}"
+# A plain bucket name (core's `isBucketName`; a guard holds the two the same): `skating-imagery/x`
+# would upload into a folder of production's imagery bucket.
+[[ "$R2_BUCKET" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] \
+  || { echo "R2_BUCKET is not a plain bucket name; nothing was uploaded" >&2; exit 1; }
 
 FILE="${1:-}"
 KEY="${2:-}"

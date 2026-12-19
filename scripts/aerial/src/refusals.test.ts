@@ -553,6 +553,86 @@ const CASES: Record<RefusalId, Case[]> = {
       (w) => cleanup(w, LIVE_NEW, ...cleanupArgs('--live-since', '2027-08-11')),
     ),
   ],
+  'env.notPlain': [
+    // Greptile's case on #290: a folder inside production's bucket, after the handover, no --prod.
+    stage(
+      'a build without --prod, R2_BUCKET a folder inside production’s bucket, after the handover',
+      (w) => {
+        w.deployment = { ...DEV, writesSharedData: false };
+        w.env.R2_BUCKET = 'skating-imagery/dev';
+        w.env.FLY_APP = 'gli-imagery-dev';
+      },
+      (w) => verify(w),
+    ),
+    stage(
+      'tiles, R2_BUCKET climbing out of dev’s bucket',
+      async (w) => {
+        writeScratchManifest(w, await fixtureManifest());
+        w.env.R2_BUCKET = 'gli-imagery-dev/../skating-imagery';
+      },
+      (w) => tiles(w),
+    ),
+    stage(
+      'a --prod assemble, R2_BUCKET with a trailing slash',
+      (w) => {
+        w.deployment = PROD;
+        w.env.R2_BUCKET = 'skating-imagery/';
+      },
+      (w) => assembleLaptop(w, CAMPAIGN, '--prod'),
+    ),
+    stage(
+      'a pilot’s assemble, R2_BUCKET a folder: its tiles still go to the bucket named',
+      (w) => {
+        w.deployment = LOCAL;
+        w.env.R2_BUCKET = 'skating-imagery/dev';
+      },
+      (w) => assembleLaptop(w, 'naip-pilot-20261212', '--pilot', 'champlain'),
+    ),
+    stage(
+      'select, R2_BUCKET with a capital',
+      (w) => {
+        w.env.R2_BUCKET = 'Skating-imagery';
+      },
+      (w) => select(w, [CAMPAIGN]),
+    ),
+    stage(
+      'cleanup’s listing, R2_BUCKET with a space',
+      (w) => {
+        w.env.R2_BUCKET = 'skating imagery';
+      },
+      (w) => cleanup(w, LIVE_NEW, ...cleanupArgs('--live-since', '2027-08-11')),
+    ),
+    stage(
+      'a dry run’s read, R2_BUCKET with a query',
+      (w) => {
+        w.env.R2_BUCKET = 'skating-imagery?x=1';
+      },
+      (w) => verify(w, CAMPAIGN, '--dry-run'),
+    ),
+    stage(
+      'tiles, FLY_APP a folder',
+      async (w) => {
+        writeScratchManifest(w, await fixtureManifest());
+        w.env.FLY_APP = 'skating-imagery/dev';
+      },
+      (w) => tiles(w),
+    ),
+    stage(
+      'a --prod verify, FLY_APP with a capital and a space',
+      (w) => {
+        w.deployment = PROD;
+        w.env.FLY_APP = 'Skating imagery';
+      },
+      (w) => verify(w, CAMPAIGN, '--prod'),
+    ),
+    stage(
+      'R2_REMOTE naming a bucket of its own',
+      (w) => {
+        w.env.R2_REMOTE = 'r2:skating-imagery';
+      },
+      (w) => verify(w),
+    ),
+  ],
   'lock.held': [
     stage(
       'another stage of the campaign runs',

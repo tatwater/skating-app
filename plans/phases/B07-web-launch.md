@@ -961,6 +961,10 @@ B07-6's second part (D474) found:
   transforms, the tiling), which reach no deployment. A guard holds each step's script to its
   `--prod`. The old Dashboard's catalog panel named dev's `measure-3dhp` on every console; it now
   names the console's own.
+- **A bucket that isn't a plain name** (Greptile, review of #290): `skating-imagery/dev` passed the
+  check for production's bucket and spliced into production's own. Core now holds the one rule for
+  a bucket and a Fly app name; the aerial refuses any other before it reads, writes or launches, and
+  so does every shell that writes to a named bucket.
 - **Every command the console prints, swept 2026-12-19:** the corpus resume and pass lines, the
   enrichment's *Afterwards*, *Run it again* and *Steps*, the aerial's run lines and Fly lines, the
   analytics' backfill and catalog lines and the old Dashboard's catalog panel follow the console's
@@ -972,6 +976,8 @@ B07-6's second part (D474) found:
     needs dev's own `R2_BUCKET` there, the same way as the Fly app.
   - A build page with nothing reported yet has no build row, so it learns no Fly app and draws no
     Fly line.
+  - `scripts/imagery/src/publishSearchPlan.ts` still defaults to production's bucket with no check
+    of the tier, and the basemap's and the mirrors' rclone remote names are not checked.
   - The aerial's `preflight.ts` reads `FLY_APP` and `R2_BUCKET` from the process's environment,
     while `spawn.sh` sources `.env.local` again: a stage CLI run directly (not through
     `run-aerial.sh`) with shell values that differ from the file can pass the check and spawn on

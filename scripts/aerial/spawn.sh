@@ -85,6 +85,9 @@ LIST_TRIES="${LIST_TRIES:-5}"
 # image's Ubuntu base, signals the worker's whole process group (GDAL's children too), then KILLs.
 TILE_DEADLINE="${AERIAL_TILE_DEADLINE:-3600}"
 [[ "$TILE_DEADLINE" =~ ^[1-9][0-9]*$ ]] || { echo "AERIAL_TILE_DEADLINE must be whole seconds" >&2; exit 64; }
+# A plain app name (core's `isFlyAppName`, a guard holds the two the same): it goes on every `fly`
+# line below. The stages refuse one first (`env.notPlain`); this holds for a run by hand.
+[[ "$APP" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || { echo "FLY_APP is not a plain Fly app name; nothing was started" >&2; exit 64; }
 IMAGE="${AERIAL_IMAGE:-}"
 
 usage() {

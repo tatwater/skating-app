@@ -192,6 +192,8 @@ function cutAerial(
     editUnit?: (unit: AerialWorkUnit) => unknown;
     /** The unit's cells, in place of the two below (each in `CELL_OUTLINES`). */
     cells?: { key: string; frames: string[] }[];
+    /** The app's staged `R2_BUCKET`, in place of a plain one. */
+    bucket?: string;
   } = {},
 ) {
   const dir = tmp();
@@ -239,7 +241,7 @@ function cutAerial(
         R2_ACCESS_KEY_ID: 'id',
         R2_SECRET_ACCESS_KEY: 'secret',
         R2_ENDPOINT: 'https://r2.example',
-        R2_BUCKET: 'bucket',
+        R2_BUCKET: opts.bucket ?? 'bucket',
         ...(opts.failOn !== undefined && { FAIL_ON: opts.failOn }),
         ...(opts.noDone && { NO_DONE: '1' }),
         ...(opts.strip && { STRIP: '1' }),
@@ -1286,6 +1288,12 @@ const SHELL_SITES: ShellSite[] = [
     kind: 'refusal',
     case: () => spawnRun(T, { env: { AERIAL_TILE_DEADLINE: '1h' } }),
   },
+  {
+    file: 'spawn.sh',
+    at: 'FLY_APP is not a plain Fly app name',
+    kind: 'refusal',
+    case: () => spawnRun(T, { env: { FLY_APP: 'skating-imagery/dev' } }),
+  },
   { file: 'spawn.sh', at: '  exit 64\n}', kind: 'definition' },
   {
     file: 'spawn.sh',
@@ -1502,6 +1510,12 @@ const SHELL_SITES: ShellSite[] = [
   },
   {
     file: 'assemble-aerial.sh',
+    at: 'R2_BUCKET is not a plain bucket name',
+    kind: 'refusal',
+    case: () => assembleAerialRun({ ...SECRETS4, R2_BUCKET: 'skating-imagery/dev' }),
+  },
+  {
+    file: 'assemble-aerial.sh',
     at: '$tool is not on PATH',
     kind: 'refusal',
     // No gdal_translate on this PATH (the stand-ins' rclone and node only).
@@ -1543,6 +1557,12 @@ const SHELL_SITES: ShellSite[] = [
     at: 'missing required secret: $var',
     kind: 'refusal',
     case: 'structural',
+  },
+  {
+    file: 'cut-aerial.sh',
+    at: 'R2_BUCKET is not a plain bucket name',
+    kind: 'refusal',
+    case: () => cutRun({ bucket: 'skating-imagery/dev' }),
   },
   { file: 'cut-aerial.sh', at: 'jq is not installed', kind: 'refusal', case: 'structural' },
   {

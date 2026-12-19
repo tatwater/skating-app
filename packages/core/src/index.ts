@@ -219,6 +219,7 @@ export * from './solar';
 export * from './spatialCells';
 export * from './stacSearch';
 export * from './standing';
+export * from './storageNames';
 export * from './strava';
 export * from './subArea';
 export * from './subAreaChord';

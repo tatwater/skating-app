@@ -37,13 +37,13 @@ import {
   aerialStamp,
   aerialWriteRate,
   isAerialCampaignId,
-  isAerialFlyApp,
   isAerialPilotCampaign,
   isAerialRefused,
 } from './aerialBuild';
 import { pasteWords } from './corpusCommands';
 import { D3_BANNED } from './d3Words';
 import { RUN_WAIT_MS } from './runLiveness';
+import { isFlyAppName } from './storageNames';
 
 const MINUTE = 60_000;
 const NOW = Date.UTC(2026, 11, 1, 16, 10);
@@ -1263,8 +1263,7 @@ describe('aerialCommands', () => {
       expect(lines.some((l) => l.command.includes('fly '))).toBe(false);
       expect(lines).toHaveLength(3);
     }
-    expect(isAerialFlyApp('skating-imagery')).toBe(true);
-    expect(isAerialFlyApp(AERIAL_FLY_APP)).toBe(true);
+    expect(isFlyAppName(AERIAL_FLY_APP)).toBe(true);
   });
 
   it('builds its stop selector from the same pattern the tests read', () => {

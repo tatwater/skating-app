@@ -1,4 +1,4 @@
-import { isAerialFlyApp } from '@skating/core';
+import * as core from '@skating/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -46,7 +46,7 @@ describe('flyAppOf', () => {
       const invalid = !config.ok && (config.invalid ?? []).includes('FLY_APP');
       expect(invalid).toBe(flyAppOf(env) === null);
       if (config.ok) expect(config.config.app).toBe(flyAppOf(env));
-      expect(isAerialFlyApp(FLY_APP)).toBe(flyAppOf(env) === FLY_APP);
+      expect(core.isFlyAppName(FLY_APP)).toBe(flyAppOf(env) === FLY_APP);
     }
   });
 });

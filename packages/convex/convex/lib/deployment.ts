@@ -211,19 +211,12 @@ export type SharedDataWriter = 'production' | 'devUntilCutover' | 'elsewhere' | 
 export const PRODUCTION_IMAGERY_NAME = 'skating-imagery';
 
 /**
- * **A bucket name, strictly** (R2's rule): 3 to 63 lowercase letters, digits and hyphens, a letter or
- * digit at each end. The name is spliced into a URL's path, so anything else — a `/`, a `?`, a `..`,
- * a space or a capital — is refused, or `skating-imagery/dev` would pass the names guard and sign
- * into production's bucket.
+ * **A bucket name and a Fly app name, strictly**: core's one rule (`storageNames.ts`), which the
+ * aerial's stages hold the laptop's `R2_BUCKET` and `FLY_APP` to as well, so the two can't drift. A
+ * name is spliced into a URL's path, so `skating-imagery/dev` must never pass the names guard and
+ * sign into production's bucket.
  */
-export function isBucketName(name: string): boolean {
-  return /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(name);
-}
-
-/** **A Fly app name, strictly**: 1 to 63 lowercase letters, digits and hyphens, no hyphen at an end. */
-export function isFlyAppName(name: string): boolean {
-  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name);
-}
+export { isBucketName, isFlyAppName } from '@skating/core';
 
 /**
  * **A URL that is exactly an origin**, or `null`: `http` or `https`, a host and an optional port,
