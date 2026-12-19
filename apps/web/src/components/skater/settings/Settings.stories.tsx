@@ -14,6 +14,7 @@ import { DataSection } from './DataSection';
 import type { AddressLookup, AddressSuggestion } from './geocoder';
 import { HomeSection, type HomeSectionProps, travelDays } from './HomeSection';
 import { NotificationsSection } from './NotificationsSection';
+import { PasskeysSection } from './PasskeysSection';
 import { ProfilePhoto, type ProfilePhotoProps } from './ProfilePhoto';
 import { ProfileSection } from './ProfileSection';
 import { ReportingSection } from './ReportingSection';
@@ -135,6 +136,66 @@ export const ChangeEmail: Story = {
         'data-disabled',
       );
       await expect(within(q).queryByRole('button', { name: 'Change email' })).toBeNull();
+    }
+  },
+};
+
+const PASSKEYS = [
+  {
+    id: 'pk_1',
+    name: 'Google Password Manager',
+    createdAt: new Date(2026, 9, 14, 9, 0).getTime(),
+    lastUsedAt: new Date(2027, 0, 15, 7, 40).getTime(),
+  },
+  {
+    id: 'pk_2',
+    name: 'iCloud Keychain',
+    createdAt: new Date(2026, 11, 2).getTime(),
+    lastUsedAt: null,
+  },
+];
+
+/**
+ * Account with a Google sign-in linked and two passkeys: the email's line names both ways, and the
+ * Passkeys block follows the email's, with rename and remove on each and *Add a passkey* under.
+ */
+export const AccountPasskeys: Story = {
+  args: {} as never,
+  render: () => (
+    <Frame section="account" height="64rem">
+      <AccountSection
+        name="Kate Donovan"
+        username="kdonovan"
+        email="kate.donovan@gmail.com"
+        strava="connected"
+        changingEmail={false}
+        google
+        onViewProfile={() => {}}
+        onChangeEmail={() => {}}
+        onManageConnections={() => {}}
+        signInMethods={
+          <PasskeysSection
+            passkeys={PASSKEYS}
+            supported
+            busy={null}
+            onAdd={() => {}}
+            onRename={async () => true}
+            onRemove={async () => true}
+            timeZone="America/New_York"
+          />
+        }
+      />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(
+        w.getByText('You sign in with Google, or with a code sent to this address'),
+      ).toBeVisible();
+      await expect(w.getByText('Google Password Manager')).toBeVisible();
+      await expect(w.getByText('Not used yet')).toBeVisible();
+      await expect(w.getByRole('button', { name: 'Add a passkey' })).toBeVisible();
     }
   },
 };

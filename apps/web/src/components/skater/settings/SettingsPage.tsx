@@ -31,6 +31,7 @@ import { GroupReplies } from './GroupReplies';
 import { type AddressSuggestion, type SuggestFn, useAddressSuggestions } from './geocoder';
 import { HomeSection, type HomeView } from './HomeSection';
 import { NotificationsSection, radiusPatch } from './NotificationsSection';
+import { PasskeysSection } from './PasskeysSection';
 import { ProfilePhoto } from './ProfilePhoto';
 import { ProfileSection } from './ProfileSection';
 import { ReportingSection } from './ReportingSection';
@@ -40,6 +41,7 @@ import { SupportSection, type SupportState, type SupportTopic } from './SupportS
 import type { SettingsSection } from './sections';
 import { useChangeEmail } from './useChangeEmail';
 import { useGuardedSignOut } from './useGuardedSignOut';
+import { usePasskeys } from './usePasskeys';
 import { useProfilePhoto } from './useProfilePhoto';
 
 type Profile = NonNullable<ReturnType<typeof useCurrentProfile>>;
@@ -163,6 +165,7 @@ function Account({
 }) {
   const email = useChangeEmail();
   const strava = useStravaState();
+  const passkeys = usePasskeys();
   return (
     <AccountSection
       name={profile.displayName}
@@ -176,6 +179,8 @@ function Account({
       changeEmail={
         email.step === 'idle' ? undefined : <ChangeEmailView step={email.step} {...email.view} />
       }
+      google={email.google}
+      signInMethods={<PasskeysSection {...passkeys} />}
     />
   );
 }

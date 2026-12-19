@@ -33,7 +33,11 @@ vi.mock('../../kit/toast', async (original) => ({
   ...(await original<typeof import('../../kit/toast')>()),
   toast: m.toast,
 }));
-vi.mock('@clerk/tanstack-react-start', () => ({ useUser: () => ({ user: m.user }) }));
+vi.mock('@clerk/tanstack-react-start', () => ({
+  useUser: () => ({ user: m.user }),
+  // Clerk's reverification wraps the call and, when it's due, opens its own dialog: a pass-through.
+  useReverification: <T,>(fetcher: T) => fetcher,
+}));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
@@ -203,6 +207,8 @@ describe('the frame', () => {
   });
 });
 
+const NOW_FOR_PASSKEY = Date.UTC(2026, 9, 14, 15, 0);
+
 describe('account', () => {
   it('shows who you are and where each row goes', () => {
     page('account');
@@ -266,6 +272,27 @@ describe('account', () => {
     fireEvent.change(screen.getByLabelText('Your new address'), { target: { value: 'x@y.z' } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Email me a code' })));
     expect(screen.getByRole('alert')).toHaveTextContent('That address is taken.');
+  });
+
+  it('says Google beside the code when a Google sign-in is linked, and lists the passkeys', () => {
+    m.user = {
+      primaryEmailAddress: { emailAddress: 'kate@gmail.com' },
+      externalAccounts: [{ provider: 'google' }],
+      passkeys: [
+        { id: 'pk_1', name: 'Pixel 9', createdAt: new Date(NOW_FOR_PASSKEY), lastUsedAt: null },
+      ],
+    };
+    page('account');
+    expect(
+      screen.getByText('You sign in with Google, or with a code sent to this address'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Pixel 9')).toBeInTheDocument();
+    expect(screen.getByText('Not used yet')).toBeInTheDocument();
+  });
+
+  it('says only the code for an account with no Google sign-in', () => {
+    page('account');
+    expect(screen.getByText('You sign in with a code sent to this address')).toBeInTheDocument();
   });
 
   it('summarizes an unconnected or unconfigured Strava', () => {

@@ -1,3 +1,4 @@
+import { ClerkRuntimeError } from '@clerk/shared/error';
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,7 +8,11 @@ const m = vi.hoisted(() => ({
   complete: vi.fn(),
   remove: vi.fn(),
 }));
-vi.mock('@clerk/tanstack-react-start', () => ({ useUser: () => ({ user: m.user }) }));
+vi.mock('@clerk/tanstack-react-start', () => ({
+  useUser: () => ({ user: m.user }),
+  // Clerk's reverification wraps the call and, when it's due, opens its own dialog: a pass-through.
+  useReverification: <T,>(fetcher: T) => fetcher,
+}));
 vi.mock('@skating/core', async (load) => ({
   ...(await load<typeof import('@skating/core')>()),
   beginEmailChange: m.begin,
@@ -81,6 +86,26 @@ describe('useChangeEmail', () => {
     NEW.prepareVerification.mockRejectedValueOnce(new Error('Too many codes.'));
     await act(async () => result.current.view.onResend());
     expect(result.current.view.error).toBe('Too many codes.');
+  });
+
+  it('says nothing when the person closes Clerk’s “confirm it’s you”', async () => {
+    m.begin.mockRejectedValue(
+      new ClerkRuntimeError('closed', { code: 'reverification_cancelled' }),
+    );
+    const { result } = renderHook(() => useChangeEmail());
+    act(() => result.current.start());
+    await act(async () => result.current.view.onSendCode('k@fastmail.com'));
+    expect(result.current.view.error).toBeNull();
+    expect(result.current.step).toBe('enter');
+  });
+
+  it('knows when a Google sign-in is linked', () => {
+    m.user = { primaryEmailAddress: OLD, externalAccounts: [{ provider: 'google' }] };
+    expect(renderHook(() => useChangeEmail()).result.current.google).toBe(true);
+    m.user = { primaryEmailAddress: OLD, externalAccounts: [{ provider: 'apple' }] };
+    expect(renderHook(() => useChangeEmail()).result.current.google).toBe(false);
+    m.user = { primaryEmailAddress: OLD };
+    expect(renderHook(() => useChangeEmail()).result.current.google).toBe(false);
   });
 
   it('does nothing without a Clerk user or a pending address', async () => {

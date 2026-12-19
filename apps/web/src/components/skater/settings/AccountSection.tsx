@@ -16,9 +16,17 @@ export function connectedSummary(strava: StravaState): { value: string; sub: str
   return { value: 'None yet', sub: 'Garmin coming soon' };
 }
 
+/** The line under the email: how this account signs in with it. */
+export function emailSignInWords(google: boolean): string {
+  return google
+    ? 'You sign in with Google, or with a code sent to this address'
+    : 'You sign in with a code sent to this address';
+}
+
 /**
  * Account (7.1–7.3): who you're signed in as. Name and username are how others see you; the email
- * is how you sign in, and changes by code (`changeEmail`, under the rows while it runs).
+ * is how you sign in, and changes by code (`changeEmail`, under the rows while it runs). The other
+ * ways of signing in follow as their own blocks (`signInMethods`: passkeys today).
  */
 export function AccountSection({
   name,
@@ -30,6 +38,8 @@ export function AccountSection({
   onChangeEmail,
   onManageConnections,
   changeEmail,
+  google = false,
+  signInMethods,
 }: {
   name: string;
   username: string;
@@ -42,6 +52,10 @@ export function AccountSection({
   onManageConnections: () => void;
   /** The change-email form, when it's open. */
   changeEmail?: ReactNode;
+  /** The account has a Google sign-in linked. */
+  google?: boolean;
+  /** The blocks for the other ways in (Passkeys), after the email's. */
+  signInMethods?: ReactNode;
 }) {
   const connected = connectedSummary(strava);
   return (
@@ -66,7 +80,7 @@ export function AccountSection({
           </Row>
           <Row
             label="Email"
-            sub="You sign in with a code sent to this address"
+            sub={emailSignInWords(google)}
             muted={email === null}
             action={
               changingEmail ? undefined : (
@@ -97,6 +111,7 @@ export function AccountSection({
         </Rows>
       </Block>
       {changeEmail}
+      {signInMethods}
     </>
   );
 }
