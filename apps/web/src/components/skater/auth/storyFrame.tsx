@@ -134,6 +134,8 @@ export async function expectBadgeInPlace(button: HTMLElement) {
     true,
   );
   await expect(badge.getAttribute('aria-hidden')).toBe('true');
+  // The size the cards' gap is drawn for: 14px tall (0.875rem).
+  await expect(b.height).toBe(14);
   // Out of the flow, so nothing moves when it appears.
   await expect(getComputedStyle(badge).position).toBe('absolute');
   // Straddling the top edge, rising no further than the button's own ring reaches, so the ring
@@ -158,6 +160,10 @@ export async function expectBadgeInPlace(button: HTMLElement) {
   await expect(getComputedStyle(ring).position).toBe('absolute');
   await expect(getComputedStyle(badge).zIndex).toBe('auto');
   await expect(getComputedStyle(ring).zIndex).toBe('auto');
+  // Unlit unless the button is focused from the keyboard (its fade can still be running).
+  if (!button.matches(':focus-visible')) {
+    await waitFor(() => expect(getComputedStyle(ring).boxShadow).toBe('none'));
+  }
 }
 
 /**
