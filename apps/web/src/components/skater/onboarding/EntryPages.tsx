@@ -35,6 +35,7 @@ import { AccountStep, type UsernameAvailability } from './AccountStep';
 import { clientReport, toastRefusal, toastSaveRefusal } from './consentRefusal';
 import { type OnboardingStep, onboardingStepShown, welcomeStepShown } from './entrySearch';
 import { KnowBeforeYouGoFlow } from './KnowBeforeYouGoFlow';
+import { clerkNameParts } from './nameParts';
 import { OutdatedStep, reloadPage } from './OutdatedStep';
 import { TermsFlow } from './TermsFlow';
 import { AddPhotoLabel, HomeStep, type ProfileDraft, ProfileStep } from './WelcomeSteps';
@@ -43,20 +44,6 @@ import { AddPhotoLabel, HomeStep, type ProfileDraft, ProfileStep } from './Welco
 function useEmail(): string | null {
   const { user } = useUser();
   return user?.primaryEmailAddress?.emailAddress ?? null;
-}
-
-/**
- * The name the sign-in already gave Clerk — Google's first and last name, for an account made with
- * Google — as the full-name field's start. Empty for an account made by email code, which asks
- * for neither.
- */
-export function clerkFullName(
-  user: { firstName?: string | null; lastName?: string | null } | null | undefined,
-): string {
-  return [user?.firstName, user?.lastName]
-    .map((part) => part?.trim() ?? '')
-    .filter((part) => part.length > 0)
-    .join(' ');
 }
 
 /** `value`, once it has held still for `ms`. */
@@ -125,7 +112,7 @@ export function OnboardingPage({
   return (
     <AccountStep
       initial={fields}
-      prefillName={clerkFullName(user)}
+      prefillName={clerkNameParts(user)}
       taken={taken}
       now={Date.now()}
       email={email}

@@ -6,6 +6,7 @@ import type { AccountFields } from '@/lib/entryHold';
 import { BOARD_NOON } from '@/test/boardNow';
 
 import { AccountStep, type UsernameAvailability } from './AccountStep';
+import type { NameParts } from './nameParts';
 
 const KATE: AccountFields = {
   displayName: 'Kate Donovan',
@@ -23,7 +24,7 @@ function renderAccount({
   availability = () => 'free',
 }: {
   initial?: AccountFields;
-  prefillName?: string;
+  prefillName?: NameParts;
   taken?: string;
   now?: number;
   availability?: (username: string | null) => UsernameAvailability;
@@ -161,7 +162,7 @@ describe('AccountStep', () => {
 
   it('starts the name with the one Google gave, editable, and opens on the handle', async () => {
     const user = userEvent.setup();
-    const { onContinue } = renderAccount({ prefillName: 'Kate Donovan' });
+    const { onContinue } = renderAccount({ prefillName: { given: 'Kate', family: 'Donovan' } });
     expect(field('Your full name')).toHaveValue('Kate Donovan');
     await waitFor(() => expect(field('Username')).toHaveFocus());
     await user.clear(field('Your full name'));
@@ -171,7 +172,10 @@ describe('AccountStep', () => {
   });
 
   it('keeps a returning draft’s own name over the prefill', () => {
-    renderAccount({ initial: { ...KATE, displayName: 'Kate D. Donovan' }, prefillName: 'Kate' });
+    renderAccount({
+      initial: { ...KATE, displayName: 'Kate D. Donovan' },
+      prefillName: { given: 'Kate', family: '' },
+    });
     expect(field('Your full name')).toHaveValue('Kate D. Donovan');
   });
 

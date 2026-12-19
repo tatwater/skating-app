@@ -94,7 +94,6 @@ import {
 
 import { resetGeocoderSession } from '../settings/geocoder';
 import {
-  clerkFullName,
   KnowBeforeYouGoPage,
   OnboardingPage,
   profilePatch,
@@ -203,16 +202,6 @@ async function readAndRecord(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('checkbox'));
   await user.click(screen.getByRole('button', { name: 'Record acceptance' }));
 }
-
-describe('clerkFullName', () => {
-  it('joins the first and last name Clerk holds, and is empty for neither', () => {
-    expect(clerkFullName({ firstName: ' Kate ', lastName: 'Donovan' })).toBe('Kate Donovan');
-    expect(clerkFullName({ firstName: 'Kate', lastName: null })).toBe('Kate');
-    expect(clerkFullName({ firstName: '', lastName: 'Donovan' })).toBe('Donovan');
-    expect(clerkFullName({})).toBe('');
-    expect(clerkFullName(null)).toBe('');
-  });
-});
 
 describe('/onboarding', () => {
   it('starts the full name with the one Google gave Clerk, writing nothing', () => {
