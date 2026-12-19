@@ -603,6 +603,10 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   - **Challenge suspicious sign-ups** on, under **Protect** → **Protections** → **Basic** (the old
     *Attack protection* path is gone). The legal checkbox off; the `convex` JWT template; a
     multi-month session.
+  - **Enumeration protection Strict**, under **Protect** → **Sign-in security** → **Protection
+    level** (*the founder's ruling, 2026-12-19*; D475). Bulk, the default and the floor, only
+    rate-limits; Strict stops Clerk saying whether an address or number has an account, and the
+    cards' code steps are worded to be true either way.
 
   Its webhook endpoint (step 1.4). Google Cloud's production project, its own project holding only
   `skate.report` addresses (Google's OAuth policy wants separate projects for production and
@@ -619,8 +623,8 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   is known for the seed (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile.
   A user made on the dashboard isn't a sign-up, so the restriction doesn't stop it.
 
-  **Dev's Clerk, for testing the same ways in:** passkeys on, Microsoft off; everything else as dev
-  has it (Google on Clerk's shared development credentials, Apple, phone codes, Restricted). A dev
+  **Dev's Clerk, for testing the same ways in:** passkeys on, Microsoft off, enumeration protection
+  Strict; everything else as dev has it (Google on Clerk's shared development credentials, Apple, phone codes, Restricted). A dev
   instance sends no text to a number from `+1 (XXX) 555-0100` to `555-0199` (`+1 201 555 0100`,
   say), and takes the code `424242` for it.
 - **Check:** the thread reads the Clerk instance's settings with him, line by line against this
@@ -638,7 +642,16 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   `https://appleid.apple.com/auth/authorize`, each with `client id present: true` and coming back
   to `https://clerk.skate.report/v1/oauth_callback`. Microsoft answers `no provider address`. On
   2026-12-19 Apple passed, Google printed `client id present: false`, and Microsoft still sent the
-  browser to Microsoft with none: both settings owed. For the tiles and the
+  browser to Microsoft with none: both settings owed.
+
+  Enumeration protection, from outside: Clerk's public settings say whether Strict is on. The block
+  reads production's; for dev's, set `CLERK_HOST` on its first line to dev's Frontend API host (the
+  dashboard's **API keys** page shows it) and paste it again. It sends nothing but the read:
+  ```sh
+  CLERK_HOST=clerk.skate.report
+  curl -s "https://${CLERK_HOST:?set CLERK_HOST first}/v1/environment" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{let j={};try{j=JSON.parse(s)}catch{console.log("Clerk did not answer as expected");return}const on=j.user_settings?.attack_protection?.enumeration_protection?.enabled;console.log(on===true?"enumeration protection: Strict":on===false?"enumeration protection: Bulk (Strict is off)":"Clerk did not say")})'
+  ```
+  It prints `enumeration protection: Strict`; production's did on 2026-12-19. For the tiles and the
   imagery, once the nameservers have moved, a ranged request to an archive on each address answers
   for each origin with the part it asked for, the way the map reads an archive. From a terminal: set
   `TILES_KEY` on the block's first line to one archive's key on `tiles.gliapp.co` (the bands

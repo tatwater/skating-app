@@ -1475,7 +1475,36 @@ first and last name no longer required (the name is ours, asked in onboarding).
 - **Clerk** moved to `@clerk/tanstack-react-start` 1.7.33 (`@clerk/react` 6.22.2 nested under it,
   `@clerk/shared` 4.54.0 for the web app), whose `HandleSSOCallback` has the sign-up-side dead end
   that 6.18.9 lacked. The phone app's `@clerk/expo` 4.16.2 and its `@clerk/react` 6.18.9 are
-  unchanged, but the one `@clerk/shared` under both moved from 4.46.0 to 4.54.0.
+  unchanged, but the one `@clerk/shared` under both moved from 4.46.0 to 4.54.0. The Clerk plan is Pro
+  (confirmed by the founder, 2026-12-19).
+- **Strict enumeration protection** (the founder's ruling, 2026-12-19; he sets it on production's
+  and dev's Clerk). Under Strict an email with no account still reaches the code step (Clerk emails
+  the address a notice instead of a code), a number with no account reaches it and nothing is
+  texted, a sign-up with an address that has an account gets no code (Clerk tells the owner to sign
+  in), and adding a taken address or number in Settings shows its code step and sends nothing. So
+  every one of those steps now says *if*: "If … has a Gli account, a code is on its way", "If the
+  number ending in … is on a Gli account, we’ve texted it a code", "If … is new to Gli, a code is
+  on its way", and in Settings "A code is on its way to …, unless it’s already on another Gli
+  account", each with a quieter way out (the spelling, the other card, the email for a number). The
+  wrong-code line no longer says to check the newest email or text. The three lines that state an
+  account fact are what Bulk returns and are unreachable under Strict; the docs don't name which
+  error codes stop, so the Bulk path is kept as it was rather than assumed away. A right code that
+  ends in a sign-up transfer (`firstFactorVerification` *transferable*; the cards never pass
+  `signUpIfMissing`) says the address or number isn't on an account, on its own line. The runbook's
+  step 1.1 has the click path and a read-back of Clerk's public settings; production read Strict on
+  2026-12-19. `preflight --launch` reads only Convex's variables, not Clerk, so it has no check of
+  its own.
+- **Last used** (the founder's request, 2026-12-19). Both cards mark the way in this device used
+  last with the kit's outline badge on that button's top edge, out of the flow, and in the button's
+  name through hidden text, never an `aria-label`. It is Clerk's `client.lastAuthenticationStrategy`
+  read through a closed list (`auth/lastUsed.ts`): Google, Apple, a passkey, an emailed code, a
+  texted code. Nothing shows before Clerk loads, for no record, or for a way the card doesn't offer;
+  the sign-up card never marks its emailed code, which makes an account; and the sign-in card's
+  empty field offers a texted code to a device that came in by one, so its mark has a place. The
+  installed SDK's type lists no `passkey` value (it lists `email_address`, a password sign-in's
+  identifier, left off the list here); `passkey`, Clerk's own strategy name, is read anyway. The
+  type doesn't say whether the value survives sign-out (clerk-js clears it when the client itself
+  is destroyed).
 - **Sentry** never saw a typed value, but its element paths copy an element's `aria-label`,
   `title` and `alt` with no escaping, and a passkey's row buttons were labeled with its name. They
   are fixed labels now, and core cuts every element path at its first such attribute: in UI
@@ -1520,9 +1549,6 @@ ten seconds could run out on a slow network (now a minute).
   match the account (D430's match key); the group reply address defaults to the sign-in address,
   which the Google Group won't know as a member; and after a change of email the relay address
   stays on the account, linked to Apple.
-- **Phone numbers and account enumeration** (the founder's call): the card's line for an unknown
-  number says that no account has it. Clerk's own enumeration protection is the real control, and
-  whether it is on decides what any line can safely say.
 - **The avatar** depends on the `convex` JWT template carrying `picture`, which isn't checked yet.
 - **The phone app on this lockfile:** an EAS preview build and a device pass before the phone app
   is relied on with `@clerk/shared` 4.54.0 under its Clerk; its type check passes, which proves
@@ -1531,7 +1557,12 @@ ten seconds could run out on a slow network (now a minute).
   serves, not the installed copy, so each trip (both cards, backing out, a reload mid-attempt, Back
   from the provider), a passkey on a preview address, a reverification rerun, and a texted code
   (`+1 201 555 0100`, code `424242`, sends no text) are walked once dev's Clerk matches the list in
-  the runbook's step 1.1.
+  the runbook's step 1.1. With Strict on: an unknown email, an unknown number, a sign-up with a
+  known email, adding a known phone in Settings, each reaching a code step that says nothing false,
+  and the texted case sending nothing. Sign out, come back: the *Last used* mark sits on the way in
+  that was used (if Clerk's record doesn't survive sign-out, that is a finding to record, not to
+  work around), and an emailed-code sign-in records `email_code`, not `email_address`.
+- **Microsoft off** on production's and dev's Clerk, by the founder: still on at the last read.
 
 
 ## §9 — The repository

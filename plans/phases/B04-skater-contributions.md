@@ -186,6 +186,13 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   wider than the side panel. The panel keeps the lake's map in view, which matters, so a wider view
   is the founder's "live with it and see how it feels" for now; it's for Review 4 (the redesign) to
   weigh. *Not yet planned.*
+- **2026-12-19 · asked for by** the founder, while B07-7 added Google and Apple (D475) — *Sign in
+  with Strava*, and Garmin if it can be done. Research is owed before any build. Known so far:
+  Strava's OAuth returns no email (it left the athlete model), so with an email required a Strava
+  sign-up needs an extra step to ask for one, and Clerk would need Strava as a custom OAuth
+  provider. Garmin's developer program uses OAuth 2.0 with PKCE and returns only a user id, and it
+  is a business-approved data-access program, so signing in through it is unconfirmed. *Not yet
+  planned.*
 
 ---
 

@@ -13325,7 +13325,22 @@ answer keeps a build's tiles beside its rows.
 - **Passkeys** are added, renamed and removed in Settings, ten at most; Clerk holds the public key,
   and the private key stays with the person's device or password manager. The card has a button only, no autofill.
 - **Microsoft is off.** The providers are one closed list (Google, Apple); taking Apple away is one
-  entry.
+  entry. The founder switches it off in Clerk's dashboard; it was still on at the last read
+  (2026-12-19).
+- **Clerk's enumeration protection is Strict** (*the founder's ruling, 2026-12-19: "switch on
+  Clerk's enumeration protection and make the line neutral"*), on production's and dev's Clerk, set
+  by the founder. Every code step that follows an address or number someone could type (signing in
+  by email or by number, signing up, adding a number or changing the email in Settings) is worded
+  to be true whether or not a code went out, with a way out for a typo; the wrong-code line no
+  longer points to an email or text that may never have come. The lines that state a fact about an
+  account (no account for that email, none with that number, one already there) stay only as what
+  Clerk's Bulk level returns; with Strict on they are unreachable. A right code that ends in a
+  sign-up transfer, which the cards never ask for (`signUpIfMissing` is not used), says the address
+  or number isn't on an account: the code has proved it is theirs.
+- **Last used.** Both cards mark the way in this device used last (*the founder's request,
+  2026-12-19*), from Clerk's own record on the client, read through one closed list; nothing of
+  ours is stored.
+- **Clerk is on Pro** (confirmed by the founder, 2026-12-19).
 - **The name is ours, not Clerk's.** Clerk's first and last name stay on and are not required; the
   name is asked in onboarding, as one field prefilled from what Google or Apple gave; the code keeps
   the given and family parts apart, ready for the split into two fields, which follows in its own
