@@ -916,6 +916,23 @@ the wrong one. B07-6 gives every writer one way in (`openTarget`, `scripts/run-l
 - **A label on a closed pull request still runs CI**, on purpose: `CI` is a required check and a
   skipped job reports as passing, so a skip could pass a head an open pull request shares.
 
+B07-6's second part (D474) found:
+
+- **The console offered campaign commands for whatever row it showed.** A copied campaign's resume
+  lines, Health's owed pass, the enrichment's *Afterwards*, an aerial build's run lines and the
+  analytics' by-hand backfill and catalog commands now appear only on the console of the deployment
+  they would write to, with `--prod` on production's; a console that can't tell offers none.
+- **The aerial** takes `--prod` (the founder, 2026-12-18, superseding B05's F-4 a). Its tiles go
+  to the bucket `R2_BUCKET` names and the Machines to the app `FLY_APP` names (unset: production's
+  `skating-imagery`), neither chosen by the deployment. Both directions are now checked against the
+  deployment's answer: under `--prod` both must be production's; without it, once dev answers that
+  it no longer writes the shared data (after §3.4's handover), neither may be, so a dev build names
+  dev's own bucket and app. A backend whose answer gives no `writesSharedData` is refused the same
+  way while production's names are given; dev already answers it (B07-1a), so no build today is
+  stopped. A pilot isn't checked: its throwaway backend never writes the shared data.
+- **A known wart:** the archive's keys keep their `dev/naip/` prefix (B05) on production too; it is
+  historical and names no deployment, and renaming it would orphan the archives already there.
+
 ## §4 — Deploys
 
 - **Production** deploys from a workflow a person approves: the backend first, the website only if
@@ -1459,7 +1476,9 @@ Minted 2026-12-18 with B07-4 (§7.2):
   flag's default.
 
 Minted 2026-12-18 with B07-6 (§3.7): **D473** — every loader opens its target once, proves tier and
-name before its first write, and stays pinned to it; no script deploys Convex by hand.
+name before its first write, and stays pinned to it; no script deploys Convex by hand. **D474** —
+a command is offered, and a build's imagery written, only for the deployment it reaches; the aerial
+records on production with `--prod`.
 
 ## §12 — The founder's answers
 
@@ -1642,6 +1661,9 @@ the tools that run beside it.
    runbook. Every workflow lands switched off; the founder turns each on from the checklist.
 6. **B07-6** — every loader's target opened once, proven by tier and name, and pinned (§3.7); the
    root's `convex-deploy` script removed.
+   root's `convex-deploy` script removed; CI skipped on a closed pull request. Then its second part,
+   a PR of its own: the console's commands on their own deployment's console, the aerial's
+   `--prod`, and its imagery held to the deployment it records on.
 
 Each PR is expected under the 5,000-line guide, except B07-1b: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after

@@ -13281,3 +13281,29 @@ says where a write lands, and a target chosen once can't drift between the check
 
 **Related:** D3, D465, D466, D469, [`phase-B07`](./phases/B07-web-launch.md) §3.7, §11;
 `scripts/run-log/README.md`.
+
+## D474 — A command is offered, and a build's imagery written, only for the deployment it reaches; the aerial records on production with `--prod` (B07)
+
+**Decided (2026-12-18, as built in B07-6's second part; the founder ruled the aerial's `--prod`
+and both imagery checks the same day).**
+
+- **The console offers a copyable command only for its own deployment.** A campaign's resume and
+  pass lines, Health's owed pass, an enrichment's *Afterwards*, an aerial build's run lines and the
+  analytics' by-hand commands appear only on the console of the deployment they would write to,
+  with `--prod` there on production's. A campaign copied from another deployment says where to
+  carry it on instead, and a console that can't tell which deployment it is on offers none.
+- **The aerial records on production with `--prod`** (superseding B05's F-4 a, dev only), proven
+  and pinned as every loader is (D473).
+- **Its imagery follows the deployment it records on.** With `--prod`, `R2_BUCKET` and `FLY_APP`
+  must name production's imagery. Without it, once dev says it no longer writes the shared data
+  (after the cutover's handover), they must not, and an unset `FLY_APP` (production's by default)
+  is refused; an answer that doesn't say is refused the same way, never guessed.
+- The archive's `dev/naip/` prefix stays: it is historical and names no deployment.
+
+**Why:** dev is refreshed from production, so a console can show another deployment's rows, and a
+command copied from it would write to the wrong place. The bucket and the Fly app are chosen by
+the laptop's environment, not by the deployment, so only a check against the deployment's own
+answer keeps a build's tiles beside its rows.
+
+**Related:** D3, D465, D473, [`phase-B07`](./phases/B07-web-launch.md) §3.7, §11;
+`scripts/aerial/README.md`, `docs/deployment-and-release.md` step 4.1.
