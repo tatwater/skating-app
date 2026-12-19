@@ -10,18 +10,26 @@ the value, why it matters, and how to check it. Secrets and variables are named 
 values.
 
 **The switches, in one place** (GitHub → the repository → **Settings** → **Secrets and variables**
-→ **Actions** → **Variables** tab):
+→ **Actions** → **Variables** tab → **Repository variables**). The tab shows two lists,
+*Environment variables* and *Repository variables*; these are all **repository** variables. The
+job that reads them runs outside any environment, so one made as an environment variable is never
+seen, and its switch reads as off.
 
-| Variable | Value | Effect |
-|---|---|---|
-| `DEPLOY_DEV` | `on` | each merge to main deploys dev's backend |
-| `DEPLOY_DEV_WEBSITE` | `on` | after the backend, dev's website, by the `dev` branch (Part 3) |
-| `DEV_DEPLOY_HOLD` | any text | holds dev deploys and dev's refresh during a campaign on dev, and through the cutover; delete it to resume |
-| `DEPLOY_PRODUCTION` | `on` | the production workflow may deploy (still only by hand, with approval) |
-| `PRODUCTION_DEPLOY_HOLD` | any text | holds production deploys during a campaign against production (after the cutover, campaigns run there); delete it to resume |
-| `REFRESH_DEV` | `on` | the console's Refresh page on dev may start a refresh from production (Part 5); `DEV_DEPLOY_HOLD` holds it too |
+This table is a reference, not a list to make now: a variable that doesn't exist is off, and each
+is added at its own step.
 
-Any other value, or no variable, means off. An off or held run ends green and its summary says so.
+| Variable | Value | Effect | Added |
+|---|---|---|---|
+| `DEPLOY_DEV` | `on` | each merge to main deploys dev's backend | step 2.3 |
+| `DEPLOY_DEV_WEBSITE` | `on` | after the backend, dev's website, by the `dev` branch (Part 3) | step 3.1 |
+| `DEV_DEPLOY_HOLD` | any text | holds dev deploys and dev's refresh during a campaign on dev, and through the cutover; delete it to resume | only while a campaign on dev or the cutover runs (step 2.4), then deleted |
+| `DEPLOY_PRODUCTION` | `on` | the production workflow may deploy (still only by hand, with approval) | at the cutover, step 4.2 |
+| `PRODUCTION_DEPLOY_HOLD` | any text | holds production deploys during a campaign against production (after the cutover, campaigns run there); delete it to resume | only while a campaign against production runs (step 2.4), then deleted |
+| `REFRESH_DEV` | `on` | the console's Refresh page on dev may start a refresh from production (Part 5); `DEV_DEPLOY_HOLD` holds it too | step 5.4 |
+
+For a switch, any other value, or no variable, means off. A hold is the other way round: it holds
+on **any** text, so a hold made early with a placeholder in it stops every deploy it covers. An off
+or held run ends green and its summary says so.
 Every variable here is a switch or a hold, and nothing else goes in as one: GitHub prints a
 step's variables in its log, which is public, and masks only secrets. So the staff list is a
 secret of the `convex-dev` environment, not a variable: `REFRESH_STAFF_IDS` (step 5.3, optional).
@@ -47,7 +55,10 @@ GitHub's environment names ignore case, so ours are named apart.
 
 - **Where:** **Settings** → **Advanced Security** → **Private vulnerability reporting**: **Enable**.
 - **Why:** `SECURITY.md` sends reporters there; without it the link has nothing behind it.
-- **Check:** **Security** → **Advisories** shows a **Report a vulnerability** button.
+- **Check:** **Security** → **Advisories**. As the repository's owner you see **New draft security
+  advisory** there, not the reporter's button. The **Report a vulnerability** button shows to
+  someone who isn't a maintainer: open the same page in a private window, signed in as another
+  account.
 
 ### 1.3 Dependabot
 
@@ -59,9 +70,9 @@ GitHub's environment names ignore case, so ours are named apart.
   **Dependabot** → **New repository secret**: name `FONTAWESOME_NPM_AUTH_TOKEN`, the same token
   as the Actions secret of that name. A Dependabot pull request's CI gets Dependabot's secrets, never
   Actions', so without this copy every one of them fails at the install.
-- **Check:** **Security** → **Dependabot** lists alerts or says there are none; the **Dependabot**
-  secrets list `FONTAWESOME_NPM_AUTH_TOKEN`; the next Dependabot pull request's CI gets past the
-  install.
+- **Check:** **Security** → **Dependabot** lists alerts or says there are none. The secret is on
+  another page: **Settings** → **Secrets and variables** → **Dependabot** lists
+  `FONTAWESOME_NPM_AUTH_TOKEN`. The next Dependabot pull request's CI gets past the install.
 
 ### 1.4 Actions
 
@@ -126,21 +137,14 @@ pull request labeled `docs` (its `disabledLabels`): the docs lane (`plans/README
 lane*). It is read from the pull request's own branch, so it's not a security boundary; CI fails a
 pull request labeled `docs` that changes anything but Markdown, which keeps the label honest.
 
-- **Where:** the `docs` label, made once. It exists: made on 2026-12-18 by renaming GitHub's
-  default `documentation` label, so the repository has one label for documentation, not two. On a
-  repository that still has the default label, rename it, from a terminal signed in to `gh`:
-  ```sh
-  gh label edit documentation --name docs --repo tatwater/skating-app --description "Markdown only: no Greptile review, guards-only CI"
-  ```
-  On one that has neither label, create it:
-  ```sh
-  gh label create docs --repo tatwater/skating-app --description "Markdown only: no Greptile review, guards-only CI"
-  ```
-  Or on GitHub: the repository → **Pull requests** → **Labels** → **Edit** on `documentation` (or
-  **New label** when there is none): name `docs`, the description above → **Save changes** (or
-  **Create label**). Adding or removing a label on a pull request runs its CI again, a closed or
-  merged one included, so label a merged pull request only if you mean to: the rename on
-  2026-12-18 came just after `documentation` was added to the merged #287, which did exactly that.
+- **Where:** nothing to do. The `docs` label exists: made on 2026-12-18 by renaming GitHub's
+  default `documentation` label, so the repository has one label for documentation, not two. You
+  put it on a docs pull request; adding or removing a label on a pull request runs its CI again, a
+  closed or merged one included, so label a merged pull request only if you mean to (the rename came
+  just after `documentation` was added to the merged #287, which did exactly that).
+- *Not a step, only if the repository were ever rebuilt:* `gh label create docs --repo
+  tatwater/skating-app --description "Markdown only: no Greptile review, guards-only CI"` makes it
+  again.
 - **Check:** `gh label list --repo tatwater/skating-app` shows `docs` and no `documentation`; a
   pull request from anyone else gets no automatic review, and the first docs pull request gets
   none either (the lane's own test, in `plans/README.md`).
@@ -156,10 +160,18 @@ pull request labeled `docs` that changes anything but Markdown, which keeps the 
 ### 2.1 Dev's deploy key
 
 - **Where:** the Convex dashboard → project `skating-app` → the **dev** deployment
-  (`agile-bee-397`) → **Settings** → **Deploy keys** → **Generate a deploy key**. If it offers
-  permissions, the narrowest that can deploy.
-- **Why:** the workflow deploys with this key alone. It begins `dev:agile-bee-397|`; the workflow
-  refuses any other.
+  (`agile-bee-397`) → **Settings** → **Deploy keys** → **Generate a deploy key**. The *Create Deploy
+  Key* panel asks for a name, an expiration and its permissions (about 25 boxes, all ticked to
+  begin with):
+  - **Name:** `github-actions-deploy-dev`.
+  - **Expiration:** **No expiration**. A key that expires breaks deploys on a date nobody
+    remembers; this one lives only in the GitHub environment (step 2.2), and is deleted from this
+    same page if it ever needs to go.
+  - **Permissions:** **Select none**, then tick only `deployment:deploy`.
+- **Why:** the workflow deploys with this key alone, and deploying is all it needs: the first real
+  **Deploy dev** run, on 2026-12-19, deployed with a key that held `deployment:deploy` and nothing
+  else. It begins `dev:agile-bee-397|`; the workflow refuses any other. (Dev's refresh, after the
+  cutover, needs this key wider: step 5.1.)
 - **Check:** copy it straight into step 2.2; don't save it anywhere else.
 
 ### 2.2 The `convex-dev` environment
@@ -185,7 +197,9 @@ pull request labeled `docs` that changes anything but Markdown, which keeps the 
 - **Why:** from now on each merge deploys dev's backend. **Announce it as you would a deploy, and
   never while a campaign runs** — set `DEV_DEPLOY_HOLD` first if one is (step 2.4).
 - **Check:** **Actions** → **Deploy dev** → **Run workflow** (branch `main`). The run's summary reads
-  *Deploying `abc1234` to dev*, then *Backend deployed*; dev's Health shows the new code.
+  *Deploying `abc1234` to dev*, then *Backend deployed*; dev's Health shows the new code. Seen on
+  2026-12-19: the summary read *Deploying `a6d360d` to dev*, then *Backend deployed*; the key showed
+  masked in the public log; dev then answered with that commit.
 
 ### 2.4 The holds
 
@@ -223,9 +237,10 @@ Without Part 3, dev's backend still deploys first, but the website doesn't wait 
 
 ### 3.1 Create the `dev` branch behind the workflows, and let the first run move it
 
-GitHub may refuse the workflows' own token a branch move past a commit that changes
-`.github/workflows` (not confirmed). This step proves it on dev, where a refusal costs nothing,
-before production's first deploy depends on it.
+The branch starts behind the commits that brought the deploy workflows, so the first run has to
+move it past changes to `.github/workflows`. **Confirmed on 2026-12-19 that GitHub allows it:** the
+run's third job moved `dev` from `62580ed` to `a6d360d`, past the commits that added and changed the
+workflows, with the run's own token. No other token is needed.
 
 - **Where:** a terminal in a checkout of this repository, signed in to `gh` as you. Make the
   branch at the commit just **before** the one that brought the deploy workflows to main, so the
@@ -237,19 +252,17 @@ before production's first deploy depends on it.
   ```
   Then the variables: `DEPLOY_DEV_WEBSITE` = `on`; then **Actions** → **Deploy dev** → **Run
   workflow**.
-- **Check:** the run's last job, **Move the dev branch**, says *Moved the `dev` branch from …* to
-  main's newest commit; the repository's branches show `dev` there.
-- **If it is refused** (*Website not moved*, *GitHub answered 403* or *422*): the backend is
-  deployed and the summary gives the command that moves the branch by hand; run it. If `gh` is
-  refused too, your sign-in may lack the `workflow` scope, which a move past a workflow change
-  needs: `gh auth status` lists the sign-in's **Token scopes** (it never prints the token), and
-  `gh auth refresh -s workflow` adds the scope. Any other answer (a 5xx, say) is GitHub's own
-  failure, and the summary says to use **Re-run failed jobs** instead. Then give the
-  website jobs a token that may: a fine-grained token (this repository only; **Contents: Read and
-  write** and **Workflows: Read and write**, nothing else; a short expiry), held as a secret of an
-  environment only the website jobs name, with the branch rule `main`, and a small pull request that
-  passes it to the two `move-branch` steps in place of the run's own token. Until that lands, each
-  move past a workflow change is the hand command.
+- **Check:** **Actions** lists the run as **Deploy dev**: that is the run's name, and **Move the dev
+  branch** is its third job, not a run of its own. Open the run: the jobs are listed on the left,
+  and the summary page shows the move under **Website**, *Moved the `dev` branch from …* to main's
+  newest commit. The repository's branches show `dev` there.
+- **If a move is ever refused** (*Website not moved*, *GitHub answered 403* or *422*): the backend
+  is deployed and the summary gives the command that moves the branch by hand; run it (`gh` may need
+  the `workflow` scope for a move past a workflow change: `gh auth refresh -s workflow`). Any other
+  answer (a 5xx, say) is GitHub's own failure; use **Re-run failed jobs**. Should GitHub ever refuse
+  the run's own token for good, the fallback would be a fine-grained token (**Contents** and
+  **Workflows**, read and write, this repository only) for the website jobs alone; it isn't expected
+  to be needed.
 
 ### 3.2 Vercel builds dev's website from `dev`
 
@@ -279,27 +292,34 @@ Before the cutover, `skating-app-eight.vercel.app` is the project's production a
 - **Why:** a fork's pull request would otherwise build with the project's build-time secrets.
 - **Check:** the setting reads on.
 
-### 3.5 Vercel Authentication off, and dev's sign-up by allowlist
+### 3.5 Vercel Authentication off, and dev's sign-up Restricted
 
-Before step 4.3, whether or not the rest of Part 3 was done. *(The founder's ruling, 2026-12-18.)*
+Before step 4.3, whether or not the rest of Part 3 was done. *(The founder's ruling, 2026-12-18;
+dev's sign-up mode, 2026-12-19.)* **Done on 2026-12-19**, both halves.
 
 - **Where:** Vercel → **Settings** → **Deployment Protection** → **Vercel Authentication**:
-  **Disabled** → **Save**. Then, on the **dev** Clerk instance's dashboard, confirm sign-up is
-  restricted to its allowlist (the founder's own setting, B07 §5).
+  **Disabled** → **Save**. Then dev's sign-up mode: the Clerk dashboard → the application → the
+  instance switcher reads **Development** → **Configure** → **Restrictions** → **Sign-up mode**:
+  **Restricted** → **Save**. Existing accounts keep signing in; a new one needs an invitation from
+  the dashboard, or a user made there. *(The founder's ruling, 2026-12-19: Restricted, not an
+  allowlist. On that day dev was found in **Public** mode with the allowlist off, though this step
+  had said it was restricted to an allowlist.)*
 - **Why:** Preview deployments of the project send a visitor to Vercel's own sign-in first (seen
   2026-12-18), and at step 4.3 dev's address moves to the Preview environment, where that protection
-  would put dev behind a Vercel sign-in as well as its own. The app has its own sign-in, and dev's
-  sign-up is by allowlist, so the second sign-in protects nothing. **What it opens:** a pull
-  request's preview address is then open to anyone holding the link, and shows what dev's own
-  address shows today: the public pages, and a sign-in that dev's Clerk allowlist guards (each
-  preview talks to dev). Turning off Vercel's comment on the pull request wouldn't hide it, since
-  GitHub's public deployment records for the repository carry each preview's address. Every
+  would put dev behind a Vercel sign-in as well as its own. The app has its own sign-in, and nobody
+  can sign up on dev by themselves, so the second sign-in protects nothing. **What it opens:** a
+  pull request's preview address is then open to anyone holding the link, and shows what dev's own
+  address shows today: the public pages, and a sign-in that only dev's existing accounts get past
+  (each preview talks to dev). Turning off Vercel's comment on the pull request wouldn't hide it,
+  since GitHub's public deployment records for the repository carry each preview's address. Every
   response there carries `noindex` (as on every deployment that isn't production:
   `apps/web/src/lib/securityHeaders.ts`), and Git Fork Protection (step 3.4) stays on.
 - **Not confirmed:** whether Vercel would in fact have protected a domain assigned to a Preview
   branch, as it does a preview's own address. Off, it doesn't matter.
-- **Check:** a pull request's preview address loads the app without a Vercel sign-in; on the dev
-  Clerk instance, an address not on the allowlist can't sign up.
+- **Check:** a pull request's preview address loads the app without a Vercel sign-in; on dev, a new
+  address can't sign up. Seen on 2026-12-19: a pull request's preview address answered `200` with
+  `x-robots-tag: noindex, nofollow` and no Vercel sign-in; dev's **Sign-up mode** reads
+  **Restricted**.
 
 ---
 
@@ -319,8 +339,9 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
   - **Allow administrators to bypass configured protection rules:** unchecked.
   - **Deployment branches and tags:** **Selected branches and tags**, rule **Branch** `main`.
   - **Environment secrets:** `CONVEX_DEPLOY_KEY`, a key generated on the **production** deployment
-    (`diligent-guanaco-965`) → **Settings** → **Deploy keys**. It begins
-    `prod:diligent-guanaco-965|`; the workflow refuses any other.
+    (`diligent-guanaco-965`) → **Settings** → **Deploy keys**, as dev's was (step 2.1): name
+    `github-actions-deploy-production`, **No expiration**, **Select none** and then only
+    `deployment:deploy`. It begins `prod:diligent-guanaco-965|`; the workflow refuses any other.
 - **Why:** the production key lives only here; nothing enters without your approval, and nothing
   but a run on main can ask (the branch rule keeps every pull request out, as in step 2.2).
 - **Check:** **Environments** lists `convex-production` with a required reviewer, one secret and
@@ -384,12 +405,43 @@ Production has to exist first: these come after Part 4, at the runbook's step 5.
 What a refresh does, and what each half-way stop leaves, is in that doc's *Refreshing dev from
 production*.
 
-### 5.1 Production's read key, in dev's environment
+### 5.1 The refresh's keys, in dev's environment
+
+**First, dev's deploy key, wider.** The refresh workflow writes dev with the same secret the deploy
+workflow deploys with (`CONVEX_DEPLOY_KEY` in `convex-dev`), and step 2.1's key can only deploy.
+
+- **Where:** the Convex dashboard → the **dev** deployment (`agile-bee-397`) → **Settings** →
+  **Deploy keys** → **Generate a deploy key**: name `github-actions-deploy-refresh-dev`, **No
+  expiration**, **Select none**, then tick these, and nothing else:
+  - `deployment:deploy`: the deploy workflow shares the secret;
+  - `deployment:data:view`: counting dev's tables, before and after, and asking whether an import
+    is running (the CLI's system queries, `scripts/deployment-data/src/source.ts`);
+  - `deployment:data:write`: the import (`convex import --replace`);
+  - `deployment:functions:runInternalQueries`, `deployment:functions:runInternalMutations` and
+    `deployment:functions:runInternalActions`: the run's record on dev (`devRefresh`), the Inbox
+    seed's clear and filing, and the rebuilds (`backfill-cells` and the library, summary and task
+    passes);
+  - `deployment:functions:actAsUser`: the Inbox seed files its moderator acts as the person who
+    pressed **Refresh** (`convex run --identity`).
+
+  Then GitHub → **Settings** → **Environments** → `convex-dev` → `CONVEX_DEPLOY_KEY` → **Update**,
+  with the new key. Then delete step 2.1's key (`github-actions-deploy-dev`) on the same Convex
+  page.
+- **Not confirmed:** which permission `convex import` checks; Convex doesn't say. If the first
+  refresh stops at the import, the CLI's error names the missing permission (*You do not have
+  permission to perform this operation (…)*); `deployment:backups:import` is the likely one. Add it
+  to a new key the same way and run again.
+- **Why:** every step that writes dev holds this key alone; the wider key reaches dev only, and
+  still lives only in the environment a run on main can enter.
+
+**Then production's read key.**
 
 - **Where:** the Convex dashboard → the **production** deployment (`diligent-guanaco-965`) →
-  **Settings** → **Deploy keys** → a new key with **only** the permission to read data
-  (`deployment:data:view`), nothing that writes. Then GitHub → **Settings** → **Environments** →
-  `convex-dev` → **Add environment secret**: name `REFRESH_SOURCE_KEY`.
+  **Settings** → **Deploy keys** → **Generate a deploy key**: name `github-actions-refresh-read`,
+  **No expiration**, **Select none**, then tick only `deployment:data:view`, nothing that writes.
+  The read step asks production for nothing but its tables through Convex's data sync endpoint
+  (`source.ts`'s `syncTable`): no function, no system query. Then GitHub → **Settings** →
+  **Environments** → `convex-dev` → **Add environment secret**: name `REFRESH_SOURCE_KEY`.
 - **Why:** the refresh reads production with this key alone, in the one step that reads; the
   workflow refuses any key that doesn't begin `prod:diligent-guanaco-965|`. **That prefix can't
   tell a read-only key from one that can write**: both carry it. So the key must be made with
@@ -399,7 +451,8 @@ production*.
   `prod:diligent-guanaco-965|` like a full key (not confirmed). If it begins any other way, the
   read step refuses it by name; stop and tell the thread, which changes what the step expects.
 - **Check:** `convex-dev` lists two secrets, `CONVEX_DEPLOY_KEY` and `REFRESH_SOURCE_KEY`, and still
-  the branch rule `main` (a run from any other branch can't enter it).
+  the branch rule `main` (a run from any other branch can't enter it). The next **Deploy dev** run
+  reads *Backend deployed* with the wider key.
 
 ### 5.2 The token the page starts the workflow with
 

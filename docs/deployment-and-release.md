@@ -1096,8 +1096,9 @@ hold everyone's data, and so does any partial file a stopped run left beside the
 **5.7 Dev's refresh, and the hold lifted.** *Founder.*
 - **Do:** `DEPLOY_DEV` must be on ([`deploy-settings.md`](./deploy-settings.md) Part 2). Delete
   `DEV_DEPLOY_HOLD` and run **Deploy dev** by hand (deploy-settings 2.4); then deploy-settings 5.1,
-  5.2 and 5.4 (the read key, the token, `REFRESH_DEV`), and press **Refresh** on dev. The staff list
-  (deploy-settings 5.3) comes after this first refresh, in the order that step gives.
+  5.2 and 5.4 (dev's key widened and production's read key, the token, `REFRESH_DEV`), and press
+  **Refresh** on dev. The staff list (deploy-settings 5.3) comes after this first refresh, in the
+  order that step gives.
 - **Check:** the **Deploy dev** run's summary reads *Backend deployed*, and dev's address
   (`skating-app-eight.vercel.app`), checked first at step 4.3, still loads dev, now from that run's
   Preview build (its network tab: Convex is `agile-bee-397`, Clerk is dev's instance). The Refresh

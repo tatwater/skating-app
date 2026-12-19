@@ -966,12 +966,12 @@ B07-6's second part (D474) found:
     refuses when its own attempt differs, so **Re-run failed jobs** on a failed backend (which keeps
     an earlier gate's outputs) is refused and **Re-run all jobs** (which runs the gate again) goes
     on. The backend step also reads the hold again after the approval.
-  - **A refused branch move** (GitHub may refuse the run's own token a move past a workflow change;
-    unconfirmed) leaves a summary saying the backend is deployed and the website isn't, with the
-    `gh api` command that moves the branch by hand. `docs/deploy-settings.md` 3.1 has the founder
-    create `dev` just behind the workflows' landing so the first dev run proves it, and says what
-    follows a refusal: a fine-grained token with Contents and Workflows write, held only by the
-    website jobs.
+  - **A refused branch move** leaves a summary saying the backend is deployed and the website
+    isn't, with the `gh api` command that moves the branch by hand. Whether GitHub would refuse the
+    run's own token a move past a workflow change was open until 2026-12-19: it doesn't. With `dev`
+    made just behind the workflows' landing (`docs/deploy-settings.md` 3.1), the first real **Deploy
+    dev** run's third job moved it from `62580ed` to `a6d360d`, past the commits that added and
+    changed the workflows, with the run's own token. No other token is needed.
   - **The holds.** `DEV_DEPLOY_HOLD` holds dev for a campaign on dev and through the cutover;
     `PRODUCTION_DEPLOY_HOLD` holds the production workflow for a campaign against production, which
     is where campaigns run after the cutover.
@@ -997,7 +997,9 @@ B07-6's second part (D474) found:
 - **An amber banner** across the top of every page on dev, skater and staff, driven by the tier
   the backend reports (`deployment.current`, a public query landed in B07-1a: the tier, `null` when
   unknown, and whether this deployment writes shared data), showing when the last refresh ran. Dev also gets its own tab title and icon,
-  `noindex`, and sign-up limited by an allowlist on the dev Clerk instance (the founder's setting).
+  `noindex`, and sign-up mode **Restricted** on the dev Clerk instance (the founder's ruling,
+  2026-12-19: existing accounts sign in, a new one needs an invitation or a user made on the
+  dashboard).
 - **The refresh** (B07-5) is a console page on dev that any staff member can use. Its button starts
   a GitHub Actions workflow through a fine-grained token (Actions: write) held on dev; that token
   can do far more than start a refresh, as the token bullet below says. The workflow
@@ -1420,6 +1422,15 @@ them; a running import can't be listed through `convex run` or `convex data`, on
 dashboard; `convex env set` with dotenv lines on standard input applies them in one update, and an
 empty value is accepted.
 
+**From the founder's walk of the settings checklist** (2026-12-18 and 2026-12-19,
+`docs/deploy-settings.md` Parts 1 to 3): a Convex deploy key holding `deployment:deploy` alone
+deploys (the first real **Deploy dev** run, `a6d360d`, its key masked in the public log); the run's
+own token moves `dev` past commits that change `.github/workflows` (`62580ed` to `a6d360d`); a
+pull request's preview answers `200` with `x-robots-tag: noindex, nofollow` and no Vercel sign-in.
+Dev's Clerk instance was found in sign-up mode **Public** with its allowlist off, though the
+checklist had said it was restricted to an allowlist; the founder set it to **Restricted**
+(2026-12-19).
+
 **Each cleaning against the app's own** (B07-1b, 2026-12-17): every list entry `ON_A_DROPPED_ROW`
 cleans, beside the app function that removes the same thing.
 
@@ -1439,6 +1450,9 @@ cleans, beside the app function that removes the same thing.
 
 - Whether Google's 100-user cap ever resets.
 - How `pnpm install` behaves when the Pro registry cannot be reached.
+- Which deploy-key permission `convex import` checks (`deployment:data:write`, or
+  `deployment:backups:import` as well): the first refresh will say, by name
+  (`docs/deploy-settings.md` 5.1).
 - Whether the snapshot ZIP's layout stays as it is: Convex calls it undocumented, so the filter
   checks the layout it expects and stops on anything else, and §3.3 keeps the fallback.
 
@@ -1495,7 +1509,8 @@ records on production with `--prod`.
 an edited ZIP, before the first deploy, rehearsed first; seed-only for the audit history, requests
 and profiles; the corpus and ledger subset of the audit history; import runs and imagery attempts
 carry; the usage meters carry once; D311's undrawn lines as §2.1 draws them; the census; what still
-runs on dev (§2.3); dev keeps its keys; an allowlist and `noindex` on dev; the limiter's scope and
+runs on dev (§2.3); dev keeps its keys; an allowlist and `noindex` on dev (the allowlist became
+sign-up mode Restricted, 2026-12-19); the limiter's scope and
 numbers (§6); public reads behind sign-in; sign-in codes from our own sender (B08); `/` stays the
 map when signed in; the refresh as a console button and workflow; one Vercel project; branch pushes
 to dev accepted; Ma195 moved to before production's first corpus campaign; Ma281's words; Bo22 and
@@ -1512,8 +1527,8 @@ cutover (§9).
 
 1. **Vercel Authentication is off for the project.** At the cutover dev's address moves to Vercel's
    Preview environment, whose protection would put dev behind a Vercel sign-in as well as its own.
-   The app has its own sign-in and dev's sign-up is by allowlist, so a second sign-in protects
-   nothing; a pull request's preview address is then open to anyone who has it, talking to dev and
+   The app has its own sign-in and nobody can sign up on dev by themselves (sign-up mode
+   Restricted since 2026-12-19), so a second sign-in protects nothing; a pull request's preview address is then open to anyone who has it, talking to dev and
    carrying `noindex` (`docs/deploy-settings.md` 3.5).
 2. **Sign-up on production is restricted until the doors open.** The production Clerk instance is
    made in Restricted sign-up mode (§3.1), and the restriction is lifted only after the `--launch`

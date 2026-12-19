@@ -178,8 +178,8 @@ run on main can enter; `docs/deploy-settings.md` sets each one, in order.
 | Name | Where | What |
 |---|---|---|
 | `FONTAWESOME_NPM_AUTH_TOKEN` | repository secret, and the same value as a Dependabot secret | the private icon registry, for every install; Dependabot's pull requests read only Dependabot secrets |
-| `CONVEX_DEPLOY_KEY` | `convex-dev` environment secret | dev's deploy key (`dev:agile-bee-397\|…`): the dev deploy and every refresh step that acts on dev. The workflows refuse any other prefix |
-| `CONVEX_DEPLOY_KEY` | `convex-production` environment secret | production's deploy key (`prod:diligent-guanaco-965\|…`), behind the founder's approval |
+| `CONVEX_DEPLOY_KEY` | `convex-dev` environment secret | dev's deploy key (`dev:agile-bee-397\|…`): the dev deploy and every refresh step that acts on dev. The workflows refuse any other prefix. Made with `deployment:deploy` alone (2026-12-19), and widened for the refresh before it is switched on (`docs/deploy-settings.md` 5.1 lists the permissions) |
+| `CONVEX_DEPLOY_KEY` | `convex-production` environment secret | production's deploy key (`prod:diligent-guanaco-965\|…`), behind the founder's approval; `deployment:deploy` alone |
 | `REFRESH_SOURCE_KEY` | `convex-dev` environment secret | production's read key, made with `deployment:data:view` alone (its prefix can't show that), given to the refresh's read step alone (§ 2e) |
 | `REFRESH_STAFF_IDS` | `convex-dev` environment secret, optional (a secret, not a variable: GitHub prints a step's variables in its public log) | production profile ids whose drawn bodies a refresh brings to dev, or `none`; unset means `none`. Read by the refresh's read step alone; supplying a list waits on the founder |
 | `DEPLOY_DEV`, `DEPLOY_DEV_WEBSITE`, `DEPLOY_PRODUCTION`, `REFRESH_DEV`, `DEV_DEPLOY_HOLD`, `PRODUCTION_DEPLOY_HOLD` | repository variables | the switches and the two holds (a campaign on dev or the cutover; a campaign against production); not secrets, and a hold's text shows in public logs |
