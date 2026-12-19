@@ -205,8 +205,12 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   screens now say the web's neutral code lines (D475), but their refusals are still Clerk's own
   `e.message` (which can quote the address), and the sign-in screen still says *This account can’t
   sign in with an emailed code. Try Google instead.*, an account-specific line, when no emailed-code
-  factor comes back (`apps/mobile/app/(auth)/sign-in.tsx`). The web's closed vocabulary
-  (`auth/authFlow.ts`) is the shape to follow. *Not yet planned.*
+  factor comes back (`apps/mobile/app/(auth)/sign-in.tsx`). Both the sign-in and the sign-up
+  screen show Clerk's raw refusal text (`e.message`) for every refusal, the code's included. And
+  the phone's code step shows core's *Nothing after a minute? … create an account* / *… sign in*
+  line (`NOTHING_CAME`) with nothing to act on it: no link to the other screen, no way back to
+  fix the address, and no resend. The web's closed vocabulary (`auth/authFlow.ts`) and its code
+  step are the shape to follow. *Not yet planned.*
 - **2026-12-19 · found by** filling in Google's verification form for the Photos scope (B07) — the
   founder wants every route to a photo's location on both apps ("I like all of these, let's make
   sure we build them if we haven't already"). Built today: a photo's own EXIF GPS places it when

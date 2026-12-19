@@ -1235,10 +1235,13 @@ deployments, and `personLimits` stays behind at the seed and on a refresh (§2.1
 | Google Photos picks started (a consent and a picker session at Google) | 20 a day | none |
 | Google Photos photos fetched (each up to 8 MB through the server) | 300 an hour | none |
 | Group reply address confirmations (`groupReply.confirm`; each asks Clerk) | 20 a day | none |
+| Group reply codes sent (`groupReply.begin`, `groupReplyBegin`: each starts a change and sets off a code email, a resend included) | 20 a day | none |
 | Strava pushes (the app's Strava quota is one for everyone) | 10 a day | none |
 
-The first eight rows' numbers are the founder's (2026-12-17). The six after them are the build's
-answer to the paths the first audit missed; the founder kept all six as built (2026-12-17). Of that audit's other paths, a bounty counts under the weather limit, the terms copy at
+The first eight rows' numbers are the founder's (2026-12-17). The rows after them, but the
+last, are the build's answer to the paths the first audit missed (seven of them; this line said
+six), and the founder kept them as built (2026-12-17). The last, the group reply codes, came with
+B07-7 (D475), when `begin` stopped refusing another account's address. Of that audit's other paths, a bounty counts under the weather limit, the terms copy at
 signup is one per account per terms version, and the export email rides the export limit. Already capped by their own phases, so not limited again: support
 tickets (5 an hour, `support.create`), group shares (3 posts a day and 20 share rows a person a day,
 D461), the code emails (D448, the group reply address's code among them), and the inbound mail of
@@ -1528,11 +1531,12 @@ first and last name no longer required (the name is ours, asked in onboarding).
   founder's choice, 2026-12-19), out of the flow, and in the button's name through hidden text, never an `aria-label`. It is Clerk's
   `client.lastAuthenticationStrategy` read through a closed list (`auth/lastUsed.ts`, its provider
   entries built from the providers' list): Google, Apple, a passkey, an emailed code (`email_code`,
-  and `email_address`, the identifier Clerk may record for the same sign-in), a texted code. Nothing shows before Clerk loads, for no record, or for a way the card doesn't offer;
+  and `email_address`, which Clerk may record for the same sign-in), a texted code. Nothing shows before Clerk loads, for no record, or for a way the card doesn't offer;
   the sign-up card never marks its emailed code, which makes an account; and the sign-in card's
   empty field offers a texted code to a device that came in by one, so its mark has a place. The
-  installed SDK's type lists no `passkey` value (it lists `email_address`, a password sign-in's
-  identifier, read as the emailed code); `passkey`, Clerk's own strategy name, is read anyway. The
+  installed SDK's type lists no `passkey` value (it lists `email_address`, which Clerk may record
+  for an emailed-code sign-in, as for a password one, and which the cards read as the emailed
+  code); `passkey`, Clerk's own strategy name, is read anyway. The
   type doesn't say whether the value survives sign-out (clerk-js clears it when the client itself
   is destroyed). **The badge always shows**, on every marked button at every
   card width: it sits above the words' line, so it never meets the words. It is 0.875rem tall
@@ -1554,7 +1558,13 @@ first and last name no longer required (the name is ours, asked in onboarding).
   up and refuse a taken one at once. Now `begin` takes any well-formed address and `confirm`, after
   a right code, refuses one on another profile (*That address belongs to another account*).
   `begin` is limited to 20 a day per person (`groupReplyBegin`, a proposed number; each *Send a new
-  code* counts, as it starts again). The other functions that read an address or a handle were
+  code* counts, as it starts again). Its Clerk calls go through reverification, as *Change email*'s do, and a new
+  address goes on Clerk before `begin`, so Clerk's *confirm it's you* comes before a change is
+  counted (under Strict Clerk answers another account's address as a free one, so this tells no one
+  more than `begin` does; an address `begin` then refuses comes off again). A right code for
+  another account's address has verified it on this person's Clerk user too, where it would stay
+  as a second way to sign in, so `confirm` answers `taken` and the page takes the address it added
+  back off, judged by the account; never the primary or an address that was there before. The other functions that read an address or a handle were
   checked: the support and consent lookups are staff-only or internal, and the username check at
   onboarding says whether a handle is free by design.
 - **Sentry** never saw a typed value, but its element paths copy an element's `aria-label`,
@@ -1592,6 +1602,11 @@ and the test of the code steps' words read only some of them.
 
 **Owed.**
 
+- **Drafts for the founder's copy pass** (2026-12-19): after a right code whose change can't be
+  checked (*Change email*, the group reply address), *We couldn’t check that went through. Check
+  your connection and try again.*; the group reply limit, *That's a lot of codes for one day. You
+  can send another {when}.*
+
 - **Sign-in analytics never send** (before this phase): PostHog starts only for a signed-in person
   who said yes, so `sign_in_code_sent` and `sign_in_completed`, fired while signed out, are dropped.
   A sign-in Clerk finishes on its own goes straight home and isn't counted either.
@@ -1626,7 +1641,8 @@ and the test of the code steps' words read only some of them.
   get the closed line (as measured above); a sign-up with a known email reaching a code step that
   says nothing false is checked once sign-up opens (the runbook's step 5.5). Sign out, come back: the *Last used* mark sits on the way in
   that was used (if Clerk's record doesn't survive sign-out, that is a finding to record, not to
-  work around), and an emailed-code sign-in records `email_code`, not `email_address`.
+  work around), and after an emailed-code sign-in the badge sits on *Email me a code*, whichever
+  of `email_code` and `email_address` Clerk records.
 
 
 ## §9 — The repository

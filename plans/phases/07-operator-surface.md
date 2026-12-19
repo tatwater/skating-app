@@ -370,22 +370,15 @@ end to end (`sent: 1`). What was decided, so prod does not re-derive it:
   never moves.
 - **DMARC lived at the personal domain's root** (`p=none`), which covered the subdomain by
   default. Resend mail passes DMARC via **DKIM alignment** (the subdomain's `resend._domainkey`),
-  not SPF alignment — which is why the Return-Path being a Resend-owned name costs nothing. Leave `p=none`
-  until real sends have passed alignment for a few weeks.
+  not SPF alignment — which is why the Return-Path being a Resend-owned name cost nothing. The plan
+  then was to keep `p=none` until real sends had passed alignment for a few weeks.
 - **All three vars are Convex-only.** Nothing in `apps/web`, `apps/mobile`, Vercel or EAS reads
   them.
 
 ### ⚠ Prod cutover — env vars do not carry between deployments
 
-`diligent-guanaco-965` has never been deployed and has none of this. After the first deploy (from
-the Deploy production workflow, never by hand; itself blocked on the Clerk PROD vars — see memory),
-run from the repo root:
-
-```
-pnpm --filter @skating/convex exec convex env set --prod RESEND_API_KEY 're_…'
-pnpm --filter @skating/convex exec convex env set --prod RESEND_FROM_EMAIL '<an address at updates.skate.report, as 05 § 2a names>'
-pnpm --filter @skating/convex exec convex env set --prod OPERATOR_ALERT_EMAIL '<a monitored staff address, never the public support address>'
-```
+`diligent-guanaco-965` has never been deployed and has none of this. Its variables, these three
+among them, are set at the cutover runbook's step 1.4 (`docs/deployment-and-release.md`).
 
 - [ ] **Use a separate Resend API key for prod**, scoped to *Sending access* only. One key per
   deployment means a leaked dev key is revoked without touching prod, and Resend's per-key send

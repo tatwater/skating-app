@@ -1194,9 +1194,13 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   sign-up with an address that already has an account reaches a code step that says nothing false
   (while sign-up was Restricted, both got the closed line). Then Apple's relay, by hand: sign up
   with Apple choosing *Hide My Email*, sign out, and ask the sign-in card for a code at that hidden
-  address. The code arriving proves only the support sender's pair (`skate.report` and
-  `send.skate.report`) among the relay's sources (step 1.1); `updates.` and `post.` are proven
-  when a notification and a group mail first reach a hidden address.
+  address. What the code arriving proves depends on who sent it. If production's Clerk hands its
+  sign-in code to our templates (step 5.2: the `email.created` webhook, with Clerk's own delivery
+  off for that template), it comes from `AUTH_FROM_EMAIL` and proves the root domain's pair
+  (`skate.report` and `send.skate.report`) among the relay's sources (step 1.1); if Clerk's own
+  delivery is still on for it, Clerk sends it from its `clkmail.skate.report` source and it proves
+  nothing about ours. `updates.` and `post.` are proven when a notification and a group mail first
+  reach a hidden address.
 - **If it fails:** the preflight names what's still owed by launch; the restriction stays until it
   passes.
 
