@@ -1088,7 +1088,7 @@ keeps building on dev without risking what they see.*
 - The first real run of each workflow, which proves what no test can: the production read key's prefix and its reads of the sync and count endpoints, `convex run` with a deploy key on a runner, the dispatch token starting the refresh, and the import's time on dev
 - A production PostHog project at the cutover, wherever Vercel Production's `VITE_POSTHOG_KEY` is set, with its two Convex names (`POSTHOG_PERSONS_KEY`, `POSTHOG_PROJECT_ID`) on production, and the founder checking by eye that its client IP storage is off (the plan's §3.1)
 - `analyticsErasure:sendOwed` run once where deletions waited as owed before both PostHog names were set (dev today)
-- B07-6 (PR #): the loaders' targets proven and pinned (the plan's §3.7, D473); first runs on dev of `confirm-target`, `call` and one loader, which no test makes against the real CLI
+- B07-6 (PR #289): the loaders' targets proven and pinned (the plan's §3.7, D473); first runs on dev of `confirm-target`, `call` and one loader, which no test makes against the real CLI
 - One real account erasure seen to land in PostHog: every test stubs the request (the plan's §7.2)
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
