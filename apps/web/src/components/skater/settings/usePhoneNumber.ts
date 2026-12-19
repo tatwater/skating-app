@@ -4,16 +4,16 @@ import { isReverificationCancelledError } from '@clerk/tanstack-react-start/erro
 import { useEffect, useRef, useState } from 'react';
 
 import { toast } from '../../kit/toast';
-import { clerkCodes, RESEND_COOLDOWN_S } from '../auth/authFlow';
+import { clerkCodes, FAILURE_COPY, RESEND_COOLDOWN_S } from '../auth/authFlow';
 import type { PhoneBusy, PhoneSectionProps, PhoneStep } from './PhoneSection';
 
 /** Our words for a refused number or code, by Clerk's code, never Clerk's text. */
 const REFUSALS: Readonly<Record<string, string>> = {
+  // Bulk protection only: with Strict on (D475) Clerk shows the code step and sends nothing instead.
   form_identifier_exists: 'That number is already on another Gli account.',
   form_param_format_invalid: 'That number doesn’t look right. Use a US or Canadian mobile number.',
   form_param_nil: 'That number doesn’t look right. Use a US or Canadian mobile number.',
-  form_code_incorrect:
-    'That code doesn’t match. Check the newest text from Gli, or send a new code.',
+  form_code_incorrect: FAILURE_COPY.wrong_code,
   verification_expired: 'That code has expired. Send a new code.',
   verification_failed: 'Too many tries with that code. Send a new code.',
   too_many_requests: 'Too many tries. Wait a minute, then try again.',

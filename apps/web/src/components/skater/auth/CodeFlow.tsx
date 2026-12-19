@@ -72,6 +72,8 @@ const COPY = {
     placeholder: undefined,
     verify: 'Sign in',
     other: 'New to Gli?',
+    sentIf: 'has a Gli account',
+    nothing: 'Nothing after a minute? Check your spam and the spelling, or create an account.',
   },
   'sign-up': {
     kicker: 'Create an account',
@@ -81,6 +83,8 @@ const COPY = {
     placeholder: 'you@example.com',
     verify: 'Create account',
     other: 'Already have an account?',
+    sentIf: 'is new to Gli',
+    nothing: 'Nothing after a minute? Check your spam. If you already have an account, sign in.',
   },
 } as const;
 
@@ -98,6 +102,10 @@ async function guarded<T extends AuthOutcome | null>(
     return failed('unreachable');
   }
 }
+
+/** The texted code step's way out: a number is only ever added in Settings. */
+export const NOTHING_TEXTED =
+  'Nothing after a minute? Sign in with your email, then add the number in Settings.';
 
 /** The sign-up card's answer to a phone number: an account starts with an email. */
 export const PHONE_AT_SIGN_UP =
@@ -397,28 +405,28 @@ export function CodeFlow({
     );
   }
 
+  // The code step is true whether or not a code went out (D475): with Clerk's Strict protection on,
+  // an address or number with no account (or, signing up, one that has an account) reaches this step
+  // too, and nothing is sent. So it says *if*, and the foot is the way out for a typo.
+  const texted = channel === 'phone' ? typedPhone : null;
   return (
     <SystemCard
       foot={
         <>
-          <span>
-            {channel === 'phone'
-              ? 'No text? Wait a minute, then send a new code.'
-              : 'No email? Check spam, or wait a minute.'}
-          </span>
-          <span />
+          <span>{texted ? NOTHING_TEXTED : copy.nothing}</span>
+          {texted ? <span /> : otherLink}
         </>
       }
     >
-      {channel === 'phone' && typedPhone ? (
+      {texted ? (
         <SystemCardHead kicker={copy.kicker} step="2 / 2" title="Check your texts">
-          We texted a six-digit code to the number ending in{' '}
-          <b className="font-medium text-fg1">{phoneTail(typedPhone)}</b>. It works for 10 minutes.
+          If the number ending in <b className="font-medium text-fg1">{phoneTail(texted)}</b> is on
+          a Gli account, we’ve texted it a code. It works for 10 minutes.
         </SystemCardHead>
       ) : (
         <SystemCardHead kicker={copy.kicker} step="2 / 2" title="Check your email">
-          We sent a six-digit code to <b className="font-medium text-fg1">{trimmed}</b>. It works
-          for 10 minutes.
+          If <b className="font-medium text-fg1">{trimmed}</b> {copy.sentIf}, a code is on its way.
+          It works for 10 minutes.
         </SystemCardHead>
       )}
       <form

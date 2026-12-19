@@ -3,16 +3,34 @@
  * text. Clerk API errors now pass through our code (B03 §4.3), and their messages are Clerk's prose
  * about someone's address. Reading only the machine `code` means an email or a code value has no way
  * to reach the screen, a log line, or an event by accident; `authSentry.test.tsx` proves the wire.
+ *
+ * **Nothing here says whether an account exists**, except the three words Clerk's Bulk protection
+ * level can return (`unknown_email`, `unknown_phone`, `email_taken`). With Strict enumeration
+ * protection on (D475), Clerk never refuses an address or a number for having, or not having, an
+ * account: the code step shows either way and the code steps' words are true either way. Those three
+ * are then unreachable, and are kept only as what Bulk returns.
  */
 
 export type AuthFailure =
   | 'invalid_email'
+  /** No account has that address. Bulk only: unreachable with Strict enumeration protection on. */
   | 'unknown_email'
   /** A number Clerk won't take as one (the card's own check passed it). */
   | 'invalid_phone'
-  /** No account has that number as a way in: it is added in Settings, once signed in by email. */
+  /**
+   * No account has that number as a way in: it is added in Settings, once signed in by email. Bulk
+   * only: unreachable with Strict enumeration protection on.
+   */
   | 'unknown_phone'
+  /** An account already has that address. Bulk only: unreachable with Strict on. */
   | 'email_taken'
+  /**
+   * The code was right, but no account has the address or number it went to: Clerk banked a
+   * sign-up transfer (`firstFactorVerification` is `transferable`), which the cards never ask for
+   * (`signUpIfMissing` is unused) and never take. Said only after the code proved the address or
+   * number is theirs, so it tells nothing to someone who only typed it.
+   */
+  | 'not_on_account'
   | 'wrong_code'
   | 'expired_code'
   | 'too_many_tries'
@@ -99,7 +117,10 @@ export const FAILURE_COPY: Readonly<Record<AuthFailure, string>> = {
   unknown_phone:
     'No Gli account has that number. Sign in with your email, then add the number in Settings.',
   email_taken: 'There’s already a Gli account for that email. Sign in instead.',
-  wrong_code: 'That code doesn’t match. Check the newest email from Gli, or send a new code.',
+  not_on_account:
+    'That code is right, but the email isn’t on a Gli account. Create an account instead.',
+  // Worded for a code that may never have been sent (Strict, an address with no account).
+  wrong_code: 'That code doesn’t match. Check it and try again, or send a new code.',
   expired_code: 'That code has expired. Send a new code.',
   too_many_tries: 'Too many tries with that code. Send a new code.',
   rate_limited: 'Too many tries. Wait a minute, then try again.',
@@ -125,7 +146,8 @@ export type CodeChannel = 'email' | 'phone';
 
 /** Where a texted code's words differ from an emailed one's. */
 const PHONE_COPY: Partial<Record<AuthFailure, string>> = {
-  wrong_code: 'That code doesn’t match. Check the newest text from Gli, or send a new code.',
+  not_on_account:
+    'That code is right, but the number isn’t on a Gli account. Sign in with your email, then add it in Settings.',
 };
 
 /** A failure's words for the channel its code went by. */
@@ -187,6 +209,17 @@ export function classifyPasskeyError(error: unknown): AuthFailure {
 export function classifySsoError(error: unknown): AuthFailure {
   const failure = classifyClerkError(error);
   return failure === 'unreachable' ? 'sso_failed' : failure;
+}
+
+/**
+ * Whether a verified code ended in a sign-up transfer rather than a sign-in: the code was right and
+ * no account has what it went to (`not_on_account`). The cards never ask for one, so it is a dead
+ * end said as such, never a spinner and never "try again".
+ */
+export function endedInTransfer(
+  verification: { status: string | null } | null | undefined,
+): boolean {
+  return verification?.status === 'transferable';
 }
 
 /** Every code in what Clerk returned: an API error's entries, a list of them, or the error's own. */

@@ -6,6 +6,7 @@ import {
   classifyPhoneError,
   classifySsoError,
   clerkCodes,
+  endedInTransfer,
   FAILURE_COPY,
   failurePlace,
   failureWords,
@@ -98,9 +99,9 @@ describe('failurePlace', () => {
 });
 
 describe('the copy', () => {
-  it('says nothing about the ice (D3) and uses the boards’ words for the wrong code', () => {
+  it('says nothing about the ice (D3) and words the wrong code for one that may never have been sent', () => {
     expect(FAILURE_COPY.wrong_code).toBe(
-      'That code doesn’t match. Check the newest email from Gli, or send a new code.',
+      'That code doesn’t match. Check it and try again, or send a new code.',
     );
     expect(FAILURE_COPY.sign_ups_closed).toBe(
       'Gli isn’t taking new accounts yet. If you already have one, sign in instead.',
@@ -206,9 +207,45 @@ describe('a phone number’s refusals', () => {
     expect(failurePlace('invalid_phone')).toBe('email');
   });
 
-  it('says a wrong texted code as a text, and every other failure as the email path does', () => {
-    expect(failureWords('wrong_code', 'phone')).toMatch(/newest text from Gli/);
-    expect(failureWords('wrong_code')).toBe(WORDS.wrong_code);
+  it('says a right code to a number on no account in a number’s words, and every other failure as the email path does', () => {
+    expect(failureWords('not_on_account', 'phone')).toMatch(/number isn’t on a Gli account/);
+    expect(failureWords('not_on_account')).toBe(WORDS.not_on_account);
+    expect(failureWords('wrong_code', 'phone')).toBe(WORDS.wrong_code);
     expect(failureWords('expired_code', 'phone')).toBe(WORDS.expired_code);
+  });
+});
+
+describe('with Strict enumeration protection on (D475)', () => {
+  /**
+   * The words Clerk's Bulk level alone can bring about, unreachable under Strict, and the one said
+   * only after a right code has proved the address or number is the person's own.
+   */
+  const ABOUT_AN_ACCOUNT: ReadonlySet<string> = new Set([
+    'unknown_email',
+    'unknown_phone',
+    'email_taken',
+    'not_on_account',
+  ]);
+
+  it('says, in every other failure, nothing about whether an account exists or a code went out', () => {
+    const claims =
+      /\b(no|a|another) Gli account|on a Gli account|newest (email|text)|we sent|we(’ve)? texted/i;
+    for (const [failure, words] of Object.entries(FAILURE_COPY)) {
+      if (ABOUT_AN_ACCOUNT.has(failure)) continue;
+      expect(words, failure).not.toMatch(claims);
+      expect(failureWords(failure as keyof typeof FAILURE_COPY, 'phone'), failure).not.toMatch(
+        claims,
+      );
+    }
+  });
+
+  it('calls a right code that ended in a sign-up transfer what it is, and nothing else one', () => {
+    expect(endedInTransfer({ status: 'transferable' })).toBe(true);
+    for (const status of ['verified', 'unverified', 'failed', 'expired', null]) {
+      expect(endedInTransfer({ status })).toBe(false);
+    }
+    expect(endedInTransfer(null)).toBe(false);
+    expect(endedInTransfer(undefined)).toBe(false);
+    expect(failurePlace('not_on_account')).toBe('form');
   });
 });

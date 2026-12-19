@@ -109,7 +109,7 @@ describe('the reply address row (9.5)', () => {
     );
     expect(
       screen.getByText(
-        'We sent a six-digit code to kate.skates@example.test. It can take a minute.',
+        'A code is on its way to kate.skates@example.test, unless it’s already on another Gli account. It can take a minute.',
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Send a new code' }));

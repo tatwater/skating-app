@@ -36,6 +36,14 @@ export interface ChangeEmailViewProps {
   onCancel: () => void;
 }
 
+/**
+ * The code step's line, true whether or not a code went out: with Clerk's Strict protection on
+ * (D475), an address already on another account reaches this step too, and nothing is sent to it.
+ */
+export function awayTo(address: string): string {
+  return `A code is on its way to ${address}, unless it’s already on another Gli account. It can take a minute.`;
+}
+
 export function ChangeEmailView(props: ChangeEmailViewProps) {
   const [email, setEmail] = useState(props.pendingEmail ?? '');
   const [code, setCode] = useState('');
@@ -121,9 +129,7 @@ export function ChangeEmailView(props: ChangeEmailViewProps) {
               onValueChange={setCode}
               disabled={props.busy}
             />
-            <FieldDescription>
-              We sent a six-digit code to {props.pendingEmail}. It can take a minute.
-            </FieldDescription>
+            <FieldDescription>{awayTo(props.pendingEmail ?? '')}</FieldDescription>
           </AuthField>
         )}
         <Actions>

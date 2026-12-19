@@ -1,5 +1,5 @@
 import { useSignIn } from '@clerk/tanstack-react-start';
-import { type ReactElement, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CellLoader } from '../../kit/meter';
 import {
   type AuthFailure,
@@ -7,6 +7,7 @@ import {
   classifyClerkError,
   classifyPasskeyError,
   classifyPhoneError,
+  endedInTransfer,
   failed,
   isPasskeyDismissed,
   OK,
@@ -35,17 +36,26 @@ import { useSocialStart } from './socialStart';
  * A failure met on the way back from a provider arrives here as a word (`authHandoff`).
  *
  * **A phone number** added in Settings is a way in too: the first field takes one, and the code
- * comes by text (`signIn.phoneCode`). A number no account has is said as such, pointing to the email.
+ * comes by text (`signIn.phoneCode`). Under Bulk protection a number no account has is said as such,
+ * pointing to the email; under Strict (D475) the code step shows anyway and nothing is texted, so the
+ * step's words hold either way.
  */
 export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signIn } = useSignIn();
 
-  const client = useMemo<AuthCodeClient>(() => {
-    const whenVerified = async (error: unknown): Promise<AuthOutcome> => {
-      if (error) return failed(classifyClerkError(error));
-      return signIn.status === 'complete' ? finishSession(signIn) : failed('incomplete');
-    };
-    return {
+  // A right code: signed in, a transfer the card never asked for, or a step it can't take.
+  const afterCode = useCallback(
+    async (): Promise<AuthOutcome> =>
+      endedInTransfer(signIn.firstFactorVerification)
+        ? failed('not_on_account')
+        : signIn.status === 'complete'
+          ? finishSession(signIn)
+          : failed('incomplete'),
+    [signIn],
+  );
+
+  const client = useMemo<AuthCodeClient>(
+    () => ({
       sendCode: async (emailAddress) => {
         const { error } = await signIn.emailCode.sendCode({ emailAddress });
         return error ? failed(classifyClerkError(error)) : OK;
@@ -56,11 +66,12 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
       },
       verifyCode: async (code) => {
         const { error } = await signIn.emailCode.verifyCode({ code });
-        return whenVerified(error);
+        return error ? failed(classifyClerkError(error)) : afterCode();
       },
       reset: () => signIn.reset(),
-    };
-  }, [signIn]);
+    }),
+    [signIn, afterCode],
+  );
 
   const phone = useMemo<AuthPhoneClient>(
     () => ({
@@ -74,11 +85,10 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
       },
       verifyCode: async (code) => {
         const { error } = await signIn.phoneCode.verifyCode({ code });
-        if (error) return failed(classifyClerkError(error));
-        return signIn.status === 'complete' ? finishSession(signIn) : failed('incomplete');
+        return error ? failed(classifyClerkError(error)) : afterCode();
       },
     }),
-    [signIn],
+    [signIn, afterCode],
   );
 
   // Read once. Not client-only: Clerk's SSR state answers a signed-out request `isLoaded`, so

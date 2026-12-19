@@ -165,7 +165,7 @@ describe('useChangeEmail', () => {
   it('a wrong or expired code is a toast in our words', () => {
     expect(emailChangeRefusal(coded('form_code_incorrect'), 'x')).toEqual({
       place: 'toast',
-      words: 'That code doesn’t match. Check the newest email from Gli, or send a new code.',
+      words: 'That code doesn’t match. Check it and try again, or send a new code.',
     });
     expect(emailChangeRefusal(coded('verification_expired'), 'x').words).toBe(
       'That code has expired. Send a new code.',

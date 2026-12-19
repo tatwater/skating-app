@@ -204,7 +204,7 @@ describe('the custom Clerk flow, through the real Sentry SDK', () => {
     await screen.findByText('Check your texts');
     await user.keyboard(CODE);
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    await screen.findByText(/Check the newest text from Gli/);
+    await screen.findByText(/That code doesn’t match/);
     await user.click(screen.getByRole('button', { name: 'Send a new code' }));
     await screen.findByText(/Couldn’t reach Gli/);
     await user.click(screen.getByRole('button', { name: 'Use a different number' }));

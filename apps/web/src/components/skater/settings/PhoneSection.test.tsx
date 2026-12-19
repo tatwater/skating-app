@@ -53,7 +53,12 @@ describe('PhoneSection', () => {
   it('asks for the texted code, naming only the last four digits, and waits out the resend', async () => {
     const user = userEvent.setup();
     const { props } = renderBlock({ step: 'code', pending: NUMBER, cooldown: 24 });
-    expect(screen.getByText(/number ending in 0123/)).toBeInTheDocument();
+    // True whether or not a code went out (D475: Strict sends nothing to a number already taken).
+    expect(
+      screen.getByText(
+        'A code is on its way to the number ending in 0123, unless it’s already on another Gli account. It can take a minute.',
+      ),
+    ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/612|555/);
     expect(screen.getByRole('button', { name: 'Send a new code · 0:24' })).toBeDisabled();
     const confirm = screen.getByRole('button', { name: 'Confirm number' });

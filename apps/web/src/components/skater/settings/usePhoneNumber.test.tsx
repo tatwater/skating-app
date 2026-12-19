@@ -173,7 +173,7 @@ describe('usePhoneNumber', () => {
     act(() => result.current.onVerify('000000'));
     await flush();
     expect(m.toast).toHaveBeenLastCalledWith({
-      title: 'That code doesn’t match. Check the newest text from Gli, or send a new code.',
+      title: 'That code doesn’t match. Check it and try again, or send a new code.',
       tone: 'bad',
     });
     expect(result.current.step).toBe('code');

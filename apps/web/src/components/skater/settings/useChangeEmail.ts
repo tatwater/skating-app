@@ -26,6 +26,7 @@ export type EmailChangeRefusal = { place: 'field' | 'toast'; words: string };
 const FIELD_REFUSALS: Readonly<Record<string, string>> = {
   form_param_format_invalid: FAILURE_COPY.invalid_email,
   form_param_nil: FAILURE_COPY.invalid_email,
+  // Bulk protection only: with Strict on (D475) Clerk shows the code step and sends nothing instead.
   form_identifier_exists: 'That address is already on another Gli account.',
 };
 

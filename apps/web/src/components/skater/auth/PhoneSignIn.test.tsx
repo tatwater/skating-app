@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FAILURE_COPY } from './authFlow';
-import { PHONE_AT_SIGN_UP } from './CodeFlow';
+import { NOTHING_TEXTED, PHONE_AT_SIGN_UP } from './CodeFlow';
 import { SignInFlow } from './SignInFlow';
 import { SignUpFlow } from './SignUpFlow';
 
@@ -13,6 +13,7 @@ import { SignUpFlow } from './SignUpFlow';
 const m = vi.hoisted(() => ({
   signIn: {
     status: 'needs_identifier' as string,
+    firstFactorVerification: { status: null as string | null },
     emailCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
     phoneCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
     ticket: vi.fn(),
@@ -48,6 +49,7 @@ const field = () => screen.getByRole('textbox', { name: 'Email or phone number' 
 beforeEach(() => {
   vi.clearAllMocks();
   m.signIn.status = 'needs_identifier';
+  m.signIn.firstFactorVerification = { status: null };
   m.signIn.phoneCode.sendCode.mockResolvedValue(none);
   m.signIn.phoneCode.verifyCode.mockImplementation(async () => {
     m.signIn.status = 'complete';
@@ -105,15 +107,15 @@ describe('signing in with a phone number', () => {
     expect(await screen.findByText(FAILURE_COPY.invalid_phone)).toBeInTheDocument();
   });
 
-  it('resends by text, says a wrong code in a text’s words, and starts over for another number', async () => {
+  it('resends by text, says a wrong code, and starts over for another number', async () => {
     const user = userEvent.setup();
     m.signIn.phoneCode.verifyCode.mockResolvedValue(code('form_code_incorrect'));
     render(<SignInFlow otherLink={link} />);
     await user.type(field(), '+1 612 555 0123{Enter}');
     await screen.findByText('Check your texts');
-    expect(screen.getByText('No text? Wait a minute, then send a new code.')).toBeInTheDocument();
+    expect(screen.getByText(NOTHING_TEXTED)).toBeInTheDocument();
     await user.keyboard('419207{Enter}');
-    expect(await screen.findByText(/Check the newest text from Gli/)).toBeInTheDocument();
+    expect(await screen.findByText(FAILURE_COPY.wrong_code)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Send a new code' }));
     await waitFor(() => expect(m.signIn.phoneCode.sendCode).toHaveBeenLastCalledWith());
     await user.click(screen.getByRole('button', { name: 'Use a different number' }));
@@ -167,5 +169,44 @@ describe('a phone number at sign-up', () => {
     expect(screen.getByText(PHONE_AT_SIGN_UP)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Email me a code' })).toBeDisabled();
     expect(m.signUp.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('a texted code with Strict enumeration protection on (D475)', () => {
+  it('says it texted a code only if the number is on an account, and how to get in if it isn’t', async () => {
+    const user = userEvent.setup();
+    render(<SignInFlow otherLink={link} />);
+    await user.type(field(), '(612) 555-0123{Enter}');
+    await screen.findByText('Check your texts');
+    expect(
+      screen.getByText(
+        (_, el) =>
+          el?.querySelector('b') != null &&
+          el.textContent ===
+            'If the number ending in 0123 is on a Gli account, we’ve texted it a code. It works for 10 minutes.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Nothing after a minute? Sign in with your email, then add the number in Settings.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/We texted/)).toBeNull();
+  });
+
+  it('says a right code to a number no account has in a number’s words', async () => {
+    const user = userEvent.setup();
+    m.signIn.phoneCode.verifyCode.mockImplementation(async () => {
+      m.signIn.firstFactorVerification = { status: 'transferable' };
+      return none;
+    });
+    render(<SignInFlow otherLink={link} />);
+    await user.type(field(), '(612) 555-0123{Enter}');
+    await screen.findByText('Check your texts');
+    await user.keyboard('419207{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That code is right, but the number isn’t on a Gli account. Sign in with your email, then add it in Settings.',
+    );
+    expect(m.signIn.finalize).not.toHaveBeenCalled();
   });
 });

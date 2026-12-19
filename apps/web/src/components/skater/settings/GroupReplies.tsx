@@ -12,6 +12,7 @@ import { Section } from '../../kit/section-slug';
 import { AuthField, NEED_INPUT } from '../auth/AuthField';
 import { CODE_LENGTH, CodeInput } from '../auth/CodeInput';
 import { INK_PRIMARY } from '../styles';
+import { awayTo } from './ChangeEmail';
 import { Actions } from './SettingsParts';
 
 export const GROUP_REPLIES_HEADING = 'Sharing to skating groups';
@@ -135,9 +136,7 @@ export function GroupRepliesView(props: GroupRepliesViewProps) {
                   onValueChange={setCode}
                   disabled={props.busy}
                 />
-                <FieldDescription>
-                  We sent a six-digit code to {props.pendingEmail}. It can take a minute.
-                </FieldDescription>
+                <FieldDescription>{awayTo(props.pendingEmail ?? '')}</FieldDescription>
               </AuthField>
             )}
             <Actions>

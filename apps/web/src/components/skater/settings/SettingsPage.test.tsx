@@ -253,7 +253,7 @@ describe('account', () => {
     });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Email me a code' })));
     expect(
-      screen.getByText(/We sent a six-digit code to kdonovan@fastmail.com/),
+      screen.getByText(/A code is on its way to kdonovan@fastmail.com, unless/),
     ).toBeInTheDocument();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send a new code' })));
     expect(address.prepareVerification).toHaveBeenCalledWith({ strategy: 'email_code' });
