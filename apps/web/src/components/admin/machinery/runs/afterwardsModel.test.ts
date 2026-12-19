@@ -62,6 +62,22 @@ describe('catalog coverage and region stats', () => {
     expect(model('synced', 'finished', false).catalog.words).toBe(W.neverMeasured);
   });
 
+  it('carry none from a deployment that states no tier, and the lines all the same', () => {
+    const m = afterwardsModel(
+      afterwardsView('synced', 'finished', true, false),
+      READ_AT,
+      PAGE_NOW,
+      ZONE,
+    );
+    expect(m.catalog.command).toBeNull();
+    expect(m.regionStats.command).toBeNull();
+    expect(m.catalog.words).toBe(W.measured('1 Oct'));
+    expect(m.regionStats.state).toBe('finished');
+    expect(W.consoleUnknown).toBe(
+      'This console can’t tell which deployment it’s on, so it offers no command to copy.',
+    );
+  });
+
   it('dates catalog coverage by its snapshot’s own day, in every zone', () => {
     const v = afterwardsView();
     for (const zone of ['Etc/GMT-14', 'Etc/GMT+11', 'UTC', ZONE]) {

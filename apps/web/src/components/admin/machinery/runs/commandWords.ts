@@ -4,6 +4,8 @@
  * are a data pipeline's chores.
  */
 
+import { BY_HAND_CONSOLE_UNKNOWN } from '../analytics/tracking/trackingWords';
+
 export const MACHINE_WORDS = {
   title: 'Your machine',
   again: 'Run it again',
@@ -64,4 +66,6 @@ export const AFTER_WORDS = {
   states: (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'state' : 'states'} written`,
   regionHow:
     'Run it from the repo’s root on your machine. One run reads every body, about 84 MB of the plan’s monthly database reads, so it’s worth running after a load rather than often.',
+  // A console that can't tell which deployment it is on (D474): the by-hand commands' own line.
+  consoleUnknown: BY_HAND_CONSOLE_UNKNOWN,
 } as const;

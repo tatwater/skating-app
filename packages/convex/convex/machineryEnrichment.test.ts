@@ -171,6 +171,26 @@ describe('afterwards — the gate and the contract', () => {
     }
   });
 
+  test('a deployment that states no tier it can trust offers neither command (D474)', async () => {
+    const { read } = await setup();
+    // Unset, not a tier, or contradicted by its own host: a pasted command could reach the other.
+    for (const [tier, url] of [
+      ['', undefined],
+      ['staging', undefined],
+      ['production', 'https://agile-bee-397.convex.cloud'],
+    ] as const) {
+      vi.stubEnv('DEPLOYMENT_TIER', tier);
+      if (url !== undefined) vi.stubEnv('CONVEX_CLOUD_URL', url);
+      try {
+        const view = await read();
+        expect(view.regionStats.command).toBeNull();
+        expect(view.catalog.command).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  });
+
   test('a run id that names no row reads as no run', async () => {
     const { t, read } = await setup();
     const runId = await open(t);

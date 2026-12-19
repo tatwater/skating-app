@@ -4,7 +4,7 @@
  * and catalog coverage — each with when it last happened. **The console presses none of them**
  * (the founder's fork 2 (c)): the walk runs on its schedule and after each load's request (D350, 8c's
  * fork 1), and region stats and catalog coverage are commands to copy (`regionStatsCommand`,
- * `catalogCoverageCommand`, core, on this deployment's tier).
+ * `catalogCoverageCommand`, core, on this deployment's tier; none when it states no tier).
  *
  * Gated `machinery.read`, taking the caller's `now` through `callerNow` on Machinery's ten-minute
  * read clock (core's `machineryReadClock`, B01-8c-2's free-plan cadence). B01-8d-2 adds Enrichment's
@@ -92,7 +92,8 @@ export type AfterwardsRegionStatsView = {
     /** `statesWritten`, when the run counted it (at its close). */
     statesWritten: number | null;
   } | null;
-  command: string;
+  /** The command to copy, on this deployment's tier; `null` when it states none it can trust (D474). */
+  command: string | null;
 };
 
 /** Catalog coverage's newest snapshot, and the laptop command that takes the next. */
@@ -105,7 +106,8 @@ export type AfterwardsCatalogView = {
    * runs on the laptop and no run of it is read.
    */
   measuredOn: string | null;
-  command: string;
+  /** The command to copy, on this deployment's tier; `null` when it states none it can trust (D474). */
+  command: string | null;
 };
 
 export type AfterwardsView = {
@@ -257,16 +259,18 @@ export const afterwards = query({
       .withIndex('by_metric_date', (q) => q.eq('metric', CATALOG_COVERAGE_METRIC))
       .order('desc')
       .first();
+    // On this deployment's own console: `--prod` on production's, and none at all on one that
+    // states no tier it can trust, since a pasted command could then reach the other (D474).
+    const tier = deploymentTier();
     return {
       cells: cellsViewOf(run === null ? null : cellAskOf(run), states, now),
       regionStats: {
         lastRun: regionStatsRunView(lastRegionStats, now),
-        // On this deployment's own console: `--prod` on production's (D474).
-        command: regionStatsCommand(deploymentTier()),
+        command: tier === null ? null : regionStatsCommand(tier),
       },
       catalog: {
         measuredOn: snapshot?.date ?? null,
-        command: catalogCoverageCommand(deploymentTier()),
+        command: tier === null ? null : catalogCoverageCommand(tier),
       },
     };
   },

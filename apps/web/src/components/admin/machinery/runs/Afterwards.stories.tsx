@@ -33,11 +33,13 @@ type Args = {
   measured: boolean;
   narrow: boolean;
   open?: boolean;
+  /** The deployment states no tier it can trust: no commands (D474). */
+  tierUnknown?: boolean;
 };
 
 const copied: string[] = [];
 
-function Board({ cells, region, measured, narrow, open = false }: Args) {
+function Board({ cells, region, measured, narrow, open = false, tierUnknown = false }: Args) {
   return (
     <div
       data-slot="story-afterwards"
@@ -48,7 +50,7 @@ function Board({ cells, region, measured, narrow, open = false }: Args) {
     >
       <Afterwards
         model={afterwardsModel(
-          afterwardsView(cells, region, measured),
+          afterwardsView(cells, region, measured, !tierUnknown),
           READ_AT,
           PAGE_NOW,
           ZONE,
@@ -90,6 +92,7 @@ export const Synced: Story = {
       await expect(b).toHaveAccessibleName(/Copy this command|Copied/);
     }
     await expect(slot(canvasElement, 'afterwards-assist')).toHaveTextContent(AFTER_WORDS.assist);
+    await expect(canvasElement.querySelector('[data-slot="after-no-command"]')).toBeNull();
   },
 };
 
@@ -175,6 +178,20 @@ export const AsksAtClose: Story = {
     await expect(slot(canvasElement, 'after-region-command')).toHaveTextContent('about 84 MB');
     // The team is on Convex's paid plan: the note names no free plan's allowance.
     await expect(slot(canvasElement, 'after-region-command')).not.toHaveTextContent(/free plan/i);
+  },
+};
+
+/** A console that can't tell which deployment it is on: the lines, no command, one line why. */
+export const ConsoleUnknown: Story = {
+  args: { tierUnknown: true },
+  play: async ({ canvasElement }) => {
+    await expect(slot(canvasElement, 'after-region')).toHaveTextContent('5 states written');
+    await expect(canvasElement.querySelector('[data-slot="after-catalog-command"]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-slot="after-region-command"]')).toBeNull();
+    await expect(within(canvasElement).queryAllByRole('button')).toEqual([]);
+    await expect(slot(canvasElement, 'after-no-command')).toHaveTextContent(
+      AFTER_WORDS.consoleUnknown,
+    );
   },
 };
 

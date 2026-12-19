@@ -744,10 +744,11 @@ export function corpusCopyText(commands: readonly CopyCommand[]): string {
  * *Afterwards*' region stats line (D353) on a console of `tier`: the console has no button for it
  * (the founder, fork 2 (c)); the page shows when it last ran and this, to copy. An internal action on
  * Convex, run from the laptop through run-log's pinned `call` (D473), which proves the deployment
- * before it calls: `--prod` on production's console, none elsewhere. It pages the whole `waterBodies`
- * table (Ma60).
+ * before it calls: `--prod` on production's console, none on dev's. A console that can't tell which
+ * it is on gets no line at all (D474): the caller has no tier to pass. It pages the whole
+ * `waterBodies` table (Ma60).
  */
-export function regionStatsCommand(tier: ConsoleTier | null): string {
+export function regionStatsCommand(tier: 'production' | 'dev'): string {
   return `pnpm --filter @skating/run-log call${tier === 'production' ? ' --prod' : ''} regionStats:recompute`;
 }
 
@@ -757,9 +758,10 @@ export const REGION_STATS_COMMAND = regionStatsCommand('dev');
 /**
  * *Afterwards*' catalog coverage line on a console of `tier`: a laptop command that queries USGS's
  * 3DHP service and records a `catalog_edh_coverage` snapshot on the deployment it proves first
- * (`--prod` on production's console); nothing of it runs on Convex.
+ * (`--prod` on production's console, none on dev's; none at all on a console that can't tell, as
+ * {@link regionStatsCommand}); nothing of it runs on Convex.
  */
-export function catalogCoverageCommand(tier: ConsoleTier | null): string {
+export function catalogCoverageCommand(tier: 'production' | 'dev'): string {
   return `pnpm --filter @skating/etl measure-3dhp${tier === 'production' ? ' --prod' : ''}`;
 }
 

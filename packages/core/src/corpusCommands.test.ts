@@ -414,7 +414,8 @@ describe('the small pieces', () => {
       'call',
       'regionStats:recompute',
     ]);
-    // Production's console: the same, with `--prod`; a console that can't say is given dev's.
+    // Production's console: the same, with `--prod` (a console that can't say gets none: its
+    // caller has no tier to give, and the type takes none).
     expect(pasteWords(regionStatsCommand('production'))).toEqual([
       'pnpm',
       '--filter',
@@ -424,8 +425,12 @@ describe('the small pieces', () => {
       'regionStats:recompute',
     ]);
     expect(catalogCoverageCommand('production')).toBe(`${CATALOG_COVERAGE_COMMAND} --prod`);
-    expect(regionStatsCommand(null)).toBe(REGION_STATS_COMMAND);
-    expect(catalogCoverageCommand('unknown')).toBe(CATALOG_COVERAGE_COMMAND);
+    expect(regionStatsCommand('dev')).toBe(REGION_STATS_COMMAND);
+    expect(catalogCoverageCommand('dev')).toBe(CATALOG_COVERAGE_COMMAND);
+    // @ts-expect-error: an unknown console has no command, so the builder takes no such tier.
+    regionStatsCommand('unknown');
+    // @ts-expect-error: the same for catalog coverage.
+    catalogCoverageCommand(null);
     expect(pasteWords(CATALOG_COVERAGE_COMMAND)).toEqual([
       'pnpm',
       '--filter',
