@@ -21,6 +21,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AERIAL_FLY_APP, type NaipManifest, naipBuildInputsHash } from '@skating/core';
+import { mainCodeRoute } from '@skating/run-log';
 import {
   type AssemblyRecord,
   assembleMessages,
@@ -84,10 +85,19 @@ export const PRODUCTION_IMAGERY = AERIAL_FLY_APP;
 
 /**
  * Where this run's rows go, checked (`runTarget.ts`), with the same `--prod` the rows are written
- * with. **A build recorded on production writes production's imagery** (D473): with `--prod`,
- * `R2_BUCKET` and `FLY_APP` (unset: `spawn.sh`'s default, production's) must name production's,
- * or a production-recorded build would cut its tiles into dev's bucket on dev's app. Checked before
- * the deployment is asked, so nothing is called either.
+ * with, and **a build's imagery held to the deployment it records on** (D474). `R2_BUCKET` and
+ * `FLY_APP` (unset: `spawn.sh`'s default, production's) choose where the tiles go; the deployment
+ * doesn't, so each direction is checked here:
+ *
+ * - **with `--prod`** both must name production's imagery, or a production-recorded build would cut
+ *   its tiles into dev's bucket on dev's app. Checked before the deployment is asked, so nothing is
+ *   called either;
+ * - **without it**, once dev has answered: while dev writes the shared data (until the cutover's
+ *   handover) production's names are its own, and nothing changes. Once it says it doesn't, neither
+ *   may name production's imagery, or a build recorded on dev would cut into production's bucket on
+ *   production's app; an answer that doesn't say (code older than the field) is refused the same
+ *   way when production's names are given, never guessed. A pilot is left out: its rows go to a
+ *   throwaway local backend, which never writes the shared data, so its answer can't tell.
  */
 export function checkedTarget(
   view: Pick<ReadView, 'deployment' | 'env'>,
@@ -105,7 +115,33 @@ export function checkedTarget(
   }
   const target = view.deployment(args.prod);
   checkRunTarget(args.pilot, target, args.prod);
+  if (!args.prod && args.pilot === null) checkDevImagery(view, target);
   return target;
+}
+
+/** A build without `--prod`: production's imagery only while dev still writes the shared data. */
+function checkDevImagery(view: Pick<ReadView, 'env'>, target: DeploymentTarget): void {
+  const bucket = view.env('R2_BUCKET') ?? '';
+  const flyApp = view.env('FLY_APP') ?? '';
+  const named = [
+    ...(bucket === PRODUCTION_IMAGERY ? [`R2_BUCKET is ${PRODUCTION_IMAGERY}`] : []),
+    ...(flyApp === PRODUCTION_IMAGERY ? [`FLY_APP is ${PRODUCTION_IMAGERY}`] : []),
+    ...(flyApp === ''
+      ? [`FLY_APP is unset, so the Machines run on ${AERIAL_FLY_APP} (spawn.sh's default)`]
+      : []),
+  ];
+  if (named.length === 0 || target.writesSharedData === true) return;
+  const which = `${named.join(', and ')}: production's imagery`;
+  if (target.writesSharedData === false) {
+    throw new StageRefusal(
+      'target.devImagery',
+      `dev no longer writes the shared data (production took it over at the cutover), so a build without --prod cuts into dev's own imagery, never production's, and ${which}. Set R2_BUCKET and FLY_APP to dev's own bucket and Fly app in scripts/aerial/.env.local (the cutover's step 1.3 made them); nothing was written`,
+    );
+  }
+  throw new StageRefusal(
+    'target.unconfirmed',
+    `the deployment that answered didn't say whether it writes the shared data (deployment:current has no writesSharedData: it runs code older than that field), and ${which}, which a build may use only while dev writes the shared data. It needs main's code: ${mainCodeRoute(false)}. Then run this again; nothing was written`,
+  );
 }
 
 // ── The facts ───────────────────────────────────────────────────────────────────────────────────

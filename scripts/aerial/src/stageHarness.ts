@@ -37,10 +37,12 @@ import { parseStageArgs } from './stages';
 import type { AssemblerWait, Bucket, RowOptions, RunRow, StageWorld } from './world';
 
 export const IMAGE = `registry.fly.io/skating-imagery@sha256:${'ab'.repeat(32)}`;
+/** Dev as it answers today: it writes the shared data until the cutover's handover. */
 export const DEV: DeploymentTarget = {
   label: 'dev:quick-fox-123',
   isDev: true,
   isProd: false,
+  writesSharedData: true,
 } as DeploymentTarget;
 export const PROD: DeploymentTarget = {
   label: 'prod:big-owl-1',

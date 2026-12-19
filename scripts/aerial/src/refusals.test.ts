@@ -476,7 +476,32 @@ const CASES: Record<RefusalId, Case[]> = {
       (w) => assembleLaptop(w, CAMPAIGN, '--prod'),
     ),
   ],
+  'target.devImagery': [
+    stage(
+      'a build without --prod on production’s bucket, after dev handed the shared data over',
+      (w) => {
+        w.deployment = { ...DEV, writesSharedData: false };
+        w.env.FLY_APP = 'gli-imagery-dev';
+      },
+      (w) => verify(w),
+    ),
+    stage(
+      'a build without --prod and no FLY_APP (production’s app), after the handover',
+      (w) => {
+        w.deployment = { ...DEV, writesSharedData: false };
+        w.env.R2_BUCKET = 'gli-imagery-dev';
+      },
+      (w) => assembleLaptop(w, CAMPAIGN),
+    ),
+  ],
   'target.unconfirmed': [
+    stage(
+      'a build on production’s imagery against a deployment that doesn’t say whether it writes the shared data',
+      (w) => {
+        w.deployment = { ...DEV, writesSharedData: null };
+      },
+      (w) => verify(w),
+    ),
     stage(
       'a build against a deployment that states no tier',
       (w) => {

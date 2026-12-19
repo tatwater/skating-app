@@ -90,7 +90,7 @@ describe('where a stage’s run rows may go', () => {
 
 describe('the target, asked what it is (confirmedTarget)', () => {
   /** A runner whose `deployment:current` answers `tier`, or throws `fails`; it records every call. */
-  const runner = (answer: { tier?: string | null } | Error) => {
+  const runner = (answer: { tier?: string | null; writesSharedData?: boolean } | Error) => {
     const calls: { fn: string; prod: boolean }[] = [];
     const run = (fn: string, _args: unknown, options: { prod?: boolean } = {}) => {
       calls.push({ fn, prod: options.prod === true });
@@ -111,9 +111,10 @@ describe('the target, asked what it is (confirmedTarget)', () => {
   });
 
   test('dev that says dev: a build target, asked once, never with --prod', () => {
-    const { run, calls } = runner({ tier: 'dev' });
+    const { run, calls } = runner({ tier: 'dev', writesSharedData: true });
     const got = confirmedTarget(run, false, named('dev:quick-fox-123'));
-    expect(got).toEqual(target('dev:quick-fox-123'));
+    // Whether it writes the shared data rides along, as it answered (`preflight.ts` reads it).
+    expect(got).toEqual({ ...target('dev:quick-fox-123'), writesSharedData: true });
     expect(() => checkRunTarget(null, got)).not.toThrow();
     expect(calls).toEqual([{ fn: 'deployment:current', prod: false }]);
   });
@@ -182,10 +183,12 @@ describe('the target, asked what it is (confirmedTarget)', () => {
     };
     // `CONVEX_DEPLOYMENT` naming dev: the CLI reaches its project's production under --prod.
     const opened = confirmedOpen(run, true, named('dev:quick-fox-123'));
+    // Its answer gave no writesSharedData: null, said as not said.
     expect(opened.target).toEqual({
       label: 'prod:diligent-guanaco-965',
       isDev: false,
       isProd: true,
+      writesSharedData: null,
     });
     expect(() => checkRunTarget(null, opened.target, true)).not.toThrow();
     expect(opened.call('importRuns:start', {})).toBe('row_1');

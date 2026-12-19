@@ -26,8 +26,15 @@ import {
 } from '@skating/run-log';
 import { StageRefusal } from './refusals';
 
-/** Where `convex run` will write (run-log exports the resolver, not its type). */
-export type DeploymentTarget = ReturnType<typeof resolveDeployment>;
+/**
+ * Where `convex run` will write (run-log exports the resolver, not its type), and, once the
+ * deployment has answered, whether it writes the shared data: `true` or `false` as it said, `null`
+ * when its answer didn't say (code older than the field), absent when it was never asked (a label
+ * refused before any call). `preflight.ts`' `checkedTarget` reads it for a build's imagery.
+ */
+export type DeploymentTarget = ReturnType<typeof resolveDeployment> & {
+  writesSharedData?: boolean | null;
+};
 
 /** A refusal of the run rows' target: nothing has been written. */
 export class RunTargetRefusal extends StageRefusal {
@@ -101,12 +108,14 @@ export function confirmedOpen(
     if (id === 'target.notProd') throw new RunTargetRefusal('target.notProd', why);
     throw new RunTargetRefusal('target.unconfirmed', why);
   }
-  if (prod) return { target: result.opened.target, call: result.opened.call };
+  const { writesSharedData } = result.opened;
+  if (prod)
+    return { target: { ...result.opened.target, writesSharedData }, call: result.opened.call };
   // A build still needs dev by name as well as by answer: a local backend that states dev stays a
   // local backend (a pilot's), never a build's target.
   const { label, isDev, isProd } = result.opened.chosen;
   return {
-    target: { label, isDev: isDev && result.opened.tier === 'dev', isProd },
+    target: { label, isDev: isDev && result.opened.tier === 'dev', isProd, writesSharedData },
     call: result.opened.call,
   };
 }

@@ -65,7 +65,8 @@ it stored. Under `run-corpus.sh` each carries the campaign id; run by hand, pass
 | `prominence_backfill` | `pnpm --filter @skating/etl backfill-cells` — `run-corpus.sh`'s last pass (B01-7b) |
 
 And every stage of a **summer aerial build** (`scripts/aerial/run-aerial.sh`, B05), each carrying the
-build's campaign id (`naip-<YYYYMMDD>`; a pilot's rows go to a local deployment only):
+build's campaign id (`naip-<YYYYMMDD>`; dev's rows without `--prod`, production's with it; a pilot's
+rows go to a local deployment only):
 
 | kind | command |
 | --- | --- |
@@ -185,9 +186,10 @@ row cannot tell a live loader from a dead one and must not assert either.
    `DEPLOYMENT_TIER=dev`** to be loaded without `--prod` (`convex env set DEPLOYMENT_TIER dev`
    against it), and is judged by its tier;
 3. **says so on stderr** (`[tag] the deployment that answered says it is dev (agile-bee-397).`) and
-   answers `{ prod, tier, name, target, call }`. Every write goes through that `call`, pinned to the
-   same choice, so a retry, a resumed page or a batch an hour later reaches the deployment that
-   answered.
+   answers `{ prod, tier, name, writesSharedData, target, call }` (`writesSharedData` is `null`
+   when an older backend doesn't say; the aerial reads it for its imagery). Every write goes
+   through that `call`, pinned to the same choice, so a retry, a resumed page or a batch an hour
+   later reaches the deployment that answered.
 
 A run that would act as a person (`--identity`) is refused with `--prod` before any call. A
 campaign's shell (`run-corpus.sh`, `mirror-r2.sh`) proves its target once with `confirm-target

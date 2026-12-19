@@ -876,6 +876,11 @@ census and the seed require it cleared, and its rows are dev's test data.
 - **If it fails:** a change is made whole or not at all; if a removal after it fails, it says which
   name to unset again. Until the switch is gone, dev still writes production's data; until both
   names are set, dev's imagery is off by name, never production's.
+- **What changes for dev's summer aerial builds:** from here a build run without `--prod` is
+  refused while `scripts/aerial/.env.local` names production's imagery, an unset `FLY_APP`
+  included (it means `skating-imagery`). Before the next build on dev, set `R2_BUCKET` and
+  `FLY_APP` there to the bucket and app step 1.3 made for dev; a build on production takes `--prod`
+  and keeps `skating-imagery` (`scripts/aerial/README.md`, the target).
 
 **4.2 Wait for dev's imagery leases.** *Thread.*
 - **Do:** wait. A pump run or index build already going keeps the settings it started with, for as

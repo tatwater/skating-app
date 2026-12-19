@@ -349,6 +349,19 @@ describe('opening a target', () => {
     });
   });
 
+  it('carries whether the deployment writes the shared data, and null when its answer doesn’t say', () => {
+    const opened = (answer: unknown) => {
+      const result = resolveTarget(deployment(answer), false, quiet);
+      if (!result.ok) throw new Error(result.why);
+      return result.opened.writesSharedData;
+    };
+    expect(opened({ ...DEV_ANSWER, writesSharedData: true })).toBe(true);
+    expect(opened({ ...DEV_ANSWER, writesSharedData: false })).toBe(false);
+    // An older backend's answer, or a field that isn't a boolean: not said, never guessed.
+    expect(opened(DEV_ANSWER)).toBeNull();
+    expect(opened({ ...DEV_ANSWER, writesSharedData: 'yes' })).toBeNull();
+  });
+
   it('openTarget says which deployment answered, or why not and exits 1', () => {
     const said: string[] = [];
     const exit = ((code: number) => {

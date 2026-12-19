@@ -50,6 +50,8 @@ export interface CurrentDeployment {
   tier: DeploymentTier | null;
   /** Its own name (`agile-bee-397`); absent from a backend older than the field, `null` off the cloud. */
   name?: string | null;
+  /** Whether it writes the shared data (`lib/deployment`'s `writesSharedData`); absent when older. */
+  writesSharedData?: boolean;
 }
 
 /** The options a call takes: `convexRun`'s own. */
@@ -204,6 +206,13 @@ export interface OpenedTarget {
   tier: DeploymentTier;
   /** The deployment's own name, as it answered it; `null` when it gave none (judged by tier). */
   name: string | null;
+  /**
+   * Whether the deployment that answered writes the shared data (dev until the cutover's handover,
+   * production after); `null` when its answer didn't say (code older than the field). A script that
+   * writes shared outputs of its own (the aerial's imagery) reads it; the tier alone can't tell
+   * dev before the handover from dev after.
+   */
+  writesSharedData: boolean | null;
   /** For the run row: its label, and the tier the deployment itself stated. */
   target: DeploymentTarget;
   /** What the choice of deployment named, before it answered: its key's or `.env.local`'s label. */
@@ -354,6 +363,10 @@ export function resolveTarget(
       prod,
       tier,
       name,
+      writesSharedData:
+        typeof asked.answered.writesSharedData === 'boolean'
+          ? asked.answered.writesSharedData
+          : null,
       target: { label, isDev: tier === 'dev', isProd: tier === 'production' },
       chosen,
       call,

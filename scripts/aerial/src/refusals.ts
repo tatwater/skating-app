@@ -51,6 +51,8 @@ export const REFUSALS = {
   'target.unconfirmed': "the deployment didn't confirm its tier (deployment:current)",
   'target.prodImagery':
     "--prod with R2_BUCKET or FLY_APP naming other than production's imagery (skating-imagery)",
+  'target.devImagery':
+    "a build without --prod naming production's imagery after dev stopped writing the shared data",
 
   // ── The environment and the campaign lock ───────────────────────────────────────────────────────
   'env.missing': 'a variable the stage needs is not set',

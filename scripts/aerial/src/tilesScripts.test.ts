@@ -888,6 +888,8 @@ function runAerial(
     envFile?: string;
     /** What `deployment:current` answers (`none`: a deployment that states no tier). */
     tier?: string;
+    /** Its `writesSharedData` (default `true`, dev before the handover; `absent` leaves it out). */
+    shares?: 'true' | 'false' | 'absent';
   } = {},
 ) {
   const dir = tmp();
@@ -898,7 +900,7 @@ function runAerial(
     b,
     'pnpm',
     `if [ "$1" = "--silent" ] && [ "$2" = "exec" ]; then shift 2; exec $TSX_REAL "\${@:2}"; fi
-case "$*" in *"convex run deployment:current"*) [ "\${FAKE_TIER:-dev}" = none ] && { echo '{"tier":null}'; exit 0; }; printf '{"tier":"%s"}\\n' "\${FAKE_TIER:-dev}"; exit 0 ;; esac
+case "$*" in *"convex run deployment:current"*) [ "\${FAKE_TIER:-dev}" = none ] && { echo '{"tier":null}'; exit 0; }; [ "\${FAKE_SHARES:-true}" = absent ] && { printf '{"tier":"%s"}\\n' "\${FAKE_TIER:-dev}"; exit 0; }; printf '{"tier":"%s","writesSharedData":%s}\\n' "\${FAKE_TIER:-dev}" "\${FAKE_SHARES:-true}"; exit 0 ;; esac
 echo "$*" >> "$CALLS"
 echo "ran $3"
 if [ -n "\${FAIL_ON:-}" ] && [ "$3" = "$FAIL_ON" ]; then echo "boom: $3 failed" >&2; printf 'last words' >&2; exit 3; fi
@@ -924,6 +926,7 @@ if [ -n "\${FAIL_ON:-}" ] && [ "$3" = "$FAIL_ON" ]; then echo "boom: $3 failed" 
       CONVEX_DEPLOYMENT: opts.deployment ?? 'dev:quick-fox-123',
       ...(opts.failOn !== undefined && { FAIL_ON: opts.failOn }),
       ...(opts.tier !== undefined && { FAKE_TIER: opts.tier }),
+      ...(opts.shares !== undefined && { FAKE_SHARES: opts.shares }),
     },
   });
   closeSync(out);
@@ -1015,6 +1018,26 @@ describe('run-aerial.sh', () => {
     expect(
       runAerial(['naip-20261212', '--stage', 'tiles', '--dry-run'], { tier: 'none' }).status,
     ).toBe(0);
+  });
+
+  test('after the handover a build names dev’s own imagery, and an answer that doesn’t say is refused', () => {
+    const tiles = ['naip-20261212', '--stage', 'tiles'];
+    // Dev no longer writes the shared data, and FLY_APP is unset: production's app by default.
+    const handedOver = runAerial(tiles, { shares: 'false' });
+    expect(handedOver.status).toBe(64);
+    expect(handedOver.out).toMatch(/dev no longer writes the shared data.*FLY_APP is unset/);
+    expect(handedOver.calls).toEqual([]);
+    expect(handedOver.log).toEqual([]);
+    // Dev's own bucket and app, from scripts/aerial/.env.local: it runs.
+    const env = join(tmp(), 'env.local');
+    writeFileSync(env, 'R2_BUCKET=gli-imagery-dev\nFLY_APP=gli-imagery-dev\n');
+    expect(runAerial(tiles, { shares: 'false', envFile: env }).status).toBe(0);
+    // A backend older than the field, with production's app by default: refused, never guessed.
+    const older = runAerial(tiles, { shares: 'absent' });
+    expect(older.status).toBe(64);
+    expect(older.out).toMatch(/didn't say whether it writes the shared data/);
+    // The same older backend with dev's own names has nothing to guard: it runs.
+    expect(runAerial(tiles, { shares: 'absent', envFile: env }).status).toBe(0);
   });
 
   test('loads scripts/aerial/.env.local before the target check, and never prints it', () => {

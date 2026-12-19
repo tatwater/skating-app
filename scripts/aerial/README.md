@@ -86,14 +86,26 @@ without it), a pilot's local backend must say dev too, and one that states no `D
 to the deployment that gave it, with the same `--prod`, whatever `.env.local` says later (D473). A
 dry run asks nothing.
 
-**With `--prod`, the tiles go to production's imagery.** The bucket is `R2_BUCKET` (the laptop's,
-from `scripts/aerial/.env.local`) and the Machines' is the Fly app's own staged `R2_BUCKET`, on
-`FLY_APP` (`spawn.sh`'s default, `skating-imagery`): neither is chosen by the deployment. So a
-`--prod` build is refused, before the deployment is asked, unless both `R2_BUCKET` and `FLY_APP`
-(unset: the default) name `skating-imagery`, production's; a production-recorded build can't cut
-into dev's bucket. A build without `--prod` isn't held to dev's names: before the cutover's
-handover (`docs/deployment-and-release.md` step 4.1) dev's builds write `skating-imagery` by
-design; after it, set dev's own bucket and app (step 1.3) in `.env.local` yourself.
+**A build's tiles go to the imagery of the deployment it records on** (D474). The bucket is
+`R2_BUCKET` (the laptop's, from `scripts/aerial/.env.local`) and the Machines' is the Fly app's own
+staged `R2_BUCKET`, on `FLY_APP` (`spawn.sh`'s default, `skating-imagery`): neither is chosen by the
+deployment, so both are checked against it (`src/preflight.ts`' `checkedTarget`):
+
+- **with `--prod`**, before the deployment is asked: both `R2_BUCKET` and `FLY_APP` (unset: the
+  default) must name `skating-imagery`, production's, so a production-recorded build can't cut into
+  dev's bucket;
+- **without it**, once dev has answered: while dev writes the shared data (until the cutover's
+  handover, `docs/deployment-and-release.md` step 4.1) its builds write `skating-imagery` by design
+  and nothing changes. **After the handover** dev says it no longer writes the shared data, and a
+  build naming production's imagery is refused, an unset `FLY_APP` included (it means
+  `skating-imagery`): set dev's own bucket and Fly app (made at step 1.3) as `R2_BUCKET` and
+  `FLY_APP` in `scripts/aerial/.env.local`. A deployment whose answer doesn't say whether it writes
+  the shared data (code older than that field) is refused the same way while production's names
+  are given, never guessed. A pilot isn't checked: its throwaway backend never writes the shared
+  data, so its answer can't tell.
+
+The archive's `dev/naip/` prefix is historical and names no deployment: a `--prod` build writes
+under it too, and renaming it would orphan the archives already there.
 
 **It logs itself and refuses to be piped** — `| tee` reports `tee`'s status, not the run's
 (`run-corpus.sh`'s trap). Every line is stamped into `scripts/aerial/.scratch/run-<campaign>.log`.
