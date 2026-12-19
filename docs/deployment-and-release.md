@@ -613,7 +613,16 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   testing, and verifies every domain in a project), with two clients: the **sign-in client**,
   whose redirect is the one Clerk's Google connection shows,
   `https://clerk.skate.report/v1/oauth_callback`, with the consent screen **In production** and
-  `support@skate.report` as its support address; and the Photos client. **Apple:** the App ID
+  `support@skate.report` as its support address; and the Photos client. For the consent screen to
+  offer `support@skate.report`, its own Google account must be on the project, and a new Google
+  Cloud organization refuses that (*IAM policy update failed: The 'Domain Restricted Sharing'
+  organization policy (constraints/iam.allowedPolicyMemberDomains) is enforced*, met 2026-12-19).
+  As walked 2026-12-19, to be corrected by the founder's walk: override the policy **at the
+  project** (Organization Policies → *Domain restricted sharing* → *Manage policy* → *Override
+  parent's policy* → *Replace* → a rule allowing all → *Set policy*; it needs Organization Policy
+  Administrator on the organization and can take a few minutes to apply), grant that account
+  **Editor** (enough for the consent screen; unlike Owner, an outside account needs no emailed
+  invitation), then set the policy back to inherit (`05` § 3b). **Apple:** the App ID
   `com.teaganatwater.gli` with *Sign in with Apple*, a Services ID whose return URL is the same
   `https://clerk.skate.report/v1/oauth_callback`, a key, all three in Clerk's Apple connection; and
   the Private Email Relay's sources, so mail reaches an address Apple hides. Apple passes a mail

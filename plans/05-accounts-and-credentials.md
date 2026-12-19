@@ -255,6 +255,16 @@ posts to `exp.host`). What the one-time setup hit, recorded so the prod cutover 
 - New orgs enforce `iam.managed.disableServiceAccountKeyCreation`, so *Generate new private key*
   fails. Override it **at the project** (needs Organization Policy Administrator on the org),
   generate the key, then re-enforce — existing keys keep working.
+- New orgs also enforce *Domain restricted sharing* (`constraints/iam.allowedPolicyMemberDomains`),
+  so a Google account outside the organization's domain can't be added to a project: *IAM policy
+  update failed: The 'Domain Restricted Sharing' organization policy … is enforced* (met
+  2026-12-19, adding `support@skate.report`'s own account to the production project so the consent
+  screen can name it as its support email). As walked 2026-12-19, to be corrected by the founder's
+  walk: Organization Policies → *Domain restricted sharing* → *Manage policy* → *Override parent's
+  policy* → *Replace* → a rule allowing all → *Set policy*, **at the project** (needs Organization
+  Policy Administrator on the org; it can take a few minutes to apply); grant the account
+  **Editor**, which can edit the consent screen and, unlike Owner, needs no emailed invitation for
+  an outside account; then set the policy back to inherit, as for the key policy above.
 - The Apple-login path in `eas credentials` died on `iTunes service key is empty` — an Apple-side
   error, not a bad password. The APNs key was created by hand at developer.apple.com and pasted in.
   One key per Apple team covers every app.
