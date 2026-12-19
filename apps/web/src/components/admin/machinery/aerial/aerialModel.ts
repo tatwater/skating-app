@@ -686,7 +686,7 @@ export function narrowedOf(view: Pick<AerialBuildPageView, 'pilot' | 'stages'>):
  * A narrowed build gets no line that runs select again (core's rule), the stage after the last one
  * that finished instead of carry on, and says why.
  *
- * **Only on the console of the deployment the build recorded on** (D473): a build recorded on
+ * **Only on the console of the deployment the build recorded on** (D474): a build recorded on
  * production (`isProd`) gets `--prod` on its run lines, on production's console; on another console
  * (dev's, refreshed from production, or production's showing a build seeded from dev) its run lines
  * are left out and `elsewhere` says where to carry it on. A build with no row yet is taken as this

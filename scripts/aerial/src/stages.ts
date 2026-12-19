@@ -10,7 +10,7 @@
  * ```
  *
  * `--prod` sends the run rows to production, proven first and pinned (`runTarget.ts`; the founder,
- * 2026-12-18, D473); a pilot never takes it.
+ * 2026-12-18, D474); a pilot never takes it.
  *
  * Both `--flag value` and `--flag=value` are read. Everything else is refused before any work starts:
  * a cheap argument must never fail an expensive build at its last step (`run-corpus.sh`'s lesson).

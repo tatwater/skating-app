@@ -174,7 +174,7 @@ const TICK_MS = 1_000;
 /**
  * Core's command builders on this console's own deployment: the root route's tier, asked of the
  * backend itself (`lib/deploymentTier`); `unknown` (no commands) before it has answered. A campaign
- * copied here from another deployment gets no command, only where it ran (D473).
+ * copied here from another deployment gets no command, only where it ran (D474).
  */
 function useConsoleCommands(): CommandBuilders {
   const tier = useLoaderData({ from: '__root__' })?.tier ?? 'unknown';

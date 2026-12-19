@@ -12,7 +12,7 @@
  * included, so a pasted one reaches the deployment the campaign did — and, like the script, proves it
  * before its first write; one without it reaches dev, proven the same way.
  *
- * **Offered only on the console of the deployment the campaign ran on** (D473). A console reads its
+ * **Offered only on the console of the deployment the campaign ran on** (D474). A console reads its
  * own deployment's rows, but those can be another's: dev is refreshed from production, and the
  * cutover seeds production from dev. A command copied from a page showing another deployment's
  * campaign would resume it there, so the builders take the console's own tier

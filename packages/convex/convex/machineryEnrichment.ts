@@ -261,7 +261,7 @@ export const afterwards = query({
       cells: cellsViewOf(run === null ? null : cellAskOf(run), states, now),
       regionStats: {
         lastRun: regionStatsRunView(lastRegionStats, now),
-        // On this deployment's own console: `--prod` on production's (D473).
+        // On this deployment's own console: `--prod` on production's (D474).
         command: regionStatsCommand(deploymentTier()),
       },
       catalog: {

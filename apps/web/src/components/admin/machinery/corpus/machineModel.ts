@@ -37,7 +37,7 @@ import type { CampaignView, LivenessView, RunView } from '../runs/runViews';
  *   campaign's recorded flags, so the command is the one the campaign ran; a pass with no parent
  *   row (an old pass of a rebuilt campaign) has none, and one whose command needs them points to
  *   the campaign's page.
- * - **Only on the console of the deployment it ran on** (D473): the builders are bound to this
+ * - **Only on the console of the deployment it ran on** (D474): the builders are bound to this
  *   console's own tier ({@link coreCommandsOn}), and on another deployment's console core gives no
  *   command and a line saying where it ran instead.
  */

@@ -1,4 +1,4 @@
-import { CATALOG_COVERAGE_COMMAND } from '@skating/core';
+import { type ConsoleTier, catalogCoverageCommand } from '@skating/core';
 import type { ReactNode } from 'react';
 
 import { CommandBlock } from '@/components/kit/command-block';
@@ -70,9 +70,40 @@ const PROSE = 'm-0 max-w-[40rem] text-body leading-body text-fg2';
 type CopyProps = {
   /** Where a copy goes: the clipboard, else a story's own. */
   onCopy?: (text: string) => Promise<boolean> | boolean | undefined;
+  /**
+   * This console's own deployment (the root route's tier; a story's `dev`): each command is the one
+   * that reaches it (`--prod` on production's), and an unknown console offers none (D474).
+   */
+  consoleTier: ConsoleTier;
 };
 
-export function BackfillView({ onCopy }: CopyProps) {
+/** A by-hand command on this console, or the line that says why there is none. */
+function ByHandCommand({
+  command,
+  comment,
+  onCopy,
+}: {
+  command: string | null;
+  comment: string;
+  onCopy: CopyProps['onCopy'];
+}) {
+  if (command === null) {
+    return (
+      <p data-slot="by-hand-no-command" className={PROSE}>
+        {T.BY_HAND_CONSOLE_UNKNOWN}
+      </p>
+    );
+  }
+  return (
+    <CommandBlock
+      className="max-w-[40rem]"
+      lines={[{ comment, command }]}
+      onCopy={onCopy ?? copyCommand}
+    />
+  );
+}
+
+export function BackfillView({ onCopy, consoleTier }: CopyProps) {
   return (
     <div data-slot="backfill" className="@container/byhand flex min-h-0 flex-1 flex-col">
       <Head title={T.BACKFILL_TITLE} kicker={T.BACKFILL_KICKER} />
@@ -95,10 +126,10 @@ export function BackfillView({ onCopy }: CopyProps) {
         </Section>
         <Section data-slot="backfill-command" title={T.BACKFILL_COMMAND_TITLE}>
           <p className={PROSE}>{T.BACKFILL_NOT_A_BUTTON}</p>
-          <CommandBlock
-            className="max-w-[40rem]"
-            lines={[{ comment: T.BACKFILL_COMMENT, command: T.BACKFILL_COMMAND }]}
-            onCopy={onCopy ?? copyCommand}
+          <ByHandCommand
+            command={consoleTier === 'unknown' ? null : T.backfillCommand(consoleTier)}
+            comment={T.BACKFILL_COMMENT}
+            onCopy={onCopy}
           />
         </Section>
       </Body>
@@ -203,7 +234,11 @@ function Releases({ releases }: { releases: readonly CatalogRelease[] }) {
   );
 }
 
-export function CatalogView({ state, onCopy }: CopyProps & { state: CatalogHistoryState }) {
+export function CatalogView({
+  state,
+  onCopy,
+  consoleTier,
+}: CopyProps & { state: CatalogHistoryState }) {
   const releases = state.kind === 'view' ? catalogReleasesOf(state.history) : null;
   const newest = releases?.[0];
   return (
@@ -234,10 +269,10 @@ export function CatalogView({ state, onCopy }: CopyProps & { state: CatalogHisto
         )}
         <Section data-slot="catalog-how" title={T.CATALOG_HOW_TITLE}>
           <p className={PROSE}>{T.CATALOG_HOW}</p>
-          <CommandBlock
-            className="max-w-[40rem]"
-            lines={[{ comment: T.CATALOG_COMMENT, command: CATALOG_COVERAGE_COMMAND }]}
-            onCopy={onCopy ?? copyCommand}
+          <ByHandCommand
+            command={consoleTier === 'unknown' ? null : catalogCoverageCommand(consoleTier)}
+            comment={T.CATALOG_COMMENT}
+            onCopy={onCopy}
           />
         </Section>
       </Body>

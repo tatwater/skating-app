@@ -106,10 +106,10 @@ export function BoardByHandPane({
   onCopy?: (text: string) => boolean;
 }) {
   return which === 'backfill' ? (
-    <BackfillView onCopy={onCopy} />
+    <BackfillView onCopy={onCopy} consoleTier="dev" />
   ) : (
     <>
-      <CatalogView state={history} onCopy={onCopy} />
+      <CatalogView state={history} onCopy={onCopy} consoleTier="dev" />
       <Docked on={history.kind === 'failed'} title={T.CATALOG_FAILED} id={T.CATALOG_FAILED_KEY} />
     </>
   );

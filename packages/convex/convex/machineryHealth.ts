@@ -512,7 +512,7 @@ export async function owedViewOf(ctx: QueryCtx, now: number): Promise<HealthOwed
   if (owed.length === 0) return null;
   // Only what the campaign page can print a command for (core's own refusals: an id unsafe to paste,
   // a command that isn't paste-safe, a campaign that ran on another deployment than this one, as a
-  // refresh from production leaves on dev, D473): Health never names a pass its link can't help with.
+  // refresh from production leaves on dev, D474): Health never names a pass its link can't help with.
   const printable = corpusResumeCommands(
     // The by-hand lines name the campaign alone (no run id), and read no flag but `--prod`.
     {

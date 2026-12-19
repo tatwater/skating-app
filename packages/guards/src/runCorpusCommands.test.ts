@@ -648,7 +648,7 @@ describe('run-corpus.sh and the console’s commands', () => {
     expect(SCRIPT).toMatch(/^CAMPAIGN="\$\{1:\?usage: \.\/run-corpus\.sh <campaign-id>/m);
   });
 
-  it('a campaign’s commands are offered only on its own deployment’s console (D473)', () => {
+  it('a campaign’s commands are offered only on its own deployment’s console (D474)', () => {
     // The script's own `--prod` is what the console reads the campaign's deployment from.
     expect(SCRIPT).toMatch(/--prod\) PROD="--prod"/);
     for (const flags of [[], ['--prod']]) {

@@ -907,7 +907,7 @@ export const aerialLogPath = (campaign: string): string =>
  * a quoted `jq` program), built only from the validated stamp. `xargs -r`: nothing up, nothing run.
  *
  * **A build that recorded on production** (`prod`) gets `--prod` on every line that runs a stage, so
- * a pasted one records where the build did, proven first (D473). Which console may offer them is the
+ * a pasted one records where the build did, proven first (D474). Which console may offer them is the
  * caller's rule (the web's `machineOf`: only production's).
  */
 export function aerialCommands(

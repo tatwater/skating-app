@@ -148,7 +148,7 @@ describe('afterwards — the gate and the contract', () => {
     });
   });
 
-  test('each command reaches this deployment: --prod only on production’s console (D473)', async () => {
+  test('each command reaches this deployment: --prod only on production’s console (D474)', async () => {
     // The suite's deployment states production (`test.setup.ts`).
     const { read } = await setup();
     const prod = await read();

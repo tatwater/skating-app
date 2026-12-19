@@ -834,7 +834,7 @@ describe('summary’s owed passes (the by-hand passes a campaign still owes, Ma1
     expect(await owedAt(t)).toBeNull();
   });
 
-  test('owes nothing for a campaign that ran on another deployment: its page offers no command (D473)', async () => {
+  test('owes nothing for a campaign that ran on another deployment: its page offers no command (D474)', async () => {
     const t = harness();
     const campaign = await seedCampaign(t, 'c-prod', { absorbed: 1 });
     expect((await owedAt(t))?.passes).toHaveLength(3);

@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KeysProvider } from '@/lib/keys';
@@ -26,7 +26,14 @@ const h = {
   can: (_c: string) => true,
   asked: [] as Asked[],
   answers: {} as Record<string, (args: Record<string, unknown>) => unknown>,
+  /** The root route's tier: this console's own deployment. */
+  tier: 'dev' as 'production' | 'dev' | 'unknown',
 };
+
+vi.doMock('@tanstack/react-router', async (orig) => ({
+  ...(await orig<typeof import('@tanstack/react-router')>()),
+  useLoaderData: () => ({ tier: h.tier }),
+}));
 
 vi.doMock('@/lib/useRole', () => ({ useRole: () => ({ can: (c: string) => h.can(c) }) }));
 vi.doMock('@/components/admin/reads/consoleReads', async (orig) => {
@@ -89,6 +96,7 @@ beforeEach(() => {
   toasts.mockReset();
   onMetric.mockReset();
   h.can = () => true;
+  h.tier = 'dev';
   h.asked = [];
   h.answers = { [TREND]: () => REPORTS_TREND, [HISTORY]: () => CATALOG_HISTORY };
 });
@@ -195,6 +203,33 @@ describe('By hand', () => {
     expect(h.asked).toEqual([]);
     expect(slot('command-line')).toHaveTextContent(T.BACKFILL_COMMAND);
     expect(document.body).not.toHaveTextContent(/Backfill 30 days|Last backfill/);
+  });
+
+  it('each command reaches this console’s own deployment: --prod on production’s, none when unknown', () => {
+    const commands = () => all('command-line').map((c) => c.textContent);
+    byHand('backfill');
+    byHand('catalog');
+    expect(commands()).toEqual([
+      `pnpm --filter @skating/run-log call analyticsRollup:backfill '{"days":30}'`,
+      'pnpm --filter @skating/etl measure-3dhp',
+    ]);
+    cleanup();
+    h.tier = 'production';
+    byHand('backfill');
+    byHand('catalog');
+    expect(commands()).toEqual([
+      `pnpm --filter @skating/run-log call --prod analyticsRollup:backfill '{"days":30}'`,
+      'pnpm --filter @skating/etl measure-3dhp --prod',
+    ]);
+    cleanup();
+    h.tier = 'unknown';
+    byHand('backfill');
+    byHand('catalog');
+    expect(commands()).toEqual([]);
+    expect(all('by-hand-no-command').map((n) => n.textContent)).toEqual([
+      T.BY_HAND_CONSOLE_UNKNOWN,
+      T.BY_HAND_CONSOLE_UNKNOWN,
+    ]);
   });
 
   it('the catalog reads its history for the one catalog metric, and draws its releases', () => {

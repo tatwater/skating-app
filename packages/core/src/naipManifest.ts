@@ -686,7 +686,7 @@ export interface AerialRunOptions {
   old?: string;
   /** `cleanup`'s: the day (or ISO time) the web began serving the replacement. */
   liveSince?: string;
-  /** The run rows go to production, proven first (the founder, 2026-12-18; D473). */
+  /** The run rows go to production, proven first (the founder, 2026-12-18; D474). */
   prod?: boolean;
 }
 
