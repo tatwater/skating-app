@@ -75,12 +75,25 @@ run-aerial.sh <campaign> [--stage select|tiles|assemble|verify|cleanup|all]
 `all` is select → tiles → assemble → verify, stopping at the first refusal. **Every argument is
 checked first** (`src/tilesRunArgs.ts`, through the same `parseStageArgs` every stage reads): a
 pilot (`--pilot`, a `naip-pilot-<YYYYMMDD>` campaign) writes its rows to a throwaway local backend
-only and is refused against dev or prod; nothing writes prod's (F-4 a). **Before any row, the
-deployment is asked what it is** (`deployment:current`, `src/runTarget.ts`' `confirmedTarget`): a build
-needs dev to say it is dev, a pilot's local backend must say so too, and one that states no
-`DEPLOYMENT_TIER` (or runs code from before that query) is refused with what to set. A dry run asks
-nothing, and every row after the answer goes to the deployment that gave it, whatever
-`.env.local` says later. The aerial has no production flag.
+only, is refused against dev or prod, and never takes `--prod`. A build writes its rows to dev
+without `--prod`, and to production with it: the founder's F-4 a ("dev only", from before
+production was initialized) is superseded by his ruling of 2026-12-18, so after the cutover a build
+records on production when given `--prod`. **Before any row, the deployment is asked what it is
+and who** (`deployment:current`, `src/runTarget.ts`' `confirmedOpen`): without `--prod` it must say
+dev, with it production (a dev answer to `--prod` is refused, and so is a production answer
+without it), a pilot's local backend must say dev too, and one that states no `DEPLOYMENT_TIER`
+(or runs code from before that query) is refused with what to set. Every row after the answer goes
+to the deployment that gave it, with the same `--prod`, whatever `.env.local` says later (D473). A
+dry run asks nothing.
+
+**With `--prod`, the tiles go to production's imagery.** The bucket is `R2_BUCKET` (the laptop's,
+from `scripts/aerial/.env.local`) and the Machines' is the Fly app's own staged `R2_BUCKET`, on
+`FLY_APP` (`spawn.sh`'s default, `skating-imagery`): neither is chosen by the deployment. So a
+`--prod` build is refused, before the deployment is asked, unless both `R2_BUCKET` and `FLY_APP`
+(unset: the default) name `skating-imagery`, production's; a production-recorded build can't cut
+into dev's bucket. A build without `--prod` isn't held to dev's names: before the cutover's
+handover (`docs/deployment-and-release.md` step 4.1) dev's builds write `skating-imagery` by
+design; after it, set dev's own bucket and app (step 1.3) in `.env.local` yourself.
 
 **It logs itself and refuses to be piped** — `| tee` reports `tee`'s status, not the run's
 (`run-corpus.sh`'s trap). Every line is stamped into `scripts/aerial/.scratch/run-<campaign>.log`.
@@ -295,7 +308,8 @@ names; `set -a; source <file> >/dev/null 2>&1; set +a` loads them):
 - `CONVEX_DEPLOYMENT` pointing at a throwaway local backend for a pilot, and `DEPLOYMENT_TIER=dev`
   set on that backend (`pnpm --filter @skating/convex exec convex env set DEPLOYMENT_TIER dev` with
   the same `CONVEX_DEPLOYMENT`): a backend that states no tier is refused before any row.
-- `DEPLOYMENT_TIER=dev` on dev itself, for a build (set once; `convex env list` shows the name).
+- `DEPLOYMENT_TIER=dev` on dev itself, for a build (set once; `convex env list` shows the name),
+  and `DEPLOYMENT_TIER=production` on production, for a `--prod` build (the cutover sets it).
 
 **1. The image**, under its own label; never re-pin `FLY_IMAGE`:
 

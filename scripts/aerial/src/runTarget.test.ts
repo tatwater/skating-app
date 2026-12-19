@@ -7,6 +7,7 @@ import {
   type DeploymentTarget,
   isLocalTarget,
   RunTargetRefusal,
+  refusalIdOf,
 } from './runTarget';
 
 /** A target as `resolveDeployment` labels it. */
@@ -33,11 +34,24 @@ describe('where a stage’s run rows may go', () => {
     expect(() => checkRunTarget('champlain', target('unknown'))).toThrow('targets "unknown"');
   });
 
-  test('a build: dev only — never prod, a local backend or an unknown target', () => {
+  test('a build without --prod: dev only — never prod, a local backend or an unknown target', () => {
     expect(() => checkRunTarget(null, target('dev:quick-fox-123'))).not.toThrow();
-    expect(() => checkRunTarget(null, target('prod:steady-owl-1'))).toThrow(/dev only.*prod/);
+    expect(() => checkRunTarget(null, target('prod:steady-owl-1'))).toThrow(/only with --prod/);
     expect(() => checkRunTarget(null, target('unknown'))).toThrow(/dev only/);
     expect(() => checkRunTarget(null, target('local:local-skating'))).toThrow(/dev only/);
+  });
+
+  test('a build with --prod: production only — never dev, a local backend or an unknown target', () => {
+    expect(() => checkRunTarget(null, target('prod:steady-owl-1'), true)).not.toThrow();
+    for (const label of ['dev:quick-fox-123', 'unknown', 'local:local-skating']) {
+      let thrown: unknown;
+      try {
+        checkRunTarget(null, target(label), true);
+      } catch (e) {
+        thrown = e;
+      }
+      expect((thrown as RunTargetRefusal).id).toBe('target.notProd');
+    }
   });
 
   test('every refusal is a RunTargetRefusal (the CLIs print it as refused)', () => {
@@ -98,7 +112,7 @@ describe('the target, asked what it is (confirmedTarget)', () => {
 
   test('dev that says dev: a build target, asked once, never with --prod', () => {
     const { run, calls } = runner({ tier: 'dev' });
-    const got = confirmedTarget(run, named('dev:quick-fox-123'));
+    const got = confirmedTarget(run, false, named('dev:quick-fox-123'));
     expect(got).toEqual(target('dev:quick-fox-123'));
     expect(() => checkRunTarget(null, got)).not.toThrow();
     expect(calls).toEqual([{ fn: 'deployment:current', prod: false }]);
@@ -106,7 +120,7 @@ describe('the target, asked what it is (confirmedTarget)', () => {
 
   test('a local backend that says dev stays local: a pilot’s target, never a build’s', () => {
     const { run } = runner({ tier: 'dev' });
-    const got = confirmedTarget(run, named('local:local-skating'));
+    const got = confirmedTarget(run, false, named('local:local-skating'));
     expect(() => checkRunTarget('champlain', got)).not.toThrow();
     expect(() => checkRunTarget(null, got)).toThrow(/dev only/);
   });
@@ -116,7 +130,7 @@ describe('the target, asked what it is (confirmedTarget)', () => {
       const { run } = runner(answer);
       let thrown: unknown;
       try {
-        confirmedTarget(run, named('dev:quick-fox-123'));
+        confirmedTarget(run, false, named('dev:quick-fox-123'));
       } catch (e) {
         thrown = e;
       }
@@ -128,9 +142,9 @@ describe('the target, asked what it is (confirmedTarget)', () => {
 
   test('a dev label that answers production is refused as prod', () => {
     const { run } = runner({ tier: 'production' });
-    expect(() => confirmedTarget(run, named('dev:quick-fox-123'))).toThrow(/production/);
+    expect(() => confirmedTarget(run, false, named('dev:quick-fox-123'))).toThrow(/production/);
     try {
-      confirmedTarget(run, named('dev:quick-fox-123'));
+      confirmedTarget(run, false, named('dev:quick-fox-123'));
     } catch (e) {
       expect((e as RunTargetRefusal).id).toBe('target.prod');
     }
@@ -138,18 +152,18 @@ describe('the target, asked what it is (confirmedTarget)', () => {
 
   test('a prod label is returned unasked, for checkRunTarget to refuse', () => {
     const { run, calls } = runner({ tier: 'production' });
-    const got = confirmedTarget(run, named('prod:steady-owl-1'));
-    expect(() => checkRunTarget(null, got)).toThrow(/dev only.*prod/);
+    const got = confirmedTarget(run, false, named('prod:steady-owl-1'));
+    expect(() => checkRunTarget(null, got)).toThrow(/only with --prod/);
     expect(calls).toEqual([]);
   });
 
-  test('every row call after goes through the caller the proof made: same pin, never --prod', () => {
+  test('without --prod, every row call after goes through the caller the proof made: same pin, no --prod', () => {
     const seen: unknown[] = [];
     const run = (fn: string, _args: unknown, options?: unknown) => {
       seen.push([fn, options]);
       return (fn === 'deployment:current' ? { tier: 'dev' } : 'row_1') as never;
     };
-    const opened = confirmedOpen(run, named('dev:quick-fox-123'));
+    const opened = confirmedOpen(run, false, named('dev:quick-fox-123'));
     expect(opened.call('importRuns:start', {})).toBe('row_1');
     const pin = named('dev:quick-fox-123')().env;
     expect(seen).toEqual([
@@ -158,10 +172,55 @@ describe('the target, asked what it is (confirmedTarget)', () => {
     ]);
   });
 
+  test('with --prod: production that answers is the target, asked first, every row pinned with --prod', () => {
+    const seen: unknown[] = [];
+    const run = (fn: string, _args: unknown, options?: unknown) => {
+      seen.push([fn, options]);
+      return (
+        fn === 'deployment:current' ? { tier: 'production', name: 'diligent-guanaco-965' } : 'row_1'
+      ) as never;
+    };
+    // `CONVEX_DEPLOYMENT` naming dev: the CLI reaches its project's production under --prod.
+    const opened = confirmedOpen(run, true, named('dev:quick-fox-123'));
+    expect(opened.target).toEqual({
+      label: 'prod:diligent-guanaco-965',
+      isDev: false,
+      isProd: true,
+    });
+    expect(() => checkRunTarget(null, opened.target, true)).not.toThrow();
+    expect(opened.call('importRuns:start', {})).toBe('row_1');
+    const pin = named('dev:quick-fox-123')().env;
+    expect(seen).toEqual([
+      ['deployment:current', { env: pin, prod: true }],
+      ['importRuns:start', { env: pin, prod: true }],
+    ]);
+  });
+
+  test('with --prod, a dev answer is target.notProd, by its typed reason; no row is called', () => {
+    const { run, calls } = runner({ tier: 'dev' });
+    let thrown: unknown;
+    try {
+      confirmedOpen(run, true, named('dev:quick-fox-123'));
+    } catch (e) {
+      thrown = e;
+    }
+    expect((thrown as RunTargetRefusal).id).toBe('target.notProd');
+    expect(calls).toEqual([{ fn: 'deployment:current', prod: true }]);
+  });
+
+  test('the refusal is told by its reason, not its words', () => {
+    expect(refusalIdOf({ kind: 'wrongTier', answered: 'production' })).toBe('target.prod');
+    expect(refusalIdOf({ kind: 'wrongTier', answered: 'dev' })).toBe('target.notProd');
+    expect(refusalIdOf({ kind: 'namesProduction' })).toBe('target.prod');
+    for (const kind of ['unanswered', 'noTier', 'name', 'campaign', 'operator'] as const) {
+      expect(refusalIdOf({ kind })).toBe('target.unconfirmed');
+    }
+  });
+
   test('a prod label’s caller is never called: it refuses', () => {
     const { run } = runner({ tier: 'production' });
     expect(() =>
-      confirmedOpen(run, named('prod:steady-owl-1')).call('importRuns:start', {}),
+      confirmedOpen(run, false, named('prod:steady-owl-1')).call('importRuns:start', {}),
     ).toThrow(RunTargetRefusal);
   });
 });

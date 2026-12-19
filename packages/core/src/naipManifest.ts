@@ -686,6 +686,8 @@ export interface AerialRunOptions {
   old?: string;
   /** `cleanup`'s: the day (or ISO time) the web began serving the replacement. */
   liveSince?: string;
+  /** The run rows go to production, proven first (the founder, 2026-12-18; D473). */
+  prod?: boolean;
 }
 
 /** Where the entry point lives, from the repository's root. */
@@ -730,5 +732,6 @@ export function aerialRebuildCommand(campaign: string, options: AerialRunOptions
   if (options.dryRun === true) words.push('--dry-run');
   if (options.old !== undefined) words.push('--old', options.old);
   if (options.liveSince !== undefined) words.push('--live-since', options.liveSince);
+  if (options.prod === true) words.push('--prod');
   return words.map(shellWord).join(' ');
 }

@@ -49,8 +49,9 @@ const runArb: fc.Arbitrary<{ campaign: string; options: AerialRunOptions }> = fc
       ),
       fromCurrent: fc.option(fc.constant(true), { nil: undefined }),
       dryRun: fc.option(fc.constant(true), { nil: undefined }),
+      prod: fc.option(fc.constant(true), { nil: undefined }),
     })
-    .map(({ pilot, stage, narrow, fromCurrent, dryRun }) => {
+    .map(({ pilot, stage, narrow, fromCurrent, dryRun, prod }) => {
       // A pilot takes --cells only, and its select (alone or in `all`) needs them.
       const selects = stage === 'select' || stage === 'all' || stage === undefined;
       const area =
@@ -61,7 +62,15 @@ const runArb: fc.Arbitrary<{ campaign: string; options: AerialRunOptions }> = fc
             : {};
       return {
         campaign: pilot === undefined ? 'naip-20270712' : 'naip-pilot-20270712',
-        options: { stage, pilot, fromCurrent, dryRun, ...area } as AerialRunOptions,
+        // A pilot never takes --prod (`args.pilotProd`).
+        options: {
+          stage,
+          pilot,
+          fromCurrent,
+          dryRun,
+          ...(pilot === undefined ? { prod } : {}),
+          ...area,
+        } as AerialRunOptions,
       };
     }),
   fc
@@ -92,6 +101,7 @@ function normalized(o: AerialRunOptions): AerialRunOptions {
   if (o.pilot !== undefined) out.pilot = o.pilot;
   if (o.dryRun) out.dryRun = true;
   if (o.old !== undefined) out.old = o.old;
+  if (o.prod) out.prod = true;
   return out;
 }
 

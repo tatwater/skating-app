@@ -368,6 +368,7 @@ const CASES: Record<RefusalId, Case[]> = {
   'args.pilotName': [args(['naip-pilot-20261212', '--pilot', 'Not A Name'])],
   'args.pilotMissing': [args(['naip-pilot-20261212'])],
   'args.pilotNotPilotCampaign': [args([CAMPAIGN, '--pilot', 'champlain'])],
+  'args.pilotProd': [args([...PILOT_ARGS, '--prod'])],
   // The governor's ruling (PR #188's ninth review): a pilot takes --cells only.
   'args.pilotStates': [
     args(['naip-pilot-20261212', '--pilot', 'champlain', '--states', 'ME'], (w, ...a) =>
@@ -446,6 +447,33 @@ const CASES: Record<RefusalId, Case[]> = {
         w.deployment = PROD;
       },
       (w) => select(w, [CAMPAIGN]),
+    ),
+  ],
+  'target.notProd': [
+    stage(
+      'a --prod build against dev',
+      (w) => {
+        w.deployment = DEV;
+      },
+      (w) => verify(w, CAMPAIGN, '--prod'),
+    ),
+  ],
+  'target.prodImagery': [
+    stage(
+      'a --prod build with dev’s bucket',
+      (w) => {
+        w.deployment = PROD;
+        w.env.R2_BUCKET = 'skating-imagery-dev';
+      },
+      (w) => verify(w, CAMPAIGN, '--prod'),
+    ),
+    stage(
+      'a --prod build on dev’s Fly app',
+      (w) => {
+        w.deployment = PROD;
+        w.env.FLY_APP = 'skating-imagery-dev';
+      },
+      (w) => assembleLaptop(w, CAMPAIGN, '--prod'),
     ),
   ],
   'target.unconfirmed': [

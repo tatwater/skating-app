@@ -4,7 +4,7 @@
 #
 #   scripts/aerial/run-aerial.sh <campaign> [--stage select|tiles|assemble|verify|cleanup|all]
 #                                [--states NH,VT] [--cells <file>] [--from-current] [--pilot <name>]
-#                                [--dry-run] [--old <key> --live-since <YYYY-MM-DD>]
+#                                [--dry-run] [--old <key> --live-since <YYYY-MM-DD>] [--prod]
 #
 # `all` (the default) runs select → tiles → assemble → verify and stops at the first refusal; one
 # stage re-runs that stage against the campaign's stored manifest; cleanup is only ever run alone.
@@ -14,8 +14,10 @@
 #
 # **Every argument is checked before anything starts** (`src/tilesRunArgs.ts`): the flags, and where
 # the run rows would go — a pilot (`--pilot`, a `naip-pilot-<YYYYMMDD>` campaign) writes them to a
-# throwaway local backend only and refuses dev and prod (G-8 a); nothing writes prod's (F-4 a). A
-# cheap argument must never fail an expensive build at its last step (run-corpus.sh's lesson).
+# throwaway local backend only and refuses dev and prod (G-8 a); a build writes them to dev without
+# `--prod` and to production with it, the deployment proven by its own answer (the founder's ruling
+# of 2026-12-18, superseding F-4 a's dev only). A cheap argument must never fail an expensive build
+# at its last step (run-corpus.sh's lesson).
 #
 # The heavy stages run on Fly and this laptop orchestrates them for the build's wall time (7–9 h for
 # the region; the first full run, naip-20261130, took 7 h 24 min): run it under `caffeinate -i`. Every stage resumes — a sleep costs a re-run of the
@@ -47,7 +49,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # there wins over the shell's in both. `AERIAL_ENV_FILE` points elsewhere (the tests).
 ENV_FILE="${AERIAL_ENV_FILE:-$HERE/.env.local}"
 if [[ -f "$ENV_FILE" ]]; then set -a; source "$ENV_FILE" >/dev/null 2>&1; set +a; fi
-USAGE="usage: run-aerial.sh <campaign> [--stage select|tiles|assemble|verify|cleanup|all] [--states NH,VT] [--cells <file>] [--from-current] [--pilot <name>] [--dry-run] [--old <key> --live-since <YYYY-MM-DD>]"
+USAGE="usage: run-aerial.sh <campaign> [--stage select|tiles|assemble|verify|cleanup|all] [--states NH,VT] [--cells <file>] [--from-current] [--pilot <name>] [--dry-run] [--old <key> --live-since <YYYY-MM-DD>] [--prod]"
 
 # A FIFO (`| tee`) or a socket (how most process runners wire stdout): either way the status a
 # caller sees is not necessarily this run's. Redirect to a file or a terminal instead.

@@ -634,7 +634,7 @@ describe('the sections each state draws', () => {
   });
 
   it('your machine: core’s lines, the stage at hand alone; none once built; a nameless pilot says why', () => {
-    const lines = (v: AerialBuildPageView, now: number) => machineOf(v, stateOf(v, now));
+    const lines = (v: AerialBuildPageView, now: number) => machineOf(v, stateOf(v, now), 'dev');
     const running = lines(tilesRunning().view, NOW);
     expect(running?.commands.map((c) => c.command)).toEqual([
       `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN}`,
@@ -654,8 +654,45 @@ describe('the sections each state draws', () => {
     expect(none?.commands[0]?.command).toMatch(/^tail -f/);
   });
 
+  it('your machine, by console: a production build’s run lines carry --prod; elsewhere none run a stage', () => {
+    const on = (v: AerialBuildPageView, console: 'production' | 'dev' | 'unknown') =>
+      machineOf(v, stateOf(v, NOW), console);
+    const runs = (m: ReturnType<typeof on>) =>
+      (m?.commands ?? []).map((c) => c.command).filter((c) => c.includes('run-aerial.sh'));
+    const dev = tilesRunning().view;
+    const prod = { ...dev, isProd: true };
+    // On its own console: a production build's run lines carry --prod, a dev build's never do.
+    expect(runs(on(prod, 'production'))).toEqual([
+      `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN} --prod`,
+      `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN} --stage tiles --prod`,
+    ]);
+    expect(on(prod, 'production')?.elsewhere).toBeNull();
+    expect(runs(on(dev, 'dev')).every((c) => !c.includes('--prod'))).toBe(true);
+    // On the other deployment's console: no line runs a stage, and it says where to go.
+    for (const [view, console, ran] of [
+      [dev, 'production', 'dev'],
+      [prod, 'dev', 'production'],
+    ] as const) {
+      const m = on(view, console);
+      expect(runs(m)).toEqual([]);
+      expect(m?.elsewhere).toBe(W.machineElsewhere(ran));
+      expect(m?.commands.map((c) => c.command)).toContain('fly machine list --app skating-imagery');
+    }
+    // A console that can't say which deployment it is on offers no stage either.
+    const unknown = on(dev, 'unknown');
+    expect(runs(unknown)).toEqual([]);
+    expect(unknown?.elsewhere).toBe(W.MACHINE_CONSOLE_UNKNOWN);
+    // Elsewhere, the pilot and narrowed notes give way: there is nothing here to run.
+    const nameless = { ...pilot(), pilotName: null };
+    expect(on(nameless, 'production')?.pilotMissing).toBe(false);
+    expect(on(partial(), 'production')?.narrowed).toBe(false);
+    // A view that doesn't say (no isProd) is read as this console's own.
+    const { isProd: _drop, ...unsaid } = dev;
+    expect(on(unsaid as AerialBuildPageView, 'dev')?.elsewhere).toBeNull();
+  });
+
   it('your machine, narrowed: no line runs select again, the next stage alone between stages, and why', () => {
-    const lines = (v: AerialBuildPageView, now: number) => machineOf(v, stateOf(v, now));
+    const lines = (v: AerialBuildPageView, now: number) => machineOf(v, stateOf(v, now), 'dev');
     const runs = (v: AerialBuildPageView, now: number) =>
       (lines(v, now)?.commands ?? [])
         .map((c) => c.command)
@@ -1191,7 +1228,7 @@ describe('an attempt left open: last night’s build (D370)', () => {
           expect(state.abandoned.map((r) => r.startedAt)).toEqual([KILLED_SELECT_AT]);
           expect(actionTargetOf(state, null)).toBeNull();
           expect(quietOf(state, livenessOf(view, now))).toBeNull();
-          expect(machineOf(view, state)).toBeNull();
+          expect(machineOf(view, state, 'dev')).toBeNull();
           expect(buildRowModel(buildRow(view), now, ZONE).state.label).toBe(W.BUILD_CHIP.built);
         },
       ),

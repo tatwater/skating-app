@@ -31,6 +31,7 @@ describe('parseStageArgs: what it reads', () => {
       fromCurrent: false,
       pilot: null,
       dryRun: false,
+      prod: false,
       old: null,
       liveSince: null,
     });
@@ -176,6 +177,18 @@ describe('stagesToRun', () => {
     expect(stagesToRun('all')).toEqual(['select', 'tiles', 'assemble', 'verify']);
     expect(ALL_STAGES).not.toContain('cleanup');
     expect(stagesToRun('cleanup')).toEqual(['cleanup']);
+  });
+});
+
+describe('--prod', () => {
+  test('a build reads it as a switch; a pilot refuses it', () => {
+    expect(parseStageArgs(['naip-20261212', '--prod']).prod).toBe(true);
+    expect(parseStageArgs(['naip-20261212']).prod).toBe(false);
+    expect(stageArgsToOptions(parseStageArgs(['naip-20261212', '--prod'])).prod).toBe(true);
+    expect(() =>
+      parseStageArgs(['naip-pilot-20261212', '--pilot', 'champlain', '--cells', 'c', '--prod']),
+    ).toThrow(/--prod is for a build/);
+    expect(() => parseStageArgs(['naip-20261212', '--prod=yes'])).toThrow(/takes no value/);
   });
 });
 

@@ -112,6 +112,8 @@ export class FakeWorld {
   };
   /** Where `convex run` reaches, or the refusal asking it what it is throws (`confirmedTarget`). */
   deployment: DeploymentTarget | Error = DEV;
+  /** Each time the deployment was asked, whether with `--prod`. */
+  readonly askedProd: boolean[] = [];
   /** Fly's listing of the campaign's Machines, or the error its listing throws. */
   machines: { assembler: boolean; workTiles: string[] } | Error = {
     assembler: false,
@@ -257,7 +259,8 @@ export class FakeWorld {
       }) as RunRow;
     return {
       env: (name) => this.env[name],
-      deployment: () => {
+      deployment: (prod: boolean) => {
+        this.askedProd.push(prod);
         if (this.deployment instanceof Error) throw this.deployment;
         return this.deployment;
       },

@@ -255,6 +255,7 @@ describe('opening a target', () => {
     expect(result).toEqual({
       ok: false,
       why: 'refusing: prod:diligent-guanaco-965 names production; re-run with --prod if that is meant',
+      reason: { kind: 'namesProduction' },
       chosen: { label: 'prod:diligent-guanaco-965', isDev: false, isProd: true },
     });
     expect(calls).toEqual([]);
@@ -265,6 +266,7 @@ describe('opening a target', () => {
     expect(result).toMatchObject({
       ok: false,
       why: 'refusing: dev:agile-bee-397 names agile-bee-397, but other-dev-5 answered; nothing was written',
+      reason: { kind: 'name' },
     });
   });
 
@@ -279,15 +281,15 @@ describe('opening a target', () => {
     });
   });
 
-  it('refuses no tier, no answer, and the wrong tier', () => {
-    for (const [answer, prod] of [
-      [{ tier: null }, false],
-      [new Error('Could not find function'), false],
-      [{ tier: 'production' }, false],
-      [{ tier: 'dev' }, true],
-      [{ tier: null }, true],
+  it('refuses no tier, no answer, and the wrong tier, each by its own kind', () => {
+    for (const [answer, prod, reason] of [
+      [{ tier: null }, false, { kind: 'noTier' }],
+      [new Error('Could not find function'), false, { kind: 'unanswered' }],
+      [{ tier: 'production' }, false, { kind: 'wrongTier', answered: 'production' }],
+      [{ tier: 'dev' }, true, { kind: 'wrongTier', answered: 'dev' }],
+      [{ tier: null }, true, { kind: 'noTier' }],
     ] as const) {
-      expect(resolveTarget(deployment(answer), prod, quiet).ok).toBe(false);
+      expect(resolveTarget(deployment(answer), prod, quiet)).toMatchObject({ ok: false, reason });
     }
   });
 
@@ -298,7 +300,7 @@ describe('opening a target', () => {
         ...quiet,
         asOperator: true,
       }),
-    ).toEqual({ ok: false, why: OPERATOR_ON_PRODUCTION });
+    ).toEqual({ ok: false, why: OPERATOR_ON_PRODUCTION, reason: { kind: 'operator' } });
     expect(calls).toEqual([]);
     expect(OPERATOR_ON_PRODUCTION).toContain(
       'running as an operator on production has not been verified yet',
@@ -314,6 +316,7 @@ describe('opening a target', () => {
     expect(resolveTarget(deployment(DEV_ANSWER), false, { ...quiet, env })).toMatchObject({
       ok: false,
       why: 'refusing: this campaign confirmed production (RUN_TARGET_TIER), but this pass reached dev; nothing was written',
+      reason: { kind: 'campaign' },
     });
     for (const campaign of ['dev', '']) {
       expect(
@@ -337,10 +340,12 @@ describe('opening a target', () => {
     ).toMatchObject({
       ok: false,
       why: 'refusing: this campaign confirmed agile-bee-397 (RUN_TARGET_NAME), but this pass reached other-dev-5; nothing was written',
+      reason: { kind: 'campaign' },
     });
     expect(resolveTarget(deployment({ tier: 'dev' }), false, local)).toMatchObject({
       ok: false,
       why: expect.stringContaining('reached a deployment that gives no name'),
+      reason: { kind: 'campaign' },
     });
   });
 

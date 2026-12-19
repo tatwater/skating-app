@@ -6,8 +6,11 @@
  * ```text
  * run-aerial.sh <campaign> [--stage select|tiles|assemble|verify|cleanup|all]
  *               [--states NH,VT] [--cells <file>] [--from-current] [--pilot <name>] [--dry-run]
- *               [--old <key>] [--live-since <YYYY-MM-DD>]
+ *               [--old <key>] [--live-since <YYYY-MM-DD>] [--prod]
  * ```
+ *
+ * `--prod` sends the run rows to production, proven first and pinned (`runTarget.ts`; the founder,
+ * 2026-12-18, D473); a pilot never takes it.
  *
  * Both `--flag value` and `--flag=value` are read. Everything else is refused before any work starts:
  * a cheap argument must never fail an expensive build at its last step (`run-corpus.sh`'s lesson).
@@ -35,7 +38,7 @@ export const ALL_STAGES: readonly AerialStageName[] = ['select', 'tiles', 'assem
 export const AERIAL_USAGE = [
   'usage: run-aerial.sh <campaign> [--stage select|tiles|assemble|verify|cleanup|all]',
   '                     [--states NH,VT] [--cells <file>] [--from-current] [--pilot <name>]',
-  '                     [--dry-run] [--old <key> --live-since <YYYY-MM-DD>]',
+  '                     [--dry-run] [--old <key> --live-since <YYYY-MM-DD>] [--prod]',
 ].join('\n');
 
 /** A refused argument list. The message says what was wrong; `AERIAL_USAGE` says what is right. */
@@ -52,13 +55,15 @@ export interface StageArgs {
   fromCurrent: boolean;
   pilot: string | null;
   dryRun: boolean;
+  /** The run rows go to production, proven first (`runTarget.ts`). */
+  prod: boolean;
   old: string | null;
   /** `cleanup`'s: when the web began serving the replacement, as given (`parseLiveSince` reads it). */
   liveSince: string | null;
 }
 
 const VALUE_FLAGS = ['stage', 'states', 'cells', 'pilot', 'old', 'live-since'] as const;
-const SWITCHES = ['from-current', 'dry-run'] as const;
+const SWITCHES = ['from-current', 'dry-run', 'prod'] as const;
 type ValueFlag = (typeof VALUE_FLAGS)[number];
 type Switch = (typeof SWITCHES)[number];
 
@@ -156,6 +161,13 @@ export function parseStageArgs(argv: readonly string[], forStage?: AerialStageNa
       `--pilot needs a pilot campaign (naip-pilot-<YYYYMMDD>), not ${campaign}`,
     );
   }
+  // A pilot's rows go to a throwaway local backend only, never production.
+  if (pilot !== null && switches.has('prod')) {
+    refuse(
+      'args.pilotProd',
+      `--prod is for a build, not pilot ${pilot}: a pilot's rows stay local`,
+    );
+  }
   // **A pilot takes `--cells` only** (the governor's ruling at PR #188's ninth review): a pilot is a
   // small area named cell by cell, and a state — a third of the region, ~550 work tiles — is no
   // pilot. Refused here, before any stage reads anything: `--states` on any stage of a pilot, and
@@ -183,7 +195,10 @@ export function parseStageArgs(argv: readonly string[], forStage?: AerialStageNa
       refuse('args.oldKey', `--old: ${(e as Error).message}`);
     }
     if (states !== null || cells !== null || switches.has('from-current')) {
-      refuse('args.cleanupFlags', 'cleanup takes --old, --live-since, --pilot and --dry-run only');
+      refuse(
+        'args.cleanupFlags',
+        'cleanup takes --old, --live-since, --pilot, --dry-run and --prod only',
+      );
     }
     if (liveSince !== null) {
       // Its own refusals (`cleanup.liveSinceDay`, `cleanup.liveSinceFormat`), before anything runs.
@@ -209,6 +224,7 @@ export function parseStageArgs(argv: readonly string[], forStage?: AerialStageNa
     fromCurrent: switches.has('from-current'),
     pilot,
     dryRun: switches.has('dry-run'),
+    prod: switches.has('prod'),
     old,
     liveSince,
   };
@@ -229,6 +245,7 @@ export function stageArgsToOptions(args: StageArgs): AerialRunOptions {
   if (args.dryRun) options.dryRun = true;
   if (args.old !== null) options.old = args.old;
   if (args.liveSince !== null) options.liveSince = args.liveSince;
+  if (args.prod) options.prod = true;
   return options;
 }
 

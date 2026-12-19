@@ -6,11 +6,11 @@
  * signer, GDAL's decoder and the world (`cli/world.ts`). Excluded from coverage by name, as every
  * stage CLI is.
  *
- * The run row (`aerial_select`) goes to Convex dev for a production campaign and to a local backend
- * for a pilot (§3.1: a pilot's rows never reach dev); a dry run writes none, and needs no backend.
- * Prod is refused outright (the founder, F-4 a: dev only). Anything but a dry run reads the
- * campaign's published manifest first (`R2_BUCKET`), before the walk, and refuses to select other
- * inputs for a campaign already published (`publishedBuild.ts`).
+ * The run row (`aerial_select`) goes to Convex dev for a build, to production with `--prod` (the
+ * founder's ruling of 2026-12-18, superseding F-4 a's dev only), and to a local backend for a pilot
+ * (§3.1: a pilot's rows never reach dev); a dry run writes none, and needs no backend. Anything but
+ * a dry run reads the campaign's published manifest first (`R2_BUCKET`), before the walk, and
+ * refuses to select other inputs for a campaign already published (`publishedBuild.ts`).
  */
 
 import { readFileSync } from 'node:fs';

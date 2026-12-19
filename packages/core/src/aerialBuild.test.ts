@@ -1177,6 +1177,21 @@ describe('aerialRunLiveness and the pace', () => {
 });
 
 describe('aerialCommands', () => {
+  it('a build that recorded on production carries --prod on every line that runs a stage', () => {
+    const lines = aerialCommands('naip-20261201', 'tiles', null, false, true);
+    const runs = lines.filter((l) => l.command.startsWith('caffeinate'));
+    expect(runs.map((l) => l.command)).toEqual([
+      'caffeinate -i scripts/aerial/run-aerial.sh naip-20261201 --prod',
+      'caffeinate -i scripts/aerial/run-aerial.sh naip-20261201 --stage tiles --prod',
+    ]);
+    for (const l of lines.filter((x) => !x.command.startsWith('caffeinate'))) {
+      expect(l.command).not.toContain('--prod');
+    }
+    expect(aerialCommands('naip-20261201', 'tiles').some((l) => l.command.includes('--prod'))).toBe(
+      false,
+    );
+  });
+
   it('prints the five lines, each runnable from the repo’s root', () => {
     const lines = aerialCommands('naip-20261201', 'tiles');
     expect(lines.map((l) => l.command)).toEqual([

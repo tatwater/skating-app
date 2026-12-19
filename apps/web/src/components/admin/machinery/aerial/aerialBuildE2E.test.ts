@@ -79,6 +79,9 @@ const viewOf = (r: Reads) => {
   return r.build;
 };
 const NOT_YET = /not reported yet/i;
+/** The console of the deployment the build recorded on: its own commands, every line offered. */
+const ownConsole = (view: { isProd: boolean }): 'production' | 'dev' =>
+  view.isProd ? 'production' : 'dev';
 
 describe('the build page over the stages’ own record', () => {
   it('re-runs core’s state on the page’s clock: the server’s phase and verdict at every read', () => {
@@ -198,7 +201,7 @@ describe('the build page over the stages’ own record', () => {
     const verify = state.stages[3]?.run as NonNullable<(typeof state.stages)[number]['run']>;
     expect(headlineStat('verify', verify)).toMatchObject({ value: '5', unit: 'of 5' });
     expect(checksOf(state)?.every((c) => c.problems === 0)).toBe(true);
-    expect(machineOf(viewOf(r), state)).toBeNull();
+    expect(machineOf(viewOf(r), state, ownConsole(viewOf(r)))).toBeNull();
     expect(
       stageRowsOf(state, { state: 'finished' })
         .filter((s) => !s.attempt)
@@ -213,7 +216,7 @@ describe('the build page over the stages’ own record', () => {
     const r = byName(PILOT, 'pilot');
     const view = viewOf(r);
     expect(view.pilotName).toBe('north');
-    const machine = machineOf(view, buildStateAt(view, r.now));
+    const machine = machineOf(view, buildStateAt(view, r.now), ownConsole(view));
     expect(machine?.pilotMissing).toBe(false);
     expect(machine?.commands[0]?.command).toMatch(/--pilot north/);
   });

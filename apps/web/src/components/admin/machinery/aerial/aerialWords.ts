@@ -362,6 +362,12 @@ export const YOUR_MACHINE_LEAD =
 /** A narrowed build (a pilot's cells, some states, the current archive): no line runs select. */
 export const NARROWED_NO_SELECT =
   'This build started with flags the console can’t see (a pilot’s cells, some states, or building on the current archive), so nothing here runs select or the whole build again. Run those with the flags you started it with.';
+/** A build recorded on another deployment than this console's: where to carry it on. */
+export const machineElsewhere = (ran: 'production' | 'dev') =>
+  `This build recorded on ${ran}, so you’ll carry it on from ${ran}’s console.`;
+/** A console that can't say which deployment it is on. */
+export const MACHINE_CONSOLE_UNKNOWN =
+  'This console can’t tell which deployment it’s on, so it offers no command that runs a stage.';
 export const PILOT_NEEDS_NAME =
   'A pilot’s stages need its name, and no row here carries it yet, so the run commands are left out.';
 

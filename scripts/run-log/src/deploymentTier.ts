@@ -234,6 +234,29 @@ export function describeAnswer(tier: DeploymentTier, name: string | null): strin
 }
 
 /**
+ * **Why a target was refused**, typed, so a caller tells the cases apart without reading the words:
+ * a call as a person under `--prod` (`operator`); a choice that names production without `--prod`
+ * (`namesProduction`); no answer to `deployment:current` (`unanswered`); an answer with no tier
+ * (`noTier`); the other tier than the one asked for (`wrongTier`, with the tier that answered); a
+ * name that disagrees with the choice, or isn't this project's production under `--prod`, or none
+ * where the choice named this project's dev (`name`); a campaign's held tier or name not met
+ * (`campaign`).
+ */
+export type TargetRefusalReason =
+  | { kind: 'operator' }
+  | { kind: 'namesProduction' }
+  | { kind: 'unanswered' }
+  | { kind: 'noTier' }
+  | { kind: 'wrongTier'; answered: DeploymentTier }
+  | { kind: 'name' }
+  | { kind: 'campaign' };
+
+/** {@link resolveTarget}'s answer: the opened target, or why not, in words and by kind. */
+export type ResolvedTarget =
+  | { ok: true; opened: OpenedTarget }
+  | { ok: false; why: string; reason: TargetRefusalReason; chosen?: DeploymentTarget };
+
+/**
  * Opens the deployment `--prod` (or its absence) chooses and proves it, or answers why not. Never
  * exits: a caller with its own way to refuse (the aerial stages) uses this; a script uses
  * {@link openTarget}.
@@ -242,8 +265,10 @@ export function resolveTarget(
   run: ConvexRunner,
   prod: boolean,
   world: TargetWorld = {},
-): { ok: true; opened: OpenedTarget } | { ok: false; why: string; chosen?: DeploymentTarget } {
-  if (prod && world.asOperator === true) return { ok: false, why: OPERATOR_ON_PRODUCTION };
+): ResolvedTarget {
+  if (prod && world.asOperator === true) {
+    return { ok: false, why: OPERATOR_ON_PRODUCTION, reason: { kind: 'operator' } };
+  }
   const env = world.env ?? process.env;
   const selection = (world.select ?? selectDeployment)({ env });
   const chosen: DeploymentTarget = {
@@ -251,17 +276,29 @@ export function resolveTarget(
     isDev: selection.isDev,
     isProd: selection.isProd,
   };
-  const refused = (why: string) => ({ ok: false as const, why, chosen });
+  const refused = (why: string, reason: TargetRefusalReason) => ({
+    ok: false as const,
+    why,
+    reason,
+    chosen,
+  });
   if (!prod && selection.isProd) {
     return refused(
       `refusing: ${selection.label} names production; re-run with --prod if that is meant`,
+      { kind: 'namesProduction' },
     );
   }
   const call = callerFor(run, prod, selection.env);
   const asked = askTier(call, world.proofTimeoutMs);
   const refusal = tierRefusal(prod, asked);
   if (refusal !== null || !('answered' in asked) || asked.answered.tier === null) {
-    return refused(refusal ?? 'refusing: no tier');
+    const reason: TargetRefusalReason =
+      'unanswered' in asked
+        ? { kind: 'unanswered' }
+        : asked.answered.tier === null || asked.answered.tier === undefined
+          ? { kind: 'noTier' }
+          : { kind: 'wrongTier', answered: asked.answered.tier };
+    return refused(refusal ?? 'refusing: no tier', reason);
   }
   const tier = asked.answered.tier;
   const name = answeredName(asked.answered);
@@ -271,6 +308,7 @@ export function resolveTarget(
   if (name !== null && labeled !== null && labeled !== name) {
     return refused(
       `refusing: ${selection.label} names ${labeled}, but ${name} answered; nothing was written`,
+      { kind: 'name' },
     );
   }
   // `--prod` reaches this project's production only, by its name: a `.env.local` or key naming
@@ -281,6 +319,7 @@ export function resolveTarget(
       name === null
         ? `refusing: --prod was given and the deployment that answered says it is production, but it gives no name, so it can't be confirmed as this project's production (${PRODUCTION_DEPLOYMENT_NAME}). It needs main's code: ${PRODUCTION_CODE}. Then run this again; nothing was written`
         : `refusing: --prod was given, but the production that answered is ${name}, not this project's (${PRODUCTION_DEPLOYMENT_NAME}): the key or packages/convex/.env.local names another project; nothing was written`,
+      { kind: 'name' },
     );
   }
   // A choice that names this project's dev must reach it by name too (a different name is refused
@@ -288,18 +327,21 @@ export function resolveTarget(
   if (!prod && labeled === DEV_DEPLOYMENT_NAME && name === null) {
     return refused(
       `refusing: ${selection.label} names this project's dev, but the deployment that answered gives no name, so it can't be confirmed as it. It needs main's code: ${DEV_CODE}. Then run this again; nothing was written`,
+      { kind: 'name' },
     );
   }
   const campaignTier = env[TARGET_TIER_VARIABLE];
   if (campaignTier !== undefined && campaignTier !== '' && campaignTier !== tier) {
     return refused(
       `refusing: this campaign confirmed ${campaignTier} (${TARGET_TIER_VARIABLE}), but this pass reached ${tier}; nothing was written`,
+      { kind: 'campaign' },
     );
   }
   const campaignName = env[TARGET_NAME_VARIABLE];
   if (campaignName !== undefined && campaignName !== '' && campaignName !== name) {
     return refused(
       `refusing: this campaign confirmed ${campaignName} (${TARGET_NAME_VARIABLE}), but this pass reached ${name ?? 'a deployment that gives no name'}; nothing was written`,
+      { kind: 'campaign' },
     );
   }
   // The run row names the deployment by the name it answered, in the CLI's own form; one that gave

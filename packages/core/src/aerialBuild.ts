@@ -905,12 +905,17 @@ export const aerialLogPath = (campaign: string): string =>
  *
  * Every line but the stop line passes core's `pasteWords`; that one is a pipeline on purpose (`|`,
  * a quoted `jq` program), built only from the validated stamp. `xargs -r`: nothing up, nothing run.
+ *
+ * **A build that recorded on production** (`prod`) gets `--prod` on every line that runs a stage, so
+ * a pasted one records where the build did, proven first (D473). Which console may offer them is the
+ * caller's rule (the web's `machineOf`: only production's).
  */
 export function aerialCommands(
   campaign: string,
   stage: AerialBuildStage | null,
   pilot: string | null = null,
   narrowed = false,
+  prod = false,
 ): CopyCommand[] {
   if (!isAerialCampaignId(campaign)) return [];
   const isPilot = isAerialPilotCampaign(campaign);
@@ -918,7 +923,10 @@ export function aerialCommands(
   const runnable = !isPilot || (pilot !== null && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(pilot));
   const lines: CopyCommand[] = [];
   if (runnable) {
-    const options = isPilot ? { pilot: pilot as string } : {};
+    const options = {
+      ...(isPilot ? { pilot: pilot as string } : {}),
+      ...(prod ? { prod: true } : {}),
+    };
     if (!narrow) {
       lines.push({
         comment: 'Carry on: every finished stage is kept, and the next one starts',

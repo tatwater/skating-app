@@ -17,6 +17,7 @@ import {
   aerialLogPath,
   aerialOffSeasonOf,
   aerialReportOf,
+  type ConsoleTier,
   type CopyCommand,
 } from '@skating/core';
 
@@ -684,11 +685,25 @@ export function narrowedOf(view: Pick<AerialBuildPageView, 'pilot' | 'stages'>):
  * built. A pilot whose name no row carries gets no run commands (core leaves them out), and says why.
  * A narrowed build gets no line that runs select again (core's rule), the stage after the last one
  * that finished instead of carry on, and says why.
+ *
+ * **Only on the console of the deployment the build recorded on** (D473): a build recorded on
+ * production (`isProd`) gets `--prod` on its run lines, on production's console; on another console
+ * (dev's, refreshed from production, or production's showing a build seeded from dev) its run lines
+ * are left out and `elsewhere` says where to carry it on. A build with no row yet is taken as this
+ * console's own. A console that can't tell which it is offers no run line either.
  */
 export function machineOf(
-  view: Pick<AerialBuildPageView, 'campaignId' | 'pilot' | 'pilotName' | 'stages'>,
+  view: Pick<AerialBuildPageView, 'campaignId' | 'pilot' | 'pilotName' | 'stages'> & {
+    isProd?: boolean;
+  },
   state: AerialBuildState<Run>,
-): { commands: CopyCommand[]; pilotMissing: boolean; narrowed: boolean } | null {
+  console: ConsoleTier,
+): {
+  commands: CopyCommand[];
+  pilotMissing: boolean;
+  narrowed: boolean;
+  elsewhere: string | null;
+} | null {
   if (state.phase === 'built') return null;
   const narrowed = narrowedOf(view);
   const stage =
@@ -702,12 +717,32 @@ export function machineOf(
         ? state.next
         : null;
   const pilotMissing = view.pilot && view.pilotName === null;
+  const recorded =
+    view.isProd === undefined ? console : view.isProd ? ('production' as const) : ('dev' as const);
+  const elsewhere =
+    recorded === 'unknown' || console === 'unknown'
+      ? W.MACHINE_CONSOLE_UNKNOWN
+      : recorded !== console
+        ? W.machineElsewhere(recorded)
+        : null;
+  const all = aerialCommands(
+    view.campaignId,
+    stage,
+    view.pilotName,
+    narrowed,
+    recorded === 'production',
+  );
   return {
-    commands: aerialCommands(view.campaignId, stage, view.pilotName, narrowed),
-    pilotMissing,
-    narrowed: narrowed && !pilotMissing,
+    // Elsewhere, the lines that run a stage are left out; the log, Fly and the stop line stay.
+    commands: elsewhere === null ? all : all.filter((c) => !RUNS_A_STAGE.test(c.command)),
+    pilotMissing: pilotMissing && elsewhere === null,
+    narrowed: narrowed && !pilotMissing && elsewhere === null,
+    elsewhere,
   };
 }
+
+/** A line that runs a stage: core's `caffeinate -i scripts/aerial/run-aerial.sh …`. */
+const RUNS_A_STAGE = /(^|\s)scripts\/aerial\/run-aerial\.sh\s/;
 
 /**
  * Core's *What's up on Fly* line for a build (*What to check* draws it alone): the one listing with

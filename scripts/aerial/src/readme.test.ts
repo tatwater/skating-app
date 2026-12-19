@@ -110,6 +110,7 @@ describe('the README’s commands', () => {
     '--states': 'stage',
     '--from-current': 'stage',
     '--old': 'stage',
+    '--prod': 'stage',
     '--threshold': 'foliage',
     '--local': 'cut-aerial',
     // The assembler Machine's alone, handed by `spawn.sh assemble` (`orchestrate.ts`' `machineArgs`).
@@ -153,7 +154,7 @@ describe('the README’s commands', () => {
               ? ['naip-pilot-20261212', '--pilot', 'p', '--cells', 'c.txt']
               : [
                   'naip-20261212',
-                  ...(['--dry-run', '--from-current'].includes(flag)
+                  ...(['--dry-run', '--from-current', '--prod'].includes(flag)
                     ? [flag]
                     : [flag, flag === '--stage' ? 'tiles' : flag === '--states' ? 'NH' : 'c.txt']),
                 ];

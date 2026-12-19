@@ -20,7 +20,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type NaipManifest, naipBuildInputsHash } from '@skating/core';
+import { AERIAL_FLY_APP, type NaipManifest, naipBuildInputsHash } from '@skating/core';
 import {
   type AssemblyRecord,
   assembleMessages,
@@ -76,13 +76,35 @@ export function needBucket(view: Pick<ReadView, 'env'>): BucketTarget {
   return target;
 }
 
-/** Where this run's rows go, checked (`runTarget.ts`). */
+/**
+ * Production's imagery: the bucket and the Fly app a build recorded on production writes its tiles
+ * with (`AERIAL_FLY_APP`; the bucket shares the name, `docs/deployment-and-release.md` 1.3, 4.1).
+ */
+export const PRODUCTION_IMAGERY = AERIAL_FLY_APP;
+
+/**
+ * Where this run's rows go, checked (`runTarget.ts`), with the same `--prod` the rows are written
+ * with. **A build recorded on production writes production's imagery** (D473): with `--prod`,
+ * `R2_BUCKET` and `FLY_APP` (unset: `spawn.sh`'s default, production's) must name production's,
+ * or a production-recorded build would cut its tiles into dev's bucket on dev's app. Checked before
+ * the deployment is asked, so nothing is called either.
+ */
 export function checkedTarget(
-  view: Pick<ReadView, 'deployment'>,
-  pilot: string | null,
+  view: Pick<ReadView, 'deployment' | 'env'>,
+  args: Pick<StageArgs, 'pilot' | 'prod'>,
 ): DeploymentTarget {
-  const target = view.deployment();
-  checkRunTarget(pilot, target);
+  if (args.prod) {
+    const bucket = view.env('R2_BUCKET') ?? '';
+    const app = view.env('FLY_APP') || AERIAL_FLY_APP;
+    if (bucket !== PRODUCTION_IMAGERY || app !== PRODUCTION_IMAGERY) {
+      throw new StageRefusal(
+        'target.prodImagery',
+        `--prod records this build on production, so its tiles go to production's imagery: R2_BUCKET and FLY_APP must be ${PRODUCTION_IMAGERY} (they are ${JSON.stringify(bucket)} and ${JSON.stringify(app)}; scripts/aerial/.env.local); nothing was written`,
+      );
+    }
+  }
+  const target = view.deployment(args.prod);
+  checkRunTarget(args.pilot, target, args.prod);
   return target;
 }
 
@@ -273,7 +295,7 @@ export async function preflightTiles(args: StageArgs, view: ReadView): Promise<T
   const units = workUnitsFor(manifest);
   if (args.dryRun) return { kind: 'dry', manifest, units };
 
-  const deployment = checkedTarget(view, args.pilot);
+  const deployment = checkedTarget(view, args);
   const target = needBucket(view);
   const facts = new CampaignFacts(view, target, args.campaign, args.pilot);
 
@@ -355,7 +377,7 @@ export type AssemblePlan =
  */
 export async function preflightAssemble(args: StageArgs, view: ReadView): Promise<AssemblePlan> {
   const target = needBucket(view);
-  const deployment = checkedTarget(view, args.pilot);
+  const deployment = checkedTarget(view, args);
   const facts = new CampaignFacts(view, target, args.campaign, args.pilot);
   const pilot = args.pilot ?? undefined;
   const manifest = await facts.buildManifest();
@@ -466,7 +488,7 @@ export interface VerifyPlan {
  */
 export function preflightVerify(args: StageArgs, view: ReadView): VerifyPlan {
   const base = needEnv(view, 'R2_PUBLIC_BASE_URL');
-  const deployment = args.dryRun ? null : checkedTarget(view, args.pilot);
+  const deployment = args.dryRun ? null : checkedTarget(view, args);
   return { base, target: needBucket(view), deployment };
 }
 
