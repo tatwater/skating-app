@@ -365,11 +365,13 @@ then start a second one), and any import Convex itself leaves out of that list.
 
 **Reading a step's output.** The public log shows only counts; the rest of a step's output stays on
 the runner and is deleted with it. To see what a command says, run it by hand against dev from a
-checkout (its `packages/convex/.env.local` names dev):
+checkout (its `packages/convex/.env.local` names dev). Set `CLERK_USER_ID` on the block's first
+line to your Clerk user id first; left empty, the second command stops before it runs:
 
 ```sh
+CLERK_USER_ID=
 pnpm --filter @skating/seed-inbox seed --clear
-CONVEX_RUN_AS=<your Clerk user id> pnpm --filter @skating/seed-inbox seed --apply
+CONVEX_RUN_AS="${CLERK_USER_ID:?set CLERK_USER_ID first}" pnpm --filter @skating/seed-inbox seed --apply
 pnpm --filter @skating/etl backfill-cells
 pnpm --filter @skating/convex exec convex run bodyLibrary:backfillAll '{}'
 pnpm --filter @skating/convex exec convex run bodyLibrary:repairDrift '{}'
@@ -765,9 +767,13 @@ the preflight.*
   holding either is refused at step 2.6, never seeded.
 
 **2.6 The census, over the snapshot.** *Thread, the founder deciding.*
-- **Do:**
+- **Do:** set the block's first two lines: `FOUNDER_ID` to the founder's profile id, and
+  `REPOINT_IDS` to the profile ids he re-points, comma-separated (empty when there are none).
+  Without `FOUNDER_ID` the command stops before it runs:
   ```sh
-  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data census -- --snapshot "$CUTOVER/dev.zip" --founder <id> --repoint <id,id>
+  FOUNDER_ID=
+  REPOINT_IDS=
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data census -- --snapshot "$CUTOVER/dev.zip" --founder "${FOUNDER_ID:?set FOUNDER_ID first}" --repoint "$REPOINT_IDS"
   ```
 - **Check:** exit 0. Every profile reference is the founder's or one he re-points.
 - **If it fails** (exit 2): it lists every unknown id, every field naming a row that won't cross,
@@ -783,9 +789,14 @@ the preflight.*
 
 **3.1 Build the seed.** *Thread.*
 - **Do**, with the subject of the founder's user on production's Clerk (step 1.1) and any flag
-  step 2.6 settled on:
+  step 2.6 settled on. Set the block's first three lines: `FOUNDER_ID` and `REPOINT_IDS` as at
+  step 2.6, and `FOUNDER_CLERK` to that subject. Without `FOUNDER_ID` or `FOUNDER_CLERK` the
+  command stops before it runs:
   ```sh
-  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data seed -- --snapshot "$CUTOVER/dev.zip" --out "$CUTOVER/seed.zip" --founder <id> --repoint <id,id> --founder-clerk <subject> --target-empty
+  FOUNDER_ID=
+  REPOINT_IDS=
+  FOUNDER_CLERK=
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data seed -- --snapshot "$CUTOVER/dev.zip" --out "$CUTOVER/seed.zip" --founder "${FOUNDER_ID:?set FOUNDER_ID first}" --repoint "$REPOINT_IDS" --founder-clerk "${FOUNDER_CLERK:?set FOUNDER_CLERK first}" --target-empty
   ```
 - **Check:** exit 0; it prints counts only.
 - **If it fails:** it stops on what the census reports, every finding in one message; back to 2.6.
@@ -823,10 +834,13 @@ the preflight.*
 census and the seed require it cleared, and its rows are dev's test data.
 - **Do**, from the repository: `scripts/seed-inbox` isn't a `deployment-data` command, since it files
   each sample through the app's own functions as an admin. It targets the deployment `convex run`
-  would (dev, by `packages/convex/.env.local`) and refuses any other before a call:
+  would (dev, by `packages/convex/.env.local`) and refuses any other before a call. Set
+  `ADMIN_CLERK_ID` on the block's first line to an admin's Clerk user id on dev; left empty, the
+  seed stops before it runs:
   ```sh
+  ADMIN_CLERK_ID=
   cd "$GLI_REPO"
-  CONVEX_RUN_AS=<an admin's Clerk user id> pnpm --filter @skating/seed-inbox seed --apply
+  CONVEX_RUN_AS="${ADMIN_CLERK_ID:?set ADMIN_CLERK_ID first}" pnpm --filter @skating/seed-inbox seed --apply
   cd "$CUTOVER"
   ```
 - **Check:** its last line reads `failed 0`.
@@ -929,9 +943,11 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
   pnpm --filter @skating/etl backfill-cells --prod
   cd "$CUTOVER"
   ```
-  Then each of these, one at a time, reading each result:
+  Then each of these, one at a time, reading each result: set `FUNCTION_NAME` on the block's
+  first line to the function's name (left empty, it stops before it runs):
   ```sh
-  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function <name>
+  FUNCTION_NAME=
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function "${FUNCTION_NAME:?set FUNCTION_NAME first}"
   ```
   `bodyLibrary:backfillAll` (about 27 minutes; it pages itself) and `bodyLibrary:repairDrift`;
   `waterBodies:sweepAllBodySummaries`; `corpusTaskJobs:repair`; the People backfills
