@@ -620,9 +620,26 @@ export function actionTargetOf(
  * while it runs; the Planetary Computer, Fly's API and the slowest work tile while tiles runs; the
  * assembler's start (until its first write), its pace and the unfinished uploads while assemble runs;
  * verify's quiet steps while it runs; the unfinished uploads alone after assemble failed. Words,
- * never automation.
+ * never automation. A Fly log line names `flyApp` ({@link flyAppFor}), and is left out without one.
  */
-export function watchOf(state: AerialBuildState<Run>, campaign: string): readonly W.WatchItem[] {
+export function watchOf(
+  state: AerialBuildState<Run>,
+  campaign: string,
+  flyApp: string | null,
+): readonly W.WatchItem[] {
+  return watchItemsOf(state, campaign).map((item) => ({
+    ...item,
+    commands: item.commands.flatMap((c) =>
+      c.command !== W.FLY_LOGS
+        ? [c]
+        : flyApp === null
+          ? []
+          : [{ ...c, command: W.flyLogs(flyApp) }],
+    ),
+  }));
+}
+
+function watchItemsOf(state: AerialBuildState<Run>, campaign: string): readonly W.WatchItem[] {
   if (state.phase === 'running' && state.current !== null) {
     const run = state.current;
     switch (run.stage) {
@@ -695,9 +712,10 @@ export function narrowedOf(view: Pick<AerialBuildPageView, 'pilot' | 'stages'>):
 export function machineOf(
   view: Pick<AerialBuildPageView, 'campaignId' | 'pilot' | 'pilotName' | 'stages'> & {
     isProd?: boolean;
+    flyApp?: string | null;
   },
   state: AerialBuildState<Run>,
-  console: ConsoleTier,
+  consoleTier: ConsoleTier,
 ): {
   commands: CopyCommand[];
   pilotMissing: boolean;
@@ -717,12 +735,11 @@ export function machineOf(
         ? state.next
         : null;
   const pilotMissing = view.pilot && view.pilotName === null;
-  const recorded =
-    view.isProd === undefined ? console : view.isProd ? ('production' as const) : ('dev' as const);
+  const recorded = recordedOn(view, consoleTier);
   const elsewhere =
-    recorded === 'unknown' || console === 'unknown'
+    recorded === 'unknown' || consoleTier === 'unknown'
       ? W.MACHINE_CONSOLE_UNKNOWN
-      : recorded !== console
+      : recorded !== consoleTier
         ? W.machineElsewhere(recorded)
         : null;
   const all = aerialCommands(
@@ -731,9 +748,11 @@ export function machineOf(
     view.pilotName,
     narrowed,
     recorded === 'production',
+    flyAppFor(view, consoleTier),
   );
   return {
-    // Elsewhere, the lines that run a stage are left out; the log, Fly and the stop line stay.
+    // Elsewhere, the lines that run a stage are left out, and the Fly lines with them (this
+    // console's app isn't the build's); the log stays.
     commands: elsewhere === null ? all : all.filter((c) => !RUNS_A_STAGE.test(c.command)),
     pilotMissing: pilotMissing && elsewhere === null,
     narrowed: narrowed && !pilotMissing && elsewhere === null,
@@ -744,13 +763,33 @@ export function machineOf(
 /** A line that runs a stage: core's `caffeinate -i scripts/aerial/run-aerial.sh …`. */
 const RUNS_A_STAGE = /(^|\s)scripts\/aerial\/run-aerial\.sh\s/;
 
+/** Where a build recorded, as its view says; a view that doesn't say is this console's own. */
+function recordedOn(view: { isProd?: boolean }, consoleTier: ConsoleTier): ConsoleTier {
+  return view.isProd === undefined ? consoleTier : view.isProd ? 'production' : 'dev';
+}
+
+/**
+ * **The Fly app this console's lines may name for a build** (D474): the app its own deployment
+ * states (`machineryAerial.build`'s `flyApp`), and only for a build recorded on this deployment; a
+ * build recorded elsewhere cut on another deployment's app, and a console that can't tell which it
+ * is on, or a view that names none, knows no app. `null`: no Fly line is drawn.
+ */
+export function flyAppFor(
+  view: { isProd?: boolean; flyApp?: string | null },
+  consoleTier: ConsoleTier,
+): string | null {
+  if (consoleTier === 'unknown' || recordedOn(view, consoleTier) !== consoleTier) return null;
+  return view.flyApp ?? null;
+}
+
 /**
  * Core's *What's up on Fly* line for a build (*What to check* draws it alone): the one listing with
- * no pipe, so never the stop line. `null` for an id core gives no commands for.
+ * no pipe, so never the stop line, on `flyApp` ({@link flyAppFor}). `null` for an id core gives no
+ * commands for, or with no app.
  */
-export function flyCommandOf(campaign: string): CopyCommand | null {
+export function flyCommandOf(campaign: string, flyApp: string | null): CopyCommand | null {
   return (
-    aerialCommands(campaign, null).find(
+    aerialCommands(campaign, null, null, false, false, flyApp).find(
       (c) => c.command.startsWith('fly machine list') && !c.command.includes('|'),
     ) ?? null
   );

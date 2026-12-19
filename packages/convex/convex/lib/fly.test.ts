@@ -1,3 +1,4 @@
+import { isAerialFlyApp } from '@skating/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -6,6 +7,7 @@ import {
   destroyMachine,
   exitCodeOf,
   FLY_GUEST,
+  flyAppOf,
   flyConfigFromEnv,
   getMachine,
   listMachines,
@@ -25,6 +27,29 @@ const config = {
 afterEach(() => vi.unstubAllGlobals());
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+describe('flyAppOf', () => {
+  it('names the app this deployment states, production’s when unset, none when not an app’s', () => {
+    expect(flyAppOf({ FLY_APP: 'skating-imagery-dev' })).toBe('skating-imagery-dev');
+    expect(flyAppOf({})).toBe('skating-imagery');
+    expect(flyAppOf({ FLY_APP: '' })).toBe('skating-imagery');
+    for (const bad of ['Skating', 'a b', 'x;y', '-x', 'a'.repeat(64)]) {
+      expect(flyAppOf({ FLY_APP: bad })).toBeNull();
+    }
+  });
+
+  it('agrees with the app the config would use, and with core’s check of a Fly line', () => {
+    for (const FLY_APP of ['skating-imagery-dev', 'skating-imagery', 'Bad', 'a-', '0']) {
+      const env = { FLY_APP, FLY_API_TOKEN: 't', FLY_IMAGE: 'i' };
+      // On dev, which writes no shared data, production's own app is refused by name, not as invalid.
+      const config = flyConfigFromEnv({ ...env, DEPLOYMENT_TIER: 'dev' });
+      const invalid = !config.ok && (config.invalid ?? []).includes('FLY_APP');
+      expect(invalid).toBe(flyAppOf(env) === null);
+      if (config.ok) expect(config.config.app).toBe(flyAppOf(env));
+      expect(isAerialFlyApp(FLY_APP)).toBe(flyAppOf(env) === FLY_APP);
+    }
+  });
+});
 
 describe('flyConfigFromEnv', () => {
   it('names what is missing', () => {

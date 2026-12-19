@@ -28,6 +28,7 @@ import {
   checksOf,
   endedWordsOf,
   failureOf,
+  flyAppFor,
   flyCommandOf,
   flyLineOf,
   headlineStat,
@@ -201,7 +202,8 @@ function BuildPage({
   const between = betweenLineOf(state, now, timeZone);
   const failure = failureOf(state);
   const quiet = quietOf(state, liveness);
-  const watch = watchOf(state, view.campaignId);
+  const flyApp = flyAppFor(view, consoleTier);
+  const watch = watchOf(state, view.campaignId, flyApp);
   const machine = machineOf(view, state, consoleTier);
   const checks = state.phase === 'checksFailed' ? checksOf(state) : null;
   const report = state.phase === 'checksFailed' ? reportOf(state) : null;
@@ -261,7 +263,13 @@ function BuildPage({
               </span>
               {failure.tiles !== null && (
                 <span data-slot="aerial-never-landed">
-                  {failure.tiles} {W.TILES_AGAIN} <Code>{W.FLY_LOGS}</Code>
+                  {failure.tiles} {W.TILES_AGAIN}
+                  {flyApp !== null && (
+                    <>
+                      {' '}
+                      {W.MACHINE_LOG} <Code>{W.flyLogs(flyApp)}</Code>
+                    </>
+                  )}
                 </span>
               )}
             </div>
@@ -338,7 +346,7 @@ function BuildPage({
             <WhatToCheck
               campaign={view.campaignId}
               relay={quiet.relay}
-              fly={flyCommandOf(view.campaignId)}
+              fly={flyCommandOf(view.campaignId, flyApp)}
               onCopy={onCopyCommand}
             />
           )}

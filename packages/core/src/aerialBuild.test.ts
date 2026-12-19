@@ -4,6 +4,7 @@ import {
   AERIAL_BUILD_STAGES,
   AERIAL_COUNTS,
   AERIAL_FIRST_RECONCILE_ROUND,
+  AERIAL_FLY_APP,
   AERIAL_LEFT_MAX_SECONDS,
   AERIAL_RATE_MIN_SPAN_MS,
   AERIAL_REFUSED_NOTE,
@@ -36,6 +37,7 @@ import {
   aerialStamp,
   aerialWriteRate,
   isAerialCampaignId,
+  isAerialFlyApp,
   isAerialPilotCampaign,
   isAerialRefused,
 } from './aerialBuild';
@@ -1244,6 +1246,25 @@ describe('aerialCommands', () => {
     expect(aerialCommands('naip-20261201', 'select')[0]?.command).toBe(
       'caffeinate -i scripts/aerial/run-aerial.sh naip-20261201',
     );
+  });
+
+  it('names the console’s own Fly app, and leaves the Fly lines out when it can’t know it', () => {
+    const dev = aerialCommands('naip-20261201', 'tiles', null, false, false, 'skating-imagery-dev');
+    const fly = dev.filter((l) => l.command.startsWith('fly '));
+    expect(fly.map((l) => l.command)).toEqual([
+      'fly machine list --app skating-imagery-dev',
+      `fly machine list --app skating-imagery-dev --json | jq -r '.[] | select((.name // "") | test("^aerial-(asm-)?20261201(-|$)")) | .id' | xargs -r -n1 fly machine stop --app skating-imagery-dev`,
+    ]);
+    expect(dev.some((l) => l.command.includes('--app skating-imagery '))).toBe(false);
+    // Unknown, or not strictly an app's name: no Fly line at all; the run lines and the log stay.
+    for (const app of [null, '', 'Skating', 'a b', "x'; rm -rf ~", '-x']) {
+      const lines = aerialCommands('naip-20261201', 'tiles', null, false, false, app);
+      expect(lines.map((l) => l.comment)).not.toContain('What’s up on Fly');
+      expect(lines.some((l) => l.command.includes('fly '))).toBe(false);
+      expect(lines).toHaveLength(3);
+    }
+    expect(isAerialFlyApp('skating-imagery')).toBe(true);
+    expect(isAerialFlyApp(AERIAL_FLY_APP)).toBe(true);
   });
 
   it('builds its stop selector from the same pattern the tests read', () => {

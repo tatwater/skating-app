@@ -322,7 +322,9 @@ describe('an open build', () => {
       'This build recorded on dev, so you’ll carry it on from dev’s console.',
     );
     expect(slot('aerial-your-machine').textContent).not.toContain('run-aerial.sh');
-    expect(slot('aerial-your-machine').textContent).toContain('fly machine list');
+    // Nor a Fly line: production's console knows its own app, not the one dev's build cut on.
+    expect(slot('aerial-your-machine').textContent).not.toContain('fly machine');
+    expect(slot('aerial-your-machine').textContent).toContain('tail -f');
   });
 
   it('draws no bar on a build running on time', () => {

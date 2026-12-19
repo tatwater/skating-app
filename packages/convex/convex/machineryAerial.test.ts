@@ -341,6 +341,24 @@ describe('machineryAerial.build', () => {
     expect(list.builds[0]?.scope).toEqual(view.scope);
   });
 
+  test('names this deployment’s Fly app for the page’s Fly lines, production’s when unset', async () => {
+    const t = harness();
+    const { as } = await seedUser(t, 'admin');
+    await stage(t, 'select', 100);
+    const read = async () =>
+      must(await as.query(api.machineryAerial.build, { campaignId: C, now: NOW })).flyApp;
+    vi.stubEnv('FLY_APP', '');
+    try {
+      expect(await read()).toBe('skating-imagery');
+      vi.stubEnv('FLY_APP', 'skating-imagery-dev');
+      expect(await read()).toBe('skating-imagery-dev');
+      vi.stubEnv('FLY_APP', 'Not An App');
+      expect(await read()).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   test('reads a pilot’s name from its labels', async () => {
     const t = harness();
     const { as } = await seedUser(t, 'admin');

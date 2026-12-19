@@ -70,6 +70,7 @@ import {
   endedWordsOf,
   FLY_COUNT_STALE_MS,
   failureOf,
+  flyAppFor,
   flyCommandOf,
   flyLineOf,
   headlineStat,
@@ -593,7 +594,7 @@ describe('the Stages table', () => {
 describe('the sections each state draws', () => {
   it('what to watch: select’s steps, tiles’ three, assemble’s start then two, verify’s steps, the uploads after assemble failed, else none', () => {
     const keys = (v: AerialBuildPageView, now: number) =>
-      watchOf(stateOf(v, now), v.campaignId).map((w) => w.key);
+      watchOf(stateOf(v, now), v.campaignId, v.flyApp).map((w) => w.key);
     expect(keys(tilesRunning().view, NOW)).toEqual([
       'planetary-computer',
       'fly-api',
@@ -613,7 +614,7 @@ describe('the sections each state draws', () => {
   });
 
   it('the uploads’ commands name this build’s campaign for spawn.sh', () => {
-    const uploads = watchOf(stateOf(assembleRefused(), at(21, 20)), CAMPAIGN)[0];
+    const uploads = watchOf(stateOf(assembleRefused(), at(21, 20)), CAMPAIGN, 'skating-imagery')[0];
     expect(uploads?.commands.map((c) => c.command)).toEqual([
       'rclone backend list-multipart-uploads r2:skating-imagery',
       `scripts/aerial/spawn.sh status ${CAMPAIGN}`,
@@ -676,7 +677,10 @@ describe('the sections each state draws', () => {
       const m = on(view, console);
       expect(runs(m)).toEqual([]);
       expect(m?.elsewhere).toBe(W.machineElsewhere(ran));
-      expect(m?.commands.map((c) => c.command)).toContain('fly machine list --app skating-imagery');
+      // Nor a Fly line: this console's app isn't the one the build cut on. The log stays.
+      expect(m?.commands.map((c) => c.command)).toEqual([
+        `tail -f scripts/aerial/.scratch/run-${CAMPAIGN}.log`,
+      ]);
     }
     // A console that can't say which deployment it is on offers no stage either.
     const unknown = on(dev, 'unknown');
@@ -728,9 +732,51 @@ describe('the sections each state draws', () => {
   });
 
   it('the Fly command What to check draws is core’s listing, never the stop line', () => {
-    expect(flyCommandOf(CAMPAIGN)?.command).toBe('fly machine list --app skating-imagery');
-    expect(flyCommandOf(PILOT_CAMPAIGN)?.command).toBe('fly machine list --app skating-imagery');
-    expect(flyCommandOf('not-a-campaign')).toBeNull();
+    expect(flyCommandOf(CAMPAIGN, 'skating-imagery')?.command).toBe(
+      'fly machine list --app skating-imagery',
+    );
+    expect(flyCommandOf(PILOT_CAMPAIGN, 'skating-imagery-dev')?.command).toBe(
+      'fly machine list --app skating-imagery-dev',
+    );
+    expect(flyCommandOf('not-a-campaign', 'skating-imagery')).toBeNull();
+    expect(flyCommandOf(CAMPAIGN, null)).toBeNull();
+  });
+
+  it('every Fly line names this console’s own app, for its own builds only (D474)', () => {
+    const dev = { ...tilesRunning().view, flyApp: 'skating-imagery-dev' };
+    const prod = { ...dev, isProd: true, flyApp: 'skating-imagery' };
+    expect(flyAppFor(dev, 'dev')).toBe('skating-imagery-dev');
+    expect(flyAppFor(prod, 'production')).toBe('skating-imagery');
+    // Another deployment's build, a console that can't tell, or an app the server couldn't name.
+    expect(flyAppFor(prod, 'dev')).toBeNull();
+    expect(flyAppFor(dev, 'production')).toBeNull();
+    expect(flyAppFor(dev, 'unknown')).toBeNull();
+    expect(flyAppFor({ ...dev, flyApp: null }, 'dev')).toBeNull();
+    expect(flyAppFor({ isProd: false }, 'dev')).toBeNull();
+    // On dev's console after the handover: the list, the stop line and the logs name dev's app.
+    const fly = (machineOf(dev, stateOf(dev, NOW), 'dev')?.commands ?? [])
+      .map((c) => c.command)
+      .filter((c) => c.startsWith('fly '));
+    expect(fly).toHaveLength(2);
+    for (const c of fly) {
+      expect(c).toContain('--app skating-imagery-dev');
+      expect(c).not.toMatch(/--app skating-imagery( |$)/);
+    }
+    const logs = watchOf(stateOf(dev, NOW), CAMPAIGN, flyAppFor(dev, 'dev')).flatMap((w) =>
+      w.commands.map((c) => c.command),
+    );
+    expect(logs).toContain('fly logs --app skating-imagery-dev');
+    expect(logs).not.toContain(W.FLY_LOGS);
+    // No app: no Fly line anywhere, the run lines and the log still there.
+    const none = { ...dev, flyApp: null };
+    const lines = (machineOf(none, stateOf(none, NOW), 'dev')?.commands ?? []).map(
+      (c) => c.command,
+    );
+    expect(lines.some((c) => c.includes('fly '))).toBe(false);
+    expect(lines.filter((c) => c.includes('run-aerial.sh'))).toHaveLength(2);
+    expect(
+      watchOf(stateOf(none, NOW), CAMPAIGN, null).flatMap((w) => w.commands.map((c) => c.command)),
+    ).toEqual([]);
   });
 
   it('checks: listed for checks failed (the optional one only once it reported), with the report', () => {

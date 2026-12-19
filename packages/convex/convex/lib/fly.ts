@@ -66,6 +66,17 @@ export interface FlyConfig {
 }
 
 /**
+ * **The Fly app this deployment's imagery runs on**, by name only, for the console's Fly lines
+ * (D474): `FLY_APP`, or production's when unset (as {@link flyConfigFromEnv} and the laptop's
+ * `spawn.sh` read it); `null` when it isn't strictly an app's name, so no line names a guess. An app
+ * name is no secret; nothing else of the environment is read.
+ */
+export function flyAppOf(env: Record<string, string | undefined> = process.env): string | null {
+  const app = env.FLY_APP || DEFAULT_APP;
+  return isFlyAppName(app) ? app : null;
+}
+
+/**
  * The config from the environment, or why not: the names of what is missing; `invalid` — `FLY_APP`
  * not a strict app name (it is spliced into Fly's URLs); or `productionNames` — the app is
  * production's (`FLY_APP`, or its default) on a deployment that doesn't write shared data (B07 §2.3,

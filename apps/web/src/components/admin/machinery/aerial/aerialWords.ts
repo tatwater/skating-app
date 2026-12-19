@@ -305,8 +305,8 @@ export function neverLanded(total: number, keys: readonly string[]): string {
     keys.length === 0 ? '' : `: ${keys.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
   return `${total.toLocaleString('en-US')} ${total === 1 ? 'work tile' : 'work tiles'} never landed${list}.`;
 }
-export const TILES_AGAIN =
-  'Run the tiles stage again: work tiles that landed stay landed. A Machine’s log:';
+export const TILES_AGAIN = 'Run the tiles stage again: work tiles that landed stay landed.';
+export const MACHINE_LOG = 'A Machine’s log:';
 export const NO_ERROR = 'It recorded no error.';
 export const CAPPED =
   'This build has more stage rows than the page reads: its oldest attempts aren’t counted here.';
@@ -426,8 +426,10 @@ export type WatchItem = {
   commands: readonly { comment: string; command: string }[];
 };
 
-/** Fly's log for the app every aerial Machine runs on. */
-export const FLY_LOGS = `fly logs --app ${AERIAL_FLY_APP}`;
+/** Fly's log for an app: the console's own deployment's (the page's `flyAppFor`). */
+export const flyLogs = (app: string) => `fly logs --app ${app}`;
+/** The watch items' Fly log line as written here, on the default app; the page puts its own app in. */
+export const FLY_LOGS = flyLogs(AERIAL_FLY_APP);
 /** The bucket the archive is uploaded to, as rclone names it. */
 const R2_BUCKET = `r2:${AERIAL_FLY_APP}`;
 

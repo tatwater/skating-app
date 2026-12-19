@@ -118,7 +118,9 @@ describe('the build page over the stages’ own record', () => {
     const stat = headlineStat('select', state.current as NonNullable<typeof state.current>);
     expect(stat).toMatchObject({ label: W.THUMBNAILS, sub: W.SCORING });
     expect(stat.unit).toMatch(/^of \d/);
-    expect(watchOf(state, viewOf(r).campaignId).map((w) => w.key)).toEqual(['select-steps']);
+    expect(watchOf(state, viewOf(r).campaignId, viewOf(r).flyApp).map((w) => w.key)).toEqual([
+      'select-steps',
+    ]);
   });
 
   it('tiles running: landed of the whole, the round, and the Machines counted with their own time', () => {
@@ -152,7 +154,7 @@ describe('the build page over the stages’ own record', () => {
     expect(stat).toMatchObject({ label: W.WRITTEN, unit: 'of 262 GB' });
     expect(stat.sub).toMatch(/^Zoom 17 · 46 MB\/s, about (\d+ h )?\d+ m to go$/);
     expect(flyLineOf(state, r.now)).toBe(W.FLY_ASSEMBLER);
-    expect(watchOf(state, viewOf(r).campaignId).map((w) => w.key)).toEqual([
+    expect(watchOf(state, viewOf(r).campaignId, viewOf(r).flyApp).map((w) => w.key)).toEqual([
       'assembler-pace',
       'unfinished-uploads',
     ]);
@@ -164,7 +166,7 @@ describe('the build page over the stages’ own record', () => {
       sub: 'Zoom: not reported yet',
     });
     expect(
-      watchOf(buildStateAt(viewOf(starting), starting.now), CAMPAIGN_OF(starting))[0]?.key,
+      watchOf(buildStateAt(viewOf(starting), starting.now), CAMPAIGN_OF(starting), null)[0]?.key,
     ).toBe('assembler-start');
   });
 
