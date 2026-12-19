@@ -586,15 +586,22 @@ on it.
 
 ### §3.1 — Before the day
 
-1. The founder's items: `gliapp.co` on Cloudflare and the tiles' custom domain, with the bucket's
-   allowed origins `https://skate.report`, `https://www.skate.report` (the apex is the site's
-   address, §12; `www` stays listed while it redirects there) and dev's address. `gliapp.co` is on Vercel's nameservers
-   (`tiles.gliapp.co` answered 404 from Vercel on 2026-12-18), and an R2 custom domain needs the
-   zone in the bucket's Cloudflare account (§10), so this is a nameserver move with time to
-   propagate, every record of the zone carried over first. The tiles must answer at the new domain
-   before the runbook's step 4.3 sets Vercel Production's tile URLs for the first production build:
-   a ranged request with each origin gets a `206` with its `content-range` and an
-   `access-control-allow-origin` line naming the origin (the runbook's step 1.1 gives the `curl`). The production Clerk instance, its application domain
+1. The founder's items: `gliapp.co` on Cloudflare, and a custom domain on each of the two buckets
+   the website reads, with the same CORS policy on both. **Done on 2026-12-19** (the runbook's
+   step 1.1 records what was seen). `gliapp.co` was on Vercel's nameservers (`tiles.gliapp.co`
+   answered 404 from Vercel on 2026-12-18), and an R2 custom domain needs the zone in the bucket's
+   Cloudflare account (§10), so it was a nameserver move; the Vercel zone held only Vercel's own
+   records, and Cloudflare's holds the apex and `www`, both DNS only. `skating-basemap` (the
+   basemap, the bands, the world map) is on `tiles.gliapp.co`, and `skating-imagery` (the summer
+   aerial, and the winter imagery's index at its root) on `imagery.gliapp.co`, since a bucket's
+   `r2.dev` address is rate-limited and not meant for production. Both allow the origins
+   `http://localhost:3000`, dev's address, `https://skate.report` and `https://www.skate.report`
+   (the apex is the site's address, §12; `www` stays listed while it redirects there), for `GET`
+   and `HEAD` with the `Range` header. Both answer before the runbook's step 4.3 sets Vercel
+   Production's archive URLs for the first production build: a ranged request with each origin gets
+   a `206` with its `content-range` and an `access-control-allow-origin` line naming the origin (the
+   runbook's step 1.1 gives the `curl`). The `r2.dev` addresses stay on: dev's website reads them.
+   The production Clerk instance, its application domain
    the apex `skate.report`, never `www` (email code only; no required password, username or name; the legal checkbox
    off; the `convex` JWT template; a multi-month session; its own OAuth credentials; the new
    sign-up protection; **sign-up mode Restricted**, lifted only after the `--launch` preflight
@@ -852,8 +859,9 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
    between the snapshot (§3.2) and this item is archived on dev only and never reaches production,
    since the archive carried once (§2.5); the founder accepted that gap on 2026-12-18 (§12):
    nothing is live and nobody is writing to Gli yet.
-4. Tiles on `tiles.gliapp.co`, answering since §3.1 and built into the website at §3.4 step 2:
-   checked in the browser only (the map's archive requests go there, and it draws).
+4. The tiles on `tiles.gliapp.co` and the imagery on `imagery.gliapp.co`, answering since §3.1 and
+   built into the website at §3.4 step 2: checked in the browser only (the map's archive requests
+   go to each, and it draws).
 5. Sentry and PostHog tagged by environment and release. Dev's website builds as Vercel's
    `preview` from §3.5, so its analytics events say `preview` where they said `production`.
 6. Google's verification submitted (`docs/google-oauth-verification.md`).
@@ -1468,6 +1476,15 @@ Dev's Clerk instance was found in sign-up mode **Public** with its allowlist off
 checklist had said it was restricted to an allowlist; the founder set it to **Restricted**
 (2026-12-19).
 
+**From the founder's tiles work** (2026-12-19, the runbook's step 1.1): the Vercel zone for
+`gliapp.co` held only Vercel's automatic records (three `CAA`, a wildcard and an apex `ALIAS`);
+after the nameserver change, made on Vercel's team **Domains** page, the `.co` registry and three
+public resolvers named Cloudflare's within minutes, and `gliapp.co` and `www.gliapp.co` still
+served dev's website. Both custom domains answered a ranged request from each listed origin with a
+`206`, its `content-range` and the origin's allow line, for all four archives and the winter index;
+an unlisted origin got the data and no allow line. For a minute after the switch, a machine that
+had just looked a name up still got Vercel's answer.
+
 **Each cleaning against the app's own** (B07-1b, 2026-12-17): every list entry `ON_A_DROPPED_ROW`
 cleans, beside the app function that removes the same thing.
 
@@ -1492,6 +1509,17 @@ cleans, beside the app function that removes the same thing.
   (`docs/deploy-settings.md` 5.1).
 - Whether the snapshot ZIP's layout stays as it is: Convex calls it undocumented, so the filter
   checks the layout it expects and stops on anything else, and §3.3 keeps the fallback.
+- **Dev's imagery after the handover: the runbook doesn't say yet.** From the runbook's step 4.1,
+  dev's cutter writes the winter frames and their index to dev's own bucket, and a dev aerial
+  build its archive there. But nothing says: whether dev's bucket gets a public address (an
+  `r2.dev` one, or a custom domain beside `imagery.gliapp.co`) and the same CORS policy; what dev's
+  Convex `IMAGERY_ARCHIVE_URL` becomes (the base it reads manifests, masks and the search plan
+  through, today production's bucket's) and whether dev's Convex R2 keys are scoped to dev's bucket
+  (step 4.1 sets only `R2_BUCKET`, `FLY_APP`, `FLY_IMAGE` and Fly's token); and what Vercel
+  Preview's `VITE_IMAGERY_ARCHIVE_URL` and `VITE_NAIP_PMTILES_URL` should be at step 4.3, where
+  Preview keeps today's values, production's bucket. Read as it stands, dev's website would go on
+  showing production's published imagery while dev cuts into a bucket it never reads. A founder
+  call before step 4.1.
 
 ## §11 — Decisions
 

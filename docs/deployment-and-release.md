@@ -93,7 +93,7 @@ Until the cutover (below), **only the dev tier has ever been brought up.**
 | Clerk | dev instance `polite-lemming-64` (`pk_test_…`, email-code sign-in only) | production instance on `skate.report`, made at the cutover |
 | Vercel | `skating-app-eight.vercel.app` (main, or the `dev` branch) and a preview per PR | `skate.report`, from the `production` branch |
 | EAS environments | `development`, `preview`, both on dev Convex and dev Clerk | `production`, **empty** until the phone app launches |
-| Tiles (R2) | `dev/…pmtiles` keys | `tiles.gliapp.co`, at the cutover |
+| Tiles and imagery (R2) | each bucket's `r2.dev` address (`dev/…` keys) | `tiles.gliapp.co` (`skating-basemap`) and `imagery.gliapp.co` (`skating-imagery`), answering since 2026-12-19, built into the website at the cutover |
 | Email (Resend) | dev's keys and senders on dev Convex | production's own keys, at the cutover |
 
 ---
@@ -543,8 +543,8 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
 7. Vercel Authentication is off **before** dev's address moves to Preview; dev's address is moved
    to Preview and built there by hand **before** Vercel's production branch changes, and all of it
    before Vercel's Production variables become production's (step 4.3). All of it comes before the
-   first production deploy, whose run moves the `production` branch Vercel builds; the tiles answer
-   at their new domain before step 4.3 names them (step 1.1).
+   first production deploy, whose run moves the `production` branch Vercel builds; the tiles and
+   the imagery answer at their new addresses before step 4.3 names them (step 1.1).
 8. The notice's hash window: the website follows its backend in the same run, without a pause
    (step 4.4).
 9. Imagery is resumed on production **first** at the founder's first sign-in, before the rest of
@@ -553,19 +553,39 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
 ### Step 1 — Before the day
 
 **1.1 The founder's accounts.** *Founder.*
-- **Do:** the tiles first, since step 4.3 points the website at them:
-  - **`gliapp.co` moves to Cloudflare.** It is on Vercel's nameservers today (`tiles.gliapp.co`
-    answered 404 from Vercel on 2026-12-18), and an R2 custom domain needs its zone in the same
-    Cloudflare account as the bucket (the plan's §10). So this is a nameserver move, which takes
-    time to propagate: add the zone in Cloudflare, carry over **every** record the zone holds now
-    (list them on Vercel's **Domains** page for `gliapp.co` first, and check each is in
-    Cloudflare's zone), and only then change the nameservers at the domain's registrar.
-  - **The tiles' custom domain**, `tiles.gliapp.co`, on the tiles bucket, once Cloudflare holds
-    the zone.
-  - **The bucket's allowed origins:** `https://skate.report` and `https://www.skate.report`, and
-    dev's address, `https://skating-app-eight.vercel.app`. The site's address is the apex,
-    `skate.report`, and `www` only redirects to it (step 4.3, *the founder's ruling, 2026-12-18*);
-    `www` stays on the list as cheap insurance while that redirect is in place.
+- **Do:** the tiles first, since step 4.3 points the website at them. **Done on 2026-12-19**, every
+  part checked from outside (*Check*, below); kept as written for a rerun.
+  - **`gliapp.co` moves to Cloudflare.** An R2 custom domain needs its zone in the same Cloudflare
+    account as the bucket (the plan's §10), and the zone was on Vercel's nameservers
+    (`tiles.gliapp.co` answered 404 from Vercel on 2026-12-18). So this is a nameserver move, which
+    takes time to propagate: list every record the zone holds on Vercel's team **Domains** →
+    `gliapp.co`, add the zone in Cloudflare with each record of your own carried over, and only
+    then change the nameservers, on that same Vercel page's **Nameservers** tab. Seen on
+    2026-12-19:
+    - The Vercel zone held only Vercel's automatic records: three `CAA` records, a wildcard `ALIAS`
+      and an apex `ALIAS`. Nothing of the founder's own: no mail, no verification records.
+    - Cloudflare's zone holds two records, both **DNS only**: a `CNAME` on the apex to the
+      project's own Vercel target (the one Vercel's apex `ALIAS` named), and a `CNAME` on `www` to
+      Vercel's shared `cname.vercel-dns-…` target. The wildcard was left behind on purpose (it would
+      keep catching `tiles` and `imagery`), and so were the `CAA` records: with none, any
+      authority may issue, which both Vercel and Cloudflare need. No DNSSEC.
+    - The `.co` registry and three public resolvers named Cloudflare's nameservers within minutes;
+      `gliapp.co` still loads dev's website and `www.gliapp.co` still redirects to it.
+  - **Two buckets, two addresses.** The website reads from two buckets, and each gets a custom
+    domain of its own (R2 → the bucket → **Settings** → **Custom Domains**), because Cloudflare
+    rate-limits a bucket's `r2.dev` address and doesn't mean it for production traffic:
+    - `skating-basemap` on **`tiles.gliapp.co`**: the basemap, the bathymetry bands and the world
+      map (`VITE_PMTILES_URL`, `VITE_BATHYMETRY_PMTILES_URL`, `VITE_WORLD_PMTILES_URL`).
+    - `skating-imagery` on **`imagery.gliapp.co`** (the founder's name, 2026-12-19): the summer
+      aerial (`VITE_NAIP_PMTILES_URL`) and the winter imagery, whose index sits at the bucket's root
+      (`VITE_IMAGERY_ARCHIVE_URL`, and production's Convex `IMAGERY_ARCHIVE_URL`, the same base).
+
+    Both buckets' `r2.dev` addresses stay switched on: dev's website reads them until step 4.3.
+  - **Each bucket's CORS policy, the same on both:** allowed origins `http://localhost:3000`,
+    `https://skating-app-eight.vercel.app` (dev's address), `https://skate.report` and
+    `https://www.skate.report`; methods `GET` and `HEAD`; allowed header `Range`. The site's address
+    is the apex, `skate.report`, and `www` only redirects to it (step 4.3, *the founder's ruling,
+    2026-12-18*); `www` stays on the list as cheap insurance while that redirect is in place.
 
   Then the production Clerk instance, its application domain `skate.report`, the apex, never `www`
   (email code only; no required password,
@@ -578,27 +598,37 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile. A user made on the
   dashboard isn't a sign-up, so the restriction doesn't stop it.
 - **Check:** the thread reads the Clerk instance's settings with him, line by line against this
-  list, Restricted among them; the user's subject is noted for step 3.1. For the tiles, once the
-  nameservers have moved, a ranged request to a tile archive on the new domain answers for each
-  origin with the part it asked for, the way the map reads an archive. From a terminal: set
-  `ARCHIVE_KEY` on the block's first line to one archive's key on the domain (the bands tile's,
-  say), then paste the block. Each request fetches the first 100 bytes, throws them away and prints
-  the response's headers; with the key left empty, each line stops before it sends anything:
+  list, Restricted among them; the user's subject is noted for step 3.1. For the tiles and the
+  imagery, once the nameservers have moved, a ranged request to an archive on each address answers
+  for each origin with the part it asked for, the way the map reads an archive. From a terminal: set
+  `TILES_KEY` on the block's first line to one archive's key on `tiles.gliapp.co` (the bands
+  tile's, say) and `IMAGERY_KEY` on the second to one on `imagery.gliapp.co` (the summer aerial's,
+  or an index file of the winter imagery), then paste the block. Each request fetches the first 100
+  bytes, throws them away and prints the response's headers; with a key left empty, its lines stop
+  before they send anything:
   ```sh
-  ARCHIVE_KEY=
-  curl -s -o /dev/null -D - -H 'Origin: https://skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${ARCHIVE_KEY:?set ARCHIVE_KEY first}"
-  curl -s -o /dev/null -D - -H 'Origin: https://www.skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${ARCHIVE_KEY:?set ARCHIVE_KEY first}"
-  curl -s -o /dev/null -D - -H 'Origin: https://skating-app-eight.vercel.app' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${ARCHIVE_KEY:?set ARCHIVE_KEY first}"
+  TILES_KEY=
+  IMAGERY_KEY=
+  curl -s -o /dev/null -D - -H 'Origin: https://skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${TILES_KEY:?set TILES_KEY first}"
+  curl -s -o /dev/null -D - -H 'Origin: https://www.skate.report' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${TILES_KEY:?set TILES_KEY first}"
+  curl -s -o /dev/null -D - -H 'Origin: https://skating-app-eight.vercel.app' -H 'Range: bytes=0-99' "https://tiles.gliapp.co/${TILES_KEY:?set TILES_KEY first}"
+  curl -s -o /dev/null -D - -H 'Origin: https://skate.report' -H 'Range: bytes=0-99' "https://imagery.gliapp.co/${IMAGERY_KEY:?set IMAGERY_KEY first}"
+  curl -s -o /dev/null -D - -H 'Origin: https://www.skate.report' -H 'Range: bytes=0-99' "https://imagery.gliapp.co/${IMAGERY_KEY:?set IMAGERY_KEY first}"
+  curl -s -o /dev/null -D - -H 'Origin: https://skating-app-eight.vercel.app' -H 'Range: bytes=0-99' "https://imagery.gliapp.co/${IMAGERY_KEY:?set IMAGERY_KEY first}"
   ```
   Each answers status `206`, with a `content-range: bytes 0-99/…` line and an
   `access-control-allow-origin` line naming the origin it was sent. Every archive step 4.3 will
-  point the website at passes the same check.
-- **If it fails:** nothing downstream starts; each is a setting, changed in place. A tile URL that
-  answers 404 from Vercel means the nameservers haven't moved yet (or not everywhere): wait and ask
-  again. A `200` with no `content-range` line means the range was ignored: the domain isn't serving
-  the bucket the way the map needs, so stop and look at the custom domain's settings in Cloudflare.
-  No `access-control-allow-origin` line means the origin is missing from the bucket's allowed
-  origins.
+  point the website at passes the same check. **Passed on 2026-12-19** for all four archives and
+  the winter index, each origin answered that way; an origin not on the list got the data and no
+  allow line, as it should.
+- **If it fails:** nothing downstream starts; each is a setting, changed in place. A URL that
+  answers 404 from Vercel means the nameservers haven't moved yet, or not everywhere: wait and ask
+  again. For a minute after the switch, a machine that had just looked up a `gliapp.co` name still
+  got Vercel's answer, a 404 from Vercel for the new name (seen on 2026-12-19), so give it a minute
+  before looking further. A `200` with no `content-range` line means the range was ignored: the domain isn't
+  serving the bucket the way the map needs, so stop and look at that bucket's custom domain in
+  Cloudflare. No `access-control-allow-origin` line means the origin is missing from that bucket's
+  CORS policy.
 
 **1.2 The GitHub and Vercel settings that don't switch anything on.** *Founder.*
 - **Do:** [`deploy-settings.md`](./deploy-settings.md) Part 1 (the repository), and step 4.1 (the
@@ -910,10 +940,13 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
   nothing builds); then the site's two addresses on **Domains**, `skate.report` served by the
   production branch and `www.skate.report` a redirect to it, the other way round from today. Then
   **Settings** → **Environment Variables**, the **Production** environment:
-  production's Convex and Clerk values, its tile URLs on `tiles.gliapp.co`, and `VITE_POSTHOG_KEY`
-  from **production's own** PostHog project, the project whose id is production's
-  `POSTHOG_PROJECT_ID`. The tile URLs set here must already pass step 1.1's check, since step 4.4
-  builds the website with them.
+  production's Convex and Clerk values; its archive URLs on the two addresses (step 1.1):
+  `VITE_PMTILES_URL`, `VITE_BATHYMETRY_PMTILES_URL` and `VITE_WORLD_PMTILES_URL` on
+  `tiles.gliapp.co`, `VITE_NAIP_PMTILES_URL` and `VITE_IMAGERY_ARCHIVE_URL` on `imagery.gliapp.co`,
+  each with the key it has today on the bucket's `r2.dev` address; and `VITE_POSTHOG_KEY` from
+  **production's own** PostHog project, the project whose id is production's `POSTHOG_PROJECT_ID`.
+  The URLs set here must already pass step 1.1's check, since step 4.4 builds the website with
+  them. Preview keeps dev's values, the `r2.dev` addresses.
 - **Check:** the two lists match by name; dev's address loads dev from the Preview build just made,
   and its network tab shows Convex `agile-bee-397` and dev's Clerk instance; no production
   deployment has built yet. The site's two addresses, from a terminal:
@@ -1042,11 +1075,13 @@ address, which one deployment holds at a time.
 - **If it fails:** set `GROUP_MEMBER_EMAIL` on dev again (then unset it on production); nothing is
   lost while dev holds it.
 
-**5.4 Tiles, the map's lettering, Sentry, PostHog, Google.** *Founder.* Tiles on `tiles.gliapp.co`,
-checked in the browser only (the domain answered each origin's ranged request with a `206`, its
-`content-range` and the origin's allow line at step 1.1, and the
-website was built with them at step 4.4): in `skate.report`'s network tab the map's `.pmtiles`
-requests go to `tiles.gliapp.co` and the map draws. Sentry and PostHog tagged by environment and
+**5.4 Tiles, the map's lettering, Sentry, PostHog, Google.** *Founder.* The tiles on
+`tiles.gliapp.co` and the imagery on `imagery.gliapp.co`, checked in the browser only (both
+addresses answered each origin's ranged request with a `206`, its `content-range` and the origin's
+allow line at step 1.1, and the website was built with them at step 4.4): in `skate.report`'s
+network tab the basemap's, the bands' and the world map's `.pmtiles` requests go to
+`tiles.gliapp.co`, the summer aerial's and the winter imagery's to `imagery.gliapp.co`, and the map
+draws. Sentry and PostHog tagged by environment and
 release. Since step 4.3 dev's website builds as Vercel's `preview` environment, so dev's analytics
 events carry the environment `preview` where they said `production` (`apps/web/vite.config.ts`,
 `apps/web/src/lib/env.ts`); the web app's Sentry setup names no environment of its own, so whether
@@ -1055,7 +1090,7 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
 - **Owed, not built yet: the map's lettering files on our own storage** (the founder's call,
   2026-12-17). The map loads its label fonts (about 11 MB of glyph files) from Protomaps' GitHub
   Pages (`GLYPHS_URL` in `apps/web/src/lib/waterMap.ts`). Moving them needs: the font stacks the
-  map's style names copied into our R2 bucket, behind the tiles' custom domain; the bucket's
+  map's style names copied into `skating-basemap`, behind `tiles.gliapp.co`; the bucket's
   allowed origins covering `skate.report`, `www.skate.report` (while it redirects) and dev's
   address (step 1.1); and a pull request that points `GLYPHS_URL` there, merged and deployed. Until it lands, the labels keep
   loading from Protomaps.
