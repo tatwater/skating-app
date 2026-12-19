@@ -33,20 +33,24 @@ which can't be filed on this deployment. This script files what is ready and ask
 **Node 26** (the repo's `.node-version`). On another major the script says so and stops — pnpm prints
 an *Unsupported engine* warning on every `convex run`, and the seed refuses to guess past it.
 
-```bash
-# 1. The plan, against dev. Writes nothing.
-pnpm --filter @skating/seed-inbox seed
-
-# 2. File it, as yourself: your own Clerk user id, and you must be an **admin** on dev — the seed
-#    approves a takedown ask, which removes a body. The script checks this before it writes anything.
-CONVEX_RUN_AS=<your Clerk user id> pnpm --filter @skating/seed-inbox seed --apply
-
-# Again: files nothing new (`filed 0`).
-
-# 3. What the clear would remove, then remove it.
-pnpm --filter @skating/seed-inbox seed --clear
-pnpm --filter @skating/seed-inbox seed --clear --apply
-```
+1. The plan, against dev. It writes nothing:
+   ```bash
+   pnpm --filter @skating/seed-inbox seed
+   ```
+2. File it, as yourself. You must be an **admin** on dev, since the seed approves a takedown ask,
+   which removes a body; the script checks this before it writes anything. Set `CLERK_USER_ID` on
+   the block's first line to your own Clerk user id first; left empty, the seed stops before it
+   runs:
+   ```bash
+   CLERK_USER_ID=
+   CONVEX_RUN_AS="${CLERK_USER_ID:?set CLERK_USER_ID first}" pnpm --filter @skating/seed-inbox seed --apply
+   ```
+   Run it again and it files nothing new (`filed 0`).
+3. What the clear would remove, then remove it:
+   ```bash
+   pnpm --filter @skating/seed-inbox seed --clear
+   pnpm --filter @skating/seed-inbox seed --clear --apply
+   ```
 
 Each writing run leaves a run log in `runs/` (gitignored): what it filed, each step's result (or the
 server's own sentence when a step was refused), and the plan as it ended.
