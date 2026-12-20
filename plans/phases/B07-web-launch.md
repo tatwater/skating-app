@@ -615,7 +615,9 @@ on it.
    Photos client; production's own read-only Cloudflare analytics token (dev's is set, Ma124); a
    production PostHog project of its own, required wherever Vercel Production's `VITE_POSTHOG_KEY`
    is set (its token is that key, and its id is production's `POSTHOG_PROJECT_ID`, so a deleted
-   account's erasure goes to the project that counted it); the favicon and share image.
+   account's erasure goes to the project that counted it; made 2026-12-20, the founder's ruling:
+   the project that existed before is dev's, renamed for dev, and the token goes into Vercel only
+   at §3.5, since until then Production serves dev's address); the favicon and share image.
    - **PostHog's IP storage, checked by eye.** In PostHog's dashboard, the founder opens the
      production project's settings and confirms client IP storage is off, as D468 says. It's a
      dashboard setting, not code, so nothing in the repository can check it.
@@ -672,7 +674,10 @@ on it.
    limit says otherwise, and `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` are dev's app's, which
    moves to production at §3.6 item 6. Dev's own
    PostHog names are set here too, from dev's own project, and `analyticsErasure:sendOwed` run on
-   dev (§3.4 step 4). The preflight (`scripts/deployment-data`, §13; `preflight --
+   dev (§3.4 step 4): done 2026-12-20, the run answering `queued: 0`, and production's two PostHog
+   names set that day from its own project. The last preflight that day read only
+   `RESEND_WEBHOOK_SECRET` required and missing, and `AUTH_FROM_EMAIL` and `GROUP_MEMBER_EMAIL`
+   owed (the runbook's step 1.4). The preflight (`scripts/deployment-data`, §13; `preflight --
    --tier production --deployment <production's name>`) compares the names set on a deployment with
    each name's level on its tier, and never reads a value. It takes the deployment by its own name
    only, runs the CLI from an empty folder without any variable that chooses a deployment, and
@@ -692,6 +697,8 @@ on it.
 4. **Production's own host.** Production's `CONVEX_CLOUD_URL` must be its own
    `diligent-guanaco-965.convex.cloud`, never a custom domain: the guard allows production's names
    only on production's or dev's own host, so production would refuse its own bucket and app.
+   Checked 2026-12-20 from the founder's screenshot of production's **Settings** → **General**:
+   that Cloud URL, *Never deployed*, and no custom domain (the runbook's step 1.5).
 
 ### §3.2 — On dev, before the snapshot (announced: a deploy and writes on dev)
 
@@ -813,9 +820,9 @@ on it.
    on production's dashboard reads `done` (till then Privacy's *Held back* reads *Not counted yet*); `ledger:seedRates` only if no rates carried (dev held none on 2026-12-15);
    `inboxItems:backfill` only if a carried body is pending review (none on 2026-12-15);
    `analyticsErasure:sendOwed` once on any deployment where a deletion finished before both PostHog
-   names were set (dev today, which has neither; staff get one email when one is waiting), and on
-   production only if its names came after a deletion. Not needed:
-   `machineryGroups:seed` (the groups carry); `auditLinks:backfillActors` and
+   names were set (dev's ran on 2026-12-20, once both were set, and answered `queued: 0`; staff get
+   one email when one is waiting), and on production only if its names came after a deletion. Not
+   needed: `machineryGroups:seed` (the groups carry); `auditLinks:backfillActors` and
    `auditLinks:backfillContent` (their rows carry, as long as dev ran them before the snapshot:
    §3.2 confirms `backfillActors` ran on dev, or runs it there first); the support backfills (`supportWaitingBackfill`,
    `supportAccountBackfill`), whose tables start empty and whose live writers keep them;
@@ -2179,8 +2186,9 @@ cleans, beside the app function that removes the same thing.
   The R2 keys for dev's bucket: two tokens scoped to dev's bucket alone, one staged on dev's Fly
   app and one for dev's Convex, which replaces dev's key for production's bucket at step 4.1,
   before the names change (the runbook's steps 1.3 and 4.1, added 2026-12-20, when walking step
-  1.3 found the second missing). The keys dev used before the handover are revoked at the
-  runbook's step 5.8. Still open, and a founder call before step 4.1: what dev's Convex
+  1.3 found the second missing; the founder made it later that day). The keys dev used before the
+  handover are revoked at the runbook's step 5.8. Still open, and a founder call before step 4.1:
+  what dev's Convex
   `IMAGERY_ARCHIVE_URL` becomes (the base it reads manifests, masks and the search plan through,
   today production's bucket's).
 

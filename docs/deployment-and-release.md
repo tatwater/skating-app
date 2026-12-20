@@ -606,7 +606,9 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
 3. Dev's two imagery leases clear **before** production's first deploy (step 4.2).
 4. Production's `CONVEX_CLOUD_URL` is its own host, never a custom domain (step 1.5).
 5. Production's PostHog project id, its persons key, and the website's token all come from
-   **production's own** PostHog project (steps 1.4 and 4.3).
+   **production's own** PostHog project (steps 1.4 and 4.3); that token goes into Vercel's
+   Production variables **no earlier than** step 4.3, since until then Production serves dev's
+   address.
 6. The snapshot is taken **before** the census, which reads it (steps 2.5 and 2.6); the seed is
    imported and verified **before** the first deploy (steps 3.2 and 3.3); the Inbox seed comes back
    on dev only **after** the seed file is written (steps 3.1 and 3.4); the ZIPs are deleted last
@@ -847,8 +849,8 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
      custom domain; Fly app `skating-imagery-dev` in the personal organization, its four secrets
      staged by the founder and all Staged, `R2_ENDPOINT`'s digest equal to production's app's (the
      same endpoint) and the other three different, as they should be. The founder holds dev's app's
-     deploy token for step 4.1. The second R2 token, for dev's Convex, is owed: this step didn't ask
-     for it when the rest was made.
+     deploy token for step 4.1, and the second R2 token, for dev's Convex and scoped to
+     `skating-imagery-dev` alone, which he made later that day and holds for step 4.1 too.
   3. **The image, rebuilt from main and pushed to both registries,** never plain `fly deploy`
      (`scripts/imagery/README.md`). The cutter's `fly.toml` and `Dockerfile` are in
      `scripts/imagery`, so each build runs there, in a subshell that leaves the terminal in
@@ -958,14 +960,26 @@ the preflight.*
   - **`OPERATOR_ALERT_EMAIL`** is required on production: a monitored staff address the founder
     supplies at `set-variables`' prompt or on the dashboard. Never the public support address, and
     never written in the repository.
-  - **PostHog on dev.** Dev's finished deletions wait for dev's own PostHog names, optional on dev,
-    which nothing has set yet. Set both from **dev's own** PostHog project: `POSTHOG_PERSONS_KEY`
-    on dev's dashboard (a secret), `POSTHOG_PROJECT_ID` there or with `set-variables -- --tier dev`.
-    Then the thread, announced as a write on dev, sends what's owed, again while it answers
-    `queued: 50` (a page):
+  - **PostHog: one project per deployment** (*the founder's ruling, 2026-12-20*). The project that
+    existed before is dev's, renamed for dev; production's is a new one, made that day. Production's
+    `POSTHOG_PROJECT_ID` and `POSTHOG_PERSONS_KEY` are the new project's (his word; the preflight
+    confirms the names), and so is Vercel Production's `VITE_POSTHOG_KEY` at step 4.3, **never
+    before**: until then Vercel's Production environment serves dev's address, so dev's events would
+    land in production's project. A new project is safe at its defaults, since the website pins what
+    it relies on (`apps/web/src/lib/posthogOptions.ts`): `$geoip_disable` on every event, so no
+    location from the IP, and session replay, exception and performance capture, and surveys all
+    off. The founder was advised that day to leave session replay off in the new project and switch
+    off its GeoIP transformation as a second layer (advised, not confirmed done).
+  - **PostHog on dev, done on 2026-12-20 and kept for a rerun.** Dev's finished deletions wait for
+    dev's own PostHog names, optional on dev. Set both from **dev's own** PostHog project:
+    `POSTHOG_PERSONS_KEY` on dev's dashboard (a secret), `POSTHOG_PROJECT_ID` there or with
+    `set-variables -- --tier dev`. Then the thread, announced as a write on dev, sends what's owed,
+    again while it answers `queued: 50` (a page):
     ```sh
     pnpm --dir "$GLI_REPO" --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function analyticsErasure:sendOwed
     ```
+    On 2026-12-20 both were set from dev's project and the run answered `queued: 0`: nothing was
+    owed.
 - **Check**, production first, then dev:
   ```sh
   pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier production --deployment diligent-guanaco-965
@@ -974,21 +988,23 @@ the preflight.*
   Each opens with the deployment that answered (`checked prod deployment diligent-guanaco-965`, then
   `checked dev deployment agile-bee-397`), then every list; *required* has nothing unset. On dev,
   `R2_BUCKET` and `FLY_APP` read *owed at the handover* (step 4.1). Values are never read. On
-  2026-12-20 production's first read 17 required missing and 12 owed. After the thread set ten
-  plain values (`DEPLOYMENT_TIER`, `WEB_APP_URL`, `IMAGERY_ARCHIVE_URL`, `SUPPORT_INBOUND_EMAIL`,
+  2026-12-20 production's first read 17 required missing and 12 owed. The thread set ten plain
+  values (`DEPLOYMENT_TIER`, `WEB_APP_URL`, `IMAGERY_ARCHIVE_URL`, `SUPPORT_INBOUND_EMAIL`,
   `SUPPORT_FROM_EMAIL`, `SUPPORT_REPLY_TO_EMAIL`, `R2_BUCKET`, `FLY_APP`, `FLY_REGION`,
-  `FLY_IMAGE`) and the founder set his on the dashboard, it read 6 required missing
-  (`RESEND_WEBHOOK_SECRET`, `ORS_API_KEY`, `GEOAPIFY_API_KEY`, `R2_ACCESS_KEY_ID`,
-  `R2_SECRET_ACCESS_KEY`, `FLY_API_TOKEN`) and 6 owed (`AUTH_FROM_EMAIL`, `GROUP_MEMBER_EMAIL`,
-  `CLOUDFLARE_ANALYTICS_TOKEN`, `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`, `POSTHOG_PERSONS_KEY`).
+  `FLY_IMAGE`) and the founder set the rest on the dashboard; its last read that day was one
+  required missing, `RESEND_WEBHOOK_SECRET` (made last, close to the day, above), and two owed,
+  `AUTH_FROM_EMAIL` (step 5.2) and `GROUP_MEMBER_EMAIL` (step 5.3).
   Dev's preflight that day also warned of two variables on dev that no code reads,
   `ANTHROPIC_API_KEY` and `TYPESAFE_API_KEY`; the founder may delete them from dev's dashboard.
 - **If it fails:** it names each missing or forbidden variable; set or unset it and run it again.
 
 **1.5 Production's own host.** *Thread.*
 - **Do:** confirm production has no custom domain set as its canonical address.
-- **Check:** the Convex dashboard's production **Settings** → **URL & Deploy Key** shows
-  `https://diligent-guanaco-965.convex.cloud`.
+- **Check:** on the Convex dashboard, the production deployment's **Settings** → **General**,
+  which shows the Cloud URL and the deploy keys, reads `https://diligent-guanaco-965.convex.cloud`;
+  **Custom Domains**, its own item in that menu, lists nothing. Checked on 2026-12-20 from the
+  founder's screenshot of that page: that Cloud URL, and *Never deployed*; Custom Domains listed
+  nothing (his word).
 - **If it fails:** remove the custom domain as canonical before step 4: the names guard allows
   production's bucket and app only on production's or dev's own host, so production would refuse
   its own.
