@@ -13395,6 +13395,11 @@ The phone had all three; the web gains the track. Both go through one rule in co
   (`placement: 'hand' | 'off'`). A hand pin moved to a lake whose outline is still loading is
   held unplaced, and placed when the outline shows it on that water. A coordinate the track gave
   is not the photo's (`placement: 'track'`): moved to another report, the rule runs again without it.
+  Nothing automatic places a photo that is unplaced unless the app can show it was the app, not
+  the person, that unplaced it (`unplacedByApp`: the rule found no place for it, a lake change took
+  its pin away, or the hidden put-in's rule took back a track placement). An unplaced photo without
+  the mark is the person's call and stays off, a draft saved before the mark existed included: the
+  phone's chip there took a photo off with no `off`, its own location kept.
 - **One time rule (`placementInstant`), both apps, every source.** A time with its offset (EXIF's
   `OffsetTimeOriginal`, or `CreateDate` with `OffsetTimeDigitized`) is exact. A wall clock with no
   zone is read in the report's lake's IANA zone (`wallClockInstant`), and counts only when it names
@@ -13441,7 +13446,10 @@ The phone had all three; the web gains the track. Both go through one rule in co
   judged again then against the trimmed track; one that can't be judged goes without a
   coordinate, and the send never waits. A photo row an earlier attempt made before the Post was
   sent is reused only while what it stores still matches that judgment; else the photo is
-  uploaded again and the old row deleted, so no row carries an old placement into a Post. Fast-checked: with the put-in hidden, no track-placed
+  uploaded again and the old row deleted, so no row carries an old placement into a Post. The old
+  row goes only where nothing can have attached it: before the create, or on an edit once the
+  update that replaces it has landed; a launch row an earlier build made with no record is replaced
+  and left for the orphan sweep, never deleted. Fast-checked: with the put-in hidden, no track-placed
   photo lies within `PUT_IN_CLIP_M` of either end along the track, no upload carries one, and none
   carries any when the track, the outline or a zone-less clock's zone is missing. A photo's own
   location near a hidden put-in is an older gap, not this rule's.

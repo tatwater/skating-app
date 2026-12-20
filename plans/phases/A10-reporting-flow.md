@@ -1688,11 +1688,25 @@ this record is the build as ruled.
     No server change: the uploader's own delete already covered an unattached row, and a new
     write on a photo's coordinate would have widened what an author can change on a posted one.
     The cost is a second upload of the two files, and their two upload grants, for a photo whose
-    placement changed between a failed attempt and its retry. Once the create has gone the Post is
+    placement changed between a failed attempt and its retry, and that upload can meet the hourly
+    photo limit where the reused row would not have (it is then left out or refused as any upload
+    a limit stops; the old location is never sent either way). Once the create has gone the Post is
     resent as it went (the sheet takes no change then, as before). Fast-checked over sequences of
     failed uploads and changes (a hand move, *Take it off the map*, the put-in hidden or shown, a
     lake change, the track lost or back), on the phone's path and the web's: every row the Post
     attaches is live and says what the gate says at its send.
+  - **An old row is deleted only where nothing can have attached it (Review 13).** `photos.remove`
+    deletes a photo its caller owns even if attached. The create's flush deletes before the create
+    goes out (`postCreateSent` false), when no Report names the row. The first fix had the edit
+    saves delete before the `reports.update` that replaces the row, so an earlier *Save changes*
+    that landed with its answer lost, followed by a second whose update failed, left the live
+    Report naming a deleted photo. Each edit save (both apps) now deletes only once its update has
+    landed, and leaves the row alone if it fails. A launch row with no record (an earlier build's)
+    may be attached already, an attach whose answer was lost, and that build carried a Report
+    photo's row to a launch placed or not, so it can be trusted neither as unplaced nor as
+    unattached: it is forgotten and replaced by a fresh unplaced row, never deleted. If it was
+    attached, the launch can show the photo twice (a known limit, for a draft from before this
+    build whose attach answer was lost); one nothing attaches is the orphan sweep's.
 - **Gaps.** `placeOnLake` refuses a time before the first fix or after the last (no clamp), and
   `trackPositionAt` a gap longer than 15 minutes or two fixes more than 100 meters apart, on both
   apps; an instant on a fix is the fix. A recorder keeps no fix while the skater stands still
@@ -1708,6 +1722,24 @@ this record is the build as ruled.
   is gone. Taken off the map (`takenOffTheMap`, both apps), a track placement loses the track's
   point: before Review 10 the phone's *Place* chip put it back at that point as a hand placement,
   which the hidden put-in's rule then never touched; now *Place* opens the lake map.
+- **Who unplaced it (Review 13).** The lake round trip (Greptile on #298) re-placed any unplaced
+  photo with no `placement` by its own location, and before it the ordinary pass placed one along
+  the track. But main's phone chip took a photo off as `placeOnMap: false` alone, its own location
+  kept and no `off` written, so a draft saved that way on a preview build and reopened here came
+  back placed at its own GPS, and posted it (a main-era hand pin taken off the same way too). Now
+  the rule is: nothing automatic places an unplaced photo unless the app shows it was the app that
+  unplaced it. The mark is `unplacedByApp: true` on the photo, set where the app unplaces on its
+  own (`placeOnReportLake` finding no place, a hand pin off the lake's water, `withoutTrackPlacement`
+  for the hidden put-in, the web's lake change through `unplacedByTheApp`) and dropped when the
+  photo is placed or taken off. Absent is the person's call (`heldOff`), so a draft from before
+  it, in either store, needs no migration and reads the safe way; both stores keep the whole photo
+  record, so the mark survives a save and reload. `placeAlongTracks` (`replaced`,
+  `hiddenPutInPlacement`) never places or moves a held-off photo; the hidden put-in still drops a
+  track point from one. The cost: an older draft's photo the app had left unplaced (its own
+  location off the water) is no longer placed by a track imported later; placing it is a tap.
+  Moving a photo to another report still runs the rule afresh, as main did. Fast-checked: for any
+  unmarked unplaced photo and any run of automatic passes (outline, track, zone, put-in switch),
+  it stays unplaced and unmarked, and no upload built from it carries a placement.
 - **What the person sees.** The tile's mark reads *Placed on the lake from your track*, and the
   strip says *Some photos were placed where your track was when you took them. Check they're in
   the right spot. Open a photo's menu to move one or take it off the map.* (a draft for the
