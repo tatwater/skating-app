@@ -35,7 +35,7 @@ vi.mock('@clerk/tanstack-react-start', () => ({
   useSignUp: () => ({ signUp: m.signUp, errors: m.signUpErrors }),
   HandleSSOCallback: (props: Props) => {
     m.props = props;
-    return <div id="clerk-captcha" />;
+    return <div data-testid="handle-sso-callback" />;
   },
 }));
 
@@ -70,10 +70,10 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('SsoCallback', () => {
-  it('draws the wait, with Clerk’s component and its bot-check element inside the card', () => {
-    const { container } = render(<SsoCallback navigate={navigate} from="sign-in" />);
+  it('draws the wait, with Clerk’s component inside the card', () => {
+    render(<SsoCallback navigate={navigate} from="sign-in" />);
     expect(screen.getByRole('progressbar', { name: 'Signing in' })).toBeInTheDocument();
-    expect(container.querySelector('#clerk-captcha')).not.toBeNull();
+    expect(screen.getByTestId('handle-sso-callback')).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
   });
 

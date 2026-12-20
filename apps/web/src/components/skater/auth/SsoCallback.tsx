@@ -23,8 +23,8 @@ export function providerOfStrategy(strategy: unknown): SocialProviderId | null {
 
 /**
  * **The way back from a social sign-in** (Google, Apple) (`/sso-callback`). Clerk's `<HandleSSOCallback />` does the work: it
- * runs Clerk's bot check or challenge if one is pending (its `clerk-captcha` element is in this
- * card), finishes a sign-in, turns a first-time provider account into a sign-up, signs an existing
+ * runs Clerk's sign-up challenge if one is pending (Clerk draws it in a dialog over the page),
+ * finishes a sign-in, turns a first-time provider account into a sign-up, signs an existing
  * account in when the trip began on the sign-up card, and makes the session active. This page only
  * draws the wait and answers the two ways it gives up:
  *

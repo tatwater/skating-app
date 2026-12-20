@@ -1329,8 +1329,10 @@ Both apps subscribe to a gated read only once Convex says the caller is signed i
   API host, `https://challenges.cloudflare.com` and `https://*.protect.clerk.com`; `connect-src` the
   Frontend API host and `https://*.protect.clerk.com:*`; `frame-src`
   `https://challenges.cloudflare.com` and `https://*.protect.clerk.com`; `worker-src 'self' blob:`;
-  `img-src https://img.clerk.com`; `style-src 'unsafe-inline'`. `<div id="clerk-captcha">` stays
-  until both instances are updated. The production instance starts on the new protection.
+  `img-src https://img.clerk.com`; `style-src 'unsafe-inline'`. Production started on the new
+  protection; development moved to it on 2026-12-20, and with both on it the legacy
+  `<div id="clerk-captcha">` came out of the sign-up card. A challenged sign-up by hand (a VPN, an
+  emailed code and a provider) has not been tried yet.
 
 **What the build found (B07-3, 2026-12-18).**
 
