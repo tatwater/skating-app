@@ -166,6 +166,7 @@ async function uploadPhoto(
   photo: DraftPhoto,
   report: SheetReport,
   checkpoint: (update: (p: DraftPhoto) => DraftPhoto) => void,
+  stale: Id<'photos'>[],
 ): Promise<Id<'photos'>> {
   // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
   // phone can check it against the trimmed track now.
@@ -184,11 +185,11 @@ async function uploadPhoto(
   if (p.photoId !== undefined) {
     // A row an earlier *Save changes* made is reused only while it still says what the photo does
     // now: moved, taken off the map or its put-in hidden since, it is uploaded again.
+    // The old row is deleted only after the update that replaces it lands (`saveSheetEdit`).
     if (rowStillSays(p, row)) return p.photoId as Id<'photos'>;
-    const stale = p.photoId as Id<'photos'>;
+    stale.push(p.photoId as Id<'photos'>);
     p = withoutRow(p);
     checkpoint(withoutRow);
-    void convex.mutation(api.photos.remove, { photoId: stale }).catch(() => {});
   }
   const landed = async (uri: string, field: 'fullStorageId' | 'thumbStorageId') => {
     const id = await uploadBlob(uri);
@@ -238,9 +239,14 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
   const report = post.reports[0];
   if (!report) throw new Error('Nothing to save');
   try {
+    // Rows an earlier *Save changes* made that no longer say what their photo does. One may be on
+    // the live Report already (that save landed, its answer lost), so each is deleted only once the
+    // update that replaces it has landed; left alone if it fails, a row no Report names is the
+    // orphan sweep's.
+    const stale: Id<'photos'>[] = [];
     const uploaded = await Promise.all(
       report.photos.map((p) =>
-        uploadPhoto(p, report, (update) => checkpointPhoto(report.id, p.id, update)),
+        uploadPhoto(p, report, (update) => checkpointPhoto(report.id, p.id, update), stale),
       ),
     );
     const { waterBodyId: _body, ...content } = toReportInput(report.sheet);
@@ -259,6 +265,9 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
           }
         : {}),
     });
+    for (const photoId of stale) {
+      void convex.mutation(api.photos.remove, { photoId }).catch(() => {});
+    }
     queueConfirmations(post, now);
     void flushDrafts();
     return reportId;

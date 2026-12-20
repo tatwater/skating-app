@@ -725,6 +725,23 @@ describe('saveSheetEditOnWeb', () => {
     expect(off.find('photos:create')[0]?.args).toMatchObject({ placeOnMap: false });
     expect(off.find('photos:remove').map((c) => c.args.photoId)).toEqual(['photo-old']);
     expect(off.find('reports:update')[0]?.args.photoIds).toEqual(['photo-1']);
+    // The old row may be on the live Report (an earlier save landed, its answer lost): it goes
+    // only after the update that replaces it, never before.
+    const names = off.calls.map((c) => c.name);
+    expect(names.findIndex((n) => n.includes('photos:remove'))).toBeGreaterThan(
+      names.findIndex((n) => n.includes('reports:update')),
+    );
+    // The update fails: the old row stays, so the live Report never names a deleted photo.
+    const refused = recorder({
+      'reports:update': () => {
+        throw new Error('Network request failed');
+      },
+    });
+    await expect(
+      saveSheetEditOnWeb(refused.client, edit({ ...row, placeOnMap: false, placement: 'off' })),
+    ).rejects.toThrow();
+    expect(refused.find('photos:create')).toHaveLength(1);
+    expect(refused.find('photos:remove')).toHaveLength(0);
   });
 
   it('a thumbnail refused by a limit frees the full image and goes up as the refusal (B07-2)', async () => {

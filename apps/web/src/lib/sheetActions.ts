@@ -368,6 +368,11 @@ export async function saveSheetEditOnWeb(
   if (!report) throw new Error('Nothing to save');
   try {
     const uploaded: Id<'photos'>[] = [];
+    // Rows an earlier save made that no longer say what their photo does: deleted only once the
+    // update that replaces them has landed, since one may be on the live Report already (an
+    // earlier save that landed with its answer lost). Left alone if the update fails; a row no
+    // Report names is the orphan sweep's.
+    const stale: Id<'photos'>[] = [];
     for (const photo of report.photos) {
       // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
       // tab can check it against the trimmed track now.
@@ -388,9 +393,7 @@ export async function saveSheetEditOnWeb(
           uploaded.push(photo.photoId as Id<'photos'>);
           continue;
         }
-        void convex
-          .mutation(api.photos.remove, { photoId: photo.photoId as Id<'photos'> })
-          .catch(() => {});
+        stale.push(photo.photoId as Id<'photos'>);
       }
       const upload = async (uri: string) => {
         const blob = sheetPhotoBlob(uri);
@@ -435,6 +438,9 @@ export async function saveSheetEditOnWeb(
           }
         : {}),
     });
+    for (const photoId of stale) {
+      void convex.mutation(api.photos.remove, { photoId }).catch(() => {});
+    }
     await fileConfirmations(convex, post);
     return reportId;
   } catch (error) {
