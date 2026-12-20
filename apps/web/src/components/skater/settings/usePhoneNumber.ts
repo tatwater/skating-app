@@ -42,7 +42,9 @@ const verified = (phone: PhoneNumberResource) => phone.verification?.status === 
  * A number left unconfirmed (the code never typed) is Clerk's to hold; adding the same number again
  * picks it up rather than tripping over it, and the block shows it as not confirmed yet, with
  * *Confirm* (a new code) and *Remove*. *Cancel* takes off only a number this flow made; one that
- * was already there is removed only by *Remove*, behind its confirm.
+ * was already there is removed only by *Remove*, behind its confirm. The block stays busy on the
+ * code step until that removal has landed or failed, so nothing can act on the number meanwhile: a
+ * *Confirm* pressed on it would open a code step the removal then deletes underneath.
  *
  * Each step is judged by what Clerk then holds (`clerkState.ts`): offline, its calls resolve with
  * nothing done, so a number with no id, a code whose expiry didn't move, a number not verified after
@@ -63,6 +65,8 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
   // the account unconfirmed, picked up by *Confirm* or by typing it again, stays for *Remove*.
   const created = useRef(false);
   const [pendingNumber, setPendingNumber] = useState<string | null>(null);
+  // The id of a number *Cancel* is taking off: nothing else acts on it until that has settled.
+  const cancelling = useRef<string | null>(null);
 
   const counting = cooldown > 0;
   useEffect(() => {
@@ -149,7 +153,7 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
     onStart: () => setStep('enter'),
     onConfirm: () => {
       const phone = leftover;
-      if (!phone) return;
+      if (!phone || phone.id === cancelling.current) return;
       void run(
         'sending',
         async () => {
@@ -165,11 +169,30 @@ export function usePhoneNumber(): Omit<PhoneSectionProps, 'container'> {
     },
     onCancel: () => {
       const left = created.current ? pending.current : null;
-      forget();
-      setStep('idle');
-      // A number this flow made comes off quietly; if it can't, it stays unconfirmed and harmless,
-      // and the block shows it with *Remove*.
-      if (left) left.destroy().catch(() => undefined);
+      if (!left) {
+        forget();
+        setStep('idle');
+        return;
+      }
+      // A number this flow made comes off, judged by the account, with the block busy until then;
+      // if it can't, it stays unconfirmed and harmless, said nowhere, and the block shows it with
+      // *Remove*.
+      void run(
+        'cancelling',
+        async () => {
+          cancelling.current = left.id;
+          try {
+            await remove(left);
+          } catch {
+            // Quiet: the number stays, shown as not confirmed yet.
+          } finally {
+            cancelling.current = null;
+          }
+          forget();
+          setStep('idle');
+        },
+        'We couldn’t remove that number. Try again.',
+      );
     },
     onSend: (phoneNumber) =>
       void run(

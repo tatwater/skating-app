@@ -1,5 +1,6 @@
 import { ClerkRuntimeError } from '@clerk/shared/error';
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ user: null as unknown, toast: vi.fn() }));
@@ -15,6 +16,7 @@ vi.mock('@clerk/tanstack-react-start', () => ({
 }));
 vi.mock('../../kit/toast', () => ({ toast: m.toast }));
 
+import { PhoneSection } from './PhoneSection';
 import { phoneFailureWords, usePhoneNumber } from './usePhoneNumber';
 
 const NUMBER = '+16125550123';
@@ -278,6 +280,128 @@ describe('usePhoneNumber', () => {
       title: 'We couldn’t text a code to that number. Try again in a moment.',
       tone: 'bad',
     });
+  });
+});
+
+describe('Cancel holds the block until the number it made is off', () => {
+  /** The block as Settings draws it, bound to the hook. */
+  function Wired() {
+    return <PhoneSection {...usePhoneNumber()} />;
+  }
+
+  /** A number this flow made, on the account as Clerk adds it, whose removal waits to be let go. */
+  function slowRemoval() {
+    user.createPhoneNumber.mockImplementation(async () => {
+      user.phoneNumbers.push(created);
+      return created;
+    });
+    let land: () => void = () => {};
+    let fail: (e: Error) => void = () => {};
+    created.destroy.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          land = () => {
+            user.phoneNumbers = user.phoneNumbers.filter((p) => p !== created);
+            resolve();
+          };
+          fail = reject;
+        }),
+    );
+    return { land: () => land(), fail: (e: Error) => fail(e) };
+  }
+
+  it('reads busy with every control held until the removal lands, then is idle with the number gone', async () => {
+    const removal = slowRemoval();
+    const { result } = renderHook(() => usePhoneNumber());
+    act(() => result.current.onSend(NUMBER));
+    await flush();
+    act(() => result.current.onCancel());
+    await flush();
+    expect(result.current.busy).toBe('cancelling');
+    expect(result.current.step).toBe('code');
+    // A second Cancel, a resend or a code while it's under way does nothing.
+    act(() => result.current.onCancel());
+    act(() => result.current.onResend());
+    act(() => result.current.onVerify('419207'));
+    expect(created.destroy).toHaveBeenCalledTimes(1);
+    expect(created.attemptVerification).not.toHaveBeenCalled();
+    await act(async () => removal.land());
+    expect(result.current.busy).toBeNull();
+    expect(result.current.step).toBe('idle');
+    expect(result.current.unconfirmed).toBeNull();
+    expect(m.toast).not.toHaveBeenCalled();
+  });
+
+  /** Puts the wired block on its code step through its own buttons, then presses Cancel. */
+  async function cancelFromTheCodeStep() {
+    const person = userEvent.setup();
+    render(<Wired />);
+    await person.click(screen.getByRole('button', { name: 'Add a phone number' }));
+    await person.type(screen.getByRole('textbox', { name: 'Your mobile number' }), '612 555-0123');
+    await person.click(screen.getByRole('button', { name: 'Text me a code' }));
+    await person.click(await screen.findByRole('button', { name: 'Cancel' }));
+  }
+
+  it('draws the held block: every control disabled and Cancel loading, with no Confirm to press', async () => {
+    const removal = slowRemoval();
+    await cancelFromTheCodeStep();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('aria-busy', 'true');
+    // A loading button stays focusable, held by aria-disabled; the rest are disabled outright.
+    for (const button of screen.getAllByRole('button')) {
+      expect(button.matches(':disabled, [aria-disabled="true"]'), button.textContent ?? '').toBe(
+        true,
+      );
+    }
+    // The number's row, with its Confirm and Remove, isn't drawn until the removal has settled.
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove phone number' })).toBeNull();
+    await act(async () => removal.land());
+    expect(await screen.findByRole('button', { name: 'Add a phone number' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+  });
+
+  it('draws a removal that failed as the number not confirmed yet, with Remove, and no toast', async () => {
+    const removal = slowRemoval();
+    await cancelFromTheCodeStep();
+    await act(async () => removal.fail(new Error('down')));
+    expect(
+      await screen.findByText('Not confirmed yet, so it can’t be used to sign in'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove phone number' })).toBeEnabled();
+    expect(m.toast).not.toHaveBeenCalled();
+  });
+
+  it('Confirm pressed during a slow cancel does nothing, and no code step opens once it lands', async () => {
+    const removal = slowRemoval();
+    const { result } = renderHook(() => usePhoneNumber());
+    act(() => result.current.onSend(NUMBER));
+    await flush();
+    const sent = created.prepareVerification.mock.calls.length;
+    act(() => result.current.onCancel());
+    await flush();
+    act(() => result.current.onConfirm());
+    await flush();
+    expect(created.prepareVerification).toHaveBeenCalledTimes(sent);
+    await act(async () => removal.land());
+    await flush();
+    expect(created.prepareVerification).toHaveBeenCalledTimes(sent);
+    expect(result.current.step).toBe('idle');
+    expect(result.current.pending).toBeNull();
+    expect(user.phoneNumbers).toEqual([]);
+  });
+
+  it('a removal that fails says nothing and leaves the number shown with Remove', async () => {
+    const removal = slowRemoval();
+    const { result } = renderHook(() => usePhoneNumber());
+    act(() => result.current.onSend(NUMBER));
+    await flush();
+    act(() => result.current.onCancel());
+    await flush();
+    await act(async () => removal.fail(new Error('down')));
+    expect(result.current.busy).toBeNull();
+    expect(result.current.step).toBe('idle');
+    expect(result.current.unconfirmed).toBe(NUMBER);
+    expect(m.toast).not.toHaveBeenCalled();
   });
 });
 

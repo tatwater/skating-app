@@ -30,7 +30,7 @@ export const PHONE_CONSENT =
 /** Where adding a number is: not started, the number being typed, its code being typed. */
 export type PhoneStep = 'idle' | 'enter' | 'code';
 
-export type PhoneBusy = 'sending' | 'resending' | 'verifying' | 'removing' | null;
+export type PhoneBusy = 'sending' | 'resending' | 'verifying' | 'removing' | 'cancelling' | null;
 
 export interface PhoneSectionProps {
   /** The account's confirmed number (E.164), or `null`. One per account. */
@@ -276,7 +276,13 @@ export function PhoneSection({
                   Text me a code
                 </Button>
               )}
-              <Button type="button" className="ml-auto" onClick={onCancel} disabled={inert}>
+              <Button
+                type="button"
+                className="ml-auto"
+                loading={busy === 'cancelling'}
+                onClick={onCancel}
+                disabled={inert}
+              >
                 Cancel
               </Button>
             </Actions>
