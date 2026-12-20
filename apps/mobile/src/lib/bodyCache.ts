@@ -32,9 +32,9 @@ function getDb(): SQLite.SQLiteDatabase {
         cachedAt INTEGER NOT NULL
       )`,
     );
-    // A lake's IANA zone (D478), its own table so `cached_bodies` needs no migration. Written from
-    // `waterBodies.get`, which carries it once the lake's weather has been read; what reads a photo's
-    // zone-less capture time with no signal.
+    // A lake's IANA zone (D478), its own table so `cached_bodies` needs no migration. Written by the
+    // report sheet from `waterBodies.timeZone`, which answers once the lake's weather has been read;
+    // what reads a photo's zone-less capture time with no signal.
     db.execSync(
       `CREATE TABLE IF NOT EXISTS cached_body_zones (
         waterBodyId TEXT PRIMARY KEY,

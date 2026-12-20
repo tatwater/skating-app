@@ -4,6 +4,7 @@ import {
   dayKeyIn,
   dayKeyStart,
   isIanaTimeZone,
+  isRegionTimeZone,
   wallClockInstant,
   zonedInstantOnDayOf,
   zonedParts,
@@ -175,5 +176,16 @@ describe('wallClockInstant — one instant, or none', () => {
     expect(wallClockInstant(wall('2026-11-01 01:30'), NY)).toBeNull();
     expect(wallClockInstant(wall('2026-01-10 14:05'), 'Nowhere/Special')).toBeNull();
     expect(wallClockInstant(wall('2026-01-10 14:05'), '+05:00')).toBeNull();
+  });
+});
+
+describe('isRegionTimeZone — a lake’s zone is a region’s (D478)', () => {
+  it('takes a region’s zone and refuses a bare clock', () => {
+    for (const z of ['America/New_York', 'Atlantic/Reykjavik', 'America/Argentina/Buenos_Aires']) {
+      expect(isRegionTimeZone(z)).toBe(true);
+    }
+    for (const z of ['UTC', 'GMT', 'Etc/GMT+5', 'Etc/UTC', 'EST', '+05:00', 'Not/AZone', '']) {
+      expect(isRegionTimeZone(z)).toBe(false);
+    }
   });
 });

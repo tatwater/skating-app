@@ -25,8 +25,8 @@ function answerAll() {
   fakes.queries.set('waterBodies:get', {
     available: true,
     body: { name: 'Mascoma Lake', polygon: POLY, interiorPoint: { lat: 43.65, lng: -72.15 } },
-    timeZone: 'America/New_York',
   });
+  fakes.queries.set('waterBodies:timeZone', 'America/New_York');
   fakes.queries.set('subAreas:listForBody', [
     { _id: 'north', name: 'Mascoma North' },
     { _id: 'gone', name: 'Old bay', removed: true },

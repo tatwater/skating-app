@@ -21,7 +21,7 @@ import { useRouter } from 'expo-router';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { useEffect, useRef, useState } from 'react';
 import { Button, H4, Paragraph, Spinner, Text, XStack, YStack } from 'tamagui';
-import { cacheBody, cacheBodyTimeZone } from '../lib/bodyCache';
+import { cacheBody } from '../lib/bodyCache';
 import { useDetailTab } from '../lib/detailTabs';
 import { env } from '../lib/env';
 import { cacheReports } from '../lib/reportCache';
@@ -195,12 +195,6 @@ export function WaterBodyDetail({
       surfaceAreaSqM: body.surfaceAreaSqM,
     });
   }, [body]);
-  // The lake's zone with it (D478): a photo's zone-less time is read in it to place the photo,
-  // with no signal on the ice too.
-  const lakeZone = result?.available ? (result.timeZone ?? null) : null;
-  useEffect(() => {
-    if (body && lakeZone !== null) cacheBodyTimeZone(body._id, lakeZone);
-  }, [body, lakeZone]);
 
   if (result === undefined) return <DetailLoading />;
   if (result === null) {

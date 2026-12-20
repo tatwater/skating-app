@@ -2224,15 +2224,16 @@ describe('waterBodies.get (detail + merged redirect, D36/D47)', () => {
     });
   });
 
-  test('carries the lake’s zone from its newest weather row that has one (D478)', async () => {
+  test('the sheet’s own query answers the lake’s zone from its newest weather row with one (D478)', async () => {
     const t = convexTestWithGeo();
     await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
     const id = await onlyBodyId(t);
-    const zoneOf = async () => {
-      const result = await t.query(api.waterBodies.get, { waterBodyId: id });
-      if (!result?.available) throw new Error('expected an available body');
-      return result.timeZone;
-    };
+    const zoneOf = () => t.query(api.waterBodies.timeZone, { waterBodyId: id });
+    // `get` keeps main's shape: no weather read on the query every lake page holds.
+    expect(Object.keys((await t.query(api.waterBodies.get, { waterBodyId: id })) ?? {})).toEqual([
+      'available',
+      'body',
+    ]);
     // Nobody has read this lake's weather: no zone, and the sheet places nothing by a wall clock.
     expect(await zoneOf()).toBeNull();
     const body = (await t.run((ctx) => ctx.db.get(id))) as Doc<'waterBodies'>;
@@ -2256,7 +2257,14 @@ describe('waterBodies.get (detail + merged redirect, D36/D47)', () => {
     await day('browse', Date.UTC(2026, 0, 1), 'America/New_York');
     await day('browse', Date.UTC(2026, 0, 2), '+05:00');
     await day('browse', Date.UTC(2026, 0, 3));
+    // A zone with no region (Open-Meteo's answer when its lookup misses) is no lake's zone.
+    await day('browse', Date.UTC(2026, 0, 4), 'GMT');
+    await day('browse', Date.UTC(2026, 0, 5), 'UTC');
+    await day('browse', Date.UTC(2026, 0, 6), 'Etc/GMT+5');
     expect(await zoneOf()).toBe('America/New_York');
+    // Unlisted, merged away to nothing, or gone: no zone.
+    await t.run((ctx) => ctx.db.patch(id, { reviewStatus: 'rejected' }));
+    expect(await zoneOf()).toBeNull();
   });
 
   test('signals unavailable (not null) for a rejected body', async () => {

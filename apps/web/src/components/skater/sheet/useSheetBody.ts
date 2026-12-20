@@ -69,6 +69,11 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     api.waterBodies.get,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
   );
+  // The lake's own zone (D478), from its own query: only the sheet subscribes, never a lake page.
+  const lakeZone = useQuery(
+    api.waterBodies.timeZone,
+    skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
+  );
   const bays = useQuery(
     api.subAreas.listForBody,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
@@ -153,7 +158,6 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     if (waterBodyId !== undefined && polygon !== null) recordBodyOutline(waterBodyId, polygon);
   }, [waterBodyId, polygon]);
   // The lake's own zone, for a photo's zone-less capture time (D478): recorded when it lands.
-  const lakeZone = bodyResult?.available ? bodyResult.timeZone : null;
   useEffect(() => {
     if (waterBodyId !== undefined && lakeZone) recordLakeZone(waterBodyId, lakeZone);
   }, [waterBodyId, lakeZone]);

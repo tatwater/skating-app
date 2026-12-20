@@ -57,7 +57,7 @@ export interface SheetBody {
   /** The device's zone — the body's own for any lake a skater is standing on. */
   timeZone: string;
   /**
-   * The lake's own IANA zone, from `waterBodies.get` else the phone's cache of it, or `null` while
+   * The lake's own IANA zone, from `waterBodies.timeZone` else the phone's cache of it, or `null` while
    * neither knows it: what a photo's zone-less capture time is read in to place it (D478), never
    * the phone's own zone.
    */
@@ -97,7 +97,12 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     useSignedInArgs(skip ? 'skip' : { waterBodyIds: [waterBodyId as Id<'waterBodies'>] }),
   );
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const liveZone = bodyResult?.available ? (bodyResult.timeZone ?? null) : null;
+  // The lake's own zone (D478), from its own query: only the sheet subscribes, never a lake page.
+  const liveZone =
+    useQuery(
+      api.waterBodies.timeZone,
+      skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
+    ) ?? null;
   // Remembered for a sheet opened later with no signal.
   useEffect(() => {
     if (waterBodyId !== undefined && liveZone !== null) cacheBodyTimeZone(waterBodyId, liveZone);

@@ -5830,8 +5830,7 @@ async function roomFor(ctx: MutationCtx, cost: MergeCost): Promise<boolean> {
  *  - `null` — no such body (or a merge chain into a deleted survivor);
  *  - `{ available: false }` — it exists but is unlisted (removed/rejected), so a friendly
  *    "not available" state shows instead of a blank (vs. the `null` not-found);
- *  - `{ available: true, body, timeZone }` — a listed body to render, with its lake's IANA zone
- *    from the weather archive (`lakeTimeZone`, D478), `null` while the archive holds none.
+ *  - `{ available: true, body }` — a listed body to render.
  */
 export const get = query({
   args: { waterBodyId: v.id('waterBodies') },
@@ -5847,8 +5846,27 @@ export const get = query({
     // on the active map and offer the way back (A07b). Hiding the row was how a skater got
     // "unavailable" with no reason and no recourse.
     if (!isListed(body)) return { available: false as const };
-    // The lake's own zone, for the report sheet's photos (D478): at most a few weather rows more.
-    return { available: true as const, body, timeZone: await lakeTimeZone(ctx, body) };
+    return { available: true as const, body };
+  },
+});
+
+/**
+ * **A lake's own IANA zone (A10-10, D478)**, for the report sheet alone: what a photo's zone-less
+ * capture time is read in to place it along the skater's track. Its own query, not a field on
+ * `get`: it reads the weather archive, and every lake page holds `get` — a weather write for the
+ * cell (the daily refresh patches its rows) would otherwise re-run that hot query for everyone
+ * looking at the lake. Only the sheets subscribe here. Follows a merge to the survivor as `get`
+ * does; `null` for no such body, an unlisted one, or one whose weather nobody has read yet.
+ */
+export const timeZone = query({
+  args: { waterBodyId: v.id('waterBodies') },
+  handler: async (ctx, { waterBodyId }) => {
+    let body = await ctx.db.get(waterBodyId);
+    for (let hops = 0; body?.mergedIntoId !== undefined && hops < 8; hops++) {
+      body = await ctx.db.get(body.mergedIntoId);
+    }
+    if (!body || !isListed(body)) return null;
+    return lakeTimeZone(ctx, body);
   },
 });
 

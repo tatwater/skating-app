@@ -132,6 +132,16 @@ export function isIanaTimeZone(timeZone: string): boolean {
   return IANA_NAME.test(timeZone) && isKnownTimeZone(timeZone);
 }
 
+/**
+ * Whether `timeZone` is a region's IANA zone (`America/New_York`, `Atlantic/Reykjavik`), not a
+ * bare clock: `UTC`, `GMT`, an `Etc/` zone or an old alias with no region are refused. Every point
+ * on land has a region's zone, so a lake's real zone always passes; a geocoder answering `GMT`
+ * has missed (D478).
+ */
+export function isRegionTimeZone(timeZone: string): boolean {
+  return isIanaTimeZone(timeZone) && timeZone.includes('/') && !timeZone.startsWith('Etc/');
+}
+
 /** An IANA name's shape: letters first, then letters, digits, `_`, `+`, `-`, in `/`-joined parts. */
 const IANA_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 
