@@ -13396,6 +13396,42 @@ starts.
 **Related:** D26, D444, D448, D467, D468, [`phase-B07`](./phases/B07-web-launch.md) §8.1;
 `docs/deployment-and-release.md` step 1.1.
 
+## D476 — A person's name is a given name and a family name, stored apart; the display name is the two joined by the server (B07)
+
+**Decided (2026-12-19, the founder's ruling that day: "given/family instead of first/last"; built
+in B07 §8.2).**
+
+- **Two fields, both required for a new profile.** Onboarding asks *Given name* and *Family name*,
+  on the web and the phone, prefilled from what Google or Apple gave Clerk. Each part needs at
+  least one letter and may hold spaces, hyphens and apostrophes ("Mary Ann", "van der Berg",
+  "O’Neil"); the two joined may be at most 50 characters, the display name's bound, which keeps its
+  meaning. A refusal is `name_invalid` with one of five closed reasons beside it (a part missing, a
+  part with no letter, the two too long), in our words.
+- **`profiles.givenName` and `profiles.familyName` are stored; `displayName` stays, stored, as the
+  two joined given first by the server.** Every reader, the search index and the People rows keep
+  reading `displayName` unchanged. One function in core (`storedName`) makes all three, and the
+  acceptance writes them together, so they can't disagree; a deletion clears both parts as it sets
+  "Deleted skater". The consent record keeps the joined name as `fullName`.
+- **Existing names are split at the last space.** On dev every real person's name is a first and
+  last name with one space between (the founder, 2026-12-19); production has no users yet. A
+  profile from before gets its parts from a backfill that never rewrites `displayName`; a one-word
+  name gets a given name and no family name, and keeps working as it is.
+- **An older client is still taken.** One that sends one full name has it cut at its last space,
+  and a one-word name is refused for its missing family name exactly as a two-field client's
+  would be.
+- **A greeting or a signature uses the given name** where one is stored ("Welcome back, Mary
+  Ann."), and the display name's first word where it isn't.
+- **No rename.** A name can't be changed after onboarding, by the person or by staff; whether it
+  should be is the founder's open question.
+
+**Why:** "first" and "last" assume an order many names don't have; given and family say what each
+part is. Keeping `displayName` stored and joined by the server means the roughly 580 places that
+read it, the search index and the People rows change nothing, and the widen, backfill, narrow
+order leaves no profile unreadable in between.
+
+**Related:** D13, D37, D298, D475, [`phase-B07`](./phases/B07-web-launch.md) §8.2;
+`docs/deployment-and-release.md` step 4.5.
+
 ## D478 — Photos are placed along the track on both apps, Google Photos picks included, by an exact capture time or one read in the time zone of the lake (A10-10, amends D207)
 
 **Decided (2026-12-19, the founder, in two steps on the same day).** First, his request, accepted

@@ -129,6 +129,19 @@ the data is migrated fails the push. The order is always **widen (old ∪ new) �
 backfill → narrow**. Indexes on optional fields are not sparse: `undefined` sorts first, so a bare
 `lte()` range matches every row lacking the field.
 
+**Owed after a merge: the name's two parts** (D476). Once the merge that adds
+`profileNameBackfill` has reached dev (the newest *Deploy dev* run says *Deploying*; while it says
+*Off*, after pushing that main by hand), run its backfill once, from the repository's folder. One
+call pages itself to the end and logs one line of totals, numbers only; a second writes nothing:
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function profileNameBackfill:backfill
+```
+
+On production it is one of the cutover's step 4.5 backfills. If production was already past step
+4.5 when the merge landed, run it there once a *Deploy production* run has carried it, with the
+same command and `--tier production --deployment diligent-guanaco-965`.
+
 ### Production
 
 Only through **Deploy production** (GitHub → **Actions**), approved in the `convex-production`
@@ -1121,8 +1134,11 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
   (`peopleJobs:backfillRows`, `peopleJobs:backfillFlagSubjects`, `peopleJobs:backfillUndoChains`,
   `peopleJobs:backfillVerdicts`, `peopleJobs:backfillWithdrawals`); and, for the founder's row,
   `profiles:backfillContributionCounts` and `reputation:backfillReputation` (each a page of 50,
-  so one call covers it: it answers `isDone: true`). Not `bodyGeo:backfillMapRows`: the map rows
-  carry.
+  so one call covers it: it answers `isDone: true`); and `profileNameBackfill:backfill`, the name's
+  two parts on the founder's row (D476: one call pages itself to the end, and it writes nothing when
+  dev's snapshot already carried them). It exists on production only once production runs a build
+  that has it; if the cutover gets here first, it is run after the production deploy that brings
+  it (*Schema changes*, above). Not `bodyGeo:backfillMapRows`: the map rows carry.
 - **Check:** `backfill-cells` prints `[cells] the deployment that answered says it is production`
   before its first write, and production's Machinery shows a *prominence and map cells* run that
   started just now, while dev's Machinery shows none. Each `run-function` opens with production as
