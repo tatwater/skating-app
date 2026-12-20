@@ -1768,7 +1768,7 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
           messageCount: thread.messages.length,
           messagesCut: thread.capped,
           replyFrom,
-          replySignoff: (viewer ? staffFirstName(viewer.displayName) : undefined) ?? null,
+          replySignoff: staffFirstName(viewer) ?? null,
           replyBlocked: replyBlockedOf(t, filer),
           answersByEmail: answersComeBackIn(),
           senderAutomated: thread.automated,

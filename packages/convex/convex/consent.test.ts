@@ -13,6 +13,8 @@ import {
   KNOW_BEFORE_YOU_GO_SHA256,
   knowBeforeYouGoDue,
   meetsMinimumAge,
+  NAME_REFUSAL_MESSAGES,
+  type NameRefusalReason,
   PRIVACY_NOTICE_SHA256,
   PRIVACY_NOTICE_VERSION,
   resolveEntryRoute,
@@ -59,7 +61,21 @@ const PRIVACY_CLAIM = {
   privacyHash: PRIVACY_NOTICE_SHA256,
 };
 const QUESTIONS_CLAIM = { version: KNOW_BEFORE_YOU_GO.version, hash: KNOW_BEFORE_YOU_GO_SHA256 };
-const ACCOUNT = { displayName: '  Ada   Lovelace ', username: 'Ada_L', dateOfBirth: ADULT_DOB };
+/** The Account step's fields as the acceptance takes them: the name in its two parts (D476). */
+interface AccountArg {
+  givenName?: string;
+  familyName?: string;
+  /** What an older client sends in place of the parts. */
+  displayName?: string;
+  username: string;
+  dateOfBirth: number;
+}
+const ACCOUNT: AccountArg = {
+  givenName: '  Ada ',
+  familyName: ' Lovelace  ',
+  username: 'Ada_L',
+  dateOfBirth: ADULT_DOB,
+};
 
 function harness(now = T0) {
   vi.useFakeTimers();
@@ -97,7 +113,7 @@ async function readToEnd(
 function accept(
   as: ReturnType<T['withIdentity']>,
   extra: Partial<{
-    account: typeof ACCOUNT;
+    account: AccountArg;
     userAgent: string;
     clientSessionId: string;
     termsHash: string;
@@ -150,6 +166,15 @@ async function refusal(promise: Promise<unknown>): Promise<{ code?: string; mess
 
 async function expectRefusal(promise: Promise<unknown>, code: ConsentRefusalCode) {
   expect(await refusal(promise)).toEqual({ code, message: CONSENT_REFUSAL_MESSAGES[code] });
+}
+
+/** A name refused (D476): the code every client routes on, the reason beside it, its words. */
+async function expectNameRefusal(promise: Promise<unknown>, reason: NameRefusalReason) {
+  expect(await refusal(promise)).toEqual({
+    code: 'name_invalid',
+    reason,
+    message: NAME_REFUSAL_MESSAGES[reason],
+  });
 }
 
 const records = (t: T) => t.run((ctx) => ctx.db.query('consentRecords').collect());
@@ -314,6 +339,8 @@ describe('acceptTerms: a new account', () => {
     expect(profile).toMatchObject({
       clerkUserId: 'user_ada',
       displayName: 'Ada Lovelace',
+      givenName: 'Ada',
+      familyName: 'Lovelace',
       username: 'ada_l',
       email: 'ada@example.test',
       profileImageUrl: 'https://img.clerk.com/ada',
@@ -434,9 +461,9 @@ describe('acceptTerms: a new account', () => {
       accept(as, { account: { ...ACCOUNT, dateOfBirth: Date.UTC(2010, 0, 1) } }),
       'underage',
     );
-    await expectRefusal(
-      accept(as, { account: { ...ACCOUNT, displayName: '   ' } }),
-      'name_invalid',
+    await expectNameRefusal(
+      accept(as, { account: { ...ACCOUNT, givenName: '   ' } }),
+      'given_missing',
     );
     await expectRefusal(
       accept(as, { account: { ...ACCOUNT, username: 'a!' } }),
@@ -458,7 +485,7 @@ describe('acceptTerms: a new account', () => {
     // Someone else takes it between the two steps.
     const bob = caller(t, 'user_bob', 'bob@example.test');
     await readToEnd(bob);
-    await accept(bob, { account: { ...ACCOUNT, displayName: 'Bob' } });
+    await accept(bob, { account: { ...ACCOUNT, givenName: 'Bob', familyName: 'Builder' } });
 
     await expectRefusal(accept(as, { account: ACCOUNT }), 'username_taken');
     expect(await as.query(api.profiles.current, {})).toBeNull();
@@ -648,11 +675,14 @@ describe('acceptTerms: an existing row', () => {
     await expectRefusal(accept(as), 'account_required');
     vi.setSystemTime(T0 + 30_000);
     const { recordId } = await accept(as, {
-      account: { displayName: 'Back Again', username: 'back', dateOfBirth: ADULT_DOB },
+      account: { givenName: 'Back', familyName: 'Again', username: 'back', dateOfBirth: ADULT_DOB },
     });
     const profile = await t.run((ctx) => ctx.db.get(id));
     expect(profile).toMatchObject({
+      // All three, as a new profile's (D476).
       displayName: 'Back Again',
+      givenName: 'Back',
+      familyName: 'Again',
       username: 'back',
       email: 'back@example.test',
       // Private, as the deletion request left it: someone who asked to be deleted is never made
@@ -680,16 +710,94 @@ describe('acceptTerms: an existing row', () => {
     const as = caller(t, 'user_back');
     await readToEnd(as);
     const cooled = await refusal(
-      accept(as, { account: { displayName: 'B', username: 'fresh', dateOfBirth: ADULT_DOB } }),
+      accept(as, { account: { ...ACCOUNT, givenName: 'B', username: 'fresh' } }),
     );
     expect(cooled.code).toBe('username_cooldown');
     await t.run((ctx) => ctx.db.patch(id, { usernameChangedAt: T0 - 31 * DAY }));
     vi.setSystemTime(T0 + 30_000);
-    await accept(as, { account: { displayName: 'B', username: 'fresh', dateOfBirth: ADULT_DOB } });
+    await accept(as, { account: { ...ACCOUNT, givenName: 'B', username: 'fresh' } });
     expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
       username: 'fresh',
       usernameChangedAt: T0 + 30_000,
     });
+  });
+});
+
+describe('acceptTerms: the name (D476)', () => {
+  /** The new account's profile and its one record, after an acceptance with `account`. */
+  async function acceptedWith(account: AccountArg) {
+    const t = harness();
+    const as = caller(t);
+    await readToEnd(as);
+    await accept(as, { account });
+    const profile = await as.query(api.profiles.current, {});
+    const [record] = await records(t);
+    return { profile, fullName: record?.identity.fullName };
+  }
+
+  test('takes the two parts, and stores the name three ways that agree', async () => {
+    const { profile, fullName } = await acceptedWith({
+      ...ACCOUNT,
+      givenName: ' Mary   Ann ',
+      familyName: 'van der  Berg',
+    });
+    expect(profile).toMatchObject({
+      givenName: 'Mary Ann',
+      familyName: 'van der Berg',
+      displayName: 'Mary Ann van der Berg',
+    });
+    // The record keeps the name as one, as it always has.
+    expect(fullName).toBe('Mary Ann van der Berg');
+  });
+
+  test('an older client’s one full name is cut at its last space', async () => {
+    const { profile, fullName } = await acceptedWith({
+      displayName: '  Mary Ann   Smith ',
+      username: 'mary',
+      dateOfBirth: ADULT_DOB,
+    });
+    expect(profile).toMatchObject({
+      givenName: 'Mary Ann',
+      familyName: 'Smith',
+      displayName: 'Mary Ann Smith',
+    });
+    expect(fullName).toBe('Mary Ann Smith');
+  });
+
+  test('the parts win over a full name sent beside them', async () => {
+    const { profile } = await acceptedWith({ ...ACCOUNT, displayName: 'Someone Else' });
+    expect(profile).toMatchObject({
+      givenName: 'Ada',
+      familyName: 'Lovelace',
+      displayName: 'Ada Lovelace',
+    });
+  });
+
+  test('refuses each name problem with its reason, and writes nothing', async () => {
+    const t = harness();
+    const as = caller(t);
+    await readToEnd(as);
+    const legacy = { username: 'ada_l', dateOfBirth: ADULT_DOB };
+    const cases: [AccountArg, NameRefusalReason][] = [
+      // An older client's one-word name gets the reason a two-field client would.
+      [{ ...legacy, displayName: 'Ada' }, 'family_missing'],
+      [{ ...legacy, displayName: '   ' }, 'given_missing'],
+      // Neither the parts nor a full name.
+      [legacy, 'given_missing'],
+      [{ ...ACCOUNT, givenName: '' }, 'given_missing'],
+      [{ ...ACCOUNT, givenName: '--' }, 'given_no_letter'],
+      [{ ...legacy, givenName: 'Ada' }, 'family_missing'],
+      [{ ...ACCOUNT, familyName: '42' }, 'family_no_letter'],
+      [{ ...ACCOUNT, givenName: 'A'.repeat(30), familyName: 'L'.repeat(20) }, 'too_long'],
+    ];
+    for (const [account, reason] of cases) {
+      await expectNameRefusal(accept(as, { account }), reason);
+    }
+    expect(await records(t)).toEqual([]);
+    expect(await as.query(api.profiles.current, {})).toBeNull();
+    // The reading is still there: the same visit accepts once the name is put right.
+    await accept(as, { account: { ...legacy, displayName: 'Ada Lovelace' } });
+    expect((await as.query(api.profiles.current, {}))?.familyName).toBe('Lovelace');
   });
 });
 

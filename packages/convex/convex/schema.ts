@@ -224,7 +224,20 @@ const peopleJob = v.union(
 export default defineSchema({
   profiles: defineTable({
     clerkUserId: v.string(), // ties this profile to its Clerk auth user (identity.subject)
+    /**
+     * The name every reader shows: for a living profile, always the two parts below joined by the
+     * server, given first (D476, core's `storedName`, written through `lib/profileName`); "Deleted
+     * skater" on a profile being deleted or gone.
+     */
     displayName: v.string(),
+    /**
+     * The name's two parts (D476), asked at onboarding. Optional while the rollout widens (a profile
+     * from before has neither until `profileNameBackfill:backfill`, which cuts its name at the last
+     * space; a one-word name gets a given name only). Cleared with the name by a deletion. Not
+     * indexed: an index on an optional field is not sparse.
+     */
+    givenName: v.optional(v.string()),
+    familyName: v.optional(v.string()),
     username: v.string(), // unique, for search (searchable by name, D13)
     /**
      * When the skater last renamed themselves (`changeUsername`, B03 §11) — the start of the 30-day

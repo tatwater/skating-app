@@ -42,7 +42,12 @@ async function onboard(t: ReturnType<typeof convexTest>, subject: string): Promi
     privacyVersion: PRIVACY_NOTICE_VERSION,
     privacyHash: PRIVACY_NOTICE_SHA256,
     surface: 'web',
-    account: { displayName: subject, username: subject, dateOfBirth: Date.UTC(1986, 0, 1) },
+    account: {
+      givenName: subject,
+      familyName: 'Tester',
+      username: subject,
+      dateOfBirth: Date.UTC(1986, 0, 1),
+    },
   });
   const profile = await as.query(api.profiles.current, {});
   if (profile === null) throw new Error('the acceptance made no profile');

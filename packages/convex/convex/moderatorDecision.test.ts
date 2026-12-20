@@ -970,7 +970,12 @@ describe('who is never told', () => {
       privacyVersion: PRIVACY_NOTICE_VERSION,
       privacyHash: PRIVACY_NOTICE_SHA256,
       surface: 'web',
-      account: { displayName: 'Fresh', username: 'fresh', dateOfBirth: Date.UTC(1990, 0, 1) },
+      account: {
+        givenName: 'Fresh',
+        familyName: 'Start',
+        username: 'fresh',
+        dateOfBirth: Date.UTC(1990, 0, 1),
+      },
     });
     const profile = await fresh.query(api.profiles.current, {});
     expect(profile?.notificationPrefs.moderatorDecision).toBe(true);

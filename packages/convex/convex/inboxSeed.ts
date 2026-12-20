@@ -39,7 +39,9 @@ import {
   representativePoint,
   SCOPE_ALL,
   SUPPORT_IMAGE_CAPS,
+  splitDisplayName,
   standingOf,
+  storedName,
   TERMS,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -82,6 +84,7 @@ import {
   releaseFile,
 } from './lib/photoFiles';
 import { placeNameLeaving } from './lib/placeNameRows';
+import { profileNameFields } from './lib/profileName';
 import { DOC_MAX, ReadBudget, ROW_MAX, type RowKind, TX_BUDGET } from './lib/readBudget';
 import { clearFailure } from './lib/recurringWork';
 import { bumpBountyPoints, bumpReputation } from './lib/reputation';
@@ -2273,9 +2276,12 @@ export const ensurePeople = internalMutation({
       }
       created.push(p.displayName);
       if (apply !== true) continue;
+      // Written as every living profile's name is (D476): both parts, and the two joined.
+      const name = storedName(splitDisplayName(p.displayName));
+      if (!name.ok) throw new ConvexError(`${p.displayName}: not a given and family name`);
       const id = await ctx.db.insert('profiles', {
         clerkUserId: p.clerkUserId,
-        displayName: p.displayName,
+        ...profileNameFields(name.name),
         username: p.username,
         driveTimePrefMinutes: 60,
         profileVisibility: 'public',

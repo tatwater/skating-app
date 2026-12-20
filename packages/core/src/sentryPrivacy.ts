@@ -96,6 +96,9 @@ const EXACT_SENSITIVE_FIELD_NAMES: ReadonlySet<string> = new Set([
   'useragent',
   // The record's identity snapshot names the person as `fullName` (the profile says `displayName`).
   'fullname',
+  // The name's two parts (D476), on the profile and in the acceptance's arguments.
+  'givenname',
+  'familyname',
 
   // A URL's query string and fragment, split out into attributes of their own on an HTTP span:
   // `url.query` / `url.fragment` (SDK v11) and `http.query` / `http.fragment` (v10, mobile). The

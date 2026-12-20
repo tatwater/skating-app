@@ -14,6 +14,7 @@ import {
   formatVersionDay,
   isAccountRefusal,
   KNOW_BEFORE_YOU_GO_NAME,
+  NAME_REFUSAL_MESSAGES,
   ONBOARDING_COPY,
   onboardingStepLabel,
   questionsLastAnswered,
@@ -36,6 +37,7 @@ const ALL = [
   ...strings(ADDRESS_FIELD_COPY),
   CONSENT_RECORD_RETENTION,
   ...Object.values(CONSENT_REFUSAL_MESSAGES),
+  ...Object.values(NAME_REFUSAL_MESSAGES),
   ...Object.values(DATE_OF_BIRTH_MESSAGES),
   CONSENT_REFUSAL_FALLBACK,
 ];
@@ -85,10 +87,10 @@ describe('the season card', () => {
   it('greets by first name, or without one', () => {
     expect(firstName('  Kate  Donovan ')).toBe('Kate');
     expect(firstName('')).toBe('');
-    expect(seasonCardLede('Kate Donovan')).toBe(
+    expect(seasonCardLede({ displayName: 'Kate Donovan' })).toBe(
       'Welcome back, Kate. Every skater answers the same seven questions at the start of each winter. You know these, and it takes about a minute.',
     );
-    expect(seasonCardLede(' ')).toMatch(/^Welcome back\. Every skater/);
+    expect(seasonCardLede({ displayName: ' ' })).toMatch(/^Welcome back\. Every skater/);
   });
 
   it('dates the terms row from the version, as a calendar date', () => {

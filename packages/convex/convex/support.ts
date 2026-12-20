@@ -781,7 +781,7 @@ export const claimReply = internalMutation({
       ...(key !== null ? recipientFields(message, key, claimedAt) : {}),
     });
     const author = message.authorId !== undefined ? await ctx.db.get(message.authorId) : null;
-    const staffName = staffFirstName(author?.displayName);
+    const staffName = staffFirstName(author);
     const theirs = await theirLastWords(ctx, ticket, message.createdAt, email);
     return {
       body: message.body,

@@ -936,6 +936,12 @@ describe('the seed, end to end', () => {
         activate: items.find((i) => i.lane === 'requests' && i.facet === 'activate')?.memberCount,
         auto: flags.filter((f) => f.origin === 'auto').map((f) => [f.reason, f.occurrences]),
         reasons: [...new Set(flags.map((f) => f.reason))].sort(),
+        // Named as every living profile is (D476): the two parts, and the two joined.
+        named: people.every(
+          (p) =>
+            p.familyName?.startsWith('Test-') === true &&
+            p.displayName === `${p.givenName} ${p.familyName}`,
+        ),
         statuses: Object.fromEntries(
           people.map((p) => [
             p.displayName.split(' ')[0],
@@ -960,6 +966,7 @@ describe('the seed, end to end', () => {
       bay: 3,
       landmarks: [1, 2], // one place two people named, and a lookalike by name elsewhere
       activate: 2, // siblings
+      named: true,
       reasons: [
         'auto_low_quality',
         'harassment',

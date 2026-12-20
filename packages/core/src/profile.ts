@@ -52,6 +52,117 @@ export function isValidDisplayName(normalized: string): boolean {
   );
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// A person's name: a given name and a family name (D476)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A person's name as it is asked and stored (D476): the given name and the family name, apart, and
+ * the display name every reader shows, which is only ever the two joined by the server, given first.
+ * A part may hold spaces, hyphens and apostrophes ("Mary Ann", "van der Berg", "O’Neil").
+ */
+export interface StoredName {
+  givenName: string;
+  familyName: string;
+  displayName: string;
+}
+
+/** The two parts as typed or sent, before normalizing. */
+export interface NamePartsInput {
+  givenName: string;
+  familyName: string;
+}
+
+/**
+ * Why a name can't be stored, a closed set: a part empty, a part with no letter in it, or the two
+ * together longer than a display name may be ({@link DISPLAY_NAME_MAX_LENGTH}). The length rule is
+ * on the joined name alone, so a long family name is fine beside a short given name.
+ */
+export type NameRefusalReason =
+  | 'given_missing'
+  | 'given_no_letter'
+  | 'family_missing'
+  | 'family_no_letter'
+  | 'too_long';
+
+/** What is wrong with one part on its own: nothing typed, or nothing in it that is a letter. */
+export type NamePartProblem = 'missing' | 'no_letter';
+
+const HAS_LETTER = /\p{L}/u;
+
+/** A part's stored form: trimmed, inner whitespace collapsed to one space (as a display name). */
+export function normalizeNamePart(input: string): string {
+  return normalizeDisplayName(input);
+}
+
+/** What is wrong with an already-normalized part, or `null` when it can be stored. */
+export function namePartProblem(normalized: string): NamePartProblem | null {
+  if (normalized === '') return 'missing';
+  return HAS_LETTER.test(normalized) ? null : 'no_letter';
+}
+
+/** The display name two already-normalized parts make: given first, one space between. */
+export function joinPersonName(givenName: string, familyName: string): string {
+  return `${givenName} ${familyName}`;
+}
+
+/** The first reason the parts can't be stored, in the order a form reads them, or `null`. */
+export function nameRefusal(parts: NamePartsInput): NameRefusalReason | null {
+  const given = normalizeNamePart(parts.givenName);
+  const family = normalizeNamePart(parts.familyName);
+  const givenProblem = namePartProblem(given);
+  if (givenProblem !== null) return `given_${givenProblem}`;
+  const familyProblem = namePartProblem(family);
+  if (familyProblem !== null) return `family_${familyProblem}`;
+  return isValidDisplayName(joinPersonName(given, family)) ? null : 'too_long';
+}
+
+/**
+ * **The one way a person's name is made** (D476): both parts normalized and checked, and the display
+ * name joined from them, so the three stored fields can't disagree. The server writes a living
+ * profile's name only from this; the clients check with it before they send.
+ */
+export function storedName(
+  parts: NamePartsInput,
+): { ok: true; name: StoredName } | { ok: false; reason: NameRefusalReason } {
+  const reason = nameRefusal(parts);
+  if (reason !== null) return { ok: false, reason };
+  const givenName = normalizeNamePart(parts.givenName);
+  const familyName = normalizeNamePart(parts.familyName);
+  return {
+    ok: true,
+    name: { givenName, familyName, displayName: joinPersonName(givenName, familyName) },
+  };
+}
+
+/**
+ * A single full name read as its two parts, cut at its last space: everything before it is the given
+ * name, the last word the family name ("Mary Ann Smith" is "Mary Ann" and "Smith"). A one-word name
+ * has no family name (`''`). For the names that predate the two fields, and for an older client that
+ * still sends one; never for a name typed into the two fields, whose parts are kept as given.
+ */
+export function splitDisplayName(displayName: string): NamePartsInput {
+  const name = normalizeDisplayName(displayName);
+  const at = name.lastIndexOf(' ');
+  return at === -1
+    ? { givenName: name, familyName: '' }
+    : { givenName: name.slice(0, at), familyName: name.slice(at + 1) };
+}
+
+/**
+ * The name to greet or sign as ("Welcome back, Kate."): the stored given name where the profile has
+ * one, else the display name's first word, as before the two fields. Empty when there is neither.
+ */
+export function givenNameOf(person: {
+  displayName: string;
+  givenName?: string | undefined;
+}): string {
+  const given = person.givenName === undefined ? '' : normalizeNamePart(person.givenName);
+  if (given !== '') return given;
+  // `split` always returns at least one element: '' for an empty name.
+  return person.displayName.trim().split(/\s+/)[0] as string;
+}
+
 /**
  * Editable profile blurb, shown only on a public profile (D13). Optional — an empty bio is valid
  * (the user simply hasn't written one), so the length rule is an upper bound only.

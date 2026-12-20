@@ -46,7 +46,7 @@ async function onboard(as: Caller, dateOfBirth: number, username = 'teen') {
     privacyVersion: PRIVACY_NOTICE_VERSION,
     privacyHash: PRIVACY_NOTICE_SHA256,
     surface: 'web',
-    account: { displayName: 'Teen', username, dateOfBirth },
+    account: { givenName: 'Teen', familyName: 'Tester', username, dateOfBirth },
   });
   const profile = await as.query(api.profiles.current, {});
   if (profile === null) throw new Error('the acceptance made no profile');
