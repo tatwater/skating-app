@@ -13472,13 +13472,16 @@ change nothing, and the widen-then-backfill order leaves no profile unreadable i
   per provider on the cards (Google, Apple), connected or not. *Connect* takes the person to the
   provider and back to Settings; from then on that provider's button on the sign-in card reaches
   the same account, whatever address the provider account uses. *Disconnect* asks first.
-- **A link whose address is the account's own email stays.** Clerk's documentation doesn't say
-  whether removing a link takes the address it brought, so the row says why it stays instead of
-  offering *Disconnect*; changing the email first frees it. Every other link can go: the emailed
-  code to the account's email always remains.
-- **Only after the trip is anything said about another account:** a provider account already
-  linked to another Gli account is refused in those words once the person has signed in to it on
-  the provider's own page. Every other line names only the provider.
+- **The link the account's email belongs to stays.** Clerk ties the address to it (`linkedTo`) and
+  won't remove the address while the link stands, so the row says why it stays instead of offering
+  *Disconnect*; changing the email first frees it. Every other link can go: the emailed code to the
+  account's email always remains.
+- **The way back reads this trip's link alone**, noted in the tab when the trip starts; a return
+  with no trip behind it says nothing.
+- **Nothing is said about another account before a trip, nor for a removal.** Only on the way back,
+  once the person has signed in to the provider account on the provider's own page, is it refused
+  in those words: the provider account linked to another Gli account, or its address another Gli
+  account's own, each its own line. Every other line names only the provider.
 - Both calls go through Clerk's reverification; every refusal is a toast, in our words.
 - **Web only** for now; the phone app is on B04's running list. Microsoft stays off.
 
