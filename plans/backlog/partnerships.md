@@ -23,7 +23,7 @@ where its track lands:
 
 | Provider | Access gate | Cost to us | Where the track lands | Per-point times |
 | --- | --- | --- | --- | --- |
-| Garmin | Starter request form, for organizations (press: "businesses, organizations, and other commercial entities") | free up to about 1,000 users (press); Enterprise has a fee | our server (push webhook) | yes, in FIT files |
+| Garmin | Starter request form, for organizations (the form: "intended for businesses, organizations and other commercial entities") | free up to about 1,000 users (press); Enterprise has a fee | our server (push webhook) | yes, in FIT files |
 | Apple Watch | HealthKit entitlement and App Review; no partner approval | none beyond the Apple developer account | the phone (HealthKit) | yes |
 | Fitbit and Pixel Watch, server | Google Health API: restricted scopes, OAuth verification and a yearly CASA assessment; 100 users until verified | $500 to $4,500 a year to the assessor | our server (webhook, then a TCX export) | unconfirmed (TCX trackpoints carry times; not read on Google's pages) |
 | Fitbit and Pixel Watch, phone | Health Connect permissions and Play's Health apps declaration | none beyond the Play account | the phone (Health Connect) | yes |
@@ -60,9 +60,6 @@ is the time to build an integration, not to be approved. The rest is press, not 
   starts 2027-04-01
   (<https://garminrumors.com/garmin-connect-developer-program-personal-starter-enterprise/>,
   2026-10-21).
-- The Starter form "is for businesses, organizations, and other commercial entities" and must come
-  from the organization that "owns, operates, or distributes the app". It asks for a company name,
-  website, privacy policy URL and company address (garminrumors).
 - Applicants need "a public website and a published privacy policy", and a Starter app carries an
   "unverified" label until Garmin reviews it, which may limit new user connections (the5krunner).
 - Garmin's own FAQ answer "only for business use" appears in a search summary only. The page that
@@ -70,6 +67,24 @@ is the time to build an integration, not to be approved. The rest is press, not 
 - Before the closure, forum posters reported tickets marked "verified" and then rejected without
   notice, and weeks without a reply
   (<https://forums.garmin.com/developer/connect-iq/f/discussion/434542/>, March to May 2026).
+
+**The Starter form itself**
+(<https://www.garmin.com/en-US/forms/StarterGarminConnectDeveloperAccess/>), as the founder's
+screenshot of it showed on 2026-12-20. It replaces the press's account of the form where they
+overlap. Its heading says the form "is intended for businesses, organizations and other commercial
+entities" and "must be submitted by the organization that owns, operates, or distributes the
+application". It asks for:
+
+- the company's name, website URL and privacy policy URL;
+- a contact's name, job title, email address and postal address;
+- the company's primary business service and the industry it serves;
+- an overview of the application and how it will use the APIs;
+- the business model;
+- each third party that will process, analyze or store Garmin device-sourced data, analytics and AI
+  providers included;
+- which APIs: Activity, Courses, Health, Training, Women's Health;
+- how many users it expects to connect in the next 12 months;
+- whether there has been contact with Garmin already.
 
 *Could not confirm:* whether a sole proprietor or an unincorporated project qualifies. The wording
 above expects an organization.
@@ -123,9 +138,10 @@ The Garmin International text is dated 2023-10-04
   or fed to "analytics, algorithms, machine learning models, artificial intelligence" carries a Garmin
   credit too. The 2026 text's §6.4 makes the credit a term of the agreement for any display "to third
   parties". I found no requirement for a "Works with Garmin" badge.
-- **Open (the planning thread's point, not a ruling): a Garmin mark where no Garmin data is
-  present.** B03's disabled *Coming soon* rows draw a Garmin wordmark though no Garmin data exists
-  yet. The web's report sheet draws it in the GPX card's foot on the *Which lake?* view
+- **A Garmin mark where no Garmin data is present: it stays (founder, 2026-12-20).** B03's disabled
+  *Coming soon* rows draw a Garmin wordmark though no Garmin data exists yet. The founder ruled to
+  keep it, and to remove it only if Garmin objects. The web's report sheet draws it in the GPX
+  card's foot on the *Which lake?* view
   (`apps/web/src/components/skater/sheet/WhichLakeCards.tsx`, as a CSS mask over
   `apps/web/src/assets/brands/garmin-mark.svg`). That view opens on the live skater layout
   (`ReportSheetHost` in `SkaterLayout.tsx`) for any Report with no lake yet, whatever the
@@ -351,8 +367,10 @@ times kept somewhere.
 
 These are the founder's, as given on 2026-12-20.
 
-1. **Garmin: apply as soon as possible**, so the application is in progress before launch. He and the
-   thread walk the form together.
+1. **Garmin: apply after the cutover, once `skate.report` serves production.** Today the address
+   serves the dev site, titled "[Dev] Gli" and hidden from search; he expects the cutover within
+   about a day. The form asks for the company's website and privacy policy URLs (*The Starter form
+   itself* above). He and the thread walk the form together.
    - Submitted: not yet submitted.
    - Entered as the organization: not yet decided.
 2. **The product shape.** Garmin delivers a skate to our server. We notify the skater and ask them to
@@ -362,14 +380,20 @@ These are the founder's, as given on 2026-12-20.
 3. **Which activities count: any activity, whatever it was recorded as.** Don't filter on Garmin's
    activity type. Many Garmin devices have no ice-skating activity, so people record a run or a
    cross-country ski and relabel it later. Take any activity whose track is on a known lake in the
-   winter months. His reason: what matters is that someone was on the ice and saw things worth
-   reporting. This makes Garmin's JSON activity-type string, unconfirmed above, irrelevant to which
-   activities are taken.
+   winter months, which ruling 6 defines. His reason: what matters is that someone was on the ice
+   and saw things worth reporting. This makes Garmin's JSON activity-type string, unconfirmed above,
+   irrelevant to which activities are taken.
 4. **Fitbit and Pixel Watch are reopened, through Health Connect on the Android app only.** The
    Google Health API's paid yearly assessment is ruled out. The per-route approval prompt is
    accepted, for the same reason as ruling 2: the skater completes a report by hand anyway.
 5. **Apple Watch waits for the iOS build** (HealthKit on the phone). **Strava as a hub stays ruled
    out.**
+6. **The season window: an activity counts from when the sentinels trigger the imagery until we end
+   our season.** This is what "the winter months" in ruling 3 means. The window decides only which
+   activities we keep, never anything about the ice (D3). What marks the two moments in the code
+   today is under *Open design points* below.
+7. **The Garmin mark on the two *Coming soon* rows stays**, and comes off only if Garmin objects
+   (*The terms that bind display* above).
 
 ## Open design points
 
@@ -395,14 +419,42 @@ These are the planning thread's open points, not rulings. Each is a question for
   `listedBodiesNearCoord` in `waterBodies.ts` finds the lakes near a point within a `marginMeters`
   that every caller must pass, since an unbounded corpus read once disabled the deployment
   (`CLAUDE.md`). The test itself is not designed here.
-- **What "winter months" means.** Not decided: a calendar window or the lake's own season data. The
-  repo has one of each.
-  - A calendar window: D249's, which runs 1 October through 30 June, with the season's identity
-    flipping on 1 July.
-  - Season data: A06i's overnight lows per lake (`seasonWatchSeries`) and the first and last skated
-    days staff record (`seasonFieldDates`).
+- **What marks the season window in the code (ruled: ruling 6).** Both moments live on A06i's
+  season-watch row, one per season in `imageryIngestSeasons` (`lib/seasonWatchValidators.ts`),
+  written by the daily tick `imageryIngest.maybeCheckSeasonOpen`. Its dates are lake dates
+  (`YYYY-MM-DD`, `machineryWeather.ts`), while a track's `startTime` is an instant, so the test
+  needs a day convention. The tick runs only on the deployment that writes shared data
+  (`continuesHere` in `lib/sharedJobs.ts`).
+  - **When the sentinels trigger the imagery.** Three fields could mark it:
+    - `opensOn` is the day the watch opened. It opens when any one sentinel freezes, or on the
+      corpus-wide signal, and `openedBy` says which. The sentinels are Upper Lake of the Clouds,
+      Eagle Lake and Kinsman Pond (`SENTINELS` in `seasonWatch.ts`; staff can edit the roster
+      through `seasonWatchSettings`). The schema warns that this row is an ice watch, not a skating
+      season (D212).
+    - `imageryNudgeOn` is the first night on or after `opensOn` that a sentinel fell to the imagery
+      line, 20 °F by default (`IMAGERY_NUDGE_F` in `packages/core/src/seasonWatch.ts`).
+      `imageryNudgeSites` lists the sentinels that reached it, and it queues the staff email that
+      asks for imagery to start (`recordImageryNudge`). This is the closest to "the sentinels
+      trigger the imagery". One sentinel is enough: the code never waits for all three.
+    - `imageryStartedAt` is when staff pressed *Start imagery* (D214, `machineryImagery.ts`). The
+      imagery itself runs only from that press, so it is the day imagery actually began. It is an
+      instant, not a lake date.
 
-  Either one only decides what we keep, never what we say about the ice (D3).
+    Which of `imageryNudgeOn` and `imageryStartedAt` the ruling means is the founder's call at
+    scoping.
+  - **When we end our season.** `closesOn`, with `closedAt` for when it was written, is in the
+    schema's words "the only 'the season is over' signal in the system". The same tick writes it
+    once (`recordSeasonClose`), on the day every ordinary site has gone `thawRunDays` (10 by
+    default) days in a row without an overnight freeze, and no later cold snap moves it. It is
+    automatic. *Gap:* no staff action ends a season, so if "we end our season" means a person's
+    decision, nothing stores one today. The only staff action on the row is *Reset*
+    (`seasonWatch.resetSeason`, D213), which moves the row whole into
+    `imageryIngestSeasonsSuperseded` and lets the next tick decide again, so it clears both markers
+    until the watch reopens.
+
+  D249's calendar window (1 October through 30 June) and the skated days staff record
+  (`seasonFieldDates`) are no longer the test. The window decides only what we keep, never what we
+  say about the ice (D3).
 - **The notification.** What's built (A08, D174) is the in-app inbox (the web's bell, the phone's
   bell and tab dot), Expo push to the phone, and email through Resend. Web push is deferred: the web
   has no service worker. `activity_detected` already prompts about our own recorder's unreported
@@ -418,7 +470,7 @@ These are the planning thread's open points, not rulings. Each is a question for
 
 A proposal for the founder from the thread that wrote this note, not a ruling.
 
-1. **Now:** the Garmin application.
+1. **After the cutover:** the Garmin application (ruling 1).
 2. **After launch:** one pending-import path shared by every provider: the held track, the
    notification, the pre-filled sheet, and placement while the skater writes. It is built first
    against Garmin's push.
