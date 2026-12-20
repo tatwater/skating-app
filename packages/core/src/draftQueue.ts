@@ -105,6 +105,15 @@ export interface DraftPhoto {
    * the photo's own location, or nothing yet.
    */
   placement?: 'track' | 'hand' | 'off';
+  /**
+   * The app, not the author, left this photo off the map (D478): its rule found no place for it on
+   * the lake it landed on, a lake change took its pin away, or the hidden put-in's rule took back a
+   * track placement. Only a photo carrying it is placed again by anything automatic (a track or an
+   * outline arriving, the lake picked again). Absent on an unplaced photo, the call is the author's
+   * — a draft saved before the marker existed included, whose take-off left no other mark — and it
+   * stays off. Dropped whenever the photo is placed or taken off. Never sent.
+   */
+  unplacedByApp?: true;
   /** A Post-pool photo the author sent to the put-in or the lot instead of a Report (A10-7): filed as an access photo after the Post lands. */
   attachTo?: AccessPhotoTarget;
   /**

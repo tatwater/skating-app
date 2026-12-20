@@ -17,15 +17,19 @@ import { emptyReportForm } from './reportForm';
 import { PUT_IN_CLIP_M } from './track';
 import {
   candidateFromKnown,
+  heldOff,
   hiddenPutInPlacement,
   type PlacementKnown,
+  placedByHandAt,
   placementKnownFor,
   type RowPlacement,
   rowPlacementOf,
   rowStillSays,
   sendablePlacement,
   takenOffTheMap,
+  unplacedByTheApp,
   withoutRow,
+  withoutTrackPlacement,
   withUploadsOf,
 } from './trackPlacement';
 
@@ -131,6 +135,25 @@ describe('hiddenPutInPlacement — the sheet’s side', () => {
     for (const p of [hand, own, off])
       expect(hiddenPutInPlacement(p, true, cand({}))).toBeUndefined();
     expect(hiddenPutInPlacement(early, false, cand({}, false))).toBeUndefined();
+  });
+
+  it('marks what it unplaces as the app’s, and never judges an unmarked unplaced one into a place', () => {
+    expect(hiddenPutInPlacement(early, true, cand(all))).toMatchObject({ unplacedByApp: true });
+    expect(hiddenPutInPlacement(mid, true, cand({}))).toMatchObject({ unplacedByApp: true });
+    // A track placement unplaced with no mark (no build writes one; held off all the same): its
+    // track point goes, nothing places it, and it gains no mark.
+    const unmarked = { ...mid, placeOnMap: false };
+    for (const known of [all, {}] as PlacementKnown[]) {
+      const next = hiddenPutInPlacement(unmarked, true, cand(known));
+      expect(next).toMatchObject({ placeOnMap: false });
+      expect(next?.coord).toBeUndefined();
+      expect(next && heldOff(next)).toBe(true);
+    }
+    // Marked (a lake change took it off), it is judged again and placed off the trim.
+    const marked = { ...mid, placeOnMap: false, unplacedByApp: true as const };
+    const back = hiddenPutInPlacement(marked, true, cand(all));
+    expect(back).toMatchObject({ placeOnMap: true, placement: 'track' });
+    expect(back).not.toHaveProperty('unplacedByApp');
   });
 
   it('runs on a Report whose outline never arrived, and on an edit', () => {
@@ -658,6 +681,42 @@ describe('a row an unsent attempt made never carries an old placement into the P
       ),
       { numRuns: 300 },
     );
+  });
+});
+
+describe('who left a photo off the map (D478, review 13)', () => {
+  it('holds off an unplaced photo unless the app’s mark says the app unplaced it', () => {
+    expect(heldOff(photo('a'))).toBe(true);
+    expect(heldOff(photo('a', { coord: trackAt(T) }))).toBe(true);
+    expect(heldOff(photo('a', { unplacedByApp: true }))).toBe(false);
+    expect(heldOff(photo('a', { placeOnMap: true }))).toBe(false);
+  });
+
+  it('marks only a placed photo the app takes off; an author’s take-off stays theirs', () => {
+    expect(unplacedByTheApp(placed('p', T))).toMatchObject({
+      placeOnMap: false,
+      unplacedByApp: true,
+    });
+    const theirs = photo('o', { coord: trackAt(T) });
+    expect(unplacedByTheApp(theirs)).toBe(theirs);
+    const off = takenOffTheMap(placed('p', T));
+    expect(unplacedByTheApp(off)).toBe(off);
+    expect(withoutTrackPlacement(placed('p', T))).toMatchObject({ unplacedByApp: true });
+    expect(withoutTrackPlacement({ ...placed('p', T), placeOnMap: false })).not.toHaveProperty(
+      'unplacedByApp',
+    );
+  });
+
+  it('drops the mark when the author places a photo or takes it off', () => {
+    const marked = photo('m', { coord: trackAt(T), unplacedByApp: true });
+    expect(placedByHandAt(marked)).toEqual({
+      ...photo('m', { coord: trackAt(T) }),
+      placeOnMap: true,
+      placement: 'hand',
+    });
+    expect(placedByHandAt(marked, trackAt(T + 10_000)).coord).toEqual(trackAt(T + 10_000));
+    expect(takenOffTheMap(marked)).not.toHaveProperty('unplacedByApp');
+    expect(takenOffTheMap({ ...marked, placement: 'track' })).not.toHaveProperty('unplacedByApp');
   });
 });
 

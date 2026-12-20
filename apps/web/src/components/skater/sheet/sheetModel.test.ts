@@ -171,12 +171,16 @@ describe('lakes', () => {
     };
     const one = removeLake(two, 'second', NOW, mint);
     expect(one.reports.map((r) => r.id)).toEqual([first.id]);
-    expect(one.photos).toEqual([pooled, { ...pinned, placeOnMap: false }, loose]);
+    expect(one.photos).toEqual([
+      pooled,
+      { ...pinned, placeOnMap: false, unplacedByApp: true },
+      loose,
+    ]);
     expect(one.dirty).toBe(true);
     // A sheet from before the pool gets one.
     const { photos: _none, ...prePool } = two;
     expect(removeLake(prePool, 'second', NOW, mint).photos).toEqual([
-      { ...pinned, placeOnMap: false },
+      { ...pinned, placeOnMap: false, unplacedByApp: true },
       loose,
     ]);
   });
@@ -195,7 +199,9 @@ describe('lakes', () => {
     const placed = { ...post, reports: [{ ...first, photos: [pinned] }] };
     const restarted = removeLake(placed, first.id, NOW, mint);
     const id = restarted.reports[0]?.id ?? '';
-    expect(restarted.reports[0]?.photos).toEqual([{ ...pinned, placeOnMap: false }]);
+    expect(restarted.reports[0]?.photos).toEqual([
+      { ...pinned, placeOnMap: false, unplacedByApp: true },
+    ]);
     const repicked = setReportBody(restarted, id, { waterBodyId: 'b2', name: 'Morey Pond' });
     expect(repicked.reports[0]?.photos.every((ph) => !ph.placeOnMap)).toBe(true);
   });
@@ -209,7 +215,9 @@ describe('lakes', () => {
     const same = setReportBody(placed, first.id, { waterBodyId: 'b1', name: 'Mascoma Lake' });
     expect(same.reports[0]?.photos).toEqual([pinned]);
     const other = setReportBody(placed, first.id, { waterBodyId: 'b2', name: 'Morey Pond' });
-    expect(other.reports[0]?.photos).toEqual([{ ...pinned, placeOnMap: false }]);
+    expect(other.reports[0]?.photos).toEqual([
+      { ...pinned, placeOnMap: false, unplacedByApp: true },
+    ]);
   });
 });
 
@@ -264,6 +272,8 @@ describe('a lake change and back, with the photos re-placed after each (D478)', 
     base('hand', { coord: { lat: 43.635, lng: -72.12 }, placement: 'hand' }),
     base('own', { coord: { lat: 43.645, lng: -72.13 } }),
     base('off', { coord: at(T + 200_000), placeOnMap: false, placement: 'off' }),
+    // Taken off on an earlier build, whose chip wrote no `off`: its own location kept, on the water.
+    base('earlier', { coord: { lat: 43.642, lng: -72.125 }, placeOnMap: false }),
   ];
   /** What the sheet does after a lake change: run the placer against what the tab holds. */
   const settle = (post: PostSheet): PostSheet => {
@@ -273,22 +283,39 @@ describe('a lake change and back, with the photos re-placed after each (D478)', 
     return placeAlongTracks(post, [reportCandidate(r, { polygon: outlines[lake], track })]);
   };
 
-  it('comes back on the lake it was placed on: the track’s, the hand’s point, its own; off stays off', () => {
+  it('comes back on the lake it was placed on: the track’s, the hand’s point, its own; off stays off, an earlier build’s too', () => {
     const post = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Crystal Lake' }, NOW, mint);
     const first = post.reports[0];
     if (!first) throw new Error('no report');
     const start: PostSheet = { ...post, reports: [{ ...first, photos }] };
     const away = settle(setReportBody(start, first.id, { waterBodyId: 'b2', name: 'Elsewhere' }));
     // On the other lake nothing is placed: none of their points is on its water.
-    expect(away.reports[0]?.photos.map((p) => p.placeOnMap)).toEqual([false, false, false, false]);
+    expect(away.reports[0]?.photos.map((p) => p.placeOnMap)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    // The change marks what it unplaced as the app's; the author's take-offs stay unmarked.
+    expect(away.reports[0]?.photos.map((p) => p.unplacedByApp === true)).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
     const back = settle(setReportBody(away, first.id, { waterBodyId: 'b1', name: 'Crystal Lake' }));
-    const [t, h, o, off] = back.reports[0]?.photos ?? [];
+    const [t, h, o, off, earlier] = back.reports[0]?.photos ?? [];
     expect(t).toMatchObject({ placeOnMap: true, placement: 'track', coord: at(T + 400_000) });
     // The hand pin at the author's own point, never the track's.
     expect(h).toEqual(photos[1]);
     expect(o).toEqual(photos[2]);
     // Taken off the map by the author: stays off, whatever the track says.
     expect(off).toEqual(photos[3]);
+    // An earlier build's take-off: nothing shows the app unplaced it, so it is never placed again.
+    expect(earlier).toEqual(photos[4]);
+    expect(settle(start).reports[0]?.photos[4]).toEqual(photos[4]);
   });
 });
 

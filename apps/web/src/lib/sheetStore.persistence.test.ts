@@ -148,6 +148,24 @@ describe('the restore', () => {
     expect(sheetPhotoBlob(inPool.thumbUri)?.name).toMatch(/^thumb-/);
   });
 
+  it('brings back who left a photo off the map: the app’s mark, and its absence (D478)', async () => {
+    const post = openSheet();
+    setSheet({ ...post, dirty: true });
+    const reportId = (post.reports[0] as PostSheet['reports'][number]).id;
+    const byApp = await pickPhoto(
+      { reportId },
+      { placeOnMap: false, placement: 'hand', unplacedByApp: true },
+    );
+    const byAuthor = await pickPhoto({ reportId }, { placeOnMap: false });
+    await whenSheetPhotosSettled();
+    reloadPage('user_a');
+    const restored = await restoreStoredSheet(Date.now());
+    const photos = restored?.sheet.reports.find((r) => r.id === reportId)?.photos;
+    expect(photos).toEqual([byApp, byAuthor]);
+    expect(photos?.[0]).toMatchObject({ unplacedByApp: true, placement: 'hand' });
+    expect(photos?.[1]).not.toHaveProperty('unplacedByApp');
+  });
+
   it('keeps every stored blob once the restored sheet is open again', async () => {
     const { onReport, inPool } = await storedSheetWithPhotos();
     reloadPage('user_a');

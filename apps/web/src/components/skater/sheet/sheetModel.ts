@@ -17,6 +17,7 @@ import {
   SHEET_SECTIONS,
   type SheetSection,
   sheetReducer,
+  unplacedByTheApp,
   updateReport,
 } from '@skating/core';
 
@@ -103,10 +104,12 @@ export function meterLabel(answered: number): string {
 
 /**
  * A Report's photos with no placement: a pin is only ever vouched for by the lake it was made on
- * (D42), so when the lake goes or changes the pins go with it and the author places again.
+ * (D42), so when the lake goes or changes the pins go with it and the author places again. Each is
+ * marked as the app's doing (`unplacedByTheApp`), so a return to the lake it was on can place it
+ * again; one the author had taken off stays off.
  */
 function unplaced(photos: readonly DraftPhoto[]): DraftPhoto[] {
-  return photos.map((ph) => (ph.placeOnMap ? { ...ph, placeOnMap: false } : ph));
+  return photos.map(unplacedByTheApp);
 }
 
 /**

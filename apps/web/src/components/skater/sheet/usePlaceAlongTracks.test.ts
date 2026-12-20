@@ -43,11 +43,13 @@ const track = [
   { lat: 43.645, lng: -72.13, t: T },
   { lat: 43.6454, lng: -72.13, t: T + 60_000 },
 ];
+/** A photo added before the track: the app's rule had no place for it yet, so it is marked so. */
 const photo = (id: string): DraftPhoto => ({
   id,
   fullUri: `${id}:full`,
   thumbUri: `${id}:thumb`,
   placeOnMap: false,
+  unplacedByApp: true,
   takenAtMs: T + 30_000,
   takenAtExact: true,
 });

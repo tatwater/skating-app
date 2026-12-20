@@ -236,6 +236,55 @@ describe('draftStore kind migration', () => {
     raw.close();
   });
 
+  it('keeps who left a photo off the map through a save and a reopen (D478)', () => {
+    const raw = new DatabaseSync(':memory:');
+    const db = adapt(raw);
+    ensureSchema(db);
+    const byApp = {
+      id: 'a',
+      fullUri: 'a:full',
+      thumbUri: 'a:thumb',
+      coord: { lat: 43.64, lng: -72.13 },
+      placeOnMap: false,
+      unplacedByApp: true as const,
+    };
+    // Taken off by an earlier build's chip: no mark, no `off`, its coordinate kept.
+    const earlier = {
+      id: 'e',
+      fullUri: 'e:full',
+      thumbUri: 'e:thumb',
+      coord: byApp.coord,
+      placeOnMap: false,
+    };
+    const post = {
+      kind: 'post',
+      id: 'p1',
+      idempotencyKey: 'key-p1',
+      status: 'draft',
+      reports: [
+        {
+          id: 'r1',
+          idempotencyKey: 'rk1',
+          sheet: emptySheet(1000, 'wb1'),
+          photos: [byApp, earlier],
+        },
+      ],
+      createdAt: 1000,
+      updatedAt: 1000,
+    };
+    raw
+      .prepare(
+        'INSERT INTO report_drafts (id, kind, status, createdAt, updatedAt, data) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(post.id, post.kind, post.status, post.createdAt, post.updatedAt, JSON.stringify(post));
+
+    const photos = readPostDrafts(db)[0]?.reports[0]?.photos;
+    expect(photos).toEqual([byApp, earlier]);
+    expect(photos?.[1]).not.toHaveProperty('unplacedByApp');
+
+    raw.close();
+  });
+
   it('is idempotent — a second run neither throws nor re-adds the column', () => {
     const raw = new DatabaseSync(':memory:');
     const db = adapt(raw);

@@ -55,7 +55,9 @@ import {
 } from './reportSheet';
 import type { SentPin } from './sightingHazards';
 import {
+  heldOff,
   hiddenPutInPlacement,
+  placedByHandAt,
   placementKnownFor,
   placementTrack,
   placeOnReportLake,
@@ -625,12 +627,15 @@ const sameCoord = (a: LatLng | undefined, b: LatLng | undefined) =>
  * - A photo the app left unplaced is placed when the rule says so, and only then: by its own
  *   location on the water, else along the track — as when it was added, so one a lake change
  *   unplaced comes back on a return to the lake it was on.
+ * - An unplaced photo is placed again only when it carries the app's mark (`unplacedByApp`). One
+ *   without it is the author's call (`heldOff`) — their take-off, or one from a draft saved before
+ *   the mark existed, whose take-off left no `off` — and nothing here touches it.
  */
 function replaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undefined {
   const polygon = candidate.polygon;
-  if (p.placement === 'off') return undefined;
+  if (p.placement === 'off' || heldOff(p)) return undefined;
   if (p.placement === 'hand') {
-    return !p.placeOnMap && onWater(p.coord, polygon) ? { ...p, placeOnMap: true } : undefined;
+    return !p.placeOnMap && onWater(p.coord, polygon) ? placedByHandAt(p) : undefined;
   }
   if (p.placement === 'track') {
     if (candidate.track === undefined) return undefined;
@@ -805,9 +810,7 @@ export function placePhotoByHand(post: PostSheet, photoId: string, coord: LatLng
   if (!found || found.reportId === null) return post;
   return updateReport(post, found.reportId, (r) => ({
     ...r,
-    photos: r.photos.map((p) =>
-      p.id === photoId ? { ...p, coord, placeOnMap: true, placement: 'hand' as const } : p,
-    ),
+    photos: r.photos.map((p) => (p.id === photoId ? placedByHandAt(p, coord) : p)),
   }));
 }
 

@@ -5,7 +5,7 @@
  * file's, and nothing automatic puts back a photo the author took off.
  */
 
-import { type DraftPhoto, type LatLng, takenOffTheMap } from '@skating/core';
+import { type DraftPhoto, type LatLng, placedByHandAt, takenOffTheMap } from '@skating/core';
 
 /** Place a photo by hand: at `coord` (a tap on the lake), or where it already is (the chip). */
 export function placedByHand(
@@ -13,11 +13,7 @@ export function placedByHand(
   photoId: string,
   coord?: LatLng,
 ): DraftPhoto[] {
-  return photos.map((p) =>
-    p.id === photoId
-      ? { ...p, ...(coord !== undefined ? { coord } : {}), placeOnMap: true, placement: 'hand' }
-      : p,
-  );
+  return photos.map((p) => (p.id === photoId ? placedByHandAt(p, coord) : p));
 }
 
 /**

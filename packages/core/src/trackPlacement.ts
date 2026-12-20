@@ -79,10 +79,14 @@ export function placeOnReportLake(
   photo: DraftPhoto,
   candidate: AssignCandidate | undefined,
 ): DraftPhoto {
-  const { attachTo: _attachTo, ...rest } = photo;
+  const { attachTo: _attachTo, unplacedByApp: _unplacedByApp, ...rest } = photo;
   const polygon = candidate?.polygon;
   if (photo.placement === 'off') return { ...rest, placeOnMap: false };
-  if (photo.placement === 'hand') return { ...rest, placeOnMap: onWater(photo.coord, polygon) };
+  if (photo.placement === 'hand') {
+    return onWater(photo.coord, polygon)
+      ? { ...rest, placeOnMap: true }
+      : { ...rest, placeOnMap: false, unplacedByApp: true };
+  }
   const { coord: _coord, placement: _placement, ...bare } = rest;
   const own = photo.placement === 'track' ? undefined : photo.coord;
   const instant = placementInstant(photo, candidate?.timeZone);
@@ -99,6 +103,37 @@ export function placeOnReportLake(
     ...(placed.coord !== undefined ? { coord: placed.coord } : {}),
     placeOnMap: placed.placeOnMap,
     ...(placed.by === 'track' ? { placement: 'track' as const } : {}),
+    ...(placed.placeOnMap ? {} : { unplacedByApp: true as const }),
+  };
+}
+
+/**
+ * Whether the author's call keeps this photo off the map (D478): it is unplaced and nothing shows
+ * the app unplaced it (`unplacedByApp`). Nothing automatic places or moves such a photo — an
+ * author's take-off, or an unplaced photo from a draft saved before the marker existed, whose
+ * take-off left no other mark.
+ */
+export function heldOff(p: DraftPhoto): boolean {
+  return !p.placeOnMap && p.unplacedByApp !== true;
+}
+
+/**
+ * The app takes a photo off the map on its own (a lake change, D42): unplaced, marked so a return to
+ * the lake it was on can place it again. A photo already unplaced is left as it is — an author's
+ * take-off stays theirs.
+ */
+export function unplacedByTheApp(p: DraftPhoto): DraftPhoto {
+  return p.placeOnMap ? { ...p, placeOnMap: false, unplacedByApp: true } : p;
+}
+
+/** The author places a photo by hand: at `coord`, else where it already is, theirs from now on. */
+export function placedByHandAt(p: DraftPhoto, coord?: LatLng): DraftPhoto {
+  const { unplacedByApp: _unplacedByApp, ...rest } = p;
+  return {
+    ...rest,
+    ...(coord !== undefined ? { coord } : {}),
+    placeOnMap: true,
+    placement: 'hand',
   };
 }
 
@@ -111,10 +146,15 @@ export function canJudgeByTrack(p: DraftPhoto, candidate: AssignCandidate | unde
   return placementInstant(p, candidate.timeZone) !== undefined;
 }
 
-/** A track placement taken back: no coordinate (it was the track's, never the photo's), unplaced. */
+/**
+ * A track placement taken back: no coordinate (it was the track's, never the photo's), unplaced, and
+ * marked as the app's doing — unless the author's call already held it off (`heldOff`), which stays.
+ */
 export function withoutTrackPlacement(p: DraftPhoto): DraftPhoto {
-  const { coord: _coord, placement: _placement, ...rest } = p;
-  return { ...rest, placeOnMap: false };
+  const { coord: _coord, placement: _placement, unplacedByApp: _unplacedByApp, ...rest } = p;
+  return heldOff(p)
+    ? { ...rest, placeOnMap: false }
+    : { ...rest, placeOnMap: false, unplacedByApp: true };
 }
 
 /**
@@ -123,8 +163,9 @@ export function withoutTrackPlacement(p: DraftPhoto): DraftPhoto {
  * the author makes on the lake, never the track's point come back as a hand placement.
  */
 export function takenOffTheMap(p: DraftPhoto): DraftPhoto {
-  if (p.placement !== 'track') return { ...p, placeOnMap: false, placement: 'off' };
-  const { coord: _coord, ...rest } = p;
+  const { unplacedByApp: _unplacedByApp, ...kept } = p;
+  if (p.placement !== 'track') return { ...kept, placeOnMap: false, placement: 'off' };
+  const { coord: _coord, ...rest } = kept;
   return { ...rest, placeOnMap: false, placement: 'off' };
 }
 
@@ -133,8 +174,9 @@ export function takenOffTheMap(p: DraftPhoto): DraftPhoto {
  * a photo the track placed is judged again against the trimmed track when the device can, and is
  * unplaced when it can't (no outline, no track, or no zone for its clock) — never left standing on
  * a judgment the device can no longer check. The ordinary pass places it again once the missing
- * piece arrives, if it falls outside the trimmed stretch. `undefined` when it stays as it is; a hand
- * placement, an own location and an `off` are never touched.
+ * piece arrives, if it falls outside the trimmed stretch (the unplacing marks it as the app's,
+ * `unplacedByApp`). `undefined` when it stays as it is; a hand placement, an own location and an
+ * `off` are never touched.
  */
 export function hiddenPutInPlacement(
   p: DraftPhoto,
@@ -142,7 +184,8 @@ export function hiddenPutInPlacement(
   candidate: AssignCandidate | undefined,
 ): DraftPhoto | undefined {
   if (!hidesPutIn || p.placement !== 'track') return undefined;
-  if (!canJudgeByTrack(p, candidate)) {
+  // Held off by the author (`heldOff`): never judged into a place, its track point still dropped.
+  if (heldOff(p) || !canJudgeByTrack(p, candidate)) {
     return p.placeOnMap || p.coord !== undefined ? withoutTrackPlacement(p) : undefined;
   }
   const next = placeOnReportLake(p, candidate);
