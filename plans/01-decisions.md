@@ -13464,6 +13464,29 @@ change nothing, and the widen-then-backfill order leaves no profile unreadable i
 **Related:** D13, D37, D297, D298, D475, [`phase-B07`](./phases/B07-web-launch.md) §8.2;
 `docs/deployment-and-release.md` step 4.5 and *Changing a person's name*.
 
+## D477 — Google and Apple are connected and disconnected from Settings, so any account can add the provider button as a way in (B07)
+
+**Decided (2026-12-19, the founder's ruling that day; built in B07-9, §8.3).**
+
+- **Settings › Account has a *Sign in with* block**, beside Passkeys and the phone number: one row
+  per provider on the cards (Google, Apple), connected or not. *Connect* takes the person to the
+  provider and back to Settings; from then on that provider's button on the sign-in card reaches
+  the same account, whatever address the provider account uses. *Disconnect* asks first.
+- **A link whose address is the account's own email stays.** Clerk's documentation doesn't say
+  whether removing a link takes the address it brought, so the row says why it stays instead of
+  offering *Disconnect*; changing the email first frees it. Every other link can go: the emailed
+  code to the account's email always remains.
+- **Only after the trip is anything said about another account:** a provider account already
+  linked to another Gli account is refused in those words once the person has signed in to it on
+  the provider's own page. Every other line names only the provider.
+- Both calls go through Clerk's reverification; every refusal is a toast, in our words.
+- **Web only** for now; the phone app is on B04's running list. Microsoft stays off.
+
+**Why:** with sign-up open, a person who picks a provider whose address differs from their
+account's would otherwise start a second account; with Apple's hidden address it always differs.
+
+**Related:** D268, D475, [`phase-B07`](./phases/B07-web-launch.md) §8.3.
+
 ## D478 — Photos are placed along the track on both apps, Google Photos picks included, by an exact capture time or one read in the time zone of the lake (A10-10, amends D207)
 
 **Decided (2026-12-19, the founder, in two steps on the same day).** First, his request, accepted

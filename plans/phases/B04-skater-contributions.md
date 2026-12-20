@@ -192,11 +192,11 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   ask for one, and Clerk would need Strava as a custom OAuth provider. Garmin was considered the
   same day and dropped (the founder's call): its developer program returns only a user id and is a
   business-approved data-access program. *Not yet planned.*
-- **2026-12-19 · asked about by** the founder, during B07-7 — connecting another way in from
-  Settings (Clerk's `user.createExternalAccount`), so a person who signed up by email can add
-  Google or Apple, under a different address too, and reach the same account with it. Today
-  Settings shows which social sign-ins are linked but can't add one. When is the founder's call,
-  pending. *Not built.*
+- **2026-12-19 · found by** B07-9 (D477) — connecting Google or Apple from Settings is on the web
+  only: the phone app's Settings neither lists the links nor connects or disconnects one, and its
+  sign-in has no provider buttons yet. The web's block (`settings/SignInWithSection.tsx`, its words
+  in `settings/signInLinks.ts`) is the shape to follow; a native trip needs `@clerk/expo`'s own
+  redirect handling. *Not yet planned.*
 - **2026-12-19 · asked about by** the founder, during B07-7 — for an Apple hidden address
   (`…@privaterelay.appleid.com`), an optional nudge, never required, to add a reachable email where
   it matters (support matching, group replies). Apple's App Store guideline 5.1.1(x) allows only an

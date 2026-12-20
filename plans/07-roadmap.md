@@ -1058,7 +1058,7 @@ member answers from one place.*
 - The founder's pass on the sign-in failure screen's draft words (`SIGN_IN_FAILED_COPY` in core)
 
 ## Phase B07 — The web launch: production, kept apart from dev, without paying twice
-🟡 **In progress** 2026-12-17 · PRs #279 #280 #281 #282 #283 #284 #285 #286 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468 D469 D470 D471 D472 D473 D474 D475 D476
+🟡 **In progress** 2026-12-17 · PRs #279 #280 #281 #282 #283 #284 #285 #286 · [plan](./phases/B07-web-launch.md) · D464 D465 D466 D467 D468 D469 D470 D471 D472 D473 D474 D475 D476 D477
 
 The web app opens to the public at `skate.report` on its own production backend, with the phone app
 deferred to early 2027. Production is seeded once from a filtered dev snapshot, proven on two
@@ -1094,6 +1094,7 @@ keeps building on dev without risking what they see.*
 - One real account erasure seen to land in PostHog: every test stubs the request (the plan's §7.2)
 - B07-7 (PR #291): the ways in on the web, Google, Apple, passkeys and a phone number added in Settings (the plan's §8.1, D475); production's Clerk set to the runbook's step 1.1 list and its provider check passed for Google and Apple, dev's Clerk matched to it, and each trip, a passkey and a texted code walked on dev, which no test can do against the clerk-js Clerk's CDN serves
 - B07-8 (PR #): a person's name as a given and a family name on both apps' Account step, `displayName` the two joined by the server, and changed only by staff on the person's request (the plan's §8.2, D476); `profileNameBackfill:backfill` run on dev after the merge and at the cutover's step 4.5 and `countUnfinished` read at `unfinished: 0`, the two fields seen on a phone, then the remaining first-name helpers
+- B07-9 (PR #): Google and Apple connected and disconnected from Settings (the plan's §8.3, D477); each connect, disconnect and refusal walked on dev with both providers, Apple hiding the email among them, and what Clerk does with a connected provider's address read on the dashboard
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
 🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462

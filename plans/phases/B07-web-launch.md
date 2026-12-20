@@ -1868,6 +1868,81 @@ pages (B06 §12.4, *The backfill's proof*). Dev holds a few dozen profiles.
   `unfinished: 0`.
 
 
+### §8.3 — Google and Apple connected from Settings (B07-9, D477)
+
+Asked by the founder on 2026-12-19: can someone who signed up one way add another in Settings, and
+will that button then reach the same account? Ruled the same day: yes, Google and Apple, before
+sign-up opens.
+
+**What was built.** Settings › Account's *Sign in with* block (`settings/SignInWithSection.tsx`,
+bound in `useSignInLinks.ts`, its rules and words in `signInLinks.ts`): one row per provider in the
+cards' list, connected (the address that provider account uses, or *a hidden Apple address* for
+Apple's relay) or *Not connected*. *Connect* calls `user.createExternalAccount` through
+reverification and goes to the provider address on the new link's verification, read as the cards
+read theirs (`isLeaving`); the provider sends the person back to
+`/settings/account?connecting=<provider>`. The way back needs no page of its own: Clerk keeps the
+link's state on the account, so once Clerk has loaded the user the page reads the newest link for
+that provider, says how it went in a toast, counts a success (`sign_in_connected`, by provider), and
+takes the marker off the address. A reload says it from Clerk's state again until the marker is gone;
+Back from the provider brings the page out of the cache, where the button draws ready again
+(`auth/pageRestore.ts`, now shared with the cards) and nothing is said. *Disconnect* asks first,
+destroys the link through reverification, and counts it (`sign_in_disconnected`). The email's line
+under Account reads the same links, so the two can't disagree. The block is `ph-no-capture`, and its
+buttons' labels name only the provider.
+
+**What Clerk's docs and types say** (read 2026-12-19: the SDK's types, Clerk's "manage SSO
+connections" custom-flow guide, its account-linking page, and Clerk's own connected-accounts screen
+in the installed `@clerk/mosaic`):
+
+- `createExternalAccount({ strategy, redirectUrl })` makes an unverified link and returns it; its
+  `verification.externalVerificationRedirectURL` is where the browser goes. The `redirectUrl` is the
+  page to come back to, and the guide's is the same management page: no callback handler.
+- Both creating and destroying a link go through `useReverification` in the guide and in Clerk's own
+  screen.
+- A failed trip leaves the unverified link with `verification.error`; Clerk's screen shows those
+  and connects again by a new `createExternalAccount`. Which code Clerk gives for a provider account
+  already on another user isn't documented: the page takes `external_account_exists`,
+  `oauth_account_already_connected`, `identification_exists` and `form_identifier_exists` as that,
+  and `oauth_access_denied` (a canceled consent) as backing out; anything else is the plain line.
+- **Connecting adds the provider's address to the account.** Clerk's *Email sync* setting, unless set
+  to *Never*, adds the provider account's email to the user and uses it to link by address; *Never*
+  would also stop a sign-in from linking to an existing account by its address, which the cards
+  rely on, so it stays as it is. The docs don't say what removing the link does to that address.
+- Nothing found says whether removing a link can leave an account with no way in. Every account
+  keeps a required email and the emailed code works for it, so the one risk is a link whose address
+  is that email: that link is not offered *Disconnect*.
+
+**A second address and our records.** Our mirror (`profiles.email`, `emailKey`) holds only the
+primary address (`lib/clerkEmail.ts`'s `primaryEmailOf`), so a connected provider's other address:
+signs in by an emailed code too, as any verified address on a Clerk account does (our sender sends
+the code Clerk asks for); is not matched by support mail or a data request from it, which go by the
+primary (the same as an address kept after a change of email); and can be chosen as the group-reply
+address, which `groupReply` confirms through Clerk as verified. Nothing leaks: no other profile can
+hold the same address in Clerk, and nothing of ours lists an account's other addresses. Nothing was
+changed for it.
+
+**Strict enumeration protection.** No line speaks of an address before the trip; the only one about
+another account (*That Google account is already linked to another Gli account, so we didn’t
+connect it.*) follows the person signing in to that provider account, and a test holds every other
+line to the code steps' claim pattern.
+
+**By hand on dev**, which no test can do against the clerk-js Clerk's CDN serves:
+
+- Connect Google under an address other than the account's, sign out, *Continue with Google* on the
+  sign-in card, and land in the same account; the toast on return, and the email's line naming
+  Google.
+- The same with Apple choosing *Hide My Email*: the row shows *a hidden Apple address*.
+- Disconnect one, and its button on the card no longer reaches the account; an account that started
+  with Google or Apple shows that link staying, with no *Disconnect*.
+- Connect a provider account already on another Gli account: the line says so, and which code Clerk
+  sent is recorded here; the same for a canceled consent and for Back from the provider.
+- Reverification past its window, on connect and on disconnect.
+- After a connect, whether the provider's address shows on the account in Clerk's dashboard, and
+  after a disconnect whether it stays.
+
+**Owed.** The phone app (B04's running list). Whether the link that brought the account's email can
+safely go, once the by-hand walk says what Clerk does with the address.
+
 ## §9 — The repository
 
 Applied by the founder, or on his word, never silently:
@@ -2012,7 +2087,9 @@ records on production with `--prod`.
 
 Minted 2026-12-19 with B07-7 (§8.1): **D475** — the ways in on the web are an emailed code, Google,
 Apple, a passkey and a texted code to a number added in Settings; every account keeps its email;
-Microsoft is off; the name is ours, asked in onboarding.
+Microsoft is off; the name is ours, asked in onboarding. Minted with B07-9 (§8.3): **D477** —
+Google and Apple are connected and disconnected from Settings, a link whose address is the
+account's email stays, and only after the trip is another account spoken of.
 
 Minted 2026-12-19 with B07-8 (§8.2): **D476** — a person's name is a given name and a family name,
 stored apart and both required for a new profile, by its three writers (the schema keeps both
@@ -2213,6 +2290,8 @@ the tools that run beside it.
    acceptance taking the parts (and an older client's one name), the deletion clearing them, the
    backfill, the two fields on both apps' Account step, and the staff one-off that changes a name on
    request. Built on B07-7's branch, for its prefill.
+9. **B07-9** — Google and Apple connected from Settings (§8.3, D477), after B07-7 and before
+   sign-up opens.
 
 Each PR is expected under the 5,000-line guide, except B07-1b and B07-7: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after

@@ -737,7 +737,11 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   **Dev's Clerk, for testing the same ways in:** passkeys on, Microsoft off, enumeration protection
   Strict; everything else as dev has it (Google on Clerk's shared development credentials, Apple, phone codes, Restricted). A dev
   instance sends no text to a number from `+1 (XXX) 555-0100` to `555-0199` (`+1 201 555 0100`,
-  say), and takes the code `424242` for it.
+  say), and takes the code `424242` for it. Connecting Google or Apple from Settings (B07-9) is
+  walked on dev once it matches: connect Google under another address, sign out and back in with
+  *Continue with Google* to the same account; the same with Apple hiding the email; disconnect one;
+  and a provider account already on another Gli account refused (the plan's §8.3). *Email sync*
+  stays as Clerk has it: *Never* would stop a provider sign-in linking to an account by its address.
 - **Check:** the thread reads the Clerk instance's settings with him, line by line against this
   list, Restricted among them; the user's subject is noted for step 3.1. Then each provider from
   outside: set `PROVIDER` on the block's first line to `oauth_google`, paste it, then again with
