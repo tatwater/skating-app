@@ -11,5 +11,8 @@ export async function processPhoto(file: File) {
   // One named `exact…` carries a capture time with its zone (D478).
   if (file.name.startsWith('exact'))
     return { full: file, thumb, takenAtMs: 1_000, takenAtExact: true as const };
+  // One named `wall…` carries a capture time with no zone: the clock, for the lake's zone (D478).
+  if (file.name.startsWith('wall'))
+    return { full: file, thumb, takenAtMs: 1_000, takenAtWall: '2026-01-10T14:05:00' };
   return { full: file, thumb, coord: { lat: 44.5, lng: -73.2 }, takenAtMs: 1_000 };
 }

@@ -75,6 +75,12 @@ import {
   type SheetPhotoClaim,
   syncSheetPhotos,
 } from './sheetPhotos';
+import {
+  releaseAllSheetTracks,
+  restoreSheetTracks,
+  type SheetTrackClaim,
+  syncSheetTracks,
+} from './sheetTracks';
 
 const STORAGE_KEY = 'skating.reportSheet.v2';
 /** The record as first built carried no owner, so it can never be restored — only removed. */
@@ -173,6 +179,7 @@ let recordRefused = false;
 let blobsRefused = false;
 /** The claim last handed to the blob store, so a keystroke does not reconcile an unchanged set. */
 let lastClaim: string | null = null;
+let lastTrackClaim: string | null = null;
 let swept = false;
 /** The author pressed *Post*, it failed in a way a retry could fix, and they have changed nothing. */
 let resendArmed = false;
@@ -228,13 +235,18 @@ function photoList(value: unknown): DraftPhoto[] {
   return value.filter((p) => typeof (p as DraftPhoto | null)?.id === 'string');
 }
 
-/** What the record claims exists in the blob store. */
-function claimOf(record: StoredRecord): SheetPhotoClaim {
+/** What the record claims exists in IndexedDB: its photos' blobs, and its Reports' timed tracks. */
+type StoredClaim = SheetPhotoClaim & Pick<SheetTrackClaim, 'activityIds'>;
+
+/** What the record claims exists in the blob and track stores. */
+function claimOf(record: StoredRecord): StoredClaim {
   const inReports = Object.values(record.photos?.reports ?? {}).flatMap(photoList);
+  const reports = Array.isArray(record.sheet.reports) ? record.sheet.reports : [];
   return {
     owner: record.owner,
     draftId: record.sheet.draftId,
     photoIds: [...inReports, ...photoList(record.photos?.pool)].map((p) => p.id),
+    activityIds: reports.flatMap((r) => (typeof r?.activityId === 'string' ? [r.activityId] : [])),
   };
 }
 
@@ -248,13 +260,27 @@ function onPhotosSynced(everyPhotoStored: boolean): void {
   emit();
 }
 
-/** Hand the blob store a claim. The set of photos rarely changes; a keystroke must not reconcile. */
-function claimPhotos(claim: SheetPhotoClaim | null): void {
+/**
+ * Hand the blob and track stores a claim. The set of photos and of tracks rarely changes; a
+ * keystroke must not reconcile either.
+ */
+function claimStored(claim: StoredClaim | null): void {
   const key =
     claim === null ? '' : JSON.stringify([claim.owner, claim.draftId, [...claim.photoIds].sort()]);
-  if (key === lastClaim) return;
-  lastClaim = key;
-  syncSheetPhotos(claim, onPhotosSynced);
+  if (key !== lastClaim) {
+    lastClaim = key;
+    syncSheetPhotos(claim, onPhotosSynced);
+  }
+  const trackKey =
+    claim === null
+      ? ''
+      : JSON.stringify([claim.owner, claim.draftId, [...claim.activityIds].sort()]);
+  if (trackKey !== lastTrackClaim) {
+    lastTrackClaim = trackKey;
+    syncSheetTracks(
+      claim && { owner: claim.owner, draftId: claim.draftId, activityIds: claim.activityIds },
+    );
+  }
 }
 
 function removeStored(): void {
@@ -283,7 +309,7 @@ function persist(): void {
     persistedAt = null;
     recordRefused = false;
     removeStored();
-    claimPhotos(null);
+    claimStored(null);
     return;
   }
   // A sheet with no signed-in author to file it under is not written down for the next one.
@@ -303,12 +329,12 @@ function persist(): void {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(record));
     persistedAt = Date.now();
     recordRefused = false;
-    claimPhotos(claimOf(record));
+    claimStored(claimOf(record));
   } catch {
     // A full or disabled store costs the restore, never the sheet in front of the author. The
     // blobs stay matched to whatever record did survive, and these photos were never claimed.
     const survivor = readRecord();
-    claimPhotos(survivor && claimOf(survivor));
+    claimStored(survivor && claimOf(survivor));
     recordRefused = photos !== undefined;
   }
 }
@@ -380,7 +406,7 @@ function sweepOnce(): void {
   if (swept || typeof window === 'undefined') return;
   swept = true;
   const record = readRecord();
-  claimPhotos(record !== null && !isExpired(record, Date.now()) ? claimOf(record) : null);
+  claimStored(record !== null && !isExpired(record, Date.now()) ? claimOf(record) : null);
 }
 
 /**
@@ -410,6 +436,7 @@ export function bindSheetOwner(next: string | null): void {
   recordRefused = false;
   blobsRefused = false;
   releaseAllSheetPhotos();
+  releaseAllSheetTracks();
   emit();
 }
 
@@ -427,22 +454,31 @@ async function runRestore(now: number): Promise<RestoredSheet | null> {
   // Nothing readable stored: nothing can claim a blob. Another account's record is left alone — it
   // is that author's until something overwrites it — but it is not this one's to read.
   if (record === null) {
-    claimPhotos(null);
+    claimStored(null);
     return null;
   }
   if (record.owner !== owner) return null;
   if (isExpired(record, now)) {
     removeStored();
-    claimPhotos(null);
+    claimStored(null);
     return null;
   }
   // The words first, and they are final: nothing that happens in IndexedDB below can take them.
   const words = wordsOf(record);
   if (words === null) {
-    claimPhotos(null);
+    claimStored(null);
     return null;
   }
   const claim = claimOf(record);
+  // The timed tracks come back beside the words, never in their way: the photos placed along them
+  // already are, and one added after places when they land (D478).
+  if (claim.activityIds.length > 0) {
+    void restoreSheetTracks({
+      owner: claim.owner,
+      draftId: claim.draftId,
+      activityIds: claim.activityIds,
+    });
+  }
   // No photos to read, none to lose: the words' own answer on the resend stands.
   if (claim.photoIds.length === 0) return { ...words, photosLost: 0 };
 
@@ -504,7 +540,7 @@ export function restoreStoredSheet(now: number): Promise<RestoredSheet | null> {
 /** Forget the stored copy — after a Post lands, or when the author starts over. */
 export function clearStoredSheet(): void {
   removeStored();
-  claimPhotos(null);
+  claimStored(null);
 }
 
 /**
@@ -521,8 +557,9 @@ export function forgetSheet(): void {
   recordRefused = false;
   blobsRefused = false;
   releaseAllSheetPhotos();
+  releaseAllSheetTracks();
   removeStored();
-  claimPhotos(null);
+  claimStored(null);
   emit();
 }
 
@@ -672,6 +709,7 @@ export async function sendSheet(send: SheetSender): Promise<SheetSendResult> {
   if (outcome.kind === 'posted') {
     if (stillOpen) {
       releaseAllSheetPhotos();
+      releaseAllSheetTracks();
       setSheet(null);
     } else {
       // Not on screen any more (an account change, say), but it is live now: its stored copy must
@@ -820,6 +858,7 @@ export function resetSheetStoreForTests(): void {
   recordRefused = false;
   blobsRefused = false;
   lastClaim = null;
+  lastTrackClaim = null;
   swept = false;
   listeners.clear();
 }

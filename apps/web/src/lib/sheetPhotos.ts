@@ -72,6 +72,7 @@ export async function addSheetPhoto(file: File): Promise<DraftPhoto> {
     ...(processed.coord ? { coord: processed.coord } : {}),
     ...(processed.takenAtMs !== undefined ? { takenAtMs: processed.takenAtMs } : {}),
     ...(processed.takenAtExact ? { takenAtExact: true as const } : {}),
+    ...(processed.takenAtWall !== undefined ? { takenAtWall: processed.takenAtWall } : {}),
     placeOnMap: false,
   };
 }

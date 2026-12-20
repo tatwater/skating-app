@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetBodyOutlinesForTests, useBodyOutlines } from '@/lib/bodyOutlines';
+import { lakeZones, resetLakeZonesForTests } from '@/lib/lakeZones';
 import { convexReact, fakes, resetFakes } from '../testMocks';
 
 vi.mock('convex/react', () => convexReact);
@@ -24,6 +25,7 @@ function answerAll() {
   fakes.queries.set('waterBodies:get', {
     available: true,
     body: { name: 'Mascoma Lake', polygon: POLY, interiorPoint: { lat: 43.65, lng: -72.15 } },
+    timeZone: 'America/New_York',
   });
   fakes.queries.set('subAreas:listForBody', [
     { _id: 'north', name: 'Mascoma North' },
@@ -67,6 +69,7 @@ function answerAll() {
 beforeEach(() => {
   resetFakes();
   resetBodyOutlinesForTests();
+  resetLakeZonesForTests();
 });
 
 describe('useSheetBody', () => {
@@ -108,6 +111,8 @@ describe('useSheetBody', () => {
     expect(body.sunAt(Date.UTC(2027, 0, 16, 17))).not.toBeNull();
     // The outline is recorded for the photo pool's location rules.
     expect(renderHook(() => useBodyOutlines()).result.current.mascoma).toEqual(POLY);
+    // And the lake's own zone, for a photo's zone-less capture time (D478).
+    expect(lakeZones()).toEqual({ mascoma: 'America/New_York' });
   });
 
   it('holds an empty lake while the queries load or the lake is unavailable', () => {
@@ -129,5 +134,6 @@ describe('useSheetBody', () => {
     // No outline and no centroid: no sun to compute.
     expect(result.current?.sunAt(Date.UTC(2027, 0, 16, 17))).toBeNull();
     expect(renderHook(() => useBodyOutlines()).result.current.mascoma).toBeUndefined();
+    expect(lakeZones()).toEqual({});
   });
 });

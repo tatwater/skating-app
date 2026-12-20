@@ -11,6 +11,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { recordBodyOutline, resetBodyOutlinesForTests } from '@/lib/bodyOutlines';
+import { recordLakeZone, resetLakeZonesForTests } from '@/lib/lakeZones';
 import {
   bindSheetOwner,
   getSheet,
@@ -81,6 +82,7 @@ beforeEach(() => {
   bindSheetOwner('user_a');
   resetBodyOutlinesForTests();
   resetSheetTracksForTests();
+  resetLakeZonesForTests();
 });
 
 afterEach(() => {
@@ -136,5 +138,69 @@ describe('usePlaceAlongTracks — a track imported after the photos (D478)', () 
     act(() => recordBodyOutline('c', crystal));
     expect(at('pin')).toMatchObject({ placeOnMap: true, placement: 'hand' });
     expect(at('shore')).toMatchObject({ placeOnMap: false, placement: 'hand' });
+  });
+
+  it('places a zone-less capture time once the lake’s zone arrives, never by this browser’s', () => {
+    const post = sheet();
+    // 14:05:30 on the camera's clock at Crystal, EST: 19:05:30 UTC, the middle of the track.
+    const wall = (id: string): DraftPhoto => {
+      const { takenAtExact: _e, ...rest } = photo(id);
+      return { ...rest, takenAtWall: '2026-01-10T14:05:30' };
+    };
+    const at0 = Date.UTC(2026, 0, 10, 19, 5);
+    const crystalTrack = [
+      { lat: 43.645, lng: -72.13, t: at0 },
+      { lat: 43.6454, lng: -72.13, t: at0 + 60_000 },
+    ];
+    setSheet(
+      updateReport(post, post.reports[0]?.id as string, (r) => ({ ...r, photos: [wall('w')] })),
+    );
+    mount();
+    act(() => recordBodyOutline('c', crystal));
+    act(() => recordSheetTrack('act', crystalTrack));
+    expect(at('w')?.placeOnMap).toBe(false);
+    act(() => recordLakeZone('c', 'America/New_York'));
+    expect(at('w')).toMatchObject({ placeOnMap: true, placement: 'track' });
+  });
+
+  it('takes a track-placed photo off the hidden put-in’s stretch, and back when it is shown', () => {
+    // A long track east along 43.64: a photo 30 s in is ~60 m from the start, inside the trim.
+    const long = Array.from({ length: 81 }, (_, i) => ({
+      lat: 43.64,
+      lng: -72.145 + i * 0.00025,
+      t: T + i * 10_000,
+    }));
+    const post = sheet();
+    const early: DraftPhoto = { ...photo('e'), takenAtMs: T + 30_000 };
+    setSheet(
+      updateReport(post, post.reports[0]?.id as string, (r) => ({
+        ...r,
+        photos: [early],
+        sheet: sheetReducer(r.sheet, {
+          type: 'select',
+          field: 'endTime',
+          key: 'gps',
+          value: { ms: T + 800_000, precision: 'gps' },
+        }),
+      })),
+    );
+    mount();
+    act(() => recordBodyOutline('c', crystal));
+    act(() => recordSheetTrack('act', long));
+    expect(at('e')).toMatchObject({ placeOnMap: true, placement: 'track' });
+    const setPutIn = (showPutIn: boolean) =>
+      act(() =>
+        updateSheet((p) =>
+          updateReport(p, p.reports[0]?.id as string, (r) => ({
+            ...r,
+            sheet: { ...r.sheet, scalars: { ...r.sheet.scalars, showPutIn } },
+          })),
+        ),
+      );
+    setPutIn(false);
+    expect(at('e')).toMatchObject({ placeOnMap: false });
+    expect(at('e')?.placement).toBeUndefined();
+    setPutIn(true);
+    expect(at('e')).toMatchObject({ placeOnMap: true, placement: 'track' });
   });
 });

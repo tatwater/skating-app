@@ -259,9 +259,12 @@ function PhotoStrip({
   );
 }
 
-/** Said under the photos when the track placed one (D478): where it went, and how to change it. */
+/**
+ * Said under the photos when the track placed one (D478): where it went, that it is worth a look,
+ * and how to change it. A draft for the founder's copy pass (2026-12-19).
+ */
 export const TRACK_PLACED_HINT =
-  'Photos with no location of their own go where your track was when you took them. Open a photo’s menu to move one or take it off the map.';
+  'Some photos were placed where your track was when you took them. Check they’re in the right spot. Open a photo’s menu to move one or take it off the map.';
 
 /**
  * The Remove control's hint, true from the author's side whichever photo it is: an ordinary photo

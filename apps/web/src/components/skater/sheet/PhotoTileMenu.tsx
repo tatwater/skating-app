@@ -6,7 +6,6 @@ import {
   faTriangleExclamation,
 } from '@fortawesome/sharp-light-svg-icons';
 import {
-  assignCandidates,
   dropPhoto,
   movePhotoToReport,
   placePhotoByHand,
@@ -26,9 +25,9 @@ import {
 } from '@/components/kit/dropdown-menu';
 import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
+import { sheetCandidates } from '@/lib/sheetCandidates';
 import { sheetPhotoBlob } from '@/lib/sheetPhotos';
 import { updateSheet, useSheet } from '@/lib/sheetStore';
-import { sheetTracks } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { useConsoleMode } from './ConsoleMode';
 import { releaseIfDropped } from './photoRelease';
@@ -67,9 +66,7 @@ export function PhotoTileMenu({ photo, reportId, trigger }: PhotoTileMenuSlotPro
   const lake = here?.sheet.waterBodyId;
 
   const moveTo = (to: string) =>
-    updateSheet((p) =>
-      movePhotoToReport(p, photo.id, to, assignCandidates(p, outlines, sheetTracks())),
-    );
+    updateSheet((p) => movePhotoToReport(p, photo.id, to, sheetCandidates(p, outlines)));
   const place = () => {
     if (reportId === null) return;
     setMode({

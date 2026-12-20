@@ -5,6 +5,7 @@ import { type DraftPhoto, type LatLng, type PostSheet, unassignedPhotos } from '
 import { useConvex } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
+import { lakeZones } from '@/lib/lakeZones';
 import { updateSheet } from '@/lib/sheetStore';
 import { sheetTracks } from '@/lib/sheetTracks';
 import {
@@ -46,6 +47,7 @@ export function addSheetPhotos(
       mint,
       outlines,
       tracks: sheetTracks(),
+      zones: lakeZones(),
     });
     note = sortNote(out.tabs);
     return out.post;
@@ -135,6 +137,7 @@ export function PhotoSorter({
           mint,
           outlines: latest.current.outlines,
           tracks: sheetTracks(),
+          zones: lakeZones(),
         });
         if (out === null) return current;
         first = out.firstReportId;

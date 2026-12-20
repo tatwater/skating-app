@@ -15,6 +15,8 @@ import {
   whenSheetPhotosSettled,
 } from './sheetPhotos';
 import { bindSheetOwner, resetSheetStoreForTests, updateSheet } from './sheetStore';
+import { createSheetTrackDb, type SheetTrackRow } from './sheetTrackDb';
+import { setSheetTrackDbForTests } from './sheetTracks';
 
 export const DAY_MS = 24 * 3600_000;
 
@@ -46,17 +48,26 @@ export function stubObjectUrls() {
 /** A short deadline: a test of a hang should not take ten seconds. */
 const DEADLINE_MS = 15;
 let installed: FakeIndexedDb<SheetPhotoRow> | null = null;
+let installedTracks: FakeIndexedDb<SheetTrackRow> | null = null;
 
 function connectToInstalled(): void {
   const fake = installed as FakeIndexedDb<SheetPhotoRow>;
   setSheetPhotoDbForTests(createSheetPhotoDb(() => fake.factory, DEADLINE_MS));
+  const tracks = installedTracks as FakeIndexedDb<SheetTrackRow>;
+  setSheetTrackDbForTests(createSheetTrackDb(() => tracks.factory, DEADLINE_MS));
 }
 
-/** Put the store on a fresh fake. */
+/** Put the store on a fresh fake (and the tracks' store on one of its own, `fakeTrackStore`). */
 export function installFakeStore(): FakeIndexedDb<SheetPhotoRow> {
   installed = createFakeIndexedDb<SheetPhotoRow>();
+  installedTracks = createFakeIndexedDb<SheetTrackRow>((row) => row.activityId);
   connectToInstalled();
   return installed;
+}
+
+/** The fake behind the timed tracks' store (D478), as `installFakeStore` last put it. */
+export function fakeTrackStore(): FakeIndexedDb<SheetTrackRow> {
+  return installedTracks as FakeIndexedDb<SheetTrackRow>;
 }
 
 /**

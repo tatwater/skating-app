@@ -888,7 +888,7 @@ describe('Google Photos (slot)', () => {
     expect(getFunctionName(api.googlePhotos.list)).toBe('googlePhotos:list');
   });
 
-  it('takes Google’s time over the file’s, and calls it an instant only when Google’s is one', async () => {
+  it('lets the file’s own time decide where, and Google’s only for a file with none (D478)', async () => {
     fakes.queries.set('googlePhotos:available', true);
     const win = { location: { href: '' }, closed: false, close: vi.fn() };
     vi.spyOn(window, 'open').mockReturnValue(win as never);
@@ -901,9 +901,12 @@ describe('Google Photos (slot)', () => {
     (actionOf(api.googlePhotos.status) as ReturnType<typeof vi.fn>).mockResolvedValue({
       phase: 'picked',
     });
-    // The file says it has an instant of its own; Google's time, which wins, does not name a zone.
+    // The first file has an instant of its own; the second a clock with no zone; the third no
+    // time at all, so Google's, which names no zone here, is all there is.
     (actionOf(api.googlePhotos.list) as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { id: 'g1', filename: 'exact-ice.jpg', takenAtMs: 5 },
+      { id: 'g1', filename: 'exact-ice.jpg', takenAtMs: 5, takenAtExact: true },
+      { id: 'g2', filename: 'wall-ice.jpg', takenAtMs: 5, takenAtExact: true },
+      { id: 'g3', filename: 'bare-ice.jpg', takenAtMs: 5 },
     ]);
     (actionOf(api.googlePhotos.photo) as ReturnType<typeof vi.fn>).mockResolvedValue({
       bytes: new ArrayBuffer(4),
@@ -911,9 +914,16 @@ describe('Google Photos (slot)', () => {
     });
     await userEvent.click(screen.getByRole('button', { name: 'From Google Photos' }));
     await waitFor(() => expect(onPhotos).toHaveBeenCalled());
-    const draft = onPhotos.mock.calls[0]?.[0][0];
-    expect(draft).toMatchObject({ takenAtMs: 5 });
-    expect(draft).not.toHaveProperty('takenAtExact');
+    const [own, wall, bare] = onPhotos.mock.calls[0]?.[0] ?? [];
+    // The file's instant, as it is.
+    expect(own).toMatchObject({ takenAtMs: 1_000, takenAtExact: true });
+    // The file's clock, kept for the lake's zone; the day by Google's time.
+    expect(wall).toMatchObject({ takenAtMs: 5, takenAtWall: '2026-01-10T14:05:00' });
+    expect(wall).not.toHaveProperty('takenAtExact');
+    // Google's time, and not an instant: it names no zone.
+    expect(bare).toMatchObject({ takenAtMs: 5 });
+    expect(bare).not.toHaveProperty('takenAtExact');
+    expect(bare).not.toHaveProperty('takenAtWall');
   });
 
   it('stops asking after a limit refuses one, and counts it and the rest as missed (B07-2)', async () => {

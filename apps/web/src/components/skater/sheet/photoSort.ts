@@ -193,6 +193,8 @@ export function sortNote(tabs: readonly PhotoTab[]): string | null {
 type Outlines = Readonly<Record<string, Polygon | MultiPolygon | undefined>>;
 /** The timed tracks this tab holds, by activity (`sheetTracks`): what places a photo along one. */
 type Tracks = Readonly<Record<string, readonly PassedTrackPoint[] | undefined>>;
+/** The lakes' zones this tab knows (`lakeZones`): what a zone-less capture time is read in (D478). */
+type Zones = Readonly<Record<string, string | undefined>>;
 
 function isBlank(r: SheetReport): boolean {
   return r.sheet.waterBodyId === undefined && r.coord === undefined;
@@ -229,6 +231,7 @@ export function applyPhotoTabs(
     mint: Mint;
     outlines: Outlines;
     tracks?: Tracks;
+    zones?: Zones;
   },
 ): { post: PostSheet; firstReportId: string | null } {
   let next = post;
@@ -278,7 +281,7 @@ export function applyPhotoTabs(
         : [...next.reports, target],
       dirty: true,
     };
-    const candidates = assignCandidates(next, opts.outlines, opts.tracks);
+    const candidates = assignCandidates(next, opts.outlines, opts.tracks, opts.zones);
     for (const photoId of tab.photoIds) {
       next = movePhotoToReport(next, photoId, target.id, candidates);
     }
@@ -305,9 +308,16 @@ export function applyPhotoTabs(
 export function addPhotosByLakeAndDay(
   post: PostSheet,
   photos: readonly DraftPhoto[],
-  opts: { timeZone: string; now: number; mint: Mint; outlines: Outlines; tracks?: Tracks },
+  opts: {
+    timeZone: string;
+    now: number;
+    mint: Mint;
+    outlines: Outlines;
+    tracks?: Tracks;
+    zones?: Zones;
+  },
 ): { post: PostSheet; tabs: PhotoTab[] } {
-  const candidates = assignCandidates(post, opts.outlines, opts.tracks);
+  const candidates = assignCandidates(post, opts.outlines, opts.tracks, opts.zones);
   const added = addPostPhotos(post, photos, candidates);
   if (post.mode.kind !== 'create') return { post: added, tabs: [] };
 
