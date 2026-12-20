@@ -1,5 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
-import { emptySheet, type LegacyReportDraft, selectedValues } from '@skating/core';
+import {
+  emptySheet,
+  type LegacyReportDraft,
+  openPostSheet,
+  type PostDraft,
+  selectedValues,
+} from '@skating/core';
 import { describe, expect, it, vi } from 'vitest';
 
 // `draftStore` imports `expo-sqlite` at module load (→ react-native, which Vitest can't transform).
@@ -11,7 +17,16 @@ vi.mock('expo-sqlite', () => ({
   },
 }));
 
-import { ensureSchema, readHazardItems, readPostDrafts, type SqliteLike } from './draftStore';
+import {
+  ensureSchema,
+  linkedActivityIds,
+  pruneImportedTracksIn,
+  readHazardItems,
+  readImportedTrack,
+  readPostDrafts,
+  type SqliteLike,
+  writeImportedTrack,
+} from './draftStore';
 
 /**
  * Covers the one part of `draftStore` that touches *existing on-device user data*: the `kind`
@@ -233,6 +248,74 @@ describe('draftStore kind migration', () => {
     ensureSchema(db);
     expect(readPostDrafts(db).map((d) => d.id)).toEqual(['c']);
 
+    raw.close();
+  });
+});
+
+describe('an imported GPX’s timed points, held on the phone (D478)', () => {
+  const points = [
+    { lat: 44.5, lng: -73.2, t: 1000, elevation: 30 },
+    { lat: 44.501, lng: -73.2, t: 61_000, accuracy: 5 },
+  ];
+
+  it('keeps each point’s place and instant, and nothing else, under the activity', () => {
+    const raw = new DatabaseSync(':memory:');
+    const db = adapt(raw);
+    ensureSchema(db);
+    writeImportedTrack(db, 'act1', points, 5);
+    expect(readImportedTrack(db, 'act1')).toEqual([
+      { lat: 44.5, lng: -73.2, timestamp: 1000 },
+      { lat: 44.501, lng: -73.2, timestamp: 61_000 },
+    ]);
+    expect(readImportedTrack(db, 'other')).toBeNull();
+    // A second import over the first replaces it.
+    writeImportedTrack(db, 'act1', [...points].reverse(), 6);
+    expect(readImportedTrack(db, 'act1')?.[0]?.timestamp).toBe(61_000);
+    raw.close();
+  });
+
+  it('holds nothing for fewer than two points, and drops what was held', () => {
+    const raw = new DatabaseSync(':memory:');
+    const db = adapt(raw);
+    ensureSchema(db);
+    writeImportedTrack(db, 'act1', points, 5);
+    writeImportedTrack(db, 'act1', points.slice(0, 1), 6);
+    expect(readImportedTrack(db, 'act1')).toBeNull();
+    writeImportedTrack(db, 'act2', [], 7);
+    expect(readImportedTrack(db, 'act2')).toBeNull();
+    raw.close();
+  });
+
+  it('keeps an import while a saved draft or the open sheet links it, and drops it after', () => {
+    const raw = new DatabaseSync(':memory:');
+    const db = adapt(raw);
+    ensureSchema(db);
+    for (const id of ['saved', 'open', 'gone']) writeImportedTrack(db, id, points, 1);
+    const draft = {
+      kind: 'post',
+      id: 'd1',
+      reports: [{ activityId: 'saved' }, {}],
+    } as unknown as PostDraft;
+    const open = openPostSheet('activity', { activityId: 'open' }, 0, () => 'x');
+    const keep = linkedActivityIds([draft], open);
+    expect([...keep].sort()).toEqual(['open', 'saved']);
+    expect(pruneImportedTracksIn(db, keep)).toBe(1);
+    expect(readImportedTrack(db, 'gone')).toBeNull();
+    expect(readImportedTrack(db, 'saved')).not.toBeNull();
+    expect(readImportedTrack(db, 'open')).not.toBeNull();
+    // The draft sent and the sheet closed: nothing links either.
+    expect(pruneImportedTracksIn(db, linkedActivityIds([], null))).toBe(2);
+    raw.close();
+  });
+
+  it('adds its table to an existing install without touching the queue, and reruns cleanly', () => {
+    const raw = new DatabaseSync(':memory:');
+    const db = adapt(raw);
+    ensureSchema(db);
+    writeImportedTrack(db, 'act1', points, 1);
+    ensureSchema(db);
+    expect(readImportedTrack(db, 'act1')).not.toBeNull();
+    expect(readPostDrafts(db)).toEqual([]);
     raw.close();
   });
 });

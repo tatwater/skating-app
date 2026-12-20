@@ -1,5 +1,6 @@
 import { api } from '@skating/convex/api';
 import {
+  reportCandidate,
   resolveShowPutInDefault,
   shareLanding,
   shareReportFor,
@@ -11,7 +12,7 @@ import { useRouter } from 'expo-router';
 import { type ShareIntentFile, useShareIntentContext } from 'expo-share-intent';
 import { useEffect, useRef } from 'react';
 import { Alert } from 'react-native';
-import { cachedBodyPolygon } from '../lib/bodyCache';
+import { cachedBodyPolygon, cachedBodyTimeZone } from '../lib/bodyCache';
 import { parkForNewDoor } from '../lib/doorParking';
 import { readSharedPhotos, type SharedPhoto } from '../lib/sharedPhotoFiles';
 import { shareSheet } from '../lib/shareSheet';
@@ -136,12 +137,14 @@ export function ShareIntentHandler() {
         const reportId = shareReportFor(post, photo, getOnScreenReport());
         const report = post.reports.find((r) => r.id === reportId);
         if (!report) continue;
-        const lake = {
-          outline: report.sheet.waterBodyId ? cachedBodyPolygon(report.sheet.waterBodyId) : null,
-          track: trackPointsFor(report.trackDraftId),
-        };
+        const lake = report.sheet.waterBodyId;
+        const candidate = reportCandidate(report, {
+          polygon: lake ? cachedBodyPolygon(lake) : null,
+          track: trackPointsFor(report.trackDraftId, report.activityId),
+          timeZone: lake ? cachedBodyTimeZone(lake) : null,
+        });
         try {
-          const draft = await toDraftPhoto(photo, lake);
+          const draft = await toDraftPhoto(photo, candidate);
           // The sheet changed under the read: this photo has nowhere to go.
           if (getSheet()?.draftId !== post.draftId) continue;
           updateSheet((p) =>

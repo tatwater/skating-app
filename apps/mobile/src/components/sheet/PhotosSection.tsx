@@ -4,6 +4,8 @@ import {
   type LibraryAccess,
   onWater,
   photoWindow,
+  placeAlongTracks,
+  reportCandidate,
   reportEndMs,
   reportsInTimeOrder,
   sameDayWindow,
@@ -29,7 +31,7 @@ import {
 } from '../../lib/photoLibrary';
 import { placedByHand, takenOffMap } from '../../lib/photoPlacement';
 import { toDraftPhoto, trackPointsFor } from '../../lib/sheetPhotos';
-import { useSheet } from '../../lib/sheetStore';
+import { updateSheet, useSheet } from '../../lib/sheetStore';
 import { pickPhotos } from '../photoPipeline';
 import { LakeMap } from './LakeMap';
 import { SheetChip } from './SheetChip';
@@ -143,8 +145,24 @@ export function PhotosSection({
     return onLibraryChange(() => void loadReel());
   }, [access, loadReel]);
 
-  /** The recorded track's points, for placing an undated-location photo where the skater was. */
-  const trackPoints = useMemo(() => trackPointsFor(report.trackDraftId), [report.trackDraftId]);
+  // The track's timed points — a local recording's, or an imported GPX's held on the phone — for
+  // placing a photo with no location of its own where the skater was when it was taken.
+  const { trackDraftId, activityId } = report;
+  const trackPoints = useMemo(
+    () => trackPointsFor(trackDraftId, activityId),
+    [trackDraftId, activityId],
+  );
+  const lakeTimeZone = body?.lakeTimeZone;
+  /** Placement's view of this Report (D478): the lake, the track (clipped when the put-in is hidden), the lake's zone. */
+  const candidate = useMemo(
+    () => reportCandidate(report, { polygon: outline, track: trackPoints, timeZone: lakeTimeZone }),
+    [report, outline, trackPoints, lakeTimeZone],
+  );
+  // What the phone learns after the photos — an import, the lake's zone or outline, the put-in
+  // hidden or shown — places, moves or unplaces them again (`placeAlongTracks`; a new Post only).
+  useEffect(() => {
+    updateSheet((p) => placeAlongTracks(p, [candidate]));
+  }, [candidate]);
 
   /** Turn a library photo into a draft photo: read on device, files copied out of the roll. */
   const include = async (item: LibraryItem) => {
@@ -154,7 +172,7 @@ export function PhotosSection({
       const asset = await readLibraryPhoto(item.assetId);
       const draft = await toDraftPhoto(
         { ...asset, creationTime: asset.creationTime ?? item.takenAtMs },
-        { outline, track: trackPoints },
+        candidate,
       );
       setReport((r) => ({ ...r, photos: [...r.photos, draft] }));
       setIncludedAsset(item.assetId, draft.id);
@@ -190,8 +208,7 @@ export function PhotosSection({
       skateWindow: activity ? photoWindow(activity) : null,
       dayWindow: sameDayWindow(activity ?? { startMs: now, endMs: now }, timeZone),
       others,
-      outline,
-      track: trackPoints,
+      candidate,
     });
     router.push('/photo-library');
   };
@@ -206,7 +223,7 @@ export function PhotosSection({
       // Each on its own: one that will not read costs itself, and what landed stays (its files are
       // already copied for the draft).
       const settled = await Promise.allSettled(
-        assets.map((asset) => toDraftPhoto(asset, { outline, track: trackPoints })),
+        assets.map((asset) => toDraftPhoto(asset, candidate)),
       );
       const drafts: DraftPhoto[] = settled.flatMap((s) =>
         s.status === 'fulfilled' ? [s.value] : [],

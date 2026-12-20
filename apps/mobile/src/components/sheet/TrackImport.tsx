@@ -7,6 +7,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import { File } from 'expo-file-system';
 import { useState } from 'react';
 import { Text, XStack, YStack } from 'tamagui';
+import { saveImportedTrack } from '../../lib/draftStore';
 import { updateSheet } from '../../lib/sheetStore';
 import { SheetHint } from './SheetSection';
 import type { SectionProps } from './sectionProps';
@@ -16,7 +17,8 @@ import type { SectionProps } from './sectionProps';
  * **Upload a GPX file** — Strava, Garmin and most watches export one — parsed on the phone
  * (`parseGpx`), cleaned like a recording (`processTrack`), ingested as an activity
  * (`gpsActivities.ingestTrack`, which resolves the lake and its bays), and linked to this Report
- * with its start and end stamped exactly (`gps`). Online only: the activity is a server row.
+ * with its start and end stamped exactly (`gps`). Online only: the activity is a server row. Its
+ * timed points stay on the phone (`saveImportedTrack`) to place photos along, and are never sent.
  * Nothing is pulled from any platform — the Strava connection is write-only by decision, and a
  * file the author chose is the author's.
  */
@@ -67,6 +69,13 @@ export function TrackImport({
           ? { waterBodyId: body.waterBodyId as Id<'waterBodies'> }
           : {}),
       });
+      // The file's timed points stay on the phone, as a recording's do, so a photo added later is
+      // placed along the skate (D478). A failed write costs only that placement.
+      try {
+        saveImportedTrack(activityId as string, plan.points);
+      } catch {
+        // The import stands without it.
+      }
       updateSheet((p) =>
         updateReport(p, report.id, (r) => ({ ...r, activityId: activityId as string })),
       );

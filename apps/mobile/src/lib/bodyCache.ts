@@ -32,6 +32,16 @@ function getDb(): SQLite.SQLiteDatabase {
         cachedAt INTEGER NOT NULL
       )`,
     );
+    // A lake's IANA zone (D478), its own table so `cached_bodies` needs no migration. Written from
+    // `waterBodies.get`, which carries it once the lake's weather has been read; what reads a photo's
+    // zone-less capture time with no signal.
+    db.execSync(
+      `CREATE TABLE IF NOT EXISTS cached_body_zones (
+        waterBodyId TEXT PRIMARY KEY,
+        timeZone TEXT NOT NULL,
+        cachedAt INTEGER NOT NULL
+      )`,
+    );
   }
   return db;
 }
@@ -83,6 +93,45 @@ export function cacheBody(body: CacheableBody, now: number = Date.now()): void {
     );
   } catch {
     // Best-effort cache — a write failure never blocks the read path.
+  }
+}
+
+/**
+ * Remember a lake's zone, LRU-capped like the bodies. Best-effort, as `cacheBody` is: a failed write
+ * costs placement by a zone-less time with no signal, never viewing the lake.
+ */
+export function cacheBodyTimeZone(
+  waterBodyId: string,
+  timeZone: string,
+  now: number = Date.now(),
+): void {
+  try {
+    const d = getDb();
+    d.runSync(
+      `INSERT INTO cached_body_zones (waterBodyId, timeZone, cachedAt) VALUES (?, ?, ?)
+       ON CONFLICT(waterBodyId) DO UPDATE SET timeZone = excluded.timeZone, cachedAt = excluded.cachedAt`,
+      [waterBodyId, timeZone, now],
+    );
+    d.runSync(
+      `DELETE FROM cached_body_zones WHERE waterBodyId NOT IN
+         (SELECT waterBodyId FROM cached_body_zones ORDER BY cachedAt DESC LIMIT ?)`,
+      [MAX_CACHED_BODIES],
+    );
+  } catch {
+    // Best-effort cache.
+  }
+}
+
+/** A lake's remembered zone, or `null` — never seen, or a read that failed. */
+export function cachedBodyTimeZone(waterBodyId: string): string | null {
+  try {
+    const row = getDb().getFirstSync<{ timeZone: string }>(
+      'SELECT timeZone FROM cached_body_zones WHERE waterBodyId = ?',
+      [waterBodyId],
+    );
+    return row?.timeZone ?? null;
+  } catch {
+    return null;
   }
 }
 

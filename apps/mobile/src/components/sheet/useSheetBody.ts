@@ -15,8 +15,8 @@ import {
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import type { MultiPolygon, Polygon } from 'geojson';
-import { useMemo } from 'react';
-import { cachedBodyPolygon } from '../../lib/bodyCache';
+import { useEffect, useMemo } from 'react';
+import { cacheBodyTimeZone, cachedBodyPolygon, cachedBodyTimeZone } from '../../lib/bodyCache';
 import { loadCachedReportsForBody } from '../../lib/reportCache';
 import { useSignedInArgs } from '../../lib/signedInArgs';
 
@@ -56,6 +56,12 @@ export interface SheetBody {
   sunAt: (atMs: number) => SunTimes | null;
   /** The device's zone — the body's own for any lake a skater is standing on. */
   timeZone: string;
+  /**
+   * The lake's own IANA zone, from `waterBodies.get` else the phone's cache of it, or `null` while
+   * neither knows it: what a photo's zone-less capture time is read in to place it (D478), never
+   * the phone's own zone.
+   */
+  lakeTimeZone: string | null;
 }
 
 /**
@@ -91,6 +97,11 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
     useSignedInArgs(skip ? 'skip' : { waterBodyIds: [waterBodyId as Id<'waterBodies'>] }),
   );
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const liveZone = bodyResult?.available ? (bodyResult.timeZone ?? null) : null;
+  // Remembered for a sheet opened later with no signal.
+  useEffect(() => {
+    if (waterBodyId !== undefined && liveZone !== null) cacheBodyTimeZone(waterBodyId, liveZone);
+  }, [waterBodyId, liveZone]);
 
   return useMemo(() => {
     if (waterBodyId === undefined) return null;
@@ -151,6 +162,7 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
       recentCards: recent ?? loadCachedReportsForBody(waterBodyId),
       sunAt: (atMs) => (anchor ? sunTimes(atMs, anchor.lat, anchor.lng, timeZone) : null),
       timeZone,
+      lakeTimeZone: liveZone ?? cachedBodyTimeZone(waterBodyId),
     };
-  }, [waterBodyId, bodyResult, bays, landmarkRows, access, hazardRows, recent, timeZone]);
+  }, [waterBodyId, bodyResult, bays, landmarkRows, access, hazardRows, recent, timeZone, liveZone]);
 }
