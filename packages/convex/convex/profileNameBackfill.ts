@@ -1,11 +1,17 @@
 /**
- * **The name's two parts, on the profiles from before them** (D476): widen → deploy → backfill →
- * narrow. Every living profile with no `givenName` gets its parts from its display name, cut at the
- * last space (`lib/profileName.legacyNameParts`): "Kate Donovan" is Kate and Donovan, "Mary Ann
+ * **The name's two parts, on the profiles from before them** (D476): widen → deploy → backfill, and
+ * no narrow. Every living profile with no `givenName` gets its parts from its display name, cut at
+ * the last space (`lib/profileName.legacyNameParts`): "Kate Donovan" is Kate and Donovan, "Mary Ann
  * Smith" is Mary Ann and Smith, and a one-word name gets a given name and no family name. A profile
  * being deleted or gone, and one whose name is "Deleted skater" (a canceled deletion's emptied row),
- * is left: its name is no one's. The narrow (both parts required) is a later change, once a
- * deployment holds no profile without them.
+ * is left: its name is no one's. The two parts stay optional in the schema for good, since a
+ * tombstone holds neither and a one-word legacy name only a given name; that a new profile has both
+ * comes from its one writer (`packages/guards/src/profileNameWriters.test.ts`).
+ *
+ * **Backfilled parts are legacy, not held to the rule.** They are what the split gives, nothing
+ * checked but that there is a given part: "- Smith" stores the given name "-", which the two fields
+ * would refuse for having no letter. The display name they were cut from was taken under the old
+ * rule, and it is still what every reader shows.
  *
  * - **Shaped as `supportAccountBackfill`:** one `paginate` a transaction, at most {@link PAGE_ROWS}
  *   rows and at most {@link PAGE_BYTES} of them as they really weigh; each page patches only the
@@ -20,12 +26,16 @@
  *   retried by Convex on the conflict.
  * - **Counted, never named:** the last page logs one line of totals, numbers only.
  *
- * Run once a deploy carries it: `profileNameBackfill:backfill` with `{}` (the runbook's command).
+ * Run once a deploy carries it: `profileNameBackfill:backfill` with `{}`, then
+ * `profileNameBackfill:countUnfinished` with `{}` until it answers `unfinished: 0` (the runbook's
+ * commands; its `tooLarge` and `nameless` count apart the rows no backfill can finish).
  */
+
+import { DELETED_DISPLAY_NAME } from '@skating/core';
 import { getDocumentSize, type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc } from './_generated/dataModel';
-import { internalMutation } from './_generated/server';
+import { internalAction, internalMutation, internalQuery } from './_generated/server';
 import { legacyNameParts } from './lib/profileName';
 import { DOC_MAX } from './lib/readBudget';
 
@@ -105,5 +115,94 @@ export const backfill = internalMutation({
       );
     }
     return { scanned: page.page.length, isDone: page.isDone, written, totals: run };
+  },
+});
+
+/**
+ * Where a profile stands: `done` (it has a given name, or its name is no one's: gone, or "Deleted
+ * skater", as a deletion request leaves it), `unfinished` (living, no given name, and parts that fit), `tooLarge` (parts
+ * that would take the row past the document limit, which the backfill leaves and counts), or
+ * `nameless` (living, no given name, and no name to cut one from).
+ */
+export function rowState(
+  profile: Doc<'profiles'>,
+): 'done' | 'unfinished' | 'tooLarge' | 'nameless' {
+  const patch = legacyNameParts(profile);
+  if (patch !== null) return patchedSize(profile, patch) > DOC_MAX ? 'tooLarge' : 'unfinished';
+  // `legacyNameParts` gave none: the row has a given name, its name is no one's, or it has no name.
+  const unnamed =
+    profile.givenName === undefined &&
+    profile.status !== 'deleted' &&
+    profile.displayName !== DELETED_DISPLAY_NAME;
+  return unnamed ? 'nameless' : 'done';
+}
+
+/** One page of profiles, bounded as the backfill's: how many it has still to finish, and why not. */
+export const unfinishedPage = internalQuery({
+  args: {
+    cursor: v.optional(v.union(v.string(), v.null())),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, { cursor, pageSize }) => {
+    const page = await ctx.db.query('profiles').paginate({
+      cursor: cursor ?? null,
+      numItems: clampPage(pageSize),
+      maximumBytesRead: PAGE_BYTES,
+    });
+    const counts = { unfinished: 0, tooLarge: 0, nameless: 0 };
+    for (const profile of page.page) {
+      const state = rowState(profile);
+      if (state !== 'done') counts[state]++;
+    }
+    return {
+      scanned: page.page.length,
+      ...counts,
+      continueCursor: page.continueCursor,
+      isDone: page.isDone,
+    };
+  },
+});
+
+/**
+ * **The check after the run:** every page of {@link unfinishedPage}, summed, each its own bounded
+ * query, never a full-table read in one transaction. `unfinished: 0` means the backfill is finished:
+ * every living profile it can give parts holds a given name. `tooLarge` and `nameless` count apart
+ * the living profiles it never can, so the check can read zero.
+ */
+export const countUnfinished = internalAction({
+  args: { pageSize: v.optional(v.number()) },
+  handler: async (
+    ctx,
+    { pageSize },
+  ): Promise<{
+    pages: number;
+    scanned: number;
+    unfinished: number;
+    tooLarge: number;
+    nameless: number;
+  }> => {
+    let cursor: string | null = null;
+    const sum = { pages: 0, scanned: 0, unfinished: 0, tooLarge: 0, nameless: 0 };
+    for (;;) {
+      const page: {
+        scanned: number;
+        unfinished: number;
+        tooLarge: number;
+        nameless: number;
+        continueCursor: string;
+        isDone: boolean;
+      } = await ctx.runQuery(internal.profileNameBackfill.unfinishedPage, {
+        cursor,
+        ...(pageSize !== undefined ? { pageSize } : {}),
+      });
+      sum.pages++;
+      sum.scanned += page.scanned;
+      sum.unfinished += page.unfinished;
+      sum.tooLarge += page.tooLarge;
+      sum.nameless += page.nameless;
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    return sum;
   },
 });

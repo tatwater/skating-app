@@ -4,6 +4,7 @@ import {
   DELETED_DISPLAY_NAME,
   NAME_REFUSAL_MESSAGES,
   type NameRefusalReason,
+  ONE_FIELD_NAME_REFUSAL_MESSAGES,
   PRIVACY_NOTICE_SHA256,
   PRIVACY_NOTICE_VERSION,
   TERMS,
@@ -68,9 +69,12 @@ async function refusedWith(promise: Promise<unknown>): Promise<string | undefine
   const data = (err as ConvexError<{ code?: string; message?: string }>).data;
   if (typeof data === 'object' && data !== null && data.code !== undefined) {
     if (data.code === 'name_invalid') {
-      // A name's refusal carries its reason, and that reason's words (D476).
-      const { reason } = data as { reason?: NameRefusalReason };
-      expect(data.message).toBe(NAME_REFUSAL_MESSAGES[reason as NameRefusalReason]);
+      // A name's refusal carries its reason, and that reason's words (D476): the two fields', or
+      // one field's when only a `displayName` was sent (`consent.test.ts` holds which is which).
+      const r = (data as { reason?: NameRefusalReason }).reason as NameRefusalReason;
+      expect([NAME_REFUSAL_MESSAGES[r], ONE_FIELD_NAME_REFUSAL_MESSAGES[r]]).toContain(
+        data.message,
+      );
     } else if (data.code in CONSENT_REFUSAL_MESSAGES && data.code !== 'username_cooldown') {
       expect(data.message).toBe(CONSENT_REFUSAL_MESSAGES[data.code as ConsentRefusalCode]);
     }

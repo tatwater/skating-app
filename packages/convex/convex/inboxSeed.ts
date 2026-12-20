@@ -2229,7 +2229,8 @@ async function seedProfiles(ctx: QueryCtx) {
 
 /**
  * Insert the fake people who aren't there yet, each with their People row. Dry unless `apply`: it
- * says who it would create. Refuses a cast member whose last name breaks the "Test-" rule.
+ * says who it would create. Refuses, dry or not, a cast member whose last name breaks the "Test-"
+ * rule or whose name isn't a given and a family name by core's rule.
  */
 export const ensurePeople = internalMutation({
   args: {
@@ -2260,6 +2261,10 @@ export const ensurePeople = internalMutation({
           `${p.displayName}: every fake person's last name starts with "Test-"`,
         );
       }
+      // Written as every new profile's name is (D476): both parts, and the two joined. Checked on a
+      // dry run too, so a cast name the rule refuses is said before anything is applied.
+      const name = storedName(splitDisplayName(p.displayName));
+      if (!name.ok) throw new ConvexError(`${p.displayName}: not a given and family name`);
       const found = existing[p.key];
       if (found) {
         // Already here: its toggles held to all off, a key added since included (D287).
@@ -2276,9 +2281,6 @@ export const ensurePeople = internalMutation({
       }
       created.push(p.displayName);
       if (apply !== true) continue;
-      // Written as every living profile's name is (D476): both parts, and the two joined.
-      const name = storedName(splitDisplayName(p.displayName));
-      if (!name.ok) throw new ConvexError(`${p.displayName}: not a given and family name`);
       const id = await ctx.db.insert('profiles', {
         clerkUserId: p.clerkUserId,
         ...profileNameFields(name.name),

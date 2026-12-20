@@ -18,7 +18,11 @@ import { MINIMUM_SIGNUP_AGE } from './age';
 import {
   DISPLAY_NAME_MAX_LENGTH,
   givenNameOf,
+  type NamePartsInput,
   type NameRefusalReason,
+  namePartProblem,
+  nameRefusal,
+  normalizeNamePart,
   USERNAME_MAX_LENGTH,
   USERNAME_MIN_LENGTH,
 } from './profile';
@@ -337,6 +341,52 @@ export const NAME_REFUSAL_MESSAGES: Readonly<Record<NameRefusalReason, string>> 
   family_no_letter: 'Your family name needs at least one letter.',
   too_long: `Your two names together can be up to ${DISPLAY_NAME_MAX_LENGTH} characters.`,
 };
+
+/**
+ * Draft: the same refusals as an older client's single full-name field shows them, when the server
+ * took the name as one field (a build from before the two fields). It can't point at a given or a
+ * family field, so it asks for both, or says the length.
+ */
+export const ONE_FIELD_NAME_REFUSAL_MESSAGES: Readonly<Record<NameRefusalReason, string>> = {
+  given_missing: 'Enter your given name and your family name.',
+  given_no_letter: 'Enter your given name and your family name.',
+  family_missing: 'Enter your given name and your family name.',
+  family_no_letter: 'Enter your given name and your family name.',
+  too_long: `Your name can be up to ${DISPLAY_NAME_MAX_LENGTH} characters.`,
+};
+
+/** Which of the two name fields have been left (blurred) at least once. */
+export interface NameFieldsLeft {
+  given: boolean;
+  family: boolean;
+}
+
+/**
+ * **The line each name field shows now** (D476), one rule for the web's Account step and the
+ * phone's: a part's own problem (nothing typed, or no letter) under its field, and the two together
+ * too long under the family name, each only once the field it stands under has been left. Nothing
+ * while a field is first being typed in: an empty field isn't wrong until it's passed, and
+ * *Continue* is off until the name passes, so it can't be pressed early to ask.
+ */
+export function nameFieldLines(
+  parts: NamePartsInput,
+  left: NameFieldsLeft,
+): { given: string | null; family: string | null } {
+  const givenProblem = namePartProblem(normalizeNamePart(parts.givenName));
+  const familyProblem = namePartProblem(normalizeNamePart(parts.familyName));
+  const tooLong = nameRefusal(parts) === 'too_long';
+  return {
+    given:
+      left.given && givenProblem !== null ? NAME_REFUSAL_MESSAGES[`given_${givenProblem}`] : null,
+    family: !left.family
+      ? null
+      : familyProblem !== null
+        ? NAME_REFUSAL_MESSAGES[`family_${familyProblem}`]
+        : tooLong
+          ? NAME_REFUSAL_MESSAGES.too_long
+          : null,
+  };
+}
 
 /** When nothing better is known. */
 export const CONSENT_REFUSAL_FALLBACK = 'Something went wrong. Please try again.';

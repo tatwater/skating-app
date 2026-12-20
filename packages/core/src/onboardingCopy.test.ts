@@ -16,6 +16,7 @@ import {
   KNOW_BEFORE_YOU_GO_NAME,
   NAME_REFUSAL_MESSAGES,
   ONBOARDING_COPY,
+  ONE_FIELD_NAME_REFUSAL_MESSAGES,
   onboardingStepLabel,
   questionsLastAnswered,
   receiptLine,
@@ -38,6 +39,7 @@ const ALL = [
   CONSENT_RECORD_RETENTION,
   ...Object.values(CONSENT_REFUSAL_MESSAGES),
   ...Object.values(NAME_REFUSAL_MESSAGES),
+  ...Object.values(ONE_FIELD_NAME_REFUSAL_MESSAGES),
   ...Object.values(DATE_OF_BIRTH_MESSAGES),
   CONSENT_REFUSAL_FALLBACK,
 ];

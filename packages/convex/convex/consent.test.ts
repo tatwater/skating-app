@@ -15,6 +15,7 @@ import {
   meetsMinimumAge,
   NAME_REFUSAL_MESSAGES,
   type NameRefusalReason,
+  ONE_FIELD_NAME_REFUSAL_MESSAGES,
   PRIVACY_NOTICE_SHA256,
   PRIVACY_NOTICE_VERSION,
   resolveEntryRoute,
@@ -169,11 +170,16 @@ async function expectRefusal(promise: Promise<unknown>, code: ConsentRefusalCode
 }
 
 /** A name refused (D476): the code every client routes on, the reason beside it, its words. */
-async function expectNameRefusal(promise: Promise<unknown>, reason: NameRefusalReason) {
+/** A name refusal: its code and reason, in the two fields' words, or a single field's (`oneField`). */
+async function expectNameRefusal(
+  promise: Promise<unknown>,
+  reason: NameRefusalReason,
+  oneField = false,
+) {
   expect(await refusal(promise)).toEqual({
     code: 'name_invalid',
     reason,
-    message: NAME_REFUSAL_MESSAGES[reason],
+    message: (oneField ? ONE_FIELD_NAME_REFUSAL_MESSAGES : NAME_REFUSAL_MESSAGES)[reason],
   });
 }
 
@@ -778,20 +784,25 @@ describe('acceptTerms: the name (D476)', () => {
     const as = caller(t);
     await readToEnd(as);
     const legacy = { username: 'ada_l', dateOfBirth: ADULT_DOB };
-    const cases: [AccountArg, NameRefusalReason][] = [
+    // The last of each case: whether the name came as an older client's one field, which is
+    // refused with the same reason in words for that one field.
+    const cases: [AccountArg, NameRefusalReason, boolean][] = [
       // An older client's one-word name gets the reason a two-field client would.
-      [{ ...legacy, displayName: 'Ada' }, 'family_missing'],
-      [{ ...legacy, displayName: '   ' }, 'given_missing'],
+      [{ ...legacy, displayName: 'Ada' }, 'family_missing', true],
+      [{ ...legacy, displayName: '   ' }, 'given_missing', true],
+      [{ ...legacy, displayName: `${'A'.repeat(30)} ${'L'.repeat(20)}` }, 'too_long', true],
       // Neither the parts nor a full name.
-      [legacy, 'given_missing'],
-      [{ ...ACCOUNT, givenName: '' }, 'given_missing'],
-      [{ ...ACCOUNT, givenName: '--' }, 'given_no_letter'],
-      [{ ...legacy, givenName: 'Ada' }, 'family_missing'],
-      [{ ...ACCOUNT, familyName: '42' }, 'family_no_letter'],
-      [{ ...ACCOUNT, givenName: 'A'.repeat(30), familyName: 'L'.repeat(20) }, 'too_long'],
+      [legacy, 'given_missing', true],
+      [{ ...ACCOUNT, givenName: '' }, 'given_missing', false],
+      [{ ...ACCOUNT, givenName: '--' }, 'given_no_letter', false],
+      [{ ...legacy, givenName: 'Ada' }, 'family_missing', false],
+      // A part sent beside the full name: the parts are what was asked, so the two fields' words.
+      [{ ...legacy, givenName: 'Ada', displayName: 'Ada Lovelace' }, 'family_missing', false],
+      [{ ...ACCOUNT, familyName: '42' }, 'family_no_letter', false],
+      [{ ...ACCOUNT, givenName: 'A'.repeat(30), familyName: 'L'.repeat(20) }, 'too_long', false],
     ];
-    for (const [account, reason] of cases) {
-      await expectNameRefusal(accept(as, { account }), reason);
+    for (const [account, reason, oneField] of cases) {
+      await expectNameRefusal(accept(as, { account }), reason, oneField);
     }
     expect(await records(t)).toEqual([]);
     expect(await as.query(api.profiles.current, {})).toBeNull();

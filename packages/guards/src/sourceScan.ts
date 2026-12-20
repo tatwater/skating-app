@@ -1,6 +1,7 @@
 /**
  * **The convex sources, read as code** — shared by the guards that inventory who writes or deletes
- * a table (`supportMessageWriters`, `emailImageMessageDeleters`, `emailImageTotals`).
+ * a table (`supportMessageWriters`, `emailImageMessageDeleters`, `emailImageTotals`,
+ * `profileNameWriters`).
  *
  * `uncommented` blanks comments with a scan that knows strings, template literals and regular
  * expressions, so a `/*` inside a string never hides the code after it; `enclosing` names the

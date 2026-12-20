@@ -59,7 +59,8 @@ export function isValidDisplayName(normalized: string): boolean {
 /**
  * A person's name as it is asked and stored (D476): the given name and the family name, apart, and
  * the display name every reader shows, which is only ever the two joined by the server, given first.
- * A part may hold spaces, hyphens and apostrophes ("Mary Ann", "van der Berg", "O’Neil").
+ * A part may hold any characters at all, spaces, hyphens, apostrophes and digits among them ("Mary
+ * Ann", "van der Berg", "O’Neil"), so long as at least one of them is a letter.
  */
 export interface StoredName {
   givenName: string;
@@ -90,9 +91,23 @@ export type NamePartProblem = 'missing' | 'no_letter';
 
 const HAS_LETTER = /\p{L}/u;
 
-/** A part's stored form: trimmed, inner whitespace collapsed to one space (as a display name). */
+/**
+ * The invisible characters a part loses: the bidirectional marks, embeddings, overrides and isolates
+ * (U+200E, U+200F, U+061C, U+202A–U+202E, U+2066–U+2069), which can make a name read backward
+ * ("Ann\u202Ekcab" shows as "Annback"), and the zero-width space, word joiner and byte-order mark
+ * (U+200B, U+2060, U+FEFF). The zero-width non-joiner and joiner (U+200C, U+200D) stay: Persian,
+ * Hindi and other scripts spell words with them.
+ */
+const INVISIBLE_IN_NAME = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069\u200B\u2060\uFEFF]/g;
+
+/**
+ * A part's stored form: the invisible characters above taken out, in Unicode's composed form (NFC,
+ * so "é" typed two ways is one name), trimmed, and inner whitespace collapsed to one space.
+ */
 export function normalizeNamePart(input: string): string {
-  return normalizeDisplayName(input);
+  // Out first, then composed: a mark taken from between a letter and its accent leaves the two
+  // side by side, and composing after keeps the stored form stable.
+  return normalizeDisplayName(input.replace(INVISIBLE_IN_NAME, '').normalize('NFC'));
 }
 
 /** What is wrong with an already-normalized part, or `null` when it can be stored. */

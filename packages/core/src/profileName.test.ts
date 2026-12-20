@@ -1,12 +1,13 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { NAME_REFUSAL_MESSAGES, seasonCardLede } from './onboardingCopy';
+import { NAME_REFUSAL_MESSAGES, nameFieldLines, seasonCardLede } from './onboardingCopy';
 import {
   DISPLAY_NAME_MAX_LENGTH,
   givenNameOf,
   isValidDisplayName,
   namePartProblem,
   nameRefusal,
+  normalizeNamePart,
   splitDisplayName,
   storedName,
 } from './profile';
@@ -71,6 +72,109 @@ describe('storedName', () => {
   });
 });
 
+describe('normalizeNamePart', () => {
+  it('composes, drops the invisible marks, and keeps the joiners a script spells with', () => {
+    const cases: [string, string][] = [
+      // A right-to-left override would show "Annback"; the stored part is what was typed.
+      ['Ann\u202Ekcab', 'Annkcab'],
+      ['\u2067Kate\u2069', 'Kate'],
+      ['\u200EKate\u200F', 'Kate'],
+      ['\u061CLayla', 'Layla'],
+      ['\u202A\u202B\u202C\u202DSam', 'Sam'],
+      ['\u2066\u2068Sam', 'Sam'],
+      ['Ka\u200Bte', 'Kate'],
+      ['\uFEFFKate\u2060', 'Kate'],
+      // "é" as e plus a combining accent is stored as the one composed letter.
+      ['Rene\u0301e', 'Ren\u00E9e'],
+      // A mark between a letter and its accent comes out, and the two still compose.
+      ['Rene\u200B\u0301e', 'Ren\u00E9e'],
+      // A Persian name spelled with a zero-width non-joiner, and a joiner, kept intact.
+      [
+        '\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645',
+        '\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645',
+      ],
+      ['\u0915\u094D\u200D\u0937', '\u0915\u094D\u200D\u0937'],
+      ['  Mary \u200B  Ann ', 'Mary Ann'],
+    ];
+    for (const [typed, stored] of cases) expect(normalizeNamePart(typed)).toBe(stored);
+  });
+
+  it('treats a part made only of invisible marks as missing', () => {
+    expect(nameRefusal({ givenName: '\u202E\u200B', familyName: 'Donovan' })).toBe('given_missing');
+    // A joiner alone is kept, and is not a letter.
+    expect(nameRefusal({ givenName: 'Kate', familyName: '\u200C' })).toBe('family_no_letter');
+  });
+});
+
+describe('nameFieldLines', () => {
+  const none = { given: false, family: false };
+  const both = { given: true, family: true };
+  const M = NAME_REFUSAL_MESSAGES;
+
+  it('says nothing while neither field has been left, whatever is typed', () => {
+    for (const [givenName, familyName] of [
+      ['', ''],
+      ['--', '42'],
+      ['K'.repeat(30), 'D'.repeat(30)],
+      ['Kate', 'Donovan'],
+    ] as const) {
+      expect(nameFieldLines({ givenName, familyName }, none)).toEqual({
+        given: null,
+        family: null,
+      });
+    }
+  });
+
+  it('says each part’s own problem under its field, once that field has been left', () => {
+    const cases: [
+      string,
+      string,
+      { given: boolean; family: boolean },
+      string | null,
+      string | null,
+    ][] = [
+      ['', '', both, M.given_missing, M.family_missing],
+      ['', '', { given: true, family: false }, M.given_missing, null],
+      ['', '', { given: false, family: true }, null, M.family_missing],
+      ['--', '42', both, M.given_no_letter, M.family_no_letter],
+      ['--', 'Donovan', { given: false, family: true }, null, null],
+      ['Kate', ' ', both, null, M.family_missing],
+      ['Kate', 'Donovan', both, null, null],
+    ];
+    for (const [givenName, familyName, left, given, family] of cases) {
+      expect(nameFieldLines({ givenName, familyName }, left)).toEqual({ given, family });
+    }
+  });
+
+  it('says the two too long together under the family name, once it has been left', () => {
+    const long = { givenName: 'K'.repeat(30), familyName: 'D'.repeat(30) };
+    expect(nameFieldLines(long, { given: true, family: false })).toEqual({
+      given: null,
+      family: null,
+    });
+    expect(nameFieldLines(long, { given: false, family: true })).toEqual({
+      given: null,
+      family: M.too_long,
+    });
+    // A part's own problem comes first: a long given name beside an empty family name says that.
+    expect(nameFieldLines({ givenName: 'K'.repeat(60), familyName: '' }, both)).toEqual({
+      given: null,
+      family: M.family_missing,
+    });
+  });
+
+  it('shows a line for a left field exactly when the name can’t be stored for that field', () => {
+    fc.assert(
+      fc.property(anyPart, anyPart, (givenName, familyName) => {
+        const lines = nameFieldLines({ givenName, familyName }, both);
+        const reason = nameRefusal({ givenName, familyName });
+        if (reason === null) expect(lines).toEqual({ given: null, family: null });
+        else expect([lines.given, lines.family]).toContain(M[reason]);
+      }),
+    );
+  });
+});
+
 describe('namePartProblem', () => {
   it('says missing for nothing, no_letter for no letter, and nothing for a name', () => {
     expect(namePartProblem('')).toBe('missing');
@@ -110,7 +214,11 @@ describe('givenNameOf', () => {
 // ── Properties ─────────────────────────────────────────────────────────────────────────────────
 
 /** Letters from several scripts, the punctuation a name may hold, digits, and stray whitespace. */
-const NAME_UNITS = ['a', 'K', 'é', 'ß', '李', 'ж', ' ', ' ', '\t', '-', '’', "'", '1', '.'];
+const NAME_UNITS = [
+  ...['a', 'K', 'é', 'ß', '李', 'ж', ' ', ' ', '\t', '-', '’', "'", '1', '.'],
+  // A combining accent, the invisible marks a part loses, and the joiners it keeps.
+  ...['\u0301', '\u202E', '\u2066', '\u200B', '\uFEFF', '\u200C', '\u200D'],
+];
 const anyPart = fc.string({ unit: fc.constantFrom(...NAME_UNITS), maxLength: 40 });
 /** A part with no whitespace in it and at least one letter: a family name the split gives back. */
 const oneWord = fc

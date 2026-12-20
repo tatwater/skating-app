@@ -659,7 +659,7 @@ export async function claimShare(
         title,
       ),
       author: author.displayName.trim() || 'A skater',
-      first: sharerFirstName(author.displayName),
+      first: sharerFirstName(author),
       ...(title ? { title } : {}),
       ...(body ? { body } : {}),
       timeZone: 'America/New_York',

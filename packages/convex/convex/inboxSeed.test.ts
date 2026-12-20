@@ -1935,6 +1935,25 @@ describe('ensurePeople', () => {
     expect(await t.run((ctx) => ctx.db.query('pushTokens').collect())).toEqual([]);
   });
 
+  test('a cast name the name rule refuses is refused on a dry run too, before anything is written', async () => {
+    const t = harness();
+    const ada = SEED_CAST[0] as { displayName: string };
+    const was = ada.displayName;
+    // Its last name keeps the "Test-" rule; its given name has no letter in it.
+    ada.displayName = '- Test-Lindqvist';
+    try {
+      await expect(t.mutation(internal.inboxSeed.ensurePeople, {})).rejects.toThrow(
+        '- Test-Lindqvist: not a given and family name',
+      );
+      await expect(t.mutation(internal.inboxSeed.ensurePeople, { apply: true })).rejects.toThrow(
+        'not a given and family name',
+      );
+    } finally {
+      ada.displayName = was;
+    }
+    expect(await t.run((ctx) => ctx.db.query('profiles').collect())).toEqual([]);
+  });
+
   test('every toggle core knows is off for a fake person — a key core adds is off by construction', async () => {
     const t = harness();
     await t.mutation(internal.inboxSeed.ensurePeople, { apply: true });

@@ -14,7 +14,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { NOTIFICATION_PREF_DEFAULTS } from './lib/enums';
 import { legacyNameParts } from './lib/profileName';
 import { DOC_MAX } from './lib/readBudget';
-import { PAGE_ROWS } from './profileNameBackfill';
+import { PAGE_ROWS, rowState } from './profileNameBackfill';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -80,6 +80,10 @@ describe('legacyNameParts', () => {
       familyName: 'Smith',
     });
     expect(legacyNameParts(row('Kate'))).toEqual({ givenName: 'Kate' });
+  });
+
+  test('keeps what the split gives, not held to the rule: a part with no letter stays', () => {
+    expect(legacyNameParts(row('- Smith'))).toEqual({ givenName: '-', familyName: 'Smith' });
   });
 
   test('needs nothing for a row with a given name, a deletion’s name, a gone row, or no name', () => {
@@ -184,5 +188,53 @@ describe('the backfill', () => {
     const zero = await t.mutation(internal.profileNameBackfill.backfill, { pageSize: 0 });
     expect(zero.scanned).toBe(1);
     await t.finishAllScheduledFunctions(vi.runAllTimers);
+  });
+});
+
+describe('the check after the run', () => {
+  const count = (t: T, pageSize?: number) =>
+    t.action(internal.profileNameBackfill.countUnfinished, {
+      ...(pageSize !== undefined ? { pageSize } : {}),
+    });
+
+  test('counts the living profiles still lacking a given name, page by page, until the run ends', async () => {
+    const t = harness();
+    await profile(t, { displayName: 'Kate Donovan' });
+    await profile(t, { displayName: 'Kate' });
+    await profile(t, { displayName: '- Smith' });
+    await profile(t, { displayName: DELETED_DISPLAY_NAME, deletionRequestedAt: T0 - 1000 });
+    await profile(t, { displayName: DELETED_DISPLAY_NAME, status: 'deleted' });
+    await profile(t, { displayName: 'Ada Lovelace', givenName: 'Ada', familyName: 'Lovelace' });
+    // No name to cut a given name from: never finished, and counted apart.
+    await profile(t, { displayName: '  ' });
+    expect(await count(t, 2)).toEqual({
+      pages: 4,
+      scanned: 7,
+      unfinished: 3,
+      tooLarge: 0,
+      nameless: 1,
+    });
+    await runToEnd(t, 2);
+    expect(await count(t)).toEqual({
+      pages: 1,
+      scanned: 7,
+      unfinished: 0,
+      tooLarge: 0,
+      nameless: 1,
+    });
+  });
+
+  test('a row the parts can’t fit is too large, not unfinished', async () => {
+    const t = harness();
+    const big = await profile(t, { displayName: 'Big Row', bio: '' });
+    const { _id, _creationTime, ...fields } = (await get(t, big)) as Doc<'profiles'>;
+    await t.run((ctx) =>
+      ctx.db.patch(big, { bio: 'x'.repeat(DOC_MAX - getDocumentSize(fields) - 8) }),
+    );
+    const row = (await get(t, big)) as Doc<'profiles'>;
+    expect(rowState(row)).toBe('tooLarge');
+    expect(await count(t)).toMatchObject({ unfinished: 0, tooLarge: 1 });
+    expect(rowState({ ...row, bio: '' })).toBe('unfinished');
+    expect(rowState({ ...row, givenName: 'Big' })).toBe('done');
   });
 });

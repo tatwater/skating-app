@@ -5,13 +5,17 @@
  * written together through {@link profileNameFields}, so they can't disagree; a deletion clears both
  * parts as it sets `DELETED_DISPLAY_NAME` ({@link deletedNameFields}), so no real name stays beside it.
  * The one profile writer that takes a person's name is the acceptance (`consent.acceptTerms`); no
- * path renames after it.
+ * path renames after it. The schema can't hold any of this (both parts stay optional for good: a
+ * tombstone has neither, a one-word legacy name only a given name), so the writers do, and the guard
+ * `packages/guards/src/profileNameWriters.test.ts` fails on any write of the three outside these
+ * helpers.
  */
 
 import {
   DELETED_DISPLAY_NAME,
   NAME_REFUSAL_MESSAGES,
   type NameRefusalReason,
+  ONE_FIELD_NAME_REFUSAL_MESSAGES,
   type StoredName,
   splitDisplayName,
   storedName,
@@ -41,12 +45,19 @@ export function deletedNameFields(): {
  * name cut at its last space, so a one-word name is refused for its missing family name exactly as a
  * two-field client's would be. Neither: the given name is missing.
  */
-export function accountName(account: {
+type AccountNameArgs = {
   givenName?: string | undefined;
   familyName?: string | undefined;
   displayName?: string | undefined;
-}): ReturnType<typeof storedName> {
-  if (account.givenName !== undefined || account.familyName !== undefined) {
+};
+
+/** Whether the account came from an older client's one full-name field: no part sent at all. */
+export function sentAsOneField(account: AccountNameArgs): boolean {
+  return account.givenName === undefined && account.familyName === undefined;
+}
+
+export function accountName(account: AccountNameArgs): ReturnType<typeof storedName> {
+  if (!sentAsOneField(account)) {
     return storedName({
       givenName: account.givenName ?? '',
       familyName: account.familyName ?? '',
@@ -58,17 +69,21 @@ export function accountName(account: {
 /**
  * The acceptance's refusal of a name: the `name_invalid` code every client already sends back to the
  * Account step, the closed reason beside it, and that reason's words, which an older client shows
- * because it prefers the server's message.
+ * because it prefers the server's message. A refusal of a name sent as one field (`oneField`) says it
+ * in words for that one field, since that client has no given or family field to point at.
  */
-export function refuseName(reason: NameRefusalReason): never {
-  throw new ConvexError({ code: 'name_invalid', reason, message: NAME_REFUSAL_MESSAGES[reason] });
+export function refuseName(reason: NameRefusalReason, oneField = false): never {
+  const message = (oneField ? ONE_FIELD_NAME_REFUSAL_MESSAGES : NAME_REFUSAL_MESSAGES)[reason];
+  throw new ConvexError({ code: 'name_invalid', reason, message });
 }
 
 /**
  * The parts a profile from before the two fields gets (`profileNameBackfill`), or `null` when it
  * needs none: one that has a given name already, one being deleted or gone, and one with no name.
  * Its name is cut at the last space; a one-word name gets a given name and no family name. The
- * display name is never rewritten, and a stored legacy name is not held to the new rule.
+ * display name is never rewritten. **These parts are legacy, not held to the rule**: they are what
+ * the split gives, so "- Smith" gets the given name "-", a part with no letter in it, and the one
+ * check is that there is a given part at all.
  */
 export function legacyNameParts(
   profile: Pick<Doc<'profiles'>, 'displayName' | 'givenName' | 'status'>,

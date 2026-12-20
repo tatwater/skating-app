@@ -90,7 +90,7 @@ import { recipientZone, sendHud } from './lib/hudMail';
 import { refreshPersonRow } from './lib/peopleRows';
 import { profileEmailFields } from './lib/profileEmail';
 import { assertMayRename, checkUsername, newProfileDefaults } from './lib/profileIdentity';
-import { accountName, profileNameFields, refuseName } from './lib/profileName';
+import { accountName, profileNameFields, refuseName, sentAsOneField } from './lib/profileName';
 import { sendEmailOutcome } from './lib/resend';
 import { recordSentEmail, sentOutcomeOf, sentSend } from './lib/sentEmails';
 import { answersComeBackIn, supportInboundAddress } from './lib/supportThread';
@@ -294,8 +294,9 @@ export const reachTermsEnd = mutation({
 /**
  * The Account step's fields, carried in client memory to the acceptance (nothing is written before).
  * The name comes as its two parts (D476). `displayName` alone is what an older client sends (a phone
- * build or a web tab from before the two fields): taken, never refused for its shape, and cut at its
- * last space (`lib/profileName.accountName`). The parts win when both come.
+ * build or a web tab from before the two fields): cut at its last space and held to the same rule as
+ * the parts (`lib/profileName.accountName`), so a one-word name is refused for its missing family
+ * name, in words meant for a single field. The parts win when both come.
  */
 const accountArgs = v.object({
   givenName: v.optional(v.string()),
@@ -316,7 +317,7 @@ async function checkAccount(
   // The 18+ gate (D294): core's rule, at the server's clock, before anything else about the account.
   if (!meetsMinimumAge(account.dateOfBirth, now)) refuse('underage');
   const name = accountName(account);
-  if (!name.ok) refuseName(name.reason);
+  if (!name.ok) refuseName(name.reason, sentAsOneField(account));
   const verdict = await checkUsername(ctx, account.username, clerkUserId);
   if (!verdict.ok) refuse(verdict.reason === 'taken' ? 'username_taken' : 'username_invalid');
   return { name: name.name, username: verdict.username, dateOfBirth: account.dateOfBirth };
