@@ -5,6 +5,7 @@ import {
   DISPLAY_NAME_MAX_LENGTH,
   givenNameOf,
   isValidDisplayName,
+  nameChangeLine,
   namePartProblem,
   nameRefusal,
   normalizeNamePart,
@@ -171,6 +172,14 @@ describe('nameFieldLines', () => {
         if (reason === null) expect(lines).toEqual({ given: null, family: null });
         else expect([lines.given, lines.family]).toContain(M[reason]);
       }),
+    );
+  });
+});
+
+describe('nameChangeLine', () => {
+  it('says where to ask, with the address the app passes', () => {
+    expect(nameChangeLine('support@skate.report')).toBe(
+      'Need to change your name? Write to support@skate.report.',
     );
   });
 });

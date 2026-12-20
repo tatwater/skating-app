@@ -348,6 +348,7 @@ import type * as photos from "../photos.js";
 import type * as postedAccess from "../postedAccess.js";
 import type * as posts from "../posts.js";
 import type * as profileNameBackfill from "../profileNameBackfill.js";
+import type * as profileNameChange from "../profileNameChange.js";
 import type * as profiles from "../profiles.js";
 import type * as pushTokens from "../pushTokens.js";
 import type * as putIns from "../putIns.js";
@@ -732,6 +733,7 @@ declare const fullApi: ApiFromModules<{
   postedAccess: typeof postedAccess;
   posts: typeof posts;
   profileNameBackfill: typeof profileNameBackfill;
+  profileNameChange: typeof profileNameChange;
   profiles: typeof profiles;
   pushTokens: typeof pushTokens;
   putIns: typeof putIns;

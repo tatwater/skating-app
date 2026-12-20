@@ -314,7 +314,24 @@ describe('data helpers', () => {
 
 describe('account, the email’s sign-in line', () => {
   it('names each linked social sign-in, or only the code', async () => {
-    const { emailSignInWords } = await import('./AccountSection');
+    const { AccountSection, emailSignInWords } = await import('./AccountSection');
+    // The name can't be changed here; the line under it says where to ask (D476).
+    render(
+      <AccountSection
+        name="Kate Donovan"
+        username="kdono"
+        email="kate@example.test"
+        strava="not-connected"
+        changingEmail={false}
+        onViewProfile={() => {}}
+        onChangeEmail={() => {}}
+        onManageConnections={() => {}}
+      />,
+    );
+    expect(
+      screen.getByText('Need to change your name? Write to support@skate.report.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /change name/i })).toBeNull();
     expect(emailSignInWords([])).toBe('You sign in with a code sent to this address');
     expect(emailSignInWords(['Google'])).toBe(
       'You sign in with Google, or with a code sent to this address',

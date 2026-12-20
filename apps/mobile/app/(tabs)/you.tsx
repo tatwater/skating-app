@@ -14,6 +14,7 @@ import {
   NOTIFICATION_PREF_ORDER,
   NOTIFICATION_PREF_SUBLINES,
   type NotificationPrefKey,
+  nameChangeLine,
   ONBOARDING_COPY,
   resolveShowPutInDefault,
   SHOW_PUT_IN_HEADING,
@@ -36,6 +37,7 @@ import { useToast } from '../../src/components/Toast';
 import { TrackHistory } from '../../src/components/TrackHistory';
 import { UnreportedSkates } from '../../src/components/UnreportedSkates';
 import { readSaveRefusal } from '../../src/lib/consentClient';
+import { SUPPORT_EMAIL } from '../../src/lib/links';
 import {
   disablePushOnThisDevice,
   enablePushOnThisDevice,
@@ -121,6 +123,12 @@ export default function YouScreen() {
           ) : (
             <Paragraph color="foreground">Loading your profile…</Paragraph>
           )}
+          {/* A name is changed by staff on request, never here (D476): the line says where to ask. */}
+          {profile ? (
+            <Paragraph color="foregroundMuted" fontSize={13}>
+              {nameChangeLine(SUPPORT_EMAIL)}
+            </Paragraph>
+          ) : null}
           <ChangeEmail />
 
           <Separator borderColor="border" />

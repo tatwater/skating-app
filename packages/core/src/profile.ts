@@ -179,6 +179,15 @@ export function givenNameOf(person: {
 }
 
 /**
+ * Draft: the quiet line under the name in Settings › Account (D476). A name is never changed in the
+ * app: the person writes to support, and staff change it (`profileNameChange.changeName`). Each app
+ * passes its own copy of the support address.
+ */
+export function nameChangeLine(supportAddress: string): string {
+  return `Need to change your name? Write to ${supportAddress}.`;
+}
+
+/**
  * Editable profile blurb, shown only on a public profile (D13). Optional — an empty bio is valid
  * (the user simply hasn't written one), so the length rule is an upper bound only.
  */

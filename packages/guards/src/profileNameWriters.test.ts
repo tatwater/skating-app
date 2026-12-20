@@ -36,6 +36,8 @@ const PROFILE_NAME_WRITERS: Record<string, string> = {
   'accountDeletion.ts:writeTombstone': 'the tombstone scrubs it again (`deletedNameFields`)',
   'profileNameBackfill.ts:backfill':
     'a legacy profile’s parts, cut from its display name (`legacyNameParts`)',
+  'profileNameChange.ts:changeName':
+    'staff changing a name on the person’s request to support (`profileNameFields`)',
   'inboxSeed.ts:ensurePeople': 'the dev seed’s people (`profileNameFields`)',
   'limits.testing.ts:profileFor': 'a test profile (`profileNameFields`)',
 };

@@ -189,6 +189,10 @@ export const CAPABILITIES = {
   ),
   'people.trustScore': read('admin', 'The raw trust number (D50); moderators see the trust class.'),
   'people.role': write('admin', 'Grant and revoke moderator and admin (D37).'),
+  'people.name': write(
+    'moderator',
+    'Change a person’s name when they ask support to, never on their own (D476).',
+  ),
 
   // ── Machinery ─────────────────────────────────────────────────────────────────────────────────
   'machinery.read': read(

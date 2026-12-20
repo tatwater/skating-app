@@ -1,6 +1,9 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronRight, faUser } from '@fortawesome/sharp-light-svg-icons';
+import { nameChangeLine } from '@skating/core';
 import type { ReactNode } from 'react';
+
+import { SUPPORT_EMAIL } from '@/lib/links';
 
 import { Button } from '../../kit/button';
 import { Block, PaneHead, Row, Rows } from './SettingsParts';
@@ -68,7 +71,10 @@ export function AccountSection({
       </PaneHead>
       <Block className="ph-no-capture">
         <Rows label="Account">
-          <Row label="Name">{name}</Row>
+          {/* A name is changed by staff on request, never here (D476): the line says where to ask. */}
+          <Row label="Name" sub={nameChangeLine(SUPPORT_EMAIL)}>
+            {name}
+          </Row>
           <Row
             label="Username"
             mono

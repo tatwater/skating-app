@@ -355,6 +355,9 @@ export const MODERATION_ACTIONS = [
   // who holds it; a demotion out of admin writes its own `revoke_expensive_runs` first.
   'grant_expensive_runs',
   'revoke_expensive_runs',
+  // A person's name changed by staff on the person's request to support (D476): never self-serve.
+  // The row names neither the old name nor the new one.
+  'change_name',
   'set_posting_permission', // restrict/restore a canPost* right — finer than ban/suspend (D57, Phase 07)
   'promote_body_feature', // a recurring hazard graduated to a persistent body feature (D53, Phase 09a)
   'demote_body_feature', // reversible: flips `active` off, never hard-deletes (D53)

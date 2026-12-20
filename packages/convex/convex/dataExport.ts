@@ -753,6 +753,8 @@ export function accountDecisionWords(row: Doc<'moderationActions'>): string | nu
       return 'You were given access to start the expensive runs';
     case 'revoke_expensive_runs':
       return 'Your access to start the expensive runs was taken away';
+    case 'change_name':
+      return 'Your name was changed, as you asked';
     default:
       return null;
   }
