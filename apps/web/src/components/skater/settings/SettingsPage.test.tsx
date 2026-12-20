@@ -325,6 +325,36 @@ describe('account', () => {
     expect(screen.queryByText(/x@y\.z (is|could)/)).toBeNull();
   });
 
+  it('lists Google and Apple under Sign in with, from the same links as the email’s line', () => {
+    m.user = {
+      primaryEmailAddress: { emailAddress: 'kate@example.com' },
+      externalAccounts: [
+        {
+          id: 'ea_1',
+          provider: 'apple',
+          emailAddress: 'q7x2@privaterelay.appleid.com',
+          verification: { status: 'verified' },
+        },
+      ],
+      phoneNumbers: [],
+      passkeys: [],
+    };
+    page('account');
+    const block = screen.getByRole('region', { name: 'Sign in with' });
+    expect(within(block).getByText('Not connected')).toBeInTheDocument();
+    expect(within(block).getByText('a hidden Apple address')).toBeInTheDocument();
+    expect(within(block).getByRole('button', { name: 'Connect Google' })).toBeEnabled();
+    expect(within(block).getByRole('button', { name: 'Disconnect Apple' })).toBeEnabled();
+    expect(
+      screen.getByText('You sign in with Apple, or with a code sent to this address'),
+    ).toBeInTheDocument();
+    // Sentry copies a label into its breadcrumbs: none here may carry an address.
+    for (const el of block.querySelectorAll('[aria-label]')) {
+      expect(el.getAttribute('aria-label')).not.toContain('@');
+    }
+    expect(block).toHaveClass('ph-no-capture');
+  });
+
   it('says Google beside the code when a Google sign-in is linked, and lists the passkeys and the number', () => {
     m.user = {
       primaryEmailAddress: { emailAddress: 'kate@example.com' },

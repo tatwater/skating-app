@@ -153,6 +153,8 @@ describe('the event contract', () => {
     strava_connect_started: true,
     sign_in_code_sent: true,
     sign_in_completed: true,
+    sign_in_connected: true,
+    sign_in_disconnected: true,
     // The way in (B03 §9.10).
     terms_read_to_end: true,
     terms_accepted: true,

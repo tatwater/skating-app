@@ -256,35 +256,6 @@ describe('useChangeEmail', () => {
     expect(result.current.step).toBe('enter');
   });
 
-  it('names the social sign-ins linked, in the cards’ order, and nothing it doesn’t offer', () => {
-    const verified = { status: 'verified' };
-    const linked = (externalAccounts?: { provider: string; verification?: unknown }[]) => {
-      m.user = { primaryEmailAddress: OLD, externalAccounts };
-      return renderHook(() => useChangeEmail()).result.current.socialSignIns;
-    };
-    expect(linked([{ provider: 'google', verification: verified }])).toEqual(['Google']);
-    expect(
-      linked([
-        { provider: 'apple', verification: verified },
-        { provider: 'google', verification: verified },
-      ]),
-    ).toEqual(['Google', 'Apple']);
-    expect(linked([{ provider: 'microsoft', verification: verified }])).toEqual([]);
-    expect(linked(undefined)).toEqual([]);
-  });
-
-  it('leaves out a link started and never finished', () => {
-    m.user = {
-      primaryEmailAddress: OLD,
-      externalAccounts: [
-        { provider: 'google', verification: { status: 'unverified' } },
-        { provider: 'apple', verification: null },
-        { provider: 'apple' },
-      ],
-    };
-    expect(renderHook(() => useChangeEmail()).result.current.socialSignIns).toEqual([]);
-  });
-
   it('does nothing without a Clerk user or a pending address', async () => {
     m.user = null;
     const { result } = renderHook(() => useChangeEmail());

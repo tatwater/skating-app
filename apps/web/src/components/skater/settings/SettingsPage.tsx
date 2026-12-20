@@ -38,6 +38,7 @@ import { ProfilePhoto } from './ProfilePhoto';
 import { ProfileSection } from './ProfileSection';
 import { ReportingSection } from './ReportingSection';
 import { SettingsFrame } from './SettingsFrame';
+import { SignInWithSection } from './SignInWithSection';
 import { SignOutDialog } from './SignOutGuard';
 import { SupportSection, type SupportState, type SupportTopic } from './SupportSection';
 import type { SettingsSection } from './sections';
@@ -46,6 +47,7 @@ import { useGuardedSignOut } from './useGuardedSignOut';
 import { usePasskeys } from './usePasskeys';
 import { usePhoneNumber } from './usePhoneNumber';
 import { useProfilePhoto } from './useProfilePhoto';
+import { useSignInLinks } from './useSignInLinks';
 
 type Profile = NonNullable<ReturnType<typeof useCurrentProfile>>;
 
@@ -170,6 +172,7 @@ function Account({
   const strava = useStravaState();
   const passkeys = usePasskeys();
   const phone = usePhoneNumber();
+  const signInWith = useSignInLinks({ onNavigate });
   return (
     <AccountSection
       name={profile.displayName}
@@ -184,9 +187,11 @@ function Account({
       changeEmail={
         email.step === 'idle' ? undefined : <ChangeEmailView step={email.step} {...email.view} />
       }
-      socialSignIns={email.socialSignIns}
+      // One source for the email's line and the Sign in with rows.
+      socialSignIns={signInWith.links.filter((l) => l.connected).map((l) => l.name)}
       signInMethods={
         <>
+          <SignInWithSection {...signInWith} />
           <PasskeysSection {...passkeys} />
           <PhoneSection {...phone} />
         </>

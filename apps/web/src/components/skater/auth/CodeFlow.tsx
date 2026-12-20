@@ -19,6 +19,7 @@ import {
 import { CODE_LENGTH, CodeInput } from './CodeInput';
 import type { LastUsedWay } from './lastUsed';
 import { MarkedWords, type MethodBusy, OtherMethods } from './MethodButtons';
+import { useOnPageRestore } from './pageRestore';
 import { looksLikePhone, parsePhoneNumber, phoneTail } from './phoneNumber';
 import { FormLine, SystemCard, SystemCardHead } from './SystemStage';
 import type { SocialProviderId } from './socialProviders';
@@ -176,15 +177,8 @@ export function CodeFlow({
   }, [step, focusTick]);
 
   // A trip to a provider keeps its button spinning until the page goes, however long the provider
-  // takes to answer. Back from it by the browser's Back button, the page can come back from its
-  // cache as it was left, spinning (iOS Safari): it draws ready again.
-  useEffect(() => {
-    const onShow = (event: PageTransitionEvent) => {
-      if (event.persisted) setMethodBusy(null);
-    };
-    window.addEventListener('pageshow', onShow);
-    return () => window.removeEventListener('pageshow', onShow);
-  }, []);
+  // takes to answer; back from it out of the browser's cache, it draws ready again.
+  useOnPageRestore(() => setMethodBusy(null));
 
   const counting = cooldown > 0;
   useEffect(() => {

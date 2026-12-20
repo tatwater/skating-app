@@ -146,6 +146,10 @@ export interface AnalyticsEventProperties {
   sign_in_code_sent: { method: SignInMethod };
   /** The sign-in flow completed. */
   sign_in_completed: { method: SignInMethod };
+  /** Google or Apple was connected from Settings, as a way in. Which provider, never which account. */
+  sign_in_connected: { provider: SignInProvider };
+  /** A connected Google or Apple was disconnected from Settings. */
+  sign_in_disconnected: { provider: SignInProvider };
 
   // ── The way in (B03 §9.10): counts and shapes only. No miss count and no per-question event —
   // ── a wrong pick is stored nowhere, PostHog included.
@@ -234,6 +238,8 @@ export const ANALYTICS_ENUMS = {
   // account. Google and Apple count where our callback page finishes the sign-in (a new account, a
   // challenge); a sign-in Clerk finishes on its own goes straight home and isn't counted.
   sign_in_method: ['email_code', 'google', 'apple', 'passkey', 'phone'],
+  // The providers Settings can connect: the cards' list (`auth/socialProviders.tsx`).
+  sign_in_provider: ['google', 'apple'],
   terms_read_via: ['inline', 'fullscreen'],
   terms_accepted_context: ['first_run', 'reintroduced', 'returning', 'version_change'],
   know_before_you_go_flavor: ['first_run', 'season'],
@@ -259,6 +265,7 @@ export type ImageryBand = (typeof ANALYTICS_ENUMS.imagery_band)[number];
 export type DirectionsTarget = (typeof ANALYTICS_ENUMS.directions_target)[number];
 export type UnreadBucket = (typeof ANALYTICS_ENUMS.unread_bucket)[number];
 export type SignInMethod = (typeof ANALYTICS_ENUMS.sign_in_method)[number];
+export type SignInProvider = (typeof ANALYTICS_ENUMS.sign_in_provider)[number];
 export type TermsReadVia = (typeof ANALYTICS_ENUMS.terms_read_via)[number];
 export type TermsAcceptedContext = (typeof ANALYTICS_ENUMS.terms_accepted_context)[number];
 export type KnowBeforeYouGoFlavor = (typeof ANALYTICS_ENUMS.know_before_you_go_flavor)[number];
