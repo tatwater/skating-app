@@ -1,9 +1,10 @@
-import type { ExternalAccountResource } from '@clerk/shared/types';
-import { useReverification, useUser } from '@clerk/tanstack-react-start';
+import type { ExternalAccountResource, UserResource } from '@clerk/shared/types';
+import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import { useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
+import { useAnalyticsClient } from '@/lib/analyticsClient';
 import { toast } from '../../kit/toast';
 import { useOnPageRestore } from '../auth/pageRestore';
 import { SOCIAL_PROVIDERS, type SocialProviderId, strategyOf } from '../auth/socialProviders';
@@ -17,6 +18,9 @@ import {
   linkWords,
   returnOutcome,
   signInLinks,
+  takeTrip,
+  withoutConnecting,
+  writeTrip,
 } from './signInLinks';
 
 const nameOf = (provider: SocialProviderId) =>
@@ -25,14 +29,23 @@ const nameOf = (provider: SocialProviderId) =>
 /**
  * The *Sign in with* block, bound to Clerk (B07-9, D477).
  *
- * **Connecting is a trip, like the cards'.** `user.createExternalAccount` makes an unverified link
- * and hands back the provider's address on its verification; the page goes there, and the provider
- * sends the person back to `/settings/account?connecting=<provider>`. Leaving is read off that
- * verification as the cards read theirs (`isLeaving`), and the button spins until the page goes.
- * Clerk keeps the link's state on the account, so the way back needs no page of its own and
- * survives a reload: once Clerk has loaded the user, the page reads the newest link for that
- * provider, says how it went in a toast, and takes the marker off the address. Back from the
- * provider brings the page out of the cache, where the button draws ready again, and says nothing.
+ * **Connecting is a trip, like the cards'.** The press first removes any unverified link an
+ * earlier trip to that provider left (best effort: one that won't go doesn't stop the trip), then
+ * `user.createExternalAccount` makes this trip's link and hands back the provider's address on its
+ * verification. The page notes the trip in this tab (`writeTrip`: the provider, the link's id, the
+ * time) and goes; the provider sends the person back to `/settings/account?connecting=<provider>`.
+ * Leaving is read off that verification as the cards read theirs (`isLeaving`), and the button
+ * spins until the page goes.
+ *
+ * **The way back reads this trip's link alone.** Once Clerk has loaded the user, the page takes the
+ * trip (cleared as it's read), reads that link's state, says how it went in a toast and takes the
+ * marker off the address. A marker with no trip behind it, another provider's, or one older than
+ * fifteen minutes (`TRIP_TTL_MS`) says nothing and counts nothing. Back from the provider brings the page out
+ * of the cache, where the button draws ready again, and says nothing.
+ *
+ * **Told by state, not by which call threw.** clerk-js answers an offline request with nothing
+ * rather than an error, so a removal is judged by whether the link is still on the account after
+ * it, and a create by whether it gave a link with somewhere to go.
  *
  * **Both calls go through Clerk's reverification**, as Clerk's own connected-accounts screen does:
  * a session past its window confirms it's them first, and closing that dialog says nothing.
@@ -46,9 +59,14 @@ export function useSignInLinks({
   leave?: (href: string) => void;
 }): SignInWithSectionProps {
   const { user, isLoaded } = useUser();
+  const clerk = useClerk();
   const analytics = useAnalytics();
+  const analyticsLive = useAnalyticsClient() !== null;
   const [busy, setBusy] = useState<SignInWithBusy>(null);
   const answered = useRef(false);
+  // A connect said on the way back, counted once the analytics client is live: on the fresh page
+  // after the trip it usually isn't yet, and `capture` drops an event while it's missing.
+  const [toCount, setToCount] = useState<SocialProviderId | null>(null);
   // `busy` is read from the render that drew the button; two presses in one frame see the same.
   const working = useRef(false);
   const settle = () => {
@@ -58,36 +76,49 @@ export function useSignInLinks({
 
   useOnPageRestore(settle);
 
-  const create = useReverification((strategy: ReturnType<typeof strategyOf>, redirectUrl: string) =>
-    // biome-ignore lint/style/noNonNullAssertion: only called with a user (`onConnect`)
-    user!.createExternalAccount({ strategy, redirectUrl }),
-  );
-  const destroy = useReverification(async (account: ExternalAccountResource) => {
-    await account.destroy();
-    await user?.reload();
+  const create = useReverification(async (u: UserResource, provider: SocialProviderId) => {
+    for (const stale of u.externalAccounts) {
+      if (stale.provider !== provider || stale.verification?.status === 'verified') continue;
+      // A leftover from an earlier trip. If it won't go, the new link still can.
+      await stale.destroy().catch(() => undefined);
+    }
+    return u.createExternalAccount({
+      strategy: strategyOf(provider),
+      redirectUrl: connectReturnUrl(provider, window.location.origin),
+    });
   });
+  const destroy = useReverification((account: ExternalAccountResource) => account.destroy());
 
-  // The way back: said once, from what Clerk now holds, and taken off the address.
+  /** The account as Clerk now holds it: a removal's answer updates Clerk's user, not ours. */
+  const current = () => clerk.user ?? user;
+
+  // The way back: said once, for this tab's trip alone, and taken off the address.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as Clerk's user arrives
   useEffect(() => {
     if (!isLoaded || !user || answered.current) return;
     const provider = connectingFrom(window.location.search);
     if (provider === null) return;
     answered.current = true;
-    onNavigate('/settings/account', { replace: true });
-    const outcome = returnOutcome(user.externalAccounts, provider);
+    onNavigate(`/settings/account${withoutConnecting(window.location.search)}`, { replace: true });
+    const trip = takeTrip(provider);
+    if (trip === null) return;
+    const outcome = returnOutcome(user.externalAccounts, trip.linkId);
     if (outcome === 'connected') {
       toast({ title: linkWords('connected', nameOf(provider)) });
-      analytics.capture('sign_in_connected', { provider });
+      setToCount(provider);
     } else {
       toast({ title: linkWords(outcome, nameOf(provider)), tone: 'bad' });
     }
   }, [isLoaded, user]);
 
-  const links = signInLinks(
-    user?.externalAccounts,
-    user?.primaryEmailAddress?.emailAddress ?? null,
-  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: counted once, when both are ready
+  useEffect(() => {
+    if (toCount === null || !analyticsLive) return;
+    analytics.capture('sign_in_connected', { provider: toCount });
+    setToCount(null);
+  }, [toCount, analyticsLive]);
+
+  const links = signInLinks(user?.externalAccounts, user?.primaryEmailAddress ?? null);
 
   return {
     links,
@@ -96,10 +127,11 @@ export function useSignInLinks({
       if (working.current || !user) return;
       working.current = true;
       setBusy({ kind: 'connecting', provider });
-      create(strategyOf(provider), connectReturnUrl(provider, window.location.origin)).then(
-        (account) => {
-          const verification = account?.verification ?? null;
-          if (verification && isLeaving(verification)) {
+      create(user, provider).then(
+        (link) => {
+          const verification = link?.verification ?? null;
+          if (link?.id && verification && isLeaving(verification)) {
+            writeTrip({ provider, linkId: link.id, at: Date.now() });
             // The page is on its way: the button keeps spinning until it goes.
             leave(String(verification.externalVerificationRedirectURL));
             return;
@@ -123,22 +155,34 @@ export function useSignInLinks({
       if (working.current || !link?.canDisconnect || !account) return false;
       working.current = true;
       setBusy({ kind: 'disconnecting', provider });
+      let thrown: unknown = null;
       try {
         await destroy(account);
+      } catch (error) {
+        if (isReverificationCancelledError(error)) {
+          settle();
+          return false;
+        }
+        thrown = error;
+      }
+      await current()
+        ?.reload()
+        .catch(() => undefined);
+      settle();
+      const gone = !current()?.externalAccounts.some((a) => a.id === account.id);
+      if (gone) {
         toast({ title: disconnectedWords(nameOf(provider)) });
         analytics.capture('sign_in_disconnected', { provider });
         return true;
-      } catch (error) {
-        if (!isReverificationCancelledError(error)) {
-          toast({
-            title: linkWords(callOutcome(error, 'disconnect_failed'), nameOf(provider)),
-            tone: 'bad',
-          });
-        }
-        return false;
-      } finally {
-        settle();
       }
+      toast({
+        title: linkWords(
+          thrown === null ? 'disconnect_failed' : callOutcome(thrown, 'disconnect_failed'),
+          nameOf(provider),
+        ),
+        tone: 'bad',
+      });
+      return false;
     },
   };
 }

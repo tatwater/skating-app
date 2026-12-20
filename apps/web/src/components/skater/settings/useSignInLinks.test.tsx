@@ -4,13 +4,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   user: null as unknown,
+  /** What Clerk's own instance holds as the user, when it differs from the hook's (a removal). */
+  clerkUser: undefined as unknown,
   isLoaded: true,
   toast: vi.fn(),
   capture: vi.fn(),
+  analyticsLive: true,
   confirmations: 0,
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user, isLoaded: m.isLoaded }),
+  useClerk: () => ({
+    get user() {
+      return m.clerkUser === undefined ? m.user : m.clerkUser;
+    },
+  }),
   // Clerk's reverification: a call refused for want of a fresh session opens "confirm it's you", and
   // once that's done runs the same call again. Here it confirms at once.
   useReverification:
@@ -32,11 +40,15 @@ vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: m.capture }),
 }));
+vi.mock('@/lib/analyticsClient', () => ({
+  useAnalyticsClient: () => (m.analyticsLive ? {} : null),
+}));
 
+import { TRIP_TTL_MS, writeTrip } from './signInLinks';
 import { useSignInLinks } from './useSignInLinks';
 
 const REVERIFY = { clerk_error: { type: 'forbidden', reason: 'reverification-error' } };
-const cancelled = () => new ClerkRuntimeError('closed', { code: 'reverification_cancelled' });
+const canceled = () => new ClerkRuntimeError('closed', { code: 'reverification_cancelled' });
 const coded = (code: string) =>
   Object.assign(new Error(`${code}: kate@example.org`), { errors: [{ code }] });
 const PROVIDER_PAGE = new URL('https://accounts.google.com/o/oauth2/auth?state=x');
@@ -45,9 +57,10 @@ function account(
   provider: string,
   emailAddress: string,
   verification: { status: string; error?: unknown } = { status: 'verified' },
+  id = `ea_${provider}`,
 ) {
   return {
-    id: `ea_${provider}`,
+    id,
     provider,
     emailAddress,
     verification,
@@ -55,9 +68,10 @@ function account(
   };
 }
 
+type Account = ReturnType<typeof account>;
 let user: {
-  primaryEmailAddress: { emailAddress: string };
-  externalAccounts: ReturnType<typeof account>[];
+  primaryEmailAddress: { id: string; emailAddress: string; linkedTo: { id: string }[] };
+  externalAccounts: Account[];
   createExternalAccount: ReturnType<typeof vi.fn>;
   reload: ReturnType<typeof vi.fn>;
 };
@@ -67,12 +81,16 @@ const hook = () => renderHook(() => useSignInLinks({ onNavigate: navigate, leave
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
   m.confirmations = 0;
   m.isLoaded = true;
+  m.analyticsLive = true;
+  m.clerkUser = undefined;
   user = {
-    primaryEmailAddress: { emailAddress: 'kate@example.com' },
+    primaryEmailAddress: { id: 'idn_primary', emailAddress: 'kate@example.com', linkedTo: [] },
     externalAccounts: [],
     createExternalAccount: vi.fn(async () => ({
+      id: 'ea_new',
       verification: { status: 'unverified', externalVerificationRedirectURL: PROVIDER_PAGE },
     })),
     reload: vi.fn(async () => ({})),
@@ -83,7 +101,7 @@ beforeEach(() => {
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 describe('connecting', () => {
-  it('leaves for the provider and comes back to Settings › Account, still spinning', async () => {
+  it('notes the trip, leaves for the provider and comes back to Settings › Account, spinning', async () => {
     const { result } = hook();
     await act(async () => result.current.onConnect('google'));
     expect(user.createExternalAccount).toHaveBeenCalledExactlyOnceWith({
@@ -91,8 +109,28 @@ describe('connecting', () => {
       redirectUrl: `${window.location.origin}/settings/account?connecting=google`,
     });
     expect(leave).toHaveBeenCalledExactlyOnceWith(PROVIDER_PAGE.href);
+    expect(JSON.parse(sessionStorage.getItem('gli.connectTrip') ?? '{}')).toMatchObject({
+      provider: 'google',
+      linkId: 'ea_new',
+    });
     expect(result.current.busy).toEqual({ kind: 'connecting', provider: 'google' });
     expect(m.toast).not.toHaveBeenCalled();
+  });
+
+  it('first removes that provider’s leftovers from earlier trips, and goes even if one won’t', async () => {
+    const stuck = account('google', '', { status: 'unverified' }, 'ea_stuck');
+    stuck.destroy.mockRejectedValueOnce(coded('anything'));
+    const old = account('google', '', { status: 'unverified' }, 'ea_old');
+    const apple = account('apple', '', { status: 'unverified' }, 'ea_apple_old');
+    const kept = account('google', 'k@gmail.com', { status: 'verified' }, 'ea_kept');
+    user.externalAccounts = [stuck, old, apple, kept];
+    const { result } = hook();
+    await act(async () => result.current.onConnect('google'));
+    expect(stuck.destroy).toHaveBeenCalledOnce();
+    expect(old.destroy).toHaveBeenCalledOnce();
+    expect(apple.destroy).not.toHaveBeenCalled();
+    expect(kept.destroy).not.toHaveBeenCalled();
+    expect(leave).toHaveBeenCalledOnce();
   });
 
   it('asks for a fresh session first when Clerk wants one, then goes', async () => {
@@ -112,13 +150,23 @@ describe('connecting', () => {
     expect(result.current.busy).toBeNull();
   });
 
-  it('says so when Clerk gives no provider address to go to', async () => {
-    user.createExternalAccount.mockResolvedValueOnce({
-      verification: { status: 'unverified', externalVerificationRedirectURL: null },
-    });
+  it.each([
+    [
+      'no provider address',
+      {
+        id: 'ea_new',
+        verification: { status: 'unverified', externalVerificationRedirectURL: null },
+      },
+    ],
+    // clerk-js answers an offline request with nothing: an empty link.
+    ['an empty link (offline)', { id: undefined, verification: null }],
+    ['nothing at all', undefined],
+  ])('says it couldn’t start, for %s, and notes no trip', async (_, answer) => {
+    user.createExternalAccount.mockResolvedValueOnce(answer);
     const { result } = hook();
     await act(async () => result.current.onConnect('google'));
     expect(leave).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('gli.connectTrip')).toBeNull();
     expect(result.current.busy).toBeNull();
     expect(m.toast).toHaveBeenCalledExactlyOnceWith({
       title: 'We couldn’t start connecting Google. Try again in a moment.',
@@ -127,22 +175,27 @@ describe('connecting', () => {
   });
 
   it('says nothing when the person closes “confirm it’s you”', async () => {
-    user.createExternalAccount.mockRejectedValueOnce(cancelled());
+    user.createExternalAccount.mockRejectedValueOnce(canceled());
     const { result } = hook();
     await act(async () => result.current.onConnect('google'));
     expect(m.toast).not.toHaveBeenCalled();
     expect(result.current.busy).toBeNull();
   });
 
-  it('tells the network from Clerk’s limit, in our words', async () => {
-    user.createExternalAccount.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  it('tells the network from Clerk’s limit, and never says “taken” before the trip', async () => {
     const { result } = hook();
-    await act(async () => result.current.onConnect('google'));
-    user.createExternalAccount.mockRejectedValueOnce(coded('too_many_requests'));
-    await act(async () => result.current.onConnect('google'));
+    for (const error of [
+      new TypeError('Failed to fetch'),
+      coded('too_many_requests'),
+      coded('external_account_exists'),
+    ]) {
+      user.createExternalAccount.mockRejectedValueOnce(error);
+      await act(async () => result.current.onConnect('google'));
+    }
     expect(m.toast.mock.calls.map(([t]) => t.title)).toEqual([
       'Couldn’t reach Gli. Check your connection and try again.',
       'Too many tries. Wait a minute, then try again.',
+      'We couldn’t start connecting Google. Try again in a moment.',
     ]);
     expect(JSON.stringify(m.toast.mock.calls)).not.toContain('kate@');
   });
@@ -162,19 +215,43 @@ describe('connecting', () => {
 });
 
 describe('the way back', () => {
-  const backFrom = (provider: string) =>
-    window.history.replaceState(null, '', `/settings/account?connecting=${provider}`);
+  const backFrom = (provider: string, search = '') =>
+    window.history.replaceState(null, '', `/settings/account?connecting=${provider}${search}`);
+  const tripTo = (provider: 'google' | 'apple', linkId: string, at = Date.now()) =>
+    writeTrip({ provider, linkId, at });
 
-  it('says it’s connected, counts it by provider, and takes the marker off', async () => {
-    backFrom('google');
+  it('says it’s connected, counts it by provider, and takes the marker off, keeping the rest', async () => {
+    backFrom('google', '&from=mail');
+    tripTo('google', 'ea_google');
     user.externalAccounts = [account('google', 'kate.d@gmail.com')];
     hook();
     await waitFor(() => expect(m.toast).toHaveBeenCalledOnce());
     expect(m.toast).toHaveBeenCalledWith({
       title: 'Google is connected. Next time, Continue with Google signs you in.',
     });
+    await waitFor(() =>
+      expect(m.capture).toHaveBeenCalledExactlyOnceWith('sign_in_connected', {
+        provider: 'google',
+      }),
+    );
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/settings/account?from=mail', {
+      replace: true,
+    });
+    expect(sessionStorage.getItem('gli.connectTrip')).toBeNull();
+  });
+
+  it('holds the count until the analytics client is live, then sends it once', async () => {
+    m.analyticsLive = false;
+    backFrom('google');
+    tripTo('google', 'ea_google');
+    user.externalAccounts = [account('google', 'k@gmail.com')];
+    const { rerender } = hook();
+    await waitFor(() => expect(m.toast).toHaveBeenCalledOnce());
+    expect(m.capture).not.toHaveBeenCalled();
+    m.analyticsLive = true;
+    rerender();
+    rerender();
     expect(m.capture).toHaveBeenCalledExactlyOnceWith('sign_in_connected', { provider: 'google' });
-    expect(navigate).toHaveBeenCalledExactlyOnceWith('/settings/account', { replace: true });
   });
 
   it.each([
@@ -182,10 +259,15 @@ describe('the way back', () => {
       'external_account_exists',
       'That Apple account is already linked to another Gli account, so we didn’t connect it.',
     ],
+    [
+      'form_identifier_exists',
+      'That Apple account’s email is already on another Gli account, so we didn’t connect it.',
+    ],
     ['oauth_access_denied', 'Apple wasn’t connected, so nothing changed.'],
     ['oauth_token_exchange_error', 'Apple didn’t connect. Try again in a little while.'],
   ])('says %s in our words, and counts nothing', async (code, words) => {
     backFrom('apple');
+    tripTo('apple', 'ea_apple');
     user.externalAccounts = [
       account('apple', 'x@privaterelay.appleid.com', {
         status: 'unverified',
@@ -198,8 +280,55 @@ describe('the way back', () => {
     expect(m.capture).not.toHaveBeenCalled();
   });
 
+  it('reads this trip’s link, never an earlier trip’s failed one', async () => {
+    backFrom('google');
+    tripTo('google', 'ea_now');
+    user.externalAccounts = [
+      account(
+        'google',
+        'k@gmail.com',
+        {
+          status: 'unverified',
+          error: { code: 'external_account_exists' },
+        },
+        'ea_before',
+      ),
+      account(
+        'google',
+        'k@gmail.com',
+        { status: 'unverified', error: { code: 'oauth_access_denied' } },
+        'ea_now',
+      ),
+    ];
+    hook();
+    await waitFor(() => expect(m.toast).toHaveBeenCalledOnce());
+    expect(m.toast).toHaveBeenCalledWith({
+      title: 'Google wasn’t connected, so nothing changed.',
+      tone: 'bad',
+    });
+  });
+
+  it.each([
+    ['no trip behind it (typed, bookmarked, from history)', () => {}],
+    [
+      'a trip older than its window',
+      () => tripTo('google', 'ea_google', Date.now() - TRIP_TTL_MS - 1),
+    ],
+    ['another provider’s trip', () => tripTo('apple', 'ea_google')],
+  ])('says and counts nothing for a marker with %s, and takes it off', async (_, arrange) => {
+    backFrom('google');
+    arrange();
+    user.externalAccounts = [account('google', 'k@gmail.com')];
+    hook();
+    await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+    expect(m.toast).not.toHaveBeenCalled();
+    expect(m.capture).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('gli.connectTrip')).toBeNull();
+  });
+
   it('waits for Clerk’s user, then says it once', async () => {
     backFrom('google');
+    tripTo('google', 'ea_google');
     m.isLoaded = false;
     const { rerender } = hook();
     expect(m.toast).not.toHaveBeenCalled();
@@ -220,17 +349,21 @@ describe('the way back', () => {
 });
 
 describe('disconnecting', () => {
+  /** Clerk's answer to a removal: its user no longer holds the link. */
+  const removes = (a: Account) =>
+    a.destroy.mockImplementationOnce(async () => {
+      m.clerkUser = { ...user, externalAccounts: user.externalAccounts.filter((x) => x !== a) };
+    });
+
   it('removes a link, says so, and counts it by provider', async () => {
     const apple = account('apple', 'k@icloud.com');
     user.externalAccounts = [apple];
+    removes(apple);
     const { result } = hook();
-    let gone = false;
     await act(async () => {
-      gone = await result.current.onDisconnect('apple');
+      expect(await result.current.onDisconnect('apple')).toBe(true);
     });
-    expect(gone).toBe(true);
     expect(apple.destroy).toHaveBeenCalledOnce();
-    expect(user.reload).toHaveBeenCalledOnce();
     expect(m.toast).toHaveBeenCalledWith({
       title: 'Apple is disconnected. You can still sign in with a code sent to your email.',
     });
@@ -239,8 +372,36 @@ describe('disconnecting', () => {
     });
   });
 
-  it('never removes the link the account’s email came from', async () => {
-    const google = account('google', 'kate@example.com');
+  it('says it worked when the link is gone, even if the reload after throws', async () => {
+    const apple = account('apple', 'k@icloud.com');
+    user.externalAccounts = [apple];
+    removes(apple);
+    user.reload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const { result } = hook();
+    await act(async () => {
+      expect(await result.current.onDisconnect('apple')).toBe(true);
+    });
+    expect(m.capture).toHaveBeenCalledOnce();
+    expect(result.current.busy).toBeNull();
+  });
+
+  it('offline, where Clerk answers with nothing and the link stays, says it didn’t', async () => {
+    const apple = account('apple', 'k@icloud.com');
+    user.externalAccounts = [apple];
+    const { result } = hook();
+    await act(async () => {
+      expect(await result.current.onDisconnect('apple')).toBe(false);
+    });
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'We couldn’t disconnect Apple. Try again.',
+      tone: 'bad',
+    });
+    expect(m.capture).not.toHaveBeenCalled();
+  });
+
+  it('never removes the link the account’s email belongs to', async () => {
+    const google = account('google', 'kate.renamed@gmail.com');
+    user.primaryEmailAddress.linkedTo = [{ id: 'ea_google' }];
     user.externalAccounts = [google];
     const { result } = hook();
     expect(result.current.links[0]?.canDisconnect).toBe(false);
@@ -250,10 +411,10 @@ describe('disconnecting', () => {
     expect(google.destroy).not.toHaveBeenCalled();
   });
 
-  it('says a failure in our words, and nothing when “confirm it’s you” is closed', async () => {
+  it('says a refusal in our words, and nothing when “confirm it’s you” is closed', async () => {
     const apple = account('apple', 'k@icloud.com');
     apple.destroy.mockRejectedValueOnce(coded('identification_deletion_failed'));
-    apple.destroy.mockRejectedValueOnce(cancelled());
+    apple.destroy.mockRejectedValueOnce(canceled());
     user.externalAccounts = [apple];
     const { result } = hook();
     await act(async () => {
@@ -267,6 +428,20 @@ describe('disconnecting', () => {
       tone: 'bad',
     });
     expect(result.current.busy).toBeNull();
+  });
+
+  it('never says “taken” for a refused removal', async () => {
+    const apple = account('apple', 'k@icloud.com');
+    apple.destroy.mockRejectedValueOnce(coded('external_account_exists'));
+    user.externalAccounts = [apple];
+    const { result } = hook();
+    await act(async () => {
+      await result.current.onDisconnect('apple');
+    });
+    expect(m.toast).toHaveBeenCalledWith({
+      title: 'We couldn’t disconnect Apple. Try again.',
+      tone: 'bad',
+    });
   });
 
   it('does nothing for a provider that isn’t connected', async () => {

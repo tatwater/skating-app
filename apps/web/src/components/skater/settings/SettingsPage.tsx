@@ -42,6 +42,7 @@ import { SignInWithSection } from './SignInWithSection';
 import { SignOutDialog } from './SignOutGuard';
 import { SupportSection, type SupportState, type SupportTopic } from './SupportSection';
 import type { SettingsSection } from './sections';
+import { linkedSocialSignIns } from './signInLinks';
 import { useChangeEmail } from './useChangeEmail';
 import { useGuardedSignOut } from './useGuardedSignOut';
 import { usePasskeys } from './usePasskeys';
@@ -166,7 +167,7 @@ function Account({
   onNavigate,
 }: {
   profile: Profile;
-  onNavigate: (href: string) => void;
+  onNavigate: (href: string, options?: { replace?: boolean }) => void;
 }) {
   const email = useChangeEmail();
   const strava = useStravaState();
@@ -188,7 +189,7 @@ function Account({
         email.step === 'idle' ? undefined : <ChangeEmailView step={email.step} {...email.view} />
       }
       // One source for the email's line and the Sign in with rows.
-      socialSignIns={signInWith.links.filter((l) => l.connected).map((l) => l.name)}
+      socialSignIns={linkedSocialSignIns(signInWith.links)}
       signInMethods={
         <>
           <SignInWithSection {...signInWith} />
