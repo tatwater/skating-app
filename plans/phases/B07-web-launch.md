@@ -1880,7 +1880,9 @@ cards' list, connected (the address that provider account uses, or *a hidden App
 Apple's relay) or *Not connected*.
 
 - **Connect.** Through reverification, the press first removes any unverified link an earlier trip
-  to that provider left (best effort: one that won't go doesn't stop the trip), then calls
+  to that provider left (best effort: one that won't go doesn't stop the trip; whether they went is
+  read from the account after a reload, and one that stayed goes to Sentry as a message with the
+  provider and why, nothing about the account), then calls
   `user.createExternalAccount` for this trip's link. The tab notes the trip in `sessionStorage`
   (the provider, the link's id, the time) and goes to the provider address on the link's
   verification, read as the cards read theirs (`isLeaving`); a create that gives no link, or one
@@ -1898,7 +1900,12 @@ Apple's relay) or *Not connected*.
 - **Disconnect** asks first and removes the link through reverification. The outcome is read from
   the account afterward, not from which call threw: clerk-js answers an offline request with
   nothing rather than an error, so the link still being there is the failure line, and the link
-  gone is success (counted as `sign_in_disconnected`) whatever the reload after did.
+  gone is success (counted as `sign_in_disconnected`) whatever the reload after did
+  (`confirmByState`, as #291's flows read theirs). A removal whose call failed on the network with
+  the link still there can't be told either way, so it says *We couldn’t check that went through.
+  Check your connection and try again.*, the line #291 uses after a right code. Nothing in this
+  block starts a removal from a cancel or a back step: the leftovers come off inside the press, with
+  the button busy, and Back from the provider removes nothing.
 - **One source.** The email's line under Account reads the same links, so the two can't disagree.
   The block is `ph-no-capture`, and its buttons' labels name only the provider.
 
@@ -1930,7 +1937,9 @@ in the installed `@clerk/mosaic`):
   and Clerk refuses to remove an address while that link stands (core's `changeEmail.ts`). The keep
   rule reads that, and the link's `identificationId` being the address; the addresses matching,
   ignoring case, keeps it too, as a fallback. Every account keeps a required email and the emailed
-  code works for it, so with that link kept, no removal leaves an account with no way in.
+  code works for it, so with that link kept, no removal leaves an account with no way in. An
+  account the page reads with no email at all, which the settings shouldn't allow, offers no
+  *Disconnect* on any row, since a link might then be its last way in.
 
 **A second address and our records.** Our mirror (`profiles.email`, `emailKey`) holds only the
 primary address (`lib/clerkEmail.ts`'s `primaryEmailOf`), so a connected provider's other address:

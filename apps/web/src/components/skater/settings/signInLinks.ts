@@ -37,7 +37,7 @@ export interface SignInLink {
   /**
    * Whether *Disconnect* is offered. Not for the link the account's email belongs to: Clerk ties the
    * address to it (`linkedTo`), and the email is what every account signs in with when all else is
-   * gone.
+   * gone. And never without an email at all: then a link may be the last way in.
    */
   canDisconnect: boolean;
 }
@@ -88,7 +88,8 @@ export function signInLinks(
       connected: link !== undefined,
       accountId: link?.id ?? null,
       address: address && APPLE_RELAY.test(address) ? HIDDEN_APPLE_ADDRESS : address,
-      canDisconnect: link !== undefined && !holdsTheEmail(link, primary),
+      // The email is the way in that always stays; without one, no link is offered for removal.
+      canDisconnect: link !== undefined && primary !== null && !holdsTheEmail(link, primary),
     };
   });
 }

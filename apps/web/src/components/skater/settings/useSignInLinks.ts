@@ -1,14 +1,17 @@
 import type { ExternalAccountResource, UserResource } from '@clerk/shared/types';
 import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
+import * as Sentry from '@sentry/tanstackstart-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
 import { useAnalyticsClient } from '@/lib/analyticsClient';
+import { isConfigured } from '@/lib/env';
 import { toast } from '../../kit/toast';
 import { useOnPageRestore } from '../auth/pageRestore';
 import { SOCIAL_PROVIDERS, type SocialProviderId, strategyOf } from '../auth/socialProviders';
 import { isLeaving } from '../auth/socialStart';
+import { confirmByState, UNCHECKED_WORDS } from './clerkState';
 import type { SignInWithBusy, SignInWithSectionProps } from './SignInWithSection';
 import {
   callOutcome,
@@ -25,6 +28,20 @@ import {
 
 const nameOf = (provider: SocialProviderId) =>
   SOCIAL_PROVIDERS.find((p) => p.id === provider)?.name ?? provider;
+
+/**
+ * An earlier trip's leftover link that wouldn't come off. Nobody is told (the new trip goes all the
+ * same, and an unverified link can't sign anyone in), so Sentry hears it: a message with the
+ * provider and why as tags, and nothing about the account or its addresses. The app sets no Sentry
+ * user, so it carries only Sentry's own page context, through the privacy hooks every event does.
+ */
+function reportLeftoverStayed(provider: SocialProviderId, why: 'failed' | 'unchanged'): void {
+  if (!isConfigured.sentry) return;
+  Sentry.captureMessage('An earlier connect trip’s link stayed on the account', {
+    level: 'warning',
+    tags: { flow: 'sign-in-connect-leftover', provider, why },
+  });
+}
 
 /**
  * The *Sign in with* block, bound to Clerk (B07-9, D477).
@@ -45,7 +62,13 @@ const nameOf = (provider: SocialProviderId) =>
  *
  * **Told by state, not by which call threw.** clerk-js answers an offline request with nothing
  * rather than an error, so a removal is judged by whether the link is still on the account after
- * it, and a create by whether it gave a link with somewhere to go.
+ * it and a reload (`confirmByState`), and a create by whether it gave a link with somewhere to go.
+ * A removal whose call failed on the network with the link still there can't be told either way:
+ * it says *We couldn’t check that went through*, never that it failed. A leftover that won't come
+ * off is reported to Sentry, not shown.
+ *
+ * **The last way in stays.** The email is every account's way in, so *Disconnect* is offered only
+ * beside one, and never for the link that email belongs to (`signInLinks`).
  *
  * **Both calls go through Clerk's reverification**, as Clerk's own connected-accounts screen does:
  * a session past its window confirms it's them first, and closing that dialog says nothing.
@@ -76,11 +99,26 @@ export function useSignInLinks({
 
   useOnPageRestore(settle);
 
+  /** The account as Clerk now holds it: a removal's answer updates Clerk's user, not ours. */
+  const current = () => clerk.user ?? user;
+  const reload = () => current()?.reload();
+
   const create = useReverification(async (u: UserResource, provider: SocialProviderId) => {
-    for (const stale of u.externalAccounts) {
-      if (stale.provider !== provider || stale.verification?.status === 'verified') continue;
+    const stale = u.externalAccounts.filter(
+      (a) => a.provider === provider && a.verification?.status !== 'verified',
+    );
+    let failed = false;
+    for (const leftover of stale) {
       // A leftover from an earlier trip. If it won't go, the new link still can.
-      await stale.destroy().catch(() => undefined);
+      await leftover.destroy().catch(() => {
+        failed = true;
+      });
+    }
+    if (stale.length > 0) {
+      const ids = new Set(stale.map((a) => a.id));
+      await confirmByState(reload, () =>
+        (current()?.externalAccounts ?? []).every((a) => !ids.has(a.id)),
+      ).catch(() => reportLeftoverStayed(provider, failed ? 'failed' : 'unchanged'));
     }
     return u.createExternalAccount({
       strategy: strategyOf(provider),
@@ -88,9 +126,6 @@ export function useSignInLinks({
     });
   });
   const destroy = useReverification((account: ExternalAccountResource) => account.destroy());
-
-  /** The account as Clerk now holds it: a removal's answer updates Clerk's user, not ours. */
-  const current = () => clerk.user ?? user;
 
   // The way back: said once, for this tab's trip alone, and taken off the address.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, as Clerk's user arrives
@@ -124,10 +159,11 @@ export function useSignInLinks({
     links,
     busy,
     onConnect: (provider) => {
-      if (working.current || !user) return;
+      const holder = current();
+      if (working.current || !holder) return;
       working.current = true;
       setBusy({ kind: 'connecting', provider });
-      create(user, provider).then(
+      create(holder, provider).then(
         (link) => {
           const verification = link?.verification ?? null;
           if (link?.id && verification && isLeaving(verification)) {
@@ -151,7 +187,7 @@ export function useSignInLinks({
     },
     onDisconnect: async (provider) => {
       const link = links.find((l) => l.provider === provider);
-      const account = user?.externalAccounts.find((a) => a.id === link?.accountId);
+      const account = current()?.externalAccounts.find((a) => a.id === link?.accountId);
       if (working.current || !link?.canDisconnect || !account) return false;
       working.current = true;
       setBusy({ kind: 'disconnecting', provider });
@@ -165,21 +201,26 @@ export function useSignInLinks({
         }
         thrown = error;
       }
-      await current()
-        ?.reload()
-        .catch(() => undefined);
+      // Judged by the account after a best-effort reload: `confirmByState` throws only `NotChanged`.
+      const gone = await confirmByState(
+        reload,
+        () => !(current()?.externalAccounts ?? []).some((a) => a.id === account.id),
+      ).then(
+        () => true,
+        () => false,
+      );
       settle();
-      const gone = !current()?.externalAccounts.some((a) => a.id === account.id);
       if (gone) {
         toast({ title: disconnectedWords(nameOf(provider)) });
         analytics.capture('sign_in_disconnected', { provider });
         return true;
       }
+      // The link is still there. A call that failed on the network may have landed all the same,
+      // and nothing here can tell: that's the unchecked line, not a failure.
+      const outcome =
+        thrown === null ? 'disconnect_failed' : callOutcome(thrown, 'disconnect_failed');
       toast({
-        title: linkWords(
-          thrown === null ? 'disconnect_failed' : callOutcome(thrown, 'disconnect_failed'),
-          nameOf(provider),
-        ),
+        title: outcome === 'unreachable' ? UNCHECKED_WORDS : linkWords(outcome, nameOf(provider)),
         tone: 'bad',
       });
       return false;

@@ -11,6 +11,8 @@ const m = vi.hoisted(() => ({
   capture: vi.fn(),
   analyticsLive: true,
   confirmations: 0,
+  sentry: vi.fn(),
+  sentryOn: true,
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user, isLoaded: m.isLoaded }),
@@ -36,6 +38,15 @@ vi.mock('@clerk/tanstack-react-start', () => ({
     },
 }));
 vi.mock('../../kit/toast', () => ({ toast: m.toast }));
+vi.mock('@sentry/tanstackstart-react', () => ({ captureMessage: m.sentry }));
+vi.mock('@/lib/env', async (original) => ({
+  ...(await original<typeof import('@/lib/env')>()),
+  isConfigured: {
+    get sentry() {
+      return m.sentryOn;
+    },
+  },
+}));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: m.capture }),
@@ -83,6 +94,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   m.confirmations = 0;
+  m.sentryOn = true;
   m.isLoaded = true;
   m.analyticsLive = true;
   m.clerkUser = undefined;
@@ -117,10 +129,17 @@ describe('connecting', () => {
     expect(m.toast).not.toHaveBeenCalled();
   });
 
+  /** A removal that lands, as Clerk's does: the link is off the account after it. */
+  const landsOff = (a: Account) =>
+    a.destroy.mockImplementationOnce(async () => {
+      user.externalAccounts = user.externalAccounts.filter((x) => x !== a);
+    });
+
   it('first removes that provider’s leftovers from earlier trips, and goes even if one won’t', async () => {
     const stuck = account('google', '', { status: 'unverified' }, 'ea_stuck');
     stuck.destroy.mockRejectedValueOnce(coded('anything'));
     const old = account('google', '', { status: 'unverified' }, 'ea_old');
+    landsOff(old);
     const apple = account('apple', '', { status: 'unverified' }, 'ea_apple_old');
     const kept = account('google', 'k@gmail.com', { status: 'verified' }, 'ea_kept');
     user.externalAccounts = [stuck, old, apple, kept];
@@ -131,6 +150,50 @@ describe('connecting', () => {
     expect(apple.destroy).not.toHaveBeenCalled();
     expect(kept.destroy).not.toHaveBeenCalled();
     expect(leave).toHaveBeenCalledOnce();
+    // Nobody is told the stuck one stayed; Sentry is, with no account or address.
+    expect(m.toast).not.toHaveBeenCalled();
+    expect(m.sentry).toHaveBeenCalledExactlyOnceWith(
+      'An earlier connect trip’s link stayed on the account',
+      {
+        level: 'warning',
+        tags: { flow: 'sign-in-connect-leftover', provider: 'google', why: 'failed' },
+      },
+    );
+    expect(JSON.stringify(m.sentry.mock.calls)).not.toMatch(/ea_|@/);
+  });
+
+  it('judges leftovers by the account: one that resolved and stayed (offline) is reported, ones that went are not', async () => {
+    const stays = account('google', '', { status: 'unverified' }, 'ea_stays');
+    user.externalAccounts = [stays];
+    const { result } = hook();
+    await act(async () => result.current.onConnect('google'));
+    expect(user.reload).toHaveBeenCalled();
+    expect(m.sentry).toHaveBeenCalledExactlyOnceWith(expect.any(String), {
+      level: 'warning',
+      tags: { flow: 'sign-in-connect-leftover', provider: 'google', why: 'unchanged' },
+    });
+    expect(leave).toHaveBeenCalledOnce();
+
+    m.sentry.mockClear();
+    leave.mockClear();
+    const gone = account('apple', '', { status: 'unverified' }, 'ea_gone');
+    landsOff(gone);
+    user.externalAccounts = [gone];
+    const { result: again } = hook();
+    await act(async () => again.current.onConnect('apple'));
+    expect(m.sentry).not.toHaveBeenCalled();
+    expect(leave).toHaveBeenCalledOnce();
+  });
+
+  it('reads no reload and reports nothing with no leftovers, or without a DSN', async () => {
+    const { result } = hook();
+    await act(async () => result.current.onConnect('google'));
+    expect(user.reload).not.toHaveBeenCalled();
+    m.sentryOn = false;
+    user.externalAccounts = [account('google', '', { status: 'unverified' }, 'ea_stays')];
+    const { result: again } = hook();
+    await act(async () => again.current.onConnect('google'));
+    expect(m.sentry).not.toHaveBeenCalled();
   });
 
   it('asks for a fresh session first when Clerk wants one, then goes', async () => {
@@ -194,7 +257,7 @@ describe('connecting', () => {
     }
     expect(m.toast.mock.calls.map(([t]) => t.title)).toEqual([
       'Couldn’t reach Gli. Check your connection and try again.',
-      'Too many tries. Wait a minute, then try again.',
+      'Too many tries. Wait a few minutes, then try again.',
       'We couldn’t start connecting Google. Try again in a moment.',
     ]);
     expect(JSON.stringify(m.toast.mock.calls)).not.toContain('kate@');
@@ -397,6 +460,52 @@ describe('disconnecting', () => {
       tone: 'bad',
     });
     expect(m.capture).not.toHaveBeenCalled();
+  });
+
+  it('a removal lost on the network with the link still there says it couldn’t check, never that it failed', async () => {
+    const apple = account('apple', 'k@icloud.com');
+    apple.destroy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    user.externalAccounts = [apple];
+    const { result } = hook();
+    await act(async () => {
+      expect(await result.current.onDisconnect('apple')).toBe(false);
+    });
+    expect(user.reload).toHaveBeenCalled();
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'We couldn’t check that went through. Check your connection and try again.',
+      tone: 'bad',
+    });
+    expect(m.capture).not.toHaveBeenCalled();
+  });
+
+  it('a removal whose answer was lost but which landed says it worked', async () => {
+    const apple = account('apple', 'k@icloud.com');
+    apple.destroy.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    user.externalAccounts = [apple];
+    // The reload after finds the link gone: the removal reached Clerk.
+    user.reload.mockImplementationOnce(async () => {
+      m.clerkUser = { ...user, externalAccounts: [] };
+      return {};
+    });
+    const { result } = hook();
+    await act(async () => {
+      expect(await result.current.onDisconnect('apple')).toBe(true);
+    });
+    expect(m.toast).toHaveBeenCalledWith({
+      title: 'Apple is disconnected. You can still sign in with a code sent to your email.',
+    });
+  });
+
+  it('never removes a link on an account with no email, where it may be the last way in', async () => {
+    const apple = account('apple', 'k@icloud.com');
+    user.externalAccounts = [apple];
+    (user as { primaryEmailAddress: unknown }).primaryEmailAddress = null;
+    const { result } = hook();
+    expect(result.current.links[1]?.canDisconnect).toBe(false);
+    await act(async () => {
+      expect(await result.current.onDisconnect('apple')).toBe(false);
+    });
+    expect(apple.destroy).not.toHaveBeenCalled();
   });
 
   it('never removes the link the account’s email belongs to', async () => {

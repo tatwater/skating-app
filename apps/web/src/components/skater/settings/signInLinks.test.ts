@@ -80,6 +80,14 @@ describe('signInLinks', () => {
     expect(apple?.address).toBe(HIDDEN_APPLE_ADDRESS);
   });
 
+  it('offers no disconnect at all on an account with no email, where a link may be the last way in', () => {
+    const links = signInLinks([link('google', 'k@gmail.com'), link('apple', 'k@icloud.com')], null);
+    expect(links.map((l) => [l.connected, l.canDisconnect])).toEqual([
+      [true, false],
+      [true, false],
+    ]);
+  });
+
   it('offers a link with no address its disconnect when the email isn’t its', () => {
     const [google] = signInLinks([link('google', '')], primary('kate@example.com'));
     expect(google).toMatchObject({ address: null, canDisconnect: true });
