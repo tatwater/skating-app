@@ -173,6 +173,7 @@ import {
   OWN_FILING_REFUSAL,
   ownDrawingRefusal,
 } from './lib/inboxRules';
+import { lakeTimeZone } from './lib/lakeTimeZone';
 import { landmarksForBody, repointLandmarksOnMerge } from './lib/landmarkRows';
 import { assertListUnchanged, listChangedRefusal } from './lib/listCas';
 import { isListed } from './lib/listing';
@@ -5829,7 +5830,8 @@ async function roomFor(ctx: MutationCtx, cost: MergeCost): Promise<boolean> {
  *  - `null` — no such body (or a merge chain into a deleted survivor);
  *  - `{ available: false }` — it exists but is unlisted (removed/rejected), so a friendly
  *    "not available" state shows instead of a blank (vs. the `null` not-found);
- *  - `{ available: true, body }` — a listed body to render.
+ *  - `{ available: true, body, timeZone }` — a listed body to render, with its lake's IANA zone
+ *    from the weather archive (`lakeTimeZone`, D478), `null` while the archive holds none.
  */
 export const get = query({
   args: { waterBodyId: v.id('waterBodies') },
@@ -5845,7 +5847,8 @@ export const get = query({
     // on the active map and offer the way back (A07b). Hiding the row was how a skater got
     // "unavailable" with no reason and no recourse.
     if (!isListed(body)) return { available: false as const };
-    return { available: true as const, body };
+    // The lake's own zone, for the report sheet's photos (D478): at most a few weather rows more.
+    return { available: true as const, body, timeZone: await lakeTimeZone(ctx, body) };
   },
 });
 

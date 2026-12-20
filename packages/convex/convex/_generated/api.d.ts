@@ -204,6 +204,7 @@ import type * as lib_inboxMapBounds from "../lib/inboxMapBounds.js";
 import type * as lib_inboxRepair from "../lib/inboxRepair.js";
 import type * as lib_inboxRules from "../lib/inboxRules.js";
 import type * as lib_inboxViews from "../lib/inboxViews.js";
+import type * as lib_lakeTimeZone from "../lib/lakeTimeZone.js";
 import type * as lib_landmarkProposals from "../lib/landmarkProposals.js";
 import type * as lib_landmarkRows from "../lib/landmarkRows.js";
 import type * as lib_ledgerWrites from "../lib/ledgerWrites.js";
@@ -585,6 +586,7 @@ declare const fullApi: ApiFromModules<{
   "lib/inboxRepair": typeof lib_inboxRepair;
   "lib/inboxRules": typeof lib_inboxRules;
   "lib/inboxViews": typeof lib_inboxViews;
+  "lib/lakeTimeZone": typeof lib_lakeTimeZone;
   "lib/landmarkProposals": typeof lib_landmarkProposals;
   "lib/landmarkRows": typeof lib_landmarkRows;
   "lib/ledgerWrites": typeof lib_ledgerWrites;
