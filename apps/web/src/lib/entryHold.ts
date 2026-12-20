@@ -24,9 +24,17 @@ import { accountScoped } from './accountScoped';
  * on sign-out and on a change of person (`accountScoped`).
  */
 
-/** The Account step's values, checked and normalized: what `acceptTerms` takes as `account`. */
+/**
+ * The Account step's values, checked and normalized: what `acceptTerms` takes as `account`. The name
+ * goes as its two parts (D476); the server joins them.
+ *
+ * No older shape of this or of {@link AccountFields} can be met here: both live in this store alone,
+ * in memory, so a new bundle starts with none, and a tab still on the old bundle keeps its own store
+ * and sends the one full name, which the server still takes.
+ */
 export interface AccountDraft {
-  displayName: string;
+  givenName: string;
+  familyName: string;
   username: string;
   /** UTC-midnight epoch ms (core's `composeDateOfBirth`). */
   dateOfBirth: number;
@@ -34,7 +42,8 @@ export interface AccountDraft {
 
 /** The Account step's fields as typed, so going back to it finds them as they were left. */
 export interface AccountFields extends DateOfBirthFields {
-  displayName: string;
+  givenName: string;
+  familyName: string;
   username: string;
 }
 

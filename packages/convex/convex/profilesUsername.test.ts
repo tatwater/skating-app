@@ -42,7 +42,7 @@ async function accept(
     privacyVersion: PRIVACY_NOTICE_VERSION,
     privacyHash: PRIVACY_NOTICE_SHA256,
     surface: 'web',
-    account: { displayName: 'Ada', username, dateOfBirth: ADULT_DOB },
+    account: { givenName: 'Ada', familyName: 'Lovelace', username, dateOfBirth: ADULT_DOB },
   });
 }
 

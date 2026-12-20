@@ -13396,6 +13396,100 @@ starts.
 **Related:** D26, D444, D448, D467, D468, [`phase-B07`](./phases/B07-web-launch.md) §8.1;
 `docs/deployment-and-release.md` step 1.1.
 
+## D476 — A person's name is a given name and a family name, stored apart; the display name is the two joined by the server (B07)
+
+**Decided (2026-12-19, the founder's rulings that day: "given/family instead of first/last", the
+labels *Given name* and *Family name*, the split of the existing names, the 50-character line kept,
+and a name changed only by staff on request; built in B07 §8.2).**
+
+- **Two fields, both required for a new profile.** Onboarding asks *Given name* and *Family name*,
+  on the web and the phone, each prefilled from what Google or Apple gave Clerk. The rule for a
+  part: after it is normalized (Unicode's composed form; control characters, the format marks
+  and the Hangul fillers taken out, but the two joiners a script spells with; whitespace, the
+  next-line control U+0085 included, trimmed and collapsed to one space), it is not empty and at least one of its characters is a letter. Nothing else is
+  refused: spaces, hyphens, apostrophes, digits and any other character may stand beside the letter
+  ("Mary Ann", "van der Berg", "O’Neil"). The two joined may be at most 50 characters, the display
+  name's bound, which keeps its meaning, and may not be "Deleted skater" in any case, the name a
+  deleted author reads as. A refusal is `name_invalid` with one of six closed reasons beside it (a
+  part missing, a part with no letter, the two too long, the two not allowed), in our words: the
+  two fields' words, or one field's for an older client that sent one full name.
+- **`profiles.givenName` and `profiles.familyName` are stored; `displayName` stays, stored, as the
+  two joined given first by the server.** Every reader, the search index and the People rows keep
+  reading `displayName` unchanged. One function in core (`storedName`) makes all three, and each
+  writer writes them together, so they can't disagree; a deletion clears both parts as it sets
+  "Deleted skater". The consent record keeps the joined name as `fullName`.
+- **The two parts stay optional in the schema for good.** A tombstone holds neither, and a one-word
+  legacy name holds only a given name, so the schema can't require them. The guarantee that a
+  living profile has both comes from its three writers (the acceptance, a staff change on request,
+  and the dev seed's fake people), each through `lib/profileName`'s helpers, and a guard
+  (`packages/guards`' `profileNameWriters`) fails on a write of the three fields by any function it
+  doesn't list. No narrow is owed.
+- **Existing names are split at the last space.** On dev every real person's name is a first and
+  last name with one space between (the founder, 2026-12-19, who confirmed the split and the
+  one-word names are fine for the real people there; a test account that splits oddly is
+  accepted); production has no users yet. A
+  profile from before gets its parts from a backfill that never rewrites `displayName`; a one-word
+  name gets a given name and no family name, and keeps working as it is. Backfilled parts are
+  legacy: they are what the split gives and are not held to the rule ("- Smith" keeps "-").
+- **An older client is still taken.** One that sends one full name has it cut at its last space,
+  and a one-word name is refused for its missing family name exactly as a two-field client's
+  would be, in words for its one field.
+- **A greeting or a signature uses the given name** where one is stored ("Welcome back, Mary
+  Ann.", a group share's "See Mary Ann’s report"), and the display name's first word where it
+  isn't.
+- **A name is changed only by staff, on the person's request.** Not in Settings: the web's
+  Settings › Account says where to ask under the name ("Need to change your name? Write to
+  support@skate.report.", the address a link to write to), beside a name that can still change,
+  never one leaving or gone. The phone doesn't say it: its only settings are the You tab, where the
+  line read too loud (the founder, 2026-12-19). The change is an operator one-off: whoever holds the
+  deployment (the founder, today) runs `profileNameChange:changeName` by the runbook's command and
+  names the staffer who took the request, who must hold `people.name` (moderators and admins) and
+  be active; that check catches a mistyped or wrong username and is not an authorization. A
+  moderator can't run it until the console has an action for it (owed, B07 §8.2). It is held to
+  onboarding's rule, moves the People row and the search in the same transaction, refuses an
+  account that is leaving or gone, may change a staffer's own name (the founder, 2026-12-19), and
+  leaves one `change_name` audit row with fixed words and neither name in it. Once that has
+  committed it sets Clerk's first and last name to the two parts, so a deletion canceled later
+  doesn't bring the old name back at onboarding, and its result says whether Clerk took it. The
+  consent records keep the name as it was attested.
+
+**Why:** "first" and "last" assume an order many names don't have; given and family say what each
+part is. A name changes only through staff because reports carry real names: other skaters weigh a
+report by who wrote it, so a name is not something to change on a whim, and a real change (a
+marriage, a transition, a mistake) is rare enough to ask for. The audit row keeps no name
+because a log that kept the old one would keep it forever. Keeping `displayName` stored and joined
+by the server means the roughly 580 places that read it, the search index and the People rows
+change nothing, and the widen-then-backfill order leaves no profile unreadable in between.
+
+**Related:** D13, D37, D297, D298, D475, [`phase-B07`](./phases/B07-web-launch.md) §8.2;
+`docs/deployment-and-release.md` step 4.5 and *Changing a person's name*.
+
+## D477 — Google and Apple are connected and disconnected from Settings, so any account can add the provider button as a way in (B07)
+
+**Decided (2026-12-19, the founder's ruling that day; built in B07-9, §8.3).**
+
+- **Settings › Account has a *Sign in with* block**, beside Passkeys and the phone number: one row
+  per provider on the cards (Google, Apple), connected or not. *Connect* takes the person to the
+  provider and back to Settings; from then on that provider's button on the sign-in card reaches
+  the same account, whatever address the provider account uses. *Disconnect* asks first.
+- **The link the account's email belongs to stays.** Clerk ties the address to it (`linkedTo`) and
+  won't remove the address while the link stands, so the row says why it stays instead of offering
+  *Disconnect*; changing the email first frees it. Every other link can go: the emailed code to the
+  account's email always remains.
+- **The way back reads this trip's link alone**, noted in the tab when the trip starts; a return
+  with no trip behind it says nothing.
+- **Nothing is said about another account before a trip, nor for a removal.** Only on the way back,
+  once the person has signed in to the provider account on the provider's own page, is it refused
+  in those words: the provider account linked to another Gli account, or its address another Gli
+  account's own, each its own line. Every other line names only the provider.
+- Both calls go through Clerk's reverification; every refusal is a toast, in our words.
+- **Web only** for now; the phone app is on B04's running list. Microsoft stays off.
+
+**Why:** with sign-up open, a person who picks a provider whose address differs from their
+account's would otherwise start a second account; with Apple's hidden address it always differs.
+
+**Related:** D268, D475, [`phase-B07`](./phases/B07-web-launch.md) §8.3.
+
 ## D478 — Photos are placed along the track on both apps, Google Photos picks included, by an exact capture time or one read in the time zone of the lake (A10-10, amends D207)
 
 **Decided (2026-12-19, the founder, in two steps on the same day).** First, his request, accepted

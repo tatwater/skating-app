@@ -282,6 +282,22 @@ const sentLog = (t: T) => t.run((ctx) => ctx.db.query('sentEmails').collect());
 // ── Post and share ──────────────────────────────────────────────────────────────────────────────
 
 describe('post and share', () => {
+  test('the links sign with the author’s given name, a two-word one whole', async () => {
+    const w = await world();
+    await w.t.run((ctx) =>
+      ctx.db.patch(w.pat.id, {
+        displayName: 'Mary Ann Lacasse',
+        givenName: 'Mary Ann',
+        familyName: 'Lacasse',
+      }),
+    );
+    await post(w, { share: true });
+    await runDue(w.t, NOW + GROUP_SHARE_WINDOW_MS + GROUP_SHARE_WATCH_MS + MIN);
+    const [mail] = sent;
+    expect(mail?.from).toBe(`"Mary Ann Lacasse via Gli" <${MEMBER}>`);
+    expect(mail?.html).toContain('See Mary Ann’s report on Mascoma Lake');
+  });
+
   test('the post opens waiting; ten minutes on, the whole post goes to its group', async () => {
     const w = await world();
     const created = await post(w, {

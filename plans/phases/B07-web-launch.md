@@ -792,8 +792,10 @@ on it.
    it, since the dropped run row leaves no `succeeded` walk); `corpusTaskJobs:repair`; the People
    backfills (`peopleJobs:backfillRows`, `backfillFlagSubjects`, `backfillUndoChains`,
    `backfillVerdicts`, `backfillWithdrawals`), so People stops reading *pending* (seen at the
-   founder's first sign-in, §3.6 step 1); and `profiles:backfillContributionCounts` and
-   `reputation:backfillReputation` for the founder's row.
+   founder's first sign-in, §3.6 step 1); `profiles:backfillContributionCounts` and
+   `reputation:backfillReputation` for the founder's row; and `profileNameBackfill:backfill`, its
+   name's two parts (§8.2), once production runs a build that has it, then
+   `profileNameBackfill:countUnfinished` until it reads `unfinished: 0`.
    Not `bodyGeo:backfillMapRows`: on the rehearsal it had nothing to do, the map rows carrying.
 4. **One-offs**, with `run-function` the same way: `erasureHolds:backfill`, again until its run row
    on production's dashboard reads `done` (till then Privacy's *Held back* reads *Not counted yet*); `ledger:seedRates` only if no rates carried (dev held none on 2026-12-15);
@@ -1671,7 +1673,379 @@ and the test of the code steps' words read only some of them.
   steps, two *Send a new code* presses a minute apart each keep the code step, never *We couldn't
   send a new code*: that checks whether Clerk reuses a code's expiry inside its resend window,
   which `codeWasSent` would read as no send.
+- **The sign-up challenge, seen by hand** (2026-12-20). Both instances are on Clerk's newer bot
+  protection, *Challenge suspicious sign-ups*, which challenges only a sign-up that looks
+  suspicious (automated, or through a VPN, Tor or a proxy), never a sign-in, and doesn't set the
+  legacy `captcha_enabled` flag (the runbook's step 1.1). Clerk shows its challenge in a custom
+  flow like ours given the hooks, `@clerk/tanstack-react-start` 1.7.20 or later (1.7.33 here),
+  ClerkJS 6.39.0 or later (6.44.0 installed), Clerk's UI prefetch, a CSP that allows it (ours is
+  report-only) and `<HandleSSOCallback />` on the way back from a provider. All of those were checked
+  on 2026-12-20. Nobody has yet seen the challenge appear in our sign-up form. The test: a clean
+  browser profile on a commercial VPN or in Tor Browser (free; Clerk's docs name Tor among the
+  connections it challenges), a sign-up with a fresh address, the challenge appearing, the
+  sign-up completing after it, and `protect.sign_up.challenged` in Clerk's Application Logs. It
+  is not a launch gate (the founder, 2026-12-20: he has no commercial VPN); it can be made on dev
+  at any time, and the runbook's step 5.5 carries it as owed, by hand.
+- **A challenge Clerk wanted and the page couldn't show is now handled** (2026-12-20). If Clerk
+  can't show its challenge, the attempt stops short: a sign-up stays incomplete with
+  `protect_check` among `signUp.missingFields`, and a sign-in sits at `needs_protect_check`.
+  Clerk says a sign-in is never challenged under this protection; it is read anyway. Before the
+  fix, our email sign-up (`SignUpFlow.tsx`) answered `incomplete` after a right code: the code
+  step's *We couldn’t finish setting up your sign-in. Try again in a little while.*, a false line
+  and a dead end. Now each path says the same as every other failed person check,
+  *We couldn’t confirm you’re a person. Reload this page and try again.* (the `captcha` reason):
+  - the emailed-code sign-up;
+  - the emailed-code, texted-code and passkey sign-ins;
+  - the way back from Google or Apple (`ssoFailure`, before a `missing_requirements` sign-up is
+    called `incomplete`, on the card the trip began from).
 
+  Each stopped attempt also sends one warning to Sentry (`protectCheck.reportUnshownChallenge`),
+  tagged with the card and the way in and carrying no address, user or Clerk id, since it means the
+  page stopped meeting Clerk's requirements. Clerk's refusal codes for the check
+  (`protect_check_*`, `action_blocked`) already said the captcha line. The legacy
+  `clerk-captcha` element is gone from the sign-up card, now both instances are on the new
+  protection.
+- **Owed lows in the person check, from review 15** (2026-12-20), none fixed:
+  - A sign-up left stopped at `protect_check` on the client can turn a later Google or Apple
+    return that ends unfinished for another reason into the person-check line, with its Sentry
+    warning under the wrong flow, because the way back reads both resources (`protectCheckLeft` in
+    `SsoCallback.tsx`). Both outcomes are dead ends. Owed: read only the resource the trip used.
+  - A `protect_check_required` refusal thrown at a code send (either flow's `sendCode`) or at the
+    start of a Google or Apple trip says the person-check line but sends no Sentry warning, so the
+    count of "the page couldn't show it" misses those.
+  - Each retried verify on the same stopped attempt sends another warning, so the count is of
+    tries, not attempts.
+  - The warning's breadcrumbs carry Clerk ids in request paths, like every event from the app; that
+    is the scrub already owed in `packages/core/src/sentryPrivacy.ts` (§8.3's *Owed*).
+
+### §8.2 — The name in two parts (B07-8, D476)
+
+Ruled by the founder on 2026-12-19, on §8.1's review: given and family name rather than first and
+last, labeled *Given name* and *Family name*; on dev every real person's name is two words with one
+space between, so the existing names are split at the space (confirmed fine for the real people
+there, one-word names included; a test account that splits oddly is accepted); production has no
+users yet. On the review of this build, the same day: the line *Your two names together can be up to
+50 characters.* stays; the throwaway-backend proof is waived (below); and a name can be changed
+later only by staff, on the person's request to support, never in Settings. On the review of the
+change, the same day: a staffer's own name may be changed too, and the line saying where to ask
+comes off the phone's You tab, too loud there, for the phone's Settings only.
+
+**What was built.**
+
+- **The rule, in core** (`profile.ts`): each part normalized (`normalizeNamePart`: every control
+  character but the whitespace ones (`\p{Cc}`), every format mark but the zero-width non-joiner and
+  joiner (`\p{Cf}`: the bidirectional marks, the zero-width space, word joiner, byte-order mark and
+  soft hyphen among them) and the Hangul fillers (U+3164, U+115F, U+1160, U+FFA0) taken out, then
+  Unicode's composed form, trimmed, inner whitespace collapsed), not empty, and at least one letter
+  in it (`\p{L}`), any other character allowed beside it; the two joined at most 50 characters
+  (`DISPLAY_NAME_MAX_LENGTH`, unchanged) and not "Deleted skater" in any case. `storedName` makes the
+  three stored fields from the two parts, or one of six closed reasons (`given_missing`,
+  `given_no_letter`, `family_missing`, `family_no_letter`, `too_long`, `not_allowed`), whose words
+  are `NAME_REFUSAL_MESSAGES`: *Add your given name.*, *Your given name needs at least one letter.*,
+  *Add your family name too.*, *Your family name needs at least one letter.*, *Your two names
+  together can be up to 50 characters.*, *That name can’t be used. Try another.* Property tests hold
+  that a valid pair whose family name is one word splits back at the last space, that the normal
+  form is idempotent and the same on client and server, and that any pair is either refused or
+  makes a name every display-name rule takes, over letters from several scripts, an astral letter,
+  Hangul jamo the composed form joins, punctuation, a combining accent, controls, the invisible
+  marks, the fillers and a lone surrogate. Which line each field shows is core's too
+  (`nameFieldLines`): a part's own problem under its field once that field has been left; the two
+  too long, or not allowed, under the family name at once, a prefilled name included.
+- **Whitespace includes U+0085** (PR review, fixed 2026-12-20). The rule spares the tabs and line
+  breaks so they part words, but the next-line control (U+0085) is one neither JavaScript's `\s`
+  nor `trim()` matches, so a pasted "Mary\u0085Ann" kept it, invisible. `normalizeDisplayName` now
+  counts it as whitespace, so the part, the joined name, an older client's one full name and the
+  backfill's split all make it one plain space. A test walks every code point the rule names and
+  finds no control or format character left but the two joiners, and exactly the five tabs and line
+  breaks and U+0085 become a space.
+- **The schema, widened, and no narrow:** `profiles.givenName` and `familyName`, optional for good,
+  not indexed. A tombstone holds neither and a one-word legacy name only a given name, so the
+  schema can't require them; a living profile has both because its three writers make them (the
+  acceptance, the staff change, the dev seed), and `packages/guards`' `profileNameWriters` fails on
+  a write of `displayName`, `givenName` or `familyName` under `packages/convex/convex` by any
+  function it doesn't list (inventoried by `file:function`, as `profileEmailWriters`): a write
+  through `ctx.db` or a bare `db`, or a function that takes one of the three as a string argument
+  and writes `profiles`. What it can't see is in its header: a helper in another declaration, a
+  validator declared apart, a key computed from a constant. `displayName` stays required and is still what every
+  reader, the search index and the People rows read; none of them changed.
+- **The acceptance** takes `givenName` and `familyName` and writes all three through
+  `lib/profileName.profileNameFields`, on a new profile and on a canceled deletion's re-introduced
+  one; the consent record's `fullName` is the joined name. An older client that sends one
+  `displayName` is cut at its last space and held to the same rule, so a one-word name is refused
+  `family_missing`, as a two-field client's would be. The parts win when both come. A refusal keeps
+  the `name_invalid` code every client already sends back to the Account step, with `reason` and
+  words beside it, so an older build shows them and goes back to fix them. The words fit what was
+  sent: the two fields' (`NAME_REFUSAL_MESSAGES`) when a part came, one field's when only a
+  `displayName` did (`ONE_FIELD_NAME_REFUSAL_MESSAGES`: *Enter your given name and your family
+  name.*, *Each part of your name needs at least one letter.*, *Your name can be up to 50
+  characters.*, or *That name can’t be used. Try another.*).
+- **The deletion** clears both parts in the request's wipe and in the tombstone, beside "Deleted
+  skater".
+- **The backfill,** `profileNameBackfill:backfill`, shaped as `supportAccountBackfill`: one page a
+  transaction, bounded by rows and by weight, rescheduling itself to the end, paced, counted in one
+  log line of numbers. For each profile with no given name that isn't deleted or "Deleted skater",
+  the display name cut at its last space; a one-word name gets a given name only. It writes the two
+  parts and nothing else, so no People row needs refreshing. **Backfilled parts are legacy and not
+  held to the rule:** they are what the split gives, so "- Smith" stores the given name "-". The
+  check after the run is `profileNameBackfill:countUnfinished`, shaped as `supportAccountBackfill`'s:
+  every page of `unfinishedPage`, each its own bounded query, summed; `unfinished: 0` means every
+  living profile it can give parts has a given name, and `tooLarge` and `nameless` (no name to cut
+  one from) count apart the rows it never can. The runbook has both commands for dev after the
+  merge and lists them at the cutover's step 4.5.
+- **Both apps' Account step** asks *Given name* (`autocomplete="given-name"`) and *Family name*
+  (`family-name`), the web prefilled part by part from what Google or Apple gave Clerk (a
+  returning draft's own values win) and opening on the first empty field; the phone prefills its
+  two fields the same way (`prefilledAccountDraft`, Clerk's `useUser()`; core's `clerkNameParts`,
+  moved there from the web, reads it for both). Each field's amber line is core's `nameFieldLines`:
+  its own problem once its field has been left, the two too long or not allowed at once. The username suggestions read the joined name.
+- **The greeting and the signatures:** the season card's *Welcome back*, a staffer's signature on a
+  support reply, and a group share's *See Mary Ann’s report* (`sharerFirstName`, from the author's
+  row) use the stored given name, and the display name's first word on a profile without one.
+- **A name changed by staff, on request** (`profileNameChange:changeName`, the runbook's one-off
+  command, *Changing a person's name*). **An operator one-off:** whoever holds the deployment (the
+  founder, today) runs it and names the staffer who took the request; a moderator can't run it
+  until the console has an action for it (owed, below). The scope found every copy of a living
+  profile's name: the profile's three fields; its People row (`peopleRows.displayName`, `nameKey`,
+  `searchText`, from `lib/peopleRows.refreshPersonRow`, the way `changeUsername` keeps its copy in
+  step); the profile search index on `displayName`, which follows the row; and Clerk's first and
+  last name, which onboarding prefills from after a canceled deletion. Every other use reads the
+  name when it shows or sends it (cards and panels, a group share at its claim, a staffer's
+  signature, operator alerts, the export at its build). Kept on purpose: the consent records'
+  `identity.fullName`, the name as attested (D297); an export bundle already built; an alert
+  already scheduled. It is an internal action over an internal mutation. The mutation,
+  `applyNameChange`, takes the person's username, the two parts and the staffer's username; holds
+  the name to onboarding's rule (`storedName`, `name_invalid` and the two fields' words); writes it
+  through `profileNameFields` and refreshes the People row in the same transaction; refuses an
+  account being deleted, deleted or emptied (core's `hasLivingName`), and a named staffer who
+  doesn't exist, lacks `people.name` (new: moderators and admins), isn't active or is leaving,
+  which guards against a mistyped or wrong username and is not an authorization; changes a
+  staffer's own name like anyone's; and writes one `change_name` audit row by the named staffer
+  with fixed words (*Changed on the person’s request to support*) and no metadata, so neither name
+  is kept in the log. Once it has committed, the action sets Clerk's `first_name` and `last_name`
+  (`clerkAdmin.clerkRequest`, `PATCH /users/{id}`) and says in its result what Clerk did:
+  `updated`, `skipped` (a dev seed person, or a deployment with no Clerk key) or `failed` with
+  Clerk's status, which is logged with the status alone, never a name. A failure leaves the profile
+  changed; running it again writes nothing to the profile and asks Clerk again, and the runbook
+  says to set the name in Clerk's dashboard otherwise. The verb is not undoable
+  (there is no name to put back); its History label is *Changed a name*, and the person's own export
+  says *Your name was changed, as you asked*. The People page's per-person actions were weighed and
+  not used: the verb, its dialog, story, undo and tests there come to well over the 400 lines the
+  route was allowed, and an undo would need the old name kept.
+- **Where to ask:** Settings › Account on the web shows the line under the name, *Need to change
+  your name? Write to support@skate.report.* (core's `nameChangeLine`), the address a link to write
+  to as About's is, and only beside a name that can still change (`hasLivingName`: not leaving,
+  deleted or "Deleted skater"). **The phone has no line.** Its only settings are the You tab (there
+  is no separate Settings screen), which is where the founder found the line too loud, so by the
+  ruling's own fallback the phone goes without it. Were it wanted, the quiet place is the foot of
+  the You tab's *Your profile* block, under the fields a person edits.
+- **Sentry** treats `givenName` and `familyName` as names, beside `fullName` and `displayName`.
+- **The seed and the test fixtures** write the parts; about 40 convex test fixtures that onboarded
+  with a one-word name now give two.
+
+**What the build found.**
+
+- **No held draft to migrate.** The web's carried Account fields live in `entryHold`'s store, in
+  memory only (a reload loses them by design), and the phone's in the screen's state, so a new
+  bundle never meets the old shape. A tab still on the old bundle keeps its own store and sends one
+  `displayName`, which the server takes.
+- **`profiles.backfillNotificationPrefs` rebuilds a row from the schema's own field list**, so the
+  two new fields survive it; nothing needed changing there.
+- **The split at the last space** reads "Kate van der Berg" as "Kate van der" and "Berg". The
+  founder's word is that no such name is on dev; the parts are only read for a greeting today.
+- **A part could carry a right-to-left override** ("Ann" then U+202E then "kcab" shows as
+  "Annback") and pass the letter rule, so the part's normal form now takes the invisible marks out
+  before anything else; the joiners Persian and the Indic scripts spell with stay.
+
+**Waived, with the founder's OK (2026-12-19): the proof on a throwaway local backend** (CLAUDE.md
+asks one of a write whose size scales with user data). The repo describes the recipe only in prose
+(B06's proofs: a copy of the package, its own anonymous deployment, crons emptied, dummy values)
+with no script to follow, so it was not run. Why the risk is small: each row's write is two short
+strings (cut from a display name of at most 50 characters); a page is capped at 256 rows and 2 MiB
+read by real weight (`PAGE_ROWS`, `PAGE_BYTES`), so a page (at most one row past the cap) and its
+patches' re-reads come to at most about 6 MiB of the 16 MiB a transaction may read; a row the parts
+would push past the 1 MiB document limit is skipped and counted (`oversize`, and `tooLarge` in the
+check); and the chain is paced to half the smallest deployment's write rate. That is
+`supportAccountBackfill`'s shape exactly, proven on a throwaway backend at 20,560 profiles in 101
+pages (B06 §12.4, *The backfill's proof*). Dev holds a few dozen profiles.
+
+**Owed.**
+
+- **No narrow.** The two parts stay optional for good (above); nothing is owed for the schema.
+- **The other first-name helpers,** which read a name from a view that carries no given name:
+  admin's `bodyModel.firstName` and its callers (the body frame, shape, hazards, features,
+  merges, town pins), `personModel`, `feedWords`, `recordModel`, `RecordSheet`, `historyFilter`
+  and `HistoryFilterParts`, the request model, the access tab's lot card (`lotCardModel`, its
+  `by` line) and Machinery's People (`peopleModel`'s first-name helper). Each takes the first word
+  of a name string; threading `givenName` through those views is its own change.
+- **The privacy notice** was checked: it doesn't describe a name as fixed, so nothing is owed for
+  the rename. It says *display name* where the name is now asked in two parts, and its consent
+  record line ("as they stood on your account at that moment") stays true after a change.
+- **A console action for the name change.** Until one exists, only the deployment's holder can
+  change a name, and a moderator who takes the request hands it on. Not built now because the
+  People page's per-person actions undo, and an undo of a name change would have to keep the old
+  name, which the audit row deliberately doesn't.
+- **On a phone:** the two fields seen in an EAS preview build, with Android's autofill.
+- **On dev after the merge:** the backfill run, its log line read, and `countUnfinished` reading
+  `unfinished: 0`.
+
+
+### §8.3 — Google and Apple connected from Settings (B07-9, D477)
+
+Asked by the founder on 2026-12-19: can someone who signed up one way add another in Settings, and
+will that button then reach the same account? Ruled the same day: yes, Google and Apple, before
+sign-up opens.
+
+**What was built.** Settings › Account's *Sign in with* block (`settings/SignInWithSection.tsx`,
+bound in `useSignInLinks.ts`, its rules and words in `signInLinks.ts`): one row per provider in the
+cards' list, connected (the address that provider account uses, or *a hidden Apple address* for
+Apple's relay) or *Not connected*.
+
+- **Connect.** Through reverification, the press reloads the account and first removes any link an
+  earlier trip to that provider left unfinished (`isClearableLeftover`): one `failed` or
+  `expired`; one `unverified` only when it is this tab's own earlier trip (the tab's trip marker
+  names its link) or its `verification.expireAt` has passed, with a minute's slack for the
+  browser's clock. Never an unverified link still within its expiry, or with none, since another
+  tab's consent page may still be open on it; never one another tab just finished, nor one with no
+  verification. Best effort: one that won't go doesn't stop the trip. Clerk's call for a fresh session is passed back to reverification rather than
+  counted as a failure. Whether they went is read from the account after a reload, and one that
+  stayed goes to Sentry as a message whose text and tags (the provider and why) say nothing about
+  the account. Then it calls
+  `user.createExternalAccount` for this trip's link. The tab notes the trip in `sessionStorage`
+  (the provider, the link's id, the time) and goes to the provider address on the link's
+  verification, read as the cards read theirs (`isLeaving`); a create that gives no link, or one
+  with nowhere to go, is a failure to start. The provider sends the person back to
+  `/settings/account?connecting=<provider>`.
+- **The way back** needs no page of its own: Clerk keeps the link's state on the account. Once Clerk
+  has loaded the user, the page takes the trip (cleared as it's read), reads this trip's link alone,
+  says how it went in a toast, and takes the marker off the address, keeping the rest of it. A
+  marker with no trip behind it (typed, bookmarked, from history), another provider's trip, or one
+  older than fifteen minutes says and counts nothing. A success is counted
+  (`sign_in_connected`, by provider) once the analytics client is live, which on the fresh page
+  after the trip it often isn't yet. Back from the provider brings the page out of the cache, where
+  the button draws ready again (`auth/pageRestore.ts`, now shared with the cards) and nothing is
+  said.
+- **Disconnect** asks first and removes the link through reverification. The outcome is read from
+  the account afterward, not from which call threw: clerk-js answers an offline request with
+  nothing rather than an error, so the link still being there is the failure line, and the link
+  gone is success (counted as `sign_in_disconnected`) whatever the reload after did
+  (`confirmByState`, as #291's flows read theirs). A removal whose call failed on the network with
+  the link still there can't be told either way, so it says *We couldn’t check that went through.
+  Check your connection and try again.*, the line #291 uses after a right code. Nothing in this
+  block starts a removal from a cancel or a back step: the leftovers come off inside the press, with
+  the button busy, and Back from the provider removes nothing.
+- **One source.** The email's line under Account reads the same links, so the two can't disagree.
+  The block is `ph-no-capture`, and its buttons' labels name only the provider.
+
+**`reauthorize` or a new link.** clerk-js's `externalAccount.reauthorize({ redirectUrl })` patches an
+existing link for a new trip. A new link is used instead: Clerk's own screen reauthorizes only a
+verified link that needs more scopes and reconnects a failed one by a new `createExternalAccount`;
+and a new link per trip gives the way back an id that belongs to this trip alone.
+
+**What Clerk's docs and types say** (read 2026-12-19: the SDK's types, Clerk's "manage SSO
+connections" custom-flow guide, its account-linking page, and Clerk's own connected-accounts screen
+in the installed `@clerk/mosaic`):
+
+- `createExternalAccount({ strategy, redirectUrl })` makes an unverified link and returns it; its
+  `verification.externalVerificationRedirectURL` is where the browser goes. The `redirectUrl` is the
+  page to come back to, and the guide's is the same management page: no callback handler.
+- Both creating and destroying a link go through `useReverification` in the guide and in Clerk's own
+  screen.
+- **A second link for the same provider beside an unverified one.** Clerk's docs don't say whether
+  `createExternalAccount` refuses it, replaces the first, or keeps both (read again 2026-12-20: the
+  JavaScript `User` reference says only "A new ExternalAccount will be created and associated with
+  the user"; the Frontend API reference's page returned a 404). Clerk's own screen relies on it
+  being accepted: it offers *Connect* for a provider whose only link is unverified with no error,
+  and reconnects a failed one by a new `createExternalAccount`, neither removing the old link first
+  (`@clerk/mosaic` 0.22.0's connected-accounts model). Whether Clerk's server then drops the earlier
+  unverified link is unknown, and the dev walk below records it.
+- A failed trip leaves the unverified link with `verification.error`. Which codes Clerk gives isn't
+  documented. The page reads two different facts apart: `external_account_exists` and
+  `oauth_account_already_connected` as the provider account being linked to another Gli account;
+  `identification_exists` and `form_identifier_exists` as its address being another Gli account's
+  own. `oauth_access_denied` (a canceled consent) is backing out; anything else is the plain line.
+  None of these is said for a call that fails before the trip or for a removal.
+- **Connecting adds the provider's address to the account.** Clerk's *Email sync* setting, unless set
+  to *Never*, adds the provider account's email to the user and uses it to link by address; *Never*
+  would also stop a sign-in from linking to an existing account by its address, which the cards
+  rely on, so it stays as it is. The docs don't say what removing the link does to that address.
+- **Clerk does say which link the account's email belongs to:** the address's `linkedTo` names it,
+  and Clerk refuses to remove an address while that link stands (core's `changeEmail.ts`). The keep
+  rule reads that, and the link's `identificationId` being the address; the addresses matching,
+  ignoring case, keeps it too, as a fallback. Every account keeps a required email and the emailed
+  code works for it, so with that link kept, no removal leaves an account with no way in. An
+  account the page reads with no email at all, which the settings shouldn't allow, offers no
+  *Disconnect* on any row, since a link might then be its last way in, and no line about the
+  email either. Whether a link may go is judged again from Clerk's account at the press, not from
+  the row as drawn.
+
+**A second address and our records.** Our mirror (`profiles.email`, `emailKey`) holds only the
+primary address (`lib/clerkEmail.ts`'s `primaryEmailOf`), so a connected provider's other address:
+
+- signs in by an emailed code too, as any verified address on a Clerk account does (our sender sends
+  the code Clerk asks for);
+- is not matched by support mail or a data request from it, which go by the primary (the same as an
+  address kept after a change of email);
+- can be chosen as the group-reply address, which `groupReply` confirms through Clerk as verified.
+
+Nothing leaks: no other profile can hold the same address in Clerk, and nothing of ours lists an
+account's other addresses. Nothing was changed for it. Two things follow from it, recorded and not
+built. If the walk below shows Clerk keeps the provider's address on the account after a disconnect,
+that address still signs in by an emailed code, and Settings shows no list of extra addresses to see
+or remove it; the follow-up would be to remove it on disconnect when it is neither the primary nor the
+group-reply address. And the data export lists neither the links nor a second address, since only
+Clerk holds them; whether it should say so is the founder's call.
+
+**Strict enumeration protection.** No line speaks of an address or another account before the
+trip. The two that do (*That Google account is already linked to another Gli account, so we didn’t
+connect it.* and *That Google account’s email is already on another Gli account, so we didn’t
+connect it.*) follow the person signing in to that provider account; the code steps' claims test
+reads the block's files and allows exactly those two, by reason.
+
+**By hand on dev**, which no test can do against the clerk-js Clerk's CDN serves:
+
+- Connect Google under an address other than the account's, sign out, *Continue with Google* on the
+  sign-in card, and land in the same account; the toast on return, and the email's line naming
+  Google.
+- The same with Apple choosing *Hide My Email*: the row shows *a hidden Apple address*.
+- Disconnect one, and its button on the card no longer reaches the account; an account that started
+  with Google or Apple shows that link staying, with no *Disconnect*.
+- Connect a provider account already on another Gli account, and one whose address is another Gli
+  account's own: each line says so, and which code Clerk sent is recorded here; the same for a
+  canceled consent and for Back from the provider.
+- Reverification past its window, on connect and on disconnect.
+- Two tabs: start a connect in one, start the same provider in another, finish the first. Record
+  whether Clerk kept the first tab's link beside the second, and what the first tab's way back said.
+- After a connect, whether the provider's address shows on the account in Clerk's dashboard; after
+  a disconnect, whether it stays, and if it does, whether an emailed code to it still signs in.
+
+**A refusal at the press reaches a toast** (review 15, fixed 2026-12-20). *Disconnect* judges again
+from the account as Clerk holds it at the press. Before the fix, a refusal there (another tab had
+changed the email to that link's, say) left the confirm open with nothing said. Now the confirm
+closes and a toast says why: the row's keep line when the email is that link's, *Your account has no
+email to sign in with, so Google stays connected.* on an account with no email, and the line a
+removal ends with when another tab already took the link off.
+
+**Two tabs connecting the same provider** (PR review, fixed 2026-12-20). The sweep before a new trip
+used to remove every unverified link for that provider, so a second tab's press cancelled a first
+tab's trip whose consent page was still open: back from the provider, its link was gone and the way
+back said *Google didn’t connect*. The sweep now leaves an unverified link that is within its
+expiry and isn't this tab's own (above). A link left that way can't sign anyone in, and the next
+press after it expires clears it. A duplicated tab copies `sessionStorage`, so its marker names the
+first tab's link as its own; a press there still clears it.
+
+**Known limit.** The trip kept in `sessionStorage` isn't tied to the signed-in user, so someone
+else who signs in on the same tab within its fifteen minutes can see *Google didn’t connect* for a
+trip that wasn't theirs. Nothing leaks: the line names only the provider, and the link it reads is
+not theirs to find.
+
+**Owed.**
+
+- The phone app (B04's running list).
+- What Clerk does with a connected provider's address on a disconnect, from the walk above, and the
+  follow-up it calls for, if any.
+- Scrub Clerk Frontend API path ids (`…/external_accounts/<id>`, `…/sessions/<id>/…`) from Sentry
+  breadcrumbs in `packages/core/src/sentryPrivacy.ts`: every event from the app carries them today,
+  this block's leftover report among them.
 
 ## §9 — The repository
 
@@ -1765,17 +2139,22 @@ cleans, beside the app function that removes the same thing.
   (`docs/deploy-settings.md` 5.1).
 - Whether the snapshot ZIP's layout stays as it is: Convex calls it undocumented, so the filter
   checks the layout it expects and stops on anything else, and §3.3 keeps the fallback.
-- **Dev's imagery after the handover: the runbook doesn't say yet.** From the runbook's step 4.1,
-  dev's cutter writes the winter frames and their index to dev's own bucket, and a dev aerial
-  build its archive there. But nothing says: whether dev's bucket gets a public address (an
-  `r2.dev` one, or a custom domain beside `imagery.gliapp.co`) and the same CORS policy; what dev's
-  Convex `IMAGERY_ARCHIVE_URL` becomes (the base it reads manifests, masks and the search plan
-  through, today production's bucket's) and whether dev's Convex R2 keys are scoped to dev's bucket
-  (step 4.1 sets only `R2_BUCKET`, `FLY_APP`, `FLY_IMAGE` and Fly's token); and what Vercel
-  Preview's `VITE_IMAGERY_ARCHIVE_URL` and `VITE_NAIP_PMTILES_URL` should be at step 4.3, where
-  Preview keeps today's values, production's bucket. Read as it stands, dev's website would go on
-  showing production's published imagery while dev cuts into a bucket it never reads. A founder
-  call before step 4.1.
+- **Dev's imagery after the handover: ruled, but for one value.** From the runbook's step 4.1,
+  dev's cutter writes the winter frames and their index to dev's own bucket, and a dev aerial build
+  its archive there. The founder ruled on 2026-12-20:
+  - **Dev gets a bucket and a Fly app of its own**, as the runbook's step 1.3 says, both named
+    `skating-imagery-dev` (the thread's suggestion, which he kept). He chose that over leaving
+    dev's imagery job off after the cutover, so a change to the imagery job or the cutter can be
+    tried on dev before production. He had asked why dev and production don't share them; the
+    answer was that reading is shared and only writing can't be.
+  - **Dev's map keeps showing production's published imagery** after the handover, as Vercel
+    Preview's `VITE_IMAGERY_ARCHIVE_URL` and `VITE_NAIP_PMTILES_URL` already do (step 4.3 keeps
+    them). So dev's own bucket stays private: no public address and no CORS policy.
+
+  The R2 keys for dev's bucket are settled by step 1.3 as written: a token scoped to dev's bucket
+  alone. Still open, and a founder call before step 4.1: what dev's Convex `IMAGERY_ARCHIVE_URL`
+  becomes (the base it reads manifests, masks and the search plan through, today production's
+  bucket's).
 
 ## §11 — Decisions
 
@@ -1817,7 +2196,15 @@ records on production with `--prod`.
 
 Minted 2026-12-19 with B07-7 (§8.1): **D475** — the ways in on the web are an emailed code, Google,
 Apple, a passkey and a texted code to a number added in Settings; every account keeps its email;
-Microsoft is off; the name is ours, asked in onboarding.
+Microsoft is off; the name is ours, asked in onboarding. Minted with B07-9 (§8.3): **D477** —
+Google and Apple are connected and disconnected from Settings, the link the account's email
+belongs to stays, and only after the trip is another account spoken of.
+
+Minted 2026-12-19 with B07-8 (§8.2): **D476** — a person's name is a given name and a family name,
+stored apart and both required for a new profile, by its three writers (the schema keeps both
+optional for good); `displayName` stays, stored, as the two joined by the server; existing names are
+split at the last space; a name is changed only by staff, on the person's request to support, as an
+operator one-off that keeps Clerk's copy in step.
 
 ## §12 — The founder's answers
 
@@ -2008,6 +2395,13 @@ the tools that run beside it.
    prefill, the Clerk upgrade, and the Sentry breadcrumb scrub. Over the 5,000-line guide: more than
    half of it is tests, among them the Sentry wire proof and the coupled Clerk mocks the review
    asked for.
+8. **B07-8** — the name in two parts (§8.2, D476): the schema widened, the rule in core, the
+   acceptance taking the parts (and an older client's one name), the deletion clearing them, the
+   backfill, the two fields on both apps' Account step, and the staff one-off that changes a name on
+   request. Built on B07-7's branch, for its prefill.
+9. **B07-9** — Google and Apple connected from Settings (§8.3, D477), after B07-7 and before
+   sign-up opens. B07-8 and B07-9 open as one PR (the founder's call, 2026-12-20), to spend one
+   metered review on both before the cutover; together they are over the 5,000-line guide.
 
 Each PR is expected under the 5,000-line guide, except B07-1b and B07-7: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after

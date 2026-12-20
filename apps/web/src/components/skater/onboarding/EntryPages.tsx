@@ -2,6 +2,7 @@ import { useAuth, useUser } from '@clerk/tanstack-react-start';
 import { api } from '@skating/convex/api';
 import {
   analyticsAnswerDue,
+  clerkNameParts,
   consentRefusalAction,
   KNOW_BEFORE_YOU_GO,
   KNOW_BEFORE_YOU_GO_NAME,
@@ -35,7 +36,6 @@ import { AccountStep, type UsernameAvailability } from './AccountStep';
 import { clientReport, toastRefusal, toastSaveRefusal } from './consentRefusal';
 import { type OnboardingStep, onboardingStepShown, welcomeStepShown } from './entrySearch';
 import { KnowBeforeYouGoFlow } from './KnowBeforeYouGoFlow';
-import { clerkNameParts } from './nameParts';
 import { OutdatedStep, reloadPage } from './OutdatedStep';
 import { TermsFlow } from './TermsFlow';
 import { AddPhotoLabel, HomeStep, type ProfileDraft, ProfileStep } from './WelcomeSteps';
@@ -245,6 +245,7 @@ export function KnowBeforeYouGoPage() {
           ? {
               label: watch?.label ?? KNOW_BEFORE_YOU_GO_NAME,
               displayName: profile.displayName,
+              givenName: profile.givenName,
               lastAt: profile.knowBeforeYouGoAt,
               timeZone: localZone(),
             }

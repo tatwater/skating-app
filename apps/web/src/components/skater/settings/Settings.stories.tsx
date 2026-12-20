@@ -20,9 +20,11 @@ import { ProfilePhoto, type ProfilePhotoProps } from './ProfilePhoto';
 import { ProfileSection } from './ProfileSection';
 import { ReportingSection } from './ReportingSection';
 import { SettingsFrame } from './SettingsFrame';
+import { SignInWithSection } from './SignInWithSection';
 import { SignOutDialog, type UnsentDraft } from './SignOutGuard';
 import { SupportSection } from './SupportSection';
 import type { SettingsSection } from './sections';
+import { HIDDEN_APPLE_ADDRESS, type SignInLink } from './signInLinks';
 
 /** Row 7: Settings (7.1–7.15, 7.18, 7.19) and About (7.16, 7.17), props only. */
 const meta = {
@@ -281,6 +283,134 @@ export const AccountPhoneAdded: Story = {
       const w = within(q);
       await expect(w.getByText('(•••) •••-0123')).toBeVisible();
       await expect(w.getByRole('button', { name: 'Remove phone number' })).toBeVisible();
+    }
+  },
+};
+
+const GOOGLE_ELSEWHERE: SignInLink = {
+  provider: 'google',
+  name: 'Google',
+  connected: true,
+  accountId: 'ea_1',
+  address: 'kate.donovan@gmail.com',
+  canDisconnect: true,
+  keptForEmail: false,
+};
+const APPLE_OFF: SignInLink = {
+  provider: 'apple',
+  name: 'Apple',
+  connected: false,
+  accountId: null,
+  address: null,
+  canDisconnect: false,
+  keptForEmail: false,
+};
+const disconnect = fn(async () => true);
+
+/**
+ * Sign in with: Google connected under another address, with Disconnect behind a confirm that Esc
+ * backs out of; Apple not connected, with Connect.
+ */
+export const AccountSignInWith: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="30rem">
+      {(_mode, container) => (
+        <SettingsFrame section="account" person={PERSON} onNavigate={() => {}} onSignOut={() => {}}>
+          <SignInWithSection
+            links={[GOOGLE_ELSEWHERE, APPLE_OFF]}
+            busy={null}
+            onConnect={() => {}}
+            onDisconnect={disconnect}
+            container={container}
+          />
+        </SettingsFrame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    disconnect.mockClear();
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText('kate.donovan@gmail.com')).toBeVisible();
+      await expect(w.getByText('Not connected')).toBeVisible();
+      await expect(w.getByRole('button', { name: 'Connect Apple' })).toBeVisible();
+    }
+    const quad = must(quads(canvasElement)[0]);
+    const button = within(quad).getByRole('button', { name: 'Disconnect Google' });
+    await userEvent.click(button);
+    const dialog = await waitFor(() =>
+      must(quad.querySelector<HTMLElement>('[role="alertdialog"]')),
+    );
+    await expect(dialog).toHaveTextContent('Disconnect Google?');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(quad.querySelector('[role="alertdialog"]')).toBeNull());
+    await expect(disconnect).not.toHaveBeenCalled();
+  },
+};
+
+/**
+ * An account that started with Apple's hidden address: the link stays, and the row says why. Google
+ * is mid-trip, its Connect spinning.
+ */
+export const AccountSignInWithAppleOnly: Story = {
+  args: {} as never,
+  render: () => (
+    <Frame section="account" height="26rem">
+      <SignInWithSection
+        links={[
+          { ...APPLE_OFF, provider: 'google', name: 'Google' },
+          {
+            ...APPLE_OFF,
+            connected: true,
+            accountId: 'ea_2',
+            address: HIDDEN_APPLE_ADDRESS,
+            keptForEmail: true,
+          },
+        ]}
+        busy={{ kind: 'connecting', provider: 'google' }}
+        onConnect={() => {}}
+        onDisconnect={async () => false}
+      />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText('a hidden Apple address')).toBeVisible();
+      await expect(w.getByText(/so it stays connected/)).toBeVisible();
+      await expect(w.queryByRole('button', { name: 'Disconnect Apple' })).toBeNull();
+      await expect(w.getByRole('button', { name: 'Connect Google' })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      );
+    }
+  },
+};
+
+/**
+ * An account the page reads with no email at all: Google connected, kept (it may be the last way
+ * in), with no Disconnect and no line about the email, which would be untrue here.
+ */
+export const AccountSignInWithNoEmail: Story = {
+  args: {} as never,
+  render: () => (
+    <Frame section="account" height="24rem">
+      <SignInWithSection
+        links={[{ ...GOOGLE_ELSEWHERE, canDisconnect: false }, APPLE_OFF]}
+        busy={null}
+        onConnect={() => {}}
+        onDisconnect={async () => false}
+      />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText('kate.donovan@gmail.com')).toBeVisible();
+      await expect(w.queryByText(/so it stays connected/)).toBeNull();
+      await expect(w.queryByRole('button', { name: 'Disconnect Google' })).toBeNull();
+      await expect(w.getByRole('button', { name: 'Connect Apple' })).toBeVisible();
     }
   },
 };

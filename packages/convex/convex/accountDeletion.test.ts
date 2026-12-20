@@ -101,7 +101,10 @@ async function seedUser(t: ReturnType<typeof convexTest>, subject: string) {
   const id = (await t.run((ctx) =>
     ctx.db.insert('profiles', {
       clerkUserId: subject,
-      displayName: subject,
+      // The name in its two parts too (D476), so each scrub is seen to take them.
+      displayName: `${subject} Leaving`,
+      givenName: subject,
+      familyName: 'Leaving',
       username: subject,
       homeCoord: { lat: 44.5, lng: -73.2 },
       homeTownLabel: 'Burlington, VT',
@@ -190,8 +193,11 @@ describe('the grace window', () => {
     const { scheduledFor } = await user.as.mutation(api.accountDeletion.requestDeletion, {});
     const profile = await t.run((ctx) => ctx.db.get(user.id));
 
-    // Gone now, not in 30 days.
+    // Gone now, not in 30 days — the name's two parts with it, or the real name would stay
+    // beside "Deleted skater".
     expect(profile?.displayName).toBe(DELETED_DISPLAY_NAME);
+    expect(profile).not.toHaveProperty('givenName');
+    expect(profile).not.toHaveProperty('familyName');
     expect(profile?.bio).toBeUndefined();
     expect(profile?.profileImageUrl).toBeUndefined();
     expect(profile?.homeCoord).toBeUndefined();
@@ -689,7 +695,7 @@ describe('the grace window', () => {
     expect(direct).toEqual({ stopped: 'canceled' });
     const profile = await t.run((ctx) => ctx.db.get(untouched.id));
     expect(profile?.status).toBe('active');
-    expect(profile?.displayName).toBe('never_asked');
+    expect(profile?.displayName).toBe('never_asked Leaving');
   });
 
   test('canceling mid-flight stops the job before anything irreversible happens', async () => {
@@ -703,7 +709,7 @@ describe('the grace window', () => {
     expect(result).toEqual({ stopped: 'canceled' });
     const profile = await t.run((ctx) => ctx.db.get(user.id));
     expect(profile?.status).toBe('active');
-    expect(profile?.displayName).toBe('waverer');
+    expect(profile?.displayName).toBe('waverer Leaving');
   });
 });
 
@@ -952,6 +958,8 @@ describe('the tombstone', () => {
     expect(profile?.deletedAt).toBeDefined();
     expect(profile?.deletionRequestedAt).toBeUndefined();
     expect(profile?.displayName).toBe(DELETED_DISPLAY_NAME);
+    expect(profile).not.toHaveProperty('givenName');
+    expect(profile).not.toHaveProperty('familyName');
     expect(profile?.username).toBe(deletedUsername(user.id));
     expect(profile?.clerkUserId).toBe(deletedClerkUserId(user.id));
     expect(profile?.homeCoord).toBeUndefined();

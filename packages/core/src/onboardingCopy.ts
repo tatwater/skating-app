@@ -15,7 +15,17 @@
  */
 
 import { MINIMUM_SIGNUP_AGE } from './age';
-import { DISPLAY_NAME_MAX_LENGTH, USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH } from './profile';
+import {
+  DISPLAY_NAME_MAX_LENGTH,
+  givenNameOf,
+  type NamePartsInput,
+  type NameRefusalReason,
+  namePartProblem,
+  nameRefusal,
+  normalizeNamePart,
+  USERNAME_MAX_LENGTH,
+  USERNAME_MIN_LENGTH,
+} from './profile';
 
 /** The questions' name, in title case wherever it is a name. */
 export const KNOW_BEFORE_YOU_GO_NAME = 'Know Before You Go';
@@ -34,7 +44,9 @@ export const ONBOARDING_COPY = {
     step: 1,
     heading: 'Create your account',
     lede: 'Reports on Gli show your real name. This is how other skaters will recognize and trust you.',
-    fullName: 'Your full name',
+    /** The name's two fields (D476): the given name first, as it is shown. */
+    givenName: 'Given name',
+    familyName: 'Family name',
     username: 'Username',
     usernamePrefix: '@',
     dateOfBirth: 'Date of birth',
@@ -208,15 +220,21 @@ export const ADDRESS_FIELD_COPY = {
 export const CONSENT_RECORD_RETENTION =
   'For six years after your account is deleted, we privately keep a record of the name, email, and date of birth you gave, which terms you accepted and when, and when you answered Know Before You Go, and then we delete it too. The Privacy Notice has the details.';
 
-/** The first word of a display name, for "Welcome back, Kate." (empty when there is none). */
+/** The first word of a display name (empty when there is none). */
 export function firstName(displayName: string): string {
-  // `split` always returns at least one element: '' for an empty name.
-  return displayName.trim().split(/\s+/)[0] as string;
+  return givenNameOf({ displayName });
 }
 
-/** The season card's lede. Without a first name it greets without one. */
-export function seasonCardLede(displayName: string): string {
-  const first = firstName(displayName);
+/**
+ * The season card's lede, greeting the skater by their given name ("Welcome back, Mary Ann."), or by
+ * the display name's first word on a profile that has no given name stored yet. Without either it
+ * greets without one.
+ */
+export function seasonCardLede(person: {
+  displayName: string;
+  givenName?: string | undefined;
+}): string {
+  const first = givenNameOf(person);
   const welcome = first ? `Welcome back, ${first}.` : 'Welcome back.';
   return `${welcome} Every skater answers the same seven questions at the start of each winter. You know these, and it takes about a minute.`;
 }
@@ -302,7 +320,7 @@ export const CONSENT_REFUSAL_MESSAGES: Readonly<Record<ConsentRefusalCode, strin
   account_required: 'We need your name, username, and date of birth first.',
   account_unexpected: 'Your account is already set up. Reload to pick up where you left off.',
   underage: DATE_OF_BIRTH_MESSAGES.underage,
-  name_invalid: `Please enter your full name, up to ${DISPLAY_NAME_MAX_LENGTH} characters.`,
+  name_invalid: `Please enter your given name and family name, up to ${DISPLAY_NAME_MAX_LENGTH} characters together.`,
   username_invalid: `Use ${USERNAME_MIN_LENGTH} to ${USERNAME_MAX_LENGTH} letters, numbers, and underscores, starting and ending with a letter or number.`,
   username_taken: 'Someone just took that username. Please pick another one.',
   username_cooldown: 'You can change your username once every 30 days.',
@@ -310,6 +328,68 @@ export const CONSENT_REFUSAL_MESSAGES: Readonly<Record<ConsentRefusalCode, strin
     'Your account is set to be deleted. To keep it, cancel the deletion in Settings first.',
   terms_first: 'Please accept the terms first.',
 };
+
+/**
+ * Draft: what each name problem says (D476), as the amber line under its field and as the words of a
+ * `name_invalid` refusal, which carries the reason beside its code (`{ code, reason, message }`). An
+ * older client knows only the code, and shows these words because the server sends them.
+ */
+export const NAME_REFUSAL_MESSAGES: Readonly<Record<NameRefusalReason, string>> = {
+  given_missing: 'Add your given name.',
+  given_no_letter: 'Your given name needs at least one letter.',
+  family_missing: 'Add your family name too.',
+  family_no_letter: 'Your family name needs at least one letter.',
+  too_long: `Your two names together can be up to ${DISPLAY_NAME_MAX_LENGTH} characters.`,
+  not_allowed: 'That name can’t be used. Try another.',
+};
+
+/**
+ * Draft: the same refusals as an older client's single full-name field shows them, when the server
+ * took the name as one field (a build from before the two fields). It can't point at a given or a
+ * family field, so it asks for both, or says what both need, the length, or that the name is kept.
+ */
+export const ONE_FIELD_NAME_REFUSAL_MESSAGES: Readonly<Record<NameRefusalReason, string>> = {
+  given_missing: 'Enter your given name and your family name.',
+  given_no_letter: 'Each part of your name needs at least one letter.',
+  family_missing: 'Enter your given name and your family name.',
+  family_no_letter: 'Each part of your name needs at least one letter.',
+  too_long: `Your name can be up to ${DISPLAY_NAME_MAX_LENGTH} characters.`,
+  not_allowed: 'That name can’t be used. Try another.',
+};
+
+/** Which of the two name fields have been left (blurred) at least once. */
+export interface NameFieldsLeft {
+  given: boolean;
+  family: boolean;
+}
+
+/**
+ * **The line each name field shows now** (D476), one rule for the web's Account step and the
+ * phone's: a part's own problem (nothing typed, or no letter) under its field once that field has
+ * been left (an empty field isn't wrong until it's passed); and, under the family name, the two
+ * together too long or a name the app keeps for itself, at once, whether or not a field has been
+ * left. Those two can only be true once both parts have a letter, so they are never said early,
+ * and a prefilled name the skater never touches still says why *Continue* is off.
+ */
+export function nameFieldLines(
+  parts: NamePartsInput,
+  left: NameFieldsLeft,
+): { given: string | null; family: string | null } {
+  const givenProblem = namePartProblem(normalizeNamePart(parts.givenName));
+  const familyProblem = namePartProblem(normalizeNamePart(parts.familyName));
+  const reason = nameRefusal(parts);
+  const together = reason === 'too_long' || reason === 'not_allowed' ? reason : null;
+  return {
+    given:
+      left.given && givenProblem !== null ? NAME_REFUSAL_MESSAGES[`given_${givenProblem}`] : null,
+    family:
+      together !== null
+        ? NAME_REFUSAL_MESSAGES[together]
+        : left.family && familyProblem !== null
+          ? NAME_REFUSAL_MESSAGES[`family_${familyProblem}`]
+          : null,
+  };
+}
 
 /** When nothing better is known. */
 export const CONSENT_REFUSAL_FALLBACK = 'Something went wrong. Please try again.';

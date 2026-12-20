@@ -170,6 +170,7 @@ const PERSON_GROUP_BY_VERB: Readonly<Record<string, PersonHistoryGroup>> = {
   suspend: 'discipline',
   unban: 'discipline',
   set_posting_permission: 'standing',
+  change_name: 'standing',
   grant_role: 'role',
   revoke_role: 'role',
   grant_ledger_editor: 'role',

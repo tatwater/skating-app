@@ -1,3 +1,4 @@
+import type { NameParts } from '@skating/core';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,10 +7,10 @@ import type { AccountFields } from '@/lib/entryHold';
 import { BOARD_NOON } from '@/test/boardNow';
 
 import { AccountStep, type UsernameAvailability } from './AccountStep';
-import type { NameParts } from './nameParts';
 
 const KATE: AccountFields = {
-  displayName: 'Kate Donovan',
+  givenName: 'Kate',
+  familyName: 'Donovan',
   username: 'kdonovan',
   month: 11,
   day: '2',
@@ -54,9 +55,10 @@ describe('AccountStep', () => {
   it('opens on the name and keeps Continue off until the name, handle and date all pass', async () => {
     const user = userEvent.setup();
     renderAccount();
-    await waitFor(() => expect(field('Your full name')).toHaveFocus());
+    await waitFor(() => expect(field('Given name')).toHaveFocus());
     expect(proceed()).toBeDisabled();
-    await user.keyboard('Kate Donovan');
+    await user.keyboard('Kate');
+    await user.type(field('Family name'), 'Donovan');
     await user.type(field('Username'), 'KDonovan');
     await user.type(field('Day'), '2');
     await user.type(field('Year'), '1988');
@@ -68,11 +70,17 @@ describe('AccountStep', () => {
   it('continues with the values checked and normalized, and writes nothing itself', async () => {
     const user = userEvent.setup();
     const { onContinue } = renderAccount({
-      initial: { ...KATE, displayName: '  Kate   Donovan ', username: ' KDonovan ' },
+      initial: {
+        ...KATE,
+        givenName: '  Mary   Ann ',
+        familyName: ' van der  Berg',
+        username: ' KDonovan ',
+      },
     });
     await user.click(proceed());
     expect(onContinue).toHaveBeenCalledWith(expect.objectContaining({ username: ' KDonovan ' }), {
-      displayName: 'Kate Donovan',
+      givenName: 'Mary Ann',
+      familyName: 'van der Berg',
       username: 'kdonovan',
       dateOfBirth: Date.UTC(1988, 10, 2),
     });
@@ -160,23 +168,75 @@ describe('AccountStep', () => {
     expect(proceed()).toBeDisabled();
   });
 
-  it('starts the name with the one Google gave, editable, and opens on the handle', async () => {
+  it('starts each name field with the part Google gave, editable, and opens on the handle', async () => {
     const user = userEvent.setup();
     const { onContinue } = renderAccount({ prefillName: { given: 'Kate', family: 'Donovan' } });
-    expect(field('Your full name')).toHaveValue('Kate Donovan');
+    expect(field('Given name')).toHaveValue('Kate');
+    expect(field('Family name')).toHaveValue('Donovan');
     await waitFor(() => expect(field('Username')).toHaveFocus());
-    await user.clear(field('Your full name'));
-    await user.type(field('Your full name'), 'Katherine Donovan');
-    expect(field('Your full name')).toHaveValue('Katherine Donovan');
+    await user.clear(field('Given name'));
+    await user.type(field('Given name'), 'Katherine');
+    expect(field('Given name')).toHaveValue('Katherine');
     expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  it('opens on the family name when the sign-in gave only a given name', async () => {
+    renderAccount({ prefillName: { given: 'Kate', family: '' } });
+    expect(field('Given name')).toHaveValue('Kate');
+    await waitFor(() => expect(field('Family name')).toHaveFocus());
   });
 
   it('keeps a returning draft’s own name over the prefill', () => {
     renderAccount({
-      initial: { ...KATE, displayName: 'Kate D. Donovan' },
+      initial: { ...KATE, givenName: 'Kate D.' },
       prefillName: { given: 'Kate', family: '' },
     });
-    expect(field('Your full name')).toHaveValue('Kate D. Donovan');
+    expect(field('Given name')).toHaveValue('Kate D.');
+    expect(field('Family name')).toHaveValue('Donovan');
+  });
+
+  it('says a missing family name only once its field is left, and holds Continue', async () => {
+    const user = userEvent.setup();
+    renderAccount({ initial: { ...KATE, familyName: '' } });
+    expect(proceed()).toBeDisabled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(field('Family name'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.tab();
+    expect(screen.getByRole('alert')).toHaveTextContent('Add your family name too.');
+    expect(field('Family name')).toHaveAttribute('aria-invalid', 'true');
+    await user.type(field('Family name'), 'Donovan');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(proceed()).toBeEnabled();
+  });
+
+  it('says the two too long together at once, and a given name with no letter once left', async () => {
+    const user = userEvent.setup();
+    renderAccount({ initial: { ...KATE, givenName: '' } });
+    await user.type(field('Given name'), 'K'.repeat(45));
+    // Core's rule (`nameFieldLines`): the length line stands under the family name and is said at
+    // once, so a prefilled name no field was left still says why Continue is off.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Your two names together can be up to 50 characters.',
+    );
+    expect(field('Family name')).toHaveAttribute('aria-invalid', 'true');
+    expect(proceed()).toBeDisabled();
+    await user.clear(field('Given name'));
+    await user.type(field('Given name'), '--');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.tab();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Your given name needs at least one letter.',
+    );
+    expect(proceed()).toBeDisabled();
+  });
+
+  it('says a prefilled name that is too long without any field left', () => {
+    renderAccount({ initial: { ...KATE, givenName: 'K'.repeat(30), familyName: 'D'.repeat(30) } });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Your two names together can be up to 50 characters.',
+    );
+    expect(proceed()).toBeDisabled();
   });
 
   it('signs out from the foot', async () => {

@@ -165,8 +165,16 @@ describe('the sender', () => {
   });
 
   test('a first name and its possessive', () => {
-    expect(sharerFirstName('Pat Lacasse')).toBe('Pat');
-    expect(sharerFirstName('')).toBe('the skater');
+    expect(sharerFirstName({ displayName: 'Pat Lacasse' })).toBe('Pat');
+    // The stored given name, whole: a two-word given name signs as both words.
+    expect(sharerFirstName({ displayName: 'Mary Ann Smith', givenName: 'Mary Ann' })).toBe(
+      'Mary Ann',
+    );
+    expect(sharerFirstName({ displayName: 'Pat\r\nBcc: x Lacasse', givenName: 'Pat\r\n' })).toBe(
+      'Pat',
+    );
+    expect(sharerFirstName({ displayName: '' })).toBe('the skater');
+    expect(sharerFirstName(undefined)).toBe('the skater');
     expect(possessive('Pat')).toBe('Pat’s');
     expect(possessive('James')).toBe('James’');
   });

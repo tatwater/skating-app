@@ -63,6 +63,8 @@ export interface SeasonFacts {
   /** The season card's kicker: "Winter 2027–28". */
   label: string;
   displayName: string;
+  /** The stored given name the card greets by (D476), absent on a profile from before it. */
+  givenName?: string | undefined;
   /** When the questions were last answered (epoch ms). */
   lastAt: number;
   /** The skater's zone, for that day. */
@@ -282,7 +284,7 @@ export function SeasonCard({
       onSignOut={onBarSignOut}
       head={
         <EntryHead kicker={season.label} title={copy.heading}>
-          {seasonCardLede(season.displayName)}
+          {seasonCardLede(season)}
         </EntryHead>
       }
       actions={

@@ -4,6 +4,7 @@ import {
   analyticsAllowed,
   DRIVE_TIME_BANDS,
   effectiveChannelPrefs,
+  hasLivingName,
   isLeaving,
   isMinor,
   type NotificationPrefKey,
@@ -37,14 +38,17 @@ import { ProfilePhoto } from './ProfilePhoto';
 import { ProfileSection } from './ProfileSection';
 import { ReportingSection } from './ReportingSection';
 import { SettingsFrame } from './SettingsFrame';
+import { SignInWithSection } from './SignInWithSection';
 import { SignOutDialog } from './SignOutGuard';
 import { SupportSection, type SupportState, type SupportTopic } from './SupportSection';
 import type { SettingsSection } from './sections';
+import { linkedSocialSignIns } from './signInLinks';
 import { useChangeEmail } from './useChangeEmail';
 import { useGuardedSignOut } from './useGuardedSignOut';
 import { usePasskeys } from './usePasskeys';
 import { usePhoneNumber } from './usePhoneNumber';
 import { useProfilePhoto } from './useProfilePhoto';
+import { useSignInLinks } from './useSignInLinks';
 
 type Profile = NonNullable<ReturnType<typeof useCurrentProfile>>;
 
@@ -163,15 +167,17 @@ function Account({
   onNavigate,
 }: {
   profile: Profile;
-  onNavigate: (href: string) => void;
+  onNavigate: (href: string, options?: { replace?: boolean }) => void;
 }) {
   const email = useChangeEmail();
   const strava = useStravaState();
   const passkeys = usePasskeys();
   const phone = usePhoneNumber();
+  const signInWith = useSignInLinks({ onNavigate });
   return (
     <AccountSection
       name={profile.displayName}
+      nameChangeable={hasLivingName(profile)}
       username={profile.username}
       email={email.currentEmail}
       strava={strava.state}
@@ -182,9 +188,11 @@ function Account({
       changeEmail={
         email.step === 'idle' ? undefined : <ChangeEmailView step={email.step} {...email.view} />
       }
-      socialSignIns={email.socialSignIns}
+      // One source for the email's line and the Sign in with rows.
+      socialSignIns={linkedSocialSignIns(signInWith.links)}
       signInMethods={
         <>
+          <SignInWithSection {...signInWith} />
           <PasskeysSection {...passkeys} />
           <PhoneSection {...phone} />
         </>

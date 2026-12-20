@@ -147,12 +147,14 @@ const mutation = (name: string) => {
 };
 
 const ACCOUNT = {
-  displayName: 'Kate Donovan',
+  givenName: 'Kate',
+  familyName: 'Donovan',
   username: 'kdonovan',
   dateOfBirth: Date.UTC(1988, 10, 2),
 };
 const FIELDS = {
-  displayName: 'Kate Donovan',
+  givenName: 'Kate',
+  familyName: 'Donovan',
   username: 'kdonovan',
   month: 11,
   day: '2',
@@ -204,11 +206,12 @@ async function readAndRecord(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('/onboarding', () => {
-  it('starts the full name with the one Google gave Clerk, writing nothing', () => {
+  it('starts the two name fields with the parts Google gave Clerk, writing nothing', () => {
     fakes.queries.set('profiles:current', null);
     m.name = { firstName: 'Kate', lastName: 'Donovan' };
     render(<OnboardingPage step="account" onStep={vi.fn()} />);
-    expect(screen.getByRole('textbox', { name: 'Your full name' })).toHaveValue('Kate Donovan');
+    expect(screen.getByRole('textbox', { name: 'Given name' })).toHaveValue('Kate');
+    expect(screen.getByRole('textbox', { name: 'Family name' })).toHaveValue('Donovan');
     for (const write of fakes.mutations.values()) expect(write).not.toHaveBeenCalled();
   });
 

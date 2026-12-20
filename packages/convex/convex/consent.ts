@@ -45,15 +45,14 @@ import {
   isCurrentTerms,
   isMinor,
   isPublishedKnowBeforeYouGo,
-  isValidDisplayName,
   knowBeforeYouGoDue,
   meetsMinimumAge,
   mintRefCode,
   needsProfileSetup,
-  normalizeDisplayName,
   PRIVACY_COUNTS,
   PRIVACY_NOTICE_SHA256,
   PRIVACY_NOTICE_VERSION,
+  type StoredName,
   storableAvatarUrl,
   TERMS,
   TERMS_SHA256,
@@ -63,7 +62,7 @@ import {
   watchSeasonTitle,
 } from '@skating/core';
 import { hudStamp, termsCopyEmail as termsCopyContent } from '@skating/email';
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import {
@@ -91,6 +90,7 @@ import { recipientZone, sendHud } from './lib/hudMail';
 import { refreshPersonRow } from './lib/peopleRows';
 import { profileEmailFields } from './lib/profileEmail';
 import { assertMayRename, checkUsername, newProfileDefaults } from './lib/profileIdentity';
+import { accountName, profileNameFields, refuseName, sentAsOneField } from './lib/profileName';
 import { sendEmailOutcome } from './lib/resend';
 import { recordSentEmail, sentOutcomeOf, sentSend } from './lib/sentEmails';
 import { answersComeBackIn, supportInboundAddress } from './lib/supportThread';
@@ -291,9 +291,17 @@ export const reachTermsEnd = mutation({
 // The acceptance
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** The Account step's fields, carried in client memory to the acceptance (nothing is written before). */
+/**
+ * The Account step's fields, carried in client memory to the acceptance (nothing is written before).
+ * The name comes as its two parts (D476). `displayName` alone is what an older client sends (a phone
+ * build or a web tab from before the two fields): cut at its last space and held to the same rule as
+ * the parts (`lib/profileName.accountName`), so a one-word name is refused for its missing family
+ * name, in words meant for a single field. The parts win when both come.
+ */
 const accountArgs = v.object({
-  displayName: v.string(),
+  givenName: v.optional(v.string()),
+  familyName: v.optional(v.string()),
+  displayName: v.optional(v.string()),
   username: v.string(),
   /** UTC-midnight epoch ms, as core's `composeDateOfBirth` makes it. */
   dateOfBirth: v.number(),
@@ -302,17 +310,17 @@ const accountArgs = v.object({
 /** The Account step's fields, checked by the same rules as every other profile writer. */
 async function checkAccount(
   ctx: MutationCtx,
-  account: { displayName: string; username: string; dateOfBirth: number },
+  account: Infer<typeof accountArgs>,
   clerkUserId: string,
   now: number,
-): Promise<{ displayName: string; username: string; dateOfBirth: number }> {
+): Promise<{ name: StoredName; username: string; dateOfBirth: number }> {
   // The 18+ gate (D294): core's rule, at the server's clock, before anything else about the account.
   if (!meetsMinimumAge(account.dateOfBirth, now)) refuse('underage');
-  const displayName = normalizeDisplayName(account.displayName);
-  if (!isValidDisplayName(displayName)) refuse('name_invalid');
+  const name = accountName(account);
+  if (!name.ok) refuseName(name.reason, sentAsOneField(account));
   const verdict = await checkUsername(ctx, account.username, clerkUserId);
   if (!verdict.ok) refuse(verdict.reason === 'taken' ? 'username_taken' : 'username_invalid');
-  return { displayName, username: verdict.username, dateOfBirth: account.dateOfBirth };
+  return { name: name.name, username: verdict.username, dateOfBirth: account.dateOfBirth };
 }
 
 /**
@@ -405,7 +413,7 @@ export const acceptTerms = mutation({
     } else {
       if (args.account === undefined) refuse('account_required');
       const account = await checkAccount(ctx, args.account, subject, now);
-      attested = { fullName: account.displayName, dateOfBirth: account.dateOfBirth };
+      attested = { fullName: account.name.displayName, dateOfBirth: account.dateOfBirth };
       const minor = isMinor(account.dateOfBirth, now);
       const defaults = newProfileDefaults(now, minor);
       // The Clerk mirrors — onboarding is the first of the three places a claim is written (with
@@ -421,7 +429,7 @@ export const acceptTerms = mutation({
       if (existing === null) {
         profileId = await ctx.db.insert('profiles', {
           clerkUserId: subject,
-          displayName: account.displayName,
+          ...profileNameFields(account.name),
           username: account.username,
           ...mirrors,
           dateOfBirth: account.dateOfBirth,
@@ -436,7 +444,7 @@ export const acceptTerms = mutation({
         const renamed = account.username !== existing.username;
         if (renamed) assertMayRename(existing, now);
         await ctx.db.patch(profileId, {
-          displayName: account.displayName,
+          ...profileNameFields(account.name),
           username: account.username,
           ...(renamed ? { usernameChangedAt: now } : {}),
           dateOfBirth: account.dateOfBirth,

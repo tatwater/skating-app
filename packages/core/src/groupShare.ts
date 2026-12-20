@@ -21,6 +21,7 @@
  */
 
 import { haversineMeters } from './geometry';
+import { givenNameOf } from './profile';
 import type { ChipInput, Snow } from './reportFields';
 import {
   describeSnow,
@@ -211,9 +212,18 @@ export function groupSenderFrom(displayName: string | undefined, memberAddress: 
   return `"${groupSenderName(displayName)}" <${memberAddress}>`;
 }
 
-/** The first name a link says "See Pat's report" with: the name's first word, else "the skater". */
-export function sharerFirstName(displayName: string | undefined): string {
-  const first = cleanHeaderText(String(displayName ?? ''), 200).split(/\s+/)[0] ?? '';
+/**
+ * The name a link says "See Pat's report" with: the author's given name (D476), or for a name from
+ * before the two fields its first word (`givenNameOf`), else "the skater".
+ */
+export function sharerFirstName(
+  author: { displayName?: string | undefined; givenName?: string | undefined } | undefined,
+): string {
+  const clean = (text: string | undefined) => cleanHeaderText(String(text ?? ''), 200);
+  const first = givenNameOf({
+    displayName: clean(author?.displayName),
+    ...(author?.givenName === undefined ? {} : { givenName: clean(author.givenName) }),
+  });
   return first === '' ? 'the skater' : first;
 }
 

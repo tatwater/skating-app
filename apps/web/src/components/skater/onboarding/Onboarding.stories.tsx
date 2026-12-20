@@ -1,6 +1,7 @@
 import {
   KNOW_BEFORE_YOU_GO,
   knowBeforeYouGoAnswers,
+  type NameParts,
   ONBOARDING_COPY,
   receiptLine,
 } from '@skating/core';
@@ -70,7 +71,8 @@ const phone = desk('dark');
 // ── Account (10.1, 10.2, 11.1) ─────────────────────────────────────────────────────────────
 
 const KATE: AccountFields = {
-  displayName: 'Kate Donovan',
+  givenName: 'Kate',
+  familyName: 'Donovan',
   username: 'kdonovan',
   month: 11,
   day: '2',
@@ -82,10 +84,12 @@ const onContinue = fn();
 
 function Account({
   initial,
+  prefillName,
   phone: onPhone = false,
   availability = free,
 }: {
   initial?: AccountFields;
+  prefillName?: NameParts;
   phone?: boolean;
   availability?: (username: string | null) => UsernameAvailability;
 }) {
@@ -94,6 +98,7 @@ function Account({
       <AccountStep
         className={FILL}
         initial={initial ?? null}
+        {...(prefillName !== undefined ? { prefillName } : {})}
         now={BOARD_NOON}
         email={EMAIL}
         useAvailability={availability}
@@ -120,7 +125,8 @@ export const AccountDesk: Story = {
     await userEvent.keyboard('{Enter}');
     await waitFor(() =>
       expect(onContinue).toHaveBeenCalledWith(KATE, {
-        displayName: 'Kate Donovan',
+        givenName: 'Kate',
+        familyName: 'Donovan',
         username: 'kdonovan',
         dateOfBirth: Date.UTC(1988, 10, 2),
       }),
@@ -131,15 +137,18 @@ export const AccountDesk: Story = {
 export const AccountDeskLight: Story = { ...AccountDesk, ...desk('light') };
 
 /**
- * 10.1, empty: focus opens on the name, and the keyboard runs name → username → month → day →
- * year → (the primary is off, so skipped) → sign out. The month is picked by name, from the keys.
+ * 10.1, empty: focus opens on the given name, and the keyboard runs given name → family name →
+ * username → month → day → year → (the primary is off, so skipped) → sign out. The month is picked
+ * by name, from the keys. Passing the empty name fields says nothing yet beyond what each needs.
  */
 export const AccountEmpty: Story = {
   ...desk(),
   render: () => <Account />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await waitFor(() => expect(c.getByRole('textbox', { name: 'Your full name' })).toHaveFocus());
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Given name' })).toHaveFocus());
+    await userEvent.tab();
+    await expect(c.getByRole('textbox', { name: 'Family name' })).toHaveFocus();
     await userEvent.tab();
     await expect(c.getByRole('textbox', { name: 'Username' })).toHaveFocus();
     await userEvent.tab();
@@ -225,6 +234,65 @@ export const AccountUsernameTaken: Story = {
     await expect(c.getByRole('textbox', { name: 'Username' })).toHaveValue('katedonovan');
     await waitFor(() => expect(c.queryByText(/is taken/)).toBeNull());
     await expect(c.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  },
+};
+
+/**
+ * Not drawn: the name the sign-in gave (Google's or Apple's), each part in its own field, and focus
+ * on the handle, the first field still empty.
+ */
+export const AccountFromGoogle: Story = {
+  ...desk(),
+  render: () => <Account prefillName={{ given: 'Kate', family: 'Donovan' }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByRole('textbox', { name: 'Given name' })).toHaveValue('Kate');
+    await expect(c.getByRole('textbox', { name: 'Family name' })).toHaveValue('Donovan');
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Username' })).toHaveFocus());
+  },
+};
+
+/**
+ * Not drawn: a given name only, as an Apple sign-in may give it. Leaving the family name empty
+ * says so in amber under it, and *Continue* waits; typing one clears the line.
+ */
+export const AccountFamilyNameMissing: Story = {
+  ...desk(),
+  render: () => <Account initial={{ ...KATE, familyName: '' }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.queryByRole('alert')).toBeNull();
+    await userEvent.click(c.getByRole('textbox', { name: 'Family name' }));
+    await userEvent.tab();
+    await waitFor(() =>
+      expect(c.getByRole('alert')).toHaveTextContent('Add your family name too.'),
+    );
+    await expect(c.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    await userEvent.type(c.getByRole('textbox', { name: 'Family name' }), 'Donovan');
+    await waitFor(() => expect(c.queryByRole('alert')).toBeNull());
+    await expect(c.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  },
+};
+
+export const AccountFamilyNameMissingLight: Story = {
+  ...AccountFamilyNameMissing,
+  ...desk('light'),
+};
+
+/** Not drawn: the two names longer than a name may be together, said under the family name. */
+export const AccountNameTooLong: Story = {
+  ...desk(),
+  render: () => <Account initial={{ ...KATE, givenName: 'Katherine Anastasia Josephine' }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.type(c.getByRole('textbox', { name: 'Family name' }), '-Featherstonehaugh');
+    await userEvent.tab();
+    await waitFor(() =>
+      expect(c.getByRole('alert')).toHaveTextContent(
+        'Your two names together can be up to 50 characters.',
+      ),
+    );
+    await expect(c.getByRole('button', { name: 'Continue' })).toBeDisabled();
   },
 };
 

@@ -227,6 +227,28 @@ describe('account', () => {
     expect(navigate).toHaveBeenCalledWith('/settings/reporting');
   });
 
+  it('says where to ask for a new name, a link to write, only beside a name that can change', () => {
+    const { unmount } = page('account');
+    expect(screen.getByText(/^Need to change your name\? Write to/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'support@skate.report' })).toHaveAttribute(
+      'href',
+      'mailto:support@skate.report',
+    );
+    expect(screen.queryByRole('button', { name: /change name/i })).toBeNull();
+    unmount();
+    for (const over of [
+      { deletionRequestedAt: Date.now() },
+      { displayName: 'Deleted skater' },
+      { status: 'deleting' },
+    ]) {
+      fakes.queries.set('profiles:current', me(over));
+      const view = page('account');
+      expect(screen.getByRole('heading', { name: 'Account' })).toBeInTheDocument();
+      expect(screen.queryByText(/Need to change your name/)).toBeNull();
+      view.unmount();
+    }
+  });
+
   it('changes the email by code', async () => {
     // Each send gives the code a fresh expiry, as Clerk's answer does.
     let sends = 0;
@@ -301,6 +323,36 @@ describe('account', () => {
       tone: 'bad',
     });
     expect(screen.queryByText(/x@y\.z (is|could)/)).toBeNull();
+  });
+
+  it('lists Google and Apple under Sign in with, from the same links as the email’s line', () => {
+    m.user = {
+      primaryEmailAddress: { emailAddress: 'kate@example.com' },
+      externalAccounts: [
+        {
+          id: 'ea_1',
+          provider: 'apple',
+          emailAddress: 'q7x2@privaterelay.appleid.com',
+          verification: { status: 'verified' },
+        },
+      ],
+      phoneNumbers: [],
+      passkeys: [],
+    };
+    page('account');
+    const block = screen.getByRole('region', { name: 'Sign in with' });
+    expect(within(block).getByText('Not connected')).toBeInTheDocument();
+    expect(within(block).getByText('a hidden Apple address')).toBeInTheDocument();
+    expect(within(block).getByRole('button', { name: 'Connect Google' })).toBeEnabled();
+    expect(within(block).getByRole('button', { name: 'Disconnect Apple' })).toBeEnabled();
+    expect(
+      screen.getByText('You sign in with Apple, or with a code sent to this address'),
+    ).toBeInTheDocument();
+    // Sentry copies a label into its breadcrumbs: none here may carry an address.
+    for (const el of block.querySelectorAll('[aria-label]')) {
+      expect(el.getAttribute('aria-label')).not.toContain('@');
+    }
+    expect(block).toHaveClass('ph-no-capture');
   });
 
   it('says Google beside the code when a Google sign-in is linked, and lists the passkeys and the number', () => {

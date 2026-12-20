@@ -371,8 +371,10 @@ These are the founder's, as given on 2026-12-20.
    serves the dev site, titled "[Dev] Gli" and hidden from search; he expects the cutover within
    about a day. The form asks for the company's website and privacy policy URLs (*The Starter form
    itself* above). He and the thread walk the form together.
-   - Submitted: not yet submitted.
-   - Entered as the organization: not yet decided.
+   - Submitted: not yet submitted. It goes in after the cutover, as ruled above.
+   - Entered as the organization: not yet decided. The thread suggested "Gli (Teagan Atwater)" as the
+     Company Name, `https://skate.report` as the website and `https://skate.report/privacy` as the
+     privacy policy; the founder has not answered those suggestions.
 2. **The product shape.** Garmin delivers a skate to our server. We notify the skater and ask them to
    write a report. If they accept, the sheet opens pre-filled from the route: the lake, the track and
    the day. Photos they add are matched to the track and placed while they write. Nothing from a
@@ -395,6 +397,33 @@ These are the founder's, as given on 2026-12-20.
 7. **The Garmin mark on the two *Coming soon* rows stays**, and comes off only if Garmin objects
    (*The terms that bind display* above).
 
+What the Starter form will promise (the founder's rulings, also 2026-12-20):
+
+8. **Activities that aren't on a listed lake inside the season window are discarded on arrival and
+   never stored.** The window is ruling 6's.
+9. **No AI provider processes Garmin data, and none is trained on it.**
+10. **The Activity API only.** No health, sleep or body data.
+11. **The invitation to write a report names the lake and the day.** The email may also show a map
+    of the skater's own track: he doesn't want to give up showing their track in an email. The map
+    image is drawn and stored on Convex, and Resend carries the email. A push notification names
+    the lake and the day.
+
+The form's third parties, as the founder read and accepted them on 2026-12-20:
+
+- **Convex** (US): the database and server functions. It receives the activity push and stores the
+  track and the link to the skater's Garmin account.
+- **Vercel** (US): hosts the website that shows a skater their track and, once they post, their
+  report.
+- **Sentry** (US): error monitoring, diagnostics only, with personal data and form contents removed
+  before anything is sent.
+- **Resend** (US): delivers the email inviting the skater to write a report, which names the lake
+  and the day and may show a map of the skater's own track (the map image is drawn and stored on
+  Convex).
+- **Expo, with Google's and Apple's push services**: deliver the push notification, which names the
+  lake and the day.
+
+No analytics provider receives Garmin data. No AI provider processes it, and it trains no model.
+
 ## Open design points
 
 These are the planning thread's open points, not rulings. Each is a question for the phase's scoping.
@@ -411,10 +440,10 @@ These are the planning thread's open points, not rulings. Each is a question for
   report is posted, dismissed or expired, and the posted report would still store no times. That
   amends D478, so it needs its own decision and a line in the privacy notice when the phase is
   scoped.
-- **Activities that aren't on a lake.** A connected Garmin account pushes every activity its owner
-  records, runs from home and bike rides included. Under ruling 3, the ones that aren't on a listed
-  lake inside the window would be dropped on arrival and never stored, and the connect screen would
-  say so. What the on-lake test could use is already in the code. `resolveTrackToBodies` in
+- **Activities that aren't on a lake (ruled: ruling 8).** A connected Garmin account pushes every
+  activity its owner records, runs from home and bike rides included. The ones that aren't on a
+  listed lake inside the window are discarded on arrival and never stored, and the connect screen
+  would say so. What the on-lake test could use is already in the code. `resolveTrackToBodies` in
   `gpsActivities.ts` samples 24 points of a track against the lake outlines (D44), and
   `listedBodiesNearCoord` in `waterBodies.ts` finds the lakes near a point within a `marginMeters`
   that every caller must pass, since an unbounded corpus read once disabled the deployment
@@ -455,7 +484,7 @@ These are the planning thread's open points, not rulings. Each is a question for
   D249's calendar window (1 October through 30 June) and the skated days staff record
   (`seasonFieldDates`) are no longer the test. The window decides only what we keep, never what we
   say about the ice (D3).
-- **The notification.** What's built (A08, D174) is the in-app inbox (the web's bell, the phone's
+- **The notification (its wording ruled: ruling 11).** What's built (A08, D174) is the in-app inbox (the web's bell, the phone's
   bell and tab dot), Expo push to the phone, and email through Resend. Web push is deferred: the web
   has no service worker. `activity_detected` already prompts about our own recorder's unreported
   skates: an hourly sweep takes rows still `pending` three hours after `detectedAt`, files one

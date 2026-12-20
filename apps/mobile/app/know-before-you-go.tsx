@@ -99,6 +99,7 @@ export default function KnowBeforeYouGoScreen() {
       <SeasonCard
         label={anchor?.label ?? ''}
         displayName={profile?.displayName ?? ''}
+        givenName={profile?.givenName}
         lastAt={profile?.knowBeforeYouGoAt}
         onStart={() => send({ type: 'start' })}
         onSignOut={() => void signOut()}
@@ -129,12 +130,15 @@ export default function KnowBeforeYouGoScreen() {
 function SeasonCard({
   label,
   displayName,
+  givenName,
   lastAt,
   onStart,
   onSignOut,
 }: {
   label: string;
   displayName: string;
+  /** The stored given name the card greets by (D476), absent on a profile from before it. */
+  givenName: string | undefined;
   lastAt: number | undefined;
   onStart: () => void;
   onSignOut: () => void;
@@ -157,7 +161,7 @@ function SeasonCard({
         kicker={label}
         step={null}
         heading={copy.heading}
-        lede={seasonCardLede(displayName)}
+        lede={seasonCardLede({ displayName, givenName })}
       />
       <YStack borderTopWidth={1} borderColor="border">
         {rows.map(([name, value]) => (

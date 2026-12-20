@@ -61,6 +61,11 @@ describe('normalizeDisplayName', () => {
     expect(normalizeDisplayName('  Ada   Lovelace ')).toBe('Ada Lovelace');
     expect(normalizeDisplayName('Ada')).toBe('Ada');
   });
+
+  it('counts the next-line control (U+0085) as whitespace, which `\\s` and `trim()` miss', () => {
+    expect(normalizeDisplayName('\u0085 Mary\u0085Ann \u0085')).toBe('Mary Ann');
+    expect(normalizeDisplayName('Mary\u0085\u0085\tAnn')).toBe('Mary Ann');
+  });
 });
 
 describe('isValidDisplayName', () => {

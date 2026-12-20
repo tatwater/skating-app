@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clerkNameParts, joinNameParts, NO_NAME } from './nameParts';
+import { clerkNameParts, joinNameParts, NO_NAME } from './signInName';
 
 /** The name a sign-in hands over, kept in its two parts until a form takes it. */
 describe('clerkNameParts', () => {

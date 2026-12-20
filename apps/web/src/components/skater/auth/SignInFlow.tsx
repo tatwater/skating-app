@@ -19,6 +19,11 @@ import { type AuthCodeClient, type AuthMethods, type AuthPhoneClient, CodeFlow }
 import { finishSession } from './clerkSession';
 import { useLastUsedWay } from './lastUsed';
 import { usePasskeySupport } from './passkeySupport';
+import {
+  type ProtectCheckPath,
+  reportUnshownChallenge,
+  signInWantsProtectCheck,
+} from './protectCheck';
 import { SystemCard } from './SystemStage';
 import { useSocialStart } from './socialStart';
 
@@ -45,15 +50,26 @@ import { useSocialStart } from './socialStart';
 export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signIn } = useSignIn();
 
+  // Not signed in after a step that went through: Clerk's bot check this page couldn't show (said as
+  // the person check, and reported), or a step the card can't take.
+  const unfinished = useCallback(
+    (path: ProtectCheckPath): AuthOutcome => {
+      if (!signInWantsProtectCheck(signIn)) return failed('incomplete');
+      reportUnshownChallenge('sign-in', path);
+      return failed('captcha');
+    },
+    [signIn],
+  );
+
   // A right code: signed in, a transfer the card never asked for, or a step it can't take.
   const afterCode = useCallback(
-    async (): Promise<AuthOutcome> =>
+    async (path: ProtectCheckPath): Promise<AuthOutcome> =>
       endedInTransfer(signIn.firstFactorVerification)
         ? failed('not_on_account')
         : signIn.status === 'complete'
           ? finishSession(signIn)
-          : failed('incomplete'),
-    [signIn],
+          : unfinished(path),
+    [signIn, unfinished],
   );
 
   const client = useMemo<AuthCodeClient>(
@@ -68,7 +84,7 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
       },
       verifyCode: async (code) => {
         const { error } = await signIn.emailCode.verifyCode({ code });
-        return error ? failed(classifyClerkError(error)) : afterCode();
+        return error ? failed(classifyClerkError(error)) : afterCode('email');
       },
       reset: () => signIn.reset(),
     }),
@@ -87,7 +103,7 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
       },
       verifyCode: async (code) => {
         const { error } = await signIn.phoneCode.verifyCode({ code });
-        return error ? failed(classifyClerkError(error)) : afterCode();
+        return error ? failed(classifyClerkError(error)) : afterCode('phone');
       },
     }),
     [signIn, afterCode],
@@ -112,12 +128,12 @@ export function SignInFlow({ otherLink }: { otherLink: ReactElement }) {
               const { error } = await signIn.passkey({ flow: 'discoverable' });
               if (error)
                 return isPasskeyDismissed(error) ? null : failed(classifyPasskeyError(error));
-              return signIn.status === 'complete' ? finishSession(signIn) : failed('incomplete');
+              return signIn.status === 'complete' ? finishSession(signIn) : unfinished('passkey');
             },
           }
         : {}),
     }),
-    [signIn, passkeys, social],
+    [signIn, passkeys, social, unfinished],
   );
 
   // A word from the way back from a provider, said once and then let go.

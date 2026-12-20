@@ -68,7 +68,6 @@ import {
   consentPurgeAt,
   cronReportOf,
   DELETED_DATE_OF_BIRTH,
-  DELETED_DISPLAY_NAME,
   DELETION_GRACE_MS,
   type DeletionStage,
   deletedClerkUserId,
@@ -95,6 +94,7 @@ import { deleteShareMapFiles } from './lib/groupShares';
 import { refreshPersonRow } from './lib/peopleRows';
 import { deletePhotoAndBlobs, referencedPhotoIds } from './lib/photoOrphans';
 import { deletionRequestEmailFields, profileEmailKeyOf } from './lib/profileEmail';
+import { deletedNameFields } from './lib/profileName';
 import {
   clearFailure,
   forgetGoneMirrors,
@@ -200,7 +200,8 @@ export const requestDeletion = mutation({
     await ctx.db.patch(profile._id, {
       deletionRequestedAt: now,
       // The wipe. Everything here is identity or private location; none of it is community record.
-      displayName: DELETED_DISPLAY_NAME,
+      // The name's two parts go with it (D476), or they would keep the real name beside the wipe.
+      ...deletedNameFields(),
       profileImageUrl: undefined,
       // The Clerk mirror (A08 PR 3) goes at the request, like the avatar, and its match key with it
       // (B06, D430) — the key kept once more for the account erase alone (`deletionEmailKey`).
@@ -1161,7 +1162,7 @@ async function writeTombstone(ctx: MutationCtx, profile: Doc<'profiles'>): Promi
     status: 'deleted',
     deletedAt: now,
     deletionRequestedAt: undefined,
-    displayName: DELETED_DISPLAY_NAME,
+    ...deletedNameFields(),
     username: deletedUsername(profile._id),
     usernameChangedAt: undefined,
     clerkUserId: deletedClerkUserId(profile._id),

@@ -198,6 +198,13 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: always,
     capability: 'machinery.expensive',
   },
+  // A name changed on the person's request (D476). The row keeps no name, so there is nothing to put
+  // back from it; a mistake is changed again the same way.
+  change_name: {
+    undo: { kind: 'none', why: 'Change the name again, on the person’s word, to put it right.' },
+    takesAway: never,
+    capability: 'people.name',
+  },
 
   // ── Bodies ──────────────────────────────────────────────────────────────────────────────────────
   // The unmerge (B01-5d, D291): from the change set the merge recorded, through the forward paths.

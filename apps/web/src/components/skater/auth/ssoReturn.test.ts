@@ -21,6 +21,25 @@ describe('ssoFailure', () => {
     ).toBe('sign_ups_closed');
   });
 
+  it('says Clerk’s bot check still wanted as the person check, before a missing field, after a backed-out trip', () => {
+    expect(
+      ssoFailure(state({ signUpStatus: 'missing_requirements', protectCheckLeft: true })),
+    ).toBe('captcha');
+    expect(ssoFailure(state({ signInStatus: 'needs_protect_check', protectCheckLeft: true }))).toBe(
+      'captcha',
+    );
+    expect(ssoFailure(state({ signUpStatus: 'missing_requirements' }))).toBe('incomplete');
+    expect(
+      ssoFailure(
+        state({
+          signUpStatus: 'missing_requirements',
+          protectCheckLeft: true,
+          verificationFailed: true,
+        }),
+      ),
+    ).toBe('sso_failed');
+  });
+
   it('says a failed challenge and a wait as themselves', () => {
     expect(ssoFailure(state({ codes: ['protect_check_timed_out'] }))).toBe('captcha');
     expect(ssoFailure(state({ codes: ['too_many_requests'] }))).toBe('rate_limited');

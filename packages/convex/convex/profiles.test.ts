@@ -2,6 +2,8 @@ import {
   CONSENT_REFUSAL_MESSAGES,
   type ConsentRefusalCode,
   DELETED_DISPLAY_NAME,
+  type NameRefusalReason,
+  ONE_FIELD_NAME_REFUSAL_MESSAGES,
   PRIVACY_NOTICE_SHA256,
   PRIVACY_NOTICE_VERSION,
   TERMS,
@@ -65,7 +67,12 @@ async function refusedWith(promise: Promise<unknown>): Promise<string | undefine
   expect(err).toBeInstanceOf(ConvexError);
   const data = (err as ConvexError<{ code?: string; message?: string }>).data;
   if (typeof data === 'object' && data !== null && data.code !== undefined) {
-    if (data.code in CONSENT_REFUSAL_MESSAGES && data.code !== 'username_cooldown') {
+    if (data.code === 'name_invalid') {
+      // A name's refusal carries its reason, and that reason's words (D476). This file onboards as
+      // an older client does, with one `displayName`, so the words are the one field's.
+      const r = (data as { reason?: NameRefusalReason }).reason as NameRefusalReason;
+      expect(data.message).toBe(ONE_FIELD_NAME_REFUSAL_MESSAGES[r]);
+    } else if (data.code in CONSENT_REFUSAL_MESSAGES && data.code !== 'username_cooldown') {
       expect(data.message).toBe(CONSENT_REFUSAL_MESSAGES[data.code as ConsentRefusalCode]);
     }
     return data.code;
@@ -110,7 +117,7 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
         privacyVersion: PRIVACY_NOTICE_VERSION,
         privacyHash: PRIVACY_NOTICE_SHA256,
         surface: 'web',
-        account: { displayName: 'Ada', username: 'ada', dateOfBirth: ADULT },
+        account: { displayName: 'Ada Lovelace', username: 'ada', dateOfBirth: ADULT },
       }),
     ).rejects.toThrow(/not authenticated/i);
   });
@@ -118,7 +125,11 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
   test('provisions a member profile from the Clerk identity with sane defaults', async () => {
     const t = convexTest(schema, modules);
     const asAda = t.withIdentity({ subject: 'clerk_ada' });
-    const id = await onboard(asAda, { displayName: 'Ada', username: 'ada', dateOfBirth: ADULT });
+    const id = await onboard(asAda, {
+      displayName: 'Ada Lovelace',
+      username: 'ada',
+      dateOfBirth: ADULT,
+    });
     const profile = await t.run((ctx) => ctx.db.get(id));
     expect(profile).toMatchObject({
       clerkUserId: 'clerk_ada',
@@ -142,7 +153,7 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
     const asAda = t.withIdentity({ subject: 'clerk_ada' });
     await readTerms(asAda);
     vi.setSystemTime(T0 + 5_000);
-    await acceptTerms(asAda, { displayName: 'Ada', username: 'ada', dateOfBirth: ADULT });
+    await acceptTerms(asAda, { displayName: 'Ada Lovelace', username: 'ada', dateOfBirth: ADULT });
     const profile = await asAda.query(api.profiles.current, {});
     expect(profile).toMatchObject({ termsVersion: TERMS.version, termsAcceptedAt: T0 + 5_000 });
     // The retired acknowledgment is never written again (D295): the schema keeps it, unread.
@@ -160,7 +171,7 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
       privacyVersion: PRIVACY_NOTICE_VERSION,
       privacyHash: PRIVACY_NOTICE_SHA256,
       surface: 'web',
-      account: { displayName: 'Ada', username: 'ada', dateOfBirth: ADULT },
+      account: { displayName: 'Ada Lovelace', username: 'ada', dateOfBirth: ADULT },
     });
     expect(await refusedWith(stale)).toBe('client_outdated');
     expect(await asAda.query(api.profiles.current, {})).toBeNull();
@@ -169,7 +180,11 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
   test('a second acceptance keeps the one row and its first record as it was', async () => {
     const t = convexTest(schema, modules);
     const asAda = t.withIdentity({ subject: 'clerk_ada' });
-    const id = await onboard(asAda, { displayName: 'Ada', username: 'ada', dateOfBirth: ADULT });
+    const id = await onboard(asAda, {
+      displayName: 'Ada Lovelace',
+      username: 'ada',
+      dateOfBirth: ADULT,
+    });
     // A live account brings no Account fields: it can't re-run onboarding to rename itself.
     await readTerms(asAda);
     expect(
@@ -184,7 +199,7 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
     expect(rows.map((r) => r._id)).toEqual([id]);
     // The version is already accepted: the first acceptance stands, and nothing moves.
     expect(rows[0]).toMatchObject({
-      displayName: 'Ada',
+      displayName: 'Ada Lovelace',
       termsAcceptedAt: before?.termsAcceptedAt,
     });
     const records = await t.run((ctx) => ctx.db.query('consentRecords').collect());
@@ -203,7 +218,7 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
       await readTerms(asYoung);
       expect(
         await refusedWith(
-          acceptTerms(asYoung, { displayName: 'Young', username: subject, dateOfBirth }),
+          acceptTerms(asYoung, { displayName: 'Young Tester', username: subject, dateOfBirth }),
         ),
       ).toBe('underage');
       expect(await asYoung.query(api.profiles.current, {})).toBeNull();
@@ -248,7 +263,7 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
   test('rejects a username already held by another user, case-insensitively', async () => {
     const t = convexTest(schema, modules);
     await onboard(t.withIdentity({ subject: 'clerk_a' }), {
-      displayName: 'A',
+      displayName: 'Ada Byron',
       username: 'Ada',
       dateOfBirth: ADULT,
     });
@@ -256,7 +271,9 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
     await readTerms(asB);
     for (const username of ['ada', 'ADA']) {
       expect(
-        await refusedWith(acceptTerms(asB, { displayName: 'B', username, dateOfBirth: ADULT })),
+        await refusedWith(
+          acceptTerms(asB, { displayName: 'Bea Byron', username, dateOfBirth: ADULT }),
+        ),
       ).toBe('username_taken');
     }
     expect(await asB.query(api.profiles.current, {})).toBeNull();
@@ -265,7 +282,11 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
   test('re-introducing a canceled deletion under its own username is no rename', async () => {
     const t = convexTest(schema, modules);
     const asAda = t.withIdentity({ subject: 'clerk_ada' });
-    const id = await onboard(asAda, { displayName: 'Ada', username: 'ada', dateOfBirth: ADULT });
+    const id = await onboard(asAda, {
+      displayName: 'Ada Lovelace',
+      username: 'ada',
+      dateOfBirth: ADULT,
+    });
     await t.run((ctx) =>
       ctx.db.patch(id, { displayName: DELETED_DISPLAY_NAME, usernameChangedAt: T0 - 1000 }),
     );
@@ -311,7 +332,11 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
       );
       await expect(acceptTerms(as)).rejects.toThrow(/not active/i);
       await expect(
-        acceptTerms(as, { displayName: 'Evasion', username: `new_${status}`, dateOfBirth: ADULT }),
+        acceptTerms(as, {
+          displayName: 'Eve Vasion',
+          username: `new_${status}`,
+          dateOfBirth: ADULT,
+        }),
       ).rejects.toThrow(/not active/i);
       const profile = await t.run((ctx) => ctx.db.get(id));
       expect(profile?.displayName).toBe(status === 'deleted' ? 'deleted user' : 'Real Name');
@@ -320,7 +345,7 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
     }
     // The attempted handles were never reserved: an active user can still claim them.
     await onboard(t.withIdentity({ subject: 'clerk_other' }), {
-      displayName: 'Other',
+      displayName: 'Otto Other',
       username: 'new_banned',
       dateOfBirth: ADULT,
     });
@@ -332,7 +357,9 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
     await readTerms(asAda);
     for (const username of ['ab', '', 'ada lovelace', '_ada']) {
       expect(
-        await refusedWith(acceptTerms(asAda, { displayName: 'Ada', username, dateOfBirth: ADULT })),
+        await refusedWith(
+          acceptTerms(asAda, { displayName: 'Ada Lovelace', username, dateOfBirth: ADULT }),
+        ),
       ).toBe('username_invalid');
     }
     expect(
@@ -363,7 +390,11 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
       email: 'ada@example.test',
       pictureUrl: 'https://img.clerk.com/ada',
     });
-    const id = await onboard(asAda, { displayName: 'Ada', username: 'ada', dateOfBirth: ADULT });
+    const id = await onboard(asAda, {
+      displayName: 'Ada Lovelace',
+      username: 'ada',
+      dateOfBirth: ADULT,
+    });
     expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({
       email: 'ada@example.test',
       profileImageUrl: 'https://img.clerk.com/ada',
@@ -374,14 +405,14 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
       pictureUrl: `https://img.clerk.com/${'x'.repeat(5000)}`,
     });
     const longId = await onboard(asLong, {
-      displayName: 'Lo',
+      displayName: 'Lo Tester',
       username: 'longpic',
       dateOfBirth: ADULT,
     });
     expect((await t.run((ctx) => ctx.db.get(longId)))?.profileImageUrl).toBeUndefined();
     // No claims: no mirrors, and nothing invented.
     const bareId = await onboard(t.withIdentity({ subject: 'clerk_bare' }), {
-      displayName: 'Bare',
+      displayName: 'Bare Tester',
       username: 'bare',
       dateOfBirth: ADULT,
     });
@@ -393,7 +424,7 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
   test('re-introducing refreshes the mirrors from present claims and leaves unmapped ones alone', async () => {
     const t = convexTest(schema, modules);
     const id = await onboard(t.withIdentity({ subject: 'clerk_back' }), {
-      displayName: 'Back',
+      displayName: 'Back Tester',
       username: 'back',
       dateOfBirth: ADULT,
     });
@@ -431,7 +462,7 @@ describe('onboarding through consent.acceptTerms (the guarantees upsertFromClerk
 describe('profiles.syncFromClerk', () => {
   const onboardAda = (t: ReturnType<typeof convexTest>, subject: string) =>
     onboard(t.withIdentity({ subject }), {
-      displayName: 'Ada',
+      displayName: 'Ada Lovelace',
       username: 'ada',
       dateOfBirth: ADULT_DOB,
     });
@@ -609,13 +640,13 @@ describe('profiles.publicByIds', () => {
       dateOfBirth: ADULT_DOB,
     });
     const bob = await onboard(t.withIdentity({ subject: 'clerk_bob' }), {
-      displayName: 'Bob',
+      displayName: 'Bob Builder',
       username: 'bob',
       dateOfBirth: ADULT_DOB,
     });
     // A valid id for a profile that no longer exists — simply omitted from the result.
     const ghost = await onboard(t.withIdentity({ subject: 'clerk_ghost' }), {
-      displayName: 'Ghost',
+      displayName: 'Ghost Tester',
       username: 'ghost',
       dateOfBirth: ADULT_DOB,
     });
@@ -630,7 +661,7 @@ describe('profiles.publicByIds', () => {
       displayName: 'Ada Lovelace',
       trustClass: 'new',
     });
-    expect(result[bob]).toEqual({ username: 'bob', displayName: 'Bob', trustClass: 'new' });
+    expect(result[bob]).toEqual({ username: 'bob', displayName: 'Bob Builder', trustClass: 'new' });
     expect(result[ghost]).toBeUndefined();
     expect(Object.keys(result)).toHaveLength(2);
   });
@@ -644,7 +675,7 @@ async function provision(
   dob = ADULT_DOB,
 ) {
   const as = t.withIdentity({ subject });
-  const id = await onboard(as, { displayName: username, username, dateOfBirth: dob });
+  const id = await onboard(as, { displayName: `${username} Tester`, username, dateOfBirth: dob });
   return { id, as };
 }
 
@@ -796,7 +827,7 @@ describe('profiles.getPublicProfile (D13)', () => {
 
     // A moderator/admin viewer DOES receive the raw number (the admin-only surface, D50).
     const modId = await onboard(t.withIdentity({ subject: 'clerk_mod' }), {
-      displayName: 'Mod',
+      displayName: 'Mod Tester',
       username: 'mod',
       dateOfBirth: ADULT_DOB,
     });
@@ -817,7 +848,7 @@ describe('profiles.getPublicProfile (D13)', () => {
     const seen = await t
       .withIdentity({ subject: 'clerk_v' })
       .query(api.profiles.getPublicProfile, { username: 'ada' });
-    expect(seen).toMatchObject({ private: true, username: 'ada', displayName: 'ada' });
+    expect(seen).toMatchObject({ private: true, username: 'ada', displayName: 'ada Tester' });
     expect(JSON.stringify(seen)).not.toContain('secret'); // bio not exposed
   });
 
@@ -855,7 +886,7 @@ describe('profiles.getPublicProfile (D13)', () => {
 describe('profiles.searchProfiles (D13)', () => {
   test('finds public profiles by name and excludes private ones', async () => {
     const t = convexTest(schema, modules);
-    await provision(t, 'clerk_a', 'ada'); // displayName 'ada', public
+    await provision(t, 'clerk_a', 'ada'); // displayName 'ada Tester', public
     const b = await provision(t, 'clerk_b', 'bob');
     await b.as.mutation(api.profiles.updateProfile, { profileVisibility: 'private' });
 
@@ -908,7 +939,7 @@ describe('profiles.backfillNotificationPrefs', () => {
 /** Provision an adult profile and return an identity-bound test client. */
 async function provisionAdult(t: ReturnType<typeof convexTest>, subject = 'clerk_p4') {
   const asUser = t.withIdentity({ subject });
-  await onboard(asUser, { displayName: 'P4', username: subject, dateOfBirth: ADULT_DOB });
+  await onboard(asUser, { displayName: 'Pat Four', username: subject, dateOfBirth: ADULT_DOB });
   return asUser;
 }
 
@@ -1096,7 +1127,7 @@ describe('profiles.setShowPutInDefault', () => {
   test('remembers the report form switch; unset reads as shown', async () => {
     const t = convexTest(schema, modules);
     const asAda = t.withIdentity({ subject: 'clerk_ada' });
-    await onboard(asAda, { displayName: 'Ada', username: 'ada', dateOfBirth: ADULT_DOB });
+    await onboard(asAda, { displayName: 'Ada Lovelace', username: 'ada', dateOfBirth: ADULT_DOB });
     expect((await asAda.query(api.profiles.current, {}))?.showPutInDefault).toBeUndefined();
 
     await asAda.mutation(api.profiles.setShowPutInDefault, { showPutIn: false });
@@ -1109,7 +1140,11 @@ describe('profiles.setShowPutInDefault', () => {
   test('a ghost has nothing to seed — the mutation is contributor-gated (D62)', async () => {
     const t = convexTest(schema, modules);
     const asGhost = t.withIdentity({ subject: 'clerk_ghost' });
-    await onboard(asGhost, { displayName: 'Ghost', username: 'ghost', dateOfBirth: ADULT_DOB });
+    await onboard(asGhost, {
+      displayName: 'Ghost Tester',
+      username: 'ghost',
+      dateOfBirth: ADULT_DOB,
+    });
     await asGhost.mutation(api.accountDeletion.requestDeletion, {});
     await expect(
       asGhost.mutation(api.profiles.setShowPutInDefault, { showPutIn: false }),

@@ -129,6 +129,70 @@ the data is migrated fails the push. The order is always **widen (old ∪ new) �
 backfill → narrow**. Indexes on optional fields are not sparse: `undefined` sorts first, so a bare
 `lte()` range matches every row lacking the field.
 
+**Owed after a merge: the name's two parts** (D476). Once the merge that adds
+`profileNameBackfill` has reached dev (the newest *Deploy dev* run says *Deploying*; while it says
+*Off*, after pushing that main by hand), run its backfill once, from the repository's folder. One
+call pages itself to the end and logs one line of totals, numbers only; a second writes nothing:
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function profileNameBackfill:backfill
+```
+
+Then the check, once the log line is in: it reads every page of profiles, each its own bounded
+query, and counts the living ones still without a given name. The run is finished when it answers
+`unfinished: 0`; `tooLarge` and `nameless` count apart the rows no backfill can finish (a row too
+close to the document limit, a row with no name to cut one from), and either above 0 goes to the
+founder:
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function profileNameBackfill:countUnfinished
+```
+
+On production both are part of the cutover's step 4.5. If production was already past step 4.5
+when the merge landed, run them there once a *Deploy production* run has carried them, with the
+same commands and `--tier production --deployment diligent-guanaco-965`.
+
+### Changing a person's name (on their request)
+
+A name is never changed in the app (D476). A person writes to support@skate.report (a marriage, a
+transition, a mistake at onboarding), and whoever holds the deployment (the founder, today) changes
+it with `profileNameChange:changeName`, from the repository's folder. A moderator can't run it
+until the console has an action for it. It takes the person's username, the two parts as the
+person gave them, and the username of the staffer who took the request, who is the audit row's
+actor. That staffer must hold `people.name` and be active: the check catches a mistyped or wrong
+username, and isn't a permission, since only the deployment's holder can run this at all. A
+staffer's own name may be changed this way.
+
+The name is held to onboarding's rule; the People row and the search follow in the same
+transaction; the audit row (*Changed a name*) names neither name. Then Clerk's first and last name
+are set to the two parts, so a deletion canceled later doesn't bring the old name back at
+onboarding. It refuses an account that is leaving or gone, and a staffer who can't.
+
+Fill in the four lines between the double quotes first (a `"`, `\`, `$` or backtick in a name
+goes in with a `\` before it; an apostrophe needs nothing). Left empty, it stops before it runs.
+
+```sh
+THEIR_USERNAME=""
+GIVEN_NAME=""
+FAMILY_NAME=""
+STAFF_USERNAME=""
+: "${THEIR_USERNAME:?set THEIR_USERNAME first}" "${GIVEN_NAME:?set GIVEN_NAME first}" "${FAMILY_NAME:?set FAMILY_NAME first}" "${STAFF_USERNAME:?set STAFF_USERNAME first}" && pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function profileNameChange:changeName --args "$(node -e 'const [username, givenName, familyName, staff] = process.argv.slice(1); console.log(JSON.stringify({ username, givenName, familyName, staff }))' "$THEIR_USERNAME" "$GIVEN_NAME" "$FAMILY_NAME" "$STAFF_USERNAME")"
+```
+
+Before the cutover, and on dev, the same with `--tier dev --deployment agile-bee-397`. It answers
+`changed: true`, or `changed: false` when the name already was that, and what Clerk did:
+
+- `clerk: "updated"`: done. Reply to the person.
+- `clerk: "failed"` with Clerk's status: the profile changed and Clerk didn't. Run the block again
+  (it writes nothing to the profile a second time and asks Clerk again), or set the first and last
+  name on the person's user in Clerk's dashboard by hand.
+- `clerk: "skipped"`: `why: "seed"` is one of the dev seed's fake people, who has no Clerk user;
+  `why: "no_key"` is a deployment without `CLERK_SECRET_KEY`, so set the name in Clerk's dashboard
+  by hand.
+
+Their consent records keep the name they accepted under, as every record keeps what was attested;
+an export bundle already built keeps the old name until it expires.
+
 ### Production
 
 Only through **Deploy production** (GitHub → **Actions**), approved in the `convex-production`
@@ -582,7 +646,8 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
       aerial (`VITE_NAIP_PMTILES_URL`) and the winter imagery, whose index sits at the bucket's root
       (`VITE_IMAGERY_ARCHIVE_URL`, and production's Convex `IMAGERY_ARCHIVE_URL`, the same base).
 
-    Both buckets' `r2.dev` addresses stay switched on: dev's website reads them until step 4.3.
+    Both buckets' `r2.dev` addresses stay switched on: dev's website reads them, before the
+    cutover and after it (step 4.3 keeps Preview's values, which dev's address serves from).
   - **Each bucket's CORS policy, the same on both:** allowed origins `http://localhost:3000`,
     `https://skating-app-eight.vercel.app` (dev's address), `https://skate.report` and
     `https://www.skate.report`; methods `GET` and `HEAD`; allowed header `Range`. The site's address
@@ -673,7 +738,11 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   **Dev's Clerk, for testing the same ways in:** passkeys on, Microsoft off, enumeration protection
   Strict; everything else as dev has it (Google on Clerk's shared development credentials, Apple, phone codes, Restricted). A dev
   instance sends no text to a number from `+1 (XXX) 555-0100` to `555-0199` (`+1 201 555 0100`,
-  say), and takes the code `424242` for it.
+  say), and takes the code `424242` for it. Connecting Google or Apple from Settings (B07-9) is
+  walked on dev once it matches: connect Google under another address, sign out and back in with
+  *Continue with Google* to the same account; the same with Apple hiding the email; disconnect one;
+  and a provider account already on another Gli account refused (the plan's §8.3). *Email sync*
+  stays as Clerk has it: *Never* would stop a provider sign-in linking to an account by its address.
 - **Check:** the thread reads the Clerk instance's settings with him, line by line against this
   list, Restricted among them; the user's subject is noted for step 3.1. Then each provider from
   outside: set `PROVIDER` on the block's first line to `oauth_google`, paste it, then again with
@@ -755,9 +824,11 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
      doesn't list `R2_BUCKET`, stage it there before the new image is pinned anywhere:
      `fly secrets import --app skating-imagery --stage` with `R2_BUCKET=skating-imagery`, production's
      bucket, which is the one dev's deployment writes until step 4.1 and passes each cut as
-     `CUT_EXPECTED_BUCKET`.
+     `CUT_EXPECTED_BUCKET`. Seen on 2026-12-20: `skating-imagery` lists `R2_ACCESS_KEY_ID`,
+     `R2_BUCKET`, `R2_ENDPOINT` and `R2_SECRET_ACCESS_KEY`, all Staged; nothing to add.
   2. **Dev's own bucket and app**, made, **not yet set on dev's deployment** (dev keeps writing
-     production's until step 4.1). Stage dev's app: `fly secrets import --stage --app` and dev's
+     production's until step 4.1). Both are named `skating-imagery-dev` (*the founder's choice,
+     2026-12-20*). Stage dev's app: `fly secrets import --stage --app` and dev's
      app's name, with `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's
      bucket alone, `R2_ENDPOINT`, and `R2_BUCKET` set to dev's bucket's name. Make `FLY_API_TOKEN`
      for dev as a deploy token scoped to dev's app alone; keep it for step 4.1.
@@ -1121,8 +1192,12 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
   (`peopleJobs:backfillRows`, `peopleJobs:backfillFlagSubjects`, `peopleJobs:backfillUndoChains`,
   `peopleJobs:backfillVerdicts`, `peopleJobs:backfillWithdrawals`); and, for the founder's row,
   `profiles:backfillContributionCounts` and `reputation:backfillReputation` (each a page of 50,
-  so one call covers it: it answers `isDone: true`). Not `bodyGeo:backfillMapRows`: the map rows
-  carry.
+  so one call covers it: it answers `isDone: true`); and `profileNameBackfill:backfill`, the name's
+  two parts on the founder's row (D476: one call pages itself to the end, and it writes nothing when
+  dev's snapshot already carried them), then `profileNameBackfill:countUnfinished` until it reads
+  `unfinished: 0`. It exists on production only once production runs a build
+  that has it; if the cutover gets here first, it is run after the production deploy that brings
+  it (*Schema changes*, above). Not `bodyGeo:backfillMapRows`: the map rows carry.
 - **Check:** `backfill-cells` prints `[cells] the deployment that answered says it is production`
   before its first write, and production's Machinery shows a *prominence and map cells* run that
   started just now, while dev's Machinery shows none. Each `run-function` opens with production as
@@ -1230,10 +1305,10 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   It must print `legacy captcha: off` and `Protect: loaded`, as both instances did on 2026-12-20.
   Neither line says the challenge is on, so the founder also opens production's **Protect** →
   **Protections** and sees **Challenge suspicious sign-ups** on. While a line reads otherwise,
-  Clerk doesn't say, or the dashboard doesn't show it on, sign-up stays Restricted. Only once the
-  preflight passes, the read prints both lines and the dashboard shows the challenge on, the last
-  action: the founder lifts the sign-up restriction on the production Clerk instance (sign-up mode
-  from Restricted to Public). That is the opening: until
+  Clerk doesn't say, or the dashboard doesn't show it on, sign-up stays Restricted.
+  Only once the preflight passes, the read prints both lines and the dashboard shows the challenge
+  on, the last action: the founder lifts the sign-up restriction on the production Clerk instance
+  (sign-up mode from Restricted to Public). That is the opening: until
   now the website has served production since step 4.4, but nobody could sign up.
 - **Check:** the preflight exits 0; then a new address can sign up on `skate.report`, and a
   sign-up with an address that already has an account reaches a code step that says nothing false
@@ -1246,11 +1321,26 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   delivery is still on for it, Clerk sends it from its `clkmail.skate.report` source and it proves
   nothing about ours. `updates.` and `post.` are proven when a notification and a group mail first
   reach a hidden address.
+- **Owed, by hand, not a gate** (the founder, 2026-12-20: he has no commercial VPN): one sign-up
+  that Clerk challenges, made on dev at any time, or on production. Nobody has made it yet. In a
+  clean browser profile, connected through a commercial VPN or through Tor Browser (free; Clerk's
+  docs name Tor among the connections it challenges), sign up with a fresh address. The challenge
+  should appear, the sign-up should complete after it, and Clerk's **Application Logs** should show
+  `protect.sign_up.challenged` for that sign-up. Clerk challenges only sign-ups that look suspicious
+  (automated, or through a VPN, Tor or a proxy), never a sign-in, and never one made with a Testing
+  Token, so the test is made by hand in a real browser. On production while sign-up is Restricted,
+  the fresh address goes on Clerk's allowlist first and comes off after; whether an allowlisted
+  address completes our sign-up form isn't confirmed (as with Matt's invitation, step 5.1).
 - **If it fails:** the preflight names what's still owed by launch; the restriction stays until it
   passes. The challenge off in the dashboard, or `Protect: not loaded`: turn on **Challenge
   suspicious sign-ups** (step 1.1) and read again. `legacy captcha: on` shouldn't happen, since
   Clerk has no way back to the legacy protection once updated; find out why before opening. The
   restriction stays until all three hold.
+  The challenge test failing looks like this: the sign-up stalls with no challenge shown (after a
+  right code the card says *We couldn’t confirm you’re a person*, and Sentry gets a warning that
+  Clerk required its bot check and the page could not show it), or no `protect.sign_up.challenged`
+  entry is logged. Either is a fault to find and fix in our form or in Clerk's settings; it doesn't
+  hold the opening, since the test isn't a gate.
 
 **5.6 Delete every ZIP.** *Founder, the thread checking.* `dev.zip`, `seed.zip` and `prod.zip` each
 hold everyone's data, and so does any partial file a stopped run left beside them

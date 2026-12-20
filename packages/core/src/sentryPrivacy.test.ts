@@ -41,6 +41,8 @@ describe('isSensitiveFieldName', () => {
     'user_agent',
     'User-Agent',
     'fullName',
+    'givenName',
+    'familyName',
     // Credentials. `accessToken`/`refreshToken` are the activityConnections rows the
     // schema calls the worst in the app to leak.
     'accessToken',

@@ -217,6 +217,7 @@ export * from './sharePercent';
 export * from './sheetTimeline';
 export * from './shoreBand';
 export * from './sightingHazards';
+export * from './signInName';
 export * from './skatingGroups';
 export * from './solar';
 export * from './spatialCells';

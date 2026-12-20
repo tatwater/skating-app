@@ -5,11 +5,13 @@
  * refused there, as in the app, so a test that calls one as a bare identity seeds its person here.
  */
 
+import { storedName } from '@skating/core';
 import type { FunctionArgs, FunctionReference, FunctionReturnType } from 'convex/server';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { MutationCtx } from './_generated/server';
 import { refreshPersonRow } from './lib/peopleRows';
+import { profileNameFields } from './lib/profileName';
 
 /** What a test harness offers: `t.run`. */
 type Runs = { run: <T>(fn: (ctx: MutationCtx) => Promise<T>) => Promise<T> };
@@ -26,9 +28,12 @@ export async function profileFor(
       .withIndex('by_clerk_user_id', (q) => q.eq('clerkUserId', subject))
       .unique();
     if (held !== null) return held._id;
+    // Named as every living profile is (D476): the subject as the given name, a family name beside it.
+    const name = storedName({ givenName: subject, familyName: 'Tester' });
+    if (!name.ok) throw new Error(`${subject}: not a given name (${name.reason})`);
     const id = await ctx.db.insert('profiles', {
       clerkUserId: subject,
-      displayName: subject,
+      ...profileNameFields(name.name),
       username: subject,
       driveTimePrefMinutes: 60,
       profileVisibility: 'public',

@@ -28,6 +28,7 @@ import {
   CONVEX_ACTION_LIMIT_MS,
   cutUnits,
   emailKeyOf,
+  givenNameOf,
   IMAGE_CONTENT_TYPES,
   isOwnDomain,
   MAX_SUPPORT_NOTE_LENGTH,
@@ -255,10 +256,16 @@ export function replyQuote(text: string): string {
   return `${(space > REPLY_QUOTE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
-/** A staffer's first name as a reply is signed: the display name's first word, or none. */
-export function staffFirstName(displayName: string | undefined): string | undefined {
-  const first = displayName?.trim().split(/\s+/)[0];
-  return first !== undefined && first.length > 0 ? first : undefined;
+/**
+ * A staffer's first name as a reply is signed: their given name (D476), or on a profile from before
+ * the two fields the display name's first word; none without either.
+ */
+export function staffFirstName(
+  staffer: { displayName: string; givenName?: string | undefined } | null | undefined,
+): string | undefined {
+  if (staffer === null || staffer === undefined) return undefined;
+  const first = givenNameOf(staffer);
+  return first.length > 0 ? first : undefined;
 }
 
 /**

@@ -936,6 +936,12 @@ describe('the seed, end to end', () => {
         activate: items.find((i) => i.lane === 'requests' && i.facet === 'activate')?.memberCount,
         auto: flags.filter((f) => f.origin === 'auto').map((f) => [f.reason, f.occurrences]),
         reasons: [...new Set(flags.map((f) => f.reason))].sort(),
+        // Named as every living profile is (D476): the two parts, and the two joined.
+        named: people.every(
+          (p) =>
+            p.familyName?.startsWith('Test-') === true &&
+            p.displayName === `${p.givenName} ${p.familyName}`,
+        ),
         statuses: Object.fromEntries(
           people.map((p) => [
             p.displayName.split(' ')[0],
@@ -960,6 +966,7 @@ describe('the seed, end to end', () => {
       bay: 3,
       landmarks: [1, 2], // one place two people named, and a lookalike by name elsewhere
       activate: 2, // siblings
+      named: true,
       reasons: [
         'auto_low_quality',
         'harassment',
@@ -1926,6 +1933,25 @@ describe('ensurePeople', () => {
     expect(await t.run((ctx) => ctx.db.query('consentRecords').collect())).toEqual([]);
     expect(await t.run((ctx) => ctx.db.query('peopleRows').collect())).toHaveLength(8);
     expect(await t.run((ctx) => ctx.db.query('pushTokens').collect())).toEqual([]);
+  });
+
+  test('a cast name the name rule refuses is refused on a dry run too, before anything is written', async () => {
+    const t = harness();
+    const ada = SEED_CAST[0] as { displayName: string };
+    const was = ada.displayName;
+    // Its last name keeps the "Test-" rule; its given name has no letter in it.
+    ada.displayName = '- Test-Lindqvist';
+    try {
+      await expect(t.mutation(internal.inboxSeed.ensurePeople, {})).rejects.toThrow(
+        '- Test-Lindqvist: not a given and family name',
+      );
+      await expect(t.mutation(internal.inboxSeed.ensurePeople, { apply: true })).rejects.toThrow(
+        'not a given and family name',
+      );
+    } finally {
+      ada.displayName = was;
+    }
+    expect(await t.run((ctx) => ctx.db.query('profiles').collect())).toEqual([]);
   });
 
   test('every toggle core knows is off for a fake person — a key core adds is off by construction', async () => {

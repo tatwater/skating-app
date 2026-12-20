@@ -40,9 +40,16 @@ export function isValidUsername(normalized: string): boolean {
 export const DISPLAY_NAME_MIN_LENGTH = 1;
 export const DISPLAY_NAME_MAX_LENGTH = 50;
 
+/**
+ * Whitespace in a name: JavaScript's `\s`, and the next-line control (U+0085), a line break
+ * Unicode counts as whitespace that neither `\s` nor `trim()` matches. Without it a pasted
+ * "Mary\u0085Ann" would keep an invisible control instead of becoming "Mary Ann".
+ */
+const NAME_WHITESPACE = /[\s\u0085]+/g;
+
 /** Canonical stored form of a display name: trimmed, with internal whitespace collapsed. */
 export function normalizeDisplayName(input: string): string {
-  return input.trim().replace(/\s+/g, ' ');
+  return input.replace(NAME_WHITESPACE, ' ').trim();
 }
 
 /** Whether an already-normalized display name is within bounds. */
@@ -50,6 +57,153 @@ export function isValidDisplayName(normalized: string): boolean {
   return (
     normalized.length >= DISPLAY_NAME_MIN_LENGTH && normalized.length <= DISPLAY_NAME_MAX_LENGTH
   );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A person's name: a given name and a family name (D476)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A person's name as it is asked and stored (D476): the given name and the family name, apart, and
+ * the display name every reader shows, which is only ever the two joined by the server, given first.
+ * A part may hold any characters at all, spaces, hyphens, apostrophes and digits among them ("Mary
+ * Ann", "van der Berg", "O’Neil"), so long as at least one of them is a letter.
+ */
+export interface StoredName {
+  givenName: string;
+  familyName: string;
+  displayName: string;
+}
+
+/** The two parts as typed or sent, before normalizing. */
+export interface NamePartsInput {
+  givenName: string;
+  familyName: string;
+}
+
+/**
+ * Why a name can't be stored, a closed set: a part empty, a part with no letter in it, the two
+ * together longer than a display name may be ({@link DISPLAY_NAME_MAX_LENGTH}), or the two together
+ * a name the app keeps for itself (`not_allowed`: "Deleted skater", which stands for a deleted
+ * account everywhere). The length rule is on the joined name alone, so a long family name is fine
+ * beside a short given name.
+ */
+export type NameRefusalReason =
+  | 'given_missing'
+  | 'given_no_letter'
+  | 'family_missing'
+  | 'family_no_letter'
+  | 'too_long'
+  | 'not_allowed';
+
+/** What is wrong with one part on its own: nothing typed, or nothing in it that is a letter. */
+export type NamePartProblem = 'missing' | 'no_letter';
+
+const HAS_LETTER = /\p{L}/u;
+
+/**
+ * The characters a part loses, none of which shows as anything a reader can see: every control
+ * character (`\p{Cc}`, NUL and the C0 and C1 sets, but the tabs and line breaks, U+0085 among
+ * them, which part two words as a space does and become one space, {@link normalizeDisplayName}),
+ * every format character (`\p{Cf}`: the bidirectional marks, embeddings, overrides and isolates
+ * that can make a name read backward, "Ann\u202Ekcab" showing as "Annback"; the
+ * zero-width space, word joiner, byte-order mark and soft hyphen) but the zero-width non-joiner and
+ * joiner (U+200C, U+200D), which Persian, Hindi and other scripts spell words with; and the Hangul
+ * fillers (U+3164, U+115F, U+1160, U+FFA0), letters that render blank. Lone surrogate halves are
+ * left: they aren't characters, and nothing can be typed that holds one.
+ */
+const INVISIBLE_IN_NAME =
+  /(?![\t\n\v\f\r\u0085]|\u200C|\u200D)[\p{Cc}\p{Cf}\u3164\u115F\u1160\uFFA0]/gu;
+
+/**
+ * A part's stored form: the invisible characters above taken out, in Unicode's composed form (NFC,
+ * so "é" typed two ways is one name), trimmed, and inner whitespace collapsed to one space.
+ */
+export function normalizeNamePart(input: string): string {
+  // Out first, then composed: a mark taken from between a letter and its accent leaves the two
+  // side by side, and composing after keeps the stored form stable.
+  return normalizeDisplayName(input.replace(INVISIBLE_IN_NAME, '').normalize('NFC'));
+}
+
+/** What is wrong with an already-normalized part, or `null` when it can be stored. */
+export function namePartProblem(normalized: string): NamePartProblem | null {
+  if (normalized === '') return 'missing';
+  return HAS_LETTER.test(normalized) ? null : 'no_letter';
+}
+
+/** The display name two already-normalized parts make: given first, one space between. */
+export function joinPersonName(givenName: string, familyName: string): string {
+  return `${givenName} ${familyName}`;
+}
+
+/** The first reason the parts can't be stored, in the order a form reads them, or `null`. */
+export function nameRefusal(parts: NamePartsInput): NameRefusalReason | null {
+  const given = normalizeNamePart(parts.givenName);
+  const family = normalizeNamePart(parts.familyName);
+  const givenProblem = namePartProblem(given);
+  if (givenProblem !== null) return `given_${givenProblem}`;
+  const familyProblem = namePartProblem(family);
+  if (familyProblem !== null) return `family_${familyProblem}`;
+  const joined = joinPersonName(given, family);
+  if (!isValidDisplayName(joined)) return 'too_long';
+  return joined.toLowerCase() === DELETED_DISPLAY_NAME.toLowerCase() ? 'not_allowed' : null;
+}
+
+/**
+ * **The one way a person's name is made** (D476): both parts normalized and checked, and the display
+ * name joined from them, so the three stored fields can't disagree. The server writes a living
+ * profile's name only from this; the clients check with it before they send.
+ */
+export function storedName(
+  parts: NamePartsInput,
+): { ok: true; name: StoredName } | { ok: false; reason: NameRefusalReason } {
+  const reason = nameRefusal(parts);
+  if (reason !== null) return { ok: false, reason };
+  const givenName = normalizeNamePart(parts.givenName);
+  const familyName = normalizeNamePart(parts.familyName);
+  return {
+    ok: true,
+    name: { givenName, familyName, displayName: joinPersonName(givenName, familyName) },
+  };
+}
+
+/**
+ * A single full name read as its two parts, cut at its last space: everything before it is the given
+ * name, the last word the family name ("Mary Ann Smith" is "Mary Ann" and "Smith"). A one-word name
+ * has no family name (`''`). For the names that predate the two fields, and for an older client that
+ * still sends one; never for a name typed into the two fields, whose parts are kept as given.
+ */
+export function splitDisplayName(displayName: string): NamePartsInput {
+  const name = normalizeDisplayName(displayName);
+  const at = name.lastIndexOf(' ');
+  return at === -1
+    ? { givenName: name, familyName: '' }
+    : { givenName: name.slice(0, at), familyName: name.slice(at + 1) };
+}
+
+/**
+ * The name to greet or sign as ("Welcome back, Kate."): the stored given name where the profile has
+ * one, else the display name's first word, as before the two fields. Empty when there is neither.
+ */
+export function givenNameOf(person: {
+  displayName: string;
+  givenName?: string | undefined;
+}): string {
+  const given = person.givenName === undefined ? '' : normalizeNamePart(person.givenName);
+  if (given !== '') return given;
+  // `split` always returns at least one element: '' for an empty name.
+  return person.displayName.trim().split(/\s+/)[0] as string;
+}
+
+/**
+ * Draft: the quiet line under the name in the web's Settings › Account (D476). A name is never
+ * changed in the app: the person writes to support, and staff change it
+ * (`profileNameChange.changeName`). Shown only beside a name that can be changed
+ * ({@link hasLivingName}). The phone doesn't show it: its only settings are the You tab, where the
+ * line read too loud (founder, 2026-12-19).
+ */
+export function nameChangeLine(supportAddress: string): string {
+  return `Need to change your name? Write to ${supportAddress}.`;
 }
 
 /**
@@ -175,6 +329,25 @@ export const DEPARTED_CONTENT_MAX_AGE_MS = DEPARTED_CONTENT_MAX_AGE_DAYS * 24 * 
  */
 export function isLeaving(profile: { deletionRequestedAt?: number } | null | undefined): boolean {
   return profile?.deletionRequestedAt !== undefined;
+}
+
+/**
+ * Whether a profile still carries the name its person gave (D476): not deleted or being deleted,
+ * not leaving, and not the {@link DELETED_DISPLAY_NAME} a canceled deletion leaves until onboarding
+ * asks again. Only such a name is changed on request, so the server's change refuses any other and
+ * Settings says where to ask only beside one.
+ */
+export function hasLivingName(profile: {
+  status?: string;
+  deletionRequestedAt?: number;
+  displayName: string;
+}): boolean {
+  return (
+    profile.status !== 'deleted' &&
+    profile.status !== 'deleting' &&
+    !isLeaving(profile) &&
+    profile.displayName !== DELETED_DISPLAY_NAME
+  );
 }
 
 /**

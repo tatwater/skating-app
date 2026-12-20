@@ -66,9 +66,16 @@ describe('staffFirstName', () => {
     ['Ada', 'Ada'],
     ['', undefined],
     ['   ', undefined],
-    [undefined, undefined],
-  ])('%j signs as %j', (name, first) => {
-    expect(staffFirstName(name)).toBe(first);
+  ])('%j, with no given name stored, signs as %j', (displayName, first) => {
+    expect(staffFirstName({ displayName })).toBe(first);
+  });
+
+  it('signs as the given name where one is stored, and as nobody without a staffer', () => {
+    expect(staffFirstName({ displayName: 'Mary Ann Smith', givenName: 'Mary Ann' })).toBe(
+      'Mary Ann',
+    );
+    expect(staffFirstName(null)).toBeUndefined();
+    expect(staffFirstName(undefined)).toBeUndefined();
   });
 });
 

@@ -2,6 +2,8 @@ import {
   CONSENT_REFUSAL_MESSAGES,
   DATE_OF_BIRTH_MESSAGES,
   DISPLAY_NAME_MAX_LENGTH,
+  NAME_REFUSAL_MESSAGES,
+  nameFieldLines,
   normalizeUsername,
   ONBOARDING_COPY,
 } from '@skating/core';
@@ -11,6 +13,7 @@ import {
   accountStepView,
   digitsOnly,
   EMPTY_ACCOUNT_DRAFT,
+  prefilledAccountDraft,
   usernameField,
   usernameQuery,
 } from './accountStep';
@@ -68,7 +71,8 @@ describe('usernameQuery', () => {
 
 describe('accountStepView', () => {
   const kate: AccountDraft = {
-    displayName: '  Kate   Donovan ',
+    givenName: '  Kate ',
+    familyName: ' Donovan  ',
     username: 'KDonovan',
     dob: { month: 11, day: '2', year: '1988' },
   };
@@ -77,7 +81,8 @@ describe('accountStepView', () => {
     const view = accountStepView(kate, 'available', NOW);
     expect(view.messages).toEqual({});
     expect(view.account).toEqual({
-      displayName: 'Kate Donovan',
+      givenName: 'Kate',
+      familyName: 'Donovan',
       username: 'kdonovan',
       dateOfBirth: Date.UTC(1988, 10, 2),
     });
@@ -136,15 +141,64 @@ describe('accountStepView', () => {
     expect(accountStepView(kate, 'checking', NOW).account).toBeNull();
   });
 
-  it('calls out a name too long to store', () => {
+  it('calls out two names too long to store together, under the family name at once', () => {
+    const long = { ...kate, givenName: 'K'.repeat(DISPLAY_NAME_MAX_LENGTH - 'Donovan'.length) };
+    // No field left: a prefilled name still says why Continue is off, by core's rule.
+    const view = accountStepView(long, 'available', NOW);
+    expect(view.nameOk).toBe(false);
+    expect(view.messages).toEqual({ family: NAME_REFUSAL_MESSAGES.too_long });
+    expect(view.messages).toEqual({
+      family: nameFieldLines(long, { given: false, family: false }).family,
+    });
+    expect(view.account).toBeNull();
+  });
+
+  it('says an empty name part only once its field has been left', () => {
+    const noFamily = { ...kate, familyName: '' };
+    const typing = accountStepView(noFamily, 'available', NOW);
+    expect(typing.messages).toEqual({});
+    expect(typing.account).toBeNull();
+    const left = accountStepView(noFamily, 'available', NOW, { given: true, family: true });
+    expect(left.messages).toEqual({ family: NAME_REFUSAL_MESSAGES.family_missing });
+    const noGiven = accountStepView({ ...kate, givenName: ' ' }, 'available', NOW, {
+      given: true,
+      family: false,
+    });
+    expect(noGiven.messages).toEqual({ given: NAME_REFUSAL_MESSAGES.given_missing });
+  });
+
+  it('says a part with no letter once its field has been left, by core’s rule', () => {
+    const draft = { ...kate, givenName: '--', familyName: '42' };
+    expect(accountStepView(draft, 'available', NOW).messages).toEqual({});
+    const both = { given: true, family: true };
+    const view = accountStepView(draft, 'available', NOW, both);
+    expect(view.messages).toEqual({
+      given: NAME_REFUSAL_MESSAGES.given_no_letter,
+      family: NAME_REFUSAL_MESSAGES.family_no_letter,
+    });
+    expect(view.messages).toEqual(nameFieldLines(draft, both));
+    expect(view.account).toBeNull();
+  });
+
+  it('sends each part as typed, normalized, never split or joined', () => {
     const view = accountStepView(
-      { ...kate, displayName: 'K'.repeat(DISPLAY_NAME_MAX_LENGTH + 1) },
+      { ...kate, givenName: 'Mary  Ann', familyName: 'van der Berg' },
       'available',
       NOW,
     );
-    expect(view.nameOk).toBe(false);
-    expect(view.messages.name).toBe(CONSENT_REFUSAL_MESSAGES.name_invalid);
-    expect(view.account).toBeNull();
+    expect(view.account).toMatchObject({ givenName: 'Mary Ann', familyName: 'van der Berg' });
+  });
+});
+
+describe('prefilledAccountDraft', () => {
+  it('opens on the two parts the sign-in handed over, trimmed', () => {
+    expect(prefilledAccountDraft({ firstName: ' Kate ', lastName: 'Donovan' })).toEqual({
+      ...EMPTY_ACCOUNT_DRAFT,
+      givenName: 'Kate',
+      familyName: 'Donovan',
+    });
+    expect(prefilledAccountDraft({ firstName: 'Kate', lastName: null }).familyName).toBe('');
+    expect(prefilledAccountDraft(null)).toEqual(EMPTY_ACCOUNT_DRAFT);
   });
 });
 

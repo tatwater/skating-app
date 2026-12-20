@@ -361,10 +361,16 @@ describe('the custom Clerk flow, through the real Sentry SDK', () => {
         onSignOut={() => {}}
       />,
     );
-    const name = screen.getByRole('textbox', { name: 'Your full name' });
-    expect(name).toHaveValue(`${GIVEN} ${FAMILY}`);
-    await user.click(name);
-    fireEvent.blur(name);
+    // Each part in its own field, focused and left, so its breadcrumbs go out too.
+    for (const [label, part] of [
+      ['Given name', GIVEN],
+      ['Family name', FAMILY],
+    ] as const) {
+      const field = screen.getByRole('textbox', { name: label });
+      expect(field).toHaveValue(part);
+      await user.click(field);
+      fireEvent.blur(field);
+    }
 
     // The way back from a provider, giving up with Clerk's prose holding the address.
     m.signIn = {

@@ -21,12 +21,17 @@ const FILES = [
   '../settings/PhoneSection.tsx',
   '../settings/usePhoneNumber.ts',
   '../settings/GroupReplies.tsx',
+  '../settings/signInLinks.ts',
+  '../settings/useSignInLinks.ts',
+  '../settings/SignInWithSection.tsx',
 ];
 
 /**
  * The lines allowed to state an account fact, each for its reason. Only Clerk's Bulk level can bring
  * the first five about (they are not expected under Strict, and the walk in §8.1 will show it); the
- * last two follow a right code, which has proved the address or number is the person's own.
+ * next two follow a right code, which has proved the address or number is the person's own; the
+ * last two are said only on the way back from Google or Apple, after the person has signed in to
+ * that provider account on its own page (Settings' *Sign in with*, D477).
  */
 const ALLOWED: ReadonlyMap<string, string> = new Map([
   [FAILURE_COPY.unknown_email, 'Bulk: form_identifier_not_found on sign-in'],
@@ -38,6 +43,14 @@ const ALLOWED: ReadonlyMap<string, string> = new Map([
   [
     'That code is right, but the number isn’t on a Gli account. Sign in with your email, then add it in Settings.',
     'after a right code',
+  ],
+  [
+    'That X account is already linked to another Gli account, so we didn’t connect it.',
+    'after the trip: the person signed in to that provider account',
+  ],
+  [
+    'That X account’s email is already on another Gli account, so we didn’t connect it.',
+    'after the trip: the provider vouched for the address the person signed in with',
   ],
 ]);
 

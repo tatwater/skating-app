@@ -44,7 +44,7 @@ describe('ph-no-capture', () => {
         onSignOut={noop}
       />,
     );
-    for (const name of ['Your full name', 'Username', 'Day', 'Year']) {
+    for (const name of ['Given name', 'Family name', 'Username', 'Day', 'Year']) {
       expect(masked(screen.getByRole('textbox', { name }))).toBe(true);
     }
     expect(masked(screen.getByRole('combobox', { name: 'Month' }))).toBe(true);

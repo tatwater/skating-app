@@ -1,11 +1,13 @@
 import { api } from '@skating/convex/api';
 import { DISPLAY_NAME_MAX_LENGTH, ONBOARDING_COPY, USERNAME_MAX_LENGTH } from '@skating/core';
 import { useConvexAuth, useQuery } from 'convex/react';
+import { useState } from 'react';
 import { Text, XStack, YStack } from 'tamagui';
 import {
   type AccountDraft,
   accountStepView,
   digitsOnly,
+  type NameFieldsLeft,
   usernameField,
   usernameQuery,
 } from '../../lib/accountStep';
@@ -35,7 +37,8 @@ const UNDERLINE = {
 } as const;
 
 /**
- * **The Account step** (B03 §9.6 boards 11.1–11.2): full name, `@`username with the live check, and
+ * **The Account step** (B03 §9.6 boards 11.1–11.2): the given and family name (D476), each in its
+ * own field, `@`username with the live check, and
  * the date of birth as a month by name plus a typed day and year. Nothing is written: *Continue*
  * hands the fields to the Terms step, and *Record acceptance* is what creates the account. Every
  * problem here is the client's own, so it is the amber line under its field, never a toast.
@@ -66,10 +69,13 @@ export function AccountStep({
     api.profiles.usernameAvailable,
     asking !== null && isAuthenticated ? { username: asking } : 'skip',
   );
+  // An empty name field is called out only once it has been left.
+  const [left, setLeft] = useState<NameFieldsLeft>({ given: false, family: false });
   const view = accountStepView(
     draft,
     usernameField(draft.username, settled, check, refused),
     nowMs,
+    left,
   );
   const copy = ONBOARDING_COPY.account;
 
@@ -90,19 +96,37 @@ export function AccountStep({
       <StepHeader kicker={copy.kicker} step={copy.step} heading={copy.heading} lede={copy.lede} />
 
       <YStack gap="1">
-        <FieldLabel>{copy.fullName}</FieldLabel>
+        <FieldLabel>{copy.givenName}</FieldLabel>
         <Input
           {...UNDERLINE}
-          borderColor={view.messages.name ? 'warning' : 'border'}
-          value={draft.displayName}
-          onChangeText={(displayName) => onDraft({ ...draft, displayName })}
-          accessibilityLabel={copy.fullName}
+          borderColor={view.messages.given ? 'warning' : 'border'}
+          value={draft.givenName}
+          onChangeText={(givenName) => onDraft({ ...draft, givenName })}
+          onBlur={() => setLeft((l) => ({ ...l, given: true }))}
+          accessibilityLabel={copy.givenName}
           autoCapitalize="words"
-          autoComplete="name"
-          textContentType="name"
+          autoComplete="name-given"
+          textContentType="givenName"
           maxLength={DISPLAY_NAME_MAX_LENGTH + 10}
         />
-        {view.messages.name ? <FieldProblem>{view.messages.name}</FieldProblem> : null}
+        {view.messages.given ? <FieldProblem>{view.messages.given}</FieldProblem> : null}
+      </YStack>
+
+      <YStack gap="1">
+        <FieldLabel>{copy.familyName}</FieldLabel>
+        <Input
+          {...UNDERLINE}
+          borderColor={view.messages.family ? 'warning' : 'border'}
+          value={draft.familyName}
+          onChangeText={(familyName) => onDraft({ ...draft, familyName })}
+          onBlur={() => setLeft((l) => ({ ...l, family: true }))}
+          accessibilityLabel={copy.familyName}
+          autoCapitalize="words"
+          autoComplete="name-family"
+          textContentType="familyName"
+          maxLength={DISPLAY_NAME_MAX_LENGTH + 10}
+        />
+        {view.messages.family ? <FieldProblem>{view.messages.family}</FieldProblem> : null}
       </YStack>
 
       <YStack gap="1">

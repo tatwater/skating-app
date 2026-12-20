@@ -14,7 +14,6 @@ import {
 import { useState } from 'react';
 import { toast } from '../../kit/toast';
 import { clerkCodes, FAILURE_COPY } from '../auth/authFlow';
-import { SOCIAL_PROVIDERS } from '../auth/socialProviders';
 import type { ChangeEmailStep, ChangeEmailViewProps } from './ChangeEmail';
 import {
   codeOf,
@@ -64,25 +63,6 @@ export function emailChangeRefusal(error: unknown, fallback: string): EmailChang
 export const ALREADY_YOURS = 'That’s already your email address.';
 
 /**
- * The social sign-ins on the cards that this account has linked, by name. Clerk's external account
- * names its provider without the strategy's `oauth_` prefix. Only a verified link counts: a trip to
- * Google or Apple that was started and never finished leaves an unverified one behind, and it can't
- * be used to sign in.
- */
-export function linkedSocialSignIns(
-  accounts:
-    | readonly { provider: string; verification?: { status?: string | null } | null }[]
-    | undefined,
-): string[] {
-  const linked = new Set(
-    (accounts ?? [])
-      .filter((account) => account.verification?.status === 'verified')
-      .map((account) => account.provider),
-  );
-  return SOCIAL_PROVIDERS.filter((provider) => linked.has(provider.id)).map((p) => p.name);
-}
-
-/**
  * The flow's state and Clerk's calls. `user` is Clerk's `UserResource`, which satisfies core's
  * structural `UserLike` unchanged.
  *
@@ -101,8 +81,6 @@ export function linkedSocialSignIns(
  */
 export function useChangeEmail(): {
   currentEmail: string | null;
-  /** The social sign-ins linked to the account, by name, in the cards' order. */
-  socialSignIns: string[];
   step: ChangeEmailStep;
   view: Omit<ChangeEmailViewProps, 'step'>;
   start: () => void;
@@ -185,7 +163,6 @@ export function useChangeEmail(): {
 
   return {
     currentEmail: user?.primaryEmailAddress?.emailAddress ?? null,
-    socialSignIns: linkedSocialSignIns(user?.externalAccounts),
     step,
     start: () => setStep('enter'),
     view: {

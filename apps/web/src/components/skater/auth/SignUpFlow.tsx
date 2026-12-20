@@ -5,6 +5,7 @@ import { clearHandedFailure, peekHandedFailure } from './authHandoff';
 import { type AuthCodeClient, type AuthMethods, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
 import { useLastUsedWay } from './lastUsed';
+import { reportUnshownChallenge, signUpWantsProtectCheck } from './protectCheck';
 import { useSocialStart } from './socialStart';
 
 /**
@@ -17,7 +18,9 @@ import { useSocialStart } from './socialStart';
  * required, the code verifies and the attempt stops at `missing_requirements`. That reads as
  * `incomplete`, an honest dead end, rather than by inventing a password nobody asked for. The same
  * holds for any other field the instance requires (first and last name, say): the email path asks
- * for none, so a required one ends there too.
+ * for none, so a required one ends there too. **Except Clerk's bot check:** a sign-up left with
+ * `protect_check` missing is a challenge this page couldn't show, said as the person check it is
+ * (`captcha`) and reported (`protectCheck`).
  *
  * **Continue with Google** (or Apple) starts as a sign-in (`useSocialStart`): a provider account
  * that already has a Gli account is signed in, and a new one becomes a sign-up on the way back, or
@@ -41,7 +44,12 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
       verifyCode: async (code) => {
         const { error } = await signUp.verifications.verifyEmailCode({ code });
         if (error) return failed(classifyClerkError(error));
-        return signUp.status === 'complete' ? finishSession(signUp) : failed('incomplete');
+        if (signUp.status === 'complete') return finishSession(signUp);
+        if (signUpWantsProtectCheck(signUp)) {
+          reportUnshownChallenge('sign-up', 'email');
+          return failed('captcha');
+        }
+        return failed('incomplete');
       },
       reset: () => signUp.reset(),
     }),
