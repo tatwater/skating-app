@@ -1682,31 +1682,40 @@ space between, so the existing names are split at the space (confirmed fine for 
 there, one-word names included; a test account that splits oddly is accepted); production has no
 users yet. On the review of this build, the same day: the line *Your two names together can be up to
 50 characters.* stays; the throwaway-backend proof is waived (below); and a name can be changed
-later only by staff, on the person's request to support, never in Settings.
+later only by staff, on the person's request to support, never in Settings. On the review of the
+change, the same day: a staffer's own name may be changed too, and the line saying where to ask
+comes off the phone's You tab, too loud there, for the phone's Settings only.
 
 **What was built.**
 
-- **The rule, in core** (`profile.ts`): each part normalized (`normalizeNamePart`: the
-  bidirectional marks, embeddings, overrides and isolates and the zero-width space, word joiner and
-  byte-order mark taken out, the zero-width non-joiner and joiner kept, then Unicode's composed form,
-  trimmed, inner whitespace collapsed), not empty, and at least one letter in it (`\p{L}`), any other
-  character allowed beside it; the two joined at most 50 characters (`DISPLAY_NAME_MAX_LENGTH`,
-  unchanged). `storedName` makes the three stored
-  fields from the two parts, or one of five closed reasons (`given_missing`, `given_no_letter`,
-  `family_missing`, `family_no_letter`, `too_long`), whose words are `NAME_REFUSAL_MESSAGES`:
-  *Add your given name.*, *Your given name needs at least one letter.*, *Add your family name
-  too.*, *Your family name needs at least one letter.*, *Your two names together can be up to 50
-  characters.* Property tests hold that a valid pair whose family name is one word splits back at
-  the last space, and that any pair is either refused or makes a name every display-name rule takes,
-  over letters from several scripts, punctuation, a combining accent and the invisible marks. Which
-  line each field shows is core's too (`nameFieldLines`): a part's own problem under its field, the
-  two too long under the family name, each only once the field it stands under has been left.
+- **The rule, in core** (`profile.ts`): each part normalized (`normalizeNamePart`: every control
+  character but the whitespace ones (`\p{Cc}`), every format mark but the zero-width non-joiner and
+  joiner (`\p{Cf}`: the bidirectional marks, the zero-width space, word joiner, byte-order mark and
+  soft hyphen among them) and the Hangul fillers (U+3164, U+115F, U+1160, U+FFA0) taken out, then
+  Unicode's composed form, trimmed, inner whitespace collapsed), not empty, and at least one letter
+  in it (`\p{L}`), any other character allowed beside it; the two joined at most 50 characters
+  (`DISPLAY_NAME_MAX_LENGTH`, unchanged) and not "Deleted skater" in any case. `storedName` makes the
+  three stored fields from the two parts, or one of six closed reasons (`given_missing`,
+  `given_no_letter`, `family_missing`, `family_no_letter`, `too_long`, `not_allowed`), whose words
+  are `NAME_REFUSAL_MESSAGES`: *Add your given name.*, *Your given name needs at least one letter.*,
+  *Add your family name too.*, *Your family name needs at least one letter.*, *Your two names
+  together can be up to 50 characters.*, *That name can’t be used. Try another.* Property tests hold
+  that a valid pair whose family name is one word splits back at the last space, that the normal
+  form is idempotent and the same on client and server, and that any pair is either refused or
+  makes a name every display-name rule takes, over letters from several scripts, an astral letter,
+  Hangul jamo the composed form joins, punctuation, a combining accent, controls, the invisible
+  marks, the fillers and a lone surrogate. Which line each field shows is core's too
+  (`nameFieldLines`): a part's own problem under its field once that field has been left; the two
+  too long, or not allowed, under the family name at once, a prefilled name included.
 - **The schema, widened, and no narrow:** `profiles.givenName` and `familyName`, optional for good,
   not indexed. A tombstone holds neither and a one-word legacy name only a given name, so the
-  schema can't require them; a new profile has both because its one writer makes them, and
-  `packages/guards`' `profileNameWriters` fails on any write of `displayName`, `givenName` or
-  `familyName` under `packages/convex/convex` outside `lib/profileName`'s helpers (inventoried by
-  `file:function`, as `profileEmailWriters`). `displayName` stays required and is still what every
+  schema can't require them; a living profile has both because its three writers make them (the
+  acceptance, the staff change, the dev seed), and `packages/guards`' `profileNameWriters` fails on
+  a write of `displayName`, `givenName` or `familyName` under `packages/convex/convex` by any
+  function it doesn't list (inventoried by `file:function`, as `profileEmailWriters`): a write
+  through `ctx.db` or a bare `db`, or a function that takes one of the three as a string argument
+  and writes `profiles`. What it can't see is in its header: a helper in another declaration, a
+  validator declared apart, a key computed from a constant. `displayName` stays required and is still what every
   reader, the search index and the People rows read; none of them changed.
 - **The acceptance** takes `givenName` and `familyName` and writes all three through
   `lib/profileName.profileNameFields`, on a new profile and on a canceled deletion's re-introduced
@@ -1717,7 +1726,8 @@ later only by staff, on the person's request to support, never in Settings.
   words beside it, so an older build shows them and goes back to fix them. The words fit what was
   sent: the two fields' (`NAME_REFUSAL_MESSAGES`) when a part came, one field's when only a
   `displayName` did (`ONE_FIELD_NAME_REFUSAL_MESSAGES`: *Enter your given name and your family
-  name.*, or *Your name can be up to 50 characters.*).
+  name.*, *Each part of your name needs at least one letter.*, *Your name can be up to 50
+  characters.*, or *That name can’t be used. Try another.*).
 - **The deletion** clears both parts in the request's wipe and in the tombstone, beside "Deleted
   skater".
 - **The backfill,** `profileNameBackfill:backfill`, shaped as `supportAccountBackfill`: one page a
@@ -1735,33 +1745,48 @@ later only by staff, on the person's request to support, never in Settings.
   (`family-name`), the web prefilled part by part from what Google or Apple gave Clerk (a
   returning draft's own values win) and opening on the first empty field; the phone prefills its
   two fields the same way (`prefilledAccountDraft`, Clerk's `useUser()`; core's `clerkNameParts`,
-  moved there from the web, reads it for both). Each field's amber line is core's `nameFieldLines`,
-  shown once its field has been left. The username suggestions read the joined name.
+  moved there from the web, reads it for both). Each field's amber line is core's `nameFieldLines`:
+  its own problem once its field has been left, the two too long or not allowed at once. The username suggestions read the joined name.
 - **The greeting and the signatures:** the season card's *Welcome back*, a staffer's signature on a
   support reply, and a group share's *See Mary Ann’s report* (`sharerFirstName`, from the author's
   row) use the stored given name, and the display name's first word on a profile without one.
-- **A name changed by staff, on request** (`profileNameChange:changeName`, an internal mutation
-  run by the runbook's one-off command, *Changing a person's name*). The scope found every copy of
-  a living profile's name: the profile's three fields; its People row (`peopleRows.displayName`,
-  `nameKey`, `searchText`, from `lib/peopleRows.refreshPersonRow`, the way `changeUsername` keeps
-  its copy in step); and the profile search index on `displayName`, which follows the row. Every
-  other use reads the name when it shows or sends it (cards and panels, a group share at its claim,
-  a staffer's signature, operator alerts, the export at its build). Kept on purpose: the consent
-  records' `identity.fullName`, the name as attested (D297); an export bundle already built; an
-  alert already scheduled. The change takes the person's username, the two parts and the staffer's
-  username; holds the name to onboarding's rule (`storedName`, `name_invalid` and the two fields'
-  words); writes it through `profileNameFields` and refreshes the People row in the same
-  transaction; refuses an account being deleted, deleted or emptied, a staffer without
-  `people.name` (new: moderators and admins), not active or leaving, and a staffer's own name; and
-  writes one `change_name` audit row by the staffer with fixed words (*Changed on the person’s
-  request to support*) and no metadata, so neither name is kept in the log. The verb is not undoable
+- **A name changed by staff, on request** (`profileNameChange:changeName`, the runbook's one-off
+  command, *Changing a person's name*). **An operator one-off:** whoever holds the deployment (the
+  founder, today) runs it and names the staffer who took the request; a moderator can't run it
+  until the console has an action for it (owed, below). The scope found every copy of a living
+  profile's name: the profile's three fields; its People row (`peopleRows.displayName`, `nameKey`,
+  `searchText`, from `lib/peopleRows.refreshPersonRow`, the way `changeUsername` keeps its copy in
+  step); the profile search index on `displayName`, which follows the row; and Clerk's first and
+  last name, which onboarding prefills from after a canceled deletion. Every other use reads the
+  name when it shows or sends it (cards and panels, a group share at its claim, a staffer's
+  signature, operator alerts, the export at its build). Kept on purpose: the consent records'
+  `identity.fullName`, the name as attested (D297); an export bundle already built; an alert
+  already scheduled. It is an internal action over an internal mutation. The mutation,
+  `applyNameChange`, takes the person's username, the two parts and the staffer's username; holds
+  the name to onboarding's rule (`storedName`, `name_invalid` and the two fields' words); writes it
+  through `profileNameFields` and refreshes the People row in the same transaction; refuses an
+  account being deleted, deleted or emptied (core's `hasLivingName`), and a named staffer who
+  doesn't exist, lacks `people.name` (new: moderators and admins), isn't active or is leaving,
+  which guards against a mistyped or wrong username and is not an authorization; changes a
+  staffer's own name like anyone's; and writes one `change_name` audit row by the named staffer
+  with fixed words (*Changed on the person’s request to support*) and no metadata, so neither name
+  is kept in the log. Once it has committed, the action sets Clerk's `first_name` and `last_name`
+  (`clerkAdmin.clerkRequest`, `PATCH /users/{id}`) and says in its result what Clerk did:
+  `updated`, `skipped` (a dev seed person, or a deployment with no Clerk key) or `failed` with
+  Clerk's status, which is logged with the status alone, never a name. A failure leaves the profile
+  changed; running it again writes nothing to the profile and asks Clerk again, and the runbook
+  says to set the name in Clerk's dashboard otherwise. The verb is not undoable
   (there is no name to put back); its History label is *Changed a name*, and the person's own export
   says *Your name was changed, as you asked*. The People page's per-person actions were weighed and
   not used: the verb, its dialog, story, undo and tests there come to well over the 400 lines the
   route was allowed, and an undo would need the old name kept.
-- **Where to ask:** Settings › Account on the web shows the line under the name, and the phone's
-  You tab under its name line: *Need to change your name? Write to support@skate.report.* (core's
-  `nameChangeLine`, given each app's support address).
+- **Where to ask:** Settings › Account on the web shows the line under the name, *Need to change
+  your name? Write to support@skate.report.* (core's `nameChangeLine`), the address a link to write
+  to as About's is, and only beside a name that can still change (`hasLivingName`: not leaving,
+  deleted or "Deleted skater"). **The phone has no line.** Its only settings are the You tab (there
+  is no separate Settings screen), which is where the founder found the line too loud, so by the
+  ruling's own fallback the phone goes without it. Were it wanted, the quiet place is the foot of
+  the You tab's *Your profile* block, under the fields a person edits.
 - **Sentry** treats `givenName` and `familyName` as names, beside `fullName` and `displayName`.
 - **The seed and the test fixtures** write the parts; about 40 convex test fixtures that onboarded
   with a one-word name now give two.
@@ -1804,6 +1829,10 @@ pages (B06 §12.4, *The backfill's proof*). Dev holds a few dozen profiles.
 - **The privacy notice** was checked: it doesn't describe a name as fixed, so nothing is owed for
   the rename. It says *display name* where the name is now asked in two parts, and its consent
   record line ("as they stood on your account at that moment") stays true after a change.
+- **A console action for the name change.** Until one exists, only the deployment's holder can
+  change a name, and a moderator who takes the request hands it on. Not built now because the
+  People page's per-person actions undo, and an undo of a name change would have to keep the old
+  name, which the audit row deliberately doesn't.
 - **On a phone:** the two fields seen in an EAS preview build, with Android's autofill.
 - **On dev after the merge:** the backfill run, its log line read, and `countUnfinished` reading
   `unfinished: 0`.
@@ -1956,9 +1985,10 @@ Apple, a passkey and a texted code to a number added in Settings; every account 
 Microsoft is off; the name is ours, asked in onboarding.
 
 Minted 2026-12-19 with B07-8 (§8.2): **D476** — a person's name is a given name and a family name,
-stored apart and both required for a new profile, by its one writer (the schema keeps both optional
-for good); `displayName` stays, stored, as the two joined by the server; existing names are split at
-the last space; a name is changed only by staff, on the person's request to support.
+stored apart and both required for a new profile, by its three writers (the schema keeps both
+optional for good); `displayName` stays, stored, as the two joined by the server; existing names are
+split at the last space; a name is changed only by staff, on the person's request to support, as an
+operator one-off that keeps Clerk's copy in step.
 
 ## §12 — The founder's answers
 

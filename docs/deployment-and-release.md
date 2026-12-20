@@ -155,22 +155,43 @@ same commands and `--tier production --deployment diligent-guanaco-965`.
 ### Changing a person's name (on their request)
 
 A name is never changed in the app (D476). A person writes to support@skate.report (a marriage, a
-transition, a mistake at onboarding), and a staffer who holds `people.name` (a moderator or an
-admin) changes it with `profileNameChange:changeName`, from the repository's folder. It takes the
-person's username, the two parts as the person gave them, and the staffer's own username, who is
-the audit row's actor. The name is held to onboarding's rule; the People row and the search follow
-in the same transaction; the audit row (*Changed a name*) names neither name. It refuses an account
-that is leaving or gone, a staffer who can't, and a staffer's own name. A straight apostrophe in a
-name goes in as `'\''`.
+transition, a mistake at onboarding), and whoever holds the deployment (the founder, today) changes
+it with `profileNameChange:changeName`, from the repository's folder. A moderator can't run it
+until the console has an action for it. It takes the person's username, the two parts as the
+person gave them, and the username of the staffer who took the request, who is the audit row's
+actor. That staffer must hold `people.name` and be active: the check catches a mistyped or wrong
+username, and isn't a permission, since only the deployment's holder can run this at all. A
+staffer's own name may be changed this way.
+
+The name is held to onboarding's rule; the People row and the search follow in the same
+transaction; the audit row (*Changed a name*) names neither name. Then Clerk's first and last name
+are set to the two parts, so a deletion canceled later doesn't bring the old name back at
+onboarding. It refuses an account that is leaving or gone, and a staffer who can't.
+
+Fill in the four lines between the double quotes first (a `"`, `\`, `$` or backtick in a name
+goes in with a `\` before it; an apostrophe needs nothing). Left empty, it stops before it runs.
 
 ```sh
-pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function profileNameChange:changeName --args '{"username":"THEIR_USERNAME","givenName":"GIVEN","familyName":"FAMILY","staff":"YOUR_USERNAME"}'
+THEIR_USERNAME=""
+GIVEN_NAME=""
+FAMILY_NAME=""
+STAFF_USERNAME=""
+: "${THEIR_USERNAME:?set THEIR_USERNAME first}" "${GIVEN_NAME:?set GIVEN_NAME first}" "${FAMILY_NAME:?set FAMILY_NAME first}" "${STAFF_USERNAME:?set STAFF_USERNAME first}" && pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function profileNameChange:changeName --args "$(node -e 'const [username, givenName, familyName, staff] = process.argv.slice(1); console.log(JSON.stringify({ username, givenName, familyName, staff }))' "$THEIR_USERNAME" "$GIVEN_NAME" "$FAMILY_NAME" "$STAFF_USERNAME")"
 ```
 
-It answers `{"changed":true}`, or `{"changed":false}` when the name already was that. Before the
-cutover, and on dev, the same with `--tier dev --deployment agile-bee-397`. Reply to the person once
-it answers. Their consent records keep the name they accepted under, as every record keeps what was
-attested; an export bundle already built keeps the old name until it expires.
+Before the cutover, and on dev, the same with `--tier dev --deployment agile-bee-397`. It answers
+`changed: true`, or `changed: false` when the name already was that, and what Clerk did:
+
+- `clerk: "updated"`: done. Reply to the person.
+- `clerk: "failed"` with Clerk's status: the profile changed and Clerk didn't. Run the block again
+  (it writes nothing to the profile a second time and asks Clerk again), or set the first and last
+  name on the person's user in Clerk's dashboard by hand.
+- `clerk: "skipped"`: `why: "seed"` is one of the dev seed's fake people, who has no Clerk user;
+  `why: "no_key"` is a deployment without `CLERK_SECRET_KEY`, so set the name in Clerk's dashboard
+  by hand.
+
+Their consent records keep the name they accepted under, as every record keeps what was attested;
+an export bundle already built keeps the old name until it expires.
 
 ### Production
 

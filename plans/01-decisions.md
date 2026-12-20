@@ -13404,24 +13404,26 @@ and a name changed only by staff on request; built in B07 §8.2).**
 
 - **Two fields, both required for a new profile.** Onboarding asks *Given name* and *Family name*,
   on the web and the phone, each prefilled from what Google or Apple gave Clerk. The rule for a
-  part: after it is normalized (Unicode's composed form, the bidirectional and zero-width marks
-  taken out but the joiners a script spells with, whitespace trimmed and collapsed), it is not
-  empty and at least one of its characters is a letter. Nothing else is refused: spaces, hyphens,
-  apostrophes, digits and any other character may stand beside the letter ("Mary Ann", "van der
-  Berg", "O’Neil"). The two joined may be at most 50 characters, the display name's bound, which
-  keeps its meaning. A refusal is `name_invalid` with one of five closed reasons beside it (a part
-  missing, a part with no letter, the two too long), in our words: the two fields' words, or one
-  field's for an older client that sent one full name.
+  part: after it is normalized (Unicode's composed form; control characters, the format marks
+  and the Hangul fillers taken out, but the two joiners a script spells with; whitespace trimmed
+  and collapsed), it is not empty and at least one of its characters is a letter. Nothing else is
+  refused: spaces, hyphens, apostrophes, digits and any other character may stand beside the letter
+  ("Mary Ann", "van der Berg", "O’Neil"). The two joined may be at most 50 characters, the display
+  name's bound, which keeps its meaning, and may not be "Deleted skater" in any case, the name a
+  deleted author reads as. A refusal is `name_invalid` with one of six closed reasons beside it (a
+  part missing, a part with no letter, the two too long, the two not allowed), in our words: the
+  two fields' words, or one field's for an older client that sent one full name.
 - **`profiles.givenName` and `profiles.familyName` are stored; `displayName` stays, stored, as the
   two joined given first by the server.** Every reader, the search index and the People rows keep
-  reading `displayName` unchanged. One function in core (`storedName`) makes all three, and the
-  acceptance writes them together, so they can't disagree; a deletion clears both parts as it sets
+  reading `displayName` unchanged. One function in core (`storedName`) makes all three, and each
+  writer writes them together, so they can't disagree; a deletion clears both parts as it sets
   "Deleted skater". The consent record keeps the joined name as `fullName`.
 - **The two parts stay optional in the schema for good.** A tombstone holds neither, and a one-word
-  legacy name holds only a given name, so the schema can't require them. The guarantee that a new
-  profile has both comes from its single writer, the acceptance, through `lib/profileName`'s
-  helpers, and a guard (`packages/guards`' `profileNameWriters`) fails on any write of the three
-  fields outside them. No narrow is owed.
+  legacy name holds only a given name, so the schema can't require them. The guarantee that a
+  living profile has both comes from its three writers (the acceptance, a staff change on request,
+  and the dev seed's fake people), each through `lib/profileName`'s helpers, and a guard
+  (`packages/guards`' `profileNameWriters`) fails on a write of the three fields by any function it
+  doesn't list. No narrow is owed.
 - **Existing names are split at the last space.** On dev every real person's name is a first and
   last name with one space between (the founder, 2026-12-19, who confirmed the split and the
   one-word names are fine for the real people there; a test account that splits oddly is
@@ -13435,13 +13437,21 @@ and a name changed only by staff on request; built in B07 §8.2).**
 - **A greeting or a signature uses the given name** where one is stored ("Welcome back, Mary
   Ann.", a group share's "See Mary Ann’s report"), and the display name's first word where it
   isn't.
-- **A name is changed only by staff, on the person's request.** Not in Settings: Settings ›
-  Account says where to ask ("Need to change your name? Write to support@skate.report."), and a
-  staffer who holds `people.name` (moderators and admins) runs `profileNameChange:changeName` by the
-  runbook's one-off command. It is held to onboarding's rule, moves the People row and the search in
-  the same transaction, refuses an account that is leaving or gone and a staffer's own name, and
-  leaves one `change_name` audit row with fixed words and neither name in it. The consent records
-  keep the name as it was attested.
+- **A name is changed only by staff, on the person's request.** Not in Settings: the web's
+  Settings › Account says where to ask under the name ("Need to change your name? Write to
+  support@skate.report.", the address a link to write to), beside a name that can still change,
+  never one leaving or gone. The phone doesn't say it: its only settings are the You tab, where the
+  line read too loud (the founder, 2026-12-19). The change is an operator one-off: whoever holds the
+  deployment (the founder, today) runs `profileNameChange:changeName` by the runbook's command and
+  names the staffer who took the request, who must hold `people.name` (moderators and admins) and
+  be active; that check catches a mistyped or wrong username and is not an authorization. A
+  moderator can't run it until the console has an action for it (owed, B07 §8.2). It is held to
+  onboarding's rule, moves the People row and the search in the same transaction, refuses an
+  account that is leaving or gone, may change a staffer's own name (the founder, 2026-12-19), and
+  leaves one `change_name` audit row with fixed words and neither name in it. Once that has
+  committed it sets Clerk's first and last name to the two parts, so a deletion canceled later
+  doesn't bring the old name back at onboarding, and its result says whether Clerk took it. The
+  consent records keep the name as it was attested.
 
 **Why:** "first" and "last" assume an order many names don't have; given and family say what each
 part is. A name changes only through staff because reports carry real names: other skaters weigh a
