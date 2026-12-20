@@ -1565,8 +1565,9 @@ this record is the build as ruled.
   devices. The timed tracks are the ones the device made or read: on the phone, its own recording
   (`getTrack`) or, new here, an imported GPX file's points; on the web, a GPX file imported in the
   sheet. `planGpxImport` returns the cleaned points with their times beside the path. A point whose
-  `<time>` names no zone (no `Z`, no offset) is used by the import as before and left out of the
-  points kept for placing; with fewer than two left, the track places nothing.
+  `<time>` names no zone (no `Z`, no offset) is used by the import as before; a file with any
+  such point keeps none for placing, so the points kept are always the ones the stored path is
+  drawn from (the hidden put-in's trim relies on it, below).
 - **The time rule, one for both apps and every source (`placementInstant`, core `photoTime`).**
   EXIF writes the camera's wall clock with no zone; `exifr` revives it in the browser's zone and
   ignores `OffsetTimeOriginal`. Both apps now read the pair raw (`readExifTakenAt`): with the offset
@@ -1576,27 +1577,37 @@ this record is the build as ruled.
   counts only when the clock names exactly one instant in that zone: the skipped spring hour and
   the repeated fall hour place nothing. Times count only within the image cleaner's bounds, which
   the two readers share (`exifFacts.ts`: 1980 through 2100, an offset within ±14:00 in 15-minute
-  steps). `takenAtMs` still decides which report and which day, exactly as before. Fast-checked: a
+  steps). `takenAtMs` decides which report and which day. Against main: a Google Photos pick goes
+  by Google's time whenever it has one, as before; on the web, an uploaded file whose EXIF time
+  carries its offset now goes by that true instant, where main read the clock in the browser's
+  zone; on the phone nothing changed, except a file whose only time is `DateTimeDigitized` with
+  `OffsetTimeDigitized`, now read with that offset. Fast-checked: a
   wall clock round-trips through its zone's formatter; a nonexistent or ambiguous time is never
   placed; the process's own zone (run under two `TZ` values) never changes where a photo goes.
-- **Where each app gets the lake's zone.** `waterBodies.get` returns `timeZone`
+- **Where each app gets the lake's zone.** Its own public query, `waterBodies.timeZone`
   (`lib/lakeTimeZone.ts`): the IANA zone Open-Meteo named for the lake's weather cell, from the
   newest seven `weatherDays` rows of its browse cell, then of its filter cell, by the
-  `by_cell_day` index: at most 14 small indexed reads on a query both sheets already make, no new
-  query and no new dependency, and reactive, so the zone arrives when the rows do. A row whose
-  zone isn't an IANA name (`isIanaTimeZone`) is skipped. It is null for a lake whose weather nobody
-  has read; the sheet's own weather cards read it, which writes the rows. The web holds zones in
-  a module store (`lib/lakeZones`) filled by `useSheetBody`. The phone's `useSheetBody` returns
-  `lakeTimeZone`, the live zone else its cache (`cached_body_zones` in the body-cache database,
-  LRU-capped at 50 like the bodies), written by the sheet and the lake's drawer, so a sheet with no
-  signal still has it for any lake the phone has opened with signal. The alternative, a zone
-  lookup bundled into each app, was not needed.
+  `by_cell_day` index: one body read (following a merge, as `get` does) and at most 14 small
+  indexed reads, no new dependency, and reactive, so the zone arrives when the rows do. Only the
+  report sheet subscribes, on each app. The first build put it on `waterBodies.get`; Review 10
+  moved it out, because every lake page holds `get`, and the daily `refreshTierDays` cron patches
+  even unchanged rows (and any cache-miss weather read writes), so every such write re-ran the hot
+  query for everyone on the lake. `get` is main's shape again. Only a region's zone counts
+  (`isRegionTimeZone`: not `UTC`, `GMT`, an `Etc/` zone or an alias with no region; Open-Meteo's
+  `timezone=auto` answers a region's for any point on land, so a bare `GMT` is its lookup missing).
+  It is null for a lake whose weather nobody has read; the sheet's own weather cards read it,
+  which writes the rows. The web holds zones in a module store (`lib/lakeZones`) filled by
+  `useSheetBody`. The phone's `useSheetBody` returns `lakeTimeZone`, the live zone else its cache
+  (`cached_body_zones` in the body-cache database, LRU-capped at 50 like the bodies), written by
+  the sheet only, so a sheet with no signal has it for any lake whose sheet the phone opened with
+  signal. The alternative, a zone lookup bundled into each app, was not needed.
 - **Google Photos picks (web).** The page downloads each pick and runs it through `processPhoto`
-  like any file, so the file's own EXIF time is read first: with its offset it is exact, without it
-  the lake's zone reads it. Google's `createTime` decides only for a file with no time at all
-  (`pickedPhotoTime`); it names its zone, so the server passes it as exact. Every pick is placed
-  along the track this way (D478 A).
-- **The phone.** `photoTimeOf` (`lib/photo.ts`) gives the same three fields from the picker's or
+  like any file, so the file's own EXIF time places it: with its offset it is exact, carried as
+  `takenAtInstantMs` beside Google's time (which still assigns the report and day, so a date
+  edited in Google Photos wins there, as on main); without it, the lake's zone reads it. Google's
+  `createTime` places only a file with no time at all (`pickedPhotoTime`); it names its zone, so
+  the server passes it as exact. Every pick is placed along the track this way (D478 A).
+- **The phone.** `photoTimeOf` (`lib/photo.ts`) gives the same time fields from the picker's or
   the library's EXIF through core's reader; the library's own `creationTime`, an epoch instant,
   is exact for a file with no EXIF time. `toDraftPhoto` places through core's `placeOnReportLake`
   with the report's candidate (`reportCandidate`: the outline, the track, the lake's zone), on
@@ -1604,7 +1615,9 @@ this record is the build as ruled.
   zone no longer places anything; `exifTakenAt` still reads it for the report and the day.
 - **A GPX imported on the phone places photos (D478 C).** `TrackImport` keeps the file's timed
   points in the drafts database (`imported_tracks`, by activity; `saveImportedTrack`), and
-  `trackPointsFor` reads a report's recording first, else its import. A photo added after the
+  `trackPointsFor` (`lib/trackPoints.ts`) reads a report's recording first (through `processTrack`,
+  the cleaning its upload goes through, so the trim cuts where the stored path's does), else its
+  import. A photo added after the
   import places along it, and `PhotosSection` runs `placeAlongTracks` for its report whenever its
   candidate changes, so the photos already there are placed as the import, the zone or the outline
   arrives, or the put-in switch changes. A failed write costs only that placement.
@@ -1622,17 +1635,41 @@ this record is the build as ruled.
   site data is cleared. On the phone: an import is kept while a saved draft or the open sheet links
   its activity; it is pruned when a draft is deleted (sent or discarded), at each import, and when
   the app opens. A sheet closed unsaved leaves its import until the next of those. Local
-  recordings keep their own rules (Phase 08).
-- **The hidden put-in (D478 B).** With `showPutIn` off, `reportCandidate` clips the placement track
-  by `PUT_IN_CLIP_M` (150 m) at both ends with `clipTrackEnds`, which shares `clippedEnds` with the
-  map's `clipPathEnds`. A photo the track would place inside the trimmed stretch stays unplaced;
-  one it had placed there is unplaced, its placement left free; a hand placement is never touched.
-  Showing the put-in places them again. Both apps.
+  recordings keep their own rules (Phase 08). Neither the imports nor the recordings and drafts
+  are scoped to a person: they survive sign-out, so the next account on the phone keeps the last
+  person's imported points until a prune drops them (a known limit, below).
+- **The hidden put-in (D478 B), fail closed.** With `showPutIn` off, `reportCandidate` clips the
+  placement track by `PUT_IN_CLIP_M` (150 m) at both ends with `clipTrackEnds`, which shares
+  `clippedEnds` with the map's `clipPathEnds`. A photo the track would place inside the trimmed
+  stretch stays unplaced; one it had placed there is unplaced, its placement left free; a hand
+  placement is never touched. Showing the put-in places them again. Both apps.
+  - **It hides at least what the map hides (Review 10).** The map trims the stored path, which the
+    web thins past 8,192 points (`downsample`, now core's, a subsequence of the same points), and
+    150 m along a thinned line reaches further along the skate. `clipTrackEnds` takes both trims,
+    the stored one mapped back to the fixes it kept, and keeps what both keep. Fast-checked: a
+    track-placed photo's instant is never outside what the map's trimmed path shows. The phone
+    stores its paths unthinned.
+  - **What the device can't judge, it doesn't keep (Review 10).** The first build left a track
+    placement standing whenever the outline, the track or a zone-less clock's zone was missing, so
+    a photo placed 80 m from the launch, reloaded with a failed IndexedDB restore (or posted before
+    the restore or the outline landed), then posted with the put-in hidden, went up at 80 m from the
+    hidden launch; on the phone, the same for a sheet reopened offline with no cached outline and
+    sent from the queue. Now `hiddenPutInPlacement` (core `trackPlacement`) unplaces such a photo
+    in the sheet, outline or no outline, on any Post, and the ordinary pass places it again when
+    the missing piece arrives and it falls outside the trim. And every upload is judged as it is
+    built (`sendablePlacement`), through one core function: the create's flush (`flushPost`, both
+    apps, via a `placementKnown` effect: the web's `tabPlacementKnown`, the phone's
+    `queuedPlacementKnown`) and each app's edit save. A track placement on a hidden put-in goes up
+    with a coordinate only when judged again then against the trimmed track; otherwise without one,
+    and the send never waits. The share door's sheets reach the server only through the queue, so
+    the flush's check covers them. Fast-checked over arbitrary photos and missing pieces: no upload
+    carries a track placement within the trim, nor any when the track, the outline or a zone-less
+    clock's zone is missing; hand and own-location photos go as the author left them.
 - **Gaps.** `placeOnLake` refuses a time before the first fix or after the last (no clamp), and
   `trackPositionAt` a gap longer than 15 minutes or two fixes more than 100 meters apart, on both
   apps; an instant on a fix is the fix. A recorder keeps no fix while the skater stands still
   (`appendPoint`'s 5 m gate), so a stop to take a photo still places; a lost signal doesn't.
-- **Which wins, one function for both.** `placeOnReportLake` (core `postSheet`): its own location
+- **Which wins, one function for both.** `placeOnReportLake` (core `trackPlacement`): its own location
   on the water, else the track at an instant, else unplaced. A hand placement (`placement: 'hand'`)
   and *Take it off the map* (`'off'`) are the person's. `placeAlongTracks` (on the web
   `usePlaceAlongTracks`, on the phone `PhotosSection`) places an unplaced photo only by the track,
@@ -1640,7 +1677,9 @@ this record is the build as ruled.
   placement again (moved, or unplaced) as the track, the zone or the put-in switch changes, but
   not a wall clock's while the zone isn't there. A track placement drops its coordinate when the
   photo moves to another report. A10-1's `placePhoto` (it clamped to the ends and crossed any gap)
-  is gone.
+  is gone. Taken off the map (`takenOffTheMap`, both apps), a track placement loses the track's
+  point: before Review 10 the phone's *Place* chip put it back at that point as a hand placement,
+  which the hidden put-in's rule then never touched; now *Place* opens the lake map.
 - **What the person sees.** The tile's mark reads *Placed on the lake from your track*, and the
   strip says *Some photos were placed where your track was when you took them. Check they're in
   the right spot. Open a photo's menu to move one or take it off the map.* (a draft for the
@@ -1656,11 +1695,16 @@ this record is the build as ruled.
   untested); that the library's `creationTime` is the capture instant. The lake's zone is wrong for
   a camera whose clock was never set to local time.
 - **Owed / found:** after a report is posted, no surface can move or un-place a photo's position
-  (an edit keeps or removes whole photos); an item for the skater-app list.
+  (an edit keeps or removes whole photos); an item for the skater-app list. A photo's own GPS
+  location near a hidden put-in is placed and sent as before (an older gap than A10-10, not this
+  rule's); also for the skater-app list.
 - **Known limits, not fixed:** a photo taken off the map and picked again is a new draft, and is
   placed again by the rule. A camera's clock that drifts from the track's moves a placed photo
   along the track by the drift. A published track's start and end times let a reader estimate
-  roughly when a placed photo was taken, from where it sits along the line.
+  roughly when a placed photo was taken, from where it sits along the line. The phone's
+  `imported_tracks`, like its recordings and drafts, survives sign-out: the next account on the
+  phone keeps the last person's imported points until a prune, tied to the open founder decision
+  on whether phone drafts are scoped per person. No code for it in A10-10.
 
 ## Plan — A10-8 (scoped 2026-09-24, re-scoped 2026-09-28): photos, asked for when they're wanted
 

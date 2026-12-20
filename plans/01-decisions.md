@@ -13402,26 +13402,45 @@ The phone had all three; the web gains the track. Both go through one rule in co
   hour repeated at the fall change is two instants and places nothing. Times count only within the
   image cleaner's bounds (1980 through 2100, an offset within ±14:00 in 15-minute steps). Until the
   device knows the lake's zone, such a photo is not placed; it is placed when the zone arrives.
-  Which report and which day a photo is about is decided as before (`takenAtMs`), untouched.
-- **Where the lake's zone comes from.** `waterBodies.get` carries `timeZone`: the IANA zone
-  Open-Meteo names for the lake's weather cell (`weatherDays.timeZone`), read from the newest
-  week of rows for the lake's browse cell, then its filter cell. It is null for a lake whose
-  weather nobody has read yet; the sheet's own weather read writes those rows, and the zone then
-  arrives. The phone remembers each lake's zone for a sheet opened with no signal.
-- **Google Photos picks.** The downloaded file's own EXIF time decides first (with its offset,
-  exact; without, the lake's zone). Google's `createTime` is used only when the file has no time
-  at all; it names its zone, so it is exact. A pick still carries no location and none is asked
-  for or invented (D207). Unverified: whether Google's download keeps the EXIF time tags.
+- **Which report and which day (`takenAtMs`), against main.** A Google Photos pick goes by Google's
+  time whenever it has one, as before. On the web, an uploaded file whose EXIF time carries its
+  offset now goes by that true instant, where main read the clock in the browser's zone. On the
+  phone nothing changed, except a file whose only time is `DateTimeDigitized` with
+  `OffsetTimeDigitized`, now read with that offset.
+- **Where the lake's zone comes from.** Its own query, `waterBodies.timeZone`, subscribed only by
+  the report sheet on each app: the IANA zone Open-Meteo names for the lake's weather cell
+  (`weatherDays.timeZone`), read from the newest week of rows for the lake's browse cell, then its
+  filter cell, and only a region's zone (`isRegionTimeZone`: a bare `GMT` or `UTC` is Open-Meteo's
+  lookup missing, never a lake's zone). Not a field on `waterBodies.get`, which every lake page
+  holds, so a weather write for the cell never re-runs it. It is null for a lake whose weather
+  nobody has read yet; the sheet's own weather read writes those rows, and the zone then arrives.
+  The phone's sheet remembers each lake's zone for a sheet opened later with no signal.
+- **Google Photos picks.** The downloaded file's own EXIF time places it (with its offset, exact,
+  carried beside Google's as `takenAtInstantMs`; without, the lake's zone). Google's `createTime`
+  places only a file with no time at all; it names its zone, so it is exact. A pick still carries no
+  location and none is asked for or invented (D207). Unverified: whether Google's download keeps
+  the EXIF time tags.
 - **The phone follows the same rule.** A zone-less EXIF time is read in the lake's zone, not the
   phone's. The photo library's own capture time (an instant, not a wall clock) is exact for a file
   with no EXIF time.
-- **A GPX point whose time names no zone** still counts for the import (its start and end, as
-  before), but is never kept for placing; a track left with fewer than two places nothing.
-- **The hidden put-in.** With `showPutIn` off, the track placement reads is clipped by
-  `PUT_IN_CLIP_M` at both ends (`clipTrackEnds`, one rule with the map's trimming, `clipPathEnds`).
-  A photo the track placed inside the trimmed stretch is unplaced, left free for a hand; one the
-  person placed is never touched. Showing the put-in again places them again. Fast-checked: with
-  the put-in hidden, no track-placed photo lies within `PUT_IN_CLIP_M` of either end along the track.
+- **A GPX file with any time that names no zone** still imports (its start and end, as before),
+  but keeps no point for placing: all of a file's points or none, so the points placement trims
+  are the ones the stored path is drawn from.
+- **The hidden put-in, fail closed.** With `showPutIn` off, the track placement reads is clipped
+  by `PUT_IN_CLIP_M` at both ends (`clipTrackEnds`, one rule with the map's trimming,
+  `clipPathEnds`), and it hides at least what the map hides: a track stored thinned (past 8,192
+  points) is cut at the stored path's own kept vertices too. A photo the track placed inside the
+  trimmed stretch is unplaced, left free for a hand; one the person placed is never touched.
+  Showing the put-in again places them again. A track placement the device can't judge again
+  right now (no outline, no track, no zone for its clock) is unplaced too, outline or no outline
+  (`hiddenPutInPlacement`), and placed again when the missing piece arrives, if it falls outside
+  the trim. And the same judgment runs as each upload is built, on both apps' creates and edits
+  (`sendablePlacement`): a coordinate for a track placement on a hidden put-in goes up only when
+  judged again then against the trimmed track; one that can't be judged goes without a
+  coordinate, and the send never waits. Fast-checked: with the put-in hidden, no track-placed
+  photo lies within `PUT_IN_CLIP_M` of either end along the track, no upload carries one, and none
+  carries any when the track, the outline or a zone-less clock's zone is missing. A photo's own
+  location near a hidden put-in is an older gap, not this rule's.
 - **Never outside the track, never across a gap it can't speak for.** No clamp to the first or
   last fix (the launch, or where the skater stepped off; D58), and no interpolation between two
   fixes more than 15 minutes or 100 meters apart (`PHOTO_TRACK_MAX_GAP_MS`,
@@ -13436,7 +13455,8 @@ The phone had all three; the web gains the track. Both go through one rule in co
   or the put-in switch changes. A new report only; an edit's photos are placed by hand.
 - **Privacy is D42's.** A photo the track places is placed (`placeOnMap`), pre-answered by the water
   as on the phone; its mark says it came from the track, and the photo's menu moves it or takes it
-  off the map. The coordinate is sent only while it is placed. The capture time is still never
+  off the map. Taken off, a track placement loses the track's point, so placing it again is a tap
+  on the lake. The coordinate is sent only while it is placed. The capture time is still never
   sent: the placement is worked out on the device.
 
 **Why:** the founder wants every photo that can be placed honestly to be placed, on both apps.
@@ -13451,6 +13471,7 @@ home time, a factory default) is misread by the lake's zone, and the track place
 that error; the mark says the track placed it, and the menu moves it or takes it off. A lake
 nobody has read the weather for has no zone yet, and its zone-less photos wait. A photo taken in
 the repeated fall-back hour, with no offset, is not placed. A track only the server has places
-nothing new.
+nothing new. With the put-in hidden, a photo waits unplaced whenever a piece is missing, and goes
+without its coordinate if it is sent before the piece arrives.
 
 **Related:** D3, D42, D58, D207, [`phase-A10`](./phases/A10-reporting-flow.md) §8 and A10-10.
