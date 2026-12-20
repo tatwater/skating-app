@@ -824,9 +824,11 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
      doesn't list `R2_BUCKET`, stage it there before the new image is pinned anywhere:
      `fly secrets import --app skating-imagery --stage` with `R2_BUCKET=skating-imagery`, production's
      bucket, which is the one dev's deployment writes until step 4.1 and passes each cut as
-     `CUT_EXPECTED_BUCKET`.
+     `CUT_EXPECTED_BUCKET`. Seen on 2026-12-20: `skating-imagery` lists `R2_ACCESS_KEY_ID`,
+     `R2_BUCKET`, `R2_ENDPOINT` and `R2_SECRET_ACCESS_KEY`, all Staged; nothing to add.
   2. **Dev's own bucket and app**, made, **not yet set on dev's deployment** (dev keeps writing
-     production's until step 4.1). Stage dev's app: `fly secrets import --stage --app` and dev's
+     production's until step 4.1). Both are named `skating-imagery-dev` (*the founder's choice,
+     2026-12-20*). Stage dev's app: `fly secrets import --stage --app` and dev's
      app's name, with `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's
      bucket alone, `R2_ENDPOINT`, and `R2_BUCKET` set to dev's bucket's name. Make `FLY_API_TOKEN`
      for dev as a deploy token scoped to dev's app alone; keep it for step 4.1.

@@ -2111,20 +2111,22 @@ cleans, beside the app function that removes the same thing.
   (`docs/deploy-settings.md` 5.1).
 - Whether the snapshot ZIP's layout stays as it is: Convex calls it undocumented, so the filter
   checks the layout it expects and stops on anything else, and §3.3 keeps the fallback.
-- **Dev's imagery after the handover: partly ruled.** From the runbook's step 4.1, dev's cutter
-  writes the winter frames and their index to dev's own bucket, and a dev aerial build its archive
-  there. The founder ruled on 2026-12-20 that dev's map keeps showing production's published
-  imagery after the handover, as Vercel Preview's `VITE_IMAGERY_ARCHIVE_URL` and
-  `VITE_NAIP_PMTILES_URL` already do (step 4.3 keeps them). So a bucket of dev's own, if dev gets
-  one, stays private: no public address and no CORS policy. Still open, and not answered:
-  - whether dev gets a bucket and Fly app of its own at all, or its imagery job stays off after the
-    cutover. Asked 2026-12-20; the founder asked why dev and production don't share them, and the
-    answer given was that reading is shared and only writing can't be;
-  - what dev's Convex `IMAGERY_ARCHIVE_URL` becomes (the base it reads manifests, masks and the
-    search plan through, today production's bucket's), and whether dev's Convex R2 keys are scoped
-    to dev's bucket (step 4.1 sets only `R2_BUCKET`, `FLY_APP`, `FLY_IMAGE` and Fly's token).
+- **Dev's imagery after the handover: ruled, but for one value.** From the runbook's step 4.1,
+  dev's cutter writes the winter frames and their index to dev's own bucket, and a dev aerial build
+  its archive there. The founder ruled on 2026-12-20:
+  - **Dev gets a bucket and a Fly app of its own**, as the runbook's step 1.3 says, both named
+    `skating-imagery-dev` (the thread's suggestion, which he kept). He chose that over leaving
+    dev's imagery job off after the cutover, so a change to the imagery job or the cutter can be
+    tried on dev before production. He had asked why dev and production don't share them; the
+    answer was that reading is shared and only writing can't be.
+  - **Dev's map keeps showing production's published imagery** after the handover, as Vercel
+    Preview's `VITE_IMAGERY_ARCHIVE_URL` and `VITE_NAIP_PMTILES_URL` already do (step 4.3 keeps
+    them). So dev's own bucket stays private: no public address and no CORS policy.
 
-  Both are founder calls before step 4.1.
+  The R2 keys for dev's bucket are settled by step 1.3 as written: a token scoped to dev's bucket
+  alone. Still open, and a founder call before step 4.1: what dev's Convex `IMAGERY_ARCHIVE_URL`
+  becomes (the base it reads manifests, masks and the search plan through, today production's
+  bucket's).
 
 ## §11 — Decisions
 
