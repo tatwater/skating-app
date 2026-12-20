@@ -1303,21 +1303,9 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   Neither line says the challenge is on, so the founder also opens production's **Protect** →
   **Protections** and sees **Challenge suspicious sign-ups** on. While a line reads otherwise,
   Clerk doesn't say, or the dashboard doesn't show it on, sign-up stays Restricted.
-  Then a by-hand test, before sign-up is announced: in a clean browser profile, connected to a
-  commercial VPN, sign up on `skate.report` with a fresh address. The challenge appears, and the
-  sign-up completes after it. Then Clerk's **Application Logs** show a `protect.sign_up.challenged`
-  entry for that sign-up. Clerk challenges only sign-ups that look suspicious (automated, or through
-  a VPN, Tor or a proxy), never a sign-in, so the VPN is what makes the test reach it. A sign-up
-  made with a Testing Token is never challenged, so the test is made by hand in a real browser.
-  Sign-up is still Restricted at this point, so the fresh address goes on Clerk's allowlist first
-  and comes off after. Whether an allowlisted address completes our sign-up form isn't confirmed
-  (as with Matt's invitation, step 5.1): if it's refused with the closed line, the test is made on
-  dev instead, which is on the same protection, and sign-up stays Restricted until it passes there.
-  If the founder would rather test in the minutes between lifting the restriction and announcing,
-  that is his call at this step.
-  Only once the preflight passes, the read prints both lines, the dashboard shows the challenge on
-  and the challenge test passes, the last action: the founder lifts the sign-up restriction on the
-  production Clerk instance (sign-up mode from Restricted to Public). That is the opening: until
+  Only once the preflight passes, the read prints both lines and the dashboard shows the challenge
+  on, the last action: the founder lifts the sign-up restriction on the production Clerk instance
+  (sign-up mode from Restricted to Public). That is the opening: until
   now the website has served production since step 4.4, but nobody could sign up.
 - **Check:** the preflight exits 0; then a new address can sign up on `skate.report`, and a
   sign-up with an address that already has an account reaches a code step that says nothing false
@@ -1330,6 +1318,16 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   delivery is still on for it, Clerk sends it from its `clkmail.skate.report` source and it proves
   nothing about ours. `updates.` and `post.` are proven when a notification and a group mail first
   reach a hidden address.
+- **Owed, by hand, not a gate** (the founder, 2026-12-20: he has no commercial VPN): one sign-up
+  that Clerk challenges, made on dev at any time, or on production. Nobody has made it yet. In a
+  clean browser profile, connected through a commercial VPN or through Tor Browser (free; Clerk's
+  docs name Tor among the connections it challenges), sign up with a fresh address. The challenge
+  should appear, the sign-up should complete after it, and Clerk's **Application Logs** should show
+  `protect.sign_up.challenged` for that sign-up. Clerk challenges only sign-ups that look suspicious
+  (automated, or through a VPN, Tor or a proxy), never a sign-in, and never one made with a Testing
+  Token, so the test is made by hand in a real browser. On production while sign-up is Restricted,
+  the fresh address goes on Clerk's allowlist first and comes off after; whether an allowlisted
+  address completes our sign-up form isn't confirmed (as with Matt's invitation, step 5.1).
 - **If it fails:** the preflight names what's still owed by launch; the restriction stays until it
   passes. The challenge off in the dashboard, or `Protect: not loaded`: turn on **Challenge
   suspicious sign-ups** (step 1.1) and read again. `legacy captcha: on` shouldn't happen, since
@@ -1338,7 +1336,8 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   The challenge test failing looks like this: the sign-up stalls with no challenge shown (after a
   right code the card says *We couldn’t confirm you’re a person*, and Sentry gets a warning that
   Clerk required its bot check and the page could not show it), or no `protect.sign_up.challenged`
-  entry is logged. Sign-up doesn't open to the public until the test passes.
+  entry is logged. Either is a fault to find and fix in our form or in Clerk's settings; it doesn't
+  hold the opening, since the test isn't a gate.
 
 **5.6 Delete every ZIP.** *Founder, the thread checking.* `dev.zip`, `seed.zip` and `prod.zip` each
 hold everyone's data, and so does any partial file a stopped run left beside them

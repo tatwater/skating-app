@@ -1681,9 +1681,11 @@ and the test of the code steps' words read only some of them.
   ClerkJS 6.39.0 or later (6.44.0 installed), Clerk's UI prefetch, a CSP that allows it (ours is
   report-only) and `<HandleSSOCallback />` on the way back from a provider. All of those were checked
   on 2026-12-20. Nobody has yet seen the challenge appear in our sign-up form. The test: a clean
-  browser profile on a commercial VPN, a sign-up with a fresh address, the challenge appearing,
-  the sign-up completing after it, and `protect.sign_up.challenged` in Clerk's Application Logs.
-  It can run on dev now, and runs on production at the runbook's step 5.5, before sign-up opens.
+  browser profile on a commercial VPN or in Tor Browser (free; Clerk's docs name Tor among the
+  connections it challenges), a sign-up with a fresh address, the challenge appearing, the
+  sign-up completing after it, and `protect.sign_up.challenged` in Clerk's Application Logs. It
+  is not a launch gate (the founder, 2026-12-20: he has no commercial VPN); it can be made on dev
+  at any time, and the runbook's step 5.5 carries it as owed, by hand.
 - **A challenge Clerk wanted and the page couldn't show is now handled** (2026-12-20). If Clerk
   can't show its challenge, the attempt stops short: a sign-up stays incomplete with
   `protect_check` among `signUp.missingFields`, and a sign-in sits at `needs_protect_check`.
