@@ -1148,6 +1148,45 @@ describe('the Post’s own photos (A10-7, step 8)', () => {
     expect(attached).toEqual(['photo-0', 'row-launch']);
   });
 
+  it('never deletes an earlier build’s launch row, which may be attached already: a fresh one goes (D478)', async () => {
+    // An earlier build attached its row and the answer was lost (`attachedAccess` never written),
+    // and it kept no record of what the row was made with. It may be this launch's photo now, so
+    // it is left as it is; a fresh, unplaced row is made and attached in its place.
+    const attached: string[] = [];
+    const removed: string[] = [];
+    const { effects, calls } = makeEffects({
+      attachAccessPhoto: async (input) => {
+        attached.push(input.photoId);
+      },
+      removePhotoRow: async (id) => {
+        removed.push(id);
+      },
+    });
+    const draft = draftWith({
+      photos: [
+        pool({
+          attachTo: { kind: 'put_in', id: 'launch-1' },
+          fullStorageId: 'f-old',
+          thumbStorageId: 't-old',
+          photoId: 'row-earlier',
+        }),
+      ],
+    });
+    const result = await flushPost(draft, effects, NOW);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(removed).toEqual([]);
+    expect(calls.uploads).toEqual(['file:///pool-full.jpg', 'file:///pool-thumb.jpg']);
+    expect(calls.rows).toEqual([expect.objectContaining({ placeOnMap: false })]);
+    expect(calls.rows[0]).not.toHaveProperty('coord');
+    expect(attached).toEqual(['photo-0']);
+    expect(result.draft.photos?.[0]).toMatchObject({
+      photoId: 'photo-0',
+      rowPlacement: { placeOnMap: false },
+      attachedAccess: true,
+    });
+  });
+
   it('skips a refused attach (the cap) but retries a transient one, resuming from the checkpoint', async () => {
     let attempts = 0;
     const { effects, calls } = makeEffects({

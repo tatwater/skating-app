@@ -1392,11 +1392,17 @@ export async function flushPost(
         }
         // A launch photo's row is never placed (below): one an earlier attempt made placed (a
         // Report's photo the author sent to the launch since) is uploaded again, never attached.
+        // A row with no record of what it was made with (an earlier build's) is uploaded again too
+        // — that build carried a Report photo's row, placed or not, to the launch — but is never
+        // deleted: it may be this launch's already (an attach that landed with its answer lost),
+        // and one nothing attaches is the orphan sweep's. A row recorded as placed was made for a
+        // Report before the create went out, and a sent Post takes no change, so nothing attached
+        // it: deleted.
         if (p.photoId !== undefined && !rowStillSays(p, LAUNCH_ROW)) {
-          const stale = p.photoId;
+          const stale = p.rowPlacement !== undefined ? p.photoId : undefined;
           p = withoutRow(p);
           await savePool();
-          await effects.removePhotoRow?.(stale).catch(() => {});
+          if (stale !== undefined) await effects.removePhotoRow?.(stale).catch(() => {});
         }
         try {
           if (p.photoId === undefined) {
