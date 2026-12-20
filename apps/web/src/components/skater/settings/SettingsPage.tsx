@@ -4,6 +4,7 @@ import {
   analyticsAllowed,
   DRIVE_TIME_BANDS,
   effectiveChannelPrefs,
+  hasLivingName,
   isLeaving,
   isMinor,
   type NotificationPrefKey,
@@ -172,6 +173,7 @@ function Account({
   return (
     <AccountSection
       name={profile.displayName}
+      nameChangeable={hasLivingName(profile)}
       username={profile.username}
       email={email.currentEmail}
       strava={strava.state}

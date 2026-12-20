@@ -141,14 +141,16 @@ describe('accountStepView', () => {
     expect(accountStepView(kate, 'checking', NOW).account).toBeNull();
   });
 
-  it('calls out two names too long to store together, under the family name once it is left', () => {
+  it('calls out two names too long to store together, under the family name at once', () => {
     const long = { ...kate, givenName: 'K'.repeat(DISPLAY_NAME_MAX_LENGTH - 'Donovan'.length) };
-    const typing = accountStepView(long, 'available', NOW);
-    expect(typing.nameOk).toBe(false);
-    expect(typing.messages).toEqual({});
-    expect(typing.account).toBeNull();
-    const view = accountStepView(long, 'available', NOW, { given: true, family: true });
+    // No field left: a prefilled name still says why Continue is off, by core's rule.
+    const view = accountStepView(long, 'available', NOW);
+    expect(view.nameOk).toBe(false);
     expect(view.messages).toEqual({ family: NAME_REFUSAL_MESSAGES.too_long });
+    expect(view.messages).toEqual({
+      family: nameFieldLines(long, { given: false, family: false }).family,
+    });
+    expect(view.account).toBeNull();
   });
 
   it('says an empty name part only once its field has been left', () => {

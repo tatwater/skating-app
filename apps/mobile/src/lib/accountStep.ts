@@ -116,7 +116,8 @@ export function accountStepView(
   const nameOk = name.ok;
   const dob = dateOfBirthProblem(draft.dob, nowMs);
   const messages: AccountStepView['messages'] = {};
-  // Each name field says what it needs once it has been left, by core's one rule (the web's too).
+  // Each name field says what it needs once it has been left, and the two together too long or kept
+  // at once, by core's one rule (the web's too).
   const lines = nameFieldLines(draft, left);
   if (lines.given !== null) messages.given = lines.given;
   if (lines.family !== null) messages.family = lines.family;

@@ -210,25 +210,31 @@ describe('AccountStep', () => {
     expect(proceed()).toBeEnabled();
   });
 
-  it('says the two too long together once the family name is left, and a given name with no letter', async () => {
+  it('says the two too long together at once, and a given name with no letter once left', async () => {
     const user = userEvent.setup();
     renderAccount({ initial: { ...KATE, givenName: '' } });
     await user.type(field('Given name'), 'K'.repeat(45));
-    // Core's rule (`nameFieldLines`): the length line stands under the family name, so it waits
-    // until that field has been left.
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(proceed()).toBeDisabled();
-    await user.click(field('Family name'));
-    await user.tab();
+    // Core's rule (`nameFieldLines`): the length line stands under the family name and is said at
+    // once, so a prefilled name no field was left still says why Continue is off.
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Your two names together can be up to 50 characters.',
     );
     expect(field('Family name')).toHaveAttribute('aria-invalid', 'true');
+    expect(proceed()).toBeDisabled();
     await user.clear(field('Given name'));
     await user.type(field('Given name'), '--');
+    expect(screen.queryByRole('alert')).toBeNull();
     await user.tab();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Your given name needs at least one letter.',
+    );
+    expect(proceed()).toBeDisabled();
+  });
+
+  it('says a prefilled name that is too long without any field left', () => {
+    renderAccount({ initial: { ...KATE, givenName: 'K'.repeat(30), familyName: 'D'.repeat(30) } });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Your two names together can be up to 50 characters.',
     );
     expect(proceed()).toBeDisabled();
   });

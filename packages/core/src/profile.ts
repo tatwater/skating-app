@@ -75,16 +75,19 @@ export interface NamePartsInput {
 }
 
 /**
- * Why a name can't be stored, a closed set: a part empty, a part with no letter in it, or the two
- * together longer than a display name may be ({@link DISPLAY_NAME_MAX_LENGTH}). The length rule is
- * on the joined name alone, so a long family name is fine beside a short given name.
+ * Why a name can't be stored, a closed set: a part empty, a part with no letter in it, the two
+ * together longer than a display name may be ({@link DISPLAY_NAME_MAX_LENGTH}), or the two together
+ * a name the app keeps for itself (`not_allowed`: "Deleted skater", which stands for a deleted
+ * account everywhere). The length rule is on the joined name alone, so a long family name is fine
+ * beside a short given name.
  */
 export type NameRefusalReason =
   | 'given_missing'
   | 'given_no_letter'
   | 'family_missing'
   | 'family_no_letter'
-  | 'too_long';
+  | 'too_long'
+  | 'not_allowed';
 
 /** What is wrong with one part on its own: nothing typed, or nothing in it that is a letter. */
 export type NamePartProblem = 'missing' | 'no_letter';
@@ -92,13 +95,17 @@ export type NamePartProblem = 'missing' | 'no_letter';
 const HAS_LETTER = /\p{L}/u;
 
 /**
- * The invisible characters a part loses: the bidirectional marks, embeddings, overrides and isolates
- * (U+200E, U+200F, U+061C, U+202A–U+202E, U+2066–U+2069), which can make a name read backward
- * ("Ann\u202Ekcab" shows as "Annback"), and the zero-width space, word joiner and byte-order mark
- * (U+200B, U+2060, U+FEFF). The zero-width non-joiner and joiner (U+200C, U+200D) stay: Persian,
- * Hindi and other scripts spell words with them.
+ * The characters a part loses, none of which shows as anything a reader can see: every control
+ * character (`\p{Cc}`, NUL and the C0 and C1 sets, but the tabs and line breaks, which part two
+ * words as a space does and are collapsed to one), every format character (`\p{Cf}`: the bidirectional marks, embeddings, overrides
+ * and isolates that can make a name read backward, "Ann\u202Ekcab" showing as "Annback"; the
+ * zero-width space, word joiner, byte-order mark and soft hyphen) but the zero-width non-joiner and
+ * joiner (U+200C, U+200D), which Persian, Hindi and other scripts spell words with; and the Hangul
+ * fillers (U+3164, U+115F, U+1160, U+FFA0), letters that render blank. Lone surrogate halves are
+ * left: they aren't characters, and nothing can be typed that holds one.
  */
-const INVISIBLE_IN_NAME = /[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069\u200B\u2060\uFEFF]/g;
+const INVISIBLE_IN_NAME =
+  /(?![\t\n\v\f\r\u0085]|\u200C|\u200D)[\p{Cc}\p{Cf}\u3164\u115F\u1160\uFFA0]/gu;
 
 /**
  * A part's stored form: the invisible characters above taken out, in Unicode's composed form (NFC,
@@ -129,7 +136,9 @@ export function nameRefusal(parts: NamePartsInput): NameRefusalReason | null {
   if (givenProblem !== null) return `given_${givenProblem}`;
   const familyProblem = namePartProblem(family);
   if (familyProblem !== null) return `family_${familyProblem}`;
-  return isValidDisplayName(joinPersonName(given, family)) ? null : 'too_long';
+  const joined = joinPersonName(given, family);
+  if (!isValidDisplayName(joined)) return 'too_long';
+  return joined.toLowerCase() === DELETED_DISPLAY_NAME.toLowerCase() ? 'not_allowed' : null;
 }
 
 /**
@@ -179,9 +188,11 @@ export function givenNameOf(person: {
 }
 
 /**
- * Draft: the quiet line under the name in Settings › Account (D476). A name is never changed in the
- * app: the person writes to support, and staff change it (`profileNameChange.changeName`). Each app
- * passes its own copy of the support address.
+ * Draft: the quiet line under the name in the web's Settings › Account (D476). A name is never
+ * changed in the app: the person writes to support, and staff change it
+ * (`profileNameChange.changeName`). Shown only beside a name that can be changed
+ * ({@link hasLivingName}). The phone doesn't show it: its only settings are the You tab, where the
+ * line read too loud (founder, 2026-12-19).
  */
 export function nameChangeLine(supportAddress: string): string {
   return `Need to change your name? Write to ${supportAddress}.`;
@@ -310,6 +321,25 @@ export const DEPARTED_CONTENT_MAX_AGE_MS = DEPARTED_CONTENT_MAX_AGE_DAYS * 24 * 
  */
 export function isLeaving(profile: { deletionRequestedAt?: number } | null | undefined): boolean {
   return profile?.deletionRequestedAt !== undefined;
+}
+
+/**
+ * Whether a profile still carries the name its person gave (D476): not deleted or being deleted,
+ * not leaving, and not the {@link DELETED_DISPLAY_NAME} a canceled deletion leaves until onboarding
+ * asks again. Only such a name is changed on request, so the server's change refuses any other and
+ * Settings says where to ask only beside one.
+ */
+export function hasLivingName(profile: {
+  status?: string;
+  deletionRequestedAt?: number;
+  displayName: string;
+}): boolean {
+  return (
+    profile.status !== 'deleted' &&
+    profile.status !== 'deleting' &&
+    !isLeaving(profile) &&
+    profile.displayName !== DELETED_DISPLAY_NAME
+  );
 }
 
 /**

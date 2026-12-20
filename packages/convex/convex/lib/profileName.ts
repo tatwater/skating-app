@@ -4,11 +4,13 @@
  * search index and the People rows included). The three are made together by core's `storedName` and
  * written together through {@link profileNameFields}, so they can't disagree; a deletion clears both
  * parts as it sets `DELETED_DISPLAY_NAME` ({@link deletedNameFields}), so no real name stays beside it.
- * The one profile writer that takes a person's name is the acceptance (`consent.acceptTerms`); no
- * path renames after it. The schema can't hold any of this (both parts stay optional for good: a
- * tombstone has neither, a one-word legacy name only a given name), so the writers do, and the guard
- * `packages/guards/src/profileNameWriters.test.ts` fails on any write of the three outside these
- * helpers.
+ * Three writers give a living profile a name: the acceptance (`consent.acceptTerms`), a staff change
+ * on the person's request (`profileNameChange.applyNameChange`), and the dev seed's fake people
+ * (`inboxSeed.ensurePeople`); a person never renames themself. The rest only clear a name (a
+ * deletion) or fill the parts from a legacy one (`profileNameBackfill`). The schema can't hold any
+ * of this (both parts stay optional for good: a tombstone has neither, a one-word legacy name only a
+ * given name), so the writers do, and the guard `packages/guards/src/profileNameWriters.test.ts`
+ * fails on a write of the three by any function it doesn't list.
  */
 
 import {
@@ -39,12 +41,6 @@ export function deletedNameFields(): {
   return { displayName: DELETED_DISPLAY_NAME, givenName: undefined, familyName: undefined };
 }
 
-/**
- * The name an acceptance's account carries. The two parts when either is sent (they win over a
- * `displayName` sent beside them); else, from an older client that sends one full name only, that
- * name cut at its last space, so a one-word name is refused for its missing family name exactly as a
- * two-field client's would be. Neither: the given name is missing.
- */
 type AccountNameArgs = {
   givenName?: string | undefined;
   familyName?: string | undefined;
@@ -56,6 +52,12 @@ export function sentAsOneField(account: AccountNameArgs): boolean {
   return account.givenName === undefined && account.familyName === undefined;
 }
 
+/**
+ * The name an acceptance's account carries. The two parts when either is sent (they win over a
+ * `displayName` sent beside them); else, from an older client that sends one full name only, that
+ * name cut at its last space, so a one-word name is refused for its missing family name exactly as a
+ * two-field client's would be. Neither: the given name is missing.
+ */
 export function accountName(account: AccountNameArgs): ReturnType<typeof storedName> {
   if (!sentAsOneField(account)) {
     return storedName({
@@ -67,8 +69,8 @@ export function accountName(account: AccountNameArgs): ReturnType<typeof storedN
 }
 
 /**
- * The acceptance's refusal of a name: the `name_invalid` code every client already sends back to the
- * Account step, the closed reason beside it, and that reason's words, which an older client shows
+ * The refusal of a name, the acceptance's and a staff change's alike: the `name_invalid` code every
+ * client already sends back to the Account step, the closed reason beside it, and that reason's words, which an older client shows
  * because it prefers the server's message. A refusal of a name sent as one field (`oneField`) says it
  * in words for that one field, since that client has no given or family field to point at.
  */

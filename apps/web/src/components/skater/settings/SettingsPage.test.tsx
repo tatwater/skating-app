@@ -227,6 +227,28 @@ describe('account', () => {
     expect(navigate).toHaveBeenCalledWith('/settings/reporting');
   });
 
+  it('says where to ask for a new name, a link to write, only beside a name that can change', () => {
+    const { unmount } = page('account');
+    expect(screen.getByText(/^Need to change your name\? Write to/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'support@skate.report' })).toHaveAttribute(
+      'href',
+      'mailto:support@skate.report',
+    );
+    expect(screen.queryByRole('button', { name: /change name/i })).toBeNull();
+    unmount();
+    for (const over of [
+      { deletionRequestedAt: Date.now() },
+      { displayName: 'Deleted skater' },
+      { status: 'deleting' },
+    ]) {
+      fakes.queries.set('profiles:current', me(over));
+      const view = page('account');
+      expect(screen.getByRole('heading', { name: 'Account' })).toBeInTheDocument();
+      expect(screen.queryByText(/Need to change your name/)).toBeNull();
+      view.unmount();
+    }
+  });
+
   it('changes the email by code', async () => {
     // Each send gives the code a fresh expiry, as Clerk's answer does.
     let sends = 0;

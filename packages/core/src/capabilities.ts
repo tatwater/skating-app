@@ -191,7 +191,7 @@ export const CAPABILITIES = {
   'people.role': write('admin', 'Grant and revoke moderator and admin (D37).'),
   'people.name': write(
     'moderator',
-    'Change a person’s name when they ask support to, never on their own (D476).',
+    'Be the staffer who took a person’s request to change their name, named on the change (D476).',
   ),
 
   // ── Machinery ─────────────────────────────────────────────────────────────────────────────────

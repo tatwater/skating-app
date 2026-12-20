@@ -1,7 +1,8 @@
 /**
- * **A name changed by staff on request** (`profileNameChange.changeName`, D476): the three fields
- * by onboarding's rule, the People row and the search with them, one audit row that names neither
- * name; refused for an account that is leaving or gone, a staffer who can't, and a staffer's own.
+ * **A name changed on request** (`profileNameChange.changeName`, D476): the three fields by
+ * onboarding's rule, the People row and the search with them, one audit row that names neither
+ * name, then Clerk's first and last name, its answer in the result; refused for an account that is
+ * leaving or gone and for a named staffer who can't. A staffer's own name may be changed.
  */
 
 import { DELETED_DISPLAY_NAME, NAME_REFUSAL_MESSAGES } from '@skating/core';
@@ -28,6 +29,8 @@ type T = ReturnType<typeof harness>;
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 async function profile(
@@ -61,7 +64,7 @@ const change = (
   t: T,
   args: Partial<Record<'username' | 'givenName' | 'familyName' | 'staff', string>>,
 ) =>
-  t.mutation(internal.profileNameChange.changeName, {
+  t.action(internal.profileNameChange.changeName, {
     username: 'kate',
     givenName: 'Kate',
     familyName: 'Lacasse',
@@ -87,7 +90,7 @@ describe('changeName', () => {
     const mod = await profile(t, 'mod', { displayName: 'Mo Staff', role: 'moderator' });
     expect(
       await change(t, { username: '@Kate', givenName: '  Mary  Ann ', familyName: 'Lacasse' }),
-    ).toEqual({ changed: true });
+    ).toEqual({ changed: true, clerk: 'skipped', why: 'no_key' });
 
     expect(await t.run((ctx) => ctx.db.get(kate))).toMatchObject({
       displayName: 'Mary Ann Lacasse',
@@ -135,7 +138,11 @@ describe('changeName', () => {
     const kate = await profile(t, 'kate');
     await profile(t, 'mod', { displayName: 'Mo Staff', role: 'admin' });
     const before = await t.run((ctx) => ctx.db.get(kate));
-    expect(await change(t, { familyName: ' Donovan ' })).toEqual({ changed: false });
+    expect(await change(t, { familyName: ' Donovan ' })).toEqual({
+      changed: false,
+      clerk: 'skipped',
+      why: 'no_key',
+    });
     expect(await t.run((ctx) => ctx.db.get(kate))).toEqual(before);
     expect(await audits(t)).toEqual([]);
   });
@@ -151,6 +158,12 @@ describe('changeName', () => {
     });
     expect(await refusal(change(t, { givenName: '--' }))).toMatchObject({
       reason: 'given_no_letter',
+    });
+    // The name a deleted account reads as is the app's, here as at onboarding.
+    expect(await refusal(change(t, { givenName: 'deleted', familyName: 'Skater' }))).toEqual({
+      code: 'name_invalid',
+      reason: 'not_allowed',
+      message: NAME_REFUSAL_MESSAGES.not_allowed,
     });
     expect(await audits(t)).toEqual([]);
   });
@@ -172,7 +185,7 @@ describe('changeName', () => {
     expect(await audits(t)).toEqual([]);
   });
 
-  test('refuses a staffer who can’t, and a staffer’s own name', async () => {
+  test('refuses a named staffer who can’t, and changes a staffer’s own name', async () => {
     const t = harness();
     await profile(t, 'kate');
     await profile(t, 'member', { displayName: 'Mem Ber' });
@@ -182,14 +195,75 @@ describe('changeName', () => {
       role: 'admin',
       deletionRequestedAt: T0 - 1000,
     });
-    await profile(t, 'mod', { displayName: 'Mo Staff', role: 'moderator' });
+    const mod = await profile(t, 'mod', { displayName: 'Mo Staff', role: 'moderator' });
     expect(await refusal(change(t, { staff: 'nobody' }))).toBe(CHANGE_NAME_REFUSALS.noStaff);
     for (const staff of ['member', 'banned', 'going']) {
       expect(await refusal(change(t, { staff }))).toBe(CHANGE_NAME_REFUSALS.staffCannot);
     }
-    expect(await refusal(change(t, { username: 'mod', staff: 'mod' }))).toBe(
-      CHANGE_NAME_REFUSALS.ownName,
-    );
     expect(await audits(t)).toEqual([]);
+    expect(await change(t, { username: 'mod', givenName: 'Morgan', familyName: 'Staff' })).toEqual({
+      changed: true,
+      clerk: 'skipped',
+      why: 'no_key',
+    });
+    expect(await t.run((ctx) => ctx.db.get(mod))).toMatchObject({ displayName: 'Morgan Staff' });
+    expect(await audits(t)).toMatchObject([{ actorId: mod, targetId: mod }]);
+  });
+
+  test('sets Clerk’s first and last name once the profile has committed', async () => {
+    const t = harness();
+    await profile(t, 'kate');
+    await profile(t, 'mod', { displayName: 'Mo Staff', role: 'moderator' });
+    vi.stubEnv('CLERK_SECRET_KEY', 'sk_test');
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await change(t, { givenName: 'Mary Ann', familyName: ' Lacasse ' })).toEqual({
+      changed: true,
+      clerk: 'updated',
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://api.clerk.com/v1/users/user_kate');
+    expect(init.method).toBe('PATCH');
+    expect(JSON.parse(String(init.body))).toEqual({ first_name: 'Mary Ann', last_name: 'Lacasse' });
+    // Run again: the profile writes nothing, and Clerk is asked again, so a failure can be put right.
+    expect(await change(t, { givenName: 'Mary Ann', familyName: 'Lacasse' })).toEqual({
+      changed: false,
+      clerk: 'updated',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test('a Clerk refusal is in the result and the log by its status alone; the profile stands', async () => {
+    const t = harness();
+    const kate = await profile(t, 'kate');
+    await profile(t, 'mod', { displayName: 'Mo Staff', role: 'moderator' });
+    vi.stubEnv('CLERK_SECRET_KEY', 'sk_test');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 422, statusText: 'Unprocessable Entity' })),
+    );
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await change(t, {})).toEqual({
+      changed: true,
+      clerk: 'failed',
+      status: '422 Unprocessable Entity',
+    });
+    expect(await t.run((ctx) => ctx.db.get(kate))).toMatchObject({ displayName: 'Kate Lacasse' });
+    const logged = error.mock.calls.map((c) => c.map(String).join(' ')).join('\n');
+    expect(logged).toContain('422');
+    expect(logged).not.toMatch(/Kate|Lacasse|user_kate/);
+    error.mockRestore();
+  });
+
+  test('a fake person from the dev seed has no Clerk account to ask', async () => {
+    const t = harness();
+    await profile(t, 'kate', { clerkUserId: 'seed_inbox_kate' });
+    await profile(t, 'mod', { displayName: 'Mo Staff', role: 'moderator' });
+    vi.stubEnv('CLERK_SECRET_KEY', 'sk_test');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await change(t, {})).toEqual({ changed: true, clerk: 'skipped', why: 'seed' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

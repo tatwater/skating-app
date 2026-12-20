@@ -800,6 +800,11 @@ describe('acceptTerms: the name (D476)', () => {
       [{ ...legacy, givenName: 'Ada', displayName: 'Ada Lovelace' }, 'family_missing', false],
       [{ ...ACCOUNT, familyName: '42' }, 'family_no_letter', false],
       [{ ...ACCOUNT, givenName: 'A'.repeat(30), familyName: 'L'.repeat(20) }, 'too_long', false],
+      // The name a deleted account reads as is the app's, by either form, however it is cased.
+      [{ ...ACCOUNT, givenName: 'Deleted', familyName: 'Skater' }, 'not_allowed', false],
+      [{ ...legacy, displayName: 'deleted  SKATER' }, 'not_allowed', true],
+      // No letter, said in the one field's words.
+      [{ ...legacy, displayName: '-- Lovelace' }, 'given_no_letter', true],
     ];
     for (const [account, reason, oneField] of cases) {
       await expectNameRefusal(accept(as, { account }), reason, oneField);

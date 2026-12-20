@@ -340,19 +340,21 @@ export const NAME_REFUSAL_MESSAGES: Readonly<Record<NameRefusalReason, string>> 
   family_missing: 'Add your family name too.',
   family_no_letter: 'Your family name needs at least one letter.',
   too_long: `Your two names together can be up to ${DISPLAY_NAME_MAX_LENGTH} characters.`,
+  not_allowed: 'That name can’t be used. Try another.',
 };
 
 /**
  * Draft: the same refusals as an older client's single full-name field shows them, when the server
  * took the name as one field (a build from before the two fields). It can't point at a given or a
- * family field, so it asks for both, or says the length.
+ * family field, so it asks for both, or says what both need, the length, or that the name is kept.
  */
 export const ONE_FIELD_NAME_REFUSAL_MESSAGES: Readonly<Record<NameRefusalReason, string>> = {
   given_missing: 'Enter your given name and your family name.',
-  given_no_letter: 'Enter your given name and your family name.',
+  given_no_letter: 'Each part of your name needs at least one letter.',
   family_missing: 'Enter your given name and your family name.',
-  family_no_letter: 'Enter your given name and your family name.',
+  family_no_letter: 'Each part of your name needs at least one letter.',
   too_long: `Your name can be up to ${DISPLAY_NAME_MAX_LENGTH} characters.`,
+  not_allowed: 'That name can’t be used. Try another.',
 };
 
 /** Which of the two name fields have been left (blurred) at least once. */
@@ -363,10 +365,11 @@ export interface NameFieldsLeft {
 
 /**
  * **The line each name field shows now** (D476), one rule for the web's Account step and the
- * phone's: a part's own problem (nothing typed, or no letter) under its field, and the two together
- * too long under the family name, each only once the field it stands under has been left. Nothing
- * while a field is first being typed in: an empty field isn't wrong until it's passed, and
- * *Continue* is off until the name passes, so it can't be pressed early to ask.
+ * phone's: a part's own problem (nothing typed, or no letter) under its field once that field has
+ * been left (an empty field isn't wrong until it's passed); and, under the family name, the two
+ * together too long or a name the app keeps for itself, at once, whether or not a field has been
+ * left. Those two can only be true once both parts have a letter, so they are never said early,
+ * and a prefilled name the skater never touches still says why *Continue* is off.
  */
 export function nameFieldLines(
   parts: NamePartsInput,
@@ -374,16 +377,16 @@ export function nameFieldLines(
 ): { given: string | null; family: string | null } {
   const givenProblem = namePartProblem(normalizeNamePart(parts.givenName));
   const familyProblem = namePartProblem(normalizeNamePart(parts.familyName));
-  const tooLong = nameRefusal(parts) === 'too_long';
+  const reason = nameRefusal(parts);
+  const together = reason === 'too_long' || reason === 'not_allowed' ? reason : null;
   return {
     given:
       left.given && givenProblem !== null ? NAME_REFUSAL_MESSAGES[`given_${givenProblem}`] : null,
-    family: !left.family
-      ? null
-      : familyProblem !== null
-        ? NAME_REFUSAL_MESSAGES[`family_${familyProblem}`]
-        : tooLong
-          ? NAME_REFUSAL_MESSAGES.too_long
+    family:
+      together !== null
+        ? NAME_REFUSAL_MESSAGES[together]
+        : left.family && familyProblem !== null
+          ? NAME_REFUSAL_MESSAGES[`family_${familyProblem}`]
           : null,
   };
 }

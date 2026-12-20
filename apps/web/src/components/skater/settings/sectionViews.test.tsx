@@ -1,5 +1,5 @@
 import { NOTIFICATION_PREF_DEFAULTS, NOTIFICATION_PREF_KEYS } from '@skating/core';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -315,8 +315,8 @@ describe('data helpers', () => {
 describe('account, the email’s sign-in line', () => {
   it('names each linked social sign-in, or only the code', async () => {
     const { AccountSection, emailSignInWords } = await import('./AccountSection');
-    // The name can't be changed here; the line under it says where to ask (D476).
-    render(
+    // The name can't be changed here; the line under it says where to ask (D476), unless told not to.
+    const { rerender } = render(
       <AccountSection
         name="Kate Donovan"
         username="kdono"
@@ -328,10 +328,24 @@ describe('account, the email’s sign-in line', () => {
         onManageConnections={() => {}}
       />,
     );
-    expect(
-      screen.getByText('Need to change your name? Write to support@skate.report.'),
-    ).toBeInTheDocument();
+    const line = screen.getByText(/^Need to change your name\? Write to/);
+    expect(line).toHaveTextContent('Need to change your name? Write to support@skate.report.');
+    expect(within(line).getByRole('link')).toHaveAttribute('href', 'mailto:support@skate.report');
     expect(screen.queryByRole('button', { name: /change name/i })).toBeNull();
+    rerender(
+      <AccountSection
+        name="Kate Donovan"
+        nameChangeable={false}
+        username="kdono"
+        email="kate@example.test"
+        strava="not-connected"
+        changingEmail={false}
+        onViewProfile={() => {}}
+        onChangeEmail={() => {}}
+        onManageConnections={() => {}}
+      />,
+    );
+    expect(screen.queryByText(/Need to change your name/)).toBeNull();
     expect(emailSignInWords([])).toBe('You sign in with a code sent to this address');
     expect(emailSignInWords(['Google'])).toBe(
       'You sign in with Google, or with a code sent to this address',

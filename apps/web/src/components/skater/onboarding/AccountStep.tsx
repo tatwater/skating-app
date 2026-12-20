@@ -48,7 +48,8 @@ const EMPTY: AccountFields = {
  *
  * Every problem here is the person's to fix, so it is the amber inline line as drawn — under 18,
  * a date that isn't one, a handle that breaks the rule or is taken (with three to try), a name part
- * missing once its field is left (core's `nameFieldLines`). *Continue* waits until the name, the handle and the
+ * missing once its field is left, a name too long or kept at once (core's `nameFieldLines`).
+ * *Continue* waits until the name, the handle and the
  * date all pass; an unanswered live check doesn't hold it
  * (the acceptance checks again, and a toast sends them back if the handle went meanwhile).
  */

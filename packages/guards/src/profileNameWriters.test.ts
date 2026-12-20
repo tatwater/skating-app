@@ -16,8 +16,14 @@
  * The declarations that name one of them for something else (a view's `displayName`, a seed's list)
  * are listed apart with what they write instead, so a new one is a decision, not a pass.
  *
+ * A write through a `db` held apart from `ctx` counts as one, and so does a function that takes one of
+ * the three as an argument (`givenName: v.string()`) and writes anything, since it may pass the
+ * argument on through a spread.
+ *
  * **What it can't see:** a write whose object arrives built elsewhere under another name (a
- * `replace` that copies every field it finds), or a writer outside `convex/`. The convex suites run
+ * `replace` that copies every field it finds, a helper in another declaration that builds the patch,
+ * an argument validator declared apart from the function that takes it), a key computed from a
+ * constant (`[NAME_KEY]: x`), or a writer outside `convex/`. The convex suites run
  * every writer listed here (`consent`, `accountDeletion`, `profileNameBackfill`, `inboxSeed`).
  */
 
@@ -36,7 +42,7 @@ const PROFILE_NAME_WRITERS: Record<string, string> = {
   'accountDeletion.ts:writeTombstone': 'the tombstone scrubs it again (`deletedNameFields`)',
   'profileNameBackfill.ts:backfill':
     'a legacy profile’s parts, cut from its display name (`legacyNameParts`)',
-  'profileNameChange.ts:changeName':
+  'profileNameChange.ts:applyNameChange':
     'staff changing a name on the person’s request to support (`profileNameFields`)',
   'inboxSeed.ts:ensurePeople': 'the dev seed’s people (`profileNameFields`)',
   'limits.testing.ts:profileFor': 'a test profile (`profileNameFields`)',
@@ -59,9 +65,17 @@ const OTHER_NAME: Record<string, string> = {
 const HELPERS = ['profileNameFields', 'deletedNameFields', 'legacyNameParts'];
 const HELPER_CALL = new RegExp(`\\b(?:${HELPERS.join('|')})\\(`);
 
-const DB_WRITE = /\bctx\.db\.(?:patch|insert|replace)\(/;
+/** A database write, on `ctx.db` or on a `db` passed or destructured on its own. */
+const DB_WRITE = /\bdb\.(?:patch|insert|replace)\(/;
 const FIELD = '(?:displayName|givenName|familyName)';
 const QUOTED = `(?:'${FIELD}'|"${FIELD}"|\`${FIELD}\`)`;
+/**
+ * One of the three taken as an argument (`givenName: v.string()`, `v.optional(v.string())`): a
+ * function that takes a name and writes may write it through a spread the key matcher can't see.
+ */
+const NAME_VALIDATOR = new RegExp(
+  `(?<![\\w$.'"\`])${FIELD}\\s*:\\s*v\\.(?:string\\(\\)|optional\\(\\s*v\\.string\\(\\)\\s*\\))`,
+);
 /**
  * One of the three written: as a key in any spelling (bare, quoted, computed) but a validator, as a
  * shorthand `{ givenName }`, or assigned (`.givenName =`, `['givenName'] =`).
@@ -101,7 +115,8 @@ function nameWriters(): Map<string, string> {
   const out = new Map<string, string>();
   for (const [key, body] of declarations()) {
     if (key.startsWith('lib/profileName.ts:')) continue;
-    if (HELPER_CALL.test(body) || (DB_WRITE.test(body) && NAME_WRITE.test(written(body)))) {
+    const named = NAME_WRITE.test(written(body)) || NAME_VALIDATOR.test(body);
+    if (HELPER_CALL.test(body) || (DB_WRITE.test(body) && named)) {
       out.set(key, body);
     }
   }
@@ -178,6 +193,16 @@ test('the matchers see a name however it is spelled, and nothing that only looks
   ]) {
     expect(writes(src), src).toBe(false);
   }
+  const db = (src: string) => DB_WRITE.test(uncommented(src));
+  expect(db('await ctx.db.patch(id, p)')).toBe(true);
+  expect(db('const { db } = ctx; await db.insert("profiles", p)')).toBe(true);
+  expect(db('await ctx.db.get(id)')).toBe(false);
+  const takes = (src: string) => NAME_VALIDATOR.test(uncommented(src));
+  expect(takes('args: { givenName: v.string() }')).toBe(true);
+  expect(takes('args: { displayName: v.optional(v.string()) }')).toBe(true);
+  expect(takes('args: { familyName : v.optional( v.string() ) }')).toBe(true);
+  expect(takes('args: { staffDisplayName: v.string() }')).toBe(false);
+  expect(takes('args: { givenName: v.number() }')).toBe(false);
   expect(HELPER_CALL.test('...profileNameFields(name)')).toBe(true);
   expect(HELPER_CALL.test('profileNameFieldsOf(name)')).toBe(false);
 });

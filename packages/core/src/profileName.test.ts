@@ -2,8 +2,10 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { NAME_REFUSAL_MESSAGES, nameFieldLines, seasonCardLede } from './onboardingCopy';
 import {
+  DELETED_DISPLAY_NAME,
   DISPLAY_NAME_MAX_LENGTH,
   givenNameOf,
+  hasLivingName,
   isValidDisplayName,
   nameChangeLine,
   namePartProblem,
@@ -57,6 +59,17 @@ describe('storedName', () => {
     }
   });
 
+  it('refuses the name a deleted account reads as, however it is cased or spaced', () => {
+    for (const [givenName, familyName] of [
+      ['Deleted', 'skater'],
+      ['  DELETED ', 'Skater'],
+      ['deleted', 'SKATER\u200B'],
+    ] as const) {
+      expect(storedName({ givenName, familyName })).toEqual({ ok: false, reason: 'not_allowed' });
+    }
+    expect(storedName({ givenName: 'Deleted', familyName: 'Skaterson' }).ok).toBe(true);
+  });
+
   it('fits a name of exactly the display name’s length, and not one more', () => {
     const given = 'K'.repeat(24);
     expect(storedName({ givenName: given, familyName: 'D'.repeat(25) }).ok).toBe(true);
@@ -67,7 +80,14 @@ describe('storedName', () => {
 
   it('has words for every reason', () => {
     expect(Object.keys(NAME_REFUSAL_MESSAGES).sort()).toEqual(
-      ['family_missing', 'family_no_letter', 'given_missing', 'given_no_letter', 'too_long'].sort(),
+      [
+        'family_missing',
+        'family_no_letter',
+        'given_missing',
+        'given_no_letter',
+        'not_allowed',
+        'too_long',
+      ].sort(),
     );
     expect(NAME_REFUSAL_MESSAGES.too_long).toContain(String(DISPLAY_NAME_MAX_LENGTH));
   });
@@ -96,12 +116,24 @@ describe('normalizeNamePart', () => {
       ],
       ['\u0915\u094D\u200D\u0937', '\u0915\u094D\u200D\u0937'],
       ['  Mary \u200B  Ann ', 'Mary Ann'],
+      // Controls go (a NUL inside a name), a tab or a line break still parts two words.
+      ['a\u0000b', 'ab'],
+      ['\u0007Kate\u009F', 'Kate'],
+      ['Mary\tAnn\nLee', 'Mary Ann Lee'],
+      // A soft hyphen beside a letter is dropped; a Hangul filler renders blank and goes too.
+      ['Kat\u00ADe', 'Kate'],
+      ['\u3164Kate\u115F\u1160\uFFA0', 'Kate'],
+      // Hangul jamo typed apart compose to the syllable.
+      ['\u1100\u1161', '\uAC00'],
+      // A letter outside the Basic Multilingual Plane is a letter.
+      ['\u{1D49C}da', '\u{1D49C}da'],
     ];
     for (const [typed, stored] of cases) expect(normalizeNamePart(typed)).toBe(stored);
   });
 
   it('treats a part made only of invisible marks as missing', () => {
     expect(nameRefusal({ givenName: '\u202E\u200B', familyName: 'Donovan' })).toBe('given_missing');
+    expect(nameRefusal({ givenName: '\u3164\u3164', familyName: 'Donovan' })).toBe('given_missing');
     // A joiner alone is kept, and is not a letter.
     expect(nameRefusal({ givenName: 'Kate', familyName: '\u200C' })).toBe('family_no_letter');
   });
@@ -112,11 +144,11 @@ describe('nameFieldLines', () => {
   const both = { given: true, family: true };
   const M = NAME_REFUSAL_MESSAGES;
 
-  it('says nothing while neither field has been left, whatever is typed', () => {
+  it('says no part’s own problem while neither field has been left', () => {
     for (const [givenName, familyName] of [
       ['', ''],
       ['--', '42'],
-      ['K'.repeat(30), 'D'.repeat(30)],
+      ['Kate', ''],
       ['Kate', 'Donovan'],
     ] as const) {
       expect(nameFieldLines({ givenName, familyName }, none)).toEqual({
@@ -147,15 +179,15 @@ describe('nameFieldLines', () => {
     }
   });
 
-  it('says the two too long together under the family name, once it has been left', () => {
+  it('says the two too long together, or kept, under the family name at once', () => {
+    // A name prefilled from the sign-in that no field has been left: Continue is off, and this says why.
     const long = { givenName: 'K'.repeat(30), familyName: 'D'.repeat(30) };
-    expect(nameFieldLines(long, { given: true, family: false })).toEqual({
+    for (const left of [none, { given: true, family: false }, both]) {
+      expect(nameFieldLines(long, left)).toEqual({ given: null, family: M.too_long });
+    }
+    expect(nameFieldLines({ givenName: 'Deleted', familyName: 'Skater' }, none)).toEqual({
       given: null,
-      family: null,
-    });
-    expect(nameFieldLines(long, { given: false, family: true })).toEqual({
-      given: null,
-      family: M.too_long,
+      family: M.not_allowed,
     });
     // A part's own problem comes first: a long given name beside an empty family name says that.
     expect(nameFieldLines({ givenName: 'K'.repeat(60), familyName: '' }, both)).toEqual({
@@ -181,6 +213,18 @@ describe('nameChangeLine', () => {
     expect(nameChangeLine('support@skate.report')).toBe(
       'Need to change your name? Write to support@skate.report.',
     );
+  });
+});
+
+describe('hasLivingName', () => {
+  it('is a name its person gave, never one leaving, gone, or emptied by a canceled deletion', () => {
+    expect(hasLivingName({ displayName: 'Kate Donovan' })).toBe(true);
+    expect(hasLivingName({ displayName: 'Kate Donovan', status: 'active' })).toBe(true);
+    expect(hasLivingName({ displayName: 'Kate Donovan', status: 'suspended' })).toBe(true);
+    expect(hasLivingName({ displayName: 'Kate Donovan', deletionRequestedAt: 1 })).toBe(false);
+    expect(hasLivingName({ displayName: 'Kate Donovan', status: 'deleting' })).toBe(false);
+    expect(hasLivingName({ displayName: 'Kate Donovan', status: 'deleted' })).toBe(false);
+    expect(hasLivingName({ displayName: DELETED_DISPLAY_NAME })).toBe(false);
   });
 });
 
@@ -227,6 +271,10 @@ const NAME_UNITS = [
   ...['a', 'K', 'é', 'ß', '李', 'ж', ' ', ' ', '\t', '-', '’', "'", '1', '.'],
   // A combining accent, the invisible marks a part loses, and the joiners it keeps.
   ...['\u0301', '\u202E', '\u2066', '\u200B', '\uFEFF', '\u200C', '\u200D'],
+  // Controls, a soft hyphen, the Hangul fillers, jamo NFC composes, an astral letter, and a lone
+  // surrogate half.
+  ...['\u0000', '\u0085', '\n', '\u00AD', '\u3164', '\u115F', '\u1100', '\u1161'],
+  ...['\u{1D49C}', '\uD800'],
 ];
 const anyPart = fc.string({ unit: fc.constantFrom(...NAME_UNITS), maxLength: 40 });
 /** A part with no whitespace in it and at least one letter: a family name the split gives back. */

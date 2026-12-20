@@ -62,18 +62,24 @@ export type ClerkAnswer =
  * **One request to Clerk**, every caller's: held to {@link CLERK_TIMEOUT_MS}, so a hung request is a
  * thrown fetch (retried) rather than a run Convex's action limit kills silently; `accept` says which
  * statuses count as done besides a 2xx (a delete's 404). A `GET` (the reconcile's reads, B01-4k)
- * answers with its parsed JSON body, read under the same timeout.
+ * answers with its parsed JSON body, read under the same timeout. A `PATCH` (a staff name change,
+ * D476) sends `body` as JSON.
  */
 export async function clerkRequest(
   key: string,
   path: string,
-  method: 'GET' | 'POST' | 'DELETE',
+  method: 'GET' | 'POST' | 'DELETE' | 'PATCH',
   accept: (status: number) => boolean = () => false,
+  body?: Record<string, unknown>,
 ): Promise<ClerkAnswer> {
   try {
     const res = await fetch(`${CLERK_API_BASE}${path}`, {
       method,
-      headers: { Authorization: `Bearer ${key}` },
+      headers: {
+        Authorization: `Bearer ${key}`,
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(CLERK_TIMEOUT_MS),
     });
     if (res.ok || accept(res.status)) {
