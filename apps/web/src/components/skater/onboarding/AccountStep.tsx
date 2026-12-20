@@ -2,11 +2,13 @@ import {
   CONSENT_REFUSAL_MESSAGES,
   composeDateOfBirth,
   dateOfBirthProblem,
-  isValidDisplayName,
   isValidUsername,
-  normalizeDisplayName,
+  NAME_REFUSAL_MESSAGES,
+  namePartProblem,
+  normalizeNamePart,
   normalizeUsername,
   ONBOARDING_COPY,
+  storedName,
 } from '@skating/core';
 import { useEffect, useRef, useState } from 'react';
 
@@ -29,17 +31,51 @@ export type UsernameAvailability = 'free' | 'taken' | 'unknown';
  */
 export type UseUsernameAvailability = (username: string | null) => UsernameAvailability;
 
-const EMPTY: AccountFields = { displayName: '', username: '', month: null, day: '', year: '' };
+const EMPTY: AccountFields = {
+  givenName: '',
+  familyName: '',
+  username: '',
+  month: null,
+  day: '',
+  year: '',
+};
 
 /**
- * **Create your account** (boards 10.1, 10.2, 11.1; D298): the full name, the `@`username with the
- * live availability check, and the date of birth. **Nothing is written here** (the governor's R1):
+ * What the two name fields say (D476), each under its own field: a part missing or without a letter
+ * once its field has been left, and the two together too long under the family name once either has
+ * been. Nothing while a field is first being typed in: an empty field isn't wrong until it's passed.
+ * (*Continue* is off until the name passes, so it can't be pressed early to ask.)
+ */
+export function nameNeeds(
+  fields: Pick<AccountFields, 'givenName' | 'familyName'>,
+  left: { given: boolean; family: boolean },
+): { given: string | null; family: string | null } {
+  const givenProblem = namePartProblem(normalizeNamePart(fields.givenName));
+  const familyProblem = namePartProblem(normalizeNamePart(fields.familyName));
+  const made = storedName(fields);
+  const tooLong = !made.ok && made.reason === 'too_long';
+  return {
+    given:
+      left.given && givenProblem !== null ? NAME_REFUSAL_MESSAGES[`given_${givenProblem}`] : null,
+    family:
+      left.family && familyProblem !== null
+        ? NAME_REFUSAL_MESSAGES[`family_${familyProblem}`]
+        : tooLong && (left.given || left.family)
+          ? NAME_REFUSAL_MESSAGES.too_long
+          : null,
+  };
+}
+
+/**
+ * **Create your account** (boards 10.1, 10.2, 11.1; D298): the given and family name (D476), the
+ * `@`username with the live availability check, and the date of birth. **Nothing is written here** (the governor's R1):
  * *Continue* hands the checked values on (`onContinue`), and they ride in memory to the Terms step,
  * where *Record acceptance* is the moment a profile is born.
  *
  * Every problem here is the person's to fix, so it is the amber inline line as drawn — under 18,
- * a date that isn't one, a handle that breaks the rule or is taken (with three to try). *Continue*
- * waits until the name, the handle and the date all pass; an unanswered live check doesn't hold it
+ * a date that isn't one, a handle that breaks the rule or is taken (with three to try), a name part
+ * missing once its field is left (`nameNeeds`). *Continue* waits until the name, the handle and the
+ * date all pass; an unanswered live check doesn't hold it
  * (the acceptance checks again, and a toast sends them back if the handle went meanwhile).
  */
 export function AccountStep({
@@ -57,7 +93,7 @@ export function AccountStep({
   initial?: AccountFields | null;
   /**
    * The name the sign-in already knows (Google's or Apple's, through Clerk), in its two parts, to
-   * start the full-name field with, joined given first. Only a start: editable, written nowhere
+   * start the two name fields with, each part in its own. Only a start: editable, written nowhere
    * until *Record acceptance*, and `initial` wins.
    */
   prefillName?: NameParts;
@@ -73,21 +109,27 @@ export function AccountStep({
 }) {
   const copy = ONBOARDING_COPY.account;
   const [fields, setFields] = useState<AccountFields>(
-    () => initial ?? { ...EMPTY, displayName: joinNameParts(prefillName) },
+    () => initial ?? { ...EMPTY, givenName: prefillName.given, familyName: prefillName.family },
   );
   const [leftUsername, setLeftUsername] = useState(false);
-  const nameRef = useRef<HTMLInputElement>(null);
+  const [left, setLeft] = useState({ given: false, family: false });
+  const givenRef = useRef<HTMLInputElement>(null);
+  const familyRef = useRef<HTMLInputElement>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the step opens on its first empty field, once
   useEffect(() => {
     if (takenByServer !== null) usernameRef.current?.focus();
-    else if (!initial) (joinNameParts(prefillName) ? usernameRef : nameRef).current?.focus();
+    else if (!initial) {
+      const first = !prefillName.given ? givenRef : !prefillName.family ? familyRef : usernameRef;
+      first.current?.focus();
+    }
   }, []);
 
   const set = (patch: Partial<AccountFields>) => setFields((f) => ({ ...f, ...patch }));
 
-  const displayName = normalizeDisplayName(fields.displayName);
+  const name = storedName(fields);
+  const needs = nameNeeds(fields, left);
   const username = normalizeUsername(fields.username);
   const validHandle = isValidUsername(username);
   const availability = useAvailability(validHandle ? username : null);
@@ -102,16 +144,12 @@ export function AccountStep({
       ? CONSENT_REFUSAL_MESSAGES.username_invalid
       : null;
 
-  const ready =
-    isValidDisplayName(displayName) &&
-    validHandle &&
-    !taken &&
-    problem === null &&
-    dateOfBirth !== null;
+  const ready = name.ok && validHandle && !taken && problem === null && dateOfBirth !== null;
 
   const submit = () => {
-    if (!ready || dateOfBirth === null) return;
-    onContinue(fields, { displayName, username, dateOfBirth });
+    if (!ready || !name.ok || dateOfBirth === null) return;
+    const { givenName, familyName } = name.name;
+    onContinue(fields, { givenName, familyName, username, dateOfBirth });
   };
 
   return (
@@ -146,14 +184,28 @@ export function AccountStep({
         }
       >
         <div className="flex flex-col gap-[1.125rem]">
-          <div className="ph-no-capture" data-slot="name-field">
-            <AuthField label={copy.fullName}>
+          <div className="ph-no-capture" data-slot="given-name-field">
+            <AuthField label={copy.givenName} need={needs.given}>
               <Input
-                ref={nameRef}
-                name="name"
-                autoComplete="name"
-                value={fields.displayName}
-                onValueChange={(displayName) => set({ displayName })}
+                ref={givenRef}
+                name="given-name"
+                autoComplete="given-name"
+                value={fields.givenName}
+                onValueChange={(givenName) => set({ givenName })}
+                onBlur={() => setLeft((l) => ({ ...l, given: true }))}
+                className={NEED_INPUT}
+              />
+            </AuthField>
+          </div>
+          <div className="ph-no-capture" data-slot="family-name-field">
+            <AuthField label={copy.familyName} need={needs.family}>
+              <Input
+                ref={familyRef}
+                name="family-name"
+                autoComplete="family-name"
+                value={fields.familyName}
+                onValueChange={(familyName) => set({ familyName })}
+                onBlur={() => setLeft((l) => ({ ...l, family: true }))}
                 className={NEED_INPUT}
               />
             </AuthField>
@@ -165,7 +217,10 @@ export function AccountStep({
               after={
                 taken && (
                   <div className="flex flex-wrap gap-[0.375rem]">
-                    {suggestUsernames(username, fields.displayName).map((handle) => (
+                    {suggestUsernames(
+                      username,
+                      joinNameParts({ given: fields.givenName, family: fields.familyName }),
+                    ).map((handle) => (
                       <Button
                         key={handle}
                         size="sm"

@@ -1,5 +1,5 @@
 /**
- * The Account step (B03 §9.6 boards 11.1–11.2): full name, `@`username with a live availability
+ * The Account step (B03 §9.6 boards 11.1–11.2): the given and family name (D476), `@`username with a live availability
  * check, and the date of birth as a month by name plus a typed day and year. Nothing is written
  * here — the fields ride in memory to the Terms step, where *Record acceptance* creates the row
  * (D298). This file decides what each field says and whether *Continue* is on; the rules are
@@ -13,21 +13,26 @@ import {
   type DateOfBirthFields,
   type DateOfBirthProblem,
   dateOfBirthProblem,
-  isValidDisplayName,
   isValidUsername,
-  normalizeDisplayName,
+  NAME_REFUSAL_MESSAGES,
+  namePartProblem,
+  normalizeNamePart,
   normalizeUsername,
   ONBOARDING_COPY,
+  storedName,
 } from '@skating/core';
 
+/** The fields as typed. Held in the screen's state only, so no older shape of it is ever met. */
 export interface AccountDraft {
-  displayName: string;
+  givenName: string;
+  familyName: string;
   username: string;
   dob: DateOfBirthFields;
 }
 
 export const EMPTY_ACCOUNT_DRAFT: AccountDraft = {
-  displayName: '',
+  givenName: '',
+  familyName: '',
   username: '',
   dob: { month: null, day: '', year: '' },
 };
@@ -81,37 +86,62 @@ export interface AccountStepView {
   username: UsernameField;
   dob: DateOfBirthProblem | null;
   /** The amber lines under each field, when there is something to say. */
-  messages: { name?: string; username?: string; dob?: string };
+  messages: { given?: string; family?: string; username?: string; dob?: string };
   /** The fields as the acceptance sends them, once every one is right; else `null`. */
-  account: { displayName: string; username: string; dateOfBirth: number } | null;
+  account: { givenName: string; familyName: string; username: string; dateOfBirth: number } | null;
 }
+
+/** Which name fields have been left (blurred) at least once: only then is an empty one called out. */
+export interface NameFieldsLeft {
+  given: boolean;
+  family: boolean;
+}
+
+const NONE_LEFT: NameFieldsLeft = { given: false, family: false };
 
 export function accountStepView(
   draft: AccountDraft,
   username: UsernameField,
   nowMs: number,
+  left: NameFieldsLeft = NONE_LEFT,
 ): AccountStepView {
-  const displayName = normalizeDisplayName(draft.displayName);
-  const nameOk = isValidDisplayName(displayName);
+  const name = storedName(draft);
+  const nameOk = name.ok;
   const dob = dateOfBirthProblem(draft.dob, nowMs);
   const messages: AccountStepView['messages'] = {};
-  // An empty name says nothing (Continue stays off); only a name that can't be stored is called out.
-  if (!nameOk && displayName !== '') messages.name = CONSENT_REFUSAL_MESSAGES.name_invalid;
+  // Each part says what it needs under its own field (D476): no letter at once, nothing typed once
+  // the field has been left (until then Continue is simply off); too long together under the family.
+  const givenProblem = namePartProblem(normalizeNamePart(draft.givenName));
+  const familyProblem = namePartProblem(normalizeNamePart(draft.familyName));
+  if (givenProblem === 'no_letter' || (givenProblem === 'missing' && left.given)) {
+    messages.given = NAME_REFUSAL_MESSAGES[`given_${givenProblem}`];
+  }
+  if (familyProblem === 'no_letter' || (familyProblem === 'missing' && left.family)) {
+    messages.family = NAME_REFUSAL_MESSAGES[`family_${familyProblem}`];
+  } else if (!name.ok && name.reason === 'too_long') {
+    messages.family = NAME_REFUSAL_MESSAGES.too_long;
+  }
   if (username === 'invalid') messages.username = CONSENT_REFUSAL_MESSAGES.username_invalid;
   if (username === 'taken') {
     messages.username = ONBOARDING_COPY.account.usernameTaken(normalizeUsername(draft.username));
   }
   if (dob === 'invalid' || dob === 'underage') messages.dob = DATE_OF_BIRTH_MESSAGES[dob];
   const dateOfBirth = composeDateOfBirth(draft.dob);
-  const ready = nameOk && username === 'available' && dob === null && dateOfBirth !== null;
+  const ready = name.ok && username === 'available' && dob === null && dateOfBirth !== null;
   return {
     nameOk,
     username,
     dob,
     messages,
-    account: ready
-      ? { displayName, username: normalizeUsername(draft.username), dateOfBirth }
-      : null,
+    account:
+      ready && name.ok
+        ? {
+            givenName: name.name.givenName,
+            familyName: name.name.familyName,
+            username: normalizeUsername(draft.username),
+            dateOfBirth,
+          }
+        : null,
   };
 }
 

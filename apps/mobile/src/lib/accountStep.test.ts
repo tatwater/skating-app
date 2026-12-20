@@ -2,6 +2,7 @@ import {
   CONSENT_REFUSAL_MESSAGES,
   DATE_OF_BIRTH_MESSAGES,
   DISPLAY_NAME_MAX_LENGTH,
+  NAME_REFUSAL_MESSAGES,
   normalizeUsername,
   ONBOARDING_COPY,
 } from '@skating/core';
@@ -68,7 +69,8 @@ describe('usernameQuery', () => {
 
 describe('accountStepView', () => {
   const kate: AccountDraft = {
-    displayName: '  Kate   Donovan ',
+    givenName: '  Kate ',
+    familyName: ' Donovan  ',
     username: 'KDonovan',
     dob: { month: 11, day: '2', year: '1988' },
   };
@@ -77,7 +79,8 @@ describe('accountStepView', () => {
     const view = accountStepView(kate, 'available', NOW);
     expect(view.messages).toEqual({});
     expect(view.account).toEqual({
-      displayName: 'Kate Donovan',
+      givenName: 'Kate',
+      familyName: 'Donovan',
       username: 'kdonovan',
       dateOfBirth: Date.UTC(1988, 10, 2),
     });
@@ -136,15 +139,47 @@ describe('accountStepView', () => {
     expect(accountStepView(kate, 'checking', NOW).account).toBeNull();
   });
 
-  it('calls out a name too long to store', () => {
+  it('calls out two names too long to store together, under the family name', () => {
     const view = accountStepView(
-      { ...kate, displayName: 'K'.repeat(DISPLAY_NAME_MAX_LENGTH + 1) },
+      { ...kate, givenName: 'K'.repeat(DISPLAY_NAME_MAX_LENGTH - 'Donovan'.length) },
       'available',
       NOW,
     );
     expect(view.nameOk).toBe(false);
-    expect(view.messages.name).toBe(CONSENT_REFUSAL_MESSAGES.name_invalid);
+    expect(view.messages).toEqual({ family: NAME_REFUSAL_MESSAGES.too_long });
     expect(view.account).toBeNull();
+  });
+
+  it('says an empty name part only once its field has been left', () => {
+    const noFamily = { ...kate, familyName: '' };
+    const typing = accountStepView(noFamily, 'available', NOW);
+    expect(typing.messages).toEqual({});
+    expect(typing.account).toBeNull();
+    const left = accountStepView(noFamily, 'available', NOW, { given: true, family: true });
+    expect(left.messages).toEqual({ family: NAME_REFUSAL_MESSAGES.family_missing });
+    const noGiven = accountStepView({ ...kate, givenName: ' ' }, 'available', NOW, {
+      given: true,
+      family: false,
+    });
+    expect(noGiven.messages).toEqual({ given: NAME_REFUSAL_MESSAGES.given_missing });
+  });
+
+  it('says a part with no letter at once', () => {
+    const view = accountStepView({ ...kate, givenName: '--', familyName: '42' }, 'available', NOW);
+    expect(view.messages).toEqual({
+      given: NAME_REFUSAL_MESSAGES.given_no_letter,
+      family: NAME_REFUSAL_MESSAGES.family_no_letter,
+    });
+    expect(view.account).toBeNull();
+  });
+
+  it('sends each part as typed, normalized, never split or joined', () => {
+    const view = accountStepView(
+      { ...kate, givenName: 'Mary  Ann', familyName: 'van der Berg' },
+      'available',
+      NOW,
+    );
+    expect(view.account).toMatchObject({ givenName: 'Mary Ann', familyName: 'van der Berg' });
   });
 });
 

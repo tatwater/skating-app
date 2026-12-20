@@ -245,6 +245,7 @@ export function KnowBeforeYouGoPage() {
           ? {
               label: watch?.label ?? KNOW_BEFORE_YOU_GO_NAME,
               displayName: profile.displayName,
+              givenName: profile.givenName,
               lastAt: profile.knowBeforeYouGoAt,
               timeZone: localZone(),
             }
