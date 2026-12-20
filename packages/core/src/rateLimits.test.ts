@@ -254,6 +254,10 @@ describe('the words', () => {
       expect(r.message).toMatch(/in about 4 hours/);
     }
     expect(limitRefusal('report', null, 0).message).toMatch(/smaller posts/);
+    // A resend counts toward the group-reply limit too, so its line speaks of codes.
+    expect(limitRefusal('groupReplyBegin', 2 * HOUR, 0).message).toBe(
+      "That's a lot of codes for one day. You can send another in about 2 hours.",
+    );
     expect(limitRefusal('flag', null, 0).message).toMatch(/more than a day allows/);
     expect(isLimitRefusal('rate_limited')).toBe(false);
     expect(isLimitRefusal({ code: 'rate_limited' })).toBe(false);

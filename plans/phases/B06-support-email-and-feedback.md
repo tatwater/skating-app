@@ -73,7 +73,7 @@ from them and which are still unverified.
    (`operatorAlerts.send`; the fan-out to every moderator and admin exists but support does not use
    it). So today only the founder hears about a ticket. (Corrected 2026-12-14: this line first said
    every staff member was emailed.)
-7. **`05-accounts-and-credentials.md` still named `skating.teaganatwater.com`** as the sending
+7. **`05-accounts-and-credentials.md` still named the earlier domain** as the sending
    domain, "no MX, on purpose". The root MX for `skate.report` already exists (added with the email
    setup, 2026-12-14), so this phase does not add it; `05` is rewritten in B06-1 to match.
 8. **`lib/resend.ts` says Resend's ceiling is 2 requests a second**; Resend's limits page fetched

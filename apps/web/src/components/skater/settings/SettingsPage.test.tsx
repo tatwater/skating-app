@@ -33,7 +33,17 @@ vi.mock('../../kit/toast', async (original) => ({
   ...(await original<typeof import('../../kit/toast')>()),
   toast: m.toast,
 }));
-vi.mock('@clerk/tanstack-react-start', () => ({ useUser: () => ({ user: m.user }) }));
+vi.mock('@clerk/tanstack-react-start', () => ({
+  useUser: () => ({ user: m.user }),
+  // Clerk's live user, which the settings flows read after each call: the same fake.
+  useClerk: () => ({
+    get user() {
+      return m.user;
+    },
+  }),
+  // Clerk's reverification wraps the call and, when it's due, opens its own dialog: a pass-through.
+  useReverification: <T,>(fetcher: T) => fetcher,
+}));
 vi.mock('@/lib/analytics', async (load) => ({
   ...(await load<typeof import('@/lib/analytics')>()),
   useAnalytics: () => ({ capture: fakes.capture }),
@@ -203,6 +213,8 @@ describe('the frame', () => {
   });
 });
 
+const NOW_FOR_PASSKEY = Date.UTC(2026, 9, 14, 15, 0);
+
 describe('account', () => {
   it('shows who you are and where each row goes', () => {
     page('account');
@@ -216,11 +228,17 @@ describe('account', () => {
   });
 
   it('changes the email by code', async () => {
+    // Each send gives the code a fresh expiry, as Clerk's answer does.
+    let sends = 0;
     const address = {
       id: 'e2',
       emailAddress: 'kdonovan@fastmail.com',
-      verification: { status: 'unverified' },
-      prepareVerification: vi.fn().mockResolvedValue(null),
+      verification: { status: 'unverified', expireAt: null as Date | null },
+      prepareVerification: vi.fn(async () => {
+        sends += 1;
+        address.verification.expireAt = new Date(Date.UTC(2026, 11, 19) + sends * 1000);
+        return null;
+      }),
       attemptVerification: vi.fn().mockResolvedValue(null),
       destroy: vi.fn().mockResolvedValue(null),
     };
@@ -247,7 +265,7 @@ describe('account', () => {
     });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Email me a code' })));
     expect(
-      screen.getByText(/We sent a six-digit code to kdonovan@fastmail.com/),
+      screen.getByText(/A code is on its way to kdonovan@fastmail.com, unless/),
     ).toBeInTheDocument();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Send a new code' })));
     expect(address.prepareVerification).toHaveBeenCalledWith({ strategy: 'email_code' });
@@ -255,17 +273,57 @@ describe('account', () => {
     expect(screen.getByRole('button', { name: 'Change email' })).toBeInTheDocument();
   });
 
-  it('says so when the code can’t be sent', async () => {
+  it('says a taken address on its field and any other refusal in a toast, in our words', async () => {
+    const taken = Object.assign(new Error('x@y.z is taken.'), {
+      errors: [{ code: 'form_identifier_exists' }],
+    });
+    const createEmailAddress = vi
+      .fn()
+      .mockRejectedValueOnce(taken)
+      .mockRejectedValueOnce(new Error('x@y.z could not be reached.'));
     m.user = {
       primaryEmailAddress: { emailAddress: 'kate@donovan.net' },
       emailAddresses: [],
-      createEmailAddress: vi.fn().mockRejectedValue(new Error('That address is taken.')),
+      createEmailAddress,
     };
     page('account');
     fireEvent.click(screen.getByRole('button', { name: 'Change email' }));
     fireEvent.change(screen.getByLabelText('Your new address'), { target: { value: 'x@y.z' } });
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Email me a code' })));
-    expect(screen.getByRole('alert')).toHaveTextContent('That address is taken.');
+    const send = () => screen.getByRole('button', { name: 'Email me a code' });
+    await act(async () => fireEvent.click(send()));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That address is already on another Gli account.',
+    );
+    expect(m.toast).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(send()));
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'We couldn’t send a code to that address.',
+      tone: 'bad',
+    });
+    expect(screen.queryByText(/x@y\.z (is|could)/)).toBeNull();
+  });
+
+  it('says Google beside the code when a Google sign-in is linked, and lists the passkeys and the number', () => {
+    m.user = {
+      primaryEmailAddress: { emailAddress: 'kate@example.com' },
+      externalAccounts: [{ provider: 'google', verification: { status: 'verified' } }],
+      phoneNumbers: [{ phoneNumber: '+16125550123', verification: { status: 'verified' } }],
+      passkeys: [
+        { id: 'pk_1', name: 'Pixel 9', createdAt: new Date(NOW_FOR_PASSKEY), lastUsedAt: null },
+      ],
+    };
+    page('account');
+    expect(
+      screen.getByText('You sign in with Google, or with a code sent to this address'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Pixel 9')).toBeInTheDocument();
+    expect(screen.getByText('Not used yet')).toBeInTheDocument();
+    expect(screen.getByText('(•••) •••-0123')).toBeInTheDocument();
+  });
+
+  it('says only the code for an account with no Google sign-in', () => {
+    page('account');
+    expect(screen.getByText('You sign in with a code sent to this address')).toBeInTheDocument();
   });
 
   it('summarizes an unconnected or unconfigured Strava', () => {

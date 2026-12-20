@@ -1,8 +1,11 @@
 import { useSignUp } from '@clerk/tanstack-react-start';
-import { type ReactElement, useMemo } from 'react';
+import { type ReactElement, useEffect, useMemo, useState } from 'react';
 import { classifyClerkError, failed, OK } from './authFlow';
-import { type AuthCodeClient, CodeFlow } from './CodeFlow';
+import { clearHandedFailure, peekHandedFailure } from './authHandoff';
+import { type AuthCodeClient, type AuthMethods, CodeFlow } from './CodeFlow';
 import { finishSession } from './clerkSession';
+import { useLastUsedWay } from './lastUsed';
+import { useSocialStart } from './socialStart';
 
 /**
  * Sign up (8.4), on Clerk's `useSignUp`: the same two steps as signing in. It creates the Clerk
@@ -12,7 +15,13 @@ import { finishSession } from './clerkSession';
  *
  * **It can only finish if the Clerk instance doesn't require a password at sign-up.** With `password`
  * required, the code verifies and the attempt stops at `missing_requirements`. That reads as
- * `incomplete`, an honest dead end, rather than by inventing a password nobody asked for.
+ * `incomplete`, an honest dead end, rather than by inventing a password nobody asked for. The same
+ * holds for any other field the instance requires (first and last name, say): the email path asks
+ * for none, so a required one ends there too.
+ *
+ * **Continue with Google** (or Apple) starts as a sign-in (`useSocialStart`): a provider account
+ * that already has a Gli account is signed in, and a new one becomes a sign-up on the way back, or
+ * is refused there while sign-ups are closed and comes back here with the closed line.
  */
 export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
   const { signUp } = useSignUp();
@@ -39,5 +48,21 @@ export function SignUpFlow({ otherLink }: { otherLink: ReactElement }) {
     [signUp],
   );
 
-  return <CodeFlow mode="sign-up" client={client} otherLink={otherLink} />;
+  const methods: AuthMethods = useSocialStart('sign-up');
+  const lastUsed = useLastUsedWay();
+
+  // A word from the way back from a provider (a closed sign-up, a trip that didn't finish), once.
+  const [handed] = useState(() => peekHandedFailure('sign-up'));
+  useEffect(clearHandedFailure, []);
+
+  return (
+    <CodeFlow
+      mode="sign-up"
+      client={client}
+      methods={methods}
+      otherLink={otherLink}
+      initialFailure={handed}
+      lastUsed={lastUsed}
+    />
+  );
 }

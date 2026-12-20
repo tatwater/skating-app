@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import type { ComponentType, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Route as CallbackRoute } from './google-photos.callback';
 import { Route as SignInRoute } from './sign-in';
 import { Route as SignUpRoute } from './sign-up';
+import { Route as SsoCallbackRoute } from './sso-callback';
 
 /** The row-8 routes' own wiring: which mutation each calls, with what, and what it does with a no. */
 const m = vi.hoisted(() => ({
@@ -11,6 +12,8 @@ const m = vi.hoisted(() => ({
   signOut: vi.fn(async () => undefined),
   capture: vi.fn(),
   user: { primaryEmailAddress: { emailAddress: 'kate.donovan@gmail.com' } } as unknown,
+  navigate: vi.fn(),
+  ssoProps: null as null | { navigateToSignIn: () => void },
 }));
 
 vi.mock('convex/react', () => ({
@@ -20,13 +23,25 @@ vi.mock('convex/react', () => ({
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user }),
-  useSignIn: () => ({ signIn: {} }),
-  useSignUp: () => ({ signUp: {} }),
+  useSignIn: () => ({
+    signIn: { id: 'sia_1', firstFactorVerification: {}, protectCheck: null },
+    errors: { raw: null },
+  }),
+  useSignUp: () => ({
+    signUp: { verifications: { externalAccount: {} }, protectCheck: null },
+    errors: { raw: null },
+  }),
+  useClerk: () => ({ loaded: true }),
+  HandleSSOCallback: (props: { navigateToSignIn: () => void }) => {
+    m.ssoProps = props;
+    return null;
+  },
 }));
 vi.mock('../lib/sheetOwner', () => ({ useSignOut: () => m.signOut }));
 vi.mock('../lib/analytics', () => ({ useAnalytics: () => ({ capture: m.capture }) }));
 vi.mock('@tanstack/react-router', async (actual) => ({
   ...(await actual<typeof import('@tanstack/react-router')>()),
+  useRouter: () => ({ navigate: m.navigate }),
   Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => (
     <a href={to} className={className}>
       {children}
@@ -63,5 +78,29 @@ describe('/google-photos/callback', () => {
   it('renders the pop-up', () => {
     page(CallbackRoute);
     expect(screen.getByRole('status')).toHaveTextContent('Opening Google Photos…');
+  });
+});
+
+describe('/sso-callback', () => {
+  it('waits on the stage, and goes back by the router when Clerk gives up', () => {
+    vi.spyOn(SsoCallbackRoute, 'useSearch').mockReturnValue({} as never);
+    page(SsoCallbackRoute);
+    expect(screen.getByRole('progressbar', { name: 'Signing in' })).toBeInTheDocument();
+    act(() => m.ssoProps?.navigateToSignIn());
+    expect(m.navigate).toHaveBeenCalledWith({ to: '/sign-in' });
+  });
+
+  it('goes back to the sign-up card when the trip started there', () => {
+    vi.spyOn(SsoCallbackRoute, 'useSearch').mockReturnValue({ from: 'sign-up' } as never);
+    page(SsoCallbackRoute);
+    act(() => m.ssoProps?.navigateToSignIn());
+    expect(m.navigate).toHaveBeenCalledWith({ to: '/sign-up' });
+  });
+
+  it('reads only which card from its search, and nothing else', () => {
+    const validate = SsoCallbackRoute.options.validateSearch as (s: object) => object;
+    expect(validate({ from: 'sign-up', email: 'kate@example.org' })).toEqual({ from: 'sign-up' });
+    expect(validate({ from: 'elsewhere' })).toEqual({});
+    expect(validate({})).toEqual({});
   });
 });

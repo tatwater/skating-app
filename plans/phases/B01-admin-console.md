@@ -893,7 +893,7 @@ Asked by the governor before the Inbox's design (B01-5). **The calls:**
    this"); the flag status `reviewing` is retired — nothing writes it, D251 stays true trivially, the
    member is narrowed out at the close (D283).
 8. **Support builds no assignee and no `in_progress`** (anyone pitches in). Replies go out from an
-   address at `skating.teaganatwater.com` until a real domain is bought, and are outbound only: a
+   address at the earlier sending domain until a real domain is bought, and are outbound only: a
    person's emailed answer is not threaded back in (D284).
 9. **Askers are told the decision for all seven request kinds and for drawn bodies**; access reporters
    already hear through the flag verdict (D285).
@@ -7602,7 +7602,8 @@ landed. The *Briefs* appendix is what PR 1's builders are handed.
   match). It stays only where no catalog feature matched (`resolveError`), as
   `corpusRequests.reresolve` serves.
 - Both §5.2 and board 2.8 send replies from `support@gli.app` (`SUPPORT_FROM_EMAIL`); the
-  founder's call 8 moves them to `skating.teaganatwater.com` (D284).
+  founder's call 8 moves them to the earlier sending domain (D284; `support@skate.report` since
+  2026-12-14).
 - The states board (`states-v5.html`) draws a presence lock (*Sarah · 2 min*, *Take over*), and
   board 2.4's row wears *Sarah is on it*; D283 retires both. The states board's *Decided while you
   looked* is the one lock built, as §5.2's "colleague decided this" always said.
@@ -7950,7 +7951,7 @@ comments that name "picked up" are reworded when their files are next open.
   are their defaults (a note or reply takes nothing away; a resolve's undo gives back). A note or
   reply is staff-only and PII: no read outside `inbox.support.read` returns it.
 - **The sender**: `lib/resend.sendEmail` with a new from-address variable (`SUPPORT_FROM_EMAIL`, an
-  address at `skating.teaganatwater.com`); it ships unset on dev as every Resend variable does, and the
+  address at the earlier sending domain, `support@skate.report` since 2026-12-14); it ships unset on dev as every Resend variable does, and the
   reply then reads `failed` with the skip logged, never `sent`. The new variable is a row in
   `05-accounts-and-credentials.md`, which `credentialsRegister.test.ts` enforces. **Every reply's
   footer** says replies to this email aren't read and to write back from the app's Help (the founder's
@@ -12279,7 +12280,7 @@ The *Legacy retirement* row names only the operator mail and People's *Handle*; 
 
 ##### The sender
 
-- **The variable:** `SUPPORT_FROM_EMAIL`, an address at `skating.teaganatwater.com` (the founder's call 8, D284). It is a new row in `05-accounts-and-credentials.md` §2a, which `credentialsRegister.test.ts` enforces: every `process.env.NAME` the code reads must appear there as a code span.
+- **The variable:** `SUPPORT_FROM_EMAIL`, an address at the earlier sending domain (the founder's call 8, D284; `support@skate.report` since 2026-12-14, `05` § 2a). It is a new row in `05-accounts-and-credentials.md` §2a, which `credentialsRegister.test.ts` enforces: every `process.env.NAME` the code reads must appear there as a code span.
 - **What the founder sets, and where:**
   - `SUPPORT_FROM_EMAIL` on the Convex **dev** deployment, by the founder through the dashboard. It is never printed, and never in a transcript or an env file read aloud.
   - The address's domain is verified in Resend, already the case for the general from-address's domain. Whether the subdomain is verified is the founder's to check.

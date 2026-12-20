@@ -350,35 +350,35 @@ The Phase-07 merge UI should degrade gracefully to an empty queue until then.
 
 ## Resend checklist (founder, at end of build)
 
+> **Superseded (2026-12-14).** Mail moved to `skate.report`, and the earlier sending domain below is
+> gone from Resend. The domains, their records and the senders today are
+> [`05-accounts-and-credentials.md`](../05-accounts-and-credentials.md) § 3d and § 2a; production's
+> variables are set at the cutover runbook's step 1.4 (`docs/deployment-and-release.md`). What
+> follows records what was true for dev on 2026-09-11.
+
 **✅ Dev done 2026-09-11.** Domain verified, env set, `operatorAlerts:broadcastToStaff` smoke-tested
 end to end (`sent: 1`). What was decided, so prod does not re-derive it:
 
-- **Sending domain is `skating.teaganatwater.com`** — a subdomain, per Resend's own guidance, so a
-  bounce spike or complaint can never touch the deliverability of personal mail on the root.
+- **Sending domain was a subdomain of a personal domain** (the earlier sending domain) — per
+  Resend's own guidance, so a bounce spike or complaint could never touch the deliverability of
+  personal mail on the root.
 - **There is no MX record to add, and do not add one.** Resend's current flow is CNAME-based:
-  `send.skating.teaganatwater.com → send.forge.rmta.net`, and Resend serves both the Return-Path
+  the subdomain's `send` name → `send.forge.rmta.net`, and Resend serves both the Return-Path
   **MX** (`10 feedback.forge.rmta.net`) and the **SPF** from their side of that CNAME. A CNAME cannot
   coexist with other records at the same name, and an MX on the parent hostname would advertise a
   receiver nobody runs. If Resend changes bounce infrastructure they update their end; DNS here
   never moves.
-- **DMARC lives at the root** (`_dmarc.teaganatwater.com`, `p=none`), which covers the subdomain by
-  default. Resend mail passes DMARC via **DKIM alignment** (`resend._domainkey.skating…`), not SPF
-  alignment — which is why the Return-Path being a Resend-owned name costs nothing. Leave `p=none`
-  until real sends have passed alignment for a few weeks.
+- **DMARC lived at the personal domain's root** (`p=none`), which covered the subdomain by
+  default. Resend mail passes DMARC via **DKIM alignment** (the subdomain's `resend._domainkey`),
+  not SPF alignment — which is why the Return-Path being a Resend-owned name cost nothing. The plan
+  then was to keep `p=none` until real sends had passed alignment for a few weeks.
 - **All three vars are Convex-only.** Nothing in `apps/web`, `apps/mobile`, Vercel or EAS reads
   them.
 
 ### ⚠ Prod cutover — env vars do not carry between deployments
 
-`diligent-guanaco-965` has never been deployed and has none of this. After the first deploy (from
-the Deploy production workflow, never by hand; itself blocked on the Clerk PROD vars — see memory),
-run from the repo root:
-
-```
-pnpm --filter @skating/convex exec convex env set --prod RESEND_API_KEY 're_…'
-pnpm --filter @skating/convex exec convex env set --prod RESEND_FROM_EMAIL 'Great Lakes Ice <gli@skating.teaganatwater.com>'
-pnpm --filter @skating/convex exec convex env set --prod OPERATOR_ALERT_EMAIL '<a monitored staff address, never the public support address>'
-```
+`diligent-guanaco-965` has never been deployed and has none of this. Its variables, these three
+among them, are set at the cutover runbook's step 1.4 (`docs/deployment-and-release.md`).
 
 - [ ] **Use a separate Resend API key for prod**, scoped to *Sending access* only. One key per
   deployment means a leaked dev key is revoked without touching prod, and Resend's per-key send

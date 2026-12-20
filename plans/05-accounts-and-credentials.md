@@ -24,8 +24,8 @@ Legend: ✅ set up · ⬜ not yet · ❔ unknown · 🚫 deliberately not · �
 | Account | For | Dev | Prod | Credential → where it lives | Notes |
 | --- | --- | --- | --- | --- | --- |
 | **Convex** — project `skating-app` | database, functions, file storage | ✅ `agile-bee-397` | ⬜ `diligent-guanaco-965` **uninitialized** | deployment env vars (§ 2a) · `CONVEX_DEPLOYMENT` in `packages/convex/.env.local` · `CONVEX_DEPLOY_KEY` for loaders (production's code deploys only from the Deploy production workflow) | the cutover's first blocker is Clerk's prod vars (D-and-R doc § Prod cutover) |
-| **Clerk** — instance `polite-lemming-64` | auth on both surfaces | ✅ dev instance, email-code only | ⬜ prod instance not configured | `CLERK_SECRET_KEY` + `CLERK_JWT_ISSUER_DOMAIN` + `CLERK_WEBHOOK_SIGNING_SECRET` on Convex · publishable key in both clients | webhook endpoint is **per instance** (§ 3c); password sign-in can never complete on dev |
-| **Vercel** — `skating-app` under `teagan-atwaters-projects` (`desk@…`) | web hosting, previews per PR | ✅ | (same project; points at dev Convex) | `VITE_*` + Clerk keys + `SENTRY_AUTH_TOKEN` in project env | ⚠ the CLI logs into the wrong account easily (`newmoneycompany`, 0 projects) |
+| **Clerk** — instance `polite-lemming-64` | auth on both surfaces | ✅ dev instance: an emailed code, Google, Apple and a phone code (D475), no password | ✅ prod instance set up 2026-12-19 (the runbook's step 1.1: application name *Gli*, support `support@skate.report`, sessions 100 days, dev's 7, the `convex` JWT template matching dev's, the Native API off), sign-up Restricted until step 5.5; bot protection not settled (step 1.1 records the disagreement) | `CLERK_SECRET_KEY` + `CLERK_JWT_ISSUER_DOMAIN` + `CLERK_WEBHOOK_SIGNING_SECRET` on Convex · publishable key in both clients | webhook endpoint is **per instance** (§ 3c); password sign-in can never complete on dev |
+| **Vercel** — `skating-app` under `teagan-atwaters-projects` | web hosting, previews per PR | ✅ | (same project; points at dev Convex) | `VITE_*` + Clerk keys + `SENTRY_AUTH_TOKEN` in project env | ⚠ the CLI logs into the wrong account easily (`newmoneycompany`, 0 projects) |
 | **Expo / EAS** | mobile builds, updates, push | ✅ `development` + `preview` environments | ⬜ `production` environment **empty** | EAS environments carry the `EXPO_PUBLIC_*` set + `GOOGLE_SERVICES_JSON` (file) + `SENTRY_AUTH_TOKEN` + `FONTAWESOME_NPM_AUTH_TOKEN`; `EXPO_ACCESS_TOKEN` (label `convex-dev-push`) on Convex | Android keystore lives **only** on EAS (`Build Credentials Q16AvUyj_E`) |
 | **Apple Developer Program** 💰 $99/yr | iOS builds, APNs | ✅ enrolled | — | APNs key uploaded to EAS 2026-09-14 (made by hand at developer.apple.com) | no iOS build has ever been made; no owned iPhone → [`backlog/ios-distribution.md`](./backlog/ios-distribution.md) |
 | **Google Play Console** 💰 $25 once | store distribution, Health Connect review | ⬜ **no account** (founder, 2026-09-17) | — | — | not needed for EAS internal distribution; needed before any Play track or Health Connect adapter |
@@ -35,7 +35,7 @@ Legend: ✅ set up · ⬜ not yet · ❔ unknown · 🚫 deliberately not · �
 | **FontAwesome Pro** 💰 one seat | icons | ✅ | — | npm token in `~/.npmrc` (local) + EAS envs + the Actions secret | [`docs/fontawesome-pro.md`](../docs/fontawesome-pro.md); the one recurring paid line item |
 | **Figma** | the design system | ✅ | — | — | exports via the SVG pipeline; no key in the repo |
 | **Resend** 💰 Pro — Gli's own team | transactional email out; support email in (Phase B06); the group archive's mail in (B08-3a) | ✅ dev, 2026-09-11; Pro since 2026-12-14 (no daily cap; a monthly quota, number unverified, that sent and received mail both count toward) | ⬜ prod needs its own keys | `RESEND_API_KEY` (Sending Access) + `RESEND_INBOUND_API_KEY` (All Access, the inbound ingests only: support's and the group archive's) + `RESEND_FROM_EMAIL` + `SUPPORT_FROM_EMAIL` + `SUPPORT_REPLY_TO_EMAIL` + `OPERATOR_ALERT_EMAIL` on Convex | three domains: `skate.report`, `updates.skate.report`, `post.skate.report`; the root and `post.` receive (§ 3d). Dev and prod share the one account |
-| **Vercel** — DNS for `skate.report` | the domain's registration and every mail record (Resend's DKIM TXT, the `send` / `rsend` CNAMEs, the receiving MX, DMARC) | ✅ | — | — | the domain is registered at Vercel and its DNS lives there; the place to look when mail stops verifying. The old sending domain, `skating.teaganatwater.com` (DNS at Squarespace), was deleted from Resend by 2026-12-14 and carries no mail for the app |
+| **Vercel** — DNS for `skate.report` | the domain's registration and every mail record (Resend's DKIM TXT, the `send` / `rsend` CNAMEs, the receiving MX, DMARC) | ✅ | — | — | the domain is registered at Vercel and its DNS lives there; the place to look when mail stops verifying. The earlier sending domain (DNS at Squarespace) was deleted from Resend by 2026-12-14 and carries no mail for the app |
 
 ### Infrastructure we operate
 
@@ -55,6 +55,8 @@ Legend: ✅ set up · ⬜ not yet · ❔ unknown · 🚫 deliberately not · �
 | **NREL WIND Toolkit** | winter wind roses | ✅ | `WIND_TOOLKIT_API_KEY` + `WIND_TOOLKIT_EMAIL`, local `.env` in `scripts/wind-climate` | free, instant at <https://developer.nlr.gov/signup/>; the host moved from `developer.nrel.gov`, hence the variable name |
 | **Strava API app** | push to Strava (`activity:write`) | ✅ registered | `STRAVA_CLIENT_ID` + `STRAVA_CLIENT_SECRET` on Convex; `WEB_APP_URL` for the OAuth return | callback domain `agile-bee-397.convex.site` — confirmed on the dashboard 2026-09-20; athlete cap lifted to 10 the same day (new apps start single-player); no real OAuth round-trip has run yet |
 | **Google Photos Picker** — OAuth client *Skating App – Photos* in the Firebase Cloud project | the web's *From Google Photos* (A10-8, D207): scope `photospicker.mediaitems.readonly`, one consent per use, no refresh token | ✅ created 2026-09-28 | `GOOGLE_PHOTOS_CLIENT_ID` + `GOOGLE_PHOTOS_CLIENT_SECRET` on Convex | a Web application client; redirect `<WEB_APP_URL>/google-photos/callback` (the web app's page completes the pick as the signed-in person, so the flow reads `WEB_APP_URL` too, and runs only where that page is deployed); the project stays in production (Clerk's Google client shares it, and publishing status is project-wide), so until Google verifies the scope a picker sees the *unverified app* screen, capped at 100 users; verification comes with the store registration (L20); the button stays hidden until both variables are set |
+| **Google sign-in** — an OAuth client in Google Cloud's production project, which holds only `skate.report` addresses | *Continue with Google* on production (D475) | ⬜ owed — step 1.1's check printed no client id on 2026-12-19 | client id and secret in production Clerk's Google connection, nowhere else | a Web application client; redirect `https://clerk.skate.report/v1/oauth_callback`; consent screen **In production**, its support address `support@skate.report`; its own project because Google's OAuth policy wants production apart from testing and verifies every domain in a project; dev runs on Clerk's shared development credentials and has no client of its own |
+| **Sign in with Apple** — App ID `com.teaganatwater.gli`, a Services ID and a key, in the founder's Apple Developer account | *Continue with Apple* on production (D475) | ✅ step 1.1's check found its client id on 2026-12-19 | the Services ID, team ID, key ID and the key's private file in production Clerk's Apple connection; Apple lets the key's file be downloaded once, and the founder keeps it, never the repo | return URL `https://clerk.skate.report/v1/oauth_callback`; the Private Email Relay's sources are the one Clerk's connection names plus `skate.report`, `updates.skate.report` and `post.skate.report`, or mail to a hidden address is dropped; dev runs on Clerk's shared development credentials |
 
 ### No account, by design
 
@@ -103,9 +105,9 @@ is a Fly Machine variable, not a Convex one.
 | --- | --- | --- | --- |
 | `DEPLOYMENT_TIER` | ⬜ owed — `dev`, set **before** B07-1a merges, so no dev deploy of main runs without it (B07 §2.3, D465): the one reader of the tier (`convex/lib/deployment.ts`). Only an exact `production` is production; unset, blank, anything else, or a value the deployment's own host contradicts (`production` on dev's host, `dev` on prod's) is no tier: mail marked dev's, test groups only, no production-only cron, the Inbox seed refused (it runs on an explicit `dev` only) — logged once by name, never by value | ⬜ `production`, before its first deploy | no |
 | `DEV_WRITES_SHARED_DATA` | ⬜ owed — `until-cutover`, set on dev beside `DEPLOYMENT_TIER` **before** B07-1a merges (B07 §2.3, D465): while it holds exactly that, on dev's own host, dev still writes the shared data — the weather archive, imagery, the corpus walks — and may use production's bucket and Fly app names. Anything else is off. **Unset at the cutover**, the same moment dev's own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy; deleted from the code in B07's last PR (§14) | never | no |
-| `CLERK_JWT_ISSUER_DOMAIN` | ✅ | ⬜ prod instance's | no |
-| `CLERK_SECRET_KEY` | ✅ | ⬜ | **yes** |
-| `CLERK_WEBHOOK_SIGNING_SECRET` | ✅ 2026-09-15 | ⬜ its own endpoint + secret | **yes** |
+| `CLERK_JWT_ISSUER_DOMAIN` | ✅ | ✅ exactly `https://clerk.skate.report`, set 2026-12-19 (the founder's report; the runbook's step 1.4 preflight confirms it by name) | no |
+| `CLERK_SECRET_KEY` | ✅ | ✅ 2026-12-19 (the founder's report; step 1.4's preflight confirms it) | **yes** |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | ✅ 2026-09-15 | ✅ 2026-12-19, its own endpoint's secret (the founder's report; step 1.4's preflight confirms it) | **yes** |
 | `EXPO_ACCESS_TOKEN` | ✅ | ⬜ | **yes** |
 | `ORS_API_KEY` | ✅ | ⬜ | **yes** |
 | `GEOAPIFY_API_KEY` | ⬜ owed — once the founder creates the account; absent reads as `off` | ⬜ at cutover | **yes** |
@@ -122,7 +124,7 @@ is a Fly Machine variable, not a Convex one.
 | `SUPPORT_FROM_EMAIL` | ✅ 2026-12-14 — `Gli Support <support@skate.report>`, as set up that day (B01-5f, D284); absent, a support reply reads `failed`, never sent from `RESEND_FROM_EMAIL`. No real reply has gone end to end yet (backlog row In1) | ⬜ | no |
 | `SUPPORT_REPLY_TO_EMAIL` | ✅ 2026-11-23; since 2026-12-14 a `+dev` form of the support address — optional: the mailbox a skater's answer to a support reply goes to (sent as the reply's reply-to); unset, blank or not one address, a reply goes with no reply-to, and sending doesn't wait on it | ⬜ | no |
 | `STRAVA_CLIENT_ID` · `STRAVA_CLIENT_SECRET` | ✅ | ⬜ | id no · secret **yes** |
-| `GOOGLE_PHOTOS_CLIENT_ID` · `GOOGLE_PHOTOS_CLIENT_SECRET` | ✅ 2026-09-28 | ⬜ | id no · secret **yes** |
+| `GOOGLE_PHOTOS_CLIENT_ID` · `GOOGLE_PHOTOS_CLIENT_SECRET` | ✅ 2026-09-28 | ✅ 2026-12-19, set by the founder ahead of the cutover's step 1.4 (his word; that step confirms them by name) | id no · secret **yes** |
 | `WEB_APP_URL` | ✅ the Vercel deployment URL | ⬜ `https://skate.report`, the apex (B07 §12, 2026-12-18): email links and OAuth returns are built from it, and the email-image route answers only its origin | no |
 | `IMAGERY_ARCHIVE_URL` | ⬜ owed — A06i live imagery; the same base as web's `VITE_IMAGERY_ARCHIVE_URL` | ⬜ `https://imagery.gliapp.co`, the website's own base (B07 §3.1) | no |
 | `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_ENDPOINT` · `R2_BUCKET` | ⬜ owed — A06i lists `frames/` and writes `index/` in `skating-imagery` (`R2_BUCKET` defaults to it). `skating-imagery` is production's: set or defaulted, it is refused on any deployment that doesn't write shared data (B07 §2.3, D465), so dev sets a bucket of its own at the cutover. `R2_BUCKET` must be a plain bucket name, and `R2_ENDPOINT` exactly R2's account address — `https://<account>.r2.cloudflarestorage.com`, or a jurisdiction's (`<account>.eu.…`, `<account>.fedramp.…`), nothing after it but one slash, never the bucket-first `<bucket>.<account>.…` — or imagery is off here by the variable's name. A loopback address is accepted for a local stand-in. The pump passes its bucket to each cut as `CUT_EXPECTED_BUCKET`, a Machine env var, not a Convex one | ⬜ | key id no · secret **yes** |
@@ -253,6 +255,16 @@ posts to `exp.host`). What the one-time setup hit, recorded so the prod cutover 
 - New orgs enforce `iam.managed.disableServiceAccountKeyCreation`, so *Generate new private key*
   fails. Override it **at the project** (needs Organization Policy Administrator on the org),
   generate the key, then re-enforce — existing keys keep working.
+- New orgs also enforce *Domain restricted sharing* (`constraints/iam.allowedPolicyMemberDomains`),
+  so a Google account outside the organization's domain can't be added to a project: *IAM policy
+  update failed: The 'Domain Restricted Sharing' organization policy … is enforced* (met
+  2026-12-19, adding `support@skate.report`'s own account to the production project so the consent
+  screen can name it as its support email). As walked 2026-12-19, to be corrected by the founder's
+  walk: Organization Policies → *Domain restricted sharing* → *Manage policy* → *Override parent's
+  policy* → *Replace* → a rule allowing all → *Set policy*, **at the project** (needs Organization
+  Policy Administrator on the org; it can take a few minutes to apply); grant the account
+  **Editor**, which can edit the consent screen and, unlike Owner, needs no emailed invitation for
+  an outside account; then set the policy back to inherit, as for the key policy above.
 - The Apple-login path in `eas credentials` died on `iTunes service key is empty` — an Apple-side
   error, not a bad password. The APNs key was created by hand at developer.apple.com and pasted in.
   One key per Apple team covers every app.
@@ -262,7 +274,7 @@ posts to `exp.host`). What the one-time setup hit, recorded so the prod cutover 
   New EAS build (the native fingerprint changes). Verified end to end with a direct POST to
   `exp.host/--/api/v2/push/send` + `getReceipts` → `status: ok`.
 
-### 3c. Clerk webhook — per instance, once (dev 2026-09-15; prod at cutover)
+### 3c. Clerk webhook — per instance, once (dev 2026-09-15; prod 2026-12-19)
 
 `user.updated` → `POST /clerk-webhook` on the Convex HTTP router keeps `profiles.email` /
 `profileImageUrl` current the moment they change (the app-open `syncFromClerk` only catches up on
@@ -270,15 +282,18 @@ the next open, and the person the email channel serves is exactly the one not op
 
 1. Clerk Dashboard → *Configure* → *Webhooks* → **Add endpoint**: the deployment's `.convex.site`
    host + `/clerk-webhook` (dev: `https://agile-bee-397.convex.site/clerk-webhook`). Subscribe to
-   `user.updated` (`user.created` harmless; `user.deleted` acknowledged and ignored — finalization
-   deletes the Clerk user itself).
+   `user.updated` (`user.created` harmless: `http.ts` runs it through the same mirror write, which
+   finds no profile for a new user; `user.deleted` acknowledged with a log line and ignored —
+   finalization deletes the Clerk user itself).
 2. The endpoint's signing secret → `CLERK_WEBHOOK_SIGNING_SECRET` on the matching deployment. Until
    set, the route answers **500** on purpose; Svix retries, nothing is lost.
 3. Verify: change your email in Settings (web) or the You tab (mobile); the endpoint's *Messages*
    tab shows a 200 and the profile row moved.
 
 Prod needs its own endpoint (`diligent-guanaco-965.convex.site`) and its own secret; neither
-carries over.
+carries over. Made on 2026-12-19: `https://diligent-guanaco-965.convex.site/clerk-webhook`,
+subscribed to `user.updated`, `user.created` and `user.deleted`, its secret on production's Convex
+(the runbook's step 1.4).
 
 ### 3d. Resend — three domains at `skate.report`, and two of them receive (2026-12-14)
 
@@ -299,7 +314,7 @@ Received mail counts toward Resend's quota the moment it arrives, before our cod
 report mailed to an address on a receiving domain would arrive as inbound mail and count against the
 quota.
 
-The old domain, `skating.teaganatwater.com` (CNAME-verified, no MX, DNS at Squarespace; its
+The earlier sending domain (CNAME-verified, no MX, DNS at Squarespace; its
 checklist was [`phases/07-operator-surface.md`](./phases/07-operator-surface.md) § *Resend
 checklist*), was deleted from Resend by 2026-12-14. The email variables still ship unset on a fresh
 deployment on purpose — `lib/resend.ts` logs and returns rather than blocking every deploy on a

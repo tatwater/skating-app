@@ -32,9 +32,13 @@ const KEY = 'gli-return-to';
 /** How long a remembered page stays worth going back to. */
 export const RETURN_PATH_MAX_AGE_MS = 30 * 60_000;
 
-/** Paths that are never worth coming back to: the way in itself, and the home page. */
+/**
+ * Paths that are never worth coming back to: the way in itself (the callback from Google or Apple
+ * included: a new account reaches the way in from there, and remembering it would overwrite the
+ * page they were really going to), and the home page.
+ */
 const NOT_A_DESTINATION =
-  /^\/(?:sign-in|sign-up|onboarding|terms|know-before-you-go|welcome)?(?:[/?#]|$)/;
+  /^\/(?:sign-in|sign-up|sso-callback|onboarding|terms|know-before-you-go|welcome)?(?:[/?#]|$)/;
 
 /**
  * `path` as a page on this site worth returning to (`lib/sitePath`, and not the way in or home), or

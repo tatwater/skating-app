@@ -346,7 +346,44 @@ export type SentryEventLike = {
 
 export type SentryBreadcrumbLike = {
   data?: unknown;
+  category?: string;
+  message?: string;
 };
+
+/**
+ * Where an element path begins to hold free text. The SDK writes an element path
+ * (`htmlTreeAsString`: elements joined by ` > `, each `tag#id.class` then
+ * `[aria-label="…"][type="…"][name="…"][title="…"][alt="…"]`) into a UI breadcrumb's message,
+ * and into web-vitals and interaction spans (the LCP element, each CLS source, the INP and click
+ * target). `aria-label`, `title` and `alt` are free text an element may hold a person's words in:
+ * a passkey's name, "Open Kate's profile". The tags, classes, `id`s and a form field's `name`
+ * before them are the app's own vocabulary.
+ */
+const DOM_TEXT_ATTRIBUTE_OPENING = /\[(aria-label|title|alt)="/;
+
+/**
+ * An element path cut at its first free-text attribute: the path before it stays, for
+ * debugging, and everything from that attribute's value on is one placeholder. The SDK writes
+ * each value between quotes with no escaping, so a value can hold `"]`, ` > ` or a whole
+ * well-formed attribute of its own, and no rule can tell where it ends. A cut that keeps
+ * nothing after its opening quote is the only one no value can get past. Anything with no
+ * such attribute is returned unchanged.
+ */
+export function redactDomPath(message: string): string {
+  const opening = DOM_TEXT_ATTRIBUTE_OPENING.exec(message);
+  if (opening === null) return message;
+  return `${message.slice(0, opening.index)}[${opening[1]}="${REDACTION_PLACEHOLDER}"]`;
+}
+
+/** A record with every string value's element path cut (`redactDomPath`). */
+function redactDomPathsIn(record: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(record).map(([key, value]) => [
+      key,
+      typeof value === 'string' ? redactDomPath(value) : value,
+    ]),
+  );
+}
 
 /**
  * A span, in either of the two shapes the SDKs hand to hooks.
@@ -398,18 +435,26 @@ function redactSentryEvent<Event extends SentryEventLike>(event: Event): Event {
   return redacted;
 }
 
-/** Applies the event rules to a span's attribute bag and the URL rule to its summary. */
+/**
+ * Applies the event rules to a span's attribute bag and the URL rule to its summary, and cuts
+ * every element path in either (`redactDomPath`): the SDK names a web-vitals or interaction span
+ * after its element when it doesn't stream, and puts the path in attributes when it does
+ * (`browser.web_vital.lcp.element`, `browser.web_vital.cls.source.N`,
+ * `browser.web_vital.inp.target`, and `lcp.element` / `cls.source.N` on a pageload span).
+ */
 function redactSentrySpan<Span extends SentrySpanLike>(span: Span): Span {
   return {
     ...span,
-    ...(span.data === undefined ? {} : { data: asRecord(redactSensitiveData(span.data)) }),
+    ...(span.data === undefined
+      ? {}
+      : { data: redactDomPathsIn(asRecord(redactSensitiveData(span.data))) }),
     ...(span.description === undefined
       ? {}
-      : { description: redactUrlQueryInText(span.description) }),
+      : { description: redactDomPath(redactUrlQueryInText(span.description)) }),
     ...(span.attributes === undefined
       ? {}
-      : { attributes: asRecord(redactSensitiveData(span.attributes)) }),
-    ...(span.name === undefined ? {} : { name: redactUrlQueryInText(span.name) }),
+      : { attributes: redactDomPathsIn(asRecord(redactSensitiveData(span.attributes))) }),
+    ...(span.name === undefined ? {} : { name: redactDomPath(redactUrlQueryInText(span.name)) }),
   };
 }
 
@@ -480,15 +525,25 @@ export const sentryPrivacyHooks = {
 
   /**
    * Breadcrumbs record navigation and network activity and carry the same data an event
-   * does — plus the URLs that `redactUrlQuery` exists for.
+   * does — plus the URLs that `redactUrlQuery` exists for. A UI breadcrumb (`ui.click`,
+   * `ui.input`) also carries the element's path in its message, with any `aria-label`, `title`
+   * or `alt` the element holds, so those values are redacted there (`redactDomPath`).
    */
   beforeBreadcrumb: <Breadcrumb extends SentryBreadcrumbLike>(
     breadcrumb: Breadcrumb,
   ): Breadcrumb => {
-    if (breadcrumb.data === undefined) {
+    const dom =
+      typeof breadcrumb.message === 'string' && breadcrumb.category?.startsWith('ui.') === true;
+    if (breadcrumb.data === undefined && !dom) {
       return breadcrumb;
     }
 
-    return { ...breadcrumb, data: asRecord(redactSensitiveData(breadcrumb.data)) };
+    return {
+      ...breadcrumb,
+      ...(breadcrumb.data !== undefined && {
+        data: asRecord(redactSensitiveData(breadcrumb.data)),
+      }),
+      ...(dom && { message: redactDomPath(breadcrumb.message as string) }),
+    };
   },
 };

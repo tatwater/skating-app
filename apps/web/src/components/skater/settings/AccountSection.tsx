@@ -17,8 +17,19 @@ export function connectedSummary(strava: StravaState): { value: string; sub: str
 }
 
 /**
+ * The line under the email: how this account signs in with it, naming each social sign-in linked
+ * to it ("Google", "Google or Apple").
+ */
+export function emailSignInWords(providers: readonly string[]): string {
+  return providers.length > 0
+    ? `You sign in with ${providers.join(' or ')}, or with a code sent to this address`
+    : 'You sign in with a code sent to this address';
+}
+
+/**
  * Account (7.1–7.3): who you're signed in as. Name and username are how others see you; the email
- * is how you sign in, and changes by code (`changeEmail`, under the rows while it runs).
+ * is how you sign in, and changes by code (`changeEmail`, under the rows while it runs). The other
+ * ways of signing in follow as their own blocks (`signInMethods`: passkeys and a phone number).
  */
 export function AccountSection({
   name,
@@ -30,6 +41,8 @@ export function AccountSection({
   onChangeEmail,
   onManageConnections,
   changeEmail,
+  socialSignIns = [],
+  signInMethods,
 }: {
   name: string;
   username: string;
@@ -42,6 +55,10 @@ export function AccountSection({
   onManageConnections: () => void;
   /** The change-email form, when it's open. */
   changeEmail?: ReactNode;
+  /** The social sign-ins linked to the account, by name ("Google", "Apple"). */
+  socialSignIns?: readonly string[];
+  /** The blocks for the other ways in (Passkeys, Phone number), after the email's. */
+  signInMethods?: ReactNode;
 }) {
   const connected = connectedSummary(strava);
   return (
@@ -66,7 +83,7 @@ export function AccountSection({
           </Row>
           <Row
             label="Email"
-            sub="You sign in with a code sent to this address"
+            sub={emailSignInWords(socialSignIns)}
             muted={email === null}
             action={
               changingEmail ? undefined : (
@@ -97,6 +114,7 @@ export function AccountSection({
         </Rows>
       </Block>
       {changeEmail}
+      {signInMethods}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import type { OldEmailOutcome } from '@skating/core';
+import { type OldEmailOutcome, settingsCodeOnItsWay } from '@skating/core';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../kit/button';
 import { Field, FieldDescription, FieldLabel, Input } from '../../kit/input';
@@ -22,6 +22,10 @@ export interface ChangeEmailViewProps {
   /** Where the code went (`code`, `done`). */
   pendingEmail: string | null;
   busy: boolean;
+  /**
+   * What's wrong with the address typed, in our words: the field's own line on the first step. Every
+   * other refusal (a code, a limit, Clerk unreachable) is a toast, from the hook.
+   */
   error: string | null;
   /** What became of the old address (`done`). */
   old: OldEmailOutcome | null;
@@ -110,16 +114,14 @@ export function ChangeEmailView(props: ChangeEmailViewProps) {
           )}
         </Field>
         {coding && (
-          <AuthField label="Verification code" need={props.error}>
+          <AuthField label="Verification code">
             <CodeInput
               rootRef={codeRef}
               value={code}
               onValueChange={setCode}
               disabled={props.busy}
             />
-            <FieldDescription>
-              We sent a six-digit code to {props.pendingEmail}. It can take a minute.
-            </FieldDescription>
+            <FieldDescription>{settingsCodeOnItsWay(props.pendingEmail ?? '')}</FieldDescription>
           </AuthField>
         )}
         <Actions>

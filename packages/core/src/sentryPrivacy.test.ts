@@ -1,7 +1,9 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   isSensitiveFieldName,
   REDACTION_PLACEHOLDER,
+  redactDomPath,
   redactSensitiveData,
   redactUrlQuery,
   type SentryBreadcrumbLike,
@@ -290,6 +292,22 @@ describe('sentryPrivacyHooks', () => {
     expect(sentryPrivacyHooks.beforeBreadcrumb(breadcrumb)).toBe(breadcrumb);
   });
 
+  it('cuts a UI breadcrumb’s element path at its first free-text attribute, keeping what’s before', () => {
+    const breadcrumb = sentryPrivacyHooks.beforeBreadcrumb({
+      category: 'ui.click',
+      message:
+        'div.row > button.kit[aria-label="Remove Kate\\"s Pixel"][type="button"] > img[alt="Kate Donovan"][title="Kate"]',
+    });
+    expect(breadcrumb.message).toBe('div.row > button.kit[aria-label="[redacted]"]');
+    expect(breadcrumb.message).not.toContain('Kate');
+  });
+
+  it('leaves a non-UI breadcrumb’s message as it is', () => {
+    const breadcrumb = { category: 'console', message: 'button[aria-label="x"]' };
+    expect(sentryPrivacyHooks.beforeBreadcrumb(breadcrumb)).toBe(breadcrumb);
+    expect(redactDomPath('input[name="email"]#field')).toBe('input[name="email"]#field');
+  });
+
   it('strips URLs from span attributes and descriptions, which beforeSend never sees', () => {
     const transaction = sentryPrivacyHooks.beforeSendTransaction({
       spans: [
@@ -404,5 +422,133 @@ describe('sentryPrivacyHooks', () => {
     // string. Substituting an empty object keeps the event well-formed instead of shipping
     // something the wire format does not expect.
     expect(sentryPrivacyHooks.beforeSend({ extra: 'a bare string' })).toEqual({ extra: {} });
+  });
+});
+
+describe('redactDomPath', () => {
+  // Sentry writes each value between quotes with no escaping (`[${k}="${attr}"]`), elements
+  // joined by ` > `, attributes in the order aria-label, type, name, title, alt.
+  it.each([
+    [
+      'a double quote inside the value',
+      'body > button[aria-label="Unblock Kate "Blade" Smith"][type="button"]',
+      'body > button[aria-label="[redacted]"]',
+    ],
+    ['a trailing backslash', 'div > img[alt="a\\"]', 'div > img[alt="[redacted]"]'],
+    [
+      'a `]` inside the value',
+      'li.row > a[title="Kate] Donovan"]',
+      'li.row > a[title="[redacted]"]',
+    ],
+    [
+      'a ` > ` and a whole attribute inside the value',
+      'nav > button[aria-label="Kate"] > b[title="Smith"]',
+      'nav > button[aria-label="[redacted]"]',
+    ],
+    [
+      'several elements, the first text attribute on an ancestor',
+      'main > section[aria-label="Passkeys"] > div.row > button[aria-label="Rename passkey"]',
+      'main > section[aria-label="[redacted]"]',
+    ],
+    [
+      'a nested selector with id, classes, type and name before the text',
+      'form#settings.kit.row > input.field[type="text"][name="phone"][title="Kate’s number"]',
+      'form#settings.kit.row > input.field[type="text"][name="phone"][title="[redacted]"]',
+    ],
+    [
+      'nothing to cut',
+      'body > div#map.canvas > button[type="button"]',
+      'body > div#map.canvas > button[type="button"]',
+    ],
+    [
+      'an `aria-labelledby` is not free text',
+      'div[aria-labelledby="x"]',
+      'div[aria-labelledby="x"]',
+    ],
+  ])('%s', (_, message, expected) => {
+    expect(redactDomPath(message)).toBe(expected);
+  });
+
+  // The path's own vocabulary is lowercase here and the value's words are uppercase or digits, so
+  // any of the value's words surviving shows as an uppercase letter or a digit in what's left.
+  const tag = fc.constantFrom('div', 'button', 'img', 'section', 'li', 'a', 'span');
+  const plainAttr = fc.constantFrom(
+    '',
+    '#map',
+    '.row',
+    '.kit.row',
+    '[type="button"]',
+    '[name="phone"]',
+  );
+  const element = fc.tuple(tag, plainAttr).map(([t, a]) => t + a);
+  const valueChar = fc.constantFrom(
+    ...'ABCKSZ019'.split(''),
+    '"',
+    ']',
+    '[',
+    '\\',
+    ' > ',
+    ' ',
+    '=',
+    '"]',
+    '[title="',
+  );
+  const value = fc
+    .array(valueChar, { minLength: 1, maxLength: 24 })
+    .map((parts) => `K${parts.join('')}`);
+
+  it('leaves none of a value’s words, whatever the value holds and wherever it sits', () => {
+    fc.assert(
+      fc.property(
+        fc.array(element, { maxLength: 3 }),
+        tag,
+        fc.constantFrom('aria-label', 'title', 'alt'),
+        value,
+        fc.array(fc.oneof(element, fc.constant('img[alt="Z9"]')), { maxLength: 3 }),
+        (before, target, attr, text, after) => {
+          const head = [...before, target].join(' > ');
+          const message = [`${head}[${attr}="${text}"]`, ...after].join(' > ');
+          const out = redactDomPath(message);
+          expect(out.replace(REDACTION_PLACEHOLDER, '')).not.toMatch(/[A-Z0-9]/);
+          expect(out.startsWith(head)).toBe(true);
+        },
+      ),
+    );
+  });
+});
+
+describe('element paths in spans', () => {
+  const PATH = 'main > button.kit[aria-label="Rename Kate’s Pixel"]';
+  it('cuts them in a streamed span’s attributes and name (web vitals, interactions)', () => {
+    const span = sentryPrivacyHooks.beforeSendSpan({
+      name: PATH,
+      attributes: {
+        'browser.web_vital.lcp.element': PATH,
+        'browser.web_vital.cls.source.1': PATH,
+        'browser.web_vital.inp.target': PATH,
+        'sentry.op': 'ui.interaction.click',
+        'browser.web_vital.lcp.size': 1200,
+      },
+    });
+    expect(span.name).toBe('main > button.kit[aria-label="[redacted]"]');
+    expect(span.attributes).toEqual({
+      'browser.web_vital.lcp.element': 'main > button.kit[aria-label="[redacted]"]',
+      'browser.web_vital.cls.source.1': 'main > button.kit[aria-label="[redacted]"]',
+      'browser.web_vital.inp.target': 'main > button.kit[aria-label="[redacted]"]',
+      'sentry.op': 'ui.interaction.click',
+      'browser.web_vital.lcp.size': 1200,
+    });
+  });
+
+  it('cuts them in a static span’s data and description (a pageload span’s LCP and CLS)', () => {
+    const span = sentryPrivacyHooks.beforeSendSpan({
+      description: PATH,
+      data: { 'lcp.element': PATH, 'cls.source.1': PATH },
+    });
+    expect(JSON.stringify(span)).not.toContain('Kate');
+    expect(span.data).toEqual({
+      'lcp.element': 'main > button.kit[aria-label="[redacted]"]',
+      'cls.source.1': 'main > button.kit[aria-label="[redacted]"]',
+    });
   });
 });

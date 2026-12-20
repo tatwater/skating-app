@@ -1026,6 +1026,30 @@ describe('a session that runs out', () => {
 });
 
 describe('a new account from a deep link', () => {
+  it('lands on the page after a sign-up by Google or Apple, not on the callback it came back to', () => {
+    mocks.pathname = '/report/rep1';
+    mocks.href = '/report/rep1#comments';
+    render(<AuthGate>page</AuthGate>).unmount();
+    expect(mocks.push).toHaveBeenLastCalledWith('/sign-in');
+    // Back from the provider, signed in as a new account: the gate sends them into the way in from
+    // the callback page, which must not be taken for where they were going.
+    mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_new' };
+    mocks.profile = null;
+    mocks.pathname = '/sso-callback';
+    mocks.href = '/sso-callback?from=sign-up';
+    const view = render(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/onboarding');
+    mocks.pathname = '/onboarding';
+    mocks.href = null;
+    mocks.profile = { ...PROVISIONED, welcomeStep: 'home' };
+    view.rerender(<AuthGate>page</AuthGate>);
+    mocks.pathname = '/welcome';
+    view.rerender(<AuthGate>page</AuthGate>);
+    mocks.profile = PROVISIONED;
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/report/rep1#comments');
+  });
+
   it('lands on the page after the welcome steps, though the way in took longer than half an hour', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

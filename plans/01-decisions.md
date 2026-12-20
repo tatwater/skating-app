@@ -8603,7 +8603,7 @@ refused). A status no code writes is a trap for the next reader of the enum.
 > **Amended by [D431](#d431--every-support-reply-can-be-answered-by-email-b06-amends-d284) (2026-12-14, B06).** Replies are no longer outbound only: each carries
 > a per-ticket reply address, a person's emailed answer joins the ticket, and the footer stops saying
 > replies aren't read. The first bullet is stale: replies send from `support@skate.report`, and
-> `skating.teaganatwater.com` is gone from Resend. The no-assignee rule and the audit trail stand.
+> the earlier sending domain is gone from Resend. The no-assignee rule and the audit trail stand.
 
 **2026-11-20, the founder's call** (B01-5; the assignee half first said 2026-10-19). The console's
 support lane builds **no assignee and no `in_progress`**: anyone pitches in, and a ticket is open
@@ -8613,8 +8613,8 @@ action with its own undo — a note's undo removes it; a reply's undo cancels it
 settling, and once sent it can't be unsent (History says so). Resolving and reopening are audited too,
 so support joins the undo registry (§11's "outside the audit table today" row closes).
 
-- **Replies go out from an address at `skating.teaganatwater.com`**, the sending domain Resend already
-  verifies, until a real domain is bought; the address is its own environment variable beside the
+- **Replies go out from an address at the earlier sending domain**, the one Resend then verified,
+  until a real domain is bought; the address is its own environment variable beside the
   existing sender's, registered in `05-accounts-and-credentials.md`.
 - **Replies are outbound only.** A person's emailed answer is not threaded back into the ticket; the
   domain has no inbound mail on purpose. **Every reply's footer** says replies to the email aren't
@@ -13308,3 +13308,57 @@ answer keeps a build's tiles beside its rows.
 
 **Related:** D3, D465, D473, [`phase-B07`](./phases/B07-web-launch.md) §3.7, §11;
 `scripts/aerial/README.md`, `docs/deployment-and-release.md` step 4.1.
+
+## D475 — The ways in on the web: an emailed code, Google, Apple, a passkey, and a texted code to a number added in Settings; every account keeps its email (B07)
+
+**Decided (2026-12-19, the founder's rulings that day; built in B07-7, §8.1).**
+
+- **Five ways in.** The sign-in card takes an email for a code, or a phone number for a texted
+  code; *Continue with Google* and *Continue with Apple* sit below it; *Sign in with a passkey*
+  shows where the browser can use one. The sign-up card has the email and the two providers. Both
+  cards start Google and Apple as a sign-in, so an existing account gets in from either card and a
+  new one becomes a sign-up after the trip.
+- **Every account keeps a required email.** Clerk requires one at sign-up, by whichever way the
+  person came. A phone number is optional, US and Canada only (Clerk's SMS allowlist), added and
+  confirmed in Settings by a texted code, then a way in on the sign-in card. Sign-up never takes a
+  number. The number stays with Clerk: it never reaches Convex, PostHog, Sentry or a log line.
+- **Passkeys** are added, renamed and removed in Settings, ten at most; Clerk holds the public key,
+  and the private key stays with the person's device or password manager. The card has a button only, no autofill.
+- **Microsoft is off.** The providers are one closed list (Google, Apple); taking Apple away is one
+  entry. The founder switched it off on production's and dev's Clerk (read off on both,
+  2026-12-19).
+- **Clerk's enumeration protection is Strict** (*the founder's ruling, 2026-12-19: "switch on
+  Clerk's enumeration protection and make the line neutral"*), set by him on production's and dev's
+  Clerk that day (read `true` on both from outside that afternoon). The web's code steps that
+  follow an address or number someone could type (signing in by email or by number, signing up,
+  adding a number, changing the email or the group-reply address in Settings) and the phone app's
+  code lines (signing in, signing up, changing the email) are worded to be true whether or not a
+  code went out, with a way out for a typo; the wrong-code line no longer points to an email or
+  text that may never have come. The phone app's refusals are not yet reworded (B04's running
+  list). The lines that state a fact about an account (no account for that email, none with that
+  number, one already there) stay as what Clerk's Bulk level returns; they are not expected under
+  Strict, and the by-hand walk in B07 §8.1 checks that. The group-reply address says it is another
+  account's only after a right code. A right code that ends in a
+  sign-up transfer, which the cards never ask for (`signUpIfMissing` is not used), says the address
+  or number isn't on an account: the code has proved it is theirs.
+- **Last used.** Both cards mark the way in this device used last (*the founder's request,
+  2026-12-19*), from Clerk's own record on the client, read through one closed list; nothing of
+  ours is stored. The mark is a small badge on the button's top-right corner, straddling its top
+  edge, always shown, lying over the button's focus ring (*the founder's choice, the same day*).
+- **Clerk is on Pro** (confirmed by the founder, 2026-12-19).
+- **The name is ours, not Clerk's.** Clerk's first and last name stay on and are not required; the
+  name is asked in onboarding, as one field prefilled from what Google or Apple gave; the code keeps
+  the given and family parts apart, ready for the split into two fields, which follows in its own
+  decision and PR. A Google sign-up's picture
+  becomes the profile photo through the existing mirror, with no copy made.
+- Every refusal says our own words, never Clerk's text; on the cards it is the card's line, in
+  Settings a toast, except a person-fixable address in *Change email*, which stays on its field.
+
+**Why:** a skater can come in the way they already sign in elsewhere, and the emailed code stays
+the one way that works for everyone. The email is what support, the notifications and the group
+mail match on, so it is never optional. Each text costs money and a number can change hands, so a
+number is a second way in, added once the person is signed in by email, never the way an account
+starts.
+
+**Related:** D26, D444, D448, D467, D468, [`phase-B07`](./phases/B07-web-launch.md) §8.1;
+`docs/deployment-and-release.md` step 1.1.

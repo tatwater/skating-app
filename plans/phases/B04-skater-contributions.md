@@ -186,6 +186,55 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   wider than the side panel. The panel keeps the lake's map in view, which matters, so a wider view
   is the founder's "live with it and see how it feels" for now; it's for Review 4 (the redesign) to
   weigh. *Not yet planned.*
+- **2026-12-19 · asked for by** the founder, while B07-7 added Google and Apple (D475) — *Sign in
+  with Strava*. Research is owed before any build. Known so far: Strava's OAuth returns no email
+  (it left the athlete model), so with an email required a Strava sign-up needs an extra step to
+  ask for one, and Clerk would need Strava as a custom OAuth provider. Garmin was considered the
+  same day and dropped (the founder's call): its developer program returns only a user id and is a
+  business-approved data-access program. *Not yet planned.*
+- **2026-12-19 · asked about by** the founder, during B07-7 — connecting another way in from
+  Settings (Clerk's `user.createExternalAccount`), so a person who signed up by email can add
+  Google or Apple, under a different address too, and reach the same account with it. Today
+  Settings shows which social sign-ins are linked but can't add one. When is the founder's call,
+  pending. *Not built.*
+- **2026-12-19 · asked about by** the founder, during B07-7 — for an Apple hidden address
+  (`…@privaterelay.appleid.com`), an optional nudge, never required, to add a reachable email where
+  it matters (support matching, group replies). Apple's App Store guideline 5.1.1(x) allows only an
+  optional ask, with no feature conditional on it. *Not built.*
+- **2026-12-19 · found by** B07-7's review — the phone app's sign-in, sign-up and *Change email*
+  screens now say the web's neutral code lines (D475), but their refusals are still Clerk's own
+  `e.message` (which can quote the address), and the sign-in screen still says *This account can’t
+  sign in with an emailed code. Try Google instead.*, an account-specific line, when no emailed-code
+  factor comes back (`apps/mobile/app/(auth)/sign-in.tsx`). Both the sign-in and the sign-up
+  screen show Clerk's raw refusal text (`e.message`) for every refusal, the code's included. And
+  the phone's code step shows core's *Nothing after a minute? … create an account* / *… sign in*
+  line (`NOTHING_CAME`) with nothing to act on it: no link to the other screen, no way back to
+  fix the address, and no resend. The web's closed vocabulary (`auth/authFlow.ts`) and its code
+  step are the shape to follow. *Not yet planned.*
+- **2026-12-19 · found by** filling in Google's verification form for the Photos scope (B07) — the
+  founder wants every route to a photo's location on both apps ("I like all of these, let's make
+  sure we build them if we haven't already"). Built today: a photo's own EXIF GPS places it when
+  the spot is on the lake's water, on the web (`apps/web/src/components/photoPipeline.ts`, core's
+  `postSheet.ts` `onReport`) and the phone (`apps/mobile/src/components/photoPipeline.ts`, core's
+  `photoAssignment.ts` `placeOnLake`, called from `apps/mobile/src/lib/sheetPhotos.ts`); placing
+  by hand exists on both (*Place* on the phone, *Place it on the lake* on the web). Missing:
+  - **Placing by capture time along a recorded track is the phone's alone.** The web never calls
+    `placeOnLake`, so a photo with no GPS of its own isn't placed there even when the report has a
+    track (a GPX import included).
+  - **A Google Photos pick can never carry a location** (Google strips it from a picked photo and
+    offers no field or scope for it; checked against Google's Picker docs 2026-12-19), but it does
+    carry a capture time, which the web keeps on the draft (core's `googlePhotosPicker.ts` →
+    `takenAtMs`). Placing a pick along the report's track by that time is wanted. D207 says a
+    picked photo "is never placed on the lake by the app", so building it revises that line of
+    D207; the privacy notice's "without their location" stays true (the place would come from the
+    person's own track, not from Google) but wants a sentence saying so.
+  - **Whether Android's system picker returns a photo's location** is still unverified on a device
+    (`apps/mobile/app.config.ts` says so, beside `ACCESS_MEDIA_LOCATION`).
+  - **`photos.takenAt` is in the schema and never sent** for report photos (the data export and
+    the console's photo view read it, the erasures clear it); the build says whether it needs it.
+
+  *Not yet planned* — the founder asked for it to be built, not only recorded; it follows the B07
+  cutover.
 
 ---
 

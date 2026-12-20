@@ -38,6 +38,8 @@ describe('isReturnPath', () => {
     ['the terms', '/terms'],
     ['the questions', '/know-before-you-go'],
     ['the welcome', '/welcome'],
+    ['the way back from Google or Apple', '/sso-callback'],
+    ['the way back, from the sign-up card', '/sso-callback?from=sign-up'],
   ])('refuses %s', (_, path) => expect(isReturnPath(path)).toBe(false));
 
   it('keeps a page whose name merely starts like a way-in path', () => {

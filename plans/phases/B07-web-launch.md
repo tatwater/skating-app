@@ -603,8 +603,12 @@ on it.
    runbook's step 1.1 gives the `curl`). The `r2.dev` addresses stay on: dev's website reads them.
    The production Clerk instance, its application domain
    the apex `skate.report`, never `www` (email code only; no required password, username or name; the legal checkbox
-   off; the `convex` JWT template; a multi-month session; its own OAuth credentials; the new
-   sign-up protection; **sign-up mode Restricted**, lifted only after the `--launch` preflight
+   off; the `convex` JWT template, matching dev's (checked 2026-12-19); sessions of at most 100
+   days (dev's 7, the inactivity timeout off on both); the application name *Gli* and support
+   address `support@skate.report`; the Native API off until the phone app's first production build;
+   its own OAuth credentials; the new sign-up protection (on in the dashboard, off in Clerk's public
+   settings on 2026-12-19: settled before sign-up opens, the runbook's steps 1.1 and 5.5);
+   **sign-up mode Restricted**, lifted only after the `--launch` preflight
    passes, §3.6, §12); its webhook endpoint on production's own `.convex.site` host, and Resend's
    inbound endpoint there, so their signing secrets exist for item 3's preflight (the runbook's
    step 1.4); a Google Cloud project holding only `skate.report` addresses with its own
@@ -617,7 +621,8 @@ on it.
      dashboard setting, not code, so nothing in the repository can check it.
    - **The founder's user on production's Clerk, made first** (from the Clerk dashboard, by his
      address), so its subject is known before the seed: the filter re-points his row to it with
-     `--founder-clerk` (§2.4, §3.3), and his first sign-in finds his own profile.
+     `--founder-clerk` (§2.4, §3.3), and his first sign-in finds his own profile. Made on
+     2026-12-19; the repository is public, so its id is kept in the thread, never here.
 2. Dev's own R2 bucket and Fly app made, not yet set on dev's deployment: dev keeps writing
    production's until the cutover (§2.3). The names guard is already deployed with B07-1a, which set
    `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before it merged.
@@ -1235,10 +1240,13 @@ deployments, and `personLimits` stays behind at the seed and on a refresh (§2.1
 | Google Photos picks started (a consent and a picker session at Google) | 20 a day | none |
 | Google Photos photos fetched (each up to 8 MB through the server) | 300 an hour | none |
 | Group reply address confirmations (`groupReply.confirm`; each asks Clerk) | 20 a day | none |
+| Group reply codes sent (`groupReply.begin`, `groupReplyBegin`: each starts a change and sets off a code email, a resend included) | 20 a day | none |
 | Strava pushes (the app's Strava quota is one for everyone) | 10 a day | none |
 
-The first eight rows' numbers are the founder's (2026-12-17). The six after them are the build's
-answer to the paths the first audit missed; the founder kept all six as built (2026-12-17). Of that audit's other paths, a bounty counts under the weather limit, the terms copy at
+The first eight rows' numbers are the founder's (2026-12-17). The rows after them, but the group
+reply codes, are the build's answer to the paths the first audit missed (seven of them; this line
+said six), and the founder kept them as built (2026-12-17). The group reply codes row came with
+B07-7 (D475), when `begin` stopped refusing another account's address. Of that audit's other paths, a bounty counts under the weather limit, the terms copy at
 signup is one per account per terms version, and the export email rides the export limit. Already capped by their own phases, so not limited again: support
 tickets (5 an hour, `support.create`), group shares (3 posts a day and 20 share rows a person a day,
 D461), the code emails (D448, the group reply address's code among them), and the inbound mail of
@@ -1430,6 +1438,237 @@ Built in Phase B08 (D444, D448; #256): our sender and templates through Clerk's 
 capped per inbox and per network. What stays here is the production half, in §3.6: B08 §15 run on
 the production instance at the cutover.
 
+### §8.1 — The ways in on the web (B07-7, D475)
+
+Asked for by the founder on 2026-12-19 and ruled the same day: Google and passkeys first, then a
+phone number added in Settings (his option A), Apple beside Google, Microsoft off, and Clerk's
+first and last name no longer required (the name is ours, asked in onboarding).
+
+**What was built.**
+
+- **The cards.** Below the email form, an *or* rule and one button per provider from a closed list
+  (`auth/socialProviders.tsx`: Google, Apple), each with its own mark and *Continue with …*. Both
+  cards start the trip with `signIn.sso`; the sign-up card's old `signUp.sso` was refused before
+  leaving while sign-ups are Restricted, and its one advantage, the bot check before leaving, is
+  covered by the callback page's own `clerk-captcha`. Clerk's `sso` does nothing, and says no
+  error, on an attempt that already has an id and nowhere to go, so a stale attempt (an emailed
+  code's, a passkey try's, one from before a reload) is reset once Clerk has loaded and after each
+  passkey try that didn't sign in. Whether the page is leaving is read off Clerk's own attempt, the
+  provider address it sends the browser to: with one the button spins for as long as the provider
+  takes, with none the card says at once that it didn't finish. Coming back by the browser's Back
+  button from its page cache clears the card.
+- **`/sso-callback`** renders Clerk's `HandleSSOCallback` in the *Signing in* look, remembers which
+  card the trip started from (`?from=sign-up`), and answers every way it can end: signed in (counted
+  as `sign_in_completed` with the provider), a new account (onboarding), sign-ups closed, backed out
+  or refused at the provider (*That sign-in didn’t finish*), a step we don't build (*incomplete*,
+  said once, on the sign-in card), or a slow page (a link back to the card after 12 s). The word goes
+  back to the card in memory only, tied to the trip and cleared when read. It is never a place to
+  return to after sign-in.
+- **Passkeys.** *Sign in with a passkey* on the sign-in card where the browser supports one; a
+  dismissed sheet says and counts nothing, any other failure says *That passkey sign-in didn’t go
+  through*. Settings › Account lists them (name, added, last used), adds, renames and removes them
+  behind a confirm, ten at most, each through Clerk's reverification.
+- **A phone number.** Settings › Account's *Phone number* block adds one US or Canadian number,
+  confirmed by a texted code, shown masked, removable behind a confirm; a number left unconfirmed
+  shows as *not confirmed yet* with *Confirm* and *Remove*. The sign-in card's first field then
+  takes an email or a number and sends the code by text; the sign-up card answers a number with a
+  line saying to start with an email. The parser takes forgiving input to E.164 and refuses
+  N11 codes. The number never reaches Convex, PostHog, Sentry or a log line.
+- **Onboarding.** The single *Your full name* field is prefilled from the given and family name
+  Google or Apple gave Clerk (`onboarding/nameParts.ts` keeps the two parts apart for the split
+  that follows). A Google sign-up's picture becomes the profile photo through the existing mirror;
+  the welcome Profile step shows it and can remove it.
+- **Settings › Change email** goes through reverification, says its refusals in our words (an
+  address problem on the field, the rest as toasts), and the Account row names only verified links.
+- **Clerk** moved to `@clerk/tanstack-react-start` 1.7.33 (`@clerk/react` 6.22.2 nested under it,
+  `@clerk/shared` 4.54.0 for the web app), whose `HandleSSOCallback` has the sign-up-side dead end
+  that 6.18.9 lacked. The phone app's `@clerk/expo` 4.16.2 and its `@clerk/react` 6.18.9 are
+  unchanged, but the one `@clerk/shared` under both moved from 4.46.0 to 4.54.0. The Clerk plan is Pro
+  (confirmed by the founder, 2026-12-19).
+- **Strict enumeration protection** (the founder's ruling, 2026-12-19; he set it on production's
+  and dev's Clerk that day: read from outside that afternoon, `enumeration_protection.enabled` is
+  `true` on both, Microsoft is off on both, and Google and Apple are the only social connections
+  on). Under Strict an email with no account still reaches the code step (Clerk emails
+  the address a notice instead of a code), a number with no account reaches it and nothing is
+  texted, a sign-up with an address that has an account gets no code (Clerk tells the owner to sign
+  in), and adding a taken address or number in Settings shows its code step and sends nothing. So
+  every one of those steps now says *if*: "If … has a Gli account, a code is on its way", "If the
+  number ending in … is on a Gli account, we’ve texted it a code", "If … is new to Gli, a code is
+  on its way", and in Settings "A code is on its way to …, unless it’s already on another Gli
+  account", each with a quieter way out (the spelling, the other card, the email for a number). The
+  wrong-code line no longer says to check the newest email or text. The lines live in core
+  (`codeStepWords.ts`), so the phone app's two code screens and its *Change email* say the same
+  (they said *Enter the code we emailed to …*); a test reads every string the web's code steps and
+  their refusals can show and fails on one that claims an account or a send, outside a short list
+  kept by key with the reason for each. The three lines that state an account fact are what Bulk
+  returns and are not expected under Strict; the docs don't name which error codes stop, so the
+  Bulk path is kept as it was rather than assumed away, and the by-hand walk below is what checks
+  it. **Measured on dev** (by the B07 thread, 2026-12-19, with Strict on and sign-up Restricted:
+  each attempt created only, no code asked for): a sign-up for a known test address and for an
+  unknown one both answer `sign_up_mode_restricted` (403), so the card's closed line shows either
+  way; a sign-in for a known and for an unknown address both answer `needs_first_factor`. On
+  production a sign-in for an unknown address also answers `needs_first_factor`, with an
+  `email_code` factor offered. In Settings (by the B07 thread, the same day, signed in as a test
+  account on dev): adding an address that is already another test account's primary answered
+  exactly as adding a free one, the create 200 with an id and the first send 200 with an expiry
+  set, and the address stayed on the account, unverified, until removed. So the check that a code
+  really went out (`settings/clerkState.ts`) can't tell the two apart on a first send; the code
+  step's *unless it's already on another Gli account* is what covers it. A resend couldn't be
+  compared: Clerk's own send limit answered `too_many_requests` from the fourth send in about a
+  minute, for both addresses alike, and was still refusing more than three minutes later (a code
+  tried then answers `verification_not_sent`). So the rate-limit line says *Wait a few minutes*,
+  and `verification_not_sent` reads as the wrong-code line, true either way. A right code that
+  ends in a sign-up transfer (`firstFactorVerification` *transferable*; the cards never pass
+  `signUpIfMissing`) says the address or number isn't on an account, on its own line. The runbook's
+  step 1.1 keeps the click path and a read-back of Clerk's public settings, as the check for the
+  cutover. `preflight --launch` reads only Convex's variables, not Clerk, so it has no check of
+  its own.
+- **Production's providers, from outside** (by the B07 thread, 2026-12-19, after the founder saved
+  Google's credentials in Clerk): the Google start now carries a client id, comes back to
+  `https://clerk.skate.report/v1/oauth_callback` and asks for `profile`, `openid` and `email`, and
+  Google's sign-in page loads with no error, reading *to continue to skate.report* (the app's name
+  and logo show only after Google's brand verification); Apple is unchanged; a Microsoft start is
+  refused (`form_param_value_invalid`). The consent screen's domain and links, and what a logo
+  sets off, are in the runbook's step 1.1. Photos' first real run is a by-hand check after the
+  cutover.
+- **Last used** (the founder's request, 2026-12-19). Both cards mark the way in this device used
+  last with a small outline badge on that button's top-right corner, straddling its top edge (the
+  founder's choice, 2026-12-19), out of the flow, and in the button's name through hidden text, never an `aria-label`. It is Clerk's
+  `client.lastAuthenticationStrategy` read through a closed list (`auth/lastUsed.ts`, its provider
+  entries built from the providers' list): Google, Apple, a passkey, an emailed code (`email_code`,
+  and `email_address`, which Clerk may record for the same sign-in), a texted code. Nothing shows before Clerk loads, for no record, or for a way the card doesn't offer;
+  the sign-up card never marks its emailed code, which makes an account; and the sign-in card's
+  empty field offers a texted code to a device that came in by one, so its mark has a place. The
+  installed SDK's type lists no `passkey` value (it lists `email_address`, which Clerk may record
+  for an emailed-code sign-in, as for a password one, and which the cards read as the emailed
+  code); `passkey`, Clerk's own strategy name, is read anyway. The
+  type doesn't say whether the value survives sign-out (clerk-js clears it when the client itself
+  is destroyed). **The badge always shows**, on every marked button at every
+  card width: it sits above the words' line, so it never meets the words. It is 0.875rem tall
+  (the kit's outline badge, shorter than its default 1.0625rem), on the card's own ground, rises
+  0.25rem above the edge and ends 0.625rem into the button, inset 0.75rem from the right, clear of
+  the corner and its dots. The kit's focus ring reaches 4px out; in the cards' 0.625rem gap the badge
+  is 0.375rem clear of the button above, 2px clear of that button's ring. The badge lies over the
+  marked button's own ring, which covers it for its width, so its letters are never cut (the
+  founder's call, after a render of the ring drawn over it flattened their tops); the stories
+  check the geometry, the badge over the lit ring and every kind of button (the three
+  method buttons at the card's widest and at a phone's width, the code button, and the real card
+  with the middle one of three marked). While a marked button is busy, its badge fades with its
+  words under the spinner. The measured fit check it replaces hid the badge on all three method
+  buttons in the real card. **Not fixed:** on a device whose last way in was a texted
+  code, the sign-in card's main button reads *Email me a code* until Clerk loads, then *Text me a
+  code*; the card has no not-yet-loaded state to hold it in, and building one is more than the
+  swap is worth.
+- **The group-reply address** (Settings, B08 §17) no longer says whether an address is on another
+  account before a code proves it is the person's own: `groupReply.begin` used to look the address
+  up and refuse a taken one at once. Now `begin` takes any well-formed address and `confirm`, after
+  a right code, refuses one on another profile (*That address belongs to another account*).
+  `begin` is limited to 20 a day per person (`groupReplyBegin`, a proposed number; each *Send a new
+  code* counts, as it starts again). Its Clerk calls go through reverification, as *Change email*'s do, and a new
+  address goes on Clerk before `begin`, so Clerk's *confirm it's you* comes before a change is
+  counted (under Strict Clerk answers another account's address as a free one, so this tells no one
+  more than `begin` does; an address `begin` then refuses comes off again). A right code for
+  another account's address has verified it on this person's Clerk user too, where it would stay
+  as a second way to sign in, so `confirm` refuses it as `taken` and the page takes back off an
+  address its own code verified (remembered by id for the visit, so a retry still knows), judged by
+  the account, through reverification; never the primary or an address verified before. A removal
+  that doesn't land goes to Sentry as a message (the flow and why, no address); the person reads
+  only the taken line. `taken` is thrown as its words, as `confirm`'s refusals always were, so a
+  page from the build before shows its ordinary toast while the backend deploys first; the page
+  knows it by those exact words (core's `isGroupReplyRefusal`). A retry after a lost answer that
+  the server had stored answers *Start again*; with the address already where replies go, the
+  page takes that as the success it was. The other functions that read an address or a handle were
+  checked: the support and consent lookups are staff-only or internal, and the username check at
+  onboarding says whether a handle is free by design.
+- **Sentry** never saw a typed value, but its element paths copy an element's `aria-label`,
+  `title` and `alt` with no escaping, and a passkey's row buttons were labeled with its name. They
+  are fixed labels now, and core cuts every element path at its first such attribute: in UI
+  breadcrumbs (`beforeBreadcrumb`) and in span names and attributes (`beforeSendSpan`: the LCP
+  element, CLS sources, INP and click targets).
+
+**What the review found** (an independent review of the first build in two passes, all fixed on
+the branch; the second pass is the last paragraph): the
+spin on a stale attempt; the sign-up-side dead end of the older SDK, and a backed-out sign-up read as
+*incomplete*; the passkey name in Sentry; every WebAuthn failure dismissed as a cancel; a new
+account sent home instead of back where it was headed, because the callback was remembered as a
+destination; the frozen card after Back; Clerk's own text inline in *Change email*; the sign-up
+card refusing an existing Google account; *incomplete* said on the card that can't fix it; an
+unconfirmed number left on the account unseen; social sign-ins never counted; a number that can't
+be texted getting no line; a property test that almost never made a valid number; unverified links
+counted as sign-ins; a handed-off word that could outlive its trip; and two hook tests whose
+reverification mock never reran.
+
+The second pass: every new account read *didn't finish* instead of *incomplete*, because a
+transfer's verification holds a code too; the reset ran before Clerk loaded, so a reload still
+failed the first press, and a passkey try left an attempt that stopped the next trip; a value
+holding a quote got past the breadcrumb scrub, and web-vitals spans carried element paths no hook
+scrubbed; a slow but real trip was called a failure after four seconds; an address refusal on
+the code step said nothing; *Cancel* removed a number that was already there; and the handed word's
+ten seconds could run out on a slow network (now a minute).
+
+The third pass: the group-reply step said whether an address was taken before any code (above),
+and showed Clerk's own text for a refused address; an emailed-code sign-in recorded as
+`email_address` got no mark; the badge sat on the button's top edge, over its focus ring (it is
+back there by the founder's choice, its own ground covering the ring for its width); the phone app's code screens
+still said *we emailed*; the account-fact lines were called unreachable rather than not expected;
+and the test of the code steps' words read only some of them.
+
+**Owed.**
+
+- **Drafts for the founder's copy pass** (2026-12-19): after a right code whose change can't be
+  checked (*Change email*, the group reply address), *We couldn’t check that went through. Check
+  your connection and try again.*; the group reply limit, *That's a lot of codes for one day. You
+  can send another {when}.*
+- **The group reply row's Clerk refusals show inline**, under the field (a refused address, a code
+  that didn't verify): they predate this PR and still break D268's every-refusal-is-a-toast rule.
+  Its newer lines (the server's, and *We couldn’t check that went through*) are toasts.
+- **A right code after the group reply change lapsed** (before this PR): past its pending window,
+  or after the change was cleared, `confirm` answers *Start again*, and the address the code
+  verified stays on the Clerk account as a way to sign in.
+
+- **Sign-in analytics never send** (before this phase): PostHog starts only for a signed-in person
+  who said yes, so `sign_in_code_sent` and `sign_in_completed`, fired while signed out, are dropped.
+  A sign-in Clerk finishes on its own goes straight home and isn't counted either.
+- **Passkey autofill is left out:** the browser's autofill request shares Clerk's one sign-in
+  attempt with the email path, with no public way to cancel it when someone types an email, and it
+  would start a sign-in on every visit.
+- **No passkey nudge:** the welcome steps after onboarding, or a Settings prompt after a code
+  sign-in, are where one would go.
+- **The `.well-known` files** (`apple-app-site-association`, `assetlinks.json`) on `skate.report`,
+  served without a redirect, once a native app shares the website's passkeys; the website alone
+  doesn't need them.
+- **Apple's private relay** (`…@privaterelay.appleid.com`): mail reaches a relay address only from
+  the sources registered with Apple (step 1.1: the three From domains, their three `send.`
+  return-path names and Clerk's own source; the From domains show a failed SPF mark, which is
+  expected). No mark proves delivery: one real mail reaching a hidden address after an Apple
+  sign-up on production does (step 5.5's check); support mail from the person's real address won't
+  match the account (D430's match key); the group reply address defaults to the sign-in address,
+  which the Google Group won't know as a member; and after a change of email the relay address
+  stays on the account, linked to Apple.
+- **The avatar** depends on the `convex` JWT template carrying `picture`: no longer owed, checked
+  on both instances on 2026-12-19, production's template identical to dev's (the runbook's step
+  1.1).
+- **The phone app on this lockfile:** an EAS preview build and a device pass before the phone app
+  is relied on with `@clerk/shared` 4.54.0 under its Clerk; its type check passes, which proves
+  nothing at run time.
+- **By hand on dev**, which no test can do: the browser runs whatever clerk-js 6.x Clerk's CDN
+  serves, not the installed copy, so each trip (both cards, backing out, a reload mid-attempt, Back
+  from the provider), a passkey on a preview address, a reverification rerun, and a texted code
+  (`+1 201 555 0100`, code `424242`, sends no text) are walked once dev's Clerk matches the list in
+  the runbook's step 1.1. With Strict on: an unknown email, an unknown number, and adding a known
+  phone in Settings, each reaching a code step that says nothing false, and the texted case sending
+  nothing; and a resend to an address already on another account beside one to a free address,
+  once Clerk's send limit has cleared, to see whether the two answer alike. While sign-up is Restricted, a sign-up with a known email and with an unknown one both
+  get the closed line (as measured above); a sign-up with a known email reaching a code step that
+  says nothing false is checked once sign-up opens (the runbook's step 5.5). Sign out, come back: the *Last used* mark sits on the way in
+  that was used (if Clerk's record doesn't survive sign-out, that is a finding to record, not to
+  work around), and after an emailed-code sign-in the badge sits on *Email me a code*, whichever
+  of `email_code` and `email_address` Clerk records. On the *Change email* and group reply code
+  steps, two *Send a new code* presses a minute apart each keep the code step, never *We couldn't
+  send a new code*: that checks whether Clerk reuses a code's expiry inside its resend window,
+  which `codeWasSent` would read as no send.
+
+
 ## §9 — The repository
 
 Applied by the founder, or on his word, never silently:
@@ -1571,6 +1810,10 @@ Minted 2026-12-18 with B07-6 (§3.7): **D473** — every loader opens its target
 name before its first write, and stays pinned to it; no script deploys Convex by hand. **D474** —
 a command is offered, and a build's imagery written, only for the deployment it reaches; the aerial
 records on production with `--prod`.
+
+Minted 2026-12-19 with B07-7 (§8.1): **D475** — the ways in on the web are an emailed code, Google,
+Apple, a passkey and a texted code to a number added in Settings; every account keeps its email;
+Microsoft is off; the name is ours, asked in onboarding.
 
 ## §12 — The founder's answers
 
@@ -1726,7 +1969,7 @@ B07-1a) and Ma281 (B07-3).
 
 ## §14 — Slicing
 
-Seven PRs, one at a time. The limiter, the pages and the consent PR don't depend on each other.
+The PRs land one at a time. The limiter, the pages and the consent PR don't depend on each other.
 B07-1 was one PR until 2026-12-17, when it split in two along the review boundary: what deploys, and
 the tools that run beside it.
 
@@ -1756,8 +1999,13 @@ the tools that run beside it.
    root's `convex-deploy` script removed; CI skipped on a closed pull request. Then its second part,
    a PR of its own: the console's commands on their own deployment's console, the aerial's
    `--prod`, and its imagery held to the deployment it records on.
+7. **B07-7** — the ways in (§8.1, D475): Google and Apple on both cards and their callback page,
+   passkeys on the card and in Settings, a phone number in Settings and on the card, the name
+   prefill, the Clerk upgrade, and the Sentry breadcrumb scrub. Over the 5,000-line guide: more than
+   half of it is tests, among them the Sentry wire proof and the coupled Clerk mocks the review
+   asked for.
 
-Each PR is expected under the 5,000-line guide, except B07-1b: the filter's fixtures and tests are
+Each PR is expected under the 5,000-line guide, except B07-1b and B07-7: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after
 B07-5, not a PR.
 

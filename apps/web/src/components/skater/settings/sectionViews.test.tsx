@@ -264,9 +264,18 @@ describe('change email, done', () => {
     expect(document.activeElement?.tagName).toBe('INPUT');
   });
 
-  it('verifies a full code on submit, and shows a wrong code amber on the field', () => {
-    render(<ChangeEmailView {...props} step="code" old={null} error="That code didn’t work." />);
-    expect(screen.getByRole('alert')).toHaveTextContent('That code didn’t work.');
+  it('says what’s wrong with the address on its field, and nothing inline on the code step', () => {
+    const { rerender } = render(
+      <ChangeEmailView {...props} step="enter" pendingEmail={null} old={null} error="Bad." />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Bad.');
+    expect(screen.getByLabelText('Your new address')).toHaveAttribute('aria-invalid', 'true');
+    rerender(<ChangeEmailView {...props} step="code" old={null} error="Bad." />);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('verifies a full code on submit', () => {
+    render(<ChangeEmailView {...props} step="code" old={null} />);
     fireEvent.submit(screen.getByRole('button', { name: 'Verify' }).closest('form') as HTMLElement);
     expect(props.onVerify).toHaveBeenCalledWith('');
   });
@@ -300,5 +309,18 @@ describe('data helpers', () => {
     expect(
       exportLine({ exportId: 'x', status: 'failed', requestedAt: 0, expiresAt: 0, url: null }),
     ).toEqual({ status: 'Couldn’t be prepared', detail: 'Try again' });
+  });
+});
+
+describe('account, the email’s sign-in line', () => {
+  it('names each linked social sign-in, or only the code', async () => {
+    const { emailSignInWords } = await import('./AccountSection');
+    expect(emailSignInWords([])).toBe('You sign in with a code sent to this address');
+    expect(emailSignInWords(['Google'])).toBe(
+      'You sign in with Google, or with a code sent to this address',
+    );
+    expect(emailSignInWords(['Google', 'Apple'])).toBe(
+      'You sign in with Google or Apple, or with a code sent to this address',
+    );
   });
 });

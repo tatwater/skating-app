@@ -6,6 +6,7 @@ import type { AccountFields } from '@/lib/entryHold';
 import { BOARD_NOON } from '@/test/boardNow';
 
 import { AccountStep, type UsernameAvailability } from './AccountStep';
+import type { NameParts } from './nameParts';
 
 const KATE: AccountFields = {
   displayName: 'Kate Donovan',
@@ -17,11 +18,13 @@ const KATE: AccountFields = {
 
 function renderAccount({
   initial,
+  prefillName,
   taken,
   now = BOARD_NOON,
   availability = () => 'free',
 }: {
   initial?: AccountFields;
+  prefillName?: NameParts;
   taken?: string;
   now?: number;
   availability?: (username: string | null) => UsernameAvailability;
@@ -32,6 +35,7 @@ function renderAccount({
   render(
     <AccountStep
       initial={initial ?? null}
+      {...(prefillName !== undefined ? { prefillName } : {})}
       taken={taken ?? null}
       now={now}
       email="kate.donovan@gmail.com"
@@ -154,6 +158,25 @@ describe('AccountStep', () => {
     await user.type(field('Username'), 'kate.d');
     expect(screen.getByRole('alert')).toHaveTextContent('Use 3 to 30 letters');
     expect(proceed()).toBeDisabled();
+  });
+
+  it('starts the name with the one Google gave, editable, and opens on the handle', async () => {
+    const user = userEvent.setup();
+    const { onContinue } = renderAccount({ prefillName: { given: 'Kate', family: 'Donovan' } });
+    expect(field('Your full name')).toHaveValue('Kate Donovan');
+    await waitFor(() => expect(field('Username')).toHaveFocus());
+    await user.clear(field('Your full name'));
+    await user.type(field('Your full name'), 'Katherine Donovan');
+    expect(field('Your full name')).toHaveValue('Katherine Donovan');
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  it('keeps a returning draft’s own name over the prefill', () => {
+    renderAccount({
+      initial: { ...KATE, displayName: 'Kate D. Donovan' },
+      prefillName: { given: 'Kate', family: '' },
+    });
+    expect(field('Your full name')).toHaveValue('Kate D. Donovan');
   });
 
   it('signs out from the foot', async () => {

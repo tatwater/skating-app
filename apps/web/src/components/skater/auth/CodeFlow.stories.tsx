@@ -4,7 +4,15 @@ import { SkaterPair } from '../storySupport';
 import { ChipLink } from './ChipLink';
 import { CodeFlow } from './CodeFlow';
 import { SystemStage } from './SystemStage';
-import { AUTH_PAIR, fakeAuthClient, stageGlobals } from './storyFrame';
+import {
+  AUTH_PAIR,
+  expectBadgeInPlace,
+  expectBadgeOverRing,
+  fakeAuthClient,
+  fakeAuthMethods,
+  fakePhoneClient,
+  stageGlobals,
+} from './storyFrame';
 
 const meta = {
   title: 'Skater/Sign-in/Code flow',
@@ -173,4 +181,142 @@ export const Pair: Story = {
     await userEvent.keyboard(`${EMAIL}{Enter}`);
     await within(dark as HTMLElement).findByText('Check your email');
   },
+};
+
+/**
+ * Sign in, with the other ways in under the email form: Google, and a passkey where the browser has
+ * one. Closing the passkey sheet says nothing; a passkey Clerk refuses gets its own line.
+ */
+export const SignInOtherMethods: Story = {
+  globals: stageGlobals('dark'),
+  args: { methods: fakeAuthMethods() },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    // Every node is found again after each wait: one held across an await can be a stale copy.
+    const passkey = () => c.getByRole('button', { name: /Sign in with a passkey/ });
+    const google = () => c.getByRole('button', { name: 'Continue with Google' });
+    await expect(c.getByText('or')).toBeVisible();
+    await userEvent.click(passkey());
+    // Busy is "disabled, but still focusable": wait for the spinner itself to go.
+    await waitFor(() => expect(passkey()).toHaveAttribute('aria-busy', 'true'));
+    await waitFor(() => expect(passkey()).not.toHaveAttribute('aria-busy'));
+    await expect(c.queryByRole('alert')).toBeNull();
+    await userEvent.click(passkey());
+    await c.findByText(/That passkey sign-in didn’t go through/);
+    await userEvent.click(google());
+    await waitFor(() => expect(google()).toHaveAttribute('aria-busy'));
+    await expect(passkey()).toBeDisabled();
+  },
+};
+
+/** The same, light. */
+export const SignInOtherMethodsLight: Story = {
+  ...SignInOtherMethods,
+  args: { methods: fakeAuthMethods() },
+  globals: stageGlobals('light'),
+};
+
+/** Sign up: Google and Apple only (a passkey can't be made at sign-up). */
+export const SignUpWithGoogle: Story = {
+  globals: stageGlobals('dark'),
+  args: {
+    mode: 'sign-up',
+    methods: { social: fakeAuthMethods().social },
+    otherLink: <ChipLink link={<a href="#story" />}>Sign in</ChipLink>,
+  },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(c.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
+    await expect(c.queryByRole('button', { name: /passkey/ })).toBeNull();
+  },
+};
+
+/**
+ * Sign in by phone: the one field takes a number, the button says it'll text, and the code step
+ * names only the number's last four digits.
+ */
+export const SignInByPhone: Story = {
+  globals: stageGlobals('dark'),
+  args: { phone: fakePhoneClient() },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const box = c.getByRole('textbox', { name: 'Email or phone number' });
+    await waitFor(() => expect(box).toHaveFocus());
+    await userEvent.keyboard('(612) 555-0123');
+    await userEvent.click(c.getByRole('button', { name: 'Text me a code' }));
+    await c.findByText('Check your texts');
+    await expect(c.getByText('0123')).toBeVisible();
+    await expect(canvasElement.textContent).not.toMatch(/612|555/);
+  },
+};
+
+/** A number no account has: its own line, pointing to the email. */
+export const SignInUnknownPhone: Story = {
+  globals: stageGlobals('dark'),
+  args: { phone: fakePhoneClient() },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await waitFor(() =>
+      expect(c.getByRole('textbox', { name: 'Email or phone number' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('612 555 0100{Enter}');
+    await expect(await c.findByText(/No Gli account has that number/)).toBeVisible();
+  },
+};
+
+/**
+ * The way in this device used last, marked on its button: here a texted code, so the empty field
+ * offers one, marked, before anything is typed. Typing an address offers the email, unmarked.
+ */
+export const SignInLastUsed: Story = {
+  globals: stageGlobals('dark'),
+  args: { phone: fakePhoneClient(), methods: fakeAuthMethods(), lastUsed: 'phone_code' },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const text = c.getByRole('button', { name: /^Text me a code ?, last used$/ });
+    await expect(text).toBeDisabled();
+    await expectBadgeInPlace(text);
+    await waitFor(() =>
+      expect(c.getByRole('textbox', { name: 'Email or phone number' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('kate@');
+    await expect(c.getByRole('button', { name: 'Email me a code' })).toBeVisible();
+    await expect(c.queryByText('Last used')).toBeNull();
+  },
+};
+
+/**
+ * The real card with its three other ways stacked, the middle one marked: Apple's badge sits in the
+ * gap under Google, clear of Google's border and its focus ring, and lies over Apple's own ring,
+ * lit from the keyboard.
+ */
+export const SignInLastUsedBetween: Story = {
+  globals: stageGlobals('dark'),
+  args: { methods: fakeAuthMethods(), lastUsed: 'apple' },
+  render: SignInEmail.render,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const apple = c.getByRole('button', { name: /^Continue with Apple ?, last used$/ });
+    await expect(c.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await expect(c.getByRole('button', { name: 'Sign in with a passkey' })).toBeVisible();
+    await expectBadgeInPlace(apple);
+    await expectBadgeOverRing(apple);
+    // Google focused instead: its ring stops short of Apple's badge (checked above), and Apple's
+    // badge stays shown.
+    await userEvent.tab({ shift: true });
+    await expect(c.getByRole('button', { name: 'Continue with Google' })).toHaveFocus();
+    await expectBadgeInPlace(apple);
+  },
+};
+
+/** The same card, light. */
+export const SignInLastUsedBetweenLight: Story = {
+  ...SignInLastUsedBetween,
+  globals: stageGlobals('light'),
 };

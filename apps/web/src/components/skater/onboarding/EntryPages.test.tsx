@@ -41,6 +41,8 @@ const m = vi.hoisted(() => ({
   reload: vi.fn(),
   /** Whether this build carries a PostHog token (`analyticsConfigured`): on unless a test says not. */
   posthog: true,
+  /** The name Clerk holds: none, as for an account made by email code, unless a test says so. */
+  name: {} as { firstName?: string | null; lastName?: string | null },
 }));
 vi.mock('@/lib/env', async (load) => {
   const real = await load<typeof import('@/lib/env')>();
@@ -61,7 +63,9 @@ vi.mock('../../kit/toast', async (original) => ({
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useAuth: () => ({ sessionId: 'sess_1' }),
-  useUser: () => ({ user: { primaryEmailAddress: { emailAddress: 'kate.donovan@gmail.com' } } }),
+  useUser: () => ({
+    user: { primaryEmailAddress: { emailAddress: 'kate@example.com' }, ...m.name },
+  }),
 }));
 vi.mock('@/lib/sheetOwner', () => ({ useSignOut: () => m.signOut }));
 vi.mock('@/lib/analytics', () => ({ useAnalytics: () => ({ capture: m.capture }) }));
@@ -173,6 +177,7 @@ beforeEach(() => {
   m.capture.mockClear();
   m.signOut.mockClear();
   m.reload.mockClear();
+  m.name = {};
   m.suggest.mockReset();
   m.suggest.mockImplementation(async () => ({
     status: 'ok',
@@ -199,6 +204,14 @@ async function readAndRecord(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('/onboarding', () => {
+  it('starts the full name with the one Google gave Clerk, writing nothing', () => {
+    fakes.queries.set('profiles:current', null);
+    m.name = { firstName: 'Kate', lastName: 'Donovan' };
+    render(<OnboardingPage step="account" onStep={vi.fn()} />);
+    expect(screen.getByRole('textbox', { name: 'Your full name' })).toHaveValue('Kate Donovan');
+    for (const write of fakes.mutations.values()) expect(write).not.toHaveBeenCalled();
+  });
+
   it('falls back to the Account step when the Terms step has no fields carried', async () => {
     fakes.queries.set('profiles:current', null);
     const onStep = vi.fn();

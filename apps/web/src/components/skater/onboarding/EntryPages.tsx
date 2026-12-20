@@ -35,6 +35,7 @@ import { AccountStep, type UsernameAvailability } from './AccountStep';
 import { clientReport, toastRefusal, toastSaveRefusal } from './consentRefusal';
 import { type OnboardingStep, onboardingStepShown, welcomeStepShown } from './entrySearch';
 import { KnowBeforeYouGoFlow } from './KnowBeforeYouGoFlow';
+import { clerkNameParts } from './nameParts';
 import { OutdatedStep, reloadPage } from './OutdatedStep';
 import { TermsFlow } from './TermsFlow';
 import { AddPhotoLabel, HomeStep, type ProfileDraft, ProfileStep } from './WelcomeSteps';
@@ -84,6 +85,7 @@ export function OnboardingPage({
   onStep: (step: OnboardingStep, options?: { replace?: boolean }) => void;
 }) {
   const email = useEmail();
+  const { user } = useUser();
   const signOut = useSignOut();
   const account = useEntryStore((s) => s.account);
   const fields = useEntryStore((s) => s.fields);
@@ -110,6 +112,7 @@ export function OnboardingPage({
   return (
     <AccountStep
       initial={fields}
+      prefillName={clerkNameParts(user)}
       taken={taken}
       now={Date.now()}
       email={email}

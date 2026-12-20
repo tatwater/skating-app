@@ -91,7 +91,7 @@ makes the cut matter.
 open is whether Gli is the *final* name: the store listing, a trademark check, a domain, and the
 email sender address all wait on that call. **Deliberately not waiting on it:** the infrastructure
 identifiers — Convex project `skating-app`, the Expo slug and URL scheme, the `@skating/*` package
-scope, the `skating.teaganatwater.com` sending domain — stay generic on purpose, so they're right
+scope, the earlier sending domain (since replaced by `skate.report`) — stay generic on purpose, so they're right
 under any name and change once, together, if a name is ever registered (founder call, 2026-09-17;
 the list is [`backlog/gli-identifiers.md`](./backlog/gli-identifiers.md)). **Trigger:** before the
 first store listing — a name change after that is a new listing. **Status:** open, founder's call.

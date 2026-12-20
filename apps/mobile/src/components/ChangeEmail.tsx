@@ -6,6 +6,7 @@ import {
   isVerifiedEmail,
   type OldEmailOutcome,
   removeOldEmail,
+  settingsCodeOnItsWay,
   type UserLike,
 } from '@skating/core';
 import { useState } from 'react';
@@ -148,7 +149,7 @@ export function ChangeEmail() {
     return (
       <YStack gap="2">
         <Paragraph color="foregroundMuted" fontSize="1">
-          Enter the code we emailed to {pending?.emailAddress}.
+          {settingsCodeOnItsWay(pending?.emailAddress ?? '')}
         </Paragraph>
         <Input
           value={code}

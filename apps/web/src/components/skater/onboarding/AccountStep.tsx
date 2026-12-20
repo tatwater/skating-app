@@ -18,6 +18,7 @@ import { AuthField, NEED_GROUP, NEED_INPUT } from '../auth/AuthField';
 import { suggestUsernames, usernameNeedsFixing } from '../auth/onboarding';
 import { DobField, type DobNeed } from './DobField';
 import { ENTRY_PRIMARY, EntryHead, EntryScreen, WIDE } from './EntryScreen';
+import { joinNameParts, type NameParts, NO_NAME } from './nameParts';
 
 /** What the live check knows about a handle: free, taken, or not answered yet. */
 export type UsernameAvailability = 'free' | 'taken' | 'unknown';
@@ -43,6 +44,7 @@ const EMPTY: AccountFields = { displayName: '', username: '', month: null, day: 
  */
 export function AccountStep({
   initial,
+  prefillName = NO_NAME,
   taken: takenByServer = null,
   now,
   email,
@@ -53,6 +55,12 @@ export function AccountStep({
 }: {
   /** The fields as left (coming back from the Terms step), or a board's. */
   initial?: AccountFields | null;
+  /**
+   * The name the sign-in already knows (Google's or Apple's, through Clerk), in its two parts, to
+   * start the full-name field with, joined given first. Only a start: editable, written nowhere
+   * until *Record acceptance*, and `initial` wins.
+   */
+  prefillName?: NameParts;
   /** A handle the acceptance refused as taken: marked until it changes. */
   taken?: string | null;
   /** The clock the 18+ gate reads (`Date.now()` in the app; pinned in a story). */
@@ -64,7 +72,9 @@ export function AccountStep({
   className?: string;
 }) {
   const copy = ONBOARDING_COPY.account;
-  const [fields, setFields] = useState<AccountFields>(initial ?? EMPTY);
+  const [fields, setFields] = useState<AccountFields>(
+    () => initial ?? { ...EMPTY, displayName: joinNameParts(prefillName) },
+  );
   const [leftUsername, setLeftUsername] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
@@ -72,7 +82,7 @@ export function AccountStep({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the step opens on its first empty field, once
   useEffect(() => {
     if (takenByServer !== null) usernameRef.current?.focus();
-    else if (!initial) nameRef.current?.focus();
+    else if (!initial) (joinNameParts(prefillName) ? usernameRef : nameRef).current?.focus();
   }, []);
 
   const set = (patch: Partial<AccountFields>) => setFields((f) => ({ ...f, ...patch }));

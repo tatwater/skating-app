@@ -63,9 +63,12 @@ export function Row({
   action,
   mono = false,
   muted = false,
+  labelId,
   children,
 }: {
   label: string;
+  /** An id for the label, for a row action to name its row by (`aria-describedby`). */
+  labelId?: string;
   /** The small line under the value. */
   sub?: ReactNode;
   action?: ReactNode;
@@ -79,7 +82,9 @@ export function Row({
       data-slot="settings-row"
       className="flex min-h-[3.25rem] items-center gap-(--space-4) border-0 border-line border-b border-solid py-(--space-2_5)"
     >
-      <dt className="w-[9.375rem] flex-none text-assist text-fg2 leading-snug">{label}</dt>
+      <dt id={labelId} className="w-[9.375rem] flex-none text-assist text-fg2 leading-snug">
+        {label}
+      </dt>
       <dd className="m-0 min-w-0 flex-1">
         <span
           className={cn(

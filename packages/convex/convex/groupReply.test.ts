@@ -1,14 +1,14 @@
 /**
  * **The group reply address** (B08-3b; D460): it starts as the sign-in address, stored as nothing;
- * a change is checked (one address, not another account's), held pending, and stored only once Clerk
- * says the skater confirmed it by code; the sign-in address puts it back. Clerk's user read is
+ * a change is checked (one address), held pending, and stored only once Clerk says the skater
+ * confirmed it by code and it is no other account's; the sign-in address puts it back. Clerk's user read is
  * stubbed; nothing else is reached.
  */
 
+import { ACCOUNT_CLAIM, GROUP_REPLY_WORDS, isGroupReplyRefusal } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
-import { GROUP_REPLY_WORDS } from './groupReply';
 import { GROUP_REPLY_PENDING_MS } from './lib/authEmail';
 import schema from './schema';
 
@@ -173,10 +173,55 @@ describe('the group reply address', () => {
     await expect(
       w.pat.mutation(api.groupReply.begin, { address: 'a@example.test, b@example.test' }),
     ).rejects.toThrow(GROUP_REPLY_WORDS.invalid);
-    await expect(
-      w.pat.mutation(api.groupReply.begin, { address: 'SAM@example.test' }),
-    ).rejects.toThrow(GROUP_REPLY_WORDS.taken);
     await expect(w.t.action(api.groupReply.confirm, {})).rejects.toThrow('Not authenticated');
+  });
+
+  test('begins with another account’s address exactly as with a free one, so it can’t be asked who has an account (D475)', async () => {
+    const w = await world();
+    const taken = await w.pat.mutation(api.groupReply.begin, { address: 'SAM@example.test' });
+    const takenRow = await w.profile();
+    const free = await w.pat.mutation(api.groupReply.begin, { address: 'nobody@example.test' });
+    expect(taken).toEqual({ kind: 'pending', address: 'sam@example.test' });
+    expect(free).toEqual({ kind: 'pending', address: 'nobody@example.test' });
+    expect(Object.keys(taken)).toEqual(Object.keys(free));
+    expect(takenRow).toMatchObject({ groupReplyPendingEmail: 'sam@example.test' });
+  });
+
+  test('says whose an address is only in the words for after a right code (D475)', () => {
+    for (const [key, words] of Object.entries(GROUP_REPLY_WORDS)) {
+      if (key === 'taken') expect(words).toMatch(ACCOUNT_CLAIM);
+      else expect(words, key).not.toMatch(ACCOUNT_CLAIM);
+    }
+  });
+
+  test('refuses another account’s address at confirm, once a right code has proved it is theirs', async () => {
+    const w = await world();
+    await w.pat.mutation(api.groupReply.begin, { address: 'sam@example.test' });
+    verified = { 'sam@example.test': true };
+    // Thrown as its words, as every refusal here is: a page from an older build toasts them as they
+    // are, and the web knows this one by them (core's `isGroupReplyRefusal`).
+    const refusal = await w.pat.action(api.groupReply.confirm, {}).catch((e: unknown) => e);
+    expect(refusal).toMatchObject({ data: GROUP_REPLY_WORDS.taken });
+    expect(isGroupReplyRefusal(refusal, 'taken')).toBe(true);
+    const row = await w.profile();
+    expect(row?.groupReplyEmail).toBeUndefined();
+    expect(row?.groupReplyPendingEmail).toBeUndefined();
+  });
+
+  test('limits the changes started in a day; one that goes back to the sign-in address, or is refused, is free', async () => {
+    const w = await world();
+    await expect(
+      w.pat.mutation(api.groupReply.begin, { address: 'not an address' }),
+    ).rejects.toThrow(GROUP_REPLY_WORDS.invalid);
+    await w.pat.mutation(api.groupReply.begin, { address: 'pat@example.test' });
+    expect(await w.t.run((ctx) => ctx.db.query('personLimits').collect())).toEqual([]);
+    for (let i = 0; i < 20; i++) {
+      await w.pat.mutation(api.groupReply.begin, { address: `pat.${i}@example.test` });
+    }
+    await expect(
+      w.pat.mutation(api.groupReply.begin, { address: 'sam@example.test' }),
+    ).rejects.toMatchObject({ data: { code: 'rate_limited', limit: 'groupReplyBegin' } });
+    expect((await w.profile())?.groupReplyPendingEmail).toBe('pat.19@example.test');
   });
 
   test('the sign-in address, or "use my sign-in address", puts it back', async () => {

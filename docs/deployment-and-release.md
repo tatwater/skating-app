@@ -90,7 +90,7 @@ Until the cutover (below), **only the dev tier has ever been brought up.**
 | Layer | Dev | Prod |
 |---|---|---|
 | Convex | `agile-bee-397` (`teagan-atwater:skating-app:dev`) | `diligent-guanaco-965`, **uninitialized** until the seed |
-| Clerk | dev instance `polite-lemming-64` (`pk_test_…`, email-code sign-in only) | production instance on `skate.report`, made at the cutover |
+| Clerk | dev instance `polite-lemming-64` (`pk_test_…`; an emailed code, Google, Apple, a phone code, and passkeys once on: D475; no password) | production instance on `skate.report`, made at the cutover |
 | Vercel | `skating-app-eight.vercel.app` (main, or the `dev` branch) and a preview per PR | `skate.report`, from the `production` branch |
 | EAS environments | `development`, `preview`, both on dev Convex and dev Clerk | `production`, **empty** until the phone app launches |
 | Tiles and imagery (R2) | each bucket's `r2.dev` address (`dev/…` keys) | `tiles.gliapp.co` (`skating-basemap`) and `imagery.gliapp.co` (`skating-imagery`), answering since 2026-12-19, built into the website at the cutover |
@@ -150,7 +150,9 @@ table at the top.
 - Env vars are set **on Vercel** (Settings → Environment Variables), per environment. Only
   `VITE_*`-prefixed vars reach the client; build-time ones (`SENTRY_*`, `FONTAWESOME_NPM_AUTH_TOKEN`
   for the private FontAwesome registry via `vercel.json`'s `installCommand`) are not prefixed.
-- The Vite build must not resolve the hoisted root `@clerk/shared` v3: `apps/web` pins v4 locally.
+- The install holds one `@clerk/shared`, v4 (4.54.0 since B07-7), which the web app and the phone
+  app's Clerk share; `apps/web` declares it itself. The Vite build must never resolve a second
+  copy of another major beside it (`pnpm why @clerk/shared` lists every copy).
 - Before debugging a failed deploy from the CLI, check which account it's on: the CLI on this
   machine has also been logged in to an account whose scope has zero projects. Use
   `pnpm dlx vercel` (never `npx`) with `--scope teagan-atwaters-projects`.
@@ -587,18 +589,118 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
     is the apex, `skate.report`, and `www` only redirects to it (step 4.3, *the founder's ruling,
     2026-12-18*); `www` stays on the list as cheap insurance while that redirect is in place.
 
-  Then the production Clerk instance, its application domain `skate.report`, the apex, never `www`
-  (email code only; no required password,
-  username or name; the legal checkbox off; the `convex` JWT template; a multi-month session; its
-  own OAuth credentials; the new sign-up protection; **sign-up mode Restricted**, lifted only at
-  step 5.5, *the founder's ruling, 2026-12-18*); its webhook endpoint (step 1.4); a Google Cloud
-  project holding only `skate.report` addresses with its own Photos client; production's own
-  read-only Cloudflare analytics token; the favicon and share image. **His own user on production's
-  Clerk, made first** from the Clerk dashboard by his address, so its subject is known for the seed
-  (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile. A user made on the
-  dashboard isn't a sign-up, so the restriction doesn't stop it.
+  Then the production Clerk instance, its application domain `skate.report`, the apex, never
+  `www`, with its home URL the apex too. The ways in are D475's; its settings:
+  - **Sign-up mode Restricted**, lifted only at step 5.5 (*the founder's ruling, 2026-12-18*).
+  - **Email address** required, sign-in by emailed code; no password, no username.
+  - **Google and Apple**, each with **its own credentials** (below). Without them a production
+    instance still starts the trip and sends the provider an empty client id: seen on 2026-12-19
+    for Google, when the dashboard's *Used for sign-in* meant only that it was switched on, and
+    fixed the same day once the founder saved Google's credentials (the check below).
+  - **Microsoft off.**
+  - **Passkeys on**, their RP ID *Primary domain* (`skate.report`).
+  - **Phone number** optional, a way to sign in, with only the US and Canada on the SMS allowlist.
+  - **First and last name** on and not required (the name is asked in onboarding).
+  - **Challenge suspicious sign-ups** on, under **Protect** → **Protections** → **Basic** (the old
+    *Attack protection* path is gone). **Not settled on 2026-12-19:** the dashboard showed bot
+    protection Enabled on production (the founder's reading), while production's public settings
+    read `user_settings.sign_up.captcha_enabled: false` with `display_config.captcha_provider:
+    null`, and dev's read `true` with `turnstile`. Settled before step 5.5 opens sign-up, which
+    reads it from outside (the block there) and doesn't open while it reads off.
+  - The legal checkbox off.
+  - **Sessions:** a maximum lifetime of 100 days on production and 7 on dev (*the founder's
+    setting, 2026-12-19*: "dev at 7 for security"), the inactivity timeout off on both. Clerk's
+    public settings don't show these, so the check is the dashboard's **Configure** → **Sessions**
+    page.
+  - **The `convex` JWT template,** the Convex preset, confirmed identical to dev's on 2026-12-19. It
+    carries `aud` (`convex`), `email`, `picture` and `updated_at`, the four the backend reads
+    (`packages/convex/convex/auth.config.ts`, and `syncFromClerk` in `profiles.ts`), and also
+    `given_name`, `family_name`, `name`, `nickname`, `phone_number`, `email_verified` and
+    `phone_number_verified`. A template can't be read from outside: the check is the founder pasting
+    its claims.
+  - **Application name Gli** (it was *Skating App*; Clerk puts it in texted codes and its own
+    emails) and **support email `support@skate.report`**, both read back from production's
+    `/v1/environment` (`display_config.application_name`, `display_config.support_email`) on
+    2026-12-19. Dev's name still read *Skating App* that night.
+  - **The Native API left off** on production for the web launch (`/v1/environment` reads
+    `auth_config.native_settings.api_enabled: false`; dev's reads `true`): the phone app needs it
+    switched on before its first production build.
+  - **Enumeration protection Strict**, under **Protect** → **Sign-in security** → **Protection
+    level** (*the founder's ruling, 2026-12-19*; D475). Bulk, the default and the floor, only
+    rate-limits; Strict stops Clerk saying whether an address or number has an account, and the
+    cards' code steps are worded to be true either way.
+
+  Its webhook endpoint (step 1.4). Google Cloud's production project, its own project holding only
+  `skate.report` addresses (Google's OAuth policy wants separate projects for production and
+  testing, and verifies every domain in a project), with two clients: the **sign-in client**,
+  whose redirect is the one Clerk's Google connection shows,
+  `https://clerk.skate.report/v1/oauth_callback`, with the consent screen **In production** and
+  `support@skate.report` as its support address, its authorized domain `skate.report` and its three
+  links on the apex (`https://skate.report/`, `https://skate.report/privacy`,
+  `https://skate.report/terms`); a logo on it sets off Google's brand verification, which wants
+  the domain verified in Google Search Console first; and the Photos client. For the consent screen to
+  offer `support@skate.report`, its own Google account must be on the project, and a new Google
+  Cloud organization refuses that (*IAM policy update failed: The 'Domain Restricted Sharing'
+  organization policy (constraints/iam.allowedPolicyMemberDomains) is enforced*, met 2026-12-19).
+  As walked 2026-12-19, to be corrected by the founder's walk: override the policy **at the
+  project** (Organization Policies → *Domain restricted sharing* → *Manage policy* → *Override
+  parent's policy* → *Replace* → a rule allowing all → *Set policy*; it needs Organization Policy
+  Administrator on the organization and can take a few minutes to apply), grant that account
+  **Editor** (enough for the consent screen; unlike Owner, an outside account needs no emailed
+  invitation), then set the policy back to inherit (`05` § 3b). **Apple:** the App ID
+  `com.teaganatwater.gli` with *Sign in with Apple*, a Services ID whose return URL is the same
+  `https://clerk.skate.report/v1/oauth_callback`, a key, all three in Clerk's Apple connection; and
+  the Private Email Relay's sources, so mail reaches an address Apple hides. Apple passes a mail
+  that clears SPF for its **envelope sender's** domain, registered exactly, or DKIM for its
+  **From** domain, registered and equal to the signature's `d=`. Resend's domains carry SPF only on
+  their `send.` return-path names and DKIM on the From names, so register all six: the From domains
+  `skate.report`, `updates.skate.report` and `post.skate.report`, and the return-path names
+  `send.skate.report`, `send.updates.skate.report` and `send.post.skate.report`; and Clerk's own
+  source, the `bounces+…` address on `clkmail.skate.report` that its Apple connection names. Expect
+  a passed mark on the `send.` names and on Clerk's source, and a failed SPF mark on the three From
+  domains, which publish no SPF record: that is expected, and their DKIM path is what passes. No
+  mark proves delivery; the only proof is one real mail reaching a hidden address (step 5.5).
+  Production's own read-only Cloudflare analytics token; the favicon and share image. **His own
+  user on production's Clerk, made first** from the Clerk dashboard by his address, so its subject
+  is known for the seed (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile.
+  A user made on the dashboard isn't a sign-up, so the restriction doesn't stop it. **Made on
+  2026-12-19.** The repository is public, so its id is written nowhere in it: the thread holds it
+  for step 3.1's `--founder-clerk`.
+
+  **Dev's Clerk, for testing the same ways in:** passkeys on, Microsoft off, enumeration protection
+  Strict; everything else as dev has it (Google on Clerk's shared development credentials, Apple, phone codes, Restricted). A dev
+  instance sends no text to a number from `+1 (XXX) 555-0100` to `555-0199` (`+1 201 555 0100`,
+  say), and takes the code `424242` for it.
 - **Check:** the thread reads the Clerk instance's settings with him, line by line against this
-  list, Restricted among them; the user's subject is noted for step 3.1. For the tiles and the
+  list, Restricted among them; the user's subject is noted for step 3.1. Then each provider from
+  outside: set `PROVIDER` on the block's first line to `oauth_google`, paste it, then again with
+  `oauth_apple` and `oauth_microsoft`. It starts a sign-in on production's Clerk the way the
+  website's button does, prints only where Clerk would send the browser, whether a client id goes
+  with it and where the provider would send it back, and never a key; the attempt it starts is
+  left to expire. With `PROVIDER` left empty it sends nothing:
+  ```sh
+  PROVIDER=
+  curl -s -H 'Origin: https://skate.report' --data-urlencode "strategy=${PROVIDER:?set PROVIDER first}" --data-urlencode 'redirect_url=https://skate.report/sso-callback' --data-urlencode 'action_complete_redirect_url=https://skate.report/' 'https://clerk.skate.report/v1/client/sign_ins' | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{if(!s){console.log("nothing sent");return}let j={};try{j=JSON.parse(s)}catch{console.log("Clerk did not answer as expected");return}const u=j.response?.first_factor_verification?.external_verification_redirect_url;if(!u){console.log("no provider address; Clerk said:",(j.errors??[]).map((e)=>e.code).join(", ")||"nothing");return}const x=new URL(u);console.log("sends the browser to:",x.origin+x.pathname);console.log("client id present:",(x.searchParams.get("client_id")??"")!=="");console.log("comes back to:",x.searchParams.get("redirect_uri"))})'
+  ```
+  Google sends the browser to `https://accounts.google.com/o/oauth2/auth` and Apple to
+  `https://appleid.apple.com/auth/authorize`, each with `client id present: true` and coming back
+  to `https://clerk.skate.report/v1/oauth_callback`. Microsoft answers `no provider address`. On
+  2026-12-19 Apple passed, Google printed `client id present: false`, and Microsoft still sent the
+  browser to Microsoft with none; Microsoft was off on both instances by that afternoon. Later
+  that day, after the founder saved Google's credentials, all three passed: Google carried a
+  client id, came back to the address above and asked for `profile`, `openid` and `email`, and its
+  sign-in page loaded with no error, reading *to continue to skate.report* (the app's name and logo
+  show only after Google's brand verification); Apple was unchanged; and Microsoft was refused
+  (`form_param_value_invalid`).
+
+  Enumeration protection, from outside: Clerk's public settings say whether Strict is on. The block
+  reads production's; for dev's, set `CLERK_HOST` on its first line to dev's Frontend API host (the
+  dashboard's **API keys** page shows it) and paste it again. It sends nothing but the read:
+  ```sh
+  CLERK_HOST=clerk.skate.report
+  curl -s "https://${CLERK_HOST:?set CLERK_HOST first}/v1/environment" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{let j={};try{j=JSON.parse(s)}catch{console.log("Clerk did not answer as expected");return}const on=j.user_settings?.attack_protection?.enumeration_protection?.enabled;console.log(on===true?"enumeration protection: Strict":on===false?"enumeration protection: Bulk (Strict is off)":"Clerk did not say")})'
+  ```
+  It prints `enumeration protection: Strict`; production's did on 2026-12-19. For the tiles and the
   imagery, once the nameservers have moved, a ranged request to an archive on each address answers
   for each origin with the part it asked for, the way the map reads an archive. From a terminal: set
   `TILES_KEY` on the block's first line to one archive's key on `tiles.gliapp.co` (the bands
@@ -699,12 +801,18 @@ the preflight.*
     (`scripts/deployment-data/src/variables.ts`), and a signing secret exists only once its endpoint
     does. Each names a route on production's own host, `https://diligent-guanaco-965.convex.site`,
     which answers nothing of ours until production's first deploy (step 4.4):
-    - **Clerk:** on the **production** instance's dashboard, **Webhooks** → **Add endpoint**
-      `https://diligent-guanaco-965.convex.site/clerk-webhook`, subscribed to `user.updated`
-      (`user.created` is harmless; `05` § 3c); `email.created` is added at step 5.2 (B08 §15). Its
-      signing secret → `CLERK_WEBHOOK_SIGNING_SECRET` on production's dashboard. Only the founder's
-      own user exists on that instance, so few deliveries fail before step 4.4, and Clerk retries
-      them.
+    - **Clerk, done on 2026-12-19 and kept for a rerun:** on the **production** instance's
+      dashboard, **Webhooks** → **Add endpoint**
+      `https://diligent-guanaco-965.convex.site/clerk-webhook`, subscribed to `user.updated`,
+      `user.created` and `user.deleted` (`05` § 3c). `packages/convex/convex/http.ts` runs a
+      `user.created` through the same mirror write as `user.updated`, which finds no profile for a
+      new user and changes nothing, and acknowledges `user.deleted` with a log line and nothing
+      else. `email.created` is added at step 5.2 (B08 §15). Its signing secret →
+      `CLERK_WEBHOOK_SIGNING_SECRET` on production's dashboard. Only the founder's own user exists
+      on that instance, so few deliveries fail before step 4.4, and Clerk retries them. The founder
+      reports `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_SECRET_KEY` and `CLERK_JWT_ISSUER_DOMAIN`
+      (exactly `https://clerk.skate.report`) set on production's Convex that day; this step's
+      preflight confirms them by name.
     - **Resend:** **Webhooks** → **Add endpoint**
       `https://diligent-guanaco-965.convex.site/resend-inbound`, subscribed to `email.received`
       only; its signing secret → `RESEND_WEBHOOK_SECRET` on production's dashboard. Dev keeps its
@@ -713,6 +821,10 @@ the preflight.*
       disables an endpoint that keeps failing and emails the team (B06 §1.3, from Resend's docs; how
       soon is not confirmed). So make it last in step 1, close to the day; step 5.3 checks it is
       still enabled.
+  - **Already set:** `GOOGLE_PHOTOS_CLIENT_ID` and `GOOGLE_PHOTOS_CLIENT_SECRET`, by the founder on
+    2026-12-19 right after making the Photos client (his word); this step confirms them by name.
+    Photos' first real run, a pick *From Google Photos* on the website, is a by-hand check after
+    the cutover.
   - **Mail.** `RESEND_INBOUND_API_KEY`, production's own key, never dev's (dashboard);
     `SUPPORT_INBOUND_EMAIL`, the bare `support@skate.report`, and `SUPPORT_FROM_EMAIL` (`05` § 2a).
     Setting the support address now files nothing twice: each deployment files only mail to its own
@@ -938,7 +1050,9 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
   page, which builds it for Preview with Preview's variables (dev's deploys are held, so nothing
   else will); then the production branch becomes `production` (the branch doesn't exist yet, so
   nothing builds); then the site's two addresses on **Domains**, `skate.report` served by the
-  production branch and `www.skate.report` a redirect to it, the other way round from today. Then
+  production branch and `www.skate.report` a redirect to it, the other way round from today: on
+  2026-12-19 `https://skate.report` answered `308` to `https://www.skate.report`, so the primary
+  domain is flipped here and read back by the check below. Then
   **Settings** → **Environment Variables**, the **Production** environment:
   production's Convex and Clerk values; its archive URLs on the two addresses (step 1.1):
   `VITE_PMTILES_URL`, `VITE_BATHYMETRY_PMTILES_URL` and `VITE_WORLD_PMTILES_URL` on
@@ -1102,12 +1216,33 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   ```sh
   pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier production --deployment diligent-guanaco-965 --launch
   ```
-  Only once it passes, the last action: the founder lifts the sign-up restriction on the production
-  Clerk instance (sign-up mode from Restricted to Public). That is the opening: until now the
-  website has served production since step 4.4, but nobody could sign up.
-- **Check:** the preflight exits 0; then a new address can sign up on `skate.report`.
+  Then bot protection, from outside, before anything opens: Clerk's public settings say whether
+  sign-ups are challenged (step 1.1 records the dashboard and this read disagreeing on 2026-12-19).
+  The block reads production's; for dev's, set `CLERK_HOST` on its first line to dev's Frontend API
+  host and paste it again. It sends nothing but the read:
+  ```sh
+  CLERK_HOST=clerk.skate.report
+  curl -s "https://${CLERK_HOST:?set CLERK_HOST first}/v1/environment" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{let j={};try{j=JSON.parse(s)}catch{console.log("Clerk did not say");return}const on=j.user_settings?.sign_up?.captcha_enabled;console.log(on===true?"bot protection: on":on===false?"bot protection: off":"Clerk did not say")})'
+  ```
+  It must print `bot protection: on`; production's printed `bot protection: off` on 2026-12-19.
+  While it reads off, or Clerk doesn't say, sign-up stays Restricted. Only once the preflight
+  passes and this reads on, the last action: the founder lifts the sign-up restriction on the
+  production Clerk instance (sign-up mode from Restricted to Public). That is the opening: until
+  now the website has served production since step 4.4, but nobody could sign up.
+- **Check:** the preflight exits 0; then a new address can sign up on `skate.report`, and a
+  sign-up with an address that already has an account reaches a code step that says nothing false
+  (while sign-up was Restricted, both got the closed line). Then Apple's relay, by hand: sign up
+  with Apple choosing *Hide My Email*, sign out, and ask the sign-in card for a code at that hidden
+  address. What the code arriving proves depends on who sent it. If production's Clerk hands its
+  sign-in code to our templates (step 5.2: the `email.created` webhook, with Clerk's own delivery
+  off for that template), it comes from `AUTH_FROM_EMAIL` and proves the root domain's pair
+  (`skate.report` and `send.skate.report`) among the relay's sources (step 1.1); if Clerk's own
+  delivery is still on for it, Clerk sends it from its `clkmail.skate.report` source and it proves
+  nothing about ours. `updates.` and `post.` are proven when a notification and a group mail first
+  reach a hidden address.
 - **If it fails:** the preflight names what's still owed by launch; the restriction stays until it
-  passes.
+  passes. Bot protection reading off: turn on **Challenge suspicious sign-ups** (step 1.1) and read
+  again; the restriction stays until it reads on.
 
 **5.6 Delete every ZIP.** *Founder, the thread checking.* `dev.zip`, `seed.zip` and `prod.zip` each
 hold everyone's data, and so does any partial file a stopped run left beside them

@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FAILURE_COPY } from './authFlow';
 import { SignInFlow } from './SignInFlow';
 import { SignUpFlow } from './SignUpFlow';
 
@@ -27,7 +28,9 @@ const m = vi.hoisted(() => {
     finalizeWith,
     signIn: {
       status: 'needs_first_factor' as string,
+      firstFactorVerification: { status: null as string | null },
       emailCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
+      phoneCode: { sendCode: vi.fn(), verifyCode: vi.fn() },
       ticket: vi.fn(),
       finalize: vi.fn(),
       reset: vi.fn(async () => ({ error: null })),
@@ -44,6 +47,7 @@ const m = vi.hoisted(() => {
 });
 
 vi.mock('@clerk/tanstack-react-start', () => ({
+  useClerk: () => ({ loaded: true }),
   useSignIn: () => ({ signIn: m.signIn }),
   useSignUp: () => ({ signUp: m.signUp }),
 }));
@@ -56,6 +60,7 @@ const apiError = (code: string) => ({ error: { errors: [{ code, message: `${code
 beforeEach(() => {
   vi.clearAllMocks();
   m.signIn.status = 'needs_first_factor';
+  m.signIn.firstFactorVerification = { status: null };
   m.signIn.emailCode.sendCode.mockResolvedValue(none);
   m.signIn.emailCode.verifyCode.mockImplementation(async () => {
     m.signIn.status = 'complete';
@@ -75,7 +80,7 @@ beforeEach(() => {
 afterEach(() => window.history.replaceState(null, '', '/'));
 
 const link = <a href="/other">Other</a>;
-const emailBox = () => screen.getByRole('textbox', { name: 'Email address' });
+const emailBox = () => screen.getByRole('textbox', { name: /^Email/ });
 
 async function signInThrough(user: ReturnType<typeof userEvent.setup>, code = '419207') {
   await user.type(emailBox(), `${EMAIL}{Enter}`);
@@ -209,7 +214,7 @@ describe('SignInFlow', () => {
       vi.stubGlobal('window', undefined);
       try {
         const html = renderToString(<SignInFlow otherLink={link} />);
-        expect(html).toContain('Email address');
+        expect(html).toContain('Email or phone number');
       } finally {
         vi.unstubAllGlobals();
       }
@@ -321,5 +326,65 @@ describe('SignUpFlow', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Too many tries');
     await user.click(screen.getByRole('button', { name: 'Use a different email' }));
     expect(m.signUp.reset).toHaveBeenCalledOnce();
+  });
+});
+
+/** An element whose whole text, a bolded address included, reads `words`. */
+const wholly = (words: string) => (_: string, el: Element | null) =>
+  el !== null && el.textContent === words && el.querySelector('b') !== null;
+
+describe('with Strict enumeration protection on (D475)', () => {
+  const toSignUp = <a href="/sign-up">Create an account</a>;
+
+  it('signing in, says the code is on its way only if the address has an account, and offers a way out', async () => {
+    const user = userEvent.setup();
+    render(<SignInFlow otherLink={toSignUp} />);
+    await user.type(emailBox(), `${EMAIL}{Enter}`);
+    await screen.findByText('Check your email');
+    expect(
+      screen.getByText(
+        wholly(`If ${EMAIL} has a Gli account, a code is on its way. It works for 10 minutes.`),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Nothing after a minute? Check your spam and the spelling, or create an account.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Create an account' })).toBeInTheDocument();
+    expect(screen.queryByText(/We sent/)).toBeNull();
+  });
+
+  it('signing in, a right code that ended in a sign-up transfer says so on its own line and never spins', async () => {
+    const user = userEvent.setup();
+    m.signIn.emailCode.verifyCode.mockImplementation(async () => {
+      m.signIn.status = 'needs_identifier';
+      m.signIn.firstFactorVerification = { status: 'transferable' };
+      return none;
+    });
+    render(<SignInFlow otherLink={link} />);
+    await signInThrough(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.not_on_account);
+    expect(screen.getByRole('button', { name: 'Sign in' })).not.toHaveAttribute('aria-busy');
+    expect(m.signIn.finalize).not.toHaveBeenCalled();
+    expect(m.capture).not.toHaveBeenCalledWith('sign_in_completed', expect.anything());
+  });
+
+  it('signing up, says the code is on its way only if the address is new, and points an account holder to sign in', async () => {
+    const user = userEvent.setup();
+    render(<SignUpFlow otherLink={<a href="/sign-in">Sign in</a>} />);
+    await user.type(emailBox(), `${EMAIL}{Enter}`);
+    await screen.findByText('Check your email');
+    expect(
+      screen.getByText(
+        wholly(`If ${EMAIL} is new to Gli, a code is on its way. It works for 10 minutes.`),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Nothing after a minute? Check your spam. If you already have an account, sign in.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument();
   });
 });
