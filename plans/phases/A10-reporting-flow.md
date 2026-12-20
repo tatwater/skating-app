@@ -1695,9 +1695,10 @@ this record is the build as ruled.
   untested); that the library's `creationTime` is the capture instant. The lake's zone is wrong for
   a camera whose clock was never set to local time.
 - **Owed / found:** after a report is posted, no surface can move or un-place a photo's position
-  (an edit keeps or removes whole photos); an item for the skater-app list. A photo's own GPS
-  location near a hidden put-in is placed and sent as before (an older gap than A10-10, not this
-  rule's); also for the skater-app list.
+  (an edit keeps or removes whole photos). A photo's own GPS location near a hidden put-in is
+  placed and sent as before (an older gap than A10-10, not this rule's). Both are on B04's running
+  list (2026-12-20), with the phone's missing move, what its *Place* does after a take-off, the
+  phone's unverified time reader, and the tracks and drafts that survive sign-out.
 - **Known limits, not fixed:** a photo taken off the map and picked again is a new draft, and is
   placed again by the rule. A camera's clock that drifts from the track's moves a placed photo
   along the track by the drift. A published track's start and end times let a reader estimate
