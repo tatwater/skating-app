@@ -1673,6 +1673,29 @@ and the test of the code steps' words read only some of them.
   steps, two *Send a new code* presses a minute apart each keep the code step, never *We couldn't
   send a new code*: that checks whether Clerk reuses a code's expiry inside its resend window,
   which `codeWasSent` would read as no send.
+- **The sign-up challenge, seen by hand** (2026-12-20). Both instances are on Clerk's newer bot
+  protection, *Challenge suspicious sign-ups*, which challenges only a sign-up that looks
+  suspicious (automated, or through a VPN, Tor or a proxy), never a sign-in, and doesn't set the
+  legacy `captcha_enabled` flag (the runbook's step 1.1). Clerk shows its challenge in a custom
+  flow like ours given the hooks, `@clerk/tanstack-react-start` 1.7.20 or later (1.7.33 here),
+  ClerkJS 6.39.0 or later (6.44.0 installed), Clerk's UI prefetch, a CSP that allows it (ours is
+  report-only) and `<HandleSSOCallback />` on the way back from a provider. All of those were checked
+  on 2026-12-20. Nobody has yet seen the challenge appear in our sign-up form. The test: a clean
+  browser profile on a commercial VPN, a sign-up with a fresh address, the challenge appearing,
+  the sign-up completing after it, and `protect.sign_up.challenged` in Clerk's Application Logs.
+  It can run on dev now, and runs on production at the runbook's step 5.5, before sign-up opens.
+- **A `protect_check` left in `signUp.missingFields` has no handling of its own.** If Clerk can't
+  show its challenge, the sign-up stays incomplete with `protect_check` among its missing fields.
+  Our email sign-up (`SignUpFlow.tsx`) only checks for `status === 'complete'` after a right code,
+  so it answers `incomplete`, and the code step (`CodeFlow.tsx`) shows *We couldn’t finish
+  setting up your sign-in. Try again in a little while.* as the code step's line, with the code
+  marked refused. That line is wrong for this case. It says "sign-in" on a sign-up, and it suggests
+  waiting will help, but a new code or a later try ends the same way while the challenge can't
+  show, so it is a dead end. Clerk's own refusal codes for the check (`protect_check_*`,
+  `action_blocked`) are handled: they map to the captcha line, *We couldn’t confirm you’re a
+  person. Reload this page and try again.* A sign-up through Google or Apple comes back through
+  `<HandleSSOCallback />`, which is where Clerk's docs say its challenge shows on that path. That
+  hasn't been seen either.
 
 ### §8.2 — The name in two parts (B07-8, D476)
 
