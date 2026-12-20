@@ -1779,6 +1779,12 @@ this record is the build as ruled.
     what the device holds then.
   - In an edit, kept photos already posted are not judged again if the put-in is hidden later; their
     coordinates were already public.
+  - A phone draft saved before this build can hold a photo the old code pinned to the track's
+    first or last fix with no `placement` mark. The hidden put-in's checks (`hiddenPutInPlacement`,
+    `sendablePlacement`) judge again only photos marked `placement === 'track'`, so such a photo
+    would post at the put-in even when the put-in is hidden. The founder's ruling (2026-12-20): not
+    fixed now, since nobody has a phone build that can submit a report; it is fixed, or old drafts
+    are discarded, before a phone build that can post ships.
 - **Two web property tests failed once under load** (`sheetRemoval.properties`, seed 7;
   `sheetStore.properties` "age"), each in one full run while the machine's 15-minute load average
   was about 8, and both passed alone repeatedly, the failing seed included, and in the next full

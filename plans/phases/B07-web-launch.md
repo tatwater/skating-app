@@ -2346,7 +2346,8 @@ the tools that run beside it.
    backfill, the two fields on both apps' Account step, and the staff one-off that changes a name on
    request. Built on B07-7's branch, for its prefill.
 9. **B07-9** — Google and Apple connected from Settings (§8.3, D477), after B07-7 and before
-   sign-up opens.
+   sign-up opens. B07-8 and B07-9 open as one PR (the founder's call, 2026-12-20), to spend one
+   metered review on both before the cutover; together they are over the 5,000-line guide.
 
 Each PR is expected under the 5,000-line guide, except B07-1b and B07-7: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after
