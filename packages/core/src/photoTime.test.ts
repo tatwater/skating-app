@@ -286,10 +286,14 @@ describe('a draft’s time fields, and a Google pick’s (D478, founder 2026-12-
     });
   });
 
-  it('the file decides first; only a file with no time is placed by Google’s', () => {
+  it('the file decides where; Google’s time decides the report and day, and places only a file with none', () => {
     const google = { takenAtMs: 9_000, takenAtExact: true as const };
-    // The file's instant, as it is.
-    expect(pickedPhotoTime({ takenAtMs: 5_000, takenAtExact: true }, google)).toEqual({
+    // The file's instant places it; Google's time still assigns it, as before (a date edited in
+    // Google Photos wins there).
+    const both = pickedPhotoTime({ takenAtMs: 5_000, takenAtExact: true }, google);
+    expect(both).toEqual({ takenAtMs: 9_000, takenAtInstantMs: 5_000 });
+    expect(placementInstant(both, undefined)).toBe(5_000);
+    expect(pickedPhotoTime({ takenAtMs: 5_000, takenAtExact: true }, {})).toEqual({
       takenAtMs: 5_000,
       takenAtExact: true,
     });

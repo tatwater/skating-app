@@ -109,6 +109,7 @@ export interface PhotoTimeFields {
   takenAtMs?: number;
   takenAtExact?: true;
   takenAtWall?: string;
+  takenAtInstantMs?: number;
 }
 
 /**
@@ -120,6 +121,7 @@ export function placementInstant(
   photo: PhotoTimeFields,
   lakeTimeZone: string | undefined,
 ): number | undefined {
+  if (photo.takenAtInstantMs !== undefined) return photo.takenAtInstantMs;
   if (photo.takenAtExact === true && photo.takenAtMs !== undefined) return photo.takenAtMs;
   if (photo.takenAtWall === undefined || lakeTimeZone === undefined) return undefined;
   const parts = parseWallClock(photo.takenAtWall);
@@ -136,16 +138,26 @@ export function photoTimeFields(read: ExifTakenAt | undefined): PhotoTimeFields 
 }
 
 /**
- * A Google Photos pick's capture time (founder 2026-12-19): the downloaded file's own EXIF decides
- * first — an instant as it is, a zone-less clock read later in the lake's zone — and only a file with
- * no time at all is placed by Google's `createTime` (an instant when it names its zone, which it
- * always has). Which Report and which day go by Google's time whenever it has one, as before.
+ * A Google Photos pick's capture time (founder 2026-12-19). **Where it is placed:** the downloaded
+ * file's own EXIF decides first — an instant as it is, a zone-less clock read later in the lake's
+ * zone — and only a file with no time at all is placed by Google's `createTime` (an instant when it
+ * names its zone, which it always has). **Which Report and which day:** Google's time whenever it
+ * has one, exactly as before A10-10, so a date the person edited in Google Photos still wins there;
+ * a file's exact time then rides beside it for placing only (`takenAtInstantMs`).
+ *
+ * What changed against main for the other doors: on the web, an uploaded file whose EXIF time
+ * carries its offset now goes to its report and day by that true instant, where main read the
+ * clock in the browser's zone; on the phone, report and day are unchanged except for a file whose
+ * only time is `DateTimeDigitized` with `OffsetTimeDigitized`, now read with that offset.
  */
 export function pickedPhotoTime(
   fromFile: PhotoTimeFields,
   picked: { takenAtMs?: number; takenAtExact?: true },
 ): PhotoTimeFields {
-  if (fromFile.takenAtExact === true && fromFile.takenAtMs !== undefined) return fromFile;
+  if (fromFile.takenAtExact === true && fromFile.takenAtMs !== undefined) {
+    if (picked.takenAtMs === undefined) return fromFile;
+    return { takenAtMs: picked.takenAtMs, takenAtInstantMs: fromFile.takenAtMs };
+  }
   if (fromFile.takenAtWall !== undefined) {
     const ms = picked.takenAtMs ?? fromFile.takenAtMs;
     return { ...(ms !== undefined ? { takenAtMs: ms } : {}), takenAtWall: fromFile.takenAtWall };

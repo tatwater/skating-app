@@ -888,7 +888,7 @@ describe('Google Photos (slot)', () => {
     expect(getFunctionName(api.googlePhotos.list)).toBe('googlePhotos:list');
   });
 
-  it('lets the file’s own time decide where, and Google’s only for a file with none (D478)', async () => {
+  it('lets the file’s own time decide where, Google’s the day, and Google’s where only for a file with none (D478)', async () => {
     fakes.queries.set('googlePhotos:available', true);
     const win = { location: { href: '' }, closed: false, close: vi.fn() };
     vi.spyOn(window, 'open').mockReturnValue(win as never);
@@ -915,8 +915,9 @@ describe('Google Photos (slot)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'From Google Photos' }));
     await waitFor(() => expect(onPhotos).toHaveBeenCalled());
     const [own, wall, bare] = onPhotos.mock.calls[0]?.[0] ?? [];
-    // The file's instant, as it is.
-    expect(own).toMatchObject({ takenAtMs: 1_000, takenAtExact: true });
+    // The file's instant places it; Google's time still assigns the report and day, as on main.
+    expect(own).toMatchObject({ takenAtMs: 5, takenAtInstantMs: 1_000 });
+    expect(own).not.toHaveProperty('takenAtExact');
     // The file's clock, kept for the lake's zone; the day by Google's time.
     expect(wall).toMatchObject({ takenAtMs: 5, takenAtWall: '2026-01-10T14:05:00' });
     expect(wall).not.toHaveProperty('takenAtExact');
