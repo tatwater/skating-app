@@ -9,19 +9,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 const processed = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const stores = vi.hoisted(() => ({
-  recordings: {} as Record<string, { points: { lat: number; lng: number; t: number }[] }>,
   imports: {} as Record<string, { lat: number; lng: number; timestamp: number }[]>,
 }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => 'photo-1' }));
 vi.mock('../components/photoPipeline', () => ({
   processPhoto: async () => ({ fullUri: 'f', thumbUri: 't', ...processed.value }),
 }));
-vi.mock('./draftStore', () => ({
-  getTrack: (id: string) => stores.recordings[id] ?? null,
-  getImportedTrack: (id: string) => stores.imports[id] ?? null,
-}));
 
-import { toDraftPhoto, trackPointsFor } from './sheetPhotos';
+import { toDraftPhoto } from './sheetPhotos';
 
 const crystal: Polygon = {
   type: 'Polygon',
@@ -56,26 +51,14 @@ function candidate(timeZone: string | null, showPutIn?: boolean) {
   if (!report) throw new Error('no report');
   return reportCandidate(report, {
     polygon: crystal,
-    track: trackPointsFor(undefined, 'act'),
+    track: stores.imports.act ?? [],
     timeZone,
   });
 }
 
 beforeEach(() => {
   processed.value = {};
-  stores.recordings = {};
   stores.imports = { act: imported };
-});
-
-describe('trackPointsFor', () => {
-  it('reads a local recording first, else the import held on the phone, else nothing', () => {
-    stores.recordings.rec = { points: [{ lat: 1, lng: 2, t: 3 }] };
-    expect(trackPointsFor('rec', 'act')).toEqual([{ lat: 1, lng: 2, timestamp: 3 }]);
-    expect(trackPointsFor('gone', 'act')).toBe(imported);
-    expect(trackPointsFor(undefined, 'act')).toBe(imported);
-    expect(trackPointsFor(undefined, 'server-only')).toEqual([]);
-    expect(trackPointsFor(undefined, undefined)).toEqual([]);
-  });
 });
 
 describe('toDraftPhoto places along an imported track by the lake’s zone (D478)', () => {

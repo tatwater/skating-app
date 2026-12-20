@@ -34,13 +34,17 @@ import {
   photoUploadCoord,
   postCreateSent,
   postServerFailureWords,
+  type ReportDraft,
+  reportDraftPlacementIds,
   SERVER_FAILURE_TRIES,
   selectedValues,
+  sendablePlacement,
   toPostDraft,
   toReportInput,
 } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { uploadToStorage } from '../components/photoPipeline';
+import { tabPlacementKnown } from './placementKnown';
 import { sheetPhotoBlob } from './sheetPhotos';
 import { getSheetResend, setSheetAttempt } from './sheetStore';
 
@@ -213,6 +217,8 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
 
 function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
   return {
+    // Each photo's coordinate is decided as it uploads, against what the tab holds then (D478).
+    placementKnown: (r: ReportDraft) => tabPlacementKnown(reportDraftPlacementIds(r)),
     resolveBody: async (coord: { lat: number; lng: number }) => {
       const res = await convex.query(api.waterBodies.resolveBodyForCoord, { coord });
       return res?.waterBodyId ?? null;
@@ -372,12 +378,23 @@ export async function saveSheetEditOnWeb(
           .catch(() => {});
         throw error;
       }
+      // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
+      // tab can check it against the trimmed track now.
+      const sent = sendablePlacement(
+        photo,
+        report.sheet.scalars.showPutIn === false,
+        tabPlacementKnown({
+          waterBodyId: report.sheet.waterBodyId,
+          activityId: report.activityId,
+          trackDraftId: report.trackDraftId,
+        }),
+      );
       uploaded.push(
         await convex.mutation(api.photos.create, {
           storageId: storageId as Id<'_storage'>,
           thumbStorageId: thumbStorageId as Id<'_storage'>,
-          placeOnMap: photo.placeOnMap,
-          coord: photoUploadCoord(photo.placeOnMap, photo.coord),
+          placeOnMap: sent.placeOnMap,
+          coord: photoUploadCoord(sent.placeOnMap, sent.coord),
         }),
       );
     }

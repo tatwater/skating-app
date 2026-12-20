@@ -1,0 +1,191 @@
+/**
+ * Where a photo on a Report sits on the lake, and what the device may send of it (D42, D478) — the
+ * one rule both apps place by, and the one gate both apps' uploads pass through.
+ *
+ * Placement reads three things the device may or may not hold right now: the lake's outline, the
+ * Report's timed track, and the lake's zone (for a zone-less capture clock). With the put-in shown,
+ * a piece arriving late only means a photo is placed late. With it hidden (D58), a photo the track
+ * placed on the trimmed stretch is a pin at the launch — someone's dock — so the rule **fails
+ * closed**: a track placement the device can't judge again right now, against the trimmed track, is
+ * not placed and not sent (`hiddenPutInPlacement`, `sendablePlacement`).
+ */
+
+import type { MultiPolygon, Polygon } from 'geojson';
+import type { DraftPhoto } from './draftQueue';
+import type { LatLng } from './geometry';
+import type { PassedTrackPoint } from './passedHazards';
+import { type AssignCandidate, onWater, placeOnLake } from './photoAssignment';
+import { placementInstant } from './photoTime';
+import { clipTrackEnds } from './track';
+
+/** What this device holds of a Report's lake and track — each piece may be missing. */
+export interface PlacementKnown {
+  polygon?: Polygon | MultiPolygon | null;
+  /** The track's timed points, whole: trimmed here when the Report hides its put-in. */
+  track?: readonly PassedTrackPoint[];
+  timeZone?: string | null;
+}
+
+/** What a device keeps of its lakes and tracks, by water body id and by track id. */
+export interface PlacementStores {
+  outlines: Readonly<Record<string, Polygon | MultiPolygon | undefined>>;
+  /** By the Report's `activityId` (an imported track) or its `trackDraftId` (a recording). */
+  tracks: Readonly<Record<string, readonly PassedTrackPoint[] | undefined>>;
+  zones: Readonly<Record<string, string | undefined>>;
+}
+
+/** The ids a Report's placement is looked up by — a sheet's Report and a queued draft's alike. */
+export interface PlacementIds {
+  waterBodyId?: string | undefined;
+  activityId?: string | undefined;
+  trackDraftId?: string | undefined;
+}
+
+/** One Report's pieces from the device's stores: one lookup for every door and every send. */
+export function placementKnownFor(ids: PlacementIds, stores: PlacementStores): PlacementKnown {
+  const lake = ids.waterBodyId;
+  const polygon = lake !== undefined ? stores.outlines[lake] : undefined;
+  const track =
+    (ids.activityId !== undefined ? stores.tracks[ids.activityId] : undefined) ??
+    (ids.trackDraftId !== undefined ? stores.tracks[ids.trackDraftId] : undefined);
+  const timeZone = lake !== undefined ? stores.zones[lake] : undefined;
+  return {
+    ...(polygon !== undefined ? { polygon } : {}),
+    ...(track !== undefined ? { track } : {}),
+    ...(timeZone !== undefined ? { timeZone } : {}),
+  };
+}
+
+/** The track placement reads: the whole track, or trimmed at both ends when the put-in is hidden. */
+export function placementTrack(
+  track: readonly PassedTrackPoint[] | undefined,
+  hidesPutIn: boolean,
+): readonly PassedTrackPoint[] | undefined {
+  if (track === undefined) return undefined;
+  return hidesPutIn ? clipTrackEnds(track) : track;
+}
+
+/**
+ * Where a photo landing on a Report sits on that lake (D42 amendment, D478). The author's own call
+ * stands: taken off the map (`off`) stays off, and a hand placement (`hand`) holds only on the water
+ * of the lake it lands on — a pin from another lake never rides along. Every other photo
+ * gets the phone's rule (`placeOnLake`): its own location on the water, else the track at its
+ * capture instant on the water, else unplaced. A coordinate the track gave is not the photo's, so
+ * it is dropped before the rule runs again. The instant is `placementInstant`'s: an exact time, or
+ * a zone-less one read in the lake's own zone — never this device's.
+ */
+export function placeOnReportLake(
+  photo: DraftPhoto,
+  candidate: AssignCandidate | undefined,
+): DraftPhoto {
+  const { attachTo: _attachTo, ...rest } = photo;
+  const polygon = candidate?.polygon;
+  if (photo.placement === 'off') return { ...rest, placeOnMap: false };
+  if (photo.placement === 'hand') return { ...rest, placeOnMap: onWater(photo.coord, polygon) };
+  const { coord: _coord, placement: _placement, ...bare } = rest;
+  const own = photo.placement === 'track' ? undefined : photo.coord;
+  const instant = placementInstant(photo, candidate?.timeZone);
+  const placed = placeOnLake(
+    {
+      ...(instant !== undefined ? { takenAtMs: instant } : {}),
+      ...(own !== undefined ? { coord: own } : {}),
+    },
+    polygon,
+    candidate?.track ?? [],
+  );
+  return {
+    ...bare,
+    ...(placed.coord !== undefined ? { coord: placed.coord } : {}),
+    placeOnMap: placed.placeOnMap,
+    ...(placed.by === 'track' ? { placement: 'track' as const } : {}),
+  };
+}
+
+/**
+ * Whether the device can place this photo along the track again right now: the outline, the
+ * track's points, and — for a zone-less clock — the lake's zone are all here.
+ */
+export function canJudgeByTrack(p: DraftPhoto, candidate: AssignCandidate | undefined): boolean {
+  if (candidate?.polygon === undefined || candidate.track === undefined) return false;
+  return placementInstant(p, candidate.timeZone) !== undefined;
+}
+
+/** A track placement taken back: no coordinate (it was the track's, never the photo's), unplaced. */
+export function withoutTrackPlacement(p: DraftPhoto): DraftPhoto {
+  const { coord: _coord, placement: _placement, ...rest } = p;
+  return { ...rest, placeOnMap: false };
+}
+
+/**
+ * The author takes a photo off the map (`off`): kept on its Report, its coordinate no longer sent.
+ * A coordinate the track gave goes with it — it was never the photo's — so placing it again is a tap
+ * the author makes on the lake, never the track's point come back as a hand placement.
+ */
+export function takenOffTheMap(p: DraftPhoto): DraftPhoto {
+  if (p.placement !== 'track') return { ...p, placeOnMap: false, placement: 'off' };
+  const { coord: _coord, ...rest } = p;
+  return { ...rest, placeOnMap: false, placement: 'off' };
+}
+
+/**
+ * The hidden put-in's rule on one photo (D58, D478), fail closed: on a Report that hides its put-in,
+ * a photo the track placed is judged again against the trimmed track when the device can, and is
+ * unplaced when it can't (no outline, no track, or no zone for its clock) — never left standing on
+ * a judgment the device can no longer check. The ordinary pass places it again once the missing
+ * piece arrives, if it falls outside the trimmed stretch. `undefined` when it stays as it is; a hand
+ * placement, an own location and an `off` are never touched.
+ */
+export function hiddenPutInPlacement(
+  p: DraftPhoto,
+  hidesPutIn: boolean,
+  candidate: AssignCandidate | undefined,
+): DraftPhoto | undefined {
+  if (!hidesPutIn || p.placement !== 'track') return undefined;
+  if (!canJudgeByTrack(p, candidate)) {
+    return p.placeOnMap || p.coord !== undefined ? withoutTrackPlacement(p) : undefined;
+  }
+  const next = placeOnReportLake(p, candidate);
+  if (next.placement === 'track') {
+    return next.coord?.lat === p.coord?.lat && next.coord?.lng === p.coord?.lng && p.placeOnMap
+      ? undefined
+      : next;
+  }
+  return withoutTrackPlacement(p);
+}
+
+/** A Report's candidate built from what the device holds, the track trimmed when the put-in is hidden. */
+export function candidateFromKnown(
+  reportId: string,
+  known: PlacementKnown | undefined,
+  hidesPutIn: boolean,
+): AssignCandidate {
+  const track = placementTrack(known?.track, hidesPutIn);
+  return {
+    reportId,
+    ...(known?.polygon ? { polygon: known.polygon } : {}),
+    ...(track !== undefined ? { track } : {}),
+    ...(known?.timeZone ? { timeZone: known.timeZone } : {}),
+  };
+}
+
+/**
+ * What a photo may upload with (D42, D478): the placement and coordinate the D42 gate
+ * (`photoUploadCoord`) is then given. Every upload on both apps passes through here at the moment
+ * it is built. A track placement on a Report that hides its put-in goes with a coordinate only when
+ * it is judged again now against the trimmed track and still placed; one the device can't judge
+ * goes without one — the send never waits on it. Everything else goes as the author left it.
+ */
+export function sendablePlacement(
+  p: DraftPhoto,
+  hidesPutIn: boolean,
+  known: PlacementKnown | undefined,
+): { placeOnMap: boolean; coord?: LatLng } {
+  const kept = { placeOnMap: p.placeOnMap, ...(p.coord !== undefined ? { coord: p.coord } : {}) };
+  if (!hidesPutIn || p.placement !== 'track') return kept;
+  const candidate = candidateFromKnown('', known, true);
+  if (!canJudgeByTrack(p, candidate)) return { placeOnMap: false };
+  const next = placeOnReportLake(p, candidate);
+  return next.placement === 'track' && next.coord !== undefined
+    ? { placeOnMap: next.placeOnMap, coord: next.coord }
+    : { placeOnMap: false };
+}

@@ -126,15 +126,14 @@ export function planGpxImport(xml: string, reportId: string): GpxImportPlan {
 }
 
 /**
- * The points whose time named its zone, or none when fewer than two did. By instant, not by index:
- * the cleaning keeps each point's `t` and may drop points. A zoned point that shares its instant
- * with a zoneless one goes too — the safe side.
+ * Every cleaned point, when every time named its zone; else none. All or nothing, so the points kept
+ * for placing are exactly the ones the stored path is drawn from: the hidden put-in's trim on them
+ * (`clipTrackEnds`) can then cut where the map's trim of the stored path cuts (D478). A file mixing
+ * zoned and zone-less times is rare, and places nothing.
  */
 function instantsOnly(
   points: TrackPoint[],
   zoneless: ReadonlySet<number> | undefined,
 ): TrackPoint[] {
-  if (!zoneless) return points;
-  const kept = points.filter((p) => !zoneless.has(p.t));
-  return kept.length >= 2 ? kept : [];
+  return zoneless === undefined || zoneless.size === 0 ? points : [];
 }

@@ -27,10 +27,21 @@ describe('the author’s calls on a photo’s place (D478)', () => {
   });
 
   it('taking a photo off the map stamps it off and keeps it on the Report', () => {
-    const photos = [photo('g', { coord: track, placeOnMap: true, placement: 'track' })];
-    expect(takenOffMap(photos, 'g')).toEqual([
-      photo('g', { coord: track, placeOnMap: false, placement: 'off' }),
+    const own = [photo('g', { coord: tap, placeOnMap: true })];
+    expect(takenOffMap(own, 'g')).toEqual([
+      photo('g', { coord: tap, placeOnMap: false, placement: 'off' }),
     ]);
-    expect(takenOffMap(photos, 'nope')).toEqual(photos);
+    expect(takenOffMap(own, 'nope')).toEqual(own);
+  });
+
+  it('a track placement taken off loses the track’s point, so Place again is a tap (Review 10)', () => {
+    const photos = [photo('g', { coord: track, placeOnMap: true, placement: 'track' })];
+    const off = takenOffMap(photos, 'g');
+    expect(off).toEqual([photo('g', { placeOnMap: false, placement: 'off' })]);
+    // The chip has no coordinate to keep, so it opens the lake map; the tap is the placement.
+    expect(off[0]?.coord).toBeUndefined();
+    expect(placedByHand(off, 'g', tap)[0]).toEqual(
+      photo('g', { coord: tap, placeOnMap: true, placement: 'hand' }),
+    );
   });
 });

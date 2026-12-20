@@ -30,8 +30,9 @@ import {
   readLibraryPhoto,
 } from '../../lib/photoLibrary';
 import { placedByHand, takenOffMap } from '../../lib/photoPlacement';
-import { toDraftPhoto, trackPointsFor } from '../../lib/sheetPhotos';
+import { toDraftPhoto } from '../../lib/sheetPhotos';
 import { updateSheet, useSheet } from '../../lib/sheetStore';
+import { trackPointsFor } from '../../lib/trackPoints';
 import { pickPhotos } from '../photoPipeline';
 import { LakeMap } from './LakeMap';
 import { SheetChip } from './SheetChip';

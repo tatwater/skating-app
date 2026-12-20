@@ -31,8 +31,7 @@ import {
 import { type LatLng, polygonBBox } from './geometry';
 import { hazardRefFor } from './hazardBundle';
 import type { PassedTrackPoint } from './passedHazards';
-import { type AssignCandidate, assignPhoto, onWater, placeOnLake } from './photoAssignment';
-import { placementInstant } from './photoTime';
+import { type AssignCandidate, assignPhoto, onWater } from './photoAssignment';
 import {
   type CapsHeld,
   capsHeldBy,
@@ -54,7 +53,13 @@ import {
   toReportInput,
 } from './reportSheet';
 import type { SentPin } from './sightingHazards';
-import { clipTrackEnds } from './track';
+import {
+  hiddenPutInPlacement,
+  placementKnownFor,
+  placementTrack,
+  placeOnReportLake,
+  takenOffTheMap,
+} from './trackPlacement';
 
 /** One Report on the sheet: its chips (core) and what rides beside them on this device. */
 export interface SheetReport {
@@ -547,17 +552,19 @@ export function assignCandidates(
   tracks: Readonly<Record<string, readonly PassedTrackPoint[] | undefined>> = {},
   zones: Readonly<Record<string, string | undefined>> = {},
 ): AssignCandidate[] {
-  return post.reports.map((r) => {
-    const lake = r.sheet.waterBodyId;
-    const held =
-      (r.activityId !== undefined ? tracks[r.activityId] : undefined) ??
-      (r.trackDraftId !== undefined ? tracks[r.trackDraftId] : undefined);
-    return reportCandidate(r, {
-      ...(lake !== undefined && outlines[lake] !== undefined ? { polygon: outlines[lake] } : {}),
-      ...(held !== undefined ? { track: held } : {}),
-      ...(lake !== undefined && zones[lake] !== undefined ? { timeZone: zones[lake] } : {}),
-    });
-  });
+  return post.reports.map((r) =>
+    reportCandidate(
+      r,
+      placementKnownFor(
+        {
+          waterBodyId: r.sheet.waterBodyId,
+          activityId: r.activityId,
+          trackDraftId: r.trackDraftId,
+        },
+        { outlines, tracks, zones },
+      ),
+    ),
+  );
 }
 
 /**
@@ -576,12 +583,7 @@ export function reportCandidate(
   const end = reportEndMs(r);
   const start = r.sheet.scalars.skateStartTime;
   const polygon = known.polygon ?? undefined;
-  const track =
-    known.track === undefined
-      ? undefined
-      : r.sheet.scalars.showPutIn === false
-        ? clipTrackEnds(known.track)
-        : known.track;
+  const track = placementTrack(known.track, r.sheet.scalars.showPutIn === false);
   return {
     reportId: r.id,
     ...(start !== undefined ? { startMs: start } : {}),
@@ -589,42 +591,6 @@ export function reportCandidate(
     ...(polygon !== undefined ? { bbox: polygonBBox(polygon), polygon } : {}),
     ...(track !== undefined ? { track } : {}),
     ...(known.timeZone ? { timeZone: known.timeZone } : {}),
-  };
-}
-
-/**
- * Where a photo landing on a Report sits on that lake (D42 amendment, D478). The author's own call
- * stands: taken off the map (`off`) stays off, and a hand placement (`hand`) holds only on the water
- * of the lake it lands on — a pin from another lake never rides along. Every other photo
- * gets the phone's rule (`placeOnLake`): its own location on the water, else the track at its
- * capture instant on the water, else unplaced. A coordinate the track gave is not the photo's, so
- * it is dropped before the rule runs again. The instant is `placementInstant`'s: an exact time, or
- * a zone-less one read in the lake's own zone — never this device's.
- */
-export function placeOnReportLake(
-  photo: DraftPhoto,
-  candidate: AssignCandidate | undefined,
-): DraftPhoto {
-  const { attachTo: _attachTo, ...rest } = photo;
-  const polygon = candidate?.polygon;
-  if (photo.placement === 'off') return { ...rest, placeOnMap: false };
-  if (photo.placement === 'hand') return { ...rest, placeOnMap: onWater(photo.coord, polygon) };
-  const { coord: _coord, placement: _placement, ...bare } = rest;
-  const own = photo.placement === 'track' ? undefined : photo.coord;
-  const instant = placementInstant(photo, candidate?.timeZone);
-  const placed = placeOnLake(
-    {
-      ...(instant !== undefined ? { takenAtMs: instant } : {}),
-      ...(own !== undefined ? { coord: own } : {}),
-    },
-    polygon,
-    candidate?.track ?? [],
-  );
-  return {
-    ...bare,
-    ...(placed.coord !== undefined ? { coord: placed.coord } : {}),
-    placeOnMap: placed.placeOnMap,
-    ...(placed.by === 'track' ? { placement: 'track' as const } : {}),
   };
 }
 
@@ -674,23 +640,28 @@ function replaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undef
 }
 
 /**
- * Keep a new Post's Report photos in line with what the device knows (D478): run whenever a track
+ * Keep a Post's Report photos in line with what the device knows (D478): run whenever a track
  * arrives after the photos (an import, a reload's restore), a lake's outline or zone does, or a
- * Report changes (its put-in hidden or shown). Each photo follows `replaced`. A new Post only: an
- * edit's photos are placed by hand. Returns `post` itself when nothing moved.
+ * Report changes (its put-in hidden or shown). Only the Reports `candidates` names are touched (a
+ * surface that knows one Report passes one). On a Report that hides its put-in, a track placement
+ * the device can't judge again is unplaced first, whatever else is missing (`hiddenPutInPlacement`,
+ * fail closed) — on any Post. A new Post's photos then follow `replaced`, once the outline is here;
+ * an edit's are otherwise placed by hand. Returns `post` itself when nothing moved.
  */
 export function placeAlongTracks(
   post: PostSheet,
   candidates: readonly AssignCandidate[],
 ): PostSheet {
-  if (post.mode.kind !== 'create') return post;
   let changed = false;
   const reports = post.reports.map((r) => {
     const candidate = candidates.find((c) => c.reportId === r.id);
-    if (candidate?.polygon === undefined) return r;
+    if (candidate === undefined) return r;
+    const hides = r.sheet.scalars.showPutIn === false;
+    const ordinary = post.mode.kind === 'create' && candidate.polygon !== undefined;
     let touched = false;
     const photos = r.photos.map((p) => {
-      const next = replaced(p, candidate);
+      const held = hiddenPutInPlacement(p, hides, candidate);
+      const next = held !== undefined ? held : ordinary ? replaced(p, candidate) : undefined;
       if (next === undefined) return p;
       touched = true;
       return next;
@@ -841,9 +812,7 @@ export function unplacePhotoByHand(post: PostSheet, photoId: string): PostSheet 
   if (!found || found.reportId === null || !found.photo.placeOnMap) return post;
   return updateReport(post, found.reportId, (r) => ({
     ...r,
-    photos: r.photos.map((p) =>
-      p.id === photoId ? { ...p, placeOnMap: false, placement: 'off' as const } : p,
-    ),
+    photos: r.photos.map((p) => (p.id === photoId ? takenOffTheMap(p) : p)),
   }));
 }
 

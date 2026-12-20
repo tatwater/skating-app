@@ -48,6 +48,7 @@ import {
   toReportInput,
 } from './reportSheet';
 import { type SentPin, sightingPinKeys, sightingsMakePins } from './sightingHazards';
+import { type PlacementKnown, sendablePlacement } from './trackPlacement';
 
 /**
  * A captured photo inside a draft. `fullUri`/`thumbUri` are **persistent** file-system paths (the
@@ -77,6 +78,13 @@ export interface DraftPhoto {
    * the same clock, for which Report and which day. Never sent.
    */
   takenAtWall?: string;
+  /**
+   * The file's own exact capture instant, when a different time assigns the photo (D478): a Google
+   * Photos pick whose file carries an EXIF time with its offset goes to its Report and day by
+   * Google's time (`takenAtMs`, as before A10-10) and is placed along the track by this one. Read
+   * first by `placementInstant`. Never sent.
+   */
+  takenAtInstantMs?: number;
   /**
    * How the photo got where it is, when it wasn't by its own location (D478). `track`: the app,
    * along the Report's track — its `coord` is the track's, not the file's. `hand`: the author's click
@@ -328,6 +336,23 @@ export function createReportDraft(args: {
  * itself; a pre-sheet form goes through `buildReportInput` with its pin. `null` for a row with
  * neither, which no writer produces — the flush refuses it as permanent rather than guessing.
  */
+/** The ids a queued Report's placement is looked up by (`placementKnownFor`). */
+export function reportDraftPlacementIds(
+  r: Pick<ReportDraft, 'sheet' | 'waterBodyId' | 'activityId' | 'trackDraftId'>,
+): { waterBodyId?: string; activityId?: string; trackDraftId?: string } {
+  const waterBodyId = r.sheet?.waterBodyId ?? r.waterBodyId;
+  return {
+    ...(waterBodyId !== undefined ? { waterBodyId } : {}),
+    ...(r.activityId !== undefined ? { activityId: r.activityId } : {}),
+    ...(r.trackDraftId !== undefined ? { trackDraftId: r.trackDraftId } : {}),
+  };
+}
+
+/** Whether a Report draft hides its put-in (D58): an explicit `false`, as the input reads it. */
+export function reportDraftHidesPutIn(r: Pick<ReportDraft, 'sheet' | 'form'>): boolean {
+  return r.sheet !== undefined ? r.sheet.scalars.showPutIn === false : r.form?.showPutIn === false;
+}
+
 export function reportDraftInput(r: ReportDraft, waterBodyId: string): ReportInput | null {
   if (r.sheet !== undefined) return { ...toReportInput(r.sheet), waterBodyId };
   if (r.form !== undefined) return buildReportInput(r.form, waterBodyId, r.putInPin);
@@ -762,6 +787,14 @@ export interface PostFlushEffects {
    * that fails, reads as yes — the reading that never holds a hazard back (D3).
    */
   canPostHazards?(): Promise<boolean>;
+  /**
+   * What this device holds of a Report's lake and track right now (D478): its outline, its track's
+   * timed points, its lake's zone. Each photo's coordinate is decided at upload through
+   * `sendablePlacement`, so a track placement on a Report that hides its put-in is sent only when
+   * judged again now against the trimmed track. Absent, or a piece missing: such a photo goes
+   * without a coordinate (fail closed), and the send still goes.
+   */
+  placementKnown?(report: ReportDraft): PlacementKnown | undefined;
   /** Create the photo row (`photos.create`); returns its photoId. */
   createPhotoRow(input: {
     storageId: string;
@@ -1125,11 +1158,17 @@ export async function flushPost(
               r = { ...r, photos: replacePhoto(r.photos, p) };
               await saveReport(r);
             }
+            // Judged now, against what the device holds now (D478): the gate every upload passes.
+            const sent = sendablePlacement(
+              p,
+              reportDraftHidesPutIn(r),
+              effects.placementKnown?.(r),
+            );
             const photoId = await effects.createPhotoRow({
               storageId: fullStorageId,
               thumbStorageId,
-              placeOnMap: p.placeOnMap,
-              coord: photoUploadCoord(p.placeOnMap, p.coord),
+              placeOnMap: sent.placeOnMap,
+              coord: photoUploadCoord(sent.placeOnMap, sent.coord),
             });
             p = { ...p, photoId };
             r = { ...r, photos: replacePhoto(r.photos, p) };

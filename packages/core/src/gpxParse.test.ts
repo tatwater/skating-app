@@ -139,12 +139,12 @@ describe('planGpxImport', () => {
       expect(parseGpx(doc(pts(() => zone)))?.zonelessTimes).toBeUndefined();
     }
 
-    // A mixed file keeps only its zoned points; with fewer than two left, it keeps none.
+    // A mixed file imports, and keeps none: the points kept must be the ones the stored path is
+    // drawn from, or the hidden put-in's trim on them could not cut where the map's does.
     const mixed = planGpxImport(doc(pts((i) => (i % 2 === 0 ? 'Z' : ''))), 'r');
     if (!mixed.ok) throw new Error('a mixed file imports');
-    expect(mixed.points.length).toBeGreaterThanOrEqual(2);
-    expect(mixed.points.every((p) => new Date(p.t).getUTCMinutes() % 2 === 0)).toBe(true);
-    const one = planGpxImport(doc(pts((i) => (i === 3 ? 'Z' : ''))), 'r');
+    expect(mixed.points).toEqual([]);
+    const one = planGpxImport(doc(pts((i) => (i === 3 ? '' : 'Z'))), 'r');
     expect(one.ok && one.points).toEqual([]);
   });
 

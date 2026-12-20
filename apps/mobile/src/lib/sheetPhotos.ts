@@ -9,11 +9,10 @@
  * wherever no draft followed — an edit saved or left, a sheet a share replaced (A10-8 self-review).
  */
 
-import type { AssignCandidate, DraftPhoto, PassedTrackPoint } from '@skating/core';
+import type { AssignCandidate, DraftPhoto } from '@skating/core';
 import { placeOnReportLake } from '@skating/core';
 import { randomUUID } from 'expo-crypto';
 import { type PhotoAssetLike, processPhoto } from '../components/photoPipeline';
-import { getImportedTrack, getTrack } from './draftStore';
 
 /**
  * Read one photo and place it on its Report's lake by core's rule (`placeOnReportLake`): its own
@@ -36,23 +35,4 @@ export async function toDraftPhoto(
     placeOnMap: false,
   };
   return placeOnReportLake(read, candidate);
-}
-
-/**
- * A Report's track as placement reads it: its local recording's points, else an imported GPX's held
- * on the phone (`saveImportedTrack`) — none for a track only the server has, which keeps no time on
- * any point between its ends.
- */
-export function trackPointsFor(
-  trackDraftId: string | undefined,
-  activityId: string | undefined,
-): PassedTrackPoint[] {
-  if (trackDraftId !== undefined) {
-    const recorded = getTrack(trackDraftId);
-    if (recorded) {
-      return recorded.points.map((p) => ({ lat: p.lat, lng: p.lng, timestamp: p.t }));
-    }
-  }
-  if (activityId !== undefined) return getImportedTrack(activityId) ?? [];
-  return [];
 }

@@ -2,7 +2,10 @@ import { limitRefusal, openPostSheet, type PostSheet, sheetReducer } from '@skat
 import type { ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { recordBodyOutline, resetBodyOutlinesForTests } from './bodyOutlines';
+import { recordLakeZone, resetLakeZonesForTests } from './lakeZones';
 import { postSheetOnWeb, saveSheetEditOnWeb } from './sheetActions';
+import { recordSheetTrack, resetSheetTracksForTests } from './sheetTracks';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 let seq = 0;
@@ -658,5 +661,100 @@ describe('saveSheetEditOnWeb', () => {
     await vi.waitFor(() => expect(find('photos:removeBlob')).toHaveLength(1));
     expect(find('photos:create')).toHaveLength(0);
     expect(find('reports:update')).toHaveLength(0);
+  });
+});
+
+/**
+ * Review 10's privacy hole: a GPX placed a photo 80 m from the launch, the reload's restore failed
+ * (or the post went before the restore or the outline landed), the put-in was hidden — and the
+ * photo went up at 80 m from a launch the report hides. The upload is judged as it is built now.
+ */
+describe('postSheetOnWeb — a track placement on a hidden put-in (D478)', () => {
+  const crystal = {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [-72.16, 43.63],
+        [-72.11, 43.63],
+        [-72.11, 43.65],
+        [-72.16, 43.65],
+        [-72.16, 43.63],
+      ],
+    ],
+  };
+  const T = NOW - 3_600_000;
+  const points = Array.from({ length: 81 }, (_, i) => ({
+    lat: 43.64,
+    lng: -72.145 + i * 0.00025,
+    t: T + i * 10_000,
+  }));
+  const at = (ms: number) => ({ lat: 43.64, lng: -72.145 + ((ms - T) / 10_000) * 0.00025 });
+  const trackPhoto = (id: string, ms: number) => ({
+    id,
+    fullUri: `${id}:full`,
+    thumbUri: `${id}:thumb`,
+    takenAtMs: ms,
+    takenAtExact: true as const,
+    coord: at(ms),
+    placeOnMap: true,
+    placement: 'track' as const,
+  });
+  function hidden(photos: ReturnType<typeof trackPhoto>[]): PostSheet {
+    const post = filled();
+    const first = post.reports[0] as NonNullable<(typeof post.reports)[0]>;
+    for (const p of photos) {
+      blobs.set(p.fullUri, new File([''], 'a.jpg'));
+      blobs.set(p.thumbUri, new File([''], 'a-t.jpg'));
+    }
+    return {
+      ...post,
+      reports: [
+        {
+          ...first,
+          activityId: 'act',
+          photos,
+          sheet: { ...first.sheet, scalars: { ...first.sheet.scalars, showPutIn: false } },
+        },
+      ],
+    };
+  }
+  const created = (r: ReturnType<typeof recorder>) =>
+    r.find('photos:create').map((c) => c.args as { placeOnMap: boolean; coord?: unknown });
+
+  beforeEach(() => {
+    resetSheetTracksForTests();
+    resetBodyOutlinesForTests();
+    resetLakeZonesForTests();
+    recordBodyOutline('wb1', crystal);
+    recordLakeZone('wb1', 'America/New_York');
+  });
+
+  it('sends no coordinate when the tab lost the track, nor when the outline isn’t here yet', async () => {
+    const r = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    await postSheetOnWeb(r.client, hidden([trackPhoto('early', T + 40_000)]), NOW);
+    expect(created(r)).toEqual([expect.objectContaining({ placeOnMap: false })]);
+    expect(created(r)[0]?.coord).toBeUndefined();
+
+    recordSheetTrack('act', points);
+    resetBodyOutlinesForTests();
+    const r2 = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    await postSheetOnWeb(r2.client, hidden([trackPhoto('mid', T + 400_000)]), NOW);
+    expect(created(r2)[0]).toMatchObject({ placeOnMap: false });
+    expect(created(r2)[0]?.coord).toBeUndefined();
+  });
+
+  it('with everything here, sends only what the trimmed track still places', async () => {
+    recordSheetTrack('act', points);
+    const r = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    await postSheetOnWeb(
+      r.client,
+      hidden([trackPhoto('early', T + 40_000), trackPhoto('mid', T + 400_000)]),
+      NOW,
+    );
+    const [early, mid] = created(r);
+    expect(early).toMatchObject({ placeOnMap: false });
+    expect(early?.coord).toBeUndefined();
+    expect(mid).toMatchObject({ placeOnMap: true });
+    expect(mid?.coord).toBeDefined();
   });
 });

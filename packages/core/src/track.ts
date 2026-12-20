@@ -449,16 +449,58 @@ export function clipPathEnds(
 }
 
 /**
+ * The most positions a stored track holds: the server's `MAX_TRACK_POINTS` (`gpsActivities.ts`),
+ * under Convex's 8,192-item array cap. A longer file is thinned to it before it is sent
+ * (`downsample`), and the map trims what is stored.
+ */
+export const STORED_TRACK_MAX_POINTS = 8192;
+
+/**
+ * At most `max` items, evenly spaced by index: the first and the last always kept, the order kept,
+ * nothing invented. A subsequence, so whatever was monotone in the input (timestamps) stays so.
+ * How a GPX file's path is thinned to what the server stores.
+ */
+export function downsample<T>(items: readonly T[], max: number): T[] {
+  return downsampledIndices(items.length, max).map((i) => items[i] as T);
+}
+
+/** The indices `downsample` keeps, in order. */
+function downsampledIndices(n: number, max: number): number[] {
+  const cap = Math.max(2, Math.floor(max));
+  if (n <= cap) return Array.from({ length: n }, (_, i) => i);
+  // The step is over 1 here (n > cap), so the rounded indices strictly increase: no repeats.
+  const step = (n - 1) / (cap - 1);
+  return Array.from({ length: cap }, (_, i) => Math.round(i * step));
+}
+
+/**
  * The same trim on a track's timed points (D58, D478): what a photo may be placed along when its
  * Report hid the put-in, so no photo lands on the stretch the map withholds. `[]` when nothing is
  * left — the track then places nothing.
+ *
+ * It hides at least what the map hides. The map trims the **stored** path, and a track longer than
+ * `storedMax` is stored thinned (`downsample`, a subsequence of these same points): 150 m along the
+ * thinned line reaches further along the skate than 150 m along every fix, because the thinned line
+ * cuts corners. So both trims are taken, the stored one mapped back to the fixes it kept, and the
+ * points left are the ones both keep.
  */
 export function clipTrackEnds<T extends LatLng>(
   points: readonly T[],
   clipMeters: number = PUT_IN_CLIP_M,
+  storedMax: number = STORED_TRACK_MAX_POINTS,
 ): T[] {
   const kept = clippedEnds(points.length, (i) => points[i] as T, clipMeters);
-  return kept === null ? [] : points.slice(kept[0], kept[1] + 1);
+  if (kept === null) return [];
+  let [from, to] = kept;
+  if (points.length > storedMax) {
+    const stored = downsampledIndices(points.length, storedMax);
+    const shown = clippedEnds(stored.length, (k) => points[stored[k] as number] as T, clipMeters);
+    if (shown === null) return [];
+    from = Math.max(from, stored[shown[0]] as number);
+    to = Math.min(to, stored[shown[1]] as number);
+    if (to - from < 1) return [];
+  }
+  return points.slice(from, to + 1);
 }
 
 /**

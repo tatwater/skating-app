@@ -60,6 +60,7 @@ import {
   saveTrack,
 } from './draftStore';
 import { announceToast, limitToastKey } from './toastQueue';
+import { queuedPlacementKnown } from './trackPoints';
 
 /**
  * Map one core report input to `posts.create`'s inline Report args (branded Convex ids reapplied).
@@ -94,6 +95,8 @@ function effects(): PostFlushEffects {
   return {
     // A retry's wait counts from the failure, not from when the drain began (B07).
     clock: Date.now,
+    // Each photo's coordinate is decided as it uploads, against what the phone holds then (D478).
+    placementKnown: queuedPlacementKnown,
     resolveBody: async (coord) => {
       const res = await convex.query(api.waterBodies.resolveBodyForCoord, { coord });
       return res?.waterBodyId ?? null;

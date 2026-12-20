@@ -22,6 +22,7 @@ import {
   postCreateSent,
   type SheetReport,
   selectedValues,
+  sendablePlacement,
   toPostDraft,
   toReportInput,
   updateReport,
@@ -33,6 +34,7 @@ import { isPersistedUri, persistDraftPhoto } from './draftPhotos';
 import { getDraft, saveDraft, saveHazardItem } from './draftStore';
 import { flushDrafts, isDraftFlushing, takeFlushResult } from './flushService';
 import { updateSheet } from './sheetStore';
+import { phonePlacementKnown } from './trackPoints';
 
 /** Copy each picked photo out of the picker cache into the drafts dir, once. */
 async function persistPhotos(draftId: string, report: SheetReport): Promise<DraftPhoto[]> {
@@ -160,6 +162,7 @@ async function uploadBlob(uri: string): Promise<string> {
  */
 async function uploadPhoto(
   p: DraftPhoto,
+  report: SheetReport,
   checkpoint: (patch: Partial<DraftPhoto>) => void,
 ): Promise<Id<'photos'>> {
   if (p.photoId !== undefined) return p.photoId as Id<'photos'>;
@@ -172,11 +175,22 @@ async function uploadPhoto(
     p.fullStorageId ?? landed(p.fullUri, 'fullStorageId'),
     p.thumbStorageId ?? landed(p.thumbUri, 'thumbStorageId'),
   ]);
+  // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
+  // phone can check it against the trimmed track now.
+  const sent = sendablePlacement(
+    p,
+    report.sheet.scalars.showPutIn === false,
+    phonePlacementKnown({
+      waterBodyId: report.sheet.waterBodyId,
+      activityId: report.activityId,
+      trackDraftId: report.trackDraftId,
+    }),
+  );
   const photoId = await convex.mutation(api.photos.create, {
     storageId: storageId as Id<'_storage'>,
     thumbStorageId: thumbStorageId as Id<'_storage'>,
-    placeOnMap: p.placeOnMap,
-    coord: photoUploadCoord(p.placeOnMap, p.coord),
+    placeOnMap: sent.placeOnMap,
+    coord: photoUploadCoord(sent.placeOnMap, sent.coord),
   });
   checkpoint({ photoId });
   return photoId;
@@ -208,7 +222,9 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
   if (!report) throw new Error('Nothing to save');
   try {
     const uploaded = await Promise.all(
-      report.photos.map((p) => uploadPhoto(p, (patch) => checkpointPhoto(report.id, p.id, patch))),
+      report.photos.map((p) =>
+        uploadPhoto(p, report, (patch) => checkpointPhoto(report.id, p.id, patch)),
+      ),
     );
     const { waterBodyId: _body, ...content } = toReportInput(report.sheet);
     // One mutation for both halves — the Report's content and its Post's words — so a refusal of

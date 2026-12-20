@@ -16,7 +16,6 @@ import {
   type PostSheet,
   photoCounts,
   placeAlongTracks,
-  placeOnReportLake,
   placePhotoByHand,
   postRefusals,
   postSheetForEdit,
@@ -47,6 +46,7 @@ import {
   toReportInput,
 } from './reportSheet';
 import { PUT_IN_CLIP_M } from './track';
+import { placeOnReportLake } from './trackPlacement';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 let seq = 0;
@@ -1087,11 +1087,21 @@ describe('the lake’s zone and the hidden put-in (D478, founder 2026-12-19)', (
       cands(hidden),
     );
     expect(at(added, 'late')).toMatchObject({ placeOnMap: false });
-    // Without the track here (a reload that lost it), nothing is judged.
+    // Without the track here (a reload that lost it) the device can't judge a track placement
+    // against the trim, so with the put-in hidden every one comes off — fail closed — and the
+    // author's pin stays. With the put-in shown, nothing is judged.
     const lost = assignCandidates(setPutIn(p, false), { c: crystal }, {}, { c: ZONE });
-    expect(placeAlongTracks(setPutIn(p, false), lost).reports[0]?.photos).toEqual(
-      setPutIn(p, false).reports[0]?.photos,
-    );
+    const closed = placeAlongTracks(setPutIn(p, false), lost);
+    expect(at(closed, 'early')).toMatchObject({ placeOnMap: false });
+    expect(at(closed, 'mid')).toMatchObject({ placeOnMap: false });
+    expect(at(closed, 'mid')?.coord).toBeUndefined();
+    expect(at(closed, 'hand')).toMatchObject({ placeOnMap: true, placement: 'hand' });
+    const shownLost = assignCandidates(p, { c: crystal }, {}, { c: ZONE });
+    expect(placeAlongTracks(p, shownLost)).toBe(p);
+    // The track back: the middle one is placed again; the early one stays off the trim.
+    const back = placeAlongTracks(closed, cands(closed));
+    expect(at(back, 'mid')).toMatchObject({ placeOnMap: true, placement: 'track' });
+    expect(at(back, 'early')).toMatchObject({ placeOnMap: false });
   });
 
   it('with the put-in hidden, no photo is placed within the trim of either end (property)', () => {

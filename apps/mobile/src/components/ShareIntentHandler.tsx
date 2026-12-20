@@ -18,8 +18,9 @@ import { readSharedPhotos, type SharedPhoto } from '../lib/sharedPhotoFiles';
 import { shareSheet } from '../lib/shareSheet';
 import { saveSheetAsDraft } from '../lib/sheetActions';
 import { doorHref } from '../lib/sheetDoors';
-import { toDraftPhoto, trackPointsFor } from '../lib/sheetPhotos';
+import { toDraftPhoto } from '../lib/sheetPhotos';
 import { getOnScreenReport, getSheet, setSheet, updateSheet } from '../lib/sheetStore';
+import { trackPointsFor } from '../lib/trackPoints';
 
 type Choice = 'add' | 'new' | 'cancel';
 

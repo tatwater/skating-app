@@ -5,7 +5,7 @@
  * file's, and nothing automatic puts back a photo the author took off.
  */
 
-import type { DraftPhoto, LatLng } from '@skating/core';
+import { type DraftPhoto, type LatLng, takenOffTheMap } from '@skating/core';
 
 /** Place a photo by hand: at `coord` (a tap on the lake), or where it already is (the chip). */
 export function placedByHand(
@@ -20,7 +20,11 @@ export function placedByHand(
   );
 }
 
-/** Take a photo off the map: kept on the Report, its coordinate no longer sent. */
+/**
+ * Take a photo off the map: kept on the Report, its coordinate no longer sent — and a coordinate
+ * the track gave dropped, so *Place* opens the lake map and a hand placement is always the author's
+ * own tap (core's `takenOffTheMap`, as the web's).
+ */
 export function takenOffMap(photos: readonly DraftPhoto[], photoId: string): DraftPhoto[] {
-  return photos.map((p) => (p.id === photoId ? { ...p, placeOnMap: false, placement: 'off' } : p));
+  return photos.map((p) => (p.id === photoId ? takenOffTheMap(p) : p));
 }
