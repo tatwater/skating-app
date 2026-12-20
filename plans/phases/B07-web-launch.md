@@ -1323,8 +1323,9 @@ Both apps subscribe to a gated read only once Convex says the caller is signed i
   *Delete* titled "Delete this comment?", both saying: "It comes off the lake and the feed now, and
   you can't bring it back. We erase it for good after 30 days. If it's been flagged or a moderator
   stepped in, we keep it until that's settled." `PRIVACY.md` already says it (#264).
-- **Clerk's sign-up challenge** needs no code change (checked 2026-12-14), and there is no
-  Content-Security-Policy today. If B07-3 adds one, it must allow: `script-src` the Clerk Frontend
+- **Clerk's sign-up challenge** needs no code change (checked 2026-12-14, again 2026-12-20). The
+  report-only Content-Security-Policy B07-3 added (`lib/securityHeaders.ts`) already allows what
+  the challenge needs, and any enforcing one must keep it: `script-src` the Clerk Frontend
   API host, `https://challenges.cloudflare.com` and `https://*.protect.clerk.com`; `connect-src` the
   Frontend API host and `https://*.protect.clerk.com:*`; `frame-src`
   `https://challenges.cloudflare.com` and `https://*.protect.clerk.com`; `worker-src 'self' blob:`;
