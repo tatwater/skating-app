@@ -1329,8 +1329,10 @@ Both apps subscribe to a gated read only once Convex says the caller is signed i
   API host, `https://challenges.cloudflare.com` and `https://*.protect.clerk.com`; `connect-src` the
   Frontend API host and `https://*.protect.clerk.com:*`; `frame-src`
   `https://challenges.cloudflare.com` and `https://*.protect.clerk.com`; `worker-src 'self' blob:`;
-  `img-src https://img.clerk.com`; `style-src 'unsafe-inline'`. `<div id="clerk-captcha">` stays
-  until both instances are updated. The production instance starts on the new protection.
+  `img-src https://img.clerk.com`; `style-src 'unsafe-inline'`. Production started on the new
+  protection; development moved to it on 2026-12-20, and with both on it the legacy
+  `<div id="clerk-captcha">` came out of the sign-up card. A challenged sign-up by hand (a VPN, an
+  emailed code and a provider) has not been tried yet.
 
 **What the build found (B07-3, 2026-12-18).**
 
@@ -1451,7 +1453,8 @@ first and last name no longer required (the name is ours, asked in onboarding).
   (`auth/socialProviders.tsx`: Google, Apple), each with its own mark and *Continue with …*. Both
   cards start the trip with `signIn.sso`; the sign-up card's old `signUp.sso` was refused before
   leaving while sign-ups are Restricted, and its one advantage, the bot check before leaving, is
-  covered by the callback page's own `clerk-captcha`. Clerk's `sso` does nothing, and says no
+  covered on the callback page, where Clerk challenges a suspicious sign-up in
+  `<HandleSSOCallback />`. Clerk's `sso` does nothing, and says no
   error, on an attempt that already has an id and nowhere to go, so a stale attempt (an emailed
   code's, a passkey try's, one from before a reload) is reset once Clerk has loaded and after each
   passkey try that didn't sign in. Whether the page is leaving is read off Clerk's own attempt, the

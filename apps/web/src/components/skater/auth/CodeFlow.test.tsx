@@ -151,16 +151,10 @@ describe('CodeFlow, the email step', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('That sign-in link didn’t work');
   });
 
-  it('offers the bot check’s element on sign-up only, and the sign-up words', () => {
+  it('says the sign-up words on sign-up', () => {
     renderFlow(client(), 'sign-up');
     expect(screen.getByText('Join Gli')).toBeInTheDocument();
     expect(emailBox()).toHaveAttribute('placeholder', 'you@example.com');
-    expect(document.getElementById('clerk-captcha')).not.toBeNull();
-  });
-
-  it('has no bot check element on sign-in', () => {
-    renderFlow(client());
-    expect(document.getElementById('clerk-captcha')).toBeNull();
   });
 });
 

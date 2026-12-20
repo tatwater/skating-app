@@ -391,8 +391,6 @@ export function CodeFlow({
             />
           </AuthField>
           {formLine}
-          {/* Clerk mounts its bot check here; a custom flow must offer the element (sign-up only). */}
-          {mode === 'sign-up' && <div id="clerk-captcha" className="empty:hidden" />}
           <Button
             type="submit"
             variant="primary"

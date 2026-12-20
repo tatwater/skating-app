@@ -12,8 +12,8 @@ import { type AuthCard, SSO_COMPLETE_PATH, ssoCallbackUrl } from './ssoPaths';
  * failed trip back to the card it started from (`from`). The sign-up card's own `signUp.sso` isn't
  * used: it is refused before leaving while sign-ups are Restricted, which would tell someone who
  * already has an account through Google to "sign in instead" when Clerk could simply sign them in.
- * Its one advantage, the bot check before leaving, the callback page has too (`clerk-captcha` is in
- * `<HandleSSOCallback />`).
+ * Its one advantage, the bot check before leaving, the callback page has too: Clerk challenges a
+ * suspicious sign-up there, in `<HandleSSOCallback />`.
  *
  * **A stale attempt is reset before anyone presses a button.** Clerk's `useSignIn()` is bound to one
  * sign-in resource; `reset()` makes a new one, which arrives on the next render. `sso` on an attempt
