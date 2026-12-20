@@ -602,11 +602,14 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   - **Phone number** optional, a way to sign in, with only the US and Canada on the SMS allowlist.
   - **First and last name** on and not required (the name is asked in onboarding).
   - **Challenge suspicious sign-ups** on, under **Protect** → **Protections** → **Basic** (the old
-    *Attack protection* path is gone). **Not settled on 2026-12-19:** the dashboard showed bot
-    protection Enabled on production (the founder's reading), while production's public settings
-    read `user_settings.sign_up.captcha_enabled: false` with `display_config.captcha_provider:
-    null`, and dev's read `true` with `turnstile`. Settled before step 5.5 opens sign-up, which
-    reads it from outside (the block there) and doesn't open while it reads off.
+    *Attack protection* path is gone). **Settled on 2026-12-20:** the founder saw it on for both
+    instances in the dashboard; production started on it, and dev moved to it from the legacy bot
+    protection that day. The legacy flag in the public settings,
+    `user_settings.sign_up.captcha_enabled`, now reads `false` on both (with
+    `display_config.captcha_provider: null`), and must stay so: the sign-up card no longer carries
+    the `clerk-captcha` element it needs. Both list Protect's script under
+    `protect_config.loaders`. No public setting says whether the challenge itself is on, so step
+    5.5 reads those two from outside and the founder confirms the rest in the dashboard.
   - The legal checkbox off.
   - **Sessions:** a maximum lifetime of 100 days on production and 7 on dev (*the founder's
     setting, 2026-12-19*: "dev at 7 for security"), the inactivity timeout off on both. Clerk's
@@ -1216,18 +1219,21 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   ```sh
   pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier production --deployment diligent-guanaco-965 --launch
   ```
-  Then bot protection, from outside, before anything opens: Clerk's public settings say whether
-  sign-ups are challenged (step 1.1 records the dashboard and this read disagreeing on 2026-12-19).
-  The block reads production's; for dev's, set `CLERK_HOST` on its first line to dev's Frontend API
-  host and paste it again. It sends nothing but the read:
+  Then bot protection, before anything opens. From outside, Clerk's public settings say whether
+  the legacy protection is off and whether Protect's script loads (step 1.1). The block reads
+  production's; for dev's, set `CLERK_HOST` on its first line to dev's Frontend API host and paste
+  it again. It sends nothing but the read:
   ```sh
   CLERK_HOST=clerk.skate.report
-  curl -s "https://${CLERK_HOST:?set CLERK_HOST first}/v1/environment" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{let j={};try{j=JSON.parse(s)}catch{console.log("Clerk did not say");return}const on=j.user_settings?.sign_up?.captcha_enabled;console.log(on===true?"bot protection: on":on===false?"bot protection: off":"Clerk did not say")})'
+  curl -s "https://${CLERK_HOST:?set CLERK_HOST first}/v1/environment" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{let j={};try{j=JSON.parse(s)}catch{console.log("Clerk did not say");return}const legacy=j.user_settings?.sign_up?.captcha_enabled;console.log(legacy===false?"legacy captcha: off":legacy===true?"legacy captcha: on":"legacy captcha: Clerk did not say");const loaders=Array.isArray(j.protect_config?.loaders)?j.protect_config.loaders:[];console.log(loaders.some((l)=>String(l?.attributes?.src??"").startsWith("https://cdn.protect.clerk.com/"))?"Protect: loaded":"Protect: not loaded")})'
   ```
-  It must print `bot protection: on`; production's printed `bot protection: off` on 2026-12-19.
-  While it reads off, or Clerk doesn't say, sign-up stays Restricted. Only once the preflight
-  passes and this reads on, the last action: the founder lifts the sign-up restriction on the
-  production Clerk instance (sign-up mode from Restricted to Public). That is the opening: until
+  It must print `legacy captcha: off` and `Protect: loaded`, as both instances did on 2026-12-20.
+  Neither line says the challenge is on, so the founder also opens production's **Protect** →
+  **Protections** and sees **Challenge suspicious sign-ups** on. While a line reads otherwise,
+  Clerk doesn't say, or the dashboard doesn't show it on, sign-up stays Restricted. Only once the
+  preflight passes, the read prints both lines and the dashboard shows the challenge on, the last
+  action: the founder lifts the sign-up restriction on the production Clerk instance (sign-up mode
+  from Restricted to Public). That is the opening: until
   now the website has served production since step 4.4, but nobody could sign up.
 - **Check:** the preflight exits 0; then a new address can sign up on `skate.report`, and a
   sign-up with an address that already has an account reaches a code step that says nothing false
@@ -1241,8 +1247,10 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   nothing about ours. `updates.` and `post.` are proven when a notification and a group mail first
   reach a hidden address.
 - **If it fails:** the preflight names what's still owed by launch; the restriction stays until it
-  passes. Bot protection reading off: turn on **Challenge suspicious sign-ups** (step 1.1) and read
-  again; the restriction stays until it reads on.
+  passes. The challenge off in the dashboard, or `Protect: not loaded`: turn on **Challenge
+  suspicious sign-ups** (step 1.1) and read again. `legacy captcha: on` shouldn't happen, since
+  Clerk has no way back to the legacy protection once updated; find out why before opening. The
+  restriction stays until all three hold.
 
 **5.6 Delete every ZIP.** *Founder, the thread checking.* `dev.zip`, `seed.zip` and `prod.zip` each
 hold everyone's data, and so does any partial file a stopped run left beside them
