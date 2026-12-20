@@ -527,8 +527,11 @@ for an abandoned seed, `empty-production`. Never the Convex CLI by hand: CLI 1.5
 name (production is `diligent-guanaco-965`, dev `agile-bee-397`), runs the CLI from an empty folder
 with no deploy key and no env file, and proves the deployment that answers is the one named before
 it reads or writes, so neither the shell nor `packages/convex/.env.local` can steer it. Each says
-what it is about to do first. Two steps run something else, each saying why: the Inbox seed (step
-3.4) and the corpus's cells (step 4.5).
+what it is about to do first. `set-variables` asks for each value at a hidden prompt on a terminal;
+off a terminal it reads one line per name from standard input, in the order the names are given
+(`scripts/deployment-data/src/byHand.ts`), so the thread can run it that way with the founder's
+word, the value never on the command line. Two steps run something else, each saying why: the
+Inbox seed (step 3.4) and the corpus's cells (step 4.5).
 
 The snapshots hold people's data, so they live in one folder outside the repository, on the
 founder's machine and in no shared or synced folder; the commands refuse an output inside the
@@ -587,7 +590,7 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
 |---|---|---|
 | before step 3.2 | production is empty; dev is as it was, without the Inbox seed if step 2.3 ran | delete the ZIPs (step 5.6's commands); put the Inbox seed back (step 3.4) if it isn't; delete `DEV_DEPLOY_HOLD` and run **Deploy dev**; resume imagery. A later try starts again at step 2.1 |
 | after step 3.2, before step 4.1 | production holds the seed and no functions; dev still writes the shared data | as above, and production emptied so a later try imports into an empty production (its tables must go, not only their rows: the seed's import refuses a table that exists even when it's empty). First, on production's dashboard, no import in progress (above). Then `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data empty-production -- --tier production --deployment diligent-guanaco-965`. **It deletes every table on production, and everything in them.** It refuses once anything has been deployed there, and ends by saying production lists no tables. Its snapshot is out of date by then: start again at step 2.1 |
-| after step 4.1, before step 4.4 | nothing writes the shared data: dev has handed over, production has no functions. If step 4.3 ran: dev's address is served from Preview, tracking `dev`; Vercel's production branch is `production`, which doesn't exist yet, so nothing builds for Production; and Vercel's Production variables hold production's values. Harmless while no `production` branch exists: nothing is built with them | go forward to step 4.4 if you can. Otherwise undo step 4.1 on dev in one change, `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set DEV_WRITES_SHARED_DATA --set FLY_IMAGE --unset R2_BUCKET --unset FLY_APP` (`until-cutover`, then the image's ref in `skating-imagery`'s registry from step 1.3, at its two prompts), and put dev's `FLY_API_TOKEN` back to production's on dev's dashboard; from its next tick dev runs its production-only crons again. Then as in the row above. If step 4.3 ran, undo it in reverse: Vercel's Production variables back to dev's, its production branch back to `dev` (or `main`), then dev's address back to Production; the apex and `www` stay as step 4.3 left them |
+| after step 4.1, before step 4.4 | nothing writes the shared data: dev has handed over, production has no functions. If step 4.3 ran: dev's address is served from Preview, tracking `dev`; Vercel's production branch is `production`, which doesn't exist yet, so nothing builds for Production; and Vercel's Production variables hold production's values. Harmless while no `production` branch exists: nothing is built with them | go forward to step 4.4 if you can. Otherwise undo step 4.1 on dev in one change, `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set DEV_WRITES_SHARED_DATA --set FLY_IMAGE --unset R2_BUCKET --unset FLY_APP` (`until-cutover`, then the image's ref in `skating-imagery`'s registry from step 1.3, at its two prompts), and before that change put dev's `FLY_API_TOKEN`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` back to ones for production's app and bucket on dev's dashboard: Cloudflare showed the old R2 secret once and step 4.1 replaced it, so that means a new R2 token scoped to `skating-imagery` (Object Read & Write), and a new deploy token for `skating-imagery` unless the old one is still noted; from its next tick dev runs its production-only crons again. Then as in the row above. If step 4.3 ran, undo it in reverse: Vercel's Production variables back to dev's, its production branch back to `dev` (or `main`), then dev's address back to Production; the apex and `www` stay as step 4.3 left them |
 | after step 4.4 | production serves and writes the shared data | the cutover is done; what's left is steps 4.5 onward, each safe to run later |
 
 **The ordering rules, in one place** (each is a step below):
@@ -597,7 +600,9 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
    `FLY_IMAGE` names the image in the registry of the app it cuts on: dev's names production's app's
    until step 4.1 (step 1.3).
 2. Dev's switch is unset **in the same change** that sets dev's own `R2_BUCKET`, `FLY_APP` and
-   `FLY_IMAGE`, and dev's `FLY_API_TOKEN` is its own app's **before** that change (step 4.1).
+   `FLY_IMAGE`, and dev's `FLY_API_TOKEN`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` are its own
+   app's and bucket's **before** that change (step 4.1). The tokens dev used before it are revoked
+   only after both deployments hold their own (step 5.8).
 3. Dev's two imagery leases clear **before** production's first deploy (step 4.2).
 4. Production's `CONVEX_CLOUD_URL` is its own host, never a custom domain (step 1.5).
 5. Production's PostHog project id, its persons key, and the website's token all come from
@@ -831,7 +836,17 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
      2026-12-20*). Stage dev's app: `fly secrets import --stage --app` and dev's
      app's name, with `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's
      bucket alone, `R2_ENDPOINT`, and `R2_BUCKET` set to dev's bucket's name. Make `FLY_API_TOKEN`
-     for dev as a deploy token scoped to dev's app alone; keep it for step 4.1.
+     for dev as a deploy token scoped to dev's app alone; keep it for step 4.1. Then **a second R2
+     token, also scoped to dev's bucket alone** (Object Read & Write), for dev's Convex, which lists
+     `frames/` and writes `index/` with its own `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`
+     (`packages/convex/convex/lib/r2.ts`) and today holds a key for production's bucket. Keep both
+     its values for step 4.1: Cloudflare shows a token's secret once. Made on 2026-12-20: bucket
+     `skating-imagery-dev`, location hint ENAM like production's, public `r2.dev` access off and no
+     custom domain; Fly app `skating-imagery-dev` in the personal organization, its four secrets
+     staged by the founder and all Staged, `R2_ENDPOINT`'s digest equal to production's app's (the
+     same endpoint) and the other three different, as they should be. The founder holds dev's app's
+     deploy token for step 4.1. The second R2 token, for dev's Convex, is owed: this step didn't ask
+     for it when the rest was made.
   3. **The image, rebuilt from main and pushed to both registries,** never plain `fly deploy`
      (`scripts/imagery/README.md`). The cutter's `fly.toml` and `Dockerfile` are in
      `scripts/imagery`, so each build runs there, in a subshell that leaves the terminal in
@@ -842,7 +857,10 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
      : "${DEV_FLY_APP:?set DEV_FLY_APP first}" && (cd "$GLI_REPO/scripts/imagery" && fly deploy --build-only --push --app skating-imagery)
      (cd "$GLI_REPO/scripts/imagery" && fly deploy --build-only --push --app "${DEV_FLY_APP:?set DEV_FLY_APP first}")
      ```
-     Each prints its own ref; note both.
+     Each prints its own ref; note both. Built from main at `9d70a0127` and pushed on 2026-12-20,
+     the same image digest in both registries, and no Machine created on either app:
+     `registry.fly.io/skating-imagery:deployment-01MAAMGT5VBCK1DNCSSR662V17` and
+     `registry.fly.io/skating-imagery-dev:deployment-01MAAMJYF2MRFSSRSCH8Q0KQTP`.
   4. **Each deployment's `FLY_IMAGE`.** Note dev's current ref first: it is the rollback (the imagery
      README's *Pinning a new image*). Production's is the ref in `skating-imagery`'s registry (set
      with its other variables, step 1.4). **Dev's, from now until step 4.1, is that same ref in
@@ -851,14 +869,16 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
      ```sh
      pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set FLY_IMAGE
      ```
-     the ref at its prompt.
+     the ref at its prompt. Set on 2026-12-20 to the first ref above, the founder holding the
+     earlier ref as the rollback; dev's preflight passed after it.
 - **Check:** in the same terminal, both apps list `R2_BUCKET` (names only):
   ```sh
   fly secrets list --app skating-imagery
   fly secrets list --app "${DEV_FLY_APP:?set DEV_FLY_APP first}"
   ```
   `set-variables` ends by listing `FLY_IMAGE`. Dev's next cut on Machinery › Imagery runs the new
-  image (its attempt shows the cutter's own log) and doesn't refuse.
+  image (its attempt shows the cutter's own log) and doesn't refuse. On 2026-12-20 no cut had run
+  on the new image yet, so that check is still owed.
 - **If it fails:** an older image defaults `R2_BUCKET` and ignores `CUT_EXPECTED_BUCKET`, so nothing
   moves on to step 4.1 until both apps' registries hold the new image and dev's deployment names it.
   If the first cut on the new image refuses, its log names the variable; values can't be read back
@@ -910,6 +930,27 @@ the preflight.*
   - **`WEB_APP_URL`** on production is exactly `https://skate.report`, the apex: email links and
     OAuth returns are built from it, and the email-image route answers only that origin
     (`packages/convex/convex/lib/emailImageRoute.ts`).
+  - **Imagery's keys, each production's own.** `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` come
+    from a new R2 token made for production's Convex (Cloudflare: **R2** → **Manage API Tokens** →
+    **Create API token**, Object Read & Write, scoped to `skating-imagery` alone): not the token
+    staged on the `skating-imagery` Fly app, and not the one dev's Convex uses until step 4.1, which
+    step 5.8 revokes. `R2_ENDPOINT` is the same account address as dev's. `FLY_API_TOKEN` is a new
+    deploy token for `skating-imagery`, named so step 5.8 can tell it from dev's old one:
+    ```sh
+    fly tokens create deploy --app skating-imagery --name production-convex --expiry 8760h
+    ```
+    Each on production's dashboard: they are secrets.
+  - **Routes and place search: dev's keys, shared** (*the founder's choice, 2026-12-20*).
+    `ORS_API_KEY` and `GEOAPIFY_API_KEY` on production are the same keys as dev's, copied from dev's
+    dashboard to production's: separate keys would need second accounts with each service, and
+    after the cutover dev's use is small. So dev and production draw on one daily quota: ORS's
+    measured ~2,000 a day per endpoint (`05` § 3a) and Geoapify's 3,000 credits (`05` § 1).
+    Revisit if a limit is hit.
+  - **Strava: the same app as dev's** (*the founder's choice, 2026-12-20*). Strava allows one API
+    app per account, so `STRAVA_CLIENT_ID` (with `set-variables` or on the dashboard) and
+    `STRAVA_CLIENT_SECRET` (on the dashboard) on production are dev's app's id and secret. The app
+    still sends people back to dev until step 5.4 moves its callback domain, so a connect on
+    production can't complete before then; nobody but the founder can sign in before step 5.1.
   - **`OPERATOR_ALERT_EMAIL`** is required on production: a monitored staff address the founder
     supplies at `set-variables`' prompt or on the dashboard. Never the public support address, and
     never written in the repository.
@@ -928,7 +969,16 @@ the preflight.*
   ```
   Each opens with the deployment that answered (`checked prod deployment diligent-guanaco-965`, then
   `checked dev deployment agile-bee-397`), then every list; *required* has nothing unset. On dev,
-  `R2_BUCKET` and `FLY_APP` read *owed at the handover* (step 4.1). Values are never read.
+  `R2_BUCKET` and `FLY_APP` read *owed at the handover* (step 4.1). Values are never read. On
+  2026-12-20 production's first read 17 required missing and 12 owed. After the thread set ten
+  plain values (`DEPLOYMENT_TIER`, `WEB_APP_URL`, `IMAGERY_ARCHIVE_URL`, `SUPPORT_INBOUND_EMAIL`,
+  `SUPPORT_FROM_EMAIL`, `SUPPORT_REPLY_TO_EMAIL`, `R2_BUCKET`, `FLY_APP`, `FLY_REGION`,
+  `FLY_IMAGE`) and the founder set his on the dashboard, it read 6 required missing
+  (`RESEND_WEBHOOK_SECRET`, `ORS_API_KEY`, `GEOAPIFY_API_KEY`, `R2_ACCESS_KEY_ID`,
+  `R2_SECRET_ACCESS_KEY`, `FLY_API_TOKEN`) and 6 owed (`AUTH_FROM_EMAIL`, `GROUP_MEMBER_EMAIL`,
+  `CLOUDFLARE_ANALYTICS_TOKEN`, `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET`, `POSTHOG_PERSONS_KEY`).
+  Dev's preflight that day also warned of two variables on dev that no code reads,
+  `ANTHROPIC_API_KEY` and `TYPESAFE_API_KEY`; the founder may delete them from dev's dashboard.
 - **If it fails:** it names each missing or forbidden variable; set or unset it and run it again.
 
 **1.5 Production's own host.** *Thread.*
@@ -1075,12 +1125,15 @@ census and the seed require it cleared, and its rows are dev's test data.
 
 **4.1 Dev hands over the shared data, in one change.** *Founder.* In the same sitting as step 3.2
 (*The freeze*).
-- **Do:** first, on dev's dashboard, `FLY_API_TOKEN` to dev's app's token (step 1.3): it's a
-  secret, which `set-variables` refuses, and it goes on **before** the names, so dev's own app
-  already has its token the moment dev is pointed at it. Imagery is paused through the freeze, so
-  nothing cuts in the minute between, while dev still names production's app. Then dev's own bucket
-  name, app name, and the image's ref in dev's own app's registry (step 1.3) at the three prompts,
-  nothing on the command line:
+- **Do:** first, on dev's dashboard, three secrets, which `set-variables` refuses: `FLY_API_TOKEN`
+  to dev's app's deploy token, and `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` to the R2 token
+  made for dev's Convex, scoped to dev's bucket alone (both from step 1.3). `R2_ENDPOINT` stays: it
+  is the same account. They go on **before** the names, so dev's own app and bucket already have
+  their keys the moment dev is pointed at them. In the minute between, dev still names production's
+  app and bucket while holding dev's keys; only imagery's own jobs call R2 or Fly with them
+  (`packages/convex/convex/imageryLive.ts`), and imagery is paused through the freeze, so nothing
+  cuts, lists or writes. Then dev's own bucket name, app name, and the image's ref in dev's own
+  app's registry (step 1.3) at the three prompts, nothing on the command line:
   ```sh
   pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --set R2_BUCKET --set FLY_APP --set FLY_IMAGE --unset DEV_WRITES_SHARED_DATA
   ```
@@ -1088,10 +1141,16 @@ census and the seed require it cleared, and its rows are dev's test data.
 - **Check:** it ends by listing the names: all three set, the switch gone. Then
   `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier dev --deployment agile-bee-397`
   passes and now requires both names. On dev's Health, the production-only crons read *not run
-  here* from their next tick.
+  here* from their next tick. The keys themselves are proven by dev's first cut once its imagery is
+  resumed: it lists and writes in `skating-imagery-dev` (Machinery › Imagery's attempt, and the
+  bucket's objects in Cloudflare), and nothing new lands in `skating-imagery`.
 - **If it fails:** a change is made whole or not at all; if a removal after it fails, it says which
   name to unset again. Until the switch is gone, dev still writes production's data; until both
-  names are set, dev's imagery is off by name, never production's.
+  names are set, dev's imagery is off by name, never production's. If dev's first cut is refused
+  with an R2 error, the keys on dev's dashboard are wrong for dev's bucket: make a new token
+  scoped to it and set both again. Never put a key for production's bucket back on dev after the
+  switch is gone: the names guard refuses production's bucket by name, but a key that can write it
+  is the risk this step removes.
 - **What changes for dev's summer aerial builds:** from here a build run without `--prod` is
   refused while `scripts/aerial/.env.local` names production's imagery, an unset `FLY_APP`
   included (it means `skating-imagery`). Before the next build on dev, set `R2_BUCKET` and
@@ -1267,7 +1326,7 @@ address, which one deployment holds at a time.
 - **If it fails:** set `GROUP_MEMBER_EMAIL` on dev again (then unset it on production); nothing is
   lost while dev holds it.
 
-**5.4 Tiles, the map's lettering, Sentry, PostHog, Google.** *Founder.* The tiles on
+**5.4 Tiles, the map's lettering, Sentry, PostHog, Google, Strava.** *Founder.* The tiles on
 `tiles.gliapp.co` and the imagery on `imagery.gliapp.co`, checked in the browser only (both
 addresses answered each origin's ranged request with a `206`, its `content-range` and the origin's
 allow line at step 1.1, and the website was built with them at step 4.4): in `skate.report`'s
@@ -1279,6 +1338,27 @@ events carry the environment `preview` where they said `production` (`apps/web/v
 `apps/web/src/lib/env.ts`); the web app's Sentry setup names no environment of its own, so whether
 Sentry tells the two apart is not confirmed. Google's verification submitted
 (`docs/google-oauth-verification.md`).
+- **Strava, moved to production** (*the founder's choice, 2026-12-20*). On Strava's API settings
+  page (`https://www.strava.com/settings/api`), **Authorization Callback Domain** to
+  `diligent-guanaco-965.convex.site`, production's own host: a connect sends Strava back to
+  `/strava/callback` on the deployment that started it (`stravaAuthorizeUrl` in
+  `packages/convex/convex/strava.ts`). From then on dev's Strava connect can't complete (accepted).
+  Then dev's two names off, in one change (`set-variables` unsets a secret, though it won't set
+  one):
+  ```sh
+  pnpm --dir "$GLI_REPO" --filter @skating/deployment-data set-variables -- --tier dev --deployment agile-bee-397 --unset STRAVA_CLIENT_ID --unset STRAVA_CLIENT_SECRET
+  ```
+  Unset, dev turns Strava off cleanly: **Settings** → **Reports and tracks** → **Connected
+  accounts** reads *Strava uploads aren’t available yet.* with no connect, a push answers that
+  Strava isn't configured, and a connection made on dev stays stored there, unused. Left set, a
+  connect on dev would reach Strava and be refused there for its return address.
+  - **Check**, on production: **Settings** → **Reports and tracks** → **Connected accounts** →
+    *Connect with Strava*, approve on Strava, and the row comes back connected with *Powered by
+    Strava*. That connect counts one athlete toward the app's cap.
+  - **If it fails:** the callback domain reads exactly `diligent-guanaco-965.convex.site`, with no
+    scheme or path, and production's preflight lists both Strava names set.
+  - **Owed:** the app's athlete cap is 10 (lifted from 1 on 2026-09-20); the founder asks Strava to
+    raise it before many people connect.
 - **Owed, not built yet: the map's lettering files on our own storage** (the founder's call,
   2026-12-17). The map loads its label fonts (about 11 MB of glyph files) from Protomaps' GitHub
   Pages (`GLYPHS_URL` in `apps/web/src/lib/waterMap.ts`). Moving them needs: the font stacks the
@@ -1374,5 +1454,33 @@ hold everyone's data, and so does any partial file a stopped run left beside the
 - **Look**, on the first refresh: whether a run stopped by its time limit reads `job.status` as
   `cancelled` (the page then says *Canceled or out of time*) or as a failure; either is handled.
 - **If it fails:** the table in *Refreshing dev from production* above.
+
+**5.8 Dev's old imagery keys revoked.** *Founder, the thread checking.* Until step 4.1 dev's
+Convex held an R2 token that can write `skating-imagery` and a Fly token for the `skating-imagery`
+app. Once production holds its own (step 1.4) and dev its own (step 4.1), both can still write
+production's bucket and start Machines on production's app, and nothing uses them.
+- **Do:**
+  - **R2:** Cloudflare dashboard → **R2** → **Manage API Tokens**: delete the token dev's Convex
+    used. If that same token is also the one staged on the `skating-imagery` Fly app (its name in
+    that list says which), first stage that app a new token scoped to `skating-imagery`, as step
+    1.3 part 1 stages a secret, and only then delete the old one.
+  - **Fly:** list the app's tokens, then revoke dev's old one by its id, never `production-convex`
+    (step 1.4). If dev's old token isn't in the app's list, it is an organization token, and
+    `fly tokens list --scope org` lists it. Set `OLD_TOKEN_ID` on the second block's first line to
+    its id; left empty, nothing is revoked:
+    ```sh
+    fly tokens list --app skating-imagery
+    ```
+    ```sh
+    OLD_TOKEN_ID=
+    fly tokens revoke "${OLD_TOKEN_ID:?set OLD_TOKEN_ID first}"
+    ```
+- **Check:** `fly tokens list --app skating-imagery` shows dev's old token revoked and
+  `production-convex` not; Cloudflare's list no longer shows the deleted token. Production's next
+  cut runs (Machinery › Imagery's attempt shows the cutter's own log), and so does dev's once
+  dev's imagery is resumed, each in its own bucket.
+- **If it fails:** a production cut refused by Fly or R2 means production's own token went instead:
+  make a new one as at step 1.4 and set it on production's dashboard, then revoke the old one
+  again.
 
 After the cutover, one small PR removes `DEV_WRITES_SHARED_DATA` from the code (the plan's §14).

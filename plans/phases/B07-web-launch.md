@@ -651,8 +651,12 @@ on it.
    - **What dev's Fly app stages** (`fly secrets import --app <dev's app> --stage`):
      `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from an R2 token scoped to dev's bucket alone,
      `R2_ENDPOINT`, and `R2_BUCKET=<dev's bucket>`. Dev's deployment gets `FLY_API_TOKEN` as a
-     deploy token scoped to dev's app alone, and `FLY_APP`, `R2_BUCKET` and `FLY_IMAGE` naming dev's
-     own (all four at §3.4 step 1, the token first; not before).
+     deploy token scoped to dev's app alone, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` from a
+     second R2 token scoped to dev's bucket alone (its Convex lists `frames/` and writes `index/`
+     with them, and today holds a key for production's bucket), and `FLY_APP`, `R2_BUCKET` and
+     `FLY_IMAGE` naming dev's own (all at §3.4 step 1, the three secrets first; not before).
+     Production's Convex gets its own R2 token scoped to `skating-imagery` and its own deploy token
+     for `skating-imagery` (item 3), neither the one staged on the Fly app nor the ones dev used.
 3. Every variable in `05` § 2a set on production, by name — `DEPLOYMENT_TIER=production` among them,
    `POSTHOG_PERSONS_KEY` and `POSTHOG_PROJECT_ID` together (one group, owed by launch), and never
    `DEV_WRITES_SHARED_DATA`. Secrets on production's dashboard; the rest there or with
@@ -661,7 +665,12 @@ on it.
    `support@skate.report` from here: dev holds its own `+dev` form, and each deployment files only
    mail to its own address (`packages/core/src/supportEmail/routing.ts`), so nothing is filed twice
    and nothing moves from dev; only `GROUP_MEMBER_EMAIL` moves, at §3.6. `OPERATOR_ALERT_EMAIL` is a
-   monitored staff address the founder supplies, never the public support address. Dev's own
+   monitored staff address the founder supplies, never the public support address. Imagery's keys
+   are production's own: an R2 token made for its Convex, scoped to `skating-imagery`, and a new
+   deploy token for `skating-imagery`. Three come from dev (the founder's choices, 2026-12-20):
+   `ORS_API_KEY` and `GEOAPIFY_API_KEY` are dev's keys, so the two draw on one daily quota until a
+   limit says otherwise, and `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` are dev's app's, which
+   moves to production at §3.6 item 6. Dev's own
    PostHog names are set here too, from dev's own project, and `analyticsErasure:sendOwed` run on
    dev (§3.4 step 4). The preflight (`scripts/deployment-data`, §13; `preflight --
    --tier production --deployment <production's name>`) compares the names set on a deployment with
@@ -765,11 +774,14 @@ on it.
 
 ### §3.4 — The first deploy, and the one-offs after it
 
-1. **Dev hands over the shared data**, the moment before. First, on dev's dashboard,
-   `FLY_API_TOKEN` to the deploy token scoped to dev's app (a secret, which `set-variables`
-   refuses), so dev's own app already has its token when dev is pointed at it; imagery is paused
-   through the freeze, so nothing cuts in between. Then, in one change: `set-variables -- --tier dev
-   --deployment <dev's name> --set R2_BUCKET --set FLY_APP --set FLY_IMAGE --unset
+1. **Dev hands over the shared data**, the moment before. First, on dev's dashboard, three secrets,
+   which `set-variables` refuses: `FLY_API_TOKEN` to the deploy token scoped to dev's app, and
+   `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` to the R2 token scoped to dev's bucket (§3.1 item
+   2; `R2_ENDPOINT` stays, the same account). So dev's own app and bucket already have their keys
+   when dev is pointed at them, and dev never names its own bucket while holding a key that can
+   write production's. Imagery is paused through the freeze, and only imagery's jobs use those
+   keys, so nothing cuts, lists or writes in between. Then, in one change: `set-variables --
+   --tier dev --deployment <dev's name> --set R2_BUCKET --set FLY_APP --set FLY_IMAGE --unset
    DEV_WRITES_SHARED_DATA` (dev's own bucket name, app name, and the cutter image's ref in its own
    app's registry, §3.1 item 2, at its three prompts). No dev deploy is needed: from its next
    tick dev skips its production-only crons, which read *not run here* on its Health. Nothing writes
@@ -871,7 +883,12 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
    go to each, and it draws).
 5. Sentry and PostHog tagged by environment and release. Dev's website builds as Vercel's
    `preview` from §3.5, so its analytics events say `preview` where they said `production`.
-6. Google's verification submitted (`docs/google-oauth-verification.md`).
+6. Google's verification submitted (`docs/google-oauth-verification.md`). **Strava moved to
+   production** (the founder's choice, 2026-12-20): Strava allows one API app per account, so
+   production holds dev's app's id and secret from §3.1 item 3, and here the app's Authorization
+   Callback Domain moves to production's own `.convex.site` host and dev's two Strava names are
+   unset, which turns Strava off on dev cleanly (its settings say uploads aren't available). The
+   app's athlete cap is 10; asking Strava to raise it is owed.
 7. **The last check before the doors open:** `preflight -- --tier production --deployment
    <production's name> --launch`, which fails on anything still owed by launch. Once it passes, the
    founder lifts the sign-up restriction on production's Clerk: that is the opening (§12,
@@ -879,6 +896,12 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
 8. **The snapshots and exports deleted:** `dev.zip`, `seed.zip`, `prod.zip` and any `*.partial` or
    `*.partial.zip` beside them, from the folder they were written to; then `ls` there shows none, and `git status
    --ignored` in the repository lists no `.zip`. Each held everyone's data.
+9. **Dev's old imagery keys revoked**, once production holds its own (§3.1 item 3) and dev its own
+   (§3.4 step 1): the R2 token and the Fly token dev's Convex used before the handover, which can
+   still write production's bucket and start Machines on production's app. The R2 token in
+   Cloudflare's token list (if it is also the one staged on `skating-imagery`, that app gets a new
+   one first), the Fly token with `fly tokens list --app skating-imagery` and `fly tokens revoke`.
+   The check: production's next cut runs, and dev's once its imagery is resumed.
 
 ### §3.7 — Every loader's target, proven and pinned (B07-6, D473)
 
@@ -2151,10 +2174,13 @@ cleans, beside the app function that removes the same thing.
     Preview's `VITE_IMAGERY_ARCHIVE_URL` and `VITE_NAIP_PMTILES_URL` already do (step 4.3 keeps
     them). So dev's own bucket stays private: no public address and no CORS policy.
 
-  The R2 keys for dev's bucket are settled by step 1.3 as written: a token scoped to dev's bucket
-  alone. Still open, and a founder call before step 4.1: what dev's Convex `IMAGERY_ARCHIVE_URL`
-  becomes (the base it reads manifests, masks and the search plan through, today production's
-  bucket's).
+  The R2 keys for dev's bucket: two tokens scoped to dev's bucket alone, one staged on dev's Fly
+  app and one for dev's Convex, which replaces dev's key for production's bucket at step 4.1,
+  before the names change (the runbook's steps 1.3 and 4.1, added 2026-12-20, when walking step
+  1.3 found the second missing). The keys dev used before the handover are revoked at the
+  runbook's step 5.8. Still open, and a founder call before step 4.1: what dev's Convex
+  `IMAGERY_ARCHIVE_URL` becomes (the base it reads manifests, masks and the search plan through,
+  today production's bucket's).
 
 ## §11 — Decisions
 
