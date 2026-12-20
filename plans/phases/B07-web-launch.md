@@ -1453,7 +1453,8 @@ first and last name no longer required (the name is ours, asked in onboarding).
   (`auth/socialProviders.tsx`: Google, Apple), each with its own mark and *Continue with …*. Both
   cards start the trip with `signIn.sso`; the sign-up card's old `signUp.sso` was refused before
   leaving while sign-ups are Restricted, and its one advantage, the bot check before leaving, is
-  covered by the callback page's own `clerk-captcha`. Clerk's `sso` does nothing, and says no
+  covered on the callback page, where Clerk challenges a suspicious sign-up in
+  `<HandleSSOCallback />`. Clerk's `sso` does nothing, and says no
   error, on an attempt that already has an id and nowhere to go, so a stale attempt (an emailed
   code's, a passkey try's, one from before a reload) is reset once Clerk has loaded and after each
   passkey try that didn't sign in. Whether the page is leaving is read off Clerk's own attempt, the
