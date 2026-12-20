@@ -138,9 +138,19 @@ call pages itself to the end and logs one line of totals, numbers only; a second
 pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function profileNameBackfill:backfill
 ```
 
-On production it is one of the cutover's step 4.5 backfills. If production was already past step
-4.5 when the merge landed, run it there once a *Deploy production* run has carried it, with the
-same command and `--tier production --deployment diligent-guanaco-965`.
+Then the check, once the log line is in: it reads every page of profiles, each its own bounded
+query, and counts the living ones still without a given name. The run is finished when it answers
+`unfinished: 0`; `tooLarge` and `nameless` count apart the rows no backfill can finish (a row too
+close to the document limit, a row with no name to cut one from), and either above 0 goes to the
+founder:
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function profileNameBackfill:countUnfinished
+```
+
+On production both are part of the cutover's step 4.5. If production was already past step 4.5
+when the merge landed, run them there once a *Deploy production* run has carried them, with the
+same commands and `--tier production --deployment diligent-guanaco-965`.
 
 ### Production
 
@@ -1136,7 +1146,8 @@ its run moves the `production` branch Vercel builds (the plan's §3.5).
   `profiles:backfillContributionCounts` and `reputation:backfillReputation` (each a page of 50,
   so one call covers it: it answers `isDone: true`); and `profileNameBackfill:backfill`, the name's
   two parts on the founder's row (D476: one call pages itself to the end, and it writes nothing when
-  dev's snapshot already carried them). It exists on production only once production runs a build
+  dev's snapshot already carried them), then `profileNameBackfill:countUnfinished` until it reads
+  `unfinished: 0`. It exists on production only once production runs a build
   that has it; if the cutover gets here first, it is run after the production deploy that brings
   it (*Schema changes*, above). Not `bodyGeo:backfillMapRows`: the map rows carry.
 - **Check:** `backfill-cells` prints `[cells] the deployment that answered says it is production`

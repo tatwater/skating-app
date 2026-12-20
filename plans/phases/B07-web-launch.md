@@ -794,7 +794,8 @@ on it.
    `backfillVerdicts`, `backfillWithdrawals`), so People stops reading *pending* (seen at the
    founder's first sign-in, §3.6 step 1); `profiles:backfillContributionCounts` and
    `reputation:backfillReputation` for the founder's row; and `profileNameBackfill:backfill`, its
-   name's two parts (§8.2), once production runs a build that has it.
+   name's two parts (§8.2), once production runs a build that has it, then
+   `profileNameBackfill:countUnfinished` until it reads `unfinished: 0`.
    Not `bodyGeo:backfillMapRows`: on the rehearsal it had nothing to do, the map rows carrying.
 4. **One-offs**, with `run-function` the same way: `erasureHolds:backfill`, again until its run row
    on production's dashboard reads `done` (till then Privacy's *Held back* reads *Not counted yet*); `ledger:seedRates` only if no rates carried (dev held none on 2026-12-15);
@@ -1681,41 +1682,60 @@ are split at the space; production has no users yet.
 
 **What was built.**
 
-- **The rule, in core** (`profile.ts`): each part trimmed and its inner whitespace collapsed, at
-  least one letter in each (`\p{L}`), spaces, hyphens and apostrophes allowed, the two joined at
-  most 50 characters (`DISPLAY_NAME_MAX_LENGTH`, unchanged). `storedName` makes the three stored
+- **The rule, in core** (`profile.ts`): each part normalized (`normalizeNamePart`: the
+  bidirectional marks, embeddings, overrides and isolates and the zero-width space, word joiner and
+  byte-order mark taken out, the zero-width non-joiner and joiner kept, then Unicode's composed form,
+  trimmed, inner whitespace collapsed), not empty, and at least one letter in it (`\p{L}`), any other
+  character allowed beside it; the two joined at most 50 characters (`DISPLAY_NAME_MAX_LENGTH`,
+  unchanged). `storedName` makes the three stored
   fields from the two parts, or one of five closed reasons (`given_missing`, `given_no_letter`,
   `family_missing`, `family_no_letter`, `too_long`), whose words are `NAME_REFUSAL_MESSAGES`:
   *Add your given name.*, *Your given name needs at least one letter.*, *Add your family name
   too.*, *Your family name needs at least one letter.*, *Your two names together can be up to 50
   characters.* Property tests hold that a valid pair whose family name is one word splits back at
-  the last space, and that any pair is either refused or makes a name every display-name rule takes.
-- **The schema, widened only:** `profiles.givenName` and `familyName`, optional, not indexed.
-  `displayName` stays required and is still what every reader, the search index and the People
-  rows read; none of them changed.
+  the last space, and that any pair is either refused or makes a name every display-name rule takes,
+  over letters from several scripts, punctuation, a combining accent and the invisible marks. Which
+  line each field shows is core's too (`nameFieldLines`): a part's own problem under its field, the
+  two too long under the family name, each only once the field it stands under has been left.
+- **The schema, widened, and no narrow:** `profiles.givenName` and `familyName`, optional for good,
+  not indexed. A tombstone holds neither and a one-word legacy name only a given name, so the
+  schema can't require them; a new profile has both because its one writer makes them, and
+  `packages/guards`' `profileNameWriters` fails on any write of `displayName`, `givenName` or
+  `familyName` under `packages/convex/convex` outside `lib/profileName`'s helpers (inventoried by
+  `file:function`, as `profileEmailWriters`). `displayName` stays required and is still what every
+  reader, the search index and the People rows read; none of them changed.
 - **The acceptance** takes `givenName` and `familyName` and writes all three through
   `lib/profileName.profileNameFields`, on a new profile and on a canceled deletion's re-introduced
   one; the consent record's `fullName` is the joined name. An older client that sends one
-  `displayName` is taken: the name is cut at its last space, so a one-word name is refused
+  `displayName` is cut at its last space and held to the same rule, so a one-word name is refused
   `family_missing`, as a two-field client's would be. The parts win when both come. A refusal keeps
   the `name_invalid` code every client already sends back to the Account step, with `reason` and
-  the reason's words beside it, so an older build shows the right words and goes back to fix them.
+  words beside it, so an older build shows them and goes back to fix them. The words fit what was
+  sent: the two fields' (`NAME_REFUSAL_MESSAGES`) when a part came, one field's when only a
+  `displayName` did (`ONE_FIELD_NAME_REFUSAL_MESSAGES`: *Enter your given name and your family
+  name.*, or *Your name can be up to 50 characters.*).
 - **The deletion** clears both parts in the request's wipe and in the tombstone, beside "Deleted
   skater".
 - **The backfill,** `profileNameBackfill:backfill`, shaped as `supportAccountBackfill`: one page a
   transaction, bounded by rows and by weight, rescheduling itself to the end, paced, counted in one
   log line of numbers. For each profile with no given name that isn't deleted or "Deleted skater",
   the display name cut at its last space; a one-word name gets a given name only. It writes the two
-  parts and nothing else, so no People row needs refreshing. The runbook has its command for dev
-  after the merge and lists it at the cutover's step 4.5.
+  parts and nothing else, so no People row needs refreshing. **Backfilled parts are legacy and not
+  held to the rule:** they are what the split gives, so "- Smith" stores the given name "-". The
+  check after the run is `profileNameBackfill:countUnfinished`, shaped as `supportAccountBackfill`'s:
+  every page of `unfinishedPage`, each its own bounded query, summed; `unfinished: 0` means every
+  living profile it can give parts has a given name, and `tooLarge` and `nameless` (no name to cut
+  one from) count apart the rows it never can. The runbook has both commands for dev after the
+  merge and lists them at the cutover's step 4.5.
 - **Both apps' Account step** asks *Given name* (`autocomplete="given-name"`) and *Family name*
   (`family-name`), the web prefilled part by part from what Google or Apple gave Clerk (a
-  returning draft's own values win) and opening on the first empty field. A missing part's amber
-  line shows once its field has been left; a part with no letter, at once on the phone and on
-  leaving on the web; too long under the family name. The username suggestions read the joined
-  name.
-- **The greeting:** the season card's *Welcome back* and a staffer's signature on a support reply
-  use the stored given name, and the display name's first word on a profile without one.
+  returning draft's own values win) and opening on the first empty field; the phone prefills its
+  two fields the same way (`prefilledAccountDraft`, Clerk's `useUser()`; core's `clerkNameParts`,
+  moved there from the web, reads it for both). Each field's amber line is core's `nameFieldLines`,
+  shown once its field has been left. The username suggestions read the joined name.
+- **The greeting and the signatures:** the season card's *Welcome back*, a staffer's signature on a
+  support reply, and a group share's *See Mary Ann’s report* (`sharerFirstName`, from the author's
+  row) use the stored given name, and the display name's first word on a profile without one.
 - **Sentry** treats `givenName` and `familyName` as names, beside `fullName` and `displayName`.
 - **The seed and the test fixtures** write the parts; about 40 convex test fixtures that onboarded
   with a one-word name now give two.
@@ -1730,20 +1750,35 @@ are split at the space; production has no users yet.
   two new fields survive it; nothing needed changing there.
 - **The split at the last space** reads "Kate van der Berg" as "Kate van der" and "Berg". The
   founder's word is that no such name is on dev; the parts are only read for a greeting today.
+- **A part could carry a right-to-left override** ("Ann" then U+202E then "kcab" shows as
+  "Annback") and pass the letter rule, so the part's normal form now takes the invisible marks out
+  before anything else; the joiners Persian and the Indic scripts spell with stay.
+
+**Waived: the proof on a throwaway local backend** (CLAUDE.md asks one of a write whose size scales
+with user data). The repo describes the recipe only in prose (B06's proofs: a copy of the package,
+its own anonymous deployment, crons emptied, dummy values) with no script to follow, and the build
+was told not to improvise one, so it was not run. Why the risk is small: each row's write is two
+short strings (cut from a display name of at most 50 characters); a page is capped at 256 rows and
+2 MiB read by real weight (`PAGE_ROWS`, `PAGE_BYTES`), so a page (at most one row past the cap) and
+its patches' re-reads come to at most about 6 MiB of the 16 MiB a transaction may read; a row the parts would push past the 1 MiB document limit is skipped and
+counted (`oversize`, and `tooLarge` in the check); and the chain is paced to half the smallest
+deployment's write rate. That is `supportAccountBackfill`'s shape exactly, proven on a throwaway
+backend at 20,560 profiles in 101 pages (B06 §12.4, *The backfill's proof*). Dev holds a few dozen
+profiles. The founder may ask for the proof before the merge instead.
 
 **Owed.**
 
-- **The narrow:** both parts required, once dev and production hold no profile without them. A
-  one-word name from before has no family name, so the narrow either keeps `familyName` optional
-  for such rows or waits on those people giving one: a founder call before that PR.
+- **No narrow.** The two parts stay optional for good (above); nothing is owed for the schema.
 - **The other first-name helpers,** which read a name from a view that carries no given name:
   admin's `bodyModel.firstName` and its callers (the body frame, shape, hazards, features,
   merges, town pins), `personModel`, `feedWords`, `recordModel`, `RecordSheet`, `historyFilter`
-  and `HistoryFilterParts`, and the request model. Each takes the first word of `displayName`;
-  threading `givenName` through those views is its own change.
+  and `HistoryFilterParts`, the request model, the access tab's lot card (`lotCardModel`, its
+  `by` line) and Machinery's People (`peopleModel`'s first-name helper). Each takes the first word
+  of a name string; threading `givenName` through those views is its own change.
 - **A rename,** by the person or by staff: not offered (D476), the founder's question.
 - **On a phone:** the two fields seen in an EAS preview build, with Android's autofill.
-- **On dev after the merge:** the backfill run, and its log line read.
+- **On dev after the merge:** the backfill run, its log line read, and `countUnfinished` reading
+  `unfinished: 0`.
 
 
 ## §9 — The repository
@@ -1893,8 +1928,9 @@ Apple, a passkey and a texted code to a number added in Settings; every account 
 Microsoft is off; the name is ours, asked in onboarding.
 
 Minted 2026-12-19 with B07-8 (§8.2): **D476** — a person's name is a given name and a family name,
-stored apart and both required for a new profile; `displayName` stays, stored, as the two joined by
-the server; existing names are split at the last space; no rename.
+stored apart and both required for a new profile, by its one writer (the schema keeps both optional
+for good); `displayName` stays, stored, as the two joined by the server; existing names are split at
+the last space; no rename.
 
 ## §12 — The founder's answers
 
