@@ -770,6 +770,32 @@ describe('acceptTerms: the name (D476)', () => {
     expect(fullName).toBe('Mary Ann Smith');
   });
 
+  test('a pasted next-line control (U+0085) is stored as one plain space, in either form', async () => {
+    const { profile } = await acceptedWith({
+      ...ACCOUNT,
+      givenName: 'Mary\u0085Ann',
+      familyName: '\u0085Smith',
+    });
+    expect(profile).toMatchObject({
+      givenName: 'Mary Ann',
+      familyName: 'Smith',
+      displayName: 'Mary Ann Smith',
+    });
+  });
+
+  test('an older client’s one full name is cut at a next-line control (U+0085) as at a space', async () => {
+    const { profile } = await acceptedWith({
+      displayName: 'Mary\u0085Ann\u0085Smith',
+      username: 'mary',
+      dateOfBirth: ADULT_DOB,
+    });
+    expect(profile).toMatchObject({
+      givenName: 'Mary Ann',
+      familyName: 'Smith',
+      displayName: 'Mary Ann Smith',
+    });
+  });
+
   test('the parts win over a full name sent beside them', async () => {
     const { profile } = await acceptedWith({ ...ACCOUNT, displayName: 'Someone Else' });
     expect(profile).toMatchObject({

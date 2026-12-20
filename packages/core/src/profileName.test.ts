@@ -131,6 +131,42 @@ describe('normalizeNamePart', () => {
     for (const [typed, stored] of cases) expect(normalizeNamePart(typed)).toBe(stored);
   });
 
+  it('makes a pasted next-line control (U+0085) one plain space, in a part and in the joined name', () => {
+    expect(normalizeNamePart('Mary\u0085Ann')).toBe('Mary Ann');
+    expect(normalizeNamePart('\u0085Mary \u0085 Ann\u0085')).toBe('Mary Ann');
+    expect(storedName({ givenName: 'Mary\u0085Ann', familyName: '\u0085Smith' })).toEqual({
+      ok: true,
+      name: { givenName: 'Mary Ann', familyName: 'Smith', displayName: 'Mary Ann Smith' },
+    });
+    // An older client's one full name is cut at it as at any space.
+    expect(splitDisplayName('Mary\u0085Ann\u0085Smith')).toEqual({
+      givenName: 'Mary Ann',
+      familyName: 'Smith',
+    });
+  });
+
+  it('leaves no control or format character in a part but the two joiners, each exempted one a plain space', () => {
+    // Every code point the invisible-mark rule names: controls, format characters, Hangul fillers.
+    const named = /[\p{Cc}\p{Cf}\u3164\u115F\u1160\uFFA0]/u;
+    const JOINERS = new Set([0x200c, 0x200d]);
+    const spaced: number[] = [];
+    for (let cp = 0; cp <= 0x10ffff; cp += 1) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      const ch = String.fromCodePoint(cp);
+      if (!named.test(ch)) continue;
+      const out = normalizeNamePart(`Mary${ch}Ann`);
+      if (JOINERS.has(cp)) {
+        expect(out).toBe(`Mary${ch}Ann`);
+      } else if (out === 'Mary Ann') {
+        spaced.push(cp);
+      } else {
+        expect(out, `U+${cp.toString(16).toUpperCase()}`).toBe('MaryAnn');
+      }
+    }
+    // Exactly the tabs and line breaks the rule exempts as whitespace, U+0085 among them.
+    expect(spaced).toEqual([0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x85]);
+  });
+
   it('treats a part made only of invisible marks as missing', () => {
     expect(nameRefusal({ givenName: '\u202E\u200B', familyName: 'Donovan' })).toBe('given_missing');
     expect(nameRefusal({ givenName: '\u3164\u3164', familyName: 'Donovan' })).toBe('given_missing');

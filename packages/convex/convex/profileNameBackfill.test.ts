@@ -80,6 +80,8 @@ describe('legacyNameParts', () => {
       familyName: 'Smith',
     });
     expect(legacyNameParts(row('Kate'))).toEqual({ givenName: 'Kate' });
+    // The split reads core's whitespace, so a next-line control (U+0085) parts words as a space.
+    expect(legacyNameParts(row('Mary\u0085Ann'))).toEqual({ givenName: 'Mary', familyName: 'Ann' });
   });
 
   test('keeps what the split gives, not held to the rule: a part with no letter stays', () => {

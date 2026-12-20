@@ -1751,6 +1751,13 @@ comes off the phone's You tab, too loud there, for the phone's Settings only.
   marks, the fillers and a lone surrogate. Which line each field shows is core's too
   (`nameFieldLines`): a part's own problem under its field once that field has been left; the two
   too long, or not allowed, under the family name at once, a prefilled name included.
+- **Whitespace includes U+0085** (PR review, fixed 2026-12-20). The rule spares the tabs and line
+  breaks so they part words, but the next-line control (U+0085) is one neither JavaScript's `\s`
+  nor `trim()` matches, so a pasted "Mary\u0085Ann" kept it, invisible. `normalizeDisplayName` now
+  counts it as whitespace, so the part, the joined name, an older client's one full name and the
+  backfill's split all make it one plain space. A test walks every code point the rule names and
+  finds no control or format character left but the two joiners, and exactly the five tabs and line
+  breaks and U+0085 become a space.
 - **The schema, widened, and no narrow:** `profiles.givenName` and `familyName`, optional for good,
   not indexed. A tombstone holds neither and a one-word legacy name only a given name, so the
   schema can't require them; a living profile has both because its three writers make them (the

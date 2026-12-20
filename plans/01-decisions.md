@@ -13405,8 +13405,8 @@ and a name changed only by staff on request; built in B07 §8.2).**
 - **Two fields, both required for a new profile.** Onboarding asks *Given name* and *Family name*,
   on the web and the phone, each prefilled from what Google or Apple gave Clerk. The rule for a
   part: after it is normalized (Unicode's composed form; control characters, the format marks
-  and the Hangul fillers taken out, but the two joiners a script spells with; whitespace trimmed
-  and collapsed), it is not empty and at least one of its characters is a letter. Nothing else is
+  and the Hangul fillers taken out, but the two joiners a script spells with; whitespace, the
+  next-line control U+0085 included, trimmed and collapsed to one space), it is not empty and at least one of its characters is a letter. Nothing else is
   refused: spaces, hyphens, apostrophes, digits and any other character may stand beside the letter
   ("Mary Ann", "van der Berg", "O’Neil"). The two joined may be at most 50 characters, the display
   name's bound, which keeps its meaning, and may not be "Deleted skater" in any case, the name a

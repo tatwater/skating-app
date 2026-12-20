@@ -40,9 +40,16 @@ export function isValidUsername(normalized: string): boolean {
 export const DISPLAY_NAME_MIN_LENGTH = 1;
 export const DISPLAY_NAME_MAX_LENGTH = 50;
 
+/**
+ * Whitespace in a name: JavaScript's `\s`, and the next-line control (U+0085), a line break
+ * Unicode counts as whitespace that neither `\s` nor `trim()` matches. Without it a pasted
+ * "Mary\u0085Ann" would keep an invisible control instead of becoming "Mary Ann".
+ */
+const NAME_WHITESPACE = /[\s\u0085]+/g;
+
 /** Canonical stored form of a display name: trimmed, with internal whitespace collapsed. */
 export function normalizeDisplayName(input: string): string {
-  return input.trim().replace(/\s+/g, ' ');
+  return input.replace(NAME_WHITESPACE, ' ').trim();
 }
 
 /** Whether an already-normalized display name is within bounds. */
@@ -96,9 +103,10 @@ const HAS_LETTER = /\p{L}/u;
 
 /**
  * The characters a part loses, none of which shows as anything a reader can see: every control
- * character (`\p{Cc}`, NUL and the C0 and C1 sets, but the tabs and line breaks, which part two
- * words as a space does and are collapsed to one), every format character (`\p{Cf}`: the bidirectional marks, embeddings, overrides
- * and isolates that can make a name read backward, "Ann\u202Ekcab" showing as "Annback"; the
+ * character (`\p{Cc}`, NUL and the C0 and C1 sets, but the tabs and line breaks, U+0085 among
+ * them, which part two words as a space does and become one space, {@link normalizeDisplayName}),
+ * every format character (`\p{Cf}`: the bidirectional marks, embeddings, overrides and isolates
+ * that can make a name read backward, "Ann\u202Ekcab" showing as "Annback"; the
  * zero-width space, word joiner, byte-order mark and soft hyphen) but the zero-width non-joiner and
  * joiner (U+200C, U+200D), which Persian, Hindi and other scripts spell words with; and the Hangul
  * fillers (U+3164, U+115F, U+1160, U+FFA0), letters that render blank. Lone surrogate halves are
