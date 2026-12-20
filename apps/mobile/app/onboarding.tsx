@@ -1,9 +1,10 @@
+import { useUser } from '@clerk/expo';
 import { useEffect, useState } from 'react';
 import { BackHandler } from 'react-native';
 import { AccountStep } from '../src/components/onboarding/AccountStep';
 import { useEntrySession } from '../src/components/onboarding/EntrySession';
 import { type AccountFields, TermsStep } from '../src/components/onboarding/TermsStep';
-import { type AccountDraft, EMPTY_ACCOUNT_DRAFT } from '../src/lib/accountStep';
+import { type AccountDraft, prefilledAccountDraft } from '../src/lib/accountStep';
 import { useSignOut } from '../src/lib/useSignOut';
 
 /**
@@ -20,7 +21,9 @@ export default function OnboardingScreen() {
   const { session, dispatch } = useEntrySession();
   const signOut = useSignOut();
   const [step, setStep] = useState<'account' | 'terms'>('account');
-  const [draft, setDraft] = useState<AccountDraft>(EMPTY_ACCOUNT_DRAFT);
+  const { user } = useUser();
+  // The name the sign-in handed over opens the step, as on the web; a skater can change either part.
+  const [draft, setDraft] = useState<AccountDraft>(() => prefilledAccountDraft(user));
   const [account, setAccount] = useState<AccountFields | null>(null);
   const [refused, setRefused] = useState<ReadonlySet<string>>(new Set());
 

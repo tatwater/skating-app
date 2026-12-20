@@ -3,9 +3,10 @@ import {
   composeDateOfBirth,
   dateOfBirthProblem,
   isValidUsername,
-  NAME_REFUSAL_MESSAGES,
-  namePartProblem,
-  normalizeNamePart,
+  joinNameParts,
+  type NameParts,
+  NO_NAME,
+  nameFieldLines,
   normalizeUsername,
   ONBOARDING_COPY,
   storedName,
@@ -20,7 +21,6 @@ import { AuthField, NEED_GROUP, NEED_INPUT } from '../auth/AuthField';
 import { suggestUsernames, usernameNeedsFixing } from '../auth/onboarding';
 import { DobField, type DobNeed } from './DobField';
 import { ENTRY_PRIMARY, EntryHead, EntryScreen, WIDE } from './EntryScreen';
-import { joinNameParts, type NameParts, NO_NAME } from './nameParts';
 
 /** What the live check knows about a handle: free, taken, or not answered yet. */
 export type UsernameAvailability = 'free' | 'taken' | 'unknown';
@@ -41,32 +41,6 @@ const EMPTY: AccountFields = {
 };
 
 /**
- * What the two name fields say (D476), each under its own field: a part missing or without a letter
- * once its field has been left, and the two together too long under the family name once either has
- * been. Nothing while a field is first being typed in: an empty field isn't wrong until it's passed.
- * (*Continue* is off until the name passes, so it can't be pressed early to ask.)
- */
-export function nameNeeds(
-  fields: Pick<AccountFields, 'givenName' | 'familyName'>,
-  left: { given: boolean; family: boolean },
-): { given: string | null; family: string | null } {
-  const givenProblem = namePartProblem(normalizeNamePart(fields.givenName));
-  const familyProblem = namePartProblem(normalizeNamePart(fields.familyName));
-  const made = storedName(fields);
-  const tooLong = !made.ok && made.reason === 'too_long';
-  return {
-    given:
-      left.given && givenProblem !== null ? NAME_REFUSAL_MESSAGES[`given_${givenProblem}`] : null,
-    family:
-      left.family && familyProblem !== null
-        ? NAME_REFUSAL_MESSAGES[`family_${familyProblem}`]
-        : tooLong && (left.given || left.family)
-          ? NAME_REFUSAL_MESSAGES.too_long
-          : null,
-  };
-}
-
-/**
  * **Create your account** (boards 10.1, 10.2, 11.1; D298): the given and family name (D476), the
  * `@`username with the live availability check, and the date of birth. **Nothing is written here** (the governor's R1):
  * *Continue* hands the checked values on (`onContinue`), and they ride in memory to the Terms step,
@@ -74,7 +48,7 @@ export function nameNeeds(
  *
  * Every problem here is the person's to fix, so it is the amber inline line as drawn — under 18,
  * a date that isn't one, a handle that breaks the rule or is taken (with three to try), a name part
- * missing once its field is left (`nameNeeds`). *Continue* waits until the name, the handle and the
+ * missing once its field is left (core's `nameFieldLines`). *Continue* waits until the name, the handle and the
  * date all pass; an unanswered live check doesn't hold it
  * (the acceptance checks again, and a toast sends them back if the handle went meanwhile).
  */
@@ -129,7 +103,7 @@ export function AccountStep({
   const set = (patch: Partial<AccountFields>) => setFields((f) => ({ ...f, ...patch }));
 
   const name = storedName(fields);
-  const needs = nameNeeds(fields, left);
+  const needs = nameFieldLines(fields, left);
   const username = normalizeUsername(fields.username);
   const validHandle = isValidUsername(username);
   const availability = useAvailability(validHandle ? username : null);

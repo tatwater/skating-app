@@ -1,6 +1,7 @@
 import {
   KNOW_BEFORE_YOU_GO,
   knowBeforeYouGoAnswers,
+  type NameParts,
   ONBOARDING_COPY,
   receiptLine,
 } from '@skating/core';
@@ -20,7 +21,6 @@ import {
   type KnowBeforeYouGoPosition,
   type SeasonFacts,
 } from './KnowBeforeYouGoFlow';
-import type { NameParts } from './nameParts';
 import { OutdatedStep } from './OutdatedStep';
 import type { TermsReaderVia } from './TermsReader';
 import { ReceiptStep, TermsStep } from './TermsStep';

@@ -45,8 +45,10 @@ import { useEntrySession } from './EntrySession';
 import { Kicker, OnboardingFrame, PrimaryButton, StepHeader } from './OnboardingFrame';
 import { OutdatedScreen } from './OutdatedScreen';
 
-/** The Account step's fields, carried here in memory for the acceptance to create the row. */
-/** What the acceptance takes as `account`: the name as its two parts (D476). */
+/**
+ * The Account step's fields, carried here in memory for the acceptance to create the row: what it
+ * takes as `account`, the name as its two parts (D476).
+ */
 export interface AccountFields {
   givenName: string;
   familyName: string;

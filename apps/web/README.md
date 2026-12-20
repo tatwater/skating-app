@@ -53,8 +53,8 @@ Two co-primary top-level pages — **Map** (`/`, default) and **Newsfeed** (`/fe
 a report is surfaced *in place* on both, and bounties on the map — there are **no** standalone
 `/report` or `/bounties` pages (D47). Profiles are their own page (`/u/:username`). Auth +
 provisioning use the same gate as mobile (D298): `sign-in` → `sign-up` → `onboarding` (the
-Account step — full name, username, date of birth — then the terms, read to the end and accepted;
-the profile is created at *Record acceptance*) → `know-before-you-go` → `welcome` (Home, then
+Account step — given and family name, username, date of birth — then the terms, read to the end and
+accepted; the profile is created at *Record acceptance*) → `know-before-you-go` → `welcome` (Home, then
 Profile). An existing account meets `terms` when the terms change and the questions each season.
 
 ```

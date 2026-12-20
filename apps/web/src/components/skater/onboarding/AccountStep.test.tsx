@@ -1,3 +1,4 @@
+import type { NameParts } from '@skating/core';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -6,7 +7,6 @@ import type { AccountFields } from '@/lib/entryHold';
 import { BOARD_NOON } from '@/test/boardNow';
 
 import { AccountStep, type UsernameAvailability } from './AccountStep';
-import type { NameParts } from './nameParts';
 
 const KATE: AccountFields = {
   givenName: 'Kate',
@@ -210,18 +210,25 @@ describe('AccountStep', () => {
     expect(proceed()).toBeEnabled();
   });
 
-  it('says a given name with no letter in it, and the two too long together', async () => {
+  it('says the two too long together once the family name is left, and a given name with no letter', async () => {
     const user = userEvent.setup();
     renderAccount({ initial: { ...KATE, givenName: '' } });
+    await user.type(field('Given name'), 'K'.repeat(45));
+    // Core's rule (`nameFieldLines`): the length line stands under the family name, so it waits
+    // until that field has been left.
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(proceed()).toBeDisabled();
+    await user.click(field('Family name'));
+    await user.tab();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Your two names together can be up to 50 characters.',
+    );
+    expect(field('Family name')).toHaveAttribute('aria-invalid', 'true');
+    await user.clear(field('Given name'));
     await user.type(field('Given name'), '--');
     await user.tab();
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Your given name needs at least one letter.',
-    );
-    await user.clear(field('Given name'));
-    await user.type(field('Given name'), 'K'.repeat(45));
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Your two names together can be up to 50 characters.',
     );
     expect(proceed()).toBeDisabled();
   });

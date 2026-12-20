@@ -8,19 +8,21 @@
 
 import {
   CONSENT_REFUSAL_MESSAGES,
+  clerkNameParts,
   composeDateOfBirth,
   DATE_OF_BIRTH_MESSAGES,
   type DateOfBirthFields,
   type DateOfBirthProblem,
   dateOfBirthProblem,
   isValidUsername,
-  NAME_REFUSAL_MESSAGES,
-  namePartProblem,
-  normalizeNamePart,
+  type NameFieldsLeft,
+  nameFieldLines,
   normalizeUsername,
   ONBOARDING_COPY,
   storedName,
 } from '@skating/core';
+
+export type { NameFieldsLeft };
 
 /** The fields as typed. Held in the screen's state only, so no older shape of it is ever met. */
 export interface AccountDraft {
@@ -36,6 +38,17 @@ export const EMPTY_ACCOUNT_DRAFT: AccountDraft = {
   username: '',
   dob: { month: null, day: '', year: '' },
 };
+
+/**
+ * The draft the step opens with: the two parts of the name the sign-in handed over (Clerk's first
+ * and last name, filled by Google or Apple, empty for an email-code account), as the web does.
+ */
+export function prefilledAccountDraft(
+  user: { firstName?: string | null; lastName?: string | null } | null | undefined,
+): AccountDraft {
+  const { given, family } = clerkNameParts(user);
+  return { ...EMPTY_ACCOUNT_DRAFT, givenName: given, familyName: family };
+}
 
 /** What `profiles.usernameAvailable` answered (`undefined` while it loads or is skipped). */
 export interface UsernameCheck {
@@ -91,12 +104,6 @@ export interface AccountStepView {
   account: { givenName: string; familyName: string; username: string; dateOfBirth: number } | null;
 }
 
-/** Which name fields have been left (blurred) at least once: only then is an empty one called out. */
-export interface NameFieldsLeft {
-  given: boolean;
-  family: boolean;
-}
-
 const NONE_LEFT: NameFieldsLeft = { given: false, family: false };
 
 export function accountStepView(
@@ -109,18 +116,10 @@ export function accountStepView(
   const nameOk = name.ok;
   const dob = dateOfBirthProblem(draft.dob, nowMs);
   const messages: AccountStepView['messages'] = {};
-  // Each part says what it needs under its own field (D476): no letter at once, nothing typed once
-  // the field has been left (until then Continue is simply off); too long together under the family.
-  const givenProblem = namePartProblem(normalizeNamePart(draft.givenName));
-  const familyProblem = namePartProblem(normalizeNamePart(draft.familyName));
-  if (givenProblem === 'no_letter' || (givenProblem === 'missing' && left.given)) {
-    messages.given = NAME_REFUSAL_MESSAGES[`given_${givenProblem}`];
-  }
-  if (familyProblem === 'no_letter' || (familyProblem === 'missing' && left.family)) {
-    messages.family = NAME_REFUSAL_MESSAGES[`family_${familyProblem}`];
-  } else if (!name.ok && name.reason === 'too_long') {
-    messages.family = NAME_REFUSAL_MESSAGES.too_long;
-  }
+  // Each name field says what it needs once it has been left, by core's one rule (the web's too).
+  const lines = nameFieldLines(draft, left);
+  if (lines.given !== null) messages.given = lines.given;
+  if (lines.family !== null) messages.family = lines.family;
   if (username === 'invalid') messages.username = CONSENT_REFUSAL_MESSAGES.username_invalid;
   if (username === 'taken') {
     messages.username = ONBOARDING_COPY.account.usernameTaken(normalizeUsername(draft.username));
