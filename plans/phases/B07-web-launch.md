@@ -900,7 +900,9 @@ Its settings are made before §3.4 step 2: that run moves the `production` branc
    (§3.4 step 1): the R2 token and the Fly token dev's Convex used before the handover, which can
    still write production's bucket and start Machines on production's app. The R2 token in
    Cloudflare's token list (if it is also the one staged on `skating-imagery`, that app gets a new
-   one first), the Fly token with `fly tokens list --app skating-imagery` and `fly tokens revoke`.
+   one first), the Fly token, `convex-dev-live-imagery` in `skating-imagery`'s list, with
+   `fly tokens list --app skating-imagery` and `fly tokens revoke`, keeping production's own (made
+   2026-12-20 under flyctl's default name).
    The check: production's next cut runs, and dev's once its imagery is resumed.
 
 ### §3.7 — Every loader's target, proven and pinned (B07-6, D473)

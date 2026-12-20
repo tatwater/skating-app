@@ -939,7 +939,9 @@ the preflight.*
     ```sh
     fly tokens create deploy --app skating-imagery --name production-convex --expiry 8760h
     ```
-    Each on production's dashboard: they are secrets.
+    Each on production's dashboard: they are secrets. Made on 2026-12-20, before this step asked
+    for a name: production's token carries flyctl's default name, `flyctl deploy token`, and is
+    told apart by its date (made 2026-12-20, expiring 2027-12-20). A rerun takes the command above.
   - **Routes and place search: dev's keys, shared** (*the founder's choice, 2026-12-20*).
     `ORS_API_KEY` and `GEOAPIFY_API_KEY` on production are the same keys as dev's, copied from dev's
     dashboard to production's: separate keys would need second accounts with each service, and
@@ -1464,10 +1466,12 @@ production's bucket and start Machines on production's app, and nothing uses the
     used. If that same token is also the one staged on the `skating-imagery` Fly app (its name in
     that list says which), first stage that app a new token scoped to `skating-imagery`, as step
     1.3 part 1 stages a secret, and only then delete the old one.
-  - **Fly:** list the app's tokens, then revoke dev's old one by its id, never `production-convex`
-    (step 1.4). If dev's old token isn't in the app's list, it is an organization token, and
-    `fly tokens list --scope org` lists it. Set `OLD_TOKEN_ID` on the second block's first line to
-    its id; left empty, nothing is revoked:
+  - **Fly:** list the app's tokens, then revoke dev's old one by its id: the token named
+    `convex-dev-live-imagery` (expiring 2027-10-09), which dev's Convex used all along. Keep the
+    `flyctl deploy token` made on 2026-12-20, expiring 2027-12-20: production's (step 1.4), or one
+    named `production-convex` after a rerun. Both were seen in the app's list on 2026-12-20, names
+    and dates only. Set `OLD_TOKEN_ID` on the second block's first line to the old token's id; left
+    empty, nothing is revoked:
     ```sh
     fly tokens list --app skating-imagery
     ```
@@ -1475,8 +1479,8 @@ production's bucket and start Machines on production's app, and nothing uses the
     OLD_TOKEN_ID=
     fly tokens revoke "${OLD_TOKEN_ID:?set OLD_TOKEN_ID first}"
     ```
-- **Check:** `fly tokens list --app skating-imagery` shows dev's old token revoked and
-  `production-convex` not; Cloudflare's list no longer shows the deleted token. Production's next
+- **Check:** `fly tokens list --app skating-imagery` shows `convex-dev-live-imagery` revoked and
+  production's token not; Cloudflare's list no longer shows the deleted token. Production's next
   cut runs (Machinery › Imagery's attempt shows the cutter's own log), and so does dev's once
   dev's imagery is resumed, each in its own bucket.
 - **If it fails:** a production cut refused by Fly or R2 means production's own token went instead:
