@@ -602,8 +602,29 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   - **Phone number** optional, a way to sign in, with only the US and Canada on the SMS allowlist.
   - **First and last name** on and not required (the name is asked in onboarding).
   - **Challenge suspicious sign-ups** on, under **Protect** → **Protections** → **Basic** (the old
-    *Attack protection* path is gone). The legal checkbox off; the `convex` JWT template; a
-    multi-month session.
+    *Attack protection* path is gone). **Not settled on 2026-12-19:** the dashboard showed bot
+    protection Enabled on production (the founder's reading), while production's public settings
+    read `user_settings.sign_up.captcha_enabled: false` with `display_config.captcha_provider:
+    null`, and dev's read `true` with `turnstile`. Settled before step 5.5 opens sign-up, which
+    reads it from outside (the block there) and doesn't open while it reads off.
+  - The legal checkbox off.
+  - **Sessions:** a maximum lifetime of 100 days on production and 7 on dev (*the founder's
+    setting, 2026-12-19*: "dev at 7 for security"), the inactivity timeout off on both. Clerk's
+    public settings don't show these, so the check is the dashboard's **Configure** → **Sessions**
+    page.
+  - **The `convex` JWT template,** the Convex preset, confirmed identical to dev's on 2026-12-19. It
+    carries `aud` (`convex`), `email`, `picture` and `updated_at`, the four the backend reads
+    (`packages/convex/convex/auth.config.ts`, and `syncFromClerk` in `profiles.ts`), and also
+    `given_name`, `family_name`, `name`, `nickname`, `phone_number`, `email_verified` and
+    `phone_number_verified`. A template can't be read from outside: the check is the founder pasting
+    its claims.
+  - **Application name Gli** (it was *Skating App*; Clerk puts it in texted codes and its own
+    emails) and **support email `support@skate.report`**, both read back from production's
+    `/v1/environment` (`display_config.application_name`, `display_config.support_email`) on
+    2026-12-19. Dev's name still read *Skating App* that night.
+  - **The Native API left off** on production for the web launch (`/v1/environment` reads
+    `auth_config.native_settings.api_enabled: false`; dev's reads `true`): the phone app needs it
+    switched on before its first production build.
   - **Enumeration protection Strict**, under **Protect** → **Sign-in security** → **Protection
     level** (*the founder's ruling, 2026-12-19*; D475). Bulk, the default and the floor, only
     rate-limits; Strict stops Clerk saying whether an address or number has an account, and the
@@ -642,7 +663,9 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   Production's own read-only Cloudflare analytics token; the favicon and share image. **His own
   user on production's Clerk, made first** from the Clerk dashboard by his address, so its subject
   is known for the seed (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile.
-  A user made on the dashboard isn't a sign-up, so the restriction doesn't stop it.
+  A user made on the dashboard isn't a sign-up, so the restriction doesn't stop it. **Made on
+  2026-12-19.** The repository is public, so its id is written nowhere in it: the thread holds it
+  for step 3.1's `--founder-clerk`.
 
   **Dev's Clerk, for testing the same ways in:** passkeys on, Microsoft off, enumeration protection
   Strict; everything else as dev has it (Google on Clerk's shared development credentials, Apple, phone codes, Restricted). A dev
@@ -778,12 +801,18 @@ the preflight.*
     (`scripts/deployment-data/src/variables.ts`), and a signing secret exists only once its endpoint
     does. Each names a route on production's own host, `https://diligent-guanaco-965.convex.site`,
     which answers nothing of ours until production's first deploy (step 4.4):
-    - **Clerk:** on the **production** instance's dashboard, **Webhooks** → **Add endpoint**
-      `https://diligent-guanaco-965.convex.site/clerk-webhook`, subscribed to `user.updated`
-      (`user.created` is harmless; `05` § 3c); `email.created` is added at step 5.2 (B08 §15). Its
-      signing secret → `CLERK_WEBHOOK_SIGNING_SECRET` on production's dashboard. Only the founder's
-      own user exists on that instance, so few deliveries fail before step 4.4, and Clerk retries
-      them.
+    - **Clerk, done on 2026-12-19 and kept for a rerun:** on the **production** instance's
+      dashboard, **Webhooks** → **Add endpoint**
+      `https://diligent-guanaco-965.convex.site/clerk-webhook`, subscribed to `user.updated`,
+      `user.created` and `user.deleted` (`05` § 3c). `packages/convex/convex/http.ts` runs a
+      `user.created` through the same mirror write as `user.updated`, which finds no profile for a
+      new user and changes nothing, and acknowledges `user.deleted` with a log line and nothing
+      else. `email.created` is added at step 5.2 (B08 §15). Its signing secret →
+      `CLERK_WEBHOOK_SIGNING_SECRET` on production's dashboard. Only the founder's own user exists
+      on that instance, so few deliveries fail before step 4.4, and Clerk retries them. The founder
+      reports `CLERK_WEBHOOK_SIGNING_SECRET`, `CLERK_SECRET_KEY` and `CLERK_JWT_ISSUER_DOMAIN`
+      (exactly `https://clerk.skate.report`) set on production's Convex that day; this step's
+      preflight confirms them by name.
     - **Resend:** **Webhooks** → **Add endpoint**
       `https://diligent-guanaco-965.convex.site/resend-inbound`, subscribed to `email.received`
       only; its signing secret → `RESEND_WEBHOOK_SECRET` on production's dashboard. Dev keeps its
@@ -1187,9 +1216,19 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   ```sh
   pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier production --deployment diligent-guanaco-965 --launch
   ```
-  Only once it passes, the last action: the founder lifts the sign-up restriction on the production
-  Clerk instance (sign-up mode from Restricted to Public). That is the opening: until now the
-  website has served production since step 4.4, but nobody could sign up.
+  Then bot protection, from outside, before anything opens: Clerk's public settings say whether
+  sign-ups are challenged (step 1.1 records the dashboard and this read disagreeing on 2026-12-19).
+  The block reads production's; for dev's, set `CLERK_HOST` on its first line to dev's Frontend API
+  host and paste it again. It sends nothing but the read:
+  ```sh
+  CLERK_HOST=clerk.skate.report
+  curl -s "https://${CLERK_HOST:?set CLERK_HOST first}/v1/environment" | node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{let j={};try{j=JSON.parse(s)}catch{console.log("Clerk did not say");return}const on=j.user_settings?.sign_up?.captcha_enabled;console.log(on===true?"bot protection: on":on===false?"bot protection: off":"Clerk did not say")})'
+  ```
+  It must print `bot protection: on`; production's printed `bot protection: off` on 2026-12-19.
+  While it reads off, or Clerk doesn't say, sign-up stays Restricted. Only once the preflight
+  passes and this reads on, the last action: the founder lifts the sign-up restriction on the
+  production Clerk instance (sign-up mode from Restricted to Public). That is the opening: until
+  now the website has served production since step 4.4, but nobody could sign up.
 - **Check:** the preflight exits 0; then a new address can sign up on `skate.report`, and a
   sign-up with an address that already has an account reaches a code step that says nothing false
   (while sign-up was Restricted, both got the closed line). Then Apple's relay, by hand: sign up
@@ -1202,7 +1241,8 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   nothing about ours. `updates.` and `post.` are proven when a notification and a group mail first
   reach a hidden address.
 - **If it fails:** the preflight names what's still owed by launch; the restriction stays until it
-  passes.
+  passes. Bot protection reading off: turn on **Challenge suspicious sign-ups** (step 1.1) and read
+  again; the restriction stays until it reads on.
 
 **5.6 Delete every ZIP.** *Founder, the thread checking.* `dev.zip`, `seed.zip` and `prod.zip` each
 hold everyone's data, and so does any partial file a stopped run left beside them

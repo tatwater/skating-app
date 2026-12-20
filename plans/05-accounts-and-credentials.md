@@ -24,7 +24,7 @@ Legend: ✅ set up · ⬜ not yet · ❔ unknown · 🚫 deliberately not · �
 | Account | For | Dev | Prod | Credential → where it lives | Notes |
 | --- | --- | --- | --- | --- | --- |
 | **Convex** — project `skating-app` | database, functions, file storage | ✅ `agile-bee-397` | ⬜ `diligent-guanaco-965` **uninitialized** | deployment env vars (§ 2a) · `CONVEX_DEPLOYMENT` in `packages/convex/.env.local` · `CONVEX_DEPLOY_KEY` for loaders (production's code deploys only from the Deploy production workflow) | the cutover's first blocker is Clerk's prod vars (D-and-R doc § Prod cutover) |
-| **Clerk** — instance `polite-lemming-64` | auth on both surfaces | ✅ dev instance: an emailed code, Google, Apple and a phone code (D475), no password | ⬜ prod instance not configured | `CLERK_SECRET_KEY` + `CLERK_JWT_ISSUER_DOMAIN` + `CLERK_WEBHOOK_SIGNING_SECRET` on Convex · publishable key in both clients | webhook endpoint is **per instance** (§ 3c); password sign-in can never complete on dev |
+| **Clerk** — instance `polite-lemming-64` | auth on both surfaces | ✅ dev instance: an emailed code, Google, Apple and a phone code (D475), no password | ✅ prod instance set up 2026-12-19 (the runbook's step 1.1: application name *Gli*, support `support@skate.report`, sessions 100 days, dev's 7, the `convex` JWT template matching dev's, the Native API off), sign-up Restricted until step 5.5; bot protection not settled (step 1.1 records the disagreement) | `CLERK_SECRET_KEY` + `CLERK_JWT_ISSUER_DOMAIN` + `CLERK_WEBHOOK_SIGNING_SECRET` on Convex · publishable key in both clients | webhook endpoint is **per instance** (§ 3c); password sign-in can never complete on dev |
 | **Vercel** — `skating-app` under `teagan-atwaters-projects` | web hosting, previews per PR | ✅ | (same project; points at dev Convex) | `VITE_*` + Clerk keys + `SENTRY_AUTH_TOKEN` in project env | ⚠ the CLI logs into the wrong account easily (`newmoneycompany`, 0 projects) |
 | **Expo / EAS** | mobile builds, updates, push | ✅ `development` + `preview` environments | ⬜ `production` environment **empty** | EAS environments carry the `EXPO_PUBLIC_*` set + `GOOGLE_SERVICES_JSON` (file) + `SENTRY_AUTH_TOKEN` + `FONTAWESOME_NPM_AUTH_TOKEN`; `EXPO_ACCESS_TOKEN` (label `convex-dev-push`) on Convex | Android keystore lives **only** on EAS (`Build Credentials Q16AvUyj_E`) |
 | **Apple Developer Program** 💰 $99/yr | iOS builds, APNs | ✅ enrolled | — | APNs key uploaded to EAS 2026-09-14 (made by hand at developer.apple.com) | no iOS build has ever been made; no owned iPhone → [`backlog/ios-distribution.md`](./backlog/ios-distribution.md) |
@@ -105,9 +105,9 @@ is a Fly Machine variable, not a Convex one.
 | --- | --- | --- | --- |
 | `DEPLOYMENT_TIER` | ⬜ owed — `dev`, set **before** B07-1a merges, so no dev deploy of main runs without it (B07 §2.3, D465): the one reader of the tier (`convex/lib/deployment.ts`). Only an exact `production` is production; unset, blank, anything else, or a value the deployment's own host contradicts (`production` on dev's host, `dev` on prod's) is no tier: mail marked dev's, test groups only, no production-only cron, the Inbox seed refused (it runs on an explicit `dev` only) — logged once by name, never by value | ⬜ `production`, before its first deploy | no |
 | `DEV_WRITES_SHARED_DATA` | ⬜ owed — `until-cutover`, set on dev beside `DEPLOYMENT_TIER` **before** B07-1a merges (B07 §2.3, D465): while it holds exactly that, on dev's own host, dev still writes the shared data — the weather archive, imagery, the corpus walks — and may use production's bucket and Fly app names. Anything else is off. **Unset at the cutover**, the same moment dev's own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy; deleted from the code in B07's last PR (§14) | never | no |
-| `CLERK_JWT_ISSUER_DOMAIN` | ✅ | ⬜ prod instance's | no |
-| `CLERK_SECRET_KEY` | ✅ | ⬜ | **yes** |
-| `CLERK_WEBHOOK_SIGNING_SECRET` | ✅ 2026-09-15 | ⬜ its own endpoint + secret | **yes** |
+| `CLERK_JWT_ISSUER_DOMAIN` | ✅ | ✅ exactly `https://clerk.skate.report`, set 2026-12-19 (the founder's report; the runbook's step 1.4 preflight confirms it by name) | no |
+| `CLERK_SECRET_KEY` | ✅ | ✅ 2026-12-19 (the founder's report; step 1.4's preflight confirms it) | **yes** |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | ✅ 2026-09-15 | ✅ 2026-12-19, its own endpoint's secret (the founder's report; step 1.4's preflight confirms it) | **yes** |
 | `EXPO_ACCESS_TOKEN` | ✅ | ⬜ | **yes** |
 | `ORS_API_KEY` | ✅ | ⬜ | **yes** |
 | `GEOAPIFY_API_KEY` | ⬜ owed — once the founder creates the account; absent reads as `off` | ⬜ at cutover | **yes** |
@@ -274,7 +274,7 @@ posts to `exp.host`). What the one-time setup hit, recorded so the prod cutover 
   New EAS build (the native fingerprint changes). Verified end to end with a direct POST to
   `exp.host/--/api/v2/push/send` + `getReceipts` → `status: ok`.
 
-### 3c. Clerk webhook — per instance, once (dev 2026-09-15; prod at cutover)
+### 3c. Clerk webhook — per instance, once (dev 2026-09-15; prod 2026-12-19)
 
 `user.updated` → `POST /clerk-webhook` on the Convex HTTP router keeps `profiles.email` /
 `profileImageUrl` current the moment they change (the app-open `syncFromClerk` only catches up on
@@ -282,15 +282,18 @@ the next open, and the person the email channel serves is exactly the one not op
 
 1. Clerk Dashboard → *Configure* → *Webhooks* → **Add endpoint**: the deployment's `.convex.site`
    host + `/clerk-webhook` (dev: `https://agile-bee-397.convex.site/clerk-webhook`). Subscribe to
-   `user.updated` (`user.created` harmless; `user.deleted` acknowledged and ignored — finalization
-   deletes the Clerk user itself).
+   `user.updated` (`user.created` harmless: `http.ts` runs it through the same mirror write, which
+   finds no profile for a new user; `user.deleted` acknowledged with a log line and ignored —
+   finalization deletes the Clerk user itself).
 2. The endpoint's signing secret → `CLERK_WEBHOOK_SIGNING_SECRET` on the matching deployment. Until
    set, the route answers **500** on purpose; Svix retries, nothing is lost.
 3. Verify: change your email in Settings (web) or the You tab (mobile); the endpoint's *Messages*
    tab shows a 200 and the profile row moved.
 
 Prod needs its own endpoint (`diligent-guanaco-965.convex.site`) and its own secret; neither
-carries over.
+carries over. Made on 2026-12-19: `https://diligent-guanaco-965.convex.site/clerk-webhook`,
+subscribed to `user.updated`, `user.created` and `user.deleted`, its secret on production's Convex
+(the runbook's step 1.4).
 
 ### 3d. Resend — three domains at `skate.report`, and two of them receive (2026-12-14)
 

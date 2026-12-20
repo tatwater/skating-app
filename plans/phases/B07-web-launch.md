@@ -603,8 +603,12 @@ on it.
    runbook's step 1.1 gives the `curl`). The `r2.dev` addresses stay on: dev's website reads them.
    The production Clerk instance, its application domain
    the apex `skate.report`, never `www` (email code only; no required password, username or name; the legal checkbox
-   off; the `convex` JWT template; a multi-month session; its own OAuth credentials; the new
-   sign-up protection; **sign-up mode Restricted**, lifted only after the `--launch` preflight
+   off; the `convex` JWT template, matching dev's (checked 2026-12-19); sessions of at most 100
+   days (dev's 7, the inactivity timeout off on both); the application name *Gli* and support
+   address `support@skate.report`; the Native API off until the phone app's first production build;
+   its own OAuth credentials; the new sign-up protection (on in the dashboard, off in Clerk's public
+   settings on 2026-12-19: settled before sign-up opens, the runbook's steps 1.1 and 5.5);
+   **sign-up mode Restricted**, lifted only after the `--launch` preflight
    passes, §3.6, §12); its webhook endpoint on production's own `.convex.site` host, and Resend's
    inbound endpoint there, so their signing secrets exist for item 3's preflight (the runbook's
    step 1.4); a Google Cloud project holding only `skate.report` addresses with its own
@@ -617,7 +621,8 @@ on it.
      dashboard setting, not code, so nothing in the repository can check it.
    - **The founder's user on production's Clerk, made first** (from the Clerk dashboard, by his
      address), so its subject is known before the seed: the filter re-points his row to it with
-     `--founder-clerk` (§2.4, §3.3), and his first sign-in finds his own profile.
+     `--founder-clerk` (§2.4, §3.3), and his first sign-in finds his own profile. Made on
+     2026-12-19; the repository is public, so its id is kept in the thread, never here.
 2. Dev's own R2 bucket and Fly app made, not yet set on dev's deployment: dev keeps writing
    production's until the cutover (§2.3). The names guard is already deployed with B07-1a, which set
    `DEPLOYMENT_TIER=dev` and `DEV_WRITES_SHARED_DATA=until-cutover` on dev before it merged.
@@ -1640,7 +1645,9 @@ and the test of the code steps' words read only some of them.
   match the account (D430's match key); the group reply address defaults to the sign-in address,
   which the Google Group won't know as a member; and after a change of email the relay address
   stays on the account, linked to Apple.
-- **The avatar** depends on the `convex` JWT template carrying `picture`, which isn't checked yet.
+- **The avatar** depends on the `convex` JWT template carrying `picture`: no longer owed, checked
+  on both instances on 2026-12-19, production's template identical to dev's (the runbook's step
+  1.1).
 - **The phone app on this lockfile:** an EAS preview build and a device pass before the phone app
   is relied on with `@clerk/shared` 4.54.0 under its Clerk; its type check passes, which proves
   nothing at run time.
