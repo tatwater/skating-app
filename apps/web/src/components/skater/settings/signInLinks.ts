@@ -278,6 +278,19 @@ export function linkWords(outcome: LinkOutcome, name: string): string {
   }
 }
 
+/**
+ * Why a link stays: the account's email is that provider account's. The row says it, and so does the
+ * toast when a press finds it so (another tab changed the email since the row was drawn).
+ */
+export function keptForEmailWords(name: string): string {
+  return `Your Gli email is this ${name} account’s, so it stays connected. Change your email to disconnect it.`;
+}
+
+/** Why a link stays on an account with no email: it may be the last way in. Said only by a press. */
+export function noEmailKeptWords(name: string): string {
+  return `Your account has no email to sign in with, so ${name} stays connected.`;
+}
+
 /** The line after a link is removed. */
 export function disconnectedWords(name: string): string {
   return `${name} is disconnected. You can still sign in with a code sent to your email.`;

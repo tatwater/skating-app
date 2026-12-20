@@ -14,7 +14,7 @@ import { Button } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
 import { SOCIAL_PROVIDERS, type SocialProviderId } from '../auth/socialProviders';
 import { Block, BlockText, Row, Rows } from './SettingsParts';
-import type { SignInLink } from './signInLinks';
+import { keptForEmailWords, type SignInLink } from './signInLinks';
 
 /** What the block is doing: nothing, or leaving for a provider, or removing a link. */
 export type SignInWithBusy =
@@ -26,7 +26,10 @@ export interface SignInWithSectionProps {
   links: readonly SignInLink[];
   busy: SignInWithBusy;
   onConnect: (provider: SocialProviderId) => void;
-  /** Resolves `true` once the link is gone, which closes the confirm. */
+  /**
+   * Resolves `true` once the confirm should close: the link is gone, or the account as it stands at
+   * the press refuses (its toast says why). `false` keeps it open, to try again.
+   */
   onDisconnect: (provider: SocialProviderId) => Promise<boolean>;
   /** Where the confirm portals to (a story's themed quad); the page's body otherwise. */
   container?: HTMLElement | null;
@@ -69,11 +72,7 @@ export function SignInWithSection({
                 key={link.provider}
                 label={link.name}
                 muted={!connected}
-                sub={
-                  link.keptForEmail
-                    ? `Your Gli email is this ${link.name} account’s, so it stays connected. Change your email to disconnect it.`
-                    : undefined
-                }
+                sub={link.keptForEmail ? keptForEmailWords(link.name) : undefined}
                 action={
                   !connected ? (
                     <Button

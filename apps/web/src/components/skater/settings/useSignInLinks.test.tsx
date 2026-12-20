@@ -554,33 +554,43 @@ describe('disconnecting', () => {
     });
   });
 
-  it('never removes a link on an account with no email, where it may be the last way in', async () => {
+  it('never removes a link on an account with no email, where it may be the last way in, and says why', async () => {
     const apple = account('apple', 'k@icloud.com');
     user.externalAccounts = [apple];
     (user as { primaryEmailAddress: unknown }).primaryEmailAddress = null;
     const { result } = hook();
     expect(result.current.links[1]?.canDisconnect).toBe(false);
     await act(async () => {
-      expect(await result.current.onDisconnect('apple')).toBe(false);
+      expect(await result.current.onDisconnect('apple')).toBe(true);
     });
     expect(apple.destroy).not.toHaveBeenCalled();
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'Your account has no email to sign in with, so Apple stays connected.',
+      tone: 'bad',
+    });
   });
 
-  it('judges a disconnect from the account at the press, not as the row was drawn', async () => {
+  it('judges a disconnect from the account at the press, not as the row was drawn: a refusal there toasts once and closes the confirm', async () => {
     const google = account('google', 'kate.renamed@gmail.com');
     user.externalAccounts = [google];
     const { result } = hook();
     expect(result.current.links[0]?.canDisconnect).toBe(true);
-    // Since the row was drawn, Clerk has tied the account's email to this link.
+    // Since the row was drawn, another tab changed the email, and Clerk tied it to this link.
     m.clerkUser = {
       ...user,
       primaryEmailAddress: { ...user.primaryEmailAddress, linkedTo: [{ id: 'ea_google' }] },
     };
     await act(async () => {
-      expect(await result.current.onDisconnect('google')).toBe(false);
+      expect(await result.current.onDisconnect('google')).toBe(true);
     });
     expect(google.destroy).not.toHaveBeenCalled();
-    expect(m.toast).not.toHaveBeenCalled();
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title:
+        'Your Gli email is this Google account’s, so it stays connected. Change your email to disconnect it.',
+      tone: 'bad',
+    });
+    expect(m.capture).not.toHaveBeenCalled();
+    expect(result.current.busy).toBeNull();
   });
 
   it('never removes the link the account’s email belongs to', async () => {
@@ -590,9 +600,10 @@ describe('disconnecting', () => {
     const { result } = hook();
     expect(result.current.links[0]?.canDisconnect).toBe(false);
     await act(async () => {
-      expect(await result.current.onDisconnect('google')).toBe(false);
+      expect(await result.current.onDisconnect('google')).toBe(true);
     });
     expect(google.destroy).not.toHaveBeenCalled();
+    expect(m.toast).toHaveBeenCalledOnce();
   });
 
   it('says a refusal in our words, and nothing when “confirm it’s you” is closed', async () => {
@@ -628,11 +639,51 @@ describe('disconnecting', () => {
     });
   });
 
-  it('does nothing for a provider that isn’t connected', async () => {
+  it('says a link another tab already took off is disconnected, removes nothing and counts nothing', async () => {
+    const google = account('google', 'kate@gmail.com');
+    user.externalAccounts = [google];
     const { result } = hook();
+    expect(result.current.links[0]?.canDisconnect).toBe(true);
+    m.clerkUser = { ...user, externalAccounts: [] };
     await act(async () => {
-      expect(await result.current.onDisconnect('google')).toBe(false);
+      expect(await result.current.onDisconnect('google')).toBe(true);
     });
-    expect(m.toast).not.toHaveBeenCalled();
+    expect(google.destroy).not.toHaveBeenCalled();
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'Google is disconnected. You can still sign in with a code sent to your email.',
+    });
+    expect(m.capture).not.toHaveBeenCalled();
+  });
+
+  it('does nothing without a user, or while a removal is already going', async () => {
+    const apple = account('apple', 'k@icloud.com');
+    user.externalAccounts = [apple];
+    let finish = () => {};
+    apple.destroy.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          finish = () => resolve(undefined);
+        }),
+    );
+    const { result } = hook();
+    let first: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      first = result.current.onDisconnect('apple');
+    });
+    await act(async () => {
+      expect(await result.current.onDisconnect('apple')).toBe(false);
+    });
+    expect(apple.destroy).toHaveBeenCalledOnce();
+    await act(async () => {
+      finish();
+      await first;
+    });
+    m.user = null;
+    m.clerkUser = null;
+    const { result: signedOut } = hook();
+    await act(async () => {
+      expect(await signedOut.current.onDisconnect('apple')).toBe(false);
+    });
+    expect(m.toast).toHaveBeenCalledOnce();
   });
 });

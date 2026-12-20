@@ -22,7 +22,9 @@ import {
   connectReturnUrl,
   disconnectedWords,
   isUnfinishedLink,
+  keptForEmailWords,
   linkWords,
+  noEmailKeptWords,
   returnOutcome,
   signInLinks,
   takeTrip,
@@ -78,7 +80,8 @@ function reportLeftoverStayed(provider: SocialProviderId, why: 'failed' | 'uncha
  * off is reported to Sentry, not shown.
  *
  * **The last way in stays.** The email is every account's way in, so *Disconnect* is offered only
- * beside one, and never for the link that email belongs to (`signInLinks`).
+ * beside one, and never for the link that email belongs to (`signInLinks`). The press judges again
+ * from the account as Clerk holds it then; a refusal there closes the confirm and says why.
  *
  * **Both calls go through Clerk's reverification**, as Clerk's own connected-accounts screen does:
  * a session past its window confirms it's them first, and closing that dialog says nothing.
@@ -207,7 +210,20 @@ export function useSignInLinks({
         (l) => l.provider === provider,
       );
       const account = live?.externalAccounts.find((a) => a.id === link?.accountId);
-      if (working.current || !link?.canDisconnect || !account) return false;
+      if (working.current || !live) return false;
+      // Refused at the press: the confirm closes and a toast says why, as every refusal does. The
+      // link already gone (another tab took it off) is said as it stands, and counted nowhere.
+      if (!link?.connected || !account) {
+        toast({ title: disconnectedWords(nameOf(provider)) });
+        return true;
+      }
+      if (!link.canDisconnect) {
+        toast({
+          title: link.keptForEmail ? keptForEmailWords(link.name) : noEmailKeptWords(link.name),
+          tone: 'bad',
+        });
+        return true;
+      }
       working.current = true;
       setBusy({ kind: 'disconnecting', provider });
       let thrown: unknown = null;
