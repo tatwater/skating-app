@@ -48,7 +48,7 @@ import {
   toReportInput,
 } from './reportSheet';
 import { type SentPin, sightingPinKeys, sightingsMakePins } from './sightingHazards';
-import { type PlacementKnown, sendablePlacement } from './trackPlacement';
+import { type PlacementKnown, sendablePlacement, sendNeedsPlacementKnown } from './trackPlacement';
 
 /**
  * A captured photo inside a draft. `fullUri`/`thumbUri` are **persistent** file-system paths (the
@@ -952,6 +952,13 @@ export async function flushPost(
   const saveReport = async (report: ReportDraft): Promise<void> => {
     await save({ reports: d.reports.map((r) => (r.id === report.id ? report : r)) });
   };
+  /** What the device holds for a Report's placements (`placementKnown`), asked once per Report. */
+  const knownByReport = new Map<string, PlacementKnown | undefined>();
+  const placementKnownOf = (report: ReportDraft): PlacementKnown | undefined => {
+    if (!knownByReport.has(report.id))
+      knownByReport.set(report.id, effects.placementKnown?.(report));
+    return knownByReport.get(report.id);
+  };
   /** Prefix a member's failure with its lake, so a two-lake Post says which leg. */
   const leg = (report: ReportDraft, message: string): string =>
     d.reports.length > 1 && report.bodyName ? `${report.bodyName}: ${message}` : message;
@@ -1159,10 +1166,13 @@ export async function flushPost(
               await saveReport(r);
             }
             // Judged now, against what the device holds now (D478): the gate every upload passes.
+            // The device is asked only for a photo the gate reads it for, once per Report per flush
+            // (the phone reads and cleans a whole recording to answer).
+            const hides = reportDraftHidesPutIn(r);
             const sent = sendablePlacement(
               p,
-              reportDraftHidesPutIn(r),
-              effects.placementKnown?.(r),
+              hides,
+              sendNeedsPlacementKnown(p, hides) ? placementKnownOf(r) : undefined,
             );
             const photoId = await effects.createPhotoRow({
               storageId: fullStorageId,

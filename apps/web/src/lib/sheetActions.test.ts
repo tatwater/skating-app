@@ -2,6 +2,7 @@ import { limitRefusal, openPostSheet, type PostSheet, sheetReducer } from '@skat
 import type { ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setReportBody } from '../components/skater/sheet/sheetModel';
 import { recordBodyOutline, resetBodyOutlinesForTests } from './bodyOutlines';
 import { recordLakeZone, resetLakeZonesForTests } from './lakeZones';
 import { postSheetOnWeb, saveSheetEditOnWeb } from './sheetActions';
@@ -756,5 +757,22 @@ describe('postSheetOnWeb — a track placement on a hidden put-in (D478)', () =>
     expect(early?.coord).toBeUndefined();
     expect(mid).toMatchObject({ placeOnMap: true });
     expect(mid?.coord).toBeDefined();
+  });
+
+  it('sends a placement the sheet shows unplaced (a lake change) as unplaced, though it could judge it', async () => {
+    recordSheetTrack('act', points);
+    recordBodyOutline('wb2', crystal);
+    recordLakeZone('wb2', 'America/New_York');
+    const post = hidden([trackPhoto('mid', T + 400_000)]);
+    const moved = setReportBody(post, post.reports[0]?.id ?? '', {
+      waterBodyId: 'wb2',
+      name: 'Morey Pond',
+    });
+    // The sheet shows it unplaced, its track placement and coordinate kept underneath.
+    expect(moved.reports[0]?.photos[0]).toMatchObject({ placeOnMap: false, placement: 'track' });
+    const r = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    await postSheetOnWeb(r.client, moved, NOW);
+    expect(created(r)).toEqual([expect.objectContaining({ placeOnMap: false })]);
+    expect(created(r)[0]?.coord).toBeUndefined();
   });
 });

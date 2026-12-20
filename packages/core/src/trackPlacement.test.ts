@@ -173,6 +173,16 @@ describe('sendablePlacement â€” what an upload may carry', () => {
     expect(sendablePlacement(bare, true, undefined)).toEqual({ placeOnMap: false });
   });
 
+  it('sends a track placement the sheet shows unplaced as unplaced, never re-judged into a pin', () => {
+    // A lake change (`setReportBody` on the web) unplaces it and keeps the placement underneath.
+    const changed = { ...placed('m', T + 400_000), placeOnMap: false };
+    expect(sendablePlacement(changed, true, all)).toEqual({ placeOnMap: false });
+    expect(sendablePlacement(changed, false, all)).toEqual({
+      placeOnMap: false,
+      coord: changed.coord,
+    });
+  });
+
   it('reads a queued Reportâ€™s ids and its put-in switch from either shape', () => {
     const post = openPostSheet(
       'activity',
@@ -208,7 +218,8 @@ describe('sendablePlacement â€” what an upload may carry', () => {
 async function rowsOf(
   photos: DraftPhoto[],
   showPutIn: boolean,
-  known: PlacementKnown | undefined,
+  known: PlacementKnown | undefined | PostFlushEffects['placementKnown'],
+  reportCount = 1,
 ): Promise<Parameters<PostFlushEffects['createPhotoRow']>[0][]> {
   const rows: Parameters<PostFlushEffects['createPhotoRow']>[0][] = [];
   let n = 0;
@@ -216,22 +227,20 @@ async function rowsOf(
     id: 'd',
     idempotencyKey: 'k',
     now: NOW,
-    reports: [
-      {
-        ...createReportDraft({
-          id: 'r',
-          idempotencyKey: 'rk',
-          form: {
-            ...emptyReportForm(NOW, { showPutIn }),
-            skateQuality: 'good',
-            iceTypes: ['black_ice'],
-          },
-          waterBodyId: 'c',
-          photos,
-        }),
-        activityId: 'a',
-      },
-    ],
+    reports: Array.from({ length: reportCount }, (_, ri) => ({
+      ...createReportDraft({
+        id: `r${ri}`,
+        idempotencyKey: `rk${ri}`,
+        form: {
+          ...emptyReportForm(NOW, { showPutIn }),
+          skateQuality: 'good',
+          iceTypes: ['black_ice'],
+        },
+        waterBodyId: 'c',
+        photos: photos.map((p) => ({ ...p, id: `${p.id}-${ri}` })),
+      }),
+      activityId: 'a',
+    })),
   });
   const result = await flushPost(
     draft,
@@ -244,7 +253,11 @@ async function rowsOf(
       },
       createPost: async (input) => ({ postId: 'post', reportIds: input.reports.map(() => 'rep') }),
       persist: async () => {},
-      ...(known !== undefined ? { placementKnown: () => known } : {}),
+      ...(typeof known === 'function'
+        ? { placementKnown: known }
+        : known !== undefined
+          ? { placementKnown: () => known }
+          : {}),
     },
     NOW,
   );
@@ -281,7 +294,7 @@ describe('the flush sends a coordinate only as judged at that moment (both appsâ
           fc.record({
             at: fc.integer({ min: 0, max: 800_000 }),
             wall: fc.boolean(),
-            how: fc.constantFrom('track', 'hand', 'own', 'none'),
+            how: fc.constantFrom('track', 'unplaced', 'hand', 'own', 'none'),
           }),
           { minLength: 1, maxLength: 6 },
         ),
@@ -292,6 +305,8 @@ describe('the flush sends a coordinate only as judged at that moment (both appsâ
             if (s.how === 'hand') return { ...base, placement: 'hand' as const };
             if (s.how === 'own') return { ...photo(`p${i}`), coord: base.coord, placeOnMap: true };
             if (s.how === 'none') return photo(`p${i}`, { takenAtMs: T + s.at });
+            // The sheet shows it unplaced (a lake change), its track placement kept underneath.
+            if (s.how === 'unplaced') return { ...base, placeOnMap: false };
             return base;
           });
           const known: PlacementKnown = {
@@ -309,6 +324,8 @@ describe('the flush sends a coordinate only as judged at that moment (both appsâ
               );
             }
             if (row.coord === undefined) return row.placeOnMap === false;
+            // Shown unplaced, it goes unplaced: no coordinate, whatever the device holds.
+            if (!p.placeOnMap) return false;
             const judged = has.polygon && has.track && (p.takenAtExact === true || has.zone);
             const along = alongOf(row.coord);
             return judged && along >= PUT_IN_CLIP_M && TOTAL - along >= PUT_IN_CLIP_M;
@@ -317,5 +334,78 @@ describe('the flush sends a coordinate only as judged at that moment (both appsâ
       ),
       { numRuns: 200 },
     );
+  });
+});
+
+describe('the flush asks the device only when the gate reads the answer', () => {
+  const mid = placed('mid', T + 400_000);
+  const later = placed('later', T + 500_000);
+  const hand = { ...placed('hand', T + 40_000), placement: 'hand' as const };
+
+  it('never asks with the put-in shown, nor for a Report with no track placement on the map', async () => {
+    const asked: string[] = [];
+    const spy = (r: { id: string }) => {
+      asked.push(r.id);
+      return all;
+    };
+    await rowsOf([mid, later, hand], true, spy);
+    await rowsOf([hand, photo('own', { coord: mid.coord, placeOnMap: true })], false, spy);
+    await rowsOf([{ ...mid, placeOnMap: false }], false, spy);
+    expect(asked).toEqual([]);
+  });
+
+  it('asks at most once per Report per flush, and builds the same uploads as asking per photo', async () => {
+    const asked: string[] = [];
+    const rows = await rowsOf(
+      [mid, hand, later, placed('early', T + 40_000)],
+      false,
+      (r) => {
+        asked.push(r.id);
+        return all;
+      },
+      2,
+    );
+    expect(asked.sort()).toEqual(['r0', 'r1']);
+    // The same rows the gate gives each photo on its own.
+    const photos = [mid, hand, later, placed('early', T + 40_000)];
+    expect(rows.map(({ placeOnMap, coord }) => ({ placeOnMap, coord }))).toEqual(
+      [0, 1].flatMap(() =>
+        photos.map((p) => {
+          const sent = sendablePlacement(p, true, all);
+          return { placeOnMap: sent.placeOnMap, coord: sent.placeOnMap ? sent.coord : undefined };
+        }),
+      ),
+    );
+  });
+});
+
+describe('a Google pick follows a new track before the lakeâ€™s zone loads', () => {
+  it('is judged by its fileâ€™s exact instant, needing no zone', () => {
+    const post = openPostSheet(
+      'activity',
+      { waterBodyId: 'c', activityId: 'a', showPutIn: true },
+      NOW,
+      () => 'x',
+    );
+    const r = post.reports[0];
+    if (!r) throw new Error('no report');
+    // Google's time (a wall clock read as UTC, hours off) beside the file's exact instant.
+    const pick = photo('g', {
+      takenAtMs: T + 400_000 + 5 * 3_600_000,
+      takenAtInstantMs: T + 400_000,
+      coord: trackAt(T),
+      placeOnMap: true,
+      placement: 'track',
+    });
+    const wall = { ...placed('w', T + 400_000, true), coord: trackAt(T) };
+    const withPhotos = { ...post, reports: [{ ...r, photos: [pick, wall] }] };
+    const next = placeAlongTracks(withPhotos, [
+      reportCandidate(withPhotos.reports[0] as typeof r, { polygon: crystal, track }),
+    ]);
+    const [g, w] = next.reports[0]?.photos ?? [];
+    expect(g?.placement).toBe('track');
+    expect(g?.coord?.lng).toBeCloseTo(trackAt(T + 400_000).lng, 6);
+    // A bare wall clock still waits for the zone.
+    expect(w).toBe(wall);
   });
 });

@@ -168,12 +168,19 @@ export function candidateFromKnown(
   };
 }
 
+/** Whether `sendablePlacement` reads what the device holds for this photo: only then is it asked. */
+export function sendNeedsPlacementKnown(p: DraftPhoto, hidesPutIn: boolean): boolean {
+  return hidesPutIn && p.placement === 'track' && p.placeOnMap;
+}
+
 /**
  * What a photo may upload with (D42, D478): the placement and coordinate the D42 gate
  * (`photoUploadCoord`) is then given. Every upload on both apps passes through here at the moment
- * it is built. A track placement on a Report that hides its put-in goes with a coordinate only when
- * it is judged again now against the trimmed track and still placed; one the device can't judge
- * goes without one — the send never waits on it. Everything else goes as the author left it.
+ * it is built, and never with more than the sheet shows at that moment. A track placement on a
+ * Report that hides its put-in goes with a coordinate only when the sheet shows it placed and it is
+ * judged again now against the trimmed track and still placed; one the sheet shows unplaced, or the
+ * device can't judge, goes without one — the send never waits on it. Everything else goes as the
+ * author left it.
  */
 export function sendablePlacement(
   p: DraftPhoto,
@@ -182,6 +189,9 @@ export function sendablePlacement(
 ): { placeOnMap: boolean; coord?: LatLng } {
   const kept = { placeOnMap: p.placeOnMap, ...(p.coord !== undefined ? { coord: p.coord } : {}) };
   if (!hidesPutIn || p.placement !== 'track') return kept;
+  // Exactly as the sheet shows it: a track placement it shows unplaced (a lake changed under it,
+  // `setReportBody`) goes without a coordinate, never re-judged into one at send.
+  if (!p.placeOnMap) return { placeOnMap: false };
   const candidate = candidateFromKnown('', known, true);
   if (!canJudgeByTrack(p, candidate)) return { placeOnMap: false };
   const next = placeOnReportLake(p, candidate);

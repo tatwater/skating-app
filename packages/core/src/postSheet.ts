@@ -32,6 +32,7 @@ import { type LatLng, polygonBBox } from './geometry';
 import { hazardRefFor } from './hazardBundle';
 import type { PassedTrackPoint } from './passedHazards';
 import { type AssignCandidate, assignPhoto, onWater } from './photoAssignment';
+import { placementInstant } from './photoTime';
 import {
   type CapsHeld,
   capsHeldBy,
@@ -628,8 +629,10 @@ function replaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undef
   }
   if (candidate.track === undefined) return undefined;
   if (p.placement === 'track') {
-    // A wall clock placed it, and the lake's zone isn't here yet to read it again: no judgment.
-    if (p.takenAtExact !== true && candidate.timeZone === undefined) return undefined;
+    // No instant to place it by yet (a wall clock whose lake's zone isn't here): no judgment. The
+    // same question `placeOnReportLake` asks, so an exact time beside another (a Google pick's
+    // `takenAtInstantMs`) is judged with no zone.
+    if (placementInstant(p, candidate.timeZone) === undefined) return undefined;
     const next = placeOnReportLake(p, candidate);
     if (next.placement === 'track') return sameCoord(next.coord, p.coord) ? undefined : next;
     return next;

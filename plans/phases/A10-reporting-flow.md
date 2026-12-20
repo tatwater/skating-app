@@ -1705,6 +1705,25 @@ this record is the build as ruled.
   `imported_tracks`, like its recordings and drafts, survives sign-out: the next account on the
   phone keeps the last person's imported points until a prune, tied to the open founder decision
   on whether phone drafts are scoped per person. No code for it in A10-10.
+- **Known limits review 11 found, not fixed:**
+  - Phone recordings are placed on the processed track (`processTrack`: smoothed, and its tail
+    trimmed as before). A photo taken standing still at the very end of a recording, with no usable
+    location of its own, is no longer placed by the track, and a mostly stationary recording can
+    place nothing.
+  - The phone knows a lake's zone offline only if its sheet was opened on that lake with signal
+    before; a wall-clock photo on any other lake waits for the zone (unplaced on a hidden put-in).
+  - The phone's hazard prefill can take a coordinate the track gave a photo, once the sheet has
+    judged it.
+  - A crash between a photo's row and its checkpoint can judge the photo again on the retry, against
+    what the device holds then.
+  - In an edit, kept photos already posted are not judged again if the put-in is hidden later; their
+    coordinates were already public.
+- **Two web property tests failed once under load** (`sheetRemoval.properties`, seed 7;
+  `sheetStore.properties` "age"), each in one full run while the machine's 15-minute load average
+  was about 8, and both passed alone repeatedly, the failing seed included, and in the next full
+  run. A test artifact, not a product bug: the fake-IndexedDB deadline in the fixtures
+  (`DEADLINE_MS` in `sheetStore.fixtures.ts`) is 15 ms against production's 10 s, and the track
+  store is its own database, so a loaded machine can miss the test's deadline.
 
 ## Plan — A10-8 (scoped 2026-09-24, re-scoped 2026-09-28): photos, asked for when they're wanted
 
