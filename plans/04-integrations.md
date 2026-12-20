@@ -282,6 +282,11 @@ reminder, the per-provider setup notes, and the activity-type mapping are in
 [`backlog/partnerships.md`](./backlog/partnerships.md). Fitbit is not a provider (Health Connect
 doesn't reliably expose its routes; many Fitbit users already sync to Strava).
 
+*Amended 2026-12-20 (founder):* Fitbit and Pixel Watch are reopened through Health Connect on the
+Android app only, and the ship order above is superseded by a build order that is still a proposal.
+See [D24's amendment](./01-decisions.md#amendment-2026-12-20-founder--fitbit-reopened-through-health-connect-no-activity-type-filter-the-ship-order-superseded) and
+[`backlog/partnerships.md`](./backlog/partnerships.md#founder-rulings-2026-12-20).
+
 ### Forum / Facebook bridging — Q8, L5
 
 Turning the community's Google Group and Facebook posts into in-app reports is the most heavily

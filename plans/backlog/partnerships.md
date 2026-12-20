@@ -123,6 +123,20 @@ The Garmin International text is dated 2023-10-04
   or fed to "analytics, algorithms, machine learning models, artificial intelligence" carries a Garmin
   credit too. The 2026 text's §6.4 makes the credit a term of the agreement for any display "to third
   parties". I found no requirement for a "Works with Garmin" badge.
+- **Open (the planning thread's point, not a ruling): a Garmin mark where no Garmin data is
+  present.** B03's disabled *Coming soon* rows draw a Garmin wordmark though no Garmin data exists
+  yet. The web's report sheet draws it in the GPX card's foot on the *Which lake?* view
+  (`apps/web/src/components/skater/sheet/WhichLakeCards.tsx`, as a CSS mask over
+  `apps/web/src/assets/brands/garmin-mark.svg`). That view opens on the live skater layout
+  (`ReportSheetHost` in `SkaterLayout.tsx`) for any Report with no lake yet, whatever the
+  `gpx-import` flag says. *Settings › Reports and tracks* (`/settings/reporting`) draws it too, through
+  `GarminMark` in `apps/web/src/components/skater/settings/brandMarks.tsx`, in
+  `ReportingSection.tsx`. Both are Simple Icons' Garmin path, not a file from Garmin's kit, with
+  the viewBox cropped to the wordmark (`0 8.74 24 6.52`) and recolored to the ink
+  (`apps/web/src/assets/brands/README.md`). The phone app shows no Garmin mark: its `TrackImport.tsx`
+  names Garmin in text only. The guideline it may run against: "Do not use the Garmin tag logo in
+  instances where Garmin device-sourced data is not present." *Could not confirm* that this wordmark
+  counts as the "Garmin tag logo" the guideline names.
 - **30 days' notice with mockups.** The 2026 text's §6.6 requires 30 calendar days' written notice to
   connect-support@developer.garmin.com, with "representative samples or mockups", before any new
   content format, interface or display mechanism that shows Garmin data. §6.5 gives 14 days to cure a
