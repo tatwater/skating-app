@@ -32,6 +32,7 @@ import { type LatLng, polygonBBox } from './geometry';
 import { hazardRefFor } from './hazardBundle';
 import type { PassedTrackPoint } from './passedHazards';
 import { type AssignCandidate, assignPhoto, onWater, placeOnLake } from './photoAssignment';
+import { placementInstant } from './photoTime';
 import {
   type CapsHeld,
   capsHeldBy,
@@ -53,6 +54,7 @@ import {
   toReportInput,
 } from './reportSheet';
 import type { SentPin } from './sightingHazards';
+import { clipTrackEnds } from './track';
 
 /** One Report on the sheet: its chips (core) and what rides beside them on this device. */
 export interface SheetReport {
@@ -534,27 +536,60 @@ export function unassignedPhotos(post: PostSheet): DraftPhoto[] {
 
 /**
  * A Report as the assignment rules see it: its window and, when its lake's outline is known, the
- * outline and its box; and, when this device holds its track with a time on every fix, the track.
- * `outlines` is keyed by water body id, `tracks` by the Report's `activityId`.
+ * outline and its box; when this device holds its track with a time on every fix, the track (clipped
+ * at both ends when the Report hides its put-in, D58); and its lake's zone, when known. `outlines`
+ * and `zones` are keyed by water body id, `tracks` by the Report's `activityId` (an imported or
+ * synced track) or its `trackDraftId` (the phone's own recording).
  */
 export function assignCandidates(
   post: PostSheet,
   outlines: Readonly<Record<string, Polygon | MultiPolygon | undefined>>,
   tracks: Readonly<Record<string, readonly PassedTrackPoint[] | undefined>> = {},
+  zones: Readonly<Record<string, string | undefined>> = {},
 ): AssignCandidate[] {
   return post.reports.map((r) => {
-    const end = reportEndMs(r);
-    const start = r.sheet.scalars.skateStartTime;
-    const polygon = r.sheet.waterBodyId !== undefined ? outlines[r.sheet.waterBodyId] : undefined;
-    const track = r.activityId !== undefined ? tracks[r.activityId] : undefined;
-    return {
-      reportId: r.id,
-      ...(start !== undefined ? { startMs: start } : {}),
-      ...(end !== undefined ? { endMs: end } : {}),
-      ...(polygon !== undefined ? { bbox: polygonBBox(polygon), polygon } : {}),
-      ...(track !== undefined ? { track } : {}),
-    };
+    const lake = r.sheet.waterBodyId;
+    const held =
+      (r.activityId !== undefined ? tracks[r.activityId] : undefined) ??
+      (r.trackDraftId !== undefined ? tracks[r.trackDraftId] : undefined);
+    return reportCandidate(r, {
+      ...(lake !== undefined && outlines[lake] !== undefined ? { polygon: outlines[lake] } : {}),
+      ...(held !== undefined ? { track: held } : {}),
+      ...(lake !== undefined && zones[lake] !== undefined ? { timeZone: zones[lake] } : {}),
+    });
   });
+}
+
+/**
+ * One Report's candidate from what this device knows of its lake and track — what `assignCandidates`
+ * builds for each, and what a surface that places one Report's photos (the phone's sheet) builds
+ * for the one it has. The track is clipped here, once, when the Report hides its put-in.
+ */
+export function reportCandidate(
+  r: SheetReport,
+  known: {
+    polygon?: Polygon | MultiPolygon | null;
+    track?: readonly PassedTrackPoint[];
+    timeZone?: string | null;
+  },
+): AssignCandidate {
+  const end = reportEndMs(r);
+  const start = r.sheet.scalars.skateStartTime;
+  const polygon = known.polygon ?? undefined;
+  const track =
+    known.track === undefined
+      ? undefined
+      : r.sheet.scalars.showPutIn === false
+        ? clipTrackEnds(known.track)
+        : known.track;
+  return {
+    reportId: r.id,
+    ...(start !== undefined ? { startMs: start } : {}),
+    ...(end !== undefined ? { endMs: end } : {}),
+    ...(polygon !== undefined ? { bbox: polygonBBox(polygon), polygon } : {}),
+    ...(track !== undefined ? { track } : {}),
+    ...(known.timeZone ? { timeZone: known.timeZone } : {}),
+  };
 }
 
 /**
@@ -563,7 +598,8 @@ export function assignCandidates(
  * of the lake it lands on — a pin from another lake never rides along. Every other photo
  * gets the phone's rule (`placeOnLake`): its own location on the water, else the track at its
  * capture instant on the water, else unplaced. A coordinate the track gave is not the photo's, so
- * it is dropped before the rule runs again; a time read without its zone never reaches the track.
+ * it is dropped before the rule runs again. The instant is `placementInstant`'s: an exact time, or
+ * a zone-less one read in the lake's own zone — never this device's.
  */
 export function placeOnReportLake(
   photo: DraftPhoto,
@@ -575,11 +611,10 @@ export function placeOnReportLake(
   if (photo.placement === 'hand') return { ...rest, placeOnMap: onWater(photo.coord, polygon) };
   const { coord: _coord, placement: _placement, ...bare } = rest;
   const own = photo.placement === 'track' ? undefined : photo.coord;
+  const instant = placementInstant(photo, candidate?.timeZone);
   const placed = placeOnLake(
     {
-      ...(photo.takenAtExact === true && photo.takenAtMs !== undefined
-        ? { takenAtMs: photo.takenAtMs }
-        : {}),
+      ...(instant !== undefined ? { takenAtMs: instant } : {}),
       ...(own !== undefined ? { coord: own } : {}),
     },
     polygon,
@@ -604,15 +639,45 @@ function onReport(
   );
 }
 
+const sameCoord = (a: LatLng | undefined, b: LatLng | undefined) =>
+  a?.lat === b?.lat && a?.lng === b?.lng;
+
 /**
- * A track arrived after the photos (an import), or its lake's outline did (D478): each Report photo
- * the app left unplaced, with a capture instant, is placed along the Report's track when the rule
- * says so. Only the track's answer is taken — a photo the author took off the map, a placed one,
- * and one the track can't place stay exactly as they are. A photo the author placed by hand and
- * moved here before this lake's outline arrived was held, unplaced and unsent; with the outline it
- * is placed when it is on this water, and otherwise stays held and unplaced, as on any lake it is
- * not on. A new Post only: an edit's photos are placed by hand. Returns `post` itself when nothing
- * moved.
+ * One photo on a Report, brought in line with what this device now knows of the lake and the track
+ * (D478): `undefined` when it stays as it is.
+ *
+ * - The author's calls stand: `off` stays off; a `hand` pin held while the lake's outline loaded
+ *   is placed once the outline has it on the water, and is never moved.
+ * - A photo the track placed follows the track's answer: placed again where the rule now puts it,
+ *   or, when the rule no longer places it by the track (the put-in hidden over the stretch it is
+ *   on), unplaced, its placement free for a hand or for the track again. Without the track here
+ *   (a reload whose store failed), or the lake's zone its wall clock was read in, it stays put.
+ * - A photo the app left unplaced is placed along the track when the rule says so, and only then.
+ */
+function replaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undefined {
+  const polygon = candidate.polygon;
+  if (p.placement === 'off') return undefined;
+  if (p.placement === 'hand') {
+    return !p.placeOnMap && onWater(p.coord, polygon) ? { ...p, placeOnMap: true } : undefined;
+  }
+  if (candidate.track === undefined) return undefined;
+  if (p.placement === 'track') {
+    // A wall clock placed it, and the lake's zone isn't here yet to read it again: no judgment.
+    if (p.takenAtExact !== true && candidate.timeZone === undefined) return undefined;
+    const next = placeOnReportLake(p, candidate);
+    if (next.placement === 'track') return sameCoord(next.coord, p.coord) ? undefined : next;
+    return next;
+  }
+  if (p.placeOnMap) return undefined;
+  const next = placeOnReportLake(p, candidate);
+  return next.placement === 'track' ? next : undefined;
+}
+
+/**
+ * Keep a new Post's Report photos in line with what the device knows (D478): run whenever a track
+ * arrives after the photos (an import, a reload's restore), a lake's outline or zone does, or a
+ * Report changes (its put-in hidden or shown). Each photo follows `replaced`. A new Post only: an
+ * edit's photos are placed by hand. Returns `post` itself when nothing moved.
  */
 export function placeAlongTracks(
   post: PostSheet,
@@ -622,21 +687,11 @@ export function placeAlongTracks(
   let changed = false;
   const reports = post.reports.map((r) => {
     const candidate = candidates.find((c) => c.reportId === r.id);
-    const polygon = candidate?.polygon;
-    if (candidate === undefined || polygon === undefined) return r;
+    if (candidate?.polygon === undefined) return r;
     let touched = false;
     const photos = r.photos.map((p) => {
-      if (p.placeOnMap) return p;
-      if (p.placement === 'hand') {
-        if (!onWater(p.coord, polygon)) return p;
-        touched = true;
-        return { ...p, placeOnMap: true };
-      }
-      if (candidate.track === undefined || p.takenAtExact !== true || p.placement === 'off') {
-        return p;
-      }
-      const next = placeOnReportLake(p, candidate);
-      if (next.placement !== 'track') return p;
+      const next = replaced(p, candidate);
+      if (next === undefined) return p;
       touched = true;
       return next;
     });

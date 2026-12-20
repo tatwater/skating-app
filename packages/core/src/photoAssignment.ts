@@ -67,8 +67,13 @@ export interface AssignCandidate {
   bbox?: BBox;
   /** The lake's outline, when known — whether a photo on this Report is placed by itself. */
   polygon?: Polygon | MultiPolygon;
-  /** The Report's track with a real instant on every fix, when this device holds one. */
+  /**
+   * The Report's track with a real instant on every fix, when this device holds one — already
+   * clipped at both ends when the Report hides its put-in (`clipTrackEnds`, D58), so it may be empty.
+   */
   track?: readonly PassedTrackPoint[];
+  /** The lake's IANA zone, when known: what a photo's zone-less wall clock is read in (D478). */
+  timeZone?: string;
 }
 
 export interface AssignablePhoto {
@@ -150,9 +155,9 @@ export function trackPositionAt(t: number, track: readonly PassedTrackPoint[]): 
  *    gap the track can't speak for, places nothing;
  * 3. else unplaced, its own location kept for a later hand.
  *
- * The caller passes `takenAtMs` only when it is an instant it trusts (a phone's camera roll, an
- * EXIF time with its offset, Google's capture time): a wall-clock read in the wrong zone would put
- * the photo on the ice an hour away. `by: 'track'` says the coordinate is the track's, not the
+ * The caller passes `takenAtMs` only when it is an instant it trusts (`placementInstant`: an EXIF
+ * time with its offset, a zone-less one read in the lake's own zone, a library's capture time for a
+ * file with none): a wall clock read in the wrong zone would put the photo on the ice an hour away. `by: 'track'` says the coordinate is the track's, not the
  * photo's.
  */
 export function placeOnLake(

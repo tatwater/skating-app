@@ -65,10 +65,18 @@ export interface DraftPhoto {
   /** EXIF capture time, epoch ms, when the original carried it — what assigns a photo to a Report (A10-7). Never sent. */
   takenAtMs?: number;
   /**
-   * `takenAtMs` is an instant — an EXIF time with its offset, or Google's capture time — not a wall
-   * clock read in this device's zone. Only an instant places a photo along a track (D478).
+   * `takenAtMs` is an instant — an EXIF time with its offset, or, for a file with no time of its
+   * own, Google's or the phone library's capture time — not a wall clock read in this device's zone
+   * (D478). It places the photo along a track as it is.
    */
   takenAtExact?: true;
+  /**
+   * The capture time as the camera's wall clock (`2026-01-10T14:05:00`), when the file gave one with
+   * no zone (D478, founder 2026-12-19): read in the Report's lake's zone to place the photo along a
+   * track, once that zone is known (`placementInstant`). `takenAtMs` stays this device's reading of
+   * the same clock, for which Report and which day. Never sent.
+   */
+  takenAtWall?: string;
   /**
    * How the photo got where it is, when it wasn't by its own location (D478). `track`: the app,
    * along the Report's track — its `coord` is the track's, not the file's. `hand`: the author's click

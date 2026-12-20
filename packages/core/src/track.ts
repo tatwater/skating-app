@@ -435,28 +435,57 @@ export function clipPathEnds(
   clipMeters: number = PUT_IN_CLIP_M,
 ): LineString | null {
   const coords = path.coordinates;
-  if (coords.length < 2 || !(clipMeters > 0)) {
-    return coords.length >= 2 ? path : null;
-  }
-  const at = (i: number): LatLng => {
-    const [lng, lat] = coords[i] as number[];
-    return { lat: lat as number, lng: lng as number };
-  };
+  const kept = clippedEnds(
+    coords.length,
+    (i) => {
+      const [lng, lat] = coords[i] as number[];
+      return { lat: lat as number, lng: lng as number };
+    },
+    clipMeters,
+  );
+  if (kept === null) return null;
+  if (kept[0] === 0 && kept[1] === coords.length - 1) return path;
+  return { type: 'LineString', coordinates: coords.slice(kept[0], kept[1] + 1) };
+}
 
+/**
+ * The same trim on a track's timed points (D58, D478): what a photo may be placed along when its
+ * Report hid the put-in, so no photo lands on the stretch the map withholds. `[]` when nothing is
+ * left — the track then places nothing.
+ */
+export function clipTrackEnds<T extends LatLng>(
+  points: readonly T[],
+  clipMeters: number = PUT_IN_CLIP_M,
+): T[] {
+  const kept = clippedEnds(points.length, (i) => points[i] as T, clipMeters);
+  return kept === null ? [] : points.slice(kept[0], kept[1] + 1);
+}
+
+/**
+ * The one clip rule, shared by the path and the points: the first and last index of what is left
+ * once `clipMeters` of travel is dropped from each end, whole segments at a time, or `null` when
+ * less than a segment is left. A clip of zero or less keeps everything.
+ */
+function clippedEnds(
+  n: number,
+  at: (i: number) => LatLng,
+  clipMeters: number,
+): [number, number] | null {
+  if (n < 2) return null;
+  if (!(clipMeters > 0)) return [0, n - 1];
   let start = 0;
   let traveled = 0;
-  while (start < coords.length - 1 && traveled < clipMeters) {
+  while (start < n - 1 && traveled < clipMeters) {
     traveled += haversineMeters(at(start), at(start + 1));
     start++;
   }
 
-  let end = coords.length - 1;
+  let end = n - 1;
   traveled = 0;
   while (end > 0 && traveled < clipMeters) {
     traveled += haversineMeters(at(end), at(end - 1));
     end--;
   }
 
-  if (end - start < 1) return null;
-  return { type: 'LineString', coordinates: coords.slice(start, end + 1) };
+  return end - start < 1 ? null : [start, end];
 }

@@ -1,19 +1,24 @@
 /**
- * A photo's capture time, read from its EXIF — and whether it is an **instant** (A10-10, D478).
+ * A photo's capture time, read from its EXIF — and the one instant it may be placed along a track
+ * by (A10-10, D478).
  *
  * EXIF writes `DateTimeOriginal` as `YYYY:MM:DD HH:MM:SS`: the camera's wall clock, with no zone.
  * Newer cameras and phones add `OffsetTimeOriginal` (`+05:00`), which makes it an instant. Without
- * one, the time can only be read in *some* zone, and the reader's (the browser's, the phone's) is a
- * guess: right for a photo taken where the reader is now, an hour or more off for one taken
- * anywhere else. That guess is good enough to say which Report or which day a photo is about, and
- * not good enough to put it on the ice along a track, where an hour is a kilometer. So the reading
- * says which it is, and only an exact one places a photo (`placeOnLake`).
+ * one, the wall clock is read twice, for two different questions:
+ *
+ * - **Which Report, which day** (`takenAtMs`): in the reader's own zone (the browser's, the phone's),
+ *   as it always was — a wrong answer only moves a photo between the author's own tabs.
+ * - **Where on the ice** (`placementInstant`): in the zone of the Report's lake, founder's ruling of
+ *   2026-12-19 — the photo was taken there, and the reader's zone is a guess an hour or more off for
+ *   a photo looked at from anywhere else, where an hour is a kilometer of ice. The wall clock is
+ *   kept (`takenAtWall`) until that zone is known; the hour a spring-forward skips and the one a
+ *   fall-back repeats place nothing (`wallClockInstant`).
  *
  * The bounds are the image cleaner's (`imageClean/exifFacts.ts`): a year from 1980 through 2100, an
  * offset within ±14:00 and a multiple of 15 minutes, so a time the cleaner would refuse never
  * counts as exact here.
  *
- * Pure; the local-zone reading uses the runtime's zone, which is what the guess means.
+ * Pure; the local-zone reading uses the runtime's zone, which is what that reading means.
  */
 
 import {
@@ -22,27 +27,29 @@ import {
   EXIF_MAX_OFFSET_MINUTES,
   EXIF_OFFSET_STEP_MS,
 } from './imageClean/exifFacts';
+import { wallClockInstant, type ZonedParts } from './zonedTime';
 
-/** A capture time and whether it is an instant (`exact`) or a wall clock read in this runtime's zone. */
+/**
+ * A capture time: `ms` is an instant when `exact`, else the wall clock read in this runtime's zone;
+ * `wall` is the wall clock itself (`2026-01-10T14:05:00`), what a lake's zone reads when not exact.
+ */
 export interface ExifTakenAt {
   ms: number;
   exact: boolean;
+  wall: string;
 }
 
-const WALL = /^(\d{4})[:-](\d{2})[:-](\d{2})[ T](\d{2}):(\d{2}):(\d{2})/;
+const EXIF_WALL = /^(\d{4})[:-](\d{2})[:-](\d{2})[ T](\d{2}):(\d{2}):(\d{2})/;
+/** The one form a stored wall clock takes (`DraftPhoto.takenAtWall`). */
+const STORED_WALL = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$/;
 const OFFSET = /^([+-])(\d{2}):(\d{2})$/;
 
-/**
- * Read an EXIF date (`2026:01:10 14:05:00`) with its offset tag, if any (`-05:00`). A valid offset
- * (within ±14:00, a multiple of 15 minutes) makes it exact; without one (absent, blank, malformed,
- * out of range) it is read in this runtime's zone and is not. `undefined` for anything that isn't a
- * real calendar time from 1980 through 2100.
- */
-export function readExifTakenAt(wall: unknown, offset?: unknown): ExifTakenAt | undefined {
-  if (typeof wall !== 'string') return undefined;
-  const m = WALL.exec(wall.trim());
-  if (!m) return undefined;
-  const [y, mo, d, h, mi, s] = m.slice(1).map(Number) as [
+const pad = (n: number, width = 2) => String(n).padStart(width, '0');
+
+/** Six matched numbers as a real calendar time within the cleaner's years, or `null`. */
+function realParts(m: RegExpExecArray | null): ZonedParts | null {
+  if (!m) return null;
+  const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number) as [
     number,
     number,
     number,
@@ -50,20 +57,36 @@ export function readExifTakenAt(wall: unknown, offset?: unknown): ExifTakenAt | 
     number,
     number,
   ];
-  if (
-    y < EXIF_FIRST_YEAR ||
-    y > EXIF_LAST_YEAR ||
-    mo < 1 ||
-    mo > 12 ||
-    d < 1 ||
-    h > 23 ||
-    mi > 59 ||
-    s > 59
-  )
-    return undefined;
+  if (year < EXIF_FIRST_YEAR || year > EXIF_LAST_YEAR || month < 1 || month > 12 || day < 1) {
+    return null;
+  }
+  if (hour > 23 || minute > 59 || second > 59) return null;
   // A day the month doesn't have (`02:30`) rolls over in `Date.UTC`; refuse it rather than move it.
-  const utc = Date.UTC(y, mo - 1, d, h, mi, s);
-  if (new Date(utc).getUTCDate() !== d) return undefined;
+  if (new Date(Date.UTC(year, month - 1, day)).getUTCDate() !== day) return null;
+  return { year, month, day, hour, minute, second };
+}
+
+/** A wall clock in its stored form. */
+export function formatWallClock(p: ZonedParts): string {
+  return `${pad(p.year, 4)}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}:${pad(p.second)}`;
+}
+
+/** A stored wall clock (`2026-01-10T14:05:00`) as its parts, or `null` for anything else. */
+export function parseWallClock(wall: unknown): ZonedParts | null {
+  return typeof wall === 'string' ? realParts(STORED_WALL.exec(wall)) : null;
+}
+
+/**
+ * Read an EXIF date (`2026:01:10 14:05:00`) with its offset tag, if any (`-05:00`). A valid offset
+ * (within ±14:00, a multiple of 15 minutes) makes it exact; without one (absent, blank, malformed,
+ * out of range) `ms` is read in this runtime's zone and is not. `undefined` for anything that isn't
+ * a real calendar time from 1980 through 2100.
+ */
+export function readExifTakenAt(wall: unknown, offset?: unknown): ExifTakenAt | undefined {
+  if (typeof wall !== 'string') return undefined;
+  const p = realParts(EXIF_WALL.exec(wall.trim()));
+  if (p === null) return undefined;
+  const stored = formatWallClock(p);
   const o = typeof offset === 'string' ? OFFSET.exec(offset.trim()) : null;
   if (o) {
     const minutes = Number(o[2]) * 60 + Number(o[3]);
@@ -73,8 +96,63 @@ export function readExifTakenAt(wall: unknown, offset?: unknown): ExifTakenAt | 
       (minutes * 60_000) % EXIF_OFFSET_STEP_MS === 0;
     if (valid) {
       const sign = o[1] === '-' ? -1 : 1;
-      return { ms: utc - sign * minutes * 60_000, exact: true };
+      const utc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+      return { ms: utc - sign * minutes * 60_000, exact: true, wall: stored };
     }
   }
-  return { ms: new Date(y, mo - 1, d, h, mi, s).getTime(), exact: false };
+  const local = new Date(p.year, p.month - 1, p.day, p.hour, p.minute, p.second).getTime();
+  return { ms: local, exact: false, wall: stored };
+}
+
+/** What a photo knows of when it was taken, as a draft carries it (`DraftPhoto`). */
+export interface PhotoTimeFields {
+  takenAtMs?: number;
+  takenAtExact?: true;
+  takenAtWall?: string;
+}
+
+/**
+ * The instant a photo may be placed along a track by, at a lake in `lakeTimeZone`, or `undefined`:
+ * its exact time; else its wall clock read in the lake's zone, once the zone is known, and only when
+ * that clock names one instant there. Never the reader's zone.
+ */
+export function placementInstant(
+  photo: PhotoTimeFields,
+  lakeTimeZone: string | undefined,
+): number | undefined {
+  if (photo.takenAtExact === true && photo.takenAtMs !== undefined) return photo.takenAtMs;
+  if (photo.takenAtWall === undefined || lakeTimeZone === undefined) return undefined;
+  const parts = parseWallClock(photo.takenAtWall);
+  if (parts === null) return undefined;
+  return wallClockInstant(parts, lakeTimeZone) ?? undefined;
+}
+
+/** A file's own EXIF reading, as the draft carries it: an instant, or a wall clock awaiting a zone. */
+export function photoTimeFields(read: ExifTakenAt | undefined): PhotoTimeFields {
+  if (read === undefined) return {};
+  return read.exact
+    ? { takenAtMs: read.ms, takenAtExact: true }
+    : { takenAtMs: read.ms, takenAtWall: read.wall };
+}
+
+/**
+ * A Google Photos pick's capture time (founder 2026-12-19): the downloaded file's own EXIF decides
+ * first — an instant as it is, a zone-less clock read later in the lake's zone — and only a file with
+ * no time at all is placed by Google's `createTime` (an instant when it names its zone, which it
+ * always has). Which Report and which day go by Google's time whenever it has one, as before.
+ */
+export function pickedPhotoTime(
+  fromFile: PhotoTimeFields,
+  picked: { takenAtMs?: number; takenAtExact?: true },
+): PhotoTimeFields {
+  if (fromFile.takenAtExact === true && fromFile.takenAtMs !== undefined) return fromFile;
+  if (fromFile.takenAtWall !== undefined) {
+    const ms = picked.takenAtMs ?? fromFile.takenAtMs;
+    return { ...(ms !== undefined ? { takenAtMs: ms } : {}), takenAtWall: fromFile.takenAtWall };
+  }
+  if (picked.takenAtMs === undefined) return fromFile;
+  return {
+    takenAtMs: picked.takenAtMs,
+    ...(picked.takenAtExact === true ? { takenAtExact: true as const } : {}),
+  };
 }

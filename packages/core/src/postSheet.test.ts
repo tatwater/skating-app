@@ -1,6 +1,8 @@
+import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import { createPostDraft, createReportDraft, type DraftPhoto, revivePostDraft } from './draftQueue';
+import { haversineMeters } from './geometry';
 import {
   addEarlierVisit,
   addLake,
@@ -21,6 +23,7 @@ import {
   postSheetFromDraft,
   reassignPool,
   removeReport,
+  reportCandidate,
   reportEndMs,
   reportsInTimeOrder,
   revivePostSheet,
@@ -43,6 +46,7 @@ import {
   sheetReducer,
   toReportInput,
 } from './reportSheet';
+import { PUT_IN_CLIP_M } from './track';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 let seq = 0;
@@ -929,5 +933,204 @@ describe('photos placed along a track on a new Post (D478)', () => {
     expect(
       placeAlongTracks(withPhoto, assignCandidates(withPhoto, { c: crystal }, { act: track })),
     ).toBe(withPhoto);
+  });
+});
+
+describe('the lake’s zone and the hidden put-in (D478, founder 2026-12-19)', () => {
+  const ZONE = 'America/New_York';
+  let n = 0;
+  const mint = () => `z${++n}`;
+  const crystal: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-72.16, 43.63],
+        [-72.11, 43.63],
+        [-72.11, 43.65],
+        [-72.16, 43.65],
+        [-72.16, 43.63],
+      ],
+    ],
+  };
+  // 81 fixes 10 s apart heading east along 43.64, ~20 m apart: ~1.6 km, all well on the water.
+  const T = Date.parse('2026-01-10T19:00:00Z');
+  const track = Array.from({ length: 81 }, (_, i) => ({
+    lat: 43.64,
+    lng: -72.145 + i * 0.00025,
+    timestamp: T + i * 10_000,
+  }));
+  const END = T + 800_000;
+  const photo = (id: string, over: Partial<DraftPhoto> = {}): DraftPhoto => ({
+    id,
+    fullUri: `${id}:full`,
+    thumbUri: `${id}:thumb`,
+    placeOnMap: false,
+    ...over,
+  });
+  /** A wall clock, as a camera with no offset tag writes it, for the instant `ms` at Crystal. */
+  const wallAt = (ms: number) => {
+    const d = new Date(ms - 5 * 3_600_000);
+    return d.toISOString().slice(0, 19);
+  };
+  const sheet = (showPutIn?: boolean): PostSheet => {
+    const post = openPostSheet('body', { waterBodyId: 'c', bodyName: 'Crystal' }, NOW, mint);
+    const id = post.reports[0]?.id as string;
+    return updateReport(post, id, (r) => ({
+      ...r,
+      activityId: 'act',
+      sheet: {
+        ...sheetReducer(r.sheet, {
+          type: 'select',
+          field: 'endTime',
+          key: 'gps',
+          value: { ms: END, precision: 'gps' },
+        }),
+        scalars: {
+          ...r.sheet.scalars,
+          skateStartTime: T,
+          ...(showPutIn !== undefined ? { showPutIn } : {}),
+        },
+      },
+    }));
+  };
+  const at = (p: PostSheet, id: string) => findPhoto(p, id)?.photo;
+  const setPutIn = (p: PostSheet, showPutIn: boolean) =>
+    updateReport(p, p.reports[0]?.id as string, (r) => ({
+      ...r,
+      sheet: { ...r.sheet, scalars: { ...r.sheet.scalars, showPutIn } },
+    }));
+  const cands = (p: PostSheet, zones: Record<string, string> = { c: ZONE }) =>
+    assignCandidates(p, { c: crystal }, { act: track }, zones);
+
+  it('places a zone-less time by the lake’s zone, and waits for the zone to know it', () => {
+    const mid = T + 400_000;
+    const wall = photo('w', { takenAtMs: mid, takenAtWall: wallAt(mid) });
+    const post = sheet();
+    // No zone yet: on the Report by its time, not placed.
+    const added = addPostPhotos(post, [wall], cands(post, {}));
+    expect(at(added, 'w')).toMatchObject({ placeOnMap: false });
+    expect(placeAlongTracks(added, cands(added, {}))).toBe(added);
+    // The zone arrives: placed where the track was at 14:06:40 at Crystal.
+    const placed = placeAlongTracks(added, cands(added));
+    expect(at(placed, 'w')).toMatchObject({ placeOnMap: true, placement: 'track' });
+    expect(at(placed, 'w')?.coord?.lng).toBeCloseTo(-72.145 + 40 * 0.00025, 9);
+    // The same clock read in another zone would be hours off the track: nothing.
+    const elsewhere = placeAlongTracks(added, cands(added, { c: 'Europe/Paris' }));
+    expect(elsewhere).toBe(added);
+  });
+
+  it('a track placement by a wall clock is not judged again until the zone is here', () => {
+    const mid = T + 400_000;
+    const post = sheet();
+    const placed = addPostPhotos(
+      post,
+      [photo('w', { takenAtMs: mid, takenAtWall: wallAt(mid) })],
+      cands(post),
+    );
+    expect(at(placed, 'w')?.placement).toBe('track');
+    // A reload: the track is back before the zone. The photo stays where it was.
+    expect(placeAlongTracks(placed, cands(placed, {}))).toBe(placed);
+  });
+
+  it('keys a phone recording’s track by its draft, and a candidate built for one Report', () => {
+    const post = updateReport(sheet(), sheet().reports[0]?.id as string, (r) => r);
+    const recorded = updateReport(post, post.reports[0]?.id as string, (r) => {
+      const { activityId: _a, ...rest } = r;
+      return { ...rest, trackDraftId: 'rec-1' };
+    });
+    const [c] = assignCandidates(recorded, { c: crystal }, { 'rec-1': track }, { c: ZONE });
+    expect(c?.track).toBe(track);
+    expect(c?.timeZone).toBe(ZONE);
+    const one = reportCandidate(recorded.reports[0] as SheetReport, {
+      polygon: null,
+      track,
+      timeZone: null,
+    });
+    expect(one).not.toHaveProperty('polygon');
+    expect(one).not.toHaveProperty('timeZone');
+    expect(one.track).toBe(track);
+  });
+
+  it('with the put-in hidden, the trimmed ends place nothing; shown again, they place again', () => {
+    const early = T + 30_000; // ~60 m from the start: inside the trim
+    const middle = T + 400_000;
+    const post = sheet();
+    let p = addPostPhotos(
+      post,
+      [
+        photo('early', { takenAtMs: early, takenAtExact: true }),
+        photo('mid', { takenAtMs: middle, takenAtExact: true }),
+        photo('hand', { takenAtMs: early, takenAtExact: true }),
+      ],
+      cands(post),
+    );
+    p = placePhotoByHand(p, 'hand', { lat: 43.64, lng: -72.1447 });
+    expect(at(p, 'early')?.placement).toBe('track');
+    // Hidden: the photo on the trimmed stretch comes off, free; the middle one and the pin stay.
+    p = setPutIn(p, false);
+    p = placeAlongTracks(p, cands(p));
+    expect(at(p, 'early')).toMatchObject({ placeOnMap: false });
+    expect(at(p, 'early')?.placement).toBeUndefined();
+    expect(at(p, 'early')?.coord).toBeUndefined();
+    expect(at(p, 'mid')).toMatchObject({ placeOnMap: true, placement: 'track' });
+    expect(at(p, 'hand')).toMatchObject({ placeOnMap: true, placement: 'hand' });
+    expect(placeAlongTracks(p, cands(p))).toBe(p);
+    // Shown again: placed again by the track.
+    p = setPutIn(p, true);
+    p = placeAlongTracks(p, cands(p));
+    expect(at(p, 'early')).toMatchObject({ placeOnMap: true, placement: 'track' });
+    // A photo added while it is hidden is never placed on the trim at all.
+    const hidden = sheet(false);
+    const added = addPostPhotos(
+      hidden,
+      [photo('late', { takenAtMs: END - 10_000, takenAtExact: true })],
+      cands(hidden),
+    );
+    expect(at(added, 'late')).toMatchObject({ placeOnMap: false });
+    // Without the track here (a reload that lost it), nothing is judged.
+    const lost = assignCandidates(setPutIn(p, false), { c: crystal }, {}, { c: ZONE });
+    expect(placeAlongTracks(setPutIn(p, false), lost).reports[0]?.photos).toEqual(
+      setPutIn(p, false).reports[0]?.photos,
+    );
+  });
+
+  it('with the put-in hidden, no photo is placed within the trim of either end (property)', () => {
+    const cum = [0];
+    for (let i = 1; i < track.length; i++) {
+      cum.push((cum[i - 1] as number) + haversineMeters(track[i - 1] as never, track[i] as never));
+    }
+    const total = cum.at(-1) as number;
+    /** How far along the track the skater was at `t`, by the same interpolation. */
+    const alongAt = (t: number) => {
+      const i = Math.min(Math.floor((t - T) / 10_000), track.length - 2);
+      const f = (t - T - i * 10_000) / 10_000;
+      return (cum[i] as number) + f * ((cum[i + 1] as number) - (cum[i] as number));
+    };
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: T - 60_000, max: END + 60_000 }), {
+          minLength: 1,
+          maxLength: 8,
+        }),
+        fc.boolean(),
+        (times, viaToggle) => {
+          const photos = times.map((t, i) => photo(`p${i}`, { takenAtMs: t, takenAtExact: true }));
+          let p: PostSheet;
+          if (viaToggle) {
+            const shown = sheet(true);
+            p = setPutIn(addPostPhotos(shown, photos, cands(shown)), false);
+            p = placeAlongTracks(p, cands(p));
+          } else {
+            const hidden = sheet(false);
+            p = placeAlongTracks(addPostPhotos(hidden, photos, cands(hidden)), cands(hidden));
+          }
+          return (p.reports[0]?.photos ?? []).every((ph) => {
+            if (ph.placement !== 'track') return true;
+            const along = alongAt(ph.takenAtMs as number);
+            return along >= PUT_IN_CLIP_M && total - along >= PUT_IN_CLIP_M;
+          });
+        },
+      ),
+    );
   });
 });

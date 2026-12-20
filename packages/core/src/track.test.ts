@@ -4,6 +4,7 @@ import { haversineMeters } from './geometry';
 import {
   appendPoint,
   clipPathEnds,
+  clipTrackEnds,
   DEFAULT_MAX_ACCURACY_M,
   DEFAULT_MIN_DISTANCE_M,
   evaluateTrackPoint,
@@ -412,5 +413,49 @@ describe('clipPathEnds (D58 put-in-gated clipping)', () => {
   it('is a no-op for a zero clip distance', () => {
     const line = toGeoJsonLineString(straightTrack(20)) as never;
     expect(clipPathEnds(line, 0)).toEqual(line);
+    expect(clipPathEnds({ type: 'LineString', coordinates: [[LNG, LAT]] }, 150)).toBeNull();
+  });
+});
+
+describe('clipTrackEnds — the same trim on timed points (D478)', () => {
+  it('keeps exactly the points the path keeps, with their times', () => {
+    const track = straightTrack(60, 20, 3);
+    const line = toGeoJsonLineString(track) as NonNullable<ReturnType<typeof toGeoJsonLineString>>;
+    const path = clipPathEnds(line, 150);
+    const points = clipTrackEnds(track, 150);
+    expect(points.map((p) => [p.lng, p.lat])).toEqual(path?.coordinates);
+    expect(points.every((p) => typeof p.t === 'number')).toBe(true);
+    expect(clipTrackEnds(straightTrack(10, 20, 3), 150)).toEqual([]);
+    expect(clipTrackEnds(track, 0)).toEqual(track);
+    expect(clipTrackEnds(track.slice(0, 1), 150)).toEqual([]);
+  });
+
+  it('every point kept is at least the clip from either end along the track (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 1, max: 80 }), { minLength: 1, maxLength: 60 }),
+        fc.integer({ min: 0, max: 300 }),
+        (steps, clip) => {
+          let lng = LNG;
+          const pts = [{ lat: LAT, lng, t: 0 }];
+          for (const [i, m] of steps.entries()) {
+            lng += m / 80_000;
+            pts.push({ lat: LAT, lng, t: i + 1 });
+          }
+          const cum = [0];
+          for (let i = 1; i < pts.length; i++) {
+            cum.push(
+              (cum[i - 1] as number) + haversineMeters(pts[i - 1] as never, pts[i] as never),
+            );
+          }
+          const total = cum.at(-1) as number;
+          const kept = clipTrackEnds(pts, clip);
+          return kept.every((p) => {
+            const along = cum[p.t] as number;
+            return clip <= 0 || (along >= clip && total - along >= clip);
+          });
+        },
+      ),
+    );
   });
 });
