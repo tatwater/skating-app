@@ -796,6 +796,7 @@ describe('acceptTerms: the name (D476)', () => {
       [{ ...ACCOUNT, givenName: '' }, 'given_missing', false],
       [{ ...ACCOUNT, givenName: '--' }, 'given_no_letter', false],
       [{ ...legacy, givenName: 'Ada' }, 'family_missing', false],
+      [{ ...legacy, familyName: 'Lovelace' }, 'given_missing', false],
       // A part sent beside the full name: the parts are what was asked, so the two fields' words.
       [{ ...legacy, givenName: 'Ada', displayName: 'Ada Lovelace' }, 'family_missing', false],
       [{ ...ACCOUNT, familyName: '42' }, 'family_no_letter', false],
