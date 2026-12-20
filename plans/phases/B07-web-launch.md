@@ -1879,10 +1879,13 @@ bound in `useSignInLinks.ts`, its rules and words in `signInLinks.ts`): one row 
 cards' list, connected (the address that provider account uses, or *a hidden Apple address* for
 Apple's relay) or *Not connected*.
 
-- **Connect.** Through reverification, the press first removes any unverified link an earlier trip
-  to that provider left (best effort: one that won't go doesn't stop the trip; whether they went is
-  read from the account after a reload, and one that stayed goes to Sentry as a message with the
-  provider and why, nothing about the account), then calls
+- **Connect.** Through reverification, the press reloads the account and first removes any link an
+  earlier trip to that provider left unfinished (`unverified`, `failed` or `expired`; never one
+  another tab just finished, nor one with no verification), best effort: one that won't go doesn't
+  stop the trip. Clerk's call for a fresh session is passed back to reverification rather than
+  counted as a failure. Whether they went is read from the account after a reload, and one that
+  stayed goes to Sentry as a message whose text and tags (the provider and why) say nothing about
+  the account. Then it calls
   `user.createExternalAccount` for this trip's link. The tab notes the trip in `sessionStorage`
   (the provider, the link's id, the time) and goes to the provider address on the link's
   verification, read as the cards read theirs (`isLeaving`); a create that gives no link, or one
@@ -1939,7 +1942,9 @@ in the installed `@clerk/mosaic`):
   ignoring case, keeps it too, as a fallback. Every account keeps a required email and the emailed
   code works for it, so with that link kept, no removal leaves an account with no way in. An
   account the page reads with no email at all, which the settings shouldn't allow, offers no
-  *Disconnect* on any row, since a link might then be its last way in.
+  *Disconnect* on any row, since a link might then be its last way in, and no line about the
+  email either. Whether a link may go is judged again from Clerk's account at the press, not from
+  the row as drawn.
 
 **A second address and our records.** Our mirror (`profiles.email`, `emailKey`) holds only the
 primary address (`lib/clerkEmail.ts`'s `primaryEmailOf`), so a connected provider's other address:
@@ -1979,11 +1984,19 @@ reads the block's files and allows exactly those two, by reason.
 - After a connect, whether the provider's address shows on the account in Clerk's dashboard; after
   a disconnect, whether it stays, and if it does, whether an emailed code to it still signs in.
 
+**Known limit.** The trip kept in `sessionStorage` isn't tied to the signed-in user, so someone
+else who signs in on the same tab within its fifteen minutes can see *Google didn’t connect* for a
+trip that wasn't theirs. Nothing leaks: the line names only the provider, and the link it reads is
+not theirs to find.
+
 **Owed.**
 
 - The phone app (B04's running list).
 - What Clerk does with a connected provider's address on a disconnect, from the walk above, and the
   follow-up it calls for, if any.
+- Scrub Clerk Frontend API path ids (`…/external_accounts/<id>`, `…/sessions/<id>/…`) from Sentry
+  breadcrumbs in `packages/core/src/sentryPrivacy.ts`: every event from the app carries them today,
+  this block's leftover report among them.
 
 ## §9 — The repository
 

@@ -1,6 +1,9 @@
 import type { ExternalAccountResource, UserResource } from '@clerk/shared/types';
 import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
-import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
+import {
+  isClerkAPIResponseError,
+  isReverificationCancelledError,
+} from '@clerk/tanstack-react-start/errors';
 import * as Sentry from '@sentry/tanstackstart-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -11,13 +14,14 @@ import { toast } from '../../kit/toast';
 import { useOnPageRestore } from '../auth/pageRestore';
 import { SOCIAL_PROVIDERS, type SocialProviderId, strategyOf } from '../auth/socialProviders';
 import { isLeaving } from '../auth/socialStart';
-import { confirmByState, UNCHECKED_WORDS } from './clerkState';
+import { confirmByState, settle as settleReload, UNCHECKED_WORDS } from './clerkState';
 import type { SignInWithBusy, SignInWithSectionProps } from './SignInWithSection';
 import {
   callOutcome,
   connectingFrom,
   connectReturnUrl,
   disconnectedWords,
+  isUnfinishedLink,
   linkWords,
   returnOutcome,
   signInLinks,
@@ -29,11 +33,17 @@ import {
 const nameOf = (provider: SocialProviderId) =>
   SOCIAL_PROVIDERS.find((p) => p.id === provider)?.name ?? provider;
 
+/** Clerk's refusal that wants a fresh session first: `useReverification` answers it, as it reads it. */
+const wantsFreshSession = (error: unknown) =>
+  isClerkAPIResponseError(error) &&
+  error.errors.some(({ code }) => code === 'session_reverification_required');
+
 /**
  * An earlier trip's leftover link that wouldn't come off. Nobody is told (the new trip goes all the
- * same, and an unverified link can't sign anyone in), so Sentry hears it: a message with the
- * provider and why as tags, and nothing about the account or its addresses. The app sets no Sentry
- * user, so it carries only Sentry's own page context, through the privacy hooks every event does.
+ * same, and an unverified link can't sign anyone in), so Sentry hears it. The message and its tags
+ * (the provider and why) carry nothing about the account or its addresses, and the app sets no
+ * Sentry user. The event's breadcrumbs carry Clerk's opaque ids in its request paths
+ * (`…/external_accounts/<id>`, `…/sessions/<id>/…`), as every Sentry event from the app does today.
  */
 function reportLeftoverStayed(provider: SocialProviderId, why: 'failed' | 'unchanged'): void {
   if (!isConfigured.sentry) return;
@@ -46,8 +56,8 @@ function reportLeftoverStayed(provider: SocialProviderId, why: 'failed' | 'uncha
 /**
  * The *Sign in with* block, bound to Clerk (B07-9, D477).
  *
- * **Connecting is a trip, like the cards'.** The press first removes any unverified link an
- * earlier trip to that provider left (best effort: one that won't go doesn't stop the trip), then
+ * **Connecting is a trip, like the cards'.** The press reloads the account, then removes any link an
+ * earlier trip to that provider left unfinished (best effort: one that won't go doesn't stop the trip), then
  * `user.createExternalAccount` makes this trip's link and hands back the provider's address on its
  * verification. The page notes the trip in this tab (`writeTrip`: the provider, the link's id, the
  * time) and goes; the provider sends the person back to `/settings/account?connecting=<provider>`.
@@ -104,13 +114,18 @@ export function useSignInLinks({
   const reload = () => current()?.reload();
 
   const create = useReverification(async (u: UserResource, provider: SocialProviderId) => {
-    const stale = u.externalAccounts.filter(
-      (a) => a.provider === provider && a.verification?.status !== 'verified',
+    // The account as Clerk holds it now, not as this tab last saw it: another tab may have just
+    // finished a link this copy still holds unfinished.
+    await settleReload(reload);
+    const stale = (current() ?? u).externalAccounts.filter(
+      (a) => a.provider === provider && isUnfinishedLink(a),
     );
     let failed = false;
     for (const leftover of stale) {
-      // A leftover from an earlier trip. If it won't go, the new link still can.
-      await leftover.destroy().catch(() => {
+      // A leftover from an earlier trip. If it won't go, the new link still can. Clerk's call for a
+      // fresh session is `useReverification`'s to answer, before anything is reported.
+      await leftover.destroy().catch((error: unknown) => {
+        if (wantsFreshSession(error)) throw error;
         failed = true;
       });
     }
@@ -186,8 +201,12 @@ export function useSignInLinks({
       );
     },
     onDisconnect: async (provider) => {
-      const link = links.find((l) => l.provider === provider);
-      const account = current()?.externalAccounts.find((a) => a.id === link?.accountId);
+      // Judged from the account as Clerk holds it at the press, not as the row was drawn.
+      const live = current();
+      const link = signInLinks(live?.externalAccounts, live?.primaryEmailAddress ?? null).find(
+        (l) => l.provider === provider,
+      );
+      const account = live?.externalAccounts.find((a) => a.id === link?.accountId);
       if (working.current || !link?.canDisconnect || !account) return false;
       working.current = true;
       setBusy({ kind: 'disconnecting', provider });

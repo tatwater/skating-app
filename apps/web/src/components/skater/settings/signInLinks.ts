@@ -40,6 +40,8 @@ export interface SignInLink {
    * gone. And never without an email at all: then a link may be the last way in.
    */
   canDisconnect: boolean;
+  /** Whether the link stays because the account's email belongs to it: the row says so. */
+  keptForEmail: boolean;
 }
 
 /** Apple's Private Email Relay: an address Apple made up, which is not worth showing. */
@@ -82,6 +84,7 @@ export function signInLinks(
   return SOCIAL_PROVIDERS.map((provider) => {
     const link = verifiedLink(accounts ?? [], provider.id);
     const address = link?.emailAddress || null;
+    const keptForEmail = link !== undefined && primary !== null && holdsTheEmail(link, primary);
     return {
       provider: provider.id,
       name: provider.name,
@@ -89,9 +92,21 @@ export function signInLinks(
       accountId: link?.id ?? null,
       address: address && APPLE_RELAY.test(address) ? HIDDEN_APPLE_ADDRESS : address,
       // The email is the way in that always stays; without one, no link is offered for removal.
-      canDisconnect: link !== undefined && primary !== null && !holdsTheEmail(link, primary),
+      canDisconnect: link !== undefined && primary !== null && !keptForEmail,
+      keptForEmail,
     };
   });
+}
+
+/**
+ * A link an earlier trip left unfinished, which the next press clears: only a status that says so.
+ * A link with no verification at all is left alone, as is anything Clerk may add later.
+ */
+const UNFINISHED: ReadonlySet<string> = new Set(['unverified', 'failed', 'expired']);
+
+export function isUnfinishedLink(account: Pick<ExternalAccountLike, 'verification'>): boolean {
+  const status = account.verification?.status;
+  return typeof status === 'string' && UNFINISHED.has(status);
 }
 
 /** The providers this account signs in with, by name: what the email's line under Account says. */

@@ -1,4 +1,8 @@
-import { ClerkRuntimeError } from '@clerk/shared/error';
+import {
+  ClerkAPIResponseError,
+  ClerkRuntimeError,
+  isClerkAPIResponseError,
+} from '@clerk/shared/error';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -29,9 +33,13 @@ vi.mock('@clerk/tanstack-react-start', () => ({
       try {
         return await fetcher(...args);
       } catch (error) {
-        if ((error as typeof REVERIFY | null)?.clerk_error?.reason !== 'reverification-error') {
-          throw error;
-        }
+        // Clerk reads either shape as "wants a fresh session": its own hint, or the API's refusal
+        // with `session_reverification_required`, thrown out of anywhere in the fetcher.
+        const hinted =
+          (error as typeof REVERIFY | null)?.clerk_error?.reason === 'reverification-error' ||
+          (isClerkAPIResponseError(error) &&
+            error.errors.some((e) => e.code === 'session_reverification_required'));
+        if (!hinted) throw error;
         m.confirmations += 1;
         return fetcher(...args);
       }
@@ -185,15 +193,65 @@ describe('connecting', () => {
     expect(leave).toHaveBeenCalledOnce();
   });
 
-  it('reads no reload and reports nothing with no leftovers, or without a DSN', async () => {
+  it('reports nothing with no leftovers, or without a DSN', async () => {
     const { result } = hook();
     await act(async () => result.current.onConnect('google'));
-    expect(user.reload).not.toHaveBeenCalled();
+    expect(m.sentry).not.toHaveBeenCalled();
     m.sentryOn = false;
     user.externalAccounts = [account('google', '', { status: 'unverified' }, 'ea_stays')];
     const { result: again } = hook();
     await act(async () => again.current.onConnect('google'));
     expect(m.sentry).not.toHaveBeenCalled();
+  });
+
+  it('lets Clerk ask for a fresh session when a leftover’s removal wants one, and reports nothing', async () => {
+    const stuck = account('google', '', { status: 'unverified' }, 'ea_stuck');
+    stuck.destroy.mockRejectedValueOnce(
+      new ClerkAPIResponseError('reverify', {
+        data: [{ code: 'session_reverification_required', message: 'reverify' }],
+        status: 403,
+      }),
+    );
+    landsOff(stuck);
+    user.externalAccounts = [stuck];
+    const { result } = hook();
+    await act(async () => result.current.onConnect('google'));
+    // The wrapper saw it, confirmed, and ran the press again, which took the leftover off.
+    expect(m.confirmations).toBe(1);
+    expect(stuck.destroy).toHaveBeenCalledTimes(2);
+    expect(user.externalAccounts).toEqual([]);
+    expect(m.sentry).not.toHaveBeenCalled();
+    expect(user.createExternalAccount).toHaveBeenCalledOnce();
+    expect(leave).toHaveBeenCalledOnce();
+  });
+
+  it('reloads before choosing what to clear: a link another tab just finished is left alone', async () => {
+    // This tab's copy still holds the link unfinished; Clerk's account, once reloaded, has it done.
+    const cached = account('google', 'k@gmail.com', { status: 'unverified' }, 'ea_done');
+    user.externalAccounts = [cached];
+    const done = { ...cached, verification: { status: 'verified' }, destroy: vi.fn() };
+    user.reload.mockImplementationOnce(async () => {
+      m.clerkUser = { ...user, externalAccounts: [done] };
+      return {};
+    });
+    const { result } = hook();
+    await act(async () => result.current.onConnect('google'));
+    expect(user.reload).toHaveBeenCalled();
+    expect(cached.destroy).not.toHaveBeenCalled();
+    expect(done.destroy).not.toHaveBeenCalled();
+    expect(m.sentry).not.toHaveBeenCalled();
+  });
+
+  it('never clears a link with no verification at all', async () => {
+    const odd = {
+      ...account('google', '', { status: 'unverified' }, 'ea_odd'),
+      verification: null,
+    };
+    user.externalAccounts = [odd as unknown as Account];
+    const { result } = hook();
+    await act(async () => result.current.onConnect('google'));
+    expect(odd.destroy).not.toHaveBeenCalled();
+    expect(leave).toHaveBeenCalledOnce();
   });
 
   it('asks for a fresh session first when Clerk wants one, then goes', async () => {
@@ -506,6 +564,23 @@ describe('disconnecting', () => {
       expect(await result.current.onDisconnect('apple')).toBe(false);
     });
     expect(apple.destroy).not.toHaveBeenCalled();
+  });
+
+  it('judges a disconnect from the account at the press, not as the row was drawn', async () => {
+    const google = account('google', 'kate.renamed@gmail.com');
+    user.externalAccounts = [google];
+    const { result } = hook();
+    expect(result.current.links[0]?.canDisconnect).toBe(true);
+    // Since the row was drawn, Clerk has tied the account's email to this link.
+    m.clerkUser = {
+      ...user,
+      primaryEmailAddress: { ...user.primaryEmailAddress, linkedTo: [{ id: 'ea_google' }] },
+    };
+    await act(async () => {
+      expect(await result.current.onDisconnect('google')).toBe(false);
+    });
+    expect(google.destroy).not.toHaveBeenCalled();
+    expect(m.toast).not.toHaveBeenCalled();
   });
 
   it('never removes the link the account’s email belongs to', async () => {

@@ -11,6 +11,7 @@ import {
   type ExternalAccountLike,
   HIDDEN_APPLE_ADDRESS,
   holdsTheEmail,
+  isUnfinishedLink,
   type LinkOutcome,
   linkedSocialSignIns,
   linkWords,
@@ -47,6 +48,7 @@ describe('signInLinks', () => {
         accountId: null,
         address: null,
         canDisconnect: false,
+        keptForEmail: false,
       },
       {
         provider: 'apple',
@@ -55,6 +57,7 @@ describe('signInLinks', () => {
         accountId: 'ea_apple',
         address: 'k@icloud.com',
         canDisconnect: true,
+        keptForEmail: false,
       },
     ]);
     expect(signInLinks(undefined, null).map((l) => l.connected)).toEqual([false, false]);
@@ -82,9 +85,9 @@ describe('signInLinks', () => {
 
   it('offers no disconnect at all on an account with no email, where a link may be the last way in', () => {
     const links = signInLinks([link('google', 'k@gmail.com'), link('apple', 'k@icloud.com')], null);
-    expect(links.map((l) => [l.connected, l.canDisconnect])).toEqual([
-      [true, false],
-      [true, false],
+    expect(links.map((l) => [l.connected, l.canDisconnect, l.keptForEmail])).toEqual([
+      [true, false, false],
+      [true, false, false],
     ]);
   });
 
@@ -94,12 +97,28 @@ describe('signInLinks', () => {
   });
 });
 
+describe('isUnfinishedLink: only a status that says a trip didn’t finish', () => {
+  it('clears unverified, failed and expired links, and never a verified one or one with no verification', () => {
+    for (const status of ['unverified', 'failed', 'expired']) {
+      expect(isUnfinishedLink({ verification: { status } }), status).toBe(true);
+    }
+    expect(isUnfinishedLink({ verification: { status: 'verified' } })).toBe(false);
+    expect(isUnfinishedLink({ verification: { status: 'transferable' } })).toBe(false);
+    expect(isUnfinishedLink({ verification: { status: null } })).toBe(false);
+    expect(isUnfinishedLink({ verification: null })).toBe(false);
+    expect(isUnfinishedLink({})).toBe(false);
+  });
+});
+
 describe('holdsTheEmail: the link the account’s email belongs to stays', () => {
   it('trusts Clerk’s linkedTo, even when the provider has renamed the address', () => {
     const google = { ...link('google', 'kate.renamed@gmail.com'), identificationId: 'idn_g' };
     const email = primary('kate@gmail.com', { linkedTo: [{ id: 'idn_g', type: 'oauth_google' }] });
     expect(holdsTheEmail(google, email)).toBe(true);
-    expect(signInLinks([google], email)[0]?.canDisconnect).toBe(false);
+    expect(signInLinks([google], email)[0]).toMatchObject({
+      canDisconnect: false,
+      keptForEmail: true,
+    });
   });
 
   it('reads linkedTo by the link’s own id too', () => {

@@ -294,6 +294,7 @@ const GOOGLE_ELSEWHERE: SignInLink = {
   accountId: 'ea_1',
   address: 'kate.donovan@gmail.com',
   canDisconnect: true,
+  keptForEmail: false,
 };
 const APPLE_OFF: SignInLink = {
   provider: 'apple',
@@ -302,6 +303,7 @@ const APPLE_OFF: SignInLink = {
   accountId: null,
   address: null,
   canDisconnect: false,
+  keptForEmail: false,
 };
 const disconnect = fn(async () => true);
 
@@ -363,6 +365,7 @@ export const AccountSignInWithAppleOnly: Story = {
             connected: true,
             accountId: 'ea_2',
             address: HIDDEN_APPLE_ADDRESS,
+            keptForEmail: true,
           },
         ]}
         busy={{ kind: 'connecting', provider: 'google' }}
@@ -381,6 +384,33 @@ export const AccountSignInWithAppleOnly: Story = {
         'aria-busy',
         'true',
       );
+    }
+  },
+};
+
+/**
+ * An account the page reads with no email at all: Google connected, kept (it may be the last way
+ * in), with no Disconnect and no line about the email, which would be untrue here.
+ */
+export const AccountSignInWithNoEmail: Story = {
+  args: {} as never,
+  render: () => (
+    <Frame section="account" height="24rem">
+      <SignInWithSection
+        links={[{ ...GOOGLE_ELSEWHERE, canDisconnect: false }, APPLE_OFF]}
+        busy={null}
+        onConnect={() => {}}
+        onDisconnect={async () => false}
+      />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText('kate.donovan@gmail.com')).toBeVisible();
+      await expect(w.queryByText(/so it stays connected/)).toBeNull();
+      await expect(w.queryByRole('button', { name: 'Disconnect Google' })).toBeNull();
+      await expect(w.getByRole('button', { name: 'Connect Apple' })).toBeVisible();
     }
   },
 };

@@ -70,7 +70,7 @@ export function SignInWithSection({
                 label={link.name}
                 muted={!connected}
                 sub={
-                  connected && !link.canDisconnect
+                  link.keptForEmail
                     ? `Your Gli email is this ${link.name} account’s, so it stays connected. Change your email to disconnect it.`
                     : undefined
                 }
