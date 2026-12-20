@@ -1,8 +1,11 @@
 import {
+  type DraftPhoto,
   emptySheet,
   openPostSheet,
   type PostSheet,
+  placeAlongTracks,
   type ReportRefusal,
+  reportCandidate,
   SHEET_SECTIONS,
   sheetReducer,
 } from '@skating/core';
@@ -207,6 +210,85 @@ describe('lakes', () => {
     expect(same.reports[0]?.photos).toEqual([pinned]);
     const other = setReportBody(placed, first.id, { waterBodyId: 'b2', name: 'Morey Pond' });
     expect(other.reports[0]?.photos).toEqual([{ ...pinned, placeOnMap: false }]);
+  });
+});
+
+describe('a lake change and back, with the photos re-placed after each (D478)', () => {
+  const crystal = {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [-72.16, 43.63],
+        [-72.11, 43.63],
+        [-72.11, 43.65],
+        [-72.16, 43.65],
+        [-72.16, 43.63],
+      ],
+    ],
+  };
+  const elsewhere = {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [-71.0, 44.0],
+        [-70.9, 44.0],
+        [-70.9, 44.1],
+        [-71.0, 44.1],
+        [-71.0, 44.0],
+      ],
+    ],
+  };
+  const T = NOW - 3_600_000;
+  const track = Array.from({ length: 81 }, (_, i) => ({
+    lat: 43.64,
+    lng: -72.145 + i * 0.00025,
+    timestamp: T + i * 10_000,
+  }));
+  const at = (ms: number) => ({ lat: 43.64, lng: -72.145 + ((ms - T) / 10_000) * 0.00025 });
+  const outlines: Record<string, typeof crystal> = { b1: crystal, b2: elsewhere };
+  const base = (id: string, over: Partial<DraftPhoto>): DraftPhoto => ({
+    id,
+    fullUri: `${id}:f`,
+    thumbUri: `${id}:t`,
+    placeOnMap: true,
+    ...over,
+  });
+  // Placed on Crystal by the track, by hand, by its own location; and one taken off the map.
+  const photos: DraftPhoto[] = [
+    base('track', {
+      takenAtMs: T + 400_000,
+      takenAtExact: true,
+      coord: at(T + 400_000),
+      placement: 'track',
+    }),
+    base('hand', { coord: { lat: 43.635, lng: -72.12 }, placement: 'hand' }),
+    base('own', { coord: { lat: 43.645, lng: -72.13 } }),
+    base('off', { coord: at(T + 200_000), placeOnMap: false, placement: 'off' }),
+  ];
+  /** What the sheet does after a lake change: run the placer against what the tab holds. */
+  const settle = (post: PostSheet): PostSheet => {
+    const r = post.reports[0];
+    if (!r) throw new Error('no report');
+    const lake = r.sheet.waterBodyId ?? '';
+    return placeAlongTracks(post, [reportCandidate(r, { polygon: outlines[lake], track })]);
+  };
+
+  it('comes back on the lake it was placed on: the track’s, the hand’s point, its own; off stays off', () => {
+    const post = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Crystal Lake' }, NOW, mint);
+    const first = post.reports[0];
+    if (!first) throw new Error('no report');
+    const start: PostSheet = { ...post, reports: [{ ...first, photos }] };
+    const away = settle(setReportBody(start, first.id, { waterBodyId: 'b2', name: 'Elsewhere' }));
+    // On the other lake nothing is placed: none of their points is on its water.
+    expect(away.reports[0]?.photos.map((p) => p.placeOnMap)).toEqual([false, false, false, false]);
+    const back = settle(setReportBody(away, first.id, { waterBodyId: 'b1', name: 'Crystal Lake' }));
+    const [t, h, o, off] = back.reports[0]?.photos ?? [];
+    expect(t).toMatchObject({ placeOnMap: true, placement: 'track', coord: at(T + 400_000) });
+    // The hand pin at the author's own point, never the track's.
+    expect(h).toEqual(photos[1]);
+    expect(o).toEqual(photos[2]);
+    // Taken off the map by the author: stays off, whatever the track says.
+    expect(off).toEqual(photos[3]);
   });
 });
 

@@ -614,12 +614,17 @@ const sameCoord = (a: LatLng | undefined, b: LatLng | undefined) =>
  * (D478): `undefined` when it stays as it is.
  *
  * - The author's calls stand: `off` stays off; a `hand` pin held while the lake's outline loaded
- *   is placed once the outline has it on the water, and is never moved.
+ *   (or unplaced by a lake change) is placed again at the author's own point once the outline has
+ *   it on the water, and is never moved.
  * - A photo the track placed follows the track's answer: placed again where the rule now puts it,
  *   or, when the rule no longer places it by the track (the put-in hidden over the stretch it is
  *   on), unplaced, its placement free for a hand or for the track again. Without the track here
- *   (a reload whose store failed), or the lake's zone its wall clock was read in, it stays put.
- * - A photo the app left unplaced is placed along the track when the rule says so, and only then.
+ *   (a reload whose store failed), or the lake's zone its wall clock was read in, it stays put. "As
+ *   it is" is its point and whether it is placed, as `hiddenPutInPlacement` reads it: one a lake
+ *   change unplaced comes back placed when the lake it was placed on is picked again.
+ * - A photo the app left unplaced is placed when the rule says so, and only then: by its own
+ *   location on the water, else along the track — as when it was added, so one a lake change
+ *   unplaced comes back on a return to the lake it was on.
  */
 function replaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undefined {
   const polygon = candidate.polygon;
@@ -627,19 +632,19 @@ function replaced(p: DraftPhoto, candidate: AssignCandidate): DraftPhoto | undef
   if (p.placement === 'hand') {
     return !p.placeOnMap && onWater(p.coord, polygon) ? { ...p, placeOnMap: true } : undefined;
   }
-  if (candidate.track === undefined) return undefined;
   if (p.placement === 'track') {
+    if (candidate.track === undefined) return undefined;
     // No instant to place it by yet (a wall clock whose lake's zone isn't here): no judgment. The
     // same question `placeOnReportLake` asks, so an exact time beside another (a Google pick's
     // `takenAtInstantMs`) is judged with no zone.
     if (placementInstant(p, candidate.timeZone) === undefined) return undefined;
     const next = placeOnReportLake(p, candidate);
-    if (next.placement === 'track') return sameCoord(next.coord, p.coord) ? undefined : next;
-    return next;
+    if (next.placement !== 'track') return next;
+    return sameCoord(next.coord, p.coord) && next.placeOnMap === p.placeOnMap ? undefined : next;
   }
   if (p.placeOnMap) return undefined;
   const next = placeOnReportLake(p, candidate);
-  return next.placement === 'track' ? next : undefined;
+  return next.placeOnMap ? next : undefined;
 }
 
 /**
