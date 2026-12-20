@@ -13398,8 +13398,9 @@ starts.
 
 ## D476 — A person's name is a given name and a family name, stored apart; the display name is the two joined by the server (B07)
 
-**Decided (2026-12-19, the founder's ruling that day: "given/family instead of first/last"; built
-in B07 §8.2).**
+**Decided (2026-12-19, the founder's rulings that day: "given/family instead of first/last", the
+labels *Given name* and *Family name*, the split of the existing names, the 50-character line kept,
+and a name changed only by staff on request; built in B07 §8.2).**
 
 - **Two fields, both required for a new profile.** Onboarding asks *Given name* and *Family name*,
   on the web and the phone, each prefilled from what Google or Apple gave Clerk. The rule for a
@@ -13422,7 +13423,9 @@ in B07 §8.2).**
   helpers, and a guard (`packages/guards`' `profileNameWriters`) fails on any write of the three
   fields outside them. No narrow is owed.
 - **Existing names are split at the last space.** On dev every real person's name is a first and
-  last name with one space between (the founder, 2026-12-19); production has no users yet. A
+  last name with one space between (the founder, 2026-12-19, who confirmed the split and the
+  one-word names are fine for the real people there; a test account that splits oddly is
+  accepted); production has no users yet. A
   profile from before gets its parts from a backfill that never rewrites `displayName`; a one-word
   name gets a given name and no family name, and keeps working as it is. Backfilled parts are
   legacy: they are what the split gives and are not held to the rule ("- Smith" keeps "-").
@@ -13432,16 +13435,24 @@ in B07 §8.2).**
 - **A greeting or a signature uses the given name** where one is stored ("Welcome back, Mary
   Ann.", a group share's "See Mary Ann’s report"), and the display name's first word where it
   isn't.
-- **No rename.** A name can't be changed after onboarding, by the person or by staff; whether it
-  should be is the founder's open question.
+- **A name is changed only by staff, on the person's request.** Not in Settings: Settings ›
+  Account says where to ask ("Need to change your name? Write to support@skate.report."), and a
+  staffer who holds `people.name` (moderators and admins) runs `profileNameChange:changeName` by the
+  runbook's one-off command. It is held to onboarding's rule, moves the People row and the search in
+  the same transaction, refuses an account that is leaving or gone and a staffer's own name, and
+  leaves one `change_name` audit row with fixed words and neither name in it. The consent records
+  keep the name as it was attested.
 
 **Why:** "first" and "last" assume an order many names don't have; given and family say what each
-part is. Keeping `displayName` stored and joined by the server means the roughly 580 places that
-read it, the search index and the People rows change nothing, and the widen-then-backfill order
-leaves no profile unreadable in between.
+part is. A name changes only through staff because reports carry real names: other skaters weigh a
+report by who wrote it, so a name is not something to change on a whim, and a real change (a
+marriage, a transition, a mistake) is rare enough to ask for. The audit row keeps no name
+because a log that kept the old one would keep it forever. Keeping `displayName` stored and joined
+by the server means the roughly 580 places that read it, the search index and the People rows
+change nothing, and the widen-then-backfill order leaves no profile unreadable in between.
 
-**Related:** D13, D37, D298, D475, [`phase-B07`](./phases/B07-web-launch.md) §8.2;
-`docs/deployment-and-release.md` step 4.5.
+**Related:** D13, D37, D297, D298, D475, [`phase-B07`](./phases/B07-web-launch.md) §8.2;
+`docs/deployment-and-release.md` step 4.5 and *Changing a person's name*.
 
 ## D478 — Photos are placed along the track on both apps, Google Photos picks included, by an exact capture time or one read in the time zone of the lake (A10-10, amends D207)
 

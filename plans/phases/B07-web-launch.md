@@ -1677,8 +1677,12 @@ and the test of the code steps' words read only some of them.
 ### §8.2 — The name in two parts (B07-8, D476)
 
 Ruled by the founder on 2026-12-19, on §8.1's review: given and family name rather than first and
-last; on dev every real person's name is two words with one space between, so the existing names
-are split at the space; production has no users yet.
+last, labeled *Given name* and *Family name*; on dev every real person's name is two words with one
+space between, so the existing names are split at the space (confirmed fine for the real people
+there, one-word names included; a test account that splits oddly is accepted); production has no
+users yet. On the review of this build, the same day: the line *Your two names together can be up to
+50 characters.* stays; the throwaway-backend proof is waived (below); and a name can be changed
+later only by staff, on the person's request to support, never in Settings.
 
 **What was built.**
 
@@ -1736,6 +1740,28 @@ are split at the space; production has no users yet.
 - **The greeting and the signatures:** the season card's *Welcome back*, a staffer's signature on a
   support reply, and a group share's *See Mary Ann’s report* (`sharerFirstName`, from the author's
   row) use the stored given name, and the display name's first word on a profile without one.
+- **A name changed by staff, on request** (`profileNameChange:changeName`, an internal mutation
+  run by the runbook's one-off command, *Changing a person's name*). The scope found every copy of
+  a living profile's name: the profile's three fields; its People row (`peopleRows.displayName`,
+  `nameKey`, `searchText`, from `lib/peopleRows.refreshPersonRow`, the way `changeUsername` keeps
+  its copy in step); and the profile search index on `displayName`, which follows the row. Every
+  other use reads the name when it shows or sends it (cards and panels, a group share at its claim,
+  a staffer's signature, operator alerts, the export at its build). Kept on purpose: the consent
+  records' `identity.fullName`, the name as attested (D297); an export bundle already built; an
+  alert already scheduled. The change takes the person's username, the two parts and the staffer's
+  username; holds the name to onboarding's rule (`storedName`, `name_invalid` and the two fields'
+  words); writes it through `profileNameFields` and refreshes the People row in the same
+  transaction; refuses an account being deleted, deleted or emptied, a staffer without
+  `people.name` (new: moderators and admins), not active or leaving, and a staffer's own name; and
+  writes one `change_name` audit row by the staffer with fixed words (*Changed on the person’s
+  request to support*) and no metadata, so neither name is kept in the log. The verb is not undoable
+  (there is no name to put back); its History label is *Changed a name*, and the person's own export
+  says *Your name was changed, as you asked*. The People page's per-person actions were weighed and
+  not used: the verb, its dialog, story, undo and tests there come to well over the 400 lines the
+  route was allowed, and an undo would need the old name kept.
+- **Where to ask:** Settings › Account on the web shows the line under the name, and the phone's
+  You tab under its name line: *Need to change your name? Write to support@skate.report.* (core's
+  `nameChangeLine`, given each app's support address).
 - **Sentry** treats `givenName` and `familyName` as names, beside `fullName` and `displayName`.
 - **The seed and the test fixtures** write the parts; about 40 convex test fixtures that onboarded
   with a one-word name now give two.
@@ -1754,17 +1780,17 @@ are split at the space; production has no users yet.
   "Annback") and pass the letter rule, so the part's normal form now takes the invisible marks out
   before anything else; the joiners Persian and the Indic scripts spell with stay.
 
-**Waived: the proof on a throwaway local backend** (CLAUDE.md asks one of a write whose size scales
-with user data). The repo describes the recipe only in prose (B06's proofs: a copy of the package,
-its own anonymous deployment, crons emptied, dummy values) with no script to follow, and the build
-was told not to improvise one, so it was not run. Why the risk is small: each row's write is two
-short strings (cut from a display name of at most 50 characters); a page is capped at 256 rows and
-2 MiB read by real weight (`PAGE_ROWS`, `PAGE_BYTES`), so a page (at most one row past the cap) and
-its patches' re-reads come to at most about 6 MiB of the 16 MiB a transaction may read; a row the parts would push past the 1 MiB document limit is skipped and
-counted (`oversize`, and `tooLarge` in the check); and the chain is paced to half the smallest
-deployment's write rate. That is `supportAccountBackfill`'s shape exactly, proven on a throwaway
-backend at 20,560 profiles in 101 pages (B06 §12.4, *The backfill's proof*). Dev holds a few dozen
-profiles. The founder may ask for the proof before the merge instead.
+**Waived, with the founder's OK (2026-12-19): the proof on a throwaway local backend** (CLAUDE.md
+asks one of a write whose size scales with user data). The repo describes the recipe only in prose
+(B06's proofs: a copy of the package, its own anonymous deployment, crons emptied, dummy values)
+with no script to follow, so it was not run. Why the risk is small: each row's write is two short
+strings (cut from a display name of at most 50 characters); a page is capped at 256 rows and 2 MiB
+read by real weight (`PAGE_ROWS`, `PAGE_BYTES`), so a page (at most one row past the cap) and its
+patches' re-reads come to at most about 6 MiB of the 16 MiB a transaction may read; a row the parts
+would push past the 1 MiB document limit is skipped and counted (`oversize`, and `tooLarge` in the
+check); and the chain is paced to half the smallest deployment's write rate. That is
+`supportAccountBackfill`'s shape exactly, proven on a throwaway backend at 20,560 profiles in 101
+pages (B06 §12.4, *The backfill's proof*). Dev holds a few dozen profiles.
 
 **Owed.**
 
@@ -1775,7 +1801,9 @@ profiles. The founder may ask for the proof before the merge instead.
   and `HistoryFilterParts`, the request model, the access tab's lot card (`lotCardModel`, its
   `by` line) and Machinery's People (`peopleModel`'s first-name helper). Each takes the first word
   of a name string; threading `givenName` through those views is its own change.
-- **A rename,** by the person or by staff: not offered (D476), the founder's question.
+- **The privacy notice** was checked: it doesn't describe a name as fixed, so nothing is owed for
+  the rename. It says *display name* where the name is now asked in two parts, and its consent
+  record line ("as they stood on your account at that moment") stays true after a change.
 - **On a phone:** the two fields seen in an EAS preview build, with Android's autofill.
 - **On dev after the merge:** the backfill run, its log line read, and `countUnfinished` reading
   `unfinished: 0`.
@@ -1930,7 +1958,7 @@ Microsoft is off; the name is ours, asked in onboarding.
 Minted 2026-12-19 with B07-8 (§8.2): **D476** — a person's name is a given name and a family name,
 stored apart and both required for a new profile, by its one writer (the schema keeps both optional
 for good); `displayName` stays, stored, as the two joined by the server; existing names are split at
-the last space; no rename.
+the last space; a name is changed only by staff, on the person's request to support.
 
 ## §12 — The founder's answers
 
@@ -2123,8 +2151,8 @@ the tools that run beside it.
    asked for.
 8. **B07-8** — the name in two parts (§8.2, D476): the schema widened, the rule in core, the
    acceptance taking the parts (and an older client's one name), the deletion clearing them, the
-   backfill, and the two fields on both apps' Account step. Built on B07-7's branch, for its
-   prefill.
+   backfill, the two fields on both apps' Account step, and the staff one-off that changes a name on
+   request. Built on B07-7's branch, for its prefill.
 
 Each PR is expected under the 5,000-line guide, except B07-1b and B07-7: the filter's fixtures and tests are
 about as long as the filter, and the ruling of 153 tables is one file the type check holds whole. The cutover (§3) is walked with the founder after

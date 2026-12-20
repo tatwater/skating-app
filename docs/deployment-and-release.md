@@ -152,6 +152,26 @@ On production both are part of the cutover's step 4.5. If production was already
 when the merge landed, run them there once a *Deploy production* run has carried them, with the
 same commands and `--tier production --deployment diligent-guanaco-965`.
 
+### Changing a person's name (on their request)
+
+A name is never changed in the app (D476). A person writes to support@skate.report (a marriage, a
+transition, a mistake at onboarding), and a staffer who holds `people.name` (a moderator or an
+admin) changes it with `profileNameChange:changeName`, from the repository's folder. It takes the
+person's username, the two parts as the person gave them, and the staffer's own username, who is
+the audit row's actor. The name is held to onboarding's rule; the People row and the search follow
+in the same transaction; the audit row (*Changed a name*) names neither name. It refuses an account
+that is leaving or gone, a staffer who can't, and a staffer's own name. A straight apostrophe in a
+name goes in as `'\''`.
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function profileNameChange:changeName --args '{"username":"THEIR_USERNAME","givenName":"GIVEN","familyName":"FAMILY","staff":"YOUR_USERNAME"}'
+```
+
+It answers `{"changed":true}`, or `{"changed":false}` when the name already was that. Before the
+cutover, and on dev, the same with `--tier dev --deployment agile-bee-397`. Reply to the person once
+it answers. Their consent records keep the name they accepted under, as every record keeps what was
+attested; an export bundle already built keeps the old name until it expires.
+
 ### Production
 
 Only through **Deploy production** (GitHub → **Actions**), approved in the `convex-production`
