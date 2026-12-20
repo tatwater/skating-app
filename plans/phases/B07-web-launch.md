@@ -1705,6 +1705,18 @@ and the test of the code steps' words read only some of them.
   (`protect_check_*`, `action_blocked`) already said the captcha line. The legacy
   `clerk-captcha` element is gone from the sign-up card, now both instances are on the new
   protection.
+- **Owed lows in the person check, from review 15** (2026-12-20), none fixed:
+  - A sign-up left stopped at `protect_check` on the client can turn a later Google or Apple
+    return that ends unfinished for another reason into the person-check line, with its Sentry
+    warning under the wrong flow, because the way back reads both resources (`protectCheckLeft` in
+    `SsoCallback.tsx`). Both outcomes are dead ends. Owed: read only the resource the trip used.
+  - A `protect_check_required` refusal thrown at a code send (either flow's `sendCode`) or at the
+    start of a Google or Apple trip says the person-check line but sends no Sentry warning, so the
+    count of "the page couldn't show it" misses those.
+  - Each retried verify on the same stopped attempt sends another warning, so the count is of
+    tries, not attempts.
+  - The warning's breadcrumbs carry Clerk ids in request paths, like every event from the app; that
+    is the scrub already owed in `packages/core/src/sentryPrivacy.ts` (§8.3's *Owed*).
 
 ### §8.2 — The name in two parts (B07-8, D476)
 
@@ -1986,6 +1998,13 @@ reads the block's files and allows exactly those two, by reason.
 - After a connect, whether the provider's address shows on the account in Clerk's dashboard; after
   a disconnect, whether it stays, and if it does, whether an emailed code to it still signs in.
 
+**A refusal at the press reaches a toast** (review 15, fixed 2026-12-20). *Disconnect* judges again
+from the account as Clerk holds it at the press. Before the fix, a refusal there (another tab had
+changed the email to that link's, say) left the confirm open with nothing said. Now the confirm
+closes and a toast says why: the row's keep line when the email is that link's, *Your account has no
+email to sign in with, so Google stays connected.* on an account with no email, and the line a
+removal ends with when another tab already took the link off.
+
 **Known limit.** The trip kept in `sessionStorage` isn't tied to the signed-in user, so someone
 else who signs in on the same tab within its fifteen minutes can see *Google didn’t connect* for a
 trip that wasn't theirs. Nothing leaks: the line names only the provider, and the link it reads is
@@ -2092,17 +2111,20 @@ cleans, beside the app function that removes the same thing.
   (`docs/deploy-settings.md` 5.1).
 - Whether the snapshot ZIP's layout stays as it is: Convex calls it undocumented, so the filter
   checks the layout it expects and stops on anything else, and §3.3 keeps the fallback.
-- **Dev's imagery after the handover: the runbook doesn't say yet.** From the runbook's step 4.1,
-  dev's cutter writes the winter frames and their index to dev's own bucket, and a dev aerial
-  build its archive there. But nothing says: whether dev's bucket gets a public address (an
-  `r2.dev` one, or a custom domain beside `imagery.gliapp.co`) and the same CORS policy; what dev's
-  Convex `IMAGERY_ARCHIVE_URL` becomes (the base it reads manifests, masks and the search plan
-  through, today production's bucket's) and whether dev's Convex R2 keys are scoped to dev's bucket
-  (step 4.1 sets only `R2_BUCKET`, `FLY_APP`, `FLY_IMAGE` and Fly's token); and what Vercel
-  Preview's `VITE_IMAGERY_ARCHIVE_URL` and `VITE_NAIP_PMTILES_URL` should be at step 4.3, where
-  Preview keeps today's values, production's bucket. Read as it stands, dev's website would go on
-  showing production's published imagery while dev cuts into a bucket it never reads. A founder
-  call before step 4.1.
+- **Dev's imagery after the handover: partly ruled.** From the runbook's step 4.1, dev's cutter
+  writes the winter frames and their index to dev's own bucket, and a dev aerial build its archive
+  there. The founder ruled on 2026-12-20 that dev's map keeps showing production's published
+  imagery after the handover, as Vercel Preview's `VITE_IMAGERY_ARCHIVE_URL` and
+  `VITE_NAIP_PMTILES_URL` already do (step 4.3 keeps them). So a bucket of dev's own, if dev gets
+  one, stays private: no public address and no CORS policy. Still open, and not answered:
+  - whether dev gets a bucket and Fly app of its own at all, or its imagery job stays off after the
+    cutover. Asked 2026-12-20; the founder asked why dev and production don't share them, and the
+    answer given was that reading is shared and only writing can't be;
+  - what dev's Convex `IMAGERY_ARCHIVE_URL` becomes (the base it reads manifests, masks and the
+    search plan through, today production's bucket's), and whether dev's Convex R2 keys are scoped
+    to dev's bucket (step 4.1 sets only `R2_BUCKET`, `FLY_APP`, `FLY_IMAGE` and Fly's token).
+
+  Both are founder calls before step 4.1.
 
 ## §11 — Decisions
 

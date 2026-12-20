@@ -408,10 +408,21 @@ What the Starter form will promise (the founder's rulings, also 2026-12-20):
     image is drawn and stored on Convex, and Resend carries the email. A push notification names
     the lake and the day.
 
-So the form's third parties are Convex, which stores the activity and draws and stores the map,
-and Resend, which carries the email, and that email may show the track map. *Not yet asked:*
-whether the push's carriers (Expo's push service, and Google's on Android) belong on that list,
-since the push text names the lake and the day.
+The form's third parties, as the founder read and accepted them on 2026-12-20:
+
+- **Convex** (US): the database and server functions. It receives the activity push and stores the
+  track and the link to the skater's Garmin account.
+- **Vercel** (US): hosts the website that shows a skater their track and, once they post, their
+  report.
+- **Sentry** (US): error monitoring, diagnostics only, with personal data and form contents removed
+  before anything is sent.
+- **Resend** (US): delivers the email inviting the skater to write a report, which names the lake
+  and the day and may show a map of the skater's own track (the map image is drawn and stored on
+  Convex).
+- **Expo, with Google's and Apple's push services**: deliver the push notification, which names the
+  lake and the day.
+
+No analytics provider receives Garmin data. No AI provider processes it, and it trains no model.
 
 ## Open design points
 

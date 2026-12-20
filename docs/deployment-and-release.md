@@ -646,7 +646,8 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
       aerial (`VITE_NAIP_PMTILES_URL`) and the winter imagery, whose index sits at the bucket's root
       (`VITE_IMAGERY_ARCHIVE_URL`, and production's Convex `IMAGERY_ARCHIVE_URL`, the same base).
 
-    Both buckets' `r2.dev` addresses stay switched on: dev's website reads them until step 4.3.
+    Both buckets' `r2.dev` addresses stay switched on: dev's website reads them, before the
+    cutover and after it (step 4.3 keeps Preview's values, which dev's address serves from).
   - **Each bucket's CORS policy, the same on both:** allowed origins `http://localhost:3000`,
     `https://skating-app-eight.vercel.app` (dev's address), `https://skate.report` and
     `https://www.skate.report`; methods `GET` and `HEAD`; allowed header `Range`. The site's address
