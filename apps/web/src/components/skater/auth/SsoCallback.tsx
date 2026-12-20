@@ -5,6 +5,11 @@ import { Button } from '../../kit/button';
 import { CellLoader } from '../../kit/meter';
 import { type AuthFailure, clerkCodes } from './authFlow';
 import { handOffFailure } from './authHandoff';
+import {
+  reportUnshownChallenge,
+  signInWantsProtectCheck,
+  signUpWantsProtectCheck,
+} from './protectCheck';
 import { SystemCard } from './SystemStage';
 import { SOCIAL_PROVIDERS, type SocialProviderId } from './socialProviders';
 import { type AuthCard, cardPath } from './ssoPaths';
@@ -62,6 +67,14 @@ export function SsoCallback({ navigate, from }: { navigate: SsoNavigate; from: A
     navigate(to);
   };
 
+  // Clerk's bot check still wanted on either attempt: a challenge this page couldn't show, said as
+  // the person check and reported once, as the person leaves.
+  const protectCheckLeft = () => signUpWantsProtectCheck(signUp) || signInWantsProtectCheck(signIn);
+  const leaveWith = (failure: AuthFailure, unshown: boolean) => {
+    if (unshown && failure === 'captcha' && !leaving.current) reportUnshownChallenge(from, 'sso');
+    leave(failure, ssoLanding(from, failure));
+  };
+
   useEffect(() => {
     const timer = window.setTimeout(() => setSlow(true), SSO_SLOW_MS);
     return () => window.clearTimeout(timer);
@@ -71,6 +84,7 @@ export function SsoCallback({ navigate, from }: { navigate: SsoNavigate; from: A
   // biome-ignore lint/correctness/useExhaustiveDependencies: decided once, when Clerk gives up
   useEffect(() => {
     if (gaveUp === null) return;
+    const unshown = protectCheckLeft();
     const failure = ssoFailure({
       signInStatus: signIn.status,
       signUpStatus: signUp.status,
@@ -89,8 +103,9 @@ export function SsoCallback({ navigate, from }: { navigate: SsoNavigate; from: A
       verificationFailed:
         verificationFailed(signIn.firstFactorVerification) ||
         verificationFailed(signUp.verifications.externalAccount),
+      protectCheckLeft: unshown,
     });
-    leave(failure, ssoLanding(from, failure));
+    leaveWith(failure, unshown);
   }, [gaveUp]);
 
   // What Clerk's component leaves hanging: no attempt to finish, or a provider verification that
@@ -121,13 +136,15 @@ export function SsoCallback({ navigate, from }: { navigate: SsoNavigate; from: A
       existingSession: signIn.existingSession !== undefined || signUp.existingSession !== undefined,
     });
     if (dead) {
+      const unshown = protectCheckLeft();
       const failure = ssoFailure({
         signInStatus: signIn.status,
         signUpStatus: signUp.status,
         codes: [...clerkCodes(signInVerification.error), ...clerkCodes(signUpVerification.error)],
         verificationFailed: true,
+        protectCheckLeft: unshown,
       });
-      leave(failure, ssoLanding(from, failure));
+      leaveWith(failure, unshown);
     }
   }, [clerk.loaded]);
 

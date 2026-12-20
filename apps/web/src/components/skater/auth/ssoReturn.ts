@@ -14,6 +14,12 @@ export interface SsoReturnState {
   codes: readonly string[];
   /** The provider's verification failed on either attempt: the person backed out, or it said no. */
   verificationFailed: boolean;
+  /**
+   * Clerk's bot check is still wanted on either attempt (`protectCheck`): a sign-up with
+   * `protect_check` missing, or a sign-in at `needs_protect_check`. A challenge this page couldn't
+   * show, so it is the person check's word, never `incomplete`.
+   */
+  protectCheckLeft?: boolean;
 }
 
 /** The sign-in statuses that need a step this site doesn't have (a second factor, a new password). */
@@ -27,8 +33,9 @@ const SIGN_IN_STEPS: ReadonlySet<string> = new Set([
  * The words for a trip to a provider that didn't end signed in. The order matters: a closed sign-up
  * and a failed challenge are said as themselves wherever they turn up; a failed verification at the
  * provider is the one plain line, read before any status (a sign-up that backed out at the provider
- * also reads `missing_requirements`, and isn't missing anything we could ask for); a sign-up that
- * wants a field the provider didn't give, or a sign-in that wants a step we don't build, is
+ * also reads `missing_requirements`, and isn't missing anything we could ask for); Clerk's bot check
+ * still wanted is the person check's word (`captcha`); a sign-up that wants a field the provider
+ * didn't give, or a sign-in that wants a step we don't build, is
  * `incomplete`; anything else is the plain line too.
  */
 export function ssoFailure(state: SsoReturnState): AuthFailure {
@@ -37,6 +44,7 @@ export function ssoFailure(state: SsoReturnState): AuthFailure {
     if (known.includes(word)) return word;
   }
   if (state.verificationFailed) return 'sso_failed';
+  if (state.protectCheckLeft === true) return 'captcha';
   if (state.signUpStatus === 'missing_requirements') return 'incomplete';
   if (state.signInStatus !== null && SIGN_IN_STEPS.has(state.signInStatus)) return 'incomplete';
   return 'sso_failed';

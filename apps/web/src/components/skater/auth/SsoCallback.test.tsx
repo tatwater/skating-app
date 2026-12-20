@@ -25,10 +25,16 @@ const m = vi.hoisted(() => ({
   signUp: {} as Record<string, unknown>,
   signInErrors: { raw: null as unknown[] | null },
   capture: vi.fn(),
+  sentry: vi.fn(),
   signUpErrors: { raw: null as unknown[] | null },
 }));
 
 vi.mock('../../../lib/analytics', () => ({ useAnalytics: () => ({ capture: m.capture }) }));
+vi.mock('@sentry/tanstackstart-react', () => ({ captureMessage: m.sentry }));
+vi.mock('@/lib/env', async (original) => ({
+  ...(await original<typeof import('@/lib/env')>()),
+  isConfigured: { sentry: true },
+}));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useClerk: () => ({ loaded: m.loaded }),
   useSignIn: () => ({ signIn: m.signIn, errors: m.signInErrors }),
@@ -113,6 +119,47 @@ describe('SsoCallback', () => {
     expect(navigate).toHaveBeenCalledWith('/sign-in');
     expect(peekHandedFailure('sign-in')).toBe('incomplete');
     expect(peekHandedFailure('sign-up')).toBeNull();
+    expect(m.sentry).not.toHaveBeenCalled();
+  });
+
+  it('says a new account stopped on Clerk’s bot check as the person check, on its own card, and reports it once', () => {
+    render(<SsoCallback navigate={navigate} from="sign-up" />);
+    m.signIn = {
+      ...m.signIn,
+      firstFactorVerification: verification('transferable', {
+        code: 'external_account_not_found',
+      }),
+    };
+    m.signUp = {
+      ...m.signUp,
+      id: 'sua_1',
+      status: 'missing_requirements',
+      missingFields: ['protect_check'],
+      verifications: { externalAccount: verification('verified') },
+    };
+    act(() => props().navigateToSignUp());
+    act(() => props().navigateToSignIn());
+    expect(navigate).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith('/sign-up');
+    expect(peekHandedFailure('sign-up')).toBe('captcha');
+    expect(m.sentry).toHaveBeenCalledOnce();
+    expect(m.sentry).toHaveBeenCalledWith(
+      'Clerk required its bot check and the page could not show it',
+      { level: 'warning', tags: { flow: 'auth-sign-up', path: 'sso' } },
+    );
+    expect(JSON.stringify(m.sentry.mock.calls)).not.toMatch(/sia_|sua_|user_|@/);
+  });
+
+  it('says a sign-in at Clerk’s bot check as the person check, and reports it', () => {
+    render(<SsoCallback navigate={navigate} from="sign-in" />);
+    m.signIn = { ...m.signIn, status: 'needs_protect_check' };
+    act(() => props().navigateToSignIn());
+    expect(navigate).toHaveBeenCalledWith('/sign-in');
+    expect(peekHandedFailure('sign-in')).toBe('captcha');
+    expect(m.sentry).toHaveBeenCalledWith(
+      'Clerk required its bot check and the page could not show it',
+      { level: 'warning', tags: { flow: 'auth-sign-in', path: 'sso' } },
+    );
   });
 
   it('reads a sign-up that backed out at the provider as a trip that didn’t finish, not incomplete', () => {

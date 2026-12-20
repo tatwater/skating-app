@@ -37,12 +37,14 @@ const m = vi.hoisted(() => {
     },
     signUp: {
       status: 'missing_requirements' as string,
+      missingFields: [] as string[],
       create: vi.fn(),
       verifications: { sendEmailCode: vi.fn(), verifyEmailCode: vi.fn() },
       finalize: vi.fn(),
       reset: vi.fn(async () => ({ error: null })),
     },
     capture: vi.fn(),
+    sentry: vi.fn(),
   };
 });
 
@@ -52,6 +54,11 @@ vi.mock('@clerk/tanstack-react-start', () => ({
   useSignUp: () => ({ signUp: m.signUp }),
 }));
 vi.mock('../../../lib/analytics', () => ({ useAnalytics: () => ({ capture: m.capture }) }));
+vi.mock('@sentry/tanstackstart-react', () => ({ captureMessage: m.sentry }));
+vi.mock('@/lib/env', async (original) => ({
+  ...(await original<typeof import('@/lib/env')>()),
+  isConfigured: { sentry: true },
+}));
 
 const EMAIL = 'kate.donovan@gmail.com';
 const none = { error: null };
@@ -68,6 +75,7 @@ beforeEach(() => {
   });
   m.signIn.finalize.mockImplementation(m.finalizeWith());
   m.signUp.status = 'missing_requirements';
+  m.signUp.missingFields = [];
   m.signUp.create.mockResolvedValue(none);
   m.signUp.verifications.sendEmailCode.mockResolvedValue(none);
   m.signUp.verifications.verifyEmailCode.mockImplementation(async () => {
@@ -130,6 +138,37 @@ describe('SignInFlow', () => {
     await signInThrough(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t finish');
     expect(m.signIn.finalize).not.toHaveBeenCalled();
+  });
+
+  it('says a sign-in stopped on Clerk’s bot check as the person check, and reports it without ids', async () => {
+    const user = userEvent.setup();
+    m.signIn.emailCode.verifyCode.mockImplementation(async () => {
+      m.signIn.status = 'needs_protect_check';
+      return none;
+    });
+    render(<SignInFlow otherLink={link} />);
+    await signInThrough(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.captcha);
+    expect(screen.queryByText(/We couldn’t finish/)).toBeNull();
+    expect(m.signIn.finalize).not.toHaveBeenCalled();
+    expect(m.sentry).toHaveBeenCalledOnce();
+    expect(m.sentry).toHaveBeenCalledWith(
+      'Clerk required its bot check and the page could not show it',
+      { level: 'warning', tags: { flow: 'auth-sign-in', path: 'email' } },
+    );
+    expect(JSON.stringify(m.sentry.mock.calls)).not.toContain(EMAIL);
+  });
+
+  it('reports nothing for a sign-in that wants another step', async () => {
+    const user = userEvent.setup();
+    m.signIn.emailCode.verifyCode.mockImplementation(async () => {
+      m.signIn.status = 'needs_second_factor';
+      return none;
+    });
+    render(<SignInFlow otherLink={link} />);
+    await signInThrough(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t finish');
+    expect(m.sentry).not.toHaveBeenCalled();
   });
 
   it('reports a wrong code under the slots', async () => {
@@ -271,6 +310,36 @@ describe('SignUpFlow', () => {
     await signInThrough(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t finish');
     expect(m.signUp.finalize).not.toHaveBeenCalled();
+  });
+
+  it('says a sign-up stopped on Clerk’s bot check as the person check, never incomplete, and reports it', async () => {
+    const user = userEvent.setup();
+    m.signUp.verifications.verifyEmailCode.mockImplementation(async () => {
+      m.signUp.missingFields = ['protect_check'];
+      return none;
+    });
+    render(<SignUpFlow otherLink={link} />);
+    await signInThrough(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.captcha);
+    expect(screen.queryByText(/We couldn’t finish/)).toBeNull();
+    expect(m.signUp.finalize).not.toHaveBeenCalled();
+    expect(m.sentry).toHaveBeenCalledOnce();
+    const [message, context] = m.sentry.mock.calls[0] ?? [];
+    expect(message).toBe('Clerk required its bot check and the page could not show it');
+    expect(context).toEqual({ level: 'warning', tags: { flow: 'auth-sign-up', path: 'email' } });
+    expect(JSON.stringify(m.sentry.mock.calls)).not.toMatch(/@|user_|sia_|sua_|client_/);
+  });
+
+  it('keeps a sign-up missing some other field incomplete, and reports nothing', async () => {
+    const user = userEvent.setup();
+    m.signUp.verifications.verifyEmailCode.mockImplementation(async () => {
+      m.signUp.missingFields = ['password'];
+      return none;
+    });
+    render(<SignUpFlow otherLink={link} />);
+    await signInThrough(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('We couldn’t finish');
+    expect(m.sentry).not.toHaveBeenCalled();
   });
 
   it('says an address that already has an account', async () => {

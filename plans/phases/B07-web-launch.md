@@ -1684,18 +1684,25 @@ and the test of the code steps' words read only some of them.
   browser profile on a commercial VPN, a sign-up with a fresh address, the challenge appearing,
   the sign-up completing after it, and `protect.sign_up.challenged` in Clerk's Application Logs.
   It can run on dev now, and runs on production at the runbook's step 5.5, before sign-up opens.
-- **A `protect_check` left in `signUp.missingFields` has no handling of its own.** If Clerk can't
-  show its challenge, the sign-up stays incomplete with `protect_check` among its missing fields.
-  Our email sign-up (`SignUpFlow.tsx`) only checks for `status === 'complete'` after a right code,
-  so it answers `incomplete`, and the code step (`CodeFlow.tsx`) shows *We couldn’t finish
-  setting up your sign-in. Try again in a little while.* as the code step's line, with the code
-  marked refused. That line is wrong for this case. It says "sign-in" on a sign-up, and it suggests
-  waiting will help, but a new code or a later try ends the same way while the challenge can't
-  show, so it is a dead end. Clerk's own refusal codes for the check (`protect_check_*`,
-  `action_blocked`) are handled: they map to the captcha line, *We couldn’t confirm you’re a
-  person. Reload this page and try again.* A sign-up through Google or Apple comes back through
-  `<HandleSSOCallback />`, which is where Clerk's docs say its challenge shows on that path. That
-  hasn't been seen either.
+- **A challenge Clerk wanted and the page couldn't show is now handled** (2026-12-20). If Clerk
+  can't show its challenge, the attempt stops short: a sign-up stays incomplete with
+  `protect_check` among `signUp.missingFields`, and a sign-in sits at `needs_protect_check`.
+  Clerk says a sign-in is never challenged under this protection; it is read anyway. Before the
+  fix, our email sign-up (`SignUpFlow.tsx`) answered `incomplete` after a right code: the code
+  step's *We couldn’t finish setting up your sign-in. Try again in a little while.*, a false line
+  and a dead end. Now each path says the same as every other failed person check,
+  *We couldn’t confirm you’re a person. Reload this page and try again.* (the `captcha` reason):
+  - the emailed-code sign-up;
+  - the emailed-code, texted-code and passkey sign-ins;
+  - the way back from Google or Apple (`ssoFailure`, before a `missing_requirements` sign-up is
+    called `incomplete`, on the card the trip began from).
+
+  Each stopped attempt also sends one warning to Sentry (`protectCheck.reportUnshownChallenge`),
+  tagged with the card and the way in and carrying no address, user or Clerk id, since it means the
+  page stopped meeting Clerk's requirements. Clerk's refusal codes for the check
+  (`protect_check_*`, `action_blocked`) already said the captcha line. The legacy
+  `clerk-captcha` element is gone from the sign-up card, now both instances are on the new
+  protection.
 
 ### §8.2 — The name in two parts (B07-8, D476)
 

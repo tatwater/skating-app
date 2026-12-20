@@ -1309,6 +1309,8 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   and comes off after. Whether an allowlisted address completes our sign-up form isn't confirmed
   (as with Matt's invitation, step 5.1): if it's refused with the closed line, the test is made on
   dev instead, which is on the same protection, and sign-up stays Restricted until it passes there.
+  If the founder would rather test in the minutes between lifting the restriction and announcing,
+  that is his call at this step.
   Only once the preflight passes, the read prints both lines, the dashboard shows the challenge on
   and the challenge test passes, the last action: the founder lifts the sign-up restriction on the
   production Clerk instance (sign-up mode from Restricted to Public). That is the opening: until
@@ -1330,8 +1332,9 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
   Clerk has no way back to the legacy protection once updated; find out why before opening. The
   restriction stays until all three hold.
   The challenge test failing looks like this: the sign-up stalls with no challenge shown (after a
-  right code the card says it couldn't finish setting up), or no `protect.sign_up.challenged` entry
-  is logged. Sign-up doesn't open to the public until the test passes.
+  right code the card says *We couldn’t confirm you’re a person*, and Sentry gets a warning that
+  Clerk required its bot check and the page could not show it), or no `protect.sign_up.challenged`
+  entry is logged. Sign-up doesn't open to the public until the test passes.
 
 **5.6 Delete every ZIP.** *Founder, the thread checking.* `dev.zip`, `seed.zip` and `prod.zip` each
 hold everyone's data, and so does any partial file a stopped run left beside them

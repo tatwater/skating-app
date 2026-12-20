@@ -31,6 +31,7 @@ const m = vi.hoisted(() => ({
     reset: vi.fn(async () => ({ error: null })),
   },
   capture: vi.fn(),
+  sentry: vi.fn(),
 }));
 
 vi.mock('@clerk/tanstack-react-start', () => ({
@@ -40,6 +41,11 @@ vi.mock('@clerk/tanstack-react-start', () => ({
 }));
 vi.mock('./passkeySupport', () => ({ usePasskeySupport: () => false }));
 vi.mock('../../../lib/analytics', () => ({ useAnalytics: () => ({ capture: m.capture }) }));
+vi.mock('@sentry/tanstackstart-react', () => ({ captureMessage: m.sentry }));
+vi.mock('@/lib/env', async (original) => ({
+  ...(await original<typeof import('@/lib/env')>()),
+  isConfigured: { sentry: true },
+}));
 
 const none = { error: null };
 const code = (c: string) => ({ error: { errors: [{ code: c }] } });
@@ -192,6 +198,24 @@ describe('a texted code with Strict enumeration protection on (D475)', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/We texted/)).toBeNull();
+  });
+
+  it('says a texted sign-in stopped on Clerk’s bot check as the person check, and reports it', async () => {
+    const user = userEvent.setup();
+    m.signIn.phoneCode.verifyCode.mockImplementation(async () => {
+      m.signIn.status = 'needs_protect_check';
+      return none;
+    });
+    render(<SignInFlow otherLink={link} />);
+    await user.type(field(), '(612) 555-0123{Enter}');
+    await screen.findByText('Check your texts');
+    await user.keyboard('419207{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.captcha);
+    expect(m.sentry).toHaveBeenCalledWith(
+      'Clerk required its bot check and the page could not show it',
+      { level: 'warning', tags: { flow: 'auth-sign-in', path: 'phone' } },
+    );
+    expect(JSON.stringify(m.sentry.mock.calls)).not.toMatch(/612|555|0123/);
   });
 
   it('says a right code to a number no account has in a number’s words', async () => {
