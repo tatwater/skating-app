@@ -292,6 +292,34 @@ Garmin **disabled, marked "Coming soon"**, on New report's Which Lake? view and 
 **GPX import** is the working way in until then. Connected accounts at launch means Strava alone, through its push
 (`activity:write`) as above. Strava and Garmin appear with their official marks, not lettered tiles.
 
+### Amendment (2026-12-20, founder) — Fitbit reopened through Health Connect; no activity-type filter; the ship order superseded
+The founder's rulings of 2026-12-20 on watch imports, recorded with the checks that led to them in
+[`backlog/partnerships.md`](./backlog/partnerships.md#founder-rulings-2026-12-20). The text above and
+its earlier amendments stay as the record of what was decided then; this amends them.
+- **Fitbit and Pixel Watch are reopened as a provider, through Health Connect on the Android app
+  only.** This reverses the "Fitbit is not a v1 provider" bullet and the 2026-07-24 amendment's
+  "Fitbit remains a non-provider". The Google Health API, the Fitbit Web API's successor, is ruled
+  out: its restricted scopes need a paid third-party security assessment every year. Health
+  Connect's approval prompt for each route is accepted, because nothing from a watch is published
+  until the skater completes a report by hand.
+- **Activities are not filtered by the provider's activity type.** Any activity whose track is on a
+  known lake in the winter months counts, whatever it was recorded as. Many Garmin devices have no
+  ice-skating activity, so people record a run or a cross-country ski and relabel it later. The
+  winter months are the season window: an activity counts from when the sentinels trigger the
+  imagery until we end our season (A06i's season watch; which fields mark those two moments is
+  in the backlog note's *Open design points*). The window decides only which activities we keep,
+  never anything about the ice (D3).
+- **A delivered skate may start a report from a notification**, as well as from New report's Which
+  Lake? card (the 2026-11-06 amendment).
+- **The ship order above is superseded as a plan** by the backlog note's build order, which is still
+  a proposal for the founder. The Garmin application is ruled to go in after the cutover, once
+  `skate.report` serves production; today the address serves the dev site, titled "[Dev] Gli" and
+  hidden from search.
+
+**Why:** in the founder's words, what matters is that someone was on the ice and saw things worth
+reporting. The September reason for leaving Fitbit out had no source, and Google's own pages, checked
+2026-12-19, no longer support it: the Google Health app writes exercise routes to Health Connect.
+
 ## D25 — Units, edits, comment depth (housekeeping)
 **Decided.** (a) Store **metric internally, display imperial** (US crowd).
 (b) Report edits are **last-write-wins** with `updatedAt` — no version history in v1.
