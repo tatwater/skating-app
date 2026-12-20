@@ -14,7 +14,12 @@ export interface ExternalAccountLike {
   identificationId?: string;
   provider: string;
   emailAddress: string;
-  verification?: { status?: string | null; error?: unknown } | null;
+  verification?: {
+    status?: string | null;
+    error?: unknown;
+    /** When Clerk stops waiting for the provider: a trip still under way has one ahead of it. */
+    expireAt?: Date | number | null;
+  } | null;
 }
 
 /** The slice of Clerk's primary `EmailAddressResource` read here. */
@@ -98,15 +103,30 @@ export function signInLinks(
   });
 }
 
-/**
- * A link an earlier trip left unfinished, which the next press clears: only a status that says so.
- * A link with no verification at all is left alone, as is anything Clerk may add later.
- */
-const UNFINISHED: ReadonlySet<string> = new Set(['unverified', 'failed', 'expired']);
+/** Slack for this browser's clock against Clerk's, before an unverified link counts as expired. */
+export const LEFTOVER_CLOCK_SLACK_MS = 60_000;
 
-export function isUnfinishedLink(account: Pick<ExternalAccountLike, 'verification'>): boolean {
+/**
+ * A link an earlier trip left unfinished, which the next press clears. `failed` and `expired` say
+ * so outright. An `unverified` link may still be a trip under way in another tab, its consent page
+ * open, so it is cleared only when it is this tab's own earlier trip (`ownLinkId`, from the tab's
+ * trip marker) or Clerk's `expireAt` for it has passed (with a minute's slack for the clock). An
+ * unverified link with no `expireAt` is left: one left behind can't sign anyone in, and a live one
+ * removed would cancel that tab's connect. A link with no verification at all is left alone, as is
+ * any status Clerk may add later.
+ */
+export function isClearableLeftover(
+  account: Pick<ExternalAccountLike, 'id' | 'verification'>,
+  ownLinkId: string | null,
+  now: number,
+): boolean {
   const status = account.verification?.status;
-  return typeof status === 'string' && UNFINISHED.has(status);
+  if (status === 'failed' || status === 'expired') return true;
+  if (status !== 'unverified') return false;
+  if (ownLinkId !== null && account.id === ownLinkId) return true;
+  const expireAt = account.verification?.expireAt;
+  const at = expireAt instanceof Date ? expireAt.getTime() : expireAt;
+  return typeof at === 'number' && Number.isFinite(at) && at + LEFTOVER_CLOCK_SLACK_MS <= now;
 }
 
 /** The providers this account signs in with, by name: what the email's line under Account says. */
@@ -166,6 +186,23 @@ export function writeTrip(trip: ConnectTrip, store = tripStore()): void {
     store?.setItem(TRIP_KEY, JSON.stringify(trip));
   } catch {
     // No storage: the way back says nothing, which is the safe side.
+  }
+}
+
+/**
+ * The link this tab's trip to `provider` made, whatever its age, left in place: the sweep before a
+ * new press clears this tab's own abandoned link, never another tab's. `null` if there's none.
+ */
+export function ownTripLinkId(provider: SocialProviderId, store = tripStore()): string | null {
+  try {
+    const raw = store?.getItem(TRIP_KEY) ?? null;
+    if (raw === null) return null;
+    const trip = JSON.parse(raw) as Partial<ConnectTrip>;
+    return trip.provider === provider && typeof trip.linkId === 'string' && trip.linkId
+      ? trip.linkId
+      : null;
+  } catch {
+    return null;
   }
 }
 

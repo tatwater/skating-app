@@ -71,11 +71,17 @@ const canceled = () => new ClerkRuntimeError('closed', { code: 'reverification_c
 const coded = (code: string) =>
   Object.assign(new Error(`${code}: kate@example.org`), { errors: [{ code }] });
 const PROVIDER_PAGE = new URL('https://accounts.google.com/o/oauth2/auth?state=x');
+/** An earlier trip's link Clerk has stopped waiting for: unverified, its expiry long past. */
+const LAPSED = { status: 'unverified', expireAt: new Date(0) };
+/** A trip under way: unverified, its expiry ahead (another tab's consent page may be open). */
+const UNDER_WAY = () => ({ status: 'unverified', expireAt: new Date(Date.now() + 600_000) });
 
 function account(
   provider: string,
   emailAddress: string,
-  verification: { status: string; error?: unknown } = { status: 'verified' },
+  verification: { status: string; error?: unknown; expireAt?: Date | null } = {
+    status: 'verified',
+  },
   id = `ea_${provider}`,
 ) {
   return {
@@ -144,11 +150,11 @@ describe('connecting', () => {
     });
 
   it('first removes that provider’s leftovers from earlier trips, and goes even if one won’t', async () => {
-    const stuck = account('google', '', { status: 'unverified' }, 'ea_stuck');
+    const stuck = account('google', '', LAPSED, 'ea_stuck');
     stuck.destroy.mockRejectedValueOnce(coded('anything'));
-    const old = account('google', '', { status: 'unverified' }, 'ea_old');
+    const old = account('google', '', { status: 'failed' }, 'ea_old');
     landsOff(old);
-    const apple = account('apple', '', { status: 'unverified' }, 'ea_apple_old');
+    const apple = account('apple', '', LAPSED, 'ea_apple_old');
     const kept = account('google', 'k@gmail.com', { status: 'verified' }, 'ea_kept');
     user.externalAccounts = [stuck, old, apple, kept];
     const { result } = hook();
@@ -171,7 +177,7 @@ describe('connecting', () => {
   });
 
   it('judges leftovers by the account: one that resolved and stayed (offline) is reported, ones that went are not', async () => {
-    const stays = account('google', '', { status: 'unverified' }, 'ea_stays');
+    const stays = account('google', '', LAPSED, 'ea_stays');
     user.externalAccounts = [stays];
     const { result } = hook();
     await act(async () => result.current.onConnect('google'));
@@ -184,7 +190,7 @@ describe('connecting', () => {
 
     m.sentry.mockClear();
     leave.mockClear();
-    const gone = account('apple', '', { status: 'unverified' }, 'ea_gone');
+    const gone = account('apple', '', { status: 'expired' }, 'ea_gone');
     landsOff(gone);
     user.externalAccounts = [gone];
     const { result: again } = hook();
@@ -198,14 +204,14 @@ describe('connecting', () => {
     await act(async () => result.current.onConnect('google'));
     expect(m.sentry).not.toHaveBeenCalled();
     m.sentryOn = false;
-    user.externalAccounts = [account('google', '', { status: 'unverified' }, 'ea_stays')];
+    user.externalAccounts = [account('google', '', LAPSED, 'ea_stays')];
     const { result: again } = hook();
     await act(async () => again.current.onConnect('google'));
     expect(m.sentry).not.toHaveBeenCalled();
   });
 
   it('lets Clerk ask for a fresh session when a leftover’s removal wants one, and reports nothing', async () => {
-    const stuck = account('google', '', { status: 'unverified' }, 'ea_stuck');
+    const stuck = account('google', '', LAPSED, 'ea_stuck');
     stuck.destroy.mockRejectedValueOnce(
       new ClerkAPIResponseError('reverify', {
         data: [{ code: 'session_reverification_required', message: 'reverify' }],
@@ -227,7 +233,7 @@ describe('connecting', () => {
 
   it('reloads before choosing what to clear: a link another tab just finished is left alone', async () => {
     // This tab's copy still holds the link unfinished; Clerk's account, once reloaded, has it done.
-    const cached = account('google', 'k@gmail.com', { status: 'unverified' }, 'ea_done');
+    const cached = account('google', 'k@gmail.com', LAPSED, 'ea_done');
     user.externalAccounts = [cached];
     const done = { ...cached, verification: { status: 'verified' }, destroy: vi.fn() };
     user.reload.mockImplementationOnce(async () => {
@@ -240,6 +246,63 @@ describe('connecting', () => {
     expect(cached.destroy).not.toHaveBeenCalled();
     expect(done.destroy).not.toHaveBeenCalled();
     expect(m.sentry).not.toHaveBeenCalled();
+  });
+
+  it('leaves another tab’s trip under way: its return then reads its own link and says it connected', async () => {
+    // Tab A has started a trip: its link waits on the consent page, its marker in A's own storage.
+    const tabA = account('google', '', UNDER_WAY(), 'ea_tab_a');
+    user.externalAccounts = [tabA];
+    // Tab B presses Connect Google, with no trip of its own.
+    const { result: tabB, unmount } = hook();
+    await act(async () => tabB.current.onConnect('google'));
+    expect(tabA.destroy).not.toHaveBeenCalled();
+    expect(m.sentry).not.toHaveBeenCalled();
+    expect(user.createExternalAccount).toHaveBeenCalledOnce();
+    expect(leave).toHaveBeenCalledOnce();
+    unmount();
+    // Tab A comes back from Google, which finished its link; B's is still out there, unfinished.
+    sessionStorage.clear();
+    writeTrip({ provider: 'google', linkId: 'ea_tab_a', at: Date.now() });
+    window.history.replaceState(null, '', '/settings/account?connecting=google');
+    user.externalAccounts = [
+      account('google', 'kate.d@gmail.com', { status: 'verified' }, 'ea_tab_a'),
+      account('google', '', UNDER_WAY(), 'ea_new'),
+    ];
+    hook();
+    await waitFor(() => expect(m.toast).toHaveBeenCalledOnce());
+    expect(m.toast).toHaveBeenCalledWith({
+      title: 'Google is connected. Next time, Continue with Google signs you in.',
+    });
+  });
+
+  it('still clears this tab’s own abandoned trip, unexpired, and nobody else’s', async () => {
+    const mine = account('google', '', UNDER_WAY(), 'ea_mine');
+    landsOff(mine);
+    const theirs = account('google', '', UNDER_WAY(), 'ea_theirs');
+    user.externalAccounts = [mine, theirs];
+    // This tab went to Google and came Back without finishing: its marker still names its link.
+    writeTrip({ provider: 'google', linkId: 'ea_mine', at: Date.now() - 60_000 });
+    const { result } = hook();
+    await act(async () => result.current.onConnect('google'));
+    expect(mine.destroy).toHaveBeenCalledOnce();
+    expect(theirs.destroy).not.toHaveBeenCalled();
+    expect(m.sentry).not.toHaveBeenCalled();
+    expect(JSON.parse(sessionStorage.getItem('gli.connectTrip') ?? '{}')).toMatchObject({
+      linkId: 'ea_new',
+    });
+  });
+
+  it('clears an unverified link past its expiry, and failed and expired ones, as before', async () => {
+    const lapsed = account('google', '', LAPSED, 'ea_lapsed');
+    const failed = account('google', '', { status: 'failed' }, 'ea_failed');
+    const expired = account('google', '', { status: 'expired' }, 'ea_expired');
+    for (const a of [lapsed, failed, expired]) landsOff(a);
+    user.externalAccounts = [lapsed, failed, expired];
+    const { result } = hook();
+    await act(async () => result.current.onConnect('google'));
+    for (const a of [lapsed, failed, expired]) expect(a.destroy).toHaveBeenCalledOnce();
+    expect(m.sentry).not.toHaveBeenCalled();
+    expect(leave).toHaveBeenCalledOnce();
   });
 
   it('never clears a link with no verification at all', async () => {

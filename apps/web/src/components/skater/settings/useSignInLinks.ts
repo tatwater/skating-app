@@ -21,10 +21,11 @@ import {
   connectingFrom,
   connectReturnUrl,
   disconnectedWords,
-  isUnfinishedLink,
+  isClearableLeftover,
   keptForEmailWords,
   linkWords,
   noEmailKeptWords,
+  ownTripLinkId,
   returnOutcome,
   signInLinks,
   takeTrip,
@@ -59,7 +60,9 @@ function reportLeftoverStayed(provider: SocialProviderId, why: 'failed' | 'uncha
  * The *Sign in with* block, bound to Clerk (B07-9, D477).
  *
  * **Connecting is a trip, like the cards'.** The press reloads the account, then removes any link an
- * earlier trip to that provider left unfinished (best effort: one that won't go doesn't stop the trip), then
+ * earlier trip to that provider left unfinished (`isClearableLeftover`: failed or expired, or this
+ * tab's own abandoned trip, never another tab's trip still under way; best effort: one that won't
+ * go doesn't stop the trip), then
  * `user.createExternalAccount` makes this trip's link and hands back the provider's address on its
  * verification. The page notes the trip in this tab (`writeTrip`: the provider, the link's id, the
  * time) and goes; the provider sends the person back to `/settings/account?connecting=<provider>`.
@@ -120,8 +123,11 @@ export function useSignInLinks({
     // The account as Clerk holds it now, not as this tab last saw it: another tab may have just
     // finished a link this copy still holds unfinished.
     await settleReload(reload);
+    // Never another tab's trip still under way: only this tab's own, or one Clerk has given up on.
+    const own = ownTripLinkId(provider);
+    const now = Date.now();
     const stale = (current() ?? u).externalAccounts.filter(
-      (a) => a.provider === provider && isUnfinishedLink(a),
+      (a) => a.provider === provider && isClearableLeftover(a, own, now),
     );
     let failed = false;
     for (const leftover of stale) {

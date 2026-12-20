@@ -11,10 +11,12 @@ import {
   type ExternalAccountLike,
   HIDDEN_APPLE_ADDRESS,
   holdsTheEmail,
-  isUnfinishedLink,
+  isClearableLeftover,
+  LEFTOVER_CLOCK_SLACK_MS,
   type LinkOutcome,
   linkedSocialSignIns,
   linkWords,
+  ownTripLinkId,
   type PrimaryEmailLike,
   returnOutcome,
   signInLinks,
@@ -97,16 +99,41 @@ describe('signInLinks', () => {
   });
 });
 
-describe('isUnfinishedLink: only a status that says a trip didn’t finish', () => {
-  it('clears unverified, failed and expired links, and never a verified one or one with no verification', () => {
-    for (const status of ['unverified', 'failed', 'expired']) {
-      expect(isUnfinishedLink({ verification: { status } }), status).toBe(true);
-    }
-    expect(isUnfinishedLink({ verification: { status: 'verified' } })).toBe(false);
-    expect(isUnfinishedLink({ verification: { status: 'transferable' } })).toBe(false);
-    expect(isUnfinishedLink({ verification: { status: null } })).toBe(false);
-    expect(isUnfinishedLink({ verification: null })).toBe(false);
-    expect(isUnfinishedLink({})).toBe(false);
+describe('isClearableLeftover: never another tab’s trip still under way', () => {
+  const NOW = 1_800_000_000_000;
+  const clears = (verification: ExternalAccountLike['verification'], own: string | null = null) =>
+    isClearableLeftover({ id: 'ea_1', verification }, own, NOW);
+
+  it('clears failed and expired links, and never a verified one, one with no verification, or an unknown status', () => {
+    expect(clears({ status: 'failed' })).toBe(true);
+    expect(clears({ status: 'expired' })).toBe(true);
+    expect(clears({ status: 'verified' })).toBe(false);
+    expect(clears({ status: 'transferable' })).toBe(false);
+    expect(clears({ status: null })).toBe(false);
+    expect(clears(null)).toBe(false);
+    expect(isClearableLeftover({ id: 'ea_1' }, 'ea_1', NOW)).toBe(false);
+  });
+
+  it('leaves an unverified link that hasn’t expired, or says no expiry: another tab’s consent page may be open', () => {
+    expect(clears({ status: 'unverified', expireAt: new Date(NOW + 600_000) })).toBe(false);
+    expect(clears({ status: 'unverified', expireAt: null })).toBe(false);
+    expect(clears({ status: 'unverified' })).toBe(false);
+    expect(clears({ status: 'unverified', expireAt: Number.NaN })).toBe(false);
+  });
+
+  it('clears an unverified link past its expiry and the clock’s slack, as a date or a number', () => {
+    const past = NOW - LEFTOVER_CLOCK_SLACK_MS;
+    expect(clears({ status: 'unverified', expireAt: new Date(past) })).toBe(true);
+    expect(clears({ status: 'unverified', expireAt: past })).toBe(true);
+    // Inside the slack it may only be this browser's clock running fast: left.
+    expect(clears({ status: 'unverified', expireAt: new Date(past + 1) })).toBe(false);
+  });
+
+  it('clears this tab’s own earlier trip, unexpired or not, and only that link', () => {
+    const live = { status: 'unverified', expireAt: new Date(NOW + 600_000) };
+    expect(clears(live, 'ea_1')).toBe(true);
+    expect(clears(live, 'ea_2')).toBe(false);
+    expect(clears({ status: 'verified' }, 'ea_1')).toBe(false);
   });
 });
 
@@ -249,6 +276,19 @@ describe('the trip', () => {
     expect(takeTrip('apple', NOW + TRIP_TTL_MS, store)?.linkId).toBe('ea_2');
   });
 
+  it('names this tab’s trip’s link for its provider, whatever its age, and leaves the trip in place', () => {
+    const store = memory();
+    writeTrip({ provider: 'google', linkId: 'ea_1', at: NOW - 10 * TRIP_TTL_MS }, store);
+    expect(ownTripLinkId('google', store)).toBe('ea_1');
+    expect(ownTripLinkId('apple', store)).toBeNull();
+    expect(store.size()).toBe(1);
+    for (const raw of ['{not json', JSON.stringify({ provider: 'google', linkId: '' })]) {
+      store.setItem('gli.connectTrip', raw);
+      expect(ownTripLinkId('google', store), raw).toBeNull();
+    }
+    expect(ownTripLinkId('google', memory())).toBeNull();
+  });
+
   it('says nothing, and throws nothing, without storage', () => {
     const broken = {
       getItem: () => {
@@ -262,6 +302,8 @@ describe('the trip', () => {
     expect(() => writeTrip({ provider: 'google', linkId: 'ea_1', at: NOW }, broken)).not.toThrow();
     expect(takeTrip('google', NOW, broken)).toBeNull();
     expect(takeTrip('google', NOW, null)).toBeNull();
+    expect(ownTripLinkId('google', broken)).toBeNull();
+    expect(ownTripLinkId('google', null)).toBeNull();
   });
 });
 

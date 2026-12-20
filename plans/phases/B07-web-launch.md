@@ -1901,9 +1901,12 @@ cards' list, connected (the address that provider account uses, or *a hidden App
 Apple's relay) or *Not connected*.
 
 - **Connect.** Through reverification, the press reloads the account and first removes any link an
-  earlier trip to that provider left unfinished (`unverified`, `failed` or `expired`; never one
-  another tab just finished, nor one with no verification), best effort: one that won't go doesn't
-  stop the trip. Clerk's call for a fresh session is passed back to reverification rather than
+  earlier trip to that provider left unfinished (`isClearableLeftover`): one `failed` or
+  `expired`; one `unverified` only when it is this tab's own earlier trip (the tab's trip marker
+  names its link) or its `verification.expireAt` has passed, with a minute's slack for the
+  browser's clock. Never an unverified link still within its expiry, or with none, since another
+  tab's consent page may still be open on it; never one another tab just finished, nor one with no
+  verification. Best effort: one that won't go doesn't stop the trip. Clerk's call for a fresh session is passed back to reverification rather than
   counted as a failure. Whether they went is read from the account after a reload, and one that
   stayed goes to Sentry as a message whose text and tags (the provider and why) say nothing about
   the account. Then it calls
@@ -1947,6 +1950,14 @@ in the installed `@clerk/mosaic`):
   page to come back to, and the guide's is the same management page: no callback handler.
 - Both creating and destroying a link go through `useReverification` in the guide and in Clerk's own
   screen.
+- **A second link for the same provider beside an unverified one.** Clerk's docs don't say whether
+  `createExternalAccount` refuses it, replaces the first, or keeps both (read again 2026-12-20: the
+  JavaScript `User` reference says only "A new ExternalAccount will be created and associated with
+  the user"; the Frontend API reference's page returned a 404). Clerk's own screen relies on it
+  being accepted: it offers *Connect* for a provider whose only link is unverified with no error,
+  and reconnects a failed one by a new `createExternalAccount`, neither removing the old link first
+  (`@clerk/mosaic` 0.22.0's connected-accounts model). Whether Clerk's server then drops the earlier
+  unverified link is unknown, and the dev walk below records it.
 - A failed trip leaves the unverified link with `verification.error`. Which codes Clerk gives isn't
   documented. The page reads two different facts apart: `external_account_exists` and
   `oauth_account_already_connected` as the provider account being linked to another Gli account;
@@ -2002,6 +2013,8 @@ reads the block's files and allows exactly those two, by reason.
   account's own: each line says so, and which code Clerk sent is recorded here; the same for a
   canceled consent and for Back from the provider.
 - Reverification past its window, on connect and on disconnect.
+- Two tabs: start a connect in one, start the same provider in another, finish the first. Record
+  whether Clerk kept the first tab's link beside the second, and what the first tab's way back said.
 - After a connect, whether the provider's address shows on the account in Clerk's dashboard; after
   a disconnect, whether it stays, and if it does, whether an emailed code to it still signs in.
 
@@ -2011,6 +2024,14 @@ changed the email to that link's, say) left the confirm open with nothing said. 
 closes and a toast says why: the row's keep line when the email is that link's, *Your account has no
 email to sign in with, so Google stays connected.* on an account with no email, and the line a
 removal ends with when another tab already took the link off.
+
+**Two tabs connecting the same provider** (PR review, fixed 2026-12-20). The sweep before a new trip
+used to remove every unverified link for that provider, so a second tab's press cancelled a first
+tab's trip whose consent page was still open: back from the provider, its link was gone and the way
+back said *Google didn’t connect*. The sweep now leaves an unverified link that is within its
+expiry and isn't this tab's own (above). A link left that way can't sign anyone in, and the next
+press after it expires clears it. A duplicated tab copies `sessionStorage`, so its marker names the
+first tab's link as its own; a press there still clears it.
 
 **Known limit.** The trip kept in `sessionStorage` isn't tied to the signed-in user, so someone
 else who signs in on the same tab within its fifteen minutes can see *Google didn’t connect* for a
