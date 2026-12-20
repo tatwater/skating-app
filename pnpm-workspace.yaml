@@ -33,3 +33,14 @@ overrides:
   react-dom: "19.3.0"
   # Temporary until RN's devtools resolves the patched version without an override.
   "react-devtools-core>shell-quote@<1.11.0": "1.11.0"
+  # Security fixes a parent's own range cannot reach. Each is scoped to the parent versions that
+  # need it, so it lapses by itself when the parent moves past them.
+  # ws: convex 1.50 and viem 2.55 pin 8.21.0 exactly (GHSA-37g9-w4hg-h9qr); convex 1.51.2 and
+  # viem 2.58.10 pin a patched one.
+  "convex@<1.51.2>ws": "8.23.0"
+  "viem@<2.58.10>ws": "8.23.0"
+  # glob: no 13.x carries the fixes in 14.0.6 (GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g), and
+  # these two ask for ^13. Both call glob the way @sentry/bundler-plugins 11 does on glob 14.
+  # The docgen plugin is scoped to the one release checked, 0.7.0.
+  "@sentry/bundler-plugins@10>glob": "14.0.6"
+  "@joshwooding/vite-plugin-react-docgen-typescript@0.7.0>glob": "14.0.6"
