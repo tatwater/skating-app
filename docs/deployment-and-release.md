@@ -733,9 +733,11 @@ seeded and dev still writing the shared data overnight. If the cutover is abando
   a passed mark on the `send.` names and on Clerk's source, and a failed SPF mark on the three From
   domains, which publish no SPF record: that is expected, and their DKIM path is what passes. No
   mark proves delivery; the only proof is one real mail reaching a hidden address (step 5.5).
-  Production's own read-only Cloudflare analytics token; the favicon and share image. **His own
-  user on production's Clerk, made first** from the Clerk dashboard by his address, so its subject
-  is known for the seed (step 3.1's `--founder-clerk`) and his first sign-in finds his own profile.
+  Production's own read-only Cloudflare analytics token, an account token like dev's, made by the
+  click path in `05` § 2a (Cloudflare's token screens changed by 2026-12-20); the favicon and
+  share image. **His own user on production's Clerk, made first** from the Clerk dashboard by his
+  address, so its subject is known for the seed (step 3.1's `--founder-clerk`) and his first
+  sign-in finds his own profile.
   A user made on the dashboard isn't a sign-up, so the restriction doesn't stop it. **Made on
   2026-12-19.** The repository is public, so its id is written nowhere in it: the thread holds it
   for step 3.1's `--founder-clerk`.
