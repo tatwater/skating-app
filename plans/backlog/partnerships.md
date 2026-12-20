@@ -10,8 +10,11 @@
 > **Checked against each provider's own pages on 2026-12-19.** The September per-provider notes were
 > written before Phase 08 and verified nothing; they are replaced below. Every claim carries its link,
 > and the page's date where the page shows one. A claim from the press or a forum is labeled as such
-> and is never the provider's word. Each gap is named as *could not confirm*. Nothing here is a plan:
-> the plan follows the founder's calls.
+> and is never the provider's word. Each gap is named as *could not confirm*.
+>
+> **The founder ruled on 2026-12-20** (*Founder rulings, 2026-12-20* below). What follows his
+> rulings is labeled for what it is: the open design points are questions for the phase's scoping,
+> and the build order is a proposal for him, not a ruling.
 
 ## The reminder
 
@@ -215,8 +218,8 @@ stated.
 **The September ruling.** The note said Fitbit was not a v1 provider because "Health Connect doesn't
 reliably expose Fitbit GPS routes", with no source. Google's docs no longer support that reason: the
 Google Health app writes exercise routes to Health Connect, and the Google Health API serves a route
-as TCX. Whether either works for a skate is untested. `07-roadmap.md` still lists Fitbit as ruled
-out; reopening that is the founder's call.
+as TCX. Whether either works for a skate is untested. The founder reopened Fitbit and Pixel Watch on
+2026-12-20, through Health Connect on the Android app only (ruling 4 below).
 
 ## Polar, COROS, Suunto
 
@@ -330,6 +333,85 @@ and elevation only, and `gpsActivities.ingestTrack` takes a track from our own c
 `gpx`) as that line plus its start and end times. Placing photos along such a track needs those
 times kept somewhere.
 
+## Founder rulings, 2026-12-20
+
+These are the founder's, as given on 2026-12-20.
+
+1. **Garmin: apply as soon as possible**, so the application is in progress before launch. He and the
+   thread walk the form together.
+   - Submitted: not yet submitted.
+   - Entered as the organization: not yet decided.
+2. **The product shape.** Garmin delivers a skate to our server. We notify the skater and ask them to
+   write a report. If they accept, the sheet opens pre-filled from the route: the lake, the track and
+   the day. Photos they add are matched to the track and placed while they write. Nothing from a
+   watch is ever published unless the skater completes a report by hand.
+3. **Which activities count: any activity, whatever it was recorded as.** Don't filter on Garmin's
+   activity type. Many Garmin devices have no ice-skating activity, so people record a run or a
+   cross-country ski and relabel it later. Take any activity whose track is on a known lake in the
+   winter months. His reason: what matters is that someone was on the ice and saw things worth
+   reporting. This makes Garmin's JSON activity-type string, unconfirmed above, irrelevant to which
+   activities are taken.
+4. **Fitbit and Pixel Watch are reopened, through Health Connect on the Android app only.** The
+   Google Health API's paid yearly assessment is ruled out. The per-route approval prompt is
+   accepted, for the same reason as ruling 2: the skater completes a report by hand anyway.
+5. **Apple Watch waits for the iOS build** (HealthKit on the phone). **Strava as a hub stays ruled
+   out.**
+
+## Open design points
+
+These are the planning thread's open points, not rulings. Each is a question for the phase's scoping.
+
+- **Per-point times on the server.** Placing photos along a track needs a time for each point. Under
+  D478 (A10-10, decided 2026-12-19 on the `photo-track-placement` branch, not yet on main), timed
+  tracks stay on the device and per-point times never reach the server. Today a `gpsActivities` row
+  stores the provider and its activity id, `sportType`, `startTime`, optional `endTime` and
+  `elapsedSeconds`, the `path` as a GeoJSON line of longitude, latitude and elevation with no times,
+  the resolved water bodies and bays, `photoUrls`, `promptState` and `linkedReportId`
+  (`packages/convex/convex/schema.ts`). `ACTIVITY_PROVIDERS` already lists `garmin`,
+  `google_health_connect`, `apple_health`, `coros` and `polar`, but `ingestTrack` accepts only
+  `native` and `gpx`. Under ruling 2 the server would hold a timed track from Garmin's push until the
+  report is posted, dismissed or expired, and the posted report would still store no times. That
+  amends D478, so it needs its own decision and a line in the privacy notice when the phase is
+  scoped.
+- **Activities that aren't on a lake.** A connected Garmin account pushes every activity its owner
+  records, runs from home and bike rides included. Under ruling 3, the ones that aren't on a listed
+  lake inside the window would be dropped on arrival and never stored, and the connect screen would
+  say so. What the on-lake test could use is already in the code. `resolveTrackToBodies` in
+  `gpsActivities.ts` samples 24 points of a track against the lake outlines (D44), and
+  `listedBodiesNearCoord` in `waterBodies.ts` finds the lakes near a point within a `marginMeters`
+  that every caller must pass, since an unbounded corpus read once disabled the deployment
+  (`CLAUDE.md`). The test itself is not designed here.
+- **What "winter months" means.** Not decided: a calendar window or the lake's own season data. The
+  repo has one of each.
+  - A calendar window: D249's, which runs 1 October through 30 June, with the season's identity
+    flipping on 1 July.
+  - Season data: A06i's overnight lows per lake (`seasonWatchSeries`) and the first and last skated
+    days staff record (`seasonFieldDates`).
+
+  Either one only decides what we keep, never what we say about the ice (D3).
+- **The notification.** What's built (A08, D174) is the in-app inbox (the web's bell, the phone's
+  bell and tab dot), Expo push to the phone, and email through Resend. Web push is deferred: the web
+  has no service worker. `activity_detected` already prompts about our own recorder's unreported
+  skates: an hourly sweep takes rows still `pending` three hours after `detectedAt`, files one
+  notification, and flips the row to `prompted`. A row is `pending`, `prompted`, `converted` or
+  `dismissed`. Open: what a declined or ignored prompt does to a held track. Today an unreported row
+  is kept. A search of `packages/convex` found no expiry for one. Account deletion keeps a row only
+  when it is linked to a visible report (`accountDeletion.ts`).
+- **Garmin's terms still apply** (*The terms that bind display* above): the "Garmin [device model]"
+  credit, 30 days' notice with mockups before any new display, and the AI disclosure clause.
+
+## Build order
+
+A proposal for the founder from the thread that wrote this note, not a ruling.
+
+1. **Now:** the Garmin application.
+2. **After launch:** one pending-import path shared by every provider: the held track, the
+   notification, the pre-filled sheet, and placement while the skater writes. It is built first
+   against Garmin's push.
+3. **Health Connect on the Android app**, feeding the same path on the device.
+4. **HealthKit**, with the iOS build.
+5. **Polar and the rest**, only if someone asks for them.
+
 ## What it unblocks, and where that's written
 
 - **Phase 08's deferred list** — third-party capture adapters (Garmin / HealthKit / Health Connect /
@@ -345,5 +427,5 @@ times kept somewhere.
 
 Once at least one approval lands, this is a `B`-era phase: the shared adapter shape (normalize any
 track → `gpsActivities`, resolve to water body, link to report — the B spine Phase 08 already built), one
-provider at a time, HealthKit first because it needs no approval. Not before — building adapters
+provider at a time, in the order proposed under *Build order* above. Not before — building adapters
 against APIs we can't call is the speculative work the register exists to hold back.
