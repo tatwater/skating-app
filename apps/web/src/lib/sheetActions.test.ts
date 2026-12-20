@@ -1,8 +1,19 @@
-import { limitRefusal, openPostSheet, type PostSheet, sheetReducer } from '@skating/core';
+import {
+  type DraftPhoto,
+  limitRefusal,
+  openPostSheet,
+  type PostSheet,
+  sheetReducer,
+  unplacePhotoByHand,
+} from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setReportBody } from '../components/skater/sheet/sheetModel';
+import { recordBodyOutline, resetBodyOutlinesForTests } from './bodyOutlines';
+import { recordLakeZone, resetLakeZonesForTests } from './lakeZones';
 import { postSheetOnWeb, saveSheetEditOnWeb } from './sheetActions';
+import { recordSheetTrack, resetSheetTracksForTests } from './sheetTracks';
 
 const NOW = Date.UTC(2026, 0, 10, 20);
 let seq = 0;
@@ -258,6 +269,58 @@ describe('postSheetOnWeb', () => {
     expect(retry.find('generateUploadUrl')).toHaveLength(0);
     const reports = retry.find('posts:create')[0]?.args.reports as Record<string, unknown>[];
     expect(reports[0]?.photoIds).toEqual(['photo-1']);
+  });
+
+  it('a retry after a failed upload sends a photo taken off the map since with no coordinate (D478)', async () => {
+    for (const id of ['p1', 'p2']) {
+      blobs.set(`${id}:full`, new File([''], 'a.jpg'));
+      blobs.set(`${id}:thumb`, new File([''], 'a-t.jpg'));
+    }
+    const post = filled();
+    const first = post.reports[0] as NonNullable<(typeof post.reports)[0]>;
+    const pinned = {
+      id: 'p1',
+      fullUri: 'p1:full',
+      thumbUri: 'p1:thumb',
+      coord: { lat: 43.64, lng: -72.13 },
+      placeOnMap: true,
+      placement: 'hand' as const,
+    };
+    const other = { id: 'p2', fullUri: 'p2:full', thumbUri: 'p2:thumb', placeOnMap: false };
+    const sheetWith = (p1: DraftPhoto): PostSheet => ({
+      ...post,
+      reports: [{ ...first, photos: [p1, other] }],
+    });
+    // Attempt one: the first photo's row lands with its pin; the second's row fails.
+    let rows = 0;
+    const failing = recorder({
+      'photos:create': () => {
+        rows += 1;
+        if (rows === 2) throw new Error('Network request failed');
+        return `photo-${rows}`;
+      },
+    });
+    const refused = await postSheetOnWeb(failing.client, sheetWith(pinned), NOW);
+    expect(refused.kind).toBe('refused');
+    expect(failing.find('photos:create')[0]?.args).toMatchObject({ placeOnMap: true });
+    const draft = refused.kind === 'refused' ? refused.draft : null;
+    expect(draft?.reports[0]?.photos[0]?.photoId).toBe('photo-1');
+
+    // The author takes it off the map, and posts again.
+    const changed = unplacePhotoByHand(sheetWith(pinned), 'p1');
+    let fresh = 10;
+    const retry = recorder({
+      'photos:create': () => `photo-${++fresh}`,
+      'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }),
+    });
+    expect((await postSheetOnWeb(retry.client, changed, NOW, draft)).kind).toBe('posted');
+    const created = retry.find('photos:create').map((c) => c.args);
+    expect(created[0]).toMatchObject({ placeOnMap: false });
+    expect(created[0]).not.toHaveProperty('coord');
+    expect(retry.find('photos:remove').map((c) => c.args.photoId)).toEqual(['photo-1']);
+    const reports = retry.find('posts:create')[0]?.args.reports as Record<string, unknown>[];
+    expect(reports[0]?.photoIds).not.toContain('photo-1');
+    expect(reports[0]?.photoIds).toHaveLength(2);
   });
 
   /**
@@ -629,6 +692,58 @@ describe('saveSheetEditOnWeb', () => {
     expect(find('posts:update')).toHaveLength(0);
   });
 
+  it('reuses a photo row only while it says what the photo does now, else makes a fresh one (D478)', async () => {
+    blobs.set('p1:full', new File([''], 'a.jpg'));
+    blobs.set('p1:thumb', new File([''], 'a-t.jpg'));
+    const base = filled();
+    const first = base.reports[0] as NonNullable<(typeof base.reports)[0]>;
+    const pin = { lat: 43.64, lng: -72.13 };
+    const edit = (photo: DraftPhoto): PostSheet => ({
+      ...base,
+      mode: { kind: 'edit', reportId: 'rep-1', postId: 'post-1' },
+      reports: [{ ...first, keptPhotoIds: [], photos: [photo] }],
+    });
+    const row = {
+      id: 'p1',
+      fullUri: 'p1:full',
+      thumbUri: 'p1:thumb',
+      coord: pin,
+      photoId: 'photo-old',
+      rowPlacement: { placeOnMap: true, coord: pin },
+    };
+    // Still placed where its row says: reused.
+    const same = recorder();
+    await saveSheetEditOnWeb(same.client, edit({ ...row, placeOnMap: true, placement: 'hand' }));
+    expect(same.find('photos:create')).toHaveLength(0);
+    expect(same.find('reports:update')[0]?.args.photoIds).toEqual(['photo-old']);
+    // Taken off the map since: a fresh row with no coordinate, and the old one deleted.
+    const off = recorder();
+    await saveSheetEditOnWeb(off.client, edit({ ...row, placeOnMap: false, placement: 'off' }));
+    expect(off.find('photos:create')[0]?.args).toEqual(
+      expect.not.objectContaining({ coord: expect.anything() }),
+    );
+    expect(off.find('photos:create')[0]?.args).toMatchObject({ placeOnMap: false });
+    expect(off.find('photos:remove').map((c) => c.args.photoId)).toEqual(['photo-old']);
+    expect(off.find('reports:update')[0]?.args.photoIds).toEqual(['photo-1']);
+    // The old row may be on the live Report (an earlier save landed, its answer lost): it goes
+    // only after the update that replaces it, never before.
+    const names = off.calls.map((c) => c.name);
+    expect(names.findIndex((n) => n.includes('photos:remove'))).toBeGreaterThan(
+      names.findIndex((n) => n.includes('reports:update')),
+    );
+    // The update fails: the old row stays, so the live Report never names a deleted photo.
+    const refused = recorder({
+      'reports:update': () => {
+        throw new Error('Network request failed');
+      },
+    });
+    await expect(
+      saveSheetEditOnWeb(refused.client, edit({ ...row, placeOnMap: false, placement: 'off' })),
+    ).rejects.toThrow();
+    expect(refused.find('photos:create')).toHaveLength(1);
+    expect(refused.find('photos:remove')).toHaveLength(0);
+  });
+
   it('a thumbnail refused by a limit frees the full image and goes up as the refusal (B07-2)', async () => {
     blobs.set('p1:full', new File([''], 'a.jpg'));
     blobs.set('p1:thumb', new File([''], 'a-t.jpg'));
@@ -658,5 +773,117 @@ describe('saveSheetEditOnWeb', () => {
     await vi.waitFor(() => expect(find('photos:removeBlob')).toHaveLength(1));
     expect(find('photos:create')).toHaveLength(0);
     expect(find('reports:update')).toHaveLength(0);
+  });
+});
+
+/**
+ * Review 10's privacy hole: a GPX placed a photo 80 m from the launch, the reload's restore failed
+ * (or the post went before the restore or the outline landed), the put-in was hidden — and the
+ * photo went up at 80 m from a launch the report hides. The upload is judged as it is built now.
+ */
+describe('postSheetOnWeb — a track placement on a hidden put-in (D478)', () => {
+  const crystal = {
+    type: 'Polygon' as const,
+    coordinates: [
+      [
+        [-72.16, 43.63],
+        [-72.11, 43.63],
+        [-72.11, 43.65],
+        [-72.16, 43.65],
+        [-72.16, 43.63],
+      ],
+    ],
+  };
+  const T = NOW - 3_600_000;
+  const points = Array.from({ length: 81 }, (_, i) => ({
+    lat: 43.64,
+    lng: -72.145 + i * 0.00025,
+    t: T + i * 10_000,
+  }));
+  const at = (ms: number) => ({ lat: 43.64, lng: -72.145 + ((ms - T) / 10_000) * 0.00025 });
+  const trackPhoto = (id: string, ms: number) => ({
+    id,
+    fullUri: `${id}:full`,
+    thumbUri: `${id}:thumb`,
+    takenAtMs: ms,
+    takenAtExact: true as const,
+    coord: at(ms),
+    placeOnMap: true,
+    placement: 'track' as const,
+  });
+  function hidden(photos: ReturnType<typeof trackPhoto>[]): PostSheet {
+    const post = filled();
+    const first = post.reports[0] as NonNullable<(typeof post.reports)[0]>;
+    for (const p of photos) {
+      blobs.set(p.fullUri, new File([''], 'a.jpg'));
+      blobs.set(p.thumbUri, new File([''], 'a-t.jpg'));
+    }
+    return {
+      ...post,
+      reports: [
+        {
+          ...first,
+          activityId: 'act',
+          photos,
+          sheet: { ...first.sheet, scalars: { ...first.sheet.scalars, showPutIn: false } },
+        },
+      ],
+    };
+  }
+  const created = (r: ReturnType<typeof recorder>) =>
+    r.find('photos:create').map((c) => c.args as { placeOnMap: boolean; coord?: unknown });
+
+  beforeEach(() => {
+    resetSheetTracksForTests();
+    resetBodyOutlinesForTests();
+    resetLakeZonesForTests();
+    recordBodyOutline('wb1', crystal);
+    recordLakeZone('wb1', 'America/New_York');
+  });
+
+  it('sends no coordinate when the tab lost the track, nor when the outline isn’t here yet', async () => {
+    const r = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    await postSheetOnWeb(r.client, hidden([trackPhoto('early', T + 40_000)]), NOW);
+    expect(created(r)).toEqual([expect.objectContaining({ placeOnMap: false })]);
+    expect(created(r)[0]?.coord).toBeUndefined();
+
+    recordSheetTrack('act', points);
+    resetBodyOutlinesForTests();
+    const r2 = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    await postSheetOnWeb(r2.client, hidden([trackPhoto('mid', T + 400_000)]), NOW);
+    expect(created(r2)[0]).toMatchObject({ placeOnMap: false });
+    expect(created(r2)[0]?.coord).toBeUndefined();
+  });
+
+  it('with everything here, sends only what the trimmed track still places', async () => {
+    recordSheetTrack('act', points);
+    const r = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    await postSheetOnWeb(
+      r.client,
+      hidden([trackPhoto('early', T + 40_000), trackPhoto('mid', T + 400_000)]),
+      NOW,
+    );
+    const [early, mid] = created(r);
+    expect(early).toMatchObject({ placeOnMap: false });
+    expect(early?.coord).toBeUndefined();
+    expect(mid).toMatchObject({ placeOnMap: true });
+    expect(mid?.coord).toBeDefined();
+  });
+
+  it('sends a placement the sheet shows unplaced (a lake change) as unplaced, though it could judge it', async () => {
+    recordSheetTrack('act', points);
+    recordBodyOutline('wb2', crystal);
+    recordLakeZone('wb2', 'America/New_York');
+    const post = hidden([trackPhoto('mid', T + 400_000)]);
+    const moved = setReportBody(post, post.reports[0]?.id ?? '', {
+      waterBodyId: 'wb2',
+      name: 'Morey Pond',
+    });
+    // The sheet shows it unplaced, its track placement and coordinate kept underneath.
+    expect(moved.reports[0]?.photos[0]).toMatchObject({ placeOnMap: false, placement: 'track' });
+    const r = recorder({ 'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }) });
+    await postSheetOnWeb(r.client, moved, NOW);
+    expect(created(r)).toEqual([expect.objectContaining({ placeOnMap: false })]);
+    expect(created(r)[0]?.coord).toBeUndefined();
   });
 });

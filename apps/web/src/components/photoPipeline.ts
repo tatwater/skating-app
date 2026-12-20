@@ -1,3 +1,4 @@
+import { fileTimeFields, type PhotoTimeFields } from '@skating/core';
 import { isHeic } from '../lib/photo';
 
 /**
@@ -13,12 +14,16 @@ import { isHeic } from '../lib/photo';
 const FULL_MAX_EDGE = 2048;
 const THUMB_MAX_EDGE = 400;
 
-export interface ProcessedPhoto {
+/**
+ * The EXIF capture time (`PhotoTimeFields`), when the original carried one, never sent:
+ * `takenAtMs` assigns the photo to a Report (A10-7); `takenAtExact` says it came with its zone
+ * (`OffsetTimeOriginal`), `takenAtWall` keeps a zone-less clock for the lake's zone, and
+ * `takenAtRefused` says the file's time was refused, so nothing places it (D478).
+ */
+export interface ProcessedPhoto extends PhotoTimeFields {
   /** Optimized, EXIF-stripped full image + thumbnail, ready to upload. */
   full: File;
   thumb: File;
-  /** EXIF capture time, epoch ms, when the original carried one (A10-7 assigns by it). Never sent. */
-  takenAtMs?: number;
   /** EXIF GPS, if the original carried it — surfaced for the opt-in `placeOnMap` toggle (D42). */
   coord?: { lat: number; lng: number };
 }
@@ -34,7 +39,7 @@ function toJpegName(name: string): string {
 export async function processPhoto(file: File): Promise<ProcessedPhoto> {
   // 1. EXIF GPS from the ORIGINAL, before the re-encode drops it. Failures are non-fatal (no coord).
   let coord: { lat: number; lng: number } | undefined;
-  let takenAtMs: number | undefined;
+  let time: PhotoTimeFields = {};
   try {
     const exifrMod = await import('exifr');
     const exifr = exifrMod.default ?? exifrMod;
@@ -43,17 +48,20 @@ export async function processPhoto(file: File): Promise<ProcessedPhoto> {
       coord = { lat: gps.latitude, lng: gps.longitude };
     }
     // The capture time, read from the same original (A10-7): what puts a photo on the Report whose
-    // window it fell in. exifr parses the EXIF date into a Date in the *browser's* zone, which is
-    // the author's — the same clock the sheet's windows are on.
-    const tags = (await exifr.parse(file, { pick: ['DateTimeOriginal', 'CreateDate'] })) as
-      | { DateTimeOriginal?: unknown; CreateDate?: unknown }
-      | undefined;
-    const when = tags?.DateTimeOriginal ?? tags?.CreateDate;
-    if (when instanceof Date && Number.isFinite(when.getTime())) takenAtMs = when.getTime();
-    else if (typeof when === 'string') {
-      const ms = Date.parse(when.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3'));
-      if (Number.isFinite(ms)) takenAtMs = ms;
-    }
+    // window it fell in. Read raw, with the offset tag beside it: with one it is an instant, which
+    // may place the photo along a track (D478); without, `takenAtMs` is read in the browser's zone,
+    // the author's — the same clock the sheet's windows are on — and the wall clock is kept for the
+    // lake's own zone to place it by.
+    const tags = (await exifr.parse(file, {
+      pick: ['DateTimeOriginal', 'OffsetTimeOriginal', 'CreateDate', 'OffsetTimeDigitized'],
+      reviveValues: false,
+    })) as Record<string, unknown> | undefined;
+    // The first date the file fills decides: one refused stays refused (`takenAtRefused`), never
+    // replaced by a later tag, nor by Google's time for a pick (D478).
+    time = fileTimeFields([
+      [tags?.DateTimeOriginal, tags?.OffsetTimeOriginal],
+      [tags?.CreateDate, tags?.OffsetTimeDigitized],
+    ]);
   } catch {
     // No/unreadable EXIF — fine; coord and time stay undefined.
   }
@@ -84,7 +92,12 @@ export async function processPhoto(file: File): Promise<ProcessedPhoto> {
     }),
   ]);
 
-  return { full, thumb, coord, ...(takenAtMs !== undefined ? { takenAtMs } : {}) };
+  return {
+    full,
+    thumb,
+    coord,
+    ...time,
+  };
 }
 
 /** Upload a blob to a Convex storage upload URL; returns the resulting `storageId`. */

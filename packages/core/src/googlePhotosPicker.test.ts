@@ -138,12 +138,29 @@ describe('readPickedPhotos', () => {
       {
         id: 'a',
         takenAtMs: Date.parse('2026-01-10T19:10:00Z'),
+        takenAtExact: true,
         baseUrl: 'https://lh3.googleusercontent.com/a',
         mimeType: 'image/jpeg',
         filename: 'a.jpg',
       },
     ]);
     expect(nextPageToken).toBe('next');
+  });
+
+  it('calls a time an instant only when it names its zone (D478)', () => {
+    const { photos } = readPickedPhotos({
+      mediaItems: [
+        photo('z'),
+        photo('offset', { createTime: '2026-01-10T14:10:00-05:00' }),
+        photo('bare', { createTime: '2026-01-10T19:10:00' }),
+      ],
+    });
+    expect(photos.map((p) => [p.id, p.takenAtExact === true])).toEqual([
+      ['z', true],
+      ['offset', true],
+      ['bare', false],
+    ]);
+    expect(photos[1]?.takenAtMs).toBe(Date.parse('2026-01-10T19:10:00Z'));
   });
 
   it('keeps photos only, and only from a Google media host', () => {

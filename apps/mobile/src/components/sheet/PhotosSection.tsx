@@ -4,6 +4,8 @@ import {
   type LibraryAccess,
   onWater,
   photoWindow,
+  placeAlongTracks,
+  reportCandidate,
   reportEndMs,
   reportsInTimeOrder,
   sameDayWindow,
@@ -27,8 +29,10 @@ import {
   readLibraryAccess,
   readLibraryPhoto,
 } from '../../lib/photoLibrary';
-import { toDraftPhoto, trackPointsFor } from '../../lib/sheetPhotos';
-import { useSheet } from '../../lib/sheetStore';
+import { placedByHand, takenOffMap } from '../../lib/photoPlacement';
+import { toDraftPhoto } from '../../lib/sheetPhotos';
+import { updateSheet, useSheet } from '../../lib/sheetStore';
+import { trackPointsFor } from '../../lib/trackPoints';
 import { pickPhotos } from '../photoPipeline';
 import { LakeMap } from './LakeMap';
 import { SheetChip } from './SheetChip';
@@ -142,8 +146,24 @@ export function PhotosSection({
     return onLibraryChange(() => void loadReel());
   }, [access, loadReel]);
 
-  /** The recorded track's points, for placing an undated-location photo where the skater was. */
-  const trackPoints = useMemo(() => trackPointsFor(report.trackDraftId), [report.trackDraftId]);
+  // The track's timed points — a local recording's, or an imported GPX's held on the phone — for
+  // placing a photo with no location of its own where the skater was when it was taken.
+  const { trackDraftId, activityId } = report;
+  const trackPoints = useMemo(
+    () => trackPointsFor(trackDraftId, activityId),
+    [trackDraftId, activityId],
+  );
+  const lakeTimeZone = body?.lakeTimeZone;
+  /** Placement's view of this Report (D478): the lake, the track (clipped when the put-in is hidden), the lake's zone. */
+  const candidate = useMemo(
+    () => reportCandidate(report, { polygon: outline, track: trackPoints, timeZone: lakeTimeZone }),
+    [report, outline, trackPoints, lakeTimeZone],
+  );
+  // What the phone learns after the photos — an import, the lake's zone or outline, the put-in
+  // hidden or shown — places, moves or unplaces them again (`placeAlongTracks`; a new Post only).
+  useEffect(() => {
+    updateSheet((p) => placeAlongTracks(p, [candidate]));
+  }, [candidate]);
 
   /** Turn a library photo into a draft photo: read on device, files copied out of the roll. */
   const include = async (item: LibraryItem) => {
@@ -153,7 +173,7 @@ export function PhotosSection({
       const asset = await readLibraryPhoto(item.assetId);
       const draft = await toDraftPhoto(
         { ...asset, creationTime: asset.creationTime ?? item.takenAtMs },
-        { outline, track: trackPoints },
+        candidate,
       );
       setReport((r) => ({ ...r, photos: [...r.photos, draft] }));
       setIncludedAsset(item.assetId, draft.id);
@@ -189,8 +209,7 @@ export function PhotosSection({
       skateWindow: activity ? photoWindow(activity) : null,
       dayWindow: sameDayWindow(activity ?? { startMs: now, endMs: now }, timeZone),
       others,
-      outline,
-      track: trackPoints,
+      candidate,
     });
     router.push('/photo-library');
   };
@@ -205,7 +224,7 @@ export function PhotosSection({
       // Each on its own: one that will not read costs itself, and what landed stays (its files are
       // already copied for the draft).
       const settled = await Promise.allSettled(
-        assets.map((asset) => toDraftPhoto(asset, { outline, track: trackPoints })),
+        assets.map((asset) => toDraftPhoto(asset, candidate)),
       );
       const drafts: DraftPhoto[] = settled.flatMap((s) =>
         s.status === 'fulfilled' ? [s.value] : [],
@@ -402,7 +421,7 @@ export function PhotosSection({
           {reel && reel.length > 0 ? (
             <SheetHint>
               Tap to include. Nothing leaves your camera roll. A blue corner means it's placed on
-              the lake from its own location.
+              the lake.
             </SheetHint>
           ) : null}
         </YStack>
@@ -469,19 +488,9 @@ export function PhotosSection({
                 tier={photo.placeOnMap ? 'solid' : undefined}
                 onPress={() => {
                   if (photo.placeOnMap) {
-                    setReport((r) => ({
-                      ...r,
-                      photos: r.photos.map((p) =>
-                        p.id === photo.id ? { ...p, placeOnMap: false } : p,
-                      ),
-                    }));
+                    setReport((r) => ({ ...r, photos: takenOffMap(r.photos, photo.id) }));
                   } else if (onWater(photo.coord, outline)) {
-                    setReport((r) => ({
-                      ...r,
-                      photos: r.photos.map((p) =>
-                        p.id === photo.id ? { ...p, placeOnMap: true } : p,
-                      ),
-                    }));
+                    setReport((r) => ({ ...r, photos: placedByHand(r.photos, photo.id) }));
                   } else setPlacing(placing === photo.id ? null : photo.id);
                 }}
               />
@@ -514,12 +523,7 @@ export function PhotosSection({
             point={placingPhoto.coord}
             height={190}
             onTap={(coord) => {
-              setReport((r) => ({
-                ...r,
-                photos: r.photos.map((p) =>
-                  p.id === placingPhoto.id ? { ...p, coord, placeOnMap: true } : p,
-                ),
-              }));
+              setReport((r) => ({ ...r, photos: placedByHand(r.photos, placingPhoto.id, coord) }));
               setPlacing(null);
             }}
           />

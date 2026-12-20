@@ -31,16 +31,22 @@ import {
   type PostDraft,
   type PostFlushEffects,
   type PostSheet,
-  photoUploadCoord,
   postCreateSent,
   postServerFailureWords,
+  type ReportDraft,
+  reportDraftPlacementIds,
+  rowPlacementOf,
+  rowStillSays,
   SERVER_FAILURE_TRIES,
   selectedValues,
+  sendablePlacement,
   toPostDraft,
   toReportInput,
+  withUploadsOf,
 } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { uploadToStorage } from '../components/photoPipeline';
+import { tabPlacementKnown } from './placementKnown';
 import { sheetPhotoBlob } from './sheetPhotos';
 import { getSheetResend, setSheetAttempt } from './sheetStore';
 
@@ -88,7 +94,9 @@ export async function postSheetOnWeb(
   } else {
     const draft = toPostDraft(post, 'pending', now, previous ?? null);
     // An attempt that failed before its create keeps only its uploads: each photo that already
-    // landed — a Report's or the pool's (A10-7) — is reused by id rather than uploaded twice.
+    // landed — a Report's or the pool's (A10-7) — keeps its files and row, beside the placement the
+    // sheet holds now (never the attempt's). The flush reuses a row only while it still says what
+    // the photo does (D478); one the person moved or took off the map since is uploaded again.
     attempt =
       previous == null
         ? draft
@@ -96,8 +104,11 @@ export async function postSheetOnWeb(
             ...draft,
             ...(draft.photos !== undefined
               ? {
-                  photos: draft.photos.map(
-                    (photo) => previous.photos?.find((p) => p.id === photo.id) ?? photo,
+                  photos: draft.photos.map((photo) =>
+                    withUploadsOf(
+                      photo,
+                      previous.photos?.find((p) => p.id === photo.id),
+                    ),
                   ),
                 }
               : {}),
@@ -107,8 +118,11 @@ export async function postSheetOnWeb(
               // The pins a server failure sent on their own ride through `toPostDraft` (B07).
               return {
                 ...r,
-                photos: r.photos.map(
-                  (photo) => prior.photos.find((p) => p.id === photo.id) ?? photo,
+                photos: r.photos.map((photo) =>
+                  withUploadsOf(
+                    photo,
+                    prior.photos.find((p) => p.id === photo.id),
+                  ),
                 ),
               };
             }),
@@ -213,6 +227,8 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
 
 function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
   return {
+    // Each photo's coordinate is decided as it uploads, against what the tab holds then (D478).
+    placementKnown: (r: ReportDraft) => tabPlacementKnown(reportDraftPlacementIds(r)),
     resolveBody: async (coord: { lat: number; lng: number }) => {
       const res = await convex.query(api.waterBodies.resolveBodyForCoord, { coord });
       return res?.waterBodyId ?? null;
@@ -225,6 +241,9 @@ function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
     },
     removeBlob: async (storageId: string) => {
       await convex.mutation(api.photos.removeBlob, { storageId: storageId as Id<'_storage'> });
+    },
+    removePhotoRow: async (photoId: string) => {
+      await convex.mutation(api.photos.remove, { photoId: photoId as Id<'photos'> });
     },
     canPostHazards: async () =>
       (await convex.query(api.profiles.current, {}))?.canPostHazards !== false,
@@ -349,10 +368,32 @@ export async function saveSheetEditOnWeb(
   if (!report) throw new Error('Nothing to save');
   try {
     const uploaded: Id<'photos'>[] = [];
+    // Rows an earlier save made that no longer say what their photo does: deleted only once the
+    // update that replaces them has landed, since one may be on the live Report already (an
+    // earlier save that landed with its answer lost). Left alone if the update fails; a row no
+    // Report names is the orphan sweep's.
+    const stale: Id<'photos'>[] = [];
     for (const photo of report.photos) {
+      // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
+      // tab can check it against the trimmed track now.
+      const row = rowPlacementOf(
+        sendablePlacement(
+          photo,
+          report.sheet.scalars.showPutIn === false,
+          tabPlacementKnown({
+            waterBodyId: report.sheet.waterBodyId,
+            activityId: report.activityId,
+            trackDraftId: report.trackDraftId,
+          }),
+        ),
+      );
       if (photo.photoId !== undefined) {
-        uploaded.push(photo.photoId as Id<'photos'>);
-        continue;
+        // A row reused only while it still says what the photo does now; else a fresh one.
+        if (rowStillSays(photo, row)) {
+          uploaded.push(photo.photoId as Id<'photos'>);
+          continue;
+        }
+        stale.push(photo.photoId as Id<'photos'>);
       }
       const upload = async (uri: string) => {
         const blob = sheetPhotoBlob(uri);
@@ -376,8 +417,8 @@ export async function saveSheetEditOnWeb(
         await convex.mutation(api.photos.create, {
           storageId: storageId as Id<'_storage'>,
           thumbStorageId: thumbStorageId as Id<'_storage'>,
-          placeOnMap: photo.placeOnMap,
-          coord: photoUploadCoord(photo.placeOnMap, photo.coord),
+          placeOnMap: row.placeOnMap,
+          ...(row.coord !== undefined ? { coord: row.coord } : {}),
         }),
       );
     }
@@ -397,6 +438,9 @@ export async function saveSheetEditOnWeb(
           }
         : {}),
     });
+    for (const photoId of stale) {
+      void convex.mutation(api.photos.remove, { photoId }).catch(() => {});
+    }
     await fileConfirmations(convex, post);
     return reportId;
   } catch (error) {

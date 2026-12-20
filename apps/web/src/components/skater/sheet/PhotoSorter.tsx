@@ -5,7 +5,9 @@ import { type DraftPhoto, type LatLng, type PostSheet, unassignedPhotos } from '
 import { useConvex } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
+import { lakeZones } from '@/lib/lakeZones';
 import { updateSheet } from '@/lib/sheetStore';
+import { sheetTracks } from '@/lib/sheetTracks';
 import {
   addPhotosByLakeAndDay,
   applySortedPool,
@@ -39,7 +41,14 @@ export function addSheetPhotos(
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   let note: string | null = null;
   updateSheet((p) => {
-    const out = addPhotosByLakeAndDay(p, drafts, { timeZone, now: Date.now(), mint, outlines });
+    const out = addPhotosByLakeAndDay(p, drafts, {
+      timeZone,
+      now: Date.now(),
+      mint,
+      outlines,
+      tracks: sheetTracks(),
+      zones: lakeZones(),
+    });
     note = sortNote(out.tabs);
     return out.post;
   });
@@ -127,6 +136,8 @@ export function PhotoSorter({
           now: Date.now(),
           mint,
           outlines: latest.current.outlines,
+          tracks: sheetTracks(),
+          zones: lakeZones(),
         });
         if (out === null) return current;
         first = out.firstReportId;

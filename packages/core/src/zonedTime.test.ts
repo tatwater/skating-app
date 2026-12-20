@@ -4,6 +4,8 @@ import {
   dayKeyIn,
   dayKeyStart,
   isIanaTimeZone,
+  isRegionTimeZone,
+  wallClockInstant,
   zonedInstantOnDayOf,
   zonedParts,
 } from './zonedTime';
@@ -147,6 +149,43 @@ describe('dayKeyIn / dayKeyStart — a local day as a key', () => {
       expect(dayKeyIn(zone)(start - 1)).toBe(day - 86_400_000);
       // The day is 23 hours, and the next starts at its midnight as usual.
       expect(dayKeyStart(day + 86_400_000, zone) - start).toBe(23 * 3_600_000);
+    }
+  });
+});
+
+describe('wallClockInstant — one instant, or none', () => {
+  const wall = (s: string) => {
+    const [d, t] = s.split(' ') as [string, string];
+    const [year, month, day] = d.split('-').map(Number) as [number, number, number];
+    const [hour, minute] = t.split(':').map(Number) as [number, number];
+    return { year, month, day, hour, minute, second: 0 };
+  };
+
+  it('reads a wall clock in the zone, either side of a change', () => {
+    expect(wallClockInstant(wall('2026-01-10 14:05'), NY)).toBe(Date.parse('2026-01-10T19:05:00Z'));
+    expect(wallClockInstant(wall('2026-07-10 14:05'), NY)).toBe(Date.parse('2026-07-10T18:05:00Z'));
+    expect(wallClockInstant(wall('2026-03-08 01:59'), NY)).toBe(Date.parse('2026-03-08T06:59:00Z'));
+    expect(wallClockInstant(wall('2026-03-08 03:00'), NY)).toBe(Date.parse('2026-03-08T07:00:00Z'));
+    expect(wallClockInstant(wall('2026-01-10 14:05'), 'UTC')).toBe(
+      Date.parse('2026-01-10T14:05:00Z'),
+    );
+  });
+
+  it('refuses the skipped hour, the repeated one, and a zone it does not know', () => {
+    expect(wallClockInstant(wall('2026-03-08 02:30'), NY)).toBeNull();
+    expect(wallClockInstant(wall('2026-11-01 01:30'), NY)).toBeNull();
+    expect(wallClockInstant(wall('2026-01-10 14:05'), 'Nowhere/Special')).toBeNull();
+    expect(wallClockInstant(wall('2026-01-10 14:05'), '+05:00')).toBeNull();
+  });
+});
+
+describe('isRegionTimeZone — a lake’s zone is a region’s (D478)', () => {
+  it('takes a region’s zone and refuses a bare clock', () => {
+    for (const z of ['America/New_York', 'Atlantic/Reykjavik', 'America/Argentina/Buenos_Aires']) {
+      expect(isRegionTimeZone(z)).toBe(true);
+    }
+    for (const z of ['UTC', 'GMT', 'Etc/GMT+5', 'Etc/UTC', 'EST', '+05:00', 'Not/AZone', '']) {
+      expect(isRegionTimeZone(z)).toBe(false);
     }
   });
 });

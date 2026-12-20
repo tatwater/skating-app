@@ -753,7 +753,8 @@ water is not a home — because the founder found that asking for a tap per phot
 up unplaced (the same finding as D188's extracted chips). A coordinate **off** the lake is never
 placed by the app: it stays the author's to place by hand (place-mode), or to leave. The capture
 **timestamp** is now also read on device, to put a photo on the Report whose skate window it fell
-in; it is never sent.
+in; it is never sent. D478 (A10-10) brings the track's placement to the web and says which times
+may place a photo along a track, in which zone, and across which gaps.
 
 ## D43 — License: AGPL-3.0 + an App Store / Play distribution exception
 **Decided.** Keep the repo under **AGPL-3.0** (it's the right copyleft for a hosted
@@ -6573,6 +6574,10 @@ files so a first visit doesn't paint in the system stack and swap.
 D186, D187, D188, D189, D190, D192, D193, D198, D203.
 
 ## D207 — Photos come through a picker; Android reads no library; no stored cloud token (A10-8)
+> **Amended by [D478](#d478--photos-are-placed-along-the-track-on-both-apps-google-photos-picks-included-by-an-exact-capture-time-or-one-read-in-the-time-zone-of-the-lake-a10-10-amends-d207) (2026-12-19, A10-10).** A Google Photos pick still carries no
+> location, but it is no longer never placed: with the report's track on the device, it is placed
+> where the track was when it was taken (the file's own time, else Google's), when that point is
+> on the water.
 
 **Decided (2026-09-24, founder go-ahead on the A10-8 scoping; amended 2026-09-28 after the first
 device pass).** The app never asks a cloud service for a person's photos by date or by anything
@@ -13390,3 +13395,123 @@ starts.
 
 **Related:** D26, D444, D448, D467, D468, [`phase-B07`](./phases/B07-web-launch.md) §8.1;
 `docs/deployment-and-release.md` step 1.1.
+
+## D478 — Photos are placed along the track on both apps, Google Photos picks included, by an exact capture time or one read in the time zone of the lake (A10-10, amends D207)
+
+**Decided (2026-12-19, the founder, in two steps on the same day).** First, his request, accepted
+knowing it reverses D207's line on Google Photos picks: every way a photo gets its place on the
+lake, on both apps. Then, after the first build, his rulings on what it had left open:
+
+- **A.** Google Photos picks are placed along the track, every one, and a time with no zone is
+  read in the time zone of the lake itself ("I think we can assume the time zone of the lake
+  itself"), never the browser's or the phone's.
+- **B.** With the put-in hidden, a photo the track would place inside the trimmed first or last
+  stretch stays unplaced ("the user can choose where to drop it, or not include it").
+- **C.** A GPX imported on the phone places photos, as a recording does.
+- **D.** Timed tracks stay on the device, never on the server, and survive a reload on the web.
+  Per-point times on the server are out of A10-10.
+
+A photo on a report gets its place on the lake one of three ways, on both apps: from the file's
+own location, from the report's track at the minute the photo was taken, or by the person's hand.
+The phone had all three; the web gains the track. Both go through one rule in core, not two copies.
+
+- **Which wins.** The photo's own location when it is on the water (D42 amendment); else, with a
+  capture time that names one instant, where the track was then, when that point is on the water
+  too; else unplaced, its own location kept for a hand. The track beats a location off the water.
+  A hand placement and a *Take it off the map* are the person's: a track imported later, an outline
+  or a zone arriving, the put-in switch, or anything else automatic never moves either
+  (`placement: 'hand' | 'off'`). A hand pin moved to a lake whose outline is still loading is
+  held unplaced, and placed when the outline shows it on that water. A coordinate the track gave
+  is not the photo's (`placement: 'track'`): moved to another report, the rule runs again without it.
+  Nothing automatic places a photo that is unplaced unless the app can show it was the app, not
+  the person, that unplaced it (`unplacedByApp`: the rule found no place for it, a lake change took
+  its pin away, or the hidden put-in's rule took back a track placement). An unplaced photo without
+  the mark is the person's call and stays off, a draft saved before the mark existed included: the
+  phone's chip there took a photo off with no `off`, its own location kept.
+- **One time rule (`placementInstant`), both apps, every source.** A time with its offset (EXIF's
+  `OffsetTimeOriginal`, or `CreateDate` with `OffsetTimeDigitized`) is exact. A wall clock with no
+  zone is read in the report's lake's IANA zone (`wallClockInstant`), and counts only when it names
+  exactly one instant: the hour skipped at the spring change never existed and places nothing; the
+  hour repeated at the fall change is two instants and places nothing. Times count only within the
+  image cleaner's bounds (1980 through 2100, an offset within ±14:00 in 15-minute steps). Until the
+  device knows the lake's zone, such a photo is not placed; it is placed when the zone arrives.
+- **Which report and which day (`takenAtMs`), against main.** A Google Photos pick goes by Google's
+  time whenever it has one, as before. On the web, an uploaded file whose EXIF time carries its
+  offset now goes by that true instant, where main read the clock in the browser's zone. On the
+  phone nothing changed, except a file whose only time is `DateTimeDigitized` with
+  `OffsetTimeDigitized`, now read with that offset.
+- **Where the lake's zone comes from.** Its own query, `waterBodies.timeZone`, subscribed only by
+  the report sheet on each app: the IANA zone Open-Meteo names for the lake's weather cell
+  (`weatherDays.timeZone`), read from the newest week of rows for the lake's browse cell, then its
+  filter cell, and only a region's zone (`isRegionTimeZone`: a bare `GMT` or `UTC` is Open-Meteo's
+  lookup missing, never a lake's zone). Not a field on `waterBodies.get`, which every lake page
+  holds, so a weather write for the cell never re-runs it. It is null for a lake whose weather
+  nobody has read yet; the sheet's own weather read writes those rows, and the zone then arrives.
+  The phone's sheet remembers each lake's zone for a sheet opened later with no signal.
+- **Google Photos picks.** The downloaded file's own EXIF time places it (with its offset, exact,
+  carried beside Google's as `takenAtInstantMs`; without, the lake's zone). Google's `createTime`
+  places only a file with no time at all; it names its zone, so it is exact. A file whose own time
+  is refused (outside the cleaner's bounds, or an offset tag that isn't one) has a time, and places
+  nothing: Google's never stands in for it. A pick still carries no
+  location and none is asked for or invented (D207). Unverified: whether Google's download keeps
+  the EXIF time tags.
+- **The phone follows the same rule.** A zone-less EXIF time is read in the lake's zone, not the
+  phone's. The photo library's own capture time (an instant, not a wall clock) is exact for a file
+  with no EXIF time, and never for one whose EXIF time was refused.
+- **A GPX file with any time that names no zone** still imports (its start and end, as before),
+  but keeps no point for placing: all of a file's points or none, so the points placement trims
+  are the ones the stored path is drawn from.
+- **The hidden put-in, fail closed.** With `showPutIn` off, the track placement reads is clipped
+  by `PUT_IN_CLIP_M` at both ends (`clipTrackEnds`, one rule with the map's trimming,
+  `clipPathEnds`), and it hides at least what the map hides: a track stored thinned (past 8,192
+  points) is cut at the stored path's own kept vertices too. A photo the track placed inside the
+  trimmed stretch is unplaced, left free for a hand; one the person placed is never touched.
+  Showing the put-in again places them again. A track placement the device can't judge again
+  right now (no outline, no track, no zone for its clock) is unplaced too, outline or no outline
+  (`hiddenPutInPlacement`), and placed again when the missing piece arrives, if it falls outside
+  the trim. And the same judgment runs as each upload is built, on both apps' creates and edits
+  (`sendablePlacement`): a coordinate for a track placement on a hidden put-in goes up only when
+  judged again then against the trimmed track; one that can't be judged goes without a
+  coordinate, and the send never waits. A photo row an earlier attempt made before the Post was
+  sent is reused only while what it stores still matches that judgment; else the photo is
+  uploaded again and the old row deleted, so no row carries an old placement into a Post. The old
+  row goes only where nothing can have attached it: before the create, or on an edit once the
+  update that replaces it has landed; a launch row an earlier build made with no record is replaced
+  and left for the orphan sweep, never deleted. Fast-checked: with the put-in hidden, no track-placed
+  photo lies within `PUT_IN_CLIP_M` of either end along the track, no upload carries one, and none
+  carries any when the track, the outline or a zone-less clock's zone is missing. A photo's own
+  location near a hidden put-in is an older gap, not this rule's.
+- **Never outside the track, never across a gap it can't speak for.** No clamp to the first or
+  last fix (the launch, or where the skater stepped off; D58), and no interpolation between two
+  fixes more than 15 minutes or 100 meters apart (`PHOTO_TRACK_MAX_GAP_MS`,
+  `PHOTO_TRACK_MAX_SPAN_M`, one settings block). A stop to take a photo is minutes between two
+  fixes a few meters apart, and places; a lost signal is a jump, and doesn't.
+- **The timed track stays on the device.** The server keeps a track as a line with a start and an
+  end and no time on any point, so a track only the server has places nothing. The web's timed
+  track is a GPX file imported in the sheet, held in IndexedDB beside the sheet's photos and
+  under the same claim, so it survives a reload; the phone's is its own recording, or an imported
+  GPX's points in its drafts database. Neither is sent. Photos are placed when they are added with
+  the track there, and again when the track, the lake's outline or its zone arrives after them,
+  or the put-in switch changes. A new report only; an edit's photos are placed by hand.
+- **Privacy is D42's.** A photo the track places is placed (`placeOnMap`), pre-answered by the water
+  as on the phone; its mark says it came from the track, and the photo's menu moves it or takes it
+  off the map. Taken off, a track placement loses the track's point, so placing it again is a tap
+  on the lake. The coordinate is sent only while it is placed. The capture time is still never
+  sent: the placement is worked out on the device.
+
+**Why:** the founder wants every photo that can be placed honestly to be placed, on both apps.
+Reading a zone-less clock in the device's zone is an hour or more off for a photo taken anywhere
+else, and an hour is a kilometer of ice; the lake's own zone is right for any camera set to the
+local time where it skated. The repo has been bitten by this class of bug twice (Open-Meteo's
+fixed-offset labels, a local-shifted start time), and a photo placed an hour along the track is a
+hazard photo published in the wrong place.
+
+**Cost:** a camera whose clock was never set to the lake's local time (a trip's camera still on
+home time, a factory default) is misread by the lake's zone, and the track places its photos by
+that error; the mark says the track placed it, and the menu moves it or takes it off. A lake
+nobody has read the weather for has no zone yet, and its zone-less photos wait. A photo taken in
+the repeated fall-back hour, with no offset, is not placed. A track only the server has places
+nothing new. With the put-in hidden, a photo waits unplaced whenever a piece is missing, and goes
+without its coordinate if it is sent before the piece arrives.
+
+**Related:** D3, D42, D58, D207, [`phase-A10`](./phases/A10-reporting-flow.md) §8 and A10-10.

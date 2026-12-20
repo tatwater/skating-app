@@ -1,5 +1,5 @@
 import { api } from '@skating/convex/api';
-import type { DraftPhoto } from '@skating/core';
+import { type DraftPhoto, pickedPhotoTime } from '@skating/core';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
@@ -141,10 +141,17 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
         try {
           const { bytes, mimeType } = await photo({ state, itemId: item.id });
           const draft = await addSheetPhoto(new File([bytes], item.filename, { type: mimeType }));
-          // Google's capture time is the photo's; the bytes' own EXIF may have lost it.
-          drafts.push(
-            item.takenAtMs !== undefined ? { ...draft, takenAtMs: item.takenAtMs } : draft,
-          );
+          // The file's own EXIF time decides where on the track, and Google's capture time only
+          // when the file has none — a refused one is still a time, and places nothing
+          // (`pickedPhotoTime`, D478); the day goes by Google's when it has one.
+          const {
+            takenAtMs: _ms,
+            takenAtExact: _exact,
+            takenAtWall: _wall,
+            takenAtRefused: _refused,
+            ...rest
+          } = draft;
+          drafts.push({ ...rest, ...pickedPhotoTime(draft, item) });
         } catch (error) {
           // A limit's refusal says when more can come (B07-2), and every photo after it would meet the
           // same answer: stop asking, and count this one and the rest as missed.

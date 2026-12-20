@@ -18,13 +18,16 @@ import {
   limitRefusalIn,
   POST_SENT_COPY,
   type PostSheet,
-  photoUploadCoord,
   postCreateSent,
+  rowPlacementOf,
+  rowStillSays,
   type SheetReport,
   selectedValues,
+  sendablePlacement,
   toPostDraft,
   toReportInput,
   updateReport,
+  withoutRow,
 } from '@skating/core';
 import { randomUUID } from 'expo-crypto';
 import { uploadToStorage } from '../components/photoPipeline';
@@ -33,6 +36,7 @@ import { isPersistedUri, persistDraftPhoto } from './draftPhotos';
 import { getDraft, saveDraft, saveHazardItem } from './draftStore';
 import { flushDrafts, isDraftFlushing, takeFlushResult } from './flushService';
 import { updateSheet } from './sheetStore';
+import { phonePlacementKnown } from './trackPoints';
 
 /** Copy each picked photo out of the picker cache into the drafts dir, once. */
 async function persistPhotos(draftId: string, report: SheetReport): Promise<DraftPhoto[]> {
@@ -159,13 +163,37 @@ async function uploadBlob(uri: string): Promise<string> {
  * to `sweepOrphanPhotos` — while a row an abandoned edit never attaches is the sweep's to collect.
  */
 async function uploadPhoto(
-  p: DraftPhoto,
-  checkpoint: (patch: Partial<DraftPhoto>) => void,
+  photo: DraftPhoto,
+  report: SheetReport,
+  checkpoint: (update: (p: DraftPhoto) => DraftPhoto) => void,
+  stale: Id<'photos'>[],
 ): Promise<Id<'photos'>> {
-  if (p.photoId !== undefined) return p.photoId as Id<'photos'>;
+  // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
+  // phone can check it against the trimmed track now.
+  const row = rowPlacementOf(
+    sendablePlacement(
+      photo,
+      report.sheet.scalars.showPutIn === false,
+      phonePlacementKnown({
+        waterBodyId: report.sheet.waterBodyId,
+        activityId: report.activityId,
+        trackDraftId: report.trackDraftId,
+      }),
+    ),
+  );
+  let p = photo;
+  if (p.photoId !== undefined) {
+    // A row an earlier *Save changes* made is reused only while it still says what the photo does
+    // now: moved, taken off the map or its put-in hidden since, it is uploaded again.
+    // The old row is deleted only after the update that replaces it lands (`saveSheetEdit`).
+    if (rowStillSays(p, row)) return p.photoId as Id<'photos'>;
+    stale.push(p.photoId as Id<'photos'>);
+    p = withoutRow(p);
+    checkpoint(withoutRow);
+  }
   const landed = async (uri: string, field: 'fullStorageId' | 'thumbStorageId') => {
     const id = await uploadBlob(uri);
-    checkpoint({ [field]: id });
+    checkpoint((q) => ({ ...q, [field]: id }));
     return id;
   };
   const [storageId, thumbStorageId] = await Promise.all([
@@ -175,20 +203,24 @@ async function uploadPhoto(
   const photoId = await convex.mutation(api.photos.create, {
     storageId: storageId as Id<'_storage'>,
     thumbStorageId: thumbStorageId as Id<'_storage'>,
-    placeOnMap: p.placeOnMap,
-    coord: photoUploadCoord(p.placeOnMap, p.coord),
+    placeOnMap: row.placeOnMap,
+    ...(row.coord !== undefined ? { coord: row.coord } : {}),
   });
-  checkpoint({ photoId });
+  checkpoint((q) => ({ ...q, photoId, rowPlacement: row }));
   return photoId;
 }
 
 /** Write a landed upload onto the open sheet's photo — the sheet's doing, so not a dirty edit. */
-function checkpointPhoto(reportId: string, photoId: string, patch: Partial<DraftPhoto>): void {
+function checkpointPhoto(
+  reportId: string,
+  photoId: string,
+  update: (p: DraftPhoto) => DraftPhoto,
+): void {
   updateSheet((sheet) =>
     updateReport(
       sheet,
       reportId,
-      (r) => ({ ...r, photos: r.photos.map((p) => (p.id === photoId ? { ...p, ...patch } : p)) }),
+      (r) => ({ ...r, photos: r.photos.map((p) => (p.id === photoId ? update(p) : p)) }),
       { quiet: true },
     ),
   );
@@ -207,8 +239,15 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
   const report = post.reports[0];
   if (!report) throw new Error('Nothing to save');
   try {
+    // Rows an earlier *Save changes* made that no longer say what their photo does. One may be on
+    // the live Report already (that save landed, its answer lost), so each is deleted only once the
+    // update that replaces it has landed; left alone if it fails, a row no Report names is the
+    // orphan sweep's.
+    const stale: Id<'photos'>[] = [];
     const uploaded = await Promise.all(
-      report.photos.map((p) => uploadPhoto(p, (patch) => checkpointPhoto(report.id, p.id, patch))),
+      report.photos.map((p) =>
+        uploadPhoto(p, report, (update) => checkpointPhoto(report.id, p.id, update), stale),
+      ),
     );
     const { waterBodyId: _body, ...content } = toReportInput(report.sheet);
     // One mutation for both halves — the Report's content and its Post's words — so a refusal of
@@ -226,6 +265,9 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
           }
         : {}),
     });
+    for (const photoId of stale) {
+      void convex.mutation(api.photos.remove, { photoId }).catch(() => {});
+    }
     queueConfirmations(post, now);
     void flushDrafts();
     return reportId;

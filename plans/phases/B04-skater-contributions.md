@@ -234,7 +234,44 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
     the console's photo view read it, the erasures clear it); the build says whether it needs it.
 
   *Not yet planned* — the founder asked for it to be built, not only recorded; it follows the B07
-  cutover.
+  cutover. (2026-12-20: A10-10, D478, builds the first two on both apps, placing by a capture time
+  along the report's track, Google Photos picks included; the privacy notice's sentence waits with
+  the founder. Android's picker and `photos.takenAt` are as above.)
+- **2026-12-20 · found by** the A10-10 build (D478) — the phone can't move a photo the track
+  placed. Tapping *Placed* only takes it off the map; moving it means taking it off, then *Place*
+  and a tap on the lake map (`apps/mobile/src/components/sheet/PhotosSection.tsx`). The web's
+  *Place it on the lake* moves a placed photo in one step. *Not yet planned.*
+- **2026-12-20 · found by** the same build — what the phone's *Place* does after a take-off
+  depends on where the photo's place came from, and the chip reads the same either way. Taking off
+  a photo the track placed drops the track's coordinate, so *Place* opens the lake map for a tap.
+  Taking off a photo whose own location is on the water keeps that location, so *Place* puts it
+  straight back there with no map, and the phone can never move such a photo
+  (`apps/mobile/src/lib/photoPlacement.ts`, core's `takenOffTheMap`). Which is right is a
+  skater-app question. *Not yet planned.*
+- **2026-12-20 · found by** the same build — after a report is posted, no surface on the web or
+  the phone can move a photo's position or take it off the map: an edit keeps or removes whole
+  photos. *Not yet planned.*
+- **2026-12-20 · found by** the same build — the phone's capture-time reader
+  (`apps/mobile/src/lib/photo.ts`, EXIF with its offset tags, then the library's `creationTime`)
+  has not run on a device. Android's picker gave no offset tag in A10-8's pass, so its photos go by
+  the lake's zone; whether the iPhone's or Android's picker passes `OffsetTimeOriginal` through,
+  and whether `creationTime` is the capture instant, are unverified. *Planned:* the next EAS
+  preview pass.
+- **2026-12-20 · found by** the same build — a photo carrying its own GPS location on the water
+  near a put-in the report hides is placed and sent as before: the hidden put-in's rule (D478)
+  holds back only places the track gave. An older gap than A10-10's. Whether a photo's own location
+  inside the trimmed stretch should be held too is a skater-app question. *Not yet planned.*
+- **2026-12-20 · found by** the A10-10 review (Greptile on #298, the web's lake-change round trip)
+  — the phone never unplaces a Report's photos when its lake changes (the *set* pick in
+  `apps/mobile/src/components/sheet/ReportSheet.tsx`): a photo placed by its own location or by
+  hand on one lake stays placed on the next, though a pin is only vouched for by the lake it was
+  made on (D42); the web unplaces them (`setReportBody`). A photo the track placed is judged again
+  on the new lake, and unplaced when its point isn't on that water. Older than A10-10. *Not yet
+  planned.*
+- **2026-12-20 · found by** the same build — the phone's tracks (recordings and `imported_tracks`)
+  and its drafts survive sign-out: the next account on the phone keeps the last person's points and
+  drafts until a prune. Whether phone drafts are scoped per person is a decision owed by the
+  founder, still open; this joins it. *Not yet planned.*
 
 ---
 

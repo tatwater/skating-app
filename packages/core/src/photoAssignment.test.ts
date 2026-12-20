@@ -1,14 +1,20 @@
+import fc from 'fast-check';
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
+import { haversineMeters } from './geometry';
+import type { PassedTrackPoint } from './passedHazards';
 import {
   assignmentWindow,
   assignPhoto,
   onLake,
   onWater,
   PHOTO_PLACE_SHORE_SETBACK_M,
+  PHOTO_TRACK_MAX_GAP_MS,
+  PHOTO_TRACK_MAX_SPAN_M,
   PHOTO_WINDOW_MARGIN_MS,
   photosNearPoint,
   placeOnLake,
+  trackPositionAt,
 } from './photoAssignment';
 
 const H = 3600_000;
@@ -213,5 +219,201 @@ describe('placeOnLake — where a phone photo sits when it is added', () => {
       coord: water,
       placeOnMap: false,
     });
+  });
+});
+
+describe('trackPositionAt — where the track was at a minute (D478)', () => {
+  // Two minutes, 60 m apart, then a stop of ten minutes in one spot, then a lost signal.
+  const t0 = T0;
+  const track: PassedTrackPoint[] = [
+    { lat: 43.64, lng: -72.135, timestamp: t0 },
+    { lat: 43.6405, lng: -72.135, timestamp: t0 + 120_000 },
+    { lat: 43.64052, lng: -72.135, timestamp: t0 + 720_000 },
+    { lat: 43.65, lng: -72.135, timestamp: t0 + 780_000 },
+    { lat: 43.6501, lng: -72.135, timestamp: t0 + 780_000 + PHOTO_TRACK_MAX_GAP_MS + 1 },
+  ];
+
+  it('interpolates between the two fixes either side', () => {
+    const mid = trackPositionAt(t0 + 60_000, track);
+    expect(mid?.lat).toBeCloseTo(43.64025, 9);
+    expect(mid?.lng).toBeCloseTo(-72.135, 9);
+  });
+
+  it('is the fix itself on a fix, whatever lies around it', () => {
+    expect(trackPositionAt(t0 + 780_000, track)).toEqual({ lat: 43.65, lng: -72.135 });
+    expect(trackPositionAt(t0, track)).toEqual({ lat: 43.64, lng: -72.135 });
+  });
+
+  it('places across a stop: minutes between two fixes a few meters apart', () => {
+    expect(trackPositionAt(t0 + 400_000, track)).not.toBeNull();
+  });
+
+  it('never across a jump the track never saw, nor a silence past the limit', () => {
+    // 43.64052 → 43.65 is about a kilometer: a lost signal, not a stop.
+    expect(trackPositionAt(t0 + 750_000, track)).toBeNull();
+    // Two fixes 11 m apart, but more than fifteen minutes between them.
+    expect(trackPositionAt(t0 + 780_000 + 60_000, track)).toBeNull();
+  });
+
+  it('never outside the track, never on a track of one fix, never on a time that is not one', () => {
+    expect(trackPositionAt(t0 - 1, track)).toBeNull();
+    expect(trackPositionAt(t0 + 10 * PHOTO_TRACK_MAX_GAP_MS, track)).toBeNull();
+    expect(trackPositionAt(t0, track.slice(0, 1))).toBeNull();
+    expect(trackPositionAt(Number.NaN, track)).toBeNull();
+  });
+
+  // A track in time order, fixes a few seconds to a few minutes apart and up to ~200 m apart: some
+  // gaps inside the limits, some past them.
+  const arbTrack = fc
+    .array(
+      fc.record({
+        dt: fc.integer({ min: 1, max: 2 * PHOTO_TRACK_MAX_GAP_MS }),
+        dLat: fc.double({ min: -0.002, max: 0.002, noNaN: true }),
+        dLng: fc.double({ min: -0.002, max: 0.002, noNaN: true }),
+      }),
+      { minLength: 1, maxLength: 30 },
+    )
+    .map((steps) => {
+      const out: PassedTrackPoint[] = [{ lat: 43.64, lng: -72.135, timestamp: T0 }];
+      for (const s of steps) {
+        const prev = out[out.length - 1] as PassedTrackPoint;
+        out.push({
+          lat: prev.lat + s.dLat,
+          lng: prev.lng + s.dLng,
+          timestamp: prev.timestamp + s.dt,
+        });
+      }
+      return out;
+    });
+  const arbTime = (track: PassedTrackPoint[]) => {
+    const first = (track[0] as PassedTrackPoint).timestamp;
+    const last = (track[track.length - 1] as PassedTrackPoint).timestamp;
+    return fc.integer({
+      min: first - 3 * PHOTO_TRACK_MAX_GAP_MS,
+      max: last + 3 * PHOTO_TRACK_MAX_GAP_MS,
+    });
+  };
+
+  it('a photo timed outside the track is never placed (property)', () => {
+    fc.assert(
+      fc.property(
+        arbTrack.chain((track) => fc.tuple(fc.constant(track), arbTime(track))),
+        ([track, t]) => {
+          const first = (track[0] as PassedTrackPoint).timestamp;
+          const last = (track[track.length - 1] as PassedTrackPoint).timestamp;
+          fc.pre(t < first || t > last);
+          return trackPositionAt(t, track) === null;
+        },
+      ),
+    );
+  });
+
+  it('a placed point lies between its two bracketing fixes, which are within the limits (property)', () => {
+    fc.assert(
+      fc.property(
+        arbTrack.chain((track) => fc.tuple(fc.constant(track), arbTime(track))),
+        ([track, t]) => {
+          const got = trackPositionAt(t, track);
+          if (got === null) return true;
+          const i = track.findIndex(
+            (a, k) =>
+              k + 1 < track.length &&
+              t >= a.timestamp &&
+              t <= (track[k + 1] as PassedTrackPoint).timestamp,
+          );
+          const a = track[i] as PassedTrackPoint;
+          const b = track[i + 1] as PassedTrackPoint;
+          const eps = 1e-12;
+          const between = (v: number, x: number, y: number) =>
+            v >= Math.min(x, y) - eps && v <= Math.max(x, y) + eps;
+          const onFix = t === a.timestamp || t === b.timestamp;
+          return (
+            between(got.lat, a.lat, b.lat) &&
+            between(got.lng, a.lng, b.lng) &&
+            (onFix ||
+              (b.timestamp - a.timestamp <= PHOTO_TRACK_MAX_GAP_MS &&
+                haversineMeters(a, b) <= PHOTO_TRACK_MAX_SPAN_M))
+          );
+        },
+      ),
+    );
+  });
+
+  it('a gap past either limit is never interpolated across (property)', () => {
+    fc.assert(
+      fc.property(
+        arbTrack.chain((track) => fc.tuple(fc.constant(track), arbTime(track))),
+        ([track, t]) => {
+          const i = track.findIndex(
+            (a, k) =>
+              k + 1 < track.length &&
+              t > a.timestamp &&
+              t < (track[k + 1] as PassedTrackPoint).timestamp,
+          );
+          fc.pre(i >= 0);
+          const a = track[i] as PassedTrackPoint;
+          const b = track[i + 1] as PassedTrackPoint;
+          fc.pre(
+            b.timestamp - a.timestamp > PHOTO_TRACK_MAX_GAP_MS ||
+              haversineMeters(a, b) > PHOTO_TRACK_MAX_SPAN_M,
+          );
+          return trackPositionAt(t, track) === null;
+        },
+      ),
+    );
+  });
+});
+
+describe('placeOnLake — which wins (D478, the same rule on both surfaces)', () => {
+  const outline: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-72.15, 43.63],
+        [-72.12, 43.63],
+        [-72.12, 43.65],
+        [-72.15, 43.65],
+        [-72.15, 43.63],
+      ],
+    ],
+  };
+  const water = { lat: 43.64, lng: -72.135 };
+  const home = { lat: 43.7, lng: -72.3 };
+  // Out on the water, a fix a minute, ~40 m apart.
+  const track: PassedTrackPoint[] = [
+    { lat: 43.645, lng: -72.13, timestamp: T0 },
+    { lat: 43.6454, lng: -72.13, timestamp: T0 + 60_000 },
+  ];
+
+  it('its own location on the water beats the track', () => {
+    expect(placeOnLake({ coord: water, takenAtMs: T0 + 30_000 }, outline, track)).toEqual({
+      coord: water,
+      placeOnMap: true,
+    });
+  });
+
+  it('the track beats its own location off the water, and says it was the track', () => {
+    const got = placeOnLake({ coord: home, takenAtMs: T0 + 30_000 }, outline, track);
+    expect(got).toMatchObject({ placeOnMap: true, by: 'track' });
+    expect(got.coord?.lat).toBeCloseTo(43.6452, 9);
+  });
+
+  it('with no time it can trust, a photo off the water stays unplaced with its location', () => {
+    expect(placeOnLake({ coord: home }, outline, track)).toEqual({
+      coord: home,
+      placeOnMap: false,
+    });
+  });
+
+  it('a time outside the track never places, wherever the track ends (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.integer({ min: T0 - 86_400_000, max: T0 - 1 }),
+          fc.integer({ min: T0 + 60_001, max: T0 + 86_400_000 }),
+        ),
+        (t) => placeOnLake({ takenAtMs: t }, outline, track).placeOnMap === false,
+      ),
+    );
   });
 });

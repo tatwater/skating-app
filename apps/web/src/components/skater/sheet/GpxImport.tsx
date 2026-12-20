@@ -17,6 +17,7 @@ import { Button } from '@/components/kit/button';
 import { bucketPointCount, useAnalytics } from '@/lib/analytics';
 import { type GpxIngestPlan, planGpxFile } from '@/lib/gpxParse';
 import { getSheet, updateSheet } from '@/lib/sheetStore';
+import { recordSheetTrack } from '@/lib/sheetTracks';
 import { cn } from '@/lib/utils';
 import { dayKey } from './photoSort';
 import { setReportBody } from './sheetModel';
@@ -175,6 +176,9 @@ export function GpxImport({
         setError(refused);
         return;
       }
+      // The points with their times stay in this tab: the server keeps the line, not the minutes,
+      // and the sheet places photos along them (D478).
+      recordSheetTrack(activityId as string, plan.points);
       updateSheet((p) => seedFromTrack(p, reportId, activityId as string, plan, lake));
       capture('gpx_import_completed', { point_count_bucket: bucketPointCount(plan.pointCount) });
       onImported();

@@ -10,12 +10,16 @@ import {
   CONFIRMATION_VOTE_KIND,
   type HazardQueueItem,
   type LegacyReportDraft,
+  type PassedTrackPoint,
   type PostDraft,
+  type PostSheet,
   postDraftFromLegacy,
   type QueuedTrack,
   revivePostDraft,
+  type TrackPoint,
 } from '@skating/core';
 import * as SQLite from 'expo-sqlite';
+import { getSheet } from './sheetStore';
 
 /**
  * The queue is one table with a `kind` discriminator (Phase 09a offline), not a table per kind.
@@ -115,6 +119,79 @@ export function ensureSchema(db: SqliteLike): void {
       [KIND_POST, post.status, post.updatedAt, JSON.stringify(post), post.id],
     );
   }
+  // An imported GPX's timed points (D478): their own table, beside the queue rather than in it —
+  // nothing flushes them; they are only what places a photo along an imported track.
+  db.execSync(
+    `CREATE TABLE IF NOT EXISTS imported_tracks (
+      activityId TEXT PRIMARY KEY,
+      points TEXT NOT NULL,
+      storedAt INTEGER NOT NULL
+    )`,
+  );
+}
+
+/**
+ * Hold an imported GPX's timed points under the activity its import made (D478) — what a photo
+ * added later places along, as a local recording's are. Kept on the phone and never sent: the
+ * server keeps the line and its two ends, no time on any point between. Fewer than two points is
+ * no track to place along (a file whose times name no zone gives none, `planGpxImport`): whatever
+ * was held for that activity goes.
+ */
+export function writeImportedTrack(
+  db: SqliteLike,
+  activityId: string,
+  points: readonly TrackPoint[],
+  now: number,
+): void {
+  if (points.length < 2) {
+    db.runSync('DELETE FROM imported_tracks WHERE activityId = ?', [activityId]);
+    return;
+  }
+  const stored: PassedTrackPoint[] = points.map((p) => ({
+    lat: p.lat,
+    lng: p.lng,
+    timestamp: p.t,
+  }));
+  db.runSync(
+    `INSERT INTO imported_tracks (activityId, points, storedAt) VALUES (?, ?, ?)
+     ON CONFLICT(activityId) DO UPDATE SET points = excluded.points, storedAt = excluded.storedAt`,
+    [activityId, JSON.stringify(stored), now],
+  );
+}
+
+/** The timed points held for an imported activity, or `null` when the phone holds none. */
+export function readImportedTrack(db: SqliteLike, activityId: string): PassedTrackPoint[] | null {
+  const row = db.getFirstSync<{ points: string }>(
+    'SELECT points FROM imported_tracks WHERE activityId = ?',
+    [activityId],
+  );
+  return row ? (JSON.parse(row.points) as PassedTrackPoint[]) : null;
+}
+
+/**
+ * Drop every held import no Report still links — the one rule for how long the points stay: as
+ * long as a saved draft or the open sheet names the activity. Returns how many went.
+ */
+export function pruneImportedTracksIn(db: SqliteLike, keep: ReadonlySet<string>): number {
+  const rows = db.getAllSync<{ activityId: string }>('SELECT activityId FROM imported_tracks', []);
+  let gone = 0;
+  for (const { activityId } of rows) {
+    if (keep.has(activityId)) continue;
+    db.runSync('DELETE FROM imported_tracks WHERE activityId = ?', [activityId]);
+    gone += 1;
+  }
+  return gone;
+}
+
+/** The activities the saved drafts and the open sheet link — what `pruneImportedTracksIn` keeps. */
+export function linkedActivityIds(
+  drafts: readonly PostDraft[],
+  open: PostSheet | null,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const d of drafts) for (const r of d.reports) if (r.activityId) ids.add(r.activityId);
+  for (const r of open?.reports ?? []) if (r.activityId) ids.add(r.activityId);
+  return ids;
 }
 
 /** All **Post** drafts, oldest first — the read half of `listDrafts`, factored out to test alongside
@@ -132,8 +209,16 @@ export function readPostDrafts(db: SqliteLike): PostDraft[] {
 let db: SQLite.SQLiteDatabase | null = null;
 function getDb(): SQLite.SQLiteDatabase {
   if (db === null) {
-    db = SQLite.openDatabaseSync('skating-drafts.db');
-    ensureSchema(db);
+    const opened = SQLite.openDatabaseSync('skating-drafts.db');
+    ensureSchema(opened);
+    db = opened;
+    // Imports a draft no longer links — a sheet closed unsaved, a crash — go when the app opens.
+    // Best-effort: a held import is a convenience, never a reason the queue won't open.
+    try {
+      pruneImportedTracksIn(opened, linkedActivityIds(readPostDrafts(opened), getSheet()));
+    } catch {
+      // Left for the next prune.
+    }
   }
   return db;
 }
@@ -177,6 +262,36 @@ export function getDraft(id: string): PostDraft | null {
 
 export function deleteDraft(id: string): void {
   getDb().runSync('DELETE FROM report_drafts WHERE id = ?', [id]);
+  // Sent or discarded: an import only this draft linked goes with it.
+  pruneImportedTracks();
+}
+
+/** Hold an import's timed points (`writeImportedTrack`), and drop any import nothing links now. */
+export function saveImportedTrack(activityId: string, points: readonly TrackPoint[]): void {
+  const d = getDb();
+  const keep = linkedActivityIds(readPostDrafts(d), getSheet());
+  keep.add(activityId);
+  pruneImportedTracksIn(d, keep);
+  writeImportedTrack(d, activityId, points, Date.now());
+}
+
+/** The held points for an import, or `null` — none held, or a read that failed (no placement). */
+export function getImportedTrack(activityId: string): PassedTrackPoint[] | null {
+  try {
+    return readImportedTrack(getDb(), activityId);
+  } catch {
+    return null;
+  }
+}
+
+/** Drop every held import no saved draft or open sheet links. Best-effort, like the open's. */
+export function pruneImportedTracks(): void {
+  try {
+    const d = getDb();
+    pruneImportedTracksIn(d, linkedActivityIds(readPostDrafts(d), getSheet()));
+  } catch {
+    // Left for the next prune.
+  }
 }
 
 /** Upsert a queued hazard or confirmation (Phase 09a offline) — the hazard `persist` effect. */

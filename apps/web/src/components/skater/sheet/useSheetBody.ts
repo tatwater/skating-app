@@ -17,6 +17,7 @@ import { useQuery } from 'convex/react';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { useEffect, useMemo } from 'react';
 import { recordBodyOutline } from '@/lib/bodyOutlines';
+import { recordLakeZone } from '@/lib/lakeZones';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
 
 /** A known launch or lot, as the picker and the map want it. */
@@ -66,6 +67,11 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
   const skip = waterBodyId === undefined;
   const bodyResult = useQuery(
     api.waterBodies.get,
+    skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
+  );
+  // The lake's own zone (D478), from its own query: only the sheet subscribes, never a lake page.
+  const lakeZone = useQuery(
+    api.waterBodies.timeZone,
     skip ? 'skip' : { waterBodyId: waterBodyId as Id<'waterBodies'> },
   );
   const bays = useQuery(
@@ -151,5 +157,9 @@ export function useSheetBody(waterBodyId: string | undefined): SheetBody | null 
   useEffect(() => {
     if (waterBodyId !== undefined && polygon !== null) recordBodyOutline(waterBodyId, polygon);
   }, [waterBodyId, polygon]);
+  // The lake's own zone, for a photo's zone-less capture time (D478): recorded when it lands.
+  useEffect(() => {
+    if (waterBodyId !== undefined && lakeZone) recordLakeZone(waterBodyId, lakeZone);
+  }, [waterBodyId, lakeZone]);
   return result;
 }

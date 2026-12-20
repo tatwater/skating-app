@@ -21,6 +21,7 @@ import {
   useSheetAttempt,
   useSheetRestoring,
 } from '@/lib/sheetStore';
+import { releaseAllSheetTracks } from '@/lib/sheetTracks';
 import { type SkaterRootSearch, skaterRootSearchSchema } from '@/lib/skaterSearch';
 import { LeaveDialog, ReportSheet } from './ReportSheet';
 import {
@@ -114,6 +115,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     }
     writeAbandonMarker(null);
     releaseAllSheetPhotos();
+    releaseAllSheetTracks();
     setSheet(null);
     clearStoredSheet();
     leaveTo(true);

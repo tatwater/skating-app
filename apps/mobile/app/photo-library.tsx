@@ -160,7 +160,7 @@ export default function PhotoLibraryScreen() {
           const asset = await readLibraryPhoto(assetId);
           added.push({
             assetId,
-            draft: await toDraftPhoto(asset, { outline: request.outline, track: request.track }),
+            draft: await toDraftPhoto(asset, request.candidate),
           });
         } catch {
           missed += 1;

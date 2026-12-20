@@ -1,6 +1,6 @@
 /**
  * A small in-memory `IDBFactory` for the sheet's persistence tests — jsdom has no IndexedDB. It
- * implements only what `sheetPhotoDb` calls, and it can fail in each of the ways a browser does:
+ * implements only what `sheetPhotoDb`'s scoped stores call, and it can fail in each of the ways a browser does:
  * `faults` is read at the moment of the call, so a test can break the store mid-sequence.
  *
  * Rows survive a reopen, as a reload's would. Writes land when the transaction completes, so an
@@ -17,7 +17,6 @@ export interface FakeIdbFaults {
 }
 
 interface FakeRow {
-  photoId: string;
   owner: string;
   draftId: string;
 }
@@ -40,7 +39,10 @@ export interface FakeIndexedDb<Row extends FakeRow> {
   fire: (event: 'onversionchange' | 'onclose') => void;
 }
 
-export function createFakeIndexedDb<Row extends FakeRow>(): FakeIndexedDb<Row> {
+/** `keyOf` is the store's key: a photo's `photoId` unless told otherwise (a track's `activityId`). */
+export function createFakeIndexedDb<Row extends FakeRow>(
+  keyOf: (row: Row) => string = (row) => (row as unknown as { photoId: string }).photoId,
+): FakeIndexedDb<Row> {
   const rows = new Map<string, Row>();
   const faults: FakeIdbFaults = {};
   const connections = new Set<Record<string, unknown>>();
@@ -67,7 +69,7 @@ export function createFakeIndexedDb<Row extends FakeRow>(): FakeIndexedDb<Row> {
       put: (row: Row) => {
         if (faults.put === 'clone') throw fail('DataCloneError');
         if (faults.put === 'quota') pendingFault = 'quota';
-        writes.push(() => rows.set(row.photoId, row));
+        writes.push(() => rows.set(keyOf(row), row));
       },
       delete: (id: string) => {
         writes.push(() => rows.delete(id));
@@ -80,7 +82,7 @@ export function createFakeIndexedDb<Row extends FakeRow>(): FakeIndexedDb<Row> {
       index: () => ({
         getAll: (query: [string, string]) => ({ result: inScope(query) }),
         getAllKeys: (query: [string, string]) => ({
-          result: inScope(query).map((r) => r.photoId),
+          result: inScope(query).map(keyOf),
         }),
       }),
     };

@@ -388,6 +388,8 @@ describe('the page: status, list, photo, close', () => {
     const listed = await o.user.as.action(api.googlePhotos.list, { state: o.state });
     expect(listed.map((p) => p.id)).toEqual(['a', 'b']);
     expect(listed[0]?.takenAtMs).toBe(Date.parse('2026-01-10T19:10:00Z'));
+    // Google's time names its zone, so the page may place the photo along a track (D478).
+    expect(listed[0]?.takenAtExact).toBe(true);
 
     const calls = stubFetch([
       {

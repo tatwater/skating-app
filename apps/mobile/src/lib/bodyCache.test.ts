@@ -469,3 +469,18 @@ describe('the offline body cache, filled the new way, answers as the old way did
     EQUIVALENCE_TIMEOUT_MS,
   );
 });
+
+describe('a lake’s zone, remembered for a sheet with no signal (D478)', () => {
+  it('answers the last zone written, nothing for a lake never seen, and keeps only the newest', async () => {
+    const d = await device();
+    expect(d.cachedBodyTimeZone('a')).toBeNull();
+    d.cacheBodyTimeZone('a', 'America/New_York', 1);
+    d.cacheBodyTimeZone('a', 'America/Chicago', 2);
+    expect(d.cachedBodyTimeZone('a')).toBe('America/Chicago');
+    for (let i = 0; i < 60; i++) d.cacheBodyTimeZone(`l${i}`, 'America/Denver', 10 + i);
+    // LRU like the bodies: the oldest went, the newest stayed.
+    expect(d.cachedBodyTimeZone('a')).toBeNull();
+    expect(d.cachedBodyTimeZone('l59')).toBe('America/Denver');
+    expect(d.cachedBodyTimeZone('l0')).toBeNull();
+  });
+});

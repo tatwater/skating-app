@@ -8,8 +8,7 @@
  * photos on the Report and simply not checked in the library.
  */
 
-import type { ActivityWindow, GridOtherReport, PassedTrackPoint } from '@skating/core';
-import type { MultiPolygon, Polygon } from 'geojson';
+import type { ActivityWindow, AssignCandidate, GridOtherReport } from '@skating/core';
 import { useSyncExternalStore } from 'react';
 
 export interface LibraryGridRequest {
@@ -22,8 +21,8 @@ export interface LibraryGridRequest {
   /** The whole local day — of the end time, or of today before there is one. */
   dayWindow: ActivityWindow;
   others: GridOtherReport[];
-  outline?: Polygon | MultiPolygon | null;
-  track: PassedTrackPoint[];
+  /** The Report's lake, track and zone, as placement reads them (`reportCandidate`). */
+  candidate: AssignCandidate;
 }
 
 let request: LibraryGridRequest | null = null;

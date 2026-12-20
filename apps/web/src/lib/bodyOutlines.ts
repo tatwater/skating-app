@@ -48,6 +48,11 @@ function subscribe(l: () => void): () => void {
 }
 const get = () => snapshot;
 
+/** Every recorded outline, by lake — for a read outside React (a send building its uploads). */
+export function bodyOutlines(): Readonly<Record<string, Outline>> {
+  return snapshot;
+}
+
 /** Every recorded outline, by lake. */
 export function useBodyOutlines(): Readonly<Record<string, Outline>> {
   return useSyncExternalStore(subscribe, get, get);

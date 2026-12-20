@@ -36,7 +36,7 @@ describe('the grid request', () => {
       skateWindow: null,
       dayWindow: { startMs: 0, endMs: 86_400_000 },
       others: [],
-      track: [],
+      candidate: { reportId: 'r1' },
     };
     openLibraryGridRequest(request);
     expect(getLibraryGridRequest()).toBe(request);

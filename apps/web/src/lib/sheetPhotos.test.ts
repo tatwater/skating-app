@@ -53,6 +53,22 @@ describe('the blobs a tab holds', () => {
     expect(sheetPhotoBlob(draft.thumbUri)?.name).toBe('thumb-photo.jpg');
   });
 
+  it('says when the time came with its zone, and only then (D478)', async () => {
+    expect(await addSheetPhoto(pickedFile('exact.jpg'))).toMatchObject({
+      takenAtMs: 1_000,
+      takenAtExact: true,
+    });
+    expect(await addSheetPhoto(pickedFile())).not.toHaveProperty('takenAtExact');
+    expect(await addSheetPhoto(pickedFile())).not.toHaveProperty('takenAtRefused');
+  });
+
+  it('carries a refused time as refused, so nothing places the photo by time (D478)', async () => {
+    const draft = await addSheetPhoto(pickedFile('refused.jpg'));
+    expect(draft).toMatchObject({ takenAtRefused: true });
+    expect(draft).not.toHaveProperty('takenAtExact');
+    expect(draft).not.toHaveProperty('takenAtWall');
+  });
+
   it('carries no coordinate or time for a photo whose original had none', async () => {
     const draft = await addSheetPhoto(pickedFile('bare.jpg'));
     expect(draft).not.toHaveProperty('coord');

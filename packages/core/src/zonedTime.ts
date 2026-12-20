@@ -132,6 +132,16 @@ export function isIanaTimeZone(timeZone: string): boolean {
   return IANA_NAME.test(timeZone) && isKnownTimeZone(timeZone);
 }
 
+/**
+ * Whether `timeZone` is a region's IANA zone (`America/New_York`, `Atlantic/Reykjavik`), not a
+ * bare clock: `UTC`, `GMT`, an `Etc/` zone or an old alias with no region are refused. Every point
+ * on land has a region's zone, so a lake's real zone always passes; a geocoder answering `GMT`
+ * has missed (D478).
+ */
+export function isRegionTimeZone(timeZone: string): boolean {
+  return isIanaTimeZone(timeZone) && timeZone.includes('/') && !timeZone.startsWith('Etc/');
+}
+
 /** An IANA name's shape: letters first, then letters, digits, `_`, `+`, `-`, in `/`-joined parts. */
 const IANA_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 
@@ -185,4 +195,42 @@ export function dayKeyStart(key: number, timeZone: string): number {
     else hi = mid;
   }
   return hi;
+}
+
+/**
+ * **The one instant a wall clock in `timeZone` names, or `null`** (A10-10, D478): a camera's
+ * zone-less `2026:03:08 02:30:00`, read at the lake it was taken on.
+ *
+ * Two readings are tried — with the offset in force a day either side, which brackets any change of
+ * a zone's clocks — and each is kept only if the zone's own formatter shows the wall clock back. One
+ * survivor is the answer. None is the hour a spring-forward skips (that clock never read there); two
+ * is the hour a fall-back repeats, which names two instants an hour apart, and a guess between them
+ * is what this exists to refuse. `null` for a zone this runtime doesn't know, too.
+ */
+export function wallClockInstant(parts: ZonedParts, timeZone: string): number | null {
+  if (!isIanaTimeZone(timeZone)) return null;
+  const asUtc = Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+    parts.second,
+  );
+  const found = new Set<number>();
+  for (const near of [asUtc - DAY_MS, asUtc + DAY_MS]) {
+    const candidate = asUtc - zoneOffsetMs(near, timeZone);
+    const back = zonedParts(candidate, timeZone);
+    if (
+      back.year === parts.year &&
+      back.month === parts.month &&
+      back.day === parts.day &&
+      back.hour === parts.hour &&
+      back.minute === parts.minute &&
+      back.second === parts.second
+    ) {
+      found.add(candidate);
+    }
+  }
+  return found.size === 1 ? ([...found][0] as number) : null;
 }

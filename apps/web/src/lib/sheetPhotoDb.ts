@@ -40,11 +40,22 @@ export interface SheetPhotoKeys {
   inScope: string[];
 }
 
-export interface SheetPhotoDb {
+/** A store of rows filed by owner and draft, keyed by one id — the photos', and the tracks' (D478). */
+export interface ScopedDb<Row extends SheetPhotoScope> {
   keys(scope: SheetPhotoScope | null): Promise<SheetPhotoKeys>;
-  read(scope: SheetPhotoScope): Promise<SheetPhotoRow[]>;
-  put(row: SheetPhotoRow): Promise<void>;
-  remove(photoIds: readonly string[]): Promise<void>;
+  read(scope: SheetPhotoScope): Promise<Row[]>;
+  put(row: Row): Promise<void>;
+  remove(ids: readonly string[]): Promise<void>;
+}
+
+export type SheetPhotoDb = ScopedDb<SheetPhotoRow>;
+
+/** Which database, which store, and the row's key — all a scoped store differs by. */
+export interface ScopedDbConfig {
+  name: string;
+  version: number;
+  store: string;
+  keyPath: string;
 }
 
 function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
@@ -71,6 +82,23 @@ export function createSheetPhotoDb(
   getFactory: () => IDBFactory | undefined = () => globalThis.indexedDB,
   deadlineMs: number = DEADLINE_MS,
 ): SheetPhotoDb {
+  return createScopedDb<SheetPhotoRow>(
+    { name: DB_NAME, version: DB_VERSION, store: STORE, keyPath: 'photoId' },
+    getFactory,
+    deadlineMs,
+  );
+}
+
+/**
+ * One scoped store, opened on first use and reopened after a failure, every operation settling
+ * within the deadline. What the photos' store is, for any row filed by owner and draft.
+ */
+export function createScopedDb<Row extends SheetPhotoScope>(
+  config: ScopedDbConfig,
+  getFactory: () => IDBFactory | undefined = () => globalThis.indexedDB,
+  deadlineMs: number = DEADLINE_MS,
+): ScopedDb<Row> {
+  const { name, version, store: STORE, keyPath } = config;
   let connection: Promise<IDBDatabase> | null = null;
 
   const open = (): Promise<IDBDatabase> => {
@@ -81,9 +109,9 @@ export function createSheetPhotoDb(
         reject(new Error('IndexedDB is not available here'));
         return;
       }
-      const request = factory.open(DB_NAME, DB_VERSION);
+      const request = factory.open(name, version);
       request.onupgradeneeded = () => {
-        const store = request.result.createObjectStore(STORE, { keyPath: 'photoId' });
+        const store = request.result.createObjectStore(STORE, { keyPath });
         store.createIndex(SCOPE_INDEX, ['owner', 'draftId']);
       };
       request.onerror = () => reject(request.error);
@@ -154,18 +182,18 @@ export function createSheetPhotoDb(
     read: (scope) =>
       run('readonly', (store) => {
         const rows = store.index(SCOPE_INDEX).getAll([scope.owner, scope.draftId]);
-        return () => rows.result as SheetPhotoRow[];
+        return () => rows.result as Row[];
       }),
     put: (row) =>
       run('readwrite', (store) => {
         store.put(row);
         return () => undefined;
       }),
-    remove: async (photoIds) => {
+    remove: async (ids) => {
       // Nothing to collect is the common case, and it should not open a connection to say so.
-      if (photoIds.length === 0) return;
+      if (ids.length === 0) return;
       await run('readwrite', (store) => {
-        for (const id of photoIds) store.delete(id);
+        for (const id of ids) store.delete(id);
         return () => undefined;
       });
     },

@@ -8,26 +8,20 @@
  * shows its result, calls it verified — it is the route the file describes.
  */
 
-import { gpxSizeRefusal, planGpxImport } from '@skating/core';
+import {
+  downsample,
+  gpxSizeRefusal,
+  planGpxImport,
+  STORED_TRACK_MAX_POINTS,
+  type TrackPoint,
+} from '@skating/core';
 import type { LineString } from 'geojson';
 
 /** The server's `MAX_TRACK_POINTS` (`gpsActivities.ts`): the most positions a stored track holds. */
-export const GPX_MAX_POINTS = 8192;
+export const GPX_MAX_POINTS = STORED_TRACK_MAX_POINTS;
 
-/**
- * At most `max` items, evenly spaced by index: the first and the last always kept, the order kept,
- * nothing invented. A subsequence, so whatever was monotone in the input (timestamps) stays so.
- */
-export function downsample<T>(items: readonly T[], max: number): T[] {
-  const cap = Math.max(2, Math.floor(max));
-  const n = items.length;
-  if (n <= cap) return [...items];
-  // The step is over 1 here (n > cap), so the rounded indices strictly increase: no repeats.
-  const step = (n - 1) / (cap - 1);
-  const out: T[] = [];
-  for (let i = 0; i < cap; i += 1) out.push(items[Math.round(i * step)] as T);
-  return out;
-}
+/** Core's thinning (a subsequence by index), kept here by its old name for this module's readers. */
+export { downsample };
 
 /** The ingest call's arguments, or the sentence to show the author verbatim. */
 export type GpxIngestPlan =
@@ -40,6 +34,8 @@ export type GpxIngestPlan =
       idempotencyKey: string;
       /** The cleaned track's size before it was thinned — what the event buckets. */
       pointCount: number;
+      /** Every cleaned point with its instant, unthinned — kept in the tab, never sent (D478). */
+      points: TrackPoint[];
     }
   | { ok: false; message: string };
 

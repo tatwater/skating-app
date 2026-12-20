@@ -1093,6 +1093,9 @@ needs a new EAS preview build.
 - **The capture time** — read on device from EXIF on both surfaces (`exifr`'s `DateTimeOriginal`
   on web; the picker's EXIF or the library's `creationTime` on the phone, `exifTakenAt` parsing the
   zone-less EXIF clock as the device's local time), carried as `DraftPhoto.takenAtMs`, never sent.
+  Since A10-10 (D478) both apps read the offset tag beside it: a time with its offset places a
+  photo along a track as it is (`takenAtExact`), and one without is read in the lake's own zone
+  (`takenAtWall`), never the device's.
 - **Web** — the Post column's rail is the pool and every Report's photos: the lake's number in the
   corner (a click opens the menu), an amber dashed `?` on the pool's, ● / □ on one bound for the
   put-in or the lot, the placed mark, and ◎ on a Report photo with no location (place-mode: the
@@ -1108,7 +1111,7 @@ needs a new EAS preview build.
   `photoWindow` / `sameDayWindow` / `photosInWindow`, built in A10-1 and unused until now), a tap
   includes (EXIF read on device, files copied out of the roll, the roll untouched), a blue corner
   for placed; a photo with no location on a recorded skate is placed along the track at its minute
-  when that point is on the water (core's `placePhoto`, also A10-1's); *Place* opens the lake to tap; *Hazard* hands a copy of the
+  when that point is on the water (core's `placeOnLake`; A10-1's `placePhoto`, never used by either app, was deleted in A10-10); *Place* opens the lake to tap; *Hazard* hands a copy of the
   photo and its location to the map's capture through a module-level note (`lib/hazardPrefill.ts`,
   web's shape), which the capture takes on its nonce (the pin lands at the photo once a type is
   chosen). The capture offers
@@ -1546,6 +1549,243 @@ and never switches at a transition. `unixtime` values are unaffected.
 - `aboutBody`'s moderator queue, "holes" in the sheet, a where by distance along a track, surface
   through the day, the resolver's spelling — roadmap § A10 Deferred.
 
+## Built record — A10-10 (2026-12-19, `photo-track-placement`): photos placed along the track on both apps
+
+The founder asked for every way a photo gets its place on both apps: the file's own location, the
+report's track at the minute the photo was taken, and the person's hand. The phone had all three
+since A10-7; the web had the first and the last. This adds the track to the web through one rule
+in core that both apps now follow, revising D207's line on Google Photos picks (D478). The first
+build left four questions; the founder ruled on them the same day (D478's A–D), and the rest of
+this record is the build as ruled.
+
+- **Where a report's timed track comes from.** The server keeps an activity's `path` as a line
+  with a start and an end time and no time on any point (`toGeoJsonLineString`), so a track read
+  back from it (an unreported skate, a phone's recording opened on the web, a published report's)
+  cannot say where the skater was at a minute, and places nothing. Drafts don't sync between
+  devices. The timed tracks are the ones the device made or read: on the phone, its own recording
+  (`getTrack`) or, new here, an imported GPX file's points; on the web, a GPX file imported in the
+  sheet. `planGpxImport` returns the cleaned points with their times beside the path. A point whose
+  `<time>` names no zone (no `Z`, no offset) is used by the import as before; a file with any
+  such point keeps none for placing, so the points kept are always the ones the stored path is
+  drawn from (the hidden put-in's trim relies on it, below).
+- **The time rule, one for both apps and every source (`placementInstant`, core `photoTime`).**
+  EXIF writes the camera's wall clock with no zone; `exifr` revives it in the browser's zone and
+  ignores `OffsetTimeOriginal`. Both apps now read the pair raw (`readExifTakenAt`): with the offset
+  the time is exact (`takenAtExact`); without, the wall clock is kept as written (`takenAtWall`,
+  `YYYY-MM-DDTHH:MM:SS`, additive and optional on `DraftPhoto`, so every saved draft still loads)
+  and read in the lake's IANA zone at placement (`wallClockInstant`, core `zonedTime`). That read
+  counts only when the clock names exactly one instant in that zone: the skipped spring hour and
+  the repeated fall hour place nothing. Times count only within the image cleaner's bounds, which
+  the two readers share (`exifFacts.ts`: 1980 through 2100, an offset within ±14:00 in 15-minute
+  steps). `takenAtMs` decides which report and which day. Against main: a Google Photos pick goes
+  by Google's time whenever it has one, as before; on the web, an uploaded file whose EXIF time
+  carries its offset now goes by that true instant, where main read the clock in the browser's
+  zone; on the phone nothing changed, except a file whose only time is `DateTimeDigitized` with
+  `OffsetTimeDigitized`, now read with that offset. Fast-checked: a
+  wall clock round-trips through its zone's formatter; a nonexistent or ambiguous time is never
+  placed; the process's own zone (run under two `TZ` values) never changes where a photo goes.
+- **Where each app gets the lake's zone.** Its own public query, `waterBodies.timeZone`
+  (`lib/lakeTimeZone.ts`): the IANA zone Open-Meteo named for the lake's weather cell, from the
+  newest seven `weatherDays` rows of its browse cell, then of its filter cell, by the
+  `by_cell_day` index: one body read (following a merge, as `get` does) and at most 14 small
+  indexed reads, no new dependency, and reactive, so the zone arrives when the rows do. Only the
+  report sheet subscribes, on each app. The first build put it on `waterBodies.get`; Review 10
+  moved it out, because every lake page holds `get`, and the daily `refreshTierDays` cron patches
+  even unchanged rows (and any cache-miss weather read writes), so every such write re-ran the hot
+  query for everyone on the lake. `get` is main's shape again. Only a region's zone counts
+  (`isRegionTimeZone`: not `UTC`, `GMT`, an `Etc/` zone or an alias with no region; Open-Meteo's
+  `timezone=auto` answers a region's for any point on land, so a bare `GMT` is its lookup missing).
+  It is null for a lake whose weather nobody has read; the sheet's own weather cards read it,
+  which writes the rows. The web holds zones in a module store (`lib/lakeZones`) filled by
+  `useSheetBody`. The phone's `useSheetBody` returns `lakeTimeZone`, the live zone else its cache
+  (`cached_body_zones` in the body-cache database, LRU-capped at 50 like the bodies), written by
+  the sheet only, so a sheet with no signal has it for any lake whose sheet the phone opened with
+  signal. The alternative, a zone lookup bundled into each app, was not needed.
+- **Google Photos picks (web).** The page downloads each pick and runs it through `processPhoto`
+  like any file, so the file's own EXIF time places it: with its offset it is exact, carried as
+  `takenAtInstantMs` beside Google's time (which still assigns the report and day, so a date
+  edited in Google Photos wins there, as on main); without it, the lake's zone reads it. Google's
+  `createTime` places only a file with no time at all (`pickedPhotoTime`); it names its zone, so
+  the server passes it as exact. Every pick is placed along the track this way (D478 A). A file
+  whose time the reader refuses (outside 1980 through 2100, no real calendar time, or an offset
+  tag filled with something that isn't an offset) has a time all the same: it is carried as
+  `takenAtRefused` and places nothing, Google's time still assigning its report and day (Greptile
+  on #298). One reader decides for every door, `fileTimeFields`: the first date tag the file fills
+  decides, a later tag never stands in for a refused one, and a blank-filled tag (`    :  :  `,
+  EXIF's unknown time) counts as absent.
+- **The phone.** `photoTimeOf` (`lib/photo.ts`) gives the same time fields from the picker's or
+  the library's EXIF through core's reader; the library's own `creationTime`, an epoch instant,
+  is exact for a file with no EXIF time, and never for one whose EXIF time was refused.
+  `toDraftPhoto` places through core's `placeOnReportLake`
+  with the report's candidate (`reportCandidate`: the outline, the track, the lake's zone), on
+  every door: the reel, the grid, the system picker, a share into an open sheet. The phone's own
+  zone no longer places anything; `exifTakenAt` still reads it for the report and the day.
+- **A GPX imported on the phone places photos (D478 C).** `TrackImport` keeps the file's timed
+  points in the drafts database (`imported_tracks`, by activity; `saveImportedTrack`), and
+  `trackPointsFor` (`lib/trackPoints.ts`) reads a report's recording first (through `processTrack`,
+  the cleaning its upload goes through, so the trim cuts where the stored path's does), else its
+  import. A photo added after the
+  import places along it, and `PhotosSection` runs `placeAlongTracks` for its report whenever its
+  candidate changes, so the photos already there are placed as the import, the zone or the outline
+  arrives, or the put-in switch changes. A failed write costs only that placement.
+- **The web's tracks survive a reload (D478 D).** `lib/sheetTracks` keeps the points in memory
+  for the tab and in IndexedDB (`lib/sheetTrackDb`, `skating.reportSheet.tracks`) for a reload,
+  following the photos' store: the same scoped database (`createScopedDb` in `sheetPhotoDb`), the
+  same claim from the stored sheet record (its owner, its draft, and now the activities its reports
+  link), restored on load and reconciled on every claim. A failed write or read costs the track on
+  a reload, today's in-tab behavior, and never the sheet. Never sent, never synced.
+- **How long a timed track sits on the device.** On the web: a stored track the claim doesn't name
+  is deleted, so it goes when the Post goes out, the draft is discarded or replaced, the report's
+  track is removed, or the account changes. An abandoned draft's points stay as long as its sheet
+  record, seven days from its last save (`STORED_MAX_AGE_MS`); the first page load after that sweeps
+  the record, and the track with it. A browser that never opens the app again keeps them until its
+  site data is cleared. On the phone: an import is kept while a saved draft or the open sheet links
+  its activity; it is pruned when a draft is deleted (sent or discarded), at each import, and when
+  the app opens. A sheet closed unsaved leaves its import until the next of those. Local
+  recordings keep their own rules (Phase 08). Neither the imports nor the recordings and drafts
+  are scoped to a person: they survive sign-out, so the next account on the phone keeps the last
+  person's imported points until a prune drops them (a known limit, below).
+- **The hidden put-in (D478 B), fail closed.** With `showPutIn` off, `reportCandidate` clips the
+  placement track by `PUT_IN_CLIP_M` (150 m) at both ends with `clipTrackEnds`, which shares
+  `clippedEnds` with the map's `clipPathEnds`. A photo the track would place inside the trimmed
+  stretch stays unplaced; one it had placed there is unplaced, its placement left free; a hand
+  placement is never touched. Showing the put-in places them again. Both apps.
+  - **It hides at least what the map hides (Review 10).** The map trims the stored path, which the
+    web thins past 8,192 points (`downsample`, now core's, a subsequence of the same points), and
+    150 m along a thinned line reaches further along the skate. `clipTrackEnds` takes both trims,
+    the stored one mapped back to the fixes it kept, and keeps what both keep. Fast-checked: a
+    track-placed photo's instant is never outside what the map's trimmed path shows. The phone
+    stores its paths unthinned.
+  - **What the device can't judge, it doesn't keep (Review 10).** The first build left a track
+    placement standing whenever the outline, the track or a zone-less clock's zone was missing, so
+    a photo placed 80 m from the launch, reloaded with a failed IndexedDB restore (or posted before
+    the restore or the outline landed), then posted with the put-in hidden, went up at 80 m from the
+    hidden launch; on the phone, the same for a sheet reopened offline with no cached outline and
+    sent from the queue. Now `hiddenPutInPlacement` (core `trackPlacement`) unplaces such a photo
+    in the sheet, outline or no outline, on any Post, and the ordinary pass places it again when
+    the missing piece arrives and it falls outside the trim. And every upload is judged as it is
+    built (`sendablePlacement`), through one core function: the create's flush (`flushPost`, both
+    apps, via a `placementKnown` effect: the web's `tabPlacementKnown`, the phone's
+    `queuedPlacementKnown`) and each app's edit save. A track placement on a hidden put-in goes up
+    with a coordinate only when judged again then against the trimmed track; otherwise without one,
+    and the send never waits. The share door's sheets reach the server only through the queue, so
+    the flush's check covers them. Fast-checked over arbitrary photos and missing pieces: no upload
+    carries a track placement within the trim, nor any when the track, the outline or a zone-less
+    clock's zone is missing; hand and own-location photos go as the author left them.
+  - **A row an unsent attempt made says what the sheet says at the send (Greptile on #298).** A
+    photo row stores the coordinate it is created with, and the server has no way to change it.
+    The first build reused a row an earlier attempt made (a retry after a later upload failed, a
+    queued draft reopened on the phone, an edit's second *Save changes*) without asking the gate
+    again, and the web's retry even put back the earlier attempt's photo whole, so a photo moved,
+    taken off the map, or left on a put-in hidden since could post its old coordinate. Now each
+    row's placement is recorded beside its id (`rowPlacement`), and before the create a row is
+    reused only while it still matches `sendablePlacement` now (`rowStillSays`, to the bit; a row
+    with no record never matches). Otherwise the draft forgets the row and its files and the photo
+    is uploaded again with what it says now, and the old row is deleted (`photos.remove`,
+    best-effort: a row nothing attaches is never served, and the 30-day orphan sweep takes what
+    the delete misses). A launch photo's row is held to never placed the same way. The web's
+    retry keeps only an attempt's uploads beside the sheet's photo as it is now (`withUploadsOf`).
+    No server change: the uploader's own delete already covered an unattached row, and a new
+    write on a photo's coordinate would have widened what an author can change on a posted one.
+    The cost is a second upload of the two files, and their two upload grants, for a photo whose
+    placement changed between a failed attempt and its retry, and that upload can meet the hourly
+    photo limit where the reused row would not have (it is then left out or refused as any upload
+    a limit stops; the old location is never sent either way). Once the create has gone the Post is
+    resent as it went (the sheet takes no change then, as before). Fast-checked over sequences of
+    failed uploads and changes (a hand move, *Take it off the map*, the put-in hidden or shown, a
+    lake change, the track lost or back), on the phone's path and the web's: every row the Post
+    attaches is live and says what the gate says at its send.
+  - **An old row is deleted only where nothing can have attached it (Review 13).** `photos.remove`
+    deletes a photo its caller owns even if attached. The create's flush deletes before the create
+    goes out (`postCreateSent` false), when no Report names the row. The first fix had the edit
+    saves delete before the `reports.update` that replaces the row, so an earlier *Save changes*
+    that landed with its answer lost, followed by a second whose update failed, left the live
+    Report naming a deleted photo. Each edit save (both apps) now deletes only once its update has
+    landed, and leaves the row alone if it fails. A launch row with no record (an earlier build's)
+    may be attached already, an attach whose answer was lost, and that build carried a Report
+    photo's row to a launch placed or not, so it can be trusted neither as unplaced nor as
+    unattached: it is forgotten and replaced by a fresh unplaced row, never deleted. If it was
+    attached, the launch can show the photo twice (a known limit, for a draft from before this
+    build whose attach answer was lost); one nothing attaches is the orphan sweep's.
+- **Gaps.** `placeOnLake` refuses a time before the first fix or after the last (no clamp), and
+  `trackPositionAt` a gap longer than 15 minutes or two fixes more than 100 meters apart, on both
+  apps; an instant on a fix is the fix. A recorder keeps no fix while the skater stands still
+  (`appendPoint`'s 5 m gate), so a stop to take a photo still places; a lost signal doesn't.
+- **Which wins, one function for both.** `placeOnReportLake` (core `trackPlacement`): its own location
+  on the water, else the track at an instant, else unplaced. A hand placement (`placement: 'hand'`)
+  and *Take it off the map* (`'off'`) are the person's. `placeAlongTracks` (on the web
+  `usePlaceAlongTracks`, on the phone `PhotosSection`) places an unplaced photo only by the track,
+  places a held hand pin once its lake's outline shows it on the water, and judges a track
+  placement again (moved, or unplaced) as the track, the zone or the put-in switch changes, but
+  not a wall clock's while the zone isn't there. A track placement drops its coordinate when the
+  photo moves to another report. A10-1's `placePhoto` (it clamped to the ends and crossed any gap)
+  is gone. Taken off the map (`takenOffTheMap`, both apps), a track placement loses the track's
+  point: before Review 10 the phone's *Place* chip put it back at that point as a hand placement,
+  which the hidden put-in's rule then never touched; now *Place* opens the lake map.
+- **Who unplaced it (Review 13).** The lake round trip (Greptile on #298) re-placed any unplaced
+  photo with no `placement` by its own location, and before it the ordinary pass placed one along
+  the track. But main's phone chip took a photo off as `placeOnMap: false` alone, its own location
+  kept and no `off` written, so a draft saved that way on a preview build and reopened here came
+  back placed at its own GPS, and posted it (a main-era hand pin taken off the same way too). Now
+  the rule is: nothing automatic places an unplaced photo unless the app shows it was the app that
+  unplaced it. The mark is `unplacedByApp: true` on the photo, set where the app unplaces on its
+  own (`placeOnReportLake` finding no place, a hand pin off the lake's water, `withoutTrackPlacement`
+  for the hidden put-in, the web's lake change through `unplacedByTheApp`) and dropped when the
+  photo is placed or taken off. Absent is the person's call (`heldOff`), so a draft from before
+  it, in either store, needs no migration and reads the safe way; both stores keep the whole photo
+  record, so the mark survives a save and reload. `placeAlongTracks` (`replaced`,
+  `hiddenPutInPlacement`) never places or moves a held-off photo; the hidden put-in still drops a
+  track point from one. The cost: an older draft's photo the app had left unplaced (its own
+  location off the water) is no longer placed by a track imported later; placing it is a tap.
+  Moving a photo to another report still runs the rule afresh, as main did. Fast-checked: for any
+  unmarked unplaced photo and any run of automatic passes (outline, track, zone, put-in switch),
+  it stays unplaced and unmarked, and no upload built from it carries a placement.
+- **What the person sees.** The tile's mark reads *Placed on the lake from your track*, and the
+  strip says *Some photos were placed where your track was when you took them. Check they're in
+  the right spot. Open a photo's menu to move one or take it off the map.* (a draft for the
+  founder's copy pass). Moving is the existing *Place it on the lake*; *Take it off the map* is new
+  on the web. The phone's reel hint now says *A blue corner means it's placed on the lake.* (also a
+  draft); it stamps `placement: 'track'` on a track placement, `'hand'` on its *Place* chip and a
+  tap on its lake map, and `'off'` when *Placed* is tapped to take a photo off
+  (`lib/photoPlacement.ts`).
+- **Unverified, needs a device or an account:** whether Google's download keeps the EXIF time tags
+  (if it strips them, every pick falls back to `createTime`, still exact); what the iPhone's and
+  Android's pickers hand over (Android's `expo-image-picker` gave no offset tag in A10-8's pass, so
+  its photos now go by the lake's zone; whether either passes `OffsetTimeOriginal` through is
+  untested); that the library's `creationTime` is the capture instant. The lake's zone is wrong for
+  a camera whose clock was never set to local time.
+- **Owed / found:** after a report is posted, no surface can move or un-place a photo's position
+  (an edit keeps or removes whole photos). A photo's own GPS location near a hidden put-in is
+  placed and sent as before (an older gap than A10-10, not this rule's). Both are on B04's running
+  list (2026-12-20), with the phone's missing move, what its *Place* does after a take-off, the
+  phone's unverified time reader, and the tracks and drafts that survive sign-out.
+- **Known limits, not fixed:** a photo taken off the map and picked again is a new draft, and is
+  placed again by the rule. A camera's clock that drifts from the track's moves a placed photo
+  along the track by the drift. A published track's start and end times let a reader estimate
+  roughly when a placed photo was taken, from where it sits along the line. The phone's
+  `imported_tracks`, like its recordings and drafts, survives sign-out: the next account on the
+  phone keeps the last person's imported points until a prune, tied to the open founder decision
+  on whether phone drafts are scoped per person. No code for it in A10-10.
+- **Known limits review 11 found, not fixed:**
+  - Phone recordings are placed on the processed track (`processTrack`: smoothed, and its tail
+    trimmed as before). A photo taken standing still at the very end of a recording, with no usable
+    location of its own, is no longer placed by the track, and a mostly stationary recording can
+    place nothing.
+  - The phone knows a lake's zone offline only if its sheet was opened on that lake with signal
+    before; a wall-clock photo on any other lake waits for the zone (unplaced on a hidden put-in).
+  - The phone's hazard prefill can take a coordinate the track gave a photo, once the sheet has
+    judged it.
+  - A crash between a photo's row and its checkpoint can judge the photo again on the retry, against
+    what the device holds then.
+  - In an edit, kept photos already posted are not judged again if the put-in is hidden later; their
+    coordinates were already public.
+- **Two web property tests failed once under load** (`sheetRemoval.properties`, seed 7;
+  `sheetStore.properties` "age"), each in one full run while the machine's 15-minute load average
+  was about 8, and both passed alone repeatedly, the failing seed included, and in the next full
+  run. A test artifact, not a product bug: the fake-IndexedDB deadline in the fixtures
+  (`DEADLINE_MS` in `sheetStore.fixtures.ts`) is 15 ms against production's 10 s, and the track
+  store is its own database, so a loaded machine can miss the test's deadline.
+
 ## Plan — A10-8 (scoped 2026-09-24, re-scoped 2026-09-28): photos, asked for when they're wanted
 
 **Founder ask (2026-09-23):** connect Google Photos and Apple Photos, ask them for every photo in
@@ -1867,8 +2107,9 @@ A fresh-eyes review against the code, before any build. What it found and what c
   fetch can only name an item that was picked), and another returns each photo's bytes, sized to
   D31's full edge and never stored. The page runs them through the same `processPhoto` as any
   other photo (the re-encode strips what Google left) and adds them to the Post's pool with
-  `takenAtMs` from `createTime`; with no location they are never placed on their own, and
-  place-mode is how. The session is deleted at Google, and its row here, when the add is done or
+  `takenAtMs` from `createTime`; with no location they are never placed by one of their own, and
+  place-mode is how — or, since A10-10 (D478), the report's track, at the file's own capture
+  time, else Google's. The session is deleted at Google, and its row here, when the add is done or
   abandoned; a cron sweeps rows past their hour; account deletion drops a departed person's rows.
   Online only, and said so. PRIVACY.md gains the sentence, plus the disclosure Google's
   verification asks for (Limited Use).

@@ -31,7 +31,6 @@
 
 import { type AccessAlertTarget, isAccessCondition } from './accessAlert';
 import type { LatLng } from './geometry';
-import { photoUploadCoord } from './photo';
 import { postPhotosRefusal } from './post';
 import { type LimitRefusal, limitRefusalIn, photosLeftOutWords } from './rateLimits';
 import {
@@ -48,6 +47,15 @@ import {
   toReportInput,
 } from './reportSheet';
 import { type SentPin, sightingPinKeys, sightingsMakePins } from './sightingHazards';
+import {
+  type PlacementKnown,
+  type RowPlacement,
+  rowPlacementOf,
+  rowStillSays,
+  sendablePlacement,
+  sendNeedsPlacementKnown,
+  withoutRow,
+} from './trackPlacement';
 
 /**
  * A captured photo inside a draft. `fullUri`/`thumbUri` are **persistent** file-system paths (the
@@ -64,6 +72,48 @@ export interface DraftPhoto {
   placeOnMap: boolean;
   /** EXIF capture time, epoch ms, when the original carried it — what assigns a photo to a Report (A10-7). Never sent. */
   takenAtMs?: number;
+  /**
+   * `takenAtMs` is an instant — an EXIF time with its offset, or, for a file with no time of its
+   * own, Google's or the phone library's capture time — not a wall clock read in this device's zone
+   * (D478). It places the photo along a track as it is.
+   */
+  takenAtExact?: true;
+  /**
+   * The capture time as the camera's wall clock (`2026-01-10T14:05:00`), when the file gave one with
+   * no zone (D478, founder 2026-12-19): read in the Report's lake's zone to place the photo along a
+   * track, once that zone is known (`placementInstant`). `takenAtMs` stays this device's reading of
+   * the same clock, for which Report and which day. Never sent.
+   */
+  takenAtWall?: string;
+  /**
+   * The file's own exact capture instant, when a different time assigns the photo (D478): a Google
+   * Photos pick whose file carries an EXIF time with its offset goes to its Report and day by
+   * Google's time (`takenAtMs`, as before A10-10) and is placed along the track by this one. Read
+   * first by `placementInstant`. Never sent.
+   */
+  takenAtInstantMs?: number;
+  /**
+   * The file gave a capture time that was refused (D478, `fileTimeFields`): no time places the photo
+   * along a track, neither the file's nor Google's or the library's in its place. Never sent.
+   */
+  takenAtRefused?: true;
+  /**
+   * How the photo got where it is, when it wasn't by its own location (D478). `track`: the app,
+   * along the Report's track — its `coord` is the track's, not the file's. `hand`: the author's click
+   * on the lake. `off`: the author took it off the map. Nothing automatic places a `hand` or an `off`
+   * photo again; a `hand` one still holds only on the water of the lake it is on. Absent: the app by
+   * the photo's own location, or nothing yet.
+   */
+  placement?: 'track' | 'hand' | 'off';
+  /**
+   * The app, not the author, left this photo off the map (D478): its rule found no place for it on
+   * the lake it landed on, a lake change took its pin away, or the hidden put-in's rule took back a
+   * track placement. Only a photo carrying it is placed again by anything automatic (a track or an
+   * outline arriving, the lake picked again). Absent on an unplaced photo, the call is the author's
+   * — a draft saved before the marker existed included, whose take-off left no other mark — and it
+   * stays off. Dropped whenever the photo is placed or taken off. Never sent.
+   */
+  unplacedByApp?: true;
   /** A Post-pool photo the author sent to the put-in or the lot instead of a Report (A10-7): filed as an access photo after the Post lands. */
   attachTo?: AccessPhotoTarget;
   /**
@@ -75,6 +125,12 @@ export interface DraftPhoto {
   fullStorageId?: string;
   thumbStorageId?: string;
   photoId?: string;
+  /**
+   * Flush checkpoint beside `photoId` (D478): the placement and coordinate its row was created
+   * with. A row made by an attempt that didn't post is reused only while this still matches what
+   * an upload built now would send (`rowStillSays`); otherwise the photo is uploaded again.
+   */
+  rowPlacement?: RowPlacement;
 }
 
 /**
@@ -307,6 +363,23 @@ export function createReportDraft(args: {
  * itself; a pre-sheet form goes through `buildReportInput` with its pin. `null` for a row with
  * neither, which no writer produces — the flush refuses it as permanent rather than guessing.
  */
+/** The ids a queued Report's placement is looked up by (`placementKnownFor`). */
+export function reportDraftPlacementIds(
+  r: Pick<ReportDraft, 'sheet' | 'waterBodyId' | 'activityId' | 'trackDraftId'>,
+): { waterBodyId?: string; activityId?: string; trackDraftId?: string } {
+  const waterBodyId = r.sheet?.waterBodyId ?? r.waterBodyId;
+  return {
+    ...(waterBodyId !== undefined ? { waterBodyId } : {}),
+    ...(r.activityId !== undefined ? { activityId: r.activityId } : {}),
+    ...(r.trackDraftId !== undefined ? { trackDraftId: r.trackDraftId } : {}),
+  };
+}
+
+/** Whether a Report draft hides its put-in (D58): an explicit `false`, as the input reads it. */
+export function reportDraftHidesPutIn(r: Pick<ReportDraft, 'sheet' | 'form'>): boolean {
+  return r.sheet !== undefined ? r.sheet.scalars.showPutIn === false : r.form?.showPutIn === false;
+}
+
 export function reportDraftInput(r: ReportDraft, waterBodyId: string): ReportInput | null {
   if (r.sheet !== undefined) return { ...toReportInput(r.sheet), waterBodyId };
   if (r.form !== undefined) return buildReportInput(r.form, waterBodyId, r.putInPin);
@@ -741,6 +814,21 @@ export interface PostFlushEffects {
    * that fails, reads as yes — the reading that never holds a hazard back (D3).
    */
   canPostHazards?(): Promise<boolean>;
+  /**
+   * What this device holds of a Report's lake and track right now (D478): its outline, its track's
+   * timed points, its lake's zone. Each photo's coordinate is decided at upload through
+   * `sendablePlacement`, so a track placement on a Report that hides its put-in is sent only when
+   * judged again now against the trimmed track. Absent, or a piece missing: such a photo goes
+   * without a coordinate (fail closed), and the send still goes.
+   */
+  placementKnown?(report: ReportDraft): PlacementKnown | undefined;
+  /**
+   * Delete a photo row of the person's an attempt made and that won't be used (`photos.remove`):
+   * one whose placement the person changed before the Post was sent, so it is uploaded again with
+   * the placement it has now (D478). Best-effort, after the draft has forgotten it: a row nothing
+   * attaches is never served, and the orphan sweep collects what this misses.
+   */
+  removePhotoRow?(photoId: string): Promise<void>;
   /** Create the photo row (`photos.create`); returns its photoId. */
   createPhotoRow(input: {
     storageId: string;
@@ -845,6 +933,9 @@ export function postFilesHazard(
   );
 }
 
+/** What a launch photo's row says: never placed, no coordinate (A10-7). */
+const LAUNCH_ROW: RowPlacement = { placeOnMap: false };
+
 function replacePhoto(photos: readonly DraftPhoto[], updated: DraftPhoto): DraftPhoto[] {
   return photos.map((p) => (p.id === updated.id ? updated : p));
 }
@@ -897,6 +988,13 @@ export async function flushPost(
   };
   const saveReport = async (report: ReportDraft): Promise<void> => {
     await save({ reports: d.reports.map((r) => (r.id === report.id ? report : r)) });
+  };
+  /** What the device holds for a Report's placements (`placementKnown`), asked once per Report. */
+  const knownByReport = new Map<string, PlacementKnown | undefined>();
+  const placementKnownOf = (report: ReportDraft): PlacementKnown | undefined => {
+    if (!knownByReport.has(report.id))
+      knownByReport.set(report.id, effects.placementKnown?.(report));
+    return knownByReport.get(report.id);
   };
   /** Prefix a member's failure with its lake, so a two-lake Post says which leg. */
   const leg = (report: ReportDraft, message: string): string =>
@@ -1082,6 +1180,28 @@ export async function flushPost(
       const photoIds: string[] = [];
       for (const photo of r.photos) {
         let p = photo;
+        // What an upload built now would send (D478): the gate every photo row passes, a row an
+        // earlier attempt made included. The device is asked only for a photo the gate reads it
+        // for, once per Report per flush (the phone reads and cleans a whole recording to answer).
+        const hides = reportDraftHidesPutIn(r);
+        const now = (): RowPlacement =>
+          rowPlacementOf(
+            sendablePlacement(
+              p,
+              hides,
+              sendNeedsPlacementKnown(p, hides) ? placementKnownOf(r) : undefined,
+            ),
+          );
+        // A row an attempt made before the create was sent goes with the Post only while it still
+        // says what the sheet does: moved, taken off the map, the put-in hidden, the lake or the
+        // track changed since, and it is uploaded again with what it says now, never sent as it was.
+        if (p.photoId !== undefined && !createSent && !rowStillSays(p, now())) {
+          const stale = p.photoId;
+          p = withoutRow(p);
+          r = { ...r, photos: replacePhoto(r.photos, p) };
+          await saveReport(r);
+          await effects.removePhotoRow?.(stale).catch(() => {});
+        }
         if (p.photoId === undefined && (createSent || leftOutIds.size > 0)) {
           // The create went without it, or a limit refused one already (the rest would be refused
           // too): left out, and the draft keeps it in case the create waits after all.
@@ -1104,13 +1224,15 @@ export async function flushPost(
               r = { ...r, photos: replacePhoto(r.photos, p) };
               await saveReport(r);
             }
+            // Judged now, against what the device holds now (D478), and recorded beside the row.
+            const rowPlacement = now();
             const photoId = await effects.createPhotoRow({
               storageId: fullStorageId,
               thumbStorageId,
-              placeOnMap: p.placeOnMap,
-              coord: photoUploadCoord(p.placeOnMap, p.coord),
+              placeOnMap: rowPlacement.placeOnMap,
+              coord: rowPlacement.coord,
             });
-            p = { ...p, photoId };
+            p = { ...p, photoId, rowPlacement };
             r = { ...r, photos: replacePhoto(r.photos, p) };
             await saveReport(r);
             photoIds.push(photoId);
@@ -1268,6 +1390,20 @@ export async function flushPost(
           await savePool();
           continue;
         }
+        // A launch photo's row is never placed (below): one an earlier attempt made placed (a
+        // Report's photo the author sent to the launch since) is uploaded again, never attached.
+        // A row with no record of what it was made with (an earlier build's) is uploaded again too
+        // — that build carried a Report photo's row, placed or not, to the launch — but is never
+        // deleted: it may be this launch's already (an attach that landed with its answer lost),
+        // and one nothing attaches is the orphan sweep's. A row recorded as placed was made for a
+        // Report before the create went out, and a sent Post takes no change, so nothing attached
+        // it: deleted.
+        if (p.photoId !== undefined && !rowStillSays(p, LAUNCH_ROW)) {
+          const stale = p.rowPlacement !== undefined ? p.photoId : undefined;
+          p = withoutRow(p);
+          await savePool();
+          if (stale !== undefined) await effects.removePhotoRow?.(stale).catch(() => {});
+        }
         try {
           if (p.photoId === undefined) {
             let fullStorageId = p.fullStorageId;
@@ -1288,7 +1424,7 @@ export async function flushPost(
               thumbStorageId,
               placeOnMap: false,
             });
-            p = { ...p, photoId };
+            p = { ...p, photoId, rowPlacement: LAUNCH_ROW };
             await savePool();
           }
           try {

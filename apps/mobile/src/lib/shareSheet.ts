@@ -31,7 +31,10 @@ export async function shareSheet(
   const drafts: DraftPhoto[] = [];
   for (const photo of photos) {
     try {
-      drafts.push(await toDraftPhoto(photo, { outline, track: [] }));
+      // No track yet: a shared photo is placed only by its own location on the water.
+      drafts.push(
+        await toDraftPhoto(photo, outline ? { reportId: '', polygon: outline } : undefined),
+      );
     } catch {
       // One unreadable file does not cost the others.
     }

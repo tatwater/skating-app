@@ -1,11 +1,14 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { haversineMeters } from './geometry';
+import { trackPositionAt } from './photoAssignment';
 import {
   appendPoint,
   clipPathEnds,
+  clipTrackEnds,
   DEFAULT_MAX_ACCURACY_M,
   DEFAULT_MIN_DISTANCE_M,
+  downsample,
   evaluateTrackPoint,
   processTrack,
   smoothTrack,
@@ -412,5 +415,100 @@ describe('clipPathEnds (D58 put-in-gated clipping)', () => {
   it('is a no-op for a zero clip distance', () => {
     const line = toGeoJsonLineString(straightTrack(20)) as never;
     expect(clipPathEnds(line, 0)).toEqual(line);
+    expect(clipPathEnds({ type: 'LineString', coordinates: [[LNG, LAT]] }, 150)).toBeNull();
+  });
+});
+
+describe('clipTrackEnds — the same trim on timed points (D478)', () => {
+  it('keeps exactly the points the path keeps, with their times', () => {
+    const track = straightTrack(60, 20, 3);
+    const line = toGeoJsonLineString(track) as NonNullable<ReturnType<typeof toGeoJsonLineString>>;
+    const path = clipPathEnds(line, 150);
+    const points = clipTrackEnds(track, 150);
+    expect(points.map((p) => [p.lng, p.lat])).toEqual(path?.coordinates);
+    expect(points.every((p) => typeof p.t === 'number')).toBe(true);
+    expect(clipTrackEnds(straightTrack(10, 20, 3), 150)).toEqual([]);
+    expect(clipTrackEnds(track, 0)).toEqual(track);
+    expect(clipTrackEnds(track.slice(0, 1), 150)).toEqual([]);
+  });
+
+  it('every point kept is at least the clip from either end along the track (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 1, max: 80 }), { minLength: 1, maxLength: 60 }),
+        fc.integer({ min: 0, max: 300 }),
+        (steps, clip) => {
+          let lng = LNG;
+          const pts = [{ lat: LAT, lng, t: 0 }];
+          for (const [i, m] of steps.entries()) {
+            lng += m / 80_000;
+            pts.push({ lat: LAT, lng, t: i + 1 });
+          }
+          const cum = [0];
+          for (let i = 1; i < pts.length; i++) {
+            cum.push(
+              (cum[i - 1] as number) + haversineMeters(pts[i - 1] as never, pts[i] as never),
+            );
+          }
+          const total = cum.at(-1) as number;
+          const kept = clipTrackEnds(pts, clip);
+          return kept.every((p) => {
+            const along = cum[p.t] as number;
+            return clip <= 0 || (along >= clip && total - along >= clip);
+          });
+        },
+      ),
+    );
+  });
+
+  it('hides at least what the map hides when the stored path is thinned (property)', () => {
+    // A zigzag the thinning cuts corners on: 150 m along the thinned line is further along the skate.
+    const zigzag = (n: number, amp: number) =>
+      Array.from({ length: n }, (_, i) => ({
+        lat: LAT + (i % 2 === 0 ? 0 : amp / 111_320),
+        lng: LNG + (i * 4) / 80_000,
+        timestamp: i * 10_000,
+      }));
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 12, max: 200 }),
+        fc.integer({ min: 0, max: 30 }),
+        fc.integer({ min: 4, max: 40 }),
+        fc.integer({ min: 20, max: 300 }),
+        fc.integer({ min: 0, max: 2_000_000 }),
+        (n, amp, cap, clip, at) => {
+          const pts = zigzag(n, amp);
+          const stored = downsample(pts, cap);
+          const line = toGeoJsonLineString(stored.map((p) => ({ ...p, t: p.timestamp })));
+          const shown = line && clipPathEnds(line, clip);
+          const placed = trackPositionAt(at, clipTrackEnds(pts, clip, cap));
+          if (placed === null) return true;
+          // The map shows something, and the photo's instant is inside what it shows.
+          if (shown === null || shown === undefined) return false;
+          const first = shown.coordinates[0] as number[];
+          const last = shown.coordinates.at(-1) as number[];
+          const k = stored.findIndex((p) => p.lng === first[0] && p.lat === first[1]);
+          let j = -1;
+          stored.forEach((p, idx) => {
+            if (p.lng === last[0] && p.lat === last[1]) j = idx;
+          });
+          return (
+            at >= (stored[k] as { timestamp: number }).timestamp &&
+            at <= (stored[j] as { timestamp: number }).timestamp
+          );
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  it('keeps the dense trim when nothing is thinned, and cuts at a kept vertex when it is', () => {
+    const track = straightTrack(60, 20, 3);
+    expect(clipTrackEnds(track, 150, 8192)).toEqual(clipTrackEnds(track, 150));
+    // Thinned to 4 vertices 20 fixes apart (~400 m): the map's first visible vertex is fix 20.
+    const thinned = clipTrackEnds(track, 150, 4);
+    expect(thinned[0]).toBe(track[20]);
+    expect(thinned.at(-1)).toBe(track[39]);
+    expect(clipTrackEnds(track, 600, 4)).toEqual([]);
   });
 });

@@ -3,7 +3,6 @@ import { faXmark } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
-  assignCandidates,
   DELETE_WITH_PINS_WORDS,
   isMinor,
   type PostSheet,
@@ -40,6 +39,7 @@ import { useFeatureFlag } from '@/lib/featureFlags';
 import { toastLimitRefusal, toastRefusal } from '@/lib/limitToast';
 import { useShareDay } from '@/lib/shareDay';
 import { postSheetOnWeb, type ShareAnswer, saveSheetEditOnWeb } from '@/lib/sheetActions';
+import { sheetCandidates } from '@/lib/sheetCandidates';
 import { addSheetPhoto } from '@/lib/sheetPhotos';
 import { useResendOnReconnect } from '@/lib/sheetReconnect';
 import {
@@ -80,6 +80,7 @@ import {
   setReportBody,
 } from './sheetModel';
 import { useSheetSlots } from './sheetSlots';
+import { usePlaceAlongTracks } from './usePlaceAlongTracks';
 import { useSheetBody } from './useSheetBody';
 import { WhichLakeCards } from './WhichLakeCards';
 
@@ -198,8 +199,11 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
   // The photo pool re-runs its rules when a lake's outline arrives (A10-7). Quiet: the sheet's doing.
   useEffect(() => {
     if (!post.photos || post.photos.length === 0) return;
-    updateSheet((p) => reassignPool(p, assignCandidates(p, outlines)), { quiet: true });
+    updateSheet((p) => reassignPool(p, sheetCandidates(p, outlines)), {
+      quiet: true,
+    });
   }, [outlines, post.photos]);
+  usePlaceAlongTracks(post.reports);
 
   const sender =
     (now: number): SheetSender =>

@@ -173,6 +173,7 @@ import {
   OWN_FILING_REFUSAL,
   ownDrawingRefusal,
 } from './lib/inboxRules';
+import { lakeTimeZone } from './lib/lakeTimeZone';
 import { landmarksForBody, repointLandmarksOnMerge } from './lib/landmarkRows';
 import { assertListUnchanged, listChangedRefusal } from './lib/listCas';
 import { isListed } from './lib/listing';
@@ -5846,6 +5847,26 @@ export const get = query({
     // "unavailable" with no reason and no recourse.
     if (!isListed(body)) return { available: false as const };
     return { available: true as const, body };
+  },
+});
+
+/**
+ * **A lake's own IANA zone (A10-10, D478)**, for the report sheet alone: what a photo's zone-less
+ * capture time is read in to place it along the skater's track. Its own query, not a field on
+ * `get`: it reads the weather archive, and every lake page holds `get` — a weather write for the
+ * cell (the daily refresh patches its rows) would otherwise re-run that hot query for everyone
+ * looking at the lake. Only the sheets subscribe here. Follows a merge to the survivor as `get`
+ * does; `null` for no such body, an unlisted one, or one whose weather nobody has read yet.
+ */
+export const timeZone = query({
+  args: { waterBodyId: v.id('waterBodies') },
+  handler: async (ctx, { waterBodyId }) => {
+    let body = await ctx.db.get(waterBodyId);
+    for (let hops = 0; body?.mergedIntoId !== undefined && hops < 8; hops++) {
+      body = await ctx.db.get(body.mergedIntoId);
+    }
+    if (!body || !isListed(body)) return null;
+    return lakeTimeZone(ctx, body);
   },
 });
 

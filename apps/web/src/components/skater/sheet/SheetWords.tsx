@@ -126,6 +126,9 @@ function PhotoStrip({
   );
 
   const many = post.reports.length > 1;
+  const alongTrack = post.reports.some((r) =>
+    r.photos.some((p) => p.placeOnMap && p.placement === 'track'),
+  );
   const tiles: Tile[] = [
     ...ordered.flatMap((r, i) => [
       ...r.keptPhotoIds.map((id) => {
@@ -246,10 +249,22 @@ function PhotoStrip({
           }}
         />
       </div>
+      {alongTrack ? (
+        <p data-slot="photo-track-hint" className="m-0 text-assist text-fg3">
+          {TRACK_PLACED_HINT}
+        </p>
+      ) : null}
       {error ? <p className="m-0 text-assist text-warn">{error}</p> : null}
     </div>
   );
 }
+
+/**
+ * Said under the photos when the track placed one (D478): where it went, that it is worth a look,
+ * and how to change it. A draft for the founder's copy pass (2026-12-19).
+ */
+export const TRACK_PLACED_HINT =
+  'Some photos were placed where your track was when you took them. Check they’re in the right spot. Open a photo’s menu to move one or take it off the map.';
 
 /**
  * The Remove control's hint, true from the author's side whichever photo it is: an ordinary photo
@@ -331,7 +346,13 @@ function PhotoTile({
       {tile.kept ? null : (
         <span
           role="img"
-          aria-label={placed ? 'Placed on the lake' : 'Not placed on the lake'}
+          aria-label={
+            !placed
+              ? 'Not placed on the lake'
+              : tile.photo.placement === 'track'
+                ? 'Placed on the lake from your track'
+                : 'Placed on the lake'
+          }
           className={cn(
             'absolute right-1 bottom-1 text-[0.625rem]',
             placed ? 'text-acc' : 'text-fg3',

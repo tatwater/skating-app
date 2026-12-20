@@ -15,6 +15,7 @@ import { patchBody } from '../test/bodyFixtures';
 import { bodiesCoveringBox } from '../test/oldNearRead';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { bodyWeatherCell } from './lib/sampling';
 import schema from './schema';
 import {
   AUTOSELECT_BUFFER_M,
@@ -2221,6 +2222,49 @@ describe('waterBodies.get (detail + merged redirect, D36/D47)', () => {
       standing: 'removed',
       reason: 'landowner_request',
     });
+  });
+
+  test('the sheet’s own query answers the lake’s zone from its newest weather row with one (D478)', async () => {
+    const t = convexTestWithGeo();
+    await t.mutation(internal.waterBodies.importCanonical, { bodies: [CANONICAL_ITEM] });
+    const id = await onlyBodyId(t);
+    const zoneOf = () => t.query(api.waterBodies.timeZone, { waterBodyId: id });
+    // `get` keeps main's shape: no weather read on the query every lake page holds.
+    expect(Object.keys((await t.query(api.waterBodies.get, { waterBodyId: id })) ?? {})).toEqual([
+      'available',
+      'body',
+    ]);
+    // Nobody has read this lake's weather: no zone, and the sheet places nothing by a wall clock.
+    expect(await zoneOf()).toBeNull();
+    const body = (await t.run((ctx) => ctx.db.get(id))) as Doc<'waterBodies'>;
+    const day = (tier: 'browse' | 'filter', dayMs: number, timeZone?: string) =>
+      t.run((ctx) =>
+        ctx.db.insert('weatherDays', {
+          cellKey: bodyWeatherCell(body, tier).key,
+          tier,
+          dayMs,
+          localDate: new Date(dayMs).toISOString().slice(0, 10),
+          source: 'archive',
+          fetchedAt: dayMs,
+          ...(timeZone !== undefined ? { timeZone } : {}),
+        }),
+      );
+    // The season sweep's coarse cell answers when the browse cell has nothing.
+    await day('filter', Date.UTC(2026, 0, 1), 'America/Chicago');
+    expect(await zoneOf()).toBe('America/Chicago');
+    // The browse cell's newest row with a real zone wins; a row from before the field, or with an
+    // offset where a zone should be, is passed over.
+    await day('browse', Date.UTC(2026, 0, 1), 'America/New_York');
+    await day('browse', Date.UTC(2026, 0, 2), '+05:00');
+    await day('browse', Date.UTC(2026, 0, 3));
+    // A zone with no region (Open-Meteo's answer when its lookup misses) is no lake's zone.
+    await day('browse', Date.UTC(2026, 0, 4), 'GMT');
+    await day('browse', Date.UTC(2026, 0, 5), 'UTC');
+    await day('browse', Date.UTC(2026, 0, 6), 'Etc/GMT+5');
+    expect(await zoneOf()).toBe('America/New_York');
+    // Unlisted, merged away to nothing, or gone: no zone.
+    await t.run((ctx) => ctx.db.patch(id, { reviewStatus: 'rejected' }));
+    expect(await zoneOf()).toBeNull();
   });
 
   test('signals unavailable (not null) for a rejected body', async () => {
