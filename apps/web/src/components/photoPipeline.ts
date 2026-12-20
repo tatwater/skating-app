@@ -1,4 +1,4 @@
-import { type PhotoTimeFields, photoTimeFields, readExifTakenAt } from '@skating/core';
+import { fileTimeFields, type PhotoTimeFields } from '@skating/core';
 import { isHeic } from '../lib/photo';
 
 /**
@@ -17,7 +17,8 @@ const THUMB_MAX_EDGE = 400;
 /**
  * The EXIF capture time (`PhotoTimeFields`), when the original carried one, never sent:
  * `takenAtMs` assigns the photo to a Report (A10-7); `takenAtExact` says it came with its zone
- * (`OffsetTimeOriginal`), and `takenAtWall` keeps a zone-less clock for the lake's zone (D478).
+ * (`OffsetTimeOriginal`), `takenAtWall` keeps a zone-less clock for the lake's zone, and
+ * `takenAtRefused` says the file's time was refused, so nothing places it (D478).
  */
 export interface ProcessedPhoto extends PhotoTimeFields {
   /** Optimized, EXIF-stripped full image + thumbnail, ready to upload. */
@@ -55,10 +56,12 @@ export async function processPhoto(file: File): Promise<ProcessedPhoto> {
       pick: ['DateTimeOriginal', 'OffsetTimeOriginal', 'CreateDate', 'OffsetTimeDigitized'],
       reviveValues: false,
     })) as Record<string, unknown> | undefined;
-    const when =
-      readExifTakenAt(tags?.DateTimeOriginal, tags?.OffsetTimeOriginal) ??
-      readExifTakenAt(tags?.CreateDate, tags?.OffsetTimeDigitized);
-    time = photoTimeFields(when);
+    // The first date the file fills decides: one refused stays refused (`takenAtRefused`), never
+    // replaced by a later tag, nor by Google's time for a pick (D478).
+    time = fileTimeFields([
+      [tags?.DateTimeOriginal, tags?.OffsetTimeOriginal],
+      [tags?.CreateDate, tags?.OffsetTimeDigitized],
+    ]);
   } catch {
     // No/unreadable EXIF — fine; coord and time stay undefined.
   }

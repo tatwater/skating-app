@@ -110,6 +110,37 @@ export interface PhotoTimeFields {
   takenAtExact?: true;
   takenAtWall?: string;
   takenAtInstantMs?: number;
+  /**
+   * The file gave a capture time that was refused (outside the cleaner's years, not a real calendar
+   * time, or with an offset tag that isn't one): it places nothing, and no other source's time
+   * (Google's, the phone library's) stands in for it, since the file does have a time (D478).
+   */
+  takenAtRefused?: true;
+}
+
+/** A tag left empty, or blank-filled as EXIF writes an unknown time (`    :  :     :  :  `). */
+const blankTag = (v: unknown): boolean =>
+  v === undefined || v === null || (typeof v === 'string' && /^[\s:]*$/.test(v));
+
+/**
+ * A file's own capture time from its EXIF tags (D478), each a date with its offset tag beside it,
+ * in the order they are asked (the original's, the digitized one's, the file's). **The first tag
+ * the file fills decides**, and a later one never stands in for it: a date the reader refuses, or
+ * one whose offset tag is filled but isn't a valid offset, is `takenAtRefused` and places nothing
+ * (the latter still says which Report and which day, read in this runtime's zone). A file with no
+ * date at all gives nothing, and only then may another source's time be used.
+ */
+export function fileTimeFields(
+  tags: readonly (readonly [date: unknown, offset: unknown])[],
+): PhotoTimeFields {
+  for (const [date, offset] of tags) {
+    if (blankTag(date)) continue;
+    const read = readExifTakenAt(date, offset);
+    if (read === undefined) return { takenAtRefused: true };
+    if (!read.exact && !blankTag(offset)) return { takenAtMs: read.ms, takenAtRefused: true };
+    return photoTimeFields(read);
+  }
+  return {};
 }
 
 /**
@@ -121,6 +152,7 @@ export function placementInstant(
   photo: PhotoTimeFields,
   lakeTimeZone: string | undefined,
 ): number | undefined {
+  if (photo.takenAtRefused === true) return undefined;
   if (photo.takenAtInstantMs !== undefined) return photo.takenAtInstantMs;
   if (photo.takenAtExact === true && photo.takenAtMs !== undefined) return photo.takenAtMs;
   if (photo.takenAtWall === undefined || lakeTimeZone === undefined) return undefined;
@@ -141,7 +173,8 @@ export function photoTimeFields(read: ExifTakenAt | undefined): PhotoTimeFields 
  * A Google Photos pick's capture time (founder 2026-12-19). **Where it is placed:** the downloaded
  * file's own EXIF decides first — an instant as it is, a zone-less clock read later in the lake's
  * zone — and only a file with no time at all is placed by Google's `createTime` (an instant when it
- * names its zone, which it always has). **Which Report and which day:** Google's time whenever it
+ * names its zone, which it always has). A file whose time was refused (`takenAtRefused`) has one,
+ * so Google's never places it. **Which Report and which day:** Google's time whenever it
  * has one, exactly as before A10-10, so a date the person edited in Google Photos still wins there;
  * a file's exact time then rides beside it for placing only (`takenAtInstantMs`).
  *
@@ -154,6 +187,11 @@ export function pickedPhotoTime(
   fromFile: PhotoTimeFields,
   picked: { takenAtMs?: number; takenAtExact?: true },
 ): PhotoTimeFields {
+  // The file has a time, refused: Google's still says which Report and day, and never places it.
+  if (fromFile.takenAtRefused === true) {
+    const ms = picked.takenAtMs ?? fromFile.takenAtMs;
+    return { ...(ms !== undefined ? { takenAtMs: ms } : {}), takenAtRefused: true };
+  }
   if (fromFile.takenAtExact === true && fromFile.takenAtMs !== undefined) {
     if (picked.takenAtMs === undefined) return fromFile;
     return { takenAtMs: picked.takenAtMs, takenAtInstantMs: fromFile.takenAtMs };

@@ -902,11 +902,13 @@ describe('Google Photos (slot)', () => {
       phase: 'picked',
     });
     // The first file has an instant of its own; the second a clock with no zone; the third no
-    // time at all, so Google's, which names no zone here, is all there is.
+    // time at all, so Google's, which names no zone here, is all there is; the fourth a time the
+    // reader refused, which Google's, an instant, must not stand in for.
     (actionOf(api.googlePhotos.list) as ReturnType<typeof vi.fn>).mockResolvedValue([
       { id: 'g1', filename: 'exact-ice.jpg', takenAtMs: 5, takenAtExact: true },
       { id: 'g2', filename: 'wall-ice.jpg', takenAtMs: 5, takenAtExact: true },
       { id: 'g3', filename: 'bare-ice.jpg', takenAtMs: 5 },
+      { id: 'g4', filename: 'refused-ice.jpg', takenAtMs: 5, takenAtExact: true },
     ]);
     (actionOf(api.googlePhotos.photo) as ReturnType<typeof vi.fn>).mockResolvedValue({
       bytes: new ArrayBuffer(4),
@@ -914,7 +916,7 @@ describe('Google Photos (slot)', () => {
     });
     await userEvent.click(screen.getByRole('button', { name: 'From Google Photos' }));
     await waitFor(() => expect(onPhotos).toHaveBeenCalled());
-    const [own, wall, bare] = onPhotos.mock.calls[0]?.[0] ?? [];
+    const [own, wall, bare, refused] = onPhotos.mock.calls[0]?.[0] ?? [];
     // The file's instant places it; Google's time still assigns the report and day, as on main.
     expect(own).toMatchObject({ takenAtMs: 5, takenAtInstantMs: 1_000 });
     expect(own).not.toHaveProperty('takenAtExact');
@@ -925,6 +927,10 @@ describe('Google Photos (slot)', () => {
     expect(bare).toMatchObject({ takenAtMs: 5 });
     expect(bare).not.toHaveProperty('takenAtExact');
     expect(bare).not.toHaveProperty('takenAtWall');
+    // The file's time was refused: Google's assigns the day and never places it.
+    expect(refused).toEqual(expect.objectContaining({ takenAtMs: 5, takenAtRefused: true }));
+    expect(refused).not.toHaveProperty('takenAtExact');
+    expect(refused).not.toHaveProperty('takenAtInstantMs');
   });
 
   it('stops asking after a limit refuses one, and counts it and the rest as missed (B07-2)', async () => {

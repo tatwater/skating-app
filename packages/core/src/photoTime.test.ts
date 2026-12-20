@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  fileTimeFields,
   formatWallClock,
   parseWallClock,
   photoTimeFields,
@@ -312,5 +313,92 @@ describe('a draft’s time fields, and a Google pick’s (D478, founder 2026-12-
     expect(pickedPhotoTime({}, google)).toEqual(google);
     expect(pickedPhotoTime({}, { takenAtMs: 9_000 })).toEqual({ takenAtMs: 9_000 });
     expect(pickedPhotoTime({}, {})).toEqual({});
+  });
+});
+
+describe('a refused time is still a time: it places nothing, and nothing stands in for it (D478)', () => {
+  const ok = '2026:01:10 14:05:00';
+  const google = { takenAtMs: 9_000, takenAtExact: true as const };
+
+  it('the first date the file fills decides, and a refused one stays refused', () => {
+    expect(fileTimeFields([[ok, '-05:00']])).toEqual({
+      takenAtMs: Date.parse('2026-01-10T19:05:00Z'),
+      takenAtExact: true,
+    });
+    expect(fileTimeFields([[ok, undefined]])).toEqual({
+      takenAtMs: new Date(2026, 0, 10, 14, 5).getTime(),
+      takenAtWall: '2026-01-10T14:05:00',
+    });
+    // Outside the cleaner's years, or no real time: refused, and the later tag never stands in.
+    expect(
+      fileTimeFields([
+        ['1975:01:10 14:05:00', '-05:00'],
+        [ok, '-05:00'],
+      ]),
+    ).toEqual({
+      takenAtRefused: true,
+    });
+    expect(fileTimeFields([['0000:00:00 00:00:00', undefined]])).toEqual({ takenAtRefused: true });
+    expect(fileTimeFields([[12345, undefined]])).toEqual({ takenAtRefused: true });
+    // An offset tag filled with something that isn't an offset: refused for placing, the day kept.
+    for (const bad of ['+15:00', '+05:07', 'Z', '5']) {
+      expect(fileTimeFields([[ok, bad]])).toEqual({
+        takenAtMs: new Date(2026, 0, 10, 14, 5).getTime(),
+        takenAtRefused: true,
+      });
+    }
+    // Blank, or blank-filled as EXIF writes an unknown time: absent, so the next tag is asked.
+    expect(
+      fileTimeFields([
+        ['    :  :     :  :  ', undefined],
+        [ok, '+00:00'],
+      ]),
+    ).toEqual({
+      takenAtMs: Date.parse('2026-01-10T14:05:00Z'),
+      takenAtExact: true,
+    });
+    expect(fileTimeFields([[ok, '   ']])).toMatchObject({ takenAtWall: '2026-01-10T14:05:00' });
+    expect(
+      fileTimeFields([
+        [undefined, '-05:00'],
+        [null, undefined],
+        ['', undefined],
+      ]),
+    ).toEqual({});
+  });
+
+  it('Google’s time assigns a refused pick and never places it', () => {
+    const refused = fileTimeFields([['1975:01:10 14:05:00', undefined]]);
+    const picked = pickedPhotoTime(refused, google);
+    expect(picked).toEqual({ takenAtMs: 9_000, takenAtRefused: true });
+    expect(placementInstant(picked, 'America/New_York')).toBeUndefined();
+    const badOffset = fileTimeFields([[ok, '+15:00']]);
+    expect(pickedPhotoTime(badOffset, {})).toEqual({
+      takenAtMs: new Date(2026, 0, 10, 14, 5).getTime(),
+      takenAtRefused: true,
+    });
+    expect(pickedPhotoTime({ takenAtRefused: true }, {})).toEqual({ takenAtRefused: true });
+    // Only a file with no time at all is placed by Google's.
+    expect(placementInstant(pickedPhotoTime(fileTimeFields([]), google), undefined)).toBe(9_000);
+  });
+
+  it('a refused time never places, whatever else the draft carries (property)', () => {
+    fc.assert(
+      fc.property(
+        fc.record({
+          takenAtMs: fc.option(fc.integer(), { nil: undefined }),
+          takenAtExact: fc.option(fc.constant(true as const), { nil: undefined }),
+          takenAtWall: fc.option(fc.constant('2026-01-10T14:05:00'), { nil: undefined }),
+          takenAtInstantMs: fc.option(fc.integer(), { nil: undefined }),
+        }),
+        fc.constantFrom(undefined, 'America/New_York', 'Asia/Kolkata'),
+        (time, zone) => {
+          const fields = Object.fromEntries(
+            Object.entries(time).filter(([, v]) => v !== undefined),
+          );
+          return placementInstant({ ...fields, takenAtRefused: true }, zone) === undefined;
+        },
+      ),
+    );
   });
 });

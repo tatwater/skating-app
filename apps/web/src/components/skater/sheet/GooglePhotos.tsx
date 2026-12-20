@@ -142,8 +142,15 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
           const { bytes, mimeType } = await photo({ state, itemId: item.id });
           const draft = await addSheetPhoto(new File([bytes], item.filename, { type: mimeType }));
           // The file's own EXIF time decides where on the track, and Google's capture time only
-          // when the file has none (`pickedPhotoTime`, D478); the day goes by Google's when it has one.
-          const { takenAtMs: _ms, takenAtExact: _exact, takenAtWall: _wall, ...rest } = draft;
+          // when the file has none — a refused one is still a time, and places nothing
+          // (`pickedPhotoTime`, D478); the day goes by Google's when it has one.
+          const {
+            takenAtMs: _ms,
+            takenAtExact: _exact,
+            takenAtWall: _wall,
+            takenAtRefused: _refused,
+            ...rest
+          } = draft;
           drafts.push({ ...rest, ...pickedPhotoTime(draft, item) });
         } catch (error) {
           // A limit's refusal says when more can come (B07-2), and every photo after it would meet the

@@ -86,6 +86,11 @@ export interface DraftPhoto {
    */
   takenAtInstantMs?: number;
   /**
+   * The file gave a capture time that was refused (D478, `fileTimeFields`): no time places the photo
+   * along a track, neither the file's nor Google's or the library's in its place. Never sent.
+   */
+  takenAtRefused?: true;
+  /**
    * How the photo got where it is, when it wasn't by its own location (D478). `track`: the app,
    * along the Report's track — its `coord` is the track's, not the file's. `hand`: the author's click
    * on the lake. `off`: the author took it off the map. Nothing automatic places a `hand` or an `off`

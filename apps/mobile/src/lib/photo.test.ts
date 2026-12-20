@@ -97,6 +97,38 @@ describe('photoTimeOf — the day by this phone, the ice by the lake (D478)', ()
     expect(photoTimeOf(undefined, undefined)).toEqual({});
     expect(photoTimeOf({ DateTimeOriginal: '1975:01:10 14:05:30' }, 1_000)).toEqual({
       takenAtMs: new Date(1975, 0, 10, 14, 5, 30).getTime(),
+      takenAtRefused: true,
+    });
+  });
+
+  it('a refused EXIF time is never replaced by a later tag or the library’s time', () => {
+    // A date this phone can't read at all: the library's time says which day, and places nothing.
+    expect(photoTimeOf({ DateTimeOriginal: '0000:00:00 00:00:00' }, 1_000)).toEqual({
+      takenAtMs: 1_000,
+      takenAtRefused: true,
+    });
+    // A refused original is not stood in for by the digitized time.
+    expect(
+      photoTimeOf(
+        {
+          DateTimeOriginal: '1975:01:10 14:05:30',
+          DateTimeDigitized: '2026:01:10 14:05:30',
+          OffsetTimeDigitized: '+00:00',
+        },
+        1_000,
+      ),
+    ).toMatchObject({ takenAtRefused: true });
+    // An offset the cleaner refuses: the day as this phone always read it, and nothing to place by.
+    expect(
+      photoTimeOf({ DateTimeOriginal: '2026:01:10 14:05:30', OffsetTimeOriginal: '+15:00' }, 1_000),
+    ).toEqual({ takenAtMs: Date.parse('2026-01-10T14:05:30+15:00'), takenAtRefused: true });
+    expect(
+      photoTimeOf({ DateTimeOriginal: '2026:01:10 14:05:30', OffsetTimeOriginal: 'Z' }, 1_000),
+    ).toEqual({ takenAtMs: local, takenAtRefused: true });
+    // Blank-filled, as EXIF writes an unknown time: no time, so the library's places.
+    expect(photoTimeOf({ DateTimeOriginal: '    :  :     :  :  ' }, 1_000)).toEqual({
+      takenAtMs: 1_000,
+      takenAtExact: true,
     });
   });
 });
