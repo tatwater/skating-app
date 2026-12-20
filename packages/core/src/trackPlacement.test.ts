@@ -6,6 +6,7 @@ import {
   createReportDraft,
   type DraftPhoto,
   flushPost,
+  type PostDraft,
   type PostFlushEffects,
   reportDraftHidesPutIn,
   reportDraftPlacementIds,
@@ -19,7 +20,13 @@ import {
   hiddenPutInPlacement,
   type PlacementKnown,
   placementKnownFor,
+  type RowPlacement,
+  rowPlacementOf,
+  rowStillSays,
   sendablePlacement,
+  takenOffTheMap,
+  withoutRow,
+  withUploadsOf,
 } from './trackPlacement';
 
 /**
@@ -407,5 +414,297 @@ describe('a Google pick follows a new track before the lake’s zone loads', () 
     expect(g?.coord?.lng).toBeCloseTo(trackAt(T + 400_000).lng, 6);
     // A bare wall clock still waits for the zone.
     expect(w).toBe(wall);
+  });
+});
+
+/**
+ * Greptile on #298 (P1): a row an attempt made before the Post went keeps the coordinate it was
+ * given. A retry reuses it only while it still says what the sheet does now; else the photo is
+ * uploaded again and the old row deleted. The coordinate that reaches the Post is always
+ * `sendablePlacement` at the moment of the send.
+ */
+describe('a row an unsent attempt made never carries an old placement into the Post (D478)', () => {
+  const elsewhere: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [-71.0, 44.0],
+        [-70.9, 44.0],
+        [-70.9, 44.1],
+        [-71.0, 44.1],
+        [-71.0, 44.0],
+      ],
+    ],
+  };
+  const handAt = (i: number): LatLng => ({ lat: 43.635 + i * 0.001, lng: -72.12 });
+
+  /** The server as far as photo rows go: what each row stores (D42), and what each Post attaches. */
+  function server() {
+    const rows = new Map<string, RowPlacement>();
+    const removed: string[] = [];
+    const posted: string[][] = [];
+    let n = 0;
+    return {
+      rows,
+      removed,
+      posted,
+      effects(fail: number | null, known: () => PlacementKnown): PostFlushEffects {
+        let calls = 0;
+        const step = () => {
+          if (fail !== null && calls++ === fail) throw new Error('Network request failed');
+        };
+        return {
+          resolveBody: async () => 'c',
+          uploadPhoto: async (uri) => {
+            step();
+            return `s-${uri}-${n++}`;
+          },
+          createPhotoRow: async (input) => {
+            step();
+            const id = `row${n++}`;
+            rows.set(id, {
+              placeOnMap: input.placeOnMap,
+              ...(input.placeOnMap && input.coord !== undefined ? { coord: input.coord } : {}),
+            });
+            return id;
+          },
+          removePhotoRow: async (id) => {
+            removed.push(id);
+            rows.delete(id);
+          },
+          createPost: async (input) => {
+            posted.push(input.reports.flatMap((r) => r.photoIds));
+            return { postId: 'post', reportIds: input.reports.map(() => 'rep') };
+          },
+          persist: async () => {},
+          placementKnown: () => known(),
+        };
+      },
+    };
+  }
+  const draftOf = (photos: DraftPhoto[], showPutIn: boolean): PostDraft =>
+    createPostDraft({
+      id: 'd',
+      idempotencyKey: 'k',
+      now: NOW,
+      reports: [
+        {
+          ...createReportDraft({
+            id: 'r',
+            idempotencyKey: 'rk',
+            form: {
+              ...emptyReportForm(NOW, { showPutIn }),
+              skateQuality: 'good',
+              iceTypes: ['black_ice'],
+            },
+            waterBodyId: 'c',
+            photos,
+          }),
+          activityId: 'a',
+        },
+      ],
+    });
+  /** What each photo's row must say if the Post goes now. */
+  const owed = (d: PostDraft, known: PlacementKnown): RowPlacement[] => {
+    const r = d.reports[0];
+    if (!r) throw new Error('no report');
+    return r.photos.map((p) =>
+      rowPlacementOf(sendablePlacement(p, reportDraftHidesPutIn(r), known)),
+    );
+  };
+
+  it('the photo taken off the map after its row landed goes with no coordinate', async () => {
+    const srv = server();
+    const first = placed('first', T + 400_000);
+    const second = placed('second', T + 500_000);
+    // The first photo's two files and row land (calls 0–2); the second's upload fails (call 3).
+    const failed = await flushPost(
+      draftOf([first, second], true),
+      srv.effects(3, () => all),
+      NOW,
+    );
+    expect(failed.ok).toBe(false);
+    const row = failed.draft.reports[0]?.photos[0]?.photoId;
+    expect(row !== undefined && srv.rows.get(row)?.coord).toBeTruthy();
+    // The author takes it off the map; the retry posts.
+    const r = failed.draft.reports[0];
+    if (!r) throw new Error('no report');
+    const changed: PostDraft = {
+      ...failed.draft,
+      reports: [{ ...r, photos: r.photos.map((p, i) => (i === 0 ? takenOffTheMap(p) : p)) }],
+    };
+    const sent = await flushPost(
+      changed,
+      srv.effects(null, () => all),
+      NOW,
+    );
+    expect(sent.ok).toBe(true);
+    const [firstRow] = srv.posted[0] ?? [];
+    expect(firstRow).not.toBe(row);
+    expect(srv.rows.get(firstRow as string)).toEqual({ placeOnMap: false });
+    expect(srv.removed).toEqual([row]);
+  });
+
+  it('keeps a row that still says the same, uploading nothing twice', async () => {
+    const srv = server();
+    const failed = await flushPost(
+      draftOf([placed('a', T + 400_000), placed('b', T + 500_000)], true),
+      srv.effects(3, () => all),
+      NOW,
+    );
+    const row = failed.draft.reports[0]?.photos[0]?.photoId;
+    await flushPost(
+      failed.draft,
+      srv.effects(null, () => all),
+      NOW,
+    );
+    expect(srv.posted[0]?.[0]).toBe(row);
+    expect(srv.removed).toEqual([]);
+  });
+
+  it('whatever changes between failed attempts, the Post gets what the gate says at its send (property)', async () => {
+    type Change =
+      | { kind: 'move' | 'off'; i: number }
+      | { kind: 'hide' | 'show' | 'lake' | 'untrack' | 'retrack' };
+    const change: fc.Arbitrary<Change> = fc.oneof(
+      fc.record({ kind: fc.constantFrom('move' as const, 'off' as const), i: fc.nat(3) }),
+      fc.record({
+        kind: fc.constantFrom(
+          'hide' as const,
+          'show' as const,
+          'lake' as const,
+          'untrack' as const,
+          'retrack' as const,
+        ),
+      }),
+    );
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.constantFrom('track', 'hand', 'own'), { minLength: 1, maxLength: 4 }),
+        fc.array(fc.record({ fail: fc.nat(9), change, web: fc.boolean() }), { maxLength: 5 }),
+        fc.boolean(),
+        async (kinds, attempts, showPutIn) => {
+          const srv = server();
+          let known: PlacementKnown = all;
+          const photos = kinds.map((k, i) => {
+            const base = placed(`p${i}`, T + 100_000 + i * 150_000);
+            if (k === 'hand') return { ...base, coord: handAt(i), placement: 'hand' as const };
+            if (k === 'own') return photo(`p${i}`, { coord: handAt(i + 4), placeOnMap: true });
+            return base;
+          });
+          let draft = draftOf(photos, showPutIn);
+          for (const attempt of [...attempts, null]) {
+            const expected = owed(draft, known);
+            const result = await flushPost(
+              draft,
+              srv.effects(attempt === null ? null : attempt.fail, () => known),
+              NOW,
+            );
+            if (result.ok) {
+              // It went: every row it attaches is a live one saying what the gate said at the send.
+              const ids = srv.posted.at(-1) ?? [];
+              return (
+                ids.length === expected.length &&
+                ids.every(
+                  (id, i) => JSON.stringify(srv.rows.get(id)) === JSON.stringify(expected[i]),
+                )
+              );
+            }
+            if (attempt === null) return false;
+            const { change: c, web } = attempt;
+            const r = result.draft.reports[0];
+            if (!r) return false;
+            let next = r.photos;
+            let form = r.form;
+            if (c.kind === 'move' && c.i < next.length) {
+              next = next.map((p, i) =>
+                i === c.i
+                  ? { ...p, coord: handAt(c.i + 8), placeOnMap: true, placement: 'hand' }
+                  : p,
+              );
+            } else if (c.kind === 'off' && c.i < next.length) {
+              next = next.map((p, i) => (i === c.i ? takenOffTheMap(p) : p));
+            } else if (c.kind === 'hide' || c.kind === 'show') {
+              form = form ? { ...form, showPutIn: c.kind === 'show' } : form;
+            } else if (c.kind === 'lake') {
+              next = next.map((p) => (p.placeOnMap ? { ...p, placeOnMap: false } : p));
+              known = { ...known, polygon: elsewhere };
+            } else if (c.kind === 'untrack') {
+              const { track: _gone, ...rest } = known;
+              known = rest;
+            } else if (c.kind === 'retrack') {
+              known = { ...known, track };
+            }
+            // The web rebuilds the draft from its sheet and keeps only the attempt's uploads.
+            if (web) {
+              next = next.map((p) => {
+                const {
+                  photoId: _r,
+                  rowPlacement: _p,
+                  fullStorageId: _f,
+                  thumbStorageId: _t,
+                  ...sheet
+                } = p;
+                return withUploadsOf(sheet, p);
+              });
+            }
+            draft = {
+              ...result.draft,
+              reports: [{ ...r, photos: next, ...(form ? { form } : {}) }],
+            };
+          }
+          return false;
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+});
+
+describe('what a photo row says, and what is kept of one across attempts (D478)', () => {
+  const pin = { lat: 43.64, lng: -72.13 };
+  const row = photo('r', {
+    coord: pin,
+    placeOnMap: true,
+    fullStorageId: 'f',
+    thumbStorageId: 't',
+    photoId: 'row',
+    rowPlacement: { placeOnMap: true, coord: pin },
+    attachedAccess: true,
+  });
+
+  it('a row says what it was made with, to the bit, and never without a record of it', () => {
+    expect(rowPlacementOf({ placeOnMap: false, coord: pin })).toEqual({ placeOnMap: false });
+    expect(rowStillSays(row, { placeOnMap: true, coord: pin })).toBe(true);
+    expect(rowStillSays(row, { placeOnMap: true, coord: { ...pin, lng: pin.lng + 1e-9 } })).toBe(
+      false,
+    );
+    expect(rowStillSays(row, { placeOnMap: false })).toBe(false);
+    expect(
+      rowStillSays({ ...row, rowPlacement: undefined }, { placeOnMap: true, coord: pin }),
+    ).toBe(false);
+    expect(rowStillSays(photo('none'), { placeOnMap: false })).toBe(false);
+  });
+
+  it('forgets a row with its files; keeps an attempt’s uploads beside the sheet’s placement', () => {
+    expect(withoutRow(row)).toEqual({
+      id: 'r',
+      fullUri: 'r:full',
+      thumbUri: 'r:thumb',
+      coord: pin,
+      placeOnMap: true,
+      attachedAccess: true,
+    });
+    const now = photo('r', { placeOnMap: false, placement: 'off' });
+    expect(withUploadsOf(now, row)).toEqual({
+      ...now,
+      fullStorageId: 'f',
+      thumbStorageId: 't',
+      photoId: 'row',
+      rowPlacement: { placeOnMap: true, coord: pin },
+      attachedAccess: true,
+    });
+    expect(withUploadsOf(now, undefined)).toBe(now);
+    expect(withUploadsOf(now, photo('r'))).toEqual(now);
   });
 });

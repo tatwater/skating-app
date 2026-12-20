@@ -31,7 +31,6 @@
 
 import { type AccessAlertTarget, isAccessCondition } from './accessAlert';
 import type { LatLng } from './geometry';
-import { photoUploadCoord } from './photo';
 import { postPhotosRefusal } from './post';
 import { type LimitRefusal, limitRefusalIn, photosLeftOutWords } from './rateLimits';
 import {
@@ -48,7 +47,15 @@ import {
   toReportInput,
 } from './reportSheet';
 import { type SentPin, sightingPinKeys, sightingsMakePins } from './sightingHazards';
-import { type PlacementKnown, sendablePlacement, sendNeedsPlacementKnown } from './trackPlacement';
+import {
+  type PlacementKnown,
+  type RowPlacement,
+  rowPlacementOf,
+  rowStillSays,
+  sendablePlacement,
+  sendNeedsPlacementKnown,
+  withoutRow,
+} from './trackPlacement';
 
 /**
  * A captured photo inside a draft. `fullUri`/`thumbUri` are **persistent** file-system paths (the
@@ -109,6 +116,12 @@ export interface DraftPhoto {
   fullStorageId?: string;
   thumbStorageId?: string;
   photoId?: string;
+  /**
+   * Flush checkpoint beside `photoId` (D478): the placement and coordinate its row was created
+   * with. A row made by an attempt that didn't post is reused only while this still matches what
+   * an upload built now would send (`rowStillSays`); otherwise the photo is uploaded again.
+   */
+  rowPlacement?: RowPlacement;
 }
 
 /**
@@ -800,6 +813,13 @@ export interface PostFlushEffects {
    * without a coordinate (fail closed), and the send still goes.
    */
   placementKnown?(report: ReportDraft): PlacementKnown | undefined;
+  /**
+   * Delete a photo row of the person's an attempt made and that won't be used (`photos.remove`):
+   * one whose placement the person changed before the Post was sent, so it is uploaded again with
+   * the placement it has now (D478). Best-effort, after the draft has forgotten it: a row nothing
+   * attaches is never served, and the orphan sweep collects what this misses.
+   */
+  removePhotoRow?(photoId: string): Promise<void>;
   /** Create the photo row (`photos.create`); returns its photoId. */
   createPhotoRow(input: {
     storageId: string;
@@ -903,6 +923,9 @@ export function postFilesHazard(
       sightingsMakePins((input.sightings ?? []).filter((s) => typeof s !== 'string')),
   );
 }
+
+/** What a launch photo's row says: never placed, no coordinate (A10-7). */
+const LAUNCH_ROW: RowPlacement = { placeOnMap: false };
 
 function replacePhoto(photos: readonly DraftPhoto[], updated: DraftPhoto): DraftPhoto[] {
   return photos.map((p) => (p.id === updated.id ? updated : p));
@@ -1148,6 +1171,28 @@ export async function flushPost(
       const photoIds: string[] = [];
       for (const photo of r.photos) {
         let p = photo;
+        // What an upload built now would send (D478): the gate every photo row passes, a row an
+        // earlier attempt made included. The device is asked only for a photo the gate reads it
+        // for, once per Report per flush (the phone reads and cleans a whole recording to answer).
+        const hides = reportDraftHidesPutIn(r);
+        const now = (): RowPlacement =>
+          rowPlacementOf(
+            sendablePlacement(
+              p,
+              hides,
+              sendNeedsPlacementKnown(p, hides) ? placementKnownOf(r) : undefined,
+            ),
+          );
+        // A row an attempt made before the create was sent goes with the Post only while it still
+        // says what the sheet does: moved, taken off the map, the put-in hidden, the lake or the
+        // track changed since, and it is uploaded again with what it says now, never sent as it was.
+        if (p.photoId !== undefined && !createSent && !rowStillSays(p, now())) {
+          const stale = p.photoId;
+          p = withoutRow(p);
+          r = { ...r, photos: replacePhoto(r.photos, p) };
+          await saveReport(r);
+          await effects.removePhotoRow?.(stale).catch(() => {});
+        }
         if (p.photoId === undefined && (createSent || leftOutIds.size > 0)) {
           // The create went without it, or a limit refused one already (the rest would be refused
           // too): left out, and the draft keeps it in case the create waits after all.
@@ -1170,22 +1215,15 @@ export async function flushPost(
               r = { ...r, photos: replacePhoto(r.photos, p) };
               await saveReport(r);
             }
-            // Judged now, against what the device holds now (D478): the gate every upload passes.
-            // The device is asked only for a photo the gate reads it for, once per Report per flush
-            // (the phone reads and cleans a whole recording to answer).
-            const hides = reportDraftHidesPutIn(r);
-            const sent = sendablePlacement(
-              p,
-              hides,
-              sendNeedsPlacementKnown(p, hides) ? placementKnownOf(r) : undefined,
-            );
+            // Judged now, against what the device holds now (D478), and recorded beside the row.
+            const rowPlacement = now();
             const photoId = await effects.createPhotoRow({
               storageId: fullStorageId,
               thumbStorageId,
-              placeOnMap: sent.placeOnMap,
-              coord: photoUploadCoord(sent.placeOnMap, sent.coord),
+              placeOnMap: rowPlacement.placeOnMap,
+              coord: rowPlacement.coord,
             });
-            p = { ...p, photoId };
+            p = { ...p, photoId, rowPlacement };
             r = { ...r, photos: replacePhoto(r.photos, p) };
             await saveReport(r);
             photoIds.push(photoId);
@@ -1343,6 +1381,14 @@ export async function flushPost(
           await savePool();
           continue;
         }
+        // A launch photo's row is never placed (below): one an earlier attempt made placed (a
+        // Report's photo the author sent to the launch since) is uploaded again, never attached.
+        if (p.photoId !== undefined && !rowStillSays(p, LAUNCH_ROW)) {
+          const stale = p.photoId;
+          p = withoutRow(p);
+          await savePool();
+          await effects.removePhotoRow?.(stale).catch(() => {});
+        }
         try {
           if (p.photoId === undefined) {
             let fullStorageId = p.fullStorageId;
@@ -1363,7 +1409,7 @@ export async function flushPost(
               thumbStorageId,
               placeOnMap: false,
             });
-            p = { ...p, photoId };
+            p = { ...p, photoId, rowPlacement: LAUNCH_ROW };
             await savePool();
           }
           try {

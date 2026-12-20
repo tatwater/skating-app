@@ -1606,10 +1606,17 @@ this record is the build as ruled.
   `takenAtInstantMs` beside Google's time (which still assigns the report and day, so a date
   edited in Google Photos wins there, as on main); without it, the lake's zone reads it. Google's
   `createTime` places only a file with no time at all (`pickedPhotoTime`); it names its zone, so
-  the server passes it as exact. Every pick is placed along the track this way (D478 A).
+  the server passes it as exact. Every pick is placed along the track this way (D478 A). A file
+  whose time the reader refuses (outside 1980 through 2100, no real calendar time, or an offset
+  tag filled with something that isn't an offset) has a time all the same: it is carried as
+  `takenAtRefused` and places nothing, Google's time still assigning its report and day (Greptile
+  on #298). One reader decides for every door, `fileTimeFields`: the first date tag the file fills
+  decides, a later tag never stands in for a refused one, and a blank-filled tag (`    :  :  `,
+  EXIF's unknown time) counts as absent.
 - **The phone.** `photoTimeOf` (`lib/photo.ts`) gives the same time fields from the picker's or
   the library's EXIF through core's reader; the library's own `creationTime`, an epoch instant,
-  is exact for a file with no EXIF time. `toDraftPhoto` places through core's `placeOnReportLake`
+  is exact for a file with no EXIF time, and never for one whose EXIF time was refused.
+  `toDraftPhoto` places through core's `placeOnReportLake`
   with the report's candidate (`reportCandidate`: the outline, the track, the lake's zone), on
   every door: the reel, the grid, the system picker, a share into an open sheet. The phone's own
   zone no longer places anything; `exifTakenAt` still reads it for the report and the day.
@@ -1665,6 +1672,27 @@ this record is the build as ruled.
     the flush's check covers them. Fast-checked over arbitrary photos and missing pieces: no upload
     carries a track placement within the trim, nor any when the track, the outline or a zone-less
     clock's zone is missing; hand and own-location photos go as the author left them.
+  - **A row an unsent attempt made says what the sheet says at the send (Greptile on #298).** A
+    photo row stores the coordinate it is created with, and the server has no way to change it.
+    The first build reused a row an earlier attempt made (a retry after a later upload failed, a
+    queued draft reopened on the phone, an edit's second *Save changes*) without asking the gate
+    again, and the web's retry even put back the earlier attempt's photo whole, so a photo moved,
+    taken off the map, or left on a put-in hidden since could post its old coordinate. Now each
+    row's placement is recorded beside its id (`rowPlacement`), and before the create a row is
+    reused only while it still matches `sendablePlacement` now (`rowStillSays`, to the bit; a row
+    with no record never matches). Otherwise the draft forgets the row and its files and the photo
+    is uploaded again with what it says now, and the old row is deleted (`photos.remove`,
+    best-effort: a row nothing attaches is never served, and the 30-day orphan sweep takes what
+    the delete misses). A launch photo's row is held to never placed the same way. The web's
+    retry keeps only an attempt's uploads beside the sheet's photo as it is now (`withUploadsOf`).
+    No server change: the uploader's own delete already covered an unattached row, and a new
+    write on a photo's coordinate would have widened what an author can change on a posted one.
+    The cost is a second upload of the two files, and their two upload grants, for a photo whose
+    placement changed between a failed attempt and its retry. Once the create has gone the Post is
+    resent as it went (the sheet takes no change then, as before). Fast-checked over sequences of
+    failed uploads and changes (a hand move, *Take it off the map*, the put-in hidden or shown, a
+    lake change, the track lost or back), on the phone's path and the web's: every row the Post
+    attaches is live and says what the gate says at its send.
 - **Gaps.** `placeOnLake` refuses a time before the first fix or after the last (no clamp), and
   `trackPositionAt` a gap longer than 15 minutes or two fixes more than 100 meters apart, on both
   apps; an instant on a fix is the fix. A recorder keeps no fix while the skater stands still

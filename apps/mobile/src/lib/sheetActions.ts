@@ -18,14 +18,16 @@ import {
   limitRefusalIn,
   POST_SENT_COPY,
   type PostSheet,
-  photoUploadCoord,
   postCreateSent,
+  rowPlacementOf,
+  rowStillSays,
   type SheetReport,
   selectedValues,
   sendablePlacement,
   toPostDraft,
   toReportInput,
   updateReport,
+  withoutRow,
 } from '@skating/core';
 import { randomUUID } from 'expo-crypto';
 import { uploadToStorage } from '../components/photoPipeline';
@@ -161,48 +163,63 @@ async function uploadBlob(uri: string): Promise<string> {
  * to `sweepOrphanPhotos` — while a row an abandoned edit never attaches is the sweep's to collect.
  */
 async function uploadPhoto(
-  p: DraftPhoto,
+  photo: DraftPhoto,
   report: SheetReport,
-  checkpoint: (patch: Partial<DraftPhoto>) => void,
+  checkpoint: (update: (p: DraftPhoto) => DraftPhoto) => void,
 ): Promise<Id<'photos'>> {
-  if (p.photoId !== undefined) return p.photoId as Id<'photos'>;
+  // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
+  // phone can check it against the trimmed track now.
+  const row = rowPlacementOf(
+    sendablePlacement(
+      photo,
+      report.sheet.scalars.showPutIn === false,
+      phonePlacementKnown({
+        waterBodyId: report.sheet.waterBodyId,
+        activityId: report.activityId,
+        trackDraftId: report.trackDraftId,
+      }),
+    ),
+  );
+  let p = photo;
+  if (p.photoId !== undefined) {
+    // A row an earlier *Save changes* made is reused only while it still says what the photo does
+    // now: moved, taken off the map or its put-in hidden since, it is uploaded again.
+    if (rowStillSays(p, row)) return p.photoId as Id<'photos'>;
+    const stale = p.photoId as Id<'photos'>;
+    p = withoutRow(p);
+    checkpoint(withoutRow);
+    void convex.mutation(api.photos.remove, { photoId: stale }).catch(() => {});
+  }
   const landed = async (uri: string, field: 'fullStorageId' | 'thumbStorageId') => {
     const id = await uploadBlob(uri);
-    checkpoint({ [field]: id });
+    checkpoint((q) => ({ ...q, [field]: id }));
     return id;
   };
   const [storageId, thumbStorageId] = await Promise.all([
     p.fullStorageId ?? landed(p.fullUri, 'fullStorageId'),
     p.thumbStorageId ?? landed(p.thumbUri, 'thumbStorageId'),
   ]);
-  // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
-  // phone can check it against the trimmed track now.
-  const sent = sendablePlacement(
-    p,
-    report.sheet.scalars.showPutIn === false,
-    phonePlacementKnown({
-      waterBodyId: report.sheet.waterBodyId,
-      activityId: report.activityId,
-      trackDraftId: report.trackDraftId,
-    }),
-  );
   const photoId = await convex.mutation(api.photos.create, {
     storageId: storageId as Id<'_storage'>,
     thumbStorageId: thumbStorageId as Id<'_storage'>,
-    placeOnMap: sent.placeOnMap,
-    coord: photoUploadCoord(sent.placeOnMap, sent.coord),
+    placeOnMap: row.placeOnMap,
+    ...(row.coord !== undefined ? { coord: row.coord } : {}),
   });
-  checkpoint({ photoId });
+  checkpoint((q) => ({ ...q, photoId, rowPlacement: row }));
   return photoId;
 }
 
 /** Write a landed upload onto the open sheet's photo — the sheet's doing, so not a dirty edit. */
-function checkpointPhoto(reportId: string, photoId: string, patch: Partial<DraftPhoto>): void {
+function checkpointPhoto(
+  reportId: string,
+  photoId: string,
+  update: (p: DraftPhoto) => DraftPhoto,
+): void {
   updateSheet((sheet) =>
     updateReport(
       sheet,
       reportId,
-      (r) => ({ ...r, photos: r.photos.map((p) => (p.id === photoId ? { ...p, ...patch } : p)) }),
+      (r) => ({ ...r, photos: r.photos.map((p) => (p.id === photoId ? update(p) : p)) }),
       { quiet: true },
     ),
   );
@@ -223,7 +240,7 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
   try {
     const uploaded = await Promise.all(
       report.photos.map((p) =>
-        uploadPhoto(p, report, (patch) => checkpointPhoto(report.id, p.id, patch)),
+        uploadPhoto(p, report, (update) => checkpointPhoto(report.id, p.id, update)),
       ),
     );
     const { waterBodyId: _body, ...content } = toReportInput(report.sheet);

@@ -14,6 +14,7 @@ import type { MultiPolygon, Polygon } from 'geojson';
 import type { DraftPhoto } from './draftQueue';
 import type { LatLng } from './geometry';
 import type { PassedTrackPoint } from './passedHazards';
+import { photoUploadCoord } from './photo';
 import { type AssignCandidate, onWater, placeOnLake } from './photoAssignment';
 import { placementInstant } from './photoTime';
 import { clipTrackEnds } from './track';
@@ -198,4 +199,68 @@ export function sendablePlacement(
   return next.placement === 'track' && next.coord !== undefined
     ? { placeOnMap: next.placeOnMap, coord: next.coord }
     : { placeOnMap: false };
+}
+
+/**
+ * What a photo row was created with (D42, D478): the placement and coordinate `photos.create`
+ * stored, as the device sent them. A checkpoint beside the row's id (`DraftPhoto.rowPlacement`).
+ */
+export interface RowPlacement {
+  placeOnMap: boolean;
+  coord?: LatLng;
+}
+
+/** The row a photo would be created with now: `sendablePlacement`'s answer, through the D42 gate. */
+export function rowPlacementOf(sent: { placeOnMap: boolean; coord?: LatLng }): RowPlacement {
+  const coord = photoUploadCoord(sent.placeOnMap, sent.coord);
+  return { placeOnMap: sent.placeOnMap, ...(coord !== undefined ? { coord } : {}) };
+}
+
+/**
+ * Whether the photo's row, made by an attempt that didn't post, still says what an upload built now
+ * would (D478): the same placement and the same coordinate, to the bit. A row whose placement isn't
+ * recorded (`rowPlacement`, written beside the id since A10-10) is taken not to, so it is never
+ * reused on trust.
+ */
+export function rowStillSays(p: DraftPhoto, now: RowPlacement): boolean {
+  const row = p.rowPlacement;
+  if (p.photoId === undefined || row === undefined) return false;
+  return (
+    row.placeOnMap === now.placeOnMap &&
+    row.coord?.lat === now.coord?.lat &&
+    row.coord?.lng === now.coord?.lng
+  );
+}
+
+/**
+ * The photo with its row and both uploads forgotten (D478), to be uploaded again: a row's
+ * coordinate can't be changed, and its files belong to it, so a row that no longer says what the
+ * sheet does is replaced whole, never sent.
+ */
+export function withoutRow(p: DraftPhoto): DraftPhoto {
+  const {
+    photoId: _row,
+    rowPlacement: _placed,
+    fullStorageId: _full,
+    thumbStorageId: _thumb,
+    ...rest
+  } = p;
+  return rest;
+}
+
+/**
+ * The photo as the sheet holds it now, with what an earlier attempt already uploaded for it (its
+ * files, its row and what the row says, and a launch photo's settlement) — never the earlier
+ * attempt's placement, which the person may have changed since (D478).
+ */
+export function withUploadsOf(current: DraftPhoto, prior: DraftPhoto | undefined): DraftPhoto {
+  if (prior === undefined) return current;
+  return {
+    ...current,
+    ...(prior.fullStorageId !== undefined ? { fullStorageId: prior.fullStorageId } : {}),
+    ...(prior.thumbStorageId !== undefined ? { thumbStorageId: prior.thumbStorageId } : {}),
+    ...(prior.photoId !== undefined ? { photoId: prior.photoId } : {}),
+    ...(prior.rowPlacement !== undefined ? { rowPlacement: prior.rowPlacement } : {}),
+    ...(prior.attachedAccess !== undefined ? { attachedAccess: prior.attachedAccess } : {}),
+  };
 }

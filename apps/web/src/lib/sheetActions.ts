@@ -31,16 +31,18 @@ import {
   type PostDraft,
   type PostFlushEffects,
   type PostSheet,
-  photoUploadCoord,
   postCreateSent,
   postServerFailureWords,
   type ReportDraft,
   reportDraftPlacementIds,
+  rowPlacementOf,
+  rowStillSays,
   SERVER_FAILURE_TRIES,
   selectedValues,
   sendablePlacement,
   toPostDraft,
   toReportInput,
+  withUploadsOf,
 } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { uploadToStorage } from '../components/photoPipeline';
@@ -92,7 +94,9 @@ export async function postSheetOnWeb(
   } else {
     const draft = toPostDraft(post, 'pending', now, previous ?? null);
     // An attempt that failed before its create keeps only its uploads: each photo that already
-    // landed — a Report's or the pool's (A10-7) — is reused by id rather than uploaded twice.
+    // landed — a Report's or the pool's (A10-7) — keeps its files and row, beside the placement the
+    // sheet holds now (never the attempt's). The flush reuses a row only while it still says what
+    // the photo does (D478); one the person moved or took off the map since is uploaded again.
     attempt =
       previous == null
         ? draft
@@ -100,8 +104,11 @@ export async function postSheetOnWeb(
             ...draft,
             ...(draft.photos !== undefined
               ? {
-                  photos: draft.photos.map(
-                    (photo) => previous.photos?.find((p) => p.id === photo.id) ?? photo,
+                  photos: draft.photos.map((photo) =>
+                    withUploadsOf(
+                      photo,
+                      previous.photos?.find((p) => p.id === photo.id),
+                    ),
                   ),
                 }
               : {}),
@@ -111,8 +118,11 @@ export async function postSheetOnWeb(
               // The pins a server failure sent on their own ride through `toPostDraft` (B07).
               return {
                 ...r,
-                photos: r.photos.map(
-                  (photo) => prior.photos.find((p) => p.id === photo.id) ?? photo,
+                photos: r.photos.map((photo) =>
+                  withUploadsOf(
+                    photo,
+                    prior.photos.find((p) => p.id === photo.id),
+                  ),
                 ),
               };
             }),
@@ -231,6 +241,9 @@ function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
     },
     removeBlob: async (storageId: string) => {
       await convex.mutation(api.photos.removeBlob, { storageId: storageId as Id<'_storage'> });
+    },
+    removePhotoRow: async (photoId: string) => {
+      await convex.mutation(api.photos.remove, { photoId: photoId as Id<'photos'> });
     },
     canPostHazards: async () =>
       (await convex.query(api.profiles.current, {}))?.canPostHazards !== false,
@@ -356,9 +369,28 @@ export async function saveSheetEditOnWeb(
   try {
     const uploaded: Id<'photos'>[] = [];
     for (const photo of report.photos) {
+      // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
+      // tab can check it against the trimmed track now.
+      const row = rowPlacementOf(
+        sendablePlacement(
+          photo,
+          report.sheet.scalars.showPutIn === false,
+          tabPlacementKnown({
+            waterBodyId: report.sheet.waterBodyId,
+            activityId: report.activityId,
+            trackDraftId: report.trackDraftId,
+          }),
+        ),
+      );
       if (photo.photoId !== undefined) {
-        uploaded.push(photo.photoId as Id<'photos'>);
-        continue;
+        // A row reused only while it still says what the photo does now; else a fresh one.
+        if (rowStillSays(photo, row)) {
+          uploaded.push(photo.photoId as Id<'photos'>);
+          continue;
+        }
+        void convex
+          .mutation(api.photos.remove, { photoId: photo.photoId as Id<'photos'> })
+          .catch(() => {});
       }
       const upload = async (uri: string) => {
         const blob = sheetPhotoBlob(uri);
@@ -378,23 +410,12 @@ export async function saveSheetEditOnWeb(
           .catch(() => {});
         throw error;
       }
-      // Judged as it uploads (D478): a track placement on a hidden put-in goes placed only when the
-      // tab can check it against the trimmed track now.
-      const sent = sendablePlacement(
-        photo,
-        report.sheet.scalars.showPutIn === false,
-        tabPlacementKnown({
-          waterBodyId: report.sheet.waterBodyId,
-          activityId: report.activityId,
-          trackDraftId: report.trackDraftId,
-        }),
-      );
       uploaded.push(
         await convex.mutation(api.photos.create, {
           storageId: storageId as Id<'_storage'>,
           thumbStorageId: thumbStorageId as Id<'_storage'>,
-          placeOnMap: sent.placeOnMap,
-          coord: photoUploadCoord(sent.placeOnMap, sent.coord),
+          placeOnMap: row.placeOnMap,
+          ...(row.coord !== undefined ? { coord: row.coord } : {}),
         }),
       );
     }

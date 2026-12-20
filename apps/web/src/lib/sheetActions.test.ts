@@ -1,4 +1,11 @@
-import { limitRefusal, openPostSheet, type PostSheet, sheetReducer } from '@skating/core';
+import {
+  type DraftPhoto,
+  limitRefusal,
+  openPostSheet,
+  type PostSheet,
+  sheetReducer,
+  unplacePhotoByHand,
+} from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -262,6 +269,58 @@ describe('postSheetOnWeb', () => {
     expect(retry.find('generateUploadUrl')).toHaveLength(0);
     const reports = retry.find('posts:create')[0]?.args.reports as Record<string, unknown>[];
     expect(reports[0]?.photoIds).toEqual(['photo-1']);
+  });
+
+  it('a retry after a failed upload sends a photo taken off the map since with no coordinate (D478)', async () => {
+    for (const id of ['p1', 'p2']) {
+      blobs.set(`${id}:full`, new File([''], 'a.jpg'));
+      blobs.set(`${id}:thumb`, new File([''], 'a-t.jpg'));
+    }
+    const post = filled();
+    const first = post.reports[0] as NonNullable<(typeof post.reports)[0]>;
+    const pinned = {
+      id: 'p1',
+      fullUri: 'p1:full',
+      thumbUri: 'p1:thumb',
+      coord: { lat: 43.64, lng: -72.13 },
+      placeOnMap: true,
+      placement: 'hand' as const,
+    };
+    const other = { id: 'p2', fullUri: 'p2:full', thumbUri: 'p2:thumb', placeOnMap: false };
+    const sheetWith = (p1: DraftPhoto): PostSheet => ({
+      ...post,
+      reports: [{ ...first, photos: [p1, other] }],
+    });
+    // Attempt one: the first photo's row lands with its pin; the second's row fails.
+    let rows = 0;
+    const failing = recorder({
+      'photos:create': () => {
+        rows += 1;
+        if (rows === 2) throw new Error('Network request failed');
+        return `photo-${rows}`;
+      },
+    });
+    const refused = await postSheetOnWeb(failing.client, sheetWith(pinned), NOW);
+    expect(refused.kind).toBe('refused');
+    expect(failing.find('photos:create')[0]?.args).toMatchObject({ placeOnMap: true });
+    const draft = refused.kind === 'refused' ? refused.draft : null;
+    expect(draft?.reports[0]?.photos[0]?.photoId).toBe('photo-1');
+
+    // The author takes it off the map, and posts again.
+    const changed = unplacePhotoByHand(sheetWith(pinned), 'p1');
+    let fresh = 10;
+    const retry = recorder({
+      'photos:create': () => `photo-${++fresh}`,
+      'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }),
+    });
+    expect((await postSheetOnWeb(retry.client, changed, NOW, draft)).kind).toBe('posted');
+    const created = retry.find('photos:create').map((c) => c.args);
+    expect(created[0]).toMatchObject({ placeOnMap: false });
+    expect(created[0]).not.toHaveProperty('coord');
+    expect(retry.find('photos:remove').map((c) => c.args.photoId)).toEqual(['photo-1']);
+    const reports = retry.find('posts:create')[0]?.args.reports as Record<string, unknown>[];
+    expect(reports[0]?.photoIds).not.toContain('photo-1');
+    expect(reports[0]?.photoIds).toHaveLength(2);
   });
 
   /**
@@ -631,6 +690,41 @@ describe('saveSheetEditOnWeb', () => {
     // The Post's words ride the same mutation, so a refusal of either half lands neither.
     expect(update?.args.post).toEqual({ title: 'Morey', body: 'Glass.' });
     expect(find('posts:update')).toHaveLength(0);
+  });
+
+  it('reuses a photo row only while it says what the photo does now, else makes a fresh one (D478)', async () => {
+    blobs.set('p1:full', new File([''], 'a.jpg'));
+    blobs.set('p1:thumb', new File([''], 'a-t.jpg'));
+    const base = filled();
+    const first = base.reports[0] as NonNullable<(typeof base.reports)[0]>;
+    const pin = { lat: 43.64, lng: -72.13 };
+    const edit = (photo: DraftPhoto): PostSheet => ({
+      ...base,
+      mode: { kind: 'edit', reportId: 'rep-1', postId: 'post-1' },
+      reports: [{ ...first, keptPhotoIds: [], photos: [photo] }],
+    });
+    const row = {
+      id: 'p1',
+      fullUri: 'p1:full',
+      thumbUri: 'p1:thumb',
+      coord: pin,
+      photoId: 'photo-old',
+      rowPlacement: { placeOnMap: true, coord: pin },
+    };
+    // Still placed where its row says: reused.
+    const same = recorder();
+    await saveSheetEditOnWeb(same.client, edit({ ...row, placeOnMap: true, placement: 'hand' }));
+    expect(same.find('photos:create')).toHaveLength(0);
+    expect(same.find('reports:update')[0]?.args.photoIds).toEqual(['photo-old']);
+    // Taken off the map since: a fresh row with no coordinate, and the old one deleted.
+    const off = recorder();
+    await saveSheetEditOnWeb(off.client, edit({ ...row, placeOnMap: false, placement: 'off' }));
+    expect(off.find('photos:create')[0]?.args).toEqual(
+      expect.not.objectContaining({ coord: expect.anything() }),
+    );
+    expect(off.find('photos:create')[0]?.args).toMatchObject({ placeOnMap: false });
+    expect(off.find('photos:remove').map((c) => c.args.photoId)).toEqual(['photo-old']);
+    expect(off.find('reports:update')[0]?.args.photoIds).toEqual(['photo-1']);
   });
 
   it('a thumbnail refused by a limit frees the full image and goes up as the refusal (B07-2)', async () => {

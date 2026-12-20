@@ -261,6 +261,13 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   near a put-in the report hides is placed and sent as before: the hidden put-in's rule (D478)
   holds back only places the track gave. An older gap than A10-10's. Whether a photo's own location
   inside the trimmed stretch should be held too is a skater-app question. *Not yet planned.*
+- **2026-12-20 · found by** the A10-10 review (Greptile on #298, the web's lake-change round trip)
+  — the phone never unplaces a Report's photos when its lake changes (the *set* pick in
+  `apps/mobile/src/components/sheet/ReportSheet.tsx`): a photo placed by its own location or by
+  hand on one lake stays placed on the next, though a pin is only vouched for by the lake it was
+  made on (D42); the web unplaces them (`setReportBody`). A photo the track placed is judged again
+  on the new lake, and unplaced when its point isn't on that water. Older than A10-10. *Not yet
+  planned.*
 - **2026-12-20 · found by** the same build — the phone's tracks (recordings and `imported_tracks`)
   and its drafts survive sign-out: the next account on the phone keeps the last person's points and
   drafts until a prune. Whether phone drafts are scoped per person is a decision owed by the

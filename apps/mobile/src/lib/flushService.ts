@@ -108,6 +108,9 @@ function effects(): PostFlushEffects {
     removeBlob: async (storageId) => {
       await convex.mutation(api.photos.removeBlob, { storageId: storageId as Id<'_storage'> });
     },
+    removePhotoRow: async (photoId) => {
+      await convex.mutation(api.photos.remove, { photoId: photoId as Id<'photos'> });
+    },
     canPostHazards: async () =>
       (await convex.query(api.profiles.current, {}))?.canPostHazards !== false,
     createPhotoRow: async ({ storageId, thumbStorageId, placeOnMap, coord }) =>

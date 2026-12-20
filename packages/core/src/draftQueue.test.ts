@@ -434,7 +434,12 @@ describe('flushPost — checkpointing (no orphaned uploads on retry)', () => {
       {},
       {
         photos: [
-          photo('p1', { fullStorageId: 's', thumbStorageId: 't', photoId: 'existing-photo' }),
+          photo('p1', {
+            fullStorageId: 's',
+            thumbStorageId: 't',
+            photoId: 'existing-photo',
+            rowPlacement: { placeOnMap: false },
+          }),
         ],
       },
     );
@@ -444,6 +449,29 @@ describe('flushPost — checkpointing (no orphaned uploads on retry)', () => {
     expect(calls.uploads).toHaveLength(0);
     expect(calls.rows).toHaveLength(0);
     expect(calls.reports[0]?.photoIds).toEqual(['existing-photo']);
+  });
+
+  it('uploads again a row from before its placement was recorded, never reusing it on trust (D478)', async () => {
+    const draft = draftWith(
+      {},
+      {
+        photos: [
+          photo('p1', { fullStorageId: 's', thumbStorageId: 't', photoId: 'existing-photo' }),
+        ],
+      },
+    );
+    const removed: string[] = [];
+    const { effects, calls } = makeEffects({
+      removePhotoRow: async (id) => {
+        removed.push(id);
+      },
+    });
+    const res = await flushPost(draft, effects, NOW);
+    expect(res.ok).toBe(true);
+    expect(calls.uploads).toHaveLength(2);
+    expect(calls.rows).toHaveLength(1);
+    expect(removed).toEqual(['existing-photo']);
+    expect(calls.reports[0]?.photoIds).not.toContain('existing-photo');
   });
 });
 
@@ -1087,6 +1115,37 @@ describe('the Post’s own photos (A10-7, step 8)', () => {
     expect(result.draft.status).toBe('done');
     // The Post's own photos are not the Report's.
     expect(calls.reports[0]?.photoIds).toEqual([]);
+  });
+
+  it('never attaches a placed row to a launch: a Report photo sent there since is uploaded again (D478)', async () => {
+    const attached: string[] = [];
+    const removed: string[] = [];
+    const { effects, calls } = makeEffects({
+      attachAccessPhoto: async (input) => {
+        attached.push(input.photoId);
+      },
+      removePhotoRow: async (id) => {
+        removed.push(id);
+      },
+    });
+    const placedRow = {
+      fullStorageId: 'f-old',
+      thumbStorageId: 't-old',
+      photoId: 'row-placed',
+      rowPlacement: { placeOnMap: true, coord: { lat: 43.6, lng: -72.1 } },
+    };
+    const keptRow = { photoId: 'row-launch', rowPlacement: { placeOnMap: false } };
+    const draft = draftWith({
+      photos: [
+        pool({ id: 'moved', attachTo: { kind: 'put_in', id: 'launch-1' }, ...placedRow }),
+        pool({ id: 'kept', attachTo: { kind: 'put_in', id: 'launch-1' }, ...keptRow }),
+      ],
+    });
+    const result = await flushPost(draft, effects, NOW);
+    expect(result.ok).toBe(true);
+    expect(removed).toEqual(['row-placed']);
+    expect(calls.rows).toEqual([expect.objectContaining({ placeOnMap: false })]);
+    expect(attached).toEqual(['photo-0', 'row-launch']);
   });
 
   it('skips a refused attach (the cap) but retries a transient one, resuming from the checkpoint', async () => {

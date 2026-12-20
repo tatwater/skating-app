@@ -13417,12 +13417,14 @@ The phone had all three; the web gains the track. Both go through one rule in co
   The phone's sheet remembers each lake's zone for a sheet opened later with no signal.
 - **Google Photos picks.** The downloaded file's own EXIF time places it (with its offset, exact,
   carried beside Google's as `takenAtInstantMs`; without, the lake's zone). Google's `createTime`
-  places only a file with no time at all; it names its zone, so it is exact. A pick still carries no
+  places only a file with no time at all; it names its zone, so it is exact. A file whose own time
+  is refused (outside the cleaner's bounds, or an offset tag that isn't one) has a time, and places
+  nothing: Google's never stands in for it. A pick still carries no
   location and none is asked for or invented (D207). Unverified: whether Google's download keeps
   the EXIF time tags.
 - **The phone follows the same rule.** A zone-less EXIF time is read in the lake's zone, not the
   phone's. The photo library's own capture time (an instant, not a wall clock) is exact for a file
-  with no EXIF time.
+  with no EXIF time, and never for one whose EXIF time was refused.
 - **A GPX file with any time that names no zone** still imports (its start and end, as before),
   but keeps no point for placing: all of a file's points or none, so the points placement trims
   are the ones the stored path is drawn from.
@@ -13437,7 +13439,9 @@ The phone had all three; the web gains the track. Both go through one rule in co
   the trim. And the same judgment runs as each upload is built, on both apps' creates and edits
   (`sendablePlacement`): a coordinate for a track placement on a hidden put-in goes up only when
   judged again then against the trimmed track; one that can't be judged goes without a
-  coordinate, and the send never waits. Fast-checked: with the put-in hidden, no track-placed
+  coordinate, and the send never waits. A photo row an earlier attempt made before the Post was
+  sent is reused only while what it stores still matches that judgment; else the photo is
+  uploaded again and the old row deleted, so no row carries an old placement into a Post. Fast-checked: with the put-in hidden, no track-placed
   photo lies within `PUT_IN_CLIP_M` of either end along the track, no upload carries one, and none
   carries any when the track, the outline or a zone-less clock's zone is missing. A photo's own
   location near a hidden put-in is an older gap, not this rule's.
