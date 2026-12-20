@@ -2,23 +2,333 @@
 
 > **Jotted 2026-09-16 at the founder's ask, as a reminder rather than a scope.** The roadmap has said
 > *"apply for Garmin / COROS / Polar partner programs now"* since Phase 00, and `05-accounts-and-
-> credentials.md` records the answer: **not submitted** (founder, 2026-09-17). Approval takes weeks;
-> everything downstream (watch capture adapters, the watch-wins ingest path) is gated on it. This is
-> a backlog note that will most likely become a `B`-era phase; until then it exists so the
-> reminder outlives the roadmap rewrite that removes the "Start now" block it used to live in.
+> credentials.md` records the answer: **not submitted** (founder, 2026-09-17). Everything downstream
+> (watch capture adapters, the watch-wins ingest path) is gated on access. This is a backlog note that
+> will most likely become a `B`-era phase; until then it exists so the reminder outlives the roadmap
+> rewrite that removes the "Start now" block it used to live in.
+>
+> **Checked against each provider's own pages on 2026-12-19.** The September per-provider notes were
+> written before Phase 08 and verified nothing; they are replaced below. Every claim carries its link,
+> and the page's date where the page shows one. A claim from the press or a forum is labeled as such
+> and is never the provider's word. Each gap is named as *could not confirm*. Nothing here is a plan:
+> the plan follows the founder's calls.
 
 ## The reminder
 
-**Start the applications.** Each is a form and a wait, not engineering:
+**Start the applications.** Each is a form and a wait, not engineering. What each one takes, and
+where its track lands:
 
-| Provider | Program | Gate | Notes |
-| --- | --- | --- | --- |
-| Garmin | Garmin Connect Developer Program (Health / Activity API) | partner review, weeks | the one skaters ask for first |
-| COROS | COROS Open API developer / partner application | partner review | |
-| Polar | AccessLink API — <https://admin.polaraccesslink.com> | registration, lighter than Garmin | webhooks |
-| Google Health Connect | Android permissions + Play **health-data access review** | needs a **Play account** ($25) first | the review is the slow part |
-| Apple HealthKit | HealthKit entitlement + dev build | **no partner approval** | unblocked today; shares the iOS device-verification dependency |
-| Whoop | its own API access | — | an additional *push* target, not capture |
+| Provider | Access gate | Cost to us | Where the track lands | Per-point times |
+| --- | --- | --- | --- | --- |
+| Garmin | Starter request form, for organizations (press: "businesses, organizations, and other commercial entities") | free up to about 1,000 users (press); Enterprise has a fee | our server (push webhook) | yes, in FIT files |
+| Apple Watch | HealthKit entitlement and App Review; no partner approval | none beyond the Apple developer account | the phone (HealthKit) | yes |
+| Fitbit and Pixel Watch, server | Google Health API: restricted scopes, OAuth verification and a yearly CASA assessment; 100 users until verified | $500 to $4,500 a year to the assessor | our server (webhook, then a TCX export) | unconfirmed (TCX trackpoints carry times; not read on Google's pages) |
+| Fitbit and Pixel Watch, phone | Health Connect permissions and Play's Health apps declaration | none beyond the Play account | the phone (Health Connect) | yes |
+| Polar | open self-registration at admin.polaraccesslink.com | free "at the moment" | our server (webhook, then GPX, TCX or FIT) | yes in the files; the route JSON gives offsets from the start |
+| COROS | Partner API: a registered company and an existing user base | not published | our server (webhook and FIT, per third parties only) | unconfirmed |
+| Suunto | partner application, companies only; answer within two weeks | none mentioned | our server (webhook, then FIT) | yes, in FIT files |
+| Whoop | — | — | not checked again; `07-roadmap.md` rules it out (no route data, no write API; 2026-09-20) | — |
+
+## Garmin
+
+**Tiers.** Garmin's overview page (<https://developer.garmin.com/gc-developer-program/overview/>,
+no date, ©2026) lists three:
+
+- **Personal**: one person's own data, pull only. Not a route for an app with other users.
+- **Starter**: "the starting point for organizations building apps". Push only, no historical
+  data, a limited number of users. It includes the Activity API (JSON and .FIT).
+- **Enterprise**: push or ping/pull, "1 month +" of history, unlimited users, technical support,
+  and "commercial terms … tailored based on business and technical requirements".
+
+**The program's history.** It was closed to new applicants from March 2026 and reopened on
+2026-10-21 with these tiers. That is the press's account: DC Rainmaker
+(<https://www.dcrainmaker.com/2026/10/garmin-connect-api-revamps-connect-developer.html>, 2026-10-21)
+and the5krunner (<https://the5krunner.com/2026/10/22/garmin-personal-api/>, updated 2026-12-16).
+
+**Who may apply.** Garmin's enterprise FAQ
+(<https://developer.garmin.com/gc-developer-program/enterprise/program-faq/>, no date) says the
+program serves everyone "from individual developers and startups to companies operating at
+significant scale". It states no eligibility rule, no fee and no review time. Its "1 and 4 weeks"
+is the time to build an integration, not to be approved. The rest is press, not Garmin:
+
+- Starter is free up to 1,000 users and its approval "should be virtually instant" (DC Rainmaker).
+  Commenters there report both same-day approval and silence after a day or more.
+- Enterprise has a $1,000 entry fee credited against a bill per monthly active user, and billing
+  starts 2027-04-01
+  (<https://garminrumors.com/garmin-connect-developer-program-personal-starter-enterprise/>,
+  2026-10-21).
+- The Starter form "is for businesses, organizations, and other commercial entities" and must come
+  from the organization that "owns, operates, or distributes the app". It asks for a company name,
+  website, privacy policy URL and company address (garminrumors).
+- Applicants need "a public website and a published privacy policy", and a Starter app carries an
+  "unverified" label until Garmin reviews it, which may limit new user connections (the5krunner).
+- Garmin's own FAQ answer "only for business use" appears in a search summary only. The page that
+  would hold it returned 404.
+- Before the closure, forum posters reported tickets marked "verified" and then rejected without
+  notice, and weeks without a reply
+  (<https://forums.garmin.com/developer/connect-iq/f/discussion/434542/>, March to May 2026).
+
+*Could not confirm:* whether a sole proprietor or an unincorporated project qualifies. The wording
+above expects an organization.
+
+**What Starter gives, and what it does not.** The Activity API page
+(<https://developer.garmin.com/gc-developer-program/enterprise/activity-api/>, no date) offers "JSON
+summaries or FIT files" and "Activity data files (.FIT, GPX, .TCX formats)", with "Push or Ping/Pull
+Architecture". Backfill of past activities is "Supported with Enterprise Access only", so Starter
+delivers only activities recorded after a user connects, and only by push. FIT `record` messages
+carry a `timestamp` (field 253) beside `positionLat` and `positionLong` (Garmin's FIT SDK profile
+21.223, <https://github.com/garmin/fit-javascript-sdk>, committed 2026-12-01), so the files hold a
+time per point.
+
+*Could not confirm:* the fields of the JSON activity details and their per-sample times (from memory,
+unverified: `startTimeInSeconds`, `latitudeInDegree`); the rate limits; deregistration and
+permission-change webhooks. The technical specification sits behind the developer portal, and the
+public copy on Scribd would not load.
+
+**The ice-skating type.** In FIT files the sport is `iceSkating`, value 33 (the profile above).
+*Could not confirm* Garmin Connect's JSON activity-type string: `ICE_SKATING`, which the September
+note gave, is unverified, and a third party's mapping (Validic,
+<https://developer.validic.com/changelog/garmin-connect-data-metrics-expanded>, 2024-03-04) lists
+`SKATING_WS` instead. Current watches do have the activity: the Forerunner 970 manual lists Ice
+Skating under Winter Sports
+(<https://www8.garmin.com/manuals-apac/webhelp/forerunner970/EN-SG/GUID-F9CFCAC6-274D-4BAE-A3E0-46A4282A0640-4662.html>),
+where in December 2022 Garmin had no skating profile at all
+(<https://dcrainmaker.com/2022/12/skating-watches-tidbits.html>). *Could not confirm* whether the
+profile records GPS.
+
+**The terms that bind display.** Two texts of the Garmin Connect Developer Program Agreement are
+online. The one Garmin's site links now is dated 2026-03-03 and names Garmin China Shanghai RHQ and
+the law of the People's Republic of China
+(<https://www8.garmin.com/en-US/GARMINCONNECTDEVELOPERPROGRAMAGREEMENT/GARMINCONNECTDEVELOPERPROGRAMAGREEMENT_EN.pdf>).
+The Garmin International text is dated 2023-10-04
+(<https://developerportal.garmin.com/sites/default/files/Garmin%20Connect%20Developer%20Program%20Agreement.pdf>).
+*Could not confirm* which one a US applicant signs today. What they say:
+
+- **Consent.** §4.1 licenses the data "solely for internal business purposes", "only to the extent
+  necessary to format and display such data … in Licensee Applications", and "only as allowed by law
+  and in compliance with each End User's consent" (both texts). Nothing forbids showing a user's
+  track to other users of our app when the user chooses to post it, and nothing names that case.
+- **Income and review.** §5.2(e) bars deriving "income from the use or provision of the API" without
+  Garmin's written permission. §4.2 lets Garmin require review of the app before it launches. §10
+  says no fee is due under the agreement, while reserving fees for the future and for request volume
+  over the limits (both texts).
+- **The "Garmin [device model]" credit.** The API Brand Guidelines
+  (<https://developer.garmin.com/downloads/brand/Garmin-Developer-API-Brand-Guidelines.pdf>,
+  v6.30.2025) require a "Garmin [device model]" credit directly beside the title of any feed, card
+  or summary view, "above the fold", never in a tooltip or footnote, and in every detail view. Maps
+  and images shared beyond the app carry it "visible in every image". Data blended with other sources
+  or fed to "analytics, algorithms, machine learning models, artificial intelligence" carries a Garmin
+  credit too. The 2026 text's §6.4 makes the credit a term of the agreement for any display "to third
+  parties". I found no requirement for a "Works with Garmin" badge.
+- **30 days' notice with mockups.** The 2026 text's §6.6 requires 30 calendar days' written notice to
+  connect-support@developer.garmin.com, with "representative samples or mockups", before any new
+  content format, interface or display mechanism that shows Garmin data. §6.5 gives 14 days to cure a
+  branding lapse before Garmin may cut data, then suspend.
+- **The AI disclosure duty.** The 2026 text's §15.10 requires a conspicuous AI transparency
+  statement in the privacy policy, with explicit and revocable consent, if user data "will be used
+  for training with, or processing by, artificial intelligence systems". It is a disclosure duty, not
+  a ban. The 2023 text has no AI clause.
+- **Erasure.** Neither text sets a deletion deadline. §15.4 requires honoring a user's requests to
+  access, erase or export their data. The 2023 text's data-transfer annex keeps data "for duration of
+  the End User maintaining an account … or until End User exercises rights to delete Personal Data,
+  whichever comes first". On termination, §9.5 requires erasing the API and the brand features.
+
+## Apple Watch, through HealthKit
+
+- **No server or web route.** Apple documents none, and says "The user's device stores all HealthKit
+  data locally", which may be unreadable while the phone is locked
+  (<https://developer.apple.com/documentation/healthkit/protecting-user-privacy>). I found no
+  2024–2026 announcement of a web API; that is an absence of sources, not Apple's denial.
+- **The workout type.** `HKWorkoutActivityType.skatingSports` covers "ice skating, speed skating,
+  inline skating, and skateboarding"
+  (<https://developer.apple.com/documentation/healthkit/hkworkoutactivitytype/skatingsports>). The
+  watch's Workout app offers "Skating (Indoor/Outdoor)" (<https://support.apple.com/en-us/105089>,
+  2025-05-14), and an Apple engineer wrote in June 2024 that "Outdoor skating" is among the
+  activities that have GPS data (<https://developer.apple.com/forums/thread/756737>).
+- **Reading a route.** Find the `HKWorkoutRoute` with an anchored object query, because an app can
+  add or replace a route after the workout is saved. Then read its points in batches with
+  `HKWorkoutRouteQuery`. Each point keeps "timestamp, coordinate, altitude, speed, course" and their
+  accuracies, "accurate within 50 meters"
+  (<https://developer.apple.com/documentation/healthkit/reading-route-data>). Routes take their own
+  read permission, `HKSeriesType.workoutRoute()`.
+- **Background delivery.** `HKObserverQuery` with `enableBackgroundDelivery`, which since iOS 15
+  needs the `com.apple.developer.healthkit.background-delivery` entitlement. The system wakes the app
+  at most once per period (some types hourly), and stops after three unacknowledged deliveries
+  (<https://developer.apple.com/documentation/healthkit/hkhealthstore/enablebackgrounddelivery(for:frequency:withcompletion:)>).
+- **Entitlement and App Review.** The HealthKit capability, `NSHealthShareUsageDescription`, a privacy
+  policy, and use "for health or fitness purposes" only. Information from HealthKit may not go to a
+  third party without the user's express permission (the privacy page above). Guideline 5.1.3
+  (<https://developer.apple.com/app-store/review/guidelines/>, updated 2026-10-16) bars use "for
+  advertising, marketing, or other use-based data mining" and storing "personal health information
+  in iCloud". *Could not confirm* how App Review treats a route shown publicly to other users with
+  its owner's consent; neither text names the case.
+- **The library.** `@kingstinct/react-native-healthkit` 16.2.0 (released 2026-10-12) has an Expo config
+  plugin and `getWorkoutRoutes()`, whose locations carry a `date`. It doesn't run in Expo Go. The
+  older `react-native-health` was last released 2024-10-15.
+
+## Fitbit and Pixel Watch
+
+**The Fitbit Web API is gone.** Support ended 2026-09-30 and the API was turned off on 2026-11-02; its
+endpoints return HTTP 410. The Google Health API replaces it and covers "All Fitbit devices and
+Google Pixel watches, current and previous" (<https://developers.google.com/health/about>, no date).
+
+**The Google Health API.** `exportExerciseTcx` returns an exercise's route as TCX and needs both the
+`googlehealth.activity_and_fitness.readonly` and `googlehealth.location.readonly` scopes
+(<https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/exportExerciseTcx>).
+A webhook subscription to the `exercise` data type tells a backend when a new workout is available
+(<https://developers.google.com/health/data-types/workouts>). The exercise types include
+`ICE_SKATING` (<https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints>).
+*Could not confirm* on Google's pages that the TCX carries a time per trackpoint; TCX trackpoints
+normally do (from memory).
+
+**Its restricted-scope verification.** "All Google Health API scopes are categorized as Restricted",
+and an unverified app "is limited to 100 users". Verification is Google's OAuth review plus a yearly
+CASA security assessment by a third-party firm, which "can take 2-3 weeks for tier-2 applications and
+4-6 weeks for tier-3" and costs "$500 to $4,500 USD" paid to the assessor
+(<https://developers.google.com/health/app-verification>, no date). The page states no business
+requirement.
+
+**Health Connect's exercise routes.** Reading a route takes `READ_EXERCISE_ROUTES` (plural) and the
+exercise-session read permission. Another app's route is read "through a dialog that allows the user
+to grant a one-time read of a route". In the background the read returns `ConsentRequired` "even if
+your app has **Always allow** access", so another app's route can be read only while the user is in
+our app (<https://developer.android.com/health-and-fitness/health-connect/features/exercise-routes>).
+Route points carry a `time`. The ice-skating type is `EXERCISE_TYPE_ICE_SKATING`, value 39
+(<https://developer.android.com/reference/kotlin/androidx/health/connect/client/records/ExerciseSessionRecord>).
+`react-native-health-connect` 6.0.0 (released 2026-12-11) has `requestExerciseRoute`.
+
+**Does a Fitbit or Pixel Watch route reach Health Connect?** Google's help page lists "Exercise
+route" among the data the Google Health app (the name Google's help pages now give the Fitbit app) writes to Health Connect
+(<https://support.google.com/fitbit/answer/14506680>, no date). *Could not confirm* that a skate
+recorded with GPS on a Fitbit or a Pixel Watch arrives there with its route. A forum post from
+April 2026 reports some exercise types not syncing
+(<https://community.fitbit.com/t5/Android-App/Exercise-data-no-longer-synching-to-Health-Connect/td-p/5824599>).
+
+**Play's review.** The Health apps declaration form on Play Console's App content page, with a
+justification per data type and the same privacy policy Health Connect shows
+(<https://developer.android.com/health-and-fitness/health-connect/publish>). Every request is
+"subject to review", and the policy forbids "Publicly displaying or socially sharing sensitive data
+without explicit user consent", which allows it with consent
+(<https://support.google.com/googleplay/android-developer/answer/12991134>). No review time is
+stated.
+
+**The September ruling.** The note said Fitbit was not a v1 provider because "Health Connect doesn't
+reliably expose Fitbit GPS routes", with no source. Google's docs no longer support that reason: the
+Google Health app writes exercise routes to Health Connect, and the Google Health API serves a route
+as TCX. Whether either works for a skate is untested. `07-roadmap.md` still lists Fitbit as ruled
+out; reopening that is the founder's call.
+
+## Polar, COROS, Suunto
+
+**Polar AccessLink** (<https://www.polar.com/accesslink-api/>, latest changelog entry 2026-11-20).
+Any registered Polar Flow user creates a client at <https://admin.polaraccesslink.com>, and the docs
+describe no approval step. One webhook per client. FIT, TCX and GPX downloads per exercise; with
+`route=true` the points carry a time as an offset from the start (`PT210.026S`), not a clock time.
+Only exercises uploaded in the last 30 days, and after the user connected, are available. The rate
+limit is 500 + 20 × users per 15 minutes. The sport list has `ICE_SKATING`. The license
+(<https://www.polar.com/en/legal/polar-api-agreement>, 2025-08-22) is free "at the moment" (§6),
+requires crediting Polar when displaying data (§3.1.5), allows sharing outside only with the member's
+explicit permission (§3.1.1), and requires revoking and deleting tokens and data when a member leaves
+or the agreement ends (§3.3, §8.4). It has no AI clause. A reader comment on DC Rainmaker, not
+Polar, says Polar's ice-skating profile doesn't record GPS by default.
+
+**COROS.** COROS's support pages refused automated reads (HTTP 403), so this is from search excerpts
+only of <https://support.coros.com/hc/en-us/articles/53181766856724-Partner-API-Access>. The Partner
+API needs an "established platform" with an existing user base, a registered company with an
+authorized technical representative, and agreement to the COROS API Terms of Use; the application
+goes to api@coros.com with a form. A self-service OAuth route serves one authorizing user at a time.
+Third parties only, not COROS: no webhooks on the self-service route, webhooks and FIT downloads on
+the Partner API, 1,000 calls a minute. COROS had no skating mode in December 2022 (DC Rainmaker), and I
+found none added since. *Could not confirm* any of this on a page I could open.
+
+**Suunto** (<https://apizone.suunto.com/faq>, no date). Access is for "companies/organizations that are
+building tools/apps/services for commercial & non-commercial usage", not personal use, through the
+partner application; "you should get the response in within two weeks". A webhook fires for each
+new workout synced, and FIT files "can contain GPS tracks". No fee is mentioned. *Could not confirm*
+the display terms, which are in an agreement shown only on application, or whether Suunto's
+ice-skating mode records GPS (DC Rainmaker says the mode exists).
+
+## Photos from Apple and Android libraries
+
+The web app picks from Google Photos through Google's Photos Picker API. The placing of photos along
+a track is recorded in the A10 phase doc
+([`phases/A10-reporting-flow.md`](../phases/A10-reporting-flow.md)).
+
+**No website picker for iCloud Photos exists.** CloudKit JS reaches only "your CloudKit app's
+containers and databases" (<https://developer.apple.com/documentation/cloudkitjs>). Sign in with
+Apple's scopes are the user's "name or email" only
+(<https://developer.apple.com/documentation/signinwithapplejs/clientconfigi/scope>). An Apple forum
+answer says there is no web access to the photo library
+(<https://developer.apple.com/forums/thread/74434>), and I found no 2024–2026 announcement of one.
+
+**An ordinary file input on iPhone Safari, a photo from the library.**
+
+- *Original or copy.* Since iOS 17 the picker's Options menu has a format choice that defaults to
+  "Automatic", the "best format for the destination", and `accept` doesn't steer it (a developer's
+  forum post, December 2023, <https://developer.apple.com/forums/thread/743037>). So the page may get
+  a transcoded copy. WebKit stopped converting every HEIC to JPEG on iOS in March 2024; it converts
+  only when `accept` restricts the types and leaves HEIC out
+  (<https://bugs.webkit.org/show_bug.cgi?id=267277>). A bug that turned PNG and JPEG into HEIC under
+  `accept="image/*,image/heic"` was fixed on 2026-01-08
+  (<https://bugs.webkit.org/show_bug.cgi?id=303803>).
+- *Location and the Options switch.* Since iOS 17 the picker's Options menu "gives the user control of
+  whether or not location is shared" (a WebKit engineer, 2023-06-09,
+  <https://bugs.webkit.org/show_bug.cgi?id=257534>; also
+  <https://bugs.webkit.org/show_bug.cgi?id=207088>). For the native picker Apple says "By default,
+  all image metadata are included, but users can now choose to remove sensitive metadata, like
+  location" (WWDC23, <https://developer.apple.com/videos/play/wwdc2023/10107/>). *Could not confirm*
+  that Safari's picker has the same default; a Hacker News commenter suggests the default for web
+  uploads changed.
+- *Capture time.* Reporters on bug 207088 say timestamps survive from iOS 16.4.1 on. *Could not
+  confirm* that `OffsetTimeOriginal` survives.
+
+**A photo taken through the file input's camera on iPhone** loses its metadata: WebKit converts it to
+JPEG and strips the EXIF, and an engineer wrote that a camera-path options menu is wanted "before
+removing that logic" (2023-10-23, <https://bugs.webkit.org/show_bug.cgi?id=263192>, still open).
+
+**On a Mac.** Only reporters' comments on bug 207088: EXIF "is not removed on macOS/Safari" for photos
+picked from Media > Photos, and "on MacOS the EXIF is preserved" when HEIC is converted. *Could not
+confirm* from Apple, or for Chrome on a Mac.
+
+**Android's photo picker, from a browser.** "By default, the photo picker protects user privacy by
+redacting EXIF location metadata". An app may request location only from API level 37.1, or
+Android 13 with SDK Extensions version 23, and "the user's choice … is final"
+(<https://developer.android.com/training/data-storage/shared/photo-picker/standard>). *Could not
+confirm* whether Chrome requests it; a blogger reports browser uploads losing location in April 2026
+(<https://shkspr.mobi/blog/2026/04/android-now-stops-you-sharing-your-location-in-photos/>). Only
+location is documented as redacted; *could not confirm* that capture time is kept.
+
+**The native pickers.** iOS's `PHPickerViewController`, which `expo-image-picker` uses, needs no
+photo-library permission. "Retrieving metadata for an asset doesn't require special permission", but
+"it may not include all properties because of the transcoding process"; loading the data
+representation "allows for better metadata retrieval". Without a photo library in the configuration
+there are no asset identifiers
+(<https://developer.apple.com/documentation/photokit/selecting-photos-and-videos-in-ios>). The
+`.current` encoding avoids transcoding, and the Options menu isn't offered to apps with full library
+access or to the legacy `UIImagePickerController` (WWDC23 above). Expo's docs (SDK 58) say "On iOS the
+EXIF data does not include GPS tags in the camera case", and `preferredAssetRepresentationMode`
+defaults to Automatic (<https://docs.expo.dev/versions/latest/sdk/imagepicker/>). On Android an app
+reading the media store needs `ACCESS_MEDIA_LOCATION` and the user's consent for unredacted location
+(<https://developer.android.com/training/data-storage/shared/media>).
+
+## Where the track lands
+
+**At our server.** Garmin pushes to a webhook. The Google Health API sends a webhook, then serves a
+TCX export. Polar sends a webhook, then serves GPX, TCX or FIT; its own route JSON gives times only as
+offsets from the start. COROS's Partner API (per third parties) and Suunto send webhooks, then serve
+FIT. Each hands a backend a file or JSON with a time on each point.
+
+**On the user's phone only.** HealthKit, for Apple Watch, and Health Connect, for Fitbit, Pixel Watch
+and the rest of Android. The app reads points that carry their own timestamps and uploads them
+itself. On Android another app's route can't be read in the background, so each import needs the
+user in the app. Photos picked in a browser or in the app reach the page or the app first, never our
+server directly.
+
+**The consequence.** A server-webhook provider hands the server per-point times, and the server
+today drops them: `toGeoJsonLineString` in `packages/core/src/track.ts` keeps longitude, latitude
+and elevation only, and `gpsActivities.ingestTrack` takes a track from our own client (`native` or
+`gpx`) as that line plus its start and end times. Placing photos along such a track needs those
+times kept somewhere.
 
 ## What it unblocks, and where that's written
 
@@ -37,77 +347,3 @@ Once at least one approval lands, this is a `B`-era phase: the shared adapter sh
 track → `gpsActivities`, resolve to water body, link to report — the B spine Phase 08 already built), one
 provider at a time, HealthKit first because it needs no approval. Not before — building adapters
 against APIs we can't call is the speculative work the register exists to hold back.
-
-## Per-provider setup notes
-
-> Moved here verbatim from `04-integrations.md` on 2026-09-17, when that doc became the data-source
-> register. These are the pre-build notes for each adapter — written before Phase 08, so every
-> "verify" is still a verify. All six normalize to the canonical "ice skate" concept + `gpsActivities`
-> (D24), and each activity's path is resolved to the water body it was on (D44).
-
-**Canonical activity-type mapping** (verify each against current provider docs):
-
-| Provider | Ice-skate type | Detection | Media |
-|---|---|---|---|
-| Strava | `IceSkate` (sport_type) | webhook push subscription | photo URLs (ToS-limited; single-user only, L7) |
-| Garmin | `ICE_SKATING` (activityType) | Ping/Push notifications | generally none |
-| COROS | skating activity type (verify) | webhook | none |
-| Polar | ice-skating sport (verify) | AccessLink webhook | none |
-| Apple HealthKit | `HKWorkoutActivityType.skatingSports` | on-device background delivery | none |
-| Google Health Connect | `EXERCISE_TYPE_ICE_SKATING` | on-device change reads | none |
-
-Two ingestion patterns:
-
-- **Server-webhook providers** (Strava, Garmin, COROS, Polar): the provider **pushes** an activity
-  event to a Convex HTTP endpoint → we fetch the activity → prompt a report → ingest the trusted GPS
-  path (+ media where ToS allows).
-- **On-device providers** (Apple HealthKit, Google Health Connect): **no server API** — the mobile app
-  observes new workouts locally (background delivery) and uploads the trusted path to Convex → prompt.
-
-### Strava — the single-user ingest slice (L7)
-The pull model is dead for cross-user display, but showing a skater *their own* Strava activity is
-still allowed, and this is how it would work:
-- OAuth 2.0 (Expo AuthSession on mobile; standard OAuth on web) — the app already holds a Strava
-  OAuth flow for push (`convex/http.ts`, `oauthStates`). **Scopes:** `activity:read` (public) or
-  `activity:read_all`; request the minimum.
-- **Webhook / Push Subscription API**: subscribe once; Strava POSTs on create/update; fetch and check
-  the sport type (`IceSkate`). Rate limits are tight — ~100 requests / 15 min, ~1,000 / day — so never
-  poll.
-- Activity detail includes description and **photo URLs**; a report draft could be pre-filled from
-  them, for the *author only*.
-
-### Garmin (Connect Developer Program — server webhook)
-- **Apply to the Garmin Connect Developer Program** for **Health API + Activity
-  API** access. **Partner approval required — allow weeks of lead time.**
-- **Auth:** OAuth (PKCE). **Detection:** Garmin's **Ping/Push notification** service
-  POSTs to your webhook when a new activity is available → fetch activity + FIT/GPS.
-- **Activity type:** `ICE_SKATING` (verify). **Media:** not generally exposed.
-
-### COROS (Open API — server webhook)
-- **Apply to the COROS developer/partner program** (approval required).
-- **Auth:** OAuth2. **Detection:** webhook on new activity → fetch activity + GPS.
-- Verify the exact skating activity type in COROS's activity enum. **Media:** none.
-
-### Polar (AccessLink API — server webhook)
-- Register at **Polar admin** (<https://admin.polaraccesslink.com>); AccessLink is
-  lighter-weight than Garmin's program.
-- **Auth:** OAuth2. **Detection:** **webhooks** for new exercises → fetch GPX/TCX.
-- Verify the ice-skating sport type in Polar's sport list. **Media:** none.
-
-### Apple HealthKit (on-device, iOS)
-- Enable the **HealthKit entitlement** + `NSHealthShareUsageDescription`.
-- Read workouts of type **`HKWorkoutActivityType.skatingSports`** and the associated
-  **`HKWorkoutRoute`** (GPS). Use **`HKObserverQuery` + background delivery** to be
-  notified of new workouts even when backgrounded → upload path → prompt.
-- iOS-only; **no partner approval**; **no media**.
-
-### Google Health Connect (on-device, Android)
-- Use **Health Connect** (the Google Fit APIs are deprecated). Request permissions
-  for **`ExerciseSessionRecord`** (type **`EXERCISE_TYPE_ICE_SKATING`**) +
-  **`ExerciseRoute`**.
-- **Detection:** read on device (changes API / periodic background read) → upload path.
-- Requires Google Play **health-data access review** for sensitive permissions.
-- Android-only; **no media**.
-
-**Fitbit is not a v1 provider:** Health Connect doesn't reliably expose Fitbit GPS routes, and many
-Fitbit users already sync to Strava. Logged as a possible future provider.

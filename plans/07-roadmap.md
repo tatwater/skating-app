@@ -1290,7 +1290,8 @@ here and defers to this table. The long-form register this table replaced is arc
 | `@clerk/clerk-expo` → `@clerk/expo` 4 — the package move; the flows kept on `@clerk/expo/legacy` (the rewrite is its own row above) | 🟢 | done 2026-09-28 (#81) | `apps/mobile` |
 
 **Ruled out, project-wide** (the per-phase reasons are in the entries above): pulling GPS from
-Strava (L7) · k-anonymity contributor gating (D58) · Fitbit as a provider · Whoop as a provider in
+Strava (L7) · k-anonymity contributor gating (D58) · Fitbit as a provider (its September reason is
+open again, [`backlog/partnerships.md`](./backlog/partnerships.md#fitbit-and-pixel-watch)) · Whoop as a provider in
 either direction (no route data, no write API — checked 2026-09-20) · the `appConfig`
 runtime-tuning seam · encoded-polyline transport · contours from GLOBathy rasters · true-sunset digest
 timing (D173) · tasked commercial imagery · an always-on radar server · a social graph (D13) ·
