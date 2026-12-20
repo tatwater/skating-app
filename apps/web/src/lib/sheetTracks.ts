@@ -26,6 +26,12 @@ let snapshot: Readonly<Record<string, readonly PassedTrackPoint[]>> = { ...track
 /** Activities whose points changed in memory since the store last heard: written again, or removed. */
 const changed = new Set<string>();
 let db: SheetTrackDb = createSheetTrackDb();
+/**
+ * Moves on every release (`releaseAllSheetTracks`), an empty store's included: a restore asked for
+ * before a release brings nothing back after it, so a sign-out or a discard is never undone by a
+ * read that was still in flight.
+ */
+let generation = 0;
 
 /** The tracks the stored sheet record says exist, and whose they are. */
 export interface SheetTrackClaim extends SheetPhotoScope {
@@ -69,6 +75,7 @@ export function useSheetTracks(): Readonly<Record<string, readonly PassedTrackPo
 
 /** Forget every held track — after a Post lands, a discard, an account change. */
 export function releaseAllSheetTracks(): void {
+  generation += 1;
   if (Object.keys(tracks).length === 0) return;
   for (const k of Object.keys(tracks)) delete tracks[k];
   changed.clear();
@@ -139,17 +146,23 @@ export function syncSheetTracks(claim: SheetTrackClaim | null): void {
 
 /**
  * Bring back the tracks a reload left for `claim` — filed under its own owner and draft, and named
- * by it — unless this tab already holds one for that activity. Never rejects: a store that cannot
- * answer has no tracks, and the sheet places nothing new along them, as before.
+ * by it — unless this tab already holds one for that activity, or the tab released its tracks after
+ * the restore was asked for. Never rejects: a store that cannot answer has no tracks, and the sheet
+ * places nothing new along them, as before.
  */
 export function restoreSheetTracks(claim: SheetTrackClaim): Promise<void> {
+  const asked = generation;
   return enqueue(async () => {
+    // Released since it was asked for (a sign-out, a discard): nothing comes back.
+    if (asked !== generation) return;
     let rows: Awaited<ReturnType<SheetTrackDb['read']>>;
     try {
       rows = await db.read(claim);
     } catch {
       return;
     }
+    // Released while the read was out: what it read is the released sheet's.
+    if (asked !== generation) return;
     let any = false;
     for (const row of rows) {
       if (!claim.activityIds.includes(row.activityId) || tracks[row.activityId] !== undefined) {
