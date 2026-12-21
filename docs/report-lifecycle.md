@@ -100,7 +100,8 @@ the one that looks like an exception:
   curiosity ("what was this bay like in December?"), not a safety surface, so the control lives on
   one lake and nowhere near the map's default state — and it governs the *whole* lake view (list,
   hazard pins, aggregate tracks), because two seasons on one screen is exactly the confusion this
-  exists to end.
+  exists to end. (The tracks layer only ever shows the last ten days since D488, so a past season
+  has none to show.)
 - **It applies to everyone equally, forever.** Contrast [account deletion](./account-deletion.md),
   which erases and redacts: *aging never removes anything.*
 
@@ -181,19 +182,20 @@ Phase 08 added `packages/core/src/reportFreshness.ts`: a 0–1 value that blends
 decay" claim above can look false. It isn't, and the distinction is the whole design:
 
 **Freshness never touches the report.** It is not displayed on a report, doesn't reorder the feed,
-doesn't gate visibility, and doesn't weight trust. It has exactly two consumers:
+doesn't gate visibility, and doesn't weight trust. Its one consumer today is **the shared
+primitives bounties use**: bounties keep their own policy (a *window in hours*, not this curve) but
+call the same recency/thumbs helpers instead of a private copy of the math.
 
-1. **Path opacity on the aggregate tracks layer.** A GPS path is the report's *extent* — it has no
-   independent claim to make, so it has no independent freshness. Both the report's own age and its
-   path's opacity read the **identical** number, which is precisely why they can't drift into saying
-   different things about the same skate. Opacity is floored (`pathOpacity`), so an old path fades
-   but **never vanishes** — an empty-looking lake would read as "all clear," which this app never
-   asserts (D3).
-2. **The shared primitives bounties use.** Bounties keep their own policy (a *window in hours*, not
-   this curve) but call the same recency/thumbs helpers instead of a private copy of the math.
+It used to have a second: the opacity of a path on the aggregate tracks layer. Since **D488**
+(2026-12-21) that layer is hexagons on a lattice from the last ten days of skates, each counted
+by **its own skate's age** (in full for two days, fading to nothing at ten;
+`packages/core/src/trackLayer.ts`), not by its report's freshness, and nothing older is drawn. A
+path was never a statement about the ice, so a lake with no marks says only that no skate with a
+path was posted there in ten days, never "all clear" (D3); hazards keep their own floor and draw
+over the marks.
 
-So: the *path* fades, the *report* doesn't. A faded line means "this is old," never "this is wrong,"
-and the report behind it is as readable on day 30 as on day 1. Adding a visible freshness meter to a
+So: the *path* fades and goes, the *report* doesn't. The report behind a path is as readable on
+day 30 as on day 1. Adding a visible freshness meter to a
 report was considered and rejected at Phase 08 kickoff — it's the closest thing in the app to an
 authoritative safety verdict. Details: `plans/01-decisions.md` → **D59**, and the aggregate layer's
 privacy gates in **D58**.

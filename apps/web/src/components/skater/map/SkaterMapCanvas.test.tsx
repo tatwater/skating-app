@@ -297,6 +297,7 @@ const {
 } = await import('./SkaterMapCanvas');
 const { CONTOUR_LAYER_ID } = await import('@/lib/contourMap');
 const { FoldedAttributionControl } = await import('@/lib/mapAttribution');
+const { TRACK_MARK_LAYERS } = await import('./mapLayers');
 const { BANDS_LAYER_ID } = await import('@/lib/depthBands');
 
 // ── Data ──────────────────────────────────────────────────────────────────────────────────────
@@ -465,7 +466,7 @@ describe('the spec, applied', () => {
     await mount();
     expect(visibility('sub-area-label')).toBe('visible');
     // Tracks are the one lake layer that starts off (board 3.16).
-    expect(visibility('track-line')).toBe('none');
+    for (const id of TRACK_MARK_LAYERS) expect(visibility(id)).toBe('none');
     expect(map().layers.get('water-selected')?.filter).toEqual(['==', ['get', '_id'], 'mascoma']);
     expect(map().dragPan.enabled).toBe(true);
   });
@@ -726,26 +727,89 @@ describe('data into the map', () => {
     });
   });
 
-  it('draws the lake’s tracks once the viewer turns them on, faded by the server’s freshness', async () => {
+  it('draws the lake’s tracks as hexagons once the viewer turns them on, each skate by its age (D488)', async () => {
+    useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, tracks: true } });
+    const path = (lat: number) => ({
+      type: 'LineString' as const,
+      coordinates: [
+        [-72.145, lat],
+        [-72.135, lat],
+      ],
+    });
+    const DAY = 24 * 60 * 60 * 1000;
+    const track = (activityId: string, lat: number, age: number, opacity: number) => ({
+      activityId,
+      path: path(lat),
+      startTime: Date.now() - age,
+      opacity,
+      clipped: false,
+    });
+    results.set('gpsActivities:listTracksForBody', {
+      tracks: [
+        // Fresh, and two of them on one route: the filled step, whatever the server said.
+        track('a', 43.605, DAY, 0.1),
+        track('b', 43.605, DAY, 0.1),
+        // Six days old and alone: the ring.
+        track('c', 43.612, 6 * DAY, 1),
+        // Aged out since the server answered: gone at this map's clock.
+        track('d', 43.616, 11 * DAY, 1),
+        // Off the lake's water (it ends at 43.62): never drawn there.
+        track('e', 43.63, DAY, 1),
+      ],
+      truncated: 0,
+    });
+    await mount();
+    for (const id of TRACK_MARK_LAYERS) expect(visibility(id)).toBe('visible');
+    const marks = map().sources.get('tracks') as GeoJSON.FeatureCollection<GeoJSON.Polygon>;
+    expect(marks.features.every((f) => f.geometry.type === 'Polygon')).toBe(true);
+    const latOf = (f: GeoJSON.Feature<GeoJSON.Polygon>) =>
+      (f.geometry.coordinates[0] ?? []).slice(0, 6).reduce((sum, c) => sum + (c[1] as number), 0) /
+      6;
+    // The finest lattice, whose cells are the ones each skate ran through.
+    const stepsNear = (lat: number) =>
+      new Set(
+        marks.features
+          .filter((f) => f.properties?.level === 0 && Math.abs(latOf(f) - lat) < 0.0001)
+          .map((f) => f.properties?.step),
+      );
+    expect([...stepsNear(43.605)]).toEqual([2]);
+    expect([...stepsNear(43.612)]).toEqual([1]);
+    expect(stepsNear(43.616).size).toBe(0);
+    // Nothing off the water, not even a corner.
+    expect(
+      marks.features.every((f) =>
+        (f.geometry.coordinates[0] ?? []).every((c) => (c[1] as number) <= 43.62),
+      ),
+    ).toBe(true);
+    expect(screen.getByRole('list', { name: 'Map key' })).toHaveTextContent('Recent tracks');
+  });
+
+  it('draws no tracks until it has the lake’s outline, never marks over the shore', async () => {
     useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, tracks: true } });
     results.set('gpsActivities:listTracksForBody', {
       tracks: [
         {
+          activityId: 'a',
           path: {
             type: 'LineString',
             coordinates: [
-              [-72.14, 43.61],
-              [-72.13, 43.61],
+              [-72.145, 43.605],
+              [-72.135, 43.605],
             ],
           },
-          opacity: 0.4,
+          startTime: Date.now(),
+          opacity: 1,
+          clipped: false,
         },
       ],
+      truncated: 0,
     });
+    // Neither the lake's own read nor an outline in the tile: nothing to keep the marks on.
+    results.delete('waterBodies:get');
+    results.set('mapTiles:mapOutlines', { lod: 'coarse', outlines: [], alone: [] });
     await mount();
-    expect(visibility('track-line')).toBe('visible');
-    const tracks = map().sources.get('tracks') as GeoJSON.FeatureCollection;
-    expect(tracks.features[0]?.properties).toEqual({ opacity: 0.4 });
+    const marks = map().sources.get('tracks') as GeoJSON.FeatureCollection | undefined;
+    expect(marks?.features ?? []).toEqual([]);
   });
 
   it('keeps labels out from under the dock', async () => {
@@ -816,7 +880,10 @@ describe('data into the map', () => {
         },
       },
     });
-    expect(screen.getByRole('list', { name: 'Map key' })).toHaveTextContent('Track');
+    const key = screen.getByRole('list', { name: 'Map key' });
+    expect(key).toHaveTextContent('Track');
+    // One report's line is a line, not the community marks.
+    expect(key).not.toHaveTextContent('Recent tracks');
   });
 
   it('shows the hover both ways', async () => {

@@ -77,7 +77,12 @@ vi.mock('./ReportSheet', async (importOriginal) => {
       exits,
     }: {
       post: PostSheet;
-      exits: { onClose: () => void; onDiscard: () => void; onDone: (id: string) => void };
+      exits: {
+        onClose: () => void;
+        onDiscard: () => void;
+        onDone: (id: string) => void;
+        onAsking: (asking: boolean) => void;
+      };
     }) => (
       <div data-testid="sheet" data-draft={post.draftId} data-mode={post.mode.kind}>
         <button type="button" onClick={exits.onClose}>
@@ -88,6 +93,12 @@ vi.mock('./ReportSheet', async (importOriginal) => {
         </button>
         <button type="button" onClick={() => exits.onDone('rep-9')}>
           Done
+        </button>
+        <button type="button" onClick={() => exits.onAsking(true)}>
+          Cancel asks
+        </button>
+        <button type="button" onClick={() => exits.onAsking(false)}>
+          Cancel answered
         </button>
       </div>
     ),
@@ -328,6 +339,43 @@ describe('the leave guard (5.31)', () => {
     );
     expect(search(router).post).toBe('r1');
     expect(screen.getByTestId('sheet')).toBeInTheDocument();
+  });
+
+  // Raised by the ×, not Back: jsdom's Back is a popstate queued on the file's shared history.
+  it('Esc on the question keeps writing: the sheet under it does not take the Esc too', async () => {
+    const router = await editOpen();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument(),
+    );
+    expect(search(router).post).toBe('r1');
+    expect(screen.getByTestId('sheet')).toBeInTheDocument();
+  });
+
+  // Its own memory history: the browser one is shared across the file, and a Back left queued by an
+  // earlier test can land here.
+  it('never asks over Cancel’s own question: the leave is held, and asked again once it is answered', async () => {
+    h.openWebDoor.mockImplementation(async () => ({
+      ...freshSheet('b1'),
+      mode: { kind: 'edit', reportId: 'r1' },
+    }));
+    const router = renderAt('/?post=r1');
+    await screen.findByTestId('sheet');
+    act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel asks' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(search(router).post).toBe('r1');
+    expect(screen.getByTestId('sheet')).toBeInTheDocument();
+    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    // Held, not left waiting: once Cancel's question is answered, a leave asks as it always does.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel answered' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
   });
 
   it('asks before the × closes a touched edit; Leave goes and forgets the edit', async () => {

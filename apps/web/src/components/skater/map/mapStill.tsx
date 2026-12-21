@@ -1,4 +1,9 @@
-import { depthBandIndex } from '@skating/core';
+import {
+  depthBandIndex,
+  TRACK_LAYER,
+  type TrackMarkProperties,
+  trackMarkLevels,
+} from '@skating/core';
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { MapPane } from '@/components/kit/map-controls';
 import { CONTOUR_OPACITY } from '@/lib/contourMap';
@@ -106,6 +111,78 @@ export interface StillOverlays {
   landmarks?: ReadonlyArray<{ name: string; lng: number; lat: number }>;
   approach?: { path: Ring; label: string };
   track?: Ring;
+  /** The community tracks' hexagons (`trackMarks`); the still draws the lattice its zoom would. */
+  trackMarks?: GeoJSON.FeatureCollection<GeoJSON.Polygon, TrackMarkProperties>;
+}
+
+/** The still's zoom: its scale against MapLibre's 512-pixel world at zoom 0. */
+const stillZoom = (project: Project) =>
+  Math.log2(((project([1, 0]).x - project([0, 0]).x) * 360) / 512);
+
+/**
+ * The tracks layers as the canvas paints them at the still's zoom: the one lattice in range, the
+ * filled steps at their opacities, the ring a hairline drawn inside the hexagon's edge.
+ */
+function TrackMarksStill({
+  marks,
+  project,
+  zoom,
+  color,
+}: {
+  marks: GeoJSON.FeatureCollection<GeoJSON.Polygon, TrackMarkProperties>;
+  project: Project;
+  zoom: number;
+  color: string;
+}) {
+  const level = trackMarkLevels().find((l) => zoom >= l.minzoom && zoom < l.maxzoom)?.level;
+  const [ringOpacity = 1, ...fillOpacities] = TRACK_LAYER.stepOpacities;
+  const inset = TRACK_LAYER.ringWidthPx / 2;
+  return (
+    <g data-layer="track-marks">
+      {marks.features
+        .filter((f) => f.properties.level === level)
+        .map((f) => {
+          const corners = (f.geometry.coordinates[0] ?? [])
+            .slice(0, 6)
+            .map((c) => project([c[0] as number, c[1] as number]));
+          const cx = corners.reduce((a, p) => a + p.x, 0) / corners.length;
+          const cy = corners.reduce((a, p) => a + p.y, 0) / corners.length;
+          const ring = f.properties.step === 1;
+          const shrink = ring
+            ? Math.max(
+                0,
+                1 - inset / Math.hypot((corners[0]?.x ?? cx) - cx, (corners[0]?.y ?? cy) - cy),
+              )
+            : 1;
+          const d = `${corners
+            .map(
+              (p, i) =>
+                `${i ? 'L' : 'M'}${(cx + (p.x - cx) * shrink).toFixed(2)} ${(cy + (p.y - cy) * shrink).toFixed(2)}`,
+            )
+            .join(' ')} Z`;
+          return ring ? (
+            <path
+              key={d}
+              d={d}
+              fill="none"
+              stroke={color}
+              strokeOpacity={ringOpacity}
+              strokeWidth={TRACK_LAYER.ringWidthPx}
+              strokeLinejoin="miter"
+            />
+          ) : (
+            <path
+              key={d}
+              d={d}
+              fill={color}
+              fillOpacity={
+                fillOpacities[Math.min(f.properties.step - 2, fillOpacities.length - 1)] ?? 1
+              }
+            />
+          );
+        })}
+    </g>
+  );
 }
 
 type Project = (p: readonly [number, number]) => { x: number; y: number };
@@ -300,6 +377,15 @@ export function MapStill({
               />
             );
           }),
+        )}
+        {/* the tracks' hexagons: over the depth and contours, under the shore line */}
+        {overlays.trackMarks && (
+          <TrackMarksStill
+            marks={overlays.trackMarks}
+            project={project}
+            zoom={stillZoom(project)}
+            color={palette.track}
+          />
         )}
         {water.map((body, i) => (
           <path

@@ -38,7 +38,6 @@ import { ice } from '@skating/design';
 import type * as maplibregl from 'maplibre-gl';
 
 export {
-  CONTOUR_BEFORE_LAYER_ID,
   CONTOUR_FADE_MS,
   CONTOUR_LAYER_ID,
   CONTOUR_MIN_ZOOM,

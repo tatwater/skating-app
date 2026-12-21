@@ -29,6 +29,7 @@ type MapKeyKind =
   | 'healing'
   | 'passage'
   | 'photo'
+  | 'trackMarks'
   | 'track'
   | 'yourTrack';
 
@@ -56,6 +57,44 @@ function LineGlyph({ dashed }: { dashed: boolean }) {
         strokeDasharray={dashed ? '2.5 2' : undefined}
         className="stroke-acc"
       />
+    </svg>
+  );
+}
+
+/** A pointy-top hexagon's points, for an SVG polygon. */
+const hexPoints = (cx: number, cy: number, r: number) =>
+  Array.from({ length: 6 }, (_, k) => {
+    const a = ((30 + 60 * k) * Math.PI) / 180;
+    return `${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}`;
+  }).join(' ');
+
+/**
+ * The community tracks' glyph, as the layer draws them (D488): a few hexagons of the lattice, in
+ * the track's color, all one size. Never a scale: the key says what the mark is, not how much.
+ */
+function TrackMarksGlyph() {
+  return (
+    <svg
+      aria-hidden="true"
+      data-kind="track-marks"
+      width={KEY_GLYPH + 4}
+      height={KEY_GLYPH}
+      viewBox="0 0 16 12"
+      className="block shrink-0 text-acc"
+    >
+      {[
+        [3.5, 3.5],
+        [8, 3.5],
+        [12.5, 3.5],
+        [5.75, 7.5],
+        [10.25, 7.5],
+      ].map(([cx, cy]) => (
+        <polygon
+          key={`${cx},${cy}`}
+          points={hexPoints(cx as number, cy as number, 1.9)}
+          fill="currentColor"
+        />
+      ))}
     </svg>
   );
 }
@@ -89,6 +128,7 @@ const ENTRIES: Record<MapKeyKind, { label: string; glyph: () => ReactNode }> = {
   healing: { label: 'Healing hazard', glyph: () => <HazardMark glyph tone="healing" /> },
   passage: { label: 'Ridge crossing', glyph: () => <HazardMark glyph tone="passage" /> },
   photo: { label: 'Photo', glyph: () => <PhotoMark glyph /> },
+  trackMarks: { label: 'Recent tracks', glyph: () => <TrackMarksGlyph /> },
   track: { label: 'Track', glyph: () => <LineGlyph dashed={false} /> },
   yourTrack: { label: 'Your track', glyph: () => <LineGlyph dashed /> },
 };

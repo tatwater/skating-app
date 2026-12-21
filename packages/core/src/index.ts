@@ -242,6 +242,7 @@ export * from './textLengths';
 export * from './tileSurvey';
 export * from './townLabels';
 export * from './track';
+export * from './trackLayer';
 export * from './trackPlacement';
 export * from './trackPrivacy';
 export * from './trackQueue';

@@ -43,9 +43,7 @@ import {
   NOTIFICATIONS_PROMPT_JOB,
   nearestBodyForPoint,
   PUT_IN_CLIP_M,
-  pathOpacity,
   pointInPolygon,
-  reportFreshness,
   resolveSeason,
   STALE_REPORT_MESSAGE,
   samplePath,
@@ -53,6 +51,10 @@ import {
   seasonOf,
   seasonStartMs,
   standingOf,
+  trackPublishedStart,
+  trackRecencyWeight,
+  trackWindowEndMs,
+  trackWindowStartMs,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { LineString, MultiPolygon, Polygon } from 'geojson';
@@ -1159,19 +1161,29 @@ const MAX_TRACKS_PER_BODY = 200;
  */
 const TRACK_SCAN_CAP = 2 * MAX_TRACKS_PER_BODY;
 
-/** One aggregated public track, with the opacity it should draw at. */
+/** One aggregated public track, with how much it counts. */
 export interface AggregateTrackView {
   activityId: Id<'gpsActivities'>;
   path: LineString;
-  /** From the linked report's D59 freshness — the identical number the report's own aging reads. */
+  /**
+   * How much the skate counts at the moment the server answered, on 0–1, by its own age
+   * (`trackRecencyWeight`, D488). Phone builds from before D488 draw it as the line's
+   * opacity; a map that has `startTime` weighs the skate at its own clock instead.
+   */
   opacity: number;
+  /**
+   * When the skate started, held to the start of its hour (`trackPublishedStart`) — the clock
+   * its weight is on (D488). Added in D488; an older client ignores it.
+   */
+  startTime: number;
   /** Whether this track was clipped at the ends because its report withheld its put-in. */
   clipped: boolean;
 }
 
 /**
- * The **aggregate tracks layer** for one water body (D58) — the decaying overlay of where people
- * actually skated.
+ * The **aggregate tracks layer** for one water body (D58) — where people skated lately: skates that
+ * started in the last ten days (D488), newest first, each with the weight its age gives it. The maps
+ * draw them as hexagons on a lattice; phone builds from before D488 draw each as a fading line.
  *
  * Privacy here is structural, not a filter someone has to remember to write. Four things gate it, and
  * every one of them is a property of data that already exists rather than a new consent surface:
@@ -1198,7 +1210,11 @@ export const listTracksForBody = query({
   args: {
     waterBodyId: v.id('waterBodies'),
     limit: v.optional(v.number()),
-    /** Which season's paths (D63) — absent ⇒ this one. See `by_water_body_start_time` for the field. */
+    /**
+     * Which season's paths (D63) — absent ⇒ this one. Only skates from the last ten days are ever
+     * returned (D488), so a past season answers with none. Kept so phone builds that browse a past
+     * season still get an answer. See `by_water_body_start_time` for the field.
+     */
     season: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<{ tracks: AggregateTrackView[]; truncated: number }> => {
@@ -1213,28 +1229,41 @@ export const listTracksForBody = query({
     const limit = Math.min(Math.max(args.limit ?? MAX_TRACKS_PER_BODY, 1), MAX_TRACKS_PER_BODY);
     // Sanitized, not trusted: a `NaN` off the wire is an index bound that matches nothing, which would
     // draw an empty lake rather than refusing the question.
-    const season = resolveSeason(args.season, seasonOf(Date.now()));
+    const now = Date.now();
+    const season = resolveSeason(args.season, seasonOf(now));
+    // The last ten days, inside the season asked for (D488, D63): an older skate says nothing useful
+    // about the ice today, and is not read at all. A past season's window is empty, so it reads
+    // nothing. The bound is in the index, so a busy lake's older rows never spend the scan.
+    // `+ 1`: a skate exactly ten days old counts for nothing (`trackRecencyWeight`), so it isn't read.
+    // And not past the hour of clock skew a skate time may have: a start further out would count in
+    // full until ten days after a date that hasn't come (`trackWindowEndMs`). That bound is a filter,
+    // not the index's: an index range ending at `now` would leave every later skate outside what an
+    // open map's subscription read, and a skate posted while the lake is open would never arrive.
+    const from = Math.max(seasonStartMs(season), trackWindowStartMs(now) + 1);
+    const until = seasonEndMs(season);
+    const latest = trackWindowEndMs(now);
+    if (from >= until) return { tracks: [], truncated: 0 };
     const scanned = await ctx.db
       .query('gpsActivities')
       .withIndex('by_water_body_start_time', (q) =>
-        q
-          .eq('waterBodyId', body._id)
-          .gte('startTime', seasonStartMs(season))
-          .lt('startTime', seasonEndMs(season)),
+        q.eq('waterBodyId', body._id).gte('startTime', from).lt('startTime', until),
       )
       .order('desc')
       // A superseded copy that carries no link never draws — publish-is-consent would skip it anyway,
       // so it is filtered in the index scan rather than costing a row of the scan cap. A superseded
-      // copy that *kept* its link is the rare case and is decided against its winner below.
+      // copy that *kept* its link is the rare case and is decided against its winner below. A start
+      // dated past the clock skew is skipped here too, so a run of them can't spend the scan cap.
       .filter((q) =>
-        q.or(
-          q.eq(q.field('supersededByActivityId'), undefined),
-          q.neq(q.field('linkedReportId'), undefined),
+        q.and(
+          q.lt(q.field('startTime'), latest),
+          q.or(
+            q.eq(q.field('supersededByActivityId'), undefined),
+            q.neq(q.field('linkedReportId'), undefined),
+          ),
         ),
       )
       .take(TRACK_SCAN_CAP);
 
-    const now = Date.now();
     const optOutCache = new Map<Id<'profiles'>, boolean>();
     const reportCache = new Map<Id<'reports'>, Doc<'reports'> | null>();
     /** The row's linked report if the row can draw on its own terms — a track, a link, a visible report. */
@@ -1302,19 +1331,15 @@ export const listTracksForBody = query({
       drawable++;
       if (drawable > limit) break;
 
-      // Opacity is the linked report's freshness (D59) — the *same* number, not a parallel decay, so
-      // a path can never read as fresher or staler than the report it belongs to.
-      const netThumbs = await tallyNetThumbs(ctx, report._id);
-      const corroborationCount = await countCorroborations(ctx, report._id);
-      const freshness = reportFreshness(
-        { skateEndTime: report.skateEndTime, netThumbs, corroborationCount },
-        now,
-      );
-
+      // The skate's own age decides how much it counts (D488, amending D59): the layer answers
+      // "where did people go lately", which the skate's own time answers, not its report's thumbs.
+      // Given out to the hour: this read needs no sign-in, and the minute is the report's to show.
+      const startTime = trackPublishedStart(activity.startTime);
       tracks.push({
         activityId: activity._id,
         path,
-        opacity: pathOpacity(freshness),
+        opacity: trackRecencyWeight(startTime, now),
+        startTime,
         clipped,
       });
     }
@@ -1326,23 +1351,3 @@ export const listTracksForBody = query({
     return { tracks, truncated };
   },
 });
-
-/** helpful − unhelpful on a report — the shared thumbs signal D59's freshness reads. */
-async function tallyNetThumbs(ctx: QueryCtx, reportId: Id<'reports'>): Promise<number> {
-  const ratings = await ctx.db
-    .query('reportRatings')
-    .withIndex('by_target', (q) => q.eq('targetType', 'report').eq('targetId', reportId))
-    .take(200);
-  let net = 0;
-  for (const rating of ratings) net += rating.verdict === 'helpful' ? 1 : -1;
-  return net;
-}
-
-/** Independent in-window agreeing reports (`pointEvents.by_ref`) — the other D59 freshness signal. */
-async function countCorroborations(ctx: QueryCtx, reportId: Id<'reports'>): Promise<number> {
-  const events = await ctx.db
-    .query('pointEvents')
-    .withIndex('by_ref', (q) => q.eq('refId', reportId))
-    .take(50);
-  return events.filter((e) => e.reason === 'report_corroborated').length;
-}
