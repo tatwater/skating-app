@@ -187,7 +187,7 @@ primitives bounties use**: bounties keep their own policy (a *window in hours*, 
 call the same recency/thumbs helpers instead of a private copy of the math.
 
 It used to have a second: the opacity of a path on the aggregate tracks layer. Since **D486**
-(2026-12-21) that layer is marks on a fixed lattice from the last ten days of skates, each counted
+(2026-12-21) that layer is hexagons on a lattice from the last ten days of skates, each counted
 by **its own skate's age** (in full for two days, fading to nothing at ten;
 `packages/core/src/trackLayer.ts`), not by its report's freshness, and nothing older is drawn. A
 path was never a statement about the ice, so a lake with no marks says only that no skate with a

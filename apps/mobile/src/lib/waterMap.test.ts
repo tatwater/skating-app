@@ -7,9 +7,7 @@ import {
   outlineKey,
   type PartialStandingInput,
   type StandingInput,
-  trackMarkFilter,
-  trackMarkLevels,
-  trackMarkPaint,
+  trackMarkLayers,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -34,15 +32,7 @@ describe('the community tracks’ marks on the phone (D486)', () => {
       const errors = validateStyleMin({
         version: 8,
         sources: { tracks: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
-        layers: trackMarkLevels().map((level) => ({
-          id: level.id,
-          type: 'circle',
-          source: 'tracks',
-          minzoom: level.minzoom,
-          maxzoom: level.maxzoom,
-          filter: trackMarkFilter(level),
-          paint: trackMarkPaint(color, level),
-        })),
+        layers: trackMarkLayers(color).map((spec) => ({ ...spec, source: 'tracks' })),
       } as never);
       expect(errors.map((e) => `${e.message}`)).toEqual([]);
     }

@@ -3,7 +3,7 @@
  *
  * **Same ids as the old `MapView`.** The contour helpers in `@skating/core` name these layers —
  * `water-fill`, `sub-area-outline`, `hazard-fill`, … — so keeping them is what lets that code run
- * on this map unchanged. (The community tracks are `track-marks-<level>` since D486.)
+ * on this map unchanged. (The community tracks are `track-marks-<level>-<fill|ring>` since D486.)
  *
  * What moved off the GL canvas: lake labels, put-ins and hazard *marks* are DOM (`MapMarksLayer`,
  * `LakeLabelLayer`), because a fixed 45° leader with a mirrored lockup, and a 16 px mark with a
@@ -18,9 +18,7 @@ import {
   APPROACH_LAYER_ID,
   APPROACH_SOURCE_ID,
   approachLinePaint,
-  trackMarkFilter,
-  trackMarkLevels,
-  trackMarkPaint,
+  trackMarkLayers,
   withAccessDim,
 } from '@skating/core';
 import type { LayerSpecification, SourceSpecification } from 'maplibre-gl';
@@ -90,10 +88,10 @@ export const PHOTO_PIN_COUNT_LAYER = 'photo-pin-count';
 export const WALK_LABEL_LAYER = 'approach-label';
 export const SAMPLE_RING_LAYER = 'weather-sample-ring';
 /**
- * The community tracks, one marks layer per lattice, coarsest first (D486). One report's own path
- * is `overlay-track`, a line.
+ * The community tracks' layers, a fill and a ring per lattice, coarsest first (D486). One report's
+ * own path is `overlay-track`, a line.
  */
-export const TRACK_MARK_LAYERS: readonly string[] = trackMarkLevels().map((l) => l.id);
+export const TRACK_MARK_LAYERS: readonly string[] = trackMarkLayers('#000').map((l) => l.id);
 
 /**
  * The GL layers behind each spec layer. Labels and favorites are DOM only, and the put-in marks are
@@ -241,19 +239,12 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
   if (withContours) {
     layers.push(contourLinesLayer(palette.depth));
   }
-  // The community tracks as marks on a fixed lattice (D486): where posted skates went in the last
-  // ten days, sized by how many and how lately, on the water under its shore line, the names, the
-  // walk and every hazard. One layer per lattice, each in its own zoom range (`trackMarks`).
-  for (const level of trackMarkLevels()) {
-    layers.push({
-      id: level.id,
-      type: 'circle',
-      source: SOURCES.tracks,
-      minzoom: level.minzoom,
-      maxzoom: level.maxzoom,
-      filter: trackMarkFilter(level) as never,
-      paint: trackMarkPaint(palette.track, level) as never,
-    });
+  // The community tracks as hexagons on a lattice fixed to the ground (D486): where posted skates
+  // went in the last ten days, sized by how many and how lately, wholly on the water, over the depth
+  // and under its shore line, the names, the walk and every hazard. A fill and a ring per lattice,
+  // each in its own zoom range (`trackMarks`, `trackMarkLayers`).
+  for (const spec of trackMarkLayers(palette.track)) {
+    layers.push({ ...spec, source: SOURCES.tracks } as never);
   }
   layers.push(
     // The shore: ice at rest, a gray hairline on an inactive body, soft at region zooms.

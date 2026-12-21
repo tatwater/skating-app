@@ -33,9 +33,7 @@ import {
   prefetchFrames,
   SUB_AREA_MIN_RENDER_ZOOM,
   trackLayerClock,
-  trackMarkFilter,
-  trackMarkLevels,
-  trackMarkPaint,
+  trackMarkLayers,
   trackMarks,
   weatherDimmedBodyIds,
   withAccessDim,
@@ -629,7 +627,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
   );
   const hazardsFC = useMemo(() => hazardsToFeatureCollection(hazards ?? []), [hazards]);
   // The aggregate tracks layer (D58) for the open lake — scoped per body like hazards, never a
-  // viewport scan — drawn as lattice marks from the last ten days (D486). A single report's own path
+  // viewport scan — drawn as hexagons on a lattice from the last ten days (D486). A single report's own path
   // (sheet open) wins over the lake-wide marks: when you're reading one report, that report's line
   // is the subject, at full strength, and the marks step aside.
   const aggregateTracks = useQuery(
@@ -662,15 +660,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
       }),
     [trackPath, aggregateTracks, trackClock, focusWater],
   );
-  const trackMarkLayers = useMemo(
-    () =>
-      trackMarkLevels().map((level) => ({
-        level,
-        filter: trackMarkFilter(level),
-        paint: trackMarkPaint(trackColor, level),
-      })),
-    [trackColor],
-  );
+  const trackMarkSpecs = useMemo(() => trackMarkLayers(trackColor), [trackColor]);
   const bodyFeaturesFC = useMemo(
     () => bodyFeaturesToFeatureCollection(bodyFeatures ?? []),
     [bodyFeatures],
@@ -1036,26 +1026,41 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
           />
         </GeoJSONSource>
 
-        {/* ── The community tracks as marks on a fixed lattice (D486): where posted skates went on the
-          open lake in the last ten days, sized by how many and how lately. One layer per lattice,
-          coarsest first, each in its own zoom range. On the water fill and over the imagery and
-          contours (which anchor beneath the first), under the shore line, the names, the pins, the
-          walk and every hazard — the web's order. What it shows is where reports went lately —
-          never a word about the ice, and an empty lake says nothing. Mounted right after the
-          water, so its anchor exists when each is added. */}
+        {/* ── The community tracks as hexagons on a lattice fixed to the ground (D486): where posted
+          skates went on the open lake in the last ten days, sized by how many and how lately,
+          wholly on the water. A fill and a ring per lattice, coarsest first, each in its own zoom
+          range. On the water fill and over the imagery and contours (which anchor beneath the
+          first), under the shore line, the names, the pins, the walk and every hazard — the web's
+          order. What it shows is where reports went lately — never a word about the ice, and an
+          empty lake says nothing. Mounted right after the water, so its anchor exists when each
+          is added. */}
         <GeoJSONSource id="tracks" data={trackMarksFC}>
-          {trackMarkLayers.map(({ level, filter, paint }) => (
-            <Layer
-              key={level.id}
-              id={level.id}
-              type="circle"
-              beforeId="water-outline"
-              minzoom={level.minzoom}
-              maxzoom={level.maxzoom}
-              filter={filter as FilterSpecification}
-              paint={paint as never}
-            />
-          ))}
+          {trackMarkSpecs.map((spec) =>
+            // Split by type: the binding's props are a union on it, and a union value won't narrow.
+            spec.type === 'fill' ? (
+              <Layer
+                key={spec.id}
+                id={spec.id}
+                type="fill"
+                beforeId="water-outline"
+                minzoom={spec.minzoom}
+                maxzoom={spec.maxzoom}
+                filter={spec.filter as FilterSpecification}
+                paint={spec.paint as never}
+              />
+            ) : (
+              <Layer
+                key={spec.id}
+                id={spec.id}
+                type="line"
+                beforeId="water-outline"
+                minzoom={spec.minzoom}
+                maxzoom={spec.maxzoom}
+                filter={spec.filter as FilterSpecification}
+                paint={spec.paint as never}
+              />
+            ),
+          )}
         </GeoJSONSource>
 
         {/* Landmark names (D202): text, never a marker — a landmark has no page, so nothing here takes

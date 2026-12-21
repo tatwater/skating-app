@@ -727,7 +727,7 @@ describe('data into the map', () => {
     });
   });
 
-  it('draws the lake’s tracks as lattice marks once the viewer turns them on, each skate by its age (D486)', async () => {
+  it('draws the lake’s tracks as hexagons once the viewer turns them on, each skate by its age (D486)', async () => {
     useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, tracks: true } });
     const path = (lat: number) => ({
       type: 'LineString' as const,
@@ -746,36 +746,41 @@ describe('data into the map', () => {
     });
     results.set('gpsActivities:listTracksForBody', {
       tracks: [
-        // Fresh: in full, whatever the server said when it answered — a lone skate's middle step.
+        // Fresh, and two of them on one route: the filled step, whatever the server said.
         track('a', 43.605, DAY, 0.1),
-        // Six days old: half, the first step.
-        track('b', 43.612, 6 * DAY, 1),
+        track('b', 43.605, DAY, 0.1),
+        // Six days old and alone: the ring.
+        track('c', 43.612, 6 * DAY, 1),
         // Aged out since the server answered: gone at this map's clock.
-        track('c', 43.616, 11 * DAY, 1),
+        track('d', 43.616, 11 * DAY, 1),
         // Off the lake's water (it ends at 43.62): never drawn there.
-        track('d', 43.63, DAY, 1),
+        track('e', 43.63, DAY, 1),
       ],
       truncated: 0,
     });
     await mount();
     for (const id of TRACK_MARK_LAYERS) expect(visibility(id)).toBe('visible');
-    const marks = map().sources.get('tracks') as GeoJSON.FeatureCollection<GeoJSON.Point>;
-    expect(marks.features.every((f) => f.geometry.type === 'Point')).toBe(true);
-    // The finest lattice, whose marks sit within a few meters of where each skate went.
+    const marks = map().sources.get('tracks') as GeoJSON.FeatureCollection<GeoJSON.Polygon>;
+    expect(marks.features.every((f) => f.geometry.type === 'Polygon')).toBe(true);
+    const latOf = (f: GeoJSON.Feature<GeoJSON.Polygon>) =>
+      (f.geometry.coordinates[0] ?? []).slice(0, 6).reduce((sum, c) => sum + (c[1] as number), 0) /
+      6;
+    // The finest lattice, whose cells are the ones each skate ran through.
     const stepsNear = (lat: number) =>
       new Set(
         marks.features
-          .filter(
-            (f) =>
-              f.properties?.level === 0 &&
-              Math.abs((f.geometry.coordinates[1] as number) - lat) < 0.0001,
-          )
+          .filter((f) => f.properties?.level === 0 && Math.abs(latOf(f) - lat) < 0.0001)
           .map((f) => f.properties?.step),
       );
     expect([...stepsNear(43.605)]).toEqual([2]);
     expect([...stepsNear(43.612)]).toEqual([1]);
     expect(stepsNear(43.616).size).toBe(0);
-    expect(marks.features.every((f) => (f.geometry.coordinates[1] as number) <= 43.62)).toBe(true);
+    // Nothing off the water, not even a corner.
+    expect(
+      marks.features.every((f) =>
+        (f.geometry.coordinates[0] ?? []).every((c) => (c[1] as number) <= 43.62),
+      ),
+    ).toBe(true);
     expect(screen.getByRole('list', { name: 'Map key' })).toHaveTextContent('Recent tracks');
   });
 

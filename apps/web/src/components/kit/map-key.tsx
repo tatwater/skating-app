@@ -61,9 +61,16 @@ function LineGlyph({ dashed }: { dashed: boolean }) {
   );
 }
 
+/** A pointy-top hexagon's points, for an SVG polygon. */
+const hexPoints = (cx: number, cy: number, r: number) =>
+  Array.from({ length: 6 }, (_, k) => {
+    const a = ((30 + 60 * k) * Math.PI) / 180;
+    return `${(cx + r * Math.cos(a)).toFixed(2)},${(cy + r * Math.sin(a)).toFixed(2)}`;
+  }).join(' ');
+
 /**
- * The community tracks' glyph, as the layer draws them (D486): a few marks of the lattice, in the
- * track's color, all one size. Never a scale: the key says what the mark is, not how much.
+ * The community tracks' glyph, as the layer draws them (D486): a few hexagons of the lattice, in
+ * the track's color, all one size. Never a scale: the key says what the mark is, not how much.
  */
 function TrackMarksGlyph() {
   return (
@@ -76,13 +83,17 @@ function TrackMarksGlyph() {
       className="block shrink-0 text-acc"
     >
       {[
-        [3, 3],
-        [8, 3],
-        [13, 3],
-        [5.5, 7.5],
-        [10.5, 7.5],
+        [3.5, 3.5],
+        [8, 3.5],
+        [12.5, 3.5],
+        [5.75, 7.5],
+        [10.25, 7.5],
       ].map(([cx, cy]) => (
-        <circle key={`${cx},${cy}`} cx={cx} cy={cy} r={1.6} fill="currentColor" />
+        <polygon
+          key={`${cx},${cy}`}
+          points={hexPoints(cx as number, cy as number, 1.9)}
+          fill="currentColor"
+        />
       ))}
     </svg>
   );

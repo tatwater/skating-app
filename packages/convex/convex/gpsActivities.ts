@@ -1183,7 +1183,7 @@ export interface AggregateTrackView {
 /**
  * The **aggregate tracks layer** for one water body (D58) — where people skated lately: skates that
  * started in the last ten days (D486), newest first, each with the weight its age gives it. The maps
- * draw them as marks on a fixed lattice; phone builds from before D486 draw each as a fading line.
+ * draw them as hexagons on a lattice; phone builds from before D486 draw each as a fading line.
  *
  * Privacy here is structural, not a filter someone has to remember to write. Four things gate it, and
  * every one of them is a property of data that already exists rather than a new consent surface:

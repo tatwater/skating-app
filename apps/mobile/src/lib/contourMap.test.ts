@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TRACK_MARKS_BOTTOM_LAYER_ID, trackMarkLevels } from '@skating/core';
+import { TRACK_MARKS_BOTTOM_LAYER_ID, trackMarkLayers } from '@skating/core';
 import { hexToRgb, hueDistance } from '@skating/design';
 import { describe, expect, it } from 'vitest';
 import { CONTOUR_PALETTE, PHONE_UNDERLAY_BEFORE_LAYER_ID } from './contourMap';
@@ -71,9 +71,9 @@ describe('the layer contours and imagery are inserted beneath', () => {
 
   it('is the tracks’ first marks layer, which MapView renders unconditionally', () => {
     expect(PHONE_UNDERLAY_BEFORE_LAYER_ID).toBe(TRACK_MARKS_BOTTOM_LAYER_ID);
-    // MapView mounts one layer per lattice in `trackMarkLevels()` order, the first lowest.
-    expect(trackMarkLevels()[0]?.id).toBe(TRACK_MARKS_BOTTOM_LAYER_ID);
-    expect(source('MapView.tsx')).toContain('trackMarkLevels().map(');
+    // MapView mounts the layers in `trackMarkLayers` order, the first lowest.
+    expect(trackMarkLayers('#000')[0]?.id).toBe(TRACK_MARKS_BOTTOM_LAYER_ID);
+    expect(source('MapView.tsx')).toContain('trackMarkSpecs.map(');
   });
 
   it('puts the marks under the shore line, which MapView renders before them (D486)', () => {

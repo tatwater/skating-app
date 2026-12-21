@@ -212,10 +212,10 @@ export function useSkaterMapData({
     () => (focusId ? bodyFeaturesToFeatureCollection(bodyFeatures ?? []) : EMPTY_FEATURES),
     [focusId, bodyFeatures],
   );
-  // The community tracks as lattice marks (D486), each skate weighted by its age at this map's own
-  // clock, so a skate fades and leaves on time even while the server's answer stands still. Held to
-  // the hour: the labels' minute tick would rebuild every mark for a change no one could see. Kept
-  // to the open lake's water, by the outline the map already draws for it.
+  // The community tracks as hexagons on a lattice (D486), each skate weighted by its age at this
+  // map's own clock, so a skate fades and leaves on time even while the server's answer stands
+  // still. Held to the hour: the labels' minute tick would rebuild every mark for a change no one
+  // could see. Kept wholly to the open lake's water, by the outline the map already draws for it.
   const trackClock = trackLayerClock(now);
   const focusWater = useMemo(() => {
     const feature = focusId ? water.features.find((f) => f.properties?._id === focusId) : undefined;

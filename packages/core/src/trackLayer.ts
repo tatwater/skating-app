@@ -1,19 +1,19 @@
 /**
- * The community tracks layer: where posted skates went in the last ten days, drawn as a fixed
- * lattice of small marks on the water (D486, amends D58, D59 and D63).
+ * The community tracks layer: where posted skates went in the last ten days, drawn as small
+ * hexagons on a lattice fixed to the ground (D486, amends D58, D59 and D63).
  *
  * The layer used to draw every published path of the season as its own line, faded by its report's
  * freshness. The founder's rulings (2026-12-21): only the last ten days count, the newest strongest,
- * since an older path is "basically useless"; and the layer draws as marks on a fixed lattice
- * whose size carries strength in three hard steps — no lines, no blur.
+ * since an older path is "basically useless"; and the layer is a lattice of pointy-top hexagons
+ * whose size carries strength in three hard steps — a hairline ring, a small filled hexagon, a
+ * larger one. No lines, no blur.
  *
  * **The D3 rule this layer keeps:** it says where someone went, and nothing about the ice beyond
- * that. A mark lights only where a posted skate passed close to it, so one skate never paints a
- * band wider than about 16 m (the founder's 50 feet: everything within 25 feet of a skater is
- * plain to see on the ice, and a wider band would suggest a stability nobody saw). The finest
- * lattice holds that on the ground (`TRACK_BAND_HALF_WIDTH_M`, tested); the coarser ones only draw
- * zoomed out, where their marks are a single row on screen. An empty lake means no posted skate
- * with a path in the window, never "all clear".
+ * that. A mark lights only for a cell a posted skate's path passed through, and the finest cells
+ * are at most 16 m across (the founder's 50 feet: everything within 25 feet of a skater is plain to
+ * see on the ice, and a wider band would suggest a stability nobody saw), so at the finest step a
+ * skate lights a chain of cells about one mark wide. An empty lake means no posted skate with a
+ * path in the window, never "all clear".
  *
  * Everything here is shared by the server (the window it reads, the weight old phone builds draw as
  * line opacity), the web map and the phone map, so they cannot disagree about how old is too old.
@@ -21,10 +21,15 @@
  *
  * ## The seam
  *
- * `trackMarks` turns the query's tracks into GeoJSON points, one per lit lattice point, each with
- * its lattice `level` and its `step`; `trackMarkLevels` and `trackMarkPaint` are the layer specs,
- * one circle layer per level, the same on both maps. A different mark (a small hexagon sprite, say)
- * changes only the paint and the layer type; the lattice and its steps stay as they are.
+ * `trackMarks` turns the query's tracks into GeoJSON hexagons, one per lit lattice point that sits
+ * wholly on the open lake's water, each with its lattice `level` and its `step`; `trackMarkLayers`
+ * is the layer specs, a fill layer and a ring layer per lattice, the same on both maps.
+ *
+ * Why polygons on the ground rather than a hexagon sprite: fill and line layers draw the same in
+ * MapLibre GL and MapLibre Native with nothing to register (a sprite needs an image added on each),
+ * a mark's drawn size is its size on the ground, so "wholly on the water" is tested against exactly
+ * what is drawn, and the edges stay crisp at any zoom. The ring's hairline is the one part sized in
+ * screen pixels, as a line width.
  */
 
 import type { LineString, MultiPolygon, Polygon } from 'geojson';
@@ -35,7 +40,8 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
 /**
- * Every knob of the layer, in one place. Starting values, to be tuned once real skates are on it.
+ * Every knob of the layer, in one place: the values the founder's pick (study E) was drawn to,
+ * to be tuned once real skates are on it.
  */
 export const TRACK_LAYER = {
   // ── Which skates count, and how much ──────────────────────────────────────────────────────────
@@ -57,53 +63,46 @@ export const TRACK_LAYER = {
   clockMinutes: 60,
 
   // ── The lattice ─────────────────────────────────────────────────────────────────────────────
-  /** `'hex'`: each row offset by half a step, so the marks sit evenly. `'square'`: a plain grid. */
-  latticeShape: 'hex' as 'hex' | 'square',
   /**
-   * The lattices' spacings on the ground at `referenceLatitude`, in meters, finest first, each
-   * twice the last. The finest is the one that holds the 16 m band; each coarser one takes over as
-   * the map zooms out, so the marks stay `minMarkSpacingPx` to twice that apart on screen.
+   * The lattices' steps on the ground at `referenceLatitude`, in meters, finest first, each twice
+   * the last, so each coarser lattice is a subset of the finer ones and no mark jumps as the map
+   * zooms. The finest is the founder's 16 m; each coarser one takes over as the map zooms out.
    */
-  latticeSpacingsMeters: [8, 16, 32, 64, 128, 256] as readonly number[],
+  latticeStepsMeters: [16, 32, 64, 128, 256] as readonly number[],
   /**
-   * How close a skate must pass to light a lattice point, as a share of the lattice's spacing.
-   * Above 1/√3 (0.577) on the hex lattice, so a path never runs through a gap that lights nothing.
+   * The closest the marks get on screen, in pixels: each lattice draws from the zoom where its
+   * points are this far apart until the next finer one's are, so marks sit 8 to 16 px apart; the
+   * finest draws on in, its marks growing with the ground.
    */
-  captureRatio: 0.625,
-  /** The closest the marks get on screen, in pixels, before the next finer lattice takes over. */
   minMarkSpacingPx: 8,
-  /** The farthest apart the finest lattice's marks get on screen before they stop growing. */
-  maxMarkSpacingPx: 16,
+  /** How far apart a path is sampled when finding the cells it passes through, as a share of the step. */
+  sampleShare: 1 / 6,
   /**
-   * The latitude the lattices' ground spacings are set at, and the southernmost the band rule
-   * holds for: the lattice is fixed on the map's own grid, so its spacing on the ground shrinks
-   * further north. South of any lake the app has.
+   * The latitude the steps are set at. The lattice is fixed to the map's own grid, so its step on
+   * the ground shrinks further north: set at the southern edge of where the app could have lakes,
+   * the finest step is 16 m there and less everywhere else (about 14.7 m at 43.6°N).
    */
   referenceLatitude: 38,
 
   // ── The marks ───────────────────────────────────────────────────────────────────────────────
   /**
-   * The score a lattice point needs for each of the three steps: the sum, over the distinct skates
-   * that passed it, of each skate's recency weight. The first step is any skate at all, so a lake
-   * with one recent skate always shows it; a fresh skate alone reaches the second.
+   * The count a cell needs for each step: the sum of the recency weights of the distinct skates
+   * whose paths passed through it. The first is any skate at all, so a lake with one recent skate
+   * always shows it. Skaters follow each other's tracks, so the top step waits for a real corridor.
    */
-  stepThresholds: [0, 0.75, 2] as readonly number[],
-  /**
-   * Each step's mark radius as a share of the lattice spacing on screen. The largest stays under
-   * half, so marks never touch, and under 3/8, which keeps the band rule (`trackLayer.test.ts`).
-   */
-  markRadiusFractions: [0.16, 0.26, 0.375] as readonly number[],
-  /** The marks' opacity. */
-  opacity: 0.9,
+  stepThresholds: [0, 2, 5] as readonly number[],
+  /** Each step's hexagon, center to corner, as a share of the step: never wider than the step. */
+  markRadiusShares: [0.27, 0.32, 0.45] as readonly number[],
+  /** The lowest step's ring, in screen pixels, drawn inside the hexagon's edge. */
+  ringWidthPx: 1.2,
+  /** The opacity of each step: the ring's line, then the two fills. */
+  stepOpacities: [1, 0.9, 1] as readonly number[],
 };
 
 export type TrackLayerSettings = Readonly<typeof TRACK_LAYER>;
 
-/**
- * The founder's band, as a half-width: one skate alone never paints further than this either side
- * of where it went, on the finest lattice (about 50 feet across).
- */
-export const TRACK_BAND_HALF_WIDTH_M = 8;
+/** The founder's band: the finest cells are never wider than this on the ground (about 50 feet). */
+export const TRACK_BAND_METERS = 16;
 
 // ── The window ────────────────────────────────────────────────────────────────────────────────
 
@@ -191,8 +190,9 @@ const MERCATOR_RADIUS = 6_378_137;
 const DEG = Math.PI / 180;
 /** The world's width in Mercator meters, over MapLibre's 512-pixel tile at zoom 0. */
 const MERCATOR_METERS_PER_PIXEL_Z0 = (2 * Math.PI * MERCATOR_RADIUS) / 512;
-/** The highest zoom the layer's stops run to; past it MapLibre holds the last value. */
+/** Where the finest lattice's layers stop; past it MapLibre draws nothing of them. */
 export const TRACK_LAYER_MAX_ZOOM = 24;
+const ROW_SHARE = Math.sqrt(3) / 2;
 
 function toMercator(lng: number, lat: number): [number, number] {
   return [
@@ -200,6 +200,8 @@ function toMercator(lng: number, lat: number): [number, number] {
     MERCATOR_RADIUS * Math.log(Math.tan(Math.PI / 4 + (lat * DEG) / 2)),
   ];
 }
+
+const toCentimeter = (degrees: number) => Math.round(degrees * 1e7) / 1e7;
 
 function fromMercator(x: number, y: number): [number, number] {
   return [
@@ -213,32 +215,69 @@ export function metersPerPixel(zoom: number, latitude: number): number {
   return (MERCATOR_METERS_PER_PIXEL_Z0 * Math.cos(latitude * DEG)) / 2 ** zoom;
 }
 
-/** A lattice's spacing in Mercator meters: its ground spacing at the reference latitude. */
-function mercatorSpacing(level: number, settings: TrackLayerSettings): number {
-  const ground = settings.latticeSpacingsMeters[level] ?? Number.NaN;
+/** A lattice's step in Mercator meters: its ground step at the reference latitude. */
+function mercatorStep(level: number, settings: TrackLayerSettings): number {
+  const ground = settings.latticeStepsMeters[level] ?? Number.NaN;
   return ground / Math.cos(settings.referenceLatitude * DEG);
 }
 
-/** A lattice's spacing on the ground at a latitude, in meters. */
-export function latticeSpacingMetersAt(
+/** A lattice's step on the ground at a latitude, in meters. */
+export function latticeStepMetersAt(
   level: number,
   latitude: number,
   settings: TrackLayerSettings = TRACK_LAYER,
 ): number {
-  return mercatorSpacing(level, settings) * Math.cos(latitude * DEG);
+  return mercatorStep(level, settings) * Math.cos(latitude * DEG);
 }
 
-/** How close a skate must pass a lattice's point to light it, on the ground, in meters. */
-export function captureMeters(level: number, settings: TrackLayerSettings = TRACK_LAYER): number {
-  return (settings.latticeSpacingsMeters[level] ?? Number.NaN) * settings.captureRatio;
+/**
+ * A lattice point, in Mercator meters: rows a step × √3/2 apart, points a step apart along a row,
+ * odd rows shifted half a step, one origin for every lake and zoom. A coarser lattice's row `r` is
+ * the finer one's row `2r`, which is always even, so every coarser point is a finer one.
+ */
+function latticePoint(row: number, col: number, step: number): [number, number] {
+  const odd = ((row % 2) + 2) % 2 === 1;
+  return [(col + (odd ? 0.5 : 0)) * step, row * step * ROW_SHARE];
+}
+
+/** A lattice point on the ground, `[lng, lat]`. */
+export function trackLatticePoint(
+  level: number,
+  row: number,
+  col: number,
+  settings: TrackLayerSettings = TRACK_LAYER,
+): [number, number] {
+  const [x, y] = latticePoint(row, col, mercatorStep(level, settings));
+  return fromMercator(x, y);
+}
+
+/** The lattice point nearest a spot, which is the point whose hexagonal cell the spot is in. */
+function nearestPoint(x: number, y: number, step: number): [number, number] {
+  const rowHeight = step * ROW_SHARE;
+  const r0 = Math.round(y / rowHeight);
+  let best: [number, number] = [r0, 0];
+  let bestD = Number.POSITIVE_INFINITY;
+  for (let row = r0 - 1; row <= r0 + 1; row++) {
+    const odd = ((row % 2) + 2) % 2 === 1;
+    const c0 = Math.round(x / step - (odd ? 0.5 : 0));
+    for (let col = c0 - 1; col <= c0 + 1; col++) {
+      const [px, py] = latticePoint(row, col, step);
+      const d = (px - x) ** 2 + (py - y) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = [row, col];
+      }
+    }
+  }
+  return best;
 }
 
 /** One path from the server, as the layer reads it. */
 export interface TrackMarkInput {
   path: LineString;
   /**
-   * When the skate started. Absent from servers older than the lattice; `opacity` then stands in
-   * for the weight.
+   * When the skate started. Absent from servers older than D486; `opacity` then stands in for the
+   * weight.
    */
   startTime?: number;
   /** The server's weight for the skate at the moment it answered: the fallback. */
@@ -246,75 +285,55 @@ export interface TrackMarkInput {
 }
 
 export interface TrackMarkProperties {
-  /** Which lattice the mark is on: an index into `latticeSpacingsMeters`, 0 the finest. */
+  /** Which lattice the mark is on: an index into `latticeStepsMeters`, 0 the finest. */
   level: number;
-  /** How strong the mark is: 1, 2 or 3 (`stepThresholds`). */
+  /** How strong the mark is: 1 (the ring), 2 or 3 (`stepThresholds`). */
   step: number;
 }
 
 export interface TrackMarkOptions {
-  /**
-   * The lake the marks are for. A mark whose point is off the water is not drawn; the shore line
-   * may still cross the edge of one beside it.
-   */
+  /** The open lake. A mark is drawn only where its whole hexagon is on the water. */
   water?: Polygon | MultiPolygon | null;
   settings?: TrackLayerSettings;
 }
 
-/** A score's step, 0 for none. */
-export function trackMarkStep(score: number, settings: TrackLayerSettings = TRACK_LAYER): number {
+/** A count's step, 0 for none. */
+export function trackMarkStep(count: number, settings: TrackLayerSettings = TRACK_LAYER): number {
   let step = 0;
   settings.stepThresholds.forEach((threshold, i) => {
-    if (i === 0 ? score > threshold : score >= threshold) step = i + 1;
+    if (i === 0 ? count > threshold : count >= threshold) step = i + 1;
   });
   return step;
 }
 
-interface LatticeGeometry {
-  spacing: number;
-  rowHeight: number;
-  rowOffset: (row: number) => number;
+/** Half the span a row or column index can take, as a power of two: the world is ~2M steps wide. */
+const CELL_HALF = 2 ** 21;
+
+/** A cell as one number, so the sets and counts behind a busy lake stay cheap. */
+export function cellKey(row: number, col: number): number {
+  return (row + CELL_HALF) * 2 * CELL_HALF + (col + CELL_HALF);
 }
 
-function latticeGeometry(level: number, settings: TrackLayerSettings): LatticeGeometry {
-  const spacing = mercatorSpacing(level, settings);
-  if (settings.latticeShape === 'square') {
-    return { spacing, rowHeight: spacing, rowOffset: () => 0 };
-  }
-  return {
-    spacing,
-    rowHeight: (spacing * Math.sqrt(3)) / 2,
-    rowOffset: (row) => (((row % 2) + 2) % 2 === 1 ? spacing / 2 : 0),
-  };
-}
-
-function distanceToSegment(
-  px: number,
-  py: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): number {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+/** The row and column back from a `cellKey`. */
+export function cellOfKey(key: number): [number, number] {
+  const span = 2 * CELL_HALF;
+  return [Math.floor(key / span) - CELL_HALF, (key % span) - CELL_HALF];
 }
 
 /**
- * Every lattice point within the capture distance of one path, on one lattice, as `row,column`
- * keys. Distances are measured in Mercator meters scaled to the ground at each segment's middle,
- * which at a lake's size is the ground distance to well under a percent.
+ * The cells one path passes through, on one lattice, as `cellKey`s: the path sampled no more
+ * than `sampleShare` of a step apart, each sample in the cell of its nearest lattice point. A bad
+ * vertex breaks the path there rather than being drawn across.
  */
-function pointsNearPath(
+export function cellsOnPath(
   coordinates: readonly (readonly number[])[],
-  lattice: LatticeGeometry,
-  captureGround: number,
-  out: Set<string>,
-): void {
-  let previous: [number, number, number] | null = null;
+  level: number,
+  settings: TrackLayerSettings = TRACK_LAYER,
+): Set<number> {
+  const step = mercatorStep(level, settings);
+  const cells = new Set<number>();
+  const most = step * Math.max(settings.sampleShare, 1e-3);
+  let previous: [number, number] | null = null;
   for (const c of coordinates) {
     const lng = c[0];
     const lat = c[1];
@@ -322,51 +341,79 @@ function pointsNearPath(
       previous = null;
       continue;
     }
-    const [x, y] = toMercator(lng as number, lat as number);
-    const here: [number, number, number] = [x, y, lat as number];
-    const [ax, ay, alat] = previous ?? here;
-    previous = here;
-    // Ground meters per Mercator meter at the segment's middle.
-    const scale = Math.cos(((alat + here[2]) / 2) * DEG);
-    const reach = captureGround / scale;
-    const firstRow = Math.ceil((Math.min(ay, y) - reach) / lattice.rowHeight);
-    const lastRow = Math.floor((Math.max(ay, y) + reach) / lattice.rowHeight);
-    for (let row = firstRow; row <= lastRow; row++) {
-      const rowY = row * lattice.rowHeight;
-      // The stretch of the segment within `reach` of this row's line, widened by `reach`: every
-      // point of the row near the segment lies over it.
-      let t0 = 0;
-      let t1 = 1;
-      if (y !== ay) {
-        const ta = (rowY - reach - ay) / (y - ay);
-        const tb = (rowY + reach - ay) / (y - ay);
-        t0 = Math.max(0, Math.min(ta, tb));
-        t1 = Math.min(1, Math.max(ta, tb));
-        if (t0 > t1) continue;
-      }
-      const xa = ax + (x - ax) * t0;
-      const xb = ax + (x - ax) * t1;
-      const offset = lattice.rowOffset(row);
-      const firstCol = Math.ceil((Math.min(xa, xb) - reach - offset) / lattice.spacing);
-      const lastCol = Math.floor((Math.max(xa, xb) + reach - offset) / lattice.spacing);
-      for (let col = firstCol; col <= lastCol; col++) {
-        const px = col * lattice.spacing + offset;
-        if (distanceToSegment(px, rowY, ax, ay, x, y) <= reach) out.add(`${row},${col}`);
-      }
+    const here = toMercator(lng as number, lat as number);
+    const [ax, ay] = previous ?? here;
+    const n = Math.max(1, Math.ceil(Math.hypot(here[0] - ax, here[1] - ay) / most));
+    for (let i = previous ? 1 : 0; i <= n; i++) {
+      const [row, col] = nearestPoint(
+        ax + ((here[0] - ax) * i) / n,
+        ay + ((here[1] - ay) * i) / n,
+        step,
+      );
+      cells.add(cellKey(row, col));
     }
+    previous = here;
   }
+  return cells;
 }
 
 /**
- * The lake as an even-odd point test in Mercator meters, one row at a time: each lattice row's
- * crossings with every ring are found once and kept, so a busy lake's thousands of marks cost a
- * binary search each rather than a walk around the shore.
+ * Each lit cell's count on one lattice: the sum, over the distinct skates whose paths passed
+ * through it, of each skate's weight. One skate counts once per cell, however often it crossed.
  */
-function waterScanlines(water: Polygon | MultiPolygon): {
-  contains: (x: number, y: number) => boolean;
-} {
+export function cellCounts(
+  tracks: readonly { coords: readonly (readonly number[])[]; weight: number }[],
+  level: number,
+  settings: TrackLayerSettings = TRACK_LAYER,
+): Map<number, number> {
+  const counts = new Map<number, number>();
+  for (const track of tracks) {
+    if (!(track.weight > 0)) continue;
+    for (const key of cellsOnPath(track.coords, level, settings)) {
+      counts.set(key, (counts.get(key) ?? 0) + track.weight);
+    }
+  }
+  return counts;
+}
+
+/** A pointy-top hexagon's corners in Mercator meters, counterclockwise from the lower right. */
+function hexCorners(x: number, y: number, radius: number): [number, number][] {
+  return Array.from({ length: 6 }, (_, k) => {
+    const a = (30 + 60 * k) * DEG;
+    return [x + radius * Math.cos(a), y + radius * Math.sin(a)] as [number, number];
+  });
+}
+
+type Edge = [number, number, number, number];
+
+function segmentsCross(a: Edge, b: Edge): boolean {
+  const [ax, ay, bx, by] = a;
+  const [cx, cy, dx, dy] = b;
+  const d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+  const d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+  const d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+  return d1 * d2 <= 0 && d3 * d4 <= 0;
+}
+
+function insideConvex(px: number, py: number, corners: readonly [number, number][]): boolean {
+  for (let k = 0; k < corners.length; k++) {
+    const [ax, ay] = corners[k] as [number, number];
+    const [bx, by] = corners[(k + 1) % corners.length] as [number, number];
+    if ((bx - ax) * (py - ay) - (by - ay) * (px - ax) < 0) return false;
+  }
+  return true;
+}
+
+/**
+ * The lake, in Mercator meters, as two tests: whether a point is on the water (even-odd, so islands
+ * are holes; each row's shore crossings found once, from the shore at that height, and kept), and whether a hexagon is wholly on
+ * it — its center and corners on the water, and no stretch of shore crossing it or inside it. The
+ * shore's edges are bucketed on a grid, so a hexagon looks only at the shore near it.
+ */
+function waterTests(water: Polygon | MultiPolygon, bucket: number) {
   const rings = (water.type === 'Polygon' ? [water.coordinates] : water.coordinates).flat();
-  const edges: [number, number, number, number][] = [];
+  const edges: Edge[] = [];
   for (const ring of rings) {
     let previous: [number, number] | null = null;
     for (const [lng, lat] of ring) {
@@ -376,81 +423,136 @@ function waterScanlines(water: Polygon | MultiPolygon): {
       previous = here;
     }
   }
+  const buckets = new Map<string, Edge[]>();
+  for (const e of edges) {
+    for (
+      let bx = Math.floor(Math.min(e[0], e[2]) / bucket);
+      bx <= Math.floor(Math.max(e[0], e[2]) / bucket);
+      bx++
+    ) {
+      for (
+        let by = Math.floor(Math.min(e[1], e[3]) / bucket);
+        by <= Math.floor(Math.max(e[1], e[3]) / bucket);
+        by++
+      ) {
+        const key = `${bx},${by}`;
+        const list = buckets.get(key);
+        if (list) list.push(e);
+        else buckets.set(key, [e]);
+      }
+    }
+  }
+  // The edges by horizontal band, so a row's crossings come from the shore at its height only.
+  const bands = new Map<number, Edge[]>();
+  for (const e of edges) {
+    const top = Math.floor(Math.max(e[1], e[3]) / bucket);
+    for (let band = Math.floor(Math.min(e[1], e[3]) / bucket); band <= top; band++) {
+      const list = bands.get(band);
+      if (list) list.push(e);
+      else bands.set(band, [e]);
+    }
+  }
   const rows = new Map<number, number[]>();
-  return {
-    contains(x, y) {
-      let crossings = rows.get(y);
-      if (!crossings) {
-        crossings = [];
-        for (const [ax, ay, bx, by] of edges) {
-          // Half-open, so a vertex on the row is counted once.
-          if (ay > y !== by > y) crossings.push(ax + ((y - ay) / (by - ay)) * (bx - ax));
+  function contains(x: number, y: number): boolean {
+    let crossings = rows.get(y);
+    if (!crossings) {
+      crossings = [];
+      for (const [ax, ay, bx, by] of bands.get(Math.floor(y / bucket)) ?? []) {
+        // Half-open, so a vertex on the row is counted once.
+        if (ay > y !== by > y) crossings.push(ax + ((y - ay) / (by - ay)) * (bx - ax));
+      }
+      crossings.sort((a, b) => a - b);
+      rows.set(y, crossings);
+    }
+    let lo = 0;
+    let hi = crossings.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((crossings[mid] as number) < x) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo % 2 === 1;
+  }
+  function holdsHexagon(x: number, y: number, corners: readonly [number, number][]): boolean {
+    if (!contains(x, y)) return false;
+    for (const [cx, cy] of corners) if (!contains(cx, cy)) return false;
+    const xs = corners.map((c) => c[0]);
+    const ys = corners.map((c) => c[1]);
+    const seen = new Set<Edge>();
+    for (
+      let bx = Math.floor(Math.min(...xs) / bucket);
+      bx <= Math.floor(Math.max(...xs) / bucket);
+      bx++
+    ) {
+      for (
+        let by = Math.floor(Math.min(...ys) / bucket);
+        by <= Math.floor(Math.max(...ys) / bucket);
+        by++
+      ) {
+        for (const e of buckets.get(`${bx},${by}`) ?? []) {
+          if (seen.has(e)) continue;
+          seen.add(e);
+          // A shore vertex inside the hexagon (a small island) or a shore edge across a side.
+          if (insideConvex(e[0], e[1], corners)) return false;
+          for (let k = 0; k < 6; k++) {
+            const [ax, ay] = corners[k] as [number, number];
+            const [bx2, by2] = corners[(k + 1) % 6] as [number, number];
+            if (segmentsCross(e, [ax, ay, bx2, by2])) return false;
+          }
         }
-        crossings.sort((a, b) => a - b);
-        rows.set(y, crossings);
       }
-      let lo = 0;
-      let hi = crossings.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if ((crossings[mid] as number) < x) lo = mid + 1;
-        else hi = mid;
-      }
-      return lo % 2 === 1;
-    },
-  };
+    }
+    return true;
+  }
+  return { contains, holdsHexagon };
 }
 
 /**
- * The layer's marks: on every lattice, each point that a skate in the window passed within the
- * capture distance of, scored by the sum of the recency weights of the distinct skates that did
- * (one skate passing a point twice counts once), and stepped by `stepThresholds`. Weighed at the
- * viewer's own `now`, so a skate fades and leaves on time even when the server's answer is days
- * old.
+ * The layer's marks: on every lattice, a hexagon for each cell a skate in the window passed
+ * through, stepped by its count (`cellCounts`, `stepThresholds`) and drawn only where the whole
+ * hexagon is on the open lake's water. Weighed at the viewer's own `now`, so a skate fades and
+ * leaves on time even when the server's answer is days old. The same tracks always give the same
+ * marks, in the same order.
  *
- * The points lie on a lattice fixed to the map, not to the paths, so the marks hold still as
- * skates come and go, and every point is one the clipped path passed: nothing reaches past what
- * the server sent.
+ * Every cell is one a path the server sent passed through, so nothing is lit past what it sent:
+ * a clipped path's clipped ends never arrive, and light nothing.
  */
 export function trackMarks(
   tracks: readonly TrackMarkInput[],
   now: number,
   options: TrackMarkOptions = {},
-): GeoJSON.FeatureCollection<GeoJSON.Point, TrackMarkProperties> {
+): GeoJSON.FeatureCollection<GeoJSON.Polygon, TrackMarkProperties> {
   const settings = options.settings ?? TRACK_LAYER;
-  const weighted = tracks
-    .map((t) => ({
-      coords: t.path.coordinates,
-      weight:
-        t.startTime === undefined
-          ? clamp01(Number.isFinite(t.opacity) ? t.opacity : 0)
-          : trackRecencyWeight(t.startTime, now, settings),
-    }))
-    .filter((t) => t.weight > 0);
-  const features: GeoJSON.Feature<GeoJSON.Point, TrackMarkProperties>[] = [];
-  const water = options.water ? waterScanlines(options.water) : null;
-  settings.latticeSpacingsMeters.forEach((_, level) => {
-    const lattice = latticeGeometry(level, settings);
-    const capture = captureMeters(level, settings);
-    if (!(lattice.spacing > 0) || !(capture > 0)) return;
-    const scores = new Map<string, number>();
-    for (const track of weighted) {
-      const near = new Set<string>();
-      pointsNearPath(track.coords, lattice, capture, near);
-      for (const key of near) scores.set(key, (scores.get(key) ?? 0) + track.weight);
-    }
-    for (const [key, score] of scores) {
-      const step = trackMarkStep(score, settings);
-      if (step === 0) continue;
-      const [row, col] = key.split(',').map(Number) as [number, number];
-      const x = col * lattice.spacing + lattice.rowOffset(row);
-      const y = row * lattice.rowHeight;
-      if (water && !water.contains(x, y)) continue;
-      const [lng, lat] = fromMercator(x, y);
+  const weighted = tracks.map((t) => ({
+    coords: t.path.coordinates,
+    weight:
+      t.startTime === undefined
+        ? clamp01(Number.isFinite(t.opacity) ? t.opacity : 0)
+        : trackRecencyWeight(t.startTime, now, settings),
+  }));
+  const features: GeoJSON.Feature<GeoJSON.Polygon, TrackMarkProperties>[] = [];
+  const coarsest = mercatorStep(settings.latticeStepsMeters.length - 1, settings);
+  const water = options.water ? waterTests(options.water, coarsest) : null;
+  settings.latticeStepsMeters.forEach((_, level) => {
+    const step = mercatorStep(level, settings);
+    if (!(step > 0)) return;
+    for (const [key, count] of cellCounts(weighted, level, settings)) {
+      const markStep = trackMarkStep(count, settings);
+      if (markStep === 0) continue;
+      const [row, col] = cellOfKey(key);
+      const [x, y] = latticePoint(row, col, step);
+      const corners = hexCorners(x, y, (settings.markRadiusShares[markStep - 1] ?? 0) * step);
+      if (water && !water.holdsHexagon(x, y, corners)) continue;
+      // To the centimeter: finer says nothing about a mark meters across, and the phone ships every
+      // digit across to its map.
+      const ring = corners.map(
+        ([cx, cy]) => fromMercator(cx, cy).map(toCentimeter) as [number, number],
+      );
+      ring.push(ring[0] as [number, number]);
       features.push({
         type: 'Feature',
-        geometry: { type: 'Point', coordinates: [lng, lat] },
-        properties: { level, step },
+        geometry: { type: 'Polygon', coordinates: [ring] },
+        properties: { level, step: markStep },
       });
     }
   });
@@ -459,27 +561,21 @@ export function trackMarks(
 
 // ── Drawing ───────────────────────────────────────────────────────────────────────────────────
 
-/** A lattice's spacing on screen at a zoom, in pixels (the same at every latitude). */
-export function latticeSpacingPxAt(
+/** A lattice's step on screen at a zoom, in pixels (the same at every latitude). */
+export function latticeStepPxAt(
   level: number,
   zoom: number,
   settings: TrackLayerSettings = TRACK_LAYER,
 ): number {
-  return (mercatorSpacing(level, settings) * 2 ** zoom) / MERCATOR_METERS_PER_PIXEL_Z0;
+  return (mercatorStep(level, settings) * 2 ** zoom) / MERCATOR_METERS_PER_PIXEL_Z0;
 }
 
-function zoomWhereSpacingIs(px: number, level: number, settings: TrackLayerSettings): number {
-  return Math.log2((px * MERCATOR_METERS_PER_PIXEL_Z0) / mercatorSpacing(level, settings));
-}
-
-/** The id of one lattice's layer. */
-export function trackMarkLayerId(level: number): string {
-  return `track-marks-${level}`;
+function zoomWhereStepIs(px: number, level: number, settings: TrackLayerSettings): number {
+  return Math.log2((px * MERCATOR_METERS_PER_PIXEL_Z0) / mercatorStep(level, settings));
 }
 
 export interface TrackMarkLevel {
   level: number;
-  id: string;
   /** Drawn from this zoom… */
   minzoom: number;
   /** …up to, not including, this one. */
@@ -487,46 +583,34 @@ export interface TrackMarkLevel {
 }
 
 /**
- * The lattices as layers, coarsest first: each draws from the zoom where its marks are
+ * The lattices by zoom, coarsest first: each draws from the zoom where its points are
  * `minMarkSpacingPx` apart until the next finer one's are; the finest draws on in.
  */
 export function trackMarkLevels(settings: TrackLayerSettings = TRACK_LAYER): TrackMarkLevel[] {
-  const levels = settings.latticeSpacingsMeters.map((_, level) => ({
+  const levels = settings.latticeStepsMeters.map((_, level) => ({
     level,
-    id: trackMarkLayerId(level),
-    minzoom: zoomWhereSpacingIs(settings.minMarkSpacingPx, level, settings),
+    minzoom: Number(zoomWhereStepIs(settings.minMarkSpacingPx, level, settings).toFixed(3)),
     maxzoom:
       level === 0
         ? TRACK_LAYER_MAX_ZOOM
-        : zoomWhereSpacingIs(settings.minMarkSpacingPx, level - 1, settings),
+        : Number(zoomWhereStepIs(settings.minMarkSpacingPx, level - 1, settings).toFixed(3)),
   }));
   return levels.reverse();
 }
 
-/** A step's mark radius on screen at a zoom: its share of the spacing, the spacing capped. */
-export function markRadiusPxAt(
-  level: number,
-  step: number,
-  zoom: number,
-  settings: TrackLayerSettings = TRACK_LAYER,
-): number {
-  const fraction = settings.markRadiusFractions[step - 1] ?? 0;
-  return fraction * Math.min(latticeSpacingPxAt(level, zoom, settings), settings.maxMarkSpacingPx);
-}
-
 /**
- * The farthest one skate alone can paint from where it went, on the ground, on a lattice drawn at a
- * zoom: the capture distance, plus the largest mark's radius there.
+ * The farthest one skate alone can paint from where it went, on the ground, on a lattice at a
+ * latitude: a lit cell's point is within a cell's reach of the path (step / √3), and the largest
+ * hexagon reaches its radius past that.
  */
-export function trackPaintReachMetersAt(
+export function trackPaintReachMeters(
   level: number,
-  zoom: number,
   latitude: number = TRACK_LAYER.referenceLatitude,
   settings: TrackLayerSettings = TRACK_LAYER,
 ): number {
-  const steps = settings.markRadiusFractions.length;
-  const radius = markRadiusPxAt(level, steps, zoom, settings) * metersPerPixel(zoom, latitude);
-  return captureMeters(level, settings) + radius;
+  const step = latticeStepMetersAt(level, latitude, settings);
+  const largest = Math.max(...settings.markRadiusShares);
+  return step / Math.sqrt(3) + largest * step;
 }
 
 /**
@@ -550,65 +634,71 @@ export function marksRespectClip(
   settings: TrackLayerSettings = TRACK_LAYER,
   clipMeters: number = PUT_IN_CLIP_M,
 ): boolean {
-  // Reach grows and the clip's size on screen grows with zoom, so the ends of the range decide it.
-  for (const zoom of [level.minzoom, level.maxzoom]) {
-    const reach = trackPaintReachMetersAt(level.level, zoom, latitude, settings);
-    const unresolved = clipMeters / metersPerPixel(zoom, latitude) < CLIP_UNRESOLVED_PX;
-    if (reach >= clipMeters && !unresolved) return false;
-  }
-  return true;
+  if (trackPaintReachMeters(level.level, latitude, settings) < clipMeters) return true;
+  // The clip is largest on screen at the top of the lattice's range.
+  return clipMeters / metersPerPixel(level.maxzoom, latitude) < CLIP_UNRESOLVED_PX;
 }
 
-function radiusStops(level: TrackMarkLevel, settings: TrackLayerSettings): unknown[] {
-  const cap = zoomWhereSpacingIs(settings.maxMarkSpacingPx, level.level, settings);
-  const zooms = [level.minzoom, Math.min(level.maxzoom, cap)];
-  if (cap < level.maxzoom) zooms.push(level.maxzoom);
-  const stops: unknown[] = [];
-  for (const zoom of zooms) {
-    const byStep: unknown[] = ['match', ['get', 'step']];
-    settings.markRadiusFractions.forEach((_, i) => {
-      if (i < settings.markRadiusFractions.length - 1) {
-        byStep.push(
-          i + 1,
-          Number(markRadiusPxAt(level.level, i + 1, zoom, settings).toPrecision(4)),
-        );
-      }
-    });
-    const top = settings.markRadiusFractions.length;
-    byStep.push(Number(markRadiusPxAt(level.level, top, zoom, settings).toPrecision(4)));
-    stops.push(Number(zoom.toFixed(4)), byStep);
-  }
-  return stops;
+/** One layer of the tracks, for either map to add with the `tracks` source. */
+export interface TrackMarkLayerSpec {
+  id: string;
+  type: 'fill' | 'line';
+  minzoom: number;
+  maxzoom: number;
+  filter: unknown[];
+  paint: Record<string, unknown>;
+}
+
+/** The id of one lattice's layer for its filled steps, or for its ring. */
+export function trackMarkLayerId(level: number, part: 'fill' | 'ring'): string {
+  return `track-marks-${level}-${part}`;
 }
 
 /**
- * The paint for one lattice's layer, the same on the web and on the phone; `color` is the track
- * color. One color for every step: the size says how much, and nothing reads as a verdict (D3).
+ * The layers, coarsest lattice first, the same on the web and on the phone; `color` is the track
+ * color. Per lattice, a fill layer for the two filled steps and a line layer for the ring, drawn
+ * `ringWidthPx` wide and inset half that, so its outer edge is the hexagon's. One color for every
+ * step: the size says how much, and nothing reads as a verdict (D3).
  */
-export function trackMarkPaint(
+export function trackMarkLayers(
   color: string,
-  level: TrackMarkLevel,
   settings: TrackLayerSettings = TRACK_LAYER,
-): Record<string, unknown> {
-  return {
-    // Exponential base 2: the spacing on screen doubles each zoom, and the marks with it.
-    'circle-radius': ['interpolate', ['exponential', 2], ['zoom'], ...radiusStops(level, settings)],
-    'circle-color': color,
-    'circle-opacity': settings.opacity,
-    'circle-pitch-alignment': 'map',
-  };
-}
-
-/** The filter that keeps one lattice's marks on its own layer. */
-export function trackMarkFilter(level: TrackMarkLevel): unknown[] {
-  return ['==', ['get', 'level'], level.level];
+): TrackMarkLayerSpec[] {
+  const [ringOpacity = 1, ...fillOpacities] = settings.stepOpacities;
+  const fillOpacity: unknown[] = ['match', ['get', 'step']];
+  fillOpacities.slice(0, -1).forEach((opacity, i) => {
+    fillOpacity.push(i + 2, opacity);
+  });
+  fillOpacity.push(fillOpacities.at(-1) ?? 1);
+  return trackMarkLevels(settings).flatMap(({ level, minzoom, maxzoom }) => [
+    {
+      id: trackMarkLayerId(level, 'fill'),
+      type: 'fill' as const,
+      minzoom,
+      maxzoom,
+      filter: ['all', ['==', ['get', 'level'], level], ['>=', ['get', 'step'], 2]],
+      paint: { 'fill-color': color, 'fill-opacity': fillOpacity, 'fill-antialias': true },
+    },
+    {
+      id: trackMarkLayerId(level, 'ring'),
+      type: 'line' as const,
+      minzoom,
+      maxzoom,
+      filter: ['all', ['==', ['get', 'level'], level], ['==', ['get', 'step'], 1]],
+      paint: {
+        'line-color': color,
+        'line-opacity': ringOpacity,
+        'line-width': settings.ringWidthPx,
+        // The rings run counterclockwise, so the inside is to the left: a negative offset.
+        'line-offset': -settings.ringWidthPx / 2,
+      },
+    },
+  ]);
 }
 
 /**
- * The first marks layer either map adds, which sits on the water, over the depth contours and any
- * imagery, under the shore line and everything after it; the phone anchors its imagery and
+ * The first tracks layer either map adds, which sits on the water, over the depth fill, contours
+ * and any imagery, under the shore line and everything after it; the phone anchors its imagery and
  * contours beneath it.
  */
-export const TRACK_MARKS_BOTTOM_LAYER_ID = trackMarkLayerId(
-  TRACK_LAYER.latticeSpacingsMeters.length - 1,
-);
+export const TRACK_MARKS_BOTTOM_LAYER_ID = trackMarkLayers('#000')[0]?.id ?? '';

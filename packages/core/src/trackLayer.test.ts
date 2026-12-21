@@ -5,25 +5,28 @@ import { pointInPolygon } from './geometry';
 import { SKATE_TIME_FUTURE_TOLERANCE_MS } from './report';
 import { PUT_IN_CLIP_M } from './track';
 import {
-  captureMeters,
-  latticeSpacingMetersAt,
-  latticeSpacingPxAt,
-  markRadiusPxAt,
+  CLIP_UNRESOLVED_PX,
+  cellCounts,
+  cellKey,
+  cellOfKey,
+  cellsOnPath,
+  latticeStepMetersAt,
+  latticeStepPxAt,
   marksRespectClip,
   metersPerPixel,
-  TRACK_BAND_HALF_WIDTH_M,
+  TRACK_BAND_METERS,
   TRACK_LAYER,
   TRACK_LAYER_MAX_ZOOM,
   TRACK_MARKS_BOTTOM_LAYER_ID,
   type TrackLayerSettings,
   type TrackMarkInput,
+  trackLatticePoint,
   trackLayerClock,
-  trackMarkFilter,
+  trackMarkLayers,
   trackMarkLevels,
-  trackMarkPaint,
   trackMarkStep,
   trackMarks,
-  trackPaintReachMetersAt,
+  trackPaintReachMeters,
   trackPublishedStart,
   trackRecencyWeight,
   tracksLayerLine,
@@ -64,19 +67,29 @@ function toPathMeters(p: readonly number[], path: LineString): number {
   let nearest = Number.POSITIVE_INFINITY;
   const c = path.coordinates;
   for (let i = 0; i < c.length; i++) {
-    nearest = Math.min(
-      nearest,
-      toSegmentMeters(p, c[Math.max(0, i - 1)] as number[], c[i] as number[]),
-    );
+    const a = c[Math.max(0, i - 1)] as number[];
+    nearest = Math.min(nearest, toSegmentMeters(p, a, c[i] as number[]));
   }
   return nearest;
+}
+
+/** A mark's center: the mean of its six corners. */
+function centerOf(f: { geometry: Polygon }): [number, number] {
+  const ring = f.geometry.coordinates[0]?.slice(0, 6) ?? [];
+  let lng = 0;
+  let lat = 0;
+  for (const c of ring) {
+    lng += c[0] as number;
+    lat += c[1] as number;
+  }
+  return [lng / 6, lat / 6];
 }
 
 const fresh = (path: LineString): TrackMarkInput => ({ path, startTime: NOW - HOUR, opacity: 1 });
 const onLevel = (fcx: ReturnType<typeof trackMarks>, level: number) =>
   fcx.features.filter((f) => f.properties.level === level);
-const keyOf = (f: { geometry: { coordinates: number[] } }) =>
-  f.geometry.coordinates.map((v) => v.toFixed(7)).join(',');
+const stepsOf = (fcx: ReturnType<typeof trackMarks>) =>
+  new Set(fcx.features.map((f) => f.properties.step));
 
 const lakeArb = fc.record({
   lng: fc.double({ min: -75, max: -69, noNaN: true }),
@@ -173,122 +186,162 @@ describe('tracksLayerLine — the menu line takes its number from the window', (
 });
 
 describe('trackMarkStep — three hard steps', () => {
-  it('lights any skate at all, a fresh one alone one step up, several fresh ones the top', () => {
+  it('rings any skate at all, fills from two fresh skates’ worth, and saves the top for a corridor', () => {
     expect(trackMarkStep(0)).toBe(0);
     expect(trackMarkStep(0.01)).toBe(1);
-    expect(trackMarkStep(0.74)).toBe(1);
-    expect(trackMarkStep(1)).toBe(2);
-    expect(trackMarkStep(2)).toBe(3);
+    expect(trackMarkStep(1.99)).toBe(1);
+    expect(trackMarkStep(2)).toBe(2);
+    expect(trackMarkStep(4.99)).toBe(2);
+    expect(trackMarkStep(5)).toBe(3);
     expect(trackMarkStep(40)).toBe(3);
   });
 });
 
-describe('trackMarks — the lattice points skates passed', () => {
-  it('lights only points a skate passed within the capture distance of, on every lattice', () => {
+describe('the lattice — fixed to the ground, each coarser one inside the finer', () => {
+  it('puts every coarser point on a finer one, so no mark jumps as the map zooms', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: TRACK_LAYER.latticeStepsMeters.length - 2 }),
+        fc.integer({ min: 4_000_000, max: 6_000_000 }),
+        fc.integer({ min: -9_000_000, max: -7_000_000 }),
+        (level, coarseRow, coarseCol) => {
+          // Rows a step apart in latitude terms are far too many here; scale them to the level.
+          const row = Math.round(coarseRow / 2 ** (level + 1));
+          const col = Math.round(coarseCol / 2 ** (level + 1));
+          const odd = ((row % 2) + 2) % 2;
+          const coarse = trackLatticePoint(level + 1, row, col);
+          const fine = trackLatticePoint(level, 2 * row, 2 * col + odd);
+          expect(coarse[0]).toBeCloseTo(fine[0], 9);
+          expect(coarse[1]).toBeCloseTo(fine[1], 9);
+        },
+      ),
+    );
+  });
+
+  it('gives the same marks for the same skates, whatever order they arrive in', () => {
+    fc.assert(
+      fc.property(fc.array(lakeArb, { minLength: 1, maxLength: 5 }), (lines) => {
+        const tracks = lines.map((l) => fresh(straight(l.lng, l.lat, l.bearing, l.meters)));
+        const once = trackMarks(tracks, NOW);
+        expect(trackMarks(tracks, NOW)).toEqual(once);
+        const key = (f: (typeof once.features)[number]) =>
+          `${f.properties.level}:${f.properties.step}:${JSON.stringify(f.geometry.coordinates)}`;
+        const reversed = trackMarks([...tracks].reverse(), NOW);
+        expect(reversed.features.map(key).sort()).toEqual(once.features.map(key).sort());
+      }),
+      { numRuns: 25 },
+    );
+  });
+});
+
+describe('trackMarks — the cells skates passed through', () => {
+  it('keys a cell as one number and reads it back, anywhere on the map', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -2_000_000, max: 2_000_000 }),
+        fc.integer({ min: -2_000_000, max: 2_000_000 }),
+        (row, col) => {
+          expect(cellOfKey(cellKey(row, col))).toEqual([row, col]);
+        },
+      ),
+    );
+  });
+
+  it('counts a skate once in a cell, however often it crossed it', () => {
+    fc.assert(
+      fc.property(
+        lakeArb,
+        fc.integer({ min: 2, max: 4 }),
+        ({ lng, lat, bearing, meters }, laps) => {
+          const out = straight(lng, lat, bearing, meters);
+          const loops: LineString = {
+            type: 'LineString',
+            coordinates: Array.from({ length: laps }, (_, i) =>
+              i % 2 === 0 ? out.coordinates : [...out.coordinates].reverse(),
+            ).flat(),
+          };
+          const once = cellCounts([{ coords: out.coordinates, weight: 1 }], 0);
+          const many = cellCounts([{ coords: loops.coordinates, weight: 1 }], 0);
+          expect([...many.values()].every((v) => v === 1)).toBe(true);
+          expect(new Set(many.keys())).toEqual(new Set(once.keys()));
+          // Two skates on the same route are two.
+          const two = cellCounts(
+            [
+              { coords: out.coordinates, weight: 1 },
+              { coords: out.coordinates, weight: 1 },
+            ],
+            0,
+          );
+          expect([...two.values()].every((v) => v === 2)).toBe(true);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
+
+  it('lights only cells the path ran through: one skate is a chain of 16 m cells (D3)', () => {
     fc.assert(
       fc.property(lakeArb, ({ lng, lat, bearing, meters }) => {
         const path = straight(lng, lat, bearing, meters);
-        const marks = trackMarks([fresh(path)], NOW);
-        expect(marks.features.length).toBeGreaterThan(0);
-        for (const f of marks.features) {
-          const d = toPathMeters(f.geometry.coordinates, path);
-          expect(d).toBeLessThanOrEqual(captureMeters(f.properties.level) * 1.01 + 0.05);
+        const marks = onLevel(trackMarks([fresh(path)], NOW), 0);
+        expect(marks.length).toBeGreaterThan(0);
+        const step = latticeStepMetersAt(0, lat);
+        expect(step).toBeLessThanOrEqual(TRACK_BAND_METERS + 1e-9);
+        for (const f of marks) {
+          // A cell's point is never further from a spot in it than the cell's corner.
+          expect(toPathMeters(centerOf(f), path)).toBeLessThanOrEqual((step / Math.sqrt(3)) * 1.01);
         }
+        // About one cell per step of travel: a chain, never a band of several abreast.
+        expect(marks.length).toBeLessThanOrEqual(2 * (meters / step) + 3);
       }),
       { numRuns: 60 },
     );
   });
 
-  it('leaves no gap along a path: every stretch of it has a lit point within the capture', () => {
-    fc.assert(
-      fc.property(lakeArb, ({ lng, lat, bearing, meters }) => {
-        const path = straight(lng, lat, bearing, meters, 1);
-        const marks = onLevel(trackMarks([fresh(path)], NOW), 0);
-        const [ax, ay] = path.coordinates[0] as [number, number];
-        const [bx, by] = path.coordinates[1] as [number, number];
-        for (let i = 0; i <= 20; i++) {
-          const p = [ax + ((bx - ax) * i) / 20, ay + ((by - ay) * i) / 20];
-          const nearest = Math.min(
-            ...marks.map((f) => toSegmentMeters(f.geometry.coordinates, p, p)),
-          );
-          expect(nearest).toBeLessThanOrEqual(captureMeters(0) * 1.01);
-        }
-      }),
-      { numRuns: 40 },
-    );
-  });
-
-  it('counts a skate once wherever it passed, however often: two skates outweigh one out and back', () => {
-    const out = straight(-72.1, 44.5, 90, 400);
-    const outAndBack: LineString = {
-      type: 'LineString',
-      coordinates: [...out.coordinates, ...[...out.coordinates].reverse()],
-    };
-    const once = trackMarks([fresh(out)], NOW);
-    const twice = trackMarks([fresh(outAndBack)], NOW);
-    expect(twice.features.map((f) => f.properties.step)).toEqual(
-      once.features.map((f) => f.properties.step),
-    );
-    expect(new Set(once.features.map((f) => f.properties.step))).toEqual(new Set([2]));
-    const two = trackMarks([fresh(out), fresh(out)], NOW);
-    expect(new Set(two.features.map((f) => f.properties.step))).toEqual(new Set([3]));
-  });
-
-  it('always shows a lake’s one skate, however near the end of its window', () => {
-    const path = straight(-72.1, 44.5, 30, 300);
-    const late = trackMarks([{ path, startTime: NOW - 10 * DAY + HOUR, opacity: 0 }], NOW);
-    expect(late.features.length).toBeGreaterThan(0);
-    expect(new Set(late.features.map((f) => f.properties.step))).toEqual(new Set([1]));
-    expect(trackMarks([{ path, startTime: NOW - 10 * DAY, opacity: 1 }], NOW).features).toEqual([]);
-  });
-
-  it('weighs a skate at the viewer’s clock, and falls back to the server’s weight without a start', () => {
-    const path = straight(-72.1, 44.5, 0, 200);
-    expect(trackMarks([{ path, startTime: NOW - 11 * DAY, opacity: 1 }], NOW).features).toEqual([]);
-    const old = trackMarks([{ path, opacity: 0.5 }], NOW);
-    expect(new Set(old.features.map((f) => f.properties.step))).toEqual(new Set([1]));
-    expect(trackMarks([{ path, opacity: Number.NaN }], NOW).features).toEqual([]);
-  });
-
-  it('holds the lattice still: another skate adds marks and never moves one', () => {
-    const a = straight(-72.1, 44.5, 45, 500);
-    const b = straight(-72.098, 44.5, 135, 500);
-    const alone = new Set(trackMarks([fresh(a)], NOW).features.map(keyOf));
-    const both = new Set(trackMarks([fresh(a), fresh(b)], NOW).features.map(keyOf));
-    for (const k of alone) expect(both.has(k)).toBe(true);
-    expect(both.size).toBeGreaterThan(alone.size);
-  });
-
-  it('draws nothing off the water', () => {
-    // A square lake 300 m on a side; the path runs from its middle out across the east shore.
-    const lat = 44.5;
-    const k = Math.cos((lat * Math.PI) / 180);
-    const half = 150 / 111_320;
-    const water: Polygon = {
-      type: 'Polygon',
-      coordinates: [
-        [
-          [-72.1 - half / k, lat - half],
-          [-72.1 + half / k, lat - half],
-          [-72.1 + half / k, lat + half],
-          [-72.1 - half / k, lat + half],
-          [-72.1 - half / k, lat - half],
-        ],
-      ],
-    };
-    const path = straight(-72.1, lat, 90, 400);
-    const everywhere = trackMarks([fresh(path)], NOW);
-    const wet = trackMarks([fresh(path)], NOW, { water });
-    expect(wet.features.length).toBeGreaterThan(0);
-    expect(wet.features.length).toBeLessThan(everywhere.features.length);
-    for (const f of wet.features) {
-      const [lng, la] = f.geometry.coordinates as [number, number];
-      expect(pointInPolygon({ lng, lat: la }, water)).toBe(true);
+  it('never draws a mark wider than its step', () => {
+    for (const share of TRACK_LAYER.markRadiusShares) {
+      // A pointy-top hexagon is √3 × radius across its flats and 2 × radius corner to corner.
+      expect(Math.sqrt(3) * share).toBeLessThan(1);
+      expect(2 * share).toBeLessThan(1);
     }
   });
 
-  it('skips a bad vertex rather than drawing across it, and draws a square lattice when asked', () => {
-    const path = straight(-72.1, 44.5, 90, 200);
+  it('lights nothing for a skate ten days old or more, and always shows a lone one younger', () => {
+    const path = straight(-72.1, 44.5, 30, 300);
+    fc.assert(
+      fc.property(fc.integer({ min: 10 * DAY, max: 400 * DAY }), (age) => {
+        expect(trackMarks([{ path, startTime: NOW - age, opacity: 1 }], NOW).features).toEqual([]);
+      }),
+      { numRuns: 30 },
+    );
+    fc.assert(
+      fc.property(fc.integer({ min: -HOUR, max: 10 * DAY - 1 }), (age) => {
+        const marks = trackMarks([{ path, startTime: NOW - age, opacity: 0 }], NOW);
+        expect(marks.features.length).toBeGreaterThan(0);
+        expect(stepsOf(marks)).toEqual(new Set([1]));
+      }),
+      { numRuns: 30 },
+    );
+  });
+
+  it('fills a corridor several skates share, and saves the top step for a busy one', () => {
+    const path = straight(-72.1, 44.5, 60, 400);
+    expect(stepsOf(trackMarks([fresh(path)], NOW))).toEqual(new Set([1]));
+    expect(stepsOf(trackMarks([fresh(path), fresh(path)], NOW))).toEqual(new Set([2]));
+    expect(
+      stepsOf(
+        trackMarks(
+          Array.from({ length: 5 }, () => fresh(path)),
+          NOW,
+        ),
+      ),
+    ).toEqual(new Set([3]));
+  });
+
+  it('falls back to the server’s weight without a start, and skips a bad vertex', () => {
+    const path = straight(-72.1, 44.5, 0, 200);
+    expect(trackMarks([{ path, opacity: 0.5 }], NOW).features.length).toBeGreaterThan(0);
+    expect(trackMarks([{ path, opacity: Number.NaN }], NOW).features).toEqual([]);
     const broken: LineString = {
       type: 'LineString',
       coordinates: [
@@ -297,47 +350,68 @@ describe('trackMarks — the lattice points skates passed', () => {
         ...path.coordinates.slice(3),
       ],
     };
-    expect(trackMarks([fresh(broken)], NOW).features.length).toBeGreaterThan(0);
-    const square: TrackLayerSettings = { ...TRACK_LAYER, latticeShape: 'square' };
-    const marks = trackMarks([fresh(path)], NOW, { settings: square });
-    expect(marks.features.length).toBeGreaterThan(0);
-    for (const f of marks.features) {
-      expect(toPathMeters(f.geometry.coordinates, path)).toBeLessThanOrEqual(
-        captureMeters(f.properties.level) * 1.01 + 0.05,
-      );
-    }
+    expect(cellsOnPath(broken.coordinates, 0).size).toBeGreaterThan(0);
     expect(trackMarks([], NOW).features).toEqual([]);
   });
 });
 
-describe('the founder’s band: one skate never paints wider than about 16 m (D3, D486)', () => {
-  const finest = trackMarkLevels().at(-1);
+describe('trackMarks — wholly on the water', () => {
+  const lat = 44.5;
+  const k = Math.cos((lat * Math.PI) / 180);
+  const box = (cx: number, cy: number, halfM: number) => {
+    const dx = halfM / (111_320 * k);
+    const dy = halfM / 111_320;
+    return [
+      [cx - dx, cy - dy],
+      [cx + dx, cy - dy],
+      [cx + dx, cy + dy],
+      [cx - dx, cy + dy],
+      [cx - dx, cy - dy],
+    ];
+  };
+  // A lake 300 m on a side with a 10 m island near its middle; the path runs out across the east shore.
+  const water: Polygon = {
+    type: 'Polygon',
+    coordinates: [box(-72.1, lat, 150), box(-72.1 + 40 / (111_320 * k), lat, 5).reverse()],
+  };
+  const path = straight(-72.1, lat, 90, 400);
 
-  it('holds on the finest lattice at every zoom it draws, at every latitude from 38°N', () => {
-    expect(finest?.level).toBe(0);
-    for (let lat = TRACK_LAYER.referenceLatitude; lat <= 50; lat += 0.5) {
-      for (let z = finest?.minzoom ?? 0; z <= TRACK_LAYER_MAX_ZOOM; z += 0.25) {
-        expect(trackPaintReachMetersAt(0, z, lat)).toBeLessThanOrEqual(
-          TRACK_BAND_HALF_WIDTH_M + 1e-9,
-        );
+  it('draws a mark only where every point of it is on the water', () => {
+    const everywhere = onLevel(trackMarks([fresh(path)], NOW), 0);
+    const wet = onLevel(trackMarks([fresh(path)], NOW, { water }), 0);
+    expect(wet.length).toBeGreaterThan(0);
+    expect(wet.length).toBeLessThan(everywhere.length);
+    for (const f of wet) {
+      // Corners, center, and the edges' midpoints: nothing on land, nothing on the island.
+      const ring = f.geometry.coordinates[0] as number[][];
+      for (let i = 0; i < 6; i++) {
+        const a = ring[i] as number[];
+        const b = ring[i + 1] as number[];
+        const [ax, ay] = a as [number, number];
+        const [bx, by] = b as [number, number];
+        for (const t of [0, 0.25, 0.5, 0.75]) {
+          const p = { lng: ax + (bx - ax) * t, lat: ay + (by - ay) * t };
+          expect(pointInPolygon(p, water)).toBe(true);
+        }
       }
     }
   });
 
-  it('is what a real skate draws: no finest mark sits further than the capture from its path', () => {
-    const path = straight(-72.1, 44.5, 17, 800);
-    for (const f of onLevel(trackMarks([fresh(path)], NOW), 0)) {
-      expect(toPathMeters(f.geometry.coordinates, path)).toBeLessThanOrEqual(
-        captureMeters(0) + 0.05,
-      );
-    }
-  });
-
-  it('fails for a capture that would paint wider — the check is live', () => {
-    const wide: TrackLayerSettings = { ...TRACK_LAYER, captureRatio: 1 };
-    expect(trackPaintReachMetersAt(0, finest?.minzoom ?? 0, 38, wide)).toBeGreaterThan(
-      TRACK_BAND_HALF_WIDTH_M,
-    );
+  it('drops a mark the island sits inside, even with every corner on the water', () => {
+    const lake: Polygon = { type: 'Polygon', coordinates: [box(-72.1, lat, 150)] };
+    const open = onLevel(trackMarks([fresh(path)], NOW, { water: lake }), 0);
+    const target = open[Math.floor(open.length / 2)];
+    if (!target) throw new Error('no marks');
+    const [cx, cy] = centerOf(target);
+    // A 1 m islet inside that one mark, off its center and clear of its corners.
+    const islet: Polygon = {
+      type: 'Polygon',
+      coordinates: [box(-72.1, lat, 150), box(cx + 2 / (111_320 * k), cy, 0.5).reverse()],
+    };
+    expect(pointInPolygon({ lng: cx, lat: cy }, islet)).toBe(true);
+    const around = onLevel(trackMarks([fresh(path)], NOW, { water: islet }), 0);
+    expect(around).toHaveLength(open.length - 1);
+    expect(around).not.toContainEqual(target);
   });
 });
 
@@ -345,35 +419,27 @@ describe('the lattices on screen', () => {
   const levels = trackMarkLevels();
 
   it('runs coarsest to finest, each taking over where the last leaves off, the finest on in', () => {
-    expect(levels.map((l) => l.level)).toEqual([5, 4, 3, 2, 1, 0]);
-    expect(levels[0]?.id).toBe(TRACK_MARKS_BOTTOM_LAYER_ID);
+    expect(levels.map((l) => l.level)).toEqual([4, 3, 2, 1, 0]);
     for (let i = 1; i < levels.length; i++) {
-      expect(levels[i]?.minzoom).toBeCloseTo(levels[i - 1]?.maxzoom ?? Number.NaN, 9);
+      expect(levels[i]?.minzoom).toBe(levels[i - 1]?.maxzoom);
     }
     expect(levels.at(-1)?.maxzoom).toBe(TRACK_LAYER_MAX_ZOOM);
   });
 
-  it('keeps the marks some 8 to 16 px apart wherever a lattice draws', () => {
+  it('keeps the marks 8 to 16 px apart wherever a coarser lattice draws', () => {
     for (const l of levels.slice(0, -1)) {
-      expect(latticeSpacingPxAt(l.level, l.minzoom)).toBeCloseTo(TRACK_LAYER.minMarkSpacingPx);
-      expect(latticeSpacingPxAt(l.level, l.maxzoom)).toBeCloseTo(2 * TRACK_LAYER.minMarkSpacingPx);
+      expect(latticeStepPxAt(l.level, l.minzoom)).toBeCloseTo(TRACK_LAYER.minMarkSpacingPx, 1);
+      expect(latticeStepPxAt(l.level, l.maxzoom)).toBeCloseTo(2 * TRACK_LAYER.minMarkSpacingPx, 1);
     }
   });
 
-  it('never lets two marks touch, and grows them with their step', () => {
-    for (const l of levels) {
-      for (const z of [l.minzoom, Math.min(l.maxzoom, 22)]) {
-        const spacing = Math.min(latticeSpacingPxAt(l.level, z), TRACK_LAYER.maxMarkSpacingPx);
-        expect(2 * markRadiusPxAt(l.level, 3, z)).toBeLessThan(spacing);
-        expect(markRadiusPxAt(l.level, 1, z)).toBeLessThan(markRadiusPxAt(l.level, 2, z));
-        expect(markRadiusPxAt(l.level, 2, z)).toBeLessThan(markRadiusPxAt(l.level, 3, z));
-      }
-    }
-  });
-
-  it('shrinks a lattice’s ground spacing to the north, never past the reference', () => {
-    expect(latticeSpacingMetersAt(0, TRACK_LAYER.referenceLatitude)).toBeCloseTo(8);
-    expect(latticeSpacingMetersAt(0, 44)).toBeLessThan(8);
+  it('puts the 16 m lattice in from about zoom 14.7 at Mascoma’s latitude', () => {
+    const finest = levels.at(-1);
+    // 8 px apart there; the step is set at 38°N, so at 43.6°N it is a little finer and comes in
+    // a tenth of a zoom later than a step set at 16 m there would.
+    expect(finest?.minzoom).toBeGreaterThan(14.8);
+    expect(finest?.minzoom).toBeLessThan(15);
+    expect(latticeStepMetersAt(0, 43.6)).toBeCloseTo(14.7, 1);
     expect(metersPerPixel(0, 0)).toBeCloseTo(78_271.5, 0);
   });
 
@@ -381,47 +447,54 @@ describe('the lattices on screen', () => {
     for (let lat = TRACK_LAYER.referenceLatitude; lat <= 50; lat += 0.5) {
       for (const l of levels) expect(marksRespectClip(l, lat)).toBe(true);
     }
-    // The finest lattices, where a door could be made out, are under the clip outright.
-    for (const l of levels.slice(-3)) {
-      expect(
-        trackPaintReachMetersAt(l.level, l.maxzoom === TRACK_LAYER_MAX_ZOOM ? 22 : l.maxzoom),
-      ).toBeLessThan(PUT_IN_CLIP_M);
+    // Every lattice but the coarsest is under the clip outright.
+    for (const l of levels.slice(1)) {
+      expect(trackPaintReachMeters(l.level)).toBeLessThan(PUT_IN_CLIP_M);
     }
+    const coarsest = levels[0];
+    if (!coarsest) throw new Error('no levels');
+    expect(
+      PUT_IN_CLIP_M / metersPerPixel(coarsest.maxzoom, TRACK_LAYER.referenceLatitude),
+    ).toBeLessThan(CLIP_UNRESOLVED_PX);
   });
 
   it('fails the clip check for marks that would reach over it — the guard is live', () => {
-    const wide: TrackLayerSettings = { ...TRACK_LAYER, captureRatio: 3 };
+    const wide: TrackLayerSettings = { ...TRACK_LAYER, minMarkSpacingPx: 30 };
     expect(trackMarkLevels(wide).some((l) => !marksRespectClip(l, 38, wide))).toBe(true);
   });
 });
 
-describe('trackMarkPaint — one paint for the web and the phone', () => {
-  const levels = trackMarkLevels();
+describe('trackMarkLayers — one set of layers for the web and the phone', () => {
+  const layers = trackMarkLayers('#2fd3f4');
 
-  it('draws every step in the one track color, its size by step and zoom', () => {
-    const finest = levels.at(-1);
-    if (!finest) throw new Error('no levels');
-    const paint = trackMarkPaint('#2fd3f4', finest);
-    expect(paint['circle-color']).toBe('#2fd3f4');
-    expect(paint['circle-opacity']).toBe(TRACK_LAYER.opacity);
-    const radius = paint['circle-radius'] as unknown[];
-    expect(radius.slice(0, 3)).toEqual(['interpolate', ['exponential', 2], ['zoom']]);
-    const stops = radius.slice(3);
-    // The finest grows until its marks are `maxMarkSpacingPx` apart, then holds to the last zoom.
-    expect(stops).toHaveLength(6);
-    expect(stops[4]).toBe(TRACK_LAYER_MAX_ZOOM);
-    expect(stops[3]).toEqual(stops[5]);
-    expect((stops[1] as unknown[]).slice(0, 2)).toEqual(['match', ['get', 'step']]);
-    for (let i = 2; i < stops.length; i += 2) {
-      expect(stops[i] as number).toBeGreaterThan(stops[i - 2] as number);
-    }
+  it('gives each lattice a fill for the filled steps and a hairline ring for the lowest', () => {
+    expect(layers).toHaveLength(2 * TRACK_LAYER.latticeStepsMeters.length);
+    expect(layers[0]?.id).toBe(TRACK_MARKS_BOTTOM_LAYER_ID);
+    const fill = layers.find((l) => l.id === 'track-marks-0-fill');
+    const ring = layers.find((l) => l.id === 'track-marks-0-ring');
+    expect(fill?.type).toBe('fill');
+    expect(fill?.filter).toEqual(['all', ['==', ['get', 'level'], 0], ['>=', ['get', 'step'], 2]]);
+    expect(fill?.paint['fill-color']).toBe('#2fd3f4');
+    expect(fill?.paint['fill-opacity']).toEqual(['match', ['get', 'step'], 2, 0.9, 1]);
+    expect(ring?.type).toBe('line');
+    expect(ring?.filter).toEqual(['all', ['==', ['get', 'level'], 0], ['==', ['get', 'step'], 1]]);
+    expect(ring?.paint['line-width']).toBe(1.2);
+    expect(ring?.paint['line-offset']).toBe(-0.6);
+    expect(ring?.maxzoom).toBe(TRACK_LAYER_MAX_ZOOM);
   });
 
-  it('gives a coarser lattice two stops, one at each end of its range', () => {
-    const coarsest = levels[0];
-    if (!coarsest) throw new Error('no levels');
-    const radius = trackMarkPaint('#2fd3f4', coarsest)['circle-radius'] as unknown[];
-    expect(radius.slice(3)).toHaveLength(4);
-    expect(trackMarkFilter(coarsest)).toEqual(['==', ['get', 'level'], coarsest.level]);
+  it('winds each mark counterclockwise, so the ring’s inset falls inside it', () => {
+    const marks = trackMarks([fresh(straight(-72.1, 44.5, 45, 200))], NOW);
+    for (const f of marks.features) {
+      const ring = f.geometry.coordinates[0] as number[][];
+      let area = 0;
+      for (let i = 0; i < ring.length - 1; i++) {
+        const a = ring[i] as number[];
+        const b = ring[i + 1] as number[];
+        area += (a[0] as number) * (b[1] as number) - (b[0] as number) * (a[1] as number);
+      }
+      expect(area).toBeGreaterThan(0);
+      expect(ring[0]).toEqual(ring.at(-1));
+    }
   });
 });
