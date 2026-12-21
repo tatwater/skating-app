@@ -339,16 +339,9 @@ function measureCard(region: HTMLElement) {
   const box = card.getBoundingClientRect();
   const resend = within(region).getByRole('button', { name: /Send a new code · 0:\d\d/ });
   const other = within(region).getByRole('button', { name: /^Use a different (email|number)$/ });
-  const foot = card.lastElementChild as HTMLElement;
-  const words = foot.firstElementChild as HTMLElement;
-  const link = within(foot).queryByRole('link');
-  const footStyle = getComputedStyle(foot);
-  const footInner =
-    foot.clientWidth -
-    Number.parseFloat(footStyle.paddingLeft) -
-    Number.parseFloat(footStyle.paddingRight);
   const r = (el: Element) => el.getBoundingClientRect();
   return {
+    ...measureFoot(card),
     resend: r(resend),
     other: r(other),
     tabular: resend.querySelector('.tabular-nums') !== null,
@@ -361,19 +354,39 @@ function measureCard(region: HTMLElement) {
         inside: r(b).left >= box.left && r(b).right <= box.right,
         clipped: b.scrollWidth > b.clientWidth + 1,
       })),
-    words: r(words),
-    link: link === null ? null : r(link),
-    footInner,
   };
 }
+
+/** A card's foot: its words, its way out (none on the texted card), and the room between its pads. */
+function measureFoot(card: HTMLElement) {
+  const foot = card.lastElementChild as HTMLElement;
+  const words = (foot.querySelector('[data-slot="foot-words"]') ??
+    foot.firstElementChild) as HTMLElement;
+  const link = within(foot).queryByRole('link');
+  const style = getComputedStyle(foot);
+  return {
+    words: words.getBoundingClientRect(),
+    link: link === null ? null : link.getBoundingClientRect(),
+    footInner:
+      foot.clientWidth -
+      Number.parseFloat(style.paddingLeft) -
+      Number.parseFloat(style.paddingRight),
+    measure: Number.parseFloat(getComputedStyle(document.documentElement).fontSize) * 10,
+    line: Number.parseFloat(style.lineHeight),
+  };
+}
+
+const cardIn = (region: HTMLElement) =>
+  region.querySelector('[data-slot="system-card"]') as HTMLElement;
 
 /**
  * The code step in each of its variants (an emailed sign-in code, a texted one, sign-up's *Create
  * account*), at a 320 px and a 360 px phone and at a desktop's card. *Use a different email* (or
  * *number*) and *Send a new code* stack full width at one height under the main button, the
  * countdown in the button in tabular digits, and no button runs past the card or clips its label.
- * The foot keeps its words beside the way out at a desktop's card, and on a phone stacks them
- * above it, whole, rather than squeezing them into a column.
+ * The foot keeps its words beside the way out at a desktop's card, never narrower than their
+ * measure, and on a phone stacks them above it, whole, rather than squeezing them into a column;
+ * step 1's short words stay on one line, beside it on a desktop's card.
  */
 export const CodeStepNarrow: Story = {
   globals: stageGlobals('dark'),
@@ -411,10 +424,18 @@ export const CodeStepNarrow: Story = {
         const name = `${label}, ${width}`;
         const field = variant === 'phone' ? 'Email or phone number' : 'Email address';
         const value = variant === 'phone' ? '(612) 555-0123' : 'kate.donovan.skates@example.com';
-        await userEvent.type(
+        // Step 1's short words ("New to Gli?") keep their own width, on one line: beside the way out
+        // on a desktop's card, above it where the two don't fit.
+        const first = measureFoot(cardIn(c.getByRole('region', { name })));
+        await expect(first.words.height, `${name}, step 1`).toBeLessThan(first.line * 1.5);
+        if (width === 'desktop' && first.link !== null) {
+          await expect(first.link.left, `${name}, step 1`).toBeGreaterThan(first.words.right);
+        }
+        await userEvent.click(
           within(c.getByRole('region', { name })).getByRole('textbox', { name: field }),
-          `${value}{Enter}`,
         );
+        await userEvent.paste(value);
+        await userEvent.keyboard('{Enter}');
         await within(c.getByRole('region', { name })).findByRole('textbox', { name: 'Code' });
         const m = measureCard(c.getByRole('region', { name }));
         // Stacked: the other way first, the resend under it, at one width and one height.
@@ -426,12 +447,21 @@ export const CodeStepNarrow: Story = {
           await expect(b.inside, `${name}: ${b.name}`).toBe(true);
           await expect(b.clipped, `${name}: ${b.name}`).toBe(false);
         }
-        if (m.link === null) continue; // the texted card's foot has words alone
-        if (width === 'desktop') {
+        const beside = m.link !== null && m.link.top < m.words.bottom;
+        if (m.link === null) {
+          // The texted card's foot is its words alone, across the foot.
+          await expect(Math.round(m.words.width), name).toBe(Math.round(m.footInner));
+        } else if (width === 'desktop') {
           // Side by side: the way out to the right of the words, on their line.
+          await expect(beside, name).toBe(true);
           await expect(m.link.left, name).toBeGreaterThan(m.words.right);
-          await expect(m.link.top, name).toBeLessThan(m.words.bottom);
-        } else {
+        } else if (width === '320') {
+          await expect(beside, name).toBe(false);
+        }
+        if (beside) {
+          // Never squeezed: beside the way out, the words keep their measure.
+          await expect(m.words.width, name).toBeGreaterThanOrEqual(m.measure - 1);
+        } else if (m.link !== null) {
           // Stacked: the words whole across the foot, the way out under them.
           await expect(m.link.top, name).toBeGreaterThanOrEqual(m.words.bottom);
           await expect(Math.round(m.words.width), name).toBe(Math.round(m.footInner));

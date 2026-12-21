@@ -416,8 +416,8 @@ export function CodeFlow({
     <SystemCard
       foot={
         <>
-          <span>{NOTHING_CAME[texted ? 'sign-in-text' : mode]}</span>
-          {texted ? <span /> : otherLink}
+          <span data-slot="foot-words">{NOTHING_CAME[texted ? 'sign-in-text' : mode]}</span>
+          {texted ? null : otherLink}
         </>
       }
     >

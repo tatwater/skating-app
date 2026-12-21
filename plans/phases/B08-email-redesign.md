@@ -834,9 +834,10 @@ different email* (or *number*) first, then *Send a new code* with its countdown 
 and set in tabular digits, so the label doesn't shift each second. The dialog's *Send a new code*
 sits in the same stack at the height and width of the dialog's other ways, and Settings' phone code
 step uses the same label. The card's foot (*Nothing after a minute? …* beside *Create an account* or
-*Sign in*) squeezed its words into a column at a phone's width; it now wraps by its own width,
-keeping them beside the way out while they hold a 10rem measure and stacking them above it, whole,
-when they can't. `CodeStepNarrow` (the sign-in stories) holds every variant at 320 px, 360 px and a
+*Sign in*) squeezed its words into a column at a phone's width; it now wraps by its own width.
+The code step's words keep a 10rem measure beside the way out and stack above it, whole, when the
+row can't hold that; step 1's short *New to Gli?* keeps its own width and goes above only when the
+two don't fit. `CodeStepNarrow` (the sign-in stories) holds every variant at 320 px, 360 px and a
 desktop's card: nothing passes the card, the two quiet buttons match, and the foot stacks on a phone
 and sits side by side on a desktop.
 
