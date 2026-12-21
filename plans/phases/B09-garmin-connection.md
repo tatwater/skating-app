@@ -5,12 +5,19 @@ arrives at Gli, and they are asked to write a report about it with the lake, the
 already filled in. Nothing is published unless they post.*
 
 > **Status:** scoped 2026-12-21, the day Garmin approved Gli's app (Starter tier, the Activity API
-> only, OAuth 2.0). Not started. The founder's rulings are in `backlog/partnerships.md`
+> only, OAuth 2.0). The founder's rulings are in `backlog/partnerships.md`
 > (*Founder rulings, 2026-12-20* and *2026-12-21*); this plan builds them and does not re-argue
-> them. Decisions the build needs are listed unnumbered in §15, because decision numbers are
-> colliding across open pull requests today; each gets its number when its pull request opens.
-> The founder's questions are §16, and nothing in a workstream that depends on one starts before
-> it is answered.
+> them. He answered every question in §16 the same day; his answers are folded into the sections
+> they change, and §16 keeps them in his words. Two of them reverse lines of the plan as first
+> written: dismissing an invitation no longer deletes the skate (§4.3), and the switch is an
+> invitation list plus a separate switch for posting, not a staff stage (§9). Decisions the build
+> needs are listed unnumbered in §15; each gets its number when its pull request opens.
+>
+> **The provider-neutral half is for every watch maker, not only Garmin** (the founder: "this is
+> all reusable across however many watch manufacturers we want to integrate"). It speaks of a
+> *delivered activity* and a *watch maker*, and the maker is data: one entry in core's
+> `WATCH_MAKERS` names the brand, how its credit is spelled, whether connecting is by invitation and
+> which switches open posting. Garmin is the first entry.
 
 Sources read on 2026-12-21, against `main` at `32ff1b39d`: `CLAUDE.md`, `plans/README.md`,
 `backlog/partnerships.md` in full, D3, D24 (and its amendments), D58, D59, D62 (second amendment),
@@ -41,15 +48,19 @@ listed as a fact needed (§17), never guessed.
 The product shape is the founder's (rulings 2 and 3 of 2026-12-20, and 2, 3, 7, 8, 9 and 10 of
 2026-12-21):
 
-- Garmin tells Gli about a new activity. Anything that isn't on a listed lake inside the season
-  window is discarded on arrival and never stored, whatever Garmin calls the activity.
-- A kept skate is held, with a time on each point, and becomes an invitation to write a report: an
-  email, a row in the bell, a push to the phone.
-- The report sheet opens filled in from the skate (the lake, the day, the track), and the skater's
-  photos are placed along the track while they write.
-- Posting drops the per-point times; the report keeps when the skate started and ended. Declining
-  deletes the skate. A skate left unanswered is deleted after 14 days. Disconnecting stops delivery
-  and deletes every skate not yet posted; posted ones stay.
+- Garmin tells Gli about a new activity. Anything that isn't on or near a listed lake inside the
+  season window is discarded on arrival and never stored, whatever Garmin calls the activity.
+- What is kept depends on how much of it was on the ice (§4.1). A skate with enough of its track
+  inside a lake's outline is held with its track and a time on each point. An activity that only
+  passed near a lake (a run along the lake road) keeps no points at all: only the lake, when it
+  started and ended, and the device. Either way it becomes an invitation to write a report: an
+  email, a row in the bell, a push to the phone, and one reminder that evening (§5.1).
+- The report sheet opens filled in from the skate (the lake, the day, and the track when one was
+  kept), and the skater's photos are placed along the track while they write.
+- Posting drops the per-point times; the report keeps when the skate started and ended. A skate can
+  be posted from for 7 days. Dismissing the invitation only quiets it: the skate stays in *New
+  report*'s list, at the bottom. Anything not posted is deleted 14 days after it arrived.
+  Disconnecting stops delivery and deletes every skate not yet posted; posted ones stay.
 - A displayed Garmin skate carries the device credit with its author's name (*Kate Donovan via
   Garmin fēnix 8*). An image that leaves the app (the invitation's map, the group-share map) carries
   the credit drawn inside it. The Tracks layer names Garmin once, as a source, in the map's credits.
@@ -64,7 +75,7 @@ The product shape is the founder's (rulings 2 and 3 of 2026-12-20, and 2, 3, 7, 
 order); backfill of activities recorded before a connect (Starter delivers only new activities,
 per Garmin's public program page); any change to what a report says about the ice (D3).
 
-**Nothing Garmin-related is visible to skaters until the founder flips the switch** (§9). The
+**Nothing Garmin-related is visible to skaters until the founder invites them** (§9). The
 founder is giving Garmin advance notice of these screens, with the mockups, before they ship (ruling
 6 of 2026-12-21), and the waiting period may or may not be shortened. The existing *Coming soon*
 Garmin rows (Settings, and the GPX card's foot on *Which lake?*) stay exactly as they are until then.
@@ -79,13 +90,16 @@ Surprises first. Each is answered by a workstream, a decision in §15 or a quest
    within 7 days (`FRESHNESS_WINDOW_MS` in `core/src/endTimeChips.ts`, D199, checked by
    `lib/reportWrite.ts` at every post), but an unanswered Garmin skate is kept 14 days. An
    invitation answered on day 8 opens a sheet whose Post is refused. The founder kept the two apart
-   on purpose; what the skater sees in days 8 to 14 is §16 question 2.
+   on purpose. *Answered:* a skate is offered only while it can be posted, and still deleted at 14
+   days (§7.3, §16 answer 2).
 2. **The lake resolver is generous on purpose, and the discard needs the opposite.**
    `resolveTrackToBodies` snaps any sample within 120 m of a shore onto that lake
    (`TRACK_RESOLVE_BUFFER_M`), which is right for a skate whose start was in a parking lot. For
    deciding whether a run along a lakeside road was "on a lake", it is wrong: that run would be kept
-   and the runner invited to report on the ice. The keep test needs samples inside the outline
-   itself (§4.1, §16 question 7).
+   and the runner invited to report on the ice. *Answered:* two tests, not one. The generous one
+   decides the invitation (a runner past the lake may be asked, which the founder is fine with);
+   a strict one, samples inside the outline itself, decides whether any track is kept and ever
+   drawn (§4.1, §16 answer 7).
 3. **The Strava gate's count breaks once anyone connects Garmin.** `stravaPlacesUsed` reads the first
    51 rows of `activityConnections` with no index, on the stated grounds that "every row in it today
    is a Strava one". Past 50 connections of any provider, it returns `null` and every Strava
@@ -101,11 +115,14 @@ Surprises first. Each is answered by a workstream, a decision in §15 or a quest
    Sentry: no coordinate, time series or device field is ever logged.
 6. **The invitation waits three hours today.** The `activity_detected` sweep prompts a skate three
    hours after it lands (`ACTIVITY_PROMPT_DELAY_MS`), so the dedup can see a second copy, and runs
-   hourly. The boards show the invitation about forty minutes after the skate ended (§16 question 3).
-7. **The boards have no way to decline.** Ruling 7 says declining deletes the skate, and the push
-   offers *Not now*, but no board shows a decline control on the web (§16 question 4). The phone
-   already has one: `UnreportedSkates`' *Not reporting this one*, which today only marks the row
-   `dismissed`.
+   hourly. The boards show the invitation about forty minutes after the skate ended. *Answered:*
+   about 15 minutes after arrival, and one reminder that evening (§5.1).
+7. **The boards have no way to decline.** Ruling 7 said declining deletes the skate, and the push
+   offers *Not now*, but no board shows a decline control on the web. The phone already has one:
+   `UnreportedSkates`' *Not reporting this one*, which today only marks the row `dismissed`.
+   *Answered, reversing ruling 7:* nothing a skater taps deletes a held skate early. Dismissing
+   quiets the invitation and sorts the skate to the bottom of *New report*'s list; no decline
+   control is added (§4.3, §16 answer 4).
 8. **A deleted held skate leaves things behind** that the rulings didn't name: its bell row (whose
    payload holds the lake and the start time and still reads *Add a report?*), a queued
    notification, the invitation's stored map image, any `supersededByActivityId` pointing at it, and
@@ -127,8 +144,8 @@ Surprises first. Each is answered by a workstream, a decision in §15 or a quest
 12. **Installed phone builds will show other people's Garmin skates without the credit.** The phone
     draws report tracks on its feed, report detail and Tracks layer. A build from before this phase
     ignores the new credit field. The phone is in alpha (its store launch is Phase B02, early 2027),
-    so this is the founder's and a few testers' devices, but each must be on a new build before the
-    switch goes on (§11, §16 question 5).
+    so this is the founder's and a few testers' devices. *Answered:* not a launch blocker. Nobody
+    gets a link to the phone app until it is redesigned to match the web (§11, §16 answer 5).
 
 ### §2.2 — What already exists and is reused
 
@@ -179,7 +196,7 @@ to Garmin. So the work is cut in two, and the cut is the interface below.
 - **(a) Provider-agnostic, built now in this repository.** Everything that needs nothing from
   Garmin's portal: arrival, the keep test, discard, the held skate and its times, every way a held
   skate goes, the invitation, the credit and its storage, the credit drawn in images, the sheet, the
-  Settings row and explainer as mocked, the switch, and tests driven by a synthetic delivery made from
+  Settings row and explainer as mocked, the two switches, and tests driven by a synthetic delivery made from
   a GPX file. Its code speaks of "a provider" and "a delivered activity"; where it must name Garmin
   (the credit's brand, the Settings row, the explainer's words), it names only what Gli shows a
   skater, never an endpoint or a field of Garmin's.
@@ -253,85 +270,120 @@ build (a) now and decide (b)'s home only when Garmin answers.
 
 Server only, in `packages/convex` and `packages/core`. (a).
 
-### §4.1 — Arrival and the keep test
+### §4.1 — Arrival, and the two tests
 
 `receiveDelivery` runs inside the action that received or fetched the activity. In order, cheapest
 first, each refusal a discard that stores nothing and logs only the outcome's word:
 
-1. **The switch** (§9): off for this person, discard.
+1. **The shape**: at least two points, each a valid position with a time, in order, inside the
+   activity's start and end. A malformed delivery is discarded (`invalid`).
 2. **The person**: the connection found by `(provider, externalUserId)` through
-   `by_provider_external`; none, discard (`unknownPerson`); a profile leaving or gone
-   (`canConnectAccount`'s test), discard. A person who can't post a report right now (a minor, a
-   restricted poster; D41, D57) per §16 question 6.
+   `by_provider_external`; none, discard (`unknownPerson`). Then whether they can post a report
+   right now (§16 answer 6): an account leaving or gone, a minor, a restricted poster, a suspended or
+   banned account are each discarded (`cannotPost`), and the connection is kept, so deliveries
+   resume when the person can post again. The invitation list (§9) is not asked here: it gates a
+   new connect, never a connection already made.
 3. **Idempotency**: a row with this `(provider, providerActivityId)` already exists, `duplicate`.
-4. **The season window** (ruling 6): the activity's start, as a lake date in the region's zone, on
-   or after the window's opening marker and before its close, read from this season's
-   `imageryIngestSeasons` row (§16 question 8). No row for the season, or no opening yet, discard.
-   This needs no geometry, so most of a year's runs, rides and walks stop here.
-5. **On a listed lake** (ruling 3): a bounded sample of the track (the 24 points `samplePath` already
-   takes) is tested by one query against the lakes near each sample, through
-   `resolveTrackSamples`' reads (bounded by `marginMeters`, as every corpus-wide read must be), but
-   counting a sample only when it falls inside a listed lake's outline, never within the shore
-   buffer. Kept only when enough samples are on the water (§16 question 7). The query gets the
-   samples, never the track.
-6. **Kept**: one mutation inserts the row and its times (§4.2), stamps the lake and bays as
-   `ingestTrack` does (sharing its code), and leaves the row `pending` for the invitation (§5).
+4. **The season window** (ruling 6, §16 answer 8): the activity's start, as a date in the season
+   watch's zone (New York), on or after this season's `imageryNudgeOn` (the first night a sentinel
+   reached the imagery line, set by the watch on its own) and on or before its `closesOn` when there
+   is one, read from this season's `imageryIngestSeasons` row. No row for the season, or no opening
+   yet, discard (`outOfSeason`). This needs no geometry, so most of a year's runs, rides and walks
+   stop here.
+5. **Near a listed lake, and on it** (ruling 3, §16 answer 7): 24 points sampled along the track
+   (`samplePath`) are looked up once against the lakes near each, through `resolveTrackSamples`'
+   reads (bounded by `marginMeters`, as every corpus-wide read must be). Two tests read the one
+   lookup:
+   - **The near test** decides whether the person is invited: the generous resolver a recording
+     already uses, where a sample inside an outline or within 120 m of one counts. No sample near a
+     listed lake, discard (`offWater`).
+   - **The on-the-ice test** decides whether a track is kept: at least 4 of the 24 samples inside a
+     listed lake's outline itself, never within the shore buffer. The 4 is one setting in core
+     (`DELIVERY_KEEP.onIceSamples`). Samples the lookups couldn't vouch for count as off the ice.
+   The query gets the samples, never the track.
+6. **Kept**: one mutation re-reads the connection, the person and the key (a disconnect or a
+   second copy can land while the action works), inserts the row, and leaves it `pending` for the
+   invitation (§5). What it holds depends on the second test:
+   - **On the ice**: the track and its times (§4.2), the lake and the bays stamped as `ingestTrack`
+     stamps them (sharing its code).
+   - **Only near**: no points at all. The lake (from the near test), when it started and ended, the
+     moving time and the device. Nothing to draw, nothing for the Tracks layer, no photo placement
+     along it, and the least of the provider's data held. The invitation and the sheet's pre-fill
+     need nothing more.
 
-A track longer than the stored maximum is thinned before the insert to `MAX_TRACK_POINTS` points,
-with the times thinned identically, so the line and its times stay one-to-one. Elevation is kept
-when given.
+A kept track longer than the stored maximum is thinned before the insert to `MAX_TRACK_POINTS`
+points, with the times thinned identically, so the line and its times stay one-to-one. Elevation is
+kept when given. A kept track is kept whole, start to end, including any part that began on land:
+that is what `ingestTrack` does with our own recordings, and every display already limits what
+others see (a report's map trims 150 m off each end when its put-in is withheld, and since #312 the
+Tracks layer draws a mark only where it lies wholly on the water). The founder leaned the same way.
+
+A held skate is never used for anything else: not as standing evidence for a dormant lake (our own
+recordings are, through `activateOnEvidence`), not in any count or model. Posting a report from it
+is the evidence, as for any report.
 
 ### §4.2 — The held skate and its times
 
-- **The row** is an ordinary `gpsActivities` row with `provider: 'garmin'`, plus the device model
+- **The row** is an ordinary `gpsActivities` row with the maker's `provider`, plus the device model
   (`deviceModel`, optional, new). `sportType` stays a fixed value as for our own recordings: the
-  provider's activity type is never stored, because nothing reads it.
-- **The times** live in a table of their own (`heldTrackTimes`, the name is the build's): one row
-  per held skate, the activity's id, its owner, and an array of epoch milliseconds parallel to the
-  path's points. Apart from `gpsActivities` on purpose: the community layer and the owner's lists
-  read `gpsActivities` rows whole, and a held skate's times would double what they read for nothing;
-  and "posting drops the times" becomes deleting one row. Owner-only reads; `leave` under the table
+  provider's activity type is never stored, because nothing reads it. A row that only passed near a
+  lake has no `path`.
+- **The times** live in a table of their own (`heldTrackTimes`): one row per held skate with a
+  track, the activity's id, its owner, and an array of epoch milliseconds parallel to the path's
+  points. Apart from `gpsActivities` on purpose: the community layer and the owner's lists read
+  `gpsActivities` rows whole, and a held skate's times would double what they read for nothing; and
+  "posting drops the times" becomes deleting one row. Owner-only reads; `leave` under the table
   rulings; erased at account deletion with the tracks; in the person's data export.
-- **Posting** (`linkActivityToReport`, for an account-bound provider) deletes the times row in the
-  same write, after the report has the skate's start and end. The row stays as the report's track.
+- **Posting** (`linkActivityToReport`, for a delivered provider) deletes the times row in the same
+  write, after the report has the skate's start and end. The row stays as the report's track. It is
+  refused while posting from that maker's skates isn't open to the person (§9), and once the skate
+  ended more than 7 days ago (D199's window, as for an imported file).
 
-### §4.3 — Every way a held or posted Garmin skate goes
+### §4.3 — Every way a held or posted delivered skate goes
 
-One function deletes a Garmin row, so every path takes the same leftovers with it: the times row,
-the invitation's stored map image, the person's bell rows and queued notification naming it, and
-every `supersededByActivityId` that points at it (the backlog's *A pointer to a deleted Garmin
-winner*). A web draft naming it loses its track on next open and keeps everything else.
+One function deletes a delivered row, so every path takes the same leftovers with it: the times
+row, every `supersededByActivityId` that points at it (the backlog's *A pointer to a deleted Garmin
+winner*), and the person's bell rows naming it (a job after the delete, by the notification's own
+index, since the bell is read by person; the queue's flush already drops a notification whose
+skate is gone). From B09-2, the invitation's stored map image too. A web draft naming it loses its
+track on next open and keeps everything else.
 
 | Path | What happens | Today |
 | --- | --- | --- |
-| Declined (§16 question 4) | Deleted | `setPromptState('dismissed')` only marks it |
-| Unanswered for 14 days | Deleted by a daily sweep over `pending` and `prompted` Garmin rows past 14 days from arrival, through an index on fields that are always present | No expiry exists |
-| Disconnected in Gli | The connection goes (let go at Garmin through the adapter), and every Garmin row not on a posted report is deleted | Strava's disconnect keeps tracks, rightly, since those are ours |
-| Let go by Garmin (deregistration, a permission withdrawn) | The same as a disconnect, through `providerLetGo` | — |
-| The copy that loses the dedup to our own recorder | §16 question 9 | Kept, superseded |
-| Its report is erased (the author takes it back, or the person's erasure) | Deleted | Unlinked and kept as `dismissed` |
+| Dismissed (the push's *Not now*, the phone's *Not reporting this one*, the bell row dismissed) | Nothing is deleted. The invitation is quieted (no reminder, §5.1), and the skate sorts to the bottom of *New report*'s list, still postable for its 7 days | `setPromptState('dismissed')`, unchanged |
+| Not posted within 14 days of arrival | Deleted by an hourly sweep over `pending`, `prompted` and `dismissed` delivered rows past 14 days, through an index on fields that are always present | No expiry exists |
+| Disconnected in Gli | The connection goes (let go at the maker through its adapter), and every delivered row of that maker not on a posted report is deleted, in a job | Strava's disconnect keeps tracks, rightly, since those are ours |
+| Let go by the maker (a deregistration, a permission withdrawn) | The same as a disconnect, through `providerLetGo` | — |
+| The copy that loses the dedup to our own recorder, or to an earlier copy from the same maker | Deleted as it loses (§16 answer 9); its bell rows are handed to the winner, so the bell's *Add a report* opens the copy that stayed | Kept, superseded |
+| Its report is erased (the author takes it back, or the person's erasure) | Deleted, in a job right after the erasure's tick | Unlinked and kept as `dismissed` |
 | Account deletion final | Deleted, even on a visible report (D485) | Built (#309) |
 
-The phone's *Not reporting this one* on a build from before this phase calls
-`setPromptState('dismissed')`; the server deletes a Garmin row there too, so an old build declines
-correctly without knowing it.
+Nothing a skater taps deletes a held skate before its 14 days (the founder: "I don't want an
+accidental click to eliminate someone's ability to change their mind and post"). The only early
+deletions are a disconnect, the maker letting go, losing the dedup, an erased report and account
+deletion.
 
 ### §4.4 — The dedup
 
 A skater who records with Gli and wears the watch makes two copies of one skate. The ladder keeps
 ours (`native` ranks above `garmin`), and the existing rule never moves a report's link onto a
-Garmin copy (D485). What becomes of the losing Garmin copy is §16 question 9. When the Garmin copy
-was invited first and our recording arrives later and wins, the invitation's link resolves to the
-winner (the sheet's door follows `supersededByActivityId`, as `linkActivityToReport` already does).
+delivered copy (D485). A delivered copy that loses is deleted as it loses, unless it carries a
+report the dedup couldn't move to the winner (both copies were reported from), which stays as that
+report's track. When the delivered copy was invited first and our recording arrives later and
+wins, the winner inherits the answer (`prompted` or `dismissed`), and the bell's row is repointed at
+it. An emailed invitation's link still names the deleted copy; the skate door says it's gone and
+points at the person's own list, where the winner is.
 
 ### §4.5 — A synthetic delivery, for tests and for dev
 
-`deliveries:deliverFromGpx` (internal, refuses unless `isDev()`): a GPX file in storage or one of
-the repository's fixtures, a person, a device model to stamp, and an optional new start time that
-shifts every point's time (so a track lines up with the founder's own photos of another day). It
-calls `receiveDelivery` exactly as an adapter would, so the keep test, the season gate, the times,
-the invitation and the sheet are all exercised. An `ignoreSeason` argument exists only here, on dev,
-for the months the window is shut. The tracks are synthetic or recorded by Gli's own recorder, never
+`deliveries:deliverFromGpx` (internal, refuses unless `isDev()`): a GPX file's text, a person, a
+maker, a device model to stamp, and an optional new start time that shifts every point's time (so a
+track lines up with the founder's own photos of another day). It calls `receiveDelivery` exactly as
+an adapter would, so the two tests, the season gate, the times, the invitation and the sheet are
+all exercised. An `ignoreSeason` argument exists only here, on dev, for the months the window is
+shut. The person needs a connection to the maker for a delivery to find them; on dev, where no real
+sign-in can complete (§2.1 item 11), `deliveries:connectForTest` writes one with placeholder tokens,
+refusing anywhere but dev too. The tracks are synthetic or recorded by Gli's own recorder, never
 exported from Garmin Connect (§13).
 
 ### §4.6 — The connections, made provider-neutral
@@ -340,8 +392,10 @@ exported from Garmin Connect (§13).
   item 3).
 - `scheduleStravaRevoke` becomes the Strava entry of a per-provider "let go" step that
   `storeActivityConnection`'s refusal, a disconnect and account deletion all call.
-- A generic `connections.status({ provider })` and `connections.disconnect({ provider })` beside
-  Strava's own, which keep their names and behavior.
+- A generic `connections.begin`, `.complete`, `.status` and `.disconnect`, each taking the maker,
+  beside Strava's own, which keep their names and behavior. `begin` and `complete` ask the
+  invitation list (§9), refuse a minor (§16 answer 6) and an account on its way out, and answer
+  "not available" while no adapter is registered for the maker (§3.2).
 - `oauthStates` widens with an optional `codeVerifier` in case the provider uses PKCE (a public
   OAuth 2.0 extension, RFC 7636); whether Garmin does is §17.
 
@@ -351,10 +405,35 @@ exported from Garmin Connect (§13).
 
 ### §5.1 — When it goes
 
-A kept skate is invited by the same producer as our own recorder's (`sweepUnpromptedActivities`,
-`activity_detected`), after a settle time of its own (§16 question 3), so the dedup still sees our
-recorder's copy when there is one. A minor or a restricted poster is never invited (the existing
-`canReport`), and per §16 question 6 such a person's deliveries are discarded before they get here.
+Built in B09-2, with the email, since the reminder is the email's second use and the two share
+their copy. Until B09-2, a delivered skate is invited by our own recorder's hourly sweep three hours
+after it arrives, which is harmless while no one can connect.
+
+- **The invitation**, about 15 minutes after arrival (§16 answer 3): a sweep of its own every five
+  minutes over delivered rows still `pending` past the settle time, through the index the expiry
+  uses (`by_provider_prompt_detected`). It runs the same dedup as the hourly sweep, so a Gli
+  recording already in is seen; one that arrives later wins and inherits the answer (§4.4). A minor
+  or a restricted poster is never invited, and per §16 answer 6 their deliveries are discarded before
+  they get here.
+- **One reminder, that evening**, only if the skate hasn't been posted. Settled here:
+  - *Evening* is 7 PM in the lake's own zone (`lib/lakeTimeZone`), one setting
+    (`DELIVERY_INVITE.reminderHour`). The reminder goes on the evening of the day the invitation
+    went, at the first five-minute sweep at or after 7 PM.
+  - It goes only when the invitation went out at least two hours before 7 PM (by 5 PM), another
+    setting. A skate that ends in the evening or at night gets **no reminder at all**, not one the
+    next morning: the founder asked for one "later that same evening", a morning nudge would be a
+    second day of asking, and the skate sits in *New report*'s list for the rest of its week anyway.
+  - It never goes once the person has dismissed the invitation (on any surface), opened the sheet
+    from that skate (the skate door stamps the row), or posted; nor once the skate is gone or past
+    its posting window.
+  - One reminder per skate, ever: the row is stamped when it goes (`remindedAt`), and a stamped row
+    is never reminded again, whatever happens after.
+  - It uses the invitation's own surfaces (the bell, the push, the email), with words that say
+    it's a reminder; the bell keeps one row per skate, refreshed rather than doubled.
+- **The words for an activity kept without a track** (§4.1) can't say *You skated on*: a runner
+  who passed the lake would be told they skated. B09-2 words that invitation as having been out at
+  the lake (*You were out at Mascoma Lake today. Add a report?*), and keeps *You skated on* for a
+  skate kept with its track.
 
 ### §5.2 — The email
 
@@ -376,8 +455,8 @@ image, which is the right failure.
 - The web's target becomes the skate door; the phone's, the phone's track door (today both go to a
   lake page or the You tab).
 - The phone's push gets two actions (board 7): *Add a report* opens the track door; *Not now*
-  dismisses the notification and calls nothing (§16 question 4). New to the phone: a notification
-  category registered at start, and a response handler.
+  dismisses the invitation (`setPromptState('dismissed')`: quieted, never deleted, §4.3). New to
+  the phone: a notification category registered at start, and a response handler.
 
 ## §6 — The device credit
 
@@ -441,14 +520,19 @@ first AI call site has to read it.
 ### §7.1 — The web's skate door
 
 `sheetDoors.ts` gains `?skate=<activityId>`: the owner's held skate opens a new Post whose first
-report has the lake, the day, the start and end and the track, as the phone's track door builds it
-(one pure builder in core for both). A skate already posted opens nothing new and says so; one that
-is gone says so (a toast, D268). The invitation email, the bell and *Which lake?*'s *Start* all use
-it.
+report has the lake, the day, the start and end and, when one was kept, the track, as the phone's
+track door builds it (one pure builder in core for both). Opening it stamps the row (`sheetOpenedAt`)
+so no reminder follows (§5.1). A skate already posted opens nothing new and says so; one that is gone
+says so (a toast, D268); one past its posting window says so plainly, in the founder's voice: *This
+skate is more than a week old, so it's too late to post about it. Reports need to be within seven
+days of the skate, so the news stays fresh.* The invitation email, the bell and *Which lake?*'s
+*Start* all use it.
 
 ### §7.2 — Photos along the track
 
-The owner's held skate's times come from one owner-only query (the path's points with their times,
+Only for a skate kept with its track (§4.1); one kept without places nothing, and the sheet
+places photos by hand, as for a report with no track. The owner's held skate's times come from one
+owner-only query (the path's points with their times,
 from `heldTrackTimes`), written into the web's `sheetTracks` store keyed by the activity as a GPX
 import's are today, so `usePlaceAlongTracks` and every D478 rule (the lake's zone, the hidden put-in's
 trim, the gaps it won't bridge) apply unchanged. The times reach the device; nothing new is sent back
@@ -457,12 +541,14 @@ gone and an edit places photos by hand, as for every edit today.
 
 ### §7.3 — *Which lake?*
 
-The GPX card becomes *From your watch* for a connected person (board 4): their held skates and the
-ones reported in the last 14 days, newest first, each with its lake's small outline and track, the
-device, the day, the time and the length, *Start* or *Reported*; *Record on a different device? Drop
-a GPX file* at the card's foot, behind the `gpx-import` flag as today. Not connected, or the switch
-off, the card is exactly today's. A skate past the posting window (§16 question 2) is shown per that
-answer.
+The GPX card becomes *From your watch* for a connected person (board 4): their skates that can
+still be posted (within 7 days of ending) and the ones reported in the last 14 days, each with its
+lake's small outline and its track when one was kept, the device, the day, the time and the length,
+*Start* or *Reported*. Newest first, except that a skate whose invitation was dismissed sorts to the
+bottom, below every one that wasn't (§16 answer 4). A skate past its posting window is not listed
+(§16 answer 2), though it is kept until its 14 days end. *Record on a different device? Drop a GPX
+file* at the card's foot, behind the `gpx-import` flag as today (what that flag gates is in §19).
+Not connected, the card is exactly today's.
 
 ## §8 — Settings, the explainer and the callback
 
@@ -470,8 +556,8 @@ answer.
 
 - **The row** (boards 1 and 2): Garmin Connect's tile, *Garmin Connect™*, *Not connected* with
   *Connect*, or *Connected · Since …* with *Disconnect*, and the boards' sentences. Strava's row
-  takes the matching square tile (the founder's ruling). Switch off, the row is today's *Coming
-  soon*.
+  takes the matching square tile (the founder's ruling). For anyone not invited and not connected
+  (§9), the row is today's *Coming soon*.
 - **The explainer** (board 3): a dialog before Garmin's sign-in, Gli's icon beside Garmin's tile,
   the four blocks, *Not now* and *Continue* (which mints the state and leaves for the provider), and
   the trademark line at its foot.
@@ -483,29 +569,48 @@ answer.
   `skate.report`'s origin as `/strava/start` binds Strava's on Convex's, checked before any code is
   traded.
 
-## §9 — The switch
+## §9 — The switches: an invitation list, and posting
 
-The whole connection ships dark: built, tested, merged, deployed, and off for everyone on
-production until the founder flips it.
+The whole connection ships dark: built, tested, merged, deployed, and closed to everyone on
+production until the founder opens it. Two switches, each opened without the other (§16 answer 1):
 
-**The Strava gate (D481) is the wrong tool to reuse.** It is a per-person invitation list with an
-admin lever, a capability, two audit verbs and a count against a cap, built to be stripped out; Garmin
-needs none of that. A feature flag is the right shape, with one stage more than today's flags have:
+**Who may connect: an invitation list, in the manner of the Strava gate (D481).** The founder
+invites named people from their People page; everyone else reads *Coming soon*. "Equally
+strippable, because once I give permission to a few people to test auth/imports from different
+devices, and they all look good, I'll want to remove the permission check rather than grant
+permission to every user."
 
-- `garmin-connection` in `FEATURE_FLAGS`, read by `featureFlags.current`, flipped from the dashboard.
-- **Enforced on the server, not just hidden on the client**: `connections.begin` and `.complete`
-  refuse, `receiveDelivery` discards (step 1), the skate door and the held-skate reads answer
-  nothing, the invitation isn't produced. The client reads the flag only to choose which row to draw.
-- **A staff stage** (§16 question 1): `featureFlags` widens with an optional audience
-  (`staff` or `everyone`; absent is `everyone` for every existing row), so the founder can connect
-  his own watch on production and walk the whole loop while everyone else still reads *Coming soon*.
-- Off is safe at any time: turning it off stops new connects and deliveries; existing connections
-  stay until disconnected, and their held skates still expire.
+- One table, `watchInvites`, a row per invited person per maker, so the next maker reuses it. An
+  admin's capability (`people.watch`), two audit verbs (`invite_to_watch`, `withdraw_watch_invite`)
+  with the maker in the row's metadata, each with its undo; no cap (Garmin's Starter tier has none
+  Gli would reach in testing). Erased with the account, exported as the date, `leave` under the
+  table rulings.
+- **Enforced on the server**, at both ends of a connect: `connections.begin` refuses someone not
+  invited, and `connections.complete` asks again, so a withdrawal mid-flow stops the connect before
+  any code is traded. As with Strava, an existing connection is never touched by a withdrawal; its
+  deliveries go on until it is disconnected.
+- **Built to come out**: whether a maker is by invitation is one line, `byInvitation` on its entry
+  in `WATCH_MAKERS`. Taking Garmin's gate out is setting it to `false` and deploying; once no maker is
+  by invitation, the table, the capability, the console row and the words can go too (the verbs
+  stay, so rows already written still read). The steps go in `backlog/partnerships.md`.
+- The console's row on the People page is B09-3's; B09-1 is the server half.
+
+**Who may post from a delivered skate: a switch of its own.** Posting a report that carries a
+delivered skate is refused until the founder opens it, whatever the invitation list says, so the
+loop can be walked end to end on production without a credited report reaching the feed before
+Garmin has seen the screens.
+
+- Two feature flags per maker, named on its entry: `garmin-posts` opens posting from Garmin skates to
+  everyone; `garmin-posts-invited` opens it to people on the invitation list only. Both off (no row,
+  the default), nobody may. Whether invitees may post before everyone is the second flag, so the
+  answer the founder is confirming is a setting he flips from the dashboard, not a build.
+- Enforced where a report links its skate (`linkActivityToReport`), so every surface that posts is
+  covered; the client reads the flags only to say so before the person writes.
 
 ## §10 — The Garmin adapter
 
 (b). Written only once Garmin has answered where it may live (§3.3) and the facts in §17 are in
-hand, by whoever is allowed to read the portal's documentation (§16 question 10). Its parts:
+hand, by whoever is allowed to read the portal's documentation (§16 answer 10). Its parts:
 
 1. The authorize address and the code-for-tokens trade, behind `ProviderAdapter`.
 2. The notification route on Convex's HTTP router at a path Garmin is told in its portal, answering
@@ -522,8 +627,9 @@ hand, by whoever is allowed to read the portal's documentation (§16 question 10
 
 ## §11 — The phone
 
-The boards are the web's, but the phone draws other people's tracks today, so the credit there is
-owed before the switch, and the push is a phone board. Recommended scope (§16 question 5):
+The boards are the web's, but the phone draws other people's tracks today, and the push is a phone
+board. The scope is the founder's (§16 answer 5), with his note that nobody gets a link to the phone
+app until it is redesigned to match the web, so installed builds don't hold up the launch:
 
 - **The credit** on `FeedCard`, `PostCard`, `ReportDetail`'s byline and track key, and the Tracks
   layer's credits on `MapView`, from the same served field.
@@ -534,25 +640,29 @@ owed before the switch, and the push is a phone board. Recommended scope (§16 q
   connected, says to connect on the web; no sign-in from the phone in this phase. A sign-in from the
   phone would land on `skate.report/garmin/callback` in the system browser, where the person may not
   be signed in to the website; making that work is its own piece of work.
-- `UnreportedSkates` lists Garmin skates with the device, and its *Not reporting this one* deletes
-  (the server's rule, §4.3).
+- `UnreportedSkates` lists Garmin skates with the device; its *Not reporting this one* dismisses,
+  as today, and a dismissed skate sorts to the bottom while it can still be posted (§4.3).
 
 An installed build from before this phase: shows no credit on others' Garmin skates (§2.1 item 12),
-lists the person's own held skates without the device, declines correctly, and opens the sheet
+lists the person's own held skates without the device, dismisses correctly, and opens the sheet
 without placing photos. Nothing in the server's answers is removed or renamed, so nothing breaks.
 
 ## §12 — The schema, and the order it deploys in
 
 Every change widens; nothing narrows, and nothing needs a backfill:
 
-- `gpsActivities`: optional `deviceModel`; optional `inviteMapStorageId` (the invitation's image,
-  a file in a `leave` table); one new index on always-present fields (provider, prompt state,
-  arrival) for the expiry sweep. No new prompt state: an installed phone reads `promptState`, so the
-  lifecycle stays `pending`, `prompted`, `converted`, `dismissed`, and a deleted row is simply gone.
-- `heldTrackTimes`: new, `leave`, with its row in `06-data-model.md` (the register's test fails
-  without it), its erasure at account deletion and its place in the export.
-- `featureFlags`: the new key (its validator is the key list), and the optional audience.
-- `oauthStates`: optional `codeVerifier`.
+- `gpsActivities` (B09-1): optional `deviceModel`; one new index on always-present fields
+  (`by_provider_prompt_detected`: provider, prompt state, arrival) for the expiry sweep and B09-2's
+  invitation sweep. No new prompt state: an installed phone reads `promptState`, so the lifecycle
+  stays `pending`, `prompted`, `converted`, `dismissed`, and a deleted row is simply gone.
+- `gpsActivities` (B09-2): optional `sheetOpenedAt` and `remindedAt` (§5.1), and
+  `inviteMapStorageId` (the invitation's image, a file in a `leave` table).
+- `heldTrackTimes` (B09-1): new, `leave`, with its row in `06-data-model.md` (the register's test
+  fails without it), its erasure at account deletion and its place in the export.
+- `watchInvites` (B09-1): new, `leave`, the same three.
+- `featureFlags` (B09-1): the two new keys (its validator is the key list). No audience field.
+- `oauthStates` (B09-1): optional `codeVerifier`; its provider list already includes every activity
+  provider.
 
 Order: the first pull request widens and deploys; every later one only reads and writes what is
 there. `convex/_generated` is committed, so each new `convex/` file needs codegen before a push
@@ -561,24 +671,24 @@ there. `convex/_generated` is committed, so each new `convex/` file needs codege
 ## §13 — Testing it without Garmin
 
 - **The convex suite** drives everything through `receiveDelivery` with GPX fixtures: kept and
-  discarded (out of season, off the water, a lakeside road, a person gone, the switch off, a duplicate),
-  the times thinned with the line, posting drops the times, each row of §4.3's table with its
-  leftovers, the dedup both ways, the invitation's settle and its email detail, the Strava count with
-  more than 50 other connections. `fast-check` for the keep test's sampling and the thinning's
-  one-to-one times. The harness's limits apply, so a held skate at `MAX_TRACK_POINTS` is proven
+  discarded (out of season, nowhere near a lake, a person gone or unable to post, a duplicate),
+  kept with its track and kept without one (a lakeside road), the times thinned with the line,
+  posting drops the times and is refused while posting is closed, each row of §4.3's table with its
+  leftovers, the dedup both ways, the invitation list at both ends of a connect, the Strava count
+  with more than 50 other connections. `fast-check` for the two tests, the season window and the
+  thinning's one-to-one times. The harness's limits apply, so a held skate at `MAX_TRACK_POINTS` is proven
   inside a mutation's limits, and once on a throwaway local backend at the edge of its refusal before
   the first pull request opens (`CLAUDE.md`).
 - **The renderer** with the credit: snapshot tests of the SVG, and the PNG checked by eye once
   per glyph set (a model with a diacritic, a long model name).
-- **The web** with the switch on and off, every board's state in Storybook, the skate door, and
-  placement from server times.
+- **The web** invited and not, posting open and closed, every board's state in Storybook, the
+  skate door, and placement from server times.
 - **On dev**, after each merge deploys itself: `deliverFromGpx` with the founder's own Gli-recorded
   or synthetic tracks, a device of his choosing, times shifted to match photos he took; then the
   email in his inbox, the bell, the push on an EAS `preview` build, the sheet, placement, posting,
-  declining, expiring (a test clock is the suite's; on dev, a short expiry via the dev tool), and a
-  disconnect. Dev never receives a real Garmin delivery (§2.1 item 11), and Garmin credentials are
+  dismissing, expiring (a test clock is the suite's), and a disconnect. Dev never receives a real Garmin delivery (§2.1 item 11), and Garmin credentials are
   never set on dev.
-- **On production**, in the staff stage, once (b) exists: the founder connects his own watch, skates,
+- **On production**, invited and with posting still closed, once (b) exists: the founder connects his own watch, skates,
   and walks the loop. Builders never read a Garmin-delivered row on production, in the dashboard or
   through a function; when something there needs debugging, the founder reads it, or it is
   reproduced on dev with a synthetic delivery. Logs and Sentry carry outcomes, never data.
@@ -594,114 +704,79 @@ there. `convex/_generated` is committed, so each new `convex/` file needs codege
   the keep test reads are carried from production, so dev's window is production's.
 - **#312** (D488) must merge before the Tracks layer's credit line (§6.4), and touches
   `gpsActivities.ts` and the web's map files, so the server pull request merges after it or rebases.
-- **The notice to Garmin.** The switch flips only after the founder's notice period ends or Garmin
-  shortens it. The build doesn't wait for it: everything ships dark.
-- **The season** has started; every week the switch is off is a week of skates not invited. (a) can
+- **The notice to Garmin.** Anyone but the founder's testers is invited, and posting opens, only
+  after his notice period ends or Garmin shortens it. The build doesn't wait for it: everything ships dark.
+- **The season** has started (the founder confirms production's window is open now); every week it
+  stays closed is a week of skates not invited. (a) can
   be finished and proven on dev well before the notice period ends; (b) is the long pole, gated on
   Garmin's answer about the repository and on the portal's facts.
 
-## §15 — Decisions the build will need (unnumbered)
+## §15 — Decisions the build will need
 
-Each gets its number when its pull request opens; one decision can carry several lines.
+Numbered when their pull request's records are written; one decision can carry several lines.
+B09-1's are marked; the rest wait for their pull requests.
 
-1. **A provider-delivered activity is filtered in memory on arrival**: the switch, the person, the
-   season window, on the water; discarded before any write, and never through a scheduled job's
-   arguments, a log line or Sentry. Amends D24 (the adapter shape) and builds rulings 3, 6 and 8.
-2. **The keep test** (§4.1, step 5) and its knobs in one settings block, apart from the generous
-   resolver used for a skate's lake.
-3. **The held skate's times are kept on the server until it is posted, declined or expired**, in a
+1. **(B09-1) A delivered activity is filtered in memory on arrival, by two tests**: the person, the
+   key, the season window, near a lake to invite, on the ice to keep a track; discarded before any
+   write, and never through a scheduled job's arguments, a log line or Sentry. An activity only near
+   a lake keeps no points. Amends D24 (the adapter shape) and builds rulings 3, 6 and 8.
+2. **(B09-1) The held skate's times are kept on the server until it is posted or deleted**, in a
    table of their own. Amends D478's line D (ruling 9 of 2026-12-21).
-4. **Every way a Garmin row goes** (§4.3), with its leftovers, including a report's erasure, and
-   decline deleting rather than marking. Amends D485's scope (from account deletion to every path).
-5. **The invitation's settle time** for a delivered skate (§16 question 3).
-6. **The days a held skate can be started, against the days it is kept** (§16 question 2).
-7. **The device credit**: stored at arrival, built in one helper, on the author's line wherever the
-   track exists, the brand alone when no model is given; the Tracks layer's source line; the console
-   too.
-8. **Text in server-drawn images**: one bundled font and its fallback, and Garmin's tag.
-9. **The switch**: a flag with a staff stage, enforced on the server; the flags' table widens with
-   an audience.
-10. **The connections become provider-neutral** (the let-go hook, the generic status, disconnect and
-    complete, the Strava count by index). Amends D481 and D482's plumbing, not their behavior.
-11. **The invitation's image is deleted with its skate.**
-12. **Who may connect** (§16 question 6) and **what the losing dedup copy becomes** (§16 question 9).
-13. **The adapter's home** (§3.3), once Garmin answers.
+3. **(B09-1) Every way a delivered row goes** (§4.3), with its leftovers; dismissing deletes
+   nothing; the dedup's delivered loser is deleted; a report's erasure deletes its delivered track.
+   Amends D485's scope (from account deletion to every path) and reverses ruling 7 of 2026-12-21.
+4. **(B09-1) The two switches**: an invitation list per maker in the manner of D481, and posting
+   from a maker's skates opened by flags of its own, everyone or invitees. Builds on D481 and D240.
+5. **(B09-1) The connections become provider-neutral**: the let-go hook, the generic begin,
+   complete, status and disconnect, a refused minor, the Strava count by index, the maker as data.
+   Amends D481 and D482's plumbing, not their behavior.
+6. **(B09-2) The invitation's timing and its one evening reminder** (§5.1).
+7. **(B09-2) The device credit**: stored at arrival, built in one helper, on the author's line
+   wherever the track exists, the brand alone when no model is given; the Tracks layer's source
+   line; the console too. B09-1 stores it and serves it on the report reads.
+8. **(B09-2) Text in server-drawn images**: one bundled font and its fallback, and Garmin's tag.
+9. **(B09-2) The invitation's image is deleted with its skate.**
+10. **(B09-5) The adapter's home** (§3.3), once Garmin answers.
 
-## §16 — Questions for the founder
+## §16 — The founder's answers (2026-12-21)
 
-Each changes the build. Recommendations are mine; the founder rules.
+His words are quoted; where he changed an option, the quote is the ruling.
 
-1. **A staff stage on production.** Options: (a) one switch, off or on for everyone, so nobody uses
-   a real Garmin account until the notice period ends; (b) off, staff, everyone, where staff can
-   connect, receive, be invited, open the sheet and decline, but posting a report from a Garmin skate
-   is refused until everyone; (c) as (b), with staff able to post. (a) costs nothing but means the
-   first real Garmin sign-in, push and fetch happen on launch day, in front of skaters. (b) costs a
-   field on the flags table and one refusal at Post; it proves the adapter end to end while nothing
-   Garmin is shown to anyone but staff. (c) puts a Garmin-credited report in the public feed before
-   the screens are cleared. **Recommend (b).**
-2. **A held skate in days 8 to 14.** A report's skate must have ended within 7 days; an unanswered
-   Garmin skate is kept 14. Options: (a) offer a skate only while it can be posted (*Which lake?*
-   stops listing it, the invitation's link says it's too old to report) and delete it at 14 days as
-   ruled, so the explainer's "deleted after 14 days" stays true; (b) delete at 7 days, which changes
-   the explainer, the privacy notice and the boards going to Garmin; (c) let a delivered skate be
-   posted up to 14 days old, which widens D199 for one source and lets a report about two-week-old
-   ice into the feed. **Recommend (a).**
-3. **How soon the invitation goes.** Options: (a) as our own recorder's, about three to four hours
-   after arrival; (b) about 15 minutes after arrival, checked every few minutes by its own sweep. (a)
-   costs nothing and gives the dedup the longest look; (b) matches the boards (an invitation within
-   the hour) and is a second, faster sweep over a narrow range. If the person's own Gli recording
-   arrives after the invitation, it wins and inherits the answer, and the invitation's link follows it.
-   **Recommend (b).**
-4. **Declining, and *Not now*.** No board shows a way to decline. Options: (a) a small *Not this one*
-   on each watch row of *Which lake?* (with a confirm saying the skate is deleted), plus the phone's
-   existing *Not reporting this one*; push's *Not now* only clears the notification; (b) as (a), with a
-   *Not this one* link in the invitation email too; (c) no decline: only the 14 days. (a) and (b)
-   each add a control to a board Garmin is being sent; it shows no new Garmin data, but the PDF would
-   differ from the build unless updated. **Recommend (a)**, and updating board 4 before the notice
-   goes if it hasn't gone yet.
-5. **The phone in this phase.** Options: (a) the credit everywhere the phone shows someone else's
-   Garmin skate, the push with its actions, the sheet from a held skate with photos placed, and a
-   Settings row that reads the connection and says to connect on the web; (b) the credit only, the
-   rest later; (c) everything in (a) plus connecting from the phone. (a) is about 2,500 lines and
-   makes the phone match board 7; (b) is a few hundred and leaves the push without actions; (c) needs
-   the sign-in to return to the app from `skate.report`, a piece of its own. In every option the
-   alpha phones must be on the new build before the switch goes on, or they show Garmin skates
-   uncredited. **Recommend (a).**
-6. **Who may connect.** A minor or a restricted poster can never post a report, so their skates
-   would be held 14 days for nothing. Options: (a) refuse a minor's connect, and discard deliveries on
-   arrival while a person can't post (restricted, suspended, banned), keeping the connection; (b)
-   allow everyone and simply never invite them (today's rule for our recorder). (a) keeps no Garmin
-   data that can't become a report; (b) holds it and deletes it at 14 days. **Recommend (a).**
-7. **How much of the track must be on the water.** The resolver that names a skate's lake counts a
-   point within 120 m of shore, so a run along a lakeside road would be kept and invited. Options: (a)
-   keep that resolver; (b) keep only when at least a set number of the 24 samples lie inside a listed
-   lake's outline itself (4 to start, one tunable). (a) invites some runners to report on the ice; (b)
-   may discard a very short skate that hugged the shore. **Recommend (b).**
-8. **The season window's two markers** (the backlog's open point). For the opening: (a) the first
-   night a sentinel fell to the imagery line (`imageryNudgeOn`, automatic); (b) when staff pressed
-   *Start imagery* (`imageryStartedAt`, a person's decision). For the close: `closesOn`, automatic, the
-   only season-over signal there is; there is no staff action that ends a season, and *Reset*
-   clears both markers until the watch reopens, so skates are discarded meanwhile. **Recommend (a)
-   and `closesOn`,** with discard while the season has no row.
-9. **When the watch and Gli's recorder both saw one skate.** Ours wins the dedup. Options: (a) delete
-   the Garmin copy as soon as it loses, since nothing can use it; (b) keep it superseded, as every
-   other loser is kept, until 14 days, a disconnect or account deletion; (c) let the Garmin copy win
-   when its track is better. (a) holds the least Garmin data and is one line in the dedup; (b) keeps
-   the record that two devices saw it; (c) undoes the ladder's reason for ranking our own first.
-   **Recommend (a).**
-10. **Who reads the portal's documentation.** The adapter can't be written without it (§17).
-    Options: (a) ask Garmin, alongside the question about a public repository, whether a coding
-    assistant may read it, and let the answer decide who writes the adapter; (b) the founder writes
-    the adapter himself, or reads the documentation and hands a builder only the facts in §17 in his
-    own words; (c) a builder reads it without asking. (a) costs a paragraph and maybe a wait; (b)
-    costs his time; (c) costs nothing now and carries the most risk. The same message could ask
-    whether Garmin's brand files may sit in a public repository, as Strava's do. **Recommend (a),
-    with the brand-files line.**
+1. **The gate.** "B, but instead of staff-only, could we do it with an invite like the Strava
+   permission? Equally strippable, because once I give permission to a few people to test
+   auth/imports from different devices, and they all look good, I'll want to remove the permission
+   check rather than grant permission to every user." Built as §9's invitation list. Posting is its
+   own switch, opened independently; whether invitees may post before everyone is a setting (§9).
+2. **Days 8 to 14.** "A": a skate is offered only while it can still be posted, and the skate door
+   says so plainly past that; still deleted at 14 days (§7.1, §7.3).
+3. **Timing.** "B, but we should also do another reminder invitation later that same evening if they
+   didn't post right away!" About 15 minutes after arrival, and one reminder that evening (§5.1).
+4. **Declining**, reversing ruling 7. "Hybrid of A and C – user can dismiss the notification, but the
+   skate will still be remembered for 14 days and available to post about for 7. It should still show
+   up in the list for the New Report experience, but maybe at the bottom of the list", and "Declining
+   should delete the skate at the 14 day mark; I don't want an accidental click to eliminate
+   someone's ability to change their mind and post (so long as it's still recent enough to be
+   helpful)" (§4.3, §7.3).
+5. **The phone.** "A", and nobody gets a link to the phone app until it has been redesigned to match
+   the web, so installed builds are not a launch blocker (§11).
+6. **Who may connect.** "A": a minor's connect is refused, and deliveries are discarded on arrival
+   while a person can't post, keeping the connection (§4.1).
+7. **On the water.** "B, but that's just for showing the track on the report – if the user was doing
+   a run on a lakeside road and we prompt them for an ice report, I think that's totally fine. But we
+   shouldn't show their run path on the map anywhere. Only paths on the ice should be drawn." Two
+   tests (§4.1).
+8. **The season window.** "A": the automatic sentinel marker opens it and `closesOn` closes it, with
+   discard while there is no season row. Production's window is open now.
+9. **Both the watch and our recorder.** "A, or let the user choose." A is built: the delivered copy
+   is deleted as it loses (§4.4).
+10. **The portal's documentation.** Not for B09-1. The founder is asking Garmin whether a coding
+    assistant may read it, and will then sign in himself in a browser session a builder can read.
+    B09-5 waits on that.
 
 ## §17 — Facts needed from Garmin's developer documentation
 
 None of these is guessed in the code; each is read by whoever is allowed to read the portal (§16
-question 10) before the adapter is written. Listed by what they decide.
+answer 10) before the adapter is written. Listed by what they decide.
 
 1. **The sign-in.** The authorize and token addresses; whether PKCE is required; the scopes to ask
    for; token lifetimes, whether refresh tokens rotate, and how a refresh failure says the person is
@@ -736,11 +811,11 @@ Five pull requests, in this order; each ships dark and under the size limits. (a
 
 | # | Pull request | Side | Lines (est.) | Depends on |
 | --- | --- | --- | --- | --- |
-| B09-1 | **The delivered activity, server only.** §4 whole, §4.6, the switch's server half (§9), the read shapes every surface needs (the credit field on report reads and `listTracksForBody`'s source flag, the owner's held-skate and times queries, the skate door's builder in core), `deviceCredit`, the no-AI guard, `deliverFromGpx`, the schema (§12), the data-model and table-ruling rows | (a) | ~4,500 | #312 merged (both touch `gpsActivities.ts`) and §16 questions 1, 2, 6, 7, 8, 9 |
-| B09-2 | **The invitation and the credit, server and web.** §5.1, §5.2, §5.3's web half, §6.2 to §6.5: the email with its map, text in the renderer, the group share's credit, the credit on every web surface and in the console, the Tracks layer's line | (a) | ~3,500 | B09-1; question 3 |
-| B09-3 | **The web's screens.** §7 and §8: *Which lake?*'s watch card, the skate door, placement from server times, the Settings rows, the explainer, `/garmin/callback`, the flag's client half | (a) | ~4,500 | B09-1; question 4 |
-| B09-4 | **The phone.** §11: the credit, the push's actions, the sheet from a held skate, the Settings row | (a) | ~2,500 | B09-1; question 5 |
-| B09-5 | **The Garmin adapter.** §10 | (b) | ~1,500 to 2,500 | B09-1; Garmin's answer (§3.3); §17; question 10 |
+| B09-1 | **The delivered activity, server only.** §4 whole, §4.6, both switches' server halves (§9), the read shapes the screens need (the credit field on the report reads, the owner's watch skates and a held skate for the sheet), `deviceCredit` and the makers' registry, the no-AI guard, `deliverFromGpx`, the schema (§12), the privacy notice's Garmin section brought into line with §16's answers, the data-model and table-ruling rows | (a) | ~5,000 | #312 merged into it before it is ready (both touch `gpsActivities.ts`) |
+| B09-2 | **The invitation and the credit, server and web.** §5 whole (the 15-minute invitation and the evening reminder with it), §6.2 to §6.5: the email with its map, text in the renderer, the group share's credit, the credit on every web surface and in the console, the Tracks layer's line (`listTracksForBody`'s source flag, after #312) | (a) | ~3,500 | B09-1 |
+| B09-3 | **The web's screens.** §7 and §8: *Which lake?*'s watch card, the skate door, placement from server times, the Settings rows, the explainer, `/garmin/callback`, the People page's invitation row | (a) | ~4,500 | B09-1 |
+| B09-4 | **The phone.** §11: the credit, the push's actions, the sheet from a held skate, the Settings row | (a) | ~2,500 | B09-1 |
+| B09-5 | **The Garmin adapter.** §10 | (b) | ~1,500 to 2,500 | B09-1; Garmin's answer (§3.3); §17; §16 answer 10 |
 
 **Parallel and sequential.** B09-1 goes first and alone: it widens the schema and defines every shape
 the others read, so nothing downstream guesses. Once it merges, B09-2, B09-3 and B09-4 can be built
@@ -754,16 +829,22 @@ with any of them, since it touches only its own files and the adapter registry B
 pull request stacks on another.
 
 **After the build:** the founder sets Garmin's credentials on production, registers the
-notification address in Garmin's portal, runs *Deploy production*, sets the staff stage, connects
-his watch and skates; then, when the notice period is over, flips the switch to everyone, with the
-phones already updated.
+notification address in Garmin's portal, runs *Deploy production*, invites himself and his testers,
+connects his watch and skates, with posting still closed; then, when the notice period is over,
+opens posting (to invitees first if he likes) and takes the invitation check out (§9).
 
 ## §19 — What this scoping could not check
 
-- Which season markers production holds for this winter, so whether the window is open today. The
-  Convex tools failed to connect in this session; read `imageryIngestSeasons` on production's
-  dashboard.
-- Whether `gpx-import` is on in production, which decides whether the watch card's foot offers GPX.
+- Which season markers production holds for this winter. The founder has since confirmed the
+  window is open on production.
+- Whether `gpx-import` is on in production. What it gates, from the code: **the web's UI only**.
+  It decides whether *Which lake?*'s GPX card and the sheet's *Add a track* take a file
+  (`WhichLakeCards.tsx`, `AddTrack.tsx`, `ReportSheet.tsx`); the server's `ingestTrack` takes a GPX
+  import from any signed-in skater whatever the flag says, and the phone doesn't read it. The founder
+  can check it himself: in the Convex dashboard, on the production deployment, open *Data* →
+  `featureFlags`; a row with `key: "gpx-import"` and `enabled: true` is on, and no row (or `false`)
+  is off. (`featureFlags:current` run from the dashboard reads all off, since it answers a signed-out
+  caller that way.)
 - Anything in Garmin's portal (§17), by design.
 - The size of the bundled font against Convex's function bundle limit; B09-2 measures it.
 - How resvg-wasm's text shaping handles a combining mark versus a precomposed letter in a model name;

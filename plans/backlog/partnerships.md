@@ -610,6 +610,9 @@ program on 2026-12-20.
    clock for a screen starts when he does; he will ask whether Garmin can move faster.
 7. **The invitation's answers.** Declining deletes the track. One left unanswered is deleted after
    14 days: people are meant to report within a week anyway.
+   *Reversed the same day* by the founder's answers to the B09 plan: dismissing deletes nothing, the
+   skate can still be posted from for 7 days and sits at the bottom of *New report*'s list, and
+   anything not posted is deleted 14 days after it arrived ([B09 §4.3, §16](../phases/B09-garmin-connection.md)).
 8. **Disconnecting Garmin** stops delivery and deletes the tracks not yet posted. Tracks on posted
    reports stay.
 9. **Per-point times stay on the server for a Garmin-delivered skate** until its report is posted,

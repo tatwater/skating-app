@@ -1127,20 +1127,21 @@ like Gli, and a skater's report can reach the group they already read.*
 ## Phase B09 — The Garmin connection: a skate from the watch becomes an invitation to report
 ⚪ **Scoped** 2026-12-21 · [plan](./phases/B09-garmin-connection.md)
 
-A skater connects Garmin Connect from Settings on the web. Each activity Garmin sends is kept only
-when it was on a listed lake inside the season window, whatever the watch called it; everything
-else is dropped on arrival. A kept skate is held with a time on each point and becomes an
-invitation by email, in the bell and as a push; the report sheet opens with the lake, the day and
-the track filled in, and the skater's photos placed along it. Nothing is published unless they
-post. Unanswered skates go after 14 days, declined ones at once, and unposted ones on a disconnect.
-A shown Garmin skate carries the device credit beside its author's name, drawn inside any map image
-that leaves the app. The provider-neutral part is built first; the Garmin adapter waits on Garmin's
-answer about a public repository. Everything ships dark until the founder flips the switch.
+A skater the founder has invited connects Garmin Connect from Settings on the web. Each activity
+Garmin sends is kept only when it was on or near a listed lake inside the season window, whatever
+the watch called it; everything else is dropped on arrival. A skate with enough of its track on the
+ice is held with a time on each point; one that only passed a lake keeps no points at all. Either
+becomes an invitation by email, in the bell and as a push, with one reminder that evening; the
+report sheet opens with the lake, the day and any track filled in, and the skater's photos placed
+along it. Nothing is published unless they post, and posting from a watch skate has a switch of its
+own. A skate can be posted from for 7 days; dismissing only quiets it; anything unposted goes after
+14 days, or at once on a disconnect. A shown Garmin skate carries the device credit beside its
+author's name, drawn inside any map image that leaves the app. The provider-neutral part, built for
+any watch maker, comes first; the Garmin adapter waits on Garmin's answer about a public repository.
 
 #### Owed
-- The founder's answers to the plan's §16, before the first pull request
 - Garmin's answer on where the adapter's code may live, and the portal facts in the plan's §17, before B09-5
-- The founder's notice period to Garmin ending (or shortened) before the switch goes on for everyone, with the phones already on a build that shows the credit
+- The founder's notice period to Garmin ending (or shortened) before anyone but his testers is invited or posting opens
 
 ## Deferred register
 
