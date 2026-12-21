@@ -537,6 +537,8 @@ describe('holding, and every way a held skate goes', () => {
       startTime: T0 - 5 * HOUR,
       endTime: T0 - 4 * HOUR,
     });
+    // A skate stored in the drop's own millisecond stays for the expiry; these came before it.
+    vi.advanceTimersByTime(1000);
     expect(await user.as.mutation(api.connections.disconnect, { provider: 'garmin' })).toEqual({
       disconnected: true,
     });
@@ -549,6 +551,7 @@ describe('holding, and every way a held skate goes', () => {
   test('the maker letting go forgets the connection and the unposted skates', async () => {
     const { t, user, externalUserId } = await world();
     await deliver(t, user.id, line(20));
+    vi.advanceTimersByTime(1000);
     expect(
       await t.mutation(internal.deliveries.forgetConnection, {
         provider: 'garmin',
@@ -875,7 +878,11 @@ describe('what the review found', () => {
     const { t, user, bodyId } = await world();
     await fullTracksInOneWindow(t, user.id, bodyId);
     expect(
-      await t.mutation(internal.deliveries.dropUnposted, { userId: user.id, provider: 'garmin' }),
+      await t.mutation(internal.deliveries.dropUnposted, {
+        userId: user.id,
+        provider: 'garmin',
+        arrivedBefore: Date.now(),
+      }),
     ).toEqual({ deleted: HELD_DELETE_BATCH });
     await flush(t);
     expect(await activities(t)).toEqual([]);
@@ -1017,6 +1024,63 @@ describe('what the review found', () => {
       skateEndTime: T0 + 19 * 60_000,
     });
     expect((await t.run((ctx) => lastActivityOf(ctx, bodyId)))?.kind).toBeDefined();
+  });
+
+  test('held skates on a busy lake don’t hide the recording under them', async () => {
+    const { t, user, bodyId } = await world();
+    await t.run(async (ctx) => {
+      await ctx.db.insert('gpsActivities', {
+        userId: user.id,
+        provider: 'native',
+        providerActivityId: 'recorded',
+        sportType: 'IceSkate',
+        startTime: T0 - DAY,
+        endTime: T0 - DAY + HOUR,
+        waterBodyId: bodyId,
+        promptState: 'converted',
+        detectedAt: T0 - DAY,
+      });
+      // Ingested after it, so the newest-first read meets every one of them first.
+      // As many as the read steps past: one fewer than the 26 that would end it.
+      for (let i = 0; i < 25; i++) {
+        await ctx.db.insert('gpsActivities', {
+          userId: user.id,
+          provider: 'garmin',
+          providerActivityId: `held-${i}`,
+          sportType: 'IceSkate',
+          startTime: T0 + i * HOUR,
+          endTime: T0 + i * HOUR + HOUR,
+          waterBodyId: bodyId,
+          promptState: 'pending',
+          detectedAt: T0,
+        });
+      }
+    });
+    expect(await t.run((ctx) => lastActivityOf(ctx, bodyId))).toEqual({
+      at: T0 - DAY + HOUR,
+      kind: 'track',
+    });
+  });
+
+  test('a drop takes only what arrived before it was asked for, across its passes', async () => {
+    const { t, user } = await world();
+    for (let i = 0; i < HELD_DELETE_BATCH + 1; i++) {
+      await deliver(t, user.id, line(20, { start: T0 - (i + 1) * 2 * HOUR }));
+    }
+    vi.advanceTimersByTime(60_000);
+    const asked = Date.now();
+    vi.advanceTimersByTime(60_000);
+    // The new account's skate lands while the drop runs, in the middle of its start order.
+    await deliver(t, user.id, line(20, { start: T0 - 3 * HOUR }));
+    await t.mutation(internal.deliveries.dropUnposted, {
+      userId: user.id,
+      provider: 'garmin',
+      arrivedBefore: asked,
+    });
+    await flush(t);
+    const left = await activities(t);
+    expect(left.map((r) => r.startTime)).toEqual([T0 - 3 * HOUR]);
+    expect(await timesRows(t)).toHaveLength(1);
   });
 
   test('a watch copy over a skate already reported from an import goes; the import stands', async () => {

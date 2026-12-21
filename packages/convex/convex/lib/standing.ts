@@ -94,11 +94,24 @@ export async function lastActivityOf(
   // would sort first. There is no end-time index, so read the newest few by ingest and take the
   // latest *skate* among them: a body with more than this many tracks in the window is retained
   // by any one of them.
-  const tracks = await ctx.db
+  //
+  // A watch skate nobody posted is no evidence of use (B09 §4.1): a posted report is. It is stepped
+  // past rather than counted among the few, so a busy lake's held skates can't hide a recording
+  // under them; up to `HELD_SKIPPED` of them, so the read stays bounded in a winter week. A lake with
+  // more held skates than that since its last recording shows an older use until they go.
+  const tracks: Doc<'gpsActivities'>[] = [];
+  let held = 0;
+  for await (const row of ctx.db
     .query('gpsActivities')
     .withIndex('by_water_body', (q) => q.eq('waterBodyId', waterBodyId))
-    .order('desc')
-    .take(RECENT_TRACKS_READ);
+    .order('desc')) {
+    if (isHeldWatchSkate(row)) {
+      if (++held > HELD_SKIPPED) break;
+      continue;
+    }
+    tracks.push(row);
+    if (tracks.length >= RECENT_TRACKS_READ) break;
+  }
   const hazard = await ctx.db
     .query('hazards')
     .withIndex('by_water_body_first_reported', (q) => q.eq('waterBodyId', waterBodyId))
@@ -106,11 +119,8 @@ export async function lastActivityOf(
     .first();
   const uses: LastActivity[] = [
     ...(report ? [{ at: report.skateEndTime, kind: 'report' as const }] : []),
-    // A watch skate nobody posted is no evidence of use (B09 §4.1): a posted report is.
     ...tracks.flatMap((t) =>
-      t.endTime === undefined || isHeldWatchSkate(t)
-        ? []
-        : [{ at: t.endTime, kind: 'track' as const }],
+      t.endTime === undefined ? [] : [{ at: t.endTime, kind: 'track' as const }],
     ),
     ...(hazard ? [{ at: hazard.firstReportedAt, kind: 'hazard' as const }] : []),
   ];
@@ -122,6 +132,11 @@ export async function lastActivityOf(
 
 /** Tracks read per body by `lastActivityAt` — a read bound, not a claim about the world. */
 const RECENT_TRACKS_READ = 25;
+/**
+ * Held watch skates `lastActivityAt` steps past before it stops reading: with the tracks and the
+ * one it stops at, 51 rows at most. The July rollover meets none, since nothing is held outside the season.
+ */
+const HELD_SKIPPED = 25;
 
 /** Has anyone at all favorited this body? One index probe. */
 export async function anyFavorite(ctx: QueryCtx, waterBodyId: Id<'waterBodies'>): Promise<boolean> {

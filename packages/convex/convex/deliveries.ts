@@ -385,9 +385,19 @@ export const expireHeld = internalMutation({
  * Internal: **a disconnect, or the maker letting go** (B09 §4.3): every one of the person's skates
  * from this maker that isn't on a posted report is deleted. Posted ones stay with their reports.
  * Walks the person's rows a page a pass, continuing itself.
+ *
+ * Only skates that arrived (`detectedAt`, Gli's own clock) before `arrivedBefore`, the moment the
+ * drop was asked for: a reconnect schedules this for the account it let go, and the new account's
+ * deliveries can land while the passes run. A skate stored in that same millisecond stays, and the
+ * expiry takes it at 14 days.
  */
 export const dropUnposted = internalMutation({
-  args: { userId: v.id('profiles'), provider: maker, cursor: v.optional(v.string()) },
+  args: {
+    userId: v.id('profiles'),
+    provider: maker,
+    arrivedBefore: v.number(),
+    cursor: v.optional(v.string()),
+  },
   handler: async (ctx, args): Promise<{ deleted: number }> => {
     const page = await ctx.db
       .query('gpsActivities')
@@ -397,7 +407,7 @@ export const dropUnposted = internalMutation({
       .paginate({ cursor: args.cursor ?? null, numItems: HELD_DELETE_BATCH });
     let deleted = 0;
     for (const row of page.page) {
-      if (row.linkedReportId !== undefined) continue;
+      if (row.linkedReportId !== undefined || row.detectedAt >= args.arrivedBefore) continue;
       await deleteDeliveredSkate(ctx, row);
       deleted++;
     }
@@ -405,6 +415,7 @@ export const dropUnposted = internalMutation({
       await ctx.scheduler.runAfter(0, internal.deliveries.dropUnposted, {
         userId: args.userId,
         provider: args.provider,
+        arrivedBefore: args.arrivedBefore,
         cursor: page.continueCursor,
       });
     }
@@ -499,6 +510,7 @@ export const forgetConnection = internalMutation({
     await ctx.scheduler.runAfter(0, internal.deliveries.dropUnposted, {
       userId: connection.userId,
       provider: args.provider,
+      arrivedBefore: Date.now(),
     });
     console.log(`deliveries: ${args.provider} let go by the maker`);
     return { forgotten: true };

@@ -935,6 +935,13 @@ time and every nearby lake; `ignoreSeason` wasn't refused off dev; the credit co
 Garmin* or carry invisible characters. Left as built: an invitation goes while posting is closed,
 since the founder's answer 1 has testers invited and opening the sheet before posting opens.
 
+**What Greptile found on the PR, and the build fixed.** A disconnect's or a reconnect's drop could
+delete a skate the new account delivered while its passes ran: it now carries the moment it was
+asked for and takes only what arrived before. And a busy lake's held skates could fill the few rows
+the Standing tab reads for a lake's last use and hide a recording under them: the read now steps
+past up to 25 held skates before it counts its tracks (51 rows at most; the July rollover meets
+none, since nothing is held outside the season).
+
 **Schema, all widening:** `watchInvites` and `heldTrackTimes` (new tables, `leave` in the table
 rulings), `gpsActivities.deviceModel` (optional) and its `by_provider_prompt_detected` and
 `by_user_provider_start` indexes, `oauthStates.codeVerifier` (optional). Deploy order: one deploy, nothing to backfill, nothing to

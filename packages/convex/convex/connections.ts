@@ -251,6 +251,7 @@ export const disconnect = mutation({
     await ctx.scheduler.runAfter(0, internal.deliveries.dropUnposted, {
       userId: profile._id,
       provider,
+      arrivedBefore: Date.now(),
     });
     return { disconnected: mine.length > 0 };
   },

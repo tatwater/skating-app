@@ -149,9 +149,11 @@ export async function storeActivityConnection(
     await scheduleLetGo(ctx, existing);
     // A watch maker's skates from the account let go go with it, as at a disconnect (B09 §4.3).
     if (isWatchMaker(existing.provider)) {
+      // Only what arrived before now: the new account's deliveries may land while it runs.
       await ctx.scheduler.runAfter(0, internal.deliveries.dropUnposted, {
         userId: existing.userId,
         provider: existing.provider,
+        arrivedBefore: Date.now(),
       });
     }
   }
