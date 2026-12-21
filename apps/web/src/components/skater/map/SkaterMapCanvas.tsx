@@ -577,7 +577,7 @@ export default function SkaterMapCanvas() {
   );
 
   // The key names what is drawn: the put-ins under their switch, the hazards by tone, the
-  // community tracks' heat, and one report's own track.
+  // community tracks' marks, and one report's own track.
   const putInsShown = spec.layers.putIns && data.putInMarks.length > 0;
   const tracksShown = spec.layers.tracks && data.trackFeatures.features.length > 0;
   const trackShown = (spec.overlays.track?.data.features.length ?? 0) > 0;

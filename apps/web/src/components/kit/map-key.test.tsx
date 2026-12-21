@@ -55,16 +55,14 @@ describe('MapKey', () => {
     expect(line('yourTrack')).not.toBeNull();
   });
 
-  it('keys the community tracks as one soft patch, never a line or a scale (D486)', () => {
-    render(<MapKey kinds={['trackHeat']} />);
-    const glyph = document.querySelector('[data-key="trackHeat"] svg');
-    expect(glyph).toHaveAttribute('data-kind', 'track-heat');
+  it('keys the community tracks as a few lattice marks of one size, never a line or a scale (D486)', () => {
+    render(<MapKey kinds={['trackMarks']} />);
+    const glyph = document.querySelector('[data-key="trackMarks"] svg');
+    expect(glyph).toHaveAttribute('data-kind', 'track-marks');
     expect(glyph?.querySelector('path')).toBeNull();
-    expect(glyph?.querySelectorAll('ellipse')).toHaveLength(1);
-    // The patch fills from its own gradient, by an id a `url(#…)` reference can read.
-    const id = glyph?.querySelector('radialGradient')?.id ?? '';
-    expect(id).toMatch(/^heat-[a-zA-Z0-9_-]+$/);
-    expect(glyph?.querySelector('ellipse')).toHaveAttribute('fill', `url(#${id})`);
+    const marks = [...(glyph?.querySelectorAll('circle') ?? [])];
+    expect(marks.length).toBeGreaterThan(1);
+    expect(new Set(marks.map((m) => m.getAttribute('r')))).toEqual(new Set(['1.6']));
   });
 
   it('sits on the map’s foot, scrolls rather than wraps, and steps back when dimmed', () => {

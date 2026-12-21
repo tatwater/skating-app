@@ -7,7 +7,9 @@ import {
   outlineKey,
   type PartialStandingInput,
   type StandingInput,
-  trackHeatPaint,
+  trackMarkFilter,
+  trackMarkLevels,
+  trackMarkPaint,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -25,16 +27,22 @@ import {
   zoomForViewport,
 } from './waterMap';
 
-describe('the community tracks heat on the phone (D486)', () => {
-  it('validates against the phone’s own style spec, in both flavors', () => {
+describe('the community tracks’ marks on the phone (D486)', () => {
+  it('validate against the phone’s own style spec, in both flavors', () => {
     // A layer the native renderer can't parse draws nothing and says nothing: the check is here.
     for (const color of Object.values(TRACK_PALETTE)) {
       const errors = validateStyleMin({
         version: 8,
         sources: { tracks: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
-        layers: [
-          { id: 'track-heat', type: 'heatmap', source: 'tracks', paint: trackHeatPaint(color) },
-        ],
+        layers: trackMarkLevels().map((level) => ({
+          id: level.id,
+          type: 'circle',
+          source: 'tracks',
+          minzoom: level.minzoom,
+          maxzoom: level.maxzoom,
+          filter: trackMarkFilter(level),
+          paint: trackMarkPaint(color, level),
+        })),
       } as never);
       expect(errors.map((e) => `${e.message}`)).toEqual([]);
     }

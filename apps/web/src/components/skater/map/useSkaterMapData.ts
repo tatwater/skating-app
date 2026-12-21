@@ -10,8 +10,8 @@ import {
   mapFilters,
   resolvePutInName,
   SUB_AREA_MIN_RENDER_ZOOM,
-  trackHeatClock,
-  trackHeatPoints,
+  trackLayerClock,
+  trackMarks,
   viewerDriveTime,
   weatherDimmedBodyIds,
 } from '@skating/core';
@@ -212,13 +212,19 @@ export function useSkaterMapData({
     () => (focusId ? bodyFeaturesToFeatureCollection(bodyFeatures ?? []) : EMPTY_FEATURES),
     [focusId, bodyFeatures],
   );
-  // The community tracks as heat points (D486), each skate weighted by its age at this map's own
+  // The community tracks as lattice marks (D486), each skate weighted by its age at this map's own
   // clock, so a skate fades and leaves on time even while the server's answer stands still. Held to
-  // the hour: the labels' minute tick would re-sample every path for a change no one could see.
-  const heatClock = trackHeatClock(now);
+  // the hour: the labels' minute tick would rebuild every mark for a change no one could see. Kept
+  // to the open lake's water, by the outline the map already draws for it.
+  const trackClock = trackLayerClock(now);
+  const focusWater = useMemo(() => {
+    const feature = focusId ? water.features.find((f) => f.properties?._id === focusId) : undefined;
+    const geometry = feature?.geometry;
+    return geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon' ? geometry : null;
+  }, [focusId, water]);
   const trackFeatures = useMemo<GeoJSON.FeatureCollection>(
-    () => trackHeatPoints(focusId ? (tracks?.tracks ?? []) : [], heatClock),
-    [focusId, tracks, heatClock],
+    () => trackMarks(focusId ? (tracks?.tracks ?? []) : [], trackClock, { water: focusWater }),
+    [focusId, tracks, trackClock, focusWater],
   );
 
   // Labels: open bounties across the viewport (a small, bounded set), and the report counts for the

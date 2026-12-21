@@ -4,7 +4,7 @@ import {
   STALE_REPORT_MESSAGE,
   seasonOf,
   seasonStartMs,
-  TRACK_HEAT,
+  TRACK_LAYER,
   trackRecencyWeight,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
@@ -1068,7 +1068,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     const bodyId = await seedBody(t);
     const inside = await skateAndReport(user, bodyId, { key: 'inside' });
     const outside = await skateAndReport(user, bodyId, { key: 'outside' });
-    const windowMs = TRACK_HEAT.windowDays * DAY;
+    const windowMs = TRACK_LAYER.windowDays * DAY;
     await t.run(async (ctx) => {
       await ctx.db.patch(inside.activityId, { startTime: Date.now() - windowMs + 1 });
       await ctx.db.patch(outside.activityId, { startTime: Date.now() - windowMs });

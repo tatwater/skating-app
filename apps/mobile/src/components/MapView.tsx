@@ -32,10 +32,11 @@ import {
   NO_HELD_FRAMES,
   prefetchFrames,
   SUB_AREA_MIN_RENDER_ZOOM,
-  TRACK_HEAT_LAYER_ID,
-  trackHeatClock,
-  trackHeatPaint,
-  trackHeatPoints,
+  trackLayerClock,
+  trackMarkFilter,
+  trackMarkLevels,
+  trackMarkPaint,
+  trackMarks,
   weatherDimmedBodyIds,
   withAccessDim,
   withoutWeatherFilter,
@@ -628,9 +629,9 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
   );
   const hazardsFC = useMemo(() => hazardsToFeatureCollection(hazards ?? []), [hazards]);
   // The aggregate tracks layer (D58) for the open lake — scoped per body like hazards, never a
-  // viewport scan — drawn as heat from the last ten days (D486). A single report's own path (sheet
-  // open) wins over the lake-wide heat: when you're reading one report, that report's line is the
-  // subject, at full strength, and the heat steps aside.
+  // viewport scan — drawn as lattice marks from the last ten days (D486). A single report's own path
+  // (sheet open) wins over the lake-wide marks: when you're reading one report, that report's line
+  // is the subject, at full strength, and the marks step aside.
   const aggregateTracks = useQuery(
     api.gpsActivities.listTracksForBody,
     highlightWaterBodyId
@@ -645,13 +646,31 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     [trackPath],
   );
   // Each skate weighted at this phone's clock (held to the hour), so it fades and leaves on time
-  // whenever the heat is rebuilt — on a new answer, or on the hour while a render comes by.
-  const heatClock = trackHeatClock(Date.now());
-  const trackHeatFC = useMemo<GeoJSON.FeatureCollection>(
-    () => trackHeatPoints(trackPath ? [] : (aggregateTracks?.tracks ?? []), heatClock),
-    [trackPath, aggregateTracks, heatClock],
+  // whenever the marks are rebuilt — on a new answer, or on the hour while a render comes by. Kept to
+  // the open lake's water, by the outline the map already draws for it.
+  const trackClock = trackLayerClock(Date.now());
+  const focusWater = useMemo(() => {
+    const feature = highlightWaterBodyId
+      ? features.features.find((f) => f.properties?._id === highlightWaterBodyId)
+      : undefined;
+    return polygonOf(feature?.geometry ?? null);
+  }, [features, highlightWaterBodyId]);
+  const trackMarksFC = useMemo<GeoJSON.FeatureCollection>(
+    () =>
+      trackMarks(trackPath ? [] : (aggregateTracks?.tracks ?? []), trackClock, {
+        water: focusWater,
+      }),
+    [trackPath, aggregateTracks, trackClock, focusWater],
   );
-  const trackHeatLayerPaint = useMemo(() => trackHeatPaint(trackColor), [trackColor]);
+  const trackMarkLayers = useMemo(
+    () =>
+      trackMarkLevels().map((level) => ({
+        level,
+        filter: trackMarkFilter(level),
+        paint: trackMarkPaint(trackColor, level),
+      })),
+    [trackColor],
+  );
   const bodyFeaturesFC = useMemo(
     () => bodyFeaturesToFeatureCollection(bodyFeatures ?? []),
     [bodyFeatures],
@@ -931,7 +950,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
          * style object (D34 amendment). Web's `useMapCanvas` re-creates on `flavor` for the same
          * reason, and on native it fixes a visible bug: a style *reload* re-adds these declarative
          * `<Layer>` children in an order nothing guarantees, so `FreezeUpFrames` — the last child,
-         * which uses `beforeId` to sit *below* the track heat — could re-register while that
+         * which uses `beforeId` to sit *below* the track marks — could re-register while that
          * anchor didn't exist yet and end up under the water fill. The lake polygon then drew on
          * top of the aerial imagery, and picking a new date kept feeding frames to the same wrong
          * z-position. A remount re-adds every layer from scratch, in child order, once.
@@ -1017,19 +1036,26 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
           />
         </GeoJSONSource>
 
-        {/* ── The community tracks as soft heat (D486): the last ten days of posted skates on the open
-          lake, newest strongest, as points rather than lines so no one skate can be traced out of
-          it. On the water fill and over the imagery and contours (which anchor beneath it), under
-          the shore line, the names, the pins, the walk and every hazard — the web's order. What it
-          shows is where reports went lately — never a word about the ice, and an empty lake says
-          nothing. Mounted right after the water, so its anchor exists when it is added. */}
-        <GeoJSONSource id="tracks" data={trackHeatFC}>
-          <Layer
-            id={TRACK_HEAT_LAYER_ID}
-            type="heatmap"
-            beforeId="water-outline"
-            paint={trackHeatLayerPaint as never}
-          />
+        {/* ── The community tracks as marks on a fixed lattice (D486): where posted skates went on the
+          open lake in the last ten days, sized by how many and how lately. One layer per lattice,
+          coarsest first, each in its own zoom range. On the water fill and over the imagery and
+          contours (which anchor beneath the first), under the shore line, the names, the pins, the
+          walk and every hazard — the web's order. What it shows is where reports went lately —
+          never a word about the ice, and an empty lake says nothing. Mounted right after the
+          water, so its anchor exists when each is added. */}
+        <GeoJSONSource id="tracks" data={trackMarksFC}>
+          {trackMarkLayers.map(({ level, filter, paint }) => (
+            <Layer
+              key={level.id}
+              id={level.id}
+              type="circle"
+              beforeId="water-outline"
+              minzoom={level.minzoom}
+              maxzoom={level.maxzoom}
+              filter={filter as FilterSpecification}
+              paint={paint as never}
+            />
+          ))}
         </GeoJSONSource>
 
         {/* Landmark names (D202): text, never a marker — a landmark has no page, so nothing here takes

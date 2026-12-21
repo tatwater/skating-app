@@ -297,6 +297,7 @@ const {
 } = await import('./SkaterMapCanvas');
 const { CONTOUR_LAYER_ID } = await import('@/lib/contourMap');
 const { FoldedAttributionControl } = await import('@/lib/mapAttribution');
+const { TRACK_MARK_LAYERS } = await import('./mapLayers');
 const { BANDS_LAYER_ID } = await import('@/lib/depthBands');
 
 // ── Data ──────────────────────────────────────────────────────────────────────────────────────
@@ -465,7 +466,7 @@ describe('the spec, applied', () => {
     await mount();
     expect(visibility('sub-area-label')).toBe('visible');
     // Tracks are the one lake layer that starts off (board 3.16).
-    expect(visibility('track-heat')).toBe('none');
+    for (const id of TRACK_MARK_LAYERS) expect(visibility(id)).toBe('none');
     expect(map().layers.get('water-selected')?.filter).toEqual(['==', ['get', '_id'], 'mascoma']);
     expect(map().dragPan.enabled).toBe(true);
   });
@@ -726,60 +727,55 @@ describe('data into the map', () => {
     });
   });
 
-  it('draws the lake’s tracks as heat once the viewer turns them on, each skate by its age (D486)', async () => {
+  it('draws the lake’s tracks as lattice marks once the viewer turns them on, each skate by its age (D486)', async () => {
     useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, tracks: true } });
     const path = (lat: number) => ({
       type: 'LineString' as const,
       coordinates: [
-        [-72.14, lat],
-        [-72.13, lat],
+        [-72.145, lat],
+        [-72.135, lat],
       ],
     });
     const DAY = 24 * 60 * 60 * 1000;
+    const track = (activityId: string, lat: number, age: number, opacity: number) => ({
+      activityId,
+      path: path(lat),
+      startTime: Date.now() - age,
+      opacity,
+      clipped: false,
+    });
     results.set('gpsActivities:listTracksForBody', {
       tracks: [
-        // Fresh: in full, whatever the server said when it answered.
-        {
-          activityId: 'a',
-          path: path(43.61),
-          startTime: Date.now() - DAY,
-          opacity: 0.1,
-          clipped: false,
-        },
-        // Six days old: half.
-        {
-          activityId: 'b',
-          path: path(43.62),
-          startTime: Date.now() - 6 * DAY,
-          opacity: 1,
-          clipped: false,
-        },
+        // Fresh: in full, whatever the server said when it answered — a lone skate's middle step.
+        track('a', 43.605, DAY, 0.1),
+        // Six days old: half, the first step.
+        track('b', 43.612, 6 * DAY, 1),
         // Aged out since the server answered: gone at this map's clock.
-        {
-          activityId: 'c',
-          path: path(43.63),
-          startTime: Date.now() - 11 * DAY,
-          opacity: 1,
-          clipped: false,
-        },
+        track('c', 43.616, 11 * DAY, 1),
+        // Off the lake's water (it ends at 43.62): never drawn there.
+        track('d', 43.63, DAY, 1),
       ],
       truncated: 0,
     });
     await mount();
-    expect(visibility('track-heat')).toBe('visible');
-    const heat = map().sources.get('tracks') as GeoJSON.FeatureCollection<GeoJSON.Point>;
-    // Points along each path, never a line a skate could be traced from.
-    expect(heat.features.length).toBeGreaterThan(3);
-    expect(heat.features.every((f) => f.geometry.type === 'Point')).toBe(true);
-    const weightAt = (lat: number) =>
+    for (const id of TRACK_MARK_LAYERS) expect(visibility(id)).toBe('visible');
+    const marks = map().sources.get('tracks') as GeoJSON.FeatureCollection<GeoJSON.Point>;
+    expect(marks.features.every((f) => f.geometry.type === 'Point')).toBe(true);
+    // The finest lattice, whose marks sit within a few meters of where each skate went.
+    const stepsNear = (lat: number) =>
       new Set(
-        heat.features
-          .filter((f) => f.geometry.coordinates[1] === lat)
-          .map((f) => f.properties?.weight),
+        marks.features
+          .filter(
+            (f) =>
+              f.properties?.level === 0 &&
+              Math.abs((f.geometry.coordinates[1] as number) - lat) < 0.0001,
+          )
+          .map((f) => f.properties?.step),
       );
-    expect([...weightAt(43.61)]).toEqual([1]);
-    expect([...weightAt(43.62)][0]).toBeCloseTo(0.5, 1);
-    expect(weightAt(43.63).size).toBe(0);
+    expect([...stepsNear(43.605)]).toEqual([2]);
+    expect([...stepsNear(43.612)]).toEqual([1]);
+    expect(stepsNear(43.616).size).toBe(0);
+    expect(marks.features.every((f) => (f.geometry.coordinates[1] as number) <= 43.62)).toBe(true);
     expect(screen.getByRole('list', { name: 'Map key' })).toHaveTextContent('Recent tracks');
   });
 
@@ -853,7 +849,7 @@ describe('data into the map', () => {
     });
     const key = screen.getByRole('list', { name: 'Map key' });
     expect(key).toHaveTextContent('Track');
-    // One report's line is a line, not the community heat.
+    // One report's line is a line, not the community marks.
     expect(key).not.toHaveTextContent('Recent tracks');
   });
 

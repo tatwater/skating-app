@@ -27,7 +27,7 @@
  * that disappears in one of the two themes.
  */
 
-import { type ContourPalette, TRACK_HEAT_LAYER_ID } from '@skating/core';
+import { type ContourPalette, TRACK_MARKS_BOTTOM_LAYER_ID } from '@skating/core';
 import { ice } from '@skating/design';
 
 export {
@@ -70,9 +70,9 @@ export const CONTOUR_PALETTE: Record<'white' | 'dark', ContourPalette> = {
 
 /**
  * The layer the phone puts its contours and its freeze-up imagery beneath (D82's z-order: hazards
- * are the product, contours and imagery are decoration): the community heat (D486), which sits on
- * the water fill and under the shore line. So the order matches the web's —
- * water, imagery and contours, heat, then the shore and every name, pin and hazard over all of it
- * (D82) — and the heat is never under an opaque picture of the lake.
+ * are the product, contours and imagery are decoration): the community tracks' first marks layer
+ * (D486), which sits on the water fill and under the shore line. So the order matches the web's —
+ * water, imagery and contours, the tracks' marks, then the shore and every name, pin and hazard
+ * over all of it — and the marks are never under an opaque picture of the lake.
  */
-export const PHONE_UNDERLAY_BEFORE_LAYER_ID = TRACK_HEAT_LAYER_ID;
+export const PHONE_UNDERLAY_BEFORE_LAYER_ID = TRACK_MARKS_BOTTOM_LAYER_ID;

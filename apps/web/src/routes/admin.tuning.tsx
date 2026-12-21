@@ -565,7 +565,7 @@ function AdminTuning() {
       {/* ── Report freshness (D59) ───────────────────────────────────────── */}
       <TuningSection
         title="Report freshness"
-        blurb="How much an aging report still describes the lake (D59). Boost-only: support extends the window, unhelpful marks never shorten it. It no longer fades GPS paths: since D486 the tracks layer counts each skate by its own age, on the TRACK_HEAT knobs in trackHeat.ts."
+        blurb="How much an aging report still describes the lake (D59). Boost-only: support extends the window, unhelpful marks never shorten it. It no longer fades GPS paths: since D486 the tracks layer counts each skate by its own age, on the TRACK_LAYER knobs in trackLayer.ts."
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <ConstantCard

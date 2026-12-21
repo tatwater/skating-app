@@ -3,7 +3,7 @@
  *
  * **Same ids as the old `MapView`.** The contour helpers in `@skating/core` name these layers —
  * `water-fill`, `sub-area-outline`, `hazard-fill`, … — so keeping them is what lets that code run
- * on this map unchanged. (The community tracks are `track-heat` since they became heat, D486.)
+ * on this map unchanged. (The community tracks are `track-marks-<level>` since D486.)
  *
  * What moved off the GL canvas: lake labels, put-ins and hazard *marks* are DOM (`MapMarksLayer`,
  * `LakeLabelLayer`), because a fixed 45° leader with a mirrored lockup, and a 16 px mark with a
@@ -18,8 +18,9 @@ import {
   APPROACH_LAYER_ID,
   APPROACH_SOURCE_ID,
   approachLinePaint,
-  TRACK_HEAT_LAYER_ID,
-  trackHeatPaint,
+  trackMarkFilter,
+  trackMarkLevels,
+  trackMarkPaint,
   withAccessDim,
 } from '@skating/core';
 import type { LayerSpecification, SourceSpecification } from 'maplibre-gl';
@@ -88,8 +89,11 @@ export const HAZARD_FILL_LAYER = 'hazard-fill';
 export const PHOTO_PIN_COUNT_LAYER = 'photo-pin-count';
 export const WALK_LABEL_LAYER = 'approach-label';
 export const SAMPLE_RING_LAYER = 'weather-sample-ring';
-/** The community tracks, as heat (D486). One report's own path is `overlay-track`, a line. */
-export const TRACK_HEAT_LAYER = TRACK_HEAT_LAYER_ID;
+/**
+ * The community tracks, one marks layer per lattice, coarsest first (D486). One report's own path
+ * is `overlay-track`, a line.
+ */
+export const TRACK_MARK_LAYERS: readonly string[] = trackMarkLevels().map((l) => l.id);
 
 /**
  * The GL layers behind each spec layer. Labels and favorites are DOM only, and the put-in marks are
@@ -99,7 +103,7 @@ export const LAYER_GROUPS: Record<SpecLayer, readonly string[]> = {
   depth: [BANDS_LAYER_ID, CONTOUR_LAYER_ID],
   places: ['sub-area-outline', 'sub-area-label', 'landmark-label'],
   putIns: [APPROACH_LAYER_ID, WALK_LABEL_LAYER],
-  tracks: [TRACK_HEAT_LAYER],
+  tracks: TRACK_MARK_LAYERS,
   labels: [],
   favorites: [],
 };
@@ -196,7 +200,7 @@ export function contourLinesLayer(
 /**
  * The layers, bottom to top. The order is the safety argument as much as the look: depth is
  * decoration under everything (D82) — the band fills on the water, the contour lines on the bands —
- * then the community tracks' heat, the lake's names, the walk, one report's own track, and the
+ * then the community tracks' marks, the lake's names, the walk, one report's own track, and the
  * hazard footprints over all of them, with the hazard being drawn last.
  */
 export function skaterLayers(palette: MapPalette, withContours: boolean): LayerSpecification[] {
@@ -237,16 +241,21 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
   if (withContours) {
     layers.push(contourLinesLayer(palette.depth));
   }
-  layers.push(
-    // The community tracks as soft heat (D486): the last ten days of posted skates, newest
-    // strongest, on the water under its shore line, the names, the walk and every hazard. Points,
-    // not lines (`trackHeatPoints`), so no one skate can be traced out of it.
-    {
-      id: TRACK_HEAT_LAYER,
-      type: 'heatmap',
+  // The community tracks as marks on a fixed lattice (D486): where posted skates went in the last
+  // ten days, sized by how many and how lately, on the water under its shore line, the names, the
+  // walk and every hazard. One layer per lattice, each in its own zoom range (`trackMarks`).
+  for (const level of trackMarkLevels()) {
+    layers.push({
+      id: level.id,
+      type: 'circle',
       source: SOURCES.tracks,
-      paint: trackHeatPaint(palette.track) as never,
-    },
+      minzoom: level.minzoom,
+      maxzoom: level.maxzoom,
+      filter: trackMarkFilter(level) as never,
+      paint: trackMarkPaint(palette.track, level) as never,
+    });
+  }
+  layers.push(
     // The shore: ice at rest, a gray hairline on an inactive body, soft at region zooms.
     {
       id: 'water-outline',

@@ -51,10 +51,10 @@ import {
   seasonOf,
   seasonStartMs,
   standingOf,
-  trackHeatPublishedStart,
-  trackHeatWindowEndMs,
-  trackHeatWindowStartMs,
+  trackPublishedStart,
   trackRecencyWeight,
+  trackWindowEndMs,
+  trackWindowStartMs,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { LineString, MultiPolygon, Polygon } from 'geojson';
@@ -1167,13 +1167,13 @@ export interface AggregateTrackView {
   path: LineString;
   /**
    * How much the skate counts at the moment the server answered, on 0–1, by its own age
-   * (`trackRecencyWeight`, D486). Phone builds from before the heat layer draw it as the line's
+   * (`trackRecencyWeight`, D486). Phone builds from before D486 draw it as the line's
    * opacity; a map that has `startTime` weighs the skate at its own clock instead.
    */
   opacity: number;
   /**
-   * When the skate started, held to the start of its hour (`trackHeatPublishedStart`) — the clock
-   * its weight is on (D486). Added with the heat layer; an older client ignores it.
+   * When the skate started, held to the start of its hour (`trackPublishedStart`) — the clock
+   * its weight is on (D486). Added in D486; an older client ignores it.
    */
   startTime: number;
   /** Whether this track was clipped at the ends because its report withheld its put-in. */
@@ -1183,7 +1183,7 @@ export interface AggregateTrackView {
 /**
  * The **aggregate tracks layer** for one water body (D58) — where people skated lately: skates that
  * started in the last ten days (D486), newest first, each with the weight its age gives it. The maps
- * draw them as heat; phone builds from before the heat draw each as a fading line.
+ * draw them as marks on a fixed lattice; phone builds from before D486 draw each as a fading line.
  *
  * Privacy here is structural, not a filter someone has to remember to write. Four things gate it, and
  * every one of them is a property of data that already exists rather than a new consent surface:
@@ -1236,9 +1236,9 @@ export const listTracksForBody = query({
     // nothing. The bound is in the index, so a busy lake's older rows never spend the scan.
     // `+ 1`: a skate exactly ten days old counts for nothing (`trackRecencyWeight`), so it isn't read.
     // And not past the hour of clock skew a skate time may have: a start further out would count in
-    // full until ten days after a date that hasn't come (`trackHeatWindowEndMs`).
-    const from = Math.max(seasonStartMs(season), trackHeatWindowStartMs(now) + 1);
-    const until = Math.min(seasonEndMs(season), trackHeatWindowEndMs(now));
+    // full until ten days after a date that hasn't come (`trackWindowEndMs`).
+    const from = Math.max(seasonStartMs(season), trackWindowStartMs(now) + 1);
+    const until = Math.min(seasonEndMs(season), trackWindowEndMs(now));
     if (from >= until) return { tracks: [], truncated: 0 };
     const scanned = await ctx.db
       .query('gpsActivities')
@@ -1327,7 +1327,7 @@ export const listTracksForBody = query({
       // The skate's own age decides how much it counts (D486, amending D59): the layer answers
       // "where did people go lately", which the skate's own time answers, not its report's thumbs.
       // Given out to the hour: this read needs no sign-in, and the minute is the report's to show.
-      const startTime = trackHeatPublishedStart(activity.startTime);
+      const startTime = trackPublishedStart(activity.startTime);
       tracks.push({
         activityId: activity._id,
         path,

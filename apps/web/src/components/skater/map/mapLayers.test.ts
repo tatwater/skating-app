@@ -1,5 +1,5 @@
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import { DEPTH_BAND_EDGES_FT, withAccessDim } from '@skating/core';
+import { DEPTH_BAND_EDGES_FT, TRACK_LAYER, withAccessDim } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { CONTOUR_LAYER_ID, CONTOUR_SOURCE_ID } from '@/lib/contourMap';
 import { BANDS_LAYER_ID, BANDS_SOURCE_LAYER } from '@/lib/depthBands';
@@ -11,6 +11,7 @@ import {
   PHOTO_PIN_COUNT_LAYER,
   skaterLayers,
   skaterSources,
+  TRACK_MARK_LAYERS,
   waterFillColor,
   waterFillOpacity,
 } from './mapLayers';
@@ -88,16 +89,19 @@ describe('the skater style', () => {
       CONTOUR_LAYER_ID,
       'sub-area-label',
       'landmark-label',
-      'track-heat',
+      ...TRACK_MARK_LAYERS,
       'overlay-track',
     ]) {
       expect(at(under)).toBeLessThan(at('hazard-fill'));
     }
-    // The community heat lies on the water, under its shore line and every name (D486).
-    for (const over of ['water-outline', 'sub-area-label', 'landmark-label', 'overlay-track']) {
-      expect(at('track-heat')).toBeLessThan(at(over));
+    // The community tracks' marks lie on the water, under its shore line and every name (D486).
+    expect(TRACK_MARK_LAYERS).toHaveLength(TRACK_LAYER.latticeSpacingsMeters.length);
+    for (const marks of TRACK_MARK_LAYERS) {
+      for (const over of ['water-outline', 'sub-area-label', 'landmark-label', 'overlay-track']) {
+        expect(at(marks)).toBeLessThan(at(over));
+      }
+      expect(at(marks)).toBeGreaterThan(at(CONTOUR_LAYER_ID));
     }
-    expect(at('track-heat')).toBeGreaterThan(at(CONTOUR_LAYER_ID));
     expect(at('water-fill')).toBe(0);
   });
 
