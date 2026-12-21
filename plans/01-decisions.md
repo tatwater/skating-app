@@ -14000,3 +14000,132 @@ allows one subscription per app.
 
 **Related:** D481, D482, [`backlog/partnerships.md`](./backlog/partnerships.md) *Strava's
 deauthorization webhook*, `05` § 2a.
+
+## D490 — A watch maker's delivery is filtered in memory on arrival, by two tests: near a lake to invite, on the ice to keep a track (B09-1, amends D24)
+
+**Decided (2026-12-21, the founder's answers 6, 7 and 8 to the B09 plan).** Every activity a watch
+maker sends is asked its questions inside the action that received it, before anything is written:
+its shape, the person (connected, able to post now: active, not leaving, not a minor, not
+restricted from posting), whether we already hold it, the season window, and where its 24 sampled
+points fell. Anything refused is dropped there; nothing about it is stored, scheduled or logged but
+its outcome's word (`deliveries: garmin offWater`).
+
+- **The season window** is this winter's season row: from the day the watch reached the imagery
+  line (`imageryNudgeOn`, set on its own) through `closesOn`, both counted, as New York days. No row,
+  or no opening, is shut.
+- **Two tests on one lookup of the samples.** *Near*: a sample inside a listed lake's outline or
+  within the resolver's 120 m buffer of one decides whether the person is invited at all. *On the
+  ice*: four samples or more inside an outline (`DELIVERY_KEEP.onIceSamples`, a setting) decide
+  whether a track is kept. A delivery that passes the first and not the second (a run on the lake
+  road) keeps no points: the lake, its start and end, and the device's name.
+- **A kept track is kept whole**, as our own recordings are: the stretch on land before the put-in
+  included. What is drawn to others is clipped where the report's switch says, as for any track.
+- **Only a kept skate reaches a mutation**, and no scheduled job is handed a point, a time or a
+  device. A held skate is not standing evidence for a dormant lake; a posted report is.
+- **Dev has a door of its own** (`deliveries:deliverFromGpx`): a GPX file through exactly the path
+  a real delivery takes, refused on every tier but dev.
+
+**Why:** a skater's runs, rides and walks are none of Gli's business. Asking in memory keeps them
+off every table, log and job, and a skate seen only from the shore is still worth an invitation
+without its route being drawn anywhere.
+
+**Cost:** a skate whose samples mostly fell outside an outline that is drawn too small keeps no
+track, and the person writes the report without one. A delivery arriving while the season row is
+missing (the watch not yet past the line) is lost for good.
+
+**Related:** D24, D44, D58, D213, D485, [`phase-B09`](./phases/B09-garmin-connection.md) §4.1.
+
+## D491 — A held watch skate's per-point times live in a table of their own until it is posted or deleted (B09-1, amends D478)
+
+**Decided (2026-12-21, ruling 9 of the founder's Garmin rulings).** A delivered skate kept with its
+track has one `heldTrackTimes` row: an epoch-ms time for each of the track's points, one-to-one with
+them, so the owner's photos can be placed along it while they write the report. It is deleted when
+the report is posted (the report keeps when the skate started and ended) and with the skate on every
+other way it goes; it is erased with the account and exported to its owner (the first 60 times, and
+the count). It lives apart from `gpsActivities` so the lists and layers that read those rows whole
+never read it. Only its owner's sheet reads it (`deliveries.skateForSheet`).
+
+**Why:** placing photos needs the times; nothing else does, and nobody else ever should.
+
+**Cost:** a second table to clear on every path, which `lib/deliveredSkates` does in one place.
+
+**Related:** D478, D490, D492.
+
+## D492 — Every way a held watch skate goes, with its leftovers; dismissing deletes nothing (B09-1, amends D485's scope)
+
+**Decided (2026-12-21, the founder's answers 2, 4 and 9; reverses ruling 7 of the same day).** A
+skate is offered while it can still be posted (seven days from its end, D199's window) and held for
+14 days from its arrival. Nothing a skater taps deletes it early: dismissing an invitation only
+quiets it and sorts it below every undismissed skate in *New report*'s list. It goes:
+
+- **at 14 days** if unposted (pending, prompted or dismissed), hourly, a pass at most 40 rows that
+  continues itself; handed out by the prompt sweep's tick until B09-2's invitation sweep;
+- **at a disconnect**, or **when the maker lets go**: every unposted skate from that maker, at once;
+- **when it loses the dedup** (A08 §2.4a's ranks): deleted as it loses, its bell rows handed to
+  the copy that stayed;
+- **when its report is erased**: unlinked in the erasure's tick, deleted in a job right after;
+- **at account deletion**, as D485 says, posted or not.
+
+Each path deletes through one function, which takes the held times, clears any copy's pointer to it,
+and deletes or repoints the bell rows that name it in a job of its own (ids only). A posted skate
+stays with its report.
+
+**Why:** an accidental tap should never cost someone the chance to change their mind and post while
+the skate is still useful; a skate kept only to be reported from has no reason to outlive that.
+
+**Cost:** the hourly expiry has no Machinery row of its own in B09-1; a failure shows only in the
+logs until B09-2 gives it one.
+
+**Related:** D199, D485, D490, D491, D493.
+
+## D493 — Two switches for a watch maker: an invitation list to connect, and posting opened by flags of its own (B09-1, builds on D481 and D240)
+
+**Decided (2026-12-21, the founder's answer 1 and his ruling on testers posting).**
+
+1. **The invitation list** (`watchInvites`, one row per person per maker): while a maker's entry in
+   core's `WATCH_MAKERS` says `byInvitation`, only a person an admin invited may begin or finish its
+   connect; everyone else reads it as coming soon. An admin invites (no reason asked) or withdraws
+   (a reason asked) from the console (`watchGate.invite`, `withdraw`, `forPerson`, capability
+   `people.watch`), each an audit row naming the maker in its metadata, with its undo, as D481's.
+   A withdrawal leaves a connection already made. It comes out by setting `byInvitation: false`;
+   `watchGate:clearInvites` then empties the table so it can leave the schema.
+2. **Posting** a report that carries a maker's skate is refused until the founder opens it, with
+   its own feature flags: `garmin-posts` (everyone) or `garmin-posts-invited` (invitees only). Both
+   ship off, testers included, and nothing assumes when they open. Asked where the report links its
+   skate, so a held skate can be connected, invited about and opened in the sheet before then.
+
+**Why:** a few testers can try the connection on their own watches while nobody's skate is
+published, and both checks come out cleanly rather than by inviting everyone.
+
+**Cost:** two flags to remember per maker. A tester who writes a report while posting is closed
+meets a toast and keeps the skate for the days it is postable.
+
+**Related:** D240, D481, [`phase-B09`](./phases/B09-garmin-connection.md) §9.
+
+## D494 — Connecting a watch maker is provider-neutral, with the maker as data (B09-1, amends D481's and D482's plumbing)
+
+**Decided (2026-12-21).** One place knows each maker's sign-in (`lib/watchAdapters`, empty until
+B09-5); everything else reads core's `WATCH_MAKERS` and works for any maker added to it.
+
+- **`connections.begin`, `complete`, `status` and `disconnect`**, each taking the maker, beside
+  Strava's own. `begin` refuses an account on its way out, a minor and (while by invitation) anyone
+  not invited, answers "not available" with no adapter, and mints a single-use state with a PKCE
+  verifier when the maker takes one (`oauthStates.codeVerifier`). `complete` runs as the signed-in
+  person from the website's `/<maker>/callback` page: only the person who began a sign-in can finish
+  it, so one begun by someone else never lands on this account; the gate is asked again before any
+  code is traded, and once more in the write.
+- **One let-go step** (`scheduleLetGo`): Strava's revoke or the maker's adapter, from a refused
+  store, a replaced connection, a disconnect and an account's erasure alike.
+- **The Strava gate's count reads Strava's connections by index**, so other providers' rows never
+  count against its read bound.
+- **A guard** (`packages/guards`' `noAiOnWatchSkates`) fails the build if a source that calls an AI
+  service names a watch skate's tables or modules, if the Convex server calls one, or if a package
+  with an AI SDK depends on the Convex package.
+
+**Why:** the founder wants every watch maker after Garmin to be data and an adapter, not another
+copy of the plumbing.
+
+**Cost:** nothing is proven against a real maker until B09-5's adapter; the flow is exercised with a
+fake one.
+
+**Related:** D481, D482, D487, D490, [`phase-B09`](./phases/B09-garmin-connection.md) §4.6.

@@ -1,0 +1,818 @@
+/**
+ * **A watch maker's deliveries** (B09 §4): every way a delivery arrives, is kept or dropped, is held,
+ * and goes. Deliveries come in through `deliverFromGpx`, the dev-only door that takes exactly the
+ * path a real delivery does (`receiveDelivery`), so these tests stub the tier to dev; the one test
+ * that doesn't is the refusal on production.
+ */
+
+import { DELIVERY_KEEP, STALE_REPORT_MESSAGE, WATCH_WORDS } from '@skating/core';
+import { convexTest } from 'convex-test';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { api, internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { DEV_DEPLOYMENT } from './lib/deployment';
+import schema from './schema';
+
+const modules = import.meta.glob('./**/*.*s');
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+/** Mid-January: inside the season row below (`winter-2025-26`). */
+const T0 = Date.UTC(2026, 0, 15, 14, 0, 0);
+
+const OBSERVED = { suitability: 'experienced_only' as const, surfaceTags: ['glass' as const] };
+
+const NOTIF_PREFS = {
+  activityDetected: true,
+  bountyRequest: true,
+  hazardConfirmation: true,
+  bountyAnswered: true,
+  reportRated: true,
+  reportCommented: true,
+  contentFlagResolved: true,
+  favoriteReport: true,
+  nearbyReportDigest: false,
+  greatReportNearby: false,
+  moderatorDecision: false,
+  supportEmailReceived: false,
+};
+
+type T = ReturnType<typeof convexTest>;
+
+function harness(): T {
+  return convexTest({ schema, modules, transactionLimits: true });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0 + 2 * HOUR);
+  vi.stubEnv('CONVEX_CLOUD_URL', `https://${DEV_DEPLOYMENT}.convex.cloud`);
+  vi.stubEnv('DEPLOYMENT_TIER', 'dev');
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+async function seedUser(
+  t: T,
+  subject: string,
+  over: Partial<Pick<Doc<'profiles'>, 'dateOfBirth' | 'canPostReports'>> = {},
+) {
+  const id = await t.run((ctx) =>
+    ctx.db.insert('profiles', {
+      clerkUserId: subject,
+      displayName: subject,
+      username: subject,
+      driveTimePrefMinutes: 60,
+      profileVisibility: 'public' as const,
+      notificationPrefs: NOTIF_PREFS,
+      dateOfBirth: over.dateOfBirth ?? Date.UTC(1990, 0, 1),
+      reputationPoints: 0,
+      role: 'member' as const,
+      status: 'active' as const,
+      createdAt: Date.now(),
+      ...(over.canPostReports !== undefined ? { canPostReports: over.canPostReports } : {}),
+    }),
+  );
+  return { id, as: t.withIdentity({ subject }) };
+}
+
+/** A square lake over lat/lng 0..1, through the real import, so the resolver's index holds it. */
+async function seedBody(t: T): Promise<Id<'waterBodies'>> {
+  await t.mutation(internal.waterBodies.importCanonical, {
+    bodies: [
+      {
+        source: 'osm' as const,
+        states: ['VT'],
+        externalId: 'osm/seed-0',
+        osmId: 'osm/seed-0',
+        name: 'Shelburne Pond',
+        type: 'lakePond' as const,
+        polygon: {
+          type: 'Polygon' as const,
+          coordinates: [
+            [
+              [0, 0],
+              [0, 1],
+              [1, 1],
+              [1, 0],
+              [0, 0],
+            ],
+          ],
+        },
+        bbox: { minLat: 0, minLng: 0, maxLat: 1, maxLng: 1 },
+        centroid: { lat: 0.5, lng: 0.5 },
+      },
+    ],
+  });
+  const body = (await t.run((ctx) => ctx.db.query('waterBodies').collect()))[0];
+  if (!body) throw new Error('seedBody: no body');
+  return body._id;
+}
+
+/** This winter's season row, opened by the watch on December 1 (and closed when `closesOn` says). */
+async function seedSeason(t: T, over: { closesOn?: string; imageryNudgeOn?: string } = {}) {
+  await t.run((ctx) =>
+    ctx.db.insert('imageryIngestSeasons', {
+      season: 'winter-2025-26',
+      opensOn: '2025-11-20',
+      openedBy: ['sentinel'],
+      winterFrom: null,
+      sitesSampled: 3,
+      detectedAt: Date.UTC(2025, 10, 20),
+      imageryNudgeOn: over.imageryNudgeOn ?? '2025-12-01',
+      ...(over.closesOn !== undefined ? { closesOn: over.closesOn } : {}),
+    }),
+  );
+}
+
+/** Points at `lat`, from `lng0` to `lng1`, a minute apart from `start`. */
+function line(n: number, { lat = 0.5, lng0 = 0.2, lng1 = 0.8, start = T0, stepMs = 60_000 } = {}) {
+  return Array.from({ length: n }, (_, i) => ({
+    lat,
+    lng: lng0 + ((lng1 - lng0) * i) / Math.max(1, n - 1),
+    t: start + i * stepMs,
+  }));
+}
+
+function gpx(points: readonly { lat: number; lng: number; t: number }[]): string {
+  const pts = points
+    .map(
+      (p) =>
+        `<trkpt lat="${p.lat}" lon="${p.lng}"><ele>100</ele><time>${new Date(p.t).toISOString()}</time></trkpt>`,
+    )
+    .join('');
+  return `<?xml version="1.0"?><gpx version="1.1" creator="test"><trk><trkseg>${pts}</trkseg></trk></gpx>`;
+}
+
+/** The world most tests start from: a lake, the season open, a connected skater. */
+async function world() {
+  const t = harness();
+  const bodyId = await seedBody(t);
+  await seedSeason(t);
+  const user = await seedUser(t, 'skater');
+  const { externalUserId } = await t.mutation(internal.deliveries.connectForTest, {
+    userId: user.id,
+    provider: 'garmin',
+  });
+  return { t, bodyId, user, externalUserId };
+}
+
+function deliver(
+  t: T,
+  userId: Id<'profiles'>,
+  points: readonly { lat: number; lng: number; t: number }[],
+  extra: { deviceModel?: string; ignoreSeason?: boolean } = {},
+) {
+  return t.action(internal.deliveries.deliverFromGpx, {
+    userId,
+    provider: 'garmin',
+    gpx: gpx(points),
+    ...extra,
+  });
+}
+
+const activities = (t: T) => t.run((ctx) => ctx.db.query('gpsActivities').collect());
+const timesRows = (t: T) => t.run((ctx) => ctx.db.query('heldTrackTimes').collect());
+const flush = (t: T) => t.finishAllScheduledFunctions(vi.runAllTimers);
+
+describe('arrival', () => {
+  test('a skate on the ice is kept with its track, a time per point and its device', async () => {
+    const { t, bodyId, user } = await world();
+    const log = vi.spyOn(console, 'log');
+    const out = await deliver(t, user.id, line(20), { deviceModel: '  fēnix\u0007 8  ' });
+    expect(out).toBe('kept');
+    const [row] = await activities(t);
+    expect(row).toMatchObject({
+      provider: 'garmin',
+      waterBodyId: bodyId,
+      promptState: 'pending',
+      deviceModel: 'fēnix 8',
+      startTime: T0,
+      endTime: T0 + 19 * 60_000,
+    });
+    expect(row?.path?.coordinates).toHaveLength(20);
+    const [times] = await timesRows(t);
+    expect(times?.activityId).toBe(row?._id);
+    expect(times?.times).toEqual(line(20).map((p) => p.t));
+    // What it logs is the maker and the outcome's word, nothing else.
+    expect(log.mock.calls.map((c) => c.join(' '))).toEqual(['deliveries: garmin kept']);
+  });
+
+  test('a skate that only passed near a lake keeps no points: the lake, the times, the device', async () => {
+    const { t, bodyId, user } = await world();
+    // Just east of the shore (lng 1): inside the 120 m buffer, never inside the outline.
+    const out = await deliver(t, user.id, line(20, { lng0: 1.0004, lng1: 1.0008 }));
+    expect(out).toBe('keptNearOnly');
+    const [row] = await activities(t);
+    expect(row).toMatchObject({ waterBodyId: bodyId, startTime: T0, promptState: 'pending' });
+    expect(row?.path).toBeUndefined();
+    expect(await timesRows(t)).toEqual([]);
+  });
+
+  test('a track with too few samples on the ice is kept as near only', async () => {
+    const { t, user } = await world();
+    // 24 points: three inside the outline, the rest along the shore road outside it.
+    const points = [
+      ...line(3, { lng0: 0.998, lng1: 0.999 }),
+      ...line(21, { lng0: 1.0004, lng1: 1.0008, start: T0 + 3 * 60_000 }),
+    ];
+    expect(await deliver(t, user.id, points)).toBe('keptNearOnly');
+    const [row] = await activities(t);
+    expect(row?.path).toBeUndefined();
+  });
+
+  test('four samples on the ice keep the track whole, the stretch on land included', async () => {
+    const { t, user } = await world();
+    const points = [
+      ...line(20, { lng0: 1.0004, lng1: 1.0008 }),
+      ...line(4, { lng0: 0.998, lng1: 0.999, start: T0 + 20 * 60_000 }),
+    ];
+    expect(await deliver(t, user.id, points)).toBe('kept');
+    const [row] = await activities(t);
+    expect(row?.path?.coordinates).toHaveLength(24);
+  });
+
+  test('anything nowhere near a listed lake is dropped, and nothing is stored', async () => {
+    const { t, user } = await world();
+    expect(await deliver(t, user.id, line(20, { lat: 5, lng0: 5, lng1: 5.5 }))).toBe('offWater');
+    expect(await activities(t)).toEqual([]);
+    expect(await timesRows(t)).toEqual([]);
+  });
+
+  test('outside the season window is dropped: before it opened, after it closed, no row', async () => {
+    const t = harness();
+    await seedBody(t);
+    const user = await seedUser(t, 'skater');
+    await t.mutation(internal.deliveries.connectForTest, { userId: user.id, provider: 'garmin' });
+    // No season row at all.
+    expect(await deliver(t, user.id, line(20))).toBe('outOfSeason');
+    // A row whose opening came later than the skate.
+    await seedSeason(t, { imageryNudgeOn: '2026-01-20' });
+    expect(await deliver(t, user.id, line(20))).toBe('outOfSeason');
+    expect(await activities(t)).toEqual([]);
+    // Dev's door may skip the window, for the months it is shut.
+    expect(await deliver(t, user.id, line(20), { ignoreSeason: true })).toBe('kept');
+  });
+
+  test('a season that closed before the skate is shut; the closing day itself is open', async () => {
+    const t = harness();
+    await seedBody(t);
+    await seedSeason(t, { closesOn: '2026-01-15' });
+    const user = await seedUser(t, 'skater');
+    await t.mutation(internal.deliveries.connectForTest, { userId: user.id, provider: 'garmin' });
+    expect(await deliver(t, user.id, line(20))).toBe('kept');
+    vi.setSystemTime(T0 + DAY + 2 * HOUR);
+    expect(await deliver(t, user.id, line(20, { start: T0 + DAY }))).toBe('outOfSeason');
+  });
+
+  test('a person who can’t post now has their deliveries dropped, the connection kept', async () => {
+    const { t, user } = await world();
+    await t.run((ctx) => ctx.db.patch(user.id, { canPostReports: false }));
+    expect(await deliver(t, user.id, line(20))).toBe('cannotPost');
+    await t.run((ctx) => ctx.db.patch(user.id, { canPostReports: undefined }));
+    await t.run((ctx) => ctx.db.patch(user.id, { dateOfBirth: Date.UTC(2015, 0, 1) }));
+    expect(await deliver(t, user.id, line(20))).toBe('cannotPost');
+    await t.run((ctx) =>
+      ctx.db.patch(user.id, { dateOfBirth: Date.UTC(1990, 0, 1), deletionRequestedAt: T0 }),
+    );
+    expect(await deliver(t, user.id, line(20))).toBe('cannotPost');
+    expect(await activities(t)).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query('activityConnections').collect())).toHaveLength(1);
+  });
+
+  test('the same activity twice is stored once', async () => {
+    const { t, user } = await world();
+    expect(await deliver(t, user.id, line(20))).toBe('kept');
+    expect(await deliver(t, user.id, line(20))).toBe('duplicate');
+    expect(await activities(t)).toHaveLength(1);
+  });
+
+  test('a delivery for nobody we know is dropped', async () => {
+    const { t } = await world();
+    const check = await t.query(internal.deliveries.arrivalCheck, {
+      provider: 'garmin',
+      externalUserId: 'someone-else',
+      providerActivityId: 'x',
+      startTime: T0,
+      samples: [{ lat: 0.5, lng: 0.5 }],
+    });
+    expect(check).toEqual({ outcome: 'unknownPerson' });
+    const stored = await t.mutation(internal.deliveries.storeDelivery, {
+      provider: 'garmin',
+      externalUserId: 'someone-else',
+      providerActivityId: 'x',
+      startTime: T0,
+      endTime: T0 + HOUR,
+      waterBodyIds: [],
+    });
+    expect(stored).toBe('unknownPerson');
+  });
+
+  test('the store asks again: a track whose times don’t match its points is refused', async () => {
+    const { t, bodyId, externalUserId } = await world();
+    const path = {
+      type: 'LineString' as const,
+      coordinates: [
+        [0.2, 0.5],
+        [0.3, 0.5],
+      ],
+    };
+    const base = {
+      provider: 'garmin' as const,
+      externalUserId,
+      providerActivityId: 'y',
+      startTime: T0,
+      endTime: T0 + HOUR,
+      waterBodyIds: [bodyId],
+    };
+    expect(
+      await t.mutation(internal.deliveries.storeDelivery, {
+        ...base,
+        track: { path, times: [T0] },
+      }),
+    ).toBe('invalid');
+    // A lake no longer listed holds nothing.
+    await t.run((ctx) => ctx.db.patch(bodyId, { reviewStatus: 'rejected' }));
+    expect(await t.mutation(internal.deliveries.storeDelivery, base)).toBe('offWater');
+    expect(await activities(t)).toEqual([]);
+  });
+
+  test('a track longer than a row can hold is thinned to fit, its times with it', async () => {
+    const { t, user } = await world();
+    vi.setSystemTime(T0 + 4 * HOUR);
+    const n = 9000;
+    const out = await deliver(t, user.id, line(n, { stepMs: 1000 }));
+    expect(out).toBe('kept');
+    const [row] = await activities(t);
+    const [times] = await timesRows(t);
+    expect(row?.path?.coordinates.length).toBeLessThanOrEqual(8192);
+    expect(times?.times.length).toBe(row?.path?.coordinates.length);
+    expect(times?.times[0]).toBe(T0);
+    expect(times?.times.at(-1)).toBe(T0 + (n - 1) * 1000);
+  });
+
+  test('a malformed delivery is invalid and stores nothing', async () => {
+    const { t, user } = await world();
+    // A track that ends hours after now: a clock that is off. (The rest of the shape rules are
+    // core's `deliveryShapeRefusal`, tested there.)
+    vi.setSystemTime(T0 - 3 * HOUR);
+    expect(await deliver(t, user.id, line(5))).toBe('invalid');
+    expect(await activities(t)).toEqual([]);
+  });
+});
+
+describe('dev only', () => {
+  test('deliverFromGpx, connectForTest and testConnectionOf refuse on production', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    vi.unstubAllEnvs();
+    await expect(
+      t.mutation(internal.deliveries.connectForTest, { userId: user.id, provider: 'garmin' }),
+    ).rejects.toThrow(/Only on dev/);
+    await expect(
+      t.query(internal.deliveries.testConnectionOf, { userId: user.id, provider: 'garmin' }),
+    ).rejects.toThrow(/Only on dev/);
+    await expect(deliver(t, user.id, line(20))).rejects.toThrow(/Only on dev/);
+  });
+
+  test('deliverFromGpx needs a connection first, and a GPX with times', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    await expect(deliver(t, user.id, line(20))).rejects.toThrow(/connectForTest/);
+    await t.mutation(internal.deliveries.connectForTest, { userId: user.id, provider: 'garmin' });
+    // Twice is the same connection.
+    const again = await t.mutation(internal.deliveries.connectForTest, {
+      userId: user.id,
+      provider: 'garmin',
+    });
+    expect(again.externalUserId).toBe(`test-${user.id}`);
+    await expect(
+      t.action(internal.deliveries.deliverFromGpx, {
+        userId: user.id,
+        provider: 'garmin',
+        gpx: '<gpx></gpx>',
+      }),
+    ).rejects.toThrow(/GPX track/);
+  });
+
+  test('startAt moves the whole track in time', async () => {
+    const { t, user } = await world();
+    const startAt = T0 - 6 * HOUR;
+    await t.action(internal.deliveries.deliverFromGpx, {
+      userId: user.id,
+      provider: 'garmin',
+      gpx: gpx(line(5)),
+      startAt,
+    });
+    const [row] = await activities(t);
+    expect(row?.startTime).toBe(startAt);
+    expect(row?.endTime).toBe(startAt + 4 * 60_000);
+  });
+});
+
+/** A bell row about a skate, as the producer writes it. */
+function bell(t: T, userId: Id<'profiles'>, activityId: Id<'gpsActivities'>) {
+  return t.run((ctx) =>
+    ctx.db.insert('notifications', {
+      userId,
+      type: 'activity_detected',
+      payload: { activityId, startTime: T0 },
+      createdAt: Date.now(),
+    }),
+  );
+}
+
+describe('holding, and every way a held skate goes', () => {
+  test('the 14 days: unposted skates go with their times and bell rows; posted and younger stay', async () => {
+    const { t, user } = await world();
+    await deliver(t, user.id, line(20));
+    await deliver(t, user.id, line(20, { start: T0 + HOUR, lng0: 0.3 }));
+    const [old, posted] = await activities(t);
+    if (!old || !posted) throw new Error('two skates');
+    await t.run((ctx) =>
+      ctx.db.patch(posted._id, { promptState: 'dismissed', linkedReportId: undefined }),
+    );
+    const bellRow = await bell(t, user.id, old._id);
+    // Thirteen days on, nothing goes.
+    vi.setSystemTime(T0 + 2 * HOUR + 13 * DAY);
+    expect(await t.mutation(internal.deliveries.expireHeld, {})).toEqual({
+      expired: 0,
+      more: false,
+    });
+    // Fourteen, both unposted ones go, dismissed or not.
+    vi.setSystemTime(T0 + 3 * HOUR + DELIVERY_KEEP.keepMs);
+    expect(await t.mutation(internal.deliveries.expireHeld, {})).toEqual({
+      expired: 2,
+      more: false,
+    });
+    await flush(t);
+    expect(await activities(t)).toEqual([]);
+    expect(await timesRows(t)).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.get(bellRow))).toBeNull();
+  });
+
+  test('the expiry continues itself past a full pass', async () => {
+    const { t, user, bodyId } = await world();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 45; i++) {
+        await ctx.db.insert('gpsActivities', {
+          userId: user.id,
+          provider: 'garmin',
+          providerActivityId: `g-${i}`,
+          sportType: 'IceSkate',
+          startTime: T0 - i * HOUR,
+          waterBodyId: bodyId,
+          promptState: 'pending',
+          detectedAt: T0,
+        });
+      }
+    });
+    vi.setSystemTime(T0 + DELIVERY_KEEP.keepMs);
+    expect(await t.mutation(internal.deliveries.expireHeld, {})).toEqual({
+      expired: 40,
+      more: true,
+    });
+    await flush(t);
+    expect(await activities(t)).toEqual([]);
+  });
+
+  test('the hourly prompt sweep hands the expiry out', async () => {
+    const { t, user } = await world();
+    await deliver(t, user.id, line(20));
+    vi.setSystemTime(T0 + 3 * HOUR + DELIVERY_KEEP.keepMs);
+    await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, {});
+    await flush(t);
+    expect(await activities(t)).toEqual([]);
+  });
+
+  test('a posted skate is never expired', async () => {
+    const { t, user, bodyId } = await world();
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    await deliver(t, user.id, line(20));
+    const [row] = await activities(t);
+    if (!row) throw new Error('a skate');
+    await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: row._id,
+      skateEndTime: Date.now() - 60_000,
+    });
+    vi.setSystemTime(T0 + 30 * DAY);
+    expect((await t.mutation(internal.deliveries.expireHeld, {})).expired).toBe(0);
+    expect(await activities(t)).toHaveLength(1);
+  });
+
+  test('disconnecting deletes every unposted skate from that maker at once; posted ones stay', async () => {
+    const { t, user, bodyId } = await world();
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    await deliver(t, user.id, line(20));
+    await deliver(t, user.id, line(20, { start: T0 + 30 * 60_000, lng0: 0.3 }));
+    const [first, second] = await activities(t);
+    if (!first || !second) throw new Error('two skates');
+    await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: first._id,
+      skateEndTime: Date.now() - 60_000,
+    });
+    // One of our own recordings is never touched.
+    const native = await user.as.mutation(api.gpsActivities.ingestTrack, {
+      idempotencyKey: 's-1',
+      path: { type: 'LineString', coordinates: line(20, { lat: 0.4 }).map((p) => [p.lng, p.lat]) },
+      startTime: T0 - 5 * HOUR,
+      endTime: T0 - 4 * HOUR,
+    });
+    expect(await user.as.mutation(api.connections.disconnect, { provider: 'garmin' })).toEqual({
+      disconnected: true,
+    });
+    await flush(t);
+    const left = (await activities(t)).map((r) => r._id).sort();
+    expect(left).toEqual([first._id, native].sort());
+    expect(await t.run((ctx) => ctx.db.query('activityConnections').collect())).toEqual([]);
+  });
+
+  test('the maker letting go forgets the connection and the unposted skates', async () => {
+    const { t, user, externalUserId } = await world();
+    await deliver(t, user.id, line(20));
+    expect(
+      await t.mutation(internal.deliveries.forgetConnection, {
+        provider: 'garmin',
+        externalUserId,
+      }),
+    ).toEqual({ forgotten: true });
+    await flush(t);
+    expect(await activities(t)).toEqual([]);
+    expect(await timesRows(t)).toEqual([]);
+    expect(
+      await t.mutation(internal.deliveries.forgetConnection, {
+        provider: 'garmin',
+        externalUserId,
+      }),
+    ).toEqual({ forgotten: false });
+  });
+
+  test('dropping a skate on its own keeps one a report has taken since', async () => {
+    const { t, user, bodyId } = await world();
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    await deliver(t, user.id, line(20));
+    await deliver(t, user.id, line(20, { start: T0 + 30 * 60_000, lng0: 0.3 }));
+    const [taken, loose] = await activities(t);
+    if (!taken || !loose) throw new Error('two skates');
+    await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: taken._id,
+      skateEndTime: Date.now() - 60_000,
+    });
+    const drop = (activityId: Id<'gpsActivities'>) =>
+      t.mutation(internal.deliveries.dropDeliveredSkate, { activityId });
+    expect(await drop(taken._id)).toBe(false);
+    expect(await drop(loose._id)).toBe(true);
+    expect(await drop(loose._id)).toBe(false);
+    expect((await activities(t)).map((r) => r._id)).toEqual([taken._id]);
+  });
+
+  test('a bell row is handed to the copy that stayed; other rows and older ones are left', async () => {
+    const { t, user } = await world();
+    await deliver(t, user.id, line(20));
+    await deliver(t, user.id, line(20, { start: T0 + 30 * 60_000, lng0: 0.3 }));
+    const [a, b] = await activities(t);
+    if (!a || !b) throw new Error('two skates');
+    const other = await bell(t, user.id, b._id);
+    const mine = await bell(t, user.id, a._id);
+    await t.mutation(internal.deliveries.dropBellRows, {
+      userId: user.id,
+      activityId: a._id,
+      since: a._creationTime,
+      handTo: b._id,
+    });
+    expect((await t.run((ctx) => ctx.db.get(mine)))?.payload).toEqual({
+      activityId: b._id,
+      startTime: T0,
+    });
+    expect((await t.run((ctx) => ctx.db.get(other)))?.payload).toEqual({
+      activityId: b._id,
+      startTime: T0,
+    });
+    // One older than the skate is never read.
+    const older = await t.run((ctx) =>
+      ctx.db.insert('notifications', {
+        userId: user.id,
+        type: 'activity_detected',
+        payload: { activityId: b._id },
+        createdAt: T0,
+      }),
+    );
+    vi.setSystemTime(T0 + 3 * HOUR);
+    await deliver(t, user.id, line(20, { start: T0 + 2 * HOUR + 30 * 60_000, lng0: 0.4 }));
+    const c = (await activities(t)).find((r) => r.startTime === T0 + 2 * HOUR + 30 * 60_000);
+    if (!c) throw new Error('a third');
+    expect(
+      await t.mutation(internal.deliveries.dropBellRows, {
+        userId: user.id,
+        activityId: b._id,
+        since: c._creationTime,
+      }),
+    ).toEqual({ changed: 0 });
+    expect(await t.run((ctx) => ctx.db.get(older))).not.toBeNull();
+  });
+
+  test('a watch copy that loses the dedup to our own recording is deleted, its bell row handed on', async () => {
+    const { t, user } = await world();
+    const native = await user.as.mutation(api.gpsActivities.ingestTrack, {
+      idempotencyKey: 's-1',
+      path: { type: 'LineString', coordinates: line(20).map((p) => [p.lng, p.lat]) },
+      startTime: T0,
+      endTime: T0 + 19 * 60_000,
+    });
+    await deliver(t, user.id, line(20));
+    const watch = (await activities(t)).find((r) => r.provider === 'garmin');
+    if (!watch) throw new Error('the watch copy');
+    const bellRow = await bell(t, user.id, watch._id);
+    await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, { now: T0 + 6 * HOUR });
+    await flush(t);
+    const left = await activities(t);
+    expect(left.map((r) => r._id)).toEqual([native]);
+    expect(await timesRows(t)).toEqual([]);
+    expect((await t.run((ctx) => ctx.db.get(bellRow)))?.payload).toMatchObject({
+      activityId: native,
+    });
+  });
+});
+
+describe('posting a watch skate', () => {
+  async function postable() {
+    const w = await world();
+    await deliver(w.t, w.user.id, line(20));
+    const [row] = await activities(w.t);
+    if (!row) throw new Error('a skate');
+    const post = () =>
+      w.user.as.mutation(api.reports.create, {
+        ...OBSERVED,
+        waterBodyId: w.bodyId,
+        activityId: row._id,
+        skateEndTime: Date.now() - 60_000,
+      });
+    return { ...w, row, post };
+  }
+
+  test('is refused while posting is closed, the default', async () => {
+    const { t, post } = await postable();
+    await expect(post()).rejects.toThrow(WATCH_WORDS.postingClosed('Garmin'));
+    expect(await t.run((ctx) => ctx.db.query('reports').collect())).toEqual([]);
+  });
+
+  test('open to invitees: an invitee may, anyone else may not', async () => {
+    const { t, user, post } = await postable();
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts-invited', enabled: true, updatedAt: T0 }),
+    );
+    await expect(post()).rejects.toThrow(WATCH_WORDS.postingClosed('Garmin'));
+    await t.run((ctx) =>
+      ctx.db.insert('watchInvites', {
+        userId: user.id,
+        provider: 'garmin',
+        invitedAt: T0,
+        invitedBy: user.id,
+      }),
+    );
+    await post();
+  });
+
+  test('open to everyone: the report takes the skate, and the times are dropped', async () => {
+    const { t, row, post } = await postable();
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    const reportId = await post();
+    expect(await t.run((ctx) => ctx.db.get(row._id))).toMatchObject({
+      linkedReportId: reportId,
+      promptState: 'converted',
+    });
+    expect(await timesRows(t)).toEqual([]);
+  });
+
+  test('past its seven days it can’t be posted, though it is kept', async () => {
+    const { t, post } = await postable();
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    vi.setSystemTime(T0 + 8 * DAY);
+    await expect(post()).rejects.toThrow(STALE_REPORT_MESSAGE);
+    expect(await activities(t)).toHaveLength(1);
+  });
+});
+
+describe('the owner’s reads', () => {
+  test('myWatchSkates: postable newest first, dismissed at the bottom, then reported; too old unlisted', async () => {
+    const { t, user, bodyId } = await world();
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    await deliver(t, user.id, line(20, { start: T0 - 9 * DAY }), { ignoreSeason: true });
+    await deliver(t, user.id, line(20, { start: T0 - HOUR }), { deviceModel: 'fēnix 8' });
+    await deliver(t, user.id, line(20, { start: T0 - 2 * HOUR }));
+    await deliver(t, user.id, line(20, { start: T0 - 3 * HOUR }));
+    await deliver(t, user.id, line(20, { start: T0 - 30 * 60_000 }));
+    const rows = await activities(t);
+    const at = (start: number) => rows.find((r) => r.startTime === start)?._id;
+    await t.run((ctx) =>
+      ctx.db.patch(at(T0 - 30 * 60_000) as Id<'gpsActivities'>, { promptState: 'dismissed' }),
+    );
+    await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: at(T0 - 3 * HOUR) as Id<'gpsActivities'>,
+      skateEndTime: Date.now() - 60_000,
+    });
+    const list = await user.as.query(api.deliveries.myWatchSkates, {});
+    expect(list.map((s) => [s.startTime, s.state, s.dismissed])).toEqual([
+      [T0 - HOUR, 'postable', false],
+      [T0 - 2 * HOUR, 'postable', false],
+      [T0 - 30 * 60_000, 'postable', true],
+      [T0 - 3 * HOUR, 'reported', false],
+    ]);
+    expect(list[0]).toMatchObject({ credit: 'Garmin fēnix 8', waterBodyName: 'Shelburne Pond' });
+    expect(list[1]?.credit).toBe('Garmin');
+    expect(
+      await t.withIdentity({ subject: 'nobody' }).query(api.deliveries.myWatchSkates, {}),
+    ).toEqual([]);
+  });
+
+  test('skateForSheet: the owner’s postable skate with its times; posted, too old, gone', async () => {
+    const { t, user, bodyId } = await world();
+    const stranger = await seedUser(t, 'stranger');
+    await deliver(t, user.id, line(20));
+    const [row] = await activities(t);
+    if (!row) throw new Error('a skate');
+    const sheet = await user.as.query(api.deliveries.skateForSheet, { activityId: row._id });
+    expect(sheet).toMatchObject({ state: 'postable', credit: 'Garmin', waterBodyId: bodyId });
+    expect(sheet.state === 'postable' && sheet.track?.times).toEqual(line(20).map((p) => p.t));
+    expect(await stranger.as.query(api.deliveries.skateForSheet, { activityId: row._id })).toEqual({
+      state: 'gone',
+    });
+    vi.setSystemTime(T0 + 8 * DAY);
+    expect(await user.as.query(api.deliveries.skateForSheet, { activityId: row._id })).toEqual({
+      state: 'tooOld',
+    });
+    vi.setSystemTime(T0 + 15 * DAY);
+    expect(await user.as.query(api.deliveries.skateForSheet, { activityId: row._id })).toEqual({
+      state: 'gone',
+    });
+    vi.setSystemTime(T0 + 2 * HOUR);
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    const reportId = await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: row._id,
+      skateEndTime: Date.now() - 60_000,
+    });
+    expect(await user.as.query(api.deliveries.skateForSheet, { activityId: row._id })).toEqual({
+      state: 'posted',
+      reportId,
+    });
+  });
+
+  test('a near-only skate opens the sheet with no track', async () => {
+    const { t, user } = await world();
+    await deliver(t, user.id, line(20, { lng0: 1.0004, lng1: 1.0008 }));
+    const [row] = await activities(t);
+    if (!row) throw new Error('a skate');
+    expect(
+      await user.as.query(api.deliveries.skateForSheet, { activityId: row._id }),
+    ).toMatchObject({ state: 'postable', track: null });
+  });
+
+  test('a posted watch skate’s track carries its device credit to everyone who sees it', async () => {
+    const { t, user, bodyId } = await world();
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    await deliver(t, user.id, line(20), { deviceModel: 'Forerunner 965' });
+    const [row] = await activities(t);
+    if (!row) throw new Error('a skate');
+    const reportId = await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: row._id,
+      skateEndTime: Date.now() - 60_000,
+    });
+    const view = await t
+      .withIdentity({ subject: 'reader' })
+      .query(api.gpsActivities.getForReport, { reportId });
+    expect(view?.credit).toBe('Garmin Forerunner 965');
+  });
+});

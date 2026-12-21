@@ -48,7 +48,7 @@ listed as a fact needed (§17), never guessed.
 The product shape is the founder's (rulings 2 and 3 of 2026-12-20, and 2, 3, 7, 8, 9 and 10 of
 2026-12-21):
 
-- Garmin tells Gli about a new activity. Anything that isn't on or near a listed lake inside the
+- Garmin tells Gli about a new activity. Anything that isn't on or adjacent to a listed lake inside the
   season window is discarded on arrival and never stored, whatever Garmin calls the activity.
 - What is kept depends on how much of it was on the ice (§4.1). A skate with enough of its track
   inside a lake's outline is held with its track and a time on each point. An activity that only
@@ -704,11 +704,13 @@ there. `convex/_generated` is committed, so each new `convex/` file needs codege
   the keep test reads are carried from production, so dev's window is production's.
 - **#312** (D488) must merge before the Tracks layer's credit line (§6.4), and touches
   `gpsActivities.ts` and the web's map files, so the server pull request merges after it or rebases.
-- **The notice to Garmin.** Anyone but the founder's testers is invited, and posting opens, only
-  after his notice period ends or Garmin shortens it. The build doesn't wait for it: everything ships dark.
+- **The notice to Garmin.** Anyone but the founder's testers is invited, and posting opens (for
+  testers too), only once the founder says Garmin is content; that may come much sooner than
+  planned, so nothing in the build, the settings or the copy assumes a date. The build doesn't wait
+  for it: everything ships dark, and opening posting is a flag he sets himself (§9).
 - **The season** has started (the founder confirms production's window is open now); every week it
   stays closed is a week of skates not invited. (a) can
-  be finished and proven on dev well before the notice period ends; (b) is the long pole, gated on
+  be finished and proven on dev before Garmin's answer is needed; (b) is the long pole, gated on
   Garmin's answer about the repository and on the portal's facts.
 
 ## §15 — Decisions the build will need
@@ -716,18 +718,18 @@ there. `convex/_generated` is committed, so each new `convex/` file needs codege
 Numbered when their pull request's records are written; one decision can carry several lines.
 B09-1's are marked; the rest wait for their pull requests.
 
-1. **(B09-1) A delivered activity is filtered in memory on arrival, by two tests**: the person, the
+1. **(B09-1, D490) A delivered activity is filtered in memory on arrival, by two tests**: the person, the
    key, the season window, near a lake to invite, on the ice to keep a track; discarded before any
    write, and never through a scheduled job's arguments, a log line or Sentry. An activity only near
    a lake keeps no points. Amends D24 (the adapter shape) and builds rulings 3, 6 and 8.
-2. **(B09-1) The held skate's times are kept on the server until it is posted or deleted**, in a
+2. **(B09-1, D491) The held skate's times are kept on the server until it is posted or deleted**, in a
    table of their own. Amends D478's line D (ruling 9 of 2026-12-21).
-3. **(B09-1) Every way a delivered row goes** (§4.3), with its leftovers; dismissing deletes
+3. **(B09-1, D492) Every way a delivered row goes** (§4.3), with its leftovers; dismissing deletes
    nothing; the dedup's delivered loser is deleted; a report's erasure deletes its delivered track.
    Amends D485's scope (from account deletion to every path) and reverses ruling 7 of 2026-12-21.
-4. **(B09-1) The two switches**: an invitation list per maker in the manner of D481, and posting
+4. **(B09-1, D493) The two switches**: an invitation list per maker in the manner of D481, and posting
    from a maker's skates opened by flags of its own, everyone or invitees. Builds on D481 and D240.
-5. **(B09-1) The connections become provider-neutral**: the let-go hook, the generic begin,
+5. **(B09-1, D494) The connections become provider-neutral**: the let-go hook, the generic begin,
    complete, status and disconnect, a refused minor, the Strava count by index, the maker as data.
    Amends D481 and D482's plumbing, not their behavior.
 6. **(B09-2) The invitation's timing and its one evening reminder** (§5.1).
@@ -772,6 +774,16 @@ His words are quoted; where he changed an option, the quote is the ruling.
 10. **The portal's documentation.** Not for B09-1. The founder is asking Garmin whether a coding
     assistant may read it, and will then sign in himself in a browser session a builder can read.
     B09-5 waits on that.
+11. **Testers posting.** Asked whether invitees may post from a Garmin skate before Garmin is
+    content: "No, I think not. ... We might get our approval same-day. So no dates set in stone
+    please". Both posting flags ship off; he opens them himself,
+    and nothing assumes when.
+12. **What is thrown away, in a skater's words** (the explainer and the Settings row, B09-3): "Anything
+    that isn't on or adjacent to a lake we list, during skating season, is deleted the moment it
+    arrives. You can write a report from a skate for 7 days, and anything you haven't posted is
+    deleted after 14." No distances in skater-facing text ("No need for specifics"). The privacy
+    notice says the same, and the fuller truth for a recording beside a lake but not on the ice: its
+    route is never kept, only the lake, the times and the device's name.
 
 ## §17 — Facts needed from Garmin's developer documentation
 
@@ -830,7 +842,7 @@ pull request stacks on another.
 
 **After the build:** the founder sets Garmin's credentials on production, registers the
 notification address in Garmin's portal, runs *Deploy production*, invites himself and his testers,
-connects his watch and skates, with posting still closed; then, when the notice period is over,
+connects his watch and skates, with posting still closed; then, when he is ready (no date is set),
 opens posting (to invitees first if he likes) and takes the invitation check out (§9).
 
 ## §19 — What this scoping could not check
@@ -849,3 +861,74 @@ opens posting (to invitees first if he likes) and takes the invitation check out
 - The size of the bundled font against Convex's function bundle limit; B09-2 measures it.
 - How resvg-wasm's text shaping handles a combining mark versus a precomposed letter in a model name;
   B09-2's renderer tests settle it with both forms.
+
+## §20 — What B09-1's build found
+
+Built on `b09-1-delivered-activity` (2026-12-21), D490–D494. The server half only: no screen
+changes, and nothing names a maker's endpoint or payload.
+
+**Where it lives.** Core: `watchMakers.ts` (the makers as data, the device credit, every server
+line), `deliveredActivity.ts` (the shape rule, the season window, the on-water verdict, thinning,
+the held states and their order). Convex: `deliveries.ts` (arrival, holding, every way a skate goes,
+the owner's reads, dev's GPX door), `connections.ts` (the generic connect), `watchGate.ts` and
+`lib/watchGate.ts` (the two switches), `lib/watchAdapters.ts` (the empty registry),
+`lib/deliveredSkates.ts` (the one delete). `gpsActivities.ts` gains `classifyTrackSamples` (the
+resolver's one lookup, inside and near apart), the dedup's delivered loser, the posting switch at the
+link and the credit on `getForReport`; `listTracksForBody` and the tracks layer are untouched.
+
+**Settled in the build.**
+
+- **A kept track is kept whole**, as our own recordings are; nothing trims the stretch on land. The
+  report's *Show where I got on the ice* and the aggregate layer's clip apply as for any track.
+- **The bar is four of the 24 samples, capped at the samples there are**: a short track of six points
+  needs four of its six inside. A sample the lookups can't vouch for counts as nothing either way.
+- **The near test is the resolver's own**: inside an outline, or within its 120 m buffer from a read
+  that reached the buffer. Nothing new to tune.
+- **A delivery's times must sit inside its start and end, a minute of slack each side, in order**, and
+  it may not end more than an hour past now; anything else is `invalid`.
+- **The device model is cleaned once, at arrival**: control characters out, spaces folded, at most 48
+  characters. The credit is the brand and the model, never the brand twice, the brand alone with no
+  model.
+- **The expiry has no cron of its own.** A new cron needs a row on a built Machinery page (family,
+  counts, words, fixtures); the prompt sweep's hourly tick schedules it instead, in its own
+  transaction, until B09-2's five-minute invitation sweep takes it over and gives it a row.
+- **Bell rows of a deleted skate** are found by reading the person's newest rows back to the skate's
+  arrival, 200 a pass; none older can name it.
+- **The connect completes on the website, as the signed-in person**, rather than at a Convex HTTP
+  route with a browser cookie (Strava's way): the state is taken only by its own minter, which closes
+  the same account-linking hole with one less hop. B09-3's `/<maker>/callback` page calls
+  `connections.complete` and words `session`, `refused`, `declined` and `failed`.
+- **The Strava gate's count** reads `by_provider_external` for Strava alone (the fix §2.1 item 3 asked
+  for), tested past the read bound with other providers' rows.
+- **`literals()` takes a one-value list now**, so a validator over `WATCH_MAKERS` works while Garmin
+  is its only maker.
+- **Five existing dedup tests used Garmin as a stand-in second provider**; with Garmin's rules real,
+  they use COROS (the same rank, no watch rules) and keep testing what they did.
+
+**For B09-2, B09-3 and B09-4.**
+
+- `deliveries.myWatchSkates` answers `WatchSkateView[]` (postable newest first, dismissed at the
+  bottom, then reported); `deliveries.skateForSheet` answers `gone`, `posted`, `tooOld` (the words
+  in §7.1 are the client's) or `postable` with `track: { path, times } | null`.
+- `getForReport` carries `credit`; a feed card's silhouette carries `pathCredit`. The Tracks layer's
+  credit line is B09-2's, after #312.
+- `connections.status` answers `available`, `connected`, `accountName`, `refusal` (the words to show,
+  or `null`) and `invited`; the Settings row draws *Coming soon* when `refusal` is the not-invited
+  line, from its own copy.
+- B09-2 adds `sheetOpenedAt` and `remindedAt` to `gpsActivities` (widen-only), the five-minute
+  invitation sweep, the reminder, and the expiry's Machinery row. Until then a delivered skate is
+  invited by the hourly sweep three hours after it lands.
+- B09-3 draws the People-page row over `watchGate.forPerson` (an array, one entry per maker).
+- The posting refusal is a toast with `WATCH_WORDS.postingClosed`.
+
+**Schema, all widening:** `watchInvites` and `heldTrackTimes` (new tables, `leave` in the table
+rulings), `gpsActivities.deviceModel` (optional) and its `by_provider_prompt_detected` index,
+`oauthStates.codeVerifier` (optional). Deploy order: one deploy, nothing to backfill, nothing to
+narrow.
+
+**Not exercised without a real delivery:** any maker's sign-in, token trade and let-go (a fake
+adapter stands in); a real watch's activity through the season and lake tests; the device names
+Garmin sends. **Owed before the PR opens:** the largest kept delivery's write (8,192 points with
+elevation, its times row, the bay stamp) proven on a throwaway local backend at the edge of the
+execution limit; the convex suite proves the argument and array caps through the real path with a
+9,000-point GPX, not the one-second budget.

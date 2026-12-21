@@ -1125,10 +1125,10 @@ like Gli, and a skater's report can reach the group they already read.*
 - *Sign out everywhere else* walked on dev with two browsers and the phone app signed in: the count, the confirm, the toast, and the other browser and the phone signed out within about a minute; it is unproven against real Clerk until then (D486)
 
 ## Phase B09 — The Garmin connection: a skate from the watch becomes an invitation to report
-⚪ **Scoped** 2026-12-21 · [plan](./phases/B09-garmin-connection.md)
+🟡 **In progress** 2026-12-21 · [plan](./phases/B09-garmin-connection.md) · D490 D491 D492 D493 D494
 
 A skater the founder has invited connects Garmin Connect from Settings on the web. Each activity
-Garmin sends is kept only when it was on or near a listed lake inside the season window, whatever
+Garmin sends is kept only when it was on or adjacent to a listed lake inside the season window, whatever
 the watch called it; everything else is dropped on arrival. A skate with enough of its track on the
 ice is held with a time on each point; one that only passed a lake keeps no points at all. Either
 becomes an invitation by email, in the bell and as a push, with one reminder that evening; the
@@ -1141,7 +1141,8 @@ any watch maker, comes first; the Garmin adapter waits on Garmin's answer about 
 
 #### Owed
 - Garmin's answer on where the adapter's code may live, and the portal facts in the plan's §17, before B09-5
-- The founder's notice period to Garmin ending (or shortened) before anyone but his testers is invited or posting opens
+- The founder's word that Garmin is content, before anyone but his testers is invited or posting opens for anyone (no date set: it may come early)
+- B09-1 (the provider-neutral server half, D490–D494) on its branch: the largest kept delivery's write proven on a throwaway local backend before its PR opens; then a widen-only deploy with nothing to backfill → [plan §20](./phases/B09-garmin-connection.md)
 
 ## Deferred register
 

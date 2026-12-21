@@ -1302,8 +1302,8 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     const watchId = await t.run((ctx) =>
       ctx.db.insert('gpsActivities', {
         userId: me.id,
-        provider: 'garmin',
-        providerActivityId: 'garmin-1',
+        provider: 'coros',
+        providerActivityId: 'coros-1',
         sportType: 'IceSkate',
         startTime: T0 + 3 * 60_000,
         endTime: T0 + 44 * 60_000,
@@ -1434,8 +1434,8 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     const watchId = await t.run((ctx) =>
       ctx.db.insert('gpsActivities', {
         userId: me.id,
-        provider: 'garmin',
-        providerActivityId: 'garmin-1',
+        provider: 'coros',
+        providerActivityId: 'coros-1',
         sportType: 'IceSkate',
         startTime: T0 + 3 * 60_000,
         endTime: T0 + 44 * 60_000,
@@ -1561,8 +1561,8 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     const watchId = await t.run((ctx) =>
       ctx.db.insert('gpsActivities', {
         userId: me.id,
-        provider: 'garmin',
-        providerActivityId: 'garmin-4',
+        provider: 'coros',
+        providerActivityId: 'coros-4',
         sportType: 'IceSkate',
         startTime: T0 + 3 * 60_000,
         endTime: T0 + 44 * 60_000,
@@ -1615,8 +1615,8 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     const watchId = await t.run((ctx) =>
       ctx.db.insert('gpsActivities', {
         userId: me.id,
-        provider: 'garmin',
-        providerActivityId: 'garmin-5',
+        provider: 'coros',
+        providerActivityId: 'coros-5',
         sportType: 'IceSkate',
         startTime: T0 + 3 * 60_000,
         endTime: T0 + 44 * 60_000,
@@ -1662,8 +1662,8 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     const watchId = await t.run((ctx) =>
       ctx.db.insert('gpsActivities', {
         userId: me.id,
-        provider: 'garmin',
-        providerActivityId: 'garmin-6',
+        provider: 'coros',
+        providerActivityId: 'coros-6',
         sportType: 'IceSkate',
         startTime: T0 + 3 * 60_000,
         endTime: T0 + 44 * 60_000,
@@ -1724,8 +1724,8 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     const trackId = await t.run((ctx) =>
       ctx.db.insert('gpsActivities', {
         userId: other.id,
-        provider: 'garmin',
-        providerActivityId: 'garmin-7',
+        provider: 'coros',
+        providerActivityId: 'coros-7',
         sportType: 'IceSkate',
         startTime: T0 + 60_000,
         endTime: T0 + 44 * 60_000,
@@ -1895,8 +1895,8 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     const watchId = await t.run((ctx) =>
       ctx.db.insert('gpsActivities', {
         userId: me.id,
-        provider: 'garmin',
-        providerActivityId: 'garmin-6',
+        provider: 'coros',
+        providerActivityId: 'coros-6',
         sportType: 'IceSkate',
         startTime: T0 + 3 * 60_000,
         endTime: T0 + 44 * 60_000,
