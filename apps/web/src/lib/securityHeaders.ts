@@ -17,19 +17,11 @@
  * an enforcing policy doesn't, its probe fails and it validates without compiling.
  */
 
-/** On every response: no sniffing, a short referrer, never framed, and only the device APIs we use. */
-export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'X-Frame-Options': 'DENY',
-  // Location for the map's *Locate me* and the home and drive-time pickers; the camera for a photo
-  // taken in a report. Everything else that could ask is off.
-  'Permissions-Policy':
-    'geolocation=(self), camera=(self), microphone=(), payment=(), usb=(), serial=(), hid=(), bluetooth=(), browsing-topics=()',
-};
-
 import { convexSiteOf } from './convexSite';
 import { isProductionTier, type ShownTier } from './deploymentTier';
+
+// Kept in a module of its own, with no imports, because `vite.config.ts` loads it (see there).
+export { SECURITY_HEADERS } from './fixedSecurityHeaders';
 
 /**
  * Where the basemap comes from when no archive of our own is configured: the Protomaps build the

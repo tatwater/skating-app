@@ -3,8 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { playwright } from '@vitest/browser-playwright';
 import { configDefaults, defineConfig } from 'vitest/config';
-import { alias, storybookPlugins } from './.storybook/vite.config';
-import { parkPointer } from './src/test/pointer.commands';
+// Both with their extension: Vite's native config loader is Node itself, which resolves no
+// extensionless import (`src/test/configImports.test.ts`).
+import { alias, storybookPlugins } from './.storybook/vite.config.ts';
+import { parkPointer } from './src/test/pointer.commands.ts';
 
 /**
  * Web tests (D40), three projects under one `vitest run`:
@@ -23,7 +25,7 @@ import { parkPointer } from './src/test/pointer.commands';
 /**
  * The logic tests that need the DOM (`src/test/domTests.json`), read as data — the split's guard
  * (`packages/guards/src/webTestEnvironments.test.ts`) reads the same file. A list, never an import:
- * Vite's native config loader warns on an extensionless import, and a JSON import needs a flag.
+ * under Vite's native config loader a JSON import needs an import attribute.
  */
 const DOM_TS_TESTS: string[] = JSON.parse(
   readFileSync(new URL('./src/test/domTests.json', import.meta.url), 'utf8'),
