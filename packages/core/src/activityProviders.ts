@@ -36,7 +36,11 @@ export type ActivityProvider = (typeof ACTIVITY_PROVIDERS)[number];
  * author. The report stays as "Deleted skater", and its photos keep the positions they were posted
  * with, a photo placed along the track included; only the track goes with the account.
  *
- * `garmin` to start. Adding a provider is one line here; nothing else names the set.
+ * The same providers' tracks are **never sent on** to Strava or any other service (D485): Strava
+ * push refuses one before it spends a token or a try ({@link accountBoundPushRefusal}).
+ *
+ * `garmin` to start. Adding a provider is a line here and its words in
+ * {@link ACCOUNT_BOUND_PUSH_REFUSALS}, which the type makes you write.
  */
 export const ACCOUNT_BOUND_TRACK_PROVIDERS = [
   'garmin',
@@ -51,4 +55,26 @@ const ACCOUNT_BOUND = new Set<string>(ACCOUNT_BOUND_TRACK_PROVIDERS);
  */
 export function isAccountBoundTrackProvider(provider: string): boolean {
   return ACCOUNT_BOUND.has(provider);
+}
+
+export type AccountBoundTrackProvider = (typeof ACCOUNT_BOUND_TRACK_PROVIDERS)[number];
+
+/**
+ * What a person is told when a skate from one of these providers is kept from Strava (D485): the
+ * push's answer, shown as a toast like every refusal (D268). It points at the provider's own app,
+ * which can send the skate to Strava itself.
+ */
+export const ACCOUNT_BOUND_PUSH_REFUSALS: Record<AccountBoundTrackProvider, string> = {
+  garmin:
+    "Skates from your Garmin watch aren't sent to Strava. Garmin Connect can do that for you.",
+};
+
+/**
+ * The words for refusing to send this provider's track to Strava, or `null` when it may be sent.
+ * `null` exactly when {@link isAccountBoundTrackProvider} says no.
+ */
+export function accountBoundPushRefusal(provider: string): string | null {
+  return isAccountBoundTrackProvider(provider)
+    ? ACCOUNT_BOUND_PUSH_REFUSALS[provider as AccountBoundTrackProvider]
+    : null;
 }

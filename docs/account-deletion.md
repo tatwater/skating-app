@@ -54,8 +54,9 @@ observation stays.
 **3. Published means published.** A GPS track is kept if and only if it's attached to a visible
 report — not a rule invented for deletion, but the first privacy gate of the aggregate tracks layer,
 *publish-is-consent* (D58), reused. A recording you never published was never anyone's business.
-The one exception is a track a provider delivered under terms that end with the account (D485):
-it goes at finalization even on a visible report, and the report stays without it.
+The one exception is a track from a provider whose tracks Gli keeps only while the account exists
+(D485, Garmin to start): it goes at finalization even on a visible report, and the report stays
+without it.
 
 ---
 
@@ -383,8 +384,8 @@ rather than luck. All four of its gates read data that survives:
 > An activity whose provider is in `ACCOUNT_BOUND_TRACK_PROVIDERS` (`packages/core`, `garmin` to
 > start) is deleted at finalization, whether or not its report is visible.
 
-A track that arrives through a provider's API is kept under that provider's terms, and Garmin's
-don't reach past the account. So the `tracks` stage deletes it where it would keep and sever one of
+A track that arrives through a provider's API is kept under that provider's terms, and Gli keeps
+these providers' tracks no longer than the account. So the `tracks` stage deletes it where it would keep and sever one of
 ours. What stays and what goes:
 
 - **The report stays**, as "Deleted skater", like every other report of theirs. It lets go of the
@@ -392,6 +393,9 @@ ours. What stays and what goes:
   feed card's silhouette, a group share's map and the bay stamp all read a missing track as none.
 - **Its photos stay where they were placed**, a photo the track placed included: the position was
   the photo's own `coord` from the moment it was posted, and nothing draws a photo from the track.
+- **Its pin and bays stay too** (the founder, 2026-12-21). A report filed from a track took its
+  `point` from the track's first fix (`pointPlaced: true`) and its `subAreaIds` from the track's
+  points when it was filed; both are fields of the report, and the stage leaves them as they are.
 - **A copy of the same skate the erased row had superseded** (A08 §2.4a) keeps its own link and draws
   in its place; its `supersededByActivityId` now names a missing row, which every reader of that
   pointer treats as no winner.

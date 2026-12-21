@@ -13734,7 +13734,7 @@ settles it quietly.
 
 **Related:** D481, [`backlog/partnerships.md`](./backlog/partnerships.md).
 
-## D485 — A track a provider delivered under terms that end with the account is erased at account deletion, even on a report that stays (amends D62)
+## D485 — A track from a provider whose tracks are kept only while the account exists is erased at account deletion, even on a report that stays, and is never sent on (amends D62)
 
 **Decided (2026-12-21, the founder, on joining Garmin's developer program).**
 
@@ -13756,16 +13756,29 @@ settles it quietly.
   them): a photo placed along the track was given that position when it was posted, and it stays
   where it is when the track goes. The position is the photo row's own `coord`; nothing draws a
   photo from the track.
+- **The report's own pin and bays stay too** (the founder, the same day). A report filed from a
+  track takes its pin from the track's first point and its bays from the track's points; they are
+  the report's, written when it was filed, and stay when the track goes, like the photos.
+- **An emailed copy of the person's data export that holds such a track goes with the account**
+  (the `erase` stage), though an emailed bundle still inside its lifetime otherwise outlives it:
+  `dataExports.holdsAccountBoundTracks` marks one when it is built.
+- **Such a track is never sent on to Strava or any other service** (the founder, the same day).
+  `strava.pushActivity` refuses one with the reason `account_bound` before a token is refreshed or
+  the app's quota is touched, in words that point at the provider's own app
+  (`ACCOUNT_BOUND_PUSH_REFUSALS`); the phone's queue settles that answer for good and shows it as
+  a toast (D268). No other code path sends a track to another service.
 - **A copy the erased row had superseded** (A08 §2.4a) keeps its link and draws in its place on the
   community layer: its pointer names a missing row, which every reader of it treats as no winner.
 
 **Why:** a track that arrives through a provider's API is kept under that provider's terms, and
-for Garmin those don't reach past the account. The report is the skater's own observation and
+Gli keeps these providers' tracks no longer than the account and for the skater's own reports
+only. The report is the skater's own observation and
 stays with the community record; only what the provider delivered goes.
 
 **Cost:** a departed Garmin skater's reports lose their tracks from the report and the community
-layer, which D62 kept for other skaters. Their photos' positions stay, so a report can still show
-roughly where on the ice they were.
+layer, which D62 kept for other skaters. Their photos' positions, pin and bays stay, so a report can
+still show roughly where on the ice they were. A skater who wants a Garmin skate on Strava sends it
+from Garmin Connect, not from Gli.
 
 **Related:** D24, D58, D62 (second amendment), D478, `backlog/partnerships.md` *Founder rulings,
 2026-12-21*, `docs/account-deletion.md`.

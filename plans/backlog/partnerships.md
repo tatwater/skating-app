@@ -512,8 +512,12 @@ program on 2026-12-20.
 1. **The agreement he accepted is newer than the two public texts** summarized under *The terms
    that bind display* above. Its terms are not recorded in this repo, which is public; a question
    about what it allows goes to the founder.
-2. **A Garmin-delivered track is never pushed to Strava or any other service.** Strava push
-   (`strava.ts`) has no provider check today; one is owed before a Garmin row can exist.
+2. **A Garmin-delivered track is never pushed to Strava or any other service.** Built ahead of
+   the connection (D485): `strava.pushActivity` refuses a track from a provider in
+   `ACCOUNT_BOUND_TRACK_PROVIDERS` with the reason `account_bound`, before a token is refreshed or
+   the app's quota is touched, and says "Skates from your Garmin watch aren't sent to Strava.
+   Garmin Connect can do that for you." The phone's queue settles that answer for good and shows
+   it as a toast. Nothing else in the code sends a track to another service.
 3. **A Garmin-delivered track is erased when account deletion is final**, even on a report that
    stays (D485, amending D62). The report stays as "Deleted skater". Its photos keep the positions
    they were posted with, a photo placed along the track included: that position was granted to
@@ -529,19 +533,25 @@ program on 2026-12-20.
    14 days: people are meant to report within a week anyway.
 8. **Disconnecting Garmin** stops delivery and deletes the tracks not yet posted. Tracks on posted
    reports stay.
+9. **Per-point times stay on the server for a Garmin-delivered skate** until its report is posted,
+   declined or expired, because placing photos along the track needs them. Posting drops them; the
+   report keeps when the skate started and ended. This changes D478's rule that timed tracks stay
+   on the device, for Garmin-delivered skates, and gets its own decision when the Garmin build is
+   scoped.
+10. **A report's own pin and bays stay when its Garmin-delivered track is erased**, like its
+    photos. A report filed from a track takes its pin from the track's first point and its bays
+    from the track's points; both are the report's, not the track's (D485).
 
 The privacy notice says all of this under *Garmin, if you connect it* (`PRIVACY.md`, 2026-12-21),
-and the terms name Garmin among the third-party services (`TERMS.md`, 2026-12-21). Still open:
-whether the server keeps per-point times until a report is posted (*Open design points* below).
-The notice is written as if it does.
+and the terms name Garmin among the third-party services (`TERMS.md`, 2026-12-21).
 
 ## Open design points
 
 These are the planning thread's open points, not rulings. Each is a question for the phase's scoping.
 
-- **Per-point times on the server.** Placing photos along a track needs a time for each point. Under
-  D478 (A10-10, decided 2026-12-19 on the `photo-track-placement` branch, not yet on main), timed
-  tracks stay on the device and per-point times never reach the server. Today a `gpsActivities` row
+- **Per-point times on the server (ruled: ruling 9 of 2026-12-21).** Placing photos along a track
+  needs a time for each point. Under D478 (A10-10, decided 2026-12-19), timed tracks stay on the
+  device and per-point times never reach the server. Today a `gpsActivities` row
   stores the provider and its activity id, `sportType`, `startTime`, optional `endTime` and
   `elapsedSeconds`, the `path` as a GeoJSON line of longitude, latitude and elevation with no times,
   the resolved water bodies and bays, `photoUrls`, `promptState` and `linkedReportId`
@@ -549,8 +559,8 @@ These are the planning thread's open points, not rulings. Each is a question for
   `google_health_connect`, `apple_health`, `coros` and `polar`, but `ingestTrack` accepts only
   `native` and `gpx`. Under ruling 2 the server would hold a timed track from Garmin's push until the
   report is posted, dismissed or expired, and the posted report would still store no times. That
-  amends D478, so it needs its own decision and a line in the privacy notice when the phase is
-  scoped.
+  amends D478, so it needs its own decision when the phase is scoped; the privacy notice already
+  says it (*Garmin, if you connect it*).
 - **Activities that aren't on a lake (ruled: ruling 8).** A connected Garmin account pushes every
   activity its owner records, runs from home and bike rides included. The ones that aren't on a
   listed lake inside the window are discarded on arrival and never stored, and the connect screen
@@ -604,13 +614,9 @@ These are the planning thread's open points, not rulings. Each is a question for
   rulings, 2026-12-21*, ruling 7) and not built: today an unreported row is kept, and a search of
   `packages/convex` found no expiry for one. Account deletion keeps a row only when it is linked to
   a visible report, and never a Garmin row (D485, `accountDeletion.ts`).
-- **Two holes in D485 the Garmin build has to close (found in review, 2026-12-21; neither is
-  reachable until a Garmin row exists).**
-  - *A report's pin from the track.* A report filed from a track takes its `point` from the track's
-    first fix, with `pointPlaced: true` (`lib/reportWrite.ts`), and its bays from the track's
-    points. Both stay when D485 erases the track, so with *Show where I got on the ice* on, the
-    report's put-in marker still draws the watch's first fix. The founder's photo ruling (positions
-    stay) may cover it; it needs his call.
+- **A hole in D485 the Garmin build has to close (found in review, 2026-12-21; not reachable until
+  a Garmin row exists).** A report's pin and bays taken from the track were the other finding;
+  they stay by ruling 10.
   - *The dedup can move a report's link onto the Garmin copy.* `garmin` outranks `apple_health`,
     `google_health_connect`, `strava` and `gpx` (which has no rank, so it ranks as `other`, below
     all of them, though D239 trusts it like `native`). When a report's link moves to the Garmin row,

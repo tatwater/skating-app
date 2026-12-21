@@ -84,7 +84,8 @@ anyone under 18, and an account cannot be created for one.
 - **Connected fitness accounts (optional)** — if you connect Strava, we can **push** a
   recorded skate to your Strava account on your behalf. We never read activities or data
   from Strava. You control the connection and can disconnect it, which deletes the token we
-  hold. Connecting **Garmin** is optional too, and not available yet: what will happen once it is
+  hold. If you connect Strava, Strava may collect information about how you use that connection,
+  under Strava's own privacy policy. Connecting **Garmin** is optional too, and not available yet: what will happen once it is
   is set out in one place, under [Garmin, if you connect it](#garmin-if-you-connect-it). Other
   providers (COROS, Polar, Apple Health, Google Health Connect) are not connected yet.
 - **Messages you send us** — when you write to us from the app (Contact support, or the Feedback
