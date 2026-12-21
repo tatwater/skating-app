@@ -47,18 +47,29 @@ export function isWatchMaker(provider: string): provider is WatchMakerId {
   return isAccountBoundTrackProvider(provider) && Object.hasOwn(WATCH_MAKERS, provider);
 }
 
+/**
+ * **A watch maker's skate not on a posted report** (B09 §4.1): held only to invite its owner to
+ * report, so it is never evidence of a lake's use, never in a bay's counts and never shown to anyone
+ * but its owner. Every reader that counts or shows skates on a lake asks this first.
+ */
+export function isHeldWatchSkate(row: { provider: string; linkedReportId?: unknown }): boolean {
+  return isWatchMaker(row.provider) && row.linkedReportId === undefined;
+}
+
 /** The longest device model a credit carries: a name, never a sentence. */
 export const DEVICE_MODEL_MAX = 48;
 
 /**
- * A device model as stored: trimmed, control characters and runs of spaces taken out, cut to
- * {@link DEVICE_MODEL_MAX}. `undefined` for nothing usable, so the credit is the brand alone.
+ * A device model as stored: trimmed, control and invisible format characters (a direction override,
+ * a zero-width space) and runs of spaces taken out, cut to {@link DEVICE_MODEL_MAX}. `undefined` for
+ * nothing usable, so the credit is the brand alone.
  */
 export function cleanDeviceModel(model: string | undefined): string | undefined {
   if (model === undefined) return undefined;
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the point is to strip them.
-  const controls = /[\u0000-\u001f\u007f]/g;
-  const clean = model.replace(controls, ' ').replace(/\s+/g, ' ').trim();
+  const clean = model
+    .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   if (clean.length === 0) return undefined;
   return [...clean].slice(0, DEVICE_MODEL_MAX).join('').trim();
 }
@@ -74,9 +85,9 @@ export function deviceCredit(provider: string, model?: string): string | null {
   const { brand } = WATCH_MAKERS[provider];
   const clean = cleanDeviceModel(model);
   if (clean === undefined) return brand;
-  return clean.toLocaleLowerCase('en-US').startsWith(`${brand.toLocaleLowerCase('en-US')} `)
-    ? clean
-    : `${brand} ${clean}`;
+  const lower = clean.toLocaleLowerCase('en-US');
+  const brandLower = brand.toLocaleLowerCase('en-US');
+  return lower === brandLower || lower.startsWith(`${brandLower} `) ? clean : `${brand} ${clean}`;
 }
 
 /**
@@ -92,6 +103,8 @@ export const WATCH_WORDS = {
   minor: 'Skates from a watch are for writing reports, so you need to be 18 to bring them in.',
   leaving: 'Your account is being deleted, so you can’t connect anything new.',
   sessionLost: 'That sign-in didn’t finish. Try connecting again.',
+  connectedElsewhere: (brand: string): string =>
+    `That ${brand} account is already connected to another Gli account.`,
   postingClosed: (brand: string): string =>
     `You can’t post from your ${brand} skates just yet. We’re still trying it out.`,
 

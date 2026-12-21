@@ -1040,6 +1040,9 @@ export default defineSchema({
     // `eq(provider).eq(promptState).lt(detectedAt, now − 14 days)`. Every field is required, so the
     // range is honest.
     .index('by_provider_prompt_detected', ['provider', 'promptState', 'detectedAt'])
+    // One person's skates from one provider, newest last (B09 §4.3, §7.3): a disconnect's drop and
+    // *New report*'s list read a maker's rows alone, never the person's own long recordings.
+    .index('by_user_provider_start', ['userId', 'provider', 'startTime'])
     /**
      * The aggregate-tracks layer, season-scoped (A05a/D63).
      *

@@ -1900,8 +1900,8 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     const stubId = await t.run((ctx) =>
       ctx.db.insert('gpsActivities', {
         userId: me.id,
-        provider: 'garmin',
-        providerActivityId: 'garmin-stub',
+        provider: 'coros',
+        providerActivityId: 'coros-stub',
         sportType: 'IceSkate',
         startTime: T0 + 2 * 60_000,
         endTime: T0 + 44 * 60_000,
@@ -1957,7 +1957,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
       const t = harness();
       const me = await seedUser(t, 'me');
       const bodyId = await seedBody(t);
-      const copy = (provider: 'garmin' | 'apple_health', id: string, startTime: number) =>
+      const copy = (provider: 'coros' | 'apple_health', id: string, startTime: number) =>
         t.run((ctx) =>
           ctx.db.insert('gpsActivities', {
             userId: me.id,
@@ -1978,7 +1978,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
       return { t, me, bodyId, garminId, healthId };
     }
 
-    test('the sweep supersedes the copy but leaves the report on it, and the lake draws it', async () => {
+    test('the report stays on its copy, the skate is reported, so the Garmin copy goes (B09 §4.4)', async () => {
       const { t, me, bodyId, garminId, healthId } = await twoCopies();
       const reportId = await me.as.mutation(api.reports.create, {
         ...OBSERVED,
@@ -1990,13 +1990,16 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
       await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, {
         now: Date.now() + 1 * HOUR,
       });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
       const health = await t.run((ctx) => ctx.db.get(healthId));
-      expect(health?.supersededByActivityId).toBe(garminId);
+      // A held watch copy of a skate already reported has nothing left to invite: it is deleted,
+      // and the reported copy stands on its own.
+      expect(health?.supersededByActivityId).toBeUndefined();
       expect(health?.linkedReportId).toBe(reportId);
       expect(health?.promptState).toBe('converted');
-      expect((await t.run((ctx) => ctx.db.get(garminId)))?.linkedReportId).toBeUndefined();
+      expect(await t.run((ctx) => ctx.db.get(garminId))).toBeNull();
       expect((await t.run((ctx) => ctx.db.get(reportId)))?.activityId).toBe(healthId);
-      // The Garmin copy is unpublished, so the published copy is the one the lake draws.
+      // The published copy is the one the lake draws.
       const { tracks } = await me.as.query(api.gpsActivities.listTracksForBody, {
         waterBodyId: bodyId,
       });

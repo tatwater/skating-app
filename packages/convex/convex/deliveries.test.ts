@@ -10,7 +10,9 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { deleteDeliveredSkate } from './lib/deliveredSkates';
 import { DEV_DEPLOYMENT } from './lib/deployment';
+import { lastActivityOf } from './lib/standing';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -442,12 +444,14 @@ describe('holding, and every way a held skate goes', () => {
     vi.setSystemTime(T0 + 2 * HOUR + 13 * DAY);
     expect(await t.mutation(internal.deliveries.expireHeld, {})).toEqual({
       expired: 0,
+      healed: 0,
       more: false,
     });
     // Fourteen, both unposted ones go, dismissed or not.
     vi.setSystemTime(T0 + 3 * HOUR + DELIVERY_KEEP.keepMs);
     expect(await t.mutation(internal.deliveries.expireHeld, {})).toEqual({
       expired: 2,
+      healed: 0,
       more: false,
     });
     await flush(t);
@@ -459,7 +463,7 @@ describe('holding, and every way a held skate goes', () => {
   test('the expiry continues itself past a full pass', async () => {
     const { t, user, bodyId } = await world();
     await t.run(async (ctx) => {
-      for (let i = 0; i < 45; i++) {
+      for (let i = 0; i < 15; i++) {
         await ctx.db.insert('gpsActivities', {
           userId: user.id,
           provider: 'garmin',
@@ -474,7 +478,8 @@ describe('holding, and every way a held skate goes', () => {
     });
     vi.setSystemTime(T0 + DELIVERY_KEEP.keepMs);
     expect(await t.mutation(internal.deliveries.expireHeld, {})).toEqual({
-      expired: 40,
+      expired: 10,
+      healed: 0,
       more: true,
     });
     await flush(t);
@@ -814,5 +819,215 @@ describe('the owner’s reads', () => {
       .withIdentity({ subject: 'reader' })
       .query(api.gpsActivities.getForReport, { reportId });
     expect(view?.credit).toBe('Garmin Forerunner 965');
+  });
+});
+
+describe('what the review found', () => {
+  test('a skate that ended more than seven days ago is never kept', async () => {
+    const { t, user } = await world();
+    const out = await deliver(t, user.id, line(20, { start: T0 - 8 * DAY }));
+    expect(out).toBe('tooOld');
+    expect(await activities(t)).toEqual([]);
+  });
+
+  test('skipping the season window is refused off dev, whoever asks', async () => {
+    const { t } = await world();
+    vi.unstubAllEnvs();
+    await expect(
+      t.query(internal.deliveries.arrivalCheck, {
+        provider: 'garmin',
+        externalUserId: 'x',
+        providerActivityId: 'x',
+        startTime: T0,
+        samples: [{ lat: 0.5, lng: 0.5 }],
+        ignoreSeason: true,
+      }),
+    ).rejects.toThrow(/Only on dev/);
+  });
+
+  test('a near-only skate keeps one lake and no moving time', async () => {
+    const { t, bodyId, externalUserId } = await world();
+    await t.mutation(internal.deliveries.storeDelivery, {
+      provider: 'garmin',
+      externalUserId,
+      providerActivityId: 'near',
+      startTime: T0,
+      endTime: T0 + HOUR,
+      elapsedSeconds: 3000,
+      waterBodyIds: [bodyId, bodyId],
+    });
+    const [row] = await activities(t);
+    expect(row?.waterBodyId).toBe(bodyId);
+    expect(row?.waterBodyIds).toBeUndefined();
+    expect(row?.elapsedSeconds).toBeUndefined();
+  });
+
+  test('a posted skate stuck in an unposted state is put right, and the expiry gets past it', async () => {
+    const { t, user, bodyId } = await world();
+    // A real report to point at: one posted from a delivered skate.
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    await deliver(t, user.id, line(20, { start: T0 + 30 * 60_000 }));
+    const [posted] = await activities(t);
+    if (!posted) throw new Error('a skate');
+    const reportId = await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: posted._id,
+      skateEndTime: Date.now() - 60_000,
+    });
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 12; i++) {
+        await ctx.db.insert('gpsActivities', {
+          userId: user.id,
+          provider: 'garmin',
+          providerActivityId: `posted-${i}`,
+          sportType: 'IceSkate',
+          startTime: T0 - i * HOUR,
+          waterBodyId: bodyId,
+          promptState: 'dismissed',
+          linkedReportId: reportId,
+          detectedAt: T0 - DAY,
+        });
+      }
+      await ctx.db.insert('gpsActivities', {
+        userId: user.id,
+        provider: 'garmin',
+        providerActivityId: 'unposted',
+        sportType: 'IceSkate',
+        startTime: T0 - 20 * HOUR,
+        waterBodyId: bodyId,
+        promptState: 'dismissed',
+        detectedAt: T0 - DAY,
+      });
+    });
+    vi.setSystemTime(T0 + DELIVERY_KEEP.keepMs);
+    await t.mutation(internal.deliveries.expireHeld, {});
+    await flush(t);
+    const left = await activities(t);
+    expect(left).toHaveLength(13);
+    expect(left.every((r) => r.promptState === 'converted')).toBe(true);
+  });
+
+  test('the owner can’t mark a held skate posted, and a posted one’s state stays', async () => {
+    const { t, user, bodyId } = await world();
+    await deliver(t, user.id, line(20));
+    const [row] = await activities(t);
+    if (!row) throw new Error('a skate');
+    await expect(
+      user.as.mutation(api.gpsActivities.setPromptState, {
+        activityId: row._id,
+        promptState: 'converted',
+      }),
+    ).rejects.toThrow(/Post a report/);
+    await user.as.mutation(api.gpsActivities.setPromptState, {
+      activityId: row._id,
+      promptState: 'dismissed',
+    });
+    expect((await t.run((ctx) => ctx.db.get(row._id)))?.promptState).toBe('dismissed');
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: row._id,
+      skateEndTime: Date.now() - 60_000,
+    });
+    await user.as.mutation(api.gpsActivities.setPromptState, {
+      activityId: row._id,
+      promptState: 'dismissed',
+    });
+    expect((await t.run((ctx) => ctx.db.get(row._id)))?.promptState).toBe('converted');
+  });
+
+  test('a held skate is no evidence of a lake’s use; a posted one is', async () => {
+    const { t, user, bodyId } = await world();
+    await deliver(t, user.id, line(20));
+    expect(await t.run((ctx) => lastActivityOf(ctx, bodyId))).toBeNull();
+    await t.run((ctx) =>
+      ctx.db.insert('featureFlags', { key: 'garmin-posts', enabled: true, updatedAt: T0 }),
+    );
+    const [row] = await activities(t);
+    if (!row) throw new Error('a skate');
+    await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: row._id,
+      skateEndTime: T0 + 19 * 60_000,
+    });
+    expect((await t.run((ctx) => lastActivityOf(ctx, bodyId)))?.kind).toBeDefined();
+  });
+
+  test('a watch copy over a skate already reported from an import goes; the import stands', async () => {
+    const { t, user, bodyId } = await world();
+    const gpxId = await user.as.mutation(api.gpsActivities.ingestTrack, {
+      idempotencyKey: 'file-1',
+      provider: 'gpx',
+      path: { type: 'LineString', coordinates: line(20).map((p) => [p.lng, p.lat]) },
+      startTime: T0,
+      endTime: T0 + 19 * 60_000,
+    });
+    await user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId: gpxId,
+      skateEndTime: T0 + 19 * 60_000,
+    });
+    await deliver(t, user.id, line(20));
+    await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, { now: T0 + 6 * HOUR });
+    await flush(t);
+    const left = await activities(t);
+    expect(left.map((r) => r._id)).toEqual([gpxId]);
+    expect(left[0]?.supersededByActivityId).toBeUndefined();
+    expect(left[0]?.promptState).toBe('converted');
+    expect(await t.run((ctx) => ctx.db.query('notificationQueue').collect())).toEqual([]);
+  });
+
+  test('a deleted dedup loser hands the copies it had beaten to the winner', async () => {
+    const { t, user, bodyId } = await world();
+    const ids = await t.run(async (ctx) => {
+      const base = {
+        userId: user.id,
+        sportType: 'IceSkate',
+        startTime: T0,
+        waterBodyId: bodyId,
+        detectedAt: T0,
+      };
+      const native = await ctx.db.insert('gpsActivities', {
+        ...base,
+        provider: 'native',
+        providerActivityId: 'n',
+        promptState: 'pending',
+      });
+      const watch = await ctx.db.insert('gpsActivities', {
+        ...base,
+        provider: 'garmin',
+        providerActivityId: 'w',
+        promptState: 'pending',
+      });
+      const file = await ctx.db.insert('gpsActivities', {
+        ...base,
+        provider: 'gpx',
+        providerActivityId: 'f',
+        promptState: 'dismissed',
+        supersededByActivityId: watch,
+      });
+      return { native, watch, file };
+    });
+    await t.run(async (ctx) => {
+      const w = await ctx.db.get(ids.watch);
+      if (w) await deleteDeliveredSkate(ctx, w, { handTo: ids.native });
+    });
+    expect((await t.run((ctx) => ctx.db.get(ids.file)))?.supersededByActivityId).toBe(ids.native);
+  });
+
+  test('the list hands back a thinned drawing of a long track', async () => {
+    const { t, user } = await world();
+    await deliver(t, user.id, line(600, { stepMs: 1000 }));
+    const [skate] = await user.as.query(api.deliveries.myWatchSkates, {});
+    expect(skate?.path?.coordinates.length).toBe(256);
+    expect(skate?.path?.coordinates[0]).toEqual([0.2, 0.5, 100]);
   });
 });

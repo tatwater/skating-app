@@ -36,6 +36,15 @@ describe('deviceCredit', () => {
     expect(deviceCredit('garmin', 'garmin venu 3')).toBe('garmin venu 3');
     // A model whose name only starts with the brand's letters still gets the brand.
     expect(deviceCredit('garmin', 'Garminator')).toBe('Garmin Garminator');
+    // A model that is the brand alone is credited once.
+    expect(deviceCredit('garmin', 'Garmin')).toBe('Garmin');
+    expect(deviceCredit('garmin', ' garmin ')).toBe('garmin');
+  });
+
+  it('carries no invisible text: direction overrides and zero-width characters go', () => {
+    expect(deviceCredit('garmin', 'fēnix\u202e 8')).toBe('Garmin fēnix 8');
+    expect(deviceCredit('garmin', '\u200bfēnix\u200d8\ufeff')).toBe('Garmin fēnix 8');
+    expect(deviceCredit('garmin', '\u200b\u2066')).toBe('Garmin');
   });
 
   it('is the brand alone without a usable model, and nothing for a non-maker', () => {

@@ -54,6 +54,7 @@ export type DeliveryOutcome =
   | 'unknownPerson'
   | 'cannotPost'
   | 'outOfSeason'
+  | 'tooOld'
   | 'offWater';
 
 /**

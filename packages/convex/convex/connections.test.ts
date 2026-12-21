@@ -273,6 +273,70 @@ describe('complete', () => {
     expect(await connections(t)).toEqual([]);
   });
 
+  test('a maker that fails mid-trade is a failed connect, not a thrown one', async () => {
+    const { t, skater, state } = await begun();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    completeConnect.mockRejectedValueOnce(new Error('timed out'));
+    expect(
+      await skater.as.action(api.connections.complete, { provider: 'garmin', state, code: 'c' }),
+    ).toEqual({ ok: false, reason: 'failed' });
+    expect(await connections(t)).toEqual([]);
+  });
+
+  test('one maker account connects to one Gli account', async () => {
+    const t = convexTest(schema, modules);
+    const first = await seed(t, 'first');
+    const second = await seed(t, 'second');
+    await invite(t, first.id);
+    await invite(t, second.id);
+    const store = (userId: Id<'profiles'>) =>
+      t.mutation(internal.connections.storeConnection, { userId, provider: 'garmin', ...ACCOUNT });
+    expect(await store(first.id)).toEqual({ stored: true });
+    expect(await store(second.id)).toEqual({
+      stored: false,
+      words: W.connectedElsewhere('Garmin'),
+    });
+    // The same person connecting again is a refresh of their own row.
+    expect(await store(first.id)).toEqual({ stored: true });
+    await flush(t);
+    expect(letGo).not.toHaveBeenCalled();
+    expect((await connections(t)).map((c) => c.userId)).toEqual([first.id]);
+  });
+
+  test('reconnecting as another maker account lets the first go, with its unposted skates', async () => {
+    const t = convexTest(schema, modules);
+    const skater = await seed(t, 'skater');
+    await invite(t, skater.id);
+    await t.mutation(internal.connections.storeConnection, {
+      userId: skater.id,
+      provider: 'garmin',
+      ...ACCOUNT,
+    });
+    const held = await t.run((ctx) =>
+      ctx.db.insert('gpsActivities', {
+        userId: skater.id,
+        provider: 'garmin',
+        providerActivityId: 'from-the-first',
+        sportType: 'IceSkate',
+        startTime: T0,
+        promptState: 'pending',
+        detectedAt: T0,
+      }),
+    );
+    await t.mutation(internal.connections.storeConnection, {
+      userId: skater.id,
+      provider: 'garmin',
+      ...ACCOUNT,
+      externalUserId: 'garmin-user-2',
+    });
+    await flush(t);
+    expect(letGo).toHaveBeenCalledWith(
+      expect.objectContaining({ externalUserId: 'garmin-user-1' }),
+    );
+    expect(await t.run((ctx) => ctx.db.get(held))).toBeNull();
+    expect((await connections(t)).map((c) => c.externalUserId)).toEqual(['garmin-user-2']);
+  });
+
   test('a store refused at the last moment lets the new tokens go at the maker', async () => {
     const t = convexTest(schema, modules);
     const skater = await seed(t, 'skater');

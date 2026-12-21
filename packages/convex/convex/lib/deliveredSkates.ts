@@ -3,8 +3,9 @@
  * way it goes takes, so each takes the same leftovers with it.
  *
  * - its held times (`heldTrackTimes`);
- * - every `supersededByActivityId` naming it, cleared: a copy it had out-ranked (an imported file
- *   of the same skate) is the person's own again, rather than pointing at a row that isn't there;
+ * - every `supersededByActivityId` naming it: handed to the copy that stayed when it lost the dedup
+ *   (so a copy it had out-ranked stays out-ranked, rather than coming back as a second skate), or
+ *   cleared when nothing stayed, so the copy is the person's own again;
  * - the person's bell rows naming it, in a job after the delete ({@link dropBellRows} in
  *   `deliveries.ts`): deleted, or handed to the copy that stayed when it lost the dedup. The queue's
  *   flush already drops a notification whose skate is gone.
@@ -18,8 +19,11 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 
-/** Rows of the person's read around the skate's start for pointers to it: one skate's copies. */
-const POINTER_WINDOW_CAP = 50;
+/**
+ * Rows of the person's read around the skate's start for pointers to it: one skate's copies, a few at
+ * most (one per source), each up to ~250 KB.
+ */
+const POINTER_WINDOW_CAP = 12;
 
 export async function deleteDeliveredSkate(
   ctx: MutationCtx,
@@ -43,9 +47,12 @@ export async function deleteDeliveredSkate(
     )
     .take(POINTER_WINDOW_CAP);
   for (const other of near) {
-    if (other.supersededByActivityId === row._id) {
-      await ctx.db.patch(other._id, { supersededByActivityId: undefined });
-    }
+    if (other.supersededByActivityId !== row._id) continue;
+    // Never onto itself: the copy that stays may be one this skate had out-ranked.
+    await ctx.db.patch(other._id, {
+      supersededByActivityId:
+        opts.handTo !== undefined && opts.handTo !== other._id ? opts.handTo : undefined,
+    });
   }
   await ctx.db.delete(row._id);
   // Only ids and Gli's own arrival time ride in the job: nothing the maker sent.

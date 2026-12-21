@@ -30,6 +30,7 @@ import {
   type DeliveryOutcome,
   deliveryShapeRefusal,
   deviceCredit,
+  freshnessRefusal,
   heldSkateState,
   isMinor,
   isWatchMaker,
@@ -123,7 +124,10 @@ export async function receiveDelivery(
 ): Promise<DeliveryOutcome> {
   if (!isWatchMaker(activity.provider)) return logged(activity.provider, 'invalid');
   const provider = activity.provider;
-  if (deliveryShapeRefusal(activity, Date.now()) !== null) return logged(provider, 'invalid');
+  const now = Date.now();
+  if (deliveryShapeRefusal(activity, now) !== null) return logged(provider, 'invalid');
+  // Past the seven days a report can be about (D199): it could only ever be held for nothing.
+  if (freshnessRefusal(activity.endTime, now) === 'too_old') return logged(provider, 'tooOld');
   const line: LineString = {
     type: 'LineString',
     coordinates: activity.points.map((p) => [p.lng, p.lat]),
@@ -186,6 +190,8 @@ export const arrivalCheck = internalQuery({
     ignoreSeason: v.optional(v.literal(true)),
   },
   handler: async (ctx, args): Promise<ArrivalCheck> => {
+    // Skipping the window is dev's door only, whoever passes it.
+    if (args.ignoreSeason === true) assertDev();
     const now = Date.now();
     const connection = await connectionOf(ctx, args.provider, args.externalUserId);
     if (connection === null) return { outcome: 'unknownPerson' };
@@ -251,7 +257,8 @@ export const storeDelivery = internalMutation({
     if (await existingCopy(ctx, args.provider, args.providerActivityId)) return 'duplicate';
     // A lake merged away since the check is its survivor; one no longer listed holds nothing.
     const bodies: Id<'waterBodies'>[] = [];
-    for (const id of args.waterBodyIds) {
+    // One that only passed near keeps its one lake (the privacy notice's "the lake").
+    for (const id of args.track === undefined ? args.waterBodyIds.slice(0, 1) : args.waterBodyIds) {
       const body = await resolveSurvivor(ctx, id);
       if (body && isListed(body) && !bodies.includes(body._id)) bodies.push(body._id);
     }
@@ -278,7 +285,10 @@ export const storeDelivery = internalMutation({
       sportType: 'IceSkate',
       startTime: args.startTime,
       endTime: args.endTime,
-      ...(args.elapsedSeconds !== undefined ? { elapsedSeconds: args.elapsedSeconds } : {}),
+      // Moving time is a fact about the route: kept only with one.
+      ...(track !== undefined && args.elapsedSeconds !== undefined
+        ? { elapsedSeconds: args.elapsedSeconds }
+        : {}),
       ...(track !== undefined ? { path: track.path } : {}),
       waterBodyId: primary,
       ...(bodies.length > 1 ? { waterBodyIds: bodies } : {}),
@@ -304,8 +314,12 @@ export const storeDelivery = internalMutation({
 
 // ── Every way a held skate goes (B09 §4.3) ─────────────────────────────────────────────────────
 
-/** Held skates a pass of the expiry deletes at most; it continues itself past a full one. */
-const EXPIRE_BATCH = 40;
+/**
+ * Held skates a pass of the expiry takes at most; it continues itself past a full one. Small, since a
+ * kept track can be ~250 KB with its times and each delete reads the copies around it: ten stay far
+ * under a transaction's read limit.
+ */
+const EXPIRE_BATCH = 10;
 /** The states an unposted skate can be in. `converted` is always linked, so never unposted. */
 const UNPOSTED_STATES = ['pending', 'prompted', 'dismissed'] as const;
 
@@ -319,13 +333,14 @@ const UNPOSTED_STATES = ['pending', 'prompted', 'dismissed'] as const;
  */
 export const expireHeld = internalMutation({
   args: { now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<{ expired: number; more: boolean }> => {
+  handler: async (ctx, args): Promise<{ expired: number; healed: number; more: boolean }> => {
     const before = (args.now ?? Date.now()) - DELIVERY_KEEP.keepMs;
     let expired = 0;
+    let healed = 0;
     let more = false;
     for (const provider of ACCOUNT_BOUND_TRACK_PROVIDERS) {
       for (const state of UNPOSTED_STATES) {
-        const room = EXPIRE_BATCH - expired;
+        const room = EXPIRE_BATCH - expired - healed;
         if (room <= 0) {
           more = true;
           break;
@@ -337,9 +352,15 @@ export const expireHeld = internalMutation({
           )
           .take(room);
         for (const row of rows) {
-          if (row.linkedReportId !== undefined) continue;
-          await deleteDeliveredSkate(ctx, row);
-          expired++;
+          // A posted skate in an unposted state (an older write) is put right, so it leaves the range
+          // rather than sitting at its front for ever.
+          if (row.linkedReportId !== undefined) {
+            await ctx.db.patch(row._id, { promptState: 'converted' });
+            healed++;
+          } else {
+            await deleteDeliveredSkate(ctx, row);
+            expired++;
+          }
         }
         if (rows.length === room) more = true;
       }
@@ -350,12 +371,12 @@ export const expireHeld = internalMutation({
       });
     }
     if (expired > 0) console.log(`deliveries.expireHeld: ${expired} deleted`);
-    return { expired, more };
+    return { expired, healed, more };
   },
 });
 
-/** Rows of a person's a pass of {@link dropUnposted} reads. */
-const DROP_PAGE = 100;
+/** A person's skates from the maker a pass of {@link dropUnposted} reads (each up to ~250 KB). */
+const DROP_PAGE = 20;
 
 /**
  * Internal: **a disconnect, or the maker letting go** (B09 §4.3): every one of the person's skates
@@ -367,11 +388,13 @@ export const dropUnposted = internalMutation({
   handler: async (ctx, args): Promise<{ deleted: number }> => {
     const page = await ctx.db
       .query('gpsActivities')
-      .withIndex('by_user', (q) => q.eq('userId', args.userId))
+      .withIndex('by_user_provider_start', (q) =>
+        q.eq('userId', args.userId).eq('provider', args.provider),
+      )
       .paginate({ cursor: args.cursor ?? null, numItems: DROP_PAGE });
     let deleted = 0;
     for (const row of page.page) {
-      if (row.provider !== args.provider || row.linkedReportId !== undefined) continue;
+      if (row.linkedReportId !== undefined) continue;
       await deleteDeliveredSkate(ctx, row);
       deleted++;
     }
@@ -481,8 +504,24 @@ export const forgetConnection = internalMutation({
 
 // ── The owner's reads (B09 §7) ───────────────────────────────────────────────────────────────────
 
-/** Of a person's rows, the newest a list reads: two weeks of skates from any source, many times over. */
-const MINE_READ = 100;
+/**
+ * Of a person's skates from one maker, the newest a list reads: two weeks of skates, several a day,
+ * each up to ~250 KB, well inside a query's read limit.
+ */
+const MINE_READ = 30;
+/** The most points of a track the list hands back: enough for its small drawing. */
+const LIST_PATH_POINTS = 256;
+
+/** A track thinned to at most `max` points, its ends kept, for a drawing that small. */
+function thinForList(path: LineString, max: number): LineString {
+  const c = path.coordinates;
+  if (c.length <= max) return path;
+  const step = (c.length - 1) / (max - 1);
+  return {
+    type: 'LineString',
+    coordinates: Array.from({ length: max }, (_, i) => c[Math.round(i * step)] as number[]),
+  };
+}
 
 /** One of the owner's watch skates, as *New report*'s list draws it. */
 export interface WatchSkateView {
@@ -495,7 +534,10 @@ export interface WatchSkateView {
   elapsedSeconds?: number;
   waterBodyId?: Id<'waterBodies'>;
   waterBodyName: string | null;
-  /** The track, when one was kept (on the ice); `null` for one that only passed near a lake. */
+  /**
+   * The track, thinned for the list's drawing, when one was kept (on the ice); `null` for one that
+   * only passed near a lake. The sheet reads it whole (`skateForSheet`).
+   */
   path: LineString | null;
   /** `postable` may start a report; `reported` is on one already. */
   state: 'postable' | 'reported';
@@ -516,11 +558,18 @@ export const myWatchSkates = query({
     const profile = await getCurrentProfile(ctx);
     if (!profile) return [];
     const now = Date.now();
-    const rows = await ctx.db
-      .query('gpsActivities')
-      .withIndex('by_user', (q) => q.eq('userId', profile._id))
-      .order('desc')
-      .take(MINE_READ);
+    const rows: Doc<'gpsActivities'>[] = [];
+    for (const provider of ACCOUNT_BOUND_TRACK_PROVIDERS) {
+      rows.push(
+        ...(await ctx.db
+          .query('gpsActivities')
+          .withIndex('by_user_provider_start', (q) =>
+            q.eq('userId', profile._id).eq('provider', provider),
+          )
+          .order('desc')
+          .take(MINE_READ)),
+      );
+    }
     const postable: WatchSkateView[] = [];
     const reported: WatchSkateView[] = [];
     for (const row of rows) {
@@ -538,7 +587,10 @@ export const myWatchSkates = query({
         ...(row.elapsedSeconds !== undefined ? { elapsedSeconds: row.elapsedSeconds } : {}),
         ...(row.waterBodyId !== undefined ? { waterBodyId: row.waterBodyId } : {}),
         waterBodyName: body?.name ?? null,
-        path: row.path?.type === 'LineString' ? (row.path as LineString) : null,
+        path:
+          row.path?.type === 'LineString'
+            ? thinForList(row.path as LineString, LIST_PATH_POINTS)
+            : null,
         state: linked ? 'reported' : 'postable',
         dismissed: row.promptState === 'dismissed',
         ...(linked ? { linkedReportId: row.linkedReportId } : {}),

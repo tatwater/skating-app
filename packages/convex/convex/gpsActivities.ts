@@ -477,6 +477,15 @@ export const setPromptState = mutation({
     const activity = await ctx.db.get(args.activityId);
     if (!activity) throw new ConvexError('Activity not found');
     if (activity.userId !== profile._id) throw new ConvexError('Not your activity');
+    // A watch maker's skate is `converted` exactly while a report holds it (B09 §4.3): the 14-day
+    // expiry reads every other state, so neither side of that may be written from here.
+    // A posted one stays as it is (a late dismissal has nothing left to quiet).
+    if (isWatchMaker(activity.provider)) {
+      if (activity.linkedReportId !== undefined) return;
+      if (args.promptState === 'converted') {
+        throw new ConvexError('Post a report to use this skate.');
+      }
+    }
     await ctx.db.patch(args.activityId, { promptState: args.promptState });
     // Answered by its owner: out of the sweep, so its failing prompt is no longer Machinery's (D258).
     if (args.promptState !== 'pending') await clearPromptMirror(ctx, activity);
@@ -834,6 +843,10 @@ export const promptSkater = internalMutation({
       // flushes a day after the watch copy was prompted doesn't ask a second time about the same
       // afternoon — the double prompt A08 §2.4a exists to prevent.
       const inherited = new Map<Id<'gpsActivities'>, 'prompted' | 'dismissed'>();
+      // A watch maker's winner over a copy already reported from, whose link couldn't move onto it
+      // (D485): the skate is reported, so the watch copy has nothing left to invite. It goes below,
+      // and the reported copy stands on its own. Winner → the reported copy.
+      const reportedElsewhere = new Map<Id<'gpsActivities'>, Id<'gpsActivities'>>();
       for (const { loser, winner } of result.superseded) {
         const loserId = loser.id as Id<'gpsActivities'>;
         const winnerId = winner.id as Id<'gpsActivities'>;
@@ -897,6 +910,16 @@ export const promptSkater = internalMutation({
             moved = true;
           }
         }
+        const winnerProvider = candidateById.get(winnerId)?.provider;
+        if (
+          !moved &&
+          loserRow.linkedReportId !== undefined &&
+          winnerProvider !== undefined &&
+          isWatchMaker(winnerProvider) &&
+          !reportedElsewhere.has(winnerId)
+        ) {
+          reportedElsewhere.set(winnerId, loserId);
+        }
         // A watch maker's copy that lost holds nothing anyone can use (the founder's answer 9): it is
         // deleted as it loses, its bell rows handed to the copy that stayed, unless it is still the
         // track of a report the link couldn't move from.
@@ -918,6 +941,14 @@ export const promptSkater = internalMutation({
           ...(moved ? { linkedReportId: undefined } : {}),
         });
         await clearPromptMirror(ctx, loserRow);
+        superseded++;
+      }
+
+      for (const [winnerId, reportedId] of reportedElsewhere) {
+        const winnerRow = await ctx.db.get(winnerId);
+        if (winnerRow === null || winnerRow.linkedReportId !== undefined) continue;
+        await clearPromptMirror(ctx, winnerRow);
+        await deleteDeliveredSkate(ctx, winnerRow, { handTo: reportedId });
         superseded++;
       }
 

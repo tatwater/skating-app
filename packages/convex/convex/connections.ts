@@ -127,12 +127,23 @@ export const storeConnection = internalMutation({
     scopes: v.array(v.string()),
     externalDisplayName: v.optional(v.string()),
   },
-  handler: async (ctx, args): Promise<{ stored: boolean }> => {
+  handler: async (ctx, args): Promise<{ stored: boolean; words?: string }> => {
     // Asked a last time in the write itself: an invitation withdrawn while the code was traded.
     const profile = await ctx.db.get(args.userId);
     if ((await watchConnectRefusal(ctx, profile, args.provider, Date.now())) !== null) {
       await scheduleLetGo(ctx, args);
       return { stored: false };
+    }
+    // One maker account, one Gli account: a delivery names the maker's account, and must reach one
+    // person. Nothing is let go, since the maker's authorization is the other person's too.
+    const held = await ctx.db
+      .query('activityConnections')
+      .withIndex('by_provider_external', (q) =>
+        q.eq('provider', args.provider).eq('externalUserId', args.externalUserId),
+      )
+      .take(5);
+    if (held.some((c) => c.userId !== args.userId)) {
+      return { stored: false, words: W.connectedElsewhere(WATCH_MAKERS[args.provider].brand) };
     }
     return await storeActivityConnection(ctx, args);
   },
@@ -152,18 +163,30 @@ export const complete = action({
     if (!taken.ok) return taken;
     const adapter = watchAdapterFor(provider);
     if (adapter === null) return { ok: false, reason: 'failed' };
-    const account = await adapter.completeConnect({
-      code,
-      redirectUri: watchRedirectUri(provider),
-      ...(taken.codeVerifier !== null ? { codeVerifier: taken.codeVerifier } : {}),
-    });
+    let account: Awaited<ReturnType<typeof adapter.completeConnect>>;
+    try {
+      account = await adapter.completeConnect({
+        code,
+        redirectUri: watchRedirectUri(provider),
+        ...(taken.codeVerifier !== null ? { codeVerifier: taken.codeVerifier } : {}),
+      });
+    } catch {
+      console.warn(`connections: completing a ${provider} sign-in failed`);
+      return { ok: false, reason: 'failed' };
+    }
     if ('refused' in account) return { ok: false, reason: account.refused };
-    const { stored } = await ctx.runMutation(internal.connections.storeConnection, {
+    const stored = await ctx.runMutation(internal.connections.storeConnection, {
       userId: taken.userId,
       provider,
       ...account,
     });
-    return stored ? { ok: true } : { ok: false, reason: 'refused' };
+    return stored.stored
+      ? { ok: true }
+      : {
+          ok: false,
+          reason: 'refused',
+          ...(stored.words !== undefined ? { words: stored.words } : {}),
+        };
   },
 });
 

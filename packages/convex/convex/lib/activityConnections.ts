@@ -147,6 +147,13 @@ export async function storeActivityConnection(
   // belong to.
   if (existing && existing.externalUserId !== args.externalUserId) {
     await scheduleLetGo(ctx, existing);
+    // A watch maker's skates from the account let go go with it, as at a disconnect (B09 §4.3).
+    if (isWatchMaker(existing.provider)) {
+      await ctx.scheduler.runAfter(0, internal.deliveries.dropUnposted, {
+        userId: existing.userId,
+        provider: existing.provider,
+      });
+    }
   }
   // A connect starts the webhook's window afresh (D487): an athlete who removes Gli, connects again
   // and removes it again is checked the second time too. A refresh leaves it as it was.

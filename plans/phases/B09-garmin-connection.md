@@ -921,9 +921,23 @@ link and the credit on `getForReport`; `listTracksForBody` and the tracks layer 
 - B09-3 draws the People-page row over `watchGate.forPerson` (an array, one entry per maker).
 - The posting refusal is a toast with `WATCH_WORDS.postingClosed`.
 
+**What the review found and the build fixed** (`/code-review xhigh`, before the PR): the expiry could
+spin on posted skates left in an unposted state (now put right as it meets them, and the owner can't
+write `converted` onto an unposted watch skate); a delivery past the seven days was held for nothing
+(now `tooOld`, dropped); a watch copy beat a copy already reported from an import, then invited
+about a reported skate (now the watch copy goes, the import stands); held skates counted as a lake's
+last use, in a bay's counts and in the console's drawn-skate view (now `isHeldWatchSkate` keeps them
+out); three reads could pass a transaction's read limit with long tracks (smaller batches, a
+per-maker index, a thinned list drawing); a deleted loser freed the copies it had beaten (now handed
+to the winner); a maker failing mid-trade threw; one maker account could connect to two people; a
+reconnect as another maker account kept the first one's skates; a near-only skate kept its moving
+time and every nearby lake; `ignoreSeason` wasn't refused off dev; the credit could read *Garmin
+Garmin* or carry invisible characters. Left as built: an invitation goes while posting is closed,
+since the founder's answer 1 has testers invited and opening the sheet before posting opens.
+
 **Schema, all widening:** `watchInvites` and `heldTrackTimes` (new tables, `leave` in the table
-rulings), `gpsActivities.deviceModel` (optional) and its `by_provider_prompt_detected` index,
-`oauthStates.codeVerifier` (optional). Deploy order: one deploy, nothing to backfill, nothing to
+rulings), `gpsActivities.deviceModel` (optional) and its `by_provider_prompt_detected` and
+`by_user_provider_start` indexes, `oauthStates.codeVerifier` (optional). Deploy order: one deploy, nothing to backfill, nothing to
 narrow.
 
 **Not exercised without a real delivery:** any maker's sign-in, token trade and let-go (a fake

@@ -23,6 +23,7 @@
 import {
   type DormancyReason,
   isActive,
+  isHeldWatchSkate,
   isReachable,
   reactivatesOnEvidence,
   standingOf,
@@ -105,8 +106,11 @@ export async function lastActivityOf(
     .first();
   const uses: LastActivity[] = [
     ...(report ? [{ at: report.skateEndTime, kind: 'report' as const }] : []),
+    // A watch skate nobody posted is no evidence of use (B09 §4.1): a posted report is.
     ...tracks.flatMap((t) =>
-      t.endTime === undefined ? [] : [{ at: t.endTime, kind: 'track' as const }],
+      t.endTime === undefined || isHeldWatchSkate(t)
+        ? []
+        : [{ at: t.endTime, kind: 'track' as const }],
     ),
     ...(hazard ? [{ at: hazard.firstReportedAt, kind: 'hazard' as const }] : []),
   ];

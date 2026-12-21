@@ -14156,8 +14156,9 @@ first pass, to be tuned on real skates through `TRACK_LAYER`.
 
 **Decided (2026-12-21, the founder's answers 6, 7 and 8 to the B09 plan).** Every activity a watch
 maker sends is asked its questions inside the action that received it, before anything is written:
-its shape, the person (connected, able to post now: active, not leaving, not a minor, not
-restricted from posting), whether we already hold it, the season window, and where its 24 sampled
+its shape, whether it ended inside the seven days a report can be about (D199), the person
+(connected, able to post now: active, not leaving, not a minor, not restricted from posting),
+whether we already hold it, the season window, and where its 24 sampled
 points fell. Anything refused is dropped there; nothing about it is stored, scheduled or logged but
 its outcome's word (`deliveries: garmin offWater`).
 
@@ -14168,9 +14169,12 @@ its outcome's word (`deliveries: garmin offWater`).
   within the resolver's 120 m buffer of one decides whether the person is invited at all. *On the
   ice*: four samples or more inside an outline (`DELIVERY_KEEP.onIceSamples`, a setting) decide
   whether a track is kept. A delivery that passes the first and not the second (a run on the lake
-  road) keeps no points: the lake, its start and end, and the device's name.
+  road) keeps no points: the lake (one), its start and end, and the device's name; not its moving
+  time.
 - **A kept track is kept whole**, as our own recordings are: the stretch on land before the put-in
   included. What is drawn to others is clipped where the report's switch says, as for any track.
+- **A held skate is its owner's alone**: no lake's last use, no bay's count and no console view reads
+  a watch skate that isn't on a posted report (`isHeldWatchSkate`).
 - **Only a kept skate reaches a mutation**, and no scheduled job is handed a point, a time or a
   device. A held skate is not standing evidence for a dormant lake; a posted report is.
 - **Dev has a door of its own** (`deliveries:deliverFromGpx`): a GPX file through exactly the path
@@ -14209,17 +14213,20 @@ skate is offered while it can still be posted (seven days from its end, D199's w
 14 days from its arrival. Nothing a skater taps deletes it early: dismissing an invitation only
 quiets it and sorts it below every undismissed skate in *New report*'s list. It goes:
 
-- **at 14 days** if unposted (pending, prompted or dismissed), hourly, a pass at most 40 rows that
+- **at 14 days** if unposted (pending, prompted or dismissed), hourly, a pass at most 10 rows that
   continues itself; handed out by the prompt sweep's tick until B09-2's invitation sweep;
 - **at a disconnect**, or **when the maker lets go**: every unposted skate from that maker, at once;
-- **when it loses the dedup** (A08 §2.4a's ranks): deleted as it loses, its bell rows handed to
-  the copy that stayed;
+- **when it loses the dedup** (A08 §2.4a's ranks): deleted as it loses, its bell rows and any copy
+  it had beaten handed to the copy that stayed; and when it wins over a copy already reported from
+  whose link can't move onto it (D485), since the skate is reported: the reported copy stands alone;
 - **when its report is erased**: unlinked in the erasure's tick, deleted in a job right after;
 - **at account deletion**, as D485 says, posted or not.
 
 Each path deletes through one function, which takes the held times, clears any copy's pointer to it,
 and deletes or repoints the bell rows that name it in a job of its own (ids only). A posted skate
-stays with its report.
+stays with its report. `converted` means posted for a watch skate: its owner can't write it onto an
+unposted one, a posted one's state doesn't change, and the expiry puts right a posted one found in
+another state rather than stopping at it.
 
 **Why:** an accidental tap should never cost someone the chance to change their mind and post while
 the skate is still useful; a skate kept only to be reported from has no reason to outlive that.
@@ -14267,6 +14274,9 @@ B09-5); everything else reads core's `WATCH_MAKERS` and works for any maker adde
   code is traded, and once more in the write.
 - **One let-go step** (`scheduleLetGo`): Strava's revoke or the maker's adapter, from a refused
   store, a replaced connection, a disconnect and an account's erasure alike.
+- **One maker account, one Gli account**: a connect naming a maker account another person holds is
+  refused, so each delivery reaches one person. Reconnecting as a different maker account lets the
+  first go, with its unposted skates.
 - **The Strava gate's count reads Strava's connections by index**, so other providers' rows never
   count against its read bound.
 - **A guard** (`packages/guards`' `noAiOnWatchSkates`) fails the build if a source that calls an AI
