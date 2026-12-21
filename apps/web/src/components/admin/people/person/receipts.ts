@@ -1,7 +1,8 @@
-import { STRAVA_GATE_WORDS } from '@skating/core';
+import { STRAVA_GATE_WORDS, WATCH_MAKERS } from '@skating/core';
 import type { PersonAction } from './levers';
 import { momentWords, ROLE_ARTICLE } from './personModel';
 import { WORDS } from './personWords';
+import { WATCH_INVITE_WORDS } from './watchInvite';
 
 /**
  * The undo toast's words for each write, from the operator's side: what was done to whom
@@ -66,5 +67,14 @@ export function receiptFor(
             description: STRAVA_GATE_WORDS.invitedReceiptBody,
           }
         : { title: STRAVA_GATE_WORDS.withdrawnReceipt(name) };
+    case 'watch': {
+      const brand = WATCH_MAKERS[action.provider].brand;
+      return action.invite
+        ? {
+            title: WATCH_INVITE_WORDS.invitedReceipt(name, brand),
+            description: WATCH_INVITE_WORDS.invitedReceiptBody,
+          }
+        : { title: WATCH_INVITE_WORDS.withdrawnReceipt(name, brand) };
+    }
   }
 }
