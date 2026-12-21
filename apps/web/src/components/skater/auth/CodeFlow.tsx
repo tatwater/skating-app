@@ -12,11 +12,10 @@ import {
   failed,
   failurePlace,
   failureWords,
-  formatCooldown,
   isPlausibleEmail,
-  RESEND_COOLDOWN_S,
 } from './authFlow';
-import { CODE_LENGTH, CodeInput } from './CodeInput';
+import { CODE_LENGTH } from './CodeInput';
+import { CodeField, focusCodeField, ResendButton, useResendClock } from './CodeStep';
 import type { LastUsedWay } from './lastUsed';
 import { MarkedWords, type MethodBusy, OtherMethods } from './MethodButtons';
 import { useOnPageRestore } from './pageRestore';
@@ -158,7 +157,8 @@ export function CodeFlow({
   const [failure, setFailure] = useState<AuthFailure | null>(initialFailure);
   // A code Clerk refused can't be tried again until it changes.
   const [refused, setRefused] = useState<string | null>(null);
-  const [cooldown, setCooldown] = useState(0);
+  const clock = useResendClock();
+  const cooldown = clock.cooldown;
   // The person left the field, or tried to send: from then on a number that isn't one says so.
   const [triedField, setTriedField] = useState(false);
 
@@ -173,19 +173,12 @@ export function CodeFlow({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on each step and each request to refocus
   useEffect(() => {
     if (emailRef.current) emailRef.current.focus();
-    else codeRef.current?.querySelector<HTMLInputElement>('input[tabindex="0"]')?.focus();
+    else focusCodeField(codeRef.current);
   }, [step, focusTick]);
 
   // A trip to a provider keeps its button spinning until the page goes, however long the provider
   // takes to answer; back from it out of the browser's cache, it draws ready again.
   useOnPageRestore(() => setMethodBusy(null));
-
-  const counting = cooldown > 0;
-  useEffect(() => {
-    if (!counting) return;
-    const id = window.setInterval(() => setCooldown((s) => Math.max(0, s - 1)), 1000);
-    return () => window.clearInterval(id);
-  }, [counting]);
 
   const trimmed = email.trim();
   const place = failure && failurePlace(failure);
@@ -224,7 +217,7 @@ export function CodeFlow({
       analytics.capture('sign_in_code_sent', { method: to === 'phone' ? 'phone' : 'email_code' });
       setCode('');
       setRefused(null);
-      setCooldown(RESEND_COOLDOWN_S);
+      clock.start();
       setStep('code');
     } else {
       setFailure(outcome.failure);
@@ -248,7 +241,7 @@ export function CodeFlow({
     setRefused(code);
     // The clock's job is to stop someone asking twice for a code that's on its way; a refused code
     // is the moment they need another (8.3 draws it live).
-    setCooldown(0);
+    clock.clear();
     focusStep();
   }
 
@@ -264,7 +257,7 @@ export function CodeFlow({
       analytics.capture('sign_in_code_sent', { method });
       setCode('');
       setRefused(null);
-      setCooldown(RESEND_COOLDOWN_S);
+      clock.start();
     } else {
       setFailure(outcome.failure);
     }
@@ -312,7 +305,7 @@ export function CodeFlow({
     setCode('');
     setRefused(null);
     setFailure(null);
-    setCooldown(0);
+    clock.clear();
     client.reset().catch(() => undefined);
   }
 
@@ -442,17 +435,16 @@ export function CodeFlow({
           void onVerify();
         }}
       >
-        <AuthField label="Code" need={place === 'code' && failure ? words(failure) : null}>
-          <CodeInput
-            rootRef={codeRef}
-            value={code}
-            disabled={busy === 'verify'}
-            onValueChange={(next) => {
-              setCode(next);
-              if (next !== refused) setFailure(null);
-            }}
-          />
-        </AuthField>
+        <CodeField
+          rootRef={codeRef}
+          value={code}
+          disabled={busy === 'verify'}
+          need={place === 'code' && failure ? words(failure) : null}
+          onValueChange={(next) => {
+            setCode(next);
+            if (next !== refused) setFailure(null);
+          }}
+        />
         {formLine}
         <Button
           type="submit"
@@ -473,15 +465,13 @@ export function CodeFlow({
         >
           {channel === 'phone' ? 'Use a different number' : 'Use a different email'}
         </Button>
-        <Button
-          size="sm"
+        <ResendButton
           className="flex-1"
-          disabled={cooldown > 0 || busy === 'verify'}
+          cooldown={cooldown}
+          disabled={busy === 'verify'}
           loading={busy === 'resend'}
           onClick={() => void onResend()}
-        >
-          {cooldown > 0 ? `Send a new code · ${formatCooldown(cooldown)}` : 'Send a new code'}
-        </Button>
+        />
       </div>
     </SystemCard>
   );
