@@ -3,10 +3,11 @@ import {
   clerkFrontendApiHost,
   contentSecurityPolicy,
   DEMO_BASEMAP_ORIGIN,
+  GLYPHS_ORIGIN,
   pageResponseHeaders,
   SECURITY_HEADERS,
 } from './securityHeaders';
-import { DEMO_PMTILES_URL } from './waterMap';
+import { DEMO_PMTILES_URL, GLYPHS_URL } from './waterMap';
 
 /** A publishable key the way Clerk mints one: the host, a `$`, base64. */
 const key = (kind: 'test' | 'live', host: string) => `pk_${kind}_${btoa(`${host}$`)}`;
@@ -93,6 +94,7 @@ describe('contentSecurityPolicy', () => {
         'https://us.i.posthog.com',
         'https://us-assets.i.posthog.com',
         'https://tiles.example.dev',
+        GLYPHS_ORIGIN,
         'https://protomaps.github.io',
       ]),
     );
@@ -122,9 +124,23 @@ describe('contentSecurityPolicy', () => {
       'https://*.protect.clerk.com:*',
       'https://clerk-telemetry.com',
       DEMO_BASEMAP_ORIGIN,
+      GLYPHS_ORIGIN,
       'https://protomaps.github.io',
     ]);
     expect(bare['script-src']).not.toContain('');
+  });
+
+  it('lets in the map’s label fonts on every deployment, wherever its archives are', () => {
+    expect(GLYPHS_ORIGIN).toBe(new URL(GLYPHS_URL).origin);
+    // Dev reads its archives from the bucket's `r2.dev` address, production from ours: the fonts'
+    // host is in both policies, and once.
+    for (const tileUrls of [
+      ['https://pub-0123.r2.dev/dev/base.pmtiles'],
+      ['https://tiles.gliapp.co/dev/base.pmtiles'],
+    ]) {
+      const connect = directives(contentSecurityPolicy({ ...HOSTS, tileUrls }))['connect-src'];
+      expect(connect?.filter((v) => v === GLYPHS_ORIGIN)).toHaveLength(1);
+    }
   });
 
   it('lets in the demo basemap the map falls back to when no basemap is configured', () => {

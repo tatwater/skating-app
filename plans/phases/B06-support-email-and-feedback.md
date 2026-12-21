@@ -1411,7 +1411,9 @@ where D434 and D441 are also amended. Each entry says which PR builds it, by the
 3. **D430 — An email's sender is a hint, never an identity.** A match to an account, regardless of
    case, shows one line to staff and unlocks nothing but the Appeals listing (D438); the only thing
    email proves is the token round trip, and account deletion and address changes are never done
-   from an email.
+   from an email. *Amended by D480 (2026-12-21, after the launch):* with a passed sender check and
+   the address on one account, the ticket's side also shows that account's User block, labeled as
+   matched by address, with no lever; the ticket still belongs to no account.
 4. **D431 — Every reply can be answered by email** (amends D284: its footer and its outbound-only
    line; a per-ticket plus-tagged reply-to with exact routing per deployment; an emailed ticket
    stores its sender's address, which no ticket does today: the "never stored" rule is in

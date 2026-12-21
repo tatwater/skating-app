@@ -98,6 +98,26 @@ export function describeSentryWire(build: string, load: () => Promise<SentryModu
       expect(wire).not.toContain(COORD);
     });
 
+    it('tags each event and span with the deployment it came from', async () => {
+      await init();
+
+      Sentry.captureException(new Error('which deployment'));
+      Sentry.startSpan({ name: '/', op: 'navigation' }, () => undefined);
+      await Sentry.flush(2000);
+
+      // The value itself is `sentryOptions.test.ts`'s; here, that the SDK sends what it was given.
+      const want = sharedSentryOptions.environment;
+      expect(want).toBeTruthy();
+      const event = sent
+        .flatMap(([, items]) => items)
+        .find(([header]) => header.type === 'event')?.[1] as { environment?: string } | undefined;
+      expect(event?.environment).toBe(want);
+      const traceHeader = sent.find(([header]) => 'trace' in header)?.[0].trace as
+        | { environment?: string }
+        | undefined;
+      expect(traceHeader?.environment).toBe(want);
+    });
+
     it('refuses every data-collection category, including the four SDK v11 added', async () => {
       await init();
 

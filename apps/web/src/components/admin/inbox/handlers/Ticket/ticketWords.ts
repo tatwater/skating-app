@@ -72,6 +72,11 @@ export const TICKET_WORDS = {
   /** Coined: the User block of a ticket that came by email, which no account is attached to. */
   emailedNoAccount: 'They wrote in by email, so no account is attached to this ticket.',
   /**
+   * Coined, a draft for the founder's pass: over the User block of an emailed ticket whose sender
+   * check passed and whose address is on one account — that account, shown, never attached.
+   */
+  matchedByEmail: 'Matched by email address. They weren’t signed in.',
+  /**
    * The plan's: an answer that came back through its reply link, from the ticket's own address —
    * and whose own sender check did not fail.
    */
