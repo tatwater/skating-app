@@ -2108,9 +2108,12 @@ founder approved the `dev` branch and the license line as proposed (2026-12-17).
 the lettering files the map loaded from Protomaps' GitHub Pages, moved to our own R2 storage after
 the cutover (2026-12-20): four stacks, 1,024 files and the font license under `fonts/20261220/` in
 `skating-basemap`, read at `tiles.gliapp.co` by every deployment (`GLYPHS_URL` in
-`apps/web/src/lib/waterMap.ts`). What was uploaded and checked, and what isn't covered, is in the
-runbook's step 5.4 (`docs/deployment-and-release.md`). The mobile app and the sprites still load
-from Protomaps.
+`apps/web/src/lib/waterMap.ts` then). What was uploaded and checked, and what isn't covered, is in
+the runbook's step 5.4 (`docs/deployment-and-release.md`). The mobile app and the sprites still
+load from Protomaps. On 2026-12-21 the labels moved from Noto to Saira, the app's own face (D483):
+a new folder, `fonts/20261221/`, with three Saira stacks that fall back to Noto letter by letter
+and the Devanagari stack carried over; `GLYPHS_URL` moved to `apps/web/src/lib/mapFonts.ts`, and
+`fonts/20261220/` stays as it is.
 
 ## §10 — What is confirmed, and what is not
 

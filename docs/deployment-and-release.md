@@ -1384,10 +1384,20 @@ environment. Google's verification submitted
     scheme or path, and production's preflight lists both Strava names set.
   - **Owed:** the app's athlete cap is 10 (lifted from 1 on 2026-09-20); the founder asks Strava to
     raise it before many people connect.
-- **The map's lettering files on our own storage** (the founder's call, 2026-12-17). The website's
-  map draws its labels from glyph files in `skating-basemap` under `fonts/20261220/`, served at
-  `tiles.gliapp.co` (`GLYPHS_URL` in `apps/web/src/lib/waterMap.ts`); it loaded them from
-  Protomaps' GitHub Pages before. **Uploaded 2026-12-20** (US Eastern; 2026-12-21 UTC, the folder
+- **The map's lettering files on our own storage** (the founder's call, 2026-12-17), **in Saira
+  since 2026-12-21** (D483). The website's map draws its labels from glyph files in
+  `skating-basemap` under `fonts/20261221/`, served at `tiles.gliapp.co` (`GLYPHS_URL` in
+  `apps/web/src/lib/mapFonts.ts`): `Saira Regular`, `Saira Medium` and `Saira Italic`, cut by
+  `scripts/basemap/glyphs/cut.sh` (`scripts/basemap/README.md` §4), each falling back to Noto Sans
+  letter by letter inside the same files, and `Noto Sans Devanagari Regular v1` as Protomaps cut
+  it. 1,024 files of `application/x-protobuf` and both licenses, `Saira-OFL.txt` and
+  `Noto-OFL.txt`, about 25 MB, uploaded with `scripts/basemap/glyphs/upload.sh`, which only adds.
+  `node scripts/basemap/glyphs/check.mjs` read back every file against the digests in
+  `mapFonts.ts`, and a ranged request from each of `skate.report`, dev's address and
+  `http://localhost:3000` answered `206` with that origin's allow line (2026-12-21). The Noto
+  folder below stays where it is; a deployment still on the old build reads it.
+- **The first copy, in Noto** (`fonts/20261220/`). The map loaded its lettering from Protomaps'
+  GitHub Pages before. **Uploaded 2026-12-20** (US Eastern; 2026-12-21 UTC, the folder
   named for the Eastern day), with the `cf` CLI: Protomaps'
   `basemaps-assets` repository's `fonts/` folder at commit `028c18f`, unchanged, four stacks of 256
   range files each (`Noto Sans Regular`, `Noto Sans Medium`, `Noto Sans Italic`,
@@ -1407,9 +1417,10 @@ environment. Google's verification submitted
   - The mobile app and the map's sprites still load from Protomaps' GitHub Pages
     (`apps/mobile/src/lib/waterMap.ts`, `SPRITE_BASE`).
 - **Check:** in `skate.report`'s network tab, the map's `.pbf` font requests go to
-  `tiles.gliapp.co`, and the labels draw. From outside, before the pull request merged
-  (2026-12-20), a ranged request for a file of each stack with each allowed origin answered `206`
-  with that origin's allow line, and a whole one `200`, byte for byte Protomaps' copy.
+  `tiles.gliapp.co/fonts/20261221/`, and the labels draw in Saira. From outside, before each pull
+  request merged (2026-12-20 for Noto, 2026-12-21 for Saira), a ranged request for a file of each
+  stack with each allowed origin answered `206` with that origin's allow line, and every file read
+  back byte for byte as recorded.
 
 **5.5 The last check, then the doors open.** *Thread, then the founder.*
 - **Do:**

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GLYPHS_URL } from './mapFonts';
 import {
   clerkFrontendApiHost,
   contentSecurityPolicy,
@@ -7,7 +8,7 @@ import {
   pageResponseHeaders,
   SECURITY_HEADERS,
 } from './securityHeaders';
-import { DEMO_PMTILES_URL, GLYPHS_URL } from './waterMap';
+import { DEMO_PMTILES_URL } from './waterMap';
 
 /** A publishable key the way Clerk mints one: the host, a `$`, base64. */
 const key = (kind: 'test' | 'live', host: string) => `pk_${kind}_${btoa(`${host}$`)}`;

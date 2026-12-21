@@ -31,7 +31,7 @@ export { SECURITY_HEADERS } from './fixedSecurityHeaders';
 export const DEMO_BASEMAP_ORIGIN = 'https://build.protomaps.com';
 
 /**
- * Where the map's label fonts come from on every deployment (`waterMap.GLYPHS_URL`; a test holds
+ * Where the map's label fonts come from on every deployment (`mapFonts.GLYPHS_URL`; a test holds
  * the two together). Named on its own rather than found among the archives: dev's archives are on
  * the bucket's `r2.dev` address, so the archive list alone would leave this host out of dev's policy.
  */

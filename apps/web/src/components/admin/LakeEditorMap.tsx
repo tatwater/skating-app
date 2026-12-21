@@ -4,6 +4,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { useCallback, useEffect, useRef } from 'react';
 import { env } from '../../lib/env';
 import { MAP_CONTAINER_CLASS, useMapCanvas } from '../../lib/mapCanvas';
+import { MAP_FONTS } from '../../lib/mapFonts';
 import { addReviewLayers, type ReviewPoints, showReview } from '../../lib/reviewMarkers';
 import {
   boundsForBody,
@@ -134,7 +135,13 @@ export function LakeEditorMap({
         type: 'symbol',
         source: 'editor-sub-areas',
         filter: ['==', ['get', 'label'], true],
-        layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-allow-overlap': true },
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-size': 12,
+          // The weight the skater map sets its sub-area names in; a hosted stack, as below.
+          'text-font': [MAP_FONTS.medium],
+          'text-allow-overlap': true,
+        },
         paint: {
           'text-color': bays.label,
           'text-halo-color': bays.halo,
@@ -192,9 +199,9 @@ export function LakeEditorMap({
         layout: {
           'text-field': ['get', 'name'],
           'text-size': 11,
-          // Named, not left to MapLibre's default stack — the glyph host (`GLYPHS_URL`) serves
-          // only Protomaps' faces, and a default-font label 404s per glyph range and never draws.
-          'text-font': ['Noto Sans Regular'],
+          // Named, not left to MapLibre's default stack: the glyph host serves only the stacks in
+          // `mapFonts.ts`, and a label in any other is drawn in the browser's own face instead.
+          'text-font': [MAP_FONTS.regular],
           'text-offset': [0, 0.9],
           'text-anchor': 'top',
           'text-optional': true,
