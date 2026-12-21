@@ -2521,7 +2521,7 @@ B07-5, not a PR.
 register's row is deleted (§2.3). Small on purpose: the variable and its reader live in
 `lib/deployment.ts` alone.
 
-10. **B07's close** (#313), after the cutover — what it found:
+10. **B07's close** (#314), after the cutover — what it found:
     - **The switch is gone.** `DEV_WRITES_SHARED_DATA` is out of the code, the preflight's register
       and its tests: production alone writes shared data, production's bucket and Fly app names
       are allowed on production's own host alone, and a dev that still has the variable set is told
