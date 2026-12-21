@@ -51,7 +51,7 @@ const isOurSlug = (slug: string): slug is OurEmailSlug =>
   (OUR_EMAIL_SLUGS as readonly string[]).includes(slug);
 
 /**
- * **An email Clerk asks us to send** (`email.created`, B08 D444, D479, D481), reduced to what our template
+ * **An email Clerk asks us to send** (`email.created`, B08 D444, D479, D484), reduced to what our template
  * needs: one of the slugs that are ours, the address, the account (none yet for a sign-up code or an
  * invitation), when Clerk made it and the requesting IP Clerk saw. The code is carried to the send and
  * nowhere else: never logged, never stored.
@@ -88,7 +88,7 @@ export type ClerkAuthEmail = {
 );
 
 /**
- * **What Clerk says of a new-device sign-in** (D481), each part only when it reads as plain words:
+ * **What Clerk says of a new-device sign-in** (D484), each part only when it reads as plain words:
  * how they signed in (`sign_in_method`), the browser and system (`browser_name`,
  * `operating_system`), Clerk's rough place for it (`location`) and its IP address (`ip_address`).
  */

@@ -1097,7 +1097,7 @@ keeps building on dev without risking what they see.*
 - B07-9 (PR #): Google and Apple connected and disconnected from Settings (the plan's §8.3, D477); each connect, disconnect and refusal walked on dev with both providers, Apple hiding the email among them, and what Clerk does with a connected provider's address read on the dashboard
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
-🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274, #305 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462 D479 D481
+🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274, #305 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462 D479 D484
 
 Every email Gli sends moves onto one library in the HUD style the founder designed in Paper, with a
 dark mode and a REF that is a real row in a send log, so a support conversation can find the exact
@@ -1111,7 +1111,7 @@ like Gli, and a skater's report can reach the group they already read.*
 
 #### Deferred
 - ⚪ **Sharing to groups on the phone** — the web has it; the phone doesn't yet → [`phase-B04`](./phases/B04-skater-contributions.md)
-- 🟢 **Six more of Clerk's emails ours** — B08-4 (PR #305, 2026-12-21, D479, D481): passkey added and removed, the two Strict enumeration notices, the invitation and a sign-in from a new device, from our sender with a REF each, Clerk's links exactly as given; the sign-in code before its *valid for* line, and its note no longer says the code is the only way in → [B08 §18](./phases/B08-email-redesign.md)
+- 🟢 **Six more of Clerk's emails ours** — B08-4 (PR #305, 2026-12-21, D479, D484): passkey added and removed, the two Strict enumeration notices, the invitation and a sign-in from a new device, from our sender with a REF each, Clerk's links exactly as given; the sign-in code before its *valid for* line, and its note no longer says the code is the only way in → [B08 §18](./phases/B08-email-redesign.md)
 - ⚪ **An invitation's link lands on Clerk's Account Portal** — our sign-up page takes no invitation ticket (`signUp.ticket()`); a landing of our own is unscoped → [B08 §18](./phases/B08-email-redesign.md)
 
 #### Owed

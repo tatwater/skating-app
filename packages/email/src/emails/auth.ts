@@ -1,8 +1,8 @@
 /**
- * **Sign-in and account emails** (D444, D479, D481): the codes Clerk asks us to send, the old address's
+ * **Sign-in and account emails** (D444, D479, D484): the codes Clerk asks us to send, the old address's
  * word that the email changed, the pause after too many wrong codes, a passkey added or removed, the
  * two notices Clerk sends in a code's place when an address has no account or already has one, an
- * invitation, and a sign-in from a new device (D481). Wired in B08's second slice and its follow-up;
+ * invitation, and a sign-in from a new device (D484). Wired in B08's second slice and its follow-up;
  * written here with the rest so they share the frame.
  */
 
@@ -315,7 +315,7 @@ export function invitationEmail(input: {
 }
 
 /**
- * **A sign-in from a device the account hadn't been used on** (D481): Clerk's *Sign in from new
+ * **A sign-in from a device the account hadn't been used on** (D484): Clerk's *Sign in from new
  * device*. The details Clerk gives are shown so the reader can recognize it, each only when Clerk
  * gave it; nothing of them is kept. With Clerk's link to end that session, a button; without one, the
  * reader is sent to us, since Settings can't sign another device out.

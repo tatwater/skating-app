@@ -38,7 +38,7 @@ import { emailAssets, type HudContent } from './hudMail';
  *   not 5, because a phone carrier or a club's Wi-Fi puts many people behind one address).
  * - `alertCodesPerHour` — every code together in an hour; reaching it mails the operator once, and
  *   blocks nothing (B07's ask, founder 2026-12-15).
- * - `newDevicePerHour` — new-device sign-ins to one address in an hour, from anywhere (D481); past
+ * - `newDevicePerHour` — new-device sign-ins to one address in an hour, from anywhere (D484); past
  *   it, dropped and logged. Each needs a sign-in that worked, so a stranger can't start one; the
  *   mark holds an account signing in over and over from fresh devices.
  * - `quietNewDeviceMethods` — Clerk's `sign_in_method` words that mean a code emailed to the
@@ -84,7 +84,7 @@ export function signedInByEmailCode(
 export const HOUR_MS = 60 * 60 * 1000;
 
 /**
- * **The notices of Clerk's that are ours too** (D479, D481), by Clerk's template slug. Each needs
+ * **The notices of Clerk's that are ours too** (D479, D484), by Clerk's template slug. Each needs
  * nothing from Clerk's template data but the address it goes to, except the invitation, whose link
  * is Clerk's own, and a new-device sign-in, whose details are. Kept here, not beside the webhook's
  * reducer, so the claim's mutations don't load the signature library to read them. Where each slug
@@ -113,7 +113,7 @@ export const CLERK_NOTICE_SLUGS = {
 } as const;
 export type ClerkNoticeSlug = keyof typeof CLERK_NOTICE_SLUGS;
 
-/** Every `email.created` slug that is ours to send (D444, D479, D481). */
+/** Every `email.created` slug that is ours to send (D444, D479, D484). */
 export const OUR_EMAIL_SLUGS = [
   'verification_code',
   'primary_email_address_changed',

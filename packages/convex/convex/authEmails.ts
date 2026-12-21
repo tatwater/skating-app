@@ -66,7 +66,7 @@ export type AuthClaim =
  * - a **sign-up code**, or word that the address has an account, or that it has none, against every
  *   code to its inbox, and the same three from its network: none of them gets anyone into an account
  *   they have, so a network that sends too many is held.
- * A **new-device sign-in** (D481) is held to its own mark per address, from any network; one by a
+ * A **new-device sign-in** (D484) is held to its own mark per address, from any network; one by a
  * code emailed to the address, right after we sent that inbox a sign-in code, is `quiet`: not sent,
  * and no row (`quietNewDeviceMethods`).
  * Past a mark it is filed `dropped` and not sent; dropped ones count too, so a flood stays held.
@@ -233,7 +233,7 @@ async function markPassed(
 
 /**
  * Whether a sign-in code went to this inbox, and was sent, in the code's ten minutes before `at` (a
- * new-device sign-in's time, D481): the code that sign-in used. A few rows read at most.
+ * new-device sign-in's time, D484): the code that sign-in used. A few rows read at most.
  */
 async function codeJustSent(ctx: MutationCtx, toKey: string, at: number): Promise<boolean> {
   const since = at - AUTH_EMAIL_SETTINGS.codeValidMinutes * 60_000;
@@ -247,7 +247,7 @@ async function codeJustSent(ctx: MutationCtx, toKey: string, at: number): Promis
 }
 
 /**
- * Whether an address has had its hour's new-device sign-ins (D481): counted by its own kind, from any
+ * Whether an address has had its hour's new-device sign-ins (D484): counted by its own kind, from any
  * network, at most the mark's worth read. Codes never count here, so a stranger asking for codes
  * can't hold back word of a sign-in; and these never count against the codes.
  */

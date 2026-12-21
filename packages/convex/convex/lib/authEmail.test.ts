@@ -230,7 +230,7 @@ describe('each email in our frame', () => {
     }
   });
 
-  test('a new-device sign-in: when in their zone, each detail Clerk gave, and its sign-out link (D481)', () => {
+  test('a new-device sign-in: when in their zone, each detail Clerk gave, and its sign-out link (D484)', () => {
     const signOutUrl = 'https://clerk.example.test/v1/revoke?t=1&u=2';
     const full = authEmailContent(
       {
@@ -294,7 +294,7 @@ describe('each email in our frame', () => {
   });
 });
 
-describe('whether a new-device sign-in was by a code emailed to the address (D481)', () => {
+describe('whether a new-device sign-in was by a code emailed to the address (D484)', () => {
   test('Clerk’s words, as words: case and spacing aside; none, or another way, no', () => {
     const words = ['Email code'];
     expect(signedInByEmailCode('Email code', words)).toBe(true);

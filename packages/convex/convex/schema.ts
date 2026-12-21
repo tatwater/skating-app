@@ -7373,7 +7373,7 @@ export default defineSchema({
     // sign-up notices to the inbox never fill it (D479).
     .index('by_to_ip_kind', ['toKey', 'ipKey', 'kind', 'createdAt'])
     .index('by_ip_kind', ['ipKey', 'kind', 'createdAt'])
-    // One address's emails of one kind: the new-device sign-ins' own mark (D481).
+    // One address's emails of one kind: the new-device sign-ins' own mark (D484).
     .index('by_to_kind', ['toKey', 'kind', 'createdAt'])
     .index('by_code_created', ['isCode', 'createdAt'])
     .index('by_created', ['createdAt']),
