@@ -215,13 +215,19 @@ export function useSkaterMapData({
   // The community tracks as hexagons on a lattice (D486), each skate weighted by its age at this
   // map's own clock, so a skate fades and leaves on time even while the server's answer stands
   // still. Held to the hour: the labels' minute tick would rebuild every mark for a change no one
-  // could see. Kept wholly to the open lake's water, by the outline the map already draws for it.
+  // could see. Kept wholly to the open lake's water: its own outline (a merged lake's survivor's),
+  // else the one the map draws for it; with neither yet, no marks, never marks over the shore.
   const trackClock = trackLayerClock(now);
+  const focusPolygon = focusBody?.polygon;
   const focusWater = useMemo(() => {
     const feature = focusId ? water.features.find((f) => f.properties?._id === focusId) : undefined;
-    const geometry = feature?.geometry;
-    return geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon' ? geometry : null;
-  }, [focusId, water]);
+    for (const geometry of [focusPolygon, feature?.geometry]) {
+      if (geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon') {
+        return geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon;
+      }
+    }
+    return null;
+  }, [focusId, water, focusPolygon]);
   const trackFeatures = useMemo<GeoJSON.FeatureCollection>(
     () => trackMarks(focusId ? (tracks?.tracks ?? []) : [], trackClock, { water: focusWater }),
     [focusId, tracks, trackClock, focusWater],

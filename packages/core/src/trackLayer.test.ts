@@ -3,7 +3,7 @@ import type { LineString, Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import { pointInPolygon } from './geometry';
 import { SKATE_TIME_FUTURE_TOLERANCE_MS } from './report';
-import { PUT_IN_CLIP_M } from './track';
+import { clipPathEnds, PUT_IN_CLIP_M } from './track';
 import {
   CLIP_UNRESOLVED_PX,
   cellCounts,
@@ -20,6 +20,7 @@ import {
   TRACK_MARKS_BOTTOM_LAYER_ID,
   type TrackLayerSettings,
   type TrackMarkInput,
+  trackClipTrimMeters,
   trackLatticePoint,
   trackLayerClock,
   trackMarkLayers,
@@ -352,6 +353,73 @@ describe('trackMarks — the cells skates passed through', () => {
     };
     expect(cellsOnPath(broken.coordinates, 0).size).toBeGreaterThan(0);
     expect(trackMarks([], NOW).features).toEqual([]);
+    const junk: LineString = { type: 'LineString', coordinates: [[Number.NaN, 95]] };
+    expect(trackMarks([fresh(junk)], NOW).features).toEqual([]);
+  });
+
+  it('draws nothing for a lake whose outline isn’t known yet, rather than marks over its shore', () => {
+    const path = straight(-72.1, 44.5, 0, 200);
+    expect(trackMarks([fresh(path)], NOW, { water: null }).features).toEqual([]);
+    expect(trackMarks([fresh(path)], NOW, {}).features.length).toBeGreaterThan(0);
+  });
+
+  it('draws at any length of the step settings, the last share standing in past the end', () => {
+    const path = straight(-72.1, 44.5, 60, 400);
+    const five = Array.from({ length: 5 }, () => fresh(path));
+    const short: TrackLayerSettings = { ...TRACK_LAYER, markRadiusShares: [0.27, 0.32] };
+    const top = trackMarks(five, NOW, { settings: short });
+    expect(stepsOf(top)).toEqual(new Set([3]));
+    const fine = onLevel(top, 0)[0];
+    const fineRef = onLevel(
+      trackMarks(five, NOW, { settings: { ...TRACK_LAYER, markRadiusShares: [0.32] } }),
+      0,
+    )[0];
+    expect(fine?.geometry).toEqual(fineRef?.geometry);
+    const none: TrackLayerSettings = { ...TRACK_LAYER, markRadiusShares: [] };
+    expect(trackMarks(five, NOW, { settings: none }).features).toEqual([]);
+  });
+});
+
+describe('trackMarks — the put-in clip on every lattice (D58)', () => {
+  const lat = 43.6;
+  const putIn = [-72.1, lat];
+  // The skate as stored, from its put-in out across the lake in 10 m steps, and as the server
+  // gives it out when its report withheld the put-in.
+  const stored = straight(putIn[0] as number, lat, 75, 1500, 150);
+  const served = clipPathEnds(stored, PUT_IN_CLIP_M);
+  if (!served) throw new Error('clipped to nothing');
+  const nearest = (fcx: ReturnType<typeof trackMarks>, level: number) =>
+    Math.min(
+      ...onLevel(fcx, level).flatMap((f) =>
+        (f.geometry.coordinates[0] as number[][]).map((c) => toSegmentMeters(c, putIn, putIn)),
+      ),
+    );
+
+  it('keeps every lattice’s marks a put-in mark’s width short of the put-in wherever the clip shows', () => {
+    const marks = trackMarks([{ ...fresh(served), clipped: true }], NOW);
+    for (const l of trackMarkLevels()) {
+      const resolvedFrom = Math.log2((metersPerPixel(0, lat) * CLIP_UNRESOLVED_PX) / PUT_IN_CLIP_M);
+      const from = Math.max(l.minzoom, resolvedFrom);
+      if (from >= l.maxzoom) continue;
+      expect(nearest(marks, l.level) / metersPerPixel(from, lat)).toBeGreaterThanOrEqual(
+        CLIP_UNRESOLVED_PX,
+      );
+    }
+  });
+
+  it('trims a clipped skate on the coarse lattices only, and leaves an unclipped one as it came', () => {
+    const untrimmed = trackMarks([{ ...fresh(served), clipped: false }], NOW);
+    const trimmed = trackMarks([{ ...fresh(served), clipped: true }], NOW);
+    // The 128 m marks step back by about the trim; the worst case it covers is in the guard below.
+    expect(nearest(trimmed, 3) - nearest(untrimmed, 3)).toBeGreaterThan(50);
+    // An unclipped skate is left as it came on every lattice; a clipped one only on the fine ones.
+    expect(onLevel(untrimmed, 0)).toEqual(onLevel(trimmed, 0));
+  });
+
+  it('counts a track with no word on its clip as clipped', () => {
+    expect(trackMarks([fresh(served)], NOW)).toEqual(
+      trackMarks([{ ...fresh(served), clipped: true }], NOW),
+    );
   });
 });
 
@@ -418,8 +486,9 @@ describe('trackMarks — wholly on the water', () => {
 describe('the lattices on screen', () => {
   const levels = trackMarkLevels();
 
-  it('runs coarsest to finest, each taking over where the last leaves off, the finest on in', () => {
+  it('runs coarsest to finest, each taking over where the last leaves off, the ends on out and in', () => {
     expect(levels.map((l) => l.level)).toEqual([4, 3, 2, 1, 0]);
+    expect(levels[0]?.minzoom).toBe(0);
     for (let i = 1; i < levels.length; i++) {
       expect(levels[i]?.minzoom).toBe(levels[i - 1]?.maxzoom);
     }
@@ -427,13 +496,15 @@ describe('the lattices on screen', () => {
   });
 
   it('keeps the marks 8 to 16 px apart wherever a coarser lattice draws', () => {
-    for (const l of levels.slice(0, -1)) {
+    for (const l of levels.slice(1, -1)) {
       expect(latticeStepPxAt(l.level, l.minzoom)).toBeCloseTo(TRACK_LAYER.minMarkSpacingPx, 1);
+    }
+    for (const l of levels.slice(0, -1)) {
       expect(latticeStepPxAt(l.level, l.maxzoom)).toBeCloseTo(2 * TRACK_LAYER.minMarkSpacingPx, 1);
     }
   });
 
-  it('puts the 16 m lattice in from about zoom 14.7 at Mascoma’s latitude', () => {
+  it('puts the 16 m lattice in from about zoom 14.9, at any latitude', () => {
     const finest = levels.at(-1);
     // 8 px apart there; the step is set at 38°N, so at 43.6°N it is a little finer and comes in
     // a tenth of a zoom later than a step set at 16 m there would.
@@ -443,24 +514,40 @@ describe('the lattices on screen', () => {
     expect(metersPerPixel(0, 0)).toBeCloseTo(78_271.5, 0);
   });
 
-  it('stays inside the put-in clip wherever a clipped stretch could be made out (D58)', () => {
-    for (let lat = TRACK_LAYER.referenceLatitude; lat <= 50; lat += 0.5) {
-      for (const l of levels) expect(marksRespectClip(l, lat)).toBe(true);
+  it('keeps a put-in mark’s width between the marks and a withheld put-in at every zoom (D58)', () => {
+    for (let lat = 30; lat <= 65; lat += 0.5) {
+      for (const l of levels) {
+        expect(marksRespectClip(l, lat)).toBe(true);
+        // Checked again zoom by zoom, apart from the function's own reasoning.
+        const trim = trackClipTrimMeters(l.level, lat);
+        const gap = PUT_IN_CLIP_M + trim - trackPaintReachMeters(l.level, lat);
+        for (let z = l.minzoom; z < Math.min(l.maxzoom, 22); z += 0.05) {
+          const mpp = metersPerPixel(z, lat);
+          if (PUT_IN_CLIP_M / mpp < CLIP_UNRESOLVED_PX) continue;
+          expect(gap / mpp).toBeGreaterThanOrEqual(CLIP_UNRESOLVED_PX - 1e-6);
+        }
+      }
     }
-    // Every lattice but the coarsest is under the clip outright.
-    for (const l of levels.slice(1)) {
-      expect(trackPaintReachMeters(l.level)).toBeLessThan(PUT_IN_CLIP_M);
-    }
-    const coarsest = levels[0];
-    if (!coarsest) throw new Error('no levels');
-    expect(
-      PUT_IN_CLIP_M / metersPerPixel(coarsest.maxzoom, TRACK_LAYER.referenceLatitude),
-    ).toBeLessThan(CLIP_UNRESOLVED_PX);
+  });
+
+  it('trims nothing on the fine lattices and most on the coarse ones a clip shows on', () => {
+    expect(trackClipTrimMeters(0)).toBe(0);
+    expect(trackClipTrimMeters(1)).toBe(0);
+    expect(trackClipTrimMeters(2)).toBeGreaterThan(30);
+    expect(trackClipTrimMeters(2)).toBeLessThan(60);
+    expect(trackClipTrimMeters(3)).toBeGreaterThan(100);
+    // The 256 m lattice draws only where the whole clip is under a put-in mark on screen.
+    expect(trackClipTrimMeters(4)).toBe(0);
+    expect(trackClipTrimMeters(9)).toBe(0);
   });
 
   it('fails the clip check for marks that would reach over it — the guard is live', () => {
-    const wide: TrackLayerSettings = { ...TRACK_LAYER, minMarkSpacingPx: 30 };
-    expect(trackMarkLevels(wide).some((l) => !marksRespectClip(l, 38, wide))).toBe(true);
+    const level = levels.find((l) => l.level === 3);
+    if (!level) throw new Error('no 128 m lattice');
+    // The same lattice judged with no trim at all: its marks reach past what the clip allows.
+    const untrimmed = PUT_IN_CLIP_M - trackPaintReachMeters(3);
+    expect(untrimmed / metersPerPixel(level.minzoom, 38)).toBeLessThan(CLIP_UNRESOLVED_PX);
+    expect(marksRespectClip(level, 38, TRACK_LAYER, PUT_IN_CLIP_M)).toBe(true);
   });
 });
 
@@ -481,6 +568,23 @@ describe('trackMarkLayers — one set of layers for the web and the phone', () =
     expect(ring?.paint['line-width']).toBe(1.2);
     expect(ring?.paint['line-offset']).toBe(-0.6);
     expect(ring?.maxzoom).toBe(TRACK_LAYER_MAX_ZOOM);
+  });
+
+  it('gives a valid fill opacity at any number of steps', () => {
+    const opacityWith = (stepOpacities: number[]) =>
+      trackMarkLayers('#000', { ...TRACK_LAYER, stepOpacities })[0]?.paint['fill-opacity'];
+    expect(opacityWith([1, 0.8])).toBe(0.8);
+    expect(opacityWith([1])).toBe(1);
+    expect(opacityWith([])).toBe(1);
+    expect(opacityWith([1, 0.5, 0.7, 0.9])).toEqual([
+      'match',
+      ['get', 'step'],
+      2,
+      0.5,
+      3,
+      0.7,
+      0.9,
+    ]);
   });
 
   it('winds each mark counterclockwise, so the ring’s inset falls inside it', () => {

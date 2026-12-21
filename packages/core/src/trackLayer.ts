@@ -9,11 +9,13 @@
  * larger one. No lines, no blur.
  *
  * **The D3 rule this layer keeps:** it says where someone went, and nothing about the ice beyond
- * that. A mark lights only for a cell a posted skate's path passed through, and the finest cells
- * are at most 16 m across (the founder's 50 feet: everything within 25 feet of a skater is plain to
- * see on the ice, and a wider band would suggest a stability nobody saw), so at the finest step a
- * skate lights a chain of cells about one mark wide. An empty lake means no posted skate with a
- * path in the window, never "all clear".
+ * that. A mark lights only for a cell a posted skate's path passed through, and the finest lattice's
+ * points are at most 16 m apart, its marks at most 14.4 m across (the founder's 50 feet: everything
+ * within 25 feet of a skater is plain to see on the ice, and a wider band would suggest a stability
+ * nobody saw), so at the finest step a skate lights a chain of marks about one mark wide. The chain
+ * zigzags as the path crosses cells: a lit mark's center is within a cell's reach of the path (16 m
+ * / √3, about 9.2 m), and its ink at most about 16.4 m from it (`trackPaintReachMeters`). An empty
+ * lake means no posted skate with a path in the window, never "all clear".
  *
  * Everything here is shared by the server (the window it reads, the weight old phone builds draw as
  * line opacity), the web map and the phone map, so they cannot disagree about how old is too old.
@@ -34,7 +36,7 @@
 
 import type { LineString, MultiPolygon, Polygon } from 'geojson';
 import { SKATE_TIME_FUTURE_TOLERANCE_MS } from './report';
-import { PUT_IN_CLIP_M } from './track';
+import { clipPathEnds, PUT_IN_CLIP_M } from './track';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -72,7 +74,8 @@ export const TRACK_LAYER = {
   /**
    * The closest the marks get on screen, in pixels: each lattice draws from the zoom where its
    * points are this far apart until the next finer one's are, so marks sit 8 to 16 px apart; the
-   * finest draws on in, its marks growing with the ground.
+   * finest draws on in, its marks growing with the ground, and the coarsest draws on out, its marks
+   * shrinking, so a lake with tracks shows them at any zoom the layer is on.
    */
   minMarkSpacingPx: 8,
   /** How far apart a path is sampled when finding the cells it passes through, as a share of the step. */
@@ -101,7 +104,10 @@ export const TRACK_LAYER = {
 
 export type TrackLayerSettings = Readonly<typeof TRACK_LAYER>;
 
-/** The founder's band: the finest cells are never wider than this on the ground (about 50 feet). */
+/**
+ * The founder's 50 feet: the finest lattice's step on the ground is never more than this, so its
+ * cells are this wide flat to flat and its marks narrower still (`markRadiusShares`).
+ */
 export const TRACK_BAND_METERS = 16;
 
 // ── The window ────────────────────────────────────────────────────────────────────────────────
@@ -282,6 +288,12 @@ export interface TrackMarkInput {
   startTime?: number;
   /** The server's weight for the skate at the moment it answered: the fallback. */
   opacity: number;
+  /**
+   * Whether the server cut the path's ends because its report withheld the put-in (D58). A clipped
+   * path is trimmed further on the coarser lattices, whose marks reach farther (`trackClipTrimMeters`).
+   * Absent counts as clipped: the safe way to be wrong.
+   */
+  clipped?: boolean;
 }
 
 export interface TrackMarkProperties {
@@ -292,7 +304,11 @@ export interface TrackMarkProperties {
 }
 
 export interface TrackMarkOptions {
-  /** The open lake. A mark is drawn only where its whole hexagon is on the water. */
+  /**
+   * The open lake. A mark is drawn only where its whole hexagon is on the water. `null` is a lake
+   * whose outline isn't known (not loaded yet, or not found), which draws no marks at all rather
+   * than marks over the shore; leaving it out skips the test, for tests and tools only.
+   */
   water?: Polygon | MultiPolygon | null;
   settings?: TrackLayerSettings;
 }
@@ -376,7 +392,7 @@ export function cellCounts(
   return counts;
 }
 
-/** A pointy-top hexagon's corners in Mercator meters, counterclockwise from the lower right. */
+/** A pointy-top hexagon's corners in Mercator meters, counterclockwise from the upper right (30°). */
 function hexCorners(x: number, y: number, radius: number): [number, number][] {
   return Array.from({ length: 6 }, (_, k) => {
     const a = (30 + 60 * k) * DEG;
@@ -515,7 +531,8 @@ function waterTests(water: Polygon | MultiPolygon, bucket: number) {
  * marks, in the same order.
  *
  * Every cell is one a path the server sent passed through, so nothing is lit past what it sent:
- * a clipped path's clipped ends never arrive, and light nothing.
+ * a clipped path's clipped ends never arrive, and light nothing. On the coarser lattices a clipped
+ * path is trimmed further first, so their bigger marks keep the gap the clip made (`marksRespectClip`).
  */
 export function trackMarks(
   tracks: readonly TrackMarkInput[],
@@ -523,25 +540,37 @@ export function trackMarks(
   options: TrackMarkOptions = {},
 ): GeoJSON.FeatureCollection<GeoJSON.Polygon, TrackMarkProperties> {
   const settings = options.settings ?? TRACK_LAYER;
+  const features: GeoJSON.Feature<GeoJSON.Polygon, TrackMarkProperties>[] = [];
+  if (options.water === null) return { type: 'FeatureCollection', features };
   const weighted = tracks.map((t) => ({
-    coords: t.path.coordinates,
+    path: t.path,
+    clipped: t.clipped !== false,
+    latitude: firstLatitude(t.path.coordinates),
     weight:
       t.startTime === undefined
         ? clamp01(Number.isFinite(t.opacity) ? t.opacity : 0)
         : trackRecencyWeight(t.startTime, now, settings),
   }));
-  const features: GeoJSON.Feature<GeoJSON.Polygon, TrackMarkProperties>[] = [];
   const coarsest = mercatorStep(settings.latticeStepsMeters.length - 1, settings);
   const water = options.water ? waterTests(options.water, coarsest) : null;
+  const shares = settings.markRadiusShares;
   settings.latticeStepsMeters.forEach((_, level) => {
     const step = mercatorStep(level, settings);
     if (!(step > 0)) return;
-    for (const [key, count] of cellCounts(weighted, level, settings)) {
+    const onLevel = weighted.map((t) => {
+      const trim = t.clipped ? trackClipTrimMeters(level, t.latitude, settings) : 0;
+      const path = trim > 0 ? clipPathEnds(t.path, trim) : t.path;
+      return { coords: path?.coordinates ?? [], weight: t.weight };
+    });
+    for (const [key, count] of cellCounts(onLevel, level, settings)) {
       const markStep = trackMarkStep(count, settings);
       if (markStep === 0) continue;
       const [row, col] = cellOfKey(key);
       const [x, y] = latticePoint(row, col, step);
-      const corners = hexCorners(x, y, (settings.markRadiusShares[markStep - 1] ?? 0) * step);
+      // A step past the last share takes the last, so a longer `stepThresholds` still draws.
+      const share = shares[Math.min(markStep, shares.length) - 1] ?? 0;
+      if (!(share > 0)) continue;
+      const corners = hexCorners(x, y, share * step);
       if (water && !water.holdsHexagon(x, y, corners)) continue;
       // To the centimeter: finer says nothing about a mark meters across, and the phone ships every
       // digit across to its map.
@@ -557,6 +586,17 @@ export function trackMarks(
     }
   });
   return { type: 'FeatureCollection', features };
+}
+
+/** A path's first usable latitude, for the trims that depend on it; the reference latitude if none. */
+function firstLatitude(coordinates: readonly (readonly number[])[]): number {
+  for (const c of coordinates) {
+    const lat = c[1];
+    if (Number.isFinite(c[0]) && Number.isFinite(lat) && Math.abs(lat as number) <= 85) {
+      return lat as number;
+    }
+  }
+  return TRACK_LAYER.referenceLatitude;
 }
 
 // ── Drawing ───────────────────────────────────────────────────────────────────────────────────
@@ -584,12 +624,17 @@ export interface TrackMarkLevel {
 
 /**
  * The lattices by zoom, coarsest first: each draws from the zoom where its points are
- * `minMarkSpacingPx` apart until the next finer one's are; the finest draws on in.
+ * `minMarkSpacingPx` apart until the next finer one's are; the finest draws on in, and the coarsest
+ * on out.
  */
 export function trackMarkLevels(settings: TrackLayerSettings = TRACK_LAYER): TrackMarkLevel[] {
+  const last = settings.latticeStepsMeters.length - 1;
   const levels = settings.latticeStepsMeters.map((_, level) => ({
     level,
-    minzoom: Number(zoomWhereStepIs(settings.minMarkSpacingPx, level, settings).toFixed(3)),
+    minzoom:
+      level === last
+        ? 0
+        : Number(zoomWhereStepIs(settings.minMarkSpacingPx, level, settings).toFixed(3)),
     maxzoom:
       level === 0
         ? TRACK_LAYER_MAX_ZOOM
@@ -619,10 +664,39 @@ export function trackPaintReachMeters(
  */
 export const CLIP_UNRESOLVED_PX = 16;
 
+/** The zoom from which `clipMeters` on the ground is at least `CLIP_UNRESOLVED_PX` on screen. */
+function zoomWhereClipResolves(latitude: number, clipMeters: number): number {
+  return Math.log2(
+    (MERCATOR_METERS_PER_PIXEL_Z0 * Math.cos(latitude * DEG) * CLIP_UNRESOLVED_PX) / clipMeters,
+  );
+}
+
 /**
- * Whether a lattice's marks stay inside what the put-in clip allows wherever that lattice draws
- * (D58, D486): either they cannot reach `clipMeters` from where a skate went, or the map is so far
- * out that the whole clipped stretch is smaller on screen than a put-in mark.
+ * How much more a clipped path is trimmed at each end on one lattice, in meters of travel, so its
+ * marks stay at least `CLIP_UNRESOLVED_PX` short of a withheld put-in wherever that lattice draws
+ * and the clip shows on screen (D58, D486). Nothing on the finer lattices, whose marks fall far
+ * short of the clip; more on the coarser ones, whose marks reach farther from the path.
+ */
+export function trackClipTrimMeters(
+  level: number,
+  latitude: number = TRACK_LAYER.referenceLatitude,
+  settings: TrackLayerSettings = TRACK_LAYER,
+  clipMeters: number = PUT_IN_CLIP_M,
+): number {
+  const range = trackMarkLevels(settings).find((l) => l.level === level);
+  if (!range) return 0;
+  // The gap is smallest on screen at the bottom of the zooms where the clip shows at all.
+  const zoom = Math.max(range.minzoom, zoomWhereClipResolves(latitude, clipMeters));
+  if (zoom >= range.maxzoom) return 0;
+  const reach = trackPaintReachMeters(level, latitude, settings);
+  return Math.max(0, reach + CLIP_UNRESOLVED_PX * metersPerPixel(zoom, latitude) - clipMeters);
+}
+
+/**
+ * Whether a lattice's marks keep the put-in clip wherever that lattice draws (D58, D486): at every
+ * zoom in its range, either the whole clipped stretch is smaller on screen than a put-in mark, or
+ * the nearest a mark can come to the withheld put-in — the clip and the lattice's trim, less how far
+ * its ink reaches — is at least that much on screen.
  *
  * The clip cuts `clipMeters` of travel, so this is a promise about a straight start: a skater who
  * set out and turned, or came back past where they started, has kept points nearer their put-in,
@@ -634,9 +708,14 @@ export function marksRespectClip(
   settings: TrackLayerSettings = TRACK_LAYER,
   clipMeters: number = PUT_IN_CLIP_M,
 ): boolean {
-  if (trackPaintReachMeters(level.level, latitude, settings) < clipMeters) return true;
-  // The clip is largest on screen at the top of the lattice's range.
-  return clipMeters / metersPerPixel(level.maxzoom, latitude) < CLIP_UNRESOLVED_PX;
+  const zoom = Math.max(level.minzoom, zoomWhereClipResolves(latitude, clipMeters));
+  if (zoom >= level.maxzoom) return true;
+  const gap =
+    clipMeters +
+    trackClipTrimMeters(level.level, latitude, settings, clipMeters) -
+    trackPaintReachMeters(level.level, latitude, settings);
+  // A gap's size on screen only grows with the zoom, so the bottom of the range is the test.
+  return gap / metersPerPixel(zoom, latitude) >= CLIP_UNRESOLVED_PX - 1e-9;
 }
 
 /** One layer of the tracks, for either map to add with the `tracks` source. */
@@ -665,11 +744,16 @@ export function trackMarkLayers(
   settings: TrackLayerSettings = TRACK_LAYER,
 ): TrackMarkLayerSpec[] {
   const [ringOpacity = 1, ...fillOpacities] = settings.stepOpacities;
-  const fillOpacity: unknown[] = ['match', ['get', 'step']];
-  fillOpacities.slice(0, -1).forEach((opacity, i) => {
-    fillOpacity.push(i + 2, opacity);
-  });
-  fillOpacity.push(fillOpacities.at(-1) ?? 1);
+  // A `match` needs a step and a value before its fallback, so one fill opacity or none is a number.
+  let fillOpacity: unknown = fillOpacities.at(-1) ?? 1;
+  if (fillOpacities.length > 1) {
+    const match: unknown[] = ['match', ['get', 'step']];
+    fillOpacities.slice(0, -1).forEach((opacity, i) => {
+      match.push(i + 2, opacity);
+    });
+    match.push(fillOpacity);
+    fillOpacity = match;
+  }
   return trackMarkLevels(settings).flatMap(({ level, minzoom, maxzoom }) => [
     {
       id: trackMarkLayerId(level, 'fill'),

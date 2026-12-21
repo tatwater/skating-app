@@ -1130,15 +1130,44 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     const future = await skateAndReport(user, bodyId, { key: 'future' });
     await t.run(async (ctx) => {
       await ctx.db.patch(skewed.activityId, {
-        startTime: Date.now() + SKATE_TIME_FUTURE_TOLERANCE_MS - 1,
+        startTime: Date.now() + SKATE_TIME_FUTURE_TOLERANCE_MS - 60_000,
       });
       await ctx.db.patch(future.activityId, {
-        startTime: Date.now() + SKATE_TIME_FUTURE_TOLERANCE_MS,
+        startTime: Date.now() + SKATE_TIME_FUTURE_TOLERANCE_MS + 60_000,
       });
     });
 
     const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
     expect(tracks.map((tr) => tr.activityId)).toEqual([skewed.activityId]);
+  });
+
+  test('a run of future-dated starts never spends the scan: the real skates under them still draw', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const real = await skateAndReport(user, bodyId, { key: 'real' });
+    // More future rows than the scan may read, all newer than the real skate in the index.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 2 * 200 + 5; i++) {
+        await ctx.db.insert('gpsActivities', {
+          userId: user.id,
+          provider: 'native',
+          providerActivityId: `future-${i}`,
+          sportType: 'IceSkate',
+          startTime: Date.now() + 30 * DAY + i,
+          endTime: Date.now() + 30 * DAY + i + 60_000,
+          path: trackPath(),
+          waterBodyId: bodyId,
+          promptState: 'pending',
+          detectedAt: Date.now(),
+        });
+      }
+    });
+    const { tracks, truncated } = await t.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+    });
+    expect(tracks.map((tr) => tr.activityId)).toEqual([real.activityId]);
+    expect(truncated).toBe(0);
   });
 
   test('the window stays inside this season: a late-June skate is last season’s on July 3 (D63, D486)', async () => {
@@ -1515,7 +1544,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
       for (let i = 0; i < 60; i++) {
         await ctx.db.insert('gpsActivities', {
           userId: me.id,
-          provider: 'garmin',
+          provider: 'gpx',
           providerActivityId: `garmin-later-${i}`,
           sportType: 'IceSkate',
           startTime: T0 + (i + 2) * 24 * HOUR,

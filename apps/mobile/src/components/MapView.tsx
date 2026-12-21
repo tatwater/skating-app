@@ -645,7 +645,8 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
   );
   // Each skate weighted at this phone's clock (held to the hour), so it fades and leaves on time
   // whenever the marks are rebuilt — on a new answer, or on the hour while a render comes by. Kept to
-  // the open lake's water, by the outline the map already draws for it.
+  // the open lake's water, by the outline the map already draws for it; until that outline is
+  // here, no marks, never marks over the shore.
   const trackClock = trackLayerClock(Date.now());
   const focusWater = useMemo(() => {
     const feature = highlightWaterBodyId

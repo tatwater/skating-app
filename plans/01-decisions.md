@@ -13873,19 +13873,23 @@ actually common practice, when skating, to follow right over (or parallel, or ne
 skate tracks of skaters who came before you."
 
 - **Ten days, on the skate's own clock.** `listTracksForBody` reads only skates that started in
-  the last ten days, bounded in the `by_water_body_start_time` index, so an older row is never
+  the last ten days, bounded below in the `by_water_body_start_time` index, so an older row is never
   read. The age is the skate's `startTime`, not its report's D59 freshness: the layer answers
   "where did people go lately", which the skate's own time answers, and the index was already on
   that field. A skate counts in full for its first two days and fades to nothing at ten
   (`trackRecencyWeight`). Thumbs and corroboration no longer move a path, which also drops two
   reads per track. A start more than the hour of clock skew a skate time may have
-  (`SKATE_TIME_FUTURE_TOLERANCE_MS`) ahead of now is not read either: dated in the future, it
-  would count in full for months and take the top of the scan.
+  (`SKATE_TIME_FUTURE_TOLERANCE_MS`) ahead of now is not drawn either: dated in the future, it
+  would count in full for months. That cut is a filter in the scan rather than the index's upper
+  bound, because an index range that ends at the moment the query ran would leave every later
+  skate outside what an open map's subscription watches, and a skate posted while the lake is open
+  would never arrive; a filter still skips those rows without spending the scan cap on them.
 - **Drawn as hexagons on a lattice fixed to the ground, on the web and the phone.** The lattice's
   points sit in rows, each row offset half a step, with one origin for every lake and zoom; its
   step is 16 m at the finest, doubling to 32, 64, 128 and 256 m as the map zooms out, each lattice
   drawn only where its points are 8 to 16 px apart on screen, so marks stay about that far apart
-  (`trackMarkLevels`; the 16 m lattice from about zoom 14.9 in, growing with the ground). Every
+  (`trackMarkLevels`; the 16 m lattice from about zoom 14.9 in, growing with the ground, and the
+  256 m one from about zoom 10.9 out, shrinking, so a lake's tracks show at any zoom). Every
   coarser lattice's points are points of the finer ones, so no mark jumps as the map zooms. A
   skate's path lights the cells it passes through (each sample of it snapped to its nearest
   point), and a cell's count is the summed recency weights of the distinct skates that passed
@@ -13895,7 +13899,8 @@ skate tracks of skaters who came before you."
   (`stepThresholds`). A mark is a pointy-top hexagon sized on the ground (0.27, 0.32 and 0.45 of
   the step, center to corner), never wider than its step, in the track color, and drawn only where
   the whole hexagon is on the open lake's water: nothing on land, nothing cut by the shore, nothing
-  over an island. It lies over the depth fill, contours and any imagery, under the shore line, the
+  over an island. Until the map has the lake's outline, it draws no marks at all. On a narrow lake
+  the coarser lattices' larger marks may not fit, and the zoomed-out view shows fewer marks or none. It lies over the depth fill, contours and any imagery, under the shore line, the
   names, the pins, the walk and every hazard; the phone now anchors its contours and freeze-up
   imagery beneath the marks to match the web, which also puts the shore line and the landmark
   names over the imagery there. The marks are polygons on the ground (a fill layer and a ring's
@@ -13926,23 +13931,34 @@ skate tracks of skaters who came before you."
   sizes, the ring's width and each step's opacity.
 
 **The D3 rule this keeps: the layer says where someone went, and nothing about the ice beyond
-that.** A mark lights only for a cell a posted skate's path passed through, and the finest cells
-are never more than 16 m across (`TRACK_BAND_METERS`; the steps are set at 38°N, so the finest is
-16 m there and about 14.7 m at 43.6°N): at the finest step one skate lights a chain of cells about
-one mark wide. A wider band would suggest a stability no one saw. The coarser lattices draw only
-zoomed out, where their marks are a single chain on screen. No setting may make the finest step
-coarser than 16 m or a mark wider than its step.
+that.** A mark lights only for a cell a posted skate's path passed through, and the finest
+lattice's step is never more than 16 m (`TRACK_BAND_METERS`; the steps are set at 38°N, so the
+finest is 16 m there and about 14.7 m at 43.6°N). Its cells are that wide flat to flat (18.5 m
+corner to corner), and its marks are narrower still, at most 14.4 m across. One skate lights a
+chain of marks about one mark wide, which zigzags as the path crosses cells. A lit mark's center is
+within a cell's reach of the path (step / √3, about 9.2 m), and its ink at most about 16.4 m from
+it (`trackPaintReachMeters`), so at worst a straight skate's chain spans some 30 m from edge to
+edge. The 50 feet is held as the step and the mark, not as the farthest ink from the path. A wider
+band would suggest a stability no one saw. The coarser lattices draw only zoomed out, where their
+marks are a single chain on screen. No setting may make the finest step coarser than 16 m or a
+mark wider than its step.
 
 **Amends D58.** "Paths decay with their report … never fully vanishes" no longer holds: a path
 counts by its own age and is gone at ten days. The four privacy gates (publish-is-consent, minors
 out by construction, put-in-gated clipping, the person-level opt-out) and supersession are
 unchanged and still convex-tested, and the clipping happens on the server before anything is
 binned. The marks do not undo it: the clipped points never leave the server, and every mark is a
-cell the kept path passed through. On every lattice but the coarsest, the farthest a mark reaches
-from where a skate went (a cell's corner plus the largest hexagon) is under 150 m
-(`marksRespectClip`, tested at every latitude from 38°N); the 256 m lattice reaches past it, but
-it only draws where the whole clipped stretch is smaller than a put-in mark on screen. The clip cuts 150 m of travel, so this holds for a start
-that runs straight: a skater who turned soon after setting out, or came back past their put-in,
+cell the kept path passed through. A mark reaches past the path, though, by a cell's corner plus
+the largest hexagon (`trackPaintReachMeters`): about 16 m on the finest lattice, 131 m on the
+128 m one at 38°N. So on each lattice a clipped path is trimmed further before it is binned
+(`trackClipTrimMeters`), until the nearest a mark can come to the withheld put-in is at least a
+put-in mark's 16 px on screen wherever that lattice draws and the clip is that big at all. At 38°N
+that trims nothing on the 16 m and 32 m lattices, about 44 m on the 64 m one and about 131 m on the
+128 m one. Nothing is trimmed on the 256 m lattice, which draws only where the whole clipped stretch
+is smaller than a put-in mark on screen. `marksRespectClip` states the promise, and a test checks
+it zoom by zoom at every half degree from 30°N to 65°N. A track that comes without its `clipped`
+flag is trimmed as clipped. The clip cuts 150 m of travel, so this holds for a start that runs
+straight: a skater who turned soon after setting out, or came back past their put-in,
 has kept points nearer it, and the marks around them can reach it, as the line they replace could.
 
 **Amends D59.** A path's weight is no longer its report's freshness; report aging is unchanged,
@@ -13965,7 +13981,8 @@ ten days the skater map draws.
 
 **Cost:** a quiet lake shows no marks at all after ten days, where it used to show faint lines;
 installed phone builds keep drawing lines (now only ten days of them, fading) until the next build;
-and the marks are worked out on the device each time the lake's tracks change or the hour turns:
+the zoomed-out view of a clipped skate is shorter at its ends than the skate; and the marks are
+worked out on the device each time the lake's tracks change or the hour turns:
 about a tenth of a second in a desktop browser for a Mascoma-sized lake with 16 long skates
 (some 6,000 marks over every lattice), about half a second for 200, and likely several times that
 on a phone. The look is a

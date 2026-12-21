@@ -1236,9 +1236,12 @@ export const listTracksForBody = query({
     // nothing. The bound is in the index, so a busy lake's older rows never spend the scan.
     // `+ 1`: a skate exactly ten days old counts for nothing (`trackRecencyWeight`), so it isn't read.
     // And not past the hour of clock skew a skate time may have: a start further out would count in
-    // full until ten days after a date that hasn't come (`trackWindowEndMs`).
+    // full until ten days after a date that hasn't come (`trackWindowEndMs`). That bound is a filter,
+    // not the index's: an index range ending at `now` would leave every later skate outside what an
+    // open map's subscription read, and a skate posted while the lake is open would never arrive.
     const from = Math.max(seasonStartMs(season), trackWindowStartMs(now) + 1);
-    const until = Math.min(seasonEndMs(season), trackWindowEndMs(now));
+    const until = seasonEndMs(season);
+    const latest = trackWindowEndMs(now);
     if (from >= until) return { tracks: [], truncated: 0 };
     const scanned = await ctx.db
       .query('gpsActivities')
@@ -1248,11 +1251,15 @@ export const listTracksForBody = query({
       .order('desc')
       // A superseded copy that carries no link never draws — publish-is-consent would skip it anyway,
       // so it is filtered in the index scan rather than costing a row of the scan cap. A superseded
-      // copy that *kept* its link is the rare case and is decided against its winner below.
+      // copy that *kept* its link is the rare case and is decided against its winner below. A start
+      // dated past the clock skew is skipped here too, so a run of them can't spend the scan cap.
       .filter((q) =>
-        q.or(
-          q.eq(q.field('supersededByActivityId'), undefined),
-          q.neq(q.field('linkedReportId'), undefined),
+        q.and(
+          q.lt(q.field('startTime'), latest),
+          q.or(
+            q.eq(q.field('supersededByActivityId'), undefined),
+            q.neq(q.field('linkedReportId'), undefined),
+          ),
         ),
       )
       .take(TRACK_SCAN_CAP);

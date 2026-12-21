@@ -784,6 +784,34 @@ describe('data into the map', () => {
     expect(screen.getByRole('list', { name: 'Map key' })).toHaveTextContent('Recent tracks');
   });
 
+  it('draws no tracks until it has the lake’s outline, never marks over the shore', async () => {
+    useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, tracks: true } });
+    results.set('gpsActivities:listTracksForBody', {
+      tracks: [
+        {
+          activityId: 'a',
+          path: {
+            type: 'LineString',
+            coordinates: [
+              [-72.145, 43.605],
+              [-72.135, 43.605],
+            ],
+          },
+          startTime: Date.now(),
+          opacity: 1,
+          clipped: false,
+        },
+      ],
+      truncated: 0,
+    });
+    // Neither the lake's own read nor an outline in the tile: nothing to keep the marks on.
+    results.delete('waterBodies:get');
+    results.set('mapTiles:mapOutlines', { lod: 'coarse', outlines: [], alone: [] });
+    await mount();
+    const marks = map().sources.get('tracks') as GeoJSON.FeatureCollection | undefined;
+    expect(marks?.features ?? []).toEqual([]);
+  });
+
   it('keeps labels out from under the dock', async () => {
     const rect = vi
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
