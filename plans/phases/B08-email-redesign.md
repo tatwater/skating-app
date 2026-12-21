@@ -65,6 +65,14 @@ The B08-3 rulings (2026-12-15 and 2026-12-16):
   and never in the subject or the preview.
 - **Two PRs**: B08-3a (the groups, the archive, the code box), then B08-3b (sharing).
 
+The B08-4 rulings (2026-12-20, after the phase closed):
+
+- **The five more of Clerk's emails become ours** (D479): passkey added, passkey removed, the two
+  notices Strict user enumeration protection sends, and the invitation, each as a Paper mock and a
+  template, in one PR.
+- **The sign-in code comes first in its email**, the *Valid for the next 10 minutes.* line after it.
+  The code is still never in the subject or the preview line (re-confirmed the same night).
+
 ## §2 — The library
 
 `packages/email` becomes the only place an email's markup lives. It has one layout and a set of
@@ -137,8 +145,11 @@ Each sender keeps its own logic and hands the library data:
   side all happen at the cutover. Clerk's delivery stays the documented fallback.
 - **Which Clerk emails become ours:** `verification_code` (one Clerk template: sign-in, sign-up and
   new-address codes), `primary_email_address_changed` and `account_locked`. `new_device_sign_in` is
-  switched off, not replaced. Every other template stays on Clerk's delivery; none of them can fire
-  while sign-in is email-code only.
+  switched off, not replaced. B08-4 (D479, §18) adds the five more that can reach a skater since
+  passkeys and Strict user enumeration protection came in (B07-7, D475): *Passkey added*, *Passkey
+  removed*, *Sign in attempt with non-existent email*, *Sign up attempt with existing email* and
+  *Invitation*. Every other template stays on Clerk's delivery, and the webhook logs each one's slug
+  as it leaves it to Clerk.
 - **No tracking in sign-in mail:** no open pixel and no rewritten links; Resend's open and click
   tracking stay off on `skate.report`, the domain the codes send from.
 - The code emails count against Resend's quota like any other, so the Cost Ledger shows Resend's
@@ -217,6 +228,8 @@ by address. Built in B08-3a; §16 has what it stores and how.
 2. **B08-2** — sign-in and account emails (§6) and bounties nearby (§7).
 3. **B08-3a** — the groups list, the archive (§9) and the sign-in code box; then **B08-3b** — sharing
    (§8). Two PRs (D452).
+4. **B08-4** — a follow-up after the close (2026-12-20): five more of Clerk's emails (D479, §18) and
+   the code email's line order.
 
 Each is expected under the 5,000-line guide.
 
@@ -325,7 +338,8 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
 4. **Clerk's delivery off**, one template at a time, re-running its row of step 3 after each:
    Customization → Emails → *Verification code*, *Primary email address changed* and *Account
    locked* → "Delivered by Clerk" off. *Sign in from new device* is switched off, not replaced.
-   The founder is on Clerk Pro (2026-12-16), so the switches are available (B07 §10).
+   The founder is on Clerk Pro (2026-12-16), so the switches are available (B07 §10). The five
+   B08-4 added (§18) follow the same order once B08-4 is deployed, each after its own proof there.
 5. **Switching back:** turn "Delivered by Clerk" on again for each template, then unset
    `AUTH_FROM_EMAIL` so a skater doesn't get two. A code already sent stays valid either way.
 
@@ -516,3 +530,96 @@ test group 2 New Hampshire's; any admin can change a group's states on the Group
   of the lake the skater never gave. A bay now comes only from a placed point or a track (and the
   chips the skater locates themselves). Its `place` is kept: for a pinless report it's the lake's
   own location, and the per-state counts read its state.
+
+## §18 — B08-4: five more of Clerk's emails, and the code first (D479)
+
+A follow-up after the phase closed, on the founder's ruling of 2026-12-20. Since B07-7 (D475) a
+skater can add and remove passkeys in Settings, and user enumeration protection is Strict on both
+Clerk instances, so five more of Clerk's templates can now reach a person. §6 had said none could.
+
+**The five, as ours.** Each comes through the same `email.created` route as the codes (§6, §14),
+under Clerk's email id as Resend's idempotency key, with a REF and a `sentEmails` row of its own
+kind, from `auth@`, replies to support:
+
+| Clerk's template | Slug we route | Our kind | What it needs from Clerk |
+| --- | --- | --- | --- |
+| Passkey added | `passkey_added` | `passkeyAdded` | the email's id and address |
+| Passkey removed | `passkey_removed` | `passkeyRemoved` | the email's id and address |
+| Sign in attempt with non-existent email | `sign_in_attempt_email_not_found` | `signInNoAccount` | the email's id and address |
+| Sign up attempt with existing email | `sign_up_attempt_email_exists` | `signUpExisting` | the email's id and address |
+| Invitation | `invitation` | `invitation` | the id, the address, and `action_url` (an `https` URL); `invitation.expires_in_days` when present |
+
+A payload missing what its template needs is logged by slug alone and ignored, never sent half
+filled; Clerk's own delivery is still on until the founder's step below, so the person still hears.
+
+**What's confirmed and what isn't.** Clerk publishes no list of its template slugs or of each
+template's `data`:
+
+- `invitation` is confirmed: Clerk's Backend API names it as *Create an invitation*'s default
+  `template_slug`, and `clerk/javascript`'s `InvitationApi.ts` types it.
+- `sign_in_attempt_email_not_found` is named in a public issue of another app on Clerk
+  (2026-11-30), not in Clerk's docs.
+- `passkey_added`, `passkey_removed` and `sign_up_attempt_email_exists` are read off the dashboard's
+  template names the way `primary_email_address_changed` and `account_locked` are spelled. Unproven.
+- `action_url` and `invitation.expires_in_days` are the variables Clerk's template docs list; the
+  three B08-2 slugs' `data` held exactly their templates' variables, so these are expected there,
+  unproven until a real invitation's payload is read.
+
+A wrong slug fails safe while Clerk's delivery is on: that email is ignored here and Clerk sends its
+own. So the webhook now logs every `email.created` slug it leaves to Clerk (a template's name, never
+a person's), and warns when Clerk isn't delivering one either (other than *Sign in from new device*,
+off on purpose): dev's log names the real slug the first time each fires.
+
+**Which can fire today.** A passkey added or removed: Settings › Account › Passkeys on the web
+(`usePasskeys`: `user.createPasskey()`, `passkey.delete()`). A sign-in to an address no account has:
+the sign-in card's emailed code under Strict, which B07 measured answering `needs_first_factor` on
+both instances, so Clerk mails the notice in the code's place. An invitation: only when the founder
+invites someone from Clerk's dashboard. A sign-up with an address that has an account: not while
+sign-up is Restricted, since both a known and an unknown address answer `sign_up_mode_restricted`
+before any email (B07, measured 2026-12-19); it can fire once sign-up opens (B07's runbook step
+5.5). Adding an address already on another account in Settings sends nothing (Clerk's docs on
+Strict).
+
+**The invitation's link lands on Clerk, not on us.** The email carries `action_url` exactly as
+Clerk gave it. With no redirect URL set on the invitation, Clerk sends the person to its Account
+Portal's sign-up page with `__clerk_ticket` (Clerk's docs). Our `/sign-up` doesn't read a ticket:
+`SignUpFlow` calls `signUp.create` and the emailed code, never `signUp.ticket()`, and `/sign-in`
+reads `__clerk_ticket` only as a sign-in token (the headless test path). So an invitation whose
+redirect URL points at our app lands on a sign-up form that ignores it, and, while sign-up is
+Restricted, is refused. Whether the Account Portal path completes and hands the new account to
+onboarding isn't proven. B07 had already flagged it (an invitation's completion there "not
+confirmed"); no landing page is built here.
+
+**The Strict notices count like the codes they stand for** (D448's marks): asking for a code to an
+address with no account mails *no account* instead, so it is held to the sign-in mark (per inbox,
+per network); a sign-up to an address with an account mails *already has an account*, held to the
+sign-up marks, the network's count taking both kinds. The passkey notices and the invitation aren't
+counted, like the change and the pause.
+
+**The code email.** The six digits come first, *Valid for the next 10 minutes.* after them. The
+preview line is still that sentence alone (React Email pads it, so no body text follows it into a
+message list), and a test pins that no sign-in or account email has a code, or any run of four
+digits, in its subject or preview.
+
+**Found on the way.** The account-locked email said *every sign-in needs a code sent to this inbox*,
+untrue since passkeys, Google, Apple and a phone number; it now says only *the wrong codes were
+turned away*. The founder may want to reword it, and to look again at *Sign in from new device*:
+D444 switched it off because every sign-in needed the inbox, which a passkey sign-in no longer does.
+
+**The Paper mocks** are on *Gli · Emails*, page *Sign-in codes*, beside the existing auth emails.
+
+**After it deploys, the founder's steps on each Clerk instance** (dev first, production after):
+
+1. Trigger each one for real on dev, with Clerk's delivery still on: add a passkey and remove it
+   (Settings › Account), sign in with an address that has no account, and invite a test address from
+   Clerk's dashboard. Each should bring two emails, Clerk's and ours. Ours is a
+   `sentEmails` row of its kind with outcome `accepted`. *Sign up attempt with existing email* waits
+   for sign-up to open.
+2. Where one brought only Clerk's email, the slug is wrong: dev's Convex log has the line
+   `email.created (<slug>) is Clerk's to send`, naming the real one (the endpoint's message log on
+   Clerk's Webhooks page shows the payload's `slug` too). Tell the build thread; it's a one-line
+   change in `lib/clerkWebhook.ts`.
+3. Only for a template whose proof passed: Customization → Emails
+   (`https://dashboard.clerk.com/~/customization/email`) → the template → "Delivered by Clerk" off.
+   Until then a person gets both emails, which is the safe order.
+4. Switching back is §15's step 5: "Delivered by Clerk" on again for that template.

@@ -1097,7 +1097,7 @@ keeps building on dev without risking what they see.*
 - B07-9 (PR #): Google and Apple connected and disconnected from Settings (the plan's §8.3, D477); each connect, disconnect and refusal walked on dev with both providers, Apple hiding the email among them, and what Clerk does with a connected provider's address read on the dashboard
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
-🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462
+🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274, #305 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462 D479
 
 Every email Gli sends moves onto one library in the HUD style the founder designed in Paper, with a
 dark mode and a REF that is a real row in a send log, so a support conversation can find the exact
@@ -1111,12 +1111,15 @@ like Gli, and a skater's report can reach the group they already read.*
 
 #### Deferred
 - ⚪ **Sharing to groups on the phone** — the web has it; the phone doesn't yet → [`phase-B04`](./phases/B04-skater-contributions.md)
+- 🟢 **Five more of Clerk's emails ours** — B08-4 (PR #305, 2026-12-20, D479): passkey added and removed, the two Strict enumeration notices and the invitation, from our sender with a REF each, the invitation's link exactly as Clerk gave it; the sign-in code before its *valid for* line → [B08 §18](./phases/B08-email-redesign.md)
+- ⚪ **An invitation's link lands on Clerk's Account Portal** — our sign-up page takes no invitation ticket (`signUp.ticket()`); a landing of our own is unscoped → [B08 §18](./phases/B08-email-redesign.md)
 
 #### Owed
 - Gli's member address (`gli@post.skate.report`) approved by ADKNordicSkating; the NH, VT and ME groups approved it 2026-12-16
 - Clerk's per-template switches on dev, after a second account proves the path (the next dev sign-in gets both emails)
 - Sentry's missing report of the dev crash: a content blocker, or no DSN on Vercel
 - The four groups' owners asked how their lists treat a post's Reply-To, before a real group gets a share (phase §10)
+- B08-4's five templates, per Clerk instance: each triggered once with Clerk's delivery on and seen arriving as ours (four slugs are unproven until then), then "Delivered by Clerk" off for that one (phase §18)
 
 ## Deferred register
 

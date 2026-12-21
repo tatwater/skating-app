@@ -13609,3 +13609,31 @@ nothing new. With the put-in hidden, a photo waits unplaced whenever a piece is 
 without its coordinate if it is sent before the piece arrives.
 
 **Related:** D3, D42, D58, D207, [`phase-A10`](./phases/A10-reporting-flow.md) §8 and A10-10.
+
+## D479 — Clerk's passkey, Strict enumeration and invitation emails come from our sender too (B08-4, extends D444)
+
+**Decided (2026-12-20, the founder).** Five more of Clerk's templates move to our templates and our
+sender, through the same `email.created` route as D444's: *Passkey added*, *Passkey removed*, *Sign
+in attempt with non-existent email*, *Sign up attempt with existing email* and *Invitation*. Each
+gets its own send-log kind and REF. The two enumeration notices go only to the address that was
+typed and say no more than Clerk's own: what happened, that no code went or no account was made,
+and to ignore it if it wasn't them; they are held to the hourly marks of the code they stand in for
+(D448). The passkey notices say what changed and when, and to reply to support if it wasn't them.
+The invitation carries Clerk's own link exactly as Clerk gave it, with no rewriting and no
+tracking, as in every sign-in email. Clerk's own delivery stays on for each until it is seen
+arriving as ours on that instance, then is switched off one template at a time.
+
+In the same ruling, the sign-in code email puts the code first and *Valid for the next 10
+minutes.* after it; the code stays out of the subject and the preview (D444's 2026-12-15 rule).
+
+**Why:** passkeys and Strict enumeration protection (D475) made these reachable, and each would
+otherwise arrive in Clerk's design from Clerk's sender, unlike every other email Gli sends.
+
+**Cost:** Clerk documents no list of its template slugs or their data. Only `invitation` is
+confirmed; the other four slugs are inferred and proven only when dev's first one arrives, so a
+wrong one is a one-line fix found by the webhook's log, and Clerk's delivery covers the gap until
+then. An invitation's link lands on Clerk's Account Portal; our own sign-up page takes no
+invitation ticket yet.
+
+**Related:** D444, D448, D475, [`phase-B08`](./phases/B08-email-redesign.md) §6, §18.
+
