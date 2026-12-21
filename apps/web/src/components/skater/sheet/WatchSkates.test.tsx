@@ -375,6 +375,65 @@ describe('WatchSkates (the slot)', () => {
     expect(h.mutation).not.toHaveBeenCalled();
   });
 
+  const postableA1 = (over: Record<string, unknown> = {}) => ({
+    state: 'postable',
+    activityId: 'a1',
+    provider: 'garmin',
+    credit: 'Garmin fēnix 8',
+    startTime: at(9, 30),
+    endTime: at(11, 30),
+    waterBodyId: 'mascoma',
+    track: null,
+    ...over,
+  });
+
+  it('puts a skate whose lake can’t be named on the Report without a lake, for the person to pick', async () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [listing({ waterBodyName: null })]);
+    h.oneShot.set('deliveries:skateForSheet', postableA1({ endTime: undefined }));
+    mount();
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(getSheet()?.reports[0]?.activityId).toBe('a1'));
+    expect(getSheet()?.reports[0]?.sheet.waterBodyId).toBeUndefined();
+    expect(h.mutation).toHaveBeenCalledTimes(1);
+  });
+
+  it('does nothing when the Report it was opened for is gone by the time the skate is read', async () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.oneShot.set('deliveries:skateForSheet', postableA1());
+    mount();
+    setSheet(blank());
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled());
+    expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
+    expect(h.mutation).not.toHaveBeenCalled();
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it('draws no lake for an outline too small to draw', () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [listing({ path: null })]);
+    h.answers.set('waterBodies:get', {
+      available: true,
+      body: {
+        name: 'Puddle',
+        polygon: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [-72, 43],
+              [-72, 43],
+              [-72, 43],
+            ],
+          ],
+        },
+      },
+    });
+    const { container } = render(<WatchSkates reportId="r" gpxCard={gpxCard} gpxFoot={null} />);
+    expect(container.querySelector('[data-slot="skate-shape"]')).toBeNull();
+  });
+
   it('draws each row’s lake from its outline', () => {
     h.answers.set('connections:status', connected);
     h.answers.set('deliveries:myWatchSkates', [
