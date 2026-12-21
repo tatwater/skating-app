@@ -1,7 +1,7 @@
 import type { SessionVerificationLevel } from '@clerk/shared/types';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faKey } from '@fortawesome/sharp-regular-svg-icons';
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '../../kit/button';
 import {
   Dialog,
@@ -18,7 +18,13 @@ import { OrRule } from '../settings/SettingsParts';
 import { INK_PRIMARY } from '../styles';
 import { type AuthFailure, FAILURE_COPY } from './authFlow';
 import { CODE_LENGTH } from './CodeInput';
-import { CodeField, focusCodeField, ResendButton, useResendClock } from './CodeStep';
+import {
+  CodeField,
+  CodeStepActions,
+  focusCodeField,
+  ResendButton,
+  useResendClock,
+} from './CodeStep';
 import {
   CODE_FIELD_FAILURES,
   CONFIRM_COPY,
@@ -55,7 +61,7 @@ const sameWay = (a: ConfirmWay, b: ConfirmWay | null) =>
  *   the field in sign-in's own words (`FAILURE_COPY`), and a new code can be sent at once. Anything
  *   else that fails (a send, a check that didn't reach Clerk, a passkey) is a toast (D268).
  * - **Cancel, Esc or a press outside** closes it and the change doesn't happen, with nothing said:
- *   the caller hears Clerk's own *cancelled*, which every Settings flow already takes quietly.
+ *   the caller hears Clerk's own cancel error, which every Settings flow already takes quietly.
  * - **Keyboard and readers** as the sign-in card: focus goes to the code's first slot as the code
  *   goes out, the slots are named *Code*, paste and the phone's one-time-code autofill fill all six,
  *   and Enter checks a full code.
@@ -81,17 +87,21 @@ export function ConfirmItsYouDialog({
   const [shown, setShown] = useState<ConfirmRequest | null>(request);
   if (request !== null && request !== shown) setShown(request);
   const current = request ?? shown;
+  // Set while a passed check finishes: a close then would drop a change already confirmed.
+  const finishing = useRef(false);
   return (
     <Dialog
       open={request !== null}
       onOpenChange={(open) => {
-        if (!open && request !== null) onCancel(request.id);
+        if (!open && request !== null && !finishing.current) onCancel(request.id);
       }}
     >
       <DialogContent container={container} data-attr="confirm-its-you" className="ph-no-capture">
         {current !== null && (
           <ConfirmFlow
             key={current.id}
+            open={request !== null}
+            finishing={finishing}
             level={current.level}
             verifier={verifier}
             passkeys={passkeys}
@@ -104,16 +114,22 @@ export function ConfirmItsYouDialog({
   );
 }
 
-type Busy = 'send' | 'verify' | 'passkey' | 'finish' | null;
+type Busy = 'verify' | 'passkey' | 'finish' | null;
 
 /** The steps inside the dialog: starting, a passkey, a code, or no way here. */
 export function ConfirmFlow({
+  open,
+  finishing,
   level,
   verifier,
   passkeys,
   onConfirmed,
   onCancel,
 }: {
+  /** False once the dialog is closing: an answer that lands while it fades out does nothing. */
+  open: boolean;
+  /** Raised while a passed check finishes, so the dialog won't close under it. */
+  finishing: RefObject<boolean>;
   level: SessionVerificationLevel;
   verifier: Verifier;
   passkeys: boolean;
@@ -134,12 +150,22 @@ export function ConfirmFlow({
   // The browser's passkey sheet closed before it finished, on the passkey's own screen.
   const [stopped, setStopped] = useState(false);
   const [busy, setBusy] = useState<Busy>(null);
+  // A code on its way, apart from `busy`: a code in hand can be checked meanwhile, and its refusal
+  // mustn't free the buttons while the send is still out.
+  const [sending, setSending] = useState(false);
+  // Each send's ticket: only the latest one's answer is heard.
+  const sendTicket = useRef(0);
   const clock = useResendClock();
 
   const codeRef = useRef<HTMLDivElement>(null);
   const passkeyRef = useRef<HTMLButtonElement>(null);
-  // An answer that lands after the dialog closed does nothing.
-  const alive = useRef(true);
+  // An answer that lands after the dialog closed, or while it fades out, does nothing.
+  const mounted = useRef(true);
+  const opened = useRef(open);
+  useLayoutEffect(() => {
+    opened.current = open;
+  }, [open]);
+  const live = () => mounted.current && opened.current;
   const started = useRef(false);
   // Focus moves after the render that follows, as on the sign-in card: the slots are still disabled
   // from the check when its answer arrives.
@@ -159,12 +185,13 @@ export function ConfirmFlow({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the check starts once, as the dialog opens
   useEffect(() => {
-    alive.current = true;
+    mounted.current = true;
+    finishing.current = false;
     if (!started.current) {
       started.current = true;
       void (async () => {
         const result = await verifier.start(level);
-        if (!alive.current) return;
+        if (!live()) return;
         if (!result.ok) {
           toast({ title: confirmFailureWords(result.failure, 'start'), tone: 'bad' });
           onCancel();
@@ -174,7 +201,7 @@ export function ConfirmFlow({
       })();
     }
     return () => {
-      alive.current = false;
+      mounted.current = false;
     };
   }, []);
 
@@ -195,26 +222,33 @@ export function ConfirmFlow({
     setFailure(null);
     setStopped(false);
     setBusy(null);
+    // A send still out for the step before is no longer this step's.
+    sendTicket.current += 1;
+    setSending(false);
     clock.clear();
     if (isCode(first)) void send(next.stage, first);
   }
 
   async function finish() {
     setBusy('finish');
+    finishing.current = true;
     await verifier.finish();
-    if (alive.current) onConfirmed();
+    if (live()) onConfirmed();
+    finishing.current = false;
   }
 
   async function send(at: ConfirmStage, to: CodeWay) {
-    setBusy('send');
+    sendTicket.current += 1;
+    const ticket = sendTicket.current;
+    setSending(true);
     setSent('sending');
     setFailure(null);
     setCode('');
     setRefused(null);
     const outcome = await verifier.send(at, to);
-    if (!alive.current) return;
-    // A code typed while this one went (an earlier one, from the inbox) may be being checked.
-    setBusy((b) => (b === 'send' ? null : b));
+    // Closed, or overtaken by a newer send (another way, another step): not this screen's answer.
+    if (!live() || ticket !== sendTicket.current) return;
+    setSending(false);
     if (outcome.ok) {
       setSent('sent');
       clock.start();
@@ -226,18 +260,14 @@ export function ConfirmFlow({
   }
 
   // A code can be checked while a new one is on its way: the person may hold an earlier one.
-  const canVerify =
-    (busy === null || busy === 'send') &&
-    isCode(way) &&
-    code.length === CODE_LENGTH &&
-    code !== refused;
+  const canVerify = busy === null && isCode(way) && code.length === CODE_LENGTH && code !== refused;
 
   async function onVerify() {
     if (!canVerify || !isCode(way)) return;
     setBusy('verify');
     setFailure(null);
     const result = await verifier.attempt(stage, way, code);
-    if (!alive.current) return;
+    if (!live()) return;
     if (result.ok) {
       begin(result.next, true);
       return;
@@ -259,7 +289,7 @@ export function ConfirmFlow({
     setBusy('passkey');
     setStopped(false);
     const result = await verifier.passkey(stage);
-    if (!alive.current) return;
+    if (!live()) return;
     if (result?.ok) {
       begin(result.next, true);
       return;
@@ -297,7 +327,11 @@ export function ConfirmFlow({
     </DialogHeader>
   );
   const cancel = (
-    <DialogClose render={<Button />} data-attr="confirm-its-you-cancel">
+    <DialogClose
+      render={<Button />}
+      disabled={busy === 'finish'}
+      data-attr="confirm-its-you-cancel"
+    >
       {CONFIRM_COPY.cancel}
     </DialogClose>
   );
@@ -419,14 +453,14 @@ export function ConfirmFlow({
               if (next !== refused) setFailure(null);
             }}
           />
-          <div className="flex">
+          <CodeStepActions>
             <ResendButton
               cooldown={clock.cooldown}
-              disabled={busy !== null && busy !== 'send'}
-              loading={busy === 'send'}
+              disabled={busy !== null}
+              loading={sending}
               onClick={() => void send(stage, way)}
             />
-          </div>
+          </CodeStepActions>
           {otherWays}
         </DialogBody>
         <DialogFooter>

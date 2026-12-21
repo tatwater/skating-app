@@ -1,8 +1,9 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Dialog, DialogContent } from '../../kit/dialog';
 import { FAILURE_COPY } from './authFlow';
-import { ConfirmItsYouDialog, type ConfirmRequest } from './ConfirmItsYou';
+import { ConfirmFlow, ConfirmItsYouDialog, type ConfirmRequest } from './ConfirmItsYou';
 import type { ConfirmResult, ConfirmWay, Verifier } from './confirmWays';
 
 const toast = vi.hoisted(() => vi.fn());
@@ -450,6 +451,69 @@ describe('Confirm it’s you, stepping back', () => {
     await act(async () => release({ ok: true, next: 'done' }));
     expect(v.finish).not.toHaveBeenCalled();
     expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('a check that answers while the dialog fades out sends nothing', async () => {
+    let release: (r: ConfirmResult) => void = () => {};
+    const start = vi.fn<Verifier['start']>(() => new Promise((r) => (release = r)));
+    const v = verifier({ start });
+    const onConfirmed = vi.fn();
+    // The flow as the dialog holds it through its fade: still drawn, no longer open.
+    const flow = (isOpen: boolean) => (
+      <Dialog open>
+        <DialogContent>
+          <ConfirmFlow
+            open={isOpen}
+            finishing={{ current: false }}
+            level="second_factor"
+            verifier={v}
+            passkeys
+            onConfirmed={onConfirmed}
+            onCancel={() => {}}
+          />
+        </DialogContent>
+      </Dialog>
+    );
+    const view = render(flow(true));
+    view.rerender(flow(false));
+    await act(async () => release(first([EMAIL])));
+    expect(v.send).not.toHaveBeenCalled();
+    expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('a send overtaken by another way is not heard: the line and the buttons are the new one’s', async () => {
+    const user = userEvent.setup();
+    const releases: Array<(r: { ok: true } | { ok: false; failure: 'unreachable' }) => void> = [];
+    const send = vi.fn<Verifier['send']>(() => new Promise((r) => releases.push(r)));
+    const attempt = vi.fn<Verifier['attempt']>(async () => ({ ok: false, failure: 'wrong_code' }));
+    open(verifier({ send, attempt }));
+    await waitFor(() => expect(codeBox()).toHaveFocus());
+    // An earlier code from the inbox, refused while the email is still going.
+    await user.keyboard('000000{Enter}');
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Text me a code' }));
+    expect(await line(/^Texting a code to the number ending in 0123…$/)).toBeInTheDocument();
+    // The email's late failure says nothing and changes nothing.
+    await act(async () => releases[0]?.({ ok: false, failure: 'unreachable' }));
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.getByText(/^Texting a code/)).toBeInTheDocument();
+    await act(async () => releases[1]?.({ ok: true }));
+    expect(await line(/^We’ve texted a code to the number ending in 0123/)).toBeInTheDocument();
+  });
+
+  it('a passed check can’t be canceled while it finishes', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => {};
+    const finish = vi.fn<Verifier['finish']>(() => new Promise<void>((r) => (release = r)));
+    const { onConfirmed, onCancel } = open(verifier({ finish }));
+    await waitFor(() => expect(codeBox()).toHaveFocus());
+    await user.keyboard(`${RIGHT}{Enter}`);
+    await waitFor(() => expect(finish).toHaveBeenCalledOnce());
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(onCancel).not.toHaveBeenCalled();
+    await act(async () => release());
+    expect(onConfirmed).toHaveBeenCalledWith(REQUEST.id);
   });
 
   it('a check that starts after the dialog closed does nothing either', async () => {

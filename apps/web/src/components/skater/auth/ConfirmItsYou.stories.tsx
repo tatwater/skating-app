@@ -88,7 +88,7 @@ function Stage({ ways, closeFirstSheet }: { ways?: ConfirmWay[]; closeFirstSheet
         }}
         onCancel={() => {
           setRequest(null);
-          setSaid('Cancelled: nothing changed');
+          setSaid('Canceled: nothing changed');
         }}
       />
       <Toaster />
@@ -173,7 +173,7 @@ export const Success: Story = {
 };
 
 /** Esc cancels: nothing changes, and nothing is said. */
-export const Cancelled: Story = {
+export const Canceled: Story = {
   render: () => <Stage />,
   play: async ({ canvasElement }) => {
     await dialog();
@@ -181,7 +181,7 @@ export const Cancelled: Story = {
     await userEvent.keyboard('{Escape}');
     await waitFor(() =>
       expect(within(canvasElement).getByRole('status', { name: 'Outcome' })).toHaveTextContent(
-        'Cancelled',
+        'Canceled',
       ),
     );
   },

@@ -102,7 +102,7 @@ function Action({ label = 'Add a passkey' }: { label?: string }) {
           guarded().then(
             (r) => setSaid(`done: ${r}`),
             (e: unknown) =>
-              setSaid(isReverificationCancelledError(e) ? 'cancelled' : `failed: ${String(e)}`),
+              setSaid(isReverificationCancelledError(e) ? 'canceled' : `failed: ${String(e)}`),
           )
         }
       >
@@ -160,7 +160,7 @@ describe('useReverification, answered by our dialog', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('a cancel rejects with Clerk’s own cancelled, and the change is never tried again', async () => {
+  it('a cancel rejects with Clerk’s own cancel error, and the change is never tried again', async () => {
     const user = userEvent.setup();
     render(
       <Clerk>
@@ -173,7 +173,7 @@ describe('useReverification, answered by our dialog', () => {
     await user.click(await screen.findByRole('button', { name: 'Cancel' }));
     await waitFor(() =>
       expect(screen.getByRole('status', { name: 'Add a passkey', hidden: true })).toHaveTextContent(
-        'cancelled',
+        'canceled',
       ),
     );
     expect(change).toHaveBeenCalledOnce();
@@ -278,7 +278,7 @@ describe('useReverification, answered by our dialog', () => {
     await user.click(screen.getByRole('button', { name: 'Add a passkey' }));
     await waitFor(() =>
       expect(screen.getByRole('status', { name: 'Add a passkey', hidden: true })).toHaveTextContent(
-        'cancelled',
+        'canceled',
       ),
     );
     expect(fake.clerk.__internal_openReverification).not.toHaveBeenCalled();
