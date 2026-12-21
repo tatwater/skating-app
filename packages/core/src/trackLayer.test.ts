@@ -23,6 +23,7 @@ import {
   trackClipTrimMeters,
   trackLatticePoint,
   trackLayerClock,
+  trackLayerClockWaitMs,
   trackMarkLayers,
   trackMarkLevels,
   trackMarkStep,
@@ -159,6 +160,19 @@ describe('trackRecencyWeight — how much a skate counts by its age', () => {
     expect(trackLayerClock(NOW + 59 * 60_000)).toBe(NOW);
     expect(trackLayerClock(NOW + HOUR)).toBe(NOW + HOUR);
     expect(trackLayerClock(NOW + 1, { ...TRACK_LAYER, clockMinutes: 0 })).toBe(NOW);
+  });
+
+  it('says how long until its clock next moves on, never zero', () => {
+    expect(trackLayerClockWaitMs(NOW)).toBe(HOUR);
+    expect(trackLayerClockWaitMs(NOW + 1)).toBe(HOUR - 1);
+    expect(trackLayerClockWaitMs(NOW + HOUR - 1)).toBe(1);
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 4e12 }), (t) => {
+        const wait = trackLayerClockWaitMs(t);
+        expect(wait).toBeGreaterThan(0);
+        expect(trackLayerClock(t + wait)).toBeGreaterThan(trackLayerClock(t));
+      }),
+    );
   });
 
   it('ends its window an hour of clock skew ahead, as a report’s skate time may run', () => {
@@ -355,6 +369,60 @@ describe('trackMarks — the cells skates passed through', () => {
     expect(trackMarks([], NOW).features).toEqual([]);
     const junk: LineString = { type: 'LineString', coordinates: [[Number.NaN, 95]] };
     expect(trackMarks([fresh(junk)], NOW).features).toEqual([]);
+  });
+
+  it('bounds its work on a path with jumps, sampling only inside the lake’s box and to a budget', () => {
+    const lake: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [-72.11, 44.49],
+          [-72.09, 44.49],
+          [-72.09, 44.51],
+          [-72.11, 44.51],
+          [-72.11, 44.49],
+        ],
+      ],
+    };
+    const skated = straight(-72.105, 44.5, 90, 600);
+    // Thousands of jumps a quarter of the world away and back, each crossing the lake's box.
+    const jumpy: LineString = {
+      type: 'LineString',
+      coordinates: Array.from({ length: 4000 }, (_, i) =>
+        i % 2 === 0 ? [-72.1, 44.5] : [-72.1 + (i % 4 === 1 ? 90 : -90), 44.5 + (i % 3) * 10],
+      ),
+    };
+    const started = performance.now();
+    const marks = trackMarks([fresh(skated), fresh(jumpy)], NOW, { water: lake });
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect(marks.features.length).toBeGreaterThan(0);
+    // The budget alone bounds a path with no box to keep to.
+    const few: TrackLayerSettings = { ...TRACK_LAYER, maxSamplesPerPath: 10 };
+    expect(cellsOnPath(jumpy.coordinates, 0, few).size).toBeLessThanOrEqual(10);
+    expect(cellsOnPath(skated.coordinates, 0, { ...TRACK_LAYER, maxSamplesPerPath: 0 }).size).toBe(
+      0,
+    );
+  });
+
+  it('lights only cells inside the box it is given', () => {
+    const path = straight(-72.1, 44.5, 90, 400);
+    const all = cellsOnPath(path.coordinates, 0);
+    // The box ends halfway along the path, in Mercator meters.
+    const R = 6_378_137;
+    const mid = R * (-72.1 + 200 / (111_320 * Math.cos((44.5 * Math.PI) / 180))) * (Math.PI / 180);
+    const half = cellsOnPath(path.coordinates, 0, TRACK_LAYER, [
+      -Infinity,
+      -Infinity,
+      mid,
+      Infinity,
+    ]);
+    expect(half.size).toBeGreaterThan(0);
+    expect(half.size).toBeLessThan(all.size);
+    for (const key of half) expect(all.has(key)).toBe(true);
+    expect(cellsOnPath(path.coordinates, 0, TRACK_LAYER, [0, 0, 1, 1]).size).toBe(0);
+    // A lone point outside the box lights nothing; inside, its own cell.
+    expect(cellsOnPath([[-72.1, 44.5]], 0, TRACK_LAYER, [0, 0, 1, 1]).size).toBe(0);
+    expect(cellsOnPath([[-72.1, 44.5]], 0).size).toBe(1);
   });
 
   it('draws nothing for a lake whose outline isn’t known yet, rather than marks over its shore', () => {

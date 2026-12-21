@@ -81,6 +81,12 @@ export const TRACK_LAYER = {
   /** How far apart a path is sampled when finding the cells it passes through, as a share of the step. */
   sampleShare: 1 / 6,
   /**
+   * The most samples one path may take on one lattice: about 100 km of skating on the finest, far
+   * past any real skate, so a published path with long jumps in it can't freeze the map of
+   * everyone who opens that lake. Sampling also stops at the lake's own box (`trackMarks`).
+   */
+  maxSamplesPerPath: 40_000,
+  /**
    * The latitude the steps are set at. The lattice is fixed to the map's own grid, so its step on
    * the ground shrinks further north: set at the southern edge of where the app could have lakes,
    * the finest step is 16 m there and less everywhere else (about 14.7 m at 43.6°N).
@@ -116,6 +122,15 @@ export const TRACK_BAND_METERS = 16;
 export function trackLayerClock(now: number, settings: TrackLayerSettings = TRACK_LAYER): number {
   const step = Math.max(1, settings.clockMinutes) * 60_000;
   return Math.floor(now / step) * step;
+}
+
+/** How long from `now` until the layer's clock next moves on, in milliseconds: always above 0. */
+export function trackLayerClockWaitMs(
+  now: number,
+  settings: TrackLayerSettings = TRACK_LAYER,
+): number {
+  const step = Math.max(1, settings.clockMinutes) * 60_000;
+  return trackLayerClock(now, settings) + step - now;
 }
 
 /** The window as a duration. */
@@ -336,19 +351,61 @@ export function cellOfKey(key: number): [number, number] {
   return [Math.floor(key / span) - CELL_HALF, (key % span) - CELL_HALF];
 }
 
+/** A box in Mercator meters: west, south, east, north. */
+export type MercatorBox = readonly [number, number, number, number];
+
+/** The part of a segment inside a box (Liang–Barsky), or null if none of it is. */
+function clipSegment(
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  [w, s, e, n]: MercatorBox,
+): [number, number, number, number] | null {
+  const dx = bx - ax;
+  const dy = by - ay;
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, q] of [
+    [-dx, ax - w],
+    [dx, e - ax],
+    [-dy, ay - s],
+    [dy, n - ay],
+  ] as const) {
+    if (p === 0) {
+      if (q < 0) return null;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return null;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return null;
+      if (r < t1) t1 = r;
+    }
+  }
+  return [ax + t0 * dx, ay + t0 * dy, ax + t1 * dx, ay + t1 * dy];
+}
+
 /**
  * The cells one path passes through, on one lattice, as `cellKey`s: the path sampled no more
  * than `sampleShare` of a step apart, each sample in the cell of its nearest lattice point. A bad
  * vertex breaks the path there rather than being drawn across.
+ *
+ * The work is bounded whatever the path: only the stretches inside `within` are sampled (the lake's
+ * box, for `trackMarks`), and a path stops lighting cells after `maxSamplesPerPath` samples.
  */
 export function cellsOnPath(
   coordinates: readonly (readonly number[])[],
   level: number,
   settings: TrackLayerSettings = TRACK_LAYER,
+  within?: MercatorBox,
 ): Set<number> {
   const step = mercatorStep(level, settings);
   const cells = new Set<number>();
   const most = step * Math.max(settings.sampleShare, 1e-3);
+  let budget = settings.maxSamplesPerPath;
   let previous: [number, number] | null = null;
   for (const c of coordinates) {
     const lng = c[0];
@@ -358,17 +415,17 @@ export function cellsOnPath(
       continue;
     }
     const here = toMercator(lng as number, lat as number);
-    const [ax, ay] = previous ?? here;
-    const n = Math.max(1, Math.ceil(Math.hypot(here[0] - ax, here[1] - ay) / most));
-    for (let i = previous ? 1 : 0; i <= n; i++) {
-      const [row, col] = nearestPoint(
-        ax + ((here[0] - ax) * i) / n,
-        ay + ((here[1] - ay) * i) / n,
-        step,
-      );
+    const [px, py] = previous ?? here;
+    previous = here;
+    const kept = within ? clipSegment(px, py, here[0], here[1], within) : [px, py, ...here];
+    if (!kept) continue;
+    const [ax, ay, bx, by] = kept as [number, number, number, number];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / most));
+    for (let i = 0; i <= n; i++) {
+      if (budget-- <= 0) return cells;
+      const [row, col] = nearestPoint(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n, step);
       cells.add(cellKey(row, col));
     }
-    previous = here;
   }
   return cells;
 }
@@ -381,11 +438,12 @@ export function cellCounts(
   tracks: readonly { coords: readonly (readonly number[])[]; weight: number }[],
   level: number,
   settings: TrackLayerSettings = TRACK_LAYER,
+  within?: MercatorBox,
 ): Map<number, number> {
   const counts = new Map<number, number>();
   for (const track of tracks) {
     if (!(track.weight > 0)) continue;
-    for (const key of cellsOnPath(track.coords, level, settings)) {
+    for (const key of cellsOnPath(track.coords, level, settings, within)) {
       counts.set(key, (counts.get(key) ?? 0) + track.weight);
     }
   }
@@ -439,6 +497,18 @@ function waterTests(water: Polygon | MultiPolygon, bucket: number) {
       previous = here;
     }
   }
+  // The lake's box, widened by a bucket (the coarsest step): no cell past it can hold a mark wholly
+  // on the water, so a path is sampled only inside it.
+  let box: MercatorBox = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [ax, ay, bx, by] of edges) {
+    box = [
+      Math.min(box[0], ax, bx),
+      Math.min(box[1], ay, by),
+      Math.max(box[2], ax, bx),
+      Math.max(box[3], ay, by),
+    ];
+  }
+  box = [box[0] - bucket, box[1] - bucket, box[2] + bucket, box[3] + bucket];
   const buckets = new Map<string, Edge[]>();
   for (const e of edges) {
     for (
@@ -520,7 +590,7 @@ function waterTests(water: Polygon | MultiPolygon, bucket: number) {
     }
     return true;
   }
-  return { contains, holdsHexagon };
+  return { box, contains, holdsHexagon };
 }
 
 /**
@@ -562,7 +632,7 @@ export function trackMarks(
       const path = trim > 0 ? clipPathEnds(t.path, trim) : t.path;
       return { coords: path?.coordinates ?? [], weight: t.weight };
     });
-    for (const [key, count] of cellCounts(onLevel, level, settings)) {
+    for (const [key, count] of cellCounts(onLevel, level, settings, water?.box)) {
       const markStep = trackMarkStep(count, settings);
       if (markStep === 0) continue;
       const [row, col] = cellOfKey(key);
