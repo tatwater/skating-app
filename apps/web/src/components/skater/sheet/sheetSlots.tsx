@@ -40,6 +40,19 @@ export interface GpxImportSlotProps {
   timeZone?: string;
 }
 
+/**
+ * *Which lake?*'s first card for someone whose watch is connected: their watch's skates, the GPX
+ * import at its foot. For anyone else it's the GPX card, as given.
+ */
+export interface WatchSkatesSlotProps {
+  /** The Report a picked skate lands on. */
+  reportId: string;
+  /** The GPX card, for someone with no watch connected. */
+  gpxCard: ReactNode;
+  /** The GPX import as one foot line (*Record on a different device?*). */
+  gpxFoot: ReactNode;
+}
+
 /** 5.19 — a photo tile's menu (which lake, place it, this is a hazard, leave it out). */
 export interface PhotoTileMenuSlotProps {
   photo: DraftPhoto;
@@ -69,6 +82,7 @@ export interface SheetSlots {
   gpxImport?: (props: GpxImportSlotProps) => ReactNode;
   photoTileMenu?: (props: PhotoTileMenuSlotProps) => ReactNode;
   googlePhotos?: (props: GooglePhotosSlotProps) => ReactNode;
+  watchSkates?: (props: WatchSkatesSlotProps) => ReactNode;
 }
 
 const SheetSlotsContext = createContext<SheetSlots>({});

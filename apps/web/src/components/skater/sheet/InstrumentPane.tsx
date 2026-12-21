@@ -28,7 +28,9 @@ import { mapProjection } from './instrumentProjection';
 import { offeredEndChips } from './reportCalendar';
 import { Timeline } from './Timeline';
 import type { SheetBody } from './useSheetBody';
+import { useSkateCredit } from './useSkateCredit';
 import { useSkateWeather, useSkateWindowHours } from './useSkateWeather';
+import { WatchDeviceName } from './WatchDeviceName';
 import { WeatherBand } from './WeatherBand';
 
 /**
@@ -152,6 +154,8 @@ export function InstrumentPane({
     });
 
   const name = report.bodyName ?? body?.name ?? 'This lake';
+  // The watch it came from, beside the lake, when the linked skate is one from a watch.
+  const credit = useSkateCredit(report.activityId);
   const question =
     mode?.kind === 'where'
       ? {
@@ -198,6 +202,12 @@ export function InstrumentPane({
           <h2 className="m-0 text-disp leading-none font-semibold tracking-kick text-fg uppercase">
             {name}
           </h2>
+          {credit !== null ? (
+            <>
+              <i aria-hidden className="block h-4 w-px bg-line2" />
+              <WatchDeviceName credit={credit} className="text-row leading-none text-fg1" />
+            </>
+          ) : null}
         </div>
       )}
       <div className="relative mx-(--space-6) mt-(--space-1_5) min-h-0 flex-1">

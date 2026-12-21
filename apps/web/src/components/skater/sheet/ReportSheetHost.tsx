@@ -1,10 +1,11 @@
 import { api } from '@skating/convex/api';
-import { postCreateSent, sectionsFilled } from '@skating/core';
+import { type PostSheet, postCreateSent, sectionsFilled } from '@skating/core';
 import { useBlocker, useNavigate, useRouterState } from '@tanstack/react-router';
 import { useConvex, useConvexAuth, useQuery } from 'convex/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { CellLoader } from '@/components/kit/meter';
+import { toast } from '@/components/kit/toast';
 import { useAnalytics } from '@/lib/analytics';
 import { toastRefusal } from '@/lib/limitToast';
 import { postSheetOnWeb } from '@/lib/sheetActions';
@@ -23,6 +24,7 @@ import {
 } from '@/lib/sheetStore';
 import { releaseAllSheetTracks } from '@/lib/sheetTracks';
 import { type SkaterRootSearch, skaterRootSearchSchema } from '@/lib/skaterSearch';
+import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { LeaveDialog, ReportSheet } from './ReportSheet';
 import {
   ABANDON_KEY,
@@ -39,6 +41,7 @@ import {
 } from './sheetHostModel';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import { SHEET_SLOTS } from './slots';
+import { openSkateDoor } from './watchSkateDoor';
 
 /**
  * The New report sheet's host (B03 §5, D242): mounted once in the skater layout, beside the page,
@@ -46,7 +49,9 @@ import { SHEET_SLOTS } from './slots';
  * the page dims behind the scrim; the region map behind it is legitimate (§1.8).
  *
  * - **Doors.** `?post=new` a blank sheet (or the draft this browser kept for it), `?postBody=` its
- *   lake, `?post=<reportId>` that report for editing (`sheetDoors`). A door is answered once.
+ *   lake, `?post=<reportId>` that report for editing (`sheetDoors`), `?postSkate=<activityId>` a
+ *   new report from one of the person's skates from their watch (`openSkateDoor`), whose refusals
+ *   (gone, posted, too old) are toasts, never a message in the sheet. A door is answered once.
  * - **Restore.** A reload lands on the draft that was being written (`restoreStoredSheet`, with a
  *   restoring state while the photos come back); a draft that was owed a resend gets one try.
  * - **Closing removes the params** (`replace`), never `history.back()` — a deep link has nothing to
@@ -206,6 +211,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       (restoreMatchesDoor(sheet, params) || postCreateSent(getSheetAttempt()))
     ) {
       settleAbandon(sheet.draftId);
+      keptOverSkate(sheet, params.skate);
       return;
     }
     void (async () => {
@@ -217,6 +223,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       ) {
         setSheet(restored.sheet, restored.attempt, restored.resendArmed);
         settleAbandon(restored.sheet.draftId);
+        keptOverSkate(restored.sheet, params.skate);
         capture('report_draft_restored');
         // The reconnect hook fires only on the way into online; a restore owed a resend gets one try.
         if (restored.resendArmed) {
@@ -239,6 +246,27 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         return;
       }
       settleAbandon(null);
+      if (params.skate !== undefined) {
+        const opened = await openSkateDoor(
+          convex,
+          params.skate,
+          profile?.showPutInDefault,
+          Date.now(),
+        );
+        if (answered.current !== key) return;
+        if (opened.kind === 'sheet') {
+          setSheet(opened.sheet);
+          return;
+        }
+        toast({ title: opened.refusal.words, tone: 'warn' });
+        const reportId = opened.refusal.reportId;
+        if (reportId !== undefined) {
+          void navigate({ to: '/report/$id', params: { id: reportId }, replace: true });
+        } else {
+          leaveTo(true);
+        }
+        return;
+      }
       const next = await openWebDoor(convex, params, profile?.showPutInDefault, Date.now());
       if (answered.current !== key) return;
       if (next === null) {
@@ -259,6 +287,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     capture,
     done,
     settleAbandon,
+    navigate,
+    leaveTo,
   ]);
 
   // ── Abandonment: a page hidden over an unsent, touched draft leaves a marker ──────────────────
@@ -337,6 +367,12 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       </DialogContent>
     </Dialog>
   );
+}
+
+/** A skate door that found a draft already being written: kept, and the skate is one pick away. */
+function keptOverSkate(kept: PostSheet, skate: string | undefined): void {
+  if (skate === undefined || kept.reports.some((r) => r.activityId === skate)) return;
+  toast({ title: SKATE_DOOR_WORDS.keptDraft, tone: 'default' });
 }
 
 function HostMessage({ text, onClose }: { text: string; onClose: () => void }) {
