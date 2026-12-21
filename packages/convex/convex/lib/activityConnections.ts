@@ -146,8 +146,14 @@ export async function storeActivityConnection(
   if (existing && existing.externalUserId !== args.externalUserId) {
     await scheduleStravaRevoke(ctx, existing);
   }
-  if (existing) await ctx.db.patch(existing._id, fields);
-  else await ctx.db.insert('activityConnections', fields);
+  // A connect starts the webhook's window afresh (D487): an athlete who removes Gli, connects again
+  // and removes it again is checked the second time too. A refresh leaves it as it was.
+  if (existing) {
+    await ctx.db.patch(existing._id, {
+      ...fields,
+      ...(args.replacing === undefined ? { deauthCheckAt: undefined } : {}),
+    });
+  } else await ctx.db.insert('activityConnections', fields);
   return { stored: true };
 }
 

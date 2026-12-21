@@ -881,7 +881,16 @@ export default defineSchema({
     scopes: v.array(v.string()),
     tokenExpiresAt: v.optional(v.number()),
     connectedAt: v.number(),
-  }).index('by_user', ['userId']),
+    /**
+     * When Strava's deauthorization webhook last started a check at Strava for this connection
+     * (D487): a second event inside the window starts none, so a repeated or forged event can't spend
+     * the app's Strava quota. Absent until the first event; cleared by a connect.
+     */
+    deauthCheckAt: v.optional(v.number()),
+  })
+    .index('by_user', ['userId'])
+    // The webhook names an athlete, never a person (D487).
+    .index('by_provider_external', ['provider', 'externalUserId']),
 
   /**
    * **The Strava gate** (D481): who an admin has invited to connect Strava. Strava caps Gli at ten

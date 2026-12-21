@@ -83,6 +83,12 @@ export function comparePreflight(names: readonly string[], tier: Tier): Prefligh
       );
     }
   }
+  for (const [name, v] of Object.entries(VARIABLES)) {
+    const unset = v.needs && set.has(name) ? (groups.get(v.needs)?.unset ?? []) : [];
+    if (unset.length > 0) {
+      result.warnings.push(`${name} set without ${unset.join(', ')}; it works only with them`);
+    }
+  }
   for (const name of [...set].sort()) {
     if (!Object.hasOwn(VARIABLES, name) && !PROVIDED.has(name)) {
       result.warnings.push(`${name} is set but the code reads no such variable`);
