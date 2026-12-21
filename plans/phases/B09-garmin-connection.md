@@ -942,7 +942,28 @@ narrow.
 
 **Not exercised without a real delivery:** any maker's sign-in, token trade and let-go (a fake
 adapter stands in); a real watch's activity through the season and lake tests; the device names
-Garmin sends. **Owed before the PR opens:** the largest kept delivery's write (8,192 points with
-elevation, its times row, the bay stamp) proven on a throwaway local backend at the edge of the
-execution limit; the convex suite proves the argument and array caps through the real path with a
-9,000-point GPX, not the one-second budget.
+Garmin sends.
+
+**Proven on a throwaway local backend** (2026-12-21: a copy of the package outside the repository,
+its own anonymous local deployment on 127.0.0.1 stating `DEPLOYMENT_TIER=dev`, crons emptied, a
+placeholder issuer, no `.env.local` copied in; stopped and deleted after). Every track at the most a
+row can hold, 8,192 points with an elevation, full-precision numbers, and a time each; the lake
+without bays, so the bay stamp read nothing. Times are the backend's own execution times; the read
+limit is 16 MiB (16,777,216 bytes), the execution limit 1 s.
+
+- **The arrival.** A 40,000-point delivery, thinned to 8,192: `arrivalCheck` 52 ms, reading 37 KB
+  in 99 documents; `storeDelivery` 42 ms, writing 313 KB in two documents. The row is 237,984 bytes
+  and its times row 73,885, against the 1 MiB document limit; `storeDelivery`'s arguments are
+  311,633 bytes. The whole receive, as the calling action saw it, 115 ms.
+- **The expiry and a disconnect, as first built, failed.** Ten a pass for the expiry (twenty for a
+  disconnect) read 8.6 MB when each skate was a different person's, but one person's 22 full tracks
+  starting within ten minutes stopped the first pass at 16,927,143 bytes read: each delete reads
+  the row again as it goes, its times twice and up to twelve rows around its start. The expiry reads
+  one range in arrival order, so that one person would have stopped it for everyone, every hour.
+- **Now three a pass for both** (`HELD_DELETE_BATCH`): on the same 22 tracks every pass read at most
+  10,442,016 bytes in 48 documents (62% of the limit) in at most 271 ms for the expiry and 284 ms for
+  a disconnect, and both finished in eight passes. Two convex tests build that window (fourteen full
+  tracks) and fail at the old sizes, so the suite holds it from here.
+- **The owner's list** at its thirty full tracks: 7,163,232 bytes in 61 documents, 236 ms, the answer
+  about 850 KB with every drawing thinned to 256 points. It reads thirty a maker, so a third watch
+  maker with full lists would pass the read limit; B09-5 or the maker after Garmin should bound it.

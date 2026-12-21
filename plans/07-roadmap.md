@@ -1146,7 +1146,7 @@ any watch maker, comes first; the Garmin adapter waits on Garmin's answer about 
 #### Owed
 - Garmin's answer on where the adapter's code may live, and the portal facts in the plan's §17, before B09-5
 - The founder's word that Garmin is content, before anyone but his testers is invited or posting opens for anyone (no date set: it may come early)
-- B09-1 (the provider-neutral server half, D491–D495) on its branch: the largest kept delivery's write proven on a throwaway local backend before its PR opens; then a widen-only deploy with nothing to backfill → [plan §20](./phases/B09-garmin-connection.md)
+- B09-1 (the provider-neutral server half, D491–D495) on its branch, its largest writes proven on a throwaway local backend: its PR, then a widen-only deploy with nothing to backfill → [plan §20](./phases/B09-garmin-connection.md)
 
 ## Deferred register
 

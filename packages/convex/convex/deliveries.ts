@@ -315,11 +315,17 @@ export const storeDelivery = internalMutation({
 // ── Every way a held skate goes (B09 §4.3) ─────────────────────────────────────────────────────
 
 /**
- * Held skates a pass of the expiry takes at most; it continues itself past a full one. Small, since a
- * kept track can be ~250 KB with its times and each delete reads the copies around it: ten stay far
- * under a transaction's read limit.
+ * **Held skates a pass deletes at most**, the expiry's and a disconnect's alike; each continues
+ * itself past a full pass. A kept track's row is ~240 KB at its 8,192 points and its times ~75 KB,
+ * and one delete reads, at its worst, the row in the pass's range, the row again as it goes, its
+ * times twice, and the twelve rows around its start that might point at it
+ * (`lib/deliveredSkates`): about 3.6 MB. Three stay inside the 12 MiB a transaction here allows
+ * itself (`lib/readBudget`'s `TX_BUDGET`) when every one of them is one person's at the window's
+ * worst. Ten, as first built, read past the 16 MiB limit on a throwaway local backend once one
+ * person had thirteen full tracks starting within ten minutes, and the expiry would then have
+ * stopped for everyone (B09 §20).
  */
-const EXPIRE_BATCH = 10;
+export const HELD_DELETE_BATCH = 3;
 /** The states an unposted skate can be in. `converted` is always linked, so never unposted. */
 const UNPOSTED_STATES = ['pending', 'prompted', 'dismissed'] as const;
 
@@ -340,7 +346,7 @@ export const expireHeld = internalMutation({
     let more = false;
     for (const provider of ACCOUNT_BOUND_TRACK_PROVIDERS) {
       for (const state of UNPOSTED_STATES) {
-        const room = EXPIRE_BATCH - expired - healed;
+        const room = HELD_DELETE_BATCH - expired - healed;
         if (room <= 0) {
           more = true;
           break;
@@ -375,9 +381,6 @@ export const expireHeld = internalMutation({
   },
 });
 
-/** A person's skates from the maker a pass of {@link dropUnposted} reads (each up to ~250 KB). */
-const DROP_PAGE = 20;
-
 /**
  * Internal: **a disconnect, or the maker letting go** (B09 §4.3): every one of the person's skates
  * from this maker that isn't on a posted report is deleted. Posted ones stay with their reports.
@@ -391,7 +394,7 @@ export const dropUnposted = internalMutation({
       .withIndex('by_user_provider_start', (q) =>
         q.eq('userId', args.userId).eq('provider', args.provider),
       )
-      .paginate({ cursor: args.cursor ?? null, numItems: DROP_PAGE });
+      .paginate({ cursor: args.cursor ?? null, numItems: HELD_DELETE_BATCH });
     let deleted = 0;
     for (const row of page.page) {
       if (row.linkedReportId !== undefined) continue;

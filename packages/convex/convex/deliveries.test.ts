@@ -10,6 +10,7 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { HELD_DELETE_BATCH } from './deliveries';
 import { deleteDeliveredSkate } from './lib/deliveredSkates';
 import { DEV_DEPLOYMENT } from './lib/deployment';
 import { lastActivityOf } from './lib/standing';
@@ -478,7 +479,7 @@ describe('holding, and every way a held skate goes', () => {
     });
     vi.setSystemTime(T0 + DELIVERY_KEEP.keepMs);
     expect(await t.mutation(internal.deliveries.expireHeld, {})).toEqual({
-      expired: 10,
+      expired: HELD_DELETE_BATCH,
       healed: 0,
       more: true,
     });
@@ -823,6 +824,64 @@ describe('the owner’s reads', () => {
 });
 
 describe('what the review found', () => {
+  /**
+   * One person's full tracks, every one at the 8,192 points a row can hold with an elevation and a
+   * time per point, all starting within the dedup's ten minutes: each delete then reads the most
+   * rows around it (B09 §20). A pass of ten read past the 16 MiB limit here.
+   */
+  async function fullTracksInOneWindow(t: T, userId: Id<'profiles'>, bodyId: Id<'waterBodies'>) {
+    const n = 8192;
+    const coordinates = Array.from({ length: n }, (_, i) => [
+      0.2 + (0.6 * i) / (n - 1) + Math.sin(i) * 1.234567e-5,
+      0.5 + Math.cos(i) * 1.234567e-5,
+      29.123456789012 + Math.sin(i / 7),
+    ]);
+    const times = Array.from({ length: n }, (_, i) => T0 + i * 250);
+    for (let k = 0; k < 14; k++) {
+      await t.run(async (ctx) => {
+        const activityId = await ctx.db.insert('gpsActivities', {
+          userId,
+          provider: 'garmin',
+          providerActivityId: `full-${k}`,
+          sportType: 'IceSkate',
+          startTime: T0 + k * 20_000,
+          endTime: T0 + k * 20_000 + n * 250,
+          path: { type: 'LineString', coordinates },
+          waterBodyId: bodyId,
+          deviceModel: 'Forerunner 970',
+          promptState: 'pending',
+          detectedAt: T0,
+        });
+        await ctx.db.insert('heldTrackTimes', { activityId, userId, times });
+      });
+    }
+  }
+
+  test('the expiry deletes full tracks a few a pass, inside the read limit, and finishes', async () => {
+    const { t, user, bodyId } = await world();
+    await fullTracksInOneWindow(t, user.id, bodyId);
+    vi.setSystemTime(T0 + DELIVERY_KEEP.keepMs);
+    expect(await t.mutation(internal.deliveries.expireHeld, {})).toEqual({
+      expired: HELD_DELETE_BATCH,
+      healed: 0,
+      more: true,
+    });
+    await flush(t);
+    expect(await activities(t)).toEqual([]);
+    expect(await timesRows(t)).toEqual([]);
+  });
+
+  test('a disconnect deletes full tracks a few a pass, inside the read limit, and finishes', async () => {
+    const { t, user, bodyId } = await world();
+    await fullTracksInOneWindow(t, user.id, bodyId);
+    expect(
+      await t.mutation(internal.deliveries.dropUnposted, { userId: user.id, provider: 'garmin' }),
+    ).toEqual({ deleted: HELD_DELETE_BATCH });
+    await flush(t);
+    expect(await activities(t)).toEqual([]);
+    expect(await timesRows(t)).toEqual([]);
+  });
+
   test('a skate that ended more than seven days ago is never kept', async () => {
     const { t, user } = await world();
     const out = await deliver(t, user.id, line(20, { start: T0 - 8 * DAY }));
