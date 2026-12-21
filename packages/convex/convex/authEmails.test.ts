@@ -594,7 +594,7 @@ describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
     ]);
   });
 
-  test('the two Strict notices go only to the address typed, with our own sign-up and sign-in links', async () => {
+  test('the two Strict notices go only to the address typed, the second with our own sign-in link', async () => {
     vi.stubEnv('WEB_APP_URL', 'https://dev.skate.example');
     const w = world();
     await w.pat();
@@ -612,7 +612,7 @@ describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
       ['[DEV] There’s no Gli account for this email', 'nobody@example.test'],
       ['[DEV] You already have a Gli account', 'pat@example.test'],
     ]);
-    expect(sent[0]?.html).toContain('href="https://dev.skate.example/sign-up"');
+    expect(sent[0]?.html).not.toContain('href="https://dev.skate.example/');
     expect(sent[1]?.html).toContain('href="https://dev.skate.example/sign-in"');
     // Neither carries a tracking link or another address.
     for (const m of sent) expect(m.text).not.toMatch(/utm_|resend\.com|click/i);
@@ -660,13 +660,18 @@ describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
     expect((await w.rows())[0]).toMatchObject({ status: 'sent' });
   });
 
-  test('the Strict notices are held to the marks of the code they stand for', async () => {
+  test('the Strict notices are held to every inbox mark and to the network’s', async () => {
     const w = world();
     const mark = AUTH_EMAIL_SETTINGS.inboxCodesPerHour;
-    // Sign-ins to an address no account has, all from one network: the inbox mark for that network.
+    // Sign-ins to an address no account has, each from its own network: the inbox's own mark, since
+    // there is no account to keep anyone out of.
     for (let i = 0; i < mark + 2; i++) {
       await w.post(
-        created('sign_in_attempt_email_not_found', {}, { user: null, to: 'nobody@example.test' }),
+        created(
+          'sign_in_attempt_email_not_found',
+          {},
+          { user: null, to: 'nobody@example.test', ip: `198.51.100.${i + 1}` },
+        ),
       );
     }
     expect(sent).toHaveLength(mark);
@@ -674,18 +679,41 @@ describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
     await w.post(code('123456', { user: null, to: 'nobody@example.test' }));
     expect(sent).toHaveLength(mark);
     sent.length = 0;
-    // Sign-ups from one network, whether the address is new or already has an account.
+    // From one network, to a new address each time: whether the address is new (a sign-up code), has
+    // an account, or has none, one mark holds them all.
     const net = AUTH_EMAIL_SETTINGS.networkSignUpsPerHour;
-    for (let i = 0; i < net + 2; i++) {
+    for (let i = 0; i < net + 3; i++) {
       const at = { to: `s${i}@example.test`, ip: '203.0.113.50' };
       await w.post(
-        i % 2 === 0
+        i % 3 === 0
           ? code('123456', { user: null, ...at })
-          : created('sign_up_attempt_email_exists', {}, { user: `user_${i}`, ...at }),
+          : i % 3 === 1
+            ? created('sign_up_attempt_email_exists', {}, { user: `user_${i}`, ...at })
+            : created('sign_in_attempt_email_not_found', {}, { user: null, ...at }),
       );
     }
     expect(sent).toHaveLength(net);
-    expect((await w.rows()).filter((r) => r.dropped === 'network')).toHaveLength(2);
+    expect((await w.rows()).filter((r) => r.dropped === 'network')).toHaveLength(3);
+  });
+
+  test('a Strict notice older than a code lasts isn’t news: not sent; a passkey notice still is', async () => {
+    const w = world();
+    await w.pat();
+    const late = NOW - (AUTH_EMAIL_SETTINGS.codeValidMinutes * 60_000 + 1);
+    expect(
+      await w.post(
+        created(
+          'sign_in_attempt_email_not_found',
+          {},
+          { user: null, to: 'n@example.test', at: late },
+        ),
+      ),
+    ).toBe(200);
+    expect(await w.post(created('sign_up_attempt_email_exists', {}, { at: late }))).toBe(200);
+    expect(sent).toHaveLength(0);
+    expect(await w.rows()).toHaveLength(0);
+    expect(await w.post(created('passkey_added', {}, { at: late }))).toBe(200);
+    expect(sent).toHaveLength(1);
   });
 });
 

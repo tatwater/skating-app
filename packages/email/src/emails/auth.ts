@@ -155,9 +155,10 @@ export function accountLockedEmail(input: {
       },
       {
         kind: 'paragraph',
-        // Not "every sign-in needs a code sent to this inbox": since passkeys, Google, Apple and a
-        // phone number (B07-7) it doesn't, so the line says only what the pause itself proves.
-        text: 'If that was you, just wait and try again. If it wasn’t, nobody got in: the wrong codes were turned away. If it keeps happening, reply to this message and we’ll look into it.',
+        // Not "nobody got in: every sign-in needs a code sent to this inbox": since passkeys, Google,
+        // Apple and a phone number (B07-7) there are other ways in, so the line says only what the
+        // pause itself proves.
+        text: 'If that was you, just wait and try again. If it wasn’t, the wrong codes were all turned away. If it keeps happening, reply to this message and we’ll look into it.',
       },
     ],
     footer: { text: `Sent because sign-in to Gli was paused for this address. ${SUSPICIOUS}` },
@@ -203,13 +204,10 @@ export function passkeyEmail(input: {
  * **Someone tried to sign in with an address no account has** (D479): Clerk's *Sign in attempt with
  * non-existent email*, sent in a code's place while user enumeration protection is Strict. It goes
  * only to the address that was typed and says no more than Clerk's own: no account, no code, and
- * nothing to do if it wasn't them.
+ * nothing to do if it wasn't them. No sign-up link while sign-up is closed: it would lead to a
+ * refusal (B08 §18).
  */
-export function signInNoAccountEmail(input: {
-  stamp: string;
-  /** The web app's sign-up page; absent, the email offers no link. */
-  signUpUrl?: string;
-}): Content {
+export function signInNoAccountEmail(input: { stamp: string }): Content {
   const text =
     'Someone just tried to sign in to Gli with this address, but there’s no Gli account for it, so no code was sent.';
   return {
@@ -222,11 +220,8 @@ export function signInNoAccountEmail(input: {
       { kind: 'lede', text },
       {
         kind: 'paragraph',
-        text: 'If that was you, you might have signed up with a different email. Or you can make an account with this one.',
+        text: 'If that was you, you might have signed up with a different email. Try signing in with that one.',
       },
-      ...(input.signUpUrl !== undefined
-        ? [{ kind: 'button' as const, label: 'Sign up', href: input.signUpUrl }]
-        : []),
       {
         kind: 'paragraph',
         text: 'Didn’t try to sign in? You can ignore this. Someone may have typed your address by mistake, and nothing has changed.',

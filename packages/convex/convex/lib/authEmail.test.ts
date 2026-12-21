@@ -198,37 +198,35 @@ describe('each email in our frame', () => {
     expect(removed.subject).toBe('A passkey was removed from your Gli account');
   });
 
-  test('the two notices link the web app’s own sign-up and sign-in pages, or nothing without one', () => {
+  test('the two notices: a sign-in link to the web app for an address with an account, none without one', () => {
     vi.stubEnv('WEB_APP_URL', 'https://skate.report/');
-    const none = authEmailContent(
-      { ...head, clerkUserId: null, slug: 'sign_in_attempt_email_not_found' },
-      { ...frame, kind: 'signInNoAccount' },
-    );
-    expect(none.subject).toBe('There’s no Gli account for this email');
-    expect(none.blocks).toContainEqual({
-      kind: 'button',
-      label: 'Sign up',
-      href: 'https://skate.report/sign-up',
-    });
-    const existing = authEmailContent(
-      { ...head, slug: 'sign_up_attempt_email_exists' },
-      { ...frame, kind: 'signUpExisting' },
-    );
-    expect(existing.subject).toBe('You already have a Gli account');
-    expect(existing.blocks).toContainEqual({
-      kind: 'button',
-      label: 'Sign in',
-      href: 'https://skate.report/sign-in',
-    });
-    vi.stubEnv('WEB_APP_URL', '');
-    for (const slug of [
-      'sign_in_attempt_email_not_found',
-      'sign_up_attempt_email_exists',
-    ] as const) {
-      const e = authEmailContent({ ...head, slug }, { ...frame, kind: 'signInNoAccount' });
-      expect(e.blocks.some((b) => b.kind === 'button')).toBe(false);
+    try {
+      const none = authEmailContent(
+        { ...head, clerkUserId: null, slug: 'sign_in_attempt_email_not_found' },
+        { ...frame, kind: 'signInNoAccount' },
+      );
+      expect(none.subject).toBe('There’s no Gli account for this email');
+      // Sign-up is closed: no link to a page that would refuse them.
+      expect(none.blocks.some((b) => b.kind === 'button')).toBe(false);
+      const existing = authEmailContent(
+        { ...head, slug: 'sign_up_attempt_email_exists' },
+        { ...frame, kind: 'signUpExisting' },
+      );
+      expect(existing.subject).toBe('You already have a Gli account');
+      expect(existing.blocks).toContainEqual({
+        kind: 'button',
+        label: 'Sign in',
+        href: 'https://skate.report/sign-in',
+      });
+      vi.stubEnv('WEB_APP_URL', '');
+      const bare = authEmailContent(
+        { ...head, slug: 'sign_up_attempt_email_exists' },
+        { ...frame, kind: 'signUpExisting' },
+      );
+      expect(bare.blocks.some((b) => b.kind === 'button')).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
     }
-    vi.unstubAllEnvs();
   });
 
   test('an invitation: Clerk’s link exactly as given, and its days when Clerk said', () => {

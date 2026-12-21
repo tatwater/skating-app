@@ -13617,8 +13617,9 @@ sender, through the same `email.created` route as D444's: *Passkey added*, *Pass
 in attempt with non-existent email*, *Sign up attempt with existing email* and *Invitation*. Each
 gets its own send-log kind and REF. The two enumeration notices go only to the address that was
 typed and say no more than Clerk's own: what happened, that no code went or no account was made,
-and to ignore it if it wasn't them; they are held to the hourly marks of the code they stand in for
-(D448). The passkey notices say what changed and when, and to reply to support if it wasn't them.
+and to ignore it if it wasn't them; they are counted with the codes (D448), held like a sign-up
+code to every code to their inbox and to one network's mark, and dropped when late as a code is.
+*No account* offers no sign-up link while sign-up is closed. The passkey notices say what changed and when, and to reply to support if it wasn't them.
 The invitation carries Clerk's own link exactly as Clerk gave it, with no rewriting and no
 tracking, as in every sign-in email. Clerk's own delivery stays on for each until it is seen
 arriving as ours on that instance, then is switched off one template at a time.

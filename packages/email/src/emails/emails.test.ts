@@ -273,7 +273,7 @@ describe('auth emails', () => {
       accountLockedEmail({ stamp: 's', pausedAt: 'a', pausedFor: 'an hour', tryAgain: 'b' }),
       passkeyEmail({ stamp: 's', change: 'added', when: 'w' }),
       passkeyEmail({ stamp: 's', change: 'removed', when: 'w' }),
-      signInNoAccountEmail({ stamp: 's', signUpUrl: 'https://x.test/sign-up' }),
+      signInNoAccountEmail({ stamp: 's' }),
       signUpExistingEmail({ stamp: 's', signInUrl: 'https://x.test/sign-in' }),
       invitationEmail({ stamp: 's', actionUrl: 'https://x.test/accept?t=1', expiresInDays: 30 }),
     ];
@@ -298,8 +298,11 @@ describe('auth emails', () => {
     expect(unread.subject).toBe('Sign-in to Gli is paused for a while');
     const facts = unread.blocks.find((b) => b.kind === 'facts');
     expect(facts?.kind === 'facts' && facts.rows.map((r) => r.label)).toEqual(['Paused at']);
-    // Since passkeys and Google, not every sign-in needs a code: the email doesn't say it does.
+    // Since passkeys and Google, not every sign-in needs a code: the email doesn't say it does, nor
+    // that nobody got in, which a pause can't prove.
     expect(JSON.stringify(e.blocks)).not.toContain('every sign-in needs a code');
+    expect(JSON.stringify(e.blocks)).not.toContain('nobody got in');
+    expect(JSON.stringify(e.blocks)).toContain('the wrong codes were all turned away');
   });
 
   it('say a passkey was added or removed, when, and to reply if it wasn’t them', () => {
@@ -331,28 +334,20 @@ describe('auth emails', () => {
     expect(removed.footer.text).toContain('a passkey was removed on the Gli account');
   });
 
-  it('tell an address no account has that no code went, with a way to sign up when there is one', () => {
-    const e = signInNoAccountEmail({ stamp: 's', signUpUrl: 'https://x.test/sign-up' });
+  it('tell an address no account has that no code went, with no sign-up link while sign-up is closed', () => {
+    const e = signInNoAccountEmail({ stamp: 's' });
     expect(e.subject).toBe('There’s no Gli account for this email');
     expect(e.title).toBe('No account for this email');
     expect(e.preview).toBe(
       'Someone just tried to sign in to Gli with this address, but there’s no Gli account for it, so no code was sent.',
     );
-    expect(kinds(e.blocks)).toEqual(['lede', 'paragraph', 'button', 'paragraph']);
-    expect(e.blocks[2]).toEqual({
-      kind: 'button',
-      label: 'Sign up',
-      href: 'https://x.test/sign-up',
-    });
+    expect(kinds(e.blocks)).toEqual(['lede', 'paragraph', 'paragraph']);
+    expect(JSON.stringify(e.blocks)).toContain('you might have signed up with a different email');
+    expect(JSON.stringify(e.blocks)).not.toMatch(/sign up|make an account/i);
     expect(JSON.stringify(e.blocks)).toContain('Didn’t try to sign in? You can ignore this.');
     expect(e.footer.text).toContain(
       'Sent because someone tried to sign in to Gli with this address.',
     );
-    expect(kinds(signInNoAccountEmail({ stamp: 's' }).blocks)).toEqual([
-      'lede',
-      'paragraph',
-      'paragraph',
-    ]);
   });
 
   it('tell an address with an account that no new one was made, with a way to sign in', () => {

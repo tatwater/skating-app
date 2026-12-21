@@ -7328,13 +7328,14 @@ export default defineSchema({
     kind: literals(AUTH_EMAIL_KINDS),
     toKey: v.string(),
     /**
-     * The requesting network's key, for a code (the marks read it; `unknown` when Clerk saw none);
-     * absent on the notices.
+     * The requesting network's key, for a code or a notice sent in a code's place (the marks read
+     * it; `unknown` when Clerk saw none); absent on the other notices.
      */
     ipKey: v.optional(v.string()),
     /**
-     * `true` on a code, absent on a notice: the marks count codes through their own index ranges, so
-     * a run of notices to an inbox never pushes codes out of a bounded read.
+     * `true` on a code and on the two notices Clerk sends in a code's place (D479), absent on the
+     * other notices: the marks count those through their own index ranges, so a run of the other
+     * notices to an inbox never pushes them out of a bounded read.
      */
     isCode: v.optional(v.literal(true)),
     /** When Clerk made the email (the event's timestamp): the hour marks and the email's stamp. */

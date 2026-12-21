@@ -29,6 +29,7 @@
  */
 
 import { Webhook } from 'standardwebhooks';
+import { type ClerkNoticeSlug, OUR_EMAIL_SLUGS, type OurEmailSlug } from './authEmail';
 import { type ClerkUserEmails, primaryEmailOf } from './clerkEmail';
 
 /** The events this app acts on, reduced to what the profile mirror and the auth sender need. */
@@ -45,40 +46,6 @@ export type ClerkWebhookEvent =
   | { type: 'user.deleted'; clerkUserId: string | null }
   | ClerkAuthEmail
   | { type: 'ignored'; raw: string };
-
-/**
- * **The notices of Clerk's that are ours too** (D479), by Clerk's template slug: each needs nothing
- * from Clerk's template data but the address it goes to, except the invitation, whose link is
- * Clerk's own. Where each slug comes from, since Clerk documents no list of them:
- *
- * - `invitation` — Clerk's Backend API (`template_slug` on *Create an invitation*, default
- *   `invitation`) and `clerk/javascript`'s `InvitationApi.ts`. Confirmed.
- * - `sign_in_attempt_email_not_found` — named in a public issue of another Clerk app (2026-11-30);
- *   not in Clerk's docs. Unproven until dev's first one is seen.
- * - `passkey_added`, `passkey_removed`, `sign_up_attempt_email_exists` — read off the dashboard's
- *   template names the way the three above it are spelled. Unproven until dev's first one is seen.
- *
- * A slug that turns out wrong fails safe while Clerk's own delivery is on: that email is ignored here
- * and Clerk still sends its own. The webhook logs every slug it leaves to Clerk, so dev's log shows
- * the real one the first time each fires (B08 §18).
- */
-export const CLERK_NOTICE_SLUGS = {
-  passkey_added: 'passkeyAdded',
-  passkey_removed: 'passkeyRemoved',
-  sign_in_attempt_email_not_found: 'signInNoAccount',
-  sign_up_attempt_email_exists: 'signUpExisting',
-  invitation: 'invitation',
-} as const;
-export type ClerkNoticeSlug = keyof typeof CLERK_NOTICE_SLUGS;
-
-/** Every `email.created` slug that is ours to send (D444, D479). */
-export const OUR_EMAIL_SLUGS = [
-  'verification_code',
-  'primary_email_address_changed',
-  'account_locked',
-  ...(Object.keys(CLERK_NOTICE_SLUGS) as ClerkNoticeSlug[]),
-] as const;
-export type OurEmailSlug = (typeof OUR_EMAIL_SLUGS)[number];
 
 /**
  * Templates switched off on purpose, neither Clerk's to send nor ours: *Sign in from new device*

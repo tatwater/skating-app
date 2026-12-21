@@ -13,14 +13,15 @@ import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import {
   AUTH_EMAIL_SETTINGS,
+  CLERK_NOTICE_SLUGS,
   CODE_KIND,
   CODE_KINDS,
   codePurpose,
   groupReplyKind,
   HOUR_MS,
-  SIGN_UP_KINDS,
+  NETWORK_MARK_KINDS,
+  OUR_EMAIL_SLUGS,
 } from './lib/authEmail';
-import { CLERK_NOTICE_SLUGS, OUR_EMAIL_SLUGS } from './lib/clerkWebhook';
 import { busyUntil, setBusyUntil } from './lib/dailyThrottle';
 import { recordSentEmail, sentSend } from './lib/sentEmails';
 import { authCodesAlert, authSendFailingAlert } from './lib/staffAlerts';
@@ -58,11 +59,12 @@ export type AuthClaim =
  *
  * A code is counted before it is claimed (D448), against Clerk's times over the last hour, and so is
  * each notice Clerk sends in a code's place (D479, `CODE_KINDS`):
- * - a **sign-in or new-address code**, or word that no account has the address, against the codes to
- *   its inbox *from its network*: someone asking for another person's codes from elsewhere fills only
- *   their own network's count, never the person's, so nobody is kept out of their account;
- * - a **sign-up code**, or word that the address has an account, against every code to its inbox,
- *   and the sign-ups from its network.
+ * - a **sign-in or new-address code** against the codes to its inbox *from its network*: someone
+ *   asking for another person's codes from elsewhere fills only their own network's count, never the
+ *   person's, so nobody is kept out of their account;
+ * - a **sign-up code**, or word that the address has an account, or that it has none, against every
+ *   code to its inbox, and the same three from its network: none of them gets anyone into an account
+ *   they have, so a network that sends too many is held.
  * Past a mark it is filed `dropped` and not sent; dropped ones count too, so a flood stays held.
  * The code that brings the hour to `alertCodesPerHour` mails the operator, once an hour. Each claim
  * then clears a few rows past their two days.
@@ -164,7 +166,7 @@ async function markPassed(
   hourAgo: number,
 ): Promise<'inbox' | 'network' | undefined> {
   const S = AUTH_EMAIL_SETTINGS;
-  if (!SIGN_UP_KINDS.has(kind)) {
+  if (!NETWORK_MARK_KINDS.has(kind)) {
     const ours = await ctx.db
       .query('authEmails')
       .withIndex('by_to_ip', (q) =>
@@ -181,17 +183,17 @@ async function markPassed(
     .take(S.inboxCodesPerHour);
   if (toInbox.length >= S.inboxCodesPerHour) return 'inbox';
   if (ipKey === UNKNOWN_NETWORK) return undefined;
-  // Every sign-up from the network, whichever notice it brought: a code for a new address, or word
-  // that the address has an account. Counted kind by kind, at most the mark's worth in all.
+  // Every such email from the network, whichever it was: a code for a new address, or word that the
+  // address has an account, or has none. Counted kind by kind, at most the mark's worth in all.
   let fromNetwork = 0;
-  for (const signUpKind of SIGN_UP_KINDS) {
+  for (const markKind of NETWORK_MARK_KINDS) {
     const left = S.networkSignUpsPerHour - fromNetwork;
     if (left <= 0) break;
     fromNetwork += (
       await ctx.db
         .query('authEmails')
         .withIndex('by_ip_kind', (q) =>
-          q.eq('ipKey', ipKey).eq('kind', signUpKind).gte('createdAt', hourAgo),
+          q.eq('ipKey', ipKey).eq('kind', markKind).gte('createdAt', hourAgo),
         )
         .take(left)
     ).length;
@@ -202,7 +204,8 @@ async function markPassed(
 /**
  * The operator hears as the hour's codes reach the mark — the claim whose code is the mark's own —
  * and at most once an hour: a count hovering at the mark doesn't mail again while the last alert is
- * under an hour old. Reads at most the mark's worth of codes (notices never in the range).
+ * under an hour old. Reads at most the mark's worth of counted rows: the codes, and the two notices
+ * that stand in for one.
  */
 async function alertAtTheMark(ctx: MutationCtx, now: number): Promise<void> {
   const mark = AUTH_EMAIL_SETTINGS.alertCodesPerHour;

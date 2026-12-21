@@ -31,7 +31,8 @@ import { emailAssets, type HudContent } from './hudMail';
  *   than that when it reaches us (a delivery Clerk retried late) is never sent.
  * - `inboxCodesPerHour` — codes to one address in an hour; past it, dropped and logged (founder,
  *   2026-12-15). Counted over every code, dropped or not, so a flood keeps the inbox quiet.
- * - `networkSignUpsPerHour` — sign-up codes from one network in an hour; sign-in codes are never
+ * - `networkSignUpsPerHour` — sign-up codes from one network in an hour, counted with the two notices
+ *   that say whether an address has an account (`NETWORK_MARK_KINDS`); sign-in codes are never
  *   capped by network, so nobody is locked out of an account they have (founder, 2026-12-15: 10,
  *   not 5, because a phone carrier or a club's Wi-Fi puts many people behind one address).
  * - `alertCodesPerHour` — every code together in an hour; reaching it mails the operator once, and
@@ -50,10 +51,45 @@ export const AUTH_EMAIL_SETTINGS = {
 export const HOUR_MS = 60 * 60 * 1000;
 
 /**
+ * **The notices of Clerk's that are ours too** (D479). Kept here, not beside the webhook's reducer, so
+ * the claim's mutations don't load the signature library to read them, by Clerk's template slug: each needs nothing
+ * from Clerk's template data but the address it goes to, except the invitation, whose link is
+ * Clerk's own. Where each slug comes from, since Clerk documents no list of them:
+ *
+ * - `invitation` — Clerk's Backend API (`template_slug` on *Create an invitation*, default
+ *   `invitation`) and `clerk/javascript`'s `InvitationApi.ts`. Confirmed.
+ * - `sign_in_attempt_email_not_found` — named in a public issue of another Clerk app (2026-11-30);
+ *   not in Clerk's docs. Unproven until dev's first one is seen.
+ * - `passkey_added`, `passkey_removed`, `sign_up_attempt_email_exists` — read off the dashboard's
+ *   template names the way the three above it are spelled. Unproven until dev's first one is seen.
+ *
+ * A slug that turns out wrong fails safe while Clerk's own delivery is on: that email is ignored here
+ * and Clerk still sends its own. The webhook logs every slug it leaves to Clerk, so dev's log shows
+ * the real one the first time each fires (B08 §18).
+ */
+export const CLERK_NOTICE_SLUGS = {
+  passkey_added: 'passkeyAdded',
+  passkey_removed: 'passkeyRemoved',
+  sign_in_attempt_email_not_found: 'signInNoAccount',
+  sign_up_attempt_email_exists: 'signUpExisting',
+  invitation: 'invitation',
+} as const;
+export type ClerkNoticeSlug = keyof typeof CLERK_NOTICE_SLUGS;
+
+/** Every `email.created` slug that is ours to send (D444, D479). */
+export const OUR_EMAIL_SLUGS = [
+  'verification_code',
+  'primary_email_address_changed',
+  'account_locked',
+  ...(Object.keys(CLERK_NOTICE_SLUGS) as ClerkNoticeSlug[]),
+] as const;
+export type OurEmailSlug = (typeof OUR_EMAIL_SLUGS)[number];
+
+/**
  * **The kinds the hourly marks count** (D448, D479): the codes, and the two notices Clerk sends in a
  * code's place while user enumeration protection is Strict — asking for a code to an address with no
- * account (or, at sign-up, one that has an account) mails one of those instead, so it is held to the
- * same marks as the code it stands for: nobody can fill an inbox with them either.
+ * account (or, at sign-up, one that has an account) mails one of those instead, so it is counted
+ * with the codes: nobody can fill an inbox with them either (and see {@link NETWORK_MARK_KINDS}).
  */
 export const CODE_KINDS: ReadonlySet<AuthEmailKind> = new Set([
   'signInCode',
@@ -64,8 +100,17 @@ export const CODE_KINDS: ReadonlySet<AuthEmailKind> = new Set([
   'signUpExisting',
 ]);
 
-/** The counted kinds a sign-up asks for: held to the sign-up marks (every network, and one network). */
-export const SIGN_UP_KINDS: ReadonlySet<AuthEmailKind> = new Set(['signUpCode', 'signUpExisting']);
+/**
+ * **The counted kinds held to a network's mark too** (D448, D479): the ones nobody needs to get into
+ * an account they have. A sign-up code, word that the address already has an account, and word that it
+ * has none are each held to every code to their inbox and to `networkSignUpsPerHour` from one network;
+ * a sign-in code never is, so nobody can lock an owner out from elsewhere.
+ */
+export const NETWORK_MARK_KINDS: ReadonlySet<AuthEmailKind> = new Set([
+  'signUpCode',
+  'signUpExisting',
+  'signInNoAccount',
+]);
 
 /** The sender for these emails (`AUTH_FROM_EMAIL`, "Gli <auth@skate.report>"); unset, none are sent. */
 export function authFromAddress(): string {
@@ -245,8 +290,7 @@ export function authEmailContent(event: ClerkAuthEmail, frame: AuthEmailFrame): 
         when: hudWhen(event.createdAt, frame.timeZone),
       });
     case 'sign_in_attempt_email_not_found': {
-      const signUpUrl = webPage('/sign-up');
-      return signInNoAccountEmail({ stamp, ...(signUpUrl !== undefined ? { signUpUrl } : {}) });
+      return signInNoAccountEmail({ stamp });
     }
     case 'sign_up_attempt_email_exists': {
       const signInUrl = webPage('/sign-in');

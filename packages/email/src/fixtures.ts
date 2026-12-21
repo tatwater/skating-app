@@ -231,10 +231,7 @@ export const FIXTURES = {
     }),
     '3C71-B2A8',
   ),
-  signInNoAccount: withRef(
-    signInNoAccountEmail({ stamp: '19 DEC 2026 · 08:03 EST', signUpUrl: `${WEB}/sign-up` }),
-    'A41E-07D2',
-  ),
+  signInNoAccount: withRef(signInNoAccountEmail({ stamp: '19 DEC 2026 · 08:03 EST' }), 'A41E-07D2'),
   signUpExisting: withRef(
     signUpExistingEmail({ stamp: '19 DEC 2026 · 08:05 EST', signInUrl: `${WEB}/sign-in` }),
     'A41E-0815',

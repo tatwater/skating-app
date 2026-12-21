@@ -54,6 +54,12 @@ export function setupFaultOf(outcome: SendOutcome): string | null {
   return null;
 }
 
+/** The notices Clerk sends in a code's place (D479): late, they're dropped as a code is. */
+const STAND_IN_SLUGS: ReadonlySet<string> = new Set([
+  'sign_in_attempt_email_not_found',
+  'sign_up_attempt_email_exists',
+]);
+
 /** Send one, and say what to answer Clerk. Never throws: a failure is a status and a log line. */
 export async function sendAuthEmail(ctx: ActionCtx, event: ClerkAuthEmail): Promise<number> {
   const from = authFromAddress();
@@ -69,6 +75,11 @@ export async function sendAuthEmail(ctx: ActionCtx, event: ClerkAuthEmail): Prom
   const validMs = AUTH_EMAIL_SETTINGS.codeValidMinutes * 60_000;
   if (event.slug === 'verification_code' && now - event.createdAt > validMs) {
     console.log('auth email not sent: the code expired before it reached us');
+    return 200;
+  }
+  // The two notices sent in a code's place say someone "just" tried: as stale as a code, they'd mislead.
+  if (STAND_IN_SLUGS.has(event.slug) && now - event.createdAt > validMs) {
+    console.log('auth email not sent: a notice in place of a code, too late to be news');
     return 200;
   }
   try {

@@ -590,11 +590,20 @@ Restricted, is refused. Whether the Account Portal path completes and hands the 
 onboarding isn't proven. B07 had already flagged it (an invitation's completion there "not
 confirmed"); no landing page is built here.
 
-**The Strict notices count like the codes they stand for** (D448's marks): asking for a code to an
-address with no account mails *no account* instead, so it is held to the sign-in mark (per inbox,
-per network); a sign-up to an address with an account mails *already has an account*, held to the
-sign-up marks, the network's count taking both kinds. The passkey notices and the invitation aren't
-counted, like the change and the pause.
+**The Strict notices are counted with the codes** (D448's marks), as they stand in for one. Both,
+like a sign-up code, are held to every code to their inbox and to `networkSignUpsPerHour` from one
+network, the network's count taking all three kinds: none of them is a way into an account someone
+has, so there's no owner a network's mark could lock out. (Only a sign-in or new-address code is
+held per inbox *per network*.) A late one is dropped as a late code is: past `codeValidMinutes` it
+says someone "just" tried when they didn't. They count toward the operator's 50-an-hour heads-up,
+whose words now say so. The passkey notices and the invitation aren't counted, like the change and
+the pause.
+
+**No sign-up link in *no account*, while sign-up is closed.** Restricted sign-up refuses
+`signUp.create` (`sign_up_mode_restricted`), so a *Sign up* button would lead to a refusal; the
+email says only that they may have used another address. A button can come back when sign-up opens
+(B07's runbook step 5.5): one block in `signInNoAccountEmail`. *Already has an account* links our
+own `/sign-in`.
 
 **The code email.** The six digits come first, *Valid for the next 10 minutes.* after them. The
 preview line is still that sentence alone (React Email pads it, so no body text follows it into a
@@ -602,8 +611,8 @@ message list), and a test pins that no sign-in or account email has a code, or a
 digits, in its subject or preview.
 
 **Found on the way.** The account-locked email said *every sign-in needs a code sent to this inbox*,
-untrue since passkeys, Google, Apple and a phone number; it now says only *the wrong codes were
-turned away*. The founder may want to reword it, and to look again at *Sign in from new device*:
+untrue since passkeys, Google, Apple and a phone number, and *nobody got in*, which a pause can't
+prove; it now says only *the wrong codes were all turned away*. The founder may want to reword it, and to look again at *Sign in from new device*:
 D444 switched it off because every sign-in needed the inbox, which a passkey sign-in no longer does.
 
 **The Paper mocks** are on *Gli · Emails*, page *Sign-in codes*, beside the existing auth emails.
@@ -618,7 +627,7 @@ D444 switched it off because every sign-in needed the inbox, which a passkey sig
 2. Where one brought only Clerk's email, the slug is wrong: dev's Convex log has the line
    `email.created (<slug>) is Clerk's to send`, naming the real one (the endpoint's message log on
    Clerk's Webhooks page shows the payload's `slug` too). Tell the build thread; it's a one-line
-   change in `lib/clerkWebhook.ts`.
+   change in `lib/authEmail.ts` (`CLERK_NOTICE_SLUGS`).
 3. Only for a template whose proof passed: Customization → Emails
    (`https://dashboard.clerk.com/~/customization/email`) → the template → "Delivered by Clerk" off.
    Until then a person gets both emails, which is the safe order.
