@@ -1692,6 +1692,10 @@ skater without giving anything back to the person who left.
 | **Anonymized** | everything else on the public record — reports, hazards, ratings, confirmations, flags, put-ins, point events, bodies and sub-areas | finalization, by one write |
 | **Kept, severed** | GPS tracks linked to a visible report | finalization |
 
+**Amended by D485 (2026-12-21):** a track from a provider whose tracks are held only while the
+account exists (Garmin to start) is erased at finalization even on a visible report; the report
+stays.
+
 **Three things this fixes that the erasure rule had broken:**
 
 - **Bucket 3 was unreachable.** D62's "kept, severed from identity" existed only on paper: the purge
@@ -12372,6 +12376,10 @@ every sign-in, sign-up and new-address code, the email-changed notice and the ac
 to our sender and templates. Clerk's *Sign in from new device* email is switched off: with
 email-code sign-in, every sign-in already needs the inbox. The work moves from B07 §8 to B08.
 
+**Amended 2026-12-21 (B08-4, D484):** *Sign in from new device* is no longer switched off. Passkeys,
+Google, Apple and a phone number (D475) mean a sign-in no longer needs the inbox, so it becomes ours,
+sent from our sender like the rest.
+
 **Why:** the code email is the first mail every skater gets, and it should look like the rest.
 
 **Related:** D443, B07 §8, [`phase-B08`](./phases/B08-email-redesign.md) §6.
@@ -13615,6 +13623,34 @@ without its coordinate if it is sent before the piece arrives.
 
 **Related:** D3, D42, D58, D207, [`phase-A10`](./phases/A10-reporting-flow.md) §8 and A10-10.
 
+## D479 — Clerk's passkey, Strict enumeration and invitation emails come from our sender too (B08-4, extends D444)
+
+**Decided (2026-12-20, the founder).** Five more of Clerk's templates move to our templates and our
+sender, through the same `email.created` route as D444's: *Passkey added*, *Passkey removed*, *Sign
+in attempt with non-existent email*, *Sign up attempt with existing email* and *Invitation*. Each
+gets its own send-log kind and REF. The two enumeration notices go only to the address that was
+typed and say no more than Clerk's own: what happened, that no code went or no account was made,
+and to ignore it if it wasn't them; they are counted with the codes (D448), held like a sign-up
+code to every code to their inbox and to one network's mark, and dropped when late as a code is.
+*No account* offers no sign-up link while sign-up is closed. The passkey notices say what changed and when, and to reply to support if it wasn't them.
+The invitation carries Clerk's own link exactly as Clerk gave it, with no rewriting and no
+tracking, as in every sign-in email. Clerk's own delivery stays on for each until it is seen
+arriving as ours on that instance, then is switched off one template at a time.
+
+In the same ruling, the sign-in code email puts the code first and *Valid for the next 10
+minutes.* after it; the code stays out of the subject and the preview (D444's 2026-12-15 rule).
+
+**Why:** passkeys and Strict enumeration protection (D475) made these reachable, and each would
+otherwise arrive in Clerk's design from Clerk's sender, unlike every other email Gli sends.
+
+**Cost:** Clerk documents no list of its template slugs or their data. Only `invitation` is
+confirmed; the other four slugs are inferred and proven only when dev's first one arrives, so a
+wrong one is a one-line fix found by the webhook's log, and Clerk's delivery covers the gap until
+then. An invitation's link lands on Clerk's Account Portal; our own sign-up page takes no
+invitation ticket yet.
+
+**Related:** D444, D448, D475, [`phase-B08`](./phases/B08-email-redesign.md) §6, §18.
+
 ## D480 — An emailed ticket's side shows the account its address is on, when the sender check passed (B06, amends D430)
 
 **Decided (2026-12-21, the founder, after the launch).** An emailed ticket's User block said no
@@ -13714,7 +13750,8 @@ give people a clear way to their Strava account.
   never connected, and the phone shows the words above once, as a toast.
 - **No webhook yet.** Strava's push subscription would say at once when an athlete removes Gli
   (`updates.authorized: "false"`), which is better long term: today a person who removes Gli at
-  Strava and never pushes again keeps a dead row until they disconnect or leave.
+  Strava and never pushes again keeps a dead row until they disconnect or leave. *(Built by D487,
+  2026-12-21: the webhook asks Strava through this same refresh, and lets go the same way.)*
 - **View on Strava.** The connected row links to the athlete's own Strava profile (the dashboard
   when the id was never learned), in Strava's words, bold and underlined, opening apart from Gli.
 
@@ -13780,3 +13817,134 @@ each visitor's CPU, where the SDF files are cut once.
 
 **Related:** D6, D206, [`phase-B07`](./phases/B07-web-launch.md) B07-5,
 `docs/deployment-and-release.md` step 5.4, `scripts/basemap/README.md` §4.
+
+## D484 — *Sign in from new device* comes back, from our sender (B08-4, amends D444)
+
+**Decided (2026-12-21, the founder).** Clerk's *Sign in from new device* email, switched off by
+D444, is turned on and sent by us through the same `email.created` route as D479's, with its own
+send-log kind and REF. It shows what Clerk says of the sign-in so the reader can recognize it (when,
+how, the browser and system, the rough place, the IP address), each only when it reads as plain
+words, and keeps none of it: no row, log line or analytics holds a detail. Clerk's link that ends
+that session is sent byte for byte when Clerk gives one (https only); without it, the reader is told
+to reply, since Settings can't sign another device out. Each address gets at most ten an hour,
+counted apart from the codes. One made with a code emailed to that same address is not sent (the
+founder, 2026-12-21: not to inundate people): only when Clerk's `sign_in_method` names an emailed
+code *and* we sent that inbox a sign-in code in the ten minutes before, since anyone can have a code
+sent to an inbox. Clerk's words for an emailed code are unpublished, so until dev's payloads show
+them the list is empty and every new-device sign-in is told of; nothing is guessed.
+
+**Why:** with other ways in than the inbox, a sign-in the person didn't make is no longer
+impossible to miss, and the email that says so should look like Gli's.
+
+**Cost:** the slug and the fields are unproven (two other apps' public code, not Clerk's docs); the
+template stays off on each instance until this is deployed there, then goes on with Clerk's
+delivery off, and the first sign-in proves it. Whether the sign-in used a code to this same inbox is
+knowable only from `sign_in_method`, whose values are unpublished, so no email is skipped until
+they are seen and written into `quietNewDeviceMethods`.
+
+**Related:** D444, D475, D479, [`phase-B08`](./phases/B08-email-redesign.md) §18, §19.
+
+## D485 — A track from a provider whose tracks are kept only while the account exists is erased at account deletion, even on a report that stays, and is never sent on (amends D62)
+
+**Decided (2026-12-21, the founder, on joining Garmin's developer program).**
+
+- **A named set of providers whose tracks are held only while the account exists**:
+  `ACCOUNT_BOUND_TRACK_PROVIDERS` in `packages/core/src/activityProviders.ts`, beside the provider
+  list (which moved there from `lib/enums.ts`), with `isAccountBoundTrackProvider`. `garmin` to
+  start; a later provider is one line.
+- **At finalization such a track is deleted, published or not.** D62 (its second amendment) keeps
+  a track linked to a visible report, severed from its author; for these providers the `tracks`
+  stage deletes it instead. Our own recordings (`native`) and a skater's imported files (`gpx`)
+  keep D62's rule unchanged.
+- **The report stays, as "Deleted skater"**, like the rest of the person's reports. It lets go of
+  the track: `activityId` is cleared, and `source` stays `activity`, since it was filed from one.
+  Every track the stage deletes now clears its report's pointer the same way, a hidden report's
+  under D62 included, so no surviving report names a missing row. Every reader of a report's track
+  (the report's map, the community layer, the feed's silhouette, the group-share map, the bay
+  stamp) already read a missing track as none.
+- **Photos keep their places** (the founder, the same day, reversing the first proposal to unplace
+  them): a photo placed along the track was given that position when it was posted, and it stays
+  where it is when the track goes. The position is the photo row's own `coord`; nothing draws a
+  photo from the track.
+- **The report's own pin and bays stay too** (the founder, the same day). A report filed from a
+  track takes its pin from the track's first point and its bays from the track's points; they are
+  the report's, written when it was filed, and stay when the track goes, like the photos.
+- **An emailed copy of the person's data export that holds such a track goes with the account**
+  (the `erase` stage), though an emailed bundle still inside its lifetime otherwise outlives it:
+  `dataExports.holdsAccountBoundTracks` marks one when it is built.
+- **Such a track is never sent on to Strava or any other service** (the founder, the same day).
+  `strava.pushActivity` refuses one with the reason `account_bound` before a token is refreshed or
+  the app's quota is touched, in words that point at the provider's own app
+  (`ACCOUNT_BOUND_PUSH_REFUSALS`); the phone's queue settles that answer for good and shows it as
+  a toast (D268), and the phone's history offers no retry. No other code path sends a track to a
+  fitness service; the group-share email may show it as a map, under ruling 4.
+- **A copy the erased row had superseded** (A08 §2.4a) keeps its link and draws in its place on the
+  community layer: its pointer names a missing row, which the community layer and the report link
+  treat as no winner.
+
+**Why:** a track that arrives through a provider's API is kept under that provider's terms, and
+Gli keeps these providers' tracks no longer than the account and for the skater's own reports
+only. The report is the skater's own observation and
+stays with the community record; only what the provider delivered goes.
+
+**Cost:** a departed Garmin skater's reports lose their tracks from the report and the community
+layer, which D62 kept for other skaters. Their photos' positions, pin and bays stay, so a report can
+still show roughly where on the ice they were. A skater who wants a Garmin skate on Strava sends it
+from Garmin Connect, not from Gli.
+
+**Related:** D24, D58, D62 (second amendment), D478, `backlog/partnerships.md` *Founder rulings,
+2026-12-21*, `docs/account-deletion.md`.
+
+## D487 — Strava's deauthorization webhook: an unsigned hint, checked at Strava before a connection goes (amends D482)
+
+**Decided (2026-12-21, the founder: "Let's do it").** D482 left a person who removes Gli in
+Strava's own settings with a dead row until their next push, and with ten places (D481) that row
+holds one nobody uses. Strava's push subscription says so at once.
+
+- **The address is the key.** Strava signs nothing (its webhooks page gives no way to authenticate
+  an event), so the routes live at `/strava/webhook/<STRAVA_WEBHOOK_SECRET>` on the Convex HTTP
+  router: the subscription's validation `GET`, which echoes `hub.challenge` when `hub.verify_token`
+  is the same secret, and the event `POST`. The secret is 32 to 128 URL-safe characters, compared
+  in constant time (both sides hashed first). A wrong or missing secret, or the variable unset or of
+  any other shape, is answered with the status and words the router gives a path it doesn't route,
+  so a prober learns nothing about the secret (that the route exists shows in its timing). Nothing logs
+  the secret or the address; Convex's request log names the route as its prefix and `*`.
+- **An event is a hint, never proof.** Every call with the right address is answered 200 at once
+  (Strava retries anything else, three attempts in all). Only an athlete `update` whose `updates`
+  hold `authorized: "false"` is read, for its `owner_id`; anything else is ignored. One mutation
+  stamps each connection held for that athlete (`deauthCheckAt`, a new optional field, and an index
+  on provider and athlete) and schedules one check a minute later, so Strava's own revocation has
+  landed; a row that holds another athlete by then is left alone. The check trades the stored refresh token at Strava (`strava.refreshConnection`, the
+  push's own refresh), and only D482's certain answer, the refresh token itself refused, lets the
+  row go, through `forgetLostConnection`, which also revokes it. Still authorized: the fresh tokens
+  are kept and one line is logged. No answer or any other refusal: tried again ten and then twenty
+  minutes later, three tries in all, since Strava sends the event once; after that the row stays,
+  and the next push settles it as before.
+- **A forged or repeated event can't spend the quota.** A connection checked in the last hour gets
+  no second check, however many events come: one check an hour per connection, of at most three
+  token calls, so 24 a day per connection while Strava answers and 72 at the very worst. An athlete we hold nothing for costs one indexed read and writes nothing,
+  which also makes the event our own disconnect and erasure cause (their revoke, D482) a quiet
+  no-op. The scheduled check carries the connection's id, never a token. A connect clears the stamp.
+- **Set up by hand, once, on production.** `stravaWebhook:subscribe`, `viewSubscription` and
+  `unsubscribe`, run through `@skating/deployment-data`'s `run-function`. Subscribe builds the
+  address from the deployment's own site address and refuses while a Strava name or the secret is
+  unset; each answers with ids, dates, the host and yes-or-no checks, never the secret, the address
+  or the client secret. Unsubscribe deletes the subscription pointing here, or, given its id, a
+  stray one pointing anywhere, so the app's secret never passes through a terminal. `STRAVA_WEBHOOK_SECRET` is optional on both tiers and pairs one way with
+  `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` (`needs`: the preflight warns when it is set without
+  them, never the other way). The steps are in `backlog/partnerships.md`.
+
+**Why:** a removal at Strava should let go of the row and its place promptly, and "we let go of
+your Strava connection" should be true whichever side ends it. Checking at Strava keeps an
+unsigned call from ending anyone's connection.
+
+**Cost:** a real removal within an hour of a check that found Gli still authorized (only a forged
+event or a fast remove, reconnect and remove could cause one) waits for the next push. The check
+leans on D482's undocumented reading of a refused refresh; if Strava answers a removal some other
+way, the row stays and the log says so (Strava still holds it, or no certain answer, with Strava's
+fault beside it). Nothing is proven against Strava itself
+until production's first subscription, handshake and removal: dev has no Strava app, and Strava
+allows one subscription per app.
+
+**Related:** D481, D482, [`backlog/partnerships.md`](./backlog/partnerships.md) *Strava's
+deauthorization webhook*, `05` § 2a.

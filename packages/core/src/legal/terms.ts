@@ -42,7 +42,7 @@ const p = (text: string): TermsBlock => ({ kind: 'p', text });
 const li = (text: string): TermsBlock => ({ kind: 'li', text });
 
 export const TERMS: TermsDocument = {
-  version: '2026-12-13',
+  version: '2026-12-21',
   sections: [
     {
       heading: 'Gli is not a safety authority',
@@ -73,6 +73,9 @@ export const TERMS: TermsDocument = {
         ),
         p(
           '**You alone decide where and whether to skate, and you do so at your own risk.** To the fullest extent permitted by law, the operator, Gli’s moderators, and the people who contribute to Gli are not liable for any injury, loss, or damage arising from your use of the app or from anything shared through it, **including where it results from their own negligence**.',
+        ),
+        p(
+          'The same goes for the services listed under Third-party services and the companies that provide them, to the fullest extent permitted by law.',
         ),
       ],
     },
@@ -130,7 +133,9 @@ export const TERMS: TermsDocument = {
         li('Weather: Open-Meteo and the National Weather Service.'),
         li('Sign-in: Clerk.'),
         li('Email and push delivery: Resend, Expo, Apple, and Google.'),
-        li('Strava, only if you connect it, and Google Photos, only when you pick photos from it.'),
+        li(
+          'Strava and Garmin, each only if you connect it, and Google Photos, only when you pick photos from it.',
+        ),
       ],
     },
     {
@@ -152,6 +157,9 @@ export const TERMS: TermsDocument = {
       blocks: [
         p(
           'The app is provided **“as is,” without warranties of any kind**, to the fullest extent permitted by law. We don’t guarantee it will be accurate, available, or error-free.',
+        ),
+        p(
+          'The same goes for what the services listed under Third-party services provide through Gli: it comes as is, with no warranty from them or the companies that provide them, to the fullest extent permitted by law.',
         ),
       ],
     },
@@ -200,6 +208,7 @@ export const TERMS_HASHES: Readonly<Record<string, string>> = {
   // it. The append-only rule above applies to every line after this one.
   '2026-11-24': 'bf27d966264c1d1aff62c1dc6fa0c19fced9d76749270e2d9eaccb34ea20eae3',
   '2026-12-13': 'e74a305f93b0e10c2452518229c73f6c025e592bace124c3ceec810e62e6956e',
+  '2026-12-21': '3ebdfe8553f2dddd0b85f59f9f6c667efed11a37b467bb13b5a9696f21908aae',
 };
 
 /**

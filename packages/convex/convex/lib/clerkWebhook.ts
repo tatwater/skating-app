@@ -29,6 +29,7 @@
  */
 
 import { Webhook } from 'standardwebhooks';
+import { type ClerkNoticeSlug, OUR_EMAIL_SLUGS, type OurEmailSlug } from './authEmail';
 import { type ClerkUserEmails, primaryEmailOf } from './clerkEmail';
 
 /** The events this app acts on, reduced to what the profile mirror and the auth sender need. */
@@ -46,11 +47,14 @@ export type ClerkWebhookEvent =
   | ClerkAuthEmail
   | { type: 'ignored'; raw: string };
 
+const isOurSlug = (slug: string): slug is OurEmailSlug =>
+  (OUR_EMAIL_SLUGS as readonly string[]).includes(slug);
+
 /**
- * **An email Clerk asks us to send** (`email.created`, B08 D444), reduced to what our template needs:
- * one of the three slugs that are ours, the address, the account (none yet for a sign-up code), when
- * Clerk made it and the requesting IP Clerk saw. The code is carried to the send and nowhere else:
- * never logged, never stored.
+ * **An email Clerk asks us to send** (`email.created`, B08 D444, D479, D484), reduced to what our template
+ * needs: one of the slugs that are ours, the address, the account (none yet for a sign-up code or an
+ * invitation), when Clerk made it and the requesting IP Clerk saw. The code is carried to the send and
+ * nowhere else: never logged, never stored.
  */
 export type ClerkAuthEmail = {
   type: 'email.created';
@@ -66,7 +70,84 @@ export type ClerkAuthEmail = {
   | { slug: 'verification_code'; code: string }
   | { slug: 'primary_email_address_changed'; newEmail: string }
   | { slug: 'account_locked'; lockoutDuration: string | null; unlockTime: string | null }
+  | { slug: Exclude<ClerkNoticeSlug, 'invitation' | 'new_device_sign_in'> }
+  | {
+      slug: 'invitation';
+      /** Clerk's own link (`action_url`), sent exactly as Clerk gave it: never rewritten or tracked. */
+      actionUrl: string;
+      /** How many days the invitation lasts (`invitation.expires_in_days`); unread, none. */
+      expiresInDays: number | null;
+    }
+  | {
+      slug: 'new_device_sign_in';
+      /** What Clerk says of the sign-in, for the email alone: never logged, never stored. */
+      signIn: NewDeviceDetails;
+      /** Clerk's link that ends the new session (`revoke_session_url`), exactly as given; or none. */
+      signOutUrl: string | null;
+    }
 );
+
+/**
+ * **What Clerk says of a new-device sign-in** (D484), each part only when it reads as plain words:
+ * how they signed in (`sign_in_method`), the browser and system (`browser_name`,
+ * `operating_system`), Clerk's rough place for it (`location`) and its IP address (`ip_address`).
+ */
+export type NewDeviceDetails = {
+  method: string | null;
+  device: string | null;
+  near: string | null;
+  ip: string | null;
+};
+
+/**
+ * A detail fit to show: letters, digits, spaces and a little punctuation, at most `max` characters,
+ * and no run of digits a phone number could hide in. Anything else is left out, not cleaned up.
+ * `fromUserAgent`: a browser's or system's name, which whoever signed in chooses through their user
+ * agent, so a dot before a letter (a domain: "evil1.example") is refused too. A place from Clerk's
+ * own lookup keeps its dots ("Washington, D.C., US").
+ */
+function detailOf(x: unknown, max = 60, fromUserAgent = false): string | null {
+  const raw = str(x)?.replace(/\s+/g, ' ').trim();
+  if (raw === undefined || raw === '' || raw.length > max) return null;
+  if (!/^[\p{L}\p{N} .,()'’+_-]+$/u.test(raw)) return null;
+  if (/\d[\d ()+-]{6,}\d/.test(raw)) return null;
+  return fromUserAgent && /\.\p{L}/u.test(raw) ? null : raw;
+}
+
+/** An IP address as Clerk writes one: IPv4 or IPv6 characters only. */
+function ipOf(x: unknown): string | null {
+  const raw = str(x)?.trim();
+  return raw !== undefined && /^[0-9A-Fa-f:.]{2,45}$/.test(raw) && /[.:]/.test(raw) ? raw : null;
+}
+
+/** Clerk's details of a new-device sign-in, each part read alone (see {@link NewDeviceDetails}). */
+function newDeviceOf(vars: Record<string, unknown>): NewDeviceDetails {
+  const browser = detailOf(vars.browser_name, 60, true);
+  const system = detailOf(vars.operating_system, 60, true);
+  return {
+    method: detailOf(vars.sign_in_method),
+    device: browser !== null && system !== null ? `${browser} on ${system}` : (browser ?? system),
+    near: detailOf(vars.location, 80),
+    ip: ipOf(vars.ip_address),
+  };
+}
+
+/** Clerk's link (an invitation's, or one ending a session): an absolute `https` URL, or nothing we will send. */
+function actionUrlOf(x: unknown): string | null {
+  const raw = str(x);
+  if (raw === null || raw.trim() !== raw) return null;
+  try {
+    return new URL(raw).protocol === 'https:' ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A whole number of days from 1 to 365, as a number or its digits; anything else, none. */
+function daysOf(x: unknown): number | null {
+  const n = typeof x === 'number' ? x : typeof x === 'string' && /^\d+$/.test(x) ? Number(x) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= 365 ? n : null;
+}
 
 /** A one-time code as Clerk sends one: digits only. */
 const OTP = /^\d{4,10}$/;
@@ -156,13 +237,17 @@ function reduceEmail(
   data: Record<string, unknown>,
 ): ClerkWebhookEvent {
   const slug = str(data.slug) ?? '';
-  if (
-    slug !== 'verification_code' &&
-    slug !== 'primary_email_address_changed' &&
-    slug !== 'account_locked'
-  ) {
-    // Every other template stays on Clerk's delivery (B08 §6).
-    return { type: 'ignored', raw: `email.created:${slug || 'no-slug'}` };
+  if (!isOurSlug(slug)) {
+    // Every other template stays on Clerk's delivery (B08 §6). Its slug is logged (a template's
+    // name, never a person's), so a template that should be ours shows here under its real name; and
+    // one Clerk has been told not to deliver is said louder, since then nobody sends it.
+    const name = slug || 'no-slug';
+    if (data.delivered_by_clerk === false) {
+      console.warn(`clerk-webhook: email.created (${name}) — not ours, and Clerk isn't sending it`);
+    } else {
+      console.log(`clerk-webhook: email.created (${name}) is Clerk's to send — ignored`);
+    }
+    return { type: 'ignored', raw: `email.created:${name}` };
   }
   const emailId = str(data.id);
   const to = str(data.to_email_address);
@@ -195,6 +280,33 @@ function reduceEmail(
     }
     return { ...head, emailId, to, slug, newEmail };
   }
+  if (slug === 'invitation') {
+    const actionUrl = actionUrlOf(vars.action_url);
+    if (actionUrl === null) {
+      console.warn('clerk-webhook: email.created (invitation) without a link — ignored');
+      return { type: 'ignored', raw: `email.created:${slug}:no-link` };
+    }
+    const invitation = (vars.invitation ?? {}) as Record<string, unknown>;
+    return {
+      ...head,
+      emailId,
+      to,
+      slug,
+      actionUrl,
+      expiresInDays: daysOf(invitation.expires_in_days),
+    };
+  }
+  if (slug === 'new_device_sign_in') {
+    return {
+      ...head,
+      emailId,
+      to,
+      slug,
+      signIn: newDeviceOf(vars),
+      signOutUrl: actionUrlOf(vars.revoke_session_url),
+    };
+  }
+  if (slug !== 'account_locked') return { ...head, emailId, to, slug };
   return {
     ...head,
     emailId,

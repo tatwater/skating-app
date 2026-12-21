@@ -4,7 +4,16 @@
  * finished spec, REF included, as the send step would hand it to the layout.
  */
 
-import { accountLockedEmail, codeEmail, emailChangedEmail } from './emails/auth';
+import {
+  accountLockedEmail,
+  codeEmail,
+  emailChangedEmail,
+  invitationEmail,
+  newDeviceSignInEmail,
+  passkeyEmail,
+  signInNoAccountEmail,
+  signUpExistingEmail,
+} from './emails/auth';
 import { type GroupPostInput, groupPostEmail } from './emails/groupPost';
 import {
   bountyAnsweredEmail,
@@ -206,6 +215,47 @@ export const FIXTURES = {
       tryAgain: 'Wed, Dec 17, 8:12 am',
     }),
     '6E3A-0C9F',
+  ),
+  passkeyAdded: withRef(
+    passkeyEmail({
+      stamp: '18 DEC 2026 · 19:40 EST',
+      change: 'added',
+      when: 'Fri, Dec 18, 7:40 pm',
+    }),
+    '3C71-B0E4',
+  ),
+  passkeyRemoved: withRef(
+    passkeyEmail({
+      stamp: '18 DEC 2026 · 19:52 EST',
+      change: 'removed',
+      when: 'Fri, Dec 18, 7:52 pm',
+    }),
+    '3C71-B2A8',
+  ),
+  signInNoAccount: withRef(signInNoAccountEmail({ stamp: '19 DEC 2026 · 08:03 EST' }), 'A41E-07D2'),
+  signUpExisting: withRef(
+    signUpExistingEmail({ stamp: '19 DEC 2026 · 08:05 EST', signInUrl: `${WEB}/sign-in` }),
+    'A41E-0815',
+  ),
+  invitation: withRef(
+    invitationEmail({
+      stamp: '20 DEC 2026 · 10:30 EST',
+      actionUrl: 'https://clerk.skate.report/v1/tickets/accept?ticket=example-ticket',
+      expiresInDays: 30,
+    }),
+    '5B02-E9C6',
+  ),
+  newDeviceSignIn: withRef(
+    newDeviceSignInEmail({
+      stamp: '21 DEC 2026 · 07:12 EST',
+      when: 'Mon, Dec 21, 7:12 am',
+      method: 'Email code',
+      device: 'Chrome on Windows',
+      near: 'Duluth, MN, US',
+      ip: '203.0.113.48',
+      signOutUrl: 'https://clerk.skate.report/v1/sessions/revoke?token=example-token',
+    }),
+    '7D19-40AE',
   ),
 
   // ── Notifications ─────────────────────────────────────────────────────────────────────────

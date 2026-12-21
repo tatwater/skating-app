@@ -881,7 +881,16 @@ export default defineSchema({
     scopes: v.array(v.string()),
     tokenExpiresAt: v.optional(v.number()),
     connectedAt: v.number(),
-  }).index('by_user', ['userId']),
+    /**
+     * When Strava's deauthorization webhook last started a check at Strava for this connection
+     * (D487): a second event inside the window starts none, so a repeated or forged event can't spend
+     * the app's Strava quota. Absent until the first event; cleared by a connect.
+     */
+    deauthCheckAt: v.optional(v.number()),
+  })
+    .index('by_user', ['userId'])
+    // The webhook names an athlete, never a person (D487).
+    .index('by_provider_external', ['provider', 'externalUserId']),
 
   /**
    * **The Strava gate** (D481): who an admin has invited to connect Strava. Strava caps Gli at ten
@@ -3402,7 +3411,9 @@ export default defineSchema({
     subAreaNames: v.optional(v.array(v.string())),
     reportTime: v.number(), // when submitted (may be later, offline sync)
     source: literals(REPORT_SOURCES),
-    activityId: v.optional(v.id('gpsActivities')), // set when source == activity
+    // Set when source == activity, and cleared when the track is erased with its account while the
+    // report stays (D485): `source` keeps saying the report was filed from a track.
+    activityId: v.optional(v.id('gpsActivities')),
     /**
      * The Post this Report belongs to (A10 / D186). Optional only because the rows predate Posts —
      * `posts.backfillFromReports` gives every existing report a Post of its own, and every create
@@ -5762,6 +5773,13 @@ export default defineSchema({
      * with the `storageId` rather than quietly giving up. Absent ⇒ 0.
      */
     cleanupAttempts: v.optional(v.number()),
+    /**
+     * The bundle holds a track whose provider's tracks go with the account (D485, Garmin to start),
+     * written when it lands. Such a bundle is reclaimed when the account's deletion is final, even
+     * when it was emailed and is still inside its TTL, the carve-out every other bundle gets
+     * (`accountDeletion.erasePrivate`). Absent ⇒ none, as for every bundle built before it existed.
+     */
+    holdsAccountBoundTracks: v.optional(v.literal(true)),
     requestedAt: v.number(),
     readyAt: v.optional(v.number()),
     expiresAt: v.number(),
@@ -7343,13 +7361,14 @@ export default defineSchema({
     kind: literals(AUTH_EMAIL_KINDS),
     toKey: v.string(),
     /**
-     * The requesting network's key, for a code (the marks read it; `unknown` when Clerk saw none);
-     * absent on the notices.
+     * The requesting network's key, for a code or a notice sent in a code's place (the marks read
+     * it; `unknown` when Clerk saw none); absent on the other notices.
      */
     ipKey: v.optional(v.string()),
     /**
-     * `true` on a code, absent on a notice: the marks count codes through their own index ranges, so
-     * a run of notices to an inbox never pushes codes out of a bounded read.
+     * `true` on a code and on the two notices Clerk sends in a code's place (D479), absent on the
+     * other notices: the marks count those through their own index ranges, so a run of the other
+     * notices to an inbox never pushes them out of a bounded read.
      */
     isCode: v.optional(v.literal(true)),
     /** When Clerk made the email (the event's timestamp): the hour marks and the email's stamp. */
@@ -7368,8 +7387,12 @@ export default defineSchema({
   })
     .index('by_clerk_email_id', ['clerkEmailId'])
     .index('by_to_code', ['toKey', 'isCode', 'createdAt'])
-    .index('by_to_ip', ['toKey', 'ipKey', 'createdAt'])
+    // One inbox's codes of one kind from one network: the sign-in mark (D448), kind by kind so the
+    // sign-up notices to the inbox never fill it (D479).
+    .index('by_to_ip_kind', ['toKey', 'ipKey', 'kind', 'createdAt'])
     .index('by_ip_kind', ['ipKey', 'kind', 'createdAt'])
+    // One address's emails of one kind: the new-device sign-ins' own mark (D484).
+    .index('by_to_kind', ['toKey', 'kind', 'createdAt'])
     .index('by_code_created', ['isCode', 'createdAt'])
     .index('by_created', ['createdAt']),
 

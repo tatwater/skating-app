@@ -1,5 +1,5 @@
 /**
- * **Sending a sign-in or account email Clerk asked for** (B08, D444), from the webhook itself: the
+ * **Sending a sign-in or account email Clerk asked for** (B08, D444, D479), from the webhook itself: the
  * code is in hand for the length of this request and nowhere else — not in a scheduled function's
  * arguments, not in a row, not in a log.
  *
@@ -29,6 +29,7 @@ import {
   isClerkTestAddress,
   networkOf,
   normalizeAddress,
+  signedInByEmailCode,
 } from './authEmail';
 import { clerkAddressVerified } from './clerkEmail';
 import type { ClerkAuthEmail } from './clerkWebhook';
@@ -54,6 +55,12 @@ export function setupFaultOf(outcome: SendOutcome): string | null {
   return null;
 }
 
+/** The notices Clerk sends in a code's place (D479): late, they're dropped as a code is. */
+const STAND_IN_SLUGS: ReadonlySet<string> = new Set([
+  'sign_in_attempt_email_not_found',
+  'sign_up_attempt_email_exists',
+]);
+
 /** Send one, and say what to answer Clerk. Never throws: a failure is a status and a log line. */
 export async function sendAuthEmail(ctx: ActionCtx, event: ClerkAuthEmail): Promise<number> {
   const from = authFromAddress();
@@ -71,6 +78,11 @@ export async function sendAuthEmail(ctx: ActionCtx, event: ClerkAuthEmail): Prom
     console.log('auth email not sent: the code expired before it reached us');
     return 200;
   }
+  // The two notices sent in a code's place say someone "just" tried: as stale as a code, they'd mislead.
+  if (STAND_IN_SLUGS.has(event.slug) && now - event.createdAt > validMs) {
+    console.log('auth email not sent: a notice in place of a code, too late to be news');
+    return 200;
+  }
   try {
     const to = normalizeAddress(event.to);
     const network = event.clientIp !== null ? networkOf(event.clientIp) : null;
@@ -82,11 +94,16 @@ export async function sendAuthEmail(ctx: ActionCtx, event: ClerkAuthEmail): Prom
       toKey: await authKey('to', inboxOf(to)),
       networkKey: network !== null ? await authKey('network', network) : null,
       createdAt: event.createdAt,
+      ...(event.slug === 'new_device_sign_in' && signedInByEmailCode(event.signIn.method)
+        ? { byEmailCode: true }
+        : {}),
     });
     if (!claim.go) {
       // The first try is still sending: not delivered yet, so Clerk is asked to come back.
       if (claim.why === 'busy') return 503;
-      if (claim.why !== 'repeat') {
+      if (claim.why === 'quiet') {
+        console.log('auth email not sent: a new-device sign-in by the code this inbox just got');
+      } else if (claim.why !== 'repeat') {
         console.warn(`auth email dropped: past the hourly mark for one ${claim.why}`);
       }
       return 200;

@@ -390,7 +390,7 @@ export function analyticsEraseOwedAlert(input: { missing: string }): StaffConten
 
 /**
  * **Many sign-in codes in an hour** (B08, D444; B07's ask): every code Clerk asked for in the last
- * hour reached the mark. A heads-up, never a block: each inbox and each network has its own mark that
+ * hour reached the mark, counting the two notices Clerk sends in a code's place (D479). A heads-up, never a block: each inbox and each network has its own mark that
  * does the stopping. Counts only — no address, no network.
  */
 export function authCodesAlert(input: { count: number; at: number }): StaffContent {
@@ -402,7 +402,7 @@ export function authCodesAlert(input: { count: number; at: number }): StaffConte
     blocks: [
       {
         kind: 'lede',
-        text: `Clerk asked Gli for ${input.count} sign-in and sign-up codes in the last hour. Nothing was blocked; this is a heads-up.`,
+        text: `Clerk asked Gli for ${input.count} sign-in and sign-up codes in the last hour, counting the notes sent instead of a code when an address has no account, or already has one. Nothing was blocked; this is a heads-up.`,
       },
       {
         kind: 'facts',
@@ -410,7 +410,7 @@ export function authCodesAlert(input: { count: number; at: number }): StaffConte
           { label: 'Codes', value: `${input.count} in the last hour` },
           {
             label: 'Already capped',
-            value: `${AUTH_EMAIL_SETTINGS.inboxCodesPerHour} codes an hour to one inbox from one network, and ${AUTH_EMAIL_SETTINGS.networkSignUpsPerHour} sign-ups an hour from one network.`,
+            value: `${AUTH_EMAIL_SETTINGS.inboxCodesPerHour} sign-in codes an hour to one inbox from one network. Sign-up codes and the two notes: ${AUTH_EMAIL_SETTINGS.inboxCodesPerHour} an hour to one inbox, and ${AUTH_EMAIL_SETTINGS.networkSignUpsPerHour} an hour from one network, all three together.`,
           },
           {
             label: 'If it isn’t people',

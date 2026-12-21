@@ -1,6 +1,8 @@
 /**
- * **Sign-in and account emails** (D444): the codes Clerk asks us to send, the old address's word
- * that the email changed, and the pause after too many wrong codes. Wired in B08's second slice;
+ * **Sign-in and account emails** (D444, D479, D484): the codes Clerk asks us to send, the old address's
+ * word that the email changed, the pause after too many wrong codes, a passkey added or removed, the
+ * two notices Clerk sends in a code's place when an address has no account or already has one, an
+ * invitation, and a sign-in from a new device (D484). Wired in B08's second slice and its follow-up;
  * written here with the rest so they share the frame.
  */
 
@@ -29,7 +31,10 @@ const CODE_WORDS: Record<
     subject: 'Your Gli sign-in code',
     channel: 'AUTH / SIGN-IN',
     title: 'Your sign-in code',
-    note: "Didn't ask for one? You can ignore this. Nobody can access your account without the code.",
+    // Not "nobody can access your account without the code": since passkeys, Google, Apple and a
+    // phone number (B07-7) there are other ways in. What holds is that this code is no use to
+    // anyone who doesn't have it.
+    note: "Didn't ask for one? You can safely ignore this. The code is no use to anyone who doesn't have it, and it stops working on its own.",
     why: 'Sent because someone asked to sign in to Gli with this address.',
   },
   signUp: {
@@ -70,9 +75,12 @@ export function codeEmail(input: {
     channel: w.channel,
     meta: [input.stamp],
     title: w.title,
+    // The code first, then how long it lasts (founder, 2026-12-20): the code is the first thing the
+    // open email shows. The preview line stays the validity line alone (padded by React Email's
+    // `Preview`, so no body text follows it into a message list), never the code.
     blocks: [
-      { kind: 'lede', text: valid },
       { kind: 'code', digits: input.code },
+      { kind: 'paragraph', text: valid },
       { kind: 'paragraph', text: w.note },
     ],
     footer: { text: `${w.why} ${SUSPICIOUS}` },
@@ -150,9 +158,219 @@ export function accountLockedEmail(input: {
       },
       {
         kind: 'paragraph',
-        text: 'If that was you, just wait and try again. If it wasn’t, nobody got in: every sign-in needs a code sent to this inbox. If it keeps happening, reply to this message and we’ll look into it.',
+        // Not "nobody got in: every sign-in needs a code sent to this inbox": since passkeys, Google,
+        // Apple and a phone number (B07-7) there are other ways in, so the line says only what the
+        // pause itself proves.
+        text: 'If that was you, just wait and try again. If it wasn’t, the wrong codes were all turned away. If it keeps happening, reply to this message and we’ll look into it.',
       },
     ],
     footer: { text: `Sent because sign-in to Gli was paused for this address. ${SUSPICIOUS}` },
+  };
+}
+
+/** A passkey added to the account, or one taken off it (D479): what changed, when, and what to do. */
+export function passkeyEmail(input: {
+  stamp: string;
+  change: 'added' | 'removed';
+  /** When Clerk made the email, in the recipient's zone. */
+  when: string;
+}): Content {
+  const added = input.change === 'added';
+  // No "just": Clerk retries for days, and a late one is still sent; the When line says when.
+  const text = added
+    ? 'A new passkey was added to your Gli account. Whoever has it can sign in without a code.'
+    : 'A passkey was removed from your Gli account. It can’t be used to sign in anymore.';
+  return {
+    subject: added
+      ? 'A passkey was added to your Gli account'
+      : 'A passkey was removed from your Gli account',
+    preview: text,
+    channel: added ? 'AUTH / PASSKEY ADDED' : 'AUTH / PASSKEY REMOVED',
+    meta: [input.stamp],
+    title: added ? 'A passkey was added' : 'A passkey was removed',
+    blocks: [
+      { kind: 'lede', text },
+      { kind: 'facts', rows: [{ label: 'When', value: input.when }] },
+      {
+        kind: 'paragraph',
+        text: added
+          ? 'If that was you, there’s nothing to do. If it wasn’t, someone else may be signed in to your account: reply to this message right away and we’ll help you lock it down. You can remove a passkey in Settings → Account.'
+          : 'If that was you, there’s nothing to do. If it wasn’t, someone else may have been signed in to your account: reply to this message right away and we’ll help you sort it out.',
+      },
+    ],
+    footer: {
+      text: `Sent because a passkey was ${input.change} on the Gli account for this address. ${SUSPICIOUS}`,
+    },
+  };
+}
+
+/**
+ * **Someone tried to sign in with an address no account has** (D479): Clerk's *Sign in attempt with
+ * non-existent email*, sent in a code's place while user enumeration protection is Strict. It goes
+ * only to the address that was typed and says no more than Clerk's own: no account, no code, and
+ * nothing to do if it wasn't them. No sign-up link while sign-up is closed: it would lead to a
+ * refusal (B08 §18).
+ */
+export function signInNoAccountEmail(input: { stamp: string }): Content {
+  const text =
+    'Someone just tried to sign in to Gli with this address, but there’s no Gli account for it, so no code was sent.';
+  return {
+    subject: 'There’s no Gli account for this email',
+    preview: text,
+    channel: 'AUTH / SIGN-IN',
+    meta: [input.stamp],
+    title: 'No account for this email',
+    blocks: [
+      { kind: 'lede', text },
+      {
+        kind: 'paragraph',
+        text: 'If that was you, you might have signed up with a different email. Try signing in with that one.',
+      },
+      {
+        kind: 'paragraph',
+        text: 'Didn’t try to sign in? You can ignore this. Someone may have typed your address by mistake, and nothing has changed.',
+      },
+    ],
+    footer: {
+      text: `Sent because someone tried to sign in to Gli with this address. ${SUSPICIOUS}`,
+    },
+  };
+}
+
+/**
+ * **Someone tried to sign up with an address that already has an account** (D479): Clerk's *Sign up
+ * attempt with existing email*, sent in a sign-up code's place while user enumeration protection is
+ * Strict. Only to the address that was typed; no account is made and no code is sent.
+ */
+export function signUpExistingEmail(input: {
+  stamp: string;
+  /** The web app's sign-in page; absent, the email offers no link. */
+  signInUrl?: string;
+}): Content {
+  const text =
+    'Someone just tried to sign up for Gli with this address, but it already has an account, so no new one was made.';
+  return {
+    subject: 'You already have a Gli account',
+    preview: text,
+    channel: 'AUTH / SIGN-UP',
+    meta: [input.stamp],
+    title: 'You already have an account',
+    blocks: [
+      { kind: 'lede', text },
+      {
+        kind: 'paragraph',
+        text: 'If that was you, sign in instead, with a code sent to this address or any other way you’ve set up.',
+      },
+      ...(input.signInUrl !== undefined
+        ? [{ kind: 'button' as const, label: 'Sign in', href: input.signInUrl }]
+        : []),
+      {
+        kind: 'paragraph',
+        text: 'Didn’t try to sign up? You can ignore this. Nothing about your account has changed.',
+      },
+    ],
+    footer: {
+      text: `Sent because someone tried to sign up for Gli with this address. ${SUSPICIOUS}`,
+    },
+  };
+}
+
+/**
+ * **An invitation to Gli** (D479), from Clerk's dashboard: the link is Clerk's own `action_url`,
+ * passed through exactly as Clerk gave it (no rewriting, no tracking, as in every sign-in email).
+ */
+export function invitationEmail(input: {
+  stamp: string;
+  /** Clerk's invitation link, unchanged. */
+  actionUrl: string;
+  /** How many days the invitation lasts; absent when Clerk didn't say. */
+  expiresInDays?: number;
+}): Content {
+  const text = 'You’ve been invited to join Gli, where skaters share what they find on the ice.';
+  const days = input.expiresInDays;
+  return {
+    subject: 'You’re invited to Gli',
+    preview: text,
+    channel: 'AUTH / INVITATION',
+    meta: [input.stamp],
+    title: 'You’re invited to Gli',
+    blocks: [
+      { kind: 'lede', text },
+      { kind: 'button', label: 'Accept the invitation', href: input.actionUrl },
+      ...(days !== undefined
+        ? [
+            {
+              kind: 'paragraph' as const,
+              text: `The link works for ${days === 1 ? 'a day' : `${days} days`}.`,
+            },
+          ]
+        : []),
+      {
+        kind: 'paragraph',
+        text: 'Not expecting this? You can ignore it, and no account gets made.',
+      },
+    ],
+    footer: { text: `Sent because this address was invited to Gli. ${SUSPICIOUS}` },
+  };
+}
+
+/**
+ * **A sign-in from a device the account hadn't been used on** (D484): Clerk's *Sign in from new
+ * device*. The details Clerk gives are shown so the reader can recognize it, each only when Clerk
+ * gave it; nothing of them is kept. With Clerk's link to end that session, a button; without one, the
+ * reader is sent to us, since Settings can't sign another device out.
+ */
+export function newDeviceSignInEmail(input: {
+  stamp: string;
+  /** When Clerk made the email, in the recipient's zone. */
+  when: string;
+  /** How they signed in, in Clerk's words. */
+  method?: string;
+  /** The browser and system: "Chrome on macOS". */
+  device?: string;
+  /** Clerk's rough place for the sign-in: "Duluth, MN, US". */
+  near?: string;
+  ip?: string;
+  /** Clerk's link that ends the new session, unchanged; absent when Clerk gave none. */
+  signOutUrl?: string;
+}): Content {
+  const text = 'Your Gli account was used to sign in on a new device.';
+  const rows = [
+    { label: 'When', value: input.when },
+    ...(input.method !== undefined ? [{ label: 'How', value: input.method }] : []),
+    ...(input.device !== undefined ? [{ label: 'Device', value: input.device }] : []),
+    ...(input.near !== undefined ? [{ label: 'Near', value: input.near }] : []),
+    ...(input.ip !== undefined ? [{ label: 'IP address', value: input.ip, mono: true }] : []),
+  ];
+  const others =
+    'You can also remove any passkey or connected account you don’t recognize in Settings → Account.';
+  return {
+    subject: 'New sign-in to your Gli account',
+    preview: text,
+    channel: 'AUTH / NEW DEVICE',
+    meta: [input.stamp],
+    title: 'A sign-in on a new device',
+    blocks: [
+      { kind: 'lede', text },
+      { kind: 'facts', rows },
+      ...(input.signOutUrl !== undefined
+        ? [
+            {
+              kind: 'paragraph' as const,
+              text: 'If that was you, there’s nothing to do. If it wasn’t, sign that device out now, then reply to this message and we’ll help you lock your account down.',
+            },
+            { kind: 'button' as const, label: 'Sign that device out', href: input.signOutUrl },
+          ]
+        : [
+            {
+              kind: 'paragraph' as const,
+              text: 'If that was you, there’s nothing to do. If it wasn’t, reply to this message right away and we’ll help you sign that device out and lock your account down.',
+            },
+          ]),
+      { kind: 'paragraph', text: others },
+    ],
+    footer: {
+      text: `Sent because the Gli account for this address was signed in to on a new device. ${SUSPICIOUS}`,
+    },
   };
 }

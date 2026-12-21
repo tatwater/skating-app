@@ -12,7 +12,8 @@
 > and the page's date where the page shows one. A claim from the press or a forum is labeled as such
 > and is never the provider's word. Each gap is named as *could not confirm*.
 >
-> **The founder ruled on 2026-12-20** (*Founder rulings, 2026-12-20* below). What follows his
+> **The founder ruled on 2026-12-20 and 2026-12-21** (*Founder rulings* below). Gli was accepted
+> into Garmin's developer program on 2026-12-20. What follows his
 > rulings is labeled for what it is: the open design points are questions for the phase's scoping,
 > and the build order is a proposal for him, not a ruling.
 
@@ -390,6 +391,81 @@ of everywhere Strava data is shown and of the Connect button.
 
 The gate is D481. No personal address, athlete id or account id belongs in this file.
 
+### Strava's deauthorization webhook
+
+When someone removes Gli in Strava's own settings, Strava tells us (D487): one push subscription
+for the app sends every event to `https://<deployment>.convex.site/strava/webhook/<secret>`, the
+secret being production's `STRAVA_WEBHOOK_SECRET`. A deauthorization for an athlete we hold starts
+one check at Strava a minute later (a token refresh), at most once an hour per connection, tried
+up to three times when Strava gives no clear answer; only Strava refusing the refresh token lets
+the row go, revoked, which frees the place. Still authorized, or still no clear answer, and the row
+stays for the next push to settle, as before.
+Everything else Strava sends is answered and ignored. The code is
+`packages/convex/convex/stravaWebhook.ts` and `lib/stravaWebhookRoute.ts`.
+
+**Not proven until production.** Dev has no Strava app and Strava allows one subscription per app,
+so the first real handshake, the first real event and Strava's real answer to a refresh after a
+removal are all production's, after this merge. Everything else is proven by the convex suite with
+Strava stubbed.
+
+**One time, on production**, once a *Deploy production* run has carried the merge and the
+cutover's step 5.4 has moved the Strava app's callback domain to production. From the repository's
+folder:
+
+1. **Make the secret and set it, without showing it.** This copies 64 random hex characters to the
+   clipboard and prints nothing:
+   ```sh
+   openssl rand -hex 32 | tr -d '\n' | pbcopy
+   ```
+   On production's Convex dashboard, **Settings** → **Environment Variables** → **Add**: name
+   `STRAVA_WEBHOOK_SECRET`, paste the value, save. `set-variables` refuses a secret, so the
+   dashboard is the way. Then empty the clipboard:
+   ```sh
+   pbcopy < /dev/null
+   ```
+   The preflight lists it as set by name, and warns only if the two Strava names are missing:
+   ```sh
+   pnpm --filter @skating/deployment-data preflight -- --tier production --deployment diligent-guanaco-965
+   ```
+2. **Subscribe.** Strava checks the address with a request of its own before it answers. The
+   answer is `ok: true` with the subscription's id and the host it points at; a refusal says why in
+   words that are safe to share:
+   ```sh
+   pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:subscribe
+   ```
+3. **Check.** One subscription, with `pointsHere: true` and `secretMatches: true`:
+   ```sh
+   pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:viewSubscription
+   ```
+   The whole path, with the founder's own Strava account: connect Strava in Gli, then remove Gli
+   at <https://www.strava.com/settings/apps>. A minute or two later Settings reads not connected,
+   and production's logs hold `strava: the authorization is gone at Strava; the connection was
+   forgotten`. Connect again afterwards. Either of two other lines means Strava's answer to a
+   refresh after a removal isn't the one #307 expects (`refreshLost` in `strava.ts`), and the row
+   stays: `strava.webhook: a deauthorization event, but Strava still holds the authorization`
+   (Strava handed back tokens, or its revocation hadn't landed a minute after the event), or
+   `strava.webhook: no certain answer from Strava`, followed by `strava: token refresh refused:`
+   with Strava's fault in its schema words, which is the answer to read before changing
+   `refreshLost`.
+4. **To undo,** unsubscribe (it deletes only a subscription pointing at this deployment), then
+   unset the secret, after which the route answers as a path nothing routes:
+   ```sh
+   pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:unsubscribe
+   ```
+   ```sh
+   pnpm --filter @skating/deployment-data set-variables -- --tier production --deployment diligent-guanaco-965 --unset STRAVA_WEBHOOK_SECRET
+   ```
+   **To change the secret,** unsubscribe, set the new value on the dashboard as in step 1, and
+   subscribe again: the subscription keeps the old address until then.
+
+If `subscribe` answers that a subscription already exists, `viewSubscription` shows its id and
+where it points: one that points here is already done, and one that points anywhere else is
+deleted by its id, then subscribe again. In the same terminal, first `SUBSCRIPTION_ID=` followed by
+the id `viewSubscription` printed, then:
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:unsubscribe --args "{\"subscriptionId\": ${SUBSCRIPTION_ID:?set SUBSCRIPTION_ID first}}"
+```
+
 ### Removing the Strava gate
 
 Once Strava raises the cap, the gate comes out in two deploys, so the schema is never narrowed under
@@ -427,6 +503,9 @@ live data: widen (done when the gate went in) → deploy → backfill (here, emp
 - Tests: `stravaGate.test.ts` down to `clearInvites`; the gate's describe in `strava.test.ts` and
   the `invited` option of its `seedUser`.
 
+The deauthorization webhook (D487) isn't the gate's and stays: it lets go of a connection, which
+the gate never touches, and nothing in it reads `stravaInvites`.
+
 **Then empty the table**, on each deployment, until it answers `done: true`:
 
 ```sh
@@ -449,7 +528,8 @@ These are the founder's, as given on 2026-12-20.
    serves the dev site, titled "[Dev] Gli" and hidden from search; he expects the cutover within
    about a day. The form asks for the company's website and privacy policy URLs (*The Starter form
    itself* above). He and the thread walk the form together.
-   - Submitted: not yet submitted. It goes in after the cutover, as ruled above.
+   - Submitted, and accepted into Garmin's developer program on 2026-12-20 (*Founder rulings,
+     2026-12-21* below).
    - Entered as the organization: not yet decided. The thread suggested "Gli (Teagan Atwater)" as the
      Company Name, `https://skate.report` as the website and `https://skate.report/privacy` as the
      privacy policy; the founder has not answered those suggestions.
@@ -502,13 +582,55 @@ The form's third parties, as the founder read and accepted them on 2026-12-20:
 
 No analytics provider receives Garmin data. No AI provider processes it, and it trains no model.
 
+## Founder rulings, 2026-12-21
+
+These are the founder's, as given on 2026-12-21, after Gli was accepted into Garmin's developer
+program on 2026-12-20.
+
+1. **The agreement he accepted is newer than the two public texts** summarized under *The terms
+   that bind display* above. Its terms are not recorded in this repo, which is public; a question
+   about what it allows goes to the founder.
+2. **A Garmin-delivered track is never pushed to Strava or any other service.** Built ahead of
+   the connection (D485): `strava.pushActivity` refuses a track from a provider in
+   `ACCOUNT_BOUND_TRACK_PROVIDERS` with the reason `account_bound`, before a token is refreshed or
+   the app's quota is touched, and says "Skates from your Garmin watch aren't sent to Strava.
+   Garmin Connect can do that for you." The phone's queue settles that answer for good, shows it
+   as a toast and offers no retry. Nothing else in the code sends a track to a fitness service; the
+   group-share email may show it as a map (ruling 4).
+3. **A Garmin-delivered track is erased when account deletion is final**, even on a report that
+   stays (D485, amending D62). The report stays as "Deleted skater". Its photos keep the positions
+   they were posted with, a photo placed along the track included: that position was granted to
+   the photo, and it stays when the track goes.
+4. **The group-share email may show a Garmin-delivered track** on its map, with the Garmin credit
+   visible in the map image itself.
+5. **No AI extraction, evaluation set or path-clustering inference ever takes a Garmin-delivered
+   track, or anything derived from one.** This covers A10's author-side extraction, its eval sets,
+   and L9's path-cluster hazard deduction.
+6. **Mockups go to Garmin 30 days before any Garmin screen ships.** The founder sends them, and the
+   clock for a screen starts when he does; he will ask whether Garmin can move faster.
+7. **The invitation's answers.** Declining deletes the track. One left unanswered is deleted after
+   14 days: people are meant to report within a week anyway.
+8. **Disconnecting Garmin** stops delivery and deletes the tracks not yet posted. Tracks on posted
+   reports stay.
+9. **Per-point times stay on the server for a Garmin-delivered skate** until its report is posted,
+   declined or expired, because placing photos along the track needs them. Posting drops them; the
+   report keeps when the skate started and ended. This changes D478's rule that timed tracks stay
+   on the device, for Garmin-delivered skates, and gets its own decision when the Garmin build is
+   scoped.
+10. **A report's own pin and bays stay when its Garmin-delivered track is erased**, like its
+    photos. A report filed from a track takes its pin from the track's first point and its bays
+    from the track's points; both are the report's, not the track's (D485).
+
+The privacy notice says all of this under *Garmin, if you connect it* (`PRIVACY.md`, 2026-12-21),
+and the terms name Garmin among the third-party services (`TERMS.md`, 2026-12-21).
+
 ## Open design points
 
 These are the planning thread's open points, not rulings. Each is a question for the phase's scoping.
 
-- **Per-point times on the server.** Placing photos along a track needs a time for each point. Under
-  D478 (A10-10, decided 2026-12-19 on the `photo-track-placement` branch, not yet on main), timed
-  tracks stay on the device and per-point times never reach the server. Today a `gpsActivities` row
+- **Per-point times on the server (ruled: ruling 9 of 2026-12-21).** Placing photos along a track
+  needs a time for each point. Under D478 (A10-10, decided 2026-12-19), timed tracks stay on the
+  device and per-point times never reach the server. Today a `gpsActivities` row
   stores the provider and its activity id, `sportType`, `startTime`, optional `endTime` and
   `elapsedSeconds`, the `path` as a GeoJSON line of longitude, latitude and elevation with no times,
   the resolved water bodies and bays, `photoUrls`, `promptState` and `linkedReportId`
@@ -516,8 +638,8 @@ These are the planning thread's open points, not rulings. Each is a question for
   `google_health_connect`, `apple_health`, `coros` and `polar`, but `ingestTrack` accepts only
   `native` and `gpx`. Under ruling 2 the server would hold a timed track from Garmin's push until the
   report is posted, dismissed or expired, and the posted report would still store no times. That
-  amends D478, so it needs its own decision and a line in the privacy notice when the phase is
-  scoped.
+  amends D478, so it needs its own decision when the phase is scoped; the privacy notice already
+  says it (*Garmin, if you connect it*).
 - **Activities that aren't on a lake (ruled: ruling 8).** A connected Garmin account pushes every
   activity its owner records, runs from home and bike rides included. The ones that aren't on a
   listed lake inside the window are discarded on arrival and never stored, and the connect screen
@@ -567,9 +689,29 @@ These are the planning thread's open points, not rulings. Each is a question for
   has no service worker. `activity_detected` already prompts about our own recorder's unreported
   skates: an hourly sweep takes rows still `pending` three hours after `detectedAt`, files one
   notification, and flips the row to `prompted`. A row is `pending`, `prompted`, `converted` or
-  `dismissed`. Open: what a declined or ignored prompt does to a held track. Today an unreported row
-  is kept. A search of `packages/convex` found no expiry for one. Account deletion keeps a row only
-  when it is linked to a visible report (`accountDeletion.ts`).
+  `dismissed`. What a declined or ignored prompt does to a held Garmin track is ruled (*Founder
+  rulings, 2026-12-21*, ruling 7) and not built: today an unreported row is kept, and a search of
+  `packages/convex` found no expiry for one. Account deletion keeps a row only when it is linked to
+  a visible report, and never a Garmin row (D485, `accountDeletion.ts`).
+- **What the review of D485 found (2026-12-21), and where each stands.** None is reachable until a
+  Garmin row exists.
+  - *A report's pin and bays taken from the track* stay, by ruling 10; a redraw of a bay keeps the
+    bays a report stamped from an erased track was given (`resolveReportSubAreas`).
+  - *The dedup could move a report's link onto the Garmin copy* (`garmin` outranks `apple_health`,
+    `google_health_connect`, `strava` and `gpx`), leaving the copy it was filed from unlinked, so
+    account deletion would erase both. Closed: neither the sweep's move nor the report's redirect
+    puts a link on a copy that goes with the account, so the report keeps the copy it was filed
+    from and that copy draws on the lake.
+  - *A pointer to a deleted Garmin winner.* The community layer and the report link read a missing
+    winner as none, but the owner's own lists (`listMine`, the dedup's candidates, the sweep's due
+    rows) read any `supersededByActivityId` as superseded. Harmless at account deletion, where the
+    owner is gone; the build's deletes on a live account (decline, the 14-day expiry, disconnect)
+    must clear the pointers to the row they delete, or the lower-ranked copy vanishes from the
+    owner's history.
+  - *A lake drawn from a track.* `waterBodies.create` can build a public lake outline from a skater's
+    track, whatever its provider. An outline drawn from a Garmin-delivered track would outlive the
+    track. Whether that is allowed, or `create` refuses one as Strava push does, is the founder's
+    call before the build.
 - **Garmin's terms still apply** (*The terms that bind display* above): the "Garmin [device model]"
   credit, 30 days' notice with mockups before any new display, and the AI disclosure clause.
 

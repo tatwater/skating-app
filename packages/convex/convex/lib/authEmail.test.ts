@@ -8,6 +8,7 @@ import {
   inboxOf,
   networkOf,
   pauseOf,
+  signedInByEmailCode,
 } from './authEmail';
 import type { ClerkAuthEmail } from './clerkWebhook';
 
@@ -179,5 +180,129 @@ describe('each email in our frame', () => {
     expect(
       rows(authEmailContent(locked(null, null), { ...frame, kind: 'accountLocked' })),
     ).toHaveLength(1);
+  });
+
+  test('a passkey added or removed: what changed and when, in their zone (D479)', () => {
+    const added = authEmailContent(
+      { ...head, slug: 'passkey_added' },
+      { ...frame, kind: 'passkeyAdded' },
+    );
+    expect(added.subject).toBe('A passkey was added to your Gli account');
+    expect(added.blocks[1]).toEqual({
+      kind: 'facts',
+      rows: [{ label: 'When', value: 'Tue, Dec 15, 3:54 pm' }],
+    });
+    const removed = authEmailContent(
+      { ...head, slug: 'passkey_removed' },
+      { ...frame, kind: 'passkeyRemoved' },
+    );
+    expect(removed.subject).toBe('A passkey was removed from your Gli account');
+  });
+
+  test('the two notices: a sign-in link to the web app for an address with an account, none without one', () => {
+    vi.stubEnv('WEB_APP_URL', 'https://skate.report/');
+    try {
+      const none = authEmailContent(
+        { ...head, clerkUserId: null, slug: 'sign_in_attempt_email_not_found' },
+        { ...frame, kind: 'signInNoAccount' },
+      );
+      expect(none.subject).toBe('There’s no Gli account for this email');
+      // Sign-up is closed: no link to a page that would refuse them.
+      expect(none.blocks.some((b) => b.kind === 'button')).toBe(false);
+      const existing = authEmailContent(
+        { ...head, slug: 'sign_up_attempt_email_exists' },
+        { ...frame, kind: 'signUpExisting' },
+      );
+      expect(existing.subject).toBe('You already have a Gli account');
+      expect(existing.blocks).toContainEqual({
+        kind: 'button',
+        label: 'Sign in',
+        href: 'https://skate.report/sign-in',
+      });
+      vi.stubEnv('WEB_APP_URL', '');
+      const bare = authEmailContent(
+        { ...head, slug: 'sign_up_attempt_email_exists' },
+        { ...frame, kind: 'signUpExisting' },
+      );
+      expect(bare.blocks.some((b) => b.kind === 'button')).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test('a new-device sign-in: when in their zone, each detail Clerk gave, and its sign-out link (D484)', () => {
+    const signOutUrl = 'https://clerk.example.test/v1/revoke?t=1&u=2';
+    const full = authEmailContent(
+      {
+        ...head,
+        slug: 'new_device_sign_in',
+        signIn: { method: 'Passkey', device: 'Safari on iOS', near: 'Ely, MN, US', ip: '::1' },
+        signOutUrl,
+      },
+      { ...frame, kind: 'newDeviceSignIn' },
+    );
+    expect(full.subject).toBe('New sign-in to your Gli account');
+    expect(full.blocks[1]).toEqual({
+      kind: 'facts',
+      rows: [
+        { label: 'When', value: 'Tue, Dec 15, 3:54 pm' },
+        { label: 'How', value: 'Passkey' },
+        { label: 'Device', value: 'Safari on iOS' },
+        { label: 'Near', value: 'Ely, MN, US' },
+        { label: 'IP address', value: '::1', mono: true },
+      ],
+    });
+    expect(full.blocks).toContainEqual({
+      kind: 'button',
+      label: 'Sign that device out',
+      href: signOutUrl,
+    });
+    const bare = authEmailContent(
+      {
+        ...head,
+        slug: 'new_device_sign_in',
+        signIn: { method: null, device: null, near: null, ip: null },
+        signOutUrl: null,
+      },
+      { ...frame, kind: 'newDeviceSignIn' },
+    );
+    expect(bare.blocks[1]).toEqual({
+      kind: 'facts',
+      rows: [{ label: 'When', value: 'Tue, Dec 15, 3:54 pm' }],
+    });
+    expect(bare.blocks.some((b) => b.kind === 'button')).toBe(false);
+  });
+
+  test('an invitation: Clerk’s link exactly as given, and its days when Clerk said', () => {
+    const actionUrl = 'https://clerk.example.test/v1/tickets/accept?ticket=t0k3n';
+    const e = authEmailContent(
+      { ...head, clerkUserId: null, slug: 'invitation', actionUrl, expiresInDays: 30 },
+      { ...frame, kind: 'invitation' },
+    );
+    expect(e.subject).toBe('You’re invited to Gli');
+    expect(e.blocks).toContainEqual({
+      kind: 'button',
+      label: 'Accept the invitation',
+      href: actionUrl,
+    });
+    expect(JSON.stringify(e.blocks)).toContain('30 days');
+    const bare = authEmailContent(
+      { ...head, clerkUserId: null, slug: 'invitation', actionUrl, expiresInDays: null },
+      { ...frame, kind: 'invitation' },
+    );
+    expect(JSON.stringify(bare.blocks)).not.toContain('days');
+  });
+});
+
+describe('whether a new-device sign-in was by a code emailed to the address (D484)', () => {
+  test('Clerk’s words, as words: case and spacing aside; none, or another way, no', () => {
+    const words = ['Email code'];
+    expect(signedInByEmailCode('Email code', words)).toBe(true);
+    expect(signedInByEmailCode('  email   CODE ', words)).toBe(true);
+    for (const method of ['Passkey', 'Google', 'Email code via phone', null]) {
+      expect(signedInByEmailCode(method, words)).toBe(false);
+    }
+    // Unset (today): nothing is ever by an emailed code.
+    expect(signedInByEmailCode('Email code')).toBe(false);
   });
 });

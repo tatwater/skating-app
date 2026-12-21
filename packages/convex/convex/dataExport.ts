@@ -20,12 +20,14 @@
  * the densest concentration of one person's data anywhere in the system, and leaving it in storage
  * forever would quietly undo the care taken everywhere else. The TTL runs from when the bundle is
  * **ready** rather than requested, and — since export-then-delete is the commonest reason to ask for
- * one — an emailed bundle inside its TTL outlives the account (`accountDeletion.erasePrivate`).
+ * one — an emailed bundle inside its TTL outlives the account (`accountDeletion.erasePrivate`),
+ * unless it holds a track that goes with the account (D485: `holdsAccountBoundTracks`).
  */
 
 import {
   DATA_EXPORT_TTL_DAYS,
   DATA_EXPORT_TTL_MS,
+  isAccountBoundTrackProvider,
   mintRefCode,
   STRAVA_GATE_WORDS,
 } from '@skating/core';
@@ -817,6 +819,8 @@ export const finishExport = internalMutation({
     sizeBytes: v.optional(v.number()),
     photoCount: v.optional(v.number()),
     omittedPhotoCount: v.optional(v.number()),
+    /** The bundle holds a track that goes with the account (D485). See the schema's field. */
+    holdsAccountBoundTracks: v.optional(v.literal(true)),
     error: v.optional(v.string()),
   },
   handler: async (ctx, { exportId, userId, error, ...rest }) => {
@@ -994,6 +998,9 @@ export const buildExport = internalAction({
         sizeBytes: file.size,
         photoCount: files.length,
         omittedPhotoCount: omitted,
+        ...(data.gpsActivities.some((a) => isAccountBoundTrackProvider(a.provider))
+          ? { holdsAccountBoundTracks: true as const }
+          : {}),
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

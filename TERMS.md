@@ -5,7 +5,7 @@ the app shows you to read before you accept them, and the version you accept is 
 recorded.
 
 <!-- terms:begin — generated from packages/core/src/legal/terms.ts (renderTermsMarkdown); edit the words there, not here -->
-**Version 2026-12-13**
+**Version 2026-12-21**
 
 ## 1. Gli is not a safety authority
 
@@ -26,6 +26,8 @@ Gli is not an emergency service. **In an emergency, call 911.**
 Skating on wild ice is inherently dangerous and can result in serious injury or death. You understand and accept those risks, and the risks of related activities.
 
 **You alone decide where and whether to skate, and you do so at your own risk.** To the fullest extent permitted by law, the operator, Gli’s moderators, and the people who contribute to Gli are not liable for any injury, loss, or damage arising from your use of the app or from anything shared through it, **including where it results from their own negligence**.
+
+The same goes for the services listed under Third-party services and the companies that provide them, to the fullest extent permitted by law.
 
 ## 3. Eligibility
 
@@ -61,7 +63,7 @@ Maps, imagery, routing, weather, and sign-in come from other services, each gove
 - Weather: Open-Meteo and the National Weather Service.
 - Sign-in: Clerk.
 - Email and push delivery: Resend, Expo, Apple, and Google.
-- Strava, only if you connect it, and Google Photos, only when you pick photos from it.
+- Strava and Garmin, each only if you connect it, and Google Photos, only when you pick photos from it.
 
 ## 7. Privacy
 
@@ -74,6 +76,8 @@ These records are never public. They are kept while your account exists and for 
 ## 8. No warranty
 
 The app is provided **“as is,” without warranties of any kind**, to the fullest extent permitted by law. We don’t guarantee it will be accurate, available, or error-free.
+
+The same goes for what the services listed under Third-party services provide through Gli: it comes as is, with no warranty from them or the companies that provide them, to the fullest extent permitted by law.
 
 ## 9. Changes
 

@@ -24,6 +24,21 @@ export const SignUpCode: Story = emailStory(FIXTURES.signUpCode, 'Sign-up code')
 export const NewAddressCode: Story = emailStory(FIXTURES.newAddressCode, 'New-address code');
 export const EmailChanged: Story = emailStory(FIXTURES.emailChanged, 'Email changed');
 export const AccountLocked: Story = emailStory(FIXTURES.accountLocked, 'Account locked');
+export const PasskeyAdded: Story = emailStory(FIXTURES.passkeyAdded, 'Passkey added');
+export const PasskeyRemoved: Story = emailStory(FIXTURES.passkeyRemoved, 'Passkey removed');
+export const SignInNoAccount: Story = emailStory(
+  FIXTURES.signInNoAccount,
+  'Sign-in, no account for the address',
+);
+export const SignUpExisting: Story = emailStory(
+  FIXTURES.signUpExisting,
+  'Sign-up, the address already has an account',
+);
+export const Invitation: Story = emailStory(FIXTURES.invitation, 'Invitation');
+export const NewDeviceSignIn: Story = emailStory(
+  FIXTURES.newDeviceSignIn,
+  'Sign-in from a new device',
+);
 
 // ── Notifications ────────────────────────────────────────────────────────────────────────────
 export const Digest: Story = emailStory(FIXTURES.digest, 'Daily digest');
