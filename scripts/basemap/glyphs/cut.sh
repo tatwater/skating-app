@@ -25,7 +25,9 @@ mkdir -p "$WORK/src" "$WORK/static" "$WORK/noto" "$WORK/saira" "$OUT"
 # Saira 1.101 from Google Fonts, the release `@fontsource-variable/saira` 5.3.x ships (its files'
 # own version string says so). The variable fonts' default instance is Thin, so each face is cut
 # from an instance at its weight, the width axis at 100 (the app's), overlaps removed.
-SAIRA="https://raw.githubusercontent.com/google/fonts/c4f54db1ca/ofl/saira"
+SAIRA="https://raw.githubusercontent.com/google/fonts/c4f54db1cad05927243e8d9a8893bb7246ec9be2/ofl/saira"
+SAIRA_SHA256="9d050fc5a01c85f74c4257c207d50b55d1e40c37308c642f974a2c5003231dde  Saira[wdth,wght].ttf
+965972c2543b72948aedb55fae36e23175661d0f9d2d8d7f14a1009e466912f8  Saira-Italic[wdth,wght].ttf"
 # The Noto stacks already hosted (Protomaps' `basemaps-assets` at 028c18f, copied unchanged).
 NOTO="https://tiles.gliapp.co/fonts/20261220"
 enc() { python3 -I -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
@@ -34,6 +36,7 @@ echo "[glyphs] Saira from Google Fonts"
 for f in 'Saira[wdth,wght].ttf' 'Saira-Italic[wdth,wght].ttf' OFL.txt; do
   curl -sSfL -o "$WORK/src/$f" "$SAIRA/$(enc "$f")"
 done
+(cd "$WORK/src" && shasum -a 256 -c --quiet <<<"$SAIRA_SHA256") || { echo "Saira's files aren't the recorded ones" >&2; exit 1; }
 instance() {
   uv run --no-project --quiet --python 3.12 --with fonttools==4.69.1 --with skia-pathops==0.9.2 \
     python -I -m fontTools.varLib.instancer "$WORK/src/$1" "wght=$2" wdth=100 \

@@ -15,7 +15,11 @@ command -v cf >/dev/null || { echo "the cf CLI isn't installed" >&2; exit 1; }
 BUCKET="skating-basemap"
 PREFIX="fonts/$FOLDER/"
 
-if cf r2 objects list --bucket-name "$BUCKET" --prefix "$PREFIX" --per-page 1 | grep -q '"key"'; then
+# Listed into a variable first, so a listing that fails stops the script (set -e) rather than
+# reading as an empty folder.
+existing=$(cf r2 objects list --bucket-name "$BUCKET" --prefix "$PREFIX" --per-page 1 2>/dev/null)
+[[ "$existing" == *"["* ]] || { echo "couldn't list $BUCKET/$PREFIX; nothing uploaded" >&2; exit 1; }
+if [[ "$existing" == *'"key"'* ]]; then
   echo "$PREFIX already has objects in $BUCKET; nothing uploaded. Cut a new folder instead." >&2
   exit 1
 fi

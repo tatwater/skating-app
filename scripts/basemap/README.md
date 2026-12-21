@@ -224,7 +224,10 @@ Saira's letter where Saira has one, then Noto Sans at the same weight, then Noto
 taken byte for byte from the hosted Noto stacks. A label in Greek, Cyrillic, Armenian or Georgian
 draws in Noto beside Saira's Latin; CJK and the complex scripts MapLibre draws in the browser.
 
-None of this is built or run by CI. To cut a new folder:
+None of this is built or run by CI, and the scripts have no tests of their own, on purpose: they
+run by hand a few times a year, and `check.mjs` reads every hosted file back against the digests
+in `mapFonts.ts` before anything points at them, which tests their output end to end. To cut a
+new folder:
 
 1. **Build the cutter** (once, outside the repo):
    [maplibre/font-maker](https://github.com/maplibre/font-maker) at `714ccae`, with Homebrew's
@@ -237,13 +240,19 @@ None of this is built or run by CI. To cut a new folder:
      -I/opt/homebrew/include/freetype2 main.cpp -L/opt/homebrew/lib -lfreetype -o font-maker
    ```
 2. **Cut** — `FONT_MAKER=/path/to/font-maker scripts/basemap/glyphs/cut.sh <yyyymmdd>`. It needs
-   `uv`, `curl` and `python3`. It fetches Saira from google/fonts at a pinned commit (the release the app ships
-   through Fontsource), makes the static instances with fontTools, cuts them, fetches the hosted
-   Noto stacks, composites, adds both licenses and prints each stack's digest. The work goes to
-   `scripts/basemap/glyphs/.scratch/` (ignored). The same inputs cut the same bytes.
+   `uv`, `curl` and `python3`. It fetches Saira from google/fonts at a pinned commit (the release
+   the app ships through Fontsource) and checks the files against recorded digests, makes the
+   static instances with fontTools, cuts them, fetches the hosted Noto stacks, composites, adds
+   both licenses and prints each stack's digest. The work goes to
+   `scripts/basemap/glyphs/.scratch/` (ignored). On one machine the same inputs cut the same
+   bytes; FreeType's rasterizer can move a pixel between releases, so a cut on another toolchain
+   can differ in digest without being wrong. `20261221` was cut with Apple clang 21, Homebrew
+   FreeType 2.14.3 and Boost 1.90.
 3. **Record** the digests and the new folder in `mapFonts.ts` (`HOSTED_GLYPH_STACKS`, `GLYPHS_URL`).
 4. **Upload** — `scripts/basemap/glyphs/upload.sh <the cut folder>`, signed in to `cf` as someone who
-   can write the bucket. It refuses a folder that already holds anything, so it only ever adds keys.
+   can write the bucket. It refuses a folder that already holds anything, or one it can't list, so
+   it only ever adds keys. An upload that stops partway leaves a partial folder it won't touch
+   again: leave that folder alone, cut again under the next unused date, and upload that.
 5. **Check from outside** — `node scripts/basemap/glyphs/check.mjs`: every file of every stack, the
    digests against `mapFonts.ts`, the content type, and a ranged request from each allowed origin.
 

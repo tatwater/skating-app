@@ -87,9 +87,9 @@ describe('the map’s label fonts', () => {
 
   it('are asked for only by a stack that was uploaded, one font to a stack', () => {
     // A two-font `text-font` is requested as one comma-joined stack, which isn't in the bucket.
-    // Left out: the old lake editor's own label layer (`LakeEditorMap.tsx`, being retired), which
-    // adds its layer inline; it names `MAP_FONTS.regular`, and a guard (`mapFontStacks.test.ts`)
-    // keeps every layer in the web app naming its stack through `MAP_FONTS`.
+    // Left out: the old lake editor's label layers (`LakeEditorMap.tsx`, being retired), which it
+    // adds inline; they name `MAP_FONTS` stacks, and a guard (`mapFontStacks.test.ts`) keeps every
+    // label in the web app naming its stack through `MAP_FONTS`.
     const reviewLayers: unknown[] = [];
     addReviewLayers(
       { addSource: vi.fn(), addLayer: (l: unknown) => reviewLayers.push(l) } as never,

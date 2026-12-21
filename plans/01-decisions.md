@@ -13665,11 +13665,13 @@ and the map's icons still load from Protomaps' GitHub Pages.
   complex scripts MapLibre draws in the browser, as before.
 - **The cut.** [maplibre/font-maker](https://github.com/maplibre/font-maker) at a pinned commit,
   the cutter Protomaps used for the Noto files (rebuilding one of those from the same font
-  matches it glyph for glyph, to within a pixel), on static instances of Saira 1.101 from google/fonts at a
-  pinned commit, the release Fontsource ships to the app. `scripts/basemap/glyphs/` cuts,
-  uploads and checks; it is run by hand, never by CI, and the same inputs cut the same bytes.
+  matches it glyph for glyph, to within a pixel), on static instances of Saira 1.101 from
+  google/fonts at a pinned commit, the release Fontsource ships to the app.
+  `scripts/basemap/glyphs/` cuts, uploads (adding only) and checks; it is run by hand, never by
+  CI, and has no tests of its own: the check reads every hosted file back against its digest.
   `mapFonts.ts` records each hosted stack's digest; a test holds every label in the styles to
-  those stacks, and a guard refuses a `text-font` named anywhere else in the web app.
+  those stacks, and a guard refuses a stack named anywhere else in the web app, or a label left
+  to MapLibre's default stack.
 - **Tuned for Saira:** the sub-area label's wrap width goes from 10 to 10.5 ems, because Saira's
   capitals run about 3 % wider and *MALLETTS BAY* broke onto two lines. Sizes, tracking and halos
   are unchanged; Saira's mixed case runs about 2 % narrower than Noto's, so nothing else collides

@@ -135,7 +135,13 @@ export function LakeEditorMap({
         type: 'symbol',
         source: 'editor-sub-areas',
         filter: ['==', ['get', 'label'], true],
-        layout: { 'text-field': ['get', 'name'], 'text-size': 12, 'text-allow-overlap': true },
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-size': 12,
+          // The weight the skater map sets its sub-area names in; a hosted stack, as below.
+          'text-font': [MAP_FONTS.medium],
+          'text-allow-overlap': true,
+        },
         paint: {
           'text-color': bays.label,
           'text-halo-color': bays.halo,
