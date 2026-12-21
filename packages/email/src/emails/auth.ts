@@ -1,8 +1,8 @@
 /**
- * **Sign-in and account emails** (D444, D479, D480): the codes Clerk asks us to send, the old address's
+ * **Sign-in and account emails** (D444, D479, D481): the codes Clerk asks us to send, the old address's
  * word that the email changed, the pause after too many wrong codes, a passkey added or removed, the
  * two notices Clerk sends in a code's place when an address has no account or already has one, an
- * invitation, and a sign-in from a new device (D480). Wired in B08's second slice and its follow-up;
+ * invitation, and a sign-in from a new device (D481). Wired in B08's second slice and its follow-up;
  * written here with the rest so they share the frame.
  */
 
@@ -176,9 +176,10 @@ export function passkeyEmail(input: {
   when: string;
 }): Content {
   const added = input.change === 'added';
+  // No "just": Clerk retries for days, and a late one is still sent; the When line says when.
   const text = added
-    ? 'A new passkey was just added to your Gli account. Whoever has it can sign in without a code.'
-    : 'A passkey was just removed from your Gli account. It can’t be used to sign in anymore.';
+    ? 'A new passkey was added to your Gli account. Whoever has it can sign in without a code.'
+    : 'A passkey was removed from your Gli account. It can’t be used to sign in anymore.';
   return {
     subject: added
       ? 'A passkey was added to your Gli account'
@@ -314,7 +315,7 @@ export function invitationEmail(input: {
 }
 
 /**
- * **A sign-in from a device the account hadn't been used on** (D480): Clerk's *Sign in from new
+ * **A sign-in from a device the account hadn't been used on** (D481): Clerk's *Sign in from new
  * device*. The details Clerk gives are shown so the reader can recognize it, each only when Clerk
  * gave it; nothing of them is kept. With Clerk's link to end that session, a button; without one, the
  * reader is sent to us, since Settings can't sign another device out.
@@ -333,7 +334,7 @@ export function newDeviceSignInEmail(input: {
   /** Clerk's link that ends the new session, unchanged; absent when Clerk gave none. */
   signOutUrl?: string;
 }): Content {
-  const text = 'Your Gli account was just used to sign in on a new device.';
+  const text = 'Your Gli account was used to sign in on a new device.';
   const rows = [
     { label: 'When', value: input.when },
     ...(input.method !== undefined ? [{ label: 'How', value: input.method }] : []),

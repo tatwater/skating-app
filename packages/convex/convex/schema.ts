@@ -7354,9 +7354,11 @@ export default defineSchema({
   })
     .index('by_clerk_email_id', ['clerkEmailId'])
     .index('by_to_code', ['toKey', 'isCode', 'createdAt'])
-    .index('by_to_ip', ['toKey', 'ipKey', 'createdAt'])
+    // One inbox's codes of one kind from one network: the sign-in mark (D448), kind by kind so the
+    // sign-up notices to the inbox never fill it (D479).
+    .index('by_to_ip_kind', ['toKey', 'ipKey', 'kind', 'createdAt'])
     .index('by_ip_kind', ['ipKey', 'kind', 'createdAt'])
-    // One address's emails of one kind: the new-device sign-ins' own mark (D480).
+    // One address's emails of one kind: the new-device sign-ins' own mark (D481).
     .index('by_to_kind', ['toKey', 'kind', 'createdAt'])
     .index('by_code_created', ['isCode', 'createdAt'])
     .index('by_created', ['createdAt']),

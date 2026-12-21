@@ -326,7 +326,7 @@ describe('auth emails', () => {
     expect(added.channel).toBe('AUTH / PASSKEY ADDED');
     expect(added.title).toBe('A passkey was added');
     expect(added.preview).toBe(
-      'A new passkey was just added to your Gli account. Whoever has it can sign in without a code.',
+      'A new passkey was added to your Gli account. Whoever has it can sign in without a code.',
     );
     expect(kinds(added.blocks)).toEqual(['lede', 'facts', 'paragraph']);
     expect(added.blocks[1]).toEqual({
@@ -343,7 +343,7 @@ describe('auth emails', () => {
     expect(removed.channel).toBe('AUTH / PASSKEY REMOVED');
     expect(removed.title).toBe('A passkey was removed');
     expect(removed.preview).toBe(
-      'A passkey was just removed from your Gli account. It can’t be used to sign in anymore.',
+      'A passkey was removed from your Gli account. It can’t be used to sign in anymore.',
     );
     expect(JSON.stringify(removed.blocks)).toContain('reply to this message right away');
     expect(removed.footer.text).toContain('a passkey was removed on the Gli account');
@@ -378,7 +378,7 @@ describe('auth emails', () => {
     expect(e.subject).toBe('New sign-in to your Gli account');
     expect(e.channel).toBe('AUTH / NEW DEVICE');
     expect(e.title).toBe('A sign-in on a new device');
-    expect(e.preview).toBe('Your Gli account was just used to sign in on a new device.');
+    expect(e.preview).toBe('Your Gli account was used to sign in on a new device.');
     expect(kinds(e.blocks)).toEqual(['lede', 'facts', 'paragraph', 'button', 'paragraph']);
     expect(e.blocks[1]).toEqual({
       kind: 'facts',

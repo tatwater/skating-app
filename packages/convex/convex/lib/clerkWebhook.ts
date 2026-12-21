@@ -51,7 +51,7 @@ const isOurSlug = (slug: string): slug is OurEmailSlug =>
   (OUR_EMAIL_SLUGS as readonly string[]).includes(slug);
 
 /**
- * **An email Clerk asks us to send** (`email.created`, B08 D444, D479, D480), reduced to what our template
+ * **An email Clerk asks us to send** (`email.created`, B08 D444, D479, D481), reduced to what our template
  * needs: one of the slugs that are ours, the address, the account (none yet for a sign-up code or an
  * invitation), when Clerk made it and the requesting IP Clerk saw. The code is carried to the send and
  * nowhere else: never logged, never stored.
@@ -88,7 +88,7 @@ export type ClerkAuthEmail = {
 );
 
 /**
- * **What Clerk says of a new-device sign-in** (D480), each part only when it reads as plain words:
+ * **What Clerk says of a new-device sign-in** (D481), each part only when it reads as plain words:
  * how they signed in (`sign_in_method`), the browser and system (`browser_name`,
  * `operating_system`), Clerk's rough place for it (`location`) and its IP address (`ip_address`).
  */
@@ -100,16 +100,18 @@ export type NewDeviceDetails = {
 };
 
 /**
- * A detail fit to show: letters, digits, spaces and a little punctuation, at most `max` characters.
- * Anything else is left out, not cleaned up: a browser's name comes from its user agent, which
- * whoever signed in chooses, so a detail that could carry a link or an address is never shown.
+ * A detail fit to show: letters, digits, spaces and a little punctuation, at most `max` characters,
+ * and no run of digits a phone number could hide in. Anything else is left out, not cleaned up.
+ * `fromUserAgent`: a browser's or system's name, which whoever signed in chooses through their user
+ * agent, so a dot before a letter (a domain: "evil1.example") is refused too. A place from Clerk's
+ * own lookup keeps its dots ("Washington, D.C., US").
  */
-function detailOf(x: unknown, max = 60): string | null {
+function detailOf(x: unknown, max = 60, fromUserAgent = false): string | null {
   const raw = str(x)?.replace(/\s+/g, ' ').trim();
   if (raw === undefined || raw === '' || raw.length > max) return null;
   if (!/^[\p{L}\p{N} .,()'’+_-]+$/u.test(raw)) return null;
-  // A dot between letters reads as a domain ("evil.example"); a version's dots are digits.
-  return /\p{L}\.\p{L}/u.test(raw) ? null : raw;
+  if (/\d[\d ()+-]{6,}\d/.test(raw)) return null;
+  return fromUserAgent && /\.\p{L}/u.test(raw) ? null : raw;
 }
 
 /** An IP address as Clerk writes one: IPv4 or IPv6 characters only. */
@@ -120,8 +122,8 @@ function ipOf(x: unknown): string | null {
 
 /** Clerk's details of a new-device sign-in, each part read alone (see {@link NewDeviceDetails}). */
 function newDeviceOf(vars: Record<string, unknown>): NewDeviceDetails {
-  const browser = detailOf(vars.browser_name);
-  const system = detailOf(vars.operating_system);
+  const browser = detailOf(vars.browser_name, 60, true);
+  const system = detailOf(vars.operating_system, 60, true);
   return {
     method: detailOf(vars.sign_in_method),
     device: browser !== null && system !== null ? `${browser} on ${system}` : (browser ?? system),

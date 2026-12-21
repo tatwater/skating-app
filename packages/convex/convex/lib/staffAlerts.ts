@@ -410,7 +410,7 @@ export function authCodesAlert(input: { count: number; at: number }): StaffConte
           { label: 'Codes', value: `${input.count} in the last hour` },
           {
             label: 'Already capped',
-            value: `${AUTH_EMAIL_SETTINGS.inboxCodesPerHour} codes an hour to one inbox from one network, and ${AUTH_EMAIL_SETTINGS.networkSignUpsPerHour} sign-ups an hour from one network.`,
+            value: `${AUTH_EMAIL_SETTINGS.inboxCodesPerHour} sign-in codes an hour to one inbox from one network. Sign-up codes and the two notes: ${AUTH_EMAIL_SETTINGS.inboxCodesPerHour} an hour to one inbox, and ${AUTH_EMAIL_SETTINGS.networkSignUpsPerHour} an hour from one network, all three together.`,
           },
           {
             label: 'If it isn’t people',

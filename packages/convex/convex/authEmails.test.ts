@@ -564,7 +564,7 @@ describe('POST /clerk-webhook: email.created', () => {
   });
 });
 
-/** A new-device sign-in as Clerk's template has it (variable names from other apps' code: D480). */
+/** A new-device sign-in as Clerk's template has it (variable names from other apps' code: D481). */
 const NEW_DEVICE = {
   sign_in_method: 'Email code',
   browser_name: 'Chrome',
@@ -576,7 +576,7 @@ const NEW_DEVICE = {
   support_email: 'support@skate.report',
 };
 
-describe('reduceEvent: a sign-in from a new device (D480)', () => {
+describe('reduceEvent: a sign-in from a new device (D481)', () => {
   test('carries what Clerk says of the sign-in, and its sign-out link untouched', () => {
     expect(reduceEvent(created('new_device_sign_in', NEW_DEVICE, { id: 'ema_nd' }))).toEqual({
       type: 'email.created',
@@ -622,6 +622,8 @@ describe('reduceEvent: a sign-in from a new device (D480)', () => {
     // A user agent is the signer's to choose: a link, an address or markup in one is never shown.
     for (const browser_name of [
       'Visit evil.example now',
+      'Visit gli-help1.com',
+      'Call 1 800 555 0100',
       'https://evil.example',
       'Chrome <b>',
       'help@evil.example',
@@ -637,6 +639,9 @@ describe('reduceEvent: a sign-in from a new device (D480)', () => {
       'Saint-Jean-sur-Richelieu, QC, CA',
     );
     expect(signIn({ location: 'y'.repeat(81) }).near).toBeNull();
+    // A place is Clerk's own lookup, not the signer's: its dots stay.
+    expect(signIn({ location: 'Washington, D.C., US' }).near).toBe('Washington, D.C., US');
+    expect(signIn({ operating_system: 'Washington, D.C., US' }).device).toBeNull();
     expect(signIn({ ip_address: '2603:7081:3201:14e7::5' }).ip).toBe('2603:7081:3201:14e7::5');
     for (const ip_address of ['not an ip', '1', '203.0.113.7/24', '<1.2.3.4>', 7]) {
       expect(signIn({ ip_address }).ip).toBeNull();
@@ -796,6 +801,19 @@ describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
     expect((await w.rows()).filter((r) => r.dropped === 'network')).toHaveLength(3);
   });
 
+  test('sign-ups with an owner’s address from their network never hold back their own sign-in code', async () => {
+    const w = world();
+    await w.pat();
+    // Someone on the same Wi-Fi tries to sign up with Pat's address, past every mark.
+    for (let i = 0; i < AUTH_EMAIL_SETTINGS.inboxCodesPerHour + 2; i++) {
+      await w.post(created('sign_up_attempt_email_exists', {}));
+    }
+    sent.length = 0;
+    // Pat's own sign-in, from that network: still sent.
+    expect(await w.post(code('123456'))).toBe(200);
+    expect(sent.map((m) => m.subject)).toEqual(['[DEV] Your Gli sign-in code']);
+  });
+
   test('a Strict notice older than a code lasts isn’t news: not sent; a passkey notice still is', async () => {
     const w = world();
     await w.pat();
@@ -817,7 +835,7 @@ describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
   });
 });
 
-describe('POST /clerk-webhook: a sign-in from a new device (D480)', () => {
+describe('POST /clerk-webhook: a sign-in from a new device (D481)', () => {
   test('goes to the account’s address with what Clerk said of it, and keeps none of it', async () => {
     const w = world();
     const patId = await w.pat();

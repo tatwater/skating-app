@@ -64,7 +64,7 @@ export const AUTH_EMAIL_KINDS = [
   'signInNoAccount',
   'signUpExisting',
   'invitation',
-  // D480: a sign-in from a device the account hadn't been used on.
+  // D481: a sign-in from a device the account hadn't been used on.
   'newDeviceSignIn',
 ] as const;
 export type AuthEmailKind = (typeof AUTH_EMAIL_KINDS)[number];

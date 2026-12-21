@@ -32,7 +32,7 @@ dev Clerk instance's template list was read through its API on 2026-12-14.
 - **Full names, never handles,** in staff mail. **Every heading** wraps evenly.
 - **Notification footers quote the real settings label** they were sent under.
 - **Sign-in codes move off Clerk's sender** (D444). This phase takes B07 §8 over. We send our own
-  *Account locked*, and Clerk's *Sign in from new device* is switched off (since B08-4, D480, it is
+  *Account locked*, and Clerk's *Sign in from new device* is switched off (since B08-4, D481, it is
   ours too).
 - **New bounties also go to skaters who live nearby** (D445): home within their own digest drive
   time, the bounty switch on, no cap.
@@ -75,7 +75,7 @@ The B08-4 rulings (2026-12-20, after the phase closed):
   The code is still never in the subject or the preview line (re-confirmed the same night).
 - **Two more, the next morning** (2026-12-21): the sign-in code's *nobody can access your account
   without the code* goes, untrue since passkeys; and *Sign in from new device* becomes a sixth
-  notice of ours (D480, §19), on with our sender rather than off.
+  notice of ours (D481, §19), on with our sender rather than off.
 
 ## §2 — The library
 
@@ -145,11 +145,11 @@ Each sender keeps its own logic and hands the library data:
 - **Clerk is left alone until the cutover** (agreed with the B07 thread, founder 2026-12-15), with one
   exception: the dev instance gets the `email.created` subscription early, with Clerk's own delivery
   still on, so a second test account proves the path end to end (it gets two emails per sign-in
-  meanwhile). Turning Clerk's delivery off per template, *Sign in from new device* off, and the prod
-  side all happen at the cutover. Clerk's delivery stays the documented fallback.
+  meanwhile). Turning Clerk's delivery off per template, *Sign in from new device* off (since B08-4,
+  on with our sender: §19), and the prod side all happen at the cutover. Clerk's delivery stays the documented fallback.
 - **Which Clerk emails become ours:** `verification_code` (one Clerk template: sign-in, sign-up and
   new-address codes), `primary_email_address_changed` and `account_locked`. `new_device_sign_in` was
-  switched off, not replaced, until B08-4 made it ours (D480, §19). B08-4 (D479, §18) adds the five more that can reach a skater since
+  switched off, not replaced, until B08-4 made it ours (D481, §19). B08-4 (D479, §18) adds the five more that can reach a skater since
   passkeys and Strict user enumeration protection came in (B07-7, D475): *Passkey added*, *Passkey
   removed*, *Sign in attempt with non-existent email*, *Sign up attempt with existing email* and
   *Invitation*. Every other template stays on Clerk's delivery, and the webhook logs each one's slug
@@ -233,7 +233,7 @@ by address. Built in B08-3a; §16 has what it stores and how.
 3. **B08-3a** — the groups list, the archive (§9) and the sign-in code box; then **B08-3b** — sharing
    (§8). Two PRs (D452).
 4. **B08-4** — a follow-up after the close (2026-12-20): five more of Clerk's emails (D479, §18),
-   the code email's line order, and *Sign in from new device* (D480, §19).
+   the code email's line order, and *Sign in from new device* (D481, §19).
 
 Each is expected under the 5,000-line guide.
 
@@ -572,8 +572,8 @@ template's `data`:
 
 A wrong slug fails safe while Clerk's delivery is on: that email is ignored here and Clerk sends its
 own. So the webhook now logs every `email.created` slug it leaves to Clerk (a template's name, never
-a person's), and warns when Clerk isn't delivering one either (other than *Sign in from new device*,
-off on purpose): dev's log names the real slug the first time each fires.
+a person's), and warns when Clerk isn't delivering one either: dev's log names the real slug the
+first time each fires.
 
 **Which can fire today.** A passkey added or removed: Settings › Account › Passkeys on the web
 (`usePasskeys`: `user.createPasskey()`, `passkey.delete()`). A sign-in to an address no account has:
@@ -599,7 +599,9 @@ confirmed"); no landing page is built here.
 like a sign-up code, are held to every code to their inbox and to `networkSignUpsPerHour` from one
 network, the network's count taking all three kinds: none of them is a way into an account someone
 has, so there's no owner a network's mark could lock out. (Only a sign-in or new-address code is
-held per inbox *per network*.) A late one is dropped as a late code is: past `codeValidMinutes` it
+held per inbox *per network*, and only those codes count there, kind by kind on `by_to_ip_kind`, so
+a stranger's sign-ups with an owner's address from the owner's own network never hold back the
+owner's sign-in code.) A late one is dropped as a late code is: past `codeValidMinutes` it
 says someone "just" tried when they didn't. They count toward the operator's 50-an-hour heads-up,
 whose words now say so. The passkey notices and the invitation aren't counted, like the change and
 the pause.
@@ -648,7 +650,7 @@ ours (§19).
    dev's log has `email.created (<slug>) — not ours, and Clerk isn't sending it`, naming the real
    one. Turn the template off again until it's fixed.
 
-## §19 — B08-4: *Sign in from new device* becomes ours (D480)
+## §19 — B08-4: *Sign in from new device* becomes ours (D481)
 
 The founder's call of 2026-12-21: D444 switched Clerk's template off because, with email-code
 sign-in, every sign-in already needed the inbox. Passkeys, Google, Apple and a phone number ended
@@ -674,8 +676,9 @@ sends it until §18's step 5 turns it on, and then the log names the real slug.
 event's time, in the reader's zone), *How* (Clerk's sign-in method), *Device* (*Chrome on macOS*),
 *Near* (Clerk's rough place) and *IP address*. A browser's name comes from its user agent, which
 whoever signed in chooses, so a detail holding anything but letters, digits, spaces and a little
-punctuation, a dot between letters (a domain), or more than 60 characters (80 for the place) is left
-out, not cleaned up. With Clerk's `revoke_session_url`, an https link sent byte for byte as the
+punctuation, a run of digits a phone number could hide in, or more than 60 characters (80 for the
+place) is left out, not cleaned up; the browser and system, from the user agent, also may not have a
+dot before a letter (a domain). The place is Clerk's own lookup and keeps its dots. With Clerk's `revoke_session_url`, an https link sent byte for byte as the
 invitation's is, a *Sign that device out* button. Without it, the reader is told to reply and we'll
 help sign that device out: Settings has no way to sign another device out (only *Sign out* for this
 one), so the email doesn't promise one; it names what Settings → Account does have, passkeys and
