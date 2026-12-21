@@ -1124,6 +1124,24 @@ like Gli, and a skater's report can reach the group they already read.*
 - B08-4's five templates, per Clerk instance: each triggered once with Clerk's delivery on and seen arriving as ours (four slugs are unproven until then), then "Delivered by Clerk" off for that one; and *Sign in from new device* turned on with Clerk's delivery off once it is deployed there, then proven by a sign-in on a new browser (phase §18, §19)
 - *Sign out everywhere else* walked on dev with two browsers and the phone app signed in: the count, the confirm, the toast, and the other browser and the phone signed out within about a minute; it is unproven against real Clerk until then (D486)
 
+## Phase B09 — The Garmin connection: a skate from the watch becomes an invitation to report
+⚪ **Scoped** 2026-12-21 · [plan](./phases/B09-garmin-connection.md)
+
+A skater connects Garmin Connect from Settings on the web. Each activity Garmin sends is kept only
+when it was on a listed lake inside the season window, whatever the watch called it; everything
+else is dropped on arrival. A kept skate is held with a time on each point and becomes an
+invitation by email, in the bell and as a push; the report sheet opens with the lake, the day and
+the track filled in, and the skater's photos placed along it. Nothing is published unless they
+post. Unanswered skates go after 14 days, declined ones at once, and unposted ones on a disconnect.
+A shown Garmin skate carries the device credit beside its author's name, drawn inside any map image
+that leaves the app. The provider-neutral part is built first; the Garmin adapter waits on Garmin's
+answer about a public repository. Everything ships dark until the founder flips the switch.
+
+#### Owed
+- The founder's answers to the plan's §16, before the first pull request
+- Garmin's answer on where the adapter's code may live, and the portal facts in the plan's §17, before B09-5
+- The founder's notice period to Garmin ending (or shortened) before the switch goes on for everyone, with the phones already on a build that shows the credit
+
 ## Deferred register
 
 Everything deliberately not done, in one place, with what it waits on — grouped by the blocker, since

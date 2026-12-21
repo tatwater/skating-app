@@ -740,6 +740,11 @@ A proposal for the founder from the thread that wrote this note, not a ruling.
 
 ## When it becomes a phase
 
+**It has: Garmin is [Phase B09](../phases/B09-garmin-connection.md)**, scoped 2026-12-21 after
+Garmin approved Gli's app that day. The phase plan answers this note's *Open design points* or puts
+them to the founder (its §16); this note stays the record of the providers, the rulings and the
+Strava gate.
+
 Once at least one approval lands, this is a `B`-era phase: the shared adapter shape (normalize any
 track → `gpsActivities`, resolve to water body, link to report — the B spine Phase 08 already built), one
 provider at a time, in the order proposed under *Build order* above. Not before — building adapters
