@@ -75,7 +75,9 @@ vi.mock('./ReportSheet', async (importOriginal) => {
     ReportSheet: ({
       post,
       exits,
+      leaveAsked,
     }: {
+      leaveAsked?: boolean;
       post: PostSheet;
       exits: {
         onClose: () => void;
@@ -84,7 +86,12 @@ vi.mock('./ReportSheet', async (importOriginal) => {
         onAsking: (asking: boolean) => void;
       };
     }) => (
-      <div data-testid="sheet" data-draft={post.draftId} data-mode={post.mode.kind}>
+      <div
+        data-testid="sheet"
+        data-draft={post.draftId}
+        data-mode={post.mode.kind}
+        data-leave-asked={leaveAsked ? '' : undefined}
+      >
         <button type="button" onClick={exits.onClose}>
           Close
         </button>
@@ -329,6 +336,24 @@ describe('the leave guard (5.31)', () => {
     expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
   });
 
+  it('tells the sheet while it asks, so a lake’s Remove gives way to it', async () => {
+    h.openWebDoor.mockImplementation(async () => ({
+      ...freshSheet('b1'),
+      mode: { kind: 'edit', reportId: 'r1' },
+    }));
+    renderAt('/?post=r1');
+    const sheet = await screen.findByTestId('sheet');
+    act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
+    expect(sheet).not.toHaveAttribute('data-leave-asked');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    expect(screen.getByTestId('sheet')).toHaveAttribute('data-leave-asked');
+    fireEvent.click(screen.getByRole('button', { name: /Keep writing/ }));
+    await waitFor(() =>
+      expect(screen.getByTestId('sheet')).not.toHaveAttribute('data-leave-asked'),
+    );
+  });
+
   it('asks before Back takes a touched edit away; Keep writing stays', async () => {
     const router = await editOpen();
     act(() => router.history.back());
@@ -400,6 +425,75 @@ describe('the leave guard (5.31)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(search(router).post).toBeUndefined());
     expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+  });
+});
+
+describe('a leave question left over (5.31)', () => {
+  // A Post can land while the leave question is up (a reconnect's resend) and close the sheet past
+  // the blocker. What it was holding must not come back with the next sheet.
+  async function heldThenPosted(router: ReturnType<typeof renderAt>, raise: () => void) {
+    h.openWebDoor.mockImplementation(async () => ({
+      ...freshSheet('b1'),
+      mode: { kind: 'edit', reportId: 'r1' },
+    }));
+    await act(() => router.navigate({ to: '/', search: { post: 'r1' } } as never));
+    await screen.findByTestId('sheet');
+    act(() => updateSheet((p) => ({ ...p, title: 'Changed', dirty: true })));
+    raise();
+    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    // The resend's Post landing: no press, so the question over the sheet doesn't stand in its way.
+    fireEvent.click(screen.getByRole('button', { name: 'Done', hidden: true }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/report/rep-9'));
+    // Whatever was held is settled as the sheet goes, and never takes the author off the report.
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(router.state.location.pathname).toBe('/report/rep-9');
+    h.openWebDoor.mockImplementation(async () => freshSheet());
+    await act(() =>
+      router.navigate({
+        to: '/report/$id',
+        params: { id: 'rep-9' },
+        search: { post: 'new' },
+      } as never),
+    );
+    await screen.findByTestId('sheet');
+  }
+
+  it('a held × does not come back with the next sheet, nor go where it was going', async () => {
+    const router = renderAt('/');
+    await screen.findByText('Explore');
+    await heldThenPosted(router, () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Close' })),
+    );
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/report/rep-9');
+    expect(search(router).post).toBe('new');
+  });
+
+  it('a held link does not come back with the next sheet, nor go where it was going', async () => {
+    const router = renderAt('/');
+    await screen.findByText('Explore');
+    await heldThenPosted(router, () =>
+      act(() => {
+        void router.navigate({ to: '/latest' } as never);
+      }),
+    );
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    expect(screen.queryByText('Latest')).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/report/rep-9');
+    expect(search(router).post).toBe('new');
+  });
+
+  it('a held Back does not come back with the next sheet, and the next Back still works', async () => {
+    const router = renderAt('/', 'browser');
+    await screen.findByText('Explore');
+    await heldThenPosted(router, () => act(() => router.history.back()));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument();
+    // The untouched new sheet lets Back go without asking: the router follows the browser.
+    act(() => router.history.back());
+    await waitFor(() => expect(search(router).post).toBeUndefined());
   });
 });
 
