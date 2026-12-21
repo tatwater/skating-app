@@ -14,7 +14,7 @@
  * reads every package's sources (D236).
  */
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { type Dirent, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { uncommented } from './sourceScan';
@@ -33,7 +33,7 @@ const SKIP = new Set([
 
 /** Every non-test TypeScript or JavaScript source under `dir`. */
 function walk(dir: string): string[] {
-  let entries: ReturnType<typeof readdirSync<{ withFileTypes: true }>>;
+  let entries: Dirent[];
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch {
