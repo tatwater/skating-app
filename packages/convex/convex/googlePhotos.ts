@@ -35,6 +35,7 @@ import {
   googlePhotosAuthorizeUrl,
   grantsPickerScope,
   readPickedPhotos,
+  readPickerPoll,
   readPickerSession,
   sizedBaseUrl,
 } from '@skating/core';
@@ -199,6 +200,16 @@ export const storeSession = internalMutation({
   },
 });
 
+/**
+ * Google's own error status (`PERMISSION_DENIED`, `FAILED_PRECONDITION`), as " (NAME)", or "" —
+ * the enum only, never the message, which is free text.
+ */
+async function googleErrorStatus(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => null)) as { error?: { status?: unknown } } | null;
+  const name = body?.error?.status;
+  return typeof name === 'string' && /^[A-Z_]{1,40}$/.test(name) ? ` (${name})` : '';
+}
+
 async function google(
   url: string,
   init: RequestInit & { token?: string } = {},
@@ -317,13 +328,15 @@ export const callerSession = internalQuery({
       .withIndex('by_state', (q) => q.eq('state', args.state))
       .unique();
     if (row && row.userId === profile._id && row.expiresAt >= Date.now()) {
-      return { session: row, consenting: false };
+      return { session: row, consenting: false, expired: false };
     }
     const pending = await stateRow(ctx, args.state);
     return {
       session: null,
       consenting:
         pending !== null && pending.userId === profile._id && pending.expiresAt >= Date.now(),
+      // Their own session, past its hour: the pick timed out, which the page says in its own words.
+      expired: row !== null && row.userId === profile._id,
     };
   },
 });
@@ -351,37 +364,101 @@ export type PickStatus =
   | { phase: 'consent'; pollIntervalMs: number }
   | { phase: 'picking'; pollIntervalMs: number }
   | { phase: 'picked' }
-  | { phase: 'gone' };
+  /** Over: declined or failed (`ended`), or past the session's own expiry (`expired`). */
+  | { phase: 'gone'; why?: 'ended' | 'expired' };
 
 /** While the person is still on Google's consent screen, look this often. */
 const CONSENT_POLL_MS = 2_000;
 
-/** Where the pick is: still consenting, still picking, picked, or gone (declined, expired, failed). */
+/**
+ * Where the pick is: still consenting, still picking, picked, or gone (declined, expired, failed).
+ *
+ * **Picked is `mediaItemsSet === true` on any readable answer about this session** (`readPickerPoll`)
+ * — nothing else is asked of it. An answer that isn't readable, or a hiccup at Google (no answer, a
+ * 429, a 5xx), is "look again", never the end of a pick the person may still be making; but every
+ * one is logged by kind (`lookAgainLine`), so production's logs name the cause if a pick hangs. The
+ * wait is bounded by the session's row: past its expiry `callerSession` finds no session, and the
+ * page hears `gone` (`expired`) and says so.
+ */
 export const status = action({
   args: { state: v.string() },
   handler: async (ctx, args): Promise<PickStatus> => {
-    const { session, consenting } = await ctx.runQuery(internal.googlePhotos.callerSession, args);
+    const { session, consenting, expired } = await ctx.runQuery(
+      internal.googlePhotos.callerSession,
+      args,
+    );
     if (!session) {
-      return consenting ? { phase: 'consent', pollIntervalMs: CONSENT_POLL_MS } : { phase: 'gone' };
+      if (consenting) return { phase: 'consent', pollIntervalMs: CONSENT_POLL_MS };
+      return { phase: 'gone', why: expired ? 'expired' : 'ended' };
     }
     const res = await google(`${GOOGLE_PICKER_API}/sessions/${session.sessionId}`, {
       token: session.accessToken,
     });
-    // A hiccup — no answer, a timeout, a 429 or a 5xx — is not the end of a pick the person may still
-    // be making: look again, a little later. Only Google's own "no" (a 4xx) ends it.
-    const hiccup = {
-      phase: 'picking' as const,
-      pollIntervalMs: Math.max(session.pollIntervalMs, 5_000),
+    const hiccup = (why: LookAgain): PickStatus => {
+      console.warn(lookAgainLine(why));
+      return { phase: 'picking', pollIntervalMs: Math.max(session.pollIntervalMs, 5_000) };
     };
-    if (!res || res.status === 429 || res.status >= 500) return hiccup;
-    if (!res.ok) return { phase: 'gone' };
-    const live = readPickerSession(await res.json().catch(() => null), Date.now());
-    if (!live) return hiccup;
-    return live.mediaItemsSet
-      ? { phase: 'picked' }
-      : { phase: 'picking', pollIntervalMs: live.pollIntervalMs };
+    if (!res) return hiccup({ kind: 'no answer' });
+    if (res.status === 429 || res.status >= 500)
+      return hiccup({ kind: 'http', status: res.status });
+    // Google's own "no" (a 4xx: not found, permission denied once access expires) ends the pick.
+    if (!res.ok) {
+      console.warn(
+        `googlePhotos.status: Google answered ${res.status}${await googleErrorStatus(res)}; the pick ends`,
+      );
+      return { phase: 'gone', why: 'ended' };
+    }
+    const body = await res.json().catch(() => NOT_JSON);
+    if (body === NOT_JSON) return hiccup({ kind: 'not JSON' });
+    const look = readPickerPoll(body, session.sessionId);
+    switch (look.kind) {
+      case 'picked':
+        return { phase: 'picked' };
+      case 'timedOut':
+        console.warn(
+          'googlePhotos.status: Google says to stop polling, nothing picked; the pick ends',
+        );
+        return { phase: 'gone', why: 'expired' };
+      case 'unreadable':
+        return hiccup({ kind: 'unreadable', why: look.why });
+      case 'picking':
+        // Unpicked, and without the polling advice Google gives until a pick: the shape the
+        // reference says only a finished pick has. Logged by field name, so a pick that hangs here
+        // says what Google sent instead of `mediaItemsSet: true`.
+        if (!look.polling)
+          console.warn(lookAgainLine({ kind: 'no pollingConfig', fields: look.fields }));
+        return { phase: 'picking', pollIntervalMs: look.pollIntervalMs };
+    }
   },
 });
+
+/** A body that wasn't JSON, told apart from any JSON value (`null` included). */
+const NOT_JSON = Symbol('not JSON');
+
+/** Why `status` said "look again". Kinds and field names only: never a token, a URL or a value. */
+export type LookAgain =
+  | { kind: 'no answer' }
+  | { kind: 'http'; status: number }
+  | { kind: 'not JSON' }
+  | { kind: 'unreadable'; why: 'not an object' | 'another session' }
+  | { kind: 'no pollingConfig'; fields: readonly string[] };
+
+/** The log line for a "look again", as production's Convex logs show it. */
+export function lookAgainLine(why: LookAgain): string {
+  const head = 'googlePhotos.status: looking again';
+  switch (why.kind) {
+    case 'no answer':
+      return `${head}: no answer from Google (a timeout or a dropped connection)`;
+    case 'http':
+      return `${head}: Google answered ${why.status} (${why.status === 429 ? 'rate limited' : '5xx'})`;
+    case 'not JSON':
+      return `${head}: the answer was not JSON`;
+    case 'unreadable':
+      return `${head}: the answer was ${why.why === 'another session' ? 'about another session' : 'not an object'}`;
+    case 'no pollingConfig':
+      return `${head}: no mediaItemsSet and no pollingConfig; fields: ${why.fields.join(',') || '(none)'}`;
+  }
+}
 
 /** What the page needs of a picked photo, before its bytes. */
 export interface PickedMeta {
@@ -406,8 +483,26 @@ export const list = action({
       const res = await google(`${GOOGLE_PICKER_API}/mediaItems?${params}`, {
         token: session.accessToken,
       });
-      if (!res?.ok) throw new ConvexError("Couldn't read what you picked — try again.");
-      const page = readPickedPhotos(await res.json());
+      if (!res?.ok) {
+        console.warn(
+          `googlePhotos.list: ${res ? `Google answered ${res.status}${await googleErrorStatus(res)}` : 'no answer from Google'}`,
+        );
+        throw new ConvexError("Couldn't read what you picked — try again.");
+      }
+      const body = await res.json().catch(() => NOT_JSON);
+      // A page that isn't JSON is a failure, never an empty page that ends the list early.
+      if (body === NOT_JSON) {
+        console.warn('googlePhotos.list: the answer was not JSON');
+        throw new ConvexError("Couldn't read what you picked — try again.");
+      }
+      const page = readPickedPhotos(body);
+      const { notAnItem, notAPhoto, noGoogleUrl } = page.skipped;
+      // Counts only: what was left out, so a pick that brings nothing over says why.
+      if (notAnItem + notAPhoto + noGoogleUrl > 0) {
+        console.warn(
+          `googlePhotos.list: left out ${notAPhoto} not a photo, ${noGoogleUrl} without a Google media URL, ${notAnItem} not an item`,
+        );
+      }
       picked.push(...page.photos);
       pageToken = page.nextPageToken;
     } while (pageToken && picked.length < GOOGLE_PICKER_MAX_ITEMS);
@@ -437,7 +532,12 @@ export const photo = action({
     // Each fetch carries up to 8 MB through the server, and the same item can be asked for again.
     await takeLimitInAction(ctx, 'googlePhotosFetch');
     const res = await google(sizedBaseUrl(item.baseUrl, FULL_EDGE), { token: session.accessToken });
-    if (!res?.ok) throw new ConvexError("Couldn't fetch that photo from Google Photos.");
+    if (!res?.ok) {
+      console.warn(
+        `googlePhotos.photo: ${res ? `Google answered ${res.status}` : 'no answer from Google'}`,
+      );
+      throw new ConvexError("Couldn't fetch that photo from Google Photos.");
+    }
     const bytes = await res.arrayBuffer();
     if (bytes.byteLength > MAX_PHOTO_BYTES) throw new ConvexError('That photo is too large.');
     return { bytes, mimeType: res.headers.get('content-type') ?? item.mimeType };

@@ -109,6 +109,12 @@ const RULES: Readonly<Record<string, Rule>> = {
       'kept file and sends nothing; the walk reaches mail only through the lanes’ table it reads.',
     by: 'readCapability',
   },
+  'strava.ts#disconnect': {
+    bounded:
+      'One revoke at Strava per connection it deletes (D482): a person holds one Strava row, and ' +
+      'a second disconnect finds none to revoke.',
+    by: 'scheduleStravaRevoke',
+  },
   'http.ts#GET /strava/callback': {
     bounded:
       'Each token exchange spends a single-use OAuth state nonce minted for a signed-in flow.',

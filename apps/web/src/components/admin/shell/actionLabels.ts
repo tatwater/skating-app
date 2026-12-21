@@ -1,4 +1,5 @@
 import type { Doc } from '@skating/convex/dataModel';
+import { STRAVA_GATE_WORDS } from '@skating/core';
 
 /**
  * An audit row as History reads it, from the operator's side: a past-tense sentence ("Hid a
@@ -74,6 +75,8 @@ const VERB: Record<AuditAction, string> = {
   revoke_ledger_editor: 'Took ledger editing',
   grant_expensive_runs: 'Gave expensive runs',
   revoke_expensive_runs: 'Took expensive runs',
+  invite_to_strava: STRAVA_GATE_WORDS.labelInvited,
+  withdraw_strava_invite: STRAVA_GATE_WORDS.labelWithdrawn,
   change_name: 'Changed a name',
   set_posting_permission: 'Changed posting rights',
   promote_body_feature: 'Promoted a hazard to a known feature',

@@ -17,6 +17,8 @@ describe('actionLabel', () => {
   });
 
   it('says a verb that names its own subject as is', () => {
+    expect(actionLabel('invite_to_strava', 'user')).toBe('Invited to Strava');
+    expect(actionLabel('withdraw_strava_invite', 'user')).toBe('Withdrew a Strava invitation');
     expect(actionLabel('set_curated_boost', 'waterbody')).toBe('Set the curated boost');
     expect(actionLabel('decline_request', 'waterBodyRequest')).toBe('Declined a request');
   });

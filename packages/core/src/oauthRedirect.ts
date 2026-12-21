@@ -38,7 +38,8 @@ export const OAUTH_RESULT_PARAM = 'strava';
  * bug to chase.
  */
 export const OAUTH_REASON_PARAM = 'strava_reason';
-export type OAuthFailureReason = 'session';
+/** `invite`: the Strava gate's refusal (D481) — not invited to connect (anymore), said in a toast. */
+export type OAuthFailureReason = 'session' | 'invite';
 
 /**
  * May we redirect to `target`? See the module note — web targets are origin-locked, app schemes pass.

@@ -225,6 +225,7 @@ export * from './stacSearch';
 export * from './standing';
 export * from './storageNames';
 export * from './strava';
+export * from './stravaGate';
 export * from './subArea';
 export * from './subAreaChord';
 export * from './subAreaPlace';

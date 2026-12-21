@@ -80,6 +80,7 @@ import type { Doc, Id, TableNames } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, mutation } from './_generated/server';
 import { queueAnalyticsErasure } from './analyticsErasure';
 import { discardReadings } from './consent';
+import { scheduleStravaRevoke } from './lib/activityConnections';
 import { requireProfile } from './lib/auth';
 import { redactAgedContent } from './lib/contentPurge';
 import {
@@ -105,6 +106,7 @@ import {
   saveLap,
 } from './lib/recurringWork';
 import { isSeedProfile } from './lib/seedPeople';
+import { eraseStravaInvites } from './lib/stravaGate';
 import { eraseTicketsOf } from './lib/supportThread';
 
 /**
@@ -756,12 +758,18 @@ async function erasePrivate(
     if (rows.length >= size) full = true;
   }
 
-  await drain(
-    await ctx.db
+  // Their provider connections, each revoked at the provider as it goes (D482): a departing
+  // athlete stops counting against Strava's cap, and their tokens die there as well as here.
+  {
+    const connections = await ctx.db
       .query('activityConnections')
       .withIndex('by_user', (q) => q.eq('userId', userId))
-      .take(size),
-  );
+      .take(size);
+    for (const row of connections) await scheduleStravaRevoke(ctx, row);
+    await drain(connections);
+  }
+  // Their Strava invitation (D481, the gate): goes with them.
+  await drain(await eraseStravaInvites(ctx, userId, size));
   // A photo settlement owed to them, and their place in its queue (D248): the photos it names go
   // with their own photos stage.
   await drain(

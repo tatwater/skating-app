@@ -78,7 +78,13 @@ describe('/settings', () => {
       thrown = e;
     }
     expect(thrown).toMatchObject({
-      options: { to: '/settings/$section', params: { section: 'account' }, replace: true },
+      options: {
+        to: '/settings/$section',
+        params: { section: 'account' },
+        // The query rides along: a Strava callback's `?strava=failed` is said on the section.
+        search: true,
+        replace: true,
+      },
     });
   });
 

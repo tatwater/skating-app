@@ -12372,7 +12372,7 @@ every sign-in, sign-up and new-address code, the email-changed notice and the ac
 to our sender and templates. Clerk's *Sign in from new device* email is switched off: with
 email-code sign-in, every sign-in already needs the inbox. The work moves from B07 §8 to B08.
 
-**Amended 2026-12-21 (B08-4, D481):** *Sign in from new device* is no longer switched off. Passkeys,
+**Amended 2026-12-21 (B08-4, D484):** *Sign in from new device* is no longer switched off. Passkeys,
 Google, Apple and a phone number (D475) mean a sign-in no longer needs the inbox, so it becomes ours,
 sent from our sender like the rest.
 
@@ -13672,7 +13672,97 @@ any lever keep it a read, not an identity.
 
 **Related:** D284, D289, D430, D438, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §4.
 
-## D481 — *Sign in from new device* comes back, from our sender (B08-4, amends D444)
+## D481 — Strava is by invitation while Strava caps Gli at ten athletes: an admin invites, everyone else reads coming soon, and the gate is built to come out (B07)
+
+**Decided (2026-12-21, the founder).** "Let's build our own Strava gate in-app. I will award ten
+users of my choosing access to Strava and have them connect, but nobody else will see the option.
+It should read 'coming soon' like Garmin. That way I don't run into a situation where 20 people try
+to connect Strava on day 1 and half of them complain to me about it. The gate should be something
+easy to strip out later, because I don't want it hanging around in the codebase forever."
+
+- **The server decides, at both ends of a connect.** `strava.beginConnect` refuses a person not
+  invited, in words the app toasts, and the callback's `consumeOAuthState` asks again, so an
+  invitation withdrawn mid-flow stops the connect before the code is traded for a token (the app
+  lands on `?strava=failed&strava_reason=invite` and toasts why). Not invited and not connected, the
+  Strava row reads *Coming soon*, like Garmin's, with no button, on the web and the phone.
+- **An existing connection is never touched.** Someone connected and not invited keeps the row,
+  their pushes and Disconnect. A withdrawal stops only a new connect.
+- **Admins invite and withdraw**, from the person's People page (*Can do*, a Strava row with the
+  places used), as a new capability, `people.strava`, admin-only. Inviting asks nothing; withdrawing
+  asks why (D226). Each is an audit row (`invite_to_strava`, `withdraw_strava_invite`) with its undo
+  through the forward path, offered in History only while the write would take it (a re-invite
+  counts the places). The row is drawn on the admin's own page too, so the founder can invite
+  himself.
+- **Ten places, counted as the people invited or connected**, each once: a connection made before
+  the gate holds a place. An invitation past the cap is refused, saying so; inviting someone already
+  connected takes no new place. The cap is one constant, `STRAVA_ATHLETE_CAP`, beside the check.
+- **Built to come out.** The data is one table of its own (`stravaInvites`, `leave` under the table
+  rulings, erased with the account, exported as the invitation's date), so removing it never
+  narrows `profiles`. The check is one function (`lib/stravaGate.stravaConnectRefusal`), the
+  console's side one file (`stravaGate.ts`), and the words one block (`@skating/core`'s
+  `STRAVA_GATE_WORDS`). The steps and their deploy order are in `plans/backlog/partnerships.md`,
+  *Removing the Strava gate*. The two audit verbs stay after it, since their rows do.
+
+**Why:** Strava lets an app connect ten athletes and reviews a request for more only once all ten
+are in use (its rate-limits page), so the first ten have to be chosen, and the rest shouldn't meet a
+button that fails.
+
+**Cost:** a table, a capability and two audit verbs for a gate meant to last weeks, and a removal in
+two deploys. A phone on a build from before the gate still shows *Connect with Strava* to someone
+not invited; the server refuses them. The count is Gli's, not Strava's: Strava's page doesn't say
+whether a revoked athlete frees a place at once.
+
+**Related:** D3, D226, D268, D482, [`backlog/partnerships.md`](./backlog/partnerships.md).
+
+## D482 — Letting go of a Strava connection revokes it at Strava too, and a connection Strava has let go of is forgotten, saying so (B07)
+
+**Decided (2026-12-21, the founder's brief for the Strava gate).** Three of Strava's terms the app
+didn't meet: tell Strava when a person disconnects, stop holding a connection Strava has ended, and
+give people a clear way to their Strava account.
+
+- **Every way a connection leaves revokes it at Strava**, best-effort, after the row is already
+  gone: a disconnect, and an account's erasure. `lib/activityConnections.scheduleStravaRevoke` sends
+  the refresh token to `POST https://www.strava.com/oauth/revoke` (HTTP Basic with the app's id and
+  secret), which "will also revoke any associated access tokens". Strava answers 200 "whether or not
+  the token was found", and a 503 is "safe to retry": no answer, a 429 or a 5xx is tried again, five
+  tries in all a minute further apart each time, each first checking the person doesn't hold that
+  token again after a reconnect. Any other answer is logged (`strava.revoke: Strava answered N`) and
+  final. Nothing Strava answers keeps the row or holds the person up. A reconnect as a different
+  athlete revokes the first one's tokens, and tokens a store refuses (the account is going) are
+  revoked as they arrive. A token refresh writes only while the row still holds the token it
+  traded: one that outlived a disconnect or a reconnect writes nothing and revokes nothing of what
+  came after (only its own fresh tokens, when their connection has gone), and its push is tried
+  again. This is the endpoint Strava names as "the only
+  endpoint supported for deauthorization effective June 1, 2027".
+- **A lost authorization is forgotten, and the person told.** When a push's token refresh is refused
+  for the refresh token itself (a 400 or 401 whose fault names `refresh_token` or `RefreshToken`), or
+  an upload is answered 401 ("All requests made using invalidated tokens will receive a 401"), the
+  connection is deleted (only if it is still the one the push used, so a reconnect in between is
+  kept, and the push is tried again), revoked at Strava, and the push answers *Strava stopped
+  letting Gli post to your account, so we disconnected it.* Strava doesn't document a refused
+  refresh's answer, so the rule is narrow on purpose: any other refusal (a wrong client secret names
+  the application) keeps the row, and every refusal's fault is logged by its schema words.
+- **The phone says so.** A push that finds the authorization gone is settled like a skater who
+  never connected, and the phone shows the words above once, as a toast.
+- **No webhook yet.** Strava's push subscription would say at once when an athlete removes Gli
+  (`updates.authorized: "false"`), which is better long term: today a person who removes Gli at
+  Strava and never pushes again keeps a dead row until they disconnect or leave.
+- **View on Strava.** The connected row links to the athlete's own Strava profile (the dashboard
+  when the id was never learned), in Strava's words, bold and underlined, opening apart from Gli.
+
+**Why:** Strava's API agreement asks for clear links to the athlete's Strava account and for
+deleting Strava data after a revocation, and a disconnect that leaves the token live at Strava keeps
+a place under the cap that nobody uses.
+
+**Cost:** the refresh token rides in the scheduled revoke's arguments, which Convex keeps for a while
+after it runs (dashboard eyes only, as `activityConnections` is; revoked by then, it grants nothing).
+A revoke that fails for good is only a log line. A lost authorization is told by the push that
+found it, as a toast on the phone, not by a lasting notice; a phone on a build from before this
+settles it quietly.
+
+**Related:** D481, [`backlog/partnerships.md`](./backlog/partnerships.md).
+
+## D484 — *Sign in from new device* comes back, from our sender (B08-4, amends D444)
 
 **Decided (2026-12-21, the founder).** Clerk's *Sign in from new device* email, switched off by
 D444, is turned on and sent by us through the same `email.created` route as D479's, with its own

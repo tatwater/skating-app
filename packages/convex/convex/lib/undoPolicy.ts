@@ -198,6 +198,18 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: always,
     capability: 'machinery.expensive',
   },
+  // The Strava gate (D481): an invitation is withdrawn, a withdrawal invited again (`lib/stravaGate`).
+  // When the gate goes, both become `none` ("Strava is open to everyone now") and the verbs stay.
+  invite_to_strava: {
+    undo: inverse('withdraw_strava_invite'),
+    takesAway: never,
+    capability: 'people.strava',
+  },
+  withdraw_strava_invite: {
+    undo: inverse('invite_to_strava'),
+    takesAway: always,
+    capability: 'people.strava',
+  },
   // A name changed on the person's request (D476). The row keeps no name, so there is nothing to put
   // back from it; a mistake is changed again the same way.
   change_name: {
