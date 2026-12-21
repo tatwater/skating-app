@@ -1188,7 +1188,9 @@ describe('buildExport', () => {
     const phoneExport = await phone.as.mutation(api.dataExport.requestExport, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect((await t.run((ctx) => ctx.db.get(watchExport)))?.holdsAccountBoundTracks).toBe(true);
-    expect((await t.run((ctx) => ctx.db.get(phoneExport)))?.holdsAccountBoundTracks).toBeUndefined();
+    expect(
+      (await t.run((ctx) => ctx.db.get(phoneExport)))?.holdsAccountBoundTracks,
+    ).toBeUndefined();
     // Both emailed and inside their lifetime: the carve-out's own conditions.
     for (const id of [watchExport, phoneExport]) {
       await t.run((ctx) => ctx.db.patch(id, { emailedAt: Date.now() }));
