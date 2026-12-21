@@ -884,6 +884,21 @@ export default defineSchema({
   }).index('by_user', ['userId']),
 
   /**
+   * **The Strava gate** (D481): who an admin has invited to connect Strava. Strava caps Gli at ten
+   * athletes until it reviews the app, so only an invited person may start or finish a connect
+   * (`lib/stravaGate`); everyone else reads Strava as coming soon. A table of its own, apart from
+   * `profiles`, so the gate comes out by emptying and dropping this table, with nothing to narrow.
+   * Erased with a departing account; never copied between deployments. Server-only rows: what a
+   * read returns of one is a yes or no and a date.
+   */
+  stravaInvites: defineTable({
+    userId: v.id('profiles'),
+    invitedAt: v.number(),
+    /** The admin who invited them (the audit row names them too). */
+    invitedBy: v.id('profiles'),
+  }).index('by_user', ['userId']),
+
+  /**
    * A recorded skate — ours (`native`) or, one day, a watch adapter's.
    *
    * Today's only writer is `gpsActivities.record`, which resolves its user through `requireProfile`

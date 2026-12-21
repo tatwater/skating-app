@@ -355,6 +355,10 @@ export const MODERATION_ACTIONS = [
   // who holds it; a demotion out of admin writes its own `revoke_expensive_runs` first.
   'grant_expensive_runs',
   'revoke_expensive_runs',
+  // The Strava gate (D481): an admin invited a person to connect Strava, or withdrew it. These two
+  // stay when the gate goes, so the rows already written still read (the undo becomes `none`).
+  'invite_to_strava',
+  'withdraw_strava_invite',
   // A person's name changed by staff on the person's request to support (D476): never self-serve.
   // The row names neither the old name nor the new one.
   'change_name',

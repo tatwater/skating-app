@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/kit/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/kit/tooltip';
 import { useAnalytics } from '@/lib/analytics';
-import { nextPickStep } from '@/lib/googlePhotosPoll';
+import { NOTHING_PICKED_WORDS, nextPickStep } from '@/lib/googlePhotosPoll';
 import { addSheetPhoto, releaseSheetPhoto } from '@/lib/sheetPhotos';
 import { toastLimitRefusal } from '../../../lib/limitToast';
 import { StatusSquare } from './SheetPanel';
@@ -123,7 +123,7 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
         const step = nextPickStep(seen);
         if (current.cancelled) return;
         if (step.kind === 'end') {
-          setError('Google Photos closed without adding anything.');
+          setError(step.words);
           end(current);
           return;
         }
@@ -166,6 +166,8 @@ export function useGooglePhotos(onPhotos: (photos: DraftPhoto[]) => void) {
       else {
         if (drafts.length > 0) onPhotos(drafts);
         if (missed > 0) setError(missedWords(missed, drafts.length));
+        // A pick Google handed back nothing usable from (videos only) still ends in words.
+        else if (picked.length === 0) setError(NOTHING_PICKED_WORDS);
       }
       end(current);
     } catch (error) {

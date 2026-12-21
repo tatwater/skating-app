@@ -1,19 +1,26 @@
 import { api } from '@skating/convex/api';
 import {
+  OAUTH_REASON_PARAM,
+  OAUTH_RESULT_COPY,
+  OAUTH_RESULT_PARAM,
   STRAVA_ATTRIBUTION,
   STRAVA_BRAND_COLOR,
   STRAVA_CONNECT_EXPLAINER,
   STRAVA_CONNECT_LABEL,
   STRAVA_CONNECTED_LABEL,
   STRAVA_DISCONNECT_LABEL,
+  STRAVA_GATE_WORDS,
   STRAVA_UNCONFIGURED_NOTE,
+  STRAVA_VIEW_LABEL,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
+import { ConvexError } from 'convex/values';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { useIsLeaving } from './LeavingNotice';
+import { useToast } from './Toast';
 
 /**
  * The Strava connect control (Phase 08 / L7 brand kit).
@@ -33,6 +40,7 @@ export function StravaConnect() {
   const disconnect = useMutation(api.strava.disconnect);
   const [busy, setBusy] = useState(false);
   const leaving = useIsLeaving();
+  const toast = useToast();
 
   if (status === undefined) return null;
   // Connecting is a contribution path (it exists to push skates); `strava.beginConnect` refuses while
@@ -48,6 +56,19 @@ export function StravaConnect() {
     );
   }
 
+  // The Strava gate (D481): not invited and not connected reads coming soon, with no button. An
+  // existing connection below keeps its Disconnect, invited or not.
+  if (!status.connected && !status.invited) {
+    return (
+      <YStack gap="2">
+        <Text color="foregroundMuted">{STRAVA_GATE_WORDS.soonBadge}</Text>
+        <Paragraph color="foregroundMuted" fontSize={12}>
+          {STRAVA_GATE_WORDS.soonBody}
+        </Paragraph>
+      </YStack>
+    );
+  }
+
   async function connect() {
     setBusy(true);
     try {
@@ -58,7 +79,29 @@ export function StravaConnect() {
         // Where the callback sends the browser once it's done — straight back into the app.
         redirectTo: Linking.createURL('/settings'),
       });
-      await WebBrowser.openAuthSessionAsync(connectUrl, Linking.createURL('/settings'));
+      const result = await WebBrowser.openAuthSessionAsync(
+        connectUrl,
+        Linking.createURL('/settings'),
+      );
+      // What the callback sent back: a refusal there (the gate's, if the invitation was withdrawn
+      // while they were at Strava) is a toast too.
+      if (result.type === 'success') {
+        const said = Linking.parse(result.url).queryParams ?? {};
+        if (said[OAUTH_RESULT_PARAM] === 'failed') {
+          toast(
+            said[OAUTH_REASON_PARAM] === 'invite'
+              ? STRAVA_GATE_WORDS.notInvited
+              : OAUTH_RESULT_COPY.failed.title,
+          );
+        }
+      }
+    } catch (error) {
+      // A refusal (the Strava gate's, say) reaches a toast, in the server's words (D268).
+      toast(
+        error instanceof ConvexError && typeof error.data === 'string'
+          ? error.data
+          : 'Strava didn’t answer. Try again in a moment.',
+      );
     } finally {
       setBusy(false);
     }
@@ -73,6 +116,18 @@ export function StravaConnect() {
             {STRAVA_DISCONNECT_LABEL}
           </Button>
         </XStack>
+        {status.stravaUrl !== null && (
+          // Strava's own words for the way to their account, bold and underlined (its guidelines).
+          <Text
+            color="foreground"
+            fontWeight="700"
+            textDecorationLine="underline"
+            accessibilityRole="link"
+            onPress={() => void Linking.openURL(status.stravaUrl as string)}
+          >
+            {STRAVA_VIEW_LABEL}
+          </Text>
+        )}
         <Paragraph color="foregroundMuted" fontSize={11}>
           {STRAVA_ATTRIBUTION}
         </Paragraph>

@@ -36,6 +36,7 @@
  * `strava.completeConnect`, which reports it to the user as a failed connect).
  */
 
+import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 
@@ -45,6 +46,11 @@ type ActivityProvider = Doc<'activityConnections'>['provider'];
 /** What a connection write reports back. `stored: false` ⇒ refused, and the caller must not proceed. */
 export interface ConnectionWriteResult {
   stored: boolean;
+  /**
+   * A refresh's write found the connection changed while it was at the provider (disconnected, or
+   * connected again): nothing written, and the caller tries later rather than calling it gone.
+   */
+  stale?: true;
 }
 
 /**
@@ -90,9 +96,19 @@ export async function storeActivityConnection(
     scopes: string[];
     /** The provider-side name to show its owner; absent ⇒ any stored one is kept. */
     externalDisplayName?: string;
+    /**
+     * A refresh's write: the refresh token it traded. Written only while the row still holds it, so
+     * a refresh that outlived a disconnect or a reconnect never overwrites (or revokes) what came
+     * after it.
+     */
+    replacing?: string;
   },
 ): Promise<ConnectionWriteResult> {
-  if (!(await canConnectAccount(ctx, args.userId))) return { stored: false };
+  if (!(await canConnectAccount(ctx, args.userId))) {
+    // Refused (the account is going): the tokens just obtained are let go at Strava too (D482).
+    await scheduleStravaRevoke(ctx, args);
+    return { stored: false };
+  }
 
   const existing = (
     await ctx.db
@@ -100,6 +116,15 @@ export async function storeActivityConnection(
       .withIndex('by_user', (q) => q.eq('userId', args.userId))
       .collect()
   ).find((c: Doc<'activityConnections'>) => c.provider === args.provider);
+
+  if (args.replacing !== undefined && existing?.refreshToken !== args.replacing) {
+    // The tokens the stale refresh just got belong to a connection that has gone (disconnected, or
+    // replaced by another athlete's): let them go too. The same athlete's are left alone, as below.
+    if (existing === undefined || existing.externalUserId !== args.externalUserId) {
+      await scheduleStravaRevoke(ctx, args);
+    }
+    return { stored: false, stale: true };
+  }
 
   const fields = {
     userId: args.userId,
@@ -114,7 +139,42 @@ export async function storeActivityConnection(
       : {}),
     connectedAt: existing?.connectedAt ?? Date.now(),
   };
+  // A reconnect as a different athlete replaces the first one's tokens: that athlete is let go at
+  // Strava, or they would keep a place under its cap that Gli no longer counts (D482). The same
+  // athlete's new tokens are left alone: revoking the old ones could end the one authorization both
+  // belong to.
+  if (existing && existing.externalUserId !== args.externalUserId) {
+    await scheduleStravaRevoke(ctx, existing);
+  }
   if (existing) await ctx.db.patch(existing._id, fields);
   else await ctx.db.insert('activityConnections', fields);
   return { stored: true };
+}
+
+/**
+ * **The way credentials leave** (D482): a Strava row this transaction is deleting is revoked at
+ * Strava too, so the athlete stops counting against the app's cap and the tokens die there as well
+ * as here. Scheduled from the same write, so it happens only if the delete commits; best-effort, so
+ * nothing Strava answers can keep the row. The refresh token is the one sent: it works after the
+ * six-hour access token has lapsed, and revoking it revokes the access tokens with it.
+ *
+ * The token rides in the scheduled call's arguments, which Convex keeps with the job for a while
+ * after it runs (dashboard eyes only, as this table is); revoked by then, it grants nothing.
+ */
+export async function scheduleStravaRevoke(
+  ctx: MutationCtx,
+  row: Pick<Doc<'activityConnections'>, 'provider' | 'userId' | 'accessToken' | 'refreshToken'>,
+): Promise<void> {
+  if (row.provider !== 'strava') return;
+  const revoke = row.refreshToken
+    ? { token: row.refreshToken, hint: 'refresh_token' as const }
+    : row.accessToken
+      ? { token: row.accessToken, hint: 'access_token' as const }
+      : null;
+  if (revoke !== null) {
+    await ctx.scheduler.runAfter(0, internal.strava.revokeAtStrava, {
+      ...revoke,
+      userId: row.userId,
+    });
+  }
 }

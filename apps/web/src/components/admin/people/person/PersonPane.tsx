@@ -19,6 +19,7 @@ import { consoleHref } from '../record/recordLinks';
 import { type LinkTo, personHref } from './PersonFeeds';
 import { PersonView } from './PersonView';
 import { type PersonRead, shownName } from './personModel';
+import { stravaInviteRow } from './stravaInvite';
 import { usePersonHistoryControls } from './usePersonHistoryControls';
 import { usePersonWrites } from './usePersonWrites';
 
@@ -102,6 +103,8 @@ function PersonPage({
     // Whether the record's other two lists hold anything, for the *On the record* row — cheap, so
     // it stays live; the counts are the sheet's, read once it opens.
     recordPresence: valid && people ? read(api.contentRecord.recordPresence, { userId: id }) : null,
+    // The Strava gate's row (D481): an admin's alone.
+    strava: valid && can('people.strava') ? read(api.stravaGate.forPerson, { userId: id }) : null,
   });
   // Open as the page opens when it came back to a sitting a followed link left.
   const [recordOpen, setRecordOpen] = useState(recordSitting !== null);
@@ -153,6 +156,9 @@ function PersonPage({
   // A secondary read: its value, or nothing to add while on its way, failed or empty (`readState`).
   const presenceState = readState(reads.recordPresence);
   const presence = presenceState.kind === 'value' ? presenceState.value : null;
+  // The Strava row is a secondary read too: no row while on its way or failed.
+  const stravaState = readState(reads.strava);
+  const strava = stravaState.kind === 'value' ? stravaState.value : null;
   // The person the record sheet is about, held through a blink of the person read (a failure, a
   // retry): an open sitting never unmounts under the operator, taking its open item and every row
   // restored in it along. The page is keyed on the person, so what is held is always theirs.
@@ -203,6 +209,7 @@ function PersonPage({
         })}
         recordPresence={reads.recordPresence}
         onReviewRecord={() => setRecordOpen(true)}
+        stravaRow={stravaInviteRow(strava)}
         {...(className !== undefined && { className })}
       />
       {sheetPerson !== undefined && subject !== null && (

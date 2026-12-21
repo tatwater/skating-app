@@ -1239,6 +1239,63 @@ describe('bucket 1 — erase (private artifacts)', () => {
   });
 
   /**
+   * A departing athlete is let go at Strava too (D482): the connection's refresh token is revoked
+   * there, so they stop counting against the app's ten places, and their invitation (the gate, D481)
+   * goes with them. The revoke is best-effort and after the fact: the rows are gone either way.
+   */
+  test('erasure revokes the Strava connection at Strava and drops the invitation', async () => {
+    vi.stubEnv('STRAVA_CLIENT_ID', 'client-id');
+    vi.stubEnv('STRAVA_CLIENT_SECRET', 'client-secret');
+    const revokes: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (!String(url).endsWith('/oauth/revoke')) throw new Error(`unstubbed fetch: ${url}`);
+        revokes.push(String(init?.body));
+        return { ok: true, status: 200 } as Response;
+      }),
+    );
+    try {
+      const t = harness();
+      const user = await seedUser(t, 'leaver');
+      const other = await seedUser(t, 'stayer');
+      await t.run(async (ctx) => {
+        await ctx.db.insert('activityConnections', {
+          userId: user.id,
+          provider: 'strava' as const,
+          externalUserId: '1',
+          accessToken: 'access-secret',
+          refreshToken: 'refresh-secret',
+          scopes: ['activity:write'],
+          connectedAt: T0,
+        });
+        await ctx.db.insert('stravaInvites', {
+          userId: user.id,
+          invitedAt: T0,
+          invitedBy: other.id,
+        });
+        await ctx.db.insert('stravaInvites', {
+          userId: other.id,
+          invitedAt: T0,
+          invitedBy: other.id,
+        });
+      });
+
+      await finalize(t, user.id);
+
+      expect(revokes).toEqual(['token=refresh-secret&token_type_hint=refresh_token']);
+      const left = await t.run(async (ctx) => ({
+        connections: (await ctx.db.query('activityConnections').collect()).length,
+        invites: (await ctx.db.query('stravaInvites').collect()).map((r) => r.userId),
+      }));
+      expect(left).toEqual({ connections: 0, invites: [other.id] });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  /**
    * An unattached photo whose blob won't go (PR #29 review). The row has to stay — it's the only
    * pointer the orphan cron could ever find those bytes by — but it must stop being a record *of a
    * person*, and the field that matters is `coord`: a photo taken at home, placed on the map, is the

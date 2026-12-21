@@ -4,7 +4,9 @@ import {
   CONSENT_RECORD_RETENTION,
   LOCATE_GIVE_UP_MS,
   MAX_SUPPORT_BODY_LENGTH,
+  OAUTH_RESULT_COPY,
   ONBOARDING_COPY,
+  STRAVA_GATE_WORDS,
   SUPPORT_REFUSAL_MESSAGES,
 } from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -379,10 +381,23 @@ describe('account', () => {
   });
 
   it('summarizes an unconnected or unconfigured Strava', () => {
-    fakes.queries.set('strava:connectionStatus', { configured: true, connected: false });
+    fakes.queries.set('strava:connectionStatus', {
+      configured: true,
+      connected: false,
+      invited: true,
+    });
     const { unmount } = page('account');
     expect(screen.getByText('Strava · Garmin coming soon')).toBeInTheDocument();
     unmount();
+    // Not invited (the Strava gate): both read coming soon.
+    fakes.queries.set('strava:connectionStatus', {
+      configured: true,
+      connected: false,
+      invited: false,
+    });
+    const second = page('account');
+    expect(screen.getByText('Strava and Garmin coming soon')).toBeInTheDocument();
+    second.unmount();
     fakes.queries.set('strava:connectionStatus', { configured: false, connected: false });
     page('account');
     expect(screen.getByText('Garmin coming soon')).toBeInTheDocument();
@@ -764,7 +779,11 @@ describe('reports and tracks', () => {
   });
 
   it('connects through our own start URL and records the start', async () => {
-    fakes.queries.set('strava:connectionStatus', { configured: true, connected: false });
+    fakes.queries.set('strava:connectionStatus', {
+      configured: true,
+      connected: false,
+      invited: true,
+    });
     mutation('strava:beginConnect').mockResolvedValue({ connectUrl: 'https://x/strava/start?s=1' });
     const assign = vi.fn();
     const original = window.location;
@@ -794,7 +813,11 @@ describe('reports and tracks', () => {
   });
 
   it('shows the failure line', async () => {
-    fakes.queries.set('strava:connectionStatus', { configured: true, connected: false });
+    fakes.queries.set('strava:connectionStatus', {
+      configured: true,
+      connected: false,
+      invited: true,
+    });
     mutation('strava:beginConnect').mockRejectedValue(new Error('down'));
     page('reporting');
     await act(async () =>
@@ -802,6 +825,71 @@ describe('reports and tracks', () => {
     );
     expect(screen.getByRole('alert')).toHaveTextContent(/Strava didn’t answer/);
   });
+
+  it('links the connected row to their own Strava account, in Strava’s words', () => {
+    fakes.queries.set('strava:connectionStatus', {
+      configured: true,
+      connected: true,
+      connectedAt: new Date(2026, 11, 3).getTime(),
+      stravaUrl: 'https://www.strava.com/athletes/12345',
+      invited: false,
+    });
+    page('reporting');
+    const link = screen.getByRole('link', { name: 'View on Strava' });
+    expect(link).toHaveAttribute('href', 'https://www.strava.com/athletes/12345');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    // Connected and not invited keeps its row and its Disconnect.
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeInTheDocument();
+  });
+
+  it('reads coming soon, with no button, for someone not invited to Strava yet', () => {
+    fakes.queries.set('strava:connectionStatus', {
+      configured: true,
+      connected: false,
+      invited: false,
+    });
+    page('reporting');
+    // Strava reads just as Garmin does.
+    expect(screen.getAllByText('Not available yet').length).toBe(2);
+    expect(screen.getByText(STRAVA_GATE_WORDS.soonBody)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connect with Strava' })).toBeNull();
+    expect(screen.getAllByText('Coming soon').length).toBe(2); // Strava and Garmin
+  });
+
+  it('toasts a connect the server refused, in its own words', async () => {
+    fakes.queries.set('strava:connectionStatus', {
+      configured: true,
+      connected: false,
+      invited: true,
+    });
+    mutation('strava:beginConnect').mockRejectedValue(
+      new ConvexError(STRAVA_GATE_WORDS.notInvited),
+    );
+    page('reporting');
+    await act(async () =>
+      fireEvent.click(screen.getByRole('button', { name: 'Connect with Strava' })),
+    );
+    expect(m.toast).toHaveBeenCalledWith({ title: STRAVA_GATE_WORDS.notInvited, tone: 'bad' });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    ['?strava=failed&strava_reason=invite', STRAVA_GATE_WORDS.notInvited],
+    ['?strava=failed&strava_reason=session', OAUTH_RESULT_COPY.failed.title],
+    ['?strava=declined', null],
+    ['?strava=connected&keep=1', null],
+  ])(
+    'says what the Strava callback said (%s), once, and clears it from the address',
+    (search, title) => {
+      window.history.replaceState(null, '', `/settings/reporting${search}`);
+      page('reporting');
+      if (title === null) expect(m.toast).not.toHaveBeenCalled();
+      else expect(m.toast).toHaveBeenCalledWith({ title, tone: 'bad' });
+      expect(window.location.search).toBe(search.includes('keep') ? '?keep=1' : '');
+      window.history.replaceState(null, '', '/');
+    },
+  );
 
   it('an unconfigured deployment says so and offers no button', () => {
     fakes.queries.set('strava:connectionStatus', { configured: false, connected: false });
