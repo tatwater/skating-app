@@ -244,7 +244,9 @@ The full attribution table is `04-integrations.md` § Attribution; the rows that
 The L7 pivot made *our* privacy model the only one protecting skaters. Decided and built
 (Phase 08, `gpsActivities.listTracksForBody`, each gate convex-tested): **publish-is-consent** (no
 k-anonymity), minors out by construction, put-in-gated endpoint clipping, a person-level opt-out on
-both surfaces, decay with the report and never to zero. Still 🟡 for two reasons:
+both surfaces. Since D486 (2026-12-21) the layer reads only the last ten days of skates and draws
+them as soft heat, never as lines, and its blur is held clear of the clipped ends
+(`heatRespectsClipAt`). Still 🟡 for two reasons:
 - [ ] Device verification of the aggregate layer (the roadmap's *Owed*).
 - [ ] The derivations over it (L9) need their own pass; the substrate rules still govern them.
 

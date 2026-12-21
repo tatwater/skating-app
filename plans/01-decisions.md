@@ -1345,6 +1345,10 @@ generalizes, but the *shape* of each lever must match the abuse it answers — n
   and is the actual over-engineering risk here.
 
 ## D58 — Aggregate-track privacy: publish-is-consent, not k-anonymity (Phase 08)
+> **Amended by [D486](#d486--the-community-tracks-layer-is-soft-heat-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** The layer counts only skates from the last ten
+> days, by each skate's own age, and draws them as heat rather than lines; paths no longer decay
+> with their report and are gone at ten days. The privacy gates below are unchanged.
+
 **Decided (2026-07-24).** With the L7 pivot, cross-user track display is sourced from **our own
 native-recorded tracks** (not Strava data), so *our* privacy design — not an upstream ToS — is what
 protects skaters (promotes **L14**; see `phases/08-native-capture.md`). The model:
@@ -1382,6 +1386,10 @@ to share, they wouldn't include it."* The opt-out is about where the skater came
 what they measured.
 
 ## D59 — Unified report freshness: the report is the unit of decay (Phase 08)
+> **Amended by [D486](#d486--the-community-tracks-layer-is-soft-heat-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** A path's weight on the tracks layer is its own
+> skate's age, not its report's freshness, and has no floor; report aging and the bounty
+> primitives are unchanged.
+
 **Decided (2026-07-24).** A GPS path has **no independent freshness** — it is a report's trusted
 extent (`reports.activityId → gpsActivities.path`), so its on-map opacity must be a pure function of
 the *report's* freshness. Rather than keep parallel copies of the "recency × usefulness ×
@@ -1521,6 +1529,9 @@ and wrong for a private location trace, so the rule is no longer uniform.
 rule couldn't serve both, and the seam that separates them already existed in D58.
 
 ## D63 — A season is July 1 → June 30, and it is derived rather than stored (A05a)
+> **Amended by [D486](#d486--the-community-tracks-layer-is-soft-heat-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** The tracks layer reads only the last ten days,
+> inside the season; a past season's tracks query answers with none.
+
 **Decided (2026-07-27).** Nothing in the app expired: `reportFreshness` (D59) is an *opacity*
 multiplier, not a visibility gate, so a report from two seasons ago still rendered in a water body's drawer
 and its GPS path still drew on the aggregate map — at ~0 opacity, but present. The map should show
@@ -13842,3 +13853,75 @@ from Garmin Connect, not from Gli.
 
 **Related:** D24, D58, D62 (second amendment), D478, `backlog/partnerships.md` *Founder rulings,
 2026-12-21*, `docs/account-deletion.md`.
+
+## D486 — The community tracks layer is soft heat from the last ten days of skates (amends D58, D59, D63)
+
+**Decided (2026-12-21, the founder).** In his words: the layer "should not have all paths from the
+whole season, rather recent paths at the brightness you drew them, then paths over the previous
+week (mayyybe up to 10 days?) increasingly faded, and then any paths older than that should not
+display at all, because that data is basically useless"; and it should be a heat map, "no actual
+traceable lines, just general blurry areas that get stronger with recency and more recordings
+crossing one spot, and weaker in older/rarer spots".
+
+- **Ten days, on the skate's own clock.** `listTracksForBody` reads only skates that started in
+  the last ten days, bounded in the `by_water_body_start_time` index, so an older row is never
+  read. The age is the skate's `startTime`, not its report's D59 freshness: the layer answers
+  "where did people go lately", which the skate's own time answers, and the index was already on
+  that field. A skate counts in full for its first two days and fades to nothing at ten
+  (`trackRecencyWeight`). Thumbs and corroboration no longer move a path, which also drops two
+  reads per track.
+- **Drawn as heat, on the web and the phone.** Each path is sampled evenly along the ground
+  (`samplePathEvenly`, so a path with dense fixes counts no more than a sparse one) and drawn as a
+  MapLibre heat layer in the track color: stronger where skates are recent and where several cross
+  one spot. Its spread is a constant 110 m on the ground where a lake is looked at closely, and
+  never under 8 px further out, so one path stays a soft band at every zoom rather than a line.
+  It lies on the water, under the shore line, the names, the pins, the walk and every hazard.
+- **Weighed at the viewer's clock.** The response keeps its shape and adds the skate's
+  `startTime`; a map weighs each skate at its own clock (held to the hour), so a skate fades and
+  leaves on time even while the server's answer stands still. `opacity` is the same weight at the
+  moment the server answered, which phone builds from before the heat draw as each line's opacity:
+  they get the ten-day window and the fade, as lines, until they update.
+- **The menu line** under "Tracks" says "Where reports from the last 10 days skated", built from
+  the window setting (`tracksLayerLine`) so the words and the query cannot drift apart. The map's
+  key calls the heat "Recent tracks", one soft patch with no scale. The phone has no menu line.
+- **One report's own path is unchanged**: opening a report still draws its path as a line, and on
+  the phone the heat steps aside while it does.
+- **Every knob is one settings block**, `TRACK_HEAT` in `packages/core/src/trackHeat.ts`: the
+  window, the full-strength span, the fade's end and shape, the sample spacing and budget, the
+  spread, the density one path reaches, the opacity, the clock step.
+
+**Amends D58.** "Paths decay with their report … never fully vanishes" no longer holds: a path
+counts by its own age and is gone at ten days. The four privacy gates (publish-is-consent, minors
+out by construction, put-in-gated clipping, the person-level opt-out) and supersession are
+unchanged and still convex-tested. The blur cannot undo the clipping: the clipped points never
+leave the server, the samples lie on the kept path, and at every zoom where the 150 m clip spans a
+put-in mark's 16 px or more, the farthest any heat can paint from a kept point (where MapLibre's
+shader cuts its kernel off) is under 150 m (`heatRespectsClipAt`, tested over every quarter zoom).
+Further out, the pixel floor makes the spread wider than the clip, but the whole clipped stretch is
+then smaller than a put-in mark on screen. The founder's second reason for the heat stands beside
+the clipping: a blended view keeps any one skate from being picked out.
+
+**Amends D59.** A path's opacity is no longer its report's freshness; report aging is unchanged,
+and the bounty primitives are untouched. The D3 floor on path opacity is retired (`pathOpacity`,
+`PATH_MIN_OPACITY` and its card on the tuning page went with it, having nothing left to floor),
+and this is how it fits D3: the floor was there so an old path would not "disappear
+into an all clear", but a path was never a statement about the ice, in either direction. The heat
+shows where posted reports went in the last ten days and nothing more; a lake with no heat means no
+posted skate with a path in that window, and the menu line says exactly that. Hazards keep their
+floor, and they draw over the heat. No wording, legend or fade on the layer may read as a rating,
+as "all clear", or as a prediction: the color is one hue rising from clear, and the key names the
+mark, not an amount.
+
+**Amends D63.** The window sits inside the season asked for, so the July boundary still holds (a
+late-June skate is last season's on July 3). The phone's season selector still governs the lake's
+list and hazards; asked for a past season, the tracks query answers with none, since its skates
+are all past the window. The admin lake editor's count of contributing tracks now counts the same
+ten days the skater map draws.
+
+**Cost:** a quiet lake shows no heat at all after ten days, where it used to show faint lines; and
+installed phone builds keep drawing lines (now only ten days of them, fading) until the next build.
+The heat can spill a little past the shore, by at most its spread. The look is a first pass, to be
+tuned on real skates through `TRACK_HEAT`.
+
+**Related:** D3, D58, D59, D63, `packages/core/src/trackHeat.ts`,
+`gpsActivities.listTracksForBody`.
