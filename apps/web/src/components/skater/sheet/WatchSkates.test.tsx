@@ -126,12 +126,9 @@ describe('WatchSkatesCard', () => {
     );
     const card = screen.getByRole('region', { name: WATCH_CARD_WORDS.title });
     const rows = within(card).getAllByRole('listitem');
-    expect(rows.map((r) => r.querySelector('.truncate')?.textContent)).toEqual([
-      'Mascoma Lake',
-      'Crystal Lake',
-      'Goose Pond',
-      'Smith Pond',
-    ]);
+    expect(rows.map((r) => r.querySelector('[data-slot="watch-skate-lake"]')?.textContent)).toEqual(
+      ['Mascoma Lake', 'Crystal Lake', 'Goose Pond', 'Smith Pond'],
+    );
     expect(rows[0]).toHaveAttribute('data-lead');
     expect(rows[2]).toHaveAttribute('data-dismissed');
     expect(within(rows[3] as HTMLElement).getByText('Reported')).toBeVisible();

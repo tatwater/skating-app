@@ -5,7 +5,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { must } from '@/components/kit/storyKit';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
-import { SkaterPair } from '../storySupport';
+import { pairQuads, SkaterPair } from '../storySupport';
 import { DayCalendar } from './DayCalendar';
 import { GpxImportView } from './GpxImport';
 import { LeaveDialog, SectionMeter } from './ReportSheet';
@@ -215,6 +215,57 @@ export const WhichLakeFromYourWatch: Story = {
       await waitFor(() =>
         expect(card.querySelector('[data-slot="skate-shape-track"]')).not.toBeNull(),
       );
+    }
+  },
+};
+
+/**
+ * From your watch on a narrow card (a small window, or the sheet's two cards side by side on a
+ * laptop): each row still names its lake and device in full, the device dropping beneath the lake
+ * rather than squeezing it out, and the GPX button dropping beneath its words.
+ */
+export const WhichLakeFromYourWatchNarrow: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <SkaterPair>
+      {() => (
+        <div className="w-[20rem]">
+          <WatchSkatesCard
+            skates={SKATES}
+            now={NOW}
+            busyId={null}
+            onStart={fn()}
+            shapeOf={(skate) => (
+              <SkateShape
+                outline={skate.waterBodyId === 'mascoma' ? MASCOMA_SHAPE : null}
+                path={skate.path}
+              />
+            )}
+            foot={null}
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const rows = within(quad).getAllByRole('listitem');
+      for (const [row, lake] of [
+        [rows[0], 'Mascoma Lake'],
+        [rows[1], 'Crystal Lake'],
+        [rows[2], 'Smith Pond'],
+      ] as const) {
+        const name = within(row as HTMLElement).getByText(lake);
+        await expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+        const device = (row as HTMLElement).querySelector<HTMLElement>(
+          '[data-slot="device-credit"]',
+        );
+        await expect(device?.scrollWidth).toBeLessThanOrEqual(device?.clientWidth ?? 0);
+        const when = (row as HTMLElement).querySelector<HTMLElement>(
+          '[data-slot="watch-skate-when"]',
+        );
+        await expect(when?.scrollWidth).toBeLessThanOrEqual(when?.clientWidth ?? 0);
+      }
     }
   },
 };

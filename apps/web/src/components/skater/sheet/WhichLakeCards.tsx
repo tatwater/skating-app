@@ -97,10 +97,11 @@ export function WhichLakeCards({
     <div
       data-slot="watch-other-device"
       data-mount="gpx-import"
-      className="flex items-center gap-(--space-3) border-0 border-t border-solid border-line pt-(--space-3)"
+      className="flex flex-wrap items-center gap-(--space-3) border-0 border-t border-solid border-line pt-(--space-3)"
     >
       <FontAwesomeIcon icon={faRoute} className="shrink-0 text-fg2" />
-      <span className="flex min-w-0 flex-col text-assist leading-body text-fg2">
+      {/* The words keep a reading width; on a narrow card the button drops beneath them. */}
+      <span className="flex min-w-0 flex-1 basis-40 flex-col text-assist leading-body text-fg2">
         <span>{WATCH_CARD_WORDS.otherDevice}</span>
         <span>{WATCH_CARD_WORDS.dropGpx}</span>
       </span>

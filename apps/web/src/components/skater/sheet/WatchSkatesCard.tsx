@@ -156,13 +156,24 @@ function SkateRow({
     >
       <span className="flex h-9.5 w-13 shrink-0 items-center justify-center">{shape}</span>
       <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
-        <div className="flex min-w-0 items-baseline gap-(--space-2_5)">
-          <span className="truncate text-row font-medium text-fg">
+        {/* The lake leads; the device sits beside it, and drops beneath it when the row is narrow.
+            Neither is cut short: on a phone-width row a long name wraps instead. */}
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-(--space-2_5)">
+          <span
+            data-slot="watch-skate-lake"
+            className="max-w-full text-row font-medium text-fg [overflow-wrap:anywhere]"
+          >
             {skate.waterBodyName ?? WATCH_CARD_WORDS.unknownLake}
           </span>
-          <WatchDeviceName credit={skate.credit} className="shrink-0 text-assist text-fg1" />
+          <WatchDeviceName
+            credit={skate.credit}
+            className="max-w-full text-assist text-fg1 [overflow-wrap:anywhere]"
+          />
         </div>
-        <span className="truncate text-assist text-fg2">{when}</span>
+        {/* A dot stays with the part before it, so a narrow row never starts a line with one. */}
+        <span data-slot="watch-skate-when" className="text-assist text-fg2">
+          {when.replaceAll(' · ', '\u00a0· ')}
+        </span>
       </div>
       {reported || inThisPost ? (
         <Badge variant="outline" className="shrink-0">
