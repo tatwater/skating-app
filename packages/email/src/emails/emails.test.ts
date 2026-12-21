@@ -398,7 +398,13 @@ describe('auth emails', () => {
     expect(JSON.stringify(e.blocks)).toContain(
       'sign that device out now, then reply to this message',
     );
-    expect(JSON.stringify(e.blocks)).toContain('Settings → Account');
+    // Settings' own way to end every other session, named by its button (D486), with or without
+    // Clerk's link.
+    const settings = {
+      kind: 'paragraph',
+      text: 'In Settings → Account you can also choose “Sign out everywhere else” to sign out every device but the one you’re using, and remove any passkey or connected account you don’t recognize.',
+    };
+    expect(e.blocks[4]).toEqual(settings);
     expect(e.footer.text).toBe(
       'Sent because the Gli account for this address was signed in to on a new device. If something seems suspicious, reply to this message to contact support.',
     );
@@ -409,6 +415,7 @@ describe('auth emails', () => {
     expect(JSON.stringify(bare.blocks)).toContain(
       'reply to this message right away and we’ll help you sign that device out',
     );
+    expect(bare.blocks[3]).toEqual(settings);
   });
 
   it('tell an address with an account that no new one was made, with a way to sign in', () => {

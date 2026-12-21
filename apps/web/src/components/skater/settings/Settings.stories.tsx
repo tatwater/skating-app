@@ -14,6 +14,7 @@ import { DataSection } from './DataSection';
 import type { AddressLookup, AddressSuggestion } from './geocoder';
 import { HomeSection, type HomeSectionProps, travelDays } from './HomeSection';
 import { NotificationsSection } from './NotificationsSection';
+import { OtherSessionsSection } from './OtherSessionsSection';
 import { PasskeysSection } from './PasskeysSection';
 import { PHONE_CONSENT, PhoneSection, type PhoneSectionProps } from './PhoneSection';
 import { ProfilePhoto, type ProfilePhotoProps } from './ProfilePhoto';
@@ -284,6 +285,49 @@ export const AccountPhoneAdded: Story = {
       await expect(w.getByText('(•••) •••-0123')).toBeVisible();
       await expect(w.getByRole('button', { name: 'Remove phone number' })).toBeVisible();
     }
+  },
+};
+
+const signOutOthers = fn(async () => {});
+
+/**
+ * Other devices: two other places signed in, and *Sign out everywhere else* behind a confirm that
+ * says the phone app goes too; with nothing else signed in, only the line, and no button.
+ */
+export const AccountOtherDevices: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="34rem">
+      {(_mode, container) => (
+        <SettingsFrame section="account" person={PERSON} onNavigate={() => {}} onSignOut={() => {}}>
+          <OtherSessionsSection
+            others={2}
+            busy={false}
+            onSignOutOthers={signOutOthers}
+            container={container}
+          />
+          <OtherSessionsSection others={0} busy={false} onSignOutOthers={signOutOthers} />
+        </SettingsFrame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    signOutOthers.mockClear();
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText('You’re also signed in on 2 other devices.')).toBeVisible();
+      await expect(w.getByText('You’re only signed in here.')).toBeVisible();
+      await expect(w.getAllByRole('button', { name: 'Sign out everywhere else' })).toHaveLength(1);
+    }
+    const quad = must(quads(canvasElement)[0]);
+    await userEvent.click(within(quad).getByRole('button', { name: 'Sign out everywhere else' }));
+    const dialog = await waitFor(() =>
+      must(quad.querySelector<HTMLElement>('[role="alertdialog"]')),
+    );
+    await expect(dialog).toHaveTextContent('Sign out everywhere else?');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(quad.querySelector('[role="alertdialog"]')).toBeNull());
+    await expect(signOutOthers).not.toHaveBeenCalled();
   },
 };
 

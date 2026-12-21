@@ -272,6 +272,17 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   and its drafts survive sign-out: the next account on the phone keeps the last person's points and
   drafts until a prune. Whether phone drafts are scoped per person is a decision owed by the
   founder, still open; this joins it. *Not yet planned.*
+- **2026-12-21 · found by** the *Sign out everywhere else* build (D486) — the web's Settings ›
+  Account says how many other places are signed in and signs them all out at once, but lists none of
+  them. A per-device list (the browser and system, the rough place, when it was last active, and a
+  sign-out for that one) is the next step; Clerk's `getSessions()` already carries each session's
+  `latestActivity` and `lastActiveAt`, and its own *Active devices* list is the shape. What it shows
+  of a place, and whether an IP address appears at all, is a privacy call. *Not yet planned.*
+- **2026-12-21 · found by** the same build — the phone app's Settings has no *Sign out everywhere
+  else*: the web's block (`settings/OtherSessionsSection.tsx`, bound to Clerk in
+  `settings/useOtherSessions.ts`) is the shape to follow, and where it sits waits on the founder's
+  layout for the phone's Settings. The new-device email names Settings → Account without saying
+  which app, so a phone-only skater looks for it there today and finds nothing. *Not yet planned.*
 
 ---
 

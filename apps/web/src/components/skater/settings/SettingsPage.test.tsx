@@ -17,6 +17,7 @@ import { convexReact, fakes, resetFakes } from '../testMocks';
 
 const m = vi.hoisted(() => ({
   signOut: vi.fn(async () => undefined),
+  signOutOthers: vi.fn(async () => undefined),
   suggest: vi.fn(),
   toast: vi.fn(),
   user: null as unknown,
@@ -51,6 +52,11 @@ vi.mock('@/lib/analytics', async (load) => ({
   useAnalytics: () => ({ capture: fakes.capture }),
 }));
 vi.mock('@/lib/sheetOwner', () => ({ useSignOut: () => m.signOut }));
+// The Other devices block's Clerk binding has its own suite (`useOtherSessions.test.tsx`); here it is
+// one other place signed in.
+vi.mock('./useOtherSessions', () => ({
+  useOtherSessions: () => ({ others: 1, busy: false, onSignOutOthers: m.signOutOthers }),
+}));
 vi.mock('@/lib/sheetStore', () => ({
   useSheet: () => null,
   useSheetAttempt: () => null,
@@ -227,6 +233,23 @@ describe('account', () => {
     expect(navigate).toHaveBeenCalledWith('/u/kdonovan');
     fireEvent.click(screen.getByRole('button', { name: 'Manage connected accounts' }));
     expect(navigate).toHaveBeenCalledWith('/settings/reporting');
+  });
+
+  it('says how many other places are signed in, after the ways in, with a button for them', async () => {
+    page('account');
+    const heading = screen.getByRole('heading', { name: 'Other devices' });
+    // It follows the phone number's block.
+    expect(
+      screen.getByRole('heading', { name: 'Phone number' }).compareDocumentPosition(heading) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText('You’re also signed in on 1 other device.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out everywhere else' }));
+    const dialog = await screen.findByRole('alertdialog');
+    await act(async () =>
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Sign out everywhere else' })),
+    );
+    expect(m.signOutOthers).toHaveBeenCalledTimes(1);
   });
 
   it('says where to ask for a new name, a link to write, only beside a name that can change', () => {
