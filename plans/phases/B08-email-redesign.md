@@ -32,7 +32,8 @@ dev Clerk instance's template list was read through its API on 2026-12-14.
 - **Full names, never handles,** in staff mail. **Every heading** wraps evenly.
 - **Notification footers quote the real settings label** they were sent under.
 - **Sign-in codes move off Clerk's sender** (D444). This phase takes B07 §8 over. We send our own
-  *Account locked*, and Clerk's *Sign in from new device* is switched off.
+  *Account locked*, and Clerk's *Sign in from new device* is switched off (since B08-4, D480, it is
+  ours too).
 - **New bounties also go to skaters who live nearby** (D445): home within their own digest drive
   time, the bounty switch on, no cap.
 - **The group bridge is built here** (D446): a report goes only to its lake's states' groups (a
@@ -72,6 +73,9 @@ The B08-4 rulings (2026-12-20, after the phase closed):
   template, in one PR.
 - **The sign-in code comes first in its email**, the *Valid for the next 10 minutes.* line after it.
   The code is still never in the subject or the preview line (re-confirmed the same night).
+- **Two more, the next morning** (2026-12-21): the sign-in code's *nobody can access your account
+  without the code* goes, untrue since passkeys; and *Sign in from new device* becomes a sixth
+  notice of ours (D480, §19), on with our sender rather than off.
 
 ## §2 — The library
 
@@ -144,8 +148,8 @@ Each sender keeps its own logic and hands the library data:
   meanwhile). Turning Clerk's delivery off per template, *Sign in from new device* off, and the prod
   side all happen at the cutover. Clerk's delivery stays the documented fallback.
 - **Which Clerk emails become ours:** `verification_code` (one Clerk template: sign-in, sign-up and
-  new-address codes), `primary_email_address_changed` and `account_locked`. `new_device_sign_in` is
-  switched off, not replaced. B08-4 (D479, §18) adds the five more that can reach a skater since
+  new-address codes), `primary_email_address_changed` and `account_locked`. `new_device_sign_in` was
+  switched off, not replaced, until B08-4 made it ours (D480, §19). B08-4 (D479, §18) adds the five more that can reach a skater since
   passkeys and Strict user enumeration protection came in (B07-7, D475): *Passkey added*, *Passkey
   removed*, *Sign in attempt with non-existent email*, *Sign up attempt with existing email* and
   *Invitation*. Every other template stays on Clerk's delivery, and the webhook logs each one's slug
@@ -228,8 +232,8 @@ by address. Built in B08-3a; §16 has what it stores and how.
 2. **B08-2** — sign-in and account emails (§6) and bounties nearby (§7).
 3. **B08-3a** — the groups list, the archive (§9) and the sign-in code box; then **B08-3b** — sharing
    (§8). Two PRs (D452).
-4. **B08-4** — a follow-up after the close (2026-12-20): five more of Clerk's emails (D479, §18) and
-   the code email's line order.
+4. **B08-4** — a follow-up after the close (2026-12-20): five more of Clerk's emails (D479, §18),
+   the code email's line order, and *Sign in from new device* (D480, §19).
 
 Each is expected under the 5,000-line guide.
 
@@ -337,7 +341,8 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
    Resend's log shows it from `auth@skate.report`.
 4. **Clerk's delivery off**, one template at a time, re-running its row of step 3 after each:
    Customization → Emails → *Verification code*, *Primary email address changed* and *Account
-   locked* → "Delivered by Clerk" off. *Sign in from new device* is switched off, not replaced.
+   locked* → "Delivered by Clerk" off. *Sign in from new device* was switched off, not replaced;
+   since B08-4 it is on with Clerk's delivery off (§19).
    The founder is on Clerk Pro (2026-12-16), so the switches are available (B07 §10). The five
    B08-4 added (§18) follow the same order once B08-4 is deployed, each after its own proof there.
 5. **Switching back:** turn "Delivered by Clerk" on again for each template, then unset
@@ -612,8 +617,12 @@ digits, in its subject or preview.
 
 **Found on the way.** The account-locked email said *every sign-in needs a code sent to this inbox*,
 untrue since passkeys, Google, Apple and a phone number, and *nobody got in*, which a pause can't
-prove; it now says only *the wrong codes were all turned away*. The founder may want to reword it, and to look again at *Sign in from new device*:
-D444 switched it off because every sign-in needed the inbox, which a passkey sign-in no longer does.
+prove; it now says only *the wrong codes were all turned away*. The sign-in code's own note said
+*Nobody can access your account without the code*, untrue for the same reason; it now says *You can
+safely ignore this. The code is no use to anyone who doesn't have it, and it stops working on its
+own.* A test holds every code email to no *only way*, *every sign-in* or *without the code*. And
+*Sign in from new device*, which D444 switched off because every sign-in needed the inbox, is now
+ours (§19).
 
 **The Paper mocks** are on *Gli · Emails*, page *Sign-in codes*, beside the existing auth emails.
 
@@ -632,3 +641,67 @@ D444 switched it off because every sign-in needed the inbox, which a passkey sig
    (`https://dashboard.clerk.com/~/customization/email`) → the template → "Delivered by Clerk" off.
    Until then a person gets both emails, which is the safe order.
 4. Switching back is §15's step 5: "Delivered by Clerk" on again for that template.
+5. *Sign in from new device* (§19) goes the other way, since it is off today: only after this code
+   is deployed on that instance, turn the template **on with "Delivered by Clerk" off**. Until then
+   it stays off. Then sign in on a browser that hasn't been used with the account: one email should
+   come, ours, as a `newDeviceSignIn` row with outcome `accepted`. If none comes, the slug is wrong:
+   dev's log has `email.created (<slug>) — not ours, and Clerk isn't sending it`, naming the real
+   one. Turn the template off again until it's fixed.
+
+## §19 — B08-4: *Sign in from new device* becomes ours (D480)
+
+The founder's call of 2026-12-21: D444 switched Clerk's template off because, with email-code
+sign-in, every sign-in already needed the inbox. Passkeys, Google, Apple and a phone number ended
+that, so a sign-in nobody saw coming is worth an email again, and it comes from our sender like the
+rest.
+
+**The slug and its fields** — none of them in Clerk's docs, which say only what the email shows by
+default (device type, operating system, IP address, location, the sign-in method) and that a
+sign-out button may come with it on a paid plan:
+
+| What | Where it comes from | Status |
+|---|---|---|
+| `new_device_sign_in` | Two other apps' public code: one matches its `email.created` on it, one lists its dashboard template | Unproven |
+| `sign_in_method`, `browser_name`, `operating_system`, `location`, `ip_address` | The same two; Clerk's docs name the same five things | Unproven |
+| `revoke_session_url` | The second app's template list; Clerk's docs: a button that "immediately revokes the session", a paid plan's in production | Unproven |
+| `session_created_at`, `support_email` | The same list | Unused: the event's own time is the *When*, and replies come to us |
+
+B08-2 found that a template's `data` holds exactly its template's variables, so these are expected
+there. Unlike §18's five, a wrong slug can't bring two emails: the template is off today, so nobody
+sends it until §18's step 5 turns it on, and then the log names the real slug.
+
+**What the email shows**, each line only when Clerk gave it and it reads as plain words: *When* (the
+event's time, in the reader's zone), *How* (Clerk's sign-in method), *Device* (*Chrome on macOS*),
+*Near* (Clerk's rough place) and *IP address*. A browser's name comes from its user agent, which
+whoever signed in chooses, so a detail holding anything but letters, digits, spaces and a little
+punctuation, a dot between letters (a domain), or more than 60 characters (80 for the place) is left
+out, not cleaned up. With Clerk's `revoke_session_url`, an https link sent byte for byte as the
+invitation's is, a *Sign that device out* button. Without it, the reader is told to reply and we'll
+help sign that device out: Settings has no way to sign another device out (only *Sign out* for this
+one), so the email doesn't promise one; it names what Settings → Account does have, passkeys and
+connected accounts to remove.
+
+**What it keeps: nothing of the sign-in.** The details go into the email and nowhere else: not the
+`authEmails` row (its kind, the inbox's digest and the REF, as for the passkey notices; no network
+key), not the `sentEmails` row, not a log line, not analytics. Resend's own log holds the sent email,
+as it does every email.
+
+**Its mark**: ten an hour to one address, from any network, counted by its own kind
+(`newDevicePerHour`, index `by_to_kind`). It needs a sign-in that worked, so a stranger can't start
+one; the mark holds an account signing in over and over from fresh devices. Codes never count here
+and it never counts against them, so a stranger filling an inbox's code mark can't hold back word of
+a sign-in. A late one is still sent, like the passkey notices: its *When* says when.
+
+**A sign-in by a code to this same inbox sends nothing** (founder, 2026-12-21: not to inundate
+people): they just showed they hold the inbox, and it already got the code. Both must hold: Clerk's
+`sign_in_method` is one of `quietNewDeviceMethods`' words for an emailed code, and a sign-in code we
+sent to this same address was sent in the code's ten minutes before the sign-in. The second alone
+won't do: anyone can have a code sent to someone's inbox and then sign in another way. A quiet one
+leaves no row and a log line that says only that.
+
+**But the way in isn't known yet, so nothing is skipped yet.** `sign_in_method` is Clerk's own words
+and nobody has published them, so `quietNewDeviceMethods` is empty and every new-device sign-in is
+told of, as Clerk's was. Guessing the words would be worse than an extra email: a wrong guess could
+quiet a sign-in by a passkey or a provider. To know: sign in on dev with an emailed code on a new
+browser, then with a passkey and Google, and read each `sign_in_method` on Clerk's Webhooks page
+(the endpoint's message log); the emailed code's word goes into `quietNewDeviceMethods`, one line.

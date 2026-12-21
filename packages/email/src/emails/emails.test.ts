@@ -8,6 +8,7 @@ import {
   emailChangedEmail,
   invitationEmail,
   maskAddress,
+  newDeviceSignInEmail,
   passkeyEmail,
   signInNoAccountEmail,
   signUpExistingEmail,
@@ -261,6 +262,19 @@ describe('auth emails', () => {
     }
   });
 
+  it('say only what a code is worth when nobody asked for it: claims no account needs one', () => {
+    const notes = (['signIn', 'signUp', 'newAddress', 'groupReply'] as const).map((purpose) =>
+      JSON.stringify(codeEmail({ stamp: 's', purpose, code: '615208', validMinutes: 10 }).blocks),
+    );
+    expect(notes[0]).toContain(
+      "Didn't ask for one? You can safely ignore this. The code is no use to anyone who doesn't have it, and it stops working on its own.",
+    );
+    // Since passkeys, Google, Apple and a phone number, none says the code is the only way in.
+    for (const n of notes) {
+      expect(n).not.toMatch(/without the code|only way|every sign-in|only this inbox/i);
+    }
+  });
+
   it('never carry a code in any sign-in or account email’s subject or preview', () => {
     // What a lock screen or a watch shows. The code is in a code email's body alone, and the
     // notices have none to show.
@@ -276,6 +290,7 @@ describe('auth emails', () => {
       signInNoAccountEmail({ stamp: 's' }),
       signUpExistingEmail({ stamp: 's', signInUrl: 'https://x.test/sign-in' }),
       invitationEmail({ stamp: 's', actionUrl: 'https://x.test/accept?t=1', expiresInDays: 30 }),
+      newDeviceSignInEmail({ stamp: 's', when: 'w', ip: '203.0.113.7' }),
     ];
     for (const e of all) {
       expect(`${e.subject} ${e.preview}`).not.toContain(code);
@@ -347,6 +362,52 @@ describe('auth emails', () => {
     expect(JSON.stringify(e.blocks)).toContain('Didn’t try to sign in? You can ignore this.');
     expect(e.footer.text).toContain(
       'Sent because someone tried to sign in to Gli with this address.',
+    );
+  });
+
+  it('tell of a sign-in on a new device: each detail given, Clerk’s sign-out link, and what to do', () => {
+    const e = newDeviceSignInEmail({
+      stamp: 's',
+      when: 'Fri, Dec 18, 7:40 pm',
+      method: 'Email code',
+      device: 'Chrome on macOS',
+      near: 'Duluth, MN, US',
+      ip: '203.0.113.7',
+      signOutUrl: 'https://clerk.x.test/revoke?t=1',
+    });
+    expect(e.subject).toBe('New sign-in to your Gli account');
+    expect(e.channel).toBe('AUTH / NEW DEVICE');
+    expect(e.title).toBe('A sign-in on a new device');
+    expect(e.preview).toBe('Your Gli account was just used to sign in on a new device.');
+    expect(kinds(e.blocks)).toEqual(['lede', 'facts', 'paragraph', 'button', 'paragraph']);
+    expect(e.blocks[1]).toEqual({
+      kind: 'facts',
+      rows: [
+        { label: 'When', value: 'Fri, Dec 18, 7:40 pm' },
+        { label: 'How', value: 'Email code' },
+        { label: 'Device', value: 'Chrome on macOS' },
+        { label: 'Near', value: 'Duluth, MN, US' },
+        { label: 'IP address', value: '203.0.113.7', mono: true },
+      ],
+    });
+    expect(e.blocks[3]).toEqual({
+      kind: 'button',
+      label: 'Sign that device out',
+      href: 'https://clerk.x.test/revoke?t=1',
+    });
+    expect(JSON.stringify(e.blocks)).toContain(
+      'sign that device out now, then reply to this message',
+    );
+    expect(JSON.stringify(e.blocks)).toContain('Settings → Account');
+    expect(e.footer.text).toBe(
+      'Sent because the Gli account for this address was signed in to on a new device. If something seems suspicious, reply to this message to contact support.',
+    );
+    // Without Clerk's link or any detail: the time alone, and a reply is the way to end it.
+    const bare = newDeviceSignInEmail({ stamp: 's', when: 'w' });
+    expect(kinds(bare.blocks)).toEqual(['lede', 'facts', 'paragraph', 'paragraph']);
+    expect(bare.blocks[1]).toEqual({ kind: 'facts', rows: [{ label: 'When', value: 'w' }] });
+    expect(JSON.stringify(bare.blocks)).toContain(
+      'reply to this message right away and we’ll help you sign that device out',
     );
   });
 

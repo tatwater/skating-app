@@ -1,9 +1,9 @@
 /**
- * **Sign-in and account emails** (D444, D479): the codes Clerk asks us to send, the old address's
+ * **Sign-in and account emails** (D444, D479, D480): the codes Clerk asks us to send, the old address's
  * word that the email changed, the pause after too many wrong codes, a passkey added or removed, the
- * two notices Clerk sends in a code's place when an address has no account or already has one, and
- * an invitation. Wired in B08's second slice and its follow-up; written here with the rest so they
- * share the frame.
+ * two notices Clerk sends in a code's place when an address has no account or already has one, an
+ * invitation, and a sign-in from a new device (D480). Wired in B08's second slice and its follow-up;
+ * written here with the rest so they share the frame.
  */
 
 import type { HudSpec } from '../hud/spec';
@@ -31,7 +31,10 @@ const CODE_WORDS: Record<
     subject: 'Your Gli sign-in code',
     channel: 'AUTH / SIGN-IN',
     title: 'Your sign-in code',
-    note: "Didn't ask for one? You can ignore this. Nobody can access your account without the code.",
+    // Not "nobody can access your account without the code": since passkeys, Google, Apple and a
+    // phone number (B07-7) there are other ways in. What holds is that this code is no use to
+    // anyone who doesn't have it.
+    note: "Didn't ask for one? You can safely ignore this. The code is no use to anyone who doesn't have it, and it stops working on its own.",
     why: 'Sent because someone asked to sign in to Gli with this address.',
   },
   signUp: {
@@ -307,5 +310,66 @@ export function invitationEmail(input: {
       },
     ],
     footer: { text: `Sent because this address was invited to Gli. ${SUSPICIOUS}` },
+  };
+}
+
+/**
+ * **A sign-in from a device the account hadn't been used on** (D480): Clerk's *Sign in from new
+ * device*. The details Clerk gives are shown so the reader can recognize it, each only when Clerk
+ * gave it; nothing of them is kept. With Clerk's link to end that session, a button; without one, the
+ * reader is sent to us, since Settings can't sign another device out.
+ */
+export function newDeviceSignInEmail(input: {
+  stamp: string;
+  /** When Clerk made the email, in the recipient's zone. */
+  when: string;
+  /** How they signed in, in Clerk's words. */
+  method?: string;
+  /** The browser and system: "Chrome on macOS". */
+  device?: string;
+  /** Clerk's rough place for the sign-in: "Duluth, MN, US". */
+  near?: string;
+  ip?: string;
+  /** Clerk's link that ends the new session, unchanged; absent when Clerk gave none. */
+  signOutUrl?: string;
+}): Content {
+  const text = 'Your Gli account was just used to sign in on a new device.';
+  const rows = [
+    { label: 'When', value: input.when },
+    ...(input.method !== undefined ? [{ label: 'How', value: input.method }] : []),
+    ...(input.device !== undefined ? [{ label: 'Device', value: input.device }] : []),
+    ...(input.near !== undefined ? [{ label: 'Near', value: input.near }] : []),
+    ...(input.ip !== undefined ? [{ label: 'IP address', value: input.ip, mono: true }] : []),
+  ];
+  const others =
+    'You can also remove any passkey or connected account you don’t recognize in Settings → Account.';
+  return {
+    subject: 'New sign-in to your Gli account',
+    preview: text,
+    channel: 'AUTH / NEW DEVICE',
+    meta: [input.stamp],
+    title: 'A sign-in on a new device',
+    blocks: [
+      { kind: 'lede', text },
+      { kind: 'facts', rows },
+      ...(input.signOutUrl !== undefined
+        ? [
+            {
+              kind: 'paragraph' as const,
+              text: 'If that was you, there’s nothing to do. If it wasn’t, sign that device out now, then reply to this message and we’ll help you lock your account down.',
+            },
+            { kind: 'button' as const, label: 'Sign that device out', href: input.signOutUrl },
+          ]
+        : [
+            {
+              kind: 'paragraph' as const,
+              text: 'If that was you, there’s nothing to do. If it wasn’t, reply to this message right away and we’ll help you sign that device out and lock your account down.',
+            },
+          ]),
+      { kind: 'paragraph', text: others },
+    ],
+    footer: {
+      text: `Sent because the Gli account for this address was signed in to on a new device. ${SUSPICIOUS}`,
+    },
   };
 }

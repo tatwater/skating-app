@@ -7356,6 +7356,8 @@ export default defineSchema({
     .index('by_to_code', ['toKey', 'isCode', 'createdAt'])
     .index('by_to_ip', ['toKey', 'ipKey', 'createdAt'])
     .index('by_ip_kind', ['ipKey', 'kind', 'createdAt'])
+    // One address's emails of one kind: the new-device sign-ins' own mark (D480).
+    .index('by_to_kind', ['toKey', 'kind', 'createdAt'])
     .index('by_code_created', ['isCode', 'createdAt'])
     .index('by_created', ['createdAt']),
 

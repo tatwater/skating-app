@@ -29,6 +29,7 @@ import {
   isClerkTestAddress,
   networkOf,
   normalizeAddress,
+  signedInByEmailCode,
 } from './authEmail';
 import { clerkAddressVerified } from './clerkEmail';
 import type { ClerkAuthEmail } from './clerkWebhook';
@@ -93,11 +94,16 @@ export async function sendAuthEmail(ctx: ActionCtx, event: ClerkAuthEmail): Prom
       toKey: await authKey('to', inboxOf(to)),
       networkKey: network !== null ? await authKey('network', network) : null,
       createdAt: event.createdAt,
+      ...(event.slug === 'new_device_sign_in' && signedInByEmailCode(event.signIn.method)
+        ? { byEmailCode: true }
+        : {}),
     });
     if (!claim.go) {
       // The first try is still sending: not delivered yet, so Clerk is asked to come back.
       if (claim.why === 'busy') return 503;
-      if (claim.why !== 'repeat') {
+      if (claim.why === 'quiet') {
+        console.log('auth email not sent: a new-device sign-in by the code this inbox just got');
+      } else if (claim.why !== 'repeat') {
         console.warn(`auth email dropped: past the hourly mark for one ${claim.why}`);
       }
       return 200;

@@ -12367,6 +12367,10 @@ every sign-in, sign-up and new-address code, the email-changed notice and the ac
 to our sender and templates. Clerk's *Sign in from new device* email is switched off: with
 email-code sign-in, every sign-in already needs the inbox. The work moves from B07 §8 to B08.
 
+**Amended 2026-12-21 (B08-4, D480):** *Sign in from new device* is no longer switched off. Passkeys,
+Google, Apple and a phone number (D475) mean a sign-in no longer needs the inbox, so it becomes ours,
+sent from our sender like the rest.
+
 **Why:** the code email is the first mail every skater gets, and it should look like the rest.
 
 **Related:** D443, B07 §8, [`phase-B08`](./phases/B08-email-redesign.md) §6.
@@ -13638,3 +13642,28 @@ invitation ticket yet.
 
 **Related:** D444, D448, D475, [`phase-B08`](./phases/B08-email-redesign.md) §6, §18.
 
+## D480 — *Sign in from new device* comes back, from our sender (B08-4, amends D444)
+
+**Decided (2026-12-21, the founder).** Clerk's *Sign in from new device* email, switched off by
+D444, is turned on and sent by us through the same `email.created` route as D479's, with its own
+send-log kind and REF. It shows what Clerk says of the sign-in so the reader can recognize it (when,
+how, the browser and system, the rough place, the IP address), each only when it reads as plain
+words, and keeps none of it: no row, log line or analytics holds a detail. Clerk's link that ends
+that session is sent byte for byte when Clerk gives one (https only); without it, the reader is told
+to reply, since Settings can't sign another device out. Each address gets at most ten an hour,
+counted apart from the codes. One made with a code emailed to that same address is not sent (the
+founder, 2026-12-21: not to inundate people): only when Clerk's `sign_in_method` names an emailed
+code *and* we sent that inbox a sign-in code in the ten minutes before, since anyone can have a code
+sent to an inbox. Clerk's words for an emailed code are unpublished, so until dev's payloads show
+them the list is empty and every new-device sign-in is told of; nothing is guessed.
+
+**Why:** with other ways in than the inbox, a sign-in the person didn't make is no longer
+impossible to miss, and the email that says so should look like Gli's.
+
+**Cost:** the slug and the fields are unproven (two other apps' public code, not Clerk's docs); the
+template stays off on each instance until this is deployed there, then goes on with Clerk's
+delivery off, and the first sign-in proves it. Whether the sign-in used a code to this same inbox is
+knowable only from `sign_in_method`, whose values are unpublished, so no email is skipped until
+they are seen and written into `quietNewDeviceMethods`.
+
+**Related:** D444, D475, D479, [`phase-B08`](./phases/B08-email-redesign.md) §18, §19.

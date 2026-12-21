@@ -8,6 +8,7 @@ import {
   inboxOf,
   networkOf,
   pauseOf,
+  signedInByEmailCode,
 } from './authEmail';
 import type { ClerkAuthEmail } from './clerkWebhook';
 
@@ -229,6 +230,49 @@ describe('each email in our frame', () => {
     }
   });
 
+  test('a new-device sign-in: when in their zone, each detail Clerk gave, and its sign-out link (D480)', () => {
+    const signOutUrl = 'https://clerk.example.test/v1/revoke?t=1&u=2';
+    const full = authEmailContent(
+      {
+        ...head,
+        slug: 'new_device_sign_in',
+        signIn: { method: 'Passkey', device: 'Safari on iOS', near: 'Ely, MN, US', ip: '::1' },
+        signOutUrl,
+      },
+      { ...frame, kind: 'newDeviceSignIn' },
+    );
+    expect(full.subject).toBe('New sign-in to your Gli account');
+    expect(full.blocks[1]).toEqual({
+      kind: 'facts',
+      rows: [
+        { label: 'When', value: 'Tue, Dec 15, 3:54 pm' },
+        { label: 'How', value: 'Passkey' },
+        { label: 'Device', value: 'Safari on iOS' },
+        { label: 'Near', value: 'Ely, MN, US' },
+        { label: 'IP address', value: '::1', mono: true },
+      ],
+    });
+    expect(full.blocks).toContainEqual({
+      kind: 'button',
+      label: 'Sign that device out',
+      href: signOutUrl,
+    });
+    const bare = authEmailContent(
+      {
+        ...head,
+        slug: 'new_device_sign_in',
+        signIn: { method: null, device: null, near: null, ip: null },
+        signOutUrl: null,
+      },
+      { ...frame, kind: 'newDeviceSignIn' },
+    );
+    expect(bare.blocks[1]).toEqual({
+      kind: 'facts',
+      rows: [{ label: 'When', value: 'Tue, Dec 15, 3:54 pm' }],
+    });
+    expect(bare.blocks.some((b) => b.kind === 'button')).toBe(false);
+  });
+
   test('an invitation: Clerk’s link exactly as given, and its days when Clerk said', () => {
     const actionUrl = 'https://clerk.example.test/v1/tickets/accept?ticket=t0k3n';
     const e = authEmailContent(
@@ -247,5 +291,18 @@ describe('each email in our frame', () => {
       { ...frame, kind: 'invitation' },
     );
     expect(JSON.stringify(bare.blocks)).not.toContain('days');
+  });
+});
+
+describe('whether a new-device sign-in was by a code emailed to the address (D480)', () => {
+  test('Clerk’s words, as words: case and spacing aside; none, or another way, no', () => {
+    const words = ['Email code'];
+    expect(signedInByEmailCode('Email code', words)).toBe(true);
+    expect(signedInByEmailCode('  email   CODE ', words)).toBe(true);
+    for (const method of ['Passkey', 'Google', 'Email code via phone', null]) {
+      expect(signedInByEmailCode(method, words)).toBe(false);
+    }
+    // Unset (today): nothing is ever by an emailed code.
+    expect(signedInByEmailCode('Email code')).toBe(false);
   });
 });

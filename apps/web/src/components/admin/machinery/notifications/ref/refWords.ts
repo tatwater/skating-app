@@ -74,6 +74,7 @@ export const PERSON_KIND_WORDS: Readonly<Record<SentEmailKind, string>> = {
   signInNoAccount: 'Sign-in, no account for the address',
   signUpExisting: 'Sign-up, the address already has an account',
   invitation: 'Invitation',
+  newDeviceSignIn: 'A sign-in from a new device',
 };
 
 /** The links. The link buttons draw their own arrow. */

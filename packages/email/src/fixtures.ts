@@ -9,6 +9,7 @@ import {
   codeEmail,
   emailChangedEmail,
   invitationEmail,
+  newDeviceSignInEmail,
   passkeyEmail,
   signInNoAccountEmail,
   signUpExistingEmail,
@@ -243,6 +244,18 @@ export const FIXTURES = {
       expiresInDays: 30,
     }),
     '5B02-E9C6',
+  ),
+  newDeviceSignIn: withRef(
+    newDeviceSignInEmail({
+      stamp: '21 DEC 2026 · 07:12 EST',
+      when: 'Mon, Dec 21, 7:12 am',
+      method: 'Email code',
+      device: 'Chrome on Windows',
+      near: 'Duluth, MN, US',
+      ip: '203.0.113.48',
+      signOutUrl: 'https://clerk.skate.report/v1/sessions/revoke?token=example-token',
+    }),
+    '7D19-40AE',
   ),
 
   // ── Notifications ─────────────────────────────────────────────────────────────────────────

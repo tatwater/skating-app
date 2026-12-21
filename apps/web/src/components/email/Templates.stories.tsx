@@ -35,6 +35,10 @@ export const SignUpExisting: Story = emailStory(
   'Sign-up, the address already has an account',
 );
 export const Invitation: Story = emailStory(FIXTURES.invitation, 'Invitation');
+export const NewDeviceSignIn: Story = emailStory(
+  FIXTURES.newDeviceSignIn,
+  'Sign-in from a new device',
+);
 
 // ── Notifications ────────────────────────────────────────────────────────────────────────────
 export const Digest: Story = emailStory(FIXTURES.digest, 'Daily digest');
