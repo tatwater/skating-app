@@ -19,12 +19,29 @@
  *    appears seconds later. We poll, with a ceiling, and surface Strava's own error text (notably its
  *    duplicate rejection, which is the expected outcome when a watch already uploaded the same skate).
  *
+ * **By invitation, for now** (D481): Strava caps Gli at ten athletes until it reviews the app, so a
+ * connect is open only to a person an admin invited (`lib/stravaGate`, asked by `beginConnect` and
+ * again by `consumeOAuthState`). An existing connection is never touched by the gate.
+ *
+ * **Letting go, at Strava too** (D482): a disconnect, an account's erasure and a lost authorization
+ * each delete the row here *and* revoke the token at Strava (`lib/activityConnections`'
+ * `scheduleStravaRevoke`), best-effort, so the athlete stops counting against the cap. When a refresh
+ * or a push learns Strava has let go of Gli (the athlete removed it in Strava's settings), the row is
+ * deleted and the push says so (`STRAVA_AUTHORIZATION_LOST`).
+ *
  * Everything degrades quietly when `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` are unset — the same
  * posture `isochrones.ts` takes with `ORS_API_KEY`. A missing key disables the feature; it never
  * breaks a recording, because the activity is already ours the moment it's ingested.
  */
 
-import { isSafeOAuthRedirect, type TrackPoint, toGpx } from '@skating/core';
+import {
+  isSafeOAuthRedirect,
+  type OAuthFailureReason,
+  STRAVA_AUTHORIZATION_LOST,
+  stravaAccountUrl,
+  type TrackPoint,
+  toGpx,
+} from '@skating/core';
 import { ConvexError, v } from 'convex/values';
 import type { LineString } from 'geojson';
 import { internal } from './_generated/api';
@@ -39,14 +56,30 @@ import {
   mutation,
   query,
 } from './_generated/server';
-import { storeActivityConnection } from './lib/activityConnections';
+import { scheduleStravaRevoke, storeActivityConnection } from './lib/activityConnections';
 import { requireContributor, requireProfile } from './lib/auth';
+import { stravaConnectRefusal, stravaInviteOf } from './lib/stravaGate';
 import { type ChainPage, type ChainPageResult, runChainTick } from './retentionChain';
 
 const STRAVA_AUTHORIZE_URL = 'https://www.strava.com/oauth/authorize';
 const STRAVA_TOKEN_URL = 'https://www.strava.com/oauth/token';
 const STRAVA_UPLOAD_URL = 'https://www.strava.com/api/v3/uploads';
 const STRAVA_ACTIVITY_URL = 'https://www.strava.com/api/v3/activities';
+/**
+ * Strava's revoke endpoint (<https://developers.strava.com/docs/authentication/>, *Deauthorization*):
+ * HTTP Basic with the app's id and secret, the token in a form body. "Revoking a refresh token will
+ * also revoke any associated access tokens", it answers 200 "whether or not the token was found", and
+ * a 503 is "safe to retry". It replaces the older `/oauth/deauthorize`, which stops on 2027-06-01.
+ */
+const STRAVA_REVOKE_URL = 'https://www.strava.com/oauth/revoke';
+
+/**
+ * A revoke that got no answer, a 429 or a 5xx is tried this many times in all, a minute further apart
+ * each time (about ten minutes end to end). Strava says a 503 is "safe to retry"; a revoke of a token
+ * it no longer knows answers 200 all the same, so a retry can never do harm at Strava.
+ */
+const REVOKE_ATTEMPTS = 5;
+const REVOKE_RETRY_MS = 60_000;
 
 /**
  * `activity:write` to upload, `read` for the athlete identity we store as `externalUserId`.
@@ -89,6 +122,9 @@ export const beginConnect = mutation({
     if (!stravaConfigured()) {
       throw new ConvexError('Strava is not configured on this deployment');
     }
+    // The Strava gate (D481): only an invited person may connect, for now.
+    const notInvited = await stravaConnectRefusal(ctx, profile._id);
+    if (notInvited !== null) throw new ConvexError(notInvited);
     // Validate the return target here, at mint time, as well as in the callback: an unsafe target
     // should never reach the database in the first place, and rejecting it where the client supplies
     // it gives a real error instead of a silent fallback three redirects later.
@@ -154,7 +190,12 @@ export const peekOAuthState = internalQuery({
   },
 });
 
-/** Internal: consume a state nonce, returning whose flow it was. Single-use — deleted on read. */
+/**
+ * Internal: consume a state nonce, returning whose flow it was. Single-use — deleted on read.
+ *
+ * The Strava gate's second check (D481): a person whose invitation was withdrawn since they began is
+ * refused here, before the code is traded for a token (`notInvited`).
+ */
 export const consumeOAuthState = internalMutation({
   args: { state: v.string() },
   handler: async (ctx, args) => {
@@ -165,7 +206,12 @@ export const consumeOAuthState = internalMutation({
     if (row?.provider !== 'strava') return null;
     await ctx.db.delete(row._id); // single-use, whatever happens next
     if (row.expiresAt < Date.now()) return null;
-    return { userId: row.userId, redirectTo: row.redirectTo ?? null };
+    const notInvited = (await stravaConnectRefusal(ctx, row.userId)) !== null;
+    return {
+      userId: row.userId,
+      redirectTo: row.redirectTo ?? null,
+      ...(notInvited ? { notInvited: true as const } : {}),
+    };
   },
 });
 
@@ -186,6 +232,8 @@ export const storeConnection = internalMutation({
     tokenExpiresAt: v.number(),
     scopes: v.array(v.string()),
     externalDisplayName: v.optional(v.string()),
+    /** A refresh's write: the refresh token it traded (`storeActivityConnection`). */
+    replacing: v.optional(v.string()),
   },
   handler: (ctx, args) => storeActivityConnection(ctx, { ...args, provider: 'strava' }),
 });
@@ -211,10 +259,17 @@ export function stravaAthleteName(athlete: StravaTokenResponse['athlete']): stri
   return name.length > 0 ? name.slice(0, 120) : undefined;
 }
 
+/** A refused token request: what to log, and whether Strava said the refresh token is no good. */
+interface TokenRefusal {
+  error: string;
+  /** The refresh token itself was refused: the athlete has let go of Gli (see {@link refreshLost}). */
+  lost: boolean;
+}
+
 /** Exchange an authorization code (or a refresh token) for a token pair. */
 async function requestTokens(
   body: Record<string, string>,
-): Promise<StravaTokenResponse | { error: string }> {
+): Promise<StravaTokenResponse | TokenRefusal> {
   try {
     const res = await fetch(STRAVA_TOKEN_URL, {
       method: 'POST',
@@ -225,11 +280,52 @@ async function requestTokens(
         ...body,
       }),
     });
-    if (!res.ok) return { error: `Strava token request failed: ${res.status}` };
+    if (!res.ok) {
+      const faults = stravaFaults(await res.json().catch(() => null));
+      return {
+        error: `Strava token request failed: ${res.status}${faults.length > 0 ? ` (${faults.map(faultWords).join('; ')})` : ''}`,
+        lost: refreshLost(res.status, faults),
+      };
+    }
     return (await res.json()) as StravaTokenResponse;
   } catch (err) {
-    return { error: `Strava token request threw: ${String(err)}` };
+    return { error: `Strava token request threw: ${String(err)}`, lost: false };
   }
+}
+
+/** One entry of a Strava `Fault`'s `errors` (<https://developers.strava.com/docs/reference/>). */
+export interface StravaFault {
+  resource: string;
+  field: string;
+  code: string;
+}
+
+/** The `errors` of a Strava fault body, each field kept only when it is a short schema word. */
+export function stravaFaults(body: unknown): StravaFault[] {
+  const errors = (body as { errors?: unknown } | null)?.errors;
+  if (!Array.isArray(errors)) return [];
+  const word = (x: unknown) => (typeof x === 'string' && /^[\w:.-]{1,40}$/.test(x) ? x : '');
+  return errors.slice(0, 5).map((e) => {
+    const f = (typeof e === 'object' && e !== null ? e : {}) as Record<string, unknown>;
+    return { resource: word(f.resource), field: word(f.field), code: word(f.code) };
+  });
+}
+
+function faultWords(f: StravaFault): string {
+  return `${f.resource || '?'}.${f.field || '?'} ${f.code || '?'}`;
+}
+
+/**
+ * Did Strava refuse a refresh because the refresh token is no good — the athlete removed Gli in
+ * their Strava settings? **Strava does not document this answer** (its authentication page gives only
+ * a refresh's success), so the rule is narrow on purpose: a 400 or 401 whose fault names the refresh
+ * token. A refusal for any other reason (a wrong client secret names the application, not the token)
+ * keeps the row, so a misconfigured deployment can never delete every connection; each refusal's
+ * fault is logged (`strava: token refresh refused`), so production's logs show the real answer.
+ */
+export function refreshLost(status: number, faults: readonly StravaFault[]): boolean {
+  if (status !== 400 && status !== 401) return false;
+  return faults.some((f) => f.field === 'refresh_token' || f.resource === 'RefreshToken');
 }
 
 /**
@@ -241,11 +337,16 @@ async function requestTokens(
  */
 export const completeConnect = internalAction({
   args: { code: v.string(), state: v.string() },
-  handler: async (ctx, args): Promise<{ ok: boolean; redirectTo: string | null }> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ ok: boolean; redirectTo: string | null; reason?: OAuthFailureReason }> => {
     const claim = await ctx.runMutation(internal.strava.consumeOAuthState, { state: args.state });
     // No claim ⇒ unknown, expired, or already-used state. Refuse: this is exactly the replay the
     // nonce exists to stop, and there's no user to attribute the connection to anyway.
     if (!claim) return { ok: false, redirectTo: null };
+    // Not invited (anymore): refused before any token is asked for, and the app says why.
+    if (claim.notInvited) return { ok: false, redirectTo: claim.redirectTo, reason: 'invite' };
 
     const tokens = await requestTokens({ code: args.code, grant_type: 'authorization_code' });
     if ('error' in tokens) {
@@ -303,11 +404,21 @@ export const connectionStatus = query({
       // The owner's own Strava name (B03 §11), for "Connected as …"; `null` until a connect that
       // captured it.
       athleteName: strava?.externalDisplayName ?? null,
+      // Their own Strava account, for the connected row's *View on Strava* (Strava's API policy asks
+      // for a clear way there). Their own athlete id, to its own athlete only.
+      stravaUrl: strava !== undefined ? stravaAccountUrl(strava.externalUserId) : null,
+      // The Strava gate (D481): may they connect? Not invited and not connected reads coming soon.
+      invited: (await stravaInviteOf(ctx, profile._id)) !== null,
     };
   },
 });
 
-/** Disconnect: forget the tokens. We keep every track — they were always ours, not Strava's. */
+/**
+ * Disconnect: forget the tokens, and tell Strava (D482). We keep every track — they were always ours,
+ * not Strava's. The row goes in this write whatever Strava later says; the revoke is scheduled from it
+ * and best-effort, so a failure at Strava never keeps the row or holds the person up. Revoking is what
+ * makes the athlete stop counting against the app's cap.
+ */
 export const disconnect = mutation({
   args: {},
   handler: async (ctx) => {
@@ -316,7 +427,107 @@ export const disconnect = mutation({
       .query('activityConnections')
       .withIndex('by_user', (q) => q.eq('userId', profile._id))
       .collect();
-    for (const row of rows.filter((c) => c.provider === 'strava')) await ctx.db.delete(row._id);
+    for (const row of rows.filter((c) => c.provider === 'strava')) {
+      await ctx.db.delete(row._id);
+      await scheduleStravaRevoke(ctx, row);
+    }
+  },
+});
+
+/**
+ * Internal: revoke one token at Strava, best-effort (D482), the row it came from already gone. No
+ * answer, a 429 or a 5xx is tried again, up to {@link REVOKE_ATTEMPTS} times in all; any other answer
+ * is final. Each try first asks whether the person holds that token again (a reconnect in between can
+ * be handed the same authorization back), and then revokes nothing.
+ */
+export const revokeAtStrava = internalAction({
+  args: {
+    token: v.string(),
+    hint: v.union(v.literal('refresh_token'), v.literal('access_token')),
+    /** Whose connection it was: a try is skipped while they hold the token again. */
+    userId: v.optional(v.id('profiles')),
+    attempt: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<null> => {
+    if (!stravaConfigured()) return null;
+    if (
+      args.userId !== undefined &&
+      (await ctx.runQuery(internal.strava.holdsToken, { userId: args.userId, token: args.token }))
+    ) {
+      console.warn('strava.revoke: skipped, the person holds that token again');
+      return null;
+    }
+    const status = await revokeToken(args.token, args.hint);
+    const attempt = args.attempt ?? 1;
+    const retryable = status === null || status === 429 || status >= 500;
+    if (retryable && attempt < REVOKE_ATTEMPTS) {
+      await ctx.scheduler.runAfter(REVOKE_RETRY_MS * attempt, internal.strava.revokeAtStrava, {
+        ...args,
+        attempt: attempt + 1,
+      });
+    } else if (retryable) {
+      console.warn(`strava.revoke: gave up after ${attempt} tries`);
+    }
+    return null;
+  },
+});
+
+/** Internal: does this person's Strava connection hold `token` now? */
+export const holdsToken = internalQuery({
+  args: { userId: v.id('profiles'), token: v.string() },
+  handler: async (ctx, args): Promise<boolean> => {
+    const rows = await ctx.db
+      .query('activityConnections')
+      .withIndex('by_user', (q) => q.eq('userId', args.userId))
+      .take(10);
+    return rows.some(
+      (c) =>
+        c.provider === 'strava' && (c.refreshToken === args.token || c.accessToken === args.token),
+    );
+  },
+});
+
+/** POST the revoke; Strava's status, or `null` when there was no answer. */
+async function revokeToken(
+  token: string,
+  hint: 'refresh_token' | 'access_token',
+): Promise<number | null> {
+  try {
+    const res = await fetch(STRAVA_REVOKE_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${btoa(`${process.env.STRAVA_CLIENT_ID}:${process.env.STRAVA_CLIENT_SECRET}`)}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({ token, token_type_hint: hint }).toString(),
+    });
+    if (!res.ok) console.warn(`strava.revoke: Strava answered ${res.status}`);
+    return res.status;
+  } catch (err) {
+    console.warn(`strava.revoke threw: ${String(err)}`);
+    return null;
+  }
+}
+
+/**
+ * Internal: Strava has let go of Gli for this person (D482) — forget the connection, **only if it is
+ * still the one the push used** (`refreshToken`): a reconnect in between made a new row, which stays.
+ * Returns whether a row went.
+ */
+export const forgetLostConnection = internalMutation({
+  args: { userId: v.id('profiles'), refreshToken: v.string() },
+  handler: async (ctx, args): Promise<boolean> => {
+    const rows = await ctx.db
+      .query('activityConnections')
+      .withIndex('by_user', (q) => q.eq('userId', args.userId))
+      .collect();
+    const row = rows.find((c) => c.provider === 'strava' && c.refreshToken === args.refreshToken);
+    if (row === undefined) return false;
+    await ctx.db.delete(row._id);
+    // Revoked at Strava too, with the retries every letting-go gets: Strava may still count it.
+    await scheduleStravaRevoke(ctx, row);
+    console.warn('strava: the authorization is gone at Strava; the connection was forgotten');
+    return true;
   },
 });
 
@@ -343,13 +554,24 @@ export const getActivityForUpload = internalQuery({
   },
 });
 
+/** What a push holds once it has a usable token, or why it has none. */
+type TokenFor =
+  | { kind: 'token'; token: string; refreshToken: string }
+  | { kind: 'none' }
+  /** The connection changed while the refresh was at Strava: try again later. */
+  | { kind: 'stale' }
+  /** Strava refused the refresh token itself: the athlete has let go of Gli. */
+  | { kind: 'lost'; refreshToken: string };
+
 /** A valid access token for `userId`, refreshing first if it's expired or about to be. */
-async function accessTokenFor(ctx: ActionCtx, userId: Id<'profiles'>): Promise<string | null> {
+async function accessTokenFor(ctx: ActionCtx, userId: Id<'profiles'>): Promise<TokenFor> {
   const connection = await ctx.runQuery(internal.strava.getConnection, { userId });
-  if (!connection?.accessToken || !connection.refreshToken) return null;
+  if (!connection?.accessToken || !connection.refreshToken) return { kind: 'none' };
 
   const expiresAt = connection.tokenExpiresAt ?? 0;
-  if (expiresAt - TOKEN_REFRESH_SKEW_MS > Date.now()) return connection.accessToken;
+  if (expiresAt - TOKEN_REFRESH_SKEW_MS > Date.now()) {
+    return { kind: 'token', token: connection.accessToken, refreshToken: connection.refreshToken };
+  }
 
   // Refresh. This is net-new for this repo — every other integration uses a static key — and it's
   // why the upload path is an action: Strava access tokens live ~6 hours, so a track queued offline
@@ -359,22 +581,46 @@ async function accessTokenFor(ctx: ActionCtx, userId: Id<'profiles'>): Promise<s
     refresh_token: connection.refreshToken,
   });
   if ('error' in tokens) {
-    console.warn(tokens.error);
-    return null;
+    console.warn(`strava: token refresh refused: ${tokens.error}`);
+    return tokens.lost ? { kind: 'lost', refreshToken: connection.refreshToken } : { kind: 'none' };
   }
-  const { stored } = await ctx.runMutation(internal.strava.storeConnection, {
+  const { stored, stale } = await ctx.runMutation(internal.strava.storeConnection, {
     userId,
     externalUserId: connection.externalUserId,
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
     tokenExpiresAt: tokens.expires_at * 1000,
     scopes: connection.scopes ?? STRAVA_SCOPES.split(','),
+    replacing: connection.refreshToken,
   });
+  // Stale ⇒ the connection changed while we were at Strava (another push refreshed it, or they
+  // disconnected or connected again): this push tries again later, on whatever is there then.
+  if (stale) return { kind: 'stale' };
   // Refused ⇒ the account was being deleted while we were at Strava's token endpoint. Returning the
   // token anyway would push a track on behalf of an account mid-erasure, using a credential we just
   // declined to keep.
-  if (!stored) return null;
-  return tokens.access_token;
+  if (!stored) return { kind: 'none' };
+  return { kind: 'token', token: tokens.access_token, refreshToken: tokens.refresh_token };
+}
+
+/**
+ * Strava has let go of Gli for this person: forget the connection (if it is still the one this push
+ * used; the forget schedules its revoke at Strava, so they stop counting against the cap), and
+ * answer the push the way a never-connected one is answered, in words that say what happened. A
+ * connection that changed meanwhile (a concurrent push refreshed it, or they reconnected) is kept,
+ * and this push is a miss the queue tries again.
+ */
+async function letGo(
+  ctx: ActionCtx,
+  userId: Id<'profiles'>,
+  refreshToken: string,
+): Promise<UploadResult> {
+  const forgot = await ctx.runMutation(internal.strava.forgetLostConnection, {
+    userId,
+    refreshToken,
+  });
+  if (!forgot) return CHANGED_MEANWHILE;
+  return { ok: false, error: STRAVA_AUTHORIZATION_LOST, reason: 'not_connected' };
 }
 
 /**
@@ -466,8 +712,12 @@ export const pushActivity = action({
       return { ok: false, error: 'That skate has no recorded path', reason: 'no_path' };
     }
 
-    const token = await accessTokenFor(ctx, profile._id);
-    if (!token) return { ok: false, error: 'Strava is not connected', reason: 'not_connected' };
+    const held = await accessTokenFor(ctx, profile._id);
+    if (held.kind === 'lost') return await letGo(ctx, profile._id, held.refreshToken);
+    if (held.kind === 'none') {
+      return { ok: false, error: 'Strava is not connected', reason: 'not_connected' };
+    }
+    if (held.kind === 'stale') return CHANGED_MEANWHILE;
     // The app's Strava quota is one for everyone (B07-2): a push that will be sent is counted (a
     // skater not connected never is). Returned, like every failure here, so the queue retries it.
     const refusal = await ctx.runMutation(internal.limits.take, { action: 'stravaPush' });
@@ -487,7 +737,12 @@ export const pushActivity = action({
       return { ok: false, error: 'That recording is too short to upload', reason: 'too_short' };
     }
 
-    return await uploadAndPoll(token, gpx, name, String(args.activityId));
+    const sent = await uploadAndPoll(held.token, gpx, name, String(args.activityId));
+    // A 401 at upload: "All requests made using invalidated tokens will receive a 401" (Strava's
+    // *Deauthorization*), and a missing upload permission answers the same way. Either way this
+    // connection can no longer push.
+    if (sent === UNAUTHORIZED) return await letGo(ctx, profile._id, held.refreshToken);
+    return sent;
   },
 });
 
@@ -518,7 +773,7 @@ async function uploadAndPoll(
   gpx: string,
   name: string,
   externalId: string,
-): Promise<UploadResult> {
+): Promise<UploadResult | typeof UNAUTHORIZED> {
   let uploadId: number;
   try {
     const form = new FormData();
@@ -533,6 +788,13 @@ async function uploadAndPoll(
       headers: { Authorization: `Bearer ${token}` },
       body: form,
     });
+    if (res.status === 401) {
+      const faults = stravaFaults(await res.json().catch(() => null));
+      console.warn(
+        `strava: upload refused: 401 (${faults.map(faultWords).join('; ') || 'no fault'})`,
+      );
+      return UNAUTHORIZED;
+    }
     const body = (await res.json()) as { id?: number; error?: string; message?: string };
     if (!res.ok) return uploadError(body.message ?? body.error ?? `HTTP ${res.status}`);
     if (body.error) return uploadError(body.error);
@@ -569,6 +831,16 @@ async function uploadAndPoll(
   }
   return uploadError('Strava is still processing this upload');
 }
+
+/** A push whose connection changed under it: a miss the phone's queue tries again. */
+const CHANGED_MEANWHILE: UploadResult = {
+  ok: false,
+  error: 'The Strava connection changed while this was sending; trying again',
+  reason: 'upload_failed',
+};
+
+/** An upload Strava answered 401: the authorization is gone (see `pushActivity`). */
+const UNAUTHORIZED = Symbol('unauthorized');
 
 /**
  * Classify one of Strava's own error strings. Only `duplicate` is special-cased, and only because

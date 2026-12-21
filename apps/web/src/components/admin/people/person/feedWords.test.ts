@@ -68,6 +68,10 @@ describe('a feed row in words', () => {
     expect(say({ action: 'revoke_ledger_editor' })).toBe('Took ledger editing from Rob Tremblay');
     expect(say({ action: 'grant_expensive_runs' })).toBe('Gave Rob Tremblay expensive runs');
     expect(say({ action: 'revoke_expensive_runs' })).toBe('Took expensive runs from Rob Tremblay');
+    expect(say({ action: 'invite_to_strava' })).toBe('Invited Rob Tremblay to connect Strava');
+    expect(say({ action: 'withdraw_strava_invite' })).toBe(
+      'Withdrew Rob Tremblay’s Strava invitation',
+    );
     expect(say({ action: 'erase' })).toBe('Erased an account · Rob Tremblay');
   });
 
@@ -193,6 +197,13 @@ describe('the receipt', () => {
     });
     expect(say({ kind: 'role', role: 'moderator' })).toEqual({
       title: 'Sarah Berman is now a moderator',
+    });
+    expect(say({ kind: 'strava', invite: true })).toEqual({
+      title: 'Sarah Berman can connect Strava',
+      description: 'They’ll see Connect with Strava in Settings.',
+    });
+    expect(say({ kind: 'strava', invite: false, reason: 'x' })).toEqual({
+      title: 'Sarah Berman can’t connect Strava now',
     });
     expect(say({ kind: 'ledger', grant: true })).toEqual({
       title: 'Sarah Berman can edit the ledger',

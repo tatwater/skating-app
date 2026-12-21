@@ -1,6 +1,6 @@
 import { GOOGLE_PHOTOS_PICKER_SCOPE } from '@skating/core';
 import { convexTest } from 'convex-test';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import schema from './schema';
@@ -196,7 +196,10 @@ describe('complete — the callback page, as the signed-in person', () => {
     await other.as.mutation(api.googlePhotos.abandon, { state });
     expect(await t.run((ctx) => ctx.db.query('oauthStates').collect())).toHaveLength(1);
     await user.as.mutation(api.googlePhotos.abandon, { state });
-    expect(await user.as.action(api.googlePhotos.status, { state })).toEqual({ phase: 'gone' });
+    expect(await user.as.action(api.googlePhotos.status, { state })).toEqual({
+      phase: 'gone',
+      why: 'ended',
+    });
   });
 
   test('a pick cancelled while the callback runs stores nothing and closes the session', async () => {
@@ -244,7 +247,10 @@ describe('complete — the callback page, as the signed-in person', () => {
       { match: /sessions$/, method: 'POST', ok: false, body: {} },
     ]);
     expect((await user.as.action(api.googlePhotos.complete, { code: 'c', state })).ok).toBe(false);
-    expect(await user.as.action(api.googlePhotos.status, { state })).toEqual({ phase: 'gone' });
+    expect(await user.as.action(api.googlePhotos.status, { state })).toEqual({
+      phase: 'gone',
+      why: 'ended',
+    });
   });
 
   test('never throws: an unreadable answer spends the state', async () => {
@@ -349,6 +355,7 @@ describe('the page: status, list, photo, close', () => {
     );
     expect(await o.user.as.action(api.googlePhotos.status, { state: o.state })).toEqual({
       phase: 'gone',
+      why: 'ended',
     });
   });
 
@@ -359,6 +366,7 @@ describe('the page: status, list, photo, close', () => {
     stubFetch([]);
     expect(await other.as.action(api.googlePhotos.status, { state: o.state })).toEqual({
       phase: 'gone',
+      why: 'ended',
     });
     await expect(other.as.action(api.googlePhotos.list, { state: o.state })).rejects.toThrow(
       /ended/,
@@ -492,5 +500,247 @@ describe('what is left behind', () => {
       cronReport: { worked: true, counts: { deleted: 1 } },
     });
     expect(await t.run((ctx) => ctx.db.query('photoPickerSessions').collect())).toHaveLength(1);
+  });
+});
+
+/**
+ * The after-pick answer (2026-12-21: *From Google Photos* stayed on "Waiting for Google Photos…").
+ * Google's reference says `pollingConfig` "is only populated if media items have not yet been picked"
+ * and promises nothing of `pickerUri` once the person taps Done; the reader asked for both, so a
+ * finished pick read as unreadable and was looked at again forever. None of these shapes is a real
+ * Google answer: they are what the reference allows.
+ */
+describe('status after the pick', () => {
+  async function opened(t: ReturnType<typeof convexTest>) {
+    const p = await begin(t);
+    OPENS();
+    await p.user.as.action(api.googlePhotos.complete, { code: 'c', state: p.state });
+    return p;
+  }
+
+  /** Google answering `status` with `body` (JSON, or `NOT_JSON`), recording the URL asked. */
+  function answers(status: number, body: unknown) {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        urls.push(String(input));
+        return {
+          ok: status >= 200 && status < 300,
+          status,
+          json: async () => {
+            if (body === NOT_JSON) throw new SyntaxError('Unexpected token <');
+            return body;
+          },
+        } as Response;
+      }),
+    );
+    return urls;
+  }
+  const NOT_JSON = Symbol('not JSON');
+
+  let warn: MockInstance<typeof console.warn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+  /** What `status`, `list` and `photo` logged (`google()`'s own throw line, unchanged, aside). */
+  const logged = () =>
+    warn.mock.calls
+      .map((c: unknown[]) => String(c[0]))
+      .filter((l: string) => l.startsWith('googlePhotos.'));
+
+  test.each([
+    ['no pollingConfig', { id: 'sess-1', pickerUri: SESSION.pickerUri, mediaItemsSet: true }],
+    ['no pickerUri', { id: 'sess-1', pollingConfig: SESSION.pollingConfig, mediaItemsSet: true }],
+    ['neither', { id: 'sess-1', mediaItemsSet: true }],
+    ['not even the id', { mediaItemsSet: true, expireTime: '2026-12-22T03:00:00Z' }],
+  ])('a pick with %s is picked', async (_shape, body) => {
+    const t = convexTest(schema, modules);
+    const o = await opened(t);
+    const urls = answers(200, body);
+    expect(await o.user.as.action(api.googlePhotos.status, { state: o.state })).toEqual({
+      phase: 'picked',
+    });
+    expect(urls).toEqual(['https://photospicker.googleapis.com/v1/sessions/sess-1']);
+    expect(logged()).toEqual([]);
+  });
+
+  test('an answer about another session is looked at again, and logged as such', async () => {
+    const t = convexTest(schema, modules);
+    const o = await opened(t);
+    answers(200, { id: 'sess-2', mediaItemsSet: true });
+    expect(await o.user.as.action(api.googlePhotos.status, { state: o.state })).toEqual({
+      phase: 'picking',
+      pollIntervalMs: 5000,
+    });
+    expect(logged()).toEqual([
+      'googlePhotos.status: looking again: the answer was about another session',
+    ]);
+  });
+
+  test('every look-again names its cause, never a token or a URL', async () => {
+    const t = convexTest(schema, modules);
+    const o = await opened(t);
+    answers(200, NOT_JSON);
+    await o.user.as.action(api.googlePhotos.status, { state: o.state });
+    answers(200, ['a list']);
+    await o.user.as.action(api.googlePhotos.status, { state: o.state });
+    answers(429, {});
+    await o.user.as.action(api.googlePhotos.status, { state: o.state });
+    answers(503, {});
+    await o.user.as.action(api.googlePhotos.status, { state: o.state });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('timeout');
+      }),
+    );
+    await o.user.as.action(api.googlePhotos.status, { state: o.state });
+    // Unpicked and without polling advice: still picking, but the fields Google sent are logged.
+    answers(200, { id: 'sess-1', pickerUri: SESSION.pickerUri, mediaItemsSet: false });
+    expect(await o.user.as.action(api.googlePhotos.status, { state: o.state })).toEqual({
+      phase: 'picking',
+      pollIntervalMs: 5000,
+    });
+
+    expect(logged()).toEqual([
+      'googlePhotos.status: looking again: the answer was not JSON',
+      'googlePhotos.status: looking again: the answer was not an object',
+      'googlePhotos.status: looking again: Google answered 429 (rate limited)',
+      'googlePhotos.status: looking again: Google answered 503 (5xx)',
+      'googlePhotos.status: looking again: no answer from Google (a timeout or a dropped connection)',
+      'googlePhotos.status: looking again: no mediaItemsSet and no pollingConfig; fields: id,mediaItemsSet,pickerUri',
+    ]);
+    // Nothing logged anywhere carries the token or a query string.
+    const all = warn.mock.calls.map((c: unknown[]) => String(c[0])).join('\n');
+    expect(all).not.toContain('tok');
+    expect(all).not.toContain('?');
+  });
+
+  test('an unpicked answer with its polling advice is quiet', async () => {
+    const t = convexTest(schema, modules);
+    const o = await opened(t);
+    answers(200, SESSION);
+    expect(await o.user.as.action(api.googlePhotos.status, { state: o.state })).toEqual({
+      phase: 'picking',
+      pollIntervalMs: 4000,
+    });
+    expect(logged()).toEqual([]);
+  });
+
+  test('Google’s own no ends the pick, logging its status enum and never its message', async () => {
+    const t = convexTest(schema, modules);
+    const o = await opened(t);
+    answers(403, { error: { status: 'PERMISSION_DENIED', message: 'about sess-1 for someone' } });
+    expect(await o.user.as.action(api.googlePhotos.status, { state: o.state })).toEqual({
+      phase: 'gone',
+      why: 'ended',
+    });
+    answers(404, { error: { status: 'not an enum!' } });
+    await o.user.as.action(api.googlePhotos.status, { state: o.state });
+    expect(logged()).toEqual([
+      'googlePhotos.status: Google answered 403 (PERMISSION_DENIED); the pick ends',
+      'googlePhotos.status: Google answered 404; the pick ends',
+    ]);
+  });
+
+  test('a pick Google says to stop polling ends, in words about time', async () => {
+    const t = convexTest(schema, modules);
+    const o = await opened(t);
+    answers(200, { ...SESSION, pollingConfig: { pollInterval: '4s', timeoutIn: '0s' } });
+    expect(await o.user.as.action(api.googlePhotos.status, { state: o.state })).toEqual({
+      phase: 'gone',
+      why: 'expired',
+    });
+    expect(logged()).toEqual([
+      'googlePhotos.status: Google says to stop polling, nothing picked; the pick ends',
+    ]);
+  });
+
+  test('past its own hour the pick is gone as expired, without asking Google', async () => {
+    const t = convexTest(schema, modules);
+    const o = await opened(t);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query('photoPickerSessions').first();
+      if (row) await ctx.db.patch(row._id, { expiresAt: Date.now() - 1 });
+    });
+    const urls = answers(200, { mediaItemsSet: true });
+    expect(await o.user.as.action(api.googlePhotos.status, { state: o.state })).toEqual({
+      phase: 'gone',
+      why: 'expired',
+    });
+    expect(urls).toEqual([]);
+    // Someone else asking about it still hears only that it is over.
+    const other = await seedUser(t, 'other');
+    expect(await other.as.action(api.googlePhotos.status, { state: o.state })).toEqual({
+      phase: 'gone',
+      why: 'ended',
+    });
+  });
+
+  test('list logs what it left out by count, and a refusal by status', async () => {
+    const t = convexTest(schema, modules);
+    const o = await opened(t);
+    answers(200, {
+      mediaItems: [
+        { id: 'v', type: 'VIDEO' },
+        { id: 'x', type: 'PHOTO', mediaFile: { baseUrl: 'https://elsewhere.example/x' } },
+        { type: 'PHOTO' },
+      ],
+    });
+    expect(await o.user.as.action(api.googlePhotos.list, { state: o.state })).toEqual([]);
+    answers(400, { error: { status: 'FAILED_PRECONDITION' } });
+    await expect(o.user.as.action(api.googlePhotos.list, { state: o.state })).rejects.toThrow(
+      /Couldn’t read|Couldn't read/,
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('timeout');
+      }),
+    );
+    await expect(o.user.as.action(api.googlePhotos.list, { state: o.state })).rejects.toThrow();
+    answers(200, NOT_JSON);
+    await expect(o.user.as.action(api.googlePhotos.list, { state: o.state })).rejects.toThrow(
+      /Couldn't read/,
+    );
+    expect(logged()).toEqual([
+      'googlePhotos.list: left out 1 not a photo, 1 without a Google media URL, 1 not an item',
+      'googlePhotos.list: Google answered 400 (FAILED_PRECONDITION)',
+      'googlePhotos.list: no answer from Google',
+      'googlePhotos.list: the answer was not JSON',
+    ]);
+  });
+
+  test('photo logs a refused fetch by status only', async () => {
+    const t = convexTest(schema, modules);
+    const o = await opened(t);
+    await t.run(async (ctx) => {
+      const row = await ctx.db.query('photoPickerSessions').first();
+      if (row)
+        await ctx.db.patch(row._id, {
+          items: [
+            { id: 'a', baseUrl: 'https://lh3.googleusercontent.com/a', mimeType: 'image/jpeg' },
+          ],
+        });
+    });
+    answers(403, {});
+    await expect(
+      o.user.as.action(api.googlePhotos.photo, { state: o.state, itemId: 'a' }),
+    ).rejects.toThrow(/Couldn't fetch/);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('timeout');
+      }),
+    );
+    await expect(
+      o.user.as.action(api.googlePhotos.photo, { state: o.state, itemId: 'a' }),
+    ).rejects.toThrow(/Couldn't fetch/);
+    expect(logged()).toEqual([
+      'googlePhotos.photo: Google answered 403',
+      'googlePhotos.photo: no answer from Google',
+    ]);
   });
 });

@@ -10,6 +10,7 @@ import {
   HISTORY_CAPPED,
   HISTORY_PENDING,
   IDS,
+  NOW,
   ROB,
   ROB_CAPPED,
   ROB_DELETED,
@@ -43,6 +44,7 @@ import {
   TEAGAN_STATS,
   TREND_CAPPED,
 } from './personFixtures';
+import { stravaInviteRow } from './stravaInvite';
 
 /**
  * Boards 8.1, 8.2, 8.5 and 8.6: the person page in the boards' detail column (760 × 900), on the
@@ -236,6 +238,52 @@ export const GrantExpensiveRuns: Story = {
 export const GrantExpensiveRunsLight: Story = {
   ...GrantExpensiveRuns,
   globals: { surface: 'admin', mode: 'light' },
+};
+
+/**
+ * The Strava gate's row, last in *Can do*, as an admin sees it: Invite while a place is free, then
+ * Withdraw (asking why) once invited, with the places used under it.
+ */
+export const InviteToStrava: Story = {
+  render: function Render(args) {
+    const [invited, setInvited] = useState(false);
+    return (
+      <PersonBoard
+        {...args}
+        stravaRow={stravaInviteRow({
+          invited,
+          invitedAt: invited ? NOW : null,
+          connected: false,
+          used: invited ? 4 : 3,
+          cap: 10,
+          full: false,
+          leaving: false,
+        })}
+        onWrite={(action) => {
+          args.onWrite?.(action);
+          if (action.kind === 'strava') setInvited(action.invite);
+          return true;
+        }}
+      />
+    );
+  },
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'person-name'));
+    await expect(lever(canvasElement, 'strava')).toHaveTextContent('Not invited');
+    await expect(lever(canvasElement, 'strava')).toHaveTextContent('3 of 10 places used');
+    await userEvent.click(
+      within(lever(canvasElement, 'strava')).getByRole('button', { name: 'Invite' }),
+    );
+    await waitFor(() =>
+      expect(lever(canvasElement, 'strava')).toHaveTextContent('Invited · Not connected yet'),
+    );
+    await waitFor(() =>
+      expect(slot(canvasElement, 'toast')).toHaveTextContent('Rob Tremblay can connect Strava'),
+    );
+    await expect(
+      within(lever(canvasElement, 'strava')).getByRole('button', { name: 'Withdraw' }),
+    ).toBeVisible();
+  },
 };
 
 /** The viewer's own page as the only holder of both grants: each Step down disabled, with why. */

@@ -303,7 +303,7 @@ http.route({
     }
 
     const outcome = await ctx.runAction(internal.strava.completeConnect, { code, state });
-    return finish(outcome.redirectTo, outcome.ok ? 'connected' : 'failed');
+    return finish(outcome.redirectTo, outcome.ok ? 'connected' : 'failed', outcome.reason);
   }),
 });
 

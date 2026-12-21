@@ -1,3 +1,4 @@
+import { STRAVA_GATE_WORDS } from '@skating/core';
 import type { PersonAction } from './levers';
 import { momentWords, ROLE_ARTICLE } from './personModel';
 import { WORDS } from './personWords';
@@ -58,5 +59,12 @@ export function receiptFor(
       return action.grant
         ? { title: WORDS.canRunExpensive(name), description: WORDS.ledgerPassOn }
         : { title: WORDS.cannotRunExpensive(name) };
+    case 'strava':
+      return action.invite
+        ? {
+            title: STRAVA_GATE_WORDS.invitedReceipt(name),
+            description: STRAVA_GATE_WORDS.invitedReceiptBody,
+          }
+        : { title: STRAVA_GATE_WORDS.withdrawnReceipt(name) };
   }
 }

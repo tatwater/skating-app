@@ -767,6 +767,8 @@ describe('collect — what a bundle carries', () => {
     expect(words('revoke_expensive_runs')).toBe(
       'Your access to start the expensive runs was taken away',
     );
+    expect(words('invite_to_strava')).toBe('You were invited to connect Strava');
+    expect(words('withdraw_strava_invite')).toBe('Your invitation to connect Strava was withdrawn');
     // A staffer's action on their own account is not a decision about them.
     expect(words('send_test_notification', { pushes: 1 })).toBeNull();
     expect(words('delete_group_mail')).toBeNull();
@@ -847,6 +849,20 @@ describe('collect — what a bundle carries', () => {
     expect(data.activityConnections[0]?.provider).toBe('strava');
     expect(serialized).not.toContain('ACCESS-SECRET');
     expect(serialized).not.toContain('REFRESH-SECRET');
+  });
+
+  test('carries their Strava invitation, when there is one (the gate, D481)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'exporter');
+    expect(
+      (await t.query(internal.dataExport.collect, { userId: user.id })).stravaInvite,
+    ).toBeNull();
+    await t.run((ctx) =>
+      ctx.db.insert('stravaInvites', { userId: user.id, invitedAt: T0, invitedBy: user.id }),
+    );
+    const data = await t.query(internal.dataExport.collect, { userId: user.id });
+    // When, never who: the admin who invited them is not theirs to export.
+    expect(data.stravaInvite).toEqual({ invitedAt: T0 });
   });
 
   /**

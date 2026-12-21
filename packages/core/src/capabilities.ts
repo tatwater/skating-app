@@ -193,6 +193,11 @@ export const CAPABILITIES = {
     'moderator',
     'Be the staffer who took a person’s request to change their name, named on the change (D476).',
   ),
+  // The Strava gate (D481): goes when the gate does (`plans/backlog/partnerships.md`).
+  'people.strava': write(
+    'admin',
+    'Invite a person to connect Strava, or withdraw it, while Strava caps Gli at ten athletes (D481).',
+  ),
 
   // ── Machinery ─────────────────────────────────────────────────────────────────────────────────
   'machinery.read': read(
