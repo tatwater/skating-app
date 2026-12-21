@@ -2105,9 +2105,12 @@ templates, `greptile.json`, `minimumReleaseAge`, the license line), every action
 and every workflow's token read-only unless a job names more. The settings themselves are the
 founder's, in order, in `docs/deploy-settings.md`; nothing in the repository changes them. The
 founder approved the `dev` branch and the license line as proposed (2026-12-17). The map glyphs,
-the lettering files (about 11 MB) the map loads from Protomaps' GitHub Pages
-(`apps/web/src/lib/waterMap.ts`), move to our own R2 storage at the cutover; that isn't built, and
-the runbook carries it as an owed step (`docs/deployment-and-release.md`, step 5.4).
+the lettering files the map loaded from Protomaps' GitHub Pages, moved to our own R2 storage after
+the cutover (2026-12-21): four stacks, 1,024 files and the font license under `fonts/20261220/` in
+`skating-basemap`, read at `tiles.gliapp.co` by every deployment (`GLYPHS_URL` in
+`apps/web/src/lib/waterMap.ts`). What was uploaded and checked, and what isn't covered, is in the
+runbook's step 5.4 (`docs/deployment-and-release.md`). The mobile app and the sprites still load
+from Protomaps.
 
 ## §10 — What is confirmed, and what is not
 

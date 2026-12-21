@@ -1379,15 +1379,31 @@ Sentry tells the two apart is not confirmed. Google's verification submitted
     scheme or path, and production's preflight lists both Strava names set.
   - **Owed:** the app's athlete cap is 10 (lifted from 1 on 2026-09-20); the founder asks Strava to
     raise it before many people connect.
-- **Owed, not built yet: the map's lettering files on our own storage** (the founder's call,
-  2026-12-17). The map loads its label fonts (about 11 MB of glyph files) from Protomaps' GitHub
-  Pages (`GLYPHS_URL` in `apps/web/src/lib/waterMap.ts`). Moving them needs: the font stacks the
-  map's style names copied into `skating-basemap`, behind `tiles.gliapp.co`; the bucket's
-  allowed origins covering `skate.report`, `www.skate.report` (while it redirects) and dev's
-  address (step 1.1); and a pull request that points `GLYPHS_URL` there, merged and deployed. Until it lands, the labels keep
-  loading from Protomaps.
-- **Check:** in `skate.report`'s network tab, the map's `.pbf` font requests go to our domain, and
-  the labels draw.
+- **The map's lettering files on our own storage** (the founder's call, 2026-12-17). The website's
+  map draws its labels from glyph files in `skating-basemap` under `fonts/20261220/`, served at
+  `tiles.gliapp.co` (`GLYPHS_URL` in `apps/web/src/lib/waterMap.ts`); it loaded them from
+  Protomaps' GitHub Pages before. **Uploaded 2026-12-21**, with the `cf` CLI: Protomaps'
+  `basemaps-assets` repository's `fonts/` folder at commit `028c18f`, unchanged, four stacks of 256
+  range files each (`Noto Sans Regular`, `Noto Sans Medium`, `Noto Sans Italic`,
+  `Noto Sans Devanagari Regular v1`), 1,024 files of `application/x-protobuf` and the fonts'
+  license, `OFL.txt` (SIL Open Font License 1.1, which asks that the license travel with the
+  files; nothing on screen is owed), about 18 MB. Nothing else in the bucket was touched. All
+  deployments read the one address: the bucket's allowed origins (step 1.1) already name
+  `skate.report`, `www.skate.report`, dev's address and `http://localhost:3000`, and the website's
+  content policy names `tiles.gliapp.co` on dev too, where the archives come from the `r2.dev`
+  address instead.
+  - **Not covered:** an origin the bucket doesn't list, so a pull request's preview address and
+    Storybook's `http://localhost:6006` draw the map without lettering (their archives already
+    don't load there). The objects carry no `Cache-Control` (the `cf` CLI sets a content type
+    only), so browsers fall back to their own heuristics and Cloudflare's edge doesn't cache them
+    (`cf-cache-status: DYNAMIC`, like the archives). The dated folder makes a long cache safe to
+    add later; a new copy goes under a new date, never over this one.
+  - The mobile app and the map's sprites still load from Protomaps' GitHub Pages
+    (`apps/mobile/src/lib/waterMap.ts`, `SPRITE_BASE`).
+- **Check:** in `skate.report`'s network tab, the map's `.pbf` font requests go to
+  `tiles.gliapp.co`, and the labels draw. From outside, before the pull request merged
+  (2026-12-21), a ranged request for a file of each stack with each allowed origin answered `206`
+  with that origin's allow line, and a whole one `200`, byte for byte Protomaps' copy.
 
 **5.5 The last check, then the doors open.** *Thread, then the founder.*
 - **Do:**

@@ -35,17 +35,44 @@ import { mapEarth, mapUnknownWater, winterFlavor } from './winterFlavor';
 export const OSM_ATTRIBUTION = '© OpenStreetMap contributors';
 
 /**
- * A Protomaps hosted **build** `.pmtiles` (whole-planet, for prototyping) + its static font/sprite
+ * A Protomaps hosted **build** `.pmtiles` (whole-planet, for prototyping) + its static sprite
  * assets. Phase 01 renders against these to confirm the data; PR#5 swaps `DEMO_PMTILES_URL` for a
  * self-built extract (set `VITE_PMTILES_URL`) — Vermont in Phase 01, the Northeast region in Phase
- * 2.5. The asset URLs stay hosted.
+ * 2.5. The sprites stay hosted by Protomaps; the fonts are ours ({@link GLYPHS_URL}).
  *
  * NB: Protomaps prunes dated builds, so this URL rotates and will eventually 404 (the old
  * `demo-bucket.protomaps.com/v4.pmtiles` went 404). Bump the date if it does — the live builds are
  * listed at maps.protomaps.com/builds. Production uses `VITE_PMTILES_URL`, not this default.
  */
 export const DEMO_PMTILES_URL = 'https://build.protomaps.com/20251215.pmtiles';
-const GLYPHS_URL = 'https://protomaps.github.io/basemaps-assets/fonts/{fontstack}/{range}.pbf';
+
+/**
+ * **The map's lettering, from our own storage**: the glyph files every text label is drawn with, in
+ * the `skating-basemap` bucket behind `tiles.gliapp.co` (`docs/deployment-and-release.md`, step 5.4).
+ * They were loaded from Protomaps' GitHub Pages until 2026-12-21.
+ *
+ * The files are `protomaps/basemaps-assets`' `fonts/` folder at commit `028c18f`, copied unchanged
+ * under a dated folder with the font license (`OFL.txt`) beside them; a new copy goes under a new
+ * date, never over this one, so a cached file is never a stale one. `{fontstack}` is the one name a
+ * layer's `text-font` gives, so every name the map's layers use must be one of
+ * {@link GLYPH_FONT_STACKS} (a test walks the styles for it).
+ *
+ * One address for every deployment, not one per deployment like the archives: the files are the
+ * same everywhere, and the bucket's allowed origins (the same list for both of its addresses)
+ * already name production, dev and `localhost:3000`. The website's content policy names its origin
+ * ({@link GLYPHS_ORIGIN}, held to this by a test in `securityHeaders.test.ts`).
+ */
+export const GLYPHS_URL = 'https://tiles.gliapp.co/fonts/20261220/{fontstack}/{range}.pbf';
+
+/** The font stacks uploaded beside {@link GLYPHS_URL}: Protomaps' four, 256 range files each. */
+export const GLYPH_FONT_STACKS = [
+  'Noto Sans Regular',
+  'Noto Sans Medium',
+  'Noto Sans Italic',
+  // Only for a label in Devanagari script with no English name (`@protomaps/basemaps`).
+  'Noto Sans Devanagari Regular v1',
+] as const;
+
 const SPRITE_BASE = 'https://protomaps.github.io/basemaps-assets/sprites/v4';
 
 /**

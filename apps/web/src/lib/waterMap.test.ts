@@ -10,12 +10,17 @@ import {
 } from '@skating/core';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { skaterLayers } from '../components/skater/map/mapLayers';
+import { mapPalette } from '../components/skater/map/mapPalette';
+import { addReviewLayers } from './reviewMarkers';
 import {
   boundsToViewport,
   buildMapStyle,
   frameForCoord,
   GEOLOCATION_FRAME_ZOOM,
+  GLYPH_FONT_STACKS,
+  GLYPHS_URL,
   heldOutline,
   LANDMARK_SOURCE_ID,
   landmarkLabelLayer,
@@ -31,6 +36,74 @@ import {
   waterBodiesToFeatureCollection,
   zoomForViewport,
 } from './waterMap';
+
+/**
+ * Every font stack a layer can ask for: its `text-font`, and the `text-font` of each section of a
+ * `format` expression in its `text-field` (`@protomaps/basemaps` sets Devanagari that way). A value
+ * is a plain list, or the lists inside an expression's `literal`s; an expression's own operands
+ * (`['get', 'script']`) are not stacks.
+ */
+function fontStacks(layers: readonly unknown[]): string[][] {
+  const found: string[][] = [];
+  const stacksIn = (value: unknown, top: boolean): void => {
+    if (!Array.isArray(value)) return;
+    if (value[0] === 'literal') {
+      found.push(value[1] as string[]);
+    } else if (top && value.every((v) => typeof v === 'string')) {
+      found.push(value as string[]);
+    } else {
+      for (const arg of value.slice(1)) stacksIn(arg, false);
+    }
+  };
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+    } else if (value !== null && typeof value === 'object') {
+      for (const [key, inner] of Object.entries(value)) {
+        if (key === 'text-font') stacksIn(inner, true);
+        else visit(inner);
+      }
+    }
+  };
+  for (const layer of layers) visit((layer as { layout?: unknown }).layout);
+  return found;
+}
+
+describe('the map’s label fonts', () => {
+  it('come from our own storage, under a dated folder', () => {
+    expect(GLYPHS_URL).toMatch(
+      /^https:\/\/tiles\.gliapp\.co\/fonts\/\d{8}\/\{fontstack\}\/\{range\}\.pbf$/,
+    );
+    expect(buildMapStyle({ regionUrl: 'https://example.com/r.pmtiles' }).glyphs).toBe(GLYPHS_URL);
+  });
+
+  it('are asked for only by a stack that was uploaded, one font to a stack', () => {
+    // A two-font `text-font` is requested as one comma-joined stack, which isn't in the bucket.
+    const reviewLayers: unknown[] = [];
+    addReviewLayers(
+      { addSource: vi.fn(), addLayer: (l: unknown) => reviewLayers.push(l) } as never,
+      '#000',
+    );
+    const layers = [
+      ...(['white', 'dark'] as const).flatMap((flavor) => [
+        ...buildMapStyle({ regionUrl: 'https://e.test/r.pmtiles', flavor }).layers,
+        ...buildMapStyle({
+          regionUrl: 'https://e.test/r.pmtiles',
+          worldUrl: 'https://e.test/w.pmtiles',
+          flavor,
+        }).layers,
+        ...skaterLayers(mapPalette(flavor), true),
+      ]),
+      landmarkLabelLayer(SUB_AREA_PALETTE.white),
+      ...reviewLayers,
+    ];
+    const stacks = fontStacks(layers);
+    // The walk found the basemap's labels and ours, and the basemap's Devanagari switch.
+    expect(stacks.length).toBeGreaterThan(20);
+    expect(new Set(stacks.flat())).toEqual(new Set(GLYPH_FONT_STACKS));
+    for (const stack of stacks) expect(stack).toHaveLength(1);
+  });
+});
 
 describe('buildMapStyle', () => {
   const REGION = 'https://example.com/vt.pmtiles';
