@@ -10,6 +10,7 @@ import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { PersonName } from '../../PersonName';
 import { navLinkProps } from '../chrome';
+import { DeviceCredit } from '../credit/DeviceCredit';
 import { panelTriggerProps } from '../panels/panelNavigation';
 import { whenLabel } from '../panels/panelTime';
 import { Chips, ClaimBadges } from './ReportChips';
@@ -104,6 +105,7 @@ export function ReportCard({
       {variant === 'row' ? (
         <RowBody
           card={card}
+          credit={report.silhouette?.pathCredit}
           now={now}
           showAuthor={showAuthor}
           hideBody={hideBody}
@@ -128,7 +130,16 @@ function placeLine(card: FeedCardView, hideBody: boolean): string | null {
     : card.locationPrimary;
 }
 
-function Byline({ card, compact }: { card: FeedCardView; compact?: boolean }) {
+function Byline({
+  card,
+  credit,
+  compact,
+}: {
+  card: FeedCardView;
+  /** The skate's device, when a watch recorded it (`silhouette.pathCredit`). */
+  credit: string | undefined;
+  compact?: boolean;
+}) {
   return (
     <span className="flex min-w-0 items-center gap-(--space-2_5)">
       <Avatar
@@ -145,6 +156,7 @@ function Byline({ card, compact }: { card: FeedCardView; compact?: boolean }) {
       >
         {card.author.displayName}
       </PersonName>
+      <DeviceCredit credit={credit} className={compact ? 'text-assist' : 'text-body'} />
       {card.blocked && <Badge variant="outline">Blocked</Badge>}
     </span>
   );
@@ -152,6 +164,7 @@ function Byline({ card, compact }: { card: FeedCardView; compact?: boolean }) {
 
 function RowBody({
   card,
+  credit,
   now,
   showAuthor,
   hideBody,
@@ -162,6 +175,7 @@ function RowBody({
   commentCountCapped,
 }: {
   card: FeedCardView;
+  credit: string | undefined;
   now: number;
   showAuthor: boolean;
   hideBody: boolean;
@@ -180,7 +194,7 @@ function RowBody({
     <>
       <span className="flex items-center gap-(--space-2_5)">
         {showAuthor ? (
-          <Byline card={card} />
+          <Byline card={card} credit={credit} />
         ) : (
           <span className="flex min-w-0 items-center gap-(--space-1_5) font-medium text-fg">
             {card.isFavorite && <FavoriteStar />}
@@ -244,7 +258,7 @@ function BlockBody({
         </span>
         {showAuthor ? (
           <span className="flex items-center gap-(--space-2) text-assist text-fg2">
-            <Byline card={card} compact />
+            <Byline card={card} credit={report.silhouette?.pathCredit} compact />
             {card.durationLabel !== null && <span>· skated {card.durationLabel}</span>}
           </span>
         ) : (

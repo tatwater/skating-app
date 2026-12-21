@@ -6,6 +6,7 @@ import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { PersonName } from '../../PersonName';
+import { DeviceCredit } from '../credit/DeviceCredit';
 import { clockLabel, dayLabel, whenLabel } from '../panels/panelTime';
 import { Counts, ReportCard, Thumbs } from './ReportCard';
 
@@ -87,6 +88,8 @@ export function FeedCard({
                 >
                   {view.author.displayName}
                 </PersonName>
+                {/* The post's byline names its first report's device; each card names its own. */}
+                <DeviceCredit credit={post.reports[0]?.silhouette?.pathCredit} />
                 {view.blocked && <Badge variant="outline">Blocked</Badge>}
               </span>
             ) : (

@@ -8,6 +8,7 @@ import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { PersonName } from '../../PersonName';
 import { Chips, ClaimBadges, type ReportClaims } from '../cards/ReportChips';
+import { DeviceCredit } from '../credit/DeviceCredit';
 import { CardHead, CardRule, CardSection } from './InsetCard';
 
 /**
@@ -51,6 +52,8 @@ export interface ReportPanelData {
   }>;
   /** The drawn path stops short of the put-in the author didn't share (D58): said, not hidden. */
   trackClipped: boolean;
+  /** The device the track was recorded on, while the track exists: *Garmin fēnix 8* (B09 §6.2). */
+  credit?: string;
   /** The author's own: how many people were waiting for this (D170). */
   bountiesAnswered: number;
 }
@@ -85,7 +88,8 @@ export function ReportPanelView({
               : {})}
           />
           <span>
-            by <Author author={data.author} blocked={data.authorBlocked} />
+            by <Author author={data.author} blocked={data.authorBlocked} />{' '}
+            <DeviceCredit credit={data.credit} />
           </span>
           {data.authorBlocked && <Badge variant="outline">Blocked</Badge>}
         </div>

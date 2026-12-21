@@ -211,6 +211,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     siblings: post?.siblings ?? [],
     photos: photos ?? [],
     trackClipped: track?.clipped === true,
+    ...(track?.credit !== undefined ? { credit: track.credit } : {}),
     bountiesAnswered: answered ?? 0,
   };
 

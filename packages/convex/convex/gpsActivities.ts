@@ -1371,13 +1371,24 @@ export const listTracksForBody = query({
      */
     season: v.optional(v.number()),
   },
-  handler: async (ctx, args): Promise<{ tracks: AggregateTrackView[]; truncated: number }> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    tracks: AggregateTrackView[];
+    truncated: number;
+    /**
+     * The watch makers among the drawn skates (B09 §6.4), sorted, each once: the layer's credit
+     * line (core's `tracksCreditLine`). Never which mark is whose, never a device model.
+     */
+    makers: string[];
+  }> => {
     const body = await resolveSurvivor(ctx, args.waterBodyId);
     // Reachable and not removed (A07b): a dormant lake's tracks are its history and the reason it may
     // come back; a taken-down pond's would publish exactly the ground somebody asked us to stop
     // showing.
     if (!body || !isListed(body) || standingOf(body).standing === 'removed') {
-      return { tracks: [], truncated: 0 };
+      return { tracks: [], truncated: 0, makers: [] };
     }
 
     const limit = Math.min(Math.max(args.limit ?? MAX_TRACKS_PER_BODY, 1), MAX_TRACKS_PER_BODY);
@@ -1396,7 +1407,7 @@ export const listTracksForBody = query({
     const from = Math.max(seasonStartMs(season), trackWindowStartMs(now) + 1);
     const until = seasonEndMs(season);
     const latest = trackWindowEndMs(now);
-    if (from >= until) return { tracks: [], truncated: 0 };
+    if (from >= until) return { tracks: [], truncated: 0, makers: [] };
     const scanned = await ctx.db
       .query('gpsActivities')
       .withIndex('by_water_body_start_time', (q) =>
@@ -1434,6 +1445,7 @@ export const listTracksForBody = query({
       return report?.moderationStatus === 'visible' ? report : null;
     }
     const tracks: AggregateTrackView[] = [];
+    const makers = new Set<string>();
     // Scan until one more than `limit` is drawable: the extra is the `truncated` flag, and finding
     // it is the only honest way to say "there is more" (the `cap + 1` trick from `lib/scan.ts`).
     let drawable = 0;
@@ -1496,12 +1508,13 @@ export const listTracksForBody = query({
         startTime,
         clipped,
       });
+      if (isWatchMaker(activity.provider)) makers.add(activity.provider);
     }
 
     // `truncated` is a flag with a count's shape (it has only ever been 0 or 1): a drawable track
     // past the limit, or a scan that hit its cap before it could tell — reported as truncated rather
     // than complete, because "this is everything" is the wrong direction to be wrong in (D5).
     const truncated = drawable > limit || scanned.length === TRACK_SCAN_CAP ? 1 : 0;
-    return { tracks, truncated };
+    return { tracks, truncated, makers: [...makers].sort() };
   },
 });

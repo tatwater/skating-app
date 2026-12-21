@@ -495,6 +495,8 @@ export type DrawnSkateView = SkateView & {
   activityId: Id<'gpsActivities'>;
   /** The activity stores a GPS track (a LineString) — the map's skate. */
   hasTrack: boolean;
+  /** The device a watch recorded it on, while its track exists: *Garmin fēnix 8* (B09 §6.2). */
+  credit?: string;
 };
 
 /** A recorded skate's times, as `gpsActivities` stores them (B01-5c). */

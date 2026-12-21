@@ -163,8 +163,11 @@ export default function SkaterMapCanvas() {
     initialCenter: initialCamera?.center ?? INITIAL_CENTER,
     initialZoom: initialCamera?.zoom ?? INITIAL_ZOOM,
     navigationControl: false,
-    // The contours' credit rides in the map's own ⓘ beside the basemap's, while they're drawn.
-    extraAttribution: contourAttribution(contourCreditLine),
+    // The contours' credit rides in the map's own ⓘ beside the basemap's, while they're drawn; the
+    // Tracks layer's, while a maker's skate is among its marks.
+    extraAttribution: [contourAttribution(contourCreditLine), data.trackCredit].filter(
+      (c): c is string => c !== null,
+    ),
     onViewport: (view) => {
       setQuery(view);
       const store = useSkaterMapStore.getState();

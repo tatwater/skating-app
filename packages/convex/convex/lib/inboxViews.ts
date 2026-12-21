@@ -13,6 +13,7 @@
 import {
   COUNT_CAP,
   type Count,
+  deviceCredit,
   HAZARD_VERDICTS,
   type HazardVerdict,
   haversineMeters,
@@ -1140,12 +1141,16 @@ async function drawnSkateOf(
   // A watch skate nobody posted is its owner's alone (B09 §4.1), staff included.
   const a = page.find((x) => x.userId === drawer && !isHeldWatchSkate(x));
   if (!a) return none;
+  const hasTrack = a.path?.type === 'LineString';
+  // A watch's skate names its device while its track exists (B09 §6.2), as every report view does.
+  const credit = hasTrack ? deviceCredit(a.provider, a.deviceModel) : null;
   const skate: DrawnSkateView = {
     activityId: a._id,
     startTime: a.startTime,
     endTime: a.endTime ?? null,
     elapsedSeconds: a.elapsedSeconds ?? null,
-    hasTrack: a.path?.type === 'LineString',
+    hasTrack,
+    ...(credit !== null ? { credit } : {}),
   };
   const report = a.linkedReportId ? await r.must<'reports'>('report', a.linkedReportId) : null;
   if (!report) return { skate, fromReport: null };
