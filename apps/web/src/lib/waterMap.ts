@@ -25,6 +25,7 @@ import {
 import { themes } from '@skating/design';
 import type { StyleSpecification } from 'maplibre-gl';
 import { REGION_FILTER_JSON, REGION_MASK_JSON } from '../assets/regionMask';
+import { GLYPHS_URL, MAP_FONTS } from './mapFonts';
 import { mapEarth, mapUnknownWater, winterFlavor } from './winterFlavor';
 
 /**
@@ -38,41 +39,13 @@ export const OSM_ATTRIBUTION = '© OpenStreetMap contributors';
  * A Protomaps hosted **build** `.pmtiles` (whole-planet, for prototyping) + its static sprite
  * assets. Phase 01 renders against these to confirm the data; PR#5 swaps `DEMO_PMTILES_URL` for a
  * self-built extract (set `VITE_PMTILES_URL`) — Vermont in Phase 01, the Northeast region in Phase
- * 2.5. The sprites stay hosted by Protomaps; the fonts are ours ({@link GLYPHS_URL}).
+ * 2.5. The sprites stay hosted by Protomaps; the fonts are ours (`mapFonts.ts`).
  *
  * NB: Protomaps prunes dated builds, so this URL rotates and will eventually 404 (the old
  * `demo-bucket.protomaps.com/v4.pmtiles` went 404). Bump the date if it does — the live builds are
  * listed at maps.protomaps.com/builds. Production uses `VITE_PMTILES_URL`, not this default.
  */
 export const DEMO_PMTILES_URL = 'https://build.protomaps.com/20251215.pmtiles';
-
-/**
- * **The map's lettering, from our own storage**: the glyph files every text label is drawn with, in
- * the `skating-basemap` bucket behind `tiles.gliapp.co` (`docs/deployment-and-release.md`, step 5.4).
- * They were loaded from Protomaps' GitHub Pages before. The folder is named for the day they were
- * uploaded, 2026-12-20 (US Eastern).
- *
- * The files are `protomaps/basemaps-assets`' `fonts/` folder at commit `028c18f`, copied unchanged
- * under a dated folder with the font license (`OFL.txt`) beside them; a new copy goes under a new
- * date, never over this one, so a cached file is never a stale one. `{fontstack}` is the one name a
- * layer's `text-font` gives, so every name the map's layers use must be one of
- * {@link GLYPH_FONT_STACKS} (a test walks the styles for it).
- *
- * One address for every deployment, not one per deployment like the archives: the files are the
- * same everywhere, and the bucket's allowed origins (the same list for both of its addresses)
- * already name production, dev and `localhost:3000`. The website's content policy names its origin
- * ({@link GLYPHS_ORIGIN}, held to this by a test in `securityHeaders.test.ts`).
- */
-export const GLYPHS_URL = 'https://tiles.gliapp.co/fonts/20261220/{fontstack}/{range}.pbf';
-
-/** The font stacks uploaded beside {@link GLYPHS_URL}: Protomaps' four, 256 range files each. */
-export const GLYPH_FONT_STACKS = [
-  'Noto Sans Regular',
-  'Noto Sans Medium',
-  'Noto Sans Italic',
-  // Only for a label in Devanagari script with no English name (`@protomaps/basemaps`).
-  'Noto Sans Devanagari Regular v1',
-] as const;
 
 const SPRITE_BASE = 'https://protomaps.github.io/basemaps-assets/sprites/v4';
 
@@ -222,7 +195,16 @@ export function buildMapStyle(input: {
   // from. A background layer ignores its source and paints the entire viewport, so that field
   // color is what the pane shows for every frame before the earth tiles land and anywhere they
   // don't cover: override only `earth` and the edgeless pane comes back on every pan.
-  const themed = winterFlavor(flavor) as unknown as ReturnType<typeof namedFlavor>;
+  //
+  // And the basemap's lettering in Saira: the generator names its fonts from the flavor's
+  // `regular`, `bold` and `italic` where they are set, Noto where they aren't. Its `bold` is what it
+  // sets road shields and its biggest places in, which the app's own text sets in Medium.
+  const themed = {
+    ...winterFlavor(flavor),
+    regular: MAP_FONTS.regular,
+    bold: MAP_FONTS.medium,
+    italic: MAP_FONTS.italic,
+  } as unknown as ReturnType<typeof namedFlavor>;
   const region = layers(REGION_SOURCE, themed, { lang: 'en' });
   // With no world archive there is nothing to compose against, so the regional set is used whole —
   // including its own background and boundaries, which the two-source path deliberately drops.
@@ -560,7 +542,7 @@ export function landmarkLabelLayer(
     layout: {
       'text-field': ['get', 'name'],
       'text-size': 11,
-      'text-font': ['Noto Sans Regular'],
+      'text-font': [MAP_FONTS.regular],
       'text-max-width': 8,
       'symbol-sort-key': ['get', 'sortKey'],
       'text-allow-overlap': false,

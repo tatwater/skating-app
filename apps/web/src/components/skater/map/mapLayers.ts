@@ -38,6 +38,7 @@ import {
   PROVISIONAL_DASH_ARRAY,
   PROVISIONAL_HAZARD_FILTER,
 } from '@/lib/hazardMap';
+import { MAP_FONTS } from '@/lib/mapFonts';
 import { LANDMARK_SOURCE_ID, OSM_ATTRIBUTION } from '@/lib/waterMap';
 import {
   bandFillColor,
@@ -301,7 +302,7 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       layout: {
         'text-field': ['get', 'name'],
         'text-size': 11,
-        'text-font': ['Noto Sans Regular'],
+        'text-font': [MAP_FONTS.regular],
         'text-max-width': 8,
         'symbol-sort-key': ['get', 'sortKey'],
         'text-allow-overlap': false,
@@ -322,9 +323,13 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       layout: {
         'text-field': ['get', 'name'],
         'text-size': 11,
-        'text-font': ['Noto Sans Medium'],
+        'text-font': [MAP_FONTS.medium],
         'text-transform': 'uppercase',
         'text-letter-spacing': 0.27,
+        // Saira's capitals run about 3% wider than Noto's, which these were spaced for, so at the
+        // default 10 ems a name Noto set on one line (MALLETTS BAY) wrapped. Half an em more keeps
+        // every name on the line it had.
+        'text-max-width': 10.5,
         'text-rotate': ['coalesce', ['get', 'angle'], 0],
         'text-rotation-alignment': 'viewport',
         'text-allow-overlap': false,
@@ -353,7 +358,7 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
         'symbol-placement': 'line-center',
         'text-field': ['get', 'walkLabel'],
         'text-size': 12,
-        'text-font': ['Noto Sans Medium'],
+        'text-font': [MAP_FONTS.medium],
         'text-offset': [0, -1],
         'text-optional': true,
       },
@@ -448,7 +453,7 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       layout: {
         'text-field': ['to-string', ['get', 'n']],
         'text-size': 10,
-        'text-font': ['Noto Sans Medium'],
+        'text-font': [MAP_FONTS.medium],
         'text-allow-overlap': true,
         'text-ignore-placement': true,
       },
@@ -492,7 +497,7 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
       layout: {
         'text-field': ['upcase', ['get', 'name']],
         'text-size': 10,
-        'text-font': ['Noto Sans Medium'],
+        'text-font': [MAP_FONTS.medium],
         'text-letter-spacing': 0.2,
         'text-anchor': 'left',
         'text-offset': [1.2, 0],

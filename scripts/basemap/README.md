@@ -210,6 +210,46 @@ app, so they are env vars rather than code:
 Then reload the map. Attribution ("© OpenStreetMap contributors") is unchanged — it rides on both
 sources and the always-on `AttributionControl`, independent of the tile host.
 
+## 4. Lettering — the web map's labels, in Saira (D483)
+
+The website's map draws its labels from SDF glyph files in `skating-basemap` under `fonts/<date>/`,
+read at `tiles.gliapp.co` (`GLYPHS_URL` in `apps/web/src/lib/mapFonts.ts`). Three stacks are
+Saira, cut here: `Saira Regular` (400), `Saira Medium` (500) and `Saira Italic` (400), the weights
+the app's own type uses. A fourth, `Noto Sans Devanagari Regular v1`, is Protomaps' copy, carried
+over unchanged. The mobile app and the map's icons still load from Protomaps' GitHub Pages.
+
+MapLibre asks for one file per stack per range of 256 codepoints, and a letter missing from a file
+that loaded is dropped without a trace. So each Saira stack is composited: every range holds
+Saira's letter where Saira has one, then Noto Sans at the same weight, then Noto Sans Regular,
+taken byte for byte from the hosted Noto stacks. A label in Greek, Cyrillic, Armenian or Georgian
+draws in Noto beside Saira's Latin; CJK and the complex scripts MapLibre draws in the browser.
+
+None of this is built or run by CI. To cut a new folder:
+
+1. **Build the cutter** (once, outside the repo):
+   [maplibre/font-maker](https://github.com/maplibre/font-maker) at `714ccae`, with Homebrew's
+   `boost` and `freetype`:
+   ```bash
+   git clone --recursive https://github.com/maplibre/font-maker && cd font-maker
+   git checkout 714ccaea67d384717890a3c2c27143dfdd4189b7 && git submodule update --init --recursive
+   clang++ -std=c++17 -O3 -Wno-c++11-narrowing -Ivendor/cxxopts/include -Ivendor/filesystem/include \
+     -Ivendor/sdf-glyph-foundry/include -Ivendor/protozero/include -I/opt/homebrew/include \
+     -I/opt/homebrew/include/freetype2 main.cpp -L/opt/homebrew/lib -lfreetype -o font-maker
+   ```
+2. **Cut** — `FONT_MAKER=/path/to/font-maker scripts/basemap/glyphs/cut.sh <yyyymmdd>`. It needs
+   `uv`, `curl` and `python3`. It fetches Saira from google/fonts at a pinned commit (the release the app ships
+   through Fontsource), makes the static instances with fontTools, cuts them, fetches the hosted
+   Noto stacks, composites, adds both licenses and prints each stack's digest. The work goes to
+   `scripts/basemap/glyphs/.scratch/` (ignored). The same inputs cut the same bytes.
+3. **Record** the digests and the new folder in `mapFonts.ts` (`HOSTED_GLYPH_STACKS`, `GLYPHS_URL`).
+4. **Upload** — `scripts/basemap/glyphs/upload.sh <the cut folder>`, signed in to `cf` as someone who
+   can write the bucket. It refuses a folder that already holds anything, so it only ever adds keys.
+5. **Check from outside** — `node scripts/basemap/glyphs/check.mjs`: every file of every stack, the
+   digests against `mapFonts.ts`, the content type, and a ranged request from each allowed origin.
+
+Merge the change that points at the new folder only after the check passes. Never write over or
+delete an old folder: a deployment still serving the last build reads it.
+
 ---
 
 ## Last build (record yours here)

@@ -13639,3 +13639,52 @@ standing (a suspension, a ban) saves a lookup. The label, the hint's warning and
 any lever keep it a read, not an identity.
 
 **Related:** D284, D289, D430, D438, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §4.
+
+## D483 — The web map's labels are set in Saira, cut by us, with Noto behind each missing letter (B07, amends D206)
+
+**Decided (2026-12-21, the founder, after the launch).** The map's labels were the one place on the
+website still set in Noto, the face Protomaps' glyph files come in. They are now Saira, the app's
+own face (D206), from SDF glyph files we cut and host under a new dated folder,
+`skating-basemap/fonts/20261221/` (`GLYPHS_URL` in `apps/web/src/lib/mapFonts.ts`). The phone app
+and the map's icons still load from Protomaps' GitHub Pages.
+
+- **Three stacks, by role, at the app's weights.** `Saira Regular` (400) for roads, neighborhoods
+  and most towns; `Saira Medium` (500) where Protomaps sets bold (countries, road shields, the
+  biggest cities) and for our own sub-area, walk, photo-count and weather labels; `Saira Italic`
+  (400) for water, islands and addresses. Normal width, not Saira's condensed widths: the app's
+  type is normal width. The fourth stack, `Noto Sans Devanagari Regular v1`, is Protomaps' copy,
+  carried over unchanged, because Protomaps still names it for Devanagari labels.
+- **A missing letter falls back to Noto inside the same file.** MapLibre fetches one file per
+  stack per range of 256 codepoints and drops, without a trace, any letter a loaded file lacks; a
+  range that fails to load is drawn in the browser's own face. So each Saira stack is
+  composited, range by range: Saira's glyph where Saira has one (Latin, its extensions and
+  Vietnamese, 661 codepoints), then Noto Sans at the same weight, then Noto Sans Regular, copied
+  byte for byte from the hosted Noto files. Each Saira stack covers 13,004 codepoints; Noto
+  Sans Regular covered 12,985, and Protomaps' Medium and Italic only 7,188 and 2,874, so a water
+  name in Armenian or Georgian, say, once lost its letters and now draws them. CJK and the
+  complex scripts MapLibre draws in the browser, as before.
+- **The cut.** [maplibre/font-maker](https://github.com/maplibre/font-maker) at a pinned commit,
+  the cutter Protomaps used for the Noto files (rebuilding one of those from the same font
+  matches it glyph for glyph, to within a pixel), on static instances of Saira 1.101 from google/fonts at a
+  pinned commit, the release Fontsource ships to the app. `scripts/basemap/glyphs/` cuts,
+  uploads and checks; it is run by hand, never by CI, and the same inputs cut the same bytes.
+  `mapFonts.ts` records each hosted stack's digest; a test holds every label in the styles to
+  those stacks, and a guard refuses a `text-font` named anywhere else in the web app.
+- **Tuned for Saira:** the sub-area label's wrap width goes from 10 to 10.5 ems, because Saira's
+  capitals run about 3 % wider and *MALLETTS BAY* broke onto two lines. Sizes, tracking and halos
+  are unchanged; Saira's mixed case runs about 2 % narrower than Noto's, so nothing else collides
+  more.
+
+**Why:** the founder wants the map to read as the same product as the screens around it, and
+cutting and hosting the files ourselves is what lets the map use the faces we choose. Compositing
+the fallback into the files, instead of listing two fonts in a stack, keeps one request per range
+and works on a static bucket.
+
+**Cost:** about 25 MB more in the bucket, and a re-cut whenever the app moves to a new Saira or a
+new weight. A label mixing Latin with another script sets its Latin in Saira and the rest in Noto.
+Saira Medium reads heavier on the map than Noto Medium did. MapLibre 6's `font-faces`, which draws
+from the font files in the browser, was set aside: its baselines are approximated and it costs
+each visitor's CPU, where the SDF files are cut once.
+
+**Related:** D6, D206, [`phase-B07`](./phases/B07-web-launch.md) B07-5,
+`docs/deployment-and-release.md` step 5.4, `scripts/basemap/README.md` §4.

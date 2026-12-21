@@ -13,14 +13,13 @@ import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { skaterLayers } from '../components/skater/map/mapLayers';
 import { mapPalette } from '../components/skater/map/mapPalette';
+import { GLYPH_FONT_STACKS, GLYPHS_URL, HOSTED_GLYPH_STACKS, MAP_FONTS } from './mapFonts';
 import { addReviewLayers } from './reviewMarkers';
 import {
   boundsToViewport,
   buildMapStyle,
   frameForCoord,
   GEOLOCATION_FRAME_ZOOM,
-  GLYPH_FONT_STACKS,
-  GLYPHS_URL,
   heldOutline,
   LANDMARK_SOURCE_ID,
   landmarkLabelLayer,
@@ -77,10 +76,20 @@ describe('the map’s label fonts', () => {
     expect(buildMapStyle({ regionUrl: 'https://example.com/r.pmtiles' }).glyphs).toBe(GLYPHS_URL);
   });
 
+  it('name each hosted stack by what was uploaded, and every face the map uses is one of them', () => {
+    // A stack's record is the digest the check script compares the bucket's copy against
+    // (`scripts/basemap/glyphs/check.mjs`); a name without one has no files behind it.
+    for (const digest of Object.values(HOSTED_GLYPH_STACKS))
+      expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(new Set(Object.values(HOSTED_GLYPH_STACKS)).size).toBe(GLYPH_FONT_STACKS.length);
+    for (const face of Object.values(MAP_FONTS)) expect(GLYPH_FONT_STACKS).toContain(face);
+  });
+
   it('are asked for only by a stack that was uploaded, one font to a stack', () => {
     // A two-font `text-font` is requested as one comma-joined stack, which isn't in the bucket.
     // Left out: the old lake editor's own label layer (`LakeEditorMap.tsx`, being retired), which
-    // adds its layer inline and names `Noto Sans Regular` alone.
+    // adds its layer inline; it names `MAP_FONTS.regular`, and a guard (`mapFontStacks.test.ts`)
+    // keeps every layer in the web app naming its stack through `MAP_FONTS`.
     const reviewLayers: unknown[] = [];
     addReviewLayers(
       { addSource: vi.fn(), addLayer: (l: unknown) => reviewLayers.push(l) } as never,
@@ -104,6 +113,26 @@ describe('the map’s label fonts', () => {
     expect(stacks.length).toBeGreaterThan(20);
     expect(new Set(stacks.flat())).toEqual(new Set(GLYPH_FONT_STACKS));
     for (const stack of stacks) expect(stack).toHaveLength(1);
+  });
+
+  it('set the basemap in Saira by role: places upright, water in italics, shields in Medium', () => {
+    const { layers } = buildMapStyle({ regionUrl: 'https://e.test/r.pmtiles' });
+    const fontsOf = (id: string) => {
+      const layer = layers.find((l) => l.id === id);
+      expect(layer, id).toBeDefined();
+      return new Set(fontStacks([layer]).flat());
+    };
+    // Every water name (a lake's, a river's, the sea's) is italic; its second line, a name in
+    // another script, keeps the Regular the generator gives it.
+    for (const id of ['water_label_lakes', 'water_waterway_label', 'water_label_ocean']) {
+      expect(fontsOf(id).has(MAP_FONTS.italic), id).toBe(true);
+    }
+    expect(fontsOf('roads_shields')).toEqual(new Set([MAP_FONTS.medium]));
+    expect(fontsOf('places_locality')).toContain(MAP_FONTS.regular);
+    expect(fontsOf('places_locality')).toContain(MAP_FONTS.medium);
+    // Nothing on the map is still asking for Protomaps' Noto stacks, which aren't in this folder.
+    const all = fontStacks(layers).flat();
+    expect(all.filter((f) => f.startsWith('Noto Sans') && !f.includes('Devanagari'))).toEqual([]);
   });
 });
 

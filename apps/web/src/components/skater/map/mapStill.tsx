@@ -214,7 +214,6 @@ export function MapStill({
       transform={`translate(${at.x.toFixed(1)} ${at.y.toFixed(1)}) rotate(${opts.angle ?? 0})`}
       textAnchor="middle"
       dominantBaseline="middle"
-      fontFamily="Noto Sans, sans-serif"
       fontSize={opts.size}
       fontWeight={opts.weight}
       letterSpacing={opts.spacing ?? 0}
@@ -222,7 +221,8 @@ export function MapStill({
       stroke={palette.places.halo}
       strokeWidth={3}
       strokeLinejoin="round"
-      style={{ paintOrder: 'stroke' }}
+      // The kit's face, as the map's own glyphs are cut from it (`mapFonts.ts`).
+      style={{ paintOrder: 'stroke', fontFamily: 'var(--family-sans)' }}
     >
       {opts.upper ? text.toUpperCase() : text}
     </text>
