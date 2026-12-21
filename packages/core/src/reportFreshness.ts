@@ -1,20 +1,17 @@
 /**
  * The shared report-freshness primitive (D59, Phase 08) — **the report is the unit of decay**.
  *
- * A GPS path has no freshness of its own: it is a report's trusted extent
- * (`reports.activityId → gpsActivities.path`), so how faded it draws must be a pure function of how
- * fresh its *report* is. Keeping two copies of "recency × usefulness × weather-since" is exactly the
- * kind of duplication that drifts, so both consumers read **one** number from here.
+ * Keeping two copies of "recency × usefulness × weather-since" is exactly the kind of duplication
+ * that drifts, so the math lives here once.
  *
- * Three things share this module:
+ * Two things share this module:
  *
- * 1. **`reportFreshness`** → `0..1`, the blended decay a report's own display and its path's opacity
- *    both consume. Same report, same instant ⇒ provably the same number.
- * 2. **`pathOpacity`** → `reportFreshness` clamped to a **min-opacity floor** (D3): a stale path fades
- *    but never vanishes, because an empty stretch of lake reads as "all clear" and we never assert that.
- * 3. **The bounded primitives** (`netThumbsBoost`) that `bounties.ts` also calls. Bounties keep their
+ * 1. **`reportFreshness`** → `0..1`, the blended decay of a report. Until D486 (2026-12-21) a path
+ *    on the community tracks layer drew at this number, floored; the layer now counts each skate by
+ *    its own age (`trackHeat.ts`), and the floor went with it.
+ * 2. **The bounded primitives** (`netThumbsBoost`) that `bounties.ts` also calls. Bounties keep their
  *    own *policy* — a bounty answers "does anyone need fresh eyes here?", not "how faded is this
- *    path" — but they no longer carry a private copy of the thumbs math (D59).
+ *    report" — but they no longer carry a private copy of the thumbs math (D59).
  *
  * Every tunable lives in `reputationConfig.ts` and is surfaced read-only in `/admin/tuning`
  * (edit-and-redeploy, the Phase 07 posture — no runtime `appConfig` table).
@@ -23,7 +20,6 @@
 import {
   NET_THUMBS_MAX,
   NET_THUMBS_MIN,
-  PATH_MIN_OPACITY,
   REPORT_FRESHNESS_HALF_LIFE_HOURS,
   REPORT_FRESHNESS_MAX_EXTENSION,
   REPORT_FRESHNESS_PER_CORROBORATION,
@@ -88,8 +84,7 @@ export interface ReportFreshnessSignals {
  * amplifying past full.
  *
  * Range is `[0, 1]`, not `(0, 1]`: past roughly a thousand half-lives the exponential underflows to a
- * true 0 in float64. That is fine and deliberate — the never-hide guarantee is **`pathOpacity`'s
- * floor**, not a nonzero freshness, so it holds at any age (see `pathOpacity`).
+ * true 0 in float64.
  */
 export function reportFreshness(signals: ReportFreshnessSignals, now: number): number {
   const ageHours = (now - signals.skateEndTime) / HOUR_MS;
@@ -115,16 +110,4 @@ export function reportFreshness(signals: ReportFreshnessSignals, now: number): n
     ? decayed * REPORT_FRESHNESS_WEATHER_MULTIPLIER
     : decayed;
   return clamp(weathered, 0, 1);
-}
-
-/**
- * Map a report's freshness to the opacity its GPS path draws at (D58/D59).
- *
- * Floored at `PATH_MIN_OPACITY` — the same never-hide invariant the hazard and report layers carry
- * (D3). A months-old track still shows faintly: "someone skated here a while ago" is information; a
- * blank lake is a claim we have no business making.
- */
-export function pathOpacity(freshness: number): number {
-  const f = Number.isFinite(freshness) ? clamp(freshness, 0, 1) : 0;
-  return PATH_MIN_OPACITY + (1 - PATH_MIN_OPACITY) * f;
 }

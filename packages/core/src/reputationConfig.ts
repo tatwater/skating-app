@@ -271,13 +271,6 @@ export const REPORT_FRESHNESS_MAX_EXTENSION = 2;
  */
 export const REPORT_FRESHNESS_WEATHER_MULTIPLIER = 0.25;
 
-/**
- * The floor a GPS path fades to but never below (D3/D58) — the never-hide invariant the hazard and
- * report layers already carry, applied to tracks. A blank stretch of lake reads as "nobody found a
- * problem here"; a faint old line reads as "someone skated here a while ago", which is the truth.
- */
-export const PATH_MIN_OPACITY = 0.15;
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Recommended feed (decisions 13–15)
 // ─────────────────────────────────────────────────────────────────────────────

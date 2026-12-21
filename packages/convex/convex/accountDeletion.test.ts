@@ -1673,10 +1673,18 @@ describe('bucket 3 — keep, severed from identity (D62)', () => {
     expect(report?.notes).toBeUndefined();
     expect(report?.authorId).toBe(user.id); // still pointing at the row, which is now a tombstone
 
-    // And the bucket that used to be unreachable: kept, severed, still on the map.
+    // And the bucket that used to be unreachable: kept, severed, still able to draw.
     const activity = await t.run((ctx) => ctx.db.get(activityId));
     expect(activity?.path).toBeDefined();
     expect(activity?.providerActivityId.startsWith('severed:')).toBe(true);
+    // Thirty days on, the skate is past the live layer's ten-day window (D486), as anyone's is…
+    const aged = await viewer.as.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+    });
+    expect(aged.tracks).toEqual([]);
+    // …so the gates are checked with the skate moved back into it: every one of them still passes
+    // for a departed skater's kept track, and it draws.
+    await t.run((ctx) => ctx.db.patch(activityId, { startTime: Date.now() - 3_600_000 }));
     const { tracks } = await viewer.as.query(api.gpsActivities.listTracksForBody, {
       waterBodyId: bodyId,
     });

@@ -22,7 +22,6 @@ import {
   NET_THUMBS_MAX,
   NET_THUMBS_MIN,
   NEW_ACCOUNT_WINDOW_MS,
-  PATH_MIN_OPACITY,
   POINT_WEIGHTS,
   RECURRENCE_ADVISORIES_PUBLIC,
   RECURRENCE_MATCH_METERS,
@@ -607,11 +606,6 @@ function AdminTuning() {
             What a meaningful freeze/thaw since the skate does to freshness. Multiplicative, never a
             collapse to zero — unlike the bounty gate, which should reopen outright. Weather is
             evidence about the ice, never a reason to stop showing where a person skated.
-          </ConstantCard>
-          <ConstantCard name="PATH_MIN_OPACITY" value={PATH_MIN_OPACITY} file="reputationConfig.ts">
-            The floor a GPS path fades to but never below (D3/D58) — the same never-hide invariant
-            the hazard and report layers carry. A blank stretch of lake would read as "nobody found
-            a problem here"; a faint old line reads as "someone skated here a while ago".
           </ConstantCard>
         </div>
       </TuningSection>
