@@ -5,13 +5,7 @@ import { REFRESH_TABLES } from '../rulings/tableRulings';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { dispatchWorkflow, REFRESH_REFUSALS } from './devRefresh';
-import {
-  DEV_HOST,
-  DEV_WRITES_VALUE,
-  DEV_WRITES_VARIABLE,
-  PROD_HOST,
-  resetTierLog,
-} from './lib/deployment';
+import { DEV_HOST, PROD_HOST, resetTierLog } from './lib/deployment';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -165,17 +159,49 @@ describe('the press', () => {
   test('GitHub refusing (or not answering) closes the row at starting, said in the toast', async () => {
     const t = convexTest(schema, modules);
     const admin = await person(t, 'admin', 'admin');
-    fetchMock.mockResolvedValueOnce(new Response('{"message":"Bad credentials"}', { status: 401 }));
+    fetchMock.mockResolvedValueOnce(new Response('{"message":"Server Error"}', { status: 500 }));
     await expect(admin.as.action(api.devRefresh.start, {})).rejects.toThrow(
       REFRESH_REFUSALS.github,
     );
     const [row] = await t.run((ctx) => ctx.db.query('devRefreshRuns').collect());
     expect(row).toMatchObject({ state: 'failed', step: 'starting' });
+    // Not the token's fault, so no reason is kept.
+    expect(row?.refusal).toBeUndefined();
     // The button is free again at once, and a network failure reads the same.
     fetchMock.mockRejectedValueOnce(new Error('offline'));
     await expect(admin.as.action(api.devRefresh.start, {})).rejects.toThrow(
       REFRESH_REFUSALS.github,
     );
+  });
+
+  test('GitHub turning the token down (a lapsed one answers 401) is kept on the row for the page', async () => {
+    const t = convexTest(schema, modules);
+    const admin = await person(t, 'admin', 'admin');
+    const mod = await person(t, 'mod', 'moderator');
+    fetchMock.mockResolvedValueOnce(new Response('{"message":"Bad credentials"}', { status: 401 }));
+    const refused = admin.as.action(api.devRefresh.start, {});
+    await expect(refused).rejects.toThrow(REFRESH_REFUSALS.token);
+    // The toast says what happened and where the steps are, and never the token.
+    expect(REFRESH_REFUSALS.token).not.toContain('github_pat_test');
+    await refused.catch((e: unknown) => expect(String(e)).not.toContain('github_pat_test'));
+    const [row] = await t.run((ctx) => ctx.db.query('devRefreshRuns').collect());
+    expect(row).toMatchObject({ state: 'failed', step: 'starting', refusal: 'token' });
+    // Any staff member who opens the page reads it, so the steps stay up after the toast.
+    const status = await mod.as.query(api.devRefresh.status, {});
+    expect(status).toMatchObject({ configured: true, run: { state: 'failed', refusal: 'token' } });
+    expect(JSON.stringify(status)).not.toContain('github_pat_test');
+    // A press made without its permission (403) reads the same; the next press that starts clears
+    // it, since the page reads the newest run.
+    fetchMock.mockResolvedValueOnce(
+      new Response('{"message":"Resource not accessible by personal access token"}', {
+        status: 403,
+      }),
+    );
+    await expect(admin.as.action(api.devRefresh.start, {})).rejects.toThrow(REFRESH_REFUSALS.token);
+    await admin.as.action(api.devRefresh.start, {});
+    const after = await mod.as.query(api.devRefresh.status, {});
+    expect(after).toMatchObject({ run: { state: 'requested' } });
+    expect(after.available && after.run !== null && 'refusal' in after.run).toBe(false);
   });
 
   test('a second press while one holds the button is refused', async () => {
@@ -301,30 +327,21 @@ describe('the workflow’s steps', () => {
     const t = convexTest(schema, modules);
     const admin = await person(t, 'admin', 'admin');
     const after = everyTable(5, { weatherDays: 7, putIns: 6, weatherCache: 0 });
-    // Before the cutover dev writes the shared data, so its `production` crons run here too.
-    vi.stubEnv(DEV_WRITES_VARIABLE, DEV_WRITES_VALUE);
-    const before = await running(t, admin);
-    await t.mutation(internal.devRefresh.counts, {
-      run: before,
-      phase: 'imported',
-      counts: everyTable(5, { weatherCache: 0 }),
-    });
-    expect(
-      await t.mutation(internal.devRefresh.counts, { run: before, phase: 'after', counts: after }),
-    ).toEqual({ devJobs: ['weatherDays'], unexplained: ['putIns'], emptied: [] });
-    await t.mutation(internal.devRefresh.finish, { run: before, outcome: 'succeeded' });
-    // After it, they don't: the same move needs a look.
-    vi.stubEnv(DEV_WRITES_VARIABLE, '');
-    const later = await running(t, admin);
-    await t.mutation(internal.devRefresh.counts, {
-      run: later,
-      phase: 'imported',
-      counts: everyTable(5, { weatherCache: 0 }),
-    });
-    expect(
-      await t.mutation(internal.devRefresh.counts, { run: later, phase: 'after', counts: after }),
-    ).toEqual({ devJobs: [], unexplained: ['putIns', 'weatherDays'], emptied: [] });
-    await t.mutation(internal.devRefresh.finish, { run: later, outcome: 'succeeded' });
+    // Dev's `production` crons never run here (the old switch, left set, changes nothing), so the
+    // move in `weatherDays` is not dev's jobs': it needs a look, as `putIns`'s does.
+    for (const oldSwitch of ['', 'until-cutover']) {
+      vi.stubEnv('DEV_WRITES_SHARED_DATA', oldSwitch);
+      const later = await running(t, admin);
+      await t.mutation(internal.devRefresh.counts, {
+        run: later,
+        phase: 'imported',
+        counts: everyTable(5, { weatherCache: 0 }),
+      });
+      expect(
+        await t.mutation(internal.devRefresh.counts, { run: later, phase: 'after', counts: after }),
+      ).toEqual({ devJobs: [], unexplained: ['putIns', 'weatherDays'], emptied: [] });
+      await t.mutation(internal.devRefresh.finish, { run: later, outcome: 'succeeded' });
+    }
     // A table counted before the import but never after: a look, not dev's jobs.
     const partial = await running(t, admin);
     await t.mutation(internal.devRefresh.counts, {
@@ -521,10 +538,31 @@ describe('what the page and the banner read', () => {
 });
 
 describe('the dispatch', () => {
-  test('the dispatch is a 2xx or nothing', async () => {
-    const ok = vi.fn(async () => new Response(null, { status: 204 }));
-    expect(await dispatchWorkflow('t', 'r', ok)).toBe(true);
-    const refused = vi.fn(async () => new Response('nope', { status: 422 }));
-    expect(await dispatchWorkflow('t', 'r', refused)).toBe(false);
+  const answering = (status: number, headers: Record<string, string> = {}) =>
+    vi.fn(async () => new Response(status === 204 ? null : 'nope', { status, headers }));
+
+  test('the dispatch is a 2xx, the token turned down, or nothing', async () => {
+    expect(await dispatchWorkflow('t', 'r', answering(204))).toBe('started');
+    expect(await dispatchWorkflow('t', 'r', answering(422))).toBe('failed');
+    expect(await dispatchWorkflow('t', 'r', answering(404))).toBe('failed');
+    expect(await dispatchWorkflow('t', 'r', answering(500))).toBe('failed');
+    const offline = vi.fn(async () => {
+      throw new Error('offline');
+    });
+    expect(await dispatchWorkflow('t', 'r', offline)).toBe('failed');
+  });
+
+  test('401 and 403 turn the token down; a 403 that is a rate limit does not', async () => {
+    expect(await dispatchWorkflow('t', 'r', answering(401))).toBe('tokenRefused');
+    expect(await dispatchWorkflow('t', 'r', answering(403))).toBe('tokenRefused');
+    expect(await dispatchWorkflow('t', 'r', answering(403, { 'x-ratelimit-remaining': '0' }))).toBe(
+      'failed',
+    );
+    expect(await dispatchWorkflow('t', 'r', answering(403, { 'retry-after': '60' }))).toBe(
+      'failed',
+    );
+    expect(
+      await dispatchWorkflow('t', 'r', answering(403, { 'x-ratelimit-remaining': '4999' })),
+    ).toBe('tokenRefused');
   });
 });

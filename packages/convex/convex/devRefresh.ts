@@ -6,7 +6,10 @@
  *   the button, and while the dispatch token isn't set. It writes a `requested` row, then asks
  *   GitHub to start the workflow with that row's id, through a fine-grained token (this repository
  *   only, Actions: write) held in `REFRESH_DISPATCH_TOKEN` and read here alone, never sent to
- *   a browser. GitHub refusing closes the row at `starting` and says so in a toast.
+ *   a browser. GitHub refusing closes the row at `starting` and says so in a toast; when it turned
+ *   the token down (HTTP 401, or a 403 that isn't a rate limit: lapsed, revoked, or without its
+ *   permission) the row keeps `refusal: 'token'`, so the page shows the renewal steps until the
+ *   next press, for anyone who opens it.
  * - **The workflow** writes with dev's deploy key, through the internal functions below: `begin`
  *   (only the newest `requested` row, younger than the start wait, so a stale or superseded start
  *   does nothing), `step`, `counts` (each refreshed table's count before, what production's copy
@@ -52,7 +55,10 @@ import { literals } from './lib/validators';
 /** What a refused press is told, in a toast. */
 export const REFRESH_REFUSALS = {
   notDev: 'Refreshing from production only happens on dev.',
-  noToken: 'Refreshing isn’t set up on this deployment yet: it needs its GitHub token.',
+  noToken:
+    'Refreshing isn’t set up on this deployment yet: it needs its GitHub token. The steps are on this page.',
+  token:
+    'GitHub turned down the refresh’s token, so nothing changed on dev. It has most likely expired: the steps for a new one are on this page.',
   busy: 'A refresh is already going. This page follows it.',
   github: 'GitHub didn’t take the start, so nothing changed on dev. Try again in a minute.',
 } as const;
@@ -131,29 +137,53 @@ export const request = internalMutation({
   },
 });
 
-/** GitHub didn't take the start: the row is closed where it stood. */
+/** GitHub didn't take the start: the row is closed where it stood, with why when GitHub said. */
 export const dispatchRefused = internalMutation({
-  args: { run: v.id('devRefreshRuns') },
+  args: { run: v.id('devRefreshRuns'), refusal: v.optional(v.literal('token')) },
   returns: v.null(),
-  handler: async (ctx, { run }) => {
+  handler: async (ctx, { run, refusal }) => {
     const row = await ctx.db.get(run);
     if (row === null || row.state !== 'requested') return null;
     const now = Date.now();
-    await ctx.db.patch(run, { state: 'failed', step: 'starting', updatedAt: now, finishedAt: now });
+    await ctx.db.patch(run, {
+      state: 'failed',
+      step: 'starting',
+      updatedAt: now,
+      finishedAt: now,
+      ...(refusal !== undefined && { refusal }),
+    });
     return null;
   },
 });
 
+/** How a dispatch went: started, the token turned down, or anything else that kept it from starting. */
+export type DispatchOutcome = 'started' | 'tokenRefused' | 'failed';
+
+/**
+ * Whether GitHub's answer turns the token itself down: 401 (it doesn't know the token: lapsed,
+ * revoked, mistyped), or 403 (it knows it, and it may not do this: made without Actions write or
+ * this repository), unless the 403 is a rate limit (`x-ratelimit-remaining: 0` or a
+ * `retry-after`), which a new token wouldn't fix. Reads the status and two headers, never the body.
+ */
+function refusesTheToken(response: Response): boolean {
+  if (response.status === 401) return true;
+  if (response.status !== 403) return false;
+  const limited =
+    response.headers.get('x-ratelimit-remaining') === '0' ||
+    response.headers.get('retry-after') !== null;
+  return !limited;
+}
+
 /**
  * **Asks GitHub to start the workflow** for `run`: the repository's `workflow_dispatch`, on `main`,
  * with the run's id as its one input. The token goes only into the request's header; no answer's
- * body is repeated.
+ * body is read or repeated.
  */
 export async function dispatchWorkflow(
   token: string,
   run: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<boolean> {
+): Promise<DispatchOutcome> {
   try {
     const response = await fetchImpl(
       `https://api.github.com/repos/${REFRESH_REPOSITORY}/actions/workflows/${REFRESH_WORKFLOW}/dispatches`,
@@ -169,15 +199,16 @@ export async function dispatchWorkflow(
         body: JSON.stringify({ ref: REFRESH_REF, inputs: { run } }),
       },
     );
-    return response.ok;
+    if (response.ok) return 'started';
+    return refusesTheToken(response) ? 'tokenRefused' : 'failed';
   } catch {
-    return false;
+    return 'failed';
   }
 }
 
 /**
  * **Start a refresh** (any staff member, dev only). Every refusal is a sentence for the toast:
- * not dev, no token, a run already going, or GitHub not taking it.
+ * not dev, no token, a run already going, GitHub turning the token down, or GitHub not taking it.
  */
 export const start = action({
   args: {},
@@ -185,8 +216,12 @@ export const start = action({
   handler: async (ctx): Promise<{ run: Id<'devRefreshRuns'> }> => {
     // The checks and the row, with the caller's own identity (an action's calls carry it).
     const run: Id<'devRefreshRuns'> = await ctx.runMutation(internal.devRefresh.request, {});
-    const token = dispatchToken();
-    if (!(await dispatchWorkflow(token, run))) {
+    const outcome = await dispatchWorkflow(dispatchToken(), run);
+    if (outcome === 'tokenRefused') {
+      await ctx.runMutation(internal.devRefresh.dispatchRefused, { run, refusal: 'token' });
+      throw new ConvexError(REFRESH_REFUSALS.token);
+    }
+    if (outcome === 'failed') {
       await ctx.runMutation(internal.devRefresh.dispatchRefused, { run });
       throw new ConvexError(REFRESH_REFUSALS.github);
     }
@@ -219,6 +254,8 @@ const runView = v.object({
   /** Differences dev's jobs don't explain: the run needs a look at these. */
   unexplained: v.optional(v.array(v.string())),
   seed: v.optional(literals(DEV_REFRESH_SEED)),
+  /** GitHub turned the dispatch token down on this press: the page shows the renewal steps. */
+  refusal: v.optional(v.literal('token')),
 });
 
 /**
@@ -258,6 +295,7 @@ export const status = query({
         ...(row.devJobs !== undefined && { devJobs: row.devJobs }),
         ...(row.unexplained !== undefined && { unexplained: row.unexplained }),
         ...(row.seed !== undefined && { seed: row.seed }),
+        ...(row.refusal !== undefined && { refusal: row.refusal }),
       };
     }
     return {

@@ -7979,6 +7979,12 @@ export default defineSchema({
     unexplained: v.optional(v.array(v.string())),
     /** Whether the Inbox's sample work was filed again afterwards. */
     seed: v.optional(literals(DEV_REFRESH_SEED)),
+    /**
+     * Why GitHub didn't take the start, when it said: `token`, it turned the dispatch token down
+     * (HTTP 401 or 403: lapsed, revoked, or without its permission). The page keeps the token's
+     * renewal steps up while the newest run says so. Never the token, nor GitHub's answer.
+     */
+    refusal: v.optional(v.literal('token')),
   })
     .index('by_requested', ['requestedAt'])
     // The banner's "last refreshed": the newest succeeded run. A finished row always has `finishedAt`.
