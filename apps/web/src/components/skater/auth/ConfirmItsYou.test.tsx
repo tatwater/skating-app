@@ -494,9 +494,9 @@ describe('Confirm it’s you, stepping back', () => {
     expect(onConfirmed).not.toHaveBeenCalled();
   });
 
-  it('a send overtaken by another way is not heard: the line and the buttons are the new one’s', async () => {
+  it('while a code is on its way, the other ways wait for it, a refused code notwithstanding', async () => {
     const user = userEvent.setup();
-    const releases: Array<(r: { ok: true } | { ok: false; failure: 'unreachable' }) => void> = [];
+    const releases: Array<(r: { ok: true }) => void> = [];
     const send = vi.fn<Verifier['send']>(() => new Promise((r) => releases.push(r)));
     const attempt = vi.fn<Verifier['attempt']>(async () => ({ ok: false, failure: 'wrong_code' }));
     open(verifier({ send, attempt }));
@@ -504,14 +504,35 @@ describe('Confirm it’s you, stepping back', () => {
     // An earlier code from the inbox, refused while the email is still going.
     await user.keyboard('000000{Enter}');
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Text me a code' }));
-    expect(await line(/^Texting a code to the number ending in 0123…$/)).toBeInTheDocument();
-    // The email's late failure says nothing and changes nothing.
+    const text = screen.getByRole('button', { name: 'Text me a code' });
+    expect(text).toBeDisabled();
+    await user.click(text);
+    expect(send).toHaveBeenCalledOnce();
+    await act(async () => releases[0]?.({ ok: true }));
+    expect(await line(/^We’ve emailed a code/)).toBeInTheDocument();
+    expect(text).toBeEnabled();
+    await user.click(text);
+    expect(send).toHaveBeenLastCalledWith('first', PHONE);
+  });
+
+  it('a send overtaken by the next step is not heard: the line is the new step’s', async () => {
+    const user = userEvent.setup();
+    const releases: Array<(r: { ok: true } | { ok: false; failure: 'unreachable' }) => void> = [];
+    const send = vi.fn<Verifier['send']>(() => new Promise((r) => releases.push(r)));
+    const attempt = vi
+      .fn<Verifier['attempt']>()
+      .mockResolvedValueOnce({ ok: true, next: { stage: 'second', ways: [PHONE] } });
+    open(verifier({ send, attempt }));
+    await waitFor(() => expect(codeBox()).toHaveFocus());
+    // The right code from an earlier email passes while the new one is still going.
+    await user.keyboard(`${RIGHT}{Enter}`);
+    expect(await line(/^One more step\. Texting a code/)).toBeInTheDocument();
+    // The first step's late failure says nothing and changes nothing.
     await act(async () => releases[0]?.({ ok: false, failure: 'unreachable' }));
     expect(toast).not.toHaveBeenCalled();
-    expect(screen.getByText(/^Texting a code/)).toBeInTheDocument();
+    expect(screen.getByText(/^One more step\. Texting a code/)).toBeInTheDocument();
     await act(async () => releases[1]?.({ ok: true }));
-    expect(await line(/^We’ve texted a code to the number ending in 0123/)).toBeInTheDocument();
+    expect(await line(/^One more step\. We’ve texted a code/)).toBeInTheDocument();
   });
 
   it('a passed check can’t be canceled while it finishes', async () => {

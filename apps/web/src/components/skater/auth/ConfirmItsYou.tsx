@@ -309,7 +309,9 @@ export function ConfirmFlow({
   }
 
   function onSwitch(to: ConfirmWay) {
-    if (busy !== null) return;
+    // Another way waits for the code on its way: Clerk's verification is one, and two prepares in
+    // flight could land in either order, leaving the code sent not the one the line names.
+    if (busy !== null || sending) return;
     if (to.kind === 'passkey') {
       void onPasskey();
       return;
@@ -372,7 +374,7 @@ export function ConfirmFlow({
           <Button
             key={other.kind === 'passkey' ? 'passkey' : other.id}
             className="w-full"
-            disabled={busy !== null}
+            disabled={busy !== null || sending}
             loading={other.kind === 'passkey' && busy === 'passkey'}
             onClick={() => onSwitch(other)}
             data-attr={`confirm-its-you-${other.kind}`}
