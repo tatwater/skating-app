@@ -50,6 +50,10 @@
  * visible report. That's gate (1) of the aggregate layer, *publish-is-consent*: an unlinked activity is
  * a recording the person never published, so it goes with the private bucket, while a linked one is
  * already drawn on the lake and is part of the ice record this whole posture exists to preserve.
+ * **One exception (D485):** a track from a provider whose tracks are held only while the account
+ * exists (`isAccountBoundTrackProvider`, Garmin to start) is erased even on a visible report. A
+ * track that arrives through a provider's API is kept under that provider's terms; the report stays,
+ * and so do its photos, each where it was placed.
  *
  * This rule is the one that quietly died under the first amendment and is alive again under the
  * second, which is worth knowing when reading `severTracks`. While reports were erased at 30 days, its
@@ -72,6 +76,7 @@ import {
   type DeletionStage,
   deletedClerkUserId,
   deletedUsername,
+  isAccountBoundTrackProvider,
   RETENTION_COUNTS,
 } from '@skating/core';
 import { ConvexError, v } from 'convex/values';
@@ -905,8 +910,11 @@ async function erasePrivate(
     .withIndex('by_user', (q) => q.eq('userId', userId))
     .take(size);
   const reclaimed: Doc<'dataExports'>[] = [];
+  // Not a bundle holding a track that goes with the account (D485): that track is erased at
+  // finalization, so a copy of it in our storage goes too, emailed or not.
   for (const row of exports) {
-    if (row.expiresAt > now && row.emailedAt !== undefined) continue; // still theirs to download
+    const theirs = row.expiresAt > now && row.emailedAt !== undefined;
+    if (theirs && row.holdsAccountBoundTracks !== true) continue; // still theirs to download
     if (await reclaimExportBlob(ctx, row)) {
       reclaimed.push(row);
       // A bundle the expired-export sweep counted as stuck goes here, not there: its count goes too
@@ -989,6 +997,20 @@ async function accountAddresses(ctx: MutationCtx, profile: Doc<'profiles'>): Pro
  * possibly-public Strava activity, and `photoUrls` are provider-CDN links. Both are re-identification
  * vectors that say nothing about ice. `providerActivityId` is replaced rather than cleared because it's
  * a required field and half of a uniqueness pair — a synthetic value keeps the dedup index honest.
+ *
+ * **Except a track that goes with the account (D485).** A row whose provider is in
+ * `ACCOUNT_BOUND_TRACK_PROVIDERS` is deleted even when its report is visible. The report stays as
+ * "Deleted skater", without a track: `getForReport`, the aggregate layer, the feed's silhouette, the
+ * group-share map and the bay stamp all already read a missing track as no track. Its photos keep
+ * the positions they were posted with (`releaseReportTrack`).
+ *
+ * Every deleted row that its report still names is let go of by the report too, so no surviving
+ * report points at a row that isn't there. Another row's `supersededByActivityId` may still name it.
+ * The readers that draw or link (`listTracksForBody`, `linkActivityToReport`) treat a missing winner
+ * as no winner; the owner's own lists (`listMine`, the dedup's candidates, the sweep's due rows) read
+ * any pointer as superseded, which costs nothing here because the owner is gone. A deletion on a
+ * live account (the Garmin build's decline, expiry and disconnect) has to settle those first
+ * (`backlog/partnerships.md`).
  */
 async function severTracks(
   ctx: MutationCtx,
@@ -1010,8 +1032,11 @@ async function severTracks(
     const report =
       activity.linkedReportId !== undefined ? await ctx.db.get(activity.linkedReportId) : null;
 
-    // The D62 rule, which is D58 gate (1): kept iff linked to a *visible* report.
-    if (report?.moderationStatus !== 'visible') {
+    // The D62 rule, which is D58 gate (1): kept iff linked to a *visible* report — unless the track
+    // is one that goes with the account (D485), which is erased on a visible report too.
+    const accountBound = isAccountBoundTrackProvider(activity.provider);
+    if (report?.moderationStatus !== 'visible' || accountBound) {
+      if (report?.activityId === activity._id) await releaseReportTrack(ctx, report);
       await ctx.db.delete(activity._id);
       deleted++;
       continue;
@@ -1028,6 +1053,19 @@ async function severTracks(
   return page.isDone
     ? { more: false, ...counts }
     : { more: true, cursor: page.continueCursor, ...counts };
+}
+
+/**
+ * **A report lets go of a track that is being erased**: its `activityId` is cleared, so it reads as a
+ * report with no track rather than one pointing at a row that isn't there. `source` stays
+ * `activity`: the report was filed from a track, and that stays true.
+ *
+ * Its photos are not touched, for a track that goes with the account (D485) as for any other. A
+ * photo the track placed was given that position when it was posted: it is the photo's own `coord`
+ * from then on, and the map draws it from the photo row, never from the track.
+ */
+async function releaseReportTrack(ctx: MutationCtx, report: Doc<'reports'>): Promise<void> {
+  await ctx.db.patch(report._id, { activityId: undefined });
 }
 
 /**

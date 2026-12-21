@@ -336,7 +336,8 @@ export interface ReportSubAreaStamp {
 
 /**
  * Which bays a report belongs to (D175): **the track's list when it has a track, else the pin's
- * bay.** The one place the rule is applied — `reports.create`, `reports.update` and the re-stamp
+ * bay** — except a report whose track was erased with its account (D485), which keeps the bays it
+ * was stamped with, those still on the lake. The one place the rule is applied — `reports.create`, `reports.update` and the re-stamp
  * job all come through here — so a report cannot be labeled one way at create and another on a
  * redraw.
  *
@@ -352,6 +353,11 @@ export async function resolveReportSubAreas(
     /** Whether the author placed `point`; an unplaced one is the lake's default and names no bay. */
     pointPlaced?: boolean;
     activityId?: Id<'gpsActivities'>;
+    /** With no `activityId`, `activity` says the track was let go of (D485); see below. */
+    source?: Doc<'reports'>['source'];
+    /** The stamp already written, which a report whose track was erased keeps. */
+    subAreaId?: Id<'waterBodySubAreas'>;
+    subAreaIds?: Id<'waterBodySubAreas'>[];
   },
   candidates: readonly SubAreaCandidate<Doc<'waterBodySubAreas'>>[],
   parentPolygon: Polygon | MultiPolygon,
@@ -369,6 +375,14 @@ export async function resolveReportSubAreas(
   if (activity?.path?.type === 'LineString') {
     const stamp = trackSubAreaStamp(activity.path as LineString, candidates, parentPolygon);
     members = memberSubAreaIds(stamp)
+      .map((id) => byId.get(id))
+      .filter((bay): bay is Doc<'waterBodySubAreas'> => bay !== undefined);
+  } else if (report.source === 'activity' && report.activityId === undefined) {
+    // Filed from a track that has since been erased with its account (D485): the bays it was
+    // stamped with are the report's and stay, like its pin and photos (the founder, 2026-12-21).
+    // A redraw can't re-read a track that is gone, so it keeps them, less any bay no longer here.
+    const kept = report.subAreaIds ?? (report.subAreaId !== undefined ? [report.subAreaId] : []);
+    members = kept
       .map((id) => byId.get(id))
       .filter((bay): bay is Doc<'waterBodySubAreas'> => bay !== undefined);
   } else if (report.pointPlaced === true) {

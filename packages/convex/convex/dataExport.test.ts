@@ -1178,6 +1178,51 @@ describe('buildExport', () => {
     expect(JSON.parse(downloaded).profile.displayName).toBe('leaver');
   });
 
+  /**
+   * D485: a Garmin-delivered track is erased when the deletion is final, so a copy of it in our
+   * storage is too — the emailed-bundle carve-out stops at a bundle that holds one.
+   */
+  test('an emailed bundle holding a Garmin track goes with the account; one without stays', async () => {
+    const t = harness();
+    const activity = (userId: Id<'profiles'>, provider: 'garmin' | 'native') =>
+      t.run((ctx) =>
+        ctx.db.insert('gpsActivities', {
+          userId,
+          provider,
+          providerActivityId: `${provider}-1`,
+          sportType: 'IceSkate',
+          startTime: T0 - 3600_000,
+          promptState: 'dismissed' as const,
+          detectedAt: T0,
+        }),
+      );
+    const watch = await seedUser(t, 'watch');
+    const phone = await seedUser(t, 'phone');
+    await activity(watch.id, 'garmin');
+    await activity(phone.id, 'native');
+    const watchExport = await watch.as.mutation(api.dataExport.requestExport, {});
+    const phoneExport = await phone.as.mutation(api.dataExport.requestExport, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await t.run((ctx) => ctx.db.get(watchExport)))?.holdsAccountBoundTracks).toBe(true);
+    expect(
+      (await t.run((ctx) => ctx.db.get(phoneExport)))?.holdsAccountBoundTracks,
+    ).toBeUndefined();
+    // Both emailed and inside their lifetime: the carve-out's own conditions.
+    for (const id of [watchExport, phoneExport]) {
+      await t.run((ctx) => ctx.db.patch(id, { emailedAt: Date.now() }));
+    }
+    const watchBlob = (await t.run((ctx) => ctx.db.get(watchExport)))?.storageId as Id<'_storage'>;
+
+    for (const user of [watch, phone]) {
+      await t.mutation(internal.accountDeletion.finalizeNow, { userId: user.id });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    }
+
+    expect(await t.run((ctx) => ctx.db.get(watchExport))).toBeNull();
+    expect(await t.run((ctx) => ctx.storage.getUrl(watchBlob))).toBeNull();
+    expect(await t.run((ctx) => ctx.db.get(phoneExport))).not.toBeNull();
+  });
+
   test('records a failure on the row rather than leaving it building forever', async () => {
     const t = harness();
     const user = await seedUser(t, 'exporter');

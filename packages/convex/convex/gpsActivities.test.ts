@@ -1811,6 +1811,76 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
     expect(tracks.map((tr) => tr.activityId)).toEqual([healthId]);
   });
 
+  describe('never onto a copy that goes with the account (D485)', () => {
+    async function twoCopies() {
+      const t = harness();
+      const me = await seedUser(t, 'me');
+      const bodyId = await seedBody(t);
+      const copy = (provider: 'garmin' | 'apple_health', id: string, startTime: number) =>
+        t.run((ctx) =>
+          ctx.db.insert('gpsActivities', {
+            userId: me.id,
+            provider,
+            providerActivityId: id,
+            sportType: 'IceSkate',
+            startTime,
+            endTime: T0 + 44 * 60_000,
+            path: trackPath(),
+            waterBodyId: bodyId,
+            promptState: 'pending',
+            detectedAt: Date.now() - 5 * HOUR,
+          }),
+        );
+      // Garmin out-ranks Apple Health, so the sweep supersedes the Apple Health copy.
+      const garminId = await copy('garmin', 'garmin-9', T0 + 2 * 60_000);
+      const healthId = await copy('apple_health', 'health-9', T0);
+      return { t, me, bodyId, garminId, healthId };
+    }
+
+    test('the sweep supersedes the copy but leaves the report on it, and the lake draws it', async () => {
+      const { t, me, bodyId, garminId, healthId } = await twoCopies();
+      const reportId = await me.as.mutation(api.reports.create, {
+        ...OBSERVED,
+        waterBodyId: bodyId,
+        skateEndTime: T0 + 44 * 60_000,
+        iceTypes: ['black_ice'],
+        activityId: healthId,
+      });
+      await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, {
+        now: Date.now() + 1 * HOUR,
+      });
+      const health = await t.run((ctx) => ctx.db.get(healthId));
+      expect(health?.supersededByActivityId).toBe(garminId);
+      expect(health?.linkedReportId).toBe(reportId);
+      expect(health?.promptState).toBe('converted');
+      expect((await t.run((ctx) => ctx.db.get(garminId)))?.linkedReportId).toBeUndefined();
+      expect((await t.run((ctx) => ctx.db.get(reportId)))?.activityId).toBe(healthId);
+      // The Garmin copy is unpublished, so the published copy is the one the lake draws.
+      const { tracks } = await me.as.query(api.gpsActivities.listTracksForBody, {
+        waterBodyId: bodyId,
+      });
+      expect(tracks.map((tr) => tr.activityId)).toEqual([healthId]);
+    });
+
+    test('a report filed from the superseded copy links that copy, not the Garmin winner', async () => {
+      const { t, me, bodyId, garminId, healthId } = await twoCopies();
+      await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, {
+        now: Date.now() + 1 * HOUR,
+      });
+      expect((await t.run((ctx) => ctx.db.get(healthId)))?.supersededByActivityId).toBe(garminId);
+      const reportId = await me.as.mutation(api.reports.create, {
+        ...OBSERVED,
+        waterBodyId: bodyId,
+        skateEndTime: T0 + 44 * 60_000,
+        iceTypes: ['black_ice'],
+        activityId: healthId,
+      });
+      expect((await t.run((ctx) => ctx.db.get(reportId)))?.activityId).toBe(healthId);
+      expect((await t.run((ctx) => ctx.db.get(healthId)))?.linkedReportId).toBe(reportId);
+      expect((await t.run((ctx) => ctx.db.get(garminId)))?.linkedReportId).toBeUndefined();
+    });
+  });
+
   test('a winner the resolver could not place inherits the loser’s lake with the link, so the aggregate layer still finds it', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');
