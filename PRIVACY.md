@@ -1,6 +1,6 @@
 # Privacy notice
 
-**Last updated: 2026-12-18**
+**Last updated: 2026-12-21**
 
 This app helps ice skaters share peer reports about ice conditions. Because it's a
 location-based app, it necessarily handles some location data. This notice explains what
@@ -84,8 +84,9 @@ anyone under 18, and an account cannot be created for one.
 - **Connected fitness accounts (optional)** — if you connect Strava, we can **push** a
   recorded skate to your Strava account on your behalf. We never read activities or data
   from Strava. You control the connection and can disconnect it, which deletes the token we
-  hold. Other providers (Garmin, COROS, Polar, Apple Health, Google Health Connect) are not
-  connected yet.
+  hold. Connecting **Garmin** is optional too, and not available yet: what will happen once it is
+  is set out in one place, under [Garmin, if you connect it](#garmin-if-you-connect-it). Other
+  providers (COROS, Polar, Apple Health, Google Health Connect) are not connected yet.
 - **Messages you send us** — when you write to us from the app (Contact support, or the Feedback
   button) or email **support@skate.report**, we keep what you wrote so we can answer it. For an
   email that means your message, your email address, the name your mail program shows, and the
@@ -149,6 +150,50 @@ anyone under 18, and an account cannot be created for one.
 - **The days you open the app** — when you open the app signed in, we note the date (one note a
   day), so we can count how many people use Gli and how often they come back. We keep these for
   the current season and the one before it, and erase them when your account's deletion is final.
+
+## Garmin, if you connect it
+Connecting a Garmin account is optional, and it isn't available yet. This is what will happen once
+it is, and everything this notice says about what Garmin sends is here.
+
+- **What we ask Garmin for.** Your activities, and nothing else. We never ask for health, sleep or
+  body data.
+- **What Garmin sends, and what we keep.** Once you connect, Garmin sends our server each activity
+  your watch records, whatever kind of activity it was recorded as. One that isn't on a lake Gli
+  lists, during the skating season, is thrown away as it arrives and never stored. For a skate we
+  keep, we store its track, with the time of each point.
+- **How we use a kept skate.** To invite you to write a report about it: by email, which names the
+  lake and the day and may show a map of your own track; by push notification, which names only
+  the lake and the day; and in the app. If you say yes, we use it to fill in the report for you
+  (the lake, the day and the track) and to place your photos along the track.
+- **Nothing from your watch is published unless you post the report.** Once you post it, the track
+  shows on your report and can appear in the community skate-paths layer under the same switches
+  as any recorded skate (the report's **"Show where I got on the ice"**, and the setting for all
+  your tracks in Settings), credited as coming from a Garmin device. When you post, the time of
+  each point is dropped; the report keeps when the skate started and ended. A photo placed along
+  the track keeps that place on the map.
+- **Saying no, or not answering.** If you say no to the invitation, the track is deleted. One you
+  leave unanswered is deleted after **14 days**.
+- **Disconnecting**, in Settings, stops Garmin sending anything and deletes the tracks you haven't
+  posted. Tracks on reports you've posted stay with those reports.
+- **Who receives it.** Convex stores it and runs our server. Vercel hosts the website that shows
+  you your track and, once you post, your report. Sentry gets error diagnostics only, with location
+  and personal data removed before anything is sent. Resend delivers the invitation email. Expo,
+  with Apple's and Google's push services, delivers the push notification, which names only the
+  lake and the day. And only if you choose to share a post to a skating group, that group's members
+  and Google Groups receive it, as described under
+  [Sharing a post to a skating group](#sharing-a-post-to-a-skating-group).
+- **What never happens to it.** It is never sold. It is shared with other people only as your own
+  published report, or a share to a group that you choose. It is never sent to Strava or any other
+  fitness service. No AI system processes it, and it is never used to train, evaluate or improve
+  one. No analytics service receives it.
+- **Seeing it, changing it, and taking it back.** You can see your skates and reports in the app,
+  edit a report you posted, and delete a report or the whole account (see
+  [Retention, deletion, and export](#retention-deletion-and-export)). Your data export includes
+  your tracks. Disconnecting in Settings withdraws your consent, and you can write to
+  **support@skate.report** for any of this.
+- **When your account's deletion is final**, every track Garmin sent is erased, even one on a
+  report that stays. The report itself stays, as "Deleted skater", like the rest of your reports,
+  and its photos stay where they were placed.
 
 ## The record of what you agreed to
 When you accept the Terms of Use, we keep a record of it, and we keep another each time you answer
@@ -247,8 +292,10 @@ the US National Weather Service (weather), Sentry (crash/error), PostHog (websit
 analytics, only if you say yes), Resend (sign-in codes, email notifications, the copy
 of the terms you accept, support email, both what you send to support@skate.report and our replies,
 and operator email), Expo and Apple/Google (app distribution & push), Google Photos — only when you pick from
-it — and — only if you connect it — Strava. Data you push to a fitness provider is also governed by that
-provider's own terms and privacy policy. Resend keeps its own copy of email sent to
+it — and — only if you connect it — Strava. Once it's available, Garmin too, only if you connect it:
+it sends us your activities, and what we do with them is under
+[Garmin, if you connect it](#garmin-if-you-connect-it). Data you push to a fitness provider, or that
+one sends us, is also governed by that provider's own terms and privacy policy. Resend keeps its own copy of email sent to
 support@skate.report for up to 30 days.
 
 ## Why we're allowed to use it
@@ -376,7 +423,9 @@ the one where you live or work (in the UK, the Information Commissioner's Office
   mailboxes, so the July clear-out and deleting your account don't reach them.
 - Your past reports, comments, hazard reports and published skate paths are **kept, detached
   from your identity**, so the community's historical ice record is preserved. They show as
-  "Deleted skater". This is **pseudonymization, not full anonymization**: each of those
+  "Deleted skater". The one exception is a track Garmin sent: it is **erased** when the deletion is
+  final, even on a report that stays. The report stays without it, and its photos stay where they
+  were placed. This is **pseudonymization, not full anonymization**: each of those
   contributions stays linked to a single anonymous placeholder for your former account rather
   than being scattered, so they can still be recognized as the work of one departed person, and
   a distinctive pattern of places and dates could in principle be recognizable to someone who
