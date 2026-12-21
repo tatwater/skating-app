@@ -1,3 +1,4 @@
+import { SKATE_INVITE_PUSH } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -194,6 +195,54 @@ describe('notificationDelivery', () => {
     await t.mutation(internal.notifications.flushNotificationQueue, {});
     const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
     expect(scheduled.some((f) => f.name.includes('notificationDelivery'))).toBe(true);
+  });
+
+  test('a watch skate’s invitation goes under its category, naming the skate; any other skate’s does not', async () => {
+    const t = harness();
+    const me = await seedUser(t, 'me');
+    await me.as.mutation(api.pushTokens.register, {
+      token: 'ExponentPushToken[phone]',
+      platform: 'android',
+    });
+    const watch = await seedNotification(t, me.id, 'activity_detected', {
+      kind: 'activity',
+      activityId: 'skate-1',
+      startTime: Date.now() - 3 * 60 * 60 * 1000,
+      endTime: Date.now() - 60 * 60 * 1000,
+      credit: 'Garmin fēnix 8',
+      coalesceKey: 'k1',
+    });
+    const phone = await seedNotification(t, me.id, 'activity_detected', {
+      kind: 'activity',
+      activityId: 'skate-2',
+      startTime: Date.now() - 3 * 60 * 60 * 1000,
+      coalesceKey: 'k2',
+    });
+    const calls = stubFetch([
+      {
+        match: /exp\.host.*push\/send/,
+        body: () => ({
+          data: [
+            { status: 'ok', id: 't1' },
+            { status: 'ok', id: 't2' },
+          ],
+        }),
+      },
+    ]);
+    await t.action(internal.notificationDelivery.deliverBatch, { notificationIds: [watch, phone] });
+    const messages = calls.find((c) => /push\/send/.test(c.url))?.body as {
+      body?: string;
+      categoryId?: string;
+      data: { target: unknown; url?: string };
+    }[];
+    expect(messages).toHaveLength(2);
+    const [invite, recorded] = messages;
+    expect(invite?.categoryId).toBe(SKATE_INVITE_PUSH.categoryId);
+    expect(invite?.data.target).toEqual({ kind: 'unreported_skates', activityId: 'skate-1' });
+    expect(invite?.data.url).toBe('https://app.example.test/latest?postSkate=skate-1');
+    expect(invite?.body).toMatch(/\| Garmin fēnix 8$/);
+    expect(recorded?.categoryId).toBeUndefined();
+    expect(recorded?.data.target).toEqual({ kind: 'unreported_skates' });
   });
 
   test('pushes to every live token, emails the eligible type with an unsubscribe link, stamps both', async () => {

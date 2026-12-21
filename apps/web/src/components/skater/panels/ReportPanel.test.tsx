@@ -351,6 +351,18 @@ describe('ReportPanelView', () => {
     expect(screen.getByText('comments')).toBeInTheDocument();
   });
 
+  it('credits a watch-recorded skate to its device after the author', async () => {
+    render(
+      <InCard>
+        <ReportPanelView data={{ ...REPORT_PAT, credit: 'Garmin fēnix 8' }} comments={null} />
+      </InCard>,
+    );
+    await screen.findByRole('dialog');
+    const credit = screen.getByText('Garmin fēnix 8').parentElement;
+    expect(credit).toHaveTextContent('via Garmin fēnix 8');
+    expect(credit?.parentElement).toHaveTextContent(/^by Pat Lacasse via Garmin fēnix 8$/);
+  });
+
   it('names a departed author without a link', async () => {
     render(
       <InCard>

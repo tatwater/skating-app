@@ -229,6 +229,74 @@ describe('describeNotification', () => {
       'You recorded a skate. Add a report?',
     );
   });
+
+  it("a watch skate's invitation names its device and today's times, and opens its own door", () => {
+    const tz = 'America/New_York';
+    // 9:30–11:30 AM in New York on 2026-01-15; the clock reads at noon the same day.
+    const start = Date.UTC(2026, 0, 15, 14, 30);
+    const view: NotificationView = {
+      ...base,
+      type: 'activity_detected',
+      activityId: 'a1',
+      body: lake,
+      startTime: start,
+      endTime: start + 2 * 3_600_000,
+      credit: 'Garmin fēnix 8',
+    };
+    const now = Date.UTC(2026, 0, 15, 17);
+    const d = describeNotification(view, { timeZone: tz, now });
+    expect(d.title).toBe('You skated on Lake Morey. Add a report?');
+    expect(d.detail).toBe('Today · 9:30–11:30 AM | Garmin fēnix 8');
+    expect(d.target).toEqual({ kind: 'unreported_skates', activityId: 'a1' });
+    // Without a clock the line names the skate's time instead of "today".
+    expect(describeNotification(view, { timeZone: tz }).detail).toMatch(
+      /9:30 AM.*\| Garmin fēnix 8$/,
+    );
+    // A later day names it.
+    expect(describeNotification(view, { timeZone: tz, now: now + 5 * 86_400_000 }).detail).toBe(
+      'Thursday · 9:30–11:30 AM | Garmin fēnix 8',
+    );
+  });
+
+  it('a skate kept without its track says the person was out at the lake, never on it', () => {
+    const tz = 'America/New_York';
+    const start = Date.UTC(2026, 0, 15, 14, 30);
+    const view: NotificationView = {
+      ...base,
+      type: 'activity_detected',
+      activityId: 'a1',
+      body: lake,
+      startTime: start,
+      credit: 'Garmin',
+      nearOnly: true,
+    };
+    const now = Date.UTC(2026, 0, 15, 17);
+    const d = describeNotification(view, { timeZone: tz, now });
+    expect(d.title).toBe('You were out at Lake Morey today. Add a report?');
+    expect(d.title).not.toMatch(/skated on/);
+    expect(describeNotification({ ...view, body: null }, { timeZone: tz, now }).title).toBe(
+      'You were out near a lake today. Add a report?',
+    );
+    expect(describeNotification(view, { timeZone: tz }).title).toBe(
+      'You were out at Lake Morey. Add a report?',
+    );
+  });
+
+  it('the evening reminder asks a second time, in its own words', () => {
+    const view: NotificationView = {
+      ...base,
+      type: 'activity_detected',
+      activityId: 'a1',
+      body: lake,
+      startTime: Date.UTC(2026, 0, 15, 14, 30),
+      credit: 'Garmin fēnix 8',
+      reminder: true,
+    };
+    expect(describeNotification(view).title).toBe('Still want to add a report on Lake Morey?');
+    expect(describeNotification({ ...view, body: null }).title).toBe(
+      'Still want to add a report on your skate?',
+    );
+  });
 });
 
 describe('describeNotification — a moderator’s decision (D285)', () => {

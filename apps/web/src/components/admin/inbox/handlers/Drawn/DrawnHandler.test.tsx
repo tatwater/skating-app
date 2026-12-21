@@ -148,6 +148,17 @@ describe('the slots', () => {
     expect(quote.textContent?.endsWith('…”')).toBe(true);
   });
 
+  it("credits a watch's skate to its device beside its times", () => {
+    const skate = OVER_CASPIAN.skate as NonNullable<DrawnItem['skate']>;
+    inShell(<Pane item={{ ...OVER_CASPIAN, skate: { ...skate, credit: 'Garmin fēnix 8' } }} />);
+    const report = screen.getByRole('region', { name: 'The report it came from' });
+    const credit = within(report).getByText('Garmin fēnix 8').parentElement;
+    expect(credit).toHaveTextContent('via Garmin fēnix 8');
+    expect(credit?.parentElement).toHaveTextContent(
+      '1h 36m · 11 Oct 09:00–11:00 via Garmin fēnix 8',
+    );
+  });
+
   it('draws a bare skate from its start, no report and no count it wasn’t given', () => {
     inShell(<Pane item={BARE_SKATE} />);
     const report = screen.getByRole('region', { name: 'The report it came from' });

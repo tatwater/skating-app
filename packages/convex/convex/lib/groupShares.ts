@@ -512,12 +512,12 @@ async function sectionFor(
       const line = activity.path as unknown as LineString;
       const kept = shown ? line : clipPathEnds(line, PUT_IN_CLIP_M);
       if (kept) track = kept.coordinates.map((p) => [p[0] as number, p[1] as number] as LngLat);
-    }
-    if (activity && isWatchMaker(activity.provider)) {
-      credit = {
-        maker: activity.provider,
-        ...(activity.deviceModel !== undefined ? { model: activity.deviceModel } : {}),
-      };
+      if (isWatchMaker(activity.provider)) {
+        credit = {
+          maker: activity.provider,
+          ...(activity.deviceModel !== undefined ? { model: activity.deviceModel } : {}),
+        };
+      }
     }
   }
   const creditWords = credit ? deviceCredit(credit.maker, credit.model) : null;

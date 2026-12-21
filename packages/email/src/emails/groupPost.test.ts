@@ -179,3 +179,23 @@ describe('its words', () => {
     expect(JSON.stringify(spec)).toContain('James’ report');
   });
 });
+
+describe("a watch's device in the byline", () => {
+  it('ends the byline on the first report’s device, strong, in both parts', async () => {
+    const [first, ...rest] = GROUP_POST_TWO_LAKES.sections;
+    const input: GroupPostInput = {
+      ...GROUP_POST_TWO_LAKES,
+      sections: [{ ...(first as GroupPostSection), credit: 'Garmin fēnix 8' }, ...rest],
+    };
+    const spec = groupPostEmail(input);
+    expect(spec.bylineStrong).toBe('Garmin fēnix 8');
+    const r = await renderHud({ ...spec, ref: '0000-0000' }, ASSETS);
+    expect(r.html).toMatch(/ · <strong[^>]*>Garmin fēnix 8<\/strong>/);
+    expect(r.text).toContain(`${spec.byline} · Garmin fēnix 8`);
+  });
+
+  it('has no strong tail without a device', () => {
+    expect(groupPostEmail(GROUP_POST_TWO_LAKES).bylineStrong).toBeUndefined();
+    expect(renderHudText(groupPostEmail(GROUP_POST_TWO_LAKES))).not.toContain(' · Garmin');
+  });
+});

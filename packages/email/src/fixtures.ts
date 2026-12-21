@@ -305,6 +305,40 @@ export const FIXTURES = {
     }),
     '61E2-07B4',
   ),
+  skateInvited: withRef(
+    skateDetectedEmail({
+      stamp: '16 DEC 2026 · 11:55 EST',
+      lake: 'Mascoma Lake',
+      where: 'Mascoma Lake, Enfield',
+      started: 'Today, 9:30 am',
+      device: 'Garmin fēnix 8',
+      map: {
+        src: placeholder(600, 360, 'Map with track', '#bad1e3'),
+        alt: 'Map of your track on Mascoma Lake, recorded on your Garmin fēnix 8',
+        width: 600,
+        height: 360,
+      },
+      reportUrl: `${WEB}/latest?postSkate=a1`,
+      label: "Skates I recorded but haven't reported",
+      links,
+    }),
+    '61E2-07B5',
+  ),
+  skateReminder: withRef(
+    skateDetectedEmail({
+      stamp: '16 DEC 2026 · 19:00 EST',
+      lake: 'Mascoma Lake',
+      where: 'Mascoma Lake, Enfield',
+      started: 'Today, 9:30 am',
+      device: 'Garmin',
+      nearOnly: { day: 'today' },
+      reminder: true,
+      reportUrl: `${WEB}/latest?postSkate=a1`,
+      label: "Skates I recorded but haven't reported",
+      links,
+    }),
+    '61E2-07B6',
+  ),
   bountyReported: withRef(
     bountyRequestEmail({
       stamp: '17 DEC 2026 · 07:16 EST',

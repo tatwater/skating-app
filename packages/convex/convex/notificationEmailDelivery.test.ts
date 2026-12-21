@@ -669,6 +669,43 @@ describe('the other details', () => {
     ]);
   });
 
+  test('a watch skate’s invitation map: its file’s address while the skate is unposted, and only the owner’s', async () => {
+    const t = harness();
+    const me = await seedUser(t, 'me');
+    const lake = await seedLake(t, 'Lake Champlain');
+    const mapId = await t.run((ctx) => ctx.storage.store(new Blob(['png'], { type: 'image/png' })));
+    const skate = await t.run((ctx) =>
+      ctx.db.insert('gpsActivities', {
+        userId: me,
+        provider: 'garmin',
+        providerActivityId: 'g1',
+        sportType: 'IceSkate',
+        startTime: Date.now() - HOUR,
+        detectedAt: Date.now(),
+        promptState: 'prompted' as const,
+        waterBodyId: lake,
+        inviteMapStorageId: mapId,
+      } as never),
+    );
+    const row = await seedNotification(t, me, 'activity_detected', {
+      kind: 'activity',
+      activityId: skate,
+      waterBodyId: lake,
+      startTime: Date.now() - HOUR,
+      credit: 'Garmin',
+    });
+    const [detail] = await detailsOf(t, [row]);
+    expect(detail).toMatchObject({ type: 'activity_detected', source: 'Garmin' });
+    expect(detail?.type === 'activity_detected' && detail.mapUrl).toMatch(/^https?:\/\//);
+    // Posted: the map isn't offered, whatever is left of it.
+    const reportId = await seedReport(t, me, lake, 5);
+    await t.run((ctx) =>
+      ctx.db.patch(skate, { promptState: 'converted', linkedReportId: reportId }),
+    );
+    const [after] = await detailsOf(t, [row]);
+    expect(after).not.toHaveProperty('mapUrl');
+  });
+
   test('the odd shapes: a lake that is gone, a stray newest id, no bay, no ids, no lake', async () => {
     const t = harness();
     const me = await seedUser(t, 'me');

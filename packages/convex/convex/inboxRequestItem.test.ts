@@ -541,6 +541,24 @@ describe('a drawn item serves its skate, the report it became, and the drawer’
     expect((await drawnItem(w, waterBodyId)).skate?.hasTrack).toBe(false);
   });
 
+  test('a watch’s posted skate names its device while its track exists (B09 §6.2)', async () => {
+    const w = await world();
+    const { activityId, waterBodyId, T0 } = await draw(w, w.asker);
+    await w.asker.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId,
+      skateEndTime: T0 + 45 * 60_000,
+      activityId,
+    } as never);
+    // As a posted watch skate stands: its maker and its device kept.
+    await w.t.run((ctx) =>
+      ctx.db.patch(activityId, { provider: 'garmin', deviceModel: 'fēnix 8' }),
+    );
+    expect((await drawnItem(w, waterBodyId)).skate?.credit).toBe('Garmin fēnix 8');
+    await w.t.run((ctx) => ctx.db.patch(activityId, { path: undefined }));
+    expect((await drawnItem(w, waterBodyId)).skate).not.toHaveProperty('credit');
+  });
+
   test('another skater’s late-synced skate is the latest before the drawing: the drawer’s own is still found', async () => {
     const w = await world();
     const { activityId, waterBodyId } = await draw(w, w.asker);

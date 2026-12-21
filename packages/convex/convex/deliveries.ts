@@ -69,7 +69,6 @@ import { deleteDeliveredSkate } from './lib/deliveredSkates';
 import { isDev } from './lib/deployment';
 import { ACCOUNT_BOUND_TRACK_PROVIDERS } from './lib/enums';
 import { isListed } from './lib/listing';
-import { addToNotificationDay } from './lib/notificationDays';
 import { literals } from './lib/validators';
 
 const maker = literals(ACCOUNT_BOUND_TRACK_PROVIDERS);
@@ -385,18 +384,15 @@ export const expireHeld = internalMutation({
     }
     if (expired > 0) {
       console.log(`deliveries.expireHeld: ${expired} deleted`);
-      // The tick's run, and its day only when the run was reached (as the prompt sweep's passes do).
-      if (
-        args.tickAt !== undefined &&
-        (await addToTickRun(
+      // The tick's run. Never its day: the day counter's `expired` is the queue's rows let go.
+      if (args.tickAt !== undefined) {
+        await addToTickRun(
           ctx,
           NOTIFICATIONS_INVITE_JOB,
           args.tickAt,
           { expired },
           { exact: true },
-        ))
-      ) {
-        await addToNotificationDay(ctx, 'invite', args.tickAt, { expired });
+        );
       }
     }
     return { expired, healed, more };

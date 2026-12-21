@@ -120,14 +120,15 @@ export function tracksCreditLine(providers: readonly string[]): string | null {
     ...new Set(providers.filter(isWatchMaker).map((p) => WATCH_MAKERS[p].brand)),
   ].sort((a, b) => a.localeCompare(b, 'en-US'));
   if (brands.length === 0) return null;
-  const last = brands[brands.length - 1] as string;
-  const names =
-    brands.length === 1
-      ? last
-      : brands.length === 2
-        ? `${brands[0]} and ${last}`
-        : `${brands.slice(0, -1).join(', ')}, and ${last}`;
-  return `Some recorded on ${names} devices`;
+  return `Some recorded on ${joinBrands(brands)} devices`;
+}
+
+/** Brands as a reader lists them: *Garmin*, *Garmin and Polar*, *Apple, Garmin, and Polar*. */
+export function joinBrands(brands: readonly string[]): string {
+  const last = brands[brands.length - 1] ?? '';
+  if (brands.length <= 1) return last;
+  if (brands.length === 2) return `${brands[0]} and ${last}`;
+  return `${brands.slice(0, -1).join(', ')}, and ${last}`;
 }
 
 /**

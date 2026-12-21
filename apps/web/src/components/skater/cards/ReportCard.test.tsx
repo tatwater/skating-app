@@ -160,6 +160,46 @@ describe('ReportCard', () => {
   });
 });
 
+describe('the device credit', () => {
+  const watch = {
+    ...CARD_PAT,
+    silhouette: { ...CARD_PAT.silhouette, pathCredit: 'Garmin fēnix 8' },
+  };
+
+  it('follows the author on a row and a block, and is absent for our own recordings', () => {
+    const { container, rerender } = render(
+      <ReportCard report={watch} now={now} href="/report/r1" onOpen={vi.fn()} />,
+    );
+    expect(container.querySelector('[data-slot="device-credit"]')).toHaveTextContent(
+      'via Garmin fēnix 8',
+    );
+    rerender(<ReportCard report={CARD_PAT} now={now} href="/report/r1" onOpen={vi.fn()} />);
+    expect(container.querySelector('[data-slot="device-credit"]')).toBeNull();
+  });
+
+  it("ends a post's byline on its first report's device", () => {
+    const [first, ...rest] = POST_ANA.reports;
+    const post = {
+      ...POST_ANA,
+      reports: [
+        { ...first, silhouette: { ...CARD_PAT.silhouette, pathCredit: 'Garmin' } },
+        ...rest,
+      ] as typeof POST_ANA.reports,
+    };
+    const { container } = render(
+      <FeedCard
+        post={post}
+        now={now}
+        reportHref={(id) => `/report/${id}`}
+        onOpenReport={vi.fn()}
+      />,
+    );
+    const byline = container.querySelector('[data-slot="device-credit"]');
+    expect(byline).toHaveTextContent('via Garmin');
+    expect(byline?.parentElement).toHaveTextContent(/Ana Morales\s*via Garmin/);
+  });
+});
+
 describe('FeedCard', () => {
   it('draws a post over two lakes as an itinerary, with the author once', async () => {
     const onOpenReport = vi.fn();
