@@ -283,6 +283,13 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   `settings/useOtherSessions.ts`) is the shape to follow, and where it sits waits on the founder's
   layout for the phone's Settings. Until then the new-device email names Settings → Account *on the
   web*, so a phone-only skater has to sign in on the web to use it. *Not yet planned.*
+- **2026-12-21 · found by** the *Confirm it's you* build (D490) — the phone app makes none of the
+  calls Clerk guards with reverification today (no passkeys, phone number, connected accounts or
+  sessions in its Settings), so it has no stock card to replace. The day it gains one, it needs its
+  own *Confirm it's you* screen: `@clerk/expo`'s `useReverification` with `onNeedsReverification`,
+  driving the session's verification calls as the web's `auth/confirmWays.ts` does, and the web's
+  guard (`packages/guards`' `reverificationDialog.test.ts`) widened to `apps/mobile`. *Not yet
+  planned.*
 
 ---
 
