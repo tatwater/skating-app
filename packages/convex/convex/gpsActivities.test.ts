@@ -1957,7 +1957,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
       const t = harness();
       const me = await seedUser(t, 'me');
       const bodyId = await seedBody(t);
-      const copy = (provider: 'coros' | 'apple_health', id: string, startTime: number) =>
+      const copy = (provider: 'garmin' | 'apple_health', id: string, startTime: number) =>
         t.run((ctx) =>
           ctx.db.insert('gpsActivities', {
             userId: me.id,
