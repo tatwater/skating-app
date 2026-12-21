@@ -1355,8 +1355,13 @@ network tab the basemap's, the bands' and the world map's `.pmtiles` requests go
 draws. Sentry and PostHog tagged by environment and
 release. Since step 4.3 dev's website builds as Vercel's `preview` environment, so dev's analytics
 events carry the environment `preview` where they said `production` (`apps/web/vite.config.ts`,
-`apps/web/src/lib/env.ts`); the web app's Sentry setup names no environment of its own, so whether
-Sentry tells the two apart is not confirmed. Google's verification submitted
+`apps/web/src/lib/env.ts`). Sentry reads the same value since the launch follow-ups
+(`apps/web/src/lib/sentryOptions.ts`), on the browser and the server: `production` from
+`skate.report`, `preview` from dev's website (and a pull request's preview), `development` from a
+local server; before that, every event said `production`, a local one included. Each Vercel
+build's events already carry its release, the commit, from the Sentry Vite plugin (seen on
+`skating-web`'s events before the change). Check in Sentry: an event from each site shows its own
+environment. Google's verification submitted
 (`docs/google-oauth-verification.md`).
 - **Strava, moved to production** (*the founder's choice, 2026-12-20*). On Strava's API settings
   page (`https://www.strava.com/settings/api`), **Authorization Callback Domain** to
