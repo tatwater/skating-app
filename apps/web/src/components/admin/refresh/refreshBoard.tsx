@@ -2,8 +2,9 @@
  * Story support: the Refresh page at a console page's size (1180 × 820 beside the rail) or a phone's
  * 360, drawn from the fixtures through the page's own view, and the press through its own write path
  * over a fake server (never the real action: it starts a real run). A press GitHub turns down for
- * its token writes the refused run into the board's status before the toast, as the real server's
- * row reaches the page's live read. Story-only; nothing in the app imports it.
+ * its token lays the refused run over the board's status before the toast, as the real server's
+ * row reaches the page's live read; the status passed in stays live under it, so a story's args
+ * still change what the board shows. Story-only; nothing in the app imports it.
  */
 import { ConvexError } from 'convex/values';
 import { useMemo, useState } from 'react';
@@ -40,7 +41,8 @@ export function RefreshBoard({
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const [dialogOpen, setDialogOpen] = useState(open);
   const [started, setStarted] = useState(0);
-  const [shown, setShown] = useState(status);
+  /** The run a fake token refusal wrote, laid over the status passed in. */
+  const [refused, setRefused] = useState(false);
   const server = useMemo(
     () => ({
       start: async () => {
@@ -48,7 +50,7 @@ export function RefreshBoard({
         if (answer === 'busy') throw new ConvexError(BUSY_REFUSED);
         if (answer === 'github') throw new ConvexError(GITHUB_REFUSED);
         if (answer === 'token') {
-          setShown((s) => ({ ...s, run: REFUSED_RUN }));
+          setRefused(true);
           throw new ConvexError(TOKEN_REFUSED);
         }
         return { run: 'k17refreshrun0002' };
@@ -66,7 +68,7 @@ export function RefreshBoard({
         className={`relative border border-solid border-line bg-bg ${className}`}
       >
         <RefreshPage
-          view={refreshView(shown, NOW, ZONE)}
+          view={refreshView(refused ? { ...status, run: REFUSED_RUN } : status, NOW, ZONE)}
           now={NOW}
           timeZone={ZONE}
           starting={starting}
