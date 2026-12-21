@@ -21,17 +21,24 @@ describe('the list', () => {
   });
 
   test('a table is dev’s jobs’ only while one of its crons runs here', () => {
-    const shared = { ...DEV, DEV_WRITES_SHARED_DATA: 'until-cutover' };
+    // Where the `production` crons run (production alone), to show the rule's other half.
+    const writer = {
+      DEPLOYMENT_TIER: 'production',
+      CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
+    };
     // `both`: everywhere.
     expect(devJobsWrite('weatherCache', DEV)).toBe(true);
     expect(devJobsWrite('bodyLibraryQueue', DEV)).toBe(true);
-    // Only `production` crons: on dev only while it writes the shared data.
-    expect(devJobsWrite('weatherDays', shared)).toBe(true);
+    // Only `production` crons: never on dev, the old switch left set or not.
+    expect(devJobsWrite('weatherDays', writer)).toBe(true);
     expect(devJobsWrite('weatherDays', DEV)).toBe(false);
+    expect(devJobsWrite('weatherDays', { ...DEV, DEV_WRITES_SHARED_DATA: 'until-cutover' })).toBe(
+      false,
+    );
     expect(devJobsWrite('imageryGranules', DEV)).toBe(false);
     // Not listed: never, whatever runs.
     for (const table of ['putIns', 'waterBodies', 'constructor', 'toString']) {
-      expect(devJobsWrite(table, shared), table).toBe(false);
+      expect(devJobsWrite(table, writer), table).toBe(false);
     }
   });
 });

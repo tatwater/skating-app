@@ -47,15 +47,13 @@ export const NONE = 'None';
 
 /**
  * **Which deployment writes the shared data** (the weather archive, imagery and the corpus's
- * upkeep), said under the head: production, dev until production takes over, somewhere else —
- * where this deployment's production-only jobs read *not run here* — or nowhere, because this
- * deployment states no tier (the one red note: it won't fix itself).
+ * upkeep), said under the head: production, somewhere else — where this deployment's
+ * production-only jobs read *not run here* — or nowhere, because this deployment states no tier
+ * (the one red note: it won't fix itself).
  */
 export const SHARED_DATA = {
   production:
     'This deployment writes the shared data: weather, imagery and the corpus’s upkeep run here.',
-  devUntilCutover:
-    'This deployment writes the shared data until production takes over: weather, imagery and the corpus’s upkeep run here for now.',
   elsewhere:
     'This deployment doesn’t write the shared data: weather, imagery and the corpus’s upkeep run on production, so those jobs read not run here.',
   noTier:

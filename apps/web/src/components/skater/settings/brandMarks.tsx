@@ -1,7 +1,8 @@
 /**
  * The partner marks in a connected-account row (7.9): Simple Icons' paths (svgl has neither),
- * Strava's in its own orange, Garmin's in the ink. Strava's button and "Powered by Strava" lockup
- * are Strava's own files in `assets/brands/`, never redrawn here. Google's "G" is the one its
+ * Strava's in its own orange, Garmin's in the ink. Strava's "Powered by Strava" lockup is Strava's
+ * own file in `assets/brands/`, never redrawn here; the *Connect with Strava* button is ours around
+ * Strava's wordmark, copied from its button file (D489). Google's "G" is the one its
  * sign-in branding rules give, in its four colors on any ground, never recolored or outlined.
  */
 
@@ -74,6 +75,33 @@ export function StravaMark() {
       <path
         fill="#FC5200"
         d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Strava's wordmark for our own *Connect with Strava* button (D489): the STRAVA path from Strava's
+ * own button file (`assets/brands/btn_strava_connect_with_orange.svg`), copied unaltered, its
+ * viewBox cropped to the wordmark so it scales whole. White, as Strava's orange button draws it;
+ * never redrawn, recolored or stretched (the width follows the height). Decorative beside the
+ * button's own name.
+ */
+export function StravaWordmark({ height = 11 }: { height?: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="134.225 15.5403 87.16 16.919"
+      height={height}
+      width={(height * 87.16) / 16.919}
+      data-slot="strava-wordmark"
+      className="flex-none"
+    >
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        fill="white"
+        d="M180.749 31.8195L180.748 31.8188H185.357L188.188 26.1268L191.019 31.8188H196.618L188.187 15.5403L180.184 30.9945L177.111 26.5078C179.008 25.5928 180.191 24.0081 180.191 21.7318V21.687C180.191 20.0803 179.7 18.9197 178.763 17.9822C177.669 16.8887 175.906 16.1968 173.139 16.1968H165.506V31.8195H170.728V27.3558H171.844L174.79 31.8195H180.749ZM212.954 15.5403L204.524 31.8188H210.124L212.955 26.1268L215.786 31.8188H221.385L212.954 15.5403ZM200.576 32.4593L209.006 16.1808H203.406L200.575 21.8729L197.744 16.1808H192.144L200.576 32.4593ZM172.982 23.6287C174.232 23.6287 174.991 23.0708 174.991 22.1112V22.0663C174.991 21.0621 174.21 20.5711 173.005 20.5711H170.728V23.6287H172.982ZM154.337 20.6158H149.74V16.1968H164.157V20.6158H159.56V31.8195H154.337V20.6158ZM137.015 26.1507L134.225 29.4761C136.211 31.2172 139.068 32.1097 142.237 32.1097C146.433 32.1097 149.133 30.101 149.133 26.82V26.7756C149.133 23.6287 146.455 22.468 142.46 21.7318C140.808 21.419 140.384 21.1515 140.384 20.7273V20.6827C140.384 20.3033 140.742 20.0355 141.523 20.0355C142.973 20.0355 144.737 20.5042 146.209 21.5754L148.754 18.0493C146.946 16.6209 144.714 15.9065 141.701 15.9065C137.394 15.9065 135.073 18.2055 135.073 21.1737V21.2185C135.073 24.5214 138.153 25.526 141.656 26.2398C143.33 26.5747 143.821 26.82 143.821 27.2665V27.3113C143.821 27.7352 143.42 27.9805 142.482 27.9805C140.652 27.9805 138.711 27.4452 137.015 26.1507Z"
       />
     </svg>
   );

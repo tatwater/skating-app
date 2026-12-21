@@ -16,7 +16,7 @@ import { ConvexError } from 'convex/values';
 import type { Id } from '../_generated/dataModel';
 import type { ActionCtx } from '../_generated/server';
 import { chainStepSafely } from './chainRun';
-import { writesSharedData } from './deployment';
+import { isProduction } from './deployment';
 
 export const PRODUCTION_ONLY_JOBS = [
   'sweep water-body coverage',
@@ -43,10 +43,10 @@ const stopLogged = new Set<string>();
 
 /**
  * **Whether a production-only job's work may go on here**: only where this deployment writes shared
- * data (`lib/deployment`'s `writesSharedData`). `false` is logged once a job, by name.
+ * data (`lib/deployment`'s `isProduction`). `false` is logged once a job, by name.
  */
 export function continuesHere(job: ProductionOnlyJob): boolean {
-  if (writesSharedData()) return true;
+  if (isProduction()) return true;
   if (!stopLogged.has(job)) {
     stopLogged.add(job);
     console.log(`cron "${job}": stopped, not run here (this deployment doesn't write shared data)`);
@@ -75,7 +75,7 @@ export function refuseUnlessHere(job: string): void {
  * always does, a production-only one only where the deployment writes shared data. Never logs.
  */
 export function jobRunsHere(job: string): boolean {
-  return !(PRODUCTION_ONLY_JOBS as readonly string[]).includes(job) || writesSharedData();
+  return !(PRODUCTION_ONLY_JOBS as readonly string[]).includes(job) || isProduction();
 }
 
 /** The line a chain's run closes on when its next batch finds it may not go on here. */

@@ -374,7 +374,7 @@ const tiles = three(open(tilesRunning().view, NOW), async ({ canvasElement }) =>
     'fly-api',
     'slowest-tile',
   ]);
-  await expect(must(watch[0])).toHaveTextContent('fly logs --app skating-imagery');
+  await expect(must(watch[0])).toHaveTextContent('fly logs --app skating-imagery-dev');
   await expect(slot(detail, 'aerial-outcome')).toHaveTextContent('Outcome so far');
   await logIsStages(detail, /Run started · tiles naip-20261201/);
   // Your machine: core's lines, the stop line last; no Copy-all.

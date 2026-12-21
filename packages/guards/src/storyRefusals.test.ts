@@ -57,6 +57,7 @@ describe('the Refresh board refuses in the server’s own words', () => {
   for (const [mirror, key] of [
     ['BUSY_REFUSED', 'busy'],
     ['GITHUB_REFUSED', 'github'],
+    ['TOKEN_REFUSED', 'token'],
   ] as const) {
     it(`${mirror} is REFRESH_REFUSALS.${key}`, () => {
       const said = refusal(REFRESH_SERVER, key);

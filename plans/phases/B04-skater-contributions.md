@@ -283,6 +283,14 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   `settings/useOtherSessions.ts`) is the shape to follow, and where it sits waits on the founder's
   layout for the phone's Settings. Until then the new-device email names Settings → Account *on the
   web*, so a phone-only skater has to sign in on the web to use it. *Not yet planned.*
+- **2026-12-21 · asked for by** the founder, at B07's close — videos in reports, from Google
+  Photos and from an upload, wanted soon: "people love to take videos of the best days on the
+  ice". A report takes photos only today; the roadmap's A10 entry defers video to a second pass
+  (R2 above a size threshold). *Not yet planned.*
+- **2026-12-21 · asked for by** the founder, at B07's close — the wait after
+  a pick, while the picked photos come into the sheet, wants to be calmer. *Not yet planned.*
+- **2026-12-21 · asked for by** the founder, at B07's close — a control in Settings for a skater
+  to change their username. *Not yet planned.*
 
 ---
 

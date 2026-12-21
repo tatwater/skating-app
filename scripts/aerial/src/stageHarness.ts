@@ -37,7 +37,11 @@ import { parseStageArgs } from './stages';
 import type { AssemblerWait, Bucket, RowOptions, RunRow, StageWorld } from './world';
 
 export const IMAGE = `registry.fly.io/skating-imagery@sha256:${'ab'.repeat(32)}`;
-/** Dev as it answers today: it writes the shared data until the cutover's handover. */
+/**
+ * Dev as it answered until the cutover, writing the shared data: the stage tests' world names
+ * production's imagery, which only such an answer allows without `--prod`. Dev answers `false`
+ * since the cutover; the imagery check's refusals of that answer are `refusals.test.ts`'s.
+ */
 export const DEV: DeploymentTarget = {
   label: 'dev:quick-fox-123',
   isDev: true,

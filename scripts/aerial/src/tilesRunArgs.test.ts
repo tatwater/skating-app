@@ -7,7 +7,7 @@ function run(
   argv: string[],
   label = 'dev:quick-fox-123',
   env: Record<string, string> = { R2_BUCKET: 'skating-imagery-dev' },
-  /** The answer's `writesSharedData`: dev's today (`true`) unless a test says otherwise. */
+  /** The answer's `writesSharedData`: `true` (dev as it answered before the handover) unless a test says otherwise. */
   writesSharedData: boolean | null = true,
 ) {
   const out: string[] = [];

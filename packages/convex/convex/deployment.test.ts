@@ -5,7 +5,6 @@ import { api, internal } from './_generated/api';
 import {
   DEV_DEPLOYMENT,
   DEV_HOST,
-  DEV_WRITES_VALUE,
   deploymentName,
   deploymentTier,
   hostNamesProduction,
@@ -23,7 +22,6 @@ import {
   sharedDataWriter,
   standInOrigin,
   TIER_REFUSED_LOG,
-  writesSharedData,
 } from './lib/deployment';
 import schema from './schema';
 
@@ -54,10 +52,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const env = (tier: string | undefined, url: string | undefined, writes?: string) => ({
+/** The old switch's name and value: deleted after the cutover, so a copy left set does nothing. */
+const OLD_SWITCH = 'DEV_WRITES_SHARED_DATA';
+const OLD_VALUE = 'until-cutover';
+
+const env = (tier: string | undefined, url: string | undefined, oldSwitch?: string) => ({
   DEPLOYMENT_TIER: tier,
   CONVEX_CLOUD_URL: url,
-  ...(writes === undefined ? {} : { DEV_WRITES_SHARED_DATA: writes }),
+  ...(oldSwitch === undefined ? {} : { [OLD_SWITCH]: oldSwitch }),
 });
 
 describe('the tier as stated and checked', () => {
@@ -97,16 +99,14 @@ describe('the tier as stated and checked', () => {
         fc.option(fc.constantFrom(DEV_URL, PROD_URL, OTHER_URL, LOOK_ALIKE, ''), {
           nil: undefined,
         }),
-        fc.option(fc.oneof(fc.string(), fc.constant(DEV_WRITES_VALUE)), { nil: undefined }),
-        (tier, url, writes) => {
-          const e = env(tier, url, writes);
+        fc.option(fc.oneof(fc.string(), fc.constant(OLD_VALUE)), { nil: undefined }),
+        (tier, url, oldSwitch) => {
+          const e = env(tier, url, oldSwitch);
           const prod = isProduction(e);
           expect(prod).toBe(tier === 'production' && url !== DEV_URL);
           expect(isDev(e)).toBe(tier === 'dev' && url !== PROD_URL);
-          // Shared data: production, or dev on dev's own host with exactly the temporary value.
-          expect(writesSharedData(e)).toBe(
-            prod || (tier === 'dev' && url === DEV_URL && writes === DEV_WRITES_VALUE),
-          );
+          // Shared data is production's alone; the old switch changes nothing.
+          expect(sharedDataWriter(e)).toBe(prod ? 'production' : isDev(e) ? 'elsewhere' : 'noTier');
         },
       ),
     );
@@ -134,32 +134,31 @@ describe('the tier as stated and checked', () => {
   });
 });
 
-describe('who writes shared data (the temporary switch until the cutover)', () => {
-  test('production always; the switch is ignored there', () => {
+describe('who writes shared data: production alone', () => {
+  test('production, on its own host or any other', () => {
     expect(sharedDataWriter(env('production', PROD_URL))).toBe('production');
     expect(sharedDataWriter(env('production', OTHER_URL, 'no'))).toBe('production');
   });
 
-  test('dev only with exactly until-cutover, on dev’s own host', () => {
-    expect(sharedDataWriter(env('dev', DEV_URL, DEV_WRITES_VALUE))).toBe('devUntilCutover');
-    for (const writes of [undefined, '', 'true', '1', 'yes', 'Until-Cutover', 'until-cutover ']) {
-      expect(sharedDataWriter(env('dev', DEV_URL, writes))).toBe('elsewhere');
+  test('never dev, even with the old switch still set on dev’s own host', () => {
+    for (const oldSwitch of [undefined, '', OLD_VALUE, 'true']) {
+      expect(sharedDataWriter(env('dev', DEV_URL, oldSwitch))).toBe('elsewhere');
+      expect(isProduction(env('dev', DEV_URL, oldSwitch))).toBe(false);
     }
-    // A rehearsal that copied dev's variables is not a second writer.
-    expect(sharedDataWriter(env('dev', OTHER_URL, DEV_WRITES_VALUE))).toBe('elsewhere');
+    expect(sharedDataWriter(env('dev', OTHER_URL, OLD_VALUE))).toBe('elsewhere');
   });
 
-  test('no tier never writes shared data, the switch or not, and says so as its own state', () => {
+  test('no tier never writes shared data, and says so as its own state', () => {
     for (const tier of [undefined, '', 'prod', 'staging']) {
-      expect(writesSharedData(env(tier, DEV_URL, DEV_WRITES_VALUE))).toBe(false);
+      expect(isProduction(env(tier, DEV_URL, OLD_VALUE))).toBe(false);
       // Not "elsewhere": a missing tier is a mistake Health flags, not production's turn.
-      expect(sharedDataWriter(env(tier, DEV_URL, DEV_WRITES_VALUE))).toBe('noTier');
+      expect(sharedDataWriter(env(tier, DEV_URL, OLD_VALUE))).toBe('noTier');
     }
-    expect(writesSharedData(env('production', DEV_URL, DEV_WRITES_VALUE))).toBe(false);
-    expect(sharedDataWriter(env('production', DEV_URL, DEV_WRITES_VALUE))).toBe('noTier');
+    expect(isProduction(env('production', DEV_URL))).toBe(false);
+    expect(sharedDataWriter(env('production', DEV_URL))).toBe('noTier');
   });
 
-  test('production’s bucket and app only on a writer’s own host', () => {
+  test('production’s bucket and app only on production’s own host', () => {
     const names = { R2_BUCKET: 'skating-imagery', FLY_APP: 'Skating-Imagery ' };
     const both = ['R2_BUCKET', 'FLY_APP'];
     fc.assert(
@@ -173,15 +172,13 @@ describe('who writes shared data (the temporary switch until the cutover)', () =
           LOOK_ALIKE,
           'http://127.0.0.1:3210',
         ),
-        fc.constantFrom(undefined, '', DEV_WRITES_VALUE, 'true'),
-        (tier, url, writes) => {
-          const e = env(tier, url, writes);
-          const allowed =
-            (tier === 'production' && url === PROD_URL) ||
-            (tier === 'dev' && url === DEV_URL && writes === DEV_WRITES_VALUE);
+        fc.constantFrom(undefined, '', OLD_VALUE, 'true'),
+        (tier, url, oldSwitch) => {
+          const e = env(tier, url, oldSwitch);
+          const allowed = tier === 'production' && url === PROD_URL;
           expect(refusedProductionNames(names, e)).toEqual(allowed ? [] : both);
           // A writer that may not use them is a rehearsal stating production, never dev or no tier.
-          if (writesSharedData(e) && !allowed) expect(tier).toBe('production');
+          if (isProduction(e) && !allowed) expect(tier).toBe('production');
           // Its own names are never refused.
           expect(refusedProductionNames({ R2_BUCKET: 'skating-imagery-dev' }, e)).toEqual([]);
         },
@@ -196,11 +193,11 @@ describe('every run row’s isProd is the server’s tier, never its caller’s'
     tier: string | undefined,
     url: string,
     run: (t: ReturnType<typeof convexTest>) => Promise<unknown>,
-    devWrites?: string,
+    oldSwitch?: string,
   ): Promise<boolean | 'no run'> {
     vi.stubEnv('DEPLOYMENT_TIER', tier);
     vi.stubEnv('CONVEX_CLOUD_URL', url);
-    vi.stubEnv('DEV_WRITES_SHARED_DATA', devWrites);
+    vi.stubEnv(OLD_SWITCH, oldSwitch);
     const t = convexTest(schema, modules);
     await run(t);
     const rows = await t.run((ctx) => ctx.db.query('importRuns').collect());
@@ -209,12 +206,12 @@ describe('every run row’s isProd is the server’s tier, never its caller’s'
     return (rows[0] as { isProd: boolean }).isProd;
   }
 
-  test('standing.runStandingRollover: production-only, so a walk opens a run only where shared data is written', async () => {
+  test('standing.runStandingRollover: production-only, so a walk opens a run only on production', async () => {
     const run = (t: ReturnType<typeof convexTest>) =>
       t.action(internal.standing.runStandingRollover, { season: 2029 });
     expect(await runRowIsProd('production', PROD_URL, run)).toBe(true);
-    // Dev until the cutover writes shared data, and is still not production.
-    expect(await runRowIsProd('dev', DEV_URL, run, DEV_WRITES_VALUE)).toBe(false);
+    // Dev opens none, the old switch set or not.
+    expect(await runRowIsProd('dev', DEV_URL, run, OLD_VALUE)).toBe('no run');
     expect(await runRowIsProd('dev', DEV_URL, run)).toBe('no run');
     expect(await runRowIsProd(undefined, PROD_URL, run)).toBe('no run');
     expect(await runRowIsProd('prod', PROD_URL, run)).toBe('no run');
@@ -276,15 +273,10 @@ describe('the tier the web app reads (B07-3 draws its banner from it)', () => {
     });
     vi.stubEnv('DEPLOYMENT_TIER', 'dev');
     vi.stubEnv('CONVEX_CLOUD_URL', DEV_URL);
-    vi.stubEnv('DEV_WRITES_SHARED_DATA', DEV_WRITES_VALUE);
-    expect(await t.query(api.deployment.current, {})).toEqual({
-      tier: 'dev',
-      writesSharedData: true,
-      lastRefreshedAt: null,
-      commit: null,
-      name: DEV_DEPLOYMENT,
-    });
-    vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
+    // Dev never writes shared data, the old switch left set or not.
+    vi.stubEnv(OLD_SWITCH, OLD_VALUE);
+    expect((await t.query(api.deployment.current, {})).writesSharedData).toBe(false);
+    vi.stubEnv(OLD_SWITCH, '');
     expect(await t.query(api.deployment.current, {})).toEqual({
       tier: 'dev',
       writesSharedData: false,

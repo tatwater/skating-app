@@ -24,6 +24,27 @@ export const BUSY = 'A refresh is going; this page follows it.';
 export const NOT_CONFIGURED =
   "Refreshing isn't set up on this deployment yet: it needs its GitHub token.";
 
+/**
+ * **The token's steps**, shown while dev has no token, and while the newest press was turned down
+ * by GitHub for its token (it lapses every 30 days). Help, not an error: the refusal itself was a
+ * toast. The same steps as the deploy checklist's, which the link opens, and
+ * `packages/guards`' `refreshTokenSteps.test.ts` holds them to it.
+ */
+export const TOKEN_STEPS_LEAD = {
+  unset: 'To set it up, make a GitHub token for this page and give it to dev:',
+  refused:
+    'GitHub turned down the token when Refresh was last pressed. It has most likely expired, since each one lasts 30 days. To make a new one:',
+} as const;
+
+export const TOKEN_STEPS = [
+  'On GitHub, open your avatar’s menu, then Settings, Developer settings, Personal access tokens and Fine-grained tokens, and generate a new token.',
+  'Give it this repository only. Under its repository permissions, set Actions to Read and write and leave everything else off. Have it expire in 30 days.',
+  'Copy it. On the Convex dashboard, open the dev deployment, then Settings and Environment Variables, and paste it as the value of REFRESH_DISPATCH_TOKEN.',
+  'Put the expiry date in your calendar, then come back here and press Refresh.',
+] as const;
+
+export const TOKEN_STEPS_LINK = 'The full steps, and what the token can do, on GitHub';
+
 /** A moderator's press refreshes everything but the Inbox's sample work. */
 export const MODERATOR_SEED =
   "Your refresh won't put the Inbox's sample work back afterwards: that needs an admin's refresh.";
@@ -128,6 +149,9 @@ export const STOPPED_AT: Readonly<Record<DevRefreshStep, string>> = {
 
 export const RESULT_WORDS = {
   requested: 'Waiting for GitHub to start it.',
+  /** A press GitHub turned down for its token: the steps are above, on the page. */
+  tokenRefused:
+    'GitHub turned down the refresh’s token, so it never started. Nothing on dev changed.',
   notStarted:
     "GitHub didn't start it. Refreshes may be switched off, held while a campaign runs, or waiting behind a dev deploy. Nothing on dev changed.",
   running: (step: DevRefreshStep) => `Running: ${STEP_DOING[step]}.`,

@@ -181,6 +181,10 @@ const NOT_WRITING = new Set(['uploaded', 'waiting_for_confirmation', 'completed'
  * nothing until the CLI that uploaded it confirms it, and one `completed` or `failed` is done. A state
  * this reader doesn't know, or an answer that isn't the list, stops: whether one is running can't be
  * told.
+ *
+ * The list needs the key's `deployment:backups:view` (Convex's ViewBackups). A key without it is
+ * answered HTTP 200 with an error status in place of the list, so that answer's stop names the
+ * likely cause; the answer's own words are never printed.
  */
 export async function readImportsInProgress(source: Source): Promise<number> {
   const answer = (await post(
@@ -189,6 +193,11 @@ export async function readImportsInProgress(source: Source): Promise<number> {
     { path: '_system/cli/queryImport:list', args: {}, format: 'json' },
     'the imports',
   )) as { status?: unknown; value?: unknown };
+  if (answer.status === 'error') {
+    throw new Stop(
+      'the imports: the deployment answered with an error in place of its list of imports. A deploy key without deployment:backups:view is answered this way: a key’s permissions can’t be changed, so make a new key with it, put it where this one is kept, and delete the old one (docs/deploy-settings.md, step 5.1)',
+    );
+  }
   if (answer.status !== 'success' || !Array.isArray(answer.value)) {
     throw new Stop('the imports: the deployment answered without its list of imports');
   }

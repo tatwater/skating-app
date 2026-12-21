@@ -120,6 +120,19 @@ export const FAILED_IMPORTING: RefreshRun = {
   tables: tableCounts(9),
 };
 
+/** Pressed a minute ago, and GitHub turned the token down: it has lapsed. */
+export const TOKEN_REFUSED: RefreshRun = {
+  id: base.id,
+  requestedBy: 'Sam Rivera',
+  state: 'failed',
+  step: 'starting',
+  requestedAt: NOW - MIN,
+  updatedAt: NOW - MIN,
+  finishedAt: NOW - MIN,
+  tables: tableCounts(0).map(({ table }) => ({ table })),
+  refusal: 'token',
+};
+
 /** Pressed twenty minutes ago and never picked up: GitHub didn't start it. */
 export const NOT_STARTED: RefreshRun = {
   id: base.id,

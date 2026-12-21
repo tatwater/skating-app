@@ -95,33 +95,31 @@ describe('run-function', () => {
 });
 
 describe('set-variables', () => {
-  const handover = {
+  const change = {
     set: [
       { name: 'R2_BUCKET', value: 'dev-bucket' },
       { name: 'FLY_APP', value: 'dev-app' },
     ],
-    unset: ['DEV_WRITES_SHARED_DATA'],
+    unset: ['FLY_REGION'],
   };
 
-  test('the handover is one change: sets and the unset (emptied) in one call, then the removal', async () => {
-    const held = new Set(['DEPLOYMENT_TIER', 'DEV_WRITES_SHARED_DATA']);
+  test('a change is one call: sets and the unset (emptied) together, then the removal', async () => {
+    const held = new Set(['DEPLOYMENT_TIER', 'FLY_REGION']);
     const { run, seen } = fakeCli('dev', 'happy-animal-123', held);
     const printed: string[] = [];
-    const done = await setVariables('happy-animal-123', 'dev', handover, run, (l) =>
-      printed.push(l),
-    );
+    const done = await setVariables('happy-animal-123', 'dev', change, run, (l) => printed.push(l));
     expect(done).toEqual({ type: 'dev', name: 'happy-animal-123' });
     expect(printed).toEqual([
-      'about to change dev deployment happy-animal-123 in one step: set R2_BUCKET, FLY_APP; unset DEV_WRITES_SHARED_DATA',
+      'about to change dev deployment happy-animal-123 in one step: set R2_BUCKET, FLY_APP; unset FLY_REGION',
     ]);
     expect(seen).toEqual([
       { args: ['env', 'get', PROBE, '--deployment', 'happy-animal-123'] },
       { args: ['env', 'list', '--names-only', '--deployment', 'happy-animal-123'] },
       {
         args: ['env', 'set', '--force', '--deployment', 'happy-animal-123'],
-        input: "R2_BUCKET='dev-bucket'\nFLY_APP='dev-app'\nDEV_WRITES_SHARED_DATA=\n",
+        input: "R2_BUCKET='dev-bucket'\nFLY_APP='dev-app'\nFLY_REGION=\n",
       },
-      { args: ['env', 'remove', 'DEV_WRITES_SHARED_DATA', '--deployment', 'happy-animal-123'] },
+      { args: ['env', 'remove', 'FLY_REGION', '--deployment', 'happy-animal-123'] },
       { args: ['env', 'list', '--names-only', '--deployment', 'happy-animal-123'] },
     ]);
     expect([...held].sort()).toEqual(['DEPLOYMENT_TIER', 'FLY_APP', 'R2_BUCKET']);
@@ -130,7 +128,7 @@ describe('set-variables', () => {
     expect(printed.join('\n')).not.toMatch(/dev-bucket|dev-app/);
   });
 
-  test('an unset that isn’t set is skipped and said; undoing the handover is one change too', async () => {
+  test('an unset that isn’t set is skipped and said; undoing a change is one change too', async () => {
     const held = new Set(['R2_BUCKET']);
     const { run, seen } = fakeCli('dev', 'happy-animal-123', held);
     const printed: string[] = [];
@@ -138,26 +136,26 @@ describe('set-variables', () => {
       'happy-animal-123',
       'dev',
       {
-        set: [{ name: 'DEV_WRITES_SHARED_DATA', value: 'until-cutover' }],
+        set: [{ name: 'FLY_REGION', value: 'sjc' }],
         unset: ['R2_BUCKET', 'FLY_APP'],
       },
       run,
       (l) => printed.push(l),
     );
     expect(printed).toEqual([
-      'about to change dev deployment happy-animal-123 in one step: set DEV_WRITES_SHARED_DATA; unset R2_BUCKET (FLY_APP already unset)',
+      'about to change dev deployment happy-animal-123 in one step: set FLY_REGION; unset R2_BUCKET (FLY_APP already unset)',
     ]);
-    expect(seen[2]?.input).toBe("DEV_WRITES_SHARED_DATA='until-cutover'\nR2_BUCKET=\n");
-    expect([...held]).toEqual(['DEV_WRITES_SHARED_DATA']);
+    expect(seen[2]?.input).toBe("FLY_REGION='sjc'\nR2_BUCKET=\n");
+    expect([...held]).toEqual(['FLY_REGION']);
   });
 
   test('a removal that fails says the change is made, and how to finish', async () => {
-    const held = new Set(['DEV_WRITES_SHARED_DATA']);
+    const held = new Set(['FLY_REGION']);
     const { run } = fakeCli('dev', 'happy-animal-123', held, (args) =>
       args[1] === 'remove' ? { code: 1, stdout: '', stderr: 'network\n' } : undefined,
     );
-    await expect(setVariables('happy-animal-123', 'dev', handover, run)).rejects.toThrow(
-      'the change is made (set: R2_BUCKET, FLY_APP; DEV_WRITES_SHARED_DATA emptied, which the code reads as unset), but DEV_WRITES_SHARED_DATA couldn’t be removed: run set-variables with --unset DEV_WRITES_SHARED_DATA again. convex env remove failed (exit 1): network',
+    await expect(setVariables('happy-animal-123', 'dev', change, run)).rejects.toThrow(
+      'the change is made (set: R2_BUCKET, FLY_APP; FLY_REGION emptied, which the code reads as unset), but FLY_REGION couldn’t be removed: run set-variables with --unset FLY_REGION again. convex env remove failed (exit 1): network',
     );
   });
 
@@ -165,13 +163,13 @@ describe('set-variables', () => {
     const failing = fakeCli('dev', 'happy-animal-123', new Set(), (args) =>
       args[1] === 'set' ? { code: 1, stdout: '', stderr: 'error: forbidden\n' } : undefined,
     );
-    await expect(setVariables('happy-animal-123', 'dev', handover, failing.run)).rejects.toThrow(
+    await expect(setVariables('happy-animal-123', 'dev', change, failing.run)).rejects.toThrow(
       'convex env set failed (exit 1): error: forbidden',
     );
     const deaf = fakeCli('dev', 'happy-animal-123', new Set(), (args) =>
       args[1] === 'set' ? ok() : undefined,
     );
-    await expect(setVariables('happy-animal-123', 'dev', handover, deaf.run)).rejects.toThrow(
+    await expect(setVariables('happy-animal-123', 'dev', change, deaf.run)).rejects.toThrow(
       'after the change the deployment lists none and lacks R2_BUCKET, FLY_APP: look at its dashboard',
     );
     const ignoring = fakeCli('dev', 'happy-animal-123', new Set(), (args) =>
@@ -183,13 +181,13 @@ describe('set-variables', () => {
           }
         : undefined,
     );
-    await expect(setVariables('happy-animal-123', 'dev', handover, ignoring.run)).rejects.toThrow(
+    await expect(setVariables('happy-animal-123', 'dev', change, ignoring.run)).rejects.toThrow(
       'the CLI ignored the deployment named',
     );
     const listFails = fakeCli('dev', 'happy-animal-123', new Set(), (args) =>
       args[1] === 'list' ? { code: 2, stdout: '', stderr: 'down\n' } : undefined,
     );
-    await expect(setVariables('happy-animal-123', 'dev', handover, listFails.run)).rejects.toThrow(
+    await expect(setVariables('happy-animal-123', 'dev', change, listFails.run)).rejects.toThrow(
       'convex env list failed (exit 2): down',
     );
   });
@@ -212,8 +210,8 @@ describe('set-variables', () => {
       'RESEND_API_KEY is a secret: set it on the deployment’s dashboard, not here',
     );
     await expect(
-      refused([{ name: 'DEV_WRITES_SHARED_DATA', value: 'until-cutover' }], [], 'production'),
-    ).rejects.toThrow('DEV_WRITES_SHARED_DATA is never set on production');
+      refused([{ name: 'FLY_API_URL', value: 'http://127.0.0.1:9' }], [], 'production'),
+    ).rejects.toThrow('FLY_API_URL is never set on production');
     await expect(refused([{ name: 'FLY_APP', value: '' }])).rejects.toThrow(
       'FLY_APP’s value is empty: to unset it, use --unset FLY_APP',
     );
@@ -223,15 +221,12 @@ describe('set-variables', () => {
     await expect(refused([{ name: 'DEPLOYMENT_TIER', value: 'prod' }])).rejects.toThrow(
       'DEPLOYMENT_TIER must be exactly dev on dev (the value given is not shown)',
     );
-    await expect(refused([{ name: 'DEV_WRITES_SHARED_DATA', value: 'yes' }])).rejects.toThrow(
-      'DEV_WRITES_SHARED_DATA must be exactly until-cutover',
-    );
     expect(seen).toEqual([]);
     // Unsetting a secret takes no value, so it is allowed.
     expect(() => checkNames([], ['RESEND_API_KEY'], 'dev')).not.toThrow();
   });
 
-  test('every credential the preflight knows reads as a secret, and the handover’s names don’t', () => {
+  test('every credential the preflight knows reads as a secret, and the plain names don’t', () => {
     const secrets = Object.keys(VARIABLES).filter(isSecret).sort();
     // Eighteen: these, and the inbound mail key, which only its reader's module may name
     // (packages/guards' inboundKeyReader).
@@ -260,7 +255,7 @@ describe('set-variables', () => {
     for (const name of [
       'R2_BUCKET',
       'FLY_APP',
-      'DEV_WRITES_SHARED_DATA',
+      'FLY_REGION',
       'GROUP_MEMBER_EMAIL',
       'POSTHOG_PROJECT_ID',
     ]) {
