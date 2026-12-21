@@ -57,4 +57,4 @@ export function stravaAccountUrl(athleteId: string | null | undefined): string {
  * the upload permission is gone): we forget the connection, and say so.
  */
 export const STRAVA_AUTHORIZATION_LOST =
-  'Strava stopped letting Gli post to your account, so we disconnected it. You can connect again from Settings.';
+  'Strava stopped letting Gli post to your account, so we disconnected it.';

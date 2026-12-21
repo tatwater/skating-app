@@ -13628,8 +13628,9 @@ easy to strip out later, because I don't want it hanging around in the codebase 
 - **Admins invite and withdraw**, from the person's People page (*Can do*, a Strava row with the
   places used), as a new capability, `people.strava`, admin-only. Inviting asks nothing; withdrawing
   asks why (D226). Each is an audit row (`invite_to_strava`, `withdraw_strava_invite`) with its undo
-  through the forward path. The row is drawn on the admin's own page too, so the founder can invite
-  himself (undoing your own action on yourself is refused, as for every person write).
+  through the forward path, offered in History only while the write would take it (a re-invite
+  counts the places). The row is drawn on the admin's own page too, so the founder can invite
+  himself.
 - **Ten places, counted as the people invited or connected**, each once: a connection made before
   the gate holds a place. An invitation past the cap is refused, saying so; inviting someone already
   connected takes no new place. The cap is one constant, `STRAVA_ATHLETE_CAP`, beside the check.
@@ -13661,16 +13662,19 @@ give people a clear way to their Strava account.
   gone: a disconnect, and an account's erasure. `lib/activityConnections.scheduleStravaRevoke` sends
   the refresh token to `POST https://www.strava.com/oauth/revoke` (HTTP Basic with the app's id and
   secret), which "will also revoke any associated access tokens". Strava answers 200 "whether or not
-  the token was found"; a 503 is "safe to retry", and is tried again up to three times a minute
-  apart; anything else is logged (`strava.revoke: Strava answered N`) and dropped. Nothing Strava
-  answers keeps the row or holds the person up. This is the endpoint Strava names as "the only
+  the token was found", and a 503 is "safe to retry": no answer, a 429 or a 5xx is tried again, five
+  tries in all a minute further apart each time, each first checking the person doesn't hold that
+  token again after a reconnect. Any other answer is logged (`strava.revoke: Strava answered N`) and
+  final. Nothing Strava answers keeps the row or holds the person up. A reconnect as a different
+  athlete revokes the first one's tokens, and tokens a store refuses (the account is going) are
+  revoked as they arrive. This is the endpoint Strava names as "the only
   endpoint supported for deauthorization effective June 1, 2027".
 - **A lost authorization is forgotten, and the person told.** When a push's token refresh is refused
   for the refresh token itself (a 400 or 401 whose fault names `refresh_token` or `RefreshToken`), or
   an upload is answered 401 ("All requests made using invalidated tokens will receive a 401"), the
   connection is deleted (only if it is still the one the push used, so a reconnect in between is
-  kept), revoked at Strava, and the push answers *Strava stopped letting Gli post to your account, so
-  we disconnected it. You can connect again from Settings.* Strava doesn't document a refused
+  kept, and the push is tried again), revoked at Strava, and the push answers *Strava stopped
+  letting Gli post to your account, so we disconnected it.* Strava doesn't document a refused
   refresh's answer, so the rule is narrow on purpose: any other refusal (a wrong client secret names
   the application) keeps the row, and every refusal's fault is logged by its schema words.
 - **No webhook yet.** Strava's push subscription would say at once when an athlete removes Gli

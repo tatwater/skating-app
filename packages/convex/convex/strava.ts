@@ -73,8 +73,12 @@ const STRAVA_ACTIVITY_URL = 'https://www.strava.com/api/v3/activities';
  */
 const STRAVA_REVOKE_URL = 'https://www.strava.com/oauth/revoke';
 
-/** A revoke Strava answers 503 is tried again this many times, a minute further apart each time. */
-const REVOKE_ATTEMPTS = 3;
+/**
+ * A revoke that got no answer, a 429 or a 5xx is tried this many times in all, a minute further apart
+ * each time (about ten minutes end to end). Strava says a 503 is "safe to retry"; a revoke of a token
+ * it no longer knows answers 200 all the same, so a retry can never do harm at Strava.
+ */
+const REVOKE_ATTEMPTS = 5;
 const REVOKE_RETRY_MS = 60_000;
 
 /**
@@ -339,7 +343,7 @@ export const completeConnect = internalAction({
     // No claim ⇒ unknown, expired, or already-used state. Refuse: this is exactly the replay the
     // nonce exists to stop, and there's no user to attribute the connection to anyway.
     if (!claim) return { ok: false, redirectTo: null };
-    // Not invited (any more): refused before any token is asked for, and the app says why.
+    // Not invited (anymore): refused before any token is asked for, and the app says why.
     if (claim.notInvited) return { ok: false, redirectTo: claim.redirectTo, reason: 'invite' };
 
     const tokens = await requestTokens({ code: args.code, grant_type: 'authorization_code' });
@@ -429,34 +433,63 @@ export const disconnect = mutation({
 });
 
 /**
- * Internal: revoke one token at Strava, best-effort (D482). A 503 ("safe to retry") is tried again up
- * to {@link REVOKE_ATTEMPTS} times; anything else is logged and dropped — the row is already gone.
+ * Internal: revoke one token at Strava, best-effort (D482), the row it came from already gone. No
+ * answer, a 429 or a 5xx is tried again, up to {@link REVOKE_ATTEMPTS} times in all; any other answer
+ * is final. Each try first asks whether the person holds that token again (a reconnect in between can
+ * be handed the same authorization back), and then revokes nothing.
  */
 export const revokeAtStrava = internalAction({
   args: {
     token: v.string(),
     hint: v.union(v.literal('refresh_token'), v.literal('access_token')),
+    /** Whose connection it was: a try is skipped while they hold the token again. */
+    userId: v.optional(v.id('profiles')),
     attempt: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<null> => {
+    if (!stravaConfigured()) return null;
+    if (
+      args.userId !== undefined &&
+      (await ctx.runQuery(internal.strava.holdsToken, { userId: args.userId, token: args.token }))
+    ) {
+      console.warn('strava.revoke: skipped, the person holds that token again');
+      return null;
+    }
     const status = await revokeToken(args.token, args.hint);
     const attempt = args.attempt ?? 1;
-    if (status === 503 && attempt < REVOKE_ATTEMPTS) {
+    const retryable = status === null || status === 429 || status >= 500;
+    if (retryable && attempt < REVOKE_ATTEMPTS) {
       await ctx.scheduler.runAfter(REVOKE_RETRY_MS * attempt, internal.strava.revokeAtStrava, {
         ...args,
         attempt: attempt + 1,
       });
+    } else if (retryable) {
+      console.warn(`strava.revoke: gave up after ${attempt} tries`);
     }
     return null;
   },
 });
 
-/** POST the revoke; Strava's status, or `null` when there was no answer (or no credentials). */
+/** Internal: does this person's Strava connection hold `token` now? */
+export const holdsToken = internalQuery({
+  args: { userId: v.id('profiles'), token: v.string() },
+  handler: async (ctx, args): Promise<boolean> => {
+    const rows = await ctx.db
+      .query('activityConnections')
+      .withIndex('by_user', (q) => q.eq('userId', args.userId))
+      .take(10);
+    return rows.some(
+      (c) =>
+        c.provider === 'strava' && (c.refreshToken === args.token || c.accessToken === args.token),
+    );
+  },
+});
+
+/** POST the revoke; Strava's status, or `null` when there was no answer. */
 async function revokeToken(
   token: string,
   hint: 'refresh_token' | 'access_token',
 ): Promise<number | null> {
-  if (!stravaConfigured()) return null;
   try {
     const res = await fetch(STRAVA_REVOKE_URL, {
       method: 'POST',
@@ -489,6 +522,8 @@ export const forgetLostConnection = internalMutation({
     const row = rows.find((c) => c.provider === 'strava' && c.refreshToken === args.refreshToken);
     if (row === undefined) return false;
     await ctx.db.delete(row._id);
+    // Revoked at Strava too, with the retries every letting-go gets: Strava may still count it.
+    await scheduleStravaRevoke(ctx, row);
     console.warn('strava: the authorization is gone at Strava; the connection was forgotten');
     return true;
   },
@@ -562,8 +597,10 @@ async function accessTokenFor(ctx: ActionCtx, userId: Id<'profiles'>): Promise<T
 
 /**
  * Strava has let go of Gli for this person: forget the connection (if it is still the one this push
- * used), revoke what we held at Strava so they stop counting against the cap, and answer the push the
- * way a never-connected one is answered, in words that say what happened.
+ * used; the forget schedules its revoke at Strava, so they stop counting against the cap), and
+ * answer the push the way a never-connected one is answered, in words that say what happened. A
+ * connection that changed meanwhile (a concurrent push refreshed it, or they reconnected) is kept,
+ * and this push is a miss the queue tries again.
  */
 async function letGo(
   ctx: ActionCtx,
@@ -574,7 +611,9 @@ async function letGo(
     userId,
     refreshToken,
   });
-  if (forgot) await revokeToken(refreshToken, 'refresh_token');
+  if (!forgot) {
+    return { ok: false, error: 'Strava refused this push; trying again', reason: 'upload_failed' };
+  }
   return { ok: false, error: STRAVA_AUTHORIZATION_LOST, reason: 'not_connected' };
 }
 

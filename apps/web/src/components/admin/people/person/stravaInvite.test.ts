@@ -83,6 +83,13 @@ describe('the Strava row on a person’s Can do', () => {
     expect(only(row?.buttons ?? [])).toMatchObject({ opens: { kind: 'now' } });
   });
 
+  it('says a count it couldn’t make as such, never as places taken', () => {
+    const button = only(stravaInviteRow(read({ used: null, full: true }))?.buttons ?? []);
+    expect(button).toMatchObject({
+      refused: { title: 'Couldn’t count the places', body: 'Try again in a moment.' },
+    });
+  });
+
   it('offers nothing to an account on its way out, and no count it couldn’t make', () => {
     const row = stravaInviteRow(read({ leaving: true, used: null, full: true }));
     expect(row?.buttons).toEqual([]);

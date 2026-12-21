@@ -93,7 +93,11 @@ export async function storeActivityConnection(
     externalDisplayName?: string;
   },
 ): Promise<ConnectionWriteResult> {
-  if (!(await canConnectAccount(ctx, args.userId))) return { stored: false };
+  if (!(await canConnectAccount(ctx, args.userId))) {
+    // Refused (the account is going): the tokens just obtained are let go at Strava too (D482).
+    await scheduleStravaRevoke(ctx, args);
+    return { stored: false };
+  }
 
   const existing = (
     await ctx.db
@@ -115,6 +119,13 @@ export async function storeActivityConnection(
       : {}),
     connectedAt: existing?.connectedAt ?? Date.now(),
   };
+  // A reconnect as a different athlete replaces the first one's tokens: that athlete is let go at
+  // Strava, or they would keep a place under its cap that Gli no longer counts (D482). The same
+  // athlete's new tokens are left alone: revoking the old ones could end the one authorization both
+  // belong to.
+  if (existing && existing.externalUserId !== args.externalUserId) {
+    await scheduleStravaRevoke(ctx, existing);
+  }
   if (existing) await ctx.db.patch(existing._id, fields);
   else await ctx.db.insert('activityConnections', fields);
   return { stored: true };
@@ -132,7 +143,7 @@ export async function storeActivityConnection(
  */
 export async function scheduleStravaRevoke(
   ctx: MutationCtx,
-  row: Doc<'activityConnections'>,
+  row: Pick<Doc<'activityConnections'>, 'provider' | 'userId' | 'accessToken' | 'refreshToken'>,
 ): Promise<void> {
   if (row.provider !== 'strava') return;
   const revoke = row.refreshToken
@@ -140,5 +151,10 @@ export async function scheduleStravaRevoke(
     : row.accessToken
       ? { token: row.accessToken, hint: 'access_token' as const }
       : null;
-  if (revoke !== null) await ctx.scheduler.runAfter(0, internal.strava.revokeAtStrava, revoke);
+  if (revoke !== null) {
+    await ctx.scheduler.runAfter(0, internal.strava.revokeAtStrava, {
+      ...revoke,
+      userId: row.userId,
+    });
+  }
 }

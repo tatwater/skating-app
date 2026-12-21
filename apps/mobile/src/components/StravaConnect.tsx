@@ -1,5 +1,8 @@
 import { api } from '@skating/convex/api';
 import {
+  OAUTH_REASON_PARAM,
+  OAUTH_RESULT_COPY,
+  OAUTH_RESULT_PARAM,
   STRAVA_ATTRIBUTION,
   STRAVA_BRAND_COLOR,
   STRAVA_CONNECT_EXPLAINER,
@@ -76,7 +79,22 @@ export function StravaConnect() {
         // Where the callback sends the browser once it's done — straight back into the app.
         redirectTo: Linking.createURL('/settings'),
       });
-      await WebBrowser.openAuthSessionAsync(connectUrl, Linking.createURL('/settings'));
+      const result = await WebBrowser.openAuthSessionAsync(
+        connectUrl,
+        Linking.createURL('/settings'),
+      );
+      // What the callback sent back: a refusal there (the gate's, if the invitation was withdrawn
+      // while they were at Strava) is a toast too.
+      if (result.type === 'success') {
+        const said = Linking.parse(result.url).queryParams ?? {};
+        if (said[OAUTH_RESULT_PARAM] === 'failed') {
+          toast(
+            said[OAUTH_REASON_PARAM] === 'invite'
+              ? STRAVA_GATE_WORDS.notInvited
+              : OAUTH_RESULT_COPY.failed.title,
+          );
+        }
+      }
     } catch (error) {
       // A refusal (the Strava gate's, say) reaches a toast, in the server's words (D268).
       toast(

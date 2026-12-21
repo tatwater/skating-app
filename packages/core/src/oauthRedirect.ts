@@ -38,7 +38,7 @@ export const OAUTH_RESULT_PARAM = 'strava';
  * bug to chase.
  */
 export const OAUTH_REASON_PARAM = 'strava_reason';
-/** `invite`: the Strava gate's refusal (D481) — not invited to connect (any more), said in a toast. */
+/** `invite`: the Strava gate's refusal (D481) — not invited to connect (anymore), said in a toast. */
 export type OAuthFailureReason = 'session' | 'invite';
 
 /**

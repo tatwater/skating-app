@@ -701,10 +701,15 @@ describe('status after the pick', () => {
       }),
     );
     await expect(o.user.as.action(api.googlePhotos.list, { state: o.state })).rejects.toThrow();
+    answers(200, NOT_JSON);
+    await expect(o.user.as.action(api.googlePhotos.list, { state: o.state })).rejects.toThrow(
+      /Couldn't read/,
+    );
     expect(logged()).toEqual([
       'googlePhotos.list: left out 1 not a photo, 1 without a Google media URL, 1 not an item',
       'googlePhotos.list: Google answered 400 (FAILED_PRECONDITION)',
       'googlePhotos.list: no answer from Google',
+      'googlePhotos.list: the answer was not JSON',
     ]);
   });
 

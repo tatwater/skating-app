@@ -380,10 +380,11 @@ describe('connectionStatus / disconnect', () => {
     const user = await seedUser(t, 'skater');
     await seedConnection(t, user.id);
     const activityId = await seedActivity(t, user.id);
-    // The revoke it schedules (D482) answers from a stub, never the real Strava.
+    // The revoke it schedules (D482) answers from a stub, never the real Strava, and is run here.
     stubFetchStatus([{ match: /oauth\/revoke/ }]);
 
     await user.as.mutation(api.strava.disconnect, {});
+    await t.finishAllScheduledFunctions(() => {});
     expect(await t.run((ctx) => ctx.db.query('activityConnections').collect())).toHaveLength(0);
     expect(await t.run((ctx) => ctx.db.get(activityId))).not.toBeNull();
   });
@@ -970,45 +971,123 @@ describe('letting go at Strava too (D482)', () => {
     expect(calls).toEqual([]);
   });
 
-  test('a revoke Strava answers 503 is tried again, at most three times; other answers are dropped', async () => {
+  test('a revoke with no answer, a 429 or a 5xx is tried again, five tries in all; any other answer is final', async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const t = harness();
-    const calls = stubFetchStatus([{ match: /oauth\/revoke/, status: 503 }]);
-    await t.action(internal.strava.revokeAtStrava, { token: 'tok', hint: 'access_token' });
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(revokes(calls)).toHaveLength(3);
-    expect(revokes(calls)[0]?.body).toBe('token=tok&token_type_hint=access_token');
+    for (const status of [503, 429, 502]) {
+      const calls = stubFetchStatus([{ match: /oauth\/revoke/, status }]);
+      await t.action(internal.strava.revokeAtStrava, { token: 'tok', hint: 'access_token' });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(revokes(calls)).toHaveLength(5);
+      expect(revokes(calls)[0]?.body).toBe('token=tok&token_type_hint=access_token');
+    }
     expect(warn).toHaveBeenCalledWith('strava.revoke: Strava answered 503');
-    // Never the token in the log.
-    expect(JSON.stringify(warn.mock.calls)).not.toContain('tok&');
+    expect(warn).toHaveBeenCalledWith('strava.revoke: gave up after 5 tries');
 
-    const once = stubFetchStatus([{ match: /oauth\/revoke/, status: 401 }]);
-    await t.action(internal.strava.revokeAtStrava, { token: 'tok', hint: 'refresh_token' });
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-    expect(revokes(once)).toHaveLength(1);
-    warn.mockRestore();
-  });
-
-  test('a revoke that throws is logged and dropped; with no credentials nothing is sent', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const t = harness();
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
         throw new Error('offline');
       }),
     );
+    await t.action(internal.strava.revokeAtStrava, { token: 'tok', hint: 'refresh_token' });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(
-      await t.action(internal.strava.revokeAtStrava, { token: 'tok', hint: 'refresh_token' }),
-    ).toBeNull();
-    expect(warn).toHaveBeenCalledWith('strava.revoke threw: Error: offline');
+      warn.mock.calls.filter((c) => c[0] === 'strava.revoke threw: Error: offline'),
+    ).toHaveLength(5);
 
+    for (const status of [200, 400, 401]) {
+      const once = stubFetchStatus([{ match: /oauth\/revoke/, status }]);
+      await t.action(internal.strava.revokeAtStrava, { token: 'tok', hint: 'refresh_token' });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(revokes(once)).toHaveLength(1);
+    }
+    // Never the token in the log.
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('tok');
+    warn.mockRestore();
+  });
+
+  test('with no credentials nothing is sent, and nothing is tried again', async () => {
+    vi.useFakeTimers();
+    const t = harness();
     vi.stubEnv('STRAVA_CLIENT_SECRET', '');
     const calls = stubFetchStatus([]);
     await t.action(internal.strava.revokeAtStrava, { token: 'tok', hint: 'refresh_token' });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(calls).toEqual([]);
+  });
+
+  test('a token the person holds again (a reconnect handed it back) is not revoked', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    await seedConnection(t, user.id);
+    const calls = stubFetchStatus([{ match: /oauth\/revoke/ }]);
+    await t.action(internal.strava.revokeAtStrava, {
+      token: 'refresh-old',
+      hint: 'refresh_token',
+      userId: user.id,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(calls).toEqual([]);
+    expect(warn).toHaveBeenCalledWith('strava.revoke: skipped, the person holds that token again');
+    // Another token of theirs is revoked as usual.
+    await t.action(internal.strava.revokeAtStrava, {
+      token: 'refresh-gone',
+      hint: 'refresh_token',
+      userId: user.id,
+    });
+    expect(revokes(calls)).toHaveLength(1);
     warn.mockRestore();
+  });
+
+  test('a reconnect as another athlete revokes the first one; the same athlete’s new tokens revoke nothing', async () => {
+    vi.useFakeTimers();
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    await seedConnection(t, user.id);
+    const calls = stubFetchStatus([{ match: /oauth\/revoke/ }]);
+    const store = (externalUserId: string, refreshToken: string) =>
+      t.mutation(internal.strava.storeConnection, {
+        userId: user.id,
+        externalUserId,
+        accessToken: `access-${refreshToken}`,
+        refreshToken,
+        tokenExpiresAt: Date.now() + 1,
+        scopes: ['activity:write'],
+      });
+    await store('12345', 'refresh-same-athlete');
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(calls).toEqual([]);
+    await store('67890', 'refresh-other-athlete');
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(revokes(calls).map((c) => c.body)).toEqual([
+      'token=refresh-same-athlete&token_type_hint=refresh_token',
+    ]);
+  });
+
+  test('tokens a store refuses (the account is going) are revoked as they arrive', async () => {
+    vi.useFakeTimers();
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    await t.run((ctx) => ctx.db.patch(user.id, { status: 'deleting' as const }));
+    const calls = stubFetchStatus([{ match: /oauth\/revoke/ }]);
+    expect(
+      await t.mutation(internal.strava.storeConnection, {
+        userId: user.id,
+        externalUserId: '999',
+        accessToken: 'access-new',
+        refreshToken: 'refresh-new',
+        tokenExpiresAt: Date.now() + 1,
+        scopes: ['activity:write'],
+      }),
+    ).toEqual({ stored: false });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(revokes(calls).map((c) => c.body)).toEqual([
+      'token=refresh-new&token_type_hint=refresh_token',
+    ]);
   });
 
   test('a refresh Strava refuses for the refresh token itself forgets the connection and says so', async () => {
@@ -1036,6 +1115,8 @@ describe('letting go at Strava too (D482)', () => {
       reason: 'not_connected',
     });
     expect(await t.run((ctx) => ctx.db.query('activityConnections').collect())).toHaveLength(0);
+    // The forget schedules the revoke, with the retries every letting-go gets.
+    await t.finishAllScheduledFunctions(() => {});
     expect(revokes(calls).map((c) => c.body)).toEqual([
       'token=refresh-old&token_type_hint=refresh_token',
     ]);
@@ -1099,8 +1180,34 @@ describe('letting go at Strava too (D482)', () => {
       reason: 'not_connected',
     });
     expect(await t.run((ctx) => ctx.db.query('activityConnections').collect())).toHaveLength(0);
+    await t.finishAllScheduledFunctions(() => {});
     expect(revokes(calls)).toHaveLength(1);
     expect(warn).toHaveBeenCalledWith('strava: upload refused: 401 (Athlete.access_token invalid)');
+    warn.mockRestore();
+  });
+
+  test('a push whose connection changed meanwhile keeps it and is tried again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    await seedConnection(t, user.id);
+    const activityId = await seedActivity(t, user.id);
+    // A concurrent push refreshed the pair between this push's read and its 401.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        await t.run(async (ctx) => {
+          const row = await ctx.db.query('activityConnections').first();
+          if (row) await ctx.db.patch(row._id, { refreshToken: 'refresh-rotated' });
+        });
+        return { ok: false, status: 401, json: async () => ({ errors: [] }) } as Response;
+      }),
+    );
+    expect(await user.as.action(api.strava.pushActivity, { activityId })).toMatchObject({
+      ok: false,
+      reason: 'upload_failed',
+    });
+    expect(await t.run((ctx) => ctx.db.query('activityConnections').collect())).toHaveLength(1);
     warn.mockRestore();
   });
 

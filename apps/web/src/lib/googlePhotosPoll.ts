@@ -33,6 +33,9 @@ export function nextPickStep(status: PickPhase): PickStep {
   return { kind: 'wait', ms: status.pollIntervalMs };
 }
 
-/** What the page says when Google handed back nothing it could bring over (videos only, say). */
+/**
+ * What the page says when Google handed back nothing it could bring over: videos only, say, which
+ * can't come in yet. It names what can come in, not why these didn't (the page isn't told).
+ */
 export const NOTHING_PICKED_WORDS =
-  'Nothing came over from Google Photos. Only photos can come in, not videos.';
+  'Nothing came over from Google Photos. Only photos can come in for now, not videos.';

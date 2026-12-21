@@ -35,8 +35,10 @@ export const STRAVA_GATE_WORDS = {
   /** The disabled *Invite*'s tooltip when every place is taken. */
   fullTitle: (cap: number): string => `All ${cap} places are taken`,
   fullBody: 'Withdraw an invitation first. Strava won’t take more until it reviews Gli.',
+  uncountedTitle: 'Couldn’t count the places',
+  uncountedBody: 'Try again in a moment.',
   withdrawTitle: 'Withdraw their Strava invitation?',
-  withdrawBody: 'They won’t see Connect with Strava any more.',
+  withdrawBody: 'They won’t see Connect with Strava anymore.',
   withdrawBodyConnected:
     'They stay connected until they disconnect, but they won’t be able to connect again.',
   withdrawConfirm: 'Withdraw',

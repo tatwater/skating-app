@@ -42,7 +42,11 @@ export function stravaInviteRow(read: StravaGateRead | undefined): LeverRow | nu
         ? {
             id: 'strava-invite',
             label: W.invite,
-            refused: { title: W.fullTitle(read.cap), body: W.fullBody },
+            // A count that couldn't be made is said as such, never as places taken.
+            refused:
+              read.used === null
+                ? { title: W.uncountedTitle, body: W.uncountedBody }
+                : { title: W.fullTitle(read.cap), body: W.fullBody },
           }
         : {
             id: 'strava-invite',

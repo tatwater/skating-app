@@ -489,7 +489,13 @@ export const list = action({
         );
         throw new ConvexError("Couldn't read what you picked — try again.");
       }
-      const page = readPickedPhotos(await res.json().catch(() => null));
+      const body = await res.json().catch(() => NOT_JSON);
+      // A page that isn't JSON is a failure, never an empty page that ends the list early.
+      if (body === NOT_JSON) {
+        console.warn('googlePhotos.list: the answer was not JSON');
+        throw new ConvexError("Couldn't read what you picked — try again.");
+      }
+      const page = readPickedPhotos(body);
       const { notAnItem, notAPhoto, noGoogleUrl } = page.skipped;
       // Counts only: what was left out, so a pick that brings nothing over says why.
       if (notAnItem + notAPhoto + noGoogleUrl > 0) {

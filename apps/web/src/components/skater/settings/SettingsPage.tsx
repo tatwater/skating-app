@@ -78,6 +78,8 @@ export function SettingsPage({
   const profile = useCurrentProfile();
   const guard = useGuardedSignOut();
   const leaving = isLeaving(profile);
+  // Whatever section the Strava callback lands on, what it said is a toast.
+  useStravaCallbackToast();
   // A cleared profile has no section to edit (D62): its link is gone, and so is its page.
   const shown: SettingsSection = leaving && section === 'profile' ? 'account' : section;
 
@@ -158,9 +160,16 @@ function Section({
   }
 }
 
-function useStravaState(): { state: StravaState; since: number | null; url: string | null } {
+function useStravaState(): {
+  state: StravaState;
+  since: number | null;
+  url: string | null;
+  /** Still asking: no connect button yet, or someone not invited would see one flash (D481). */
+  loading?: true;
+} {
   const status = useQuery(api.strava.connectionStatus, {});
-  if (status === undefined) return { state: 'not-connected', since: null, url: null };
+  if (status === undefined)
+    return { state: 'not-connected', since: null, url: null, loading: true };
   if (!status.configured) return { state: 'unavailable', since: null, url: null };
   if (status.connected)
     return { state: 'connected', since: status.connectedAt, url: status.stravaUrl };
@@ -388,7 +397,6 @@ function Reporting({ profile }: { profile: Profile }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const leaving = isLeaving(profile);
-  useStravaCallbackToast();
 
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -410,7 +418,7 @@ function Reporting({ profile }: { profile: Profile }) {
       strava={strava.state}
       stravaSince={strava.since}
       stravaUrl={strava.url}
-      canConnect={!leaving}
+      canConnect={!leaving && strava.loading !== true}
       stravaBusy={busy}
       stravaFailed={failed}
       onShowPutInChange={(on) => void setPutIn({ showPutIn: on }).catch(() => {})}

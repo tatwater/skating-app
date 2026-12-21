@@ -9,7 +9,8 @@ import { describe, expect, test } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { refreshPersonRow } from './lib/peopleRows';
-import { STRAVA_ATHLETE_CAP } from './lib/stravaGate';
+import { PLACES_READ, STRAVA_ATHLETE_CAP } from './lib/stravaGate';
+import { undoState } from './lib/undo';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -77,6 +78,16 @@ const invites = (t: T) =>
 function actionIdOf(out: { undoable: boolean } & Partial<{ actionId: Id<'moderationActions'> }>) {
   if (!out.undoable || out.actionId === undefined) throw new Error('no undoable row');
   return out.actionId;
+}
+
+/** What History offers `viewer` for the audit row `actionId`, as the engine answers it. */
+function offer(t: T, viewer: Id<'profiles'>, actionId: Id<'moderationActions'>) {
+  return t.run(async (ctx) => {
+    const me = await ctx.db.get(viewer);
+    const row = await ctx.db.get(actionId);
+    if (!me || !row) throw new Error('missing');
+    return undoState(ctx, me, row, 'one');
+  });
 }
 
 const audit = (t: T) =>
@@ -278,6 +289,48 @@ describe('undo', () => {
     expect(await invites(t)).toEqual([skater.id]);
   });
 
+  test('History offers each undo only while the write would take it', async () => {
+    const t = convexTest(schema, modules);
+    const admin = await seed(t, 'adm', 'admin');
+    const skater = await seed(t, 'skater');
+    const invited = actionIdOf(
+      await admin.as.mutation(api.stravaGate.invite, { userId: skater.id }),
+    );
+    expect(await offer(t, admin.id, invited)).toEqual({ state: 'available', needsReason: true });
+    const withdrawn = actionIdOf(
+      await admin.as.mutation(api.stravaGate.withdraw, { userId: skater.id, reason: 'swap' }),
+    );
+    // A later row on them has overtaken it (and the invitation it would withdraw has gone).
+    expect((await offer(t, admin.id, invited)).state).toBe('overtaken');
+    expect(await offer(t, admin.id, withdrawn)).toEqual({
+      state: 'available',
+      needsReason: false,
+    });
+    await fill(t, admin, STRAVA_ATHLETE_CAP);
+    expect(await offer(t, admin.id, withdrawn)).toEqual({
+      state: 'unavailable',
+      why: W.refuseFull(STRAVA_ATHLETE_CAP),
+    });
+    // An account on its way out is not invited back either.
+    await t.run((ctx) => ctx.db.patch(skater.id, { status: 'deleting' as const }));
+    expect(await offer(t, admin.id, withdrawn)).toMatchObject({ state: 'unavailable' });
+  });
+
+  test('an invitation withdrawn by hand since is not offered to be withdrawn again', async () => {
+    const t = convexTest(schema, modules);
+    const admin = await seed(t, 'adm', 'admin');
+    const skater = await seed(t, 'skater');
+    const invited = actionIdOf(
+      await admin.as.mutation(api.stravaGate.invite, { userId: skater.id }),
+    );
+    // Gone with no audit row (the gate's own clear, say): the row still stands newest.
+    await t.mutation(internal.stravaGate.clearInvites, {});
+    expect(await offer(t, admin.id, invited)).toEqual({
+      state: 'unavailable',
+      why: W.refuseNotInvited,
+    });
+  });
+
   test('undoing a withdrawal is refused once the places are full', async () => {
     const t = convexTest(schema, modules);
     const admin = await seed(t, 'adm', 'admin');
@@ -307,12 +360,14 @@ describe('removing the gate', () => {
         });
       }
     });
+    for (let page = 0; page < 4; page++) {
+      expect(await t.mutation(internal.stravaGate.clearInvites, {})).toEqual({
+        deleted: PLACES_READ,
+        done: false,
+      });
+    }
     expect(await t.mutation(internal.stravaGate.clearInvites, {})).toEqual({
-      deleted: 200,
-      done: false,
-    });
-    expect(await t.mutation(internal.stravaGate.clearInvites, {})).toEqual({
-      deleted: 1,
+      deleted: 201 - 4 * PLACES_READ,
       done: true,
     });
     expect(await invites(t)).toEqual([]);

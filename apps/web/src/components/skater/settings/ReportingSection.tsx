@@ -193,7 +193,7 @@ function ViewOnStrava({ href }: { href: string }) {
       rel="noopener noreferrer"
       data-slot="view-on-strava"
       data-attr="settings-strava-view"
-      className="mt-(--space-1) self-start font-semibold text-assist text-fg underline underline-offset-2"
+      className="mt-(--space-1) self-start font-bold text-assist text-fg underline underline-offset-2"
     >
       {STRAVA_VIEW_LABEL}
     </a>

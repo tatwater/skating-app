@@ -22,6 +22,7 @@ import { ConvexError } from 'convex/values';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx, QueryCtx } from '../_generated/server';
 import { typed, writePersonAudit } from './audit';
+import { ROW_MAX, type WaveCost } from './readBudget';
 import { UNDO_POLICY } from './undoPolicy';
 import type { UndoHandler } from './undoTypes';
 
@@ -29,11 +30,15 @@ import type { UndoHandler } from './undoTypes';
 export const STRAVA_ATHLETE_CAP = 10;
 
 /**
- * Rows a count of the places reads at most, from each table. Far above the cap: the invitations
- * can't pass it, and Strava itself refuses an eleventh athlete. A count that would read past it is
- * no count, and an invitation is refused rather than made on a guess.
+ * Rows a count of the places reads at most, from each table. Far above what either can hold: the
+ * invitations can't pass the cap, and Strava itself refuses an eleventh athlete, so the connections
+ * are at most the ten and any made before the gate. A count that would read past it is no count,
+ * and an invitation is refused rather than made on a guess.
  */
-export const PLACES_READ = 200;
+export const PLACES_READ = 50;
+
+/** A row of either list at its largest: ids, a date, and a connection's tokens, scopes and name. */
+const PLACE_ROW_BYTES = 4 * 1024;
 
 type Ctx = QueryCtx | MutationCtx;
 
@@ -117,6 +122,14 @@ function isGone(profile: Doc<'profiles'>): boolean {
   return profile.status === 'deleted' || profile.status === 'deleting' || isLeaving(profile);
 }
 
+/** Why an invitation would be refused for them now, or `null`: the one rule, for the write and its undo. */
+export function inviteRefusal(facts: StravaGatePerson): string | null {
+  if (facts.leaving) return W.refuseLeaving;
+  if (facts.invited) return W.refuseAlready;
+  if (facts.full) return facts.used === null ? W.refuseUncounted : W.refuseFull(STRAVA_ATHLETE_CAP);
+  return null;
+}
+
 /**
  * Invite them. Refused for an account on its way out, one already invited, and one that would take
  * the places past the cap; asks no reason (giving something asks none, D226).
@@ -128,14 +141,8 @@ export async function inviteToStravaImpl(
 ): Promise<{ userId: Id<'profiles'>; actionId: Id<'moderationActions'> }> {
   const target = await ctx.db.get(userId);
   if (!target) throw new ConvexError('User not found');
-  const facts = await stravaGatePerson(ctx, target);
-  if (facts.leaving) throw new ConvexError(W.refuseLeaving);
-  if (facts.invited) throw new ConvexError(W.refuseAlready);
-  if (facts.full) {
-    throw new ConvexError(
-      facts.used === null ? W.refuseUncounted : W.refuseFull(STRAVA_ATHLETE_CAP),
-    );
-  }
+  const refused = inviteRefusal(await stravaGatePerson(ctx, target));
+  if (refused !== null) throw new ConvexError(refused);
   await ctx.db.insert('stravaInvites', { userId, invitedAt: Date.now(), invitedBy: actor._id });
   const actionId = await writePersonAudit(ctx, {
     actorId: actor._id,
@@ -183,13 +190,28 @@ export async function eraseStravaInvites(
 }
 
 /**
- * The undos, through the forward paths: an invitation is withdrawn (asking why, as a withdrawal
- * does), a withdrawal invited again — refused, by the invitation's own rules, once the places are
- * full.
+ * What the re-invite's refusal reads at worst: their profile, their invitation and connections, and
+ * the two lists the places are counted from. History asks it of each withdrawal it draws.
+ */
+const REINVITE_COST: WaveCost = {
+  bytes: ROW_MAX.profile + (2 * (PLACES_READ + 1) + 2) * PLACE_ROW_BYTES,
+  reads: 5,
+  docs: 2 * (PLACES_READ + 1) + 3,
+};
+
+/**
+ * The undos, through the forward paths, and offered only while those paths would take them: an
+ * invitation is withdrawn (asking why, as a withdrawal does) while it stands; a withdrawal is invited
+ * again by the invitation's own rule, so not once the places are full or the account is going.
  */
 export const STRAVA_UNDO_HANDLERS = {
   invite_to_strava: {
     undoTakesAway: () => UNDO_POLICY.withdraw_strava_invite.takesAway(),
+    refusalCost: () => ({ bytes: PLACE_ROW_BYTES, reads: 1 }),
+    refusal: async (ctx, row) => {
+      const id = ctx.db.normalizeId('profiles', row.targetId);
+      return id !== null && (await stravaInviteOf(ctx, id)) !== null ? null : W.refuseNotInvited;
+    },
     run: async ({ ctx, actor, row, reason }) => {
       await withdrawStravaInviteImpl(ctx, actor, {
         userId: row.targetId as Id<'profiles'>,
@@ -199,6 +221,14 @@ export const STRAVA_UNDO_HANDLERS = {
   },
   withdraw_strava_invite: {
     undoTakesAway: () => UNDO_POLICY.invite_to_strava.takesAway(),
+    refusalCost: () => REINVITE_COST,
+    refusal: async (ctx, row, read) => {
+      const id = ctx.db.normalizeId('profiles', row.targetId);
+      const target = id === null ? null : await read.row('profile', id);
+      return target === null
+        ? 'This account no longer exists.'
+        : inviteRefusal(await stravaGatePerson(ctx, target));
+    },
     run: async ({ ctx, actor, row, reason }) => {
       await inviteToStravaImpl(ctx, actor, {
         userId: row.targetId as Id<'profiles'>,
