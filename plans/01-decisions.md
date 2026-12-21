@@ -13779,6 +13779,57 @@ settles it quietly.
 
 **Related:** D481, [`backlog/partnerships.md`](./backlog/partnerships.md).
 
+## D483 — The web map's labels are set in Saira, cut by us, with Noto behind each missing letter (B07, amends D206)
+
+**Decided (2026-12-21, the founder, after the launch).** The map's labels were the one place on the
+website still set in Noto, the face Protomaps' glyph files come in. They are now Saira, the app's
+own face (D206), from SDF glyph files we cut and host under a new dated folder,
+`skating-basemap/fonts/20261221/` (`GLYPHS_URL` in `apps/web/src/lib/mapFonts.ts`). The phone app
+and the map's icons still load from Protomaps' GitHub Pages.
+
+- **Three stacks, by role, at the app's weights.** `Saira Regular` (400) for roads, neighborhoods
+  and most towns; `Saira Medium` (500) where Protomaps sets bold (countries, road shields, the
+  biggest cities) and for our own sub-area, walk, photo-count and weather labels; `Saira Italic`
+  (400) for water, islands and addresses. Normal width, not Saira's condensed widths: the app's
+  type is normal width. The fourth stack, `Noto Sans Devanagari Regular v1`, is Protomaps' copy,
+  carried over unchanged, because Protomaps still names it for Devanagari labels.
+- **A missing letter falls back to Noto inside the same file.** MapLibre fetches one file per
+  stack per range of 256 codepoints and drops, without a trace, any letter a loaded file lacks; a
+  range that fails to load is drawn in the browser's own face. So each Saira stack is
+  composited, range by range: Saira's glyph where Saira has one (Latin, its extensions and
+  Vietnamese, 661 codepoints), then Noto Sans at the same weight, then Noto Sans Regular, copied
+  byte for byte from the hosted Noto files. Each Saira stack covers 13,004 codepoints; Noto
+  Sans Regular covered 12,985, and Protomaps' Medium and Italic only 7,188 and 2,874, so a water
+  name in Armenian or Georgian, say, once lost its letters and now draws them. CJK and the
+  complex scripts MapLibre draws in the browser, as before.
+- **The cut.** [maplibre/font-maker](https://github.com/maplibre/font-maker) at a pinned commit,
+  the cutter Protomaps used for the Noto files (rebuilding one of those from the same font
+  matches it glyph for glyph, to within a pixel), on static instances of Saira 1.101 from
+  google/fonts at a pinned commit, the release Fontsource ships to the app.
+  `scripts/basemap/glyphs/` cuts, uploads (adding only) and checks; it is run by hand, never by
+  CI, and has no tests of its own: the check reads every hosted file back against its digest.
+  `mapFonts.ts` records each hosted stack's digest; a test holds every label in the styles to
+  those stacks, and a guard refuses a stack named anywhere else in the web app, or a label left
+  to MapLibre's default stack.
+- **Tuned for Saira:** the sub-area label's wrap width goes from 10 to 10.5 ems, because Saira's
+  capitals run about 3 % wider and *MALLETTS BAY* broke onto two lines. Sizes, tracking and halos
+  are unchanged; Saira's mixed case runs about 2 % narrower than Noto's, so nothing else collides
+  more.
+
+**Why:** the founder wants the map to read as the same product as the screens around it, and
+cutting and hosting the files ourselves is what lets the map use the faces we choose. Compositing
+the fallback into the files, instead of listing two fonts in a stack, keeps one request per range
+and works on a static bucket.
+
+**Cost:** about 25 MB more in the bucket, and a re-cut whenever the app moves to a new Saira or a
+new weight. A label mixing Latin with another script sets its Latin in Saira and the rest in Noto.
+Saira Medium reads heavier on the map than Noto Medium did. MapLibre 6's `font-faces`, which draws
+from the font files in the browser, was set aside: its baselines are approximated and it costs
+each visitor's CPU, where the SDF files are cut once.
+
+**Related:** D6, D206, [`phase-B07`](./phases/B07-web-launch.md) B07-5,
+`docs/deployment-and-release.md` step 5.4, `scripts/basemap/README.md` §4.
+
 ## D484 — *Sign in from new device* comes back, from our sender (B08-4, amends D444)
 
 **Decided (2026-12-21, the founder).** Clerk's *Sign in from new device* email, switched off by
@@ -13804,6 +13855,10 @@ knowable only from `sign_in_method`, whose values are unpublished, so no email i
 they are seen and written into `quietNewDeviceMethods`.
 
 **Related:** D444, D475, D479, [`phase-B08`](./phases/B08-email-redesign.md) §18, §19.
+
+**Amended by D486 (2026-12-21):** Settings › Account on the web can now sign out every other
+device, so the email names *Sign out everywhere else* there; the reply to us stays for a reader
+without Clerk's link.
 
 ## D485 — A track from a provider whose tracks are kept only while the account exists is erased at account deletion, even on a report that stays, and is never sent on (amends D62)
 
@@ -13855,6 +13910,54 @@ from Garmin Connect, not from Gli.
 
 **Related:** D24, D58, D62 (second amendment), D478, `backlog/partnerships.md` *Founder rulings,
 2026-12-21*, `docs/account-deletion.md`.
+
+## D486 — Settings signs out every other device, and the new-device email names it (B08-4 follow-up, amends D484)
+
+**Decided (2026-12-21, the governor's shape for the founder's ask).** The web's Settings › Account
+gets an *Other devices* block after the ways in: one line saying how many other places are signed
+in (*You're also signed in on 2 other devices.* / *You're only signed in here.*) and one button,
+*Sign out everywhere else*, behind a confirm that says the phone app goes too. With nothing else
+signed in the button leaves, as *Add a passkey* does at the limit.
+
+- **Clerk is the source.** The count is the account's signed-in sessions from Clerk's
+  `user.getSessions()` (`active` or `pending`, the two its own *Active devices* list shows), less
+  this one. Clerk answers a read that failed with an empty list, and the list always holds the
+  session asking, so a list without it is read as unknown, never as "only signed in here": the line
+  claims no count and a toast says it couldn't check.
+- **A press reads the list fresh, then revokes each other session in turn.** Clerk keeps
+  `getSessions`' first answer on the user object, a failed read's empty list included, so the press
+  reloads the user first (and drops the cached list should Clerk hand back the same object), and
+  a sign-in made since the page loaded is signed out too. One revoke that fails leaves the rest to
+  run. What went is judged by a fresh list after, as every Settings flow judges its change by the
+  account (offline, Clerk resolves a call with nothing done; a revoke whose answer was lost may
+  still have landed), and the toast says how many went and how many are still signed in. Revoking
+  is behind Clerk's reverification (its own list wraps it), so a session past its window confirms
+  it's the person first; the confirm closes before the work so Clerk's dialog isn't under it, and
+  stepping back stops the run and says nothing. The outcome and every failure are toasts (D268).
+- **The new-device email names it.** Its closing line now says Settings → Account *on the web* has
+  *Sign out everywhere else*, beside the passkeys and connected accounts it already named (the
+  phone's Settings has none of them yet); Clerk's own *Sign that device out* button and the reply
+  to us stay. This replaces D484's "Settings can't sign another device out". `packages/guards`'
+  `signOutOthersLabel.test.ts` holds the email's copy of the button's words to the web's.
+- **No list of devices, and not on the phone yet.** A per-device list (browser, rough place, last
+  active, sign out one) and the phone app's own control are B04's running list's.
+
+**Why:** the new-device email could point only at Clerk's one-session link or a reply to us. A
+person who gets it, or who signed in somewhere they no longer use, can now end every other session
+themselves without writing to anyone.
+
+**Cost:** a revoked session isn't gone everywhere at once. Clerk's session tokens are short-lived
+and checked by signature, not looked up, so a device that was signed out can still pass for up to
+about a minute, the life of the last token it was handed; it can't get another. The line's count
+is read when Clerk hands the page a new user (on load, after any change, or when the tab regains
+focus), so a sign-in made elsewhere since then isn't in the line until then, though a press signs
+it out. Dropping Clerk's cached list touches a field its types don't name
+(`cachedSessionsWithActivities`); should a later clerk-js rename it, the reload alone still hands
+over a fresh user whenever Clerk sends the client back with it. Unproven against real Clerk until a
+two-browser walk on dev.
+
+**Related:** D268, D475, D484, [`phase-B08`](./phases/B08-email-redesign.md) §19,
+[`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
 
 ## D487 — Strava's deauthorization webhook: an unsigned hint, checked at Strava before a connection goes (amends D482)
 

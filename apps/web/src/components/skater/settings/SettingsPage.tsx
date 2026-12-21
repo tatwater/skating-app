@@ -37,6 +37,7 @@ import { GroupReplies } from './GroupReplies';
 import { type AddressSuggestion, type SuggestFn, useAddressSuggestions } from './geocoder';
 import { HomeSection, type HomeView } from './HomeSection';
 import { NotificationsSection, radiusPatch } from './NotificationsSection';
+import { OtherSessionsSection } from './OtherSessionsSection';
 import { PasskeysSection } from './PasskeysSection';
 import { PhoneSection } from './PhoneSection';
 import { ProfilePhoto } from './ProfilePhoto';
@@ -50,6 +51,7 @@ import type { SettingsSection } from './sections';
 import { linkedSocialSignIns } from './signInLinks';
 import { useChangeEmail } from './useChangeEmail';
 import { useGuardedSignOut } from './useGuardedSignOut';
+import { useOtherSessions } from './useOtherSessions';
 import { usePasskeys } from './usePasskeys';
 import { usePhoneNumber } from './usePhoneNumber';
 import { useProfilePhoto } from './useProfilePhoto';
@@ -216,6 +218,7 @@ function Account({
   const strava = useStravaState();
   const passkeys = usePasskeys();
   const phone = usePhoneNumber();
+  const otherSessions = useOtherSessions();
   const signInWith = useSignInLinks({ onNavigate });
   return (
     <AccountSection
@@ -238,6 +241,7 @@ function Account({
           <SignInWithSection {...signInWith} />
           <PasskeysSection {...passkeys} />
           <PhoneSection {...phone} />
+          <OtherSessionsSection {...otherSessions} />
         </>
       }
     />

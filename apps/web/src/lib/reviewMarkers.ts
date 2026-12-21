@@ -1,5 +1,6 @@
 import type { LatLng } from '@skating/core';
 import type * as maplibregl from 'maplibre-gl';
+import { MAP_FONTS } from './mapFonts';
 
 /**
  * What a moderator is checking on a map (D202): the spot a skater marked, and — when there is one —
@@ -119,9 +120,9 @@ export function addReviewLayers(map: maplibregl.Map, haloColor: string): void {
     layout: {
       'text-field': ['get', 'label'],
       'text-size': 12,
-      // Named, not left to MapLibre's default stack — the glyph host (`GLYPHS_URL`) serves only
-      // Protomaps' faces, and a default-font label 404s per glyph range and never draws.
-      'text-font': ['Noto Sans Regular'],
+      // Named, not left to MapLibre's default stack: the glyph host serves only the stacks in
+      // `mapFonts.ts`, and a label in any other is drawn in the browser's own face instead.
+      'text-font': [MAP_FONTS.regular],
       'text-offset': [0, 1.2],
       'text-anchor': 'top',
       'text-allow-overlap': true,
