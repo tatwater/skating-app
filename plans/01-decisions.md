@@ -13697,7 +13697,10 @@ give people a clear way to their Strava account.
   token again after a reconnect. Any other answer is logged (`strava.revoke: Strava answered N`) and
   final. Nothing Strava answers keeps the row or holds the person up. A reconnect as a different
   athlete revokes the first one's tokens, and tokens a store refuses (the account is going) are
-  revoked as they arrive. This is the endpoint Strava names as "the only
+  revoked as they arrive. A token refresh writes only while the row still holds the token it
+  traded: one that outlived a disconnect or a reconnect writes nothing and revokes nothing of what
+  came after (only its own fresh tokens, when their connection has gone), and its push is tried
+  again. This is the endpoint Strava names as "the only
   endpoint supported for deauthorization effective June 1, 2027".
 - **A lost authorization is forgotten, and the person told.** When a push's token refresh is refused
   for the refresh token itself (a 400 or 401 whose fault names `refresh_token` or `RefreshToken`), or
@@ -13707,6 +13710,8 @@ give people a clear way to their Strava account.
   letting Gli post to your account, so we disconnected it.* Strava doesn't document a refused
   refresh's answer, so the rule is narrow on purpose: any other refusal (a wrong client secret names
   the application) keeps the row, and every refusal's fault is logged by its schema words.
+- **The phone says so.** A push that finds the authorization gone is settled like a skater who
+  never connected, and the phone shows the words above once, as a toast.
 - **No webhook yet.** Strava's push subscription would say at once when an athlete removes Gli
   (`updates.authorized: "false"`), which is better long term: today a person who removes Gli at
   Strava and never pushes again keeps a dead row until they disconnect or leave.
@@ -13720,6 +13725,7 @@ a place under the cap that nobody uses.
 **Cost:** the refresh token rides in the scheduled revoke's arguments, which Convex keeps for a while
 after it runs (dashboard eyes only, as `activityConnections` is; revoked by then, it grants nothing).
 A revoke that fails for good is only a log line. A lost authorization is told by the push that
-found it, not by a lasting notice.
+found it, as a toast on the phone, not by a lasting notice; a phone on a build from before this
+settles it quietly.
 
 **Related:** D481, [`backlog/partnerships.md`](./backlog/partnerships.md).

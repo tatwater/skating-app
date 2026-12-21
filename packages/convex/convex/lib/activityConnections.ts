@@ -46,6 +46,11 @@ type ActivityProvider = Doc<'activityConnections'>['provider'];
 /** What a connection write reports back. `stored: false` ⇒ refused, and the caller must not proceed. */
 export interface ConnectionWriteResult {
   stored: boolean;
+  /**
+   * A refresh's write found the connection changed while it was at the provider (disconnected, or
+   * connected again): nothing written, and the caller tries later rather than calling it gone.
+   */
+  stale?: true;
 }
 
 /**
@@ -91,6 +96,12 @@ export async function storeActivityConnection(
     scopes: string[];
     /** The provider-side name to show its owner; absent ⇒ any stored one is kept. */
     externalDisplayName?: string;
+    /**
+     * A refresh's write: the refresh token it traded. Written only while the row still holds it, so
+     * a refresh that outlived a disconnect or a reconnect never overwrites (or revokes) what came
+     * after it.
+     */
+    replacing?: string;
   },
 ): Promise<ConnectionWriteResult> {
   if (!(await canConnectAccount(ctx, args.userId))) {
@@ -105,6 +116,15 @@ export async function storeActivityConnection(
       .withIndex('by_user', (q) => q.eq('userId', args.userId))
       .collect()
   ).find((c: Doc<'activityConnections'>) => c.provider === args.provider);
+
+  if (args.replacing !== undefined && existing?.refreshToken !== args.replacing) {
+    // The tokens the stale refresh just got belong to a connection that has gone (disconnected, or
+    // replaced by another athlete's): let them go too. The same athlete's are left alone, as below.
+    if (existing === undefined || existing.externalUserId !== args.externalUserId) {
+      await scheduleStravaRevoke(ctx, args);
+    }
+    return { stored: false, stale: true };
+  }
 
   const fields = {
     userId: args.userId,

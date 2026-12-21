@@ -1211,6 +1211,69 @@ describe('letting go at Strava too (D482)', () => {
     warn.mockRestore();
   });
 
+  /**
+   * A refresh that outlives a change to the connection (PR review, Greptile P1): its write is refused
+   * before anything is revoked, so a reconnect made while it was at Strava is never undone by it.
+   */
+  test.each([
+    ['another push refreshed it', 'rotate', []],
+    [
+      'they reconnected as another athlete',
+      'reconnect',
+      ['token=refresh-fresh&token_type_hint=refresh_token'],
+    ],
+    ['they disconnected', 'disconnect', ['token=refresh-fresh&token_type_hint=refresh_token']],
+  ] as const)(
+    'a refresh whose connection changed meanwhile (%s) writes and revokes nothing of what came after',
+    async (_why, change, revoked) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const t = harness();
+      const user = await seedUser(t, 'skater');
+      await seedConnection(t, user.id, { tokenExpiresAt: Date.now() - 1000 });
+      const activityId = await seedActivity(t, user.id);
+      const calls: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url.endsWith('/oauth/revoke')) {
+            calls.push(String(init?.body));
+            return { ok: true, status: 200 } as Response;
+          }
+          // At Strava's token endpoint, the connection changes under the refresh.
+          await t.run(async (ctx) => {
+            const row = await ctx.db.query('activityConnections').first();
+            if (!row) return;
+            if (change === 'rotate')
+              await ctx.db.patch(row._id, { refreshToken: 'refresh-rotated' });
+            if (change === 'reconnect')
+              await ctx.db.patch(row._id, { externalUserId: '67890', refreshToken: 'refresh-b' });
+            if (change === 'disconnect') await ctx.db.delete(row._id);
+          });
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              access_token: 'access-fresh',
+              refresh_token: 'refresh-fresh',
+              expires_at: Math.floor(Date.now() / 1000) + 21_600,
+            }),
+          } as Response;
+        }),
+      );
+      expect(await user.as.action(api.strava.pushActivity, { activityId })).toMatchObject({
+        ok: false,
+        reason: 'upload_failed',
+      });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(calls).toEqual(revoked);
+      const rows = await t.run((ctx) => ctx.db.query('activityConnections').collect());
+      expect(rows.map((r) => r.refreshToken)).toEqual(
+        change === 'rotate' ? ['refresh-rotated'] : change === 'reconnect' ? ['refresh-b'] : [],
+      );
+    },
+  );
+
   test('a reconnect in between is kept: only the connection the push used is forgotten', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');

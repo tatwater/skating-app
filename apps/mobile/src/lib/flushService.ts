@@ -59,6 +59,7 @@ import {
   saveHazardItem,
   saveTrack,
 } from './draftStore';
+import { STRAVA_LOST_TOAST_KEY, stravaLostNotice } from './stravaLost';
 import { announceToast, limitToastKey } from './toastQueue';
 import { queuedPlacementKnown } from './trackPoints';
 
@@ -245,6 +246,10 @@ function trackEffects(): TrackFlushEffects {
       if (res.ok || res.reason === 'duplicate') return 'uploaded';
       // Our own per-person limit (B07-2): Strava was never asked, so no try is used up.
       if (res.reason === 'rate_limited') return 'held';
+      // Strava let go of Gli and the server forgot the connection (D482): settled like a skater who
+      // never connected, but said, once, so they know why Settings no longer shows it.
+      const lost = stravaLostNotice(res);
+      if (lost !== null) announceToast(lost, STRAVA_LOST_TOAST_KEY);
       if (res.reason !== undefined && PUSH_NOT_ATTEMPTED.has(res.reason)) return 'skipped';
       return res.reason !== undefined && PUSH_TERMINAL.has(res.reason) ? 'failed' : 'retry';
     },

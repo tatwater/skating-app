@@ -232,6 +232,8 @@ export const storeConnection = internalMutation({
     tokenExpiresAt: v.number(),
     scopes: v.array(v.string()),
     externalDisplayName: v.optional(v.string()),
+    /** A refresh's write: the refresh token it traded (`storeActivityConnection`). */
+    replacing: v.optional(v.string()),
   },
   handler: (ctx, args) => storeActivityConnection(ctx, { ...args, provider: 'strava' }),
 });
@@ -556,6 +558,8 @@ export const getActivityForUpload = internalQuery({
 type TokenFor =
   | { kind: 'token'; token: string; refreshToken: string }
   | { kind: 'none' }
+  /** The connection changed while the refresh was at Strava: try again later. */
+  | { kind: 'stale' }
   /** Strava refused the refresh token itself: the athlete has let go of Gli. */
   | { kind: 'lost'; refreshToken: string };
 
@@ -580,14 +584,18 @@ async function accessTokenFor(ctx: ActionCtx, userId: Id<'profiles'>): Promise<T
     console.warn(`strava: token refresh refused: ${tokens.error}`);
     return tokens.lost ? { kind: 'lost', refreshToken: connection.refreshToken } : { kind: 'none' };
   }
-  const { stored } = await ctx.runMutation(internal.strava.storeConnection, {
+  const { stored, stale } = await ctx.runMutation(internal.strava.storeConnection, {
     userId,
     externalUserId: connection.externalUserId,
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
     tokenExpiresAt: tokens.expires_at * 1000,
     scopes: connection.scopes ?? STRAVA_SCOPES.split(','),
+    replacing: connection.refreshToken,
   });
+  // Stale ⇒ the connection changed while we were at Strava (another push refreshed it, or they
+  // disconnected or connected again): this push tries again later, on whatever is there then.
+  if (stale) return { kind: 'stale' };
   // Refused ⇒ the account was being deleted while we were at Strava's token endpoint. Returning the
   // token anyway would push a track on behalf of an account mid-erasure, using a credential we just
   // declined to keep.
@@ -611,9 +619,7 @@ async function letGo(
     userId,
     refreshToken,
   });
-  if (!forgot) {
-    return { ok: false, error: 'Strava refused this push; trying again', reason: 'upload_failed' };
-  }
+  if (!forgot) return CHANGED_MEANWHILE;
   return { ok: false, error: STRAVA_AUTHORIZATION_LOST, reason: 'not_connected' };
 }
 
@@ -711,6 +717,7 @@ export const pushActivity = action({
     if (held.kind === 'none') {
       return { ok: false, error: 'Strava is not connected', reason: 'not_connected' };
     }
+    if (held.kind === 'stale') return CHANGED_MEANWHILE;
     // The app's Strava quota is one for everyone (B07-2): a push that will be sent is counted (a
     // skater not connected never is). Returned, like every failure here, so the queue retries it.
     const refusal = await ctx.runMutation(internal.limits.take, { action: 'stravaPush' });
@@ -824,6 +831,13 @@ async function uploadAndPoll(
   }
   return uploadError('Strava is still processing this upload');
 }
+
+/** A push whose connection changed under it: a miss the phone's queue tries again. */
+const CHANGED_MEANWHILE: UploadResult = {
+  ok: false,
+  error: 'The Strava connection changed while this was sending; trying again',
+  reason: 'upload_failed',
+};
 
 /** An upload Strava answered 401: the authorization is gone (see `pushActivity`). */
 const UNAUTHORIZED = Symbol('unauthorized');
