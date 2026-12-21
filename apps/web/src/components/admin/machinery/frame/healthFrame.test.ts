@@ -109,7 +109,7 @@ describe('the rail badge, the Health lane, Health’s callouts and the Overview 
     const noTier = { ...summaryOf(['ok'], null), sharedData: 'noTier' as const };
     expect(machineryCounts(noTier)).toEqual({ needsHand: 1, retrying: 0 });
     expect(machineryRailCount(noTier)).toEqual({ count: 1, countTone: 'bad' });
-    expect(machineryCounts({ ...noTier, sharedData: 'devUntilCutover' })).toEqual({
+    expect(machineryCounts({ ...noTier, sharedData: 'elsewhere' })).toEqual({
       needsHand: 0,
       retrying: 0,
     });

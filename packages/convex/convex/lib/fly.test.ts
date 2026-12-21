@@ -31,7 +31,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 describe('flyAppOf', () => {
   const dev = { DEPLOYMENT_TIER: 'dev', CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud' };
-  const devWriting = { ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' };
+  /** Dev with the old sharing switch still set: deleted after the cutover, so it changes nothing. */
+  const devOldSwitch = { ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' };
   const prod = {
     DEPLOYMENT_TIER: 'production',
     CONVEX_CLOUD_URL: 'https://diligent-guanaco-965.convex.cloud',
@@ -42,9 +43,8 @@ describe('flyAppOf', () => {
     // Production, on its own host: its app, set or unset.
     expect(flyAppOf(prod)).toBe('skating-imagery');
     expect(flyAppOf({ ...prod, FLY_APP: '' })).toBe('skating-imagery');
-    // Dev until the handover still runs on production's app, as its config does.
-    expect(flyAppOf(devWriting)).toBe('skating-imagery');
-    // Dev after the handover: its own app, and never a fallback to production's.
+    // Dev: its own app, and never a fallback to production's, the old switch left set or not.
+    expect(flyAppOf(devOldSwitch)).toBeNull();
     expect(flyAppOf({ ...dev, FLY_APP: 'skating-imagery-dev' })).toBe('skating-imagery-dev');
     expect(flyAppOf(dev)).toBeNull();
     expect(flyAppOf({ ...dev, FLY_APP: 'skating-imagery' })).toBeNull();
@@ -55,12 +55,12 @@ describe('flyAppOf', () => {
     // A name that isn't plain, on any tier.
     for (const bad of ['Skating', 'a b', 'x;y', '-x', 'a'.repeat(64), 'skating-imagery/dev']) {
       expect(flyAppOf({ ...prod, FLY_APP: bad }), bad).toBeNull();
-      expect(flyAppOf({ ...devWriting, FLY_APP: bad }), bad).toBeNull();
+      expect(flyAppOf({ ...devOldSwitch, FLY_APP: bad }), bad).toBeNull();
     }
   });
 
   it('is the app the config launches on, and none wherever the config refuses the app', () => {
-    const tiers = fc.constantFrom<Record<string, string>>(dev, devWriting, prod, rehearsal, {});
+    const tiers = fc.constantFrom<Record<string, string>>(dev, devOldSwitch, prod, rehearsal, {});
     const app = fc.oneof(
       fc.constantFrom(undefined, '', 'skating-imagery', 'skating-imagery-dev', 'a-', '0', 'Bad'),
       fc.stringMatching(/^[a-z0-9./A-Z -]{0,12}$/),
@@ -213,10 +213,8 @@ describe('flyConfigFromEnv', () => {
       ok: true,
       config: { app: 'skating-imagery-dev' },
     });
-    expect(flyConfigFromEnv({ ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' })).toMatchObject({
-      ok: true,
-      config: { app: 'skating-imagery' },
-    });
+    // The old switch, left set on dev, lets production's name through nowhere.
+    expect(flyConfigFromEnv({ ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' })).toEqual(refused);
   });
 });
 

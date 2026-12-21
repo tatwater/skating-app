@@ -94,12 +94,12 @@ deployment, so both are checked against it (`src/preflight.ts`' `checkedTarget`)
 - **with `--prod`**, before the deployment is asked: both `R2_BUCKET` and `FLY_APP` (unset: the
   default) must name `skating-imagery`, production's, so a production-recorded build can't cut into
   dev's bucket;
-- **without it**, once dev has answered: while dev writes the shared data (until the cutover's
-  handover, `docs/deployment-and-release.md` step 4.1) its builds write `skating-imagery` by design
-  and nothing changes. **After the handover** dev says it no longer writes the shared data, and a
+- **without it**, once dev has answered: since the cutover's handover
+  (`docs/deployment-and-release.md` step 4.1) dev says it doesn't write the shared data, and a
   build naming production's imagery is refused, an unset `FLY_APP` included (it means
   `skating-imagery`): set dev's own bucket and Fly app (made at step 1.3) as `R2_BUCKET` and
-  `FLY_APP` in `scripts/aerial/.env.local`. A deployment whose answer doesn't say whether it writes
+  `FLY_APP` in `scripts/aerial/.env.local`. (Until the handover dev wrote the shared data, and its
+  builds wrote `skating-imagery` by design.) A deployment whose answer doesn't say whether it writes
   the shared data (code older than that field) is refused the same way while production's names
   are given, never guessed. A pilot isn't checked: its throwaway backend never writes the shared
   data, so its answer can't tell.

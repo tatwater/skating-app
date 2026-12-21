@@ -350,8 +350,7 @@ describe('machineryAerial.build', () => {
     try {
       vi.stubEnv('DEPLOYMENT_TIER', 'dev');
       vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
-      // Dev after the handover: its own app, and none when it names production's or nothing.
-      vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
+      // Dev: its own app, and none when it names production's or nothing.
       vi.stubEnv('FLY_APP', 'skating-imagery-dev');
       expect(await read()).toBe('skating-imagery-dev');
       vi.stubEnv('FLY_APP', '');
@@ -360,12 +359,11 @@ describe('machineryAerial.build', () => {
       expect(await read()).toBeNull();
       vi.stubEnv('FLY_APP', 'Not An App');
       expect(await read()).toBeNull();
-      // Dev until the handover still runs on production's app.
+      // The old switch, left set, changes nothing.
       vi.stubEnv('DEV_WRITES_SHARED_DATA', 'until-cutover');
       vi.stubEnv('FLY_APP', '');
-      expect(await read()).toBe('skating-imagery');
+      expect(await read()).toBeNull();
       // Production, on its own host.
-      vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
       vi.stubEnv('DEPLOYMENT_TIER', 'production');
       vi.stubEnv('CONVEX_CLOUD_URL', 'https://diligent-guanaco-965.convex.cloud');
       expect(await read()).toBe('skating-imagery');
@@ -383,8 +381,7 @@ describe('machineryAerial.build', () => {
     try {
       vi.stubEnv('DEPLOYMENT_TIER', 'dev');
       vi.stubEnv('CONVEX_CLOUD_URL', 'https://agile-bee-397.convex.cloud');
-      // Dev after the handover: its own bucket, and none when it names production's or nothing.
-      vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
+      // Dev: its own bucket, and none when it names production's or nothing.
       vi.stubEnv('R2_BUCKET', 'gli-imagery-dev');
       expect(await read()).toBe('gli-imagery-dev');
       vi.stubEnv('R2_BUCKET', '');
@@ -393,12 +390,11 @@ describe('machineryAerial.build', () => {
       expect(await read()).toBeNull();
       vi.stubEnv('R2_BUCKET', 'skating-imagery/dev');
       expect(await read()).toBeNull();
-      // Dev until the handover still writes the shared bucket.
+      // The old switch, left set, changes nothing.
       vi.stubEnv('DEV_WRITES_SHARED_DATA', 'until-cutover');
       vi.stubEnv('R2_BUCKET', '');
-      expect(await read()).toBe('skating-imagery');
+      expect(await read()).toBeNull();
       // Production, on its own host.
-      vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
       vi.stubEnv('DEPLOYMENT_TIER', 'production');
       vi.stubEnv('CONVEX_CLOUD_URL', 'https://diligent-guanaco-965.convex.cloud');
       expect(await read()).toBe('skating-imagery');

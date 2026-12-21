@@ -50,7 +50,7 @@ export interface CurrentDeployment {
   tier: DeploymentTier | null;
   /** Its own name (`agile-bee-397`); absent from a backend older than the field, `null` off the cloud. */
   name?: string | null;
-  /** Whether it writes the shared data (`lib/deployment`'s `writesSharedData`); absent when older. */
+  /** Whether it writes the shared data (`lib/deployment`'s `isProduction`); absent when older. */
   writesSharedData?: boolean;
 }
 
@@ -226,10 +226,9 @@ export interface OpenedTarget {
   /** The deployment's own name, as it answered it; `null` when it gave none (judged by tier). */
   name: string | null;
   /**
-   * Whether the deployment that answered writes the shared data (dev until the cutover's handover,
-   * production after); `null` when its answer didn't say (code older than the field). A script that
-   * writes shared outputs of its own (the aerial's imagery) reads it; the tier alone can't tell
-   * dev before the handover from dev after.
+   * Whether the deployment that answered writes the shared data (production alone since the
+   * cutover's handover; dev did until it); `null` when its answer didn't say (code older than the
+   * field). A script that writes shared outputs of its own (the aerial's imagery) reads it.
    */
   writesSharedData: boolean | null;
   /** For the run row: its label, and the tier the deployment itself stated. */

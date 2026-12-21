@@ -14,7 +14,7 @@
  * person who pressed it.
  *
  * **A production-only job where this deployment doesn't write shared data** (B07 §2.3, D465; the
- * entry's `runsOn`, `lib/deployment`'s `writesSharedData`) is skipped before anything is read or
+ * entry's `runsOn`, `lib/deployment`'s `isProduction`) is skipped before anything is read or
  * written ({@link skipsHere}): no heartbeat, tick or run, so nothing reads late, failed or stalled;
  * Machinery reads it *not run here* from the registry and the deployment.
  *

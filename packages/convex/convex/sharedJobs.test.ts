@@ -1,7 +1,7 @@
 /**
  * **The production-only crons** (B07 §2.3, D465). Every registry entry carries `runsOn`; a
- * `production` job runs only where the deployment writes shared data — production, or dev while
- * `DEV_WRITES_SHARED_DATA` is `until-cutover` on dev's own host. Pinned here: the split job by job,
+ * `production` job runs only where the deployment writes shared data — production alone since the
+ * cutover (dev's old switch, left set, changes nothing). Pinned here: the split job by job,
  * the continuation list held equal to the registry, the dispatcher on each kind of deployment, the
  * presses' refusals, the continuations' stops, and Machinery's reading of a skipped job.
  *
@@ -68,24 +68,15 @@ const DEPLOYMENTS: { label: string; env: Record<string, string>; writes: boolean
     writes: true,
   },
   {
-    label: 'dev until the cutover, on its own host',
-    env: {
-      DEPLOYMENT_TIER: 'dev',
-      DEV_WRITES_SHARED_DATA: 'until-cutover',
-      CONVEX_CLOUD_URL: `https://${DEV_HOST}`,
-    },
-    writes: true,
-  },
-  {
-    label: 'dev after the cutover',
+    label: 'dev, on its own host',
     env: { DEPLOYMENT_TIER: 'dev', CONVEX_CLOUD_URL: `https://${DEV_HOST}` },
     writes: false,
   },
   {
-    label: 'dev with the variable mistyped',
+    label: 'dev with the old switch still set',
     env: {
       DEPLOYMENT_TIER: 'dev',
-      DEV_WRITES_SHARED_DATA: 'until cutover',
+      DEV_WRITES_SHARED_DATA: 'until-cutover',
       CONVEX_CLOUD_URL: `https://${DEV_HOST}`,
     },
     writes: false,
@@ -112,7 +103,6 @@ const DEPLOYMENTS: { label: string; env: Record<string, string>; writes: boolean
 const NOT_WRITING = { DEPLOYMENT_TIER: 'dev', CONVEX_CLOUD_URL: `https://${DEV_HOST}` };
 
 function stub(env: Record<string, string>) {
-  vi.stubEnv('DEV_WRITES_SHARED_DATA', '');
   vi.stubEnv('CONVEX_CLOUD_URL', '');
   for (const [k, value] of Object.entries(env)) vi.stubEnv(k, value);
 }

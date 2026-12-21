@@ -5,8 +5,21 @@ screen, and the words to submit. Until it is verified, that screen appears and G
 app at "100 new users in total". The requirements below were read from Google's own pages on
 2026-12-13; read them again before submitting, because they change.
 
-The scope is `photospicker.mediaitems.readonly`, on the OAuth client listed in
+The scope is `photospicker.mediaitems.readonly`, on the OAuth clients listed in
 [`plans/05-accounts-and-credentials.md`](../plans/05-accounts-and-credentials.md).
+
+## Where it stands (2026-12-21)
+
+- **Production has its own Photos client**, in its own Google Cloud project (*Gli Production*),
+  with the Photos Picker scope added; Google labels the scope sensitive. Dev keeps its client in
+  the Firebase project, so dev and production hold different client ids and secrets
+  (`GOOGLE_PHOTOS_CLIENT_ID` and `GOOGLE_PHOTOS_CLIENT_SECRET` on each deployment).
+- **A pick works on production:** *From Google Photos* on `skate.report` was proven on
+  2026-12-21.
+- **Still owed, all the founder's:** `skate.report` verified in Google Search Console, the branding
+  page filled in, and the video. The video is a screen recording the founder makes himself: an
+  automated recording isn't acceptable, since it captures the page without the address bar and
+  Google usually refuses a sign-in inside an automated browser. Then the submission.
 
 ## The scope justification
 
@@ -30,12 +43,12 @@ the last sentence answers.
 - **Domain.** `skate.report` verified in Google Search Console by an owner or editor of the Cloud
   project. Every domain in a redirect address or JavaScript origin has to be covered.
 - **Project.** Google recommends separate projects for testing and production, and asks that
-  clients that aren't production-ready be removed from the one being verified. Today the Photos
-  client shares a project with dev's sign-in.
+  clients that aren't production-ready be removed from the one being verified. Production's
+  project holds only production's clients, so it is the one submitted.
 - **Addresses settled.** Adding a redirect address or changing the app's name after approval
   means verifying again.
-- **Scope label.** Check in the Cloud Console's Data Access page whether Google lists this scope
-  as sensitive or restricted. Google's public pages did not say when this was written.
+- **Scope label.** Google's Data Access page lists this scope as sensitive (seen 2026-12-21), so
+  the sensitive-scope review applies.
 
 ## The video
 

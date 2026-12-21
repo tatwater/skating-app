@@ -1079,8 +1079,19 @@ describe('the source', () => {
         JSON.stringify(value),
       ).rejects.toThrow(Stop);
     }
+    // An error in place of the list is how a key without deployment:backups:view is answered (HTTP
+    // 200): the stop names that, and never repeats the answer's words.
+    const refusedAnswer = {
+      status: 'error',
+      errorMessage: 'You do not have permission to perform this operation (a-private-detail)',
+    };
+    const refused = readImportsInProgress(fakeSource({}, { mapping: refusedAnswer }).source);
+    await expect(refused).rejects.toThrow(
+      'the imports: the deployment answered with an error in place of its list of imports. A deploy key without deployment:backups:view is answered this way',
+    );
+    await refused.catch((e: unknown) => expect(String(e)).not.toContain('a-private-detail'));
     await expect(
-      readImportsInProgress(fakeSource({}, { mapping: { status: 'error' } }).source),
+      readImportsInProgress(fakeSource({}, { mapping: { status: 'success', value: null } }).source),
     ).rejects.toThrow('the imports: the deployment answered without its list of imports');
     await expect(readImportsInProgress(fakeSource({}, { status: [401] }).source)).rejects.toThrow(
       'the imports: the source refused (HTTP 401 Unauthorized)',

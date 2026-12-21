@@ -373,7 +373,9 @@ The review form is <https://share.hsforms.com/1VXSwPUYqSH6IxK0y51FjHwcnkd8>. It 
 of everywhere Strava data is shown and of the Connect button.
 
 - **Submitted: not yet, and not until 10 athletes are connected.** The founder's ruling,
-  2026-12-21: Strava won't review the request until all 10 are in use.
+  2026-12-21: Strava won't review the request until all 10 are in use. The form itself says so:
+  it reviews only apps that have reached the 10-athlete limit, and an app below it is denied (seen
+  on the form, 2026-12-21). So it waits for the tenth connection.
 - **Who the ten are is the founder's choice.** He invites each one from their People page in the
   console (an admin's lever; moderators don't see it). Everyone else sees Strava as *Coming soon*,
   like Garmin, with no button. The founder's reason: "That way I don't run into a situation where 20
@@ -385,9 +387,38 @@ of everywhere Strava data is shown and of the Connect button.
 - **A disconnect frees the place at Strava too** (D482): Gli revokes the token at Strava's
   `/oauth/revoke`, so the athlete stops counting against the cap. Strava's page doesn't say whether
   a revoke frees a capacity slot at once; the console's count is ours, not Strava's.
-- **The screenshots the form wants:** Settings › Reports and tracks, connected (*Connected · Since …*,
-  *View on Strava*, *Powered by Strava*) and not connected (Strava's own *Connect with Strava* button);
-  on the phone, the Settings Strava row.
+- **The screenshots the form wants**, taken when the form goes in (the rows may change before
+  then):
+  1. Settings › Reports and tracks › Connected accounts, not connected: the *Connect with Strava*
+     button, ours around Strava's wordmark (D489).
+  2. Strava's consent screen for Gli, with the two scopes it asks for.
+  3. The same row connected: *Connected · Since …*, the *View on Strava* link to the person's own
+     Strava profile, and *Powered by Strava*.
+  4. A pushed activity on Strava, as it arrives in the person's own account.
+
+  On the phone, the Settings Strava row too. **A caution for shot 1 and 3:** since D489 the web's
+  *Connect with Strava* is our own button around Strava's wordmark, at our small button's height
+  with square corners, not Strava's 48 px file. A reviewer could ask for Strava's own button back;
+  that is a quick revert (the file is kept in `apps/web/src/assets/brands/`).
+- **The Application Description**, drafted 2026-12-21 and checked against the code that day
+  (`packages/convex/convex/strava.ts`: the scopes `read,activity:write`, the revoke at disconnect,
+  D482; the webhook, D487; the Connect button, D489; the *View on Strava* link in
+  `apps/web/src/components/skater/settings/ReportingSection.tsx`). Its third paragraph's last
+  sentence holds since the deauthorization webhook went live on production (below, 2026-12-21):
+
+  > Gli (skate.report) is a free community app for Nordic skaters in the northeastern US. Skaters
+  > share reports of the ice conditions they found on lakes and ponds, shown on a map.
+  >
+  > Strava is optional and one-way. A skater can connect their Strava account so that a skate they
+  > recorded with Gli's own GPS recorder is uploaded to their own Strava account as an activity
+  > (scope `activity:write`). We request `read` only to identify the connected athlete and show
+  > their name back to them in their own Settings, beside a link to their own Strava profile.
+  >
+  > Gli never reads activities from Strava, never shows Strava data to another user, and does not
+  > use it for analytics or AI. The "Powered by Strava" mark is Strava's official asset, and the
+  > Connect button carries Strava's own wordmark, unaltered. Disconnecting in Settings revokes Gli's access at Strava and deletes the
+  > stored tokens and athlete identity. If a skater removes Gli in Strava's own settings, Strava's
+  > deauthorization event tells Gli, and the same connection is forgotten.
 
 The gate is D481. No personal address, athlete id or account id belongs in this file.
 
@@ -403,10 +434,14 @@ stays for the next push to settle, as before.
 Everything else Strava sends is answered and ignored. The code is
 `packages/convex/convex/stravaWebhook.ts` and `lib/stravaWebhookRoute.ts`.
 
-**Not proven until production.** Dev has no Strava app and Strava allows one subscription per app,
-so the first real handshake, the first real event and Strava's real answer to a refresh after a
-removal are all production's, after this merge. Everything else is proven by the convex suite with
-Strava stubbed.
+**Live on production since 2026-12-21.** Production deployed main at `32ff1b39d` that day; the
+secret was set, the one-time subscribe ran, and Strava lists one subscription, pointing at
+production, with a matching secret. The real handshake and a real removal are proven: the founder
+removed Gli at Strava and his connection cleared within minutes, with no push, and connecting
+again worked. Still unknown: whether a removal frees a place in Strava's own count of ten (the
+console's count is ours). Dev has no Strava app and Strava allows one subscription per app, so dev
+never subscribes; the rest is proven by the convex suite with Strava stubbed. The steps below are
+kept for a rerun (a new secret, or a new app).
 
 **One time, on production**, once a *Deploy production* run has carried the merge and the
 cutover's step 5.4 has moved the Strava app's callback domain to production. From the repository's

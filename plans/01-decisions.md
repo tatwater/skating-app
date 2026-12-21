@@ -14152,7 +14152,32 @@ first pass, to be tuned on real skates through `TRACK_LAYER`.
 **Related:** D3, D58, D59, D63, `packages/core/src/trackLayer.ts`,
 `gpsActivities.listTracksForBody`.
 
-## D490 — A watch maker's delivery is filtered in memory on arrival, by two tests: near a lake to invite, on the ice to keep a track (B09-1, amends D24)
+## D489 — *Connect with Strava* is our own button around Strava's wordmark, at our small button's size with square corners (B07)
+
+**Decided (2026-12-21, the founder: "B").** Strava's own button file drew about 36 px tall with
+rounded corners in Settings › Reports and tracks › Connected accounts, beside 30 px buttons with
+our controls' corners. The founder wanted it sized like our buttons there and square.
+
+- **What Strava's brand page says** (developers.strava.com/guidelines, read 2026-12-21): the
+  *Connect with Strava* button comes at 48 px, in orange or white, and Strava's logos are never to
+  be modified. It says nothing about resizing the button or the shape of its corners.
+- **So the button is ours, around Strava's wordmark.** Strava's orange (`#FC5200`), white words
+  *Connect with*, then the STRAVA wordmark copied unaltered from Strava's own button file and
+  scaled whole (`StravaWordmark` in `apps/web/src/components/skater/settings/brandMarks.tsx`; its
+  viewBox is cropped to the wordmark, the path untouched, never redrawn or recolored), at our
+  small button's height (`h-btn-sm`, the token Disconnect uses there) with our controls' corners
+  (`rounded-control`), aligned in the row as before. Its accessible name stays *Connect with
+  Strava*, and it still leads to Strava's OAuth through `/strava/start`. *Powered by Strava* stays
+  Strava's own file.
+- **The caution, accepted.** A Strava reviewer could ask for Strava's own button back when the
+  capacity form goes in, since the form wants screenshots of it; that is a quick revert (the file
+  stays in `apps/web/src/assets/brands/`). The founder chose this knowing so.
+- **Web only.** The phone's Strava row is unchanged.
+
+**Related:** D481, D482, [`backlog/partnerships.md`](./backlog/partnerships.md) *Strava: by
+invitation, until Strava reviews Gli*.
+
+## D491 — A watch maker's delivery is filtered in memory on arrival, by two tests: near a lake to invite, on the ice to keep a track (B09-1, amends D24)
 
 **Decided (2026-12-21, the founder's answers 6, 7 and 8 to the B09 plan).** Every activity a watch
 maker sends is asked its questions inside the action that received it, before anything is written:
@@ -14190,7 +14215,7 @@ missing (the watch not yet past the line) is lost for good.
 
 **Related:** D24, D44, D58, D213, D485, [`phase-B09`](./phases/B09-garmin-connection.md) §4.1.
 
-## D491 — A held watch skate's per-point times live in a table of their own until it is posted or deleted (B09-1, amends D478)
+## D492 — A held watch skate's per-point times live in a table of their own until it is posted or deleted (B09-1, amends D478)
 
 **Decided (2026-12-21, ruling 9 of the founder's Garmin rulings).** A delivered skate kept with its
 track has one `heldTrackTimes` row: an epoch-ms time for each of the track's points, one-to-one with
@@ -14204,9 +14229,9 @@ never read it. Only its owner's sheet reads it (`deliveries.skateForSheet`).
 
 **Cost:** a second table to clear on every path, which `lib/deliveredSkates` does in one place.
 
-**Related:** D478, D490, D492.
+**Related:** D478, D491, D493.
 
-## D492 — Every way a held watch skate goes, with its leftovers; dismissing deletes nothing (B09-1, amends D485's scope)
+## D493 — Every way a held watch skate goes, with its leftovers; dismissing deletes nothing (B09-1, amends D485's scope)
 
 **Decided (2026-12-21, the founder's answers 2, 4 and 9; reverses ruling 7 of the same day).** A
 skate is offered while it can still be posted (seven days from its end, D199's window) and held for
@@ -14234,9 +14259,9 @@ the skate is still useful; a skate kept only to be reported from has no reason t
 **Cost:** the hourly expiry has no Machinery row of its own in B09-1; a failure shows only in the
 logs until B09-2 gives it one.
 
-**Related:** D199, D485, D490, D491, D493.
+**Related:** D199, D485, D491, D492, D494.
 
-## D493 — Two switches for a watch maker: an invitation list to connect, and posting opened by flags of its own (B09-1, builds on D481 and D240)
+## D494 — Two switches for a watch maker: an invitation list to connect, and posting opened by flags of its own (B09-1, builds on D481 and D240)
 
 **Decided (2026-12-21, the founder's answer 1 and his ruling on testers posting).**
 
@@ -14260,7 +14285,7 @@ meets a toast and keeps the skate for the days it is postable.
 
 **Related:** D240, D481, [`phase-B09`](./phases/B09-garmin-connection.md) §9.
 
-## D494 — Connecting a watch maker is provider-neutral, with the maker as data (B09-1, amends D481's and D482's plumbing)
+## D495 — Connecting a watch maker is provider-neutral, with the maker as data (B09-1, amends D481's and D482's plumbing)
 
 **Decided (2026-12-21).** One place knows each maker's sign-in (`lib/watchAdapters`, empty until
 B09-5); everything else reads core's `WATCH_MAKERS` and works for any maker added to it.
@@ -14289,4 +14314,4 @@ copy of the plumbing.
 **Cost:** nothing is proven against a real maker until B09-5's adapter; the flow is exercised with a
 fake one.
 
-**Related:** D481, D482, D487, D490, [`phase-B09`](./phases/B09-garmin-connection.md) §4.6.
+**Related:** D481, D482, D487, D491, [`phase-B09`](./phases/B09-garmin-connection.md) §4.6.

@@ -311,7 +311,7 @@ Before the cutover, `skating-app-eight.vercel.app` is the project's production a
 
 ### 3.5 Vercel Authentication off, and dev's sign-up Restricted
 
-Before step 4.3, whether or not the rest of Part 3 was done. *(The founder's ruling, 2026-12-18;
+Before step 4.4, whether or not the rest of Part 3 was done. *(The founder's ruling, 2026-12-18;
 dev's sign-up mode, 2026-12-19.)* **Done on 2026-12-19**, both halves.
 
 - **Where:** Vercel → **Settings** → **Deployment Protection** → **Vercel Authentication**:
@@ -322,7 +322,7 @@ dev's sign-up mode, 2026-12-19.)* **Done on 2026-12-19**, both halves.
   allowlist. On that day dev was found in **Public** mode with the allowlist off, though this step
   had said it was restricted to an allowlist.)*
 - **Why:** Preview deployments of the project send a visitor to Vercel's own sign-in first (seen
-  2026-12-18), and at step 4.3 dev's address moves to the Preview environment, where that protection
+  2026-12-18), and at step 4.4 dev's address moves to the Preview environment, where that protection
   would put dev behind a Vercel sign-in as well as its own. The app has its own sign-in, and nobody
   can sign up on dev by themselves, so the second sign-in protects nothing. **What it opens:** a
   pull request's preview address is then open to anyone holding the link, and shows what dev's own
@@ -370,50 +370,64 @@ These are §3.4 and §3.5 of the B07 plan, in its order; nothing here comes befo
 
 - **Where:** the variables: `DEPLOY_PRODUCTION` = `on`. `PRODUCTION_DEPLOY_HOLD` stays unset
   until a campaign runs against production (step 2.4).
-- **Check:** nothing runs by itself: production deploys only when started (step 4.4).
+- **Check:** nothing runs by itself: production deploys only when started (step 4.3).
 
-### 4.3 Vercel serves production from `production`
-
-- **First:** step 3.5 is done (Vercel Authentication off), or dev's address would sit behind a
-  Vercel sign-in once it serves from Preview.
-- **Where:** Vercel → **Settings** → **Domains** → `skating-app-eight.vercel.app` → **Edit** →
-  **Connect to an environment**: **Preview**, **Git Branch** `dev` (`main` if Part 3 wasn't done)
-  → **Save**. **Right after**, build that branch for Preview: **Deployments** → **Create
-  Deployment** → the `dev` branch (or `main`) → **Create**. It builds with Preview's variables.
-  **Then** Vercel's **Settings** → **Environments** → **Production** → **Branch Tracking**:
-  `production` → **Save**.
-- **Then the site's two addresses**, the other way round from today (today `skate.report`
-  redirects to `www.skate.report`, which serves). On **Settings** → **Domains**, the apex first:
-  `skate.report` → **Edit** → **Connect to an environment**: **Production** → **Save**; then
-  `www.skate.report` → **Edit** → **Redirect to Another Domain**: `skate.report`, **308 Permanent
-  Redirect** → **Save**. The apex is the site's address (*the founder's ruling, 2026-12-18*): no
-  redirect hop on the address people say and share, one origin for the phone app's links later,
-  and drafts, sign-in and web push are bound to the origin, so it is hard to change after launch.
-  Production's `WEB_APP_URL` is `https://skate.report` to match (the runbook's step 1.4).
-- **Why:** dev's deploys are held from the runbook's step 2.1 to 5.7, so the `dev` branch doesn't
-  move and no Preview build of it exists until one is made by hand; the runbook's step 4.5 check and
-  the runbook's step 5.7 **Refresh** press both need dev's console. The `dev` branch is where the last **Deploy dev** run
-  left it: the commit dev's held backend runs, or an older one, never a newer one (the workflow
-  moves it only after the backend deploys). If it is `main` instead (Part 3 not done), check that
-  no merge has landed since step 2.1, or the build is newer than dev's backend. In this order
-  `skate.report` serves only what the workflow moved there.
-- **Not confirmed:** what dev's address serves in the moment it is reassigned, before that build
-  finishes.
-- **Check:** the build finishes; dev's address loads dev, and its network tab shows Convex
-  `agile-bee-397` and dev's Clerk instance. Then the next production deployment in **Deployments**
-  is of branch `production`. For the two addresses, from a terminal: `curl -sI
-  https://www.skate.report` answers `308` with `location: https://skate.report/`, and `curl -sI
-  https://skate.report` answers `200`.
-
-### 4.4 The first production deploy
+### 4.3 The first production deploy
 
 - **Where:** **Actions** → **Deploy production** → **Run workflow** → branch `main`, commit empty
-  (main's newest), large-index box unchecked → **Run workflow**; then approve the **Deploy the
-  backend** job (**Review deployments** → `convex-production` → **Approve and deploy**).
-- **Why:** backend first; the website follows only if the backend succeeded.
-- **Check:** the summary reads *Backend deployed*, then *Created the `production` branch*; Vercel
-  builds it; `skate.report` serves it. If the branch's creation is refused, the summary gives the
-  command that creates it by hand (step 3.1's case).
+  (main's newest), and **Accept index changes on large tables** ticked → **Run workflow**; then
+  approve the **Deploy the backend** job (**Review deployments** → `convex-production` → **Approve
+  and deploy**).
+- **Why:** backend first; the website follows only if the backend succeeded. The box: production
+  holds the seed, and its first deploy builds every index on it, so Convex stops a push that adds an
+  index to a large table unless told to wait while it backfills. On 2026-12-21, run with the box
+  unticked, Convex stopped the push at the indexes on the weather archive (about 135,000 rows). It
+  comes before Vercel's change (step 4.4) because Vercel refused to track a `production` branch that
+  didn't exist yet (2026-12-21), and this run is what creates it.
+- **If it fails:** Convex applies a push only once it completes, so a failed first run changed
+  nothing on production. Start again as a new run (**Run workflow**), not **Re-run failed jobs**.
+- **Check:** the summary reads *Backend deployed*, then *Created the `production` branch*. Nothing
+  serves that branch yet: Vercel's production branch is still the old one until step 4.4. If the
+  branch's creation is refused, the summary gives the command that creates it by hand (step 3.1's
+  case).
+
+### 4.4 Vercel serves production from `production`
+
+- **First:** step 3.5 is done (Vercel Authentication off), or dev's address would sit behind a
+  Vercel sign-in once it serves from Preview; and step 4.3 has created the `production` branch.
+- **Where**, in this order:
+  1. Vercel → **Settings** → **Environments** → **Production** → **Branch Tracking**:
+     `production` → **Save**.
+  2. **Settings** → **Domains** → `skating-app-eight.vercel.app` → **Edit** → **Connect to an
+     environment**: **Preview**, **Git Branch** `dev` (`main` if Part 3 wasn't done) → **Save**.
+     **Right after**, build that branch for Preview: **Deployments** → **Create Deployment** → the
+     `dev` branch (or `main`) → **Create**. It builds with Preview's variables.
+  3. The site's two addresses, the other way round from before (`skate.report` redirected to
+     `www.skate.report`, which served). On **Settings** → **Domains**, the apex first:
+     `skate.report` → **Edit** → **Connect to an environment**: **Production** → **Save**; then
+     `www.skate.report` → **Edit** → **Redirect to Another Domain**: `skate.report`, **308
+     Permanent Redirect** → **Save**. The apex is the site's address (*the founder's ruling,
+     2026-12-18*): no redirect hop on the address people say and share, one origin for the phone
+     app's links later, and drafts, sign-in and web push are bound to the origin, so it is hard to
+     change after launch. Production's `WEB_APP_URL` is `https://skate.report` to match (the
+     runbook's step 1.4).
+  4. Production's variables (the runbook's step 4.4 lists them).
+  5. **Deployments** → **Create Deployment** → the `production` branch → **Create**: it builds for
+     Production with Production's variables. Changing the tracked branch builds nothing by itself.
+- **Why:** dev's deploys are held from the runbook's step 2.1 to 5.7, so the `dev` branch doesn't
+  move and no Preview build of it exists until one is made by hand; the runbook's step 4.5 check and
+  the runbook's step 5.7 **Refresh** press both need dev's console. The `dev` branch is where the
+  last **Deploy dev** run left it: the commit dev's held backend runs, or an older one, never a
+  newer one (the workflow moves it only after the backend deploys). If it is `main` instead (Part 3
+  not done), check that no merge has landed since step 2.1, or the build is newer than dev's
+  backend. In this order `skate.report` serves only what the workflow moved there.
+- **Not confirmed:** what dev's address serves in the moment it is reassigned, before that build
+  finishes.
+- **Check:** the builds finish; dev's address loads dev, and its network tab shows Convex
+  `agile-bee-397` and dev's Clerk instance. The production deployment in **Deployments** is of
+  branch `production`. For the two addresses, from a terminal: `curl -sI
+  https://www.skate.report` answers `308` with `location: https://skate.report/`, and `curl -sI
+  https://skate.report` answers `200`.
 
 ---
 
@@ -433,9 +447,12 @@ workflow deploys with (`CONVEX_DEPLOY_KEY` in `convex-dev`), and step 2.1's key 
   **Deploy keys** → **Generate a deploy key**: name `github-actions-deploy-refresh-dev`, **No
   expiration**, **Select none**, then tick these, and nothing else:
   - `deployment:deploy`: the deploy workflow shares the secret;
-  - `deployment:data:view`: counting dev's tables, before and after, and asking whether an import
-    is running (the CLI's system queries, `scripts/deployment-data/src/source.ts`);
-  - `deployment:data:write`: the import (`convex import --replace`);
+  - `deployment:data:view`: counting dev's tables, before and after (the CLI's system queries,
+    `scripts/deployment-data/src/source.ts`);
+  - `deployment:backups:view`: asking whether an import is running (`_system/cli/queryImport:list`
+    needs it);
+  - `deployment:data:write` and `deployment:backups:import`: the import (`convex import --replace`),
+    whose snapshot import needs the second;
   - `deployment:functions:runInternalQueries`, `deployment:functions:runInternalMutations` and
     `deployment:functions:runInternalActions`: the run's record on dev (`devRefresh`), the Inbox
     seed's clear and filing, and the rebuilds (`backfill-cells` and the library, summary and task
@@ -443,13 +460,20 @@ workflow deploys with (`CONVEX_DEPLOY_KEY` in `convex-dev`), and step 2.1's key 
   - `deployment:functions:actAsUser`: the Inbox seed files its moderator acts as the person who
     pressed **Refresh** (`convex run --identity`).
 
-  Then GitHub → **Settings** → **Environments** → `convex-dev` → `CONVEX_DEPLOY_KEY` → **Update**,
-  with the new key. Then delete step 2.1's key (`github-actions-deploy-dev`) on the same Convex
-  page.
-- **Not confirmed:** which permission `convex import` checks; Convex doesn't say. If the first
-  refresh stops at the import, the CLI's error names the missing permission (*You do not have
-  permission to perform this operation (…)*); `deployment:backups:import` is the likely one. Add it
-  to a new key the same way and run again.
+  Nine in all. Then GitHub → **Settings** → **Environments** → `convex-dev` → `CONVEX_DEPLOY_KEY`
+  → **Update**, with the new key. Then delete step 2.1's key (`github-actions-deploy-dev`) on the
+  same Convex page.
+- **The two backups permissions**, found on 2026-12-21 when the first refresh stopped without
+  them: the imports check reads `_system/cli/queryImport:list`, which needs ViewBackups, and the
+  snapshot import needs ImportBackups (Convex's own source, `get-convex/convex-backend`:
+  `npm-packages/system-udfs/convex/_system/cli/queryImport.ts` and
+  `crates/local_backend/src/snapshot_import.rs`, read 2026-12-21). Counting tables and rows, and
+  reading production through data sync export, need only `deployment:data:view`. How the miss
+  showed: a system query refused for a missing permission answers HTTP 200 with an error status, so
+  the refresh first said *the deployment answered without its list of imports*; it now says the
+  permission is the likely cause.
+- **A key's permissions can't be changed after it's made.** A wider key is a new key, put in the
+  secret the same way, and the old one deleted.
 - **Why:** every step that writes dev holds this key alone; the wider key reaches dev only, and
   still lives only in the environment a run on main can enter.
 
@@ -466,17 +490,17 @@ workflow deploys with (`CONVEX_DEPLOY_KEY` in `convex-dev`), and step 2.1's key 
   tell a read-only key from one that can write**: both carry it. So the key must be made with
   `deployment:data:view` alone; nothing in the workflow can check that for you. It lives in the
   `convex-dev` environment beside dev's deploy key, which only a run on main can enter.
-- **Look, when you make it:** whether a key with only `deployment:data:view` begins
-  `prod:diligent-guanaco-965|` like a full key (not confirmed). If it begins any other way, the
-  read step refuses it by name; stop and tell the thread, which changes what the step expects.
+- **Seen on 2026-12-21:** a key with only `deployment:data:view` on production begins
+  `prod:diligent-guanaco-965|`, like a full key. If one ever begins any other way, the read step
+  refuses it by name.
 - **Check:** `convex-dev` lists two secrets, `CONVEX_DEPLOY_KEY` and `REFRESH_SOURCE_KEY`, and still
   the branch rule `main` (a run from any other branch can't enter it). The next **Deploy dev** run
   reads *Backend deployed* with the wider key.
 
 ### 5.2 The token the page starts the workflow with
 
-- **Where:** GitHub → your avatar → **Settings** → **Developer settings** → **Fine-grained
-  tokens** → **Generate new token**: resource owner you, **Only select repositories** → this one,
+- **Where:** GitHub → your avatar → **Settings** → **Developer settings** → **Personal access
+  tokens** → **Fine-grained tokens** → **Generate new token**: resource owner you, **Only select repositories** → this one,
   **Repository permissions** → **Actions: Read and write** and nothing else, an expiry of **30
   days**. Then the Convex dashboard → the **dev** deployment → **Settings** → **Environment
   Variables** → `REFRESH_DISPATCH_TOKEN`.
@@ -494,7 +518,7 @@ workflow deploys with (`CONVEX_DEPLOY_KEY` in `convex-dev`), and step 2.1's key 
 - **Check:** on dev's console, **Refresh** no longer says it isn't set up. Put the expiry in your
   calendar: when it lapses the page's press is refused, and a new token goes in the same way.
 - **To revoke it** (a leak, or refreshes no longer wanted): GitHub → **Settings** → **Developer
-  settings** → **Fine-grained tokens** → the token → **Delete**; then delete
+  settings** → **Personal access tokens** → **Fine-grained tokens** → the token → **Delete**; then delete
   `REFRESH_DISPATCH_TOKEN` from dev's **Environment Variables**. The page then says refreshing isn't
   set up. Check **Actions** for runs you didn't start.
 
@@ -548,7 +572,7 @@ started again by hand (**Deploy dev** → **Run workflow**); a refresh is presse
 | The branch move, any other failure | **new** | old | **Re-run failed jobs**: the backend isn't repeated |
 | The branch move, because someone moved the branch | **new** | old | decide which commit should serve; then the hand command or a new run |
 | Vercel's build | new | old (the last good build serves) | fix and deploy again, or redeploy on Vercel |
-| A Vercel variable changed after the website was built | unchanged | the old value, still | a variable reaches the website only in a new build, and the `production` branch moves only on a new commit. For `skate.report`: Vercel → **Deployments** → the current production deployment → **Redeploy**. For dev's address: a new deployment of branch `dev` (step 4.3's **Create Deployment**) |
+| A Vercel variable changed after the website was built | unchanged | the old value, still | a variable reaches the website only in a new build, and the `production` branch moves only on a new commit. For `skate.report`: Vercel → **Deployments** → the current production deployment → **Redeploy**. For dev's address: a new deployment of branch `dev` (step 4.4's **Create Deployment**) |
 | An emergency: what's live is wrong, and the fix is an older commit | live, wrong | live, wrong | go forward: revert the change on main by a pull request, wait for its CI, and deploy that new commit (**Deploy production**; dev deploys itself). Reverting a schema change can fail in its turn: rows written under the new schema since may not fit the old one, and Convex refuses a push whose schema its data doesn't match, so revert to a schema that still accepts them (keep the new field, optional). If only the website is wrong, roll it back in Vercel (**Deployments** → the last good one → **Instant Rollback**) without touching the backend; Vercel then holds new production builds back from the domain until one is promoted. Never a `convex deploy` by hand: it skips CI, the approval and the commit record |
 
 Forward only: each run measures its commit against the one the backend says it runs (the branch,

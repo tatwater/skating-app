@@ -718,18 +718,18 @@ there. `convex/_generated` is committed, so each new `convex/` file needs codege
 Numbered when their pull request's records are written; one decision can carry several lines.
 B09-1's are marked; the rest wait for their pull requests.
 
-1. **(B09-1, D490) A delivered activity is filtered in memory on arrival, by two tests**: the person, the
+1. **(B09-1, D491) A delivered activity is filtered in memory on arrival, by two tests**: the person, the
    key, the season window, near a lake to invite, on the ice to keep a track; discarded before any
    write, and never through a scheduled job's arguments, a log line or Sentry. An activity only near
    a lake keeps no points. Amends D24 (the adapter shape) and builds rulings 3, 6 and 8.
-2. **(B09-1, D491) The held skate's times are kept on the server until it is posted or deleted**, in a
+2. **(B09-1, D492) The held skate's times are kept on the server until it is posted or deleted**, in a
    table of their own. Amends D478's line D (ruling 9 of 2026-12-21).
-3. **(B09-1, D492) Every way a delivered row goes** (§4.3), with its leftovers; dismissing deletes
+3. **(B09-1, D493) Every way a delivered row goes** (§4.3), with its leftovers; dismissing deletes
    nothing; the dedup's delivered loser is deleted; a report's erasure deletes its delivered track.
    Amends D485's scope (from account deletion to every path) and reverses ruling 7 of 2026-12-21.
-4. **(B09-1, D493) The two switches**: an invitation list per maker in the manner of D481, and posting
+4. **(B09-1, D494) The two switches**: an invitation list per maker in the manner of D481, and posting
    from a maker's skates opened by flags of its own, everyone or invitees. Builds on D481 and D240.
-5. **(B09-1, D494) The connections become provider-neutral**: the let-go hook, the generic begin,
+5. **(B09-1, D495) The connections become provider-neutral**: the let-go hook, the generic begin,
    complete, status and disconnect, a refused minor, the Strava count by index, the maker as data.
    Amends D481 and D482's plumbing, not their behavior.
 6. **(B09-2) The invitation's timing and its one evening reminder** (§5.1).
@@ -864,7 +864,7 @@ opens posting (to invitees first if he likes) and takes the invitation check out
 
 ## §20 — What B09-1's build found
 
-Built on `b09-1-delivered-activity` (2026-12-21), D490–D494. The server half only: no screen
+Built on `b09-1-delivered-activity` (2026-12-21), D491–D495. The server half only: no screen
 changes, and nothing names a maker's endpoint or payload.
 
 **Where it lives.** Core: `watchMakers.ts` (the makers as data, the device credit, every server

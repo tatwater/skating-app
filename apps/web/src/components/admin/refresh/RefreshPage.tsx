@@ -1,4 +1,4 @@
-import { REFRESH_RUNS_URL } from '@skating/core';
+import { REFRESH_RUNS_URL, REFRESH_TOKEN_STEPS_URL } from '@skating/core';
 import type { ComponentProps } from 'react';
 import {
   AlertDialog,
@@ -36,7 +36,8 @@ import * as W from './refreshWords';
  * what a refresh does and warns, before and in the confirm, that it overwrites dev's curation and
  * deletes bodies drawn here; it shows the last run — when, who, how it went, and each table's count
  * before and after. `RefreshRoute` wires it to the server; a refused start is a toast there, never
- * printed here.
+ * printed here. While dev holds no GitHub token, or the newest press was turned down for its token,
+ * the page shows how to make a new one: help under the press, not an error.
  *
  * Links out (the run on GitHub) open in a new tab, as every app link in the console does.
  */
@@ -126,6 +127,7 @@ export function RefreshPage({
             </span>
           )}
         </div>
+        {view.tokenSteps !== null && <TokenSteps why={view.tokenSteps} />}
       </div>
 
       <Section title={W.LAST_RUN} data-slot="refresh-last">
@@ -202,17 +204,35 @@ export function RefreshPage({
   );
 }
 
-function LastRun({ run }: { run: RunView }) {
-  const link = (href: string, words: string) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-acc underline-offset-2 hover:underline"
-    >
-      {words}
-    </a>
+const link = (href: string, words: string) => (
+  <a
+    href={href}
+    target="_blank"
+    rel="noopener noreferrer"
+    className="text-acc underline-offset-2 hover:underline"
+  >
+    {words}
+  </a>
+);
+
+/** How to make the GitHub token the press starts the workflow with, and give it to dev. */
+function TokenSteps({ why }: { why: NonNullable<RefreshView['tokenSteps']> }) {
+  return (
+    <Note tone="warn" data-slot="refresh-token-steps" data-why={why}>
+      <div className="flex flex-col gap-(--space-2)">
+        <p className="m-0">{W.TOKEN_STEPS_LEAD[why]}</p>
+        <ol className="m-0 flex list-decimal flex-col gap-(--space-1_5) ps-(--space-4_5)">
+          {W.TOKEN_STEPS.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        <p className="m-0">{link(REFRESH_TOKEN_STEPS_URL, W.TOKEN_STEPS_LINK)}</p>
+      </div>
+    </Note>
   );
+}
+
+function LastRun({ run }: { run: RunView }) {
   return (
     <FactList
       className="max-w-[44rem] grid-cols-[6rem_minmax(0,1fr)]"
