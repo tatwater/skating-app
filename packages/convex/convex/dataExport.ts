@@ -21,7 +21,7 @@
  * forever would quietly undo the care taken everywhere else. The TTL runs from when the bundle is
  * **ready** rather than requested, and — since export-then-delete is the commonest reason to ask for
  * one — an emailed bundle inside its TTL outlives the account (`accountDeletion.erasePrivate`),
- * unless it holds a track that goes with the account (D479: `holdsAccountBoundTracks`).
+ * unless it holds a track that goes with the account (D482: `holdsAccountBoundTracks`).
  */
 
 import {
@@ -809,7 +809,7 @@ export const finishExport = internalMutation({
     sizeBytes: v.optional(v.number()),
     photoCount: v.optional(v.number()),
     omittedPhotoCount: v.optional(v.number()),
-    /** The bundle holds a track that goes with the account (D479). See the schema's field. */
+    /** The bundle holds a track that goes with the account (D482). See the schema's field. */
     holdsAccountBoundTracks: v.optional(v.literal(true)),
     error: v.optional(v.string()),
   },

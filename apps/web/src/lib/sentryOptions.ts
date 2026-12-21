@@ -1,4 +1,5 @@
 import { sentryPrivacyHooks } from '@skating/core';
+import { env } from './env';
 
 /**
  * The shared hooks minus `beforeSendTransaction`, which is mobile's (SDK v10). SDK v11 streams
@@ -16,6 +17,22 @@ const { beforeSendTransaction: _mobileOnly, ...webPrivacyHooks } = sentryPrivacy
  * browser and Node SDKs.
  */
 export const sharedSentryOptions = {
+  /**
+   * Which deployment sent the event: `production` from skate.report, `preview` from dev's website
+   * (and from a pull request's preview), `development` from a local server. One Sentry project
+   * holds them all, told apart by this tag, the founder's call (2026-12-20). Unset, both SDKs said
+   * `production` for every one of them.
+   *
+   * The same value analytics stamps on its events (`env.deployEnvironment`, from Vercel's own
+   * `VERCEL_ENV` at build time, `vite.config.ts`). Vite writes it into the server bundle as well as
+   * the browser's, so the server reads what its build was, with nothing to look up at run time.
+   *
+   * No `release` here: on Vercel the Sentry Vite plugin (`vite.config.ts`, on when the build has
+   * its token) already names each build's release after its commit and writes that into both
+   * bundles, where each SDK picks it up by default. A local build has neither, and sends none.
+   */
+  environment: env.deployEnvironment,
+
   /**
    * Deny-by-default for request data.
    *

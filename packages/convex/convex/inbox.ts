@@ -929,6 +929,14 @@ export type InboxItemView = ItemBase &
         personTickets: { total: number; resolved: number; capped: boolean } | null;
         /** The person who filed it; `null` for a ticket filed before they had a profile. */
         person: AuthorBlockView | null;
+        /**
+         * An emailed ticket's sender, matched by address (D480, amending D430's sidebar): the one
+         * account `ticket.email.account` names, as its User block, when the opening email's sender
+         * check passed. Shown to staff, never an identity: the ticket still belongs to no one
+         * (`person` stays `null`), and nothing about the match is stored. `null` otherwise — an app
+         * ticket, no match, two accounts, or a check that failed or said nothing.
+         */
+        matchedPerson: AuthorBlockView | null;
         /** Flags about that person, newest first: the open ones, then those actioned. */
         related: { flags: TicketRelatedFlagView[]; capped: boolean };
       }

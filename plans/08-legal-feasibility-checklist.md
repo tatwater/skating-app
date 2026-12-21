@@ -39,7 +39,7 @@ feasibility pass before it's even a legal question · 🟢 cleared · ⏸ dorman
 | L5a | The one-time private corpus extraction for design | Q8 | 🟢 | done; guardrails held |
 | L6 | Machine summaries of human reports | Q9, D160, D151 | ⛔ | a liability review of any sentence a skater could read as a safety judgment |
 | L7 | Strava API terms | D24, D58 | 🟢 | read 2026-07-24; push-only, brand kit met |
-| L8 | Watch / health-platform provider terms, brand, health-data review | D24, D479 | ⛔ | per provider, at integration; Garmin accepted 2026-12-20, nothing built; the others not applied for |
+| L8 | Watch / health-platform provider terms, brand, health-data review | D24, D482 | ⛔ | per provider, at integration; Garmin accepted 2026-12-20, nothing built; the others not applied for |
 | L9 | Path-cluster hazard deduction over our own tracks | Q11, L14 | 🔬 | volume + calibration + the L14 pass |
 | L10 | OSM ODbL share-alike | D5 | 🟡 | bites only if we *publish* the derived database |
 | L11 | Landowner takedown — the wording and any obligation | D48, D179, Q10 | 🟡 | the lawyer |
@@ -168,7 +168,7 @@ health-data review — [`backlog/partnerships.md`](./backlog/partnerships.md).
   The agreement the founder accepted is not recorded in this repo; the founder's rulings on what
   Gli does with a Garmin-delivered track are (`backlog/partnerships.md`, *Founder rulings,
   2026-12-21*). Done ahead of the build: account deletion erases a Garmin-delivered track even on a
-  report that stays (D479); the terms name Garmin among the third-party services, and the privacy
+  report that stays (D482); the terms name Garmin among the third-party services, and the privacy
   notice says what will happen once Garmin can be connected (both 2026-12-21).
 - [ ] Garmin, before any Garmin screen ships: mockups to Garmin 30 days ahead; the "Garmin [device
   model]" credit on every display of its data and in any map image sent beyond the app; Strava push

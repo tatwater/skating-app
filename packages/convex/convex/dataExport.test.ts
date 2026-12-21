@@ -1163,7 +1163,7 @@ describe('buildExport', () => {
   });
 
   /**
-   * D479: a Garmin-delivered track is erased when the deletion is final, so a copy of it in our
+   * D482: a Garmin-delivered track is erased when the deletion is final, so a copy of it in our
    * storage is too — the emailed-bundle carve-out stops at a bundle that holds one.
    */
   test('an emailed bundle holding a Garmin track goes with the account; one without stays', async () => {

@@ -28,7 +28,7 @@ export const ACTIVITY_PROVIDERS = [
 export type ActivityProvider = (typeof ACTIVITY_PROVIDERS)[number];
 
 /**
- * **The providers whose tracks are held only while the account exists** (D479, amending D62).
+ * **The providers whose tracks are held only while the account exists** (D482, amending D62).
  *
  * A track that arrives through a provider's API is kept under that provider's terms, and for these
  * that means it goes when the person's account goes: account deletion erases it at finalization even
@@ -46,7 +46,7 @@ const ACCOUNT_BOUND = new Set<string>(ACCOUNT_BOUND_TRACK_PROVIDERS);
 
 /**
  * Whether a provider's tracks are erased when the account's deletion is final, published or not
- * (D479). Takes a plain string so a row read off the wire, or a provider the list doesn't know yet,
+ * (D482). Takes a plain string so a row read off the wire, or a provider the list doesn't know yet,
  * asks the same question and gets `false`: the ordinary D62 rule applies to anything not named.
  */
 export function isAccountBoundTrackProvider(provider: string): boolean {

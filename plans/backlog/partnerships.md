@@ -437,7 +437,7 @@ program on 2026-12-20.
 2. **A Garmin-delivered track is never pushed to Strava or any other service.** Strava push
    (`strava.ts`) has no provider check today; one is owed before a Garmin row can exist.
 3. **A Garmin-delivered track is erased when account deletion is final**, even on a report that
-   stays (D479, amending D62). The report stays as "Deleted skater". Its photos keep the positions
+   stays (D482, amending D62). The report stays as "Deleted skater". Its photos keep the positions
    they were posted with, a photo placed along the track included: that position was granted to
    the photo, and it stays when the track goes.
 4. **The group-share email may show a Garmin-delivered track** on its map, with the Garmin credit
@@ -525,7 +525,7 @@ These are the planning thread's open points, not rulings. Each is a question for
   `dismissed`. What a declined or ignored prompt does to a held Garmin track is ruled (*Founder
   rulings, 2026-12-21*, ruling 7) and not built: today an unreported row is kept, and a search of
   `packages/convex` found no expiry for one. Account deletion keeps a row only when it is linked to
-  a visible report, and never a Garmin row (D479, `accountDeletion.ts`).
+  a visible report, and never a Garmin row (D482, `accountDeletion.ts`).
 - **Garmin's terms still apply** (*The terms that bind display* above): the "Garmin [device model]"
   credit, 30 days' notice with mockups before any new display, and the AI disclosure clause.
 

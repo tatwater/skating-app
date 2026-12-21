@@ -1729,7 +1729,7 @@ describe('bucket 3 — keep, severed from identity (D62)', () => {
 });
 
 /**
- * **A track that goes with the account (D479, amending D62).** A track that arrives through a
+ * **A track that goes with the account (D482, amending D62).** A track that arrives through a
  * provider's API is kept under that provider's terms; for the providers in
  * `ACCOUNT_BOUND_TRACK_PROVIDERS` (Garmin to start) that means it is erased at finalization even on a
  * visible report, where D62 would keep it severed. The report stays as "Deleted skater", without a
@@ -1739,7 +1739,7 @@ describe('bucket 3 — keep, severed from identity (D62)', () => {
  * No Garmin ingest exists yet, so a Garmin row is our own recording relabeled: what the rule reads is
  * the `provider` column, and nothing else about the row.
  */
-describe('a track that goes with the account (D479)', () => {
+describe('a track that goes with the account (D482)', () => {
   const trackPath = {
     type: 'LineString' as const,
     coordinates: Array.from({ length: 20 }, (_, i) => [0.2 + i * 0.03, 0.5]) as number[][],

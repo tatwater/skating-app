@@ -36,7 +36,7 @@ import {
 
 /**
  * Where a GPS activity came *in* from (D24). Single-sourced in `@skating/core`
- * (`activityProviders.ts`), beside the providers whose tracks go with the account (D479).
+ * (`activityProviders.ts`), beside the providers whose tracks go with the account (D482).
  */
 export const ACTIVITY_PROVIDERS = CORE_ACTIVITY_PROVIDERS;
 
