@@ -17,6 +17,7 @@
 
 import type { LineString } from 'geojson';
 import { haversineMeters } from './geometry';
+import { SKATE_TIME_FUTURE_TOLERANCE_MS } from './report';
 import { PUT_IN_CLIP_M } from './track';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -46,9 +47,10 @@ export const TRACK_HEAT = {
    */
   maxSamples: 40_000,
   /**
-   * How far one point's heat spreads on the ground, in meters, at the zooms where a lake is looked
-   * at closely. Kept under the put-in clip (`PUT_IN_CLIP_M`) so heat from a clipped path cannot
-   * paint the stretch the clip withheld; `trackHeat.test.ts` holds that.
+   * How far one point's heat spreads on the ground, in meters, at `referenceLatitude` and the zooms
+   * where a lake is looked at closely. Kept so the heat's whole reach stays under the put-in clip
+   * (`PUT_IN_CLIP_M`), so it reaches no further from a clipped path's kept end than a skater could
+   * have gone in a straight line along the stretch that was cut; `trackHeat.test.ts` holds that.
    */
   radiusMeters: 110,
   /**
@@ -61,8 +63,13 @@ export const TRACK_HEAT = {
    * fresh paths over the same spot reach the top of the ramp.
    */
   singlePathDensity: 0.45,
-  /** The latitude the zoom stops are worked out at: the middle of where the app has lakes. */
-  referenceLatitude: 44,
+  /**
+   * The latitude the zoom stops are worked out at, and the southernmost the clip guard holds for.
+   * MapLibre spreads a point over the same pixels everywhere, and a pixel covers less ground the
+   * further north, so the spread is widest at the south: set here, south of any lake the app has,
+   * it is `radiusMeters` there and a little less everywhere else (about 100 m at 44°N).
+   */
+  referenceLatitude: 38,
   /** The heat layer's overall opacity. */
   opacity: 0.85,
   /**
@@ -91,6 +98,28 @@ export function trackHeatWindowStartMs(
   settings: TrackHeatSettings = TRACK_HEAT,
 ): number {
   return now - trackHeatWindowMs(settings);
+}
+
+/**
+ * The last instant a skate may start and count, at `now`: the hour of clock skew a report's skate
+ * time is allowed (`SKATE_TIME_FUTURE_TOLERANCE_MS`), and no more. A start further out is a wrong
+ * clock or a made-up file; read, it would count in full until ten days past that date and take the
+ * top of the newest-first scan.
+ */
+export function trackHeatWindowEndMs(now: number): number {
+  return now + SKATE_TIME_FUTURE_TOLERANCE_MS;
+}
+
+/**
+ * A skate's start as the tracks layer gives it out: held to the start of its hour (`clockMinutes`).
+ * The layer is a public read, and a map only weighs skates by the hour, so the minute someone set
+ * out is not the layer's to publish; their report shows it to people signed in.
+ */
+export function trackHeatPublishedStart(
+  startTime: number,
+  settings: TrackHeatSettings = TRACK_HEAT,
+): number {
+  return trackHeatClock(startTime, settings);
 }
 
 /**
@@ -316,12 +345,16 @@ export function heatReachMetersAt(zoom: number, settings: TrackHeatSettings = TR
 export const CLIP_UNRESOLVED_PX = 16;
 
 /**
- * Whether heat from a path clipped for a withheld put-in stays clear of what was clipped, at a zoom
- * (D58, D486): either it cannot reach `clipMeters` from the nearest point kept, or the map is so far
- * out that the whole clipped stretch is smaller on screen than a put-in mark.
+ * Whether heat from a path clipped for a withheld put-in stays inside what the clip allows, at a
+ * zoom (D58, D486): either it cannot reach `clipMeters` from the nearest point kept, or the map is
+ * so far out that the whole clipped stretch is smaller on screen than a put-in mark. Worked out at
+ * `referenceLatitude`, where the spread is widest; north of it the reach is shorter.
  *
- * Either way the heat adds nothing the server sent: the clipped points never leave it, the samples
- * lie on the kept path, and a blur centered on kept points carries no direction toward the cut.
+ * The clip cuts `clipMeters` of travel, so this is a promise about a straight start: a skater who
+ * set out and turned, or came back past where they started, has kept points nearer their put-in than
+ * that, and the heat around those points can reach it. So could the line the heat replaced, whose
+ * kept points were the same; the heat adds nothing the server sent. The clipped points never leave
+ * it, the samples lie on the kept path, and a blur centered on kept points has no direction to it.
  */
 export function heatRespectsClipAt(
   zoom: number,
@@ -352,6 +385,12 @@ function zoomStops(at: (zoom: number) => number): number[] {
   }
   return stops;
 }
+
+/**
+ * The heat layer's id on both maps. It sits on the water, over the depth contours and any imagery,
+ * under the shore line and everything after it; the phone anchors its imagery and contours to it.
+ */
+export const TRACK_HEAT_LAYER_ID = 'track-heat';
 
 /** The paint for the heat layer, the same on the web and on the phone; `color` is the track color. */
 export function trackHeatPaint(

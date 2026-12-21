@@ -18,6 +18,7 @@ import {
   APPROACH_LAYER_ID,
   APPROACH_SOURCE_ID,
   approachLinePaint,
+  TRACK_HEAT_LAYER_ID,
   trackHeatPaint,
   withAccessDim,
 } from '@skating/core';
@@ -88,7 +89,7 @@ export const PHOTO_PIN_COUNT_LAYER = 'photo-pin-count';
 export const WALK_LABEL_LAYER = 'approach-label';
 export const SAMPLE_RING_LAYER = 'weather-sample-ring';
 /** The community tracks, as heat (D486). One report's own path is `overlay-track`, a line. */
-export const TRACK_HEAT_LAYER = 'track-heat';
+export const TRACK_HEAT_LAYER = TRACK_HEAT_LAYER_ID;
 
 /**
  * The GL layers behind each spec layer. Labels and favorites are DOM only, and the put-in marks are

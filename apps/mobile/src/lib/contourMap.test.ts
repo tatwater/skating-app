@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { TRACK_HEAT_LAYER_ID } from '@skating/core';
 import { hexToRgb, hueDistance } from '@skating/design';
 import { describe, expect, it } from 'vitest';
-import { CONTOUR_BEFORE_LAYER_ID, CONTOUR_PALETTE } from './contourMap';
+import { CONTOUR_PALETTE, PHONE_UNDERLAY_BEFORE_LAYER_ID } from './contourMap';
 import { HAZARD_PALETTE } from './hazardMap';
 
 /**
@@ -64,13 +65,30 @@ describe('CONTOUR_PALETTE', () => {
  * `beforeId` on a layer it renders unconditionally — so if that layer is ever renamed, the contour
  * layer lands wherever the native renderer puts it, over every hazard, and nothing says so.
  */
-describe('the layer contours are inserted beneath', () => {
-  it('is a layer MapView actually renders', () => {
-    const mapView = readFileSync(
-      join(import.meta.dirname, '..', 'components', 'MapView.tsx'),
-      'utf8',
-    );
-    expect(mapView).toContain(`id="${CONTOUR_BEFORE_LAYER_ID}"`);
+describe('the layer contours and imagery are inserted beneath', () => {
+  const source = (file: string) =>
+    readFileSync(join(import.meta.dirname, '..', 'components', file), 'utf8');
+
+  it('is the track heat, a layer MapView renders unconditionally', () => {
+    expect(PHONE_UNDERLAY_BEFORE_LAYER_ID).toBe(TRACK_HEAT_LAYER_ID);
+    expect(source('MapView.tsx')).toContain('id={TRACK_HEAT_LAYER_ID}');
+  });
+
+  it('puts the heat under the shore line, which MapView renders before it (D486)', () => {
+    const mapView = source('MapView.tsx');
+    const outline = mapView.indexOf('id="water-outline"');
+    const heat = mapView.indexOf('id={TRACK_HEAT_LAYER_ID}');
+    expect(outline).toBeGreaterThan(-1);
+    expect(heat).toBeGreaterThan(outline);
+    expect(mapView.slice(heat, heat + 200)).toContain('beforeId="water-outline"');
+  });
+
+  it('anchors the contours and every freeze-up layer beneath the heat, never over it', () => {
+    expect(source('MapView.tsx')).toContain('beforeId={PHONE_UNDERLAY_BEFORE_LAYER_ID}');
+    const frames = source('FreezeUpFrames.tsx');
+    expect(frames.match(/beforeId=\{PHONE_UNDERLAY_BEFORE_LAYER_ID\}/g)).toHaveLength(2);
+    expect(frames).not.toMatch(/beforeId=\{(?!PHONE_UNDERLAY_BEFORE_LAYER_ID)/);
+    expect(source('MapView.tsx')).not.toContain('CONTOUR_BEFORE_LAYER_ID');
   });
 });
 

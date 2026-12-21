@@ -13869,18 +13869,27 @@ crossing one spot, and weaker in older/rarer spots".
   "where did people go lately", which the skate's own time answers, and the index was already on
   that field. A skate counts in full for its first two days and fades to nothing at ten
   (`trackRecencyWeight`). Thumbs and corroboration no longer move a path, which also drops two
-  reads per track.
+  reads per track. A start more than the hour of clock skew a skate time may have
+  (`SKATE_TIME_FUTURE_TOLERANCE_MS`) ahead of now is not read either: dated in the future, it
+  would count in full for months and take the top of the scan.
 - **Drawn as heat, on the web and the phone.** Each path is sampled evenly along the ground
   (`samplePathEvenly`, so a path with dense fixes counts no more than a sparse one) and drawn as a
   MapLibre heat layer in the track color: stronger where skates are recent and where several cross
-  one spot. Its spread is a constant 110 m on the ground where a lake is looked at closely, and
-  never under 8 px further out, so one path stays a soft band at every zoom rather than a line.
-  It lies on the water, under the shore line, the names, the pins, the walk and every hazard.
+  one spot. Its spread is a constant 110 m on the ground at 38°N where a lake is looked at closely
+  (a little less further north, about 100 m at 44°N), and never under 8 px further out, so one
+  path stays a soft band at every zoom rather than a line. It lies on the water, over the depth
+  contours and any imagery, under the shore line, the names, the pins, the walk and every hazard;
+  the phone now anchors its contours and freeze-up imagery beneath the heat to match the web, which
+  also puts the shore line and the landmark names over the imagery there.
 - **Weighed at the viewer's clock.** The response keeps its shape and adds the skate's
-  `startTime`; a map weighs each skate at its own clock (held to the hour), so a skate fades and
-  leaves on time even while the server's answer stands still. `opacity` is the same weight at the
-  moment the server answered, which phone builds from before the heat draw as each line's opacity:
-  they get the ten-day window and the fade, as lines, until they update.
+  `startTime`, held to the start of its hour: the read needs no sign-in, and the minute someone set
+  out is their report's to show, to people signed in. A map weighs each skate at its own clock
+  (also held to the hour), so a skate fades and leaves on time even while the server's answer
+  stands still. `opacity` is the same weight at the moment the server answered, which phone builds
+  from before the heat draw as each line's opacity: they get the ten-day window and the fade, as
+  lines, until they update. A Convex query reruns when its data changes, not as time passes, so on
+  such a build a lake left open while nothing on it changes keeps its lines at the weight they had
+  until the query reruns.
 - **The menu line** under "Tracks" says "Where reports from the last 10 days skated", built from
   the window setting (`tracksLayerLine`) so the words and the query cannot drift apart. The map's
   key calls the heat "Recent tracks", one soft patch with no scale. The phone has no menu line.
@@ -13896,10 +13905,13 @@ out by construction, put-in-gated clipping, the person-level opt-out) and supers
 unchanged and still convex-tested. The blur cannot undo the clipping: the clipped points never
 leave the server, the samples lie on the kept path, and at every zoom where the 150 m clip spans a
 put-in mark's 16 px or more, the farthest any heat can paint from a kept point (where MapLibre's
-shader cuts its kernel off) is under 150 m (`heatRespectsClipAt`, tested over every quarter zoom).
-Further out, the pixel floor makes the spread wider than the clip, but the whole clipped stretch is
-then smaller than a put-in mark on screen. The founder's second reason for the heat stands beside
-the clipping: a blended view keeps any one skate from being picked out.
+shader cuts its kernel off) is under 150 m (`heatRespectsClipAt`, tested over every quarter zoom
+and every latitude from 38°N north). Further out, the pixel floor makes the spread wider than the
+clip, but the whole clipped stretch is then smaller than a put-in mark on screen. The clip cuts
+150 m of travel, so this holds for a start that runs straight: a skater who turned soon after
+setting out, or came back past their put-in, has kept points nearer it, and the heat around them
+can reach it, as the line it replaces could. The founder's second reason for the heat stands
+beside the clipping: a blended view keeps any one skate from being picked out.
 
 **Amends D59.** A path's opacity is no longer its report's freshness; report aging is unchanged,
 and the bounty primitives are untouched. The D3 floor on path opacity is retired (`pathOpacity`,

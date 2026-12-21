@@ -51,6 +51,8 @@ import {
   seasonOf,
   seasonStartMs,
   standingOf,
+  trackHeatPublishedStart,
+  trackHeatWindowEndMs,
   trackHeatWindowStartMs,
   trackRecencyWeight,
 } from '@skating/core';
@@ -1170,8 +1172,8 @@ export interface AggregateTrackView {
    */
   opacity: number;
   /**
-   * When the skate started — the clock its weight and its window are on (D486). Added with the heat
-   * layer; an older client ignores it.
+   * When the skate started, held to the start of its hour (`trackHeatPublishedStart`) — the clock
+   * its weight is on (D486). Added with the heat layer; an older client ignores it.
    */
   startTime: number;
   /** Whether this track was clipped at the ends because its report withheld its put-in. */
@@ -1233,8 +1235,10 @@ export const listTracksForBody = query({
     // about the ice today, and is not read at all. A past season's window is empty, so it reads
     // nothing. The bound is in the index, so a busy lake's older rows never spend the scan.
     // `+ 1`: a skate exactly ten days old counts for nothing (`trackRecencyWeight`), so it isn't read.
+    // And not past the hour of clock skew a skate time may have: a start further out would count in
+    // full until ten days after a date that hasn't come (`trackHeatWindowEndMs`).
     const from = Math.max(seasonStartMs(season), trackHeatWindowStartMs(now) + 1);
-    const until = seasonEndMs(season);
+    const until = Math.min(seasonEndMs(season), trackHeatWindowEndMs(now));
     if (from >= until) return { tracks: [], truncated: 0 };
     const scanned = await ctx.db
       .query('gpsActivities')
@@ -1322,11 +1326,13 @@ export const listTracksForBody = query({
 
       // The skate's own age decides how much it counts (D486, amending D59): the layer answers
       // "where did people go lately", which the skate's own time answers, not its report's thumbs.
+      // Given out to the hour: this read needs no sign-in, and the minute is the report's to show.
+      const startTime = trackHeatPublishedStart(activity.startTime);
       tracks.push({
         activityId: activity._id,
         path,
-        opacity: trackRecencyWeight(activity.startTime, now),
-        startTime: activity.startTime,
+        opacity: trackRecencyWeight(startTime, now),
+        startTime,
         clipped,
       });
     }

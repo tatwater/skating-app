@@ -245,8 +245,9 @@ The L7 pivot made *our* privacy model the only one protecting skaters. Decided a
 (Phase 08, `gpsActivities.listTracksForBody`, each gate convex-tested): **publish-is-consent** (no
 k-anonymity), minors out by construction, put-in-gated endpoint clipping, a person-level opt-out on
 both surfaces. Since D486 (2026-12-21) the layer reads only the last ten days of skates and draws
-them as soft heat, never as lines, and its blur is held clear of the clipped ends
-(`heatRespectsClipAt`). Still 🟡 for two reasons:
+them as soft heat, never as lines; its blur reaches no further from a clipped path's kept end than
+the 150 m cut (`heatRespectsClipAt`), which keeps it off the put-in for a start that runs straight,
+and it gives each skate's start out only to the hour. Still 🟡 for two reasons:
 - [ ] Device verification of the aggregate layer (the roadmap's *Owed*).
 - [ ] The derivations over it (L9) need their own pass; the substrate rules still govern them.
 

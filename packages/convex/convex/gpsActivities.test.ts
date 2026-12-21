@@ -1,9 +1,11 @@
 import {
   FUTURE_REPORT_MESSAGE,
+  SKATE_TIME_FUTURE_TOLERANCE_MS,
   STALE_REPORT_MESSAGE,
   seasonOf,
   seasonStartMs,
   TRACK_HEAT,
+  trackRecencyWeight,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -1102,6 +1104,41 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     // The clock goes out with it, so a map can weigh the skate at its own time.
     expect(byId.get(older.activityId)?.startTime).toBe(sixDaysAgo);
     expect(byId.get(fresh.activityId)?.startTime).toBe(T0);
+  });
+
+  test('a skate’s start goes out to the hour, not the minute, and its weight is on that hour (D486)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const { activityId } = await skateAndReport(user, bodyId);
+    const exact = Date.now() - 3 * DAY - 37 * 60_000 - 12_345;
+    await t.run((ctx) => ctx.db.patch(activityId, { startTime: exact }));
+    expect(exact % HOUR).not.toBe(0);
+
+    // Signed out, the way any caller can ask.
+    const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
+    const published = Math.floor(exact / HOUR) * HOUR;
+    expect(tracks[0]?.startTime).toBe(published);
+    expect(tracks[0]?.opacity).toBeCloseTo(trackRecencyWeight(published, Date.now()), 6);
+  });
+
+  test('a start dated past the hour of clock skew is never read: it would count in full for months', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const skewed = await skateAndReport(user, bodyId, { key: 'skewed' });
+    const future = await skateAndReport(user, bodyId, { key: 'future' });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(skewed.activityId, {
+        startTime: Date.now() + SKATE_TIME_FUTURE_TOLERANCE_MS - 1,
+      });
+      await ctx.db.patch(future.activityId, {
+        startTime: Date.now() + SKATE_TIME_FUTURE_TOLERANCE_MS,
+      });
+    });
+
+    const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
+    expect(tracks.map((tr) => tr.activityId)).toEqual([skewed.activityId]);
   });
 
   test('the window stays inside this season: a late-June skate is last season’s on July 3 (D63, D486)', async () => {

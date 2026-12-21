@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import type { LineString } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import { haversineMeters } from './geometry';
+import { SKATE_TIME_FUTURE_TOLERANCE_MS } from './report';
 import { clipPathEnds, PUT_IN_CLIP_M } from './track';
 import {
   CLIP_UNRESOLVED_PX,
@@ -22,6 +23,8 @@ import {
   trackHeatClock,
   trackHeatPaint,
   trackHeatPoints,
+  trackHeatPublishedStart,
+  trackHeatWindowEndMs,
   trackHeatWindowMs,
   trackHeatWindowStartMs,
   trackRecencyWeight,
@@ -128,6 +131,21 @@ describe('trackRecencyWeight — how much a skate counts by its age', () => {
     expect(trackHeatClock(NOW + 59 * 60_000)).toBe(NOW);
     expect(trackHeatClock(NOW + HOUR)).toBe(NOW + HOUR);
     expect(trackHeatClock(NOW + 1, { ...TRACK_HEAT, clockMinutes: 0 })).toBe(NOW);
+  });
+
+  it('ends its window an hour of clock skew ahead, as a report’s skate time may run', () => {
+    expect(trackHeatWindowEndMs(NOW)).toBe(NOW + SKATE_TIME_FUTURE_TOLERANCE_MS);
+  });
+
+  it('gives a skate’s start out to its hour, never later than it was', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 4_000_000_000_000 }), (start) => {
+        const published = trackHeatPublishedStart(start);
+        expect(published).toBeLessThanOrEqual(start);
+        expect(start - published).toBeLessThan(HOUR);
+        expect(published % HOUR).toBe(0);
+      }),
+    );
   });
 });
 
@@ -316,9 +334,31 @@ describe('the heat on screen — soft at every zoom, and clear of a clipped stre
   it('never reaches over the put-in clip where a clipped stretch could be made out (D58)', () => {
     for (const z of zooms) expect(heatRespectsClipAt(z)).toBe(true);
     // Where the map is close enough to make out a door, the reach is under the clip outright.
-    const close = zooms.filter((z) => PUT_IN_CLIP_M / metersPerPixel(z, 44) >= CLIP_UNRESOLVED_PX);
+    const close = zooms.filter(
+      (z) => PUT_IN_CLIP_M / metersPerPixel(z, TRACK_HEAT.referenceLatitude) >= CLIP_UNRESOLVED_PX,
+    );
     expect(close.length).toBeGreaterThan(0);
     for (const z of close) expect(heatReachMetersAt(z)).toBeLessThan(PUT_IN_CLIP_M);
+  });
+
+  it('holds north of the reference latitude too, where a pixel covers less ground', () => {
+    // MapLibre spreads a point over the same pixels at every latitude, so the reach on the ground
+    // scales with the pixel's size there: widest at the reference latitude, shorter to the north.
+    for (let lat = TRACK_HEAT.referenceLatitude; lat <= 50; lat += 0.5) {
+      for (const z of zooms) {
+        const scale = metersPerPixel(z, lat) / metersPerPixel(z, TRACK_HEAT.referenceLatitude);
+        const reach = heatReachMetersAt(z) * scale;
+        const unresolved = PUT_IN_CLIP_M / metersPerPixel(z, lat) < CLIP_UNRESOLVED_PX;
+        expect(reach < PUT_IN_CLIP_M || unresolved).toBe(true);
+      }
+    }
+  });
+
+  it('would not hold south of it: the reference latitude is the guard’s southern edge', () => {
+    const atFortyFour: TrackHeatSettings = { ...TRACK_HEAT, referenceLatitude: 44 };
+    // Stops worked out at 44°N, drawn at 38°N: the same pixels cover about 10% more ground.
+    const scale = metersPerPixel(16, 38) / metersPerPixel(16, 44);
+    expect(heatReachMetersAt(16, atFortyFour) * scale).toBeGreaterThan(PUT_IN_CLIP_M);
   });
 
   it('fails the clip check for a spread that would reach over it — the guard is live', () => {

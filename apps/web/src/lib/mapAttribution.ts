@@ -56,9 +56,11 @@ const leadsTheStack = (line: HTMLElement) => /OpenStreetMap/i.test(line.textCont
 
 /**
  * Regroup MapLibre's joined credits into one line each, OpenStreetMap's first. MapLibre writes each
- * credit's nodes with a separate ` | ` text node between them, which is what splits them here; a
- * credit's own text is never one of those nodes. Run on credits already stacked (MapLibre skipped a
- * rebuild because nothing changed), it leaves them as they are.
+ * credit's nodes with a separate ` | ` text node between them, which is what splits them here. A
+ * credit whose own markup put a bare ` | ` text between two of its links would split in two as well;
+ * none of this map's credits does, and one that did would still show every word and link, only on
+ * two lines. Run on credits already stacked (MapLibre skipped a rebuild because nothing changed), it
+ * leaves them as they are.
  */
 export function stackCredits(inner: HTMLElement): void {
   const nodes = [...inner.childNodes];

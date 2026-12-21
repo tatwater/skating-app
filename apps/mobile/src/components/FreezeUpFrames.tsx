@@ -42,7 +42,6 @@
 import { GeoJSONSource, Layer, RasterSource } from '@maplibre/maplibre-react-native';
 import {
   archiveUrl,
-  CONTOUR_BEFORE_LAYER_ID,
   copernicusCredit,
   type IndexedFrame,
   seamFeature,
@@ -50,6 +49,7 @@ import {
 } from '@skating/core';
 import type { MultiPolygon, Polygon } from 'geojson';
 import { useMemo, useState } from 'react';
+import { PHONE_UNDERLAY_BEFORE_LAYER_ID } from '../lib/contourMap';
 import { env } from '../lib/env';
 
 export const FREEZE_UP_SOURCE_ID = 'freeze-up-frame';
@@ -88,7 +88,7 @@ function Frame({ frame, season, prefix }: { frame: IndexedFrame; season: string;
         type="raster"
         // Under every pin, track and hazard that follows, for the reason contours are: imagery is
         // context and hazards are the product, so if the two ever compete the picture loses.
-        beforeId={CONTOUR_BEFORE_LAYER_ID}
+        beforeId={PHONE_UNDERLAY_BEFORE_LAYER_ID}
         paint={{
           'raster-opacity': 1,
           // ⚠ Off, matching web. MapLibre's cross-zoom blending smears an alpha-masked edge, turning
@@ -213,7 +213,7 @@ export function FreezeUpFrames({
           <Layer
             id={FREEZE_UP_SEAM_LAYER_ID}
             type="line"
-            beforeId={CONTOUR_BEFORE_LAYER_ID}
+            beforeId={PHONE_UNDERLAY_BEFORE_LAYER_ID}
             layout={{ 'line-join': 'round', 'line-cap': 'round' }}
             paint={{
               // White rather than a theme color: every palette in this app already means something,

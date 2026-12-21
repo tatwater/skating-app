@@ -32,6 +32,7 @@ import {
   NO_HELD_FRAMES,
   prefetchFrames,
   SUB_AREA_MIN_RENDER_ZOOM,
+  TRACK_HEAT_LAYER_ID,
   trackHeatClock,
   trackHeatPaint,
   trackHeatPoints,
@@ -58,7 +59,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Paragraph, Text, XStack, YStack } from 'tamagui';
 import { cacheBody } from '../lib/bodyCache';
 import {
-  CONTOUR_BEFORE_LAYER_ID,
   CONTOUR_FADE_MS,
   CONTOUR_LAYER_ID,
   CONTOUR_MIN_ZOOM,
@@ -74,6 +74,7 @@ import {
   contourWidthExpression,
   formatContourCredit,
   maxContourDepthFt,
+  PHONE_UNDERLAY_BEFORE_LAYER_ID,
 } from '../lib/contourMap';
 import { env } from '../lib/env';
 import { useFeedFilters } from '../lib/feedFiltersStore';
@@ -930,7 +931,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
          * style object (D34 amendment). Web's `useMapCanvas` re-creates on `flavor` for the same
          * reason, and on native it fixes a visible bug: a style *reload* re-adds these declarative
          * `<Layer>` children in an order nothing guarantees, so `FreezeUpFrames` — the last child,
-         * which uses `beforeId` to sit *below* `sub-area-outline` — could re-register while that
+         * which uses `beforeId` to sit *below* the track heat — could re-register while that
          * anchor didn't exist yet and end up under the water fill. The lake polygon then drew on
          * top of the aerial imagery, and picking a new date kept feeding frames to the same wrong
          * z-position. A remount re-adds every layer from scratch, in child order, once.
@@ -1018,10 +1019,17 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
 
         {/* ── The community tracks as soft heat (D486): the last ten days of posted skates on the open
           lake, newest strongest, as points rather than lines so no one skate can be traced out of
-          it. On the water, under the names, the pins, the walk and every hazard. What it shows is
-          where reports went lately — never a word about the ice, and an empty lake says nothing. */}
+          it. On the water fill and over the imagery and contours (which anchor beneath it), under
+          the shore line, the names, the pins, the walk and every hazard — the web's order. What it
+          shows is where reports went lately — never a word about the ice, and an empty lake says
+          nothing. Mounted right after the water, so its anchor exists when it is added. */}
         <GeoJSONSource id="tracks" data={trackHeatFC}>
-          <Layer id="track-heat" type="heatmap" paint={trackHeatLayerPaint as never} />
+          <Layer
+            id={TRACK_HEAT_LAYER_ID}
+            type="heatmap"
+            beforeId="water-outline"
+            paint={trackHeatLayerPaint as never}
+          />
         </GeoJSONSource>
 
         {/* Landmark names (D202): text, never a marker — a landmark has no page, so nothing here takes
@@ -1106,7 +1114,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
               id={CONTOUR_LAYER_ID}
               type="line"
               source-layer={CONTOUR_SOURCE_LAYER}
-              beforeId={CONTOUR_BEFORE_LAYER_ID}
+              beforeId={PHONE_UNDERLAY_BEFORE_LAYER_ID}
               // A guard rail, not the mechanism: a sheet can be open while the camera is zoomed out,
               // and a lake's isobaths at z6 are a smear that says nothing.
               minzoom={CONTOUR_MIN_ZOOM}
