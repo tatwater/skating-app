@@ -1692,6 +1692,10 @@ skater without giving anything back to the person who left.
 | **Anonymized** | everything else on the public record — reports, hazards, ratings, confirmations, flags, put-ins, point events, bodies and sub-areas | finalization, by one write |
 | **Kept, severed** | GPS tracks linked to a visible report | finalization |
 
+**Amended by D479 (2026-12-21):** a track from a provider whose tracks are held only while the
+account exists (Garmin to start) is erased at finalization even on a visible report; the report
+stays.
+
 **Three things this fixes that the erasure rule had broken:**
 
 - **Bucket 3 was unreachable.** D62's "kept, severed from identity" existed only on paper: the purge
@@ -13609,3 +13613,39 @@ nothing new. With the put-in hidden, a photo waits unplaced whenever a piece is 
 without its coordinate if it is sent before the piece arrives.
 
 **Related:** D3, D42, D58, D207, [`phase-A10`](./phases/A10-reporting-flow.md) §8 and A10-10.
+
+## D479 — A track a provider delivered under terms that end with the account is erased at account deletion, even on a report that stays (amends D62)
+
+**Decided (2026-12-21, the founder, on joining Garmin's developer program).**
+
+- **A named set of providers whose tracks are held only while the account exists**:
+  `ACCOUNT_BOUND_TRACK_PROVIDERS` in `packages/core/src/activityProviders.ts`, beside the provider
+  list (which moved there from `lib/enums.ts`), with `isAccountBoundTrackProvider`. `garmin` to
+  start; a later provider is one line.
+- **At finalization such a track is deleted, published or not.** D62 (its second amendment) keeps
+  a track linked to a visible report, severed from its author; for these providers the `tracks`
+  stage deletes it instead. Our own recordings (`native`) and a skater's imported files (`gpx`)
+  keep D62's rule unchanged.
+- **The report stays, as "Deleted skater"**, like the rest of the person's reports. It lets go of
+  the track: `activityId` is cleared, and `source` stays `activity`, since it was filed from one.
+  Every track the stage deletes now clears its report's pointer the same way, a hidden report's
+  under D62 included, so no surviving report names a missing row. Every reader of a report's track
+  (the report's map, the community layer, the feed's silhouette, the group-share map, the bay
+  stamp) already read a missing track as none.
+- **Photos keep their places** (the founder, the same day, reversing the first proposal to unplace
+  them): a photo placed along the track was given that position when it was posted, and it stays
+  where it is when the track goes. The position is the photo row's own `coord`; nothing draws a
+  photo from the track.
+- **A copy the erased row had superseded** (A08 §2.4a) keeps its link and draws in its place on the
+  community layer: its pointer names a missing row, which every reader of it treats as no winner.
+
+**Why:** a track that arrives through a provider's API is kept under that provider's terms, and
+for Garmin those don't reach past the account. The report is the skater's own observation and
+stays with the community record; only what the provider delivered goes.
+
+**Cost:** a departed Garmin skater's reports lose their tracks from the report and the community
+layer, which D62 kept for other skaters. Their photos' positions stay, so a report can still show
+roughly where on the ice they were.
+
+**Related:** D24, D58, D62 (second amendment), D478, `backlog/partnerships.md` *Founder rulings,
+2026-12-21*, `docs/account-deletion.md`.

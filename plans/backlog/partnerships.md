@@ -12,7 +12,8 @@
 > and the page's date where the page shows one. A claim from the press or a forum is labeled as such
 > and is never the provider's word. Each gap is named as *could not confirm*.
 >
-> **The founder ruled on 2026-12-20** (*Founder rulings, 2026-12-20* below). What follows his
+> **The founder ruled on 2026-12-20 and 2026-12-21** (*Founder rulings* below). Gli was accepted
+> into Garmin's developer program on 2026-12-20. What follows his
 > rulings is labeled for what it is: the open design points are questions for the phase's scoping,
 > and the build order is a proposal for him, not a ruling.
 
@@ -371,7 +372,8 @@ These are the founder's, as given on 2026-12-20.
    serves the dev site, titled "[Dev] Gli" and hidden from search; he expects the cutover within
    about a day. The form asks for the company's website and privacy policy URLs (*The Starter form
    itself* above). He and the thread walk the form together.
-   - Submitted: not yet submitted. It goes in after the cutover, as ruled above.
+   - Submitted, and accepted into Garmin's developer program on 2026-12-20 (*Founder rulings,
+     2026-12-21* below).
    - Entered as the organization: not yet decided. The thread suggested "Gli (Teagan Atwater)" as the
      Company Name, `https://skate.report` as the website and `https://skate.report/privacy` as the
      privacy policy; the founder has not answered those suggestions.
@@ -423,6 +425,37 @@ The form's third parties, as the founder read and accepted them on 2026-12-20:
   lake and the day.
 
 No analytics provider receives Garmin data. No AI provider processes it, and it trains no model.
+
+## Founder rulings, 2026-12-21
+
+These are the founder's, as given on 2026-12-21, after Gli was accepted into Garmin's developer
+program on 2026-12-20.
+
+1. **The agreement he accepted is newer than the two public texts** summarized under *The terms
+   that bind display* above. Its terms are not recorded in this repo, which is public; a question
+   about what it allows goes to the founder.
+2. **A Garmin-delivered track is never pushed to Strava or any other service.** Strava push
+   (`strava.ts`) has no provider check today; one is owed before a Garmin row can exist.
+3. **A Garmin-delivered track is erased when account deletion is final**, even on a report that
+   stays (D479, amending D62). The report stays as "Deleted skater". Its photos keep the positions
+   they were posted with, a photo placed along the track included: that position was granted to
+   the photo, and it stays when the track goes.
+4. **The group-share email may show a Garmin-delivered track** on its map, with the Garmin credit
+   visible in the map image itself.
+5. **No AI extraction, evaluation set or path-clustering inference ever takes a Garmin-delivered
+   track, or anything derived from one.** This covers A10's author-side extraction, its eval sets,
+   and L9's path-cluster hazard deduction.
+6. **Mockups go to Garmin 30 days before any Garmin screen ships.** The founder sends them, and the
+   clock for a screen starts when he does; he will ask whether Garmin can move faster.
+7. **The invitation's answers.** Declining deletes the track. One left unanswered is deleted after
+   14 days: people are meant to report within a week anyway.
+8. **Disconnecting Garmin** stops delivery and deletes the tracks not yet posted. Tracks on posted
+   reports stay.
+
+The privacy notice says all of this under *Garmin, if you connect it* (`PRIVACY.md`, 2026-12-21),
+and the terms name Garmin among the third-party services (`TERMS.md`, 2026-12-21). Still open:
+whether the server keeps per-point times until a report is posted (*Open design points* below).
+The notice is written as if it does.
 
 ## Open design points
 
@@ -489,9 +522,10 @@ These are the planning thread's open points, not rulings. Each is a question for
   has no service worker. `activity_detected` already prompts about our own recorder's unreported
   skates: an hourly sweep takes rows still `pending` three hours after `detectedAt`, files one
   notification, and flips the row to `prompted`. A row is `pending`, `prompted`, `converted` or
-  `dismissed`. Open: what a declined or ignored prompt does to a held track. Today an unreported row
-  is kept. A search of `packages/convex` found no expiry for one. Account deletion keeps a row only
-  when it is linked to a visible report (`accountDeletion.ts`).
+  `dismissed`. What a declined or ignored prompt does to a held Garmin track is ruled (*Founder
+  rulings, 2026-12-21*, ruling 7) and not built: today an unreported row is kept, and a search of
+  `packages/convex` found no expiry for one. Account deletion keeps a row only when it is linked to
+  a visible report, and never a Garmin row (D479, `accountDeletion.ts`).
 - **Garmin's terms still apply** (*The terms that bind display* above): the "Garmin [device model]"
   credit, 30 days' notice with mockups before any new display, and the AI disclosure clause.
 

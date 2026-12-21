@@ -20,7 +20,8 @@ your notes, your comments, your photo captions, permanently.
 
 Decisions behind this: **D33** and **D62** with its amendments (the window, the buckets, read-only,
 redact-don't-erase), **D58** (publish-is-consent), **D13** (all reports public), **D3** (never assert
-safety), **D297** (the consent record, kept six years past finalization).
+safety), **D297** (the consent record, kept six years past finalization), **D479** (a track from a
+provider whose tracks go with the account is erased, not kept).
 
 ---
 
@@ -53,6 +54,8 @@ observation stays.
 **3. Published means published.** A GPS track is kept if and only if it's attached to a visible
 report — not a rule invented for deletion, but the first privacy gate of the aggregate tracks layer,
 *publish-is-consent* (D58), reused. A recording you never published was never anyone's business.
+The one exception is a track a provider delivered under terms that end with the account (D479):
+it goes at finalization even on a visible report, and the report stays without it.
 
 ---
 
@@ -88,6 +91,7 @@ The **observations**, indefinitely, for the community's sake rather than yours:
   else's does — and each marker says when it was last used, because a pull-off from three winters ago
   can be posted or fenced by now.
 - **Published GPS tracks**, severed from your identity — see [the four buckets](#the-four-buckets).
+  Not a Garmin-delivered one: that is erased at finalization (D479).
 
 And one thing for a different reason, and for a fixed time: **the record of what you agreed
 to** — each terms acceptance and each Know Before You Go completion, with the name, email and date of
@@ -374,6 +378,27 @@ rather than luck. All four of its gates read data that survives:
 | Put-in clipping | the report's `showPutIn` | unchanged — the 150 m clip at both ends preserved exactly |
 | Global opt-out | `excludeTracksFromAggregate` | tombstone survives → honors their last choice |
 
+### Erased even when published — a track that goes with the account (D479)
+
+> An activity whose provider is in `ACCOUNT_BOUND_TRACK_PROVIDERS` (`packages/core`, `garmin` to
+> start) is deleted at finalization, whether or not its report is visible.
+
+A track that arrives through a provider's API is kept under that provider's terms, and Garmin's
+don't reach past the account. So the `tracks` stage deletes it where it would keep and sever one of
+ours. What stays and what goes:
+
+- **The report stays**, as "Deleted skater", like every other report of theirs. It lets go of the
+  track (`activityId` cleared; `source` stays `activity`). The report's map, the aggregate layer, the
+  feed card's silhouette, a group share's map and the bay stamp all read a missing track as none.
+- **Its photos stay where they were placed**, a photo the track placed included: the position was
+  the photo's own `coord` from the moment it was posted, and nothing draws a photo from the track.
+- **A copy of the same skate the erased row had superseded** (A08 §2.4a) keeps its own link and draws
+  in its place; its `supersededByActivityId` now names a missing row, which every reader of that
+  pointer treats as no winner.
+
+Every track the stage deletes, under either rule, clears its report's `activityId` the same way, so
+no surviving report points at a row that isn't there.
+
 ---
 
 ## The consent record: sealed, severed, six years
@@ -576,6 +601,7 @@ and it keeps only what that conversation already holds — never the original em
 |---|---|---|
 | Your profile, once you ask | not at all — cleared at the request | — |
 | Your reports, hazards and published tracks | indefinitely, pseudonymized | — |
+| A Garmin-delivered track, published or not | until the deletion is final | the finalize `tracks` stage (D479) |
 | The **words** on them | 30 days past the skate, and unconditionally at finalization | the ghost sweep (hourly while pending), then the finalize `redact` stage |
 | Your comments | the row indefinitely, the text on the same clock | the same sweep |
 | **Photo images attached to a report or hazard** | indefinitely — only the caption is cleared | — (see [known gaps](#known-gaps)) |
