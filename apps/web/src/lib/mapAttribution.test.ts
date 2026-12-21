@@ -11,7 +11,7 @@
 
 import * as maplibregl from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
-import { FoldedAttributionControl } from './mapAttribution';
+import { CREDIT_LINE_CLASS, FoldedAttributionControl, stackCredits } from './mapAttribution';
 
 const OSM = '© OpenStreetMap contributors';
 const COPERNICUS = 'Copernicus Sentinel data 2025–2026';
@@ -72,6 +72,13 @@ function mount<C extends maplibregl.AttributionControl = FoldedAttributionContro
 
 const shown = (el: Element) => el.classList.contains('maplibregl-compact-show');
 
+/** The credits as the plate stacks them: one line each, top to bottom. */
+const lines = (inner: HTMLElement) =>
+  [...inner.children].map((line) => {
+    expect(line.classList.contains(CREDIT_LINE_CLASS)).toBe(true);
+    return line.textContent;
+  });
+
 /**
  * A press on the ⓘ as a browser runs it: MapLibre's click handler, then the `<summary>`'s own
  * activation behavior flipping `open` (jsdom implements that part, so a click is the whole press).
@@ -108,7 +115,7 @@ describe('FoldedAttributionControl', () => {
     expect(shown(container)).toBe(false);
     expect(container.open).toBe(false);
     // Folded, not dropped: the exact credit is in the control, one press away.
-    expect(inner.textContent).toBe(OSM);
+    expect(lines(inner)).toEqual([OSM]);
   });
 
   it('folds a control that already has credits at mount', () => {
@@ -127,9 +134,9 @@ describe('FoldedAttributionControl', () => {
     map.addSource('aerial', AERIAL);
     expect(shown(container)).toBe(false);
     // Every active source's credit rides in the control, in MapLibre's order (shortest first).
-    expect(inner.textContent).toBe(`${AERIAL} | ${OSM} | ${COPERNICUS}`);
+    expect(lines(inner)).toEqual([OSM, AERIAL, COPERNICUS]);
     map.removeSource('aerial');
-    expect(inner.textContent).toBe(`${OSM} | ${COPERNICUS}`);
+    expect(lines(inner)).toEqual([OSM, COPERNICUS]);
   });
 
   it('opens on the ⓘ and folds again on a second press', () => {
@@ -150,7 +157,7 @@ describe('FoldedAttributionControl', () => {
     map.addSource('freeze-up', COPERNICUS);
     map.fire('resize');
     expect(shown(container)).toBe(true);
-    expect(inner.textContent).toBe(`${OSM} | ${COPERNICUS}`);
+    expect(lines(inner)).toEqual([OSM, COPERNICUS]);
   });
 
   it('closes the <details> too when a drag folds the open credits', () => {
@@ -195,9 +202,9 @@ describe('FoldedAttributionControl', () => {
       const { map, control, inner } = mount();
       map.addSource('water', OSM);
       control.setExtraAttribution(SURVEYED);
-      expect(inner.textContent).toBe(`${OSM} | ${SURVEYED}`);
+      expect(lines(inner)).toEqual([OSM, SURVEYED]);
       control.setExtraAttribution(null);
-      expect(inner.textContent).toBe(OSM);
+      expect(lines(inner)).toEqual([OSM]);
     });
 
     it('replaces the last one when the lines in view change hands: never stale, never doubled', () => {
@@ -205,10 +212,10 @@ describe('FoldedAttributionControl', () => {
       map.addSource('water', OSM);
       control.setExtraAttribution(SURVEYED);
       control.setExtraAttribution(INTERPOLATED);
-      expect(inner.textContent).toBe(`${OSM} | ${INTERPOLATED}`);
+      expect(lines(inner)).toEqual([OSM, INTERPOLATED]);
       control.setExtraAttribution(INTERPOLATED);
       map.addSource('freeze-up', COPERNICUS);
-      expect(inner.textContent).toBe(`${OSM} | ${COPERNICUS} | ${INTERPOLATED}`);
+      expect(lines(inner)).toEqual([OSM, COPERNICUS, INTERPOLATED]);
     });
 
     it('shows once when a source declares the same credit', () => {
@@ -216,7 +223,7 @@ describe('FoldedAttributionControl', () => {
       map.addSource('water', OSM);
       map.addSource('contours', SURVEYED);
       control.setExtraAttribution(SURVEYED);
-      expect(inner.textContent).toBe(`${OSM} | ${SURVEYED}`);
+      expect(lines(inner)).toEqual([OSM, SURVEYED]);
     });
 
     it('treats blank as none', () => {
@@ -224,7 +231,7 @@ describe('FoldedAttributionControl', () => {
       map.addSource('water', OSM);
       control.setExtraAttribution('   ');
       expect(control.options.customAttribution).toBeUndefined();
-      expect(inner.textContent).toBe(OSM);
+      expect(lines(inner)).toEqual([OSM]);
     });
 
     it('is text, never markup: a tile’s agency label is data', () => {
@@ -232,7 +239,7 @@ describe('FoldedAttributionControl', () => {
       map.addSource('water', OSM);
       control.setExtraAttribution('Maine DEP / MaineIF&W <img src=x onerror=alert(1)>');
       expect(inner.querySelector('img')).toBeNull();
-      expect(inner.textContent).toBe(`${OSM} | Maine DEP / MaineIF&W <img src=x onerror=alert(1)>`);
+      expect(lines(inner)).toEqual([OSM, 'Maine DEP / MaineIF&W <img src=x onerror=alert(1)>']);
     });
 
     it('can be set before the control is added, and shows on mount', () => {
@@ -241,9 +248,9 @@ describe('FoldedAttributionControl', () => {
       const control = new FoldedAttributionControl();
       control.setExtraAttribution(SURVEYED);
       const container = control.onAdd(map as unknown as maplibregl.Map);
-      expect(container.querySelector('.maplibregl-ctrl-attrib-inner')?.textContent).toBe(
-        `${OSM} | ${SURVEYED}`,
-      );
+      expect(
+        lines(container.querySelector('.maplibregl-ctrl-attrib-inner') as HTMLElement),
+      ).toEqual([OSM, SURVEYED]);
       expect(shown(container)).toBe(false);
     });
 
@@ -278,7 +285,7 @@ describe('FoldedAttributionControl', () => {
       expect(container.classList.contains('maplibregl-compact')).toBe(true);
       expect(shown(container)).toBe(false);
       expect(container.open).toBe(false);
-      expect(inner.textContent).toBe(SURVEYED);
+      expect(lines(inner)).toEqual([SURVEYED]);
     });
   });
 
@@ -286,5 +293,51 @@ describe('FoldedAttributionControl', () => {
     const { map, control } = mount();
     control.onRemove();
     for (const set of map.handlers.values()) expect(set.size).toBe(0);
+  });
+});
+
+describe('the credits, stacked a line each (2026-12-21)', () => {
+  it('puts OpenStreetMap’s first whatever its length, and keeps the rest in MapLibre’s order', () => {
+    const { map, inner } = mount();
+    map.addSource('aerial', AERIAL);
+    map.addSource('water', OSM);
+    map.addSource('frames', COPERNICUS);
+    expect(lines(inner)).toEqual([OSM, AERIAL, COPERNICUS]);
+    // No separator survives: the lines are the whole of the plate.
+    expect(inner.textContent).not.toContain(' | ');
+  });
+
+  it('keeps a credit’s links working inside its line', () => {
+    const { map, inner } = mount();
+    map.addSource('water', '<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>');
+    map.addSource('frames', COPERNICUS);
+    const [first] = [...inner.children];
+    const link = first?.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('https://www.openstreetmap.org/copyright');
+    expect(first?.textContent).toBe('© OpenStreetMap');
+  });
+
+  it('stays stacked when a rebuild finds nothing changed', () => {
+    const { map, inner } = mount();
+    map.addSource('water', OSM);
+    map.addSource('frames', COPERNICUS);
+    map.fire('sourcedata', { type: 'sourcedata', dataType: 'source', sourceDataType: 'metadata' });
+    expect(lines(inner)).toEqual([OSM, COPERNICUS]);
+  });
+
+  it('splits only on MapLibre’s own separators, never inside a credit', () => {
+    const inner = document.createElement('div');
+    inner.append('A credit | with a bar', ' | ', 'Another');
+    stackCredits(inner);
+    expect(lines(inner)).toEqual(['A credit | with a bar', 'Another']);
+    // Run again on what it built: nothing moves.
+    stackCredits(inner);
+    expect(lines(inner)).toEqual(['A credit | with a bar', 'Another']);
+  });
+
+  it('leaves an empty plate empty', () => {
+    const inner = document.createElement('div');
+    stackCredits(inner);
+    expect(inner.childNodes).toHaveLength(0);
   });
 });

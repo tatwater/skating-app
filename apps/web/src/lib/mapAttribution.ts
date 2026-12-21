@@ -36,9 +36,55 @@
  * hands the credit in through `setExtraAttribution`, which keeps it in MapLibre's own
  * `customAttribution` and asks the control to rebuild. It is the same rebuild a source arriving runs,
  * so the fold above and the theme (all CSS, `styles/app.css`) see nothing new.
+ *
+ * **One credit per line, OpenStreetMap's first** (the founder, 2026-12-21: *"stack the
+ * attributions instead of running them in one long wrapping line"*). MapLibre joins the credits
+ * with ` | `, shortest first, each separator its own text node; after every rebuild the credits are
+ * regrouped into a line each (`stackCredits`), the links inside them untouched. OpenStreetMap's
+ * leads because the license asks for it, whatever its length; the rest keep MapLibre's order. The
+ * regrouping runs after MapLibre's own rebuild, never instead of it, so the dedupe, the fold and
+ * MapLibre's "nothing changed" check all work as before.
  */
 
 import * as maplibregl from 'maplibre-gl';
+
+/** The class each credit's line carries. */
+export const CREDIT_LINE_CLASS = 'map-credit-line';
+
+/** The credit that leads the stack: the license asks for OpenStreetMap's to be seen. */
+const leadsTheStack = (line: HTMLElement) => /OpenStreetMap/i.test(line.textContent ?? '');
+
+/**
+ * Regroup MapLibre's joined credits into one line each, OpenStreetMap's first. MapLibre writes each
+ * credit's nodes with a separate ` | ` text node between them, which is what splits them here; a
+ * credit's own text is never one of those nodes. Run on credits already stacked (MapLibre skipped a
+ * rebuild because nothing changed), it leaves them as they are.
+ */
+export function stackCredits(inner: HTMLElement): void {
+  const nodes = [...inner.childNodes];
+  if (
+    nodes.length > 0 &&
+    nodes.every((n) => n instanceof HTMLElement && n.classList.contains(CREDIT_LINE_CLASS))
+  ) {
+    return;
+  }
+  const groups: Node[][] = [[]];
+  for (const node of nodes) {
+    if (node.nodeType === Node.TEXT_NODE && node.textContent === ' | ') groups.push([]);
+    else groups[groups.length - 1]?.push(node);
+  }
+  const lines = groups
+    .filter((group) => group.length > 0)
+    .map((group) => {
+      const line = document.createElement('span');
+      line.className = CREDIT_LINE_CLASS;
+      line.append(...group);
+      return line;
+    });
+  const lead = lines.findIndex(leadsTheStack);
+  if (lead > 0) lines.unshift(...lines.splice(lead, 1));
+  inner.replaceChildren(...lines);
+}
 
 /** The credit as text: `customAttribution` is HTML, and a tile's agency label is data. */
 const asHtmlText = (text: string) =>
@@ -70,6 +116,13 @@ export class FoldedAttributionControl extends maplibregl.AttributionControl {
         this._container.removeAttribute('open');
       }
     };
+  }
+
+  /** MapLibre's rebuild, then the credits stacked a line each. */
+  override _updateAttributions(): void {
+    super._updateAttributions();
+    // `_innerContainer` exists only once the control is added; MapLibre's own rebuild bails before.
+    if (this._innerContainer) stackCredits(this._innerContainer);
   }
 
   /**
