@@ -68,17 +68,23 @@ export function OtherSessionsSection({
   const offered = others === 'unknown' || (typeof others === 'number' && others > 0);
 
   // The button leaves once nothing else is signed in: a confirm left open goes with it rather than
-  // coming back on its own the next time there's someone to sign out, and focus the button held
-  // lands on the block, not the top of the page.
+  // coming back on its own the next time there's someone to sign out. When it leaves at the end of
+  // the person's own press, focus lands on the block rather than the top of the page; a count that
+  // drops by itself (a read on the tab's focus) moves nothing.
   const wasOffered = useRef(offered);
+  const pressed = useRef(false);
   useEffect(() => {
     const left = wasOffered.current && !offered;
     wasOffered.current = offered;
-    if (!left) return;
-    setConfirming(false);
-    const focused = document.activeElement;
-    if (focused === null || focused === document.body) block.current?.focus();
-  }, [offered]);
+    if (left) {
+      setConfirming(false);
+      const focused = document.activeElement;
+      if (pressed.current && (focused === null || focused === document.body)) {
+        block.current?.focus({ preventScroll: true });
+      }
+    }
+    if (!busy) pressed.current = false;
+  }, [offered, busy]);
 
   return (
     <Section title="Other devices">
@@ -115,6 +121,7 @@ export function OtherSessionsSection({
                       the page's toast, and the button holds busy meanwhile. */}
                     <AlertDialogAction
                       onClick={() => {
+                        pressed.current = true;
                         setConfirming(false);
                         void onSignOutOthers();
                       }}

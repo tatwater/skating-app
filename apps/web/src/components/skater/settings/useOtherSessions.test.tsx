@@ -49,7 +49,7 @@ import {
 
 /** The shape of Clerk's refusal for a session past the reverification window. */
 const REVERIFY = { clerk_error: { type: 'forbidden', reason: 'reverification-error' } };
-const cancelled = () => new ClerkRuntimeError('closed', { code: 'reverification_cancelled' });
+const canceled = () => new ClerkRuntimeError('closed', { code: 'reverification_cancelled' });
 
 type FakeSession = {
   id: string;
@@ -420,7 +420,7 @@ describe('useOtherSessions', () => {
 
   it('stops, and says nothing, when the person steps back from the check', async () => {
     const { result } = await mounted();
-    laptop.revoke.mockRejectedValueOnce(cancelled());
+    laptop.revoke.mockRejectedValueOnce(canceled());
     await act(async () => result.current.onSignOutOthers());
     expect(phone.revoke).not.toHaveBeenCalled();
     expect(m.toast).not.toHaveBeenCalled();

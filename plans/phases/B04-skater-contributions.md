@@ -281,8 +281,8 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
 - **2026-12-21 · found by** the same build — the phone app's Settings has no *Sign out everywhere
   else*: the web's block (`settings/OtherSessionsSection.tsx`, bound to Clerk in
   `settings/useOtherSessions.ts`) is the shape to follow, and where it sits waits on the founder's
-  layout for the phone's Settings. The new-device email names Settings → Account without saying
-  which app, so a phone-only skater looks for it there today and finds nothing. *Not yet planned.*
+  layout for the phone's Settings. Until then the new-device email names Settings → Account *on the
+  web*, so a phone-only skater has to sign in on the web to use it. *Not yet planned.*
 
 ---
 

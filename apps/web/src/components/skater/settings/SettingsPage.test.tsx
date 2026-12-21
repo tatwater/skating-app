@@ -142,6 +142,7 @@ beforeEach(() => {
   resetGeocoderSession();
   navigate.mockClear();
   m.signOut.mockClear();
+  m.signOutOthers.mockClear();
   m.toast.mockClear();
   m.suggest.mockReset();
   m.suggest.mockResolvedValue({ status: 'ok', attribution: 'A', suggestions: [] });

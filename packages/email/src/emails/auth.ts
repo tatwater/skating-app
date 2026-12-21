@@ -350,7 +350,7 @@ export function newDeviceSignInEmail(input: {
     ...(input.near !== undefined ? [{ label: 'Near', value: input.near }] : []),
     ...(input.ip !== undefined ? [{ label: 'IP address', value: input.ip, mono: true }] : []),
   ];
-  const others = `In Settings → Account on the web you can also choose “${SIGN_OUT_OTHERS_LABEL}” to sign out every device but the one you’re using, and remove any passkey or connected account you don’t recognize.`;
+  const others = `In Settings → Account on the web you can also choose “${SIGN_OUT_OTHERS_LABEL}” to stay signed in only on the browser you’re using, and remove any passkey or connected account you don’t recognize.`;
   return {
     subject: 'New sign-in to your Gli account',
     preview: text,

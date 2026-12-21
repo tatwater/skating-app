@@ -144,6 +144,8 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
       }
       setHeld({ kind: 'known', others });
     };
+    // Each mount and each new user asks Clerk again, never a list cached on an earlier visit.
+    forgetSessions(user);
     user.getSessions().then(
       (sessions) => settleRead(otherSessions(sessions, clerk.session?.id)),
       () => settleRead(null),

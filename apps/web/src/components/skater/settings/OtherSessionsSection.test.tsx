@@ -82,25 +82,43 @@ describe('OtherSessionsSection', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
 
-  it('puts focus on the block when the button it was on leaves, and takes none on its own', () => {
+  it('takes no focus when the count changes by itself', () => {
     const props = renderBlock({ others: 'checking' });
-    expect(document.activeElement).toBe(document.body);
     props.rerender({ others: 2 });
     expect(document.activeElement).toBe(document.body);
+    // A read on the tab's focus finds nothing left: the button goes, and nothing moves.
+    props.rerender({ others: 0 });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('puts focus on the block when the person’s own press takes the button away', async () => {
+    const props = renderBlock();
     const block = screen
       .getByText('You’re also signed in on 2 other devices.')
       .closest('[tabindex]');
-    // Focus is still somewhere on the page: it stays there.
+    fireEvent.click(button() as HTMLElement);
+    const dialog = await screen.findByRole('alertdialog');
+    await act(async () =>
+      fireEvent.click(within(dialog).getByRole('button', { name: SIGN_OUT_OTHERS_LABEL })),
+    );
+    props.rerender({ busy: true });
+    // Focus is somewhere else on the page by the time it lands: it stays there.
     const elsewhere = document.createElement('button');
     document.body.append(elsewhere);
     elsewhere.focus();
-    props.rerender({ others: 0 });
+    props.rerender({ busy: false, others: 0 });
     expect(document.activeElement).toBe(elsewhere);
     elsewhere.remove();
-    // Focus was on the button, which left with it: it lands on the block.
+    // Pressed again once there's someone to sign out, with focus left on nothing.
     props.rerender({ others: 1 });
-    (button() as HTMLElement).focus();
-    props.rerender({ others: 0 });
+    fireEvent.click(button() as HTMLElement);
+    const again = await screen.findByRole('alertdialog');
+    await act(async () =>
+      fireEvent.click(within(again).getByRole('button', { name: SIGN_OUT_OTHERS_LABEL })),
+    );
+    props.rerender({ busy: true });
+    (document.activeElement as HTMLElement | null)?.blur();
+    props.rerender({ busy: false, others: 0 });
     expect(document.activeElement).toBe(block);
   });
 
