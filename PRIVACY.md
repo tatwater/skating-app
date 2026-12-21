@@ -192,8 +192,9 @@ it is, and everything this notice says about what Garmin sends is here.
   your tracks. Disconnecting in Settings withdraws your consent, and you can write to
   **support@skate.report** for any of this.
 - **When your account's deletion is final**, every track Garmin sent is erased, even one on a
-  report that stays. The report itself stays, as "Deleted skater", like the rest of your reports,
-  and its photos stay where they were placed.
+  report that stays, and so is any copy of your data export we still hold that includes one. The
+  report itself stays, as "Deleted skater", like the rest of your reports, and its photos stay
+  where they were placed.
 
 ## The record of what you agreed to
 When you accept the Terms of Use, we keep a record of it, and we keep another each time you answer
@@ -283,10 +284,11 @@ from that address.
 We use these services to run the app; they process data on our behalf:
 Vercel (hosts the website, and like any web host sees the IP address and page of each request),
 Convex (database & file storage), Clerk (authentication, and the IP address in the record of
-your acceptance), Cloudflare (map tiles and the
+your acceptance), Cloudflare (map tiles, the website map's lettering, and the
 satellite-imagery archive, and the check Clerk runs when you create an account to make sure you're
-a person), GitHub (the map's lettering and icons load from the Protomaps project's pages on GitHub,
-so GitHub sees your IP address when the map draws), OpenRouteService (drive-time and walking routes), Geoapify (address
+a person), GitHub (the map's icons on the website, and the map's lettering and icons in the phone
+app, load from the Protomaps project's pages on GitHub, so GitHub sees your IP address when the map
+draws), OpenRouteService (drive-time and walking routes), Geoapify (address
 suggestions when you type a home address), Open-Meteo and
 the US National Weather Service (weather), Sentry (crash/error), PostHog (website usage
 analytics, only if you say yes), Resend (sign-in codes, email notifications, the copy

@@ -526,6 +526,19 @@ These are the planning thread's open points, not rulings. Each is a question for
   rulings, 2026-12-21*, ruling 7) and not built: today an unreported row is kept, and a search of
   `packages/convex` found no expiry for one. Account deletion keeps a row only when it is linked to
   a visible report, and never a Garmin row (D482, `accountDeletion.ts`).
+- **Two holes in D482 the Garmin build has to close (found in review, 2026-12-21; neither is
+  reachable until a Garmin row exists).**
+  - *A report's pin from the track.* A report filed from a track takes its `point` from the track's
+    first fix, with `pointPlaced: true` (`lib/reportWrite.ts`), and its bays from the track's
+    points. Both stay when D482 erases the track, so with *Show where I got on the ice* on, the
+    report's put-in marker still draws the watch's first fix. The founder's photo ruling (positions
+    stay) may cover it; it needs his call.
+  - *The dedup can move a report's link onto the Garmin copy.* `garmin` outranks `apple_health`,
+    `google_health_connect`, `strava` and `gpx` (which has no rank, so it ranks as `other`, below
+    all of them, though D239 trusts it like `native`). When a report's link moves to the Garmin row,
+    the copy it was filed from is left unlinked, so account deletion erases it as an unpublished
+    recording, then erases the Garmin row: the report loses a track a kept copy could have given
+    it. Either never move a link onto an account-bound provider, or hand it back before the erase.
 - **Garmin's terms still apply** (*The terms that bind display* above): the "Garmin [device model]"
   credit, 30 days' notice with mockups before any new display, and the AI disclosure clause.
 
