@@ -10,6 +10,13 @@ import type { HudSpec } from '../hud/spec';
 
 type Content = Omit<HudSpec, 'ref' | 'dev'>;
 
+/**
+ * The web Settings button that signs out every other session (D486), as the new-device email names
+ * it. It mirrors `SIGN_OUT_OTHERS_LABEL` in the web's `settings/OtherSessionsSection.tsx`, and
+ * `packages/guards`' `signOutOthersLabel.test.ts` fails the day the two part.
+ */
+const SIGN_OUT_OTHERS_LABEL = 'Sign out everywhere else';
+
 const SUSPICIOUS = 'If something seems suspicious, reply to this message to contact support.';
 
 /**
@@ -318,7 +325,8 @@ export function invitationEmail(input: {
  * **A sign-in from a device the account hadn't been used on** (D484): Clerk's *Sign in from new
  * device*. The details Clerk gives are shown so the reader can recognize it, each only when Clerk
  * gave it; nothing of them is kept. With Clerk's link to end that session, a button; without one, the
- * reader is sent to us, since Settings can't sign another device out.
+ * reader is sent to us. Either way the email names Settings' *Sign out everywhere else* (D486), which
+ * ends every session but the reader's own; {@link SIGN_OUT_OTHERS_LABEL} is that button's words.
  */
 export function newDeviceSignInEmail(input: {
   stamp: string;
@@ -342,8 +350,7 @@ export function newDeviceSignInEmail(input: {
     ...(input.near !== undefined ? [{ label: 'Near', value: input.near }] : []),
     ...(input.ip !== undefined ? [{ label: 'IP address', value: input.ip, mono: true }] : []),
   ];
-  const others =
-    'You can also remove any passkey or connected account you don’t recognize in Settings → Account.';
+  const others = `In Settings → Account on the web you can also choose “${SIGN_OUT_OTHERS_LABEL}” to stay signed in only on the browser you’re using, and remove any passkey or connected account you don’t recognize.`;
   return {
     subject: 'New sign-in to your Gli account',
     preview: text,

@@ -13844,6 +13844,10 @@ they are seen and written into `quietNewDeviceMethods`.
 
 **Related:** D444, D475, D479, [`phase-B08`](./phases/B08-email-redesign.md) §18, §19.
 
+**Amended by D486 (2026-12-21):** Settings › Account on the web can now sign out every other
+device, so the email names *Sign out everywhere else* there; the reply to us stays for a reader
+without Clerk's link.
+
 ## D485 — A track from a provider whose tracks are kept only while the account exists is erased at account deletion, even on a report that stays, and is never sent on (amends D62)
 
 **Decided (2026-12-21, the founder, on joining Garmin's developer program).**
@@ -13894,6 +13898,54 @@ from Garmin Connect, not from Gli.
 
 **Related:** D24, D58, D62 (second amendment), D478, `backlog/partnerships.md` *Founder rulings,
 2026-12-21*, `docs/account-deletion.md`.
+
+## D486 — Settings signs out every other device, and the new-device email names it (B08-4 follow-up, amends D484)
+
+**Decided (2026-12-21, the governor's shape for the founder's ask).** The web's Settings › Account
+gets an *Other devices* block after the ways in: one line saying how many other places are signed
+in (*You're also signed in on 2 other devices.* / *You're only signed in here.*) and one button,
+*Sign out everywhere else*, behind a confirm that says the phone app goes too. With nothing else
+signed in the button leaves, as *Add a passkey* does at the limit.
+
+- **Clerk is the source.** The count is the account's signed-in sessions from Clerk's
+  `user.getSessions()` (`active` or `pending`, the two its own *Active devices* list shows), less
+  this one. Clerk answers a read that failed with an empty list, and the list always holds the
+  session asking, so a list without it is read as unknown, never as "only signed in here": the line
+  claims no count and a toast says it couldn't check.
+- **A press reads the list fresh, then revokes each other session in turn.** Clerk keeps
+  `getSessions`' first answer on the user object, a failed read's empty list included, so the press
+  reloads the user first (and drops the cached list should Clerk hand back the same object), and
+  a sign-in made since the page loaded is signed out too. One revoke that fails leaves the rest to
+  run. What went is judged by a fresh list after, as every Settings flow judges its change by the
+  account (offline, Clerk resolves a call with nothing done; a revoke whose answer was lost may
+  still have landed), and the toast says how many went and how many are still signed in. Revoking
+  is behind Clerk's reverification (its own list wraps it), so a session past its window confirms
+  it's the person first; the confirm closes before the work so Clerk's dialog isn't under it, and
+  stepping back stops the run and says nothing. The outcome and every failure are toasts (D268).
+- **The new-device email names it.** Its closing line now says Settings → Account *on the web* has
+  *Sign out everywhere else*, beside the passkeys and connected accounts it already named (the
+  phone's Settings has none of them yet); Clerk's own *Sign that device out* button and the reply
+  to us stay. This replaces D484's "Settings can't sign another device out". `packages/guards`'
+  `signOutOthersLabel.test.ts` holds the email's copy of the button's words to the web's.
+- **No list of devices, and not on the phone yet.** A per-device list (browser, rough place, last
+  active, sign out one) and the phone app's own control are B04's running list's.
+
+**Why:** the new-device email could point only at Clerk's one-session link or a reply to us. A
+person who gets it, or who signed in somewhere they no longer use, can now end every other session
+themselves without writing to anyone.
+
+**Cost:** a revoked session isn't gone everywhere at once. Clerk's session tokens are short-lived
+and checked by signature, not looked up, so a device that was signed out can still pass for up to
+about a minute, the life of the last token it was handed; it can't get another. The line's count
+is read when Clerk hands the page a new user (on load, after any change, or when the tab regains
+focus), so a sign-in made elsewhere since then isn't in the line until then, though a press signs
+it out. Dropping Clerk's cached list touches a field its types don't name
+(`cachedSessionsWithActivities`); should a later clerk-js rename it, the reload alone still hands
+over a fresh user whenever Clerk sends the client back with it. Unproven against real Clerk until a
+two-browser walk on dev.
+
+**Related:** D268, D475, D484, [`phase-B08`](./phases/B08-email-redesign.md) §19,
+[`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
 
 ## D487 — Strava's deauthorization webhook: an unsigned hint, checked at Strava before a connection goes (amends D482)
 
