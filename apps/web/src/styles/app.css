@@ -315,6 +315,8 @@
   background-color: var(--map-plate);
   border-color: var(--line2);
   border-radius: var(--corner-container);
+  /* No wider than 22rem, so a long credit wraps inside the plate rather than across the map. */
+  max-width: min(22rem, calc(100vw - 2rem));
 }
 .maplibregl-map .maplibregl-ctrl-attrib a {
   color: var(--fg);
@@ -363,6 +365,10 @@
 }
 .maplibregl-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button:focus-visible {
   box-shadow: var(--box-shadow-focus);
+}
+/* One credit per line, OpenStreetMap's first (`stackCredits`). */
+.maplibregl-map .maplibregl-ctrl-attrib .map-credit-line {
+  display: block;
 }
 /* The credits rise clear of the map's key while one runs along the foot (`MAP_FOOT_ROOM`). */
 .maplibregl-map .maplibregl-ctrl-bottom-left,

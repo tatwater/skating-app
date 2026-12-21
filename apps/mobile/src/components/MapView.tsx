@@ -32,6 +32,8 @@ import {
   NO_HELD_FRAMES,
   prefetchFrames,
   SUB_AREA_MIN_RENDER_ZOOM,
+  trackMarkLayers,
+  trackMarks,
   weatherDimmedBodyIds,
   withAccessDim,
   withoutWeatherFilter,
@@ -55,7 +57,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Paragraph, Text, XStack, YStack } from 'tamagui';
 import { cacheBody } from '../lib/bodyCache';
 import {
-  CONTOUR_BEFORE_LAYER_ID,
   CONTOUR_FADE_MS,
   CONTOUR_LAYER_ID,
   CONTOUR_MIN_ZOOM,
@@ -71,6 +72,7 @@ import {
   contourWidthExpression,
   formatContourCredit,
   maxContourDepthFt,
+  PHONE_UNDERLAY_BEFORE_LAYER_ID,
 } from '../lib/contourMap';
 import { env } from '../lib/env';
 import { useFeedFilters } from '../lib/feedFiltersStore';
@@ -96,6 +98,7 @@ import {
   viewTileKeys,
 } from '../lib/mapTiles';
 import { ensureOfflineBasemap, resolveBasemapSource } from '../lib/offlineBasemap';
+import { useTrackLayerClock } from '../lib/useTrackLayerClock';
 import {
   APPROACH_LINE_COLOR,
   boundsToViewport,
@@ -624,28 +627,41 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
   );
   const hazardsFC = useMemo(() => hazardsToFeatureCollection(hazards ?? []), [hazards]);
   // The aggregate tracks layer (D58) for the open lake — scoped per body like hazards, never a
-  // viewport scan. A single report's own path (sheet open) wins over the lake-wide aggregate: when
-  // you're reading one report, that report's line is the subject, at full strength.
+  // viewport scan — drawn as hexagons on a lattice from the last ten days (D488). A single report's own path
+  // (sheet open) wins over the lake-wide marks: when you're reading one report, that report's line
+  // is the subject, at full strength, and the marks step aside.
   const aggregateTracks = useQuery(
     api.gpsActivities.listTracksForBody,
     highlightWaterBodyId
       ? { waterBodyId: highlightWaterBodyId as Id<'waterBodies'>, ...seasonArg }
       : 'skip',
   );
-  const tracksFC = useMemo<GeoJSON.FeatureCollection>(
+  const reportTrackFC = useMemo<GeoJSON.FeatureCollection>(
     () => ({
       type: 'FeatureCollection',
-      features: trackPath
-        ? [{ type: 'Feature', geometry: trackPath, properties: { opacity: 1 } }]
-        : (aggregateTracks?.tracks ?? []).map((t) => ({
-            type: 'Feature' as const,
-            geometry: t.path,
-            // Server-computed from the linked report's D59 freshness — never re-derived here.
-            properties: { opacity: t.opacity },
-          })),
+      features: trackPath ? [{ type: 'Feature', geometry: trackPath, properties: {} }] : [],
     }),
-    [trackPath, aggregateTracks],
+    [trackPath],
   );
+  // Each skate weighted at this phone's clock, held to the hour and moving on by itself (on the
+  // hour, and as the app comes back), so it fades and leaves on time on a still screen too. Kept to
+  // the open lake's water, by the outline the map already draws for it; until that outline is
+  // here, no marks, never marks over the shore.
+  const trackClock = useTrackLayerClock();
+  const focusWater = useMemo(() => {
+    const feature = highlightWaterBodyId
+      ? features.features.find((f) => f.properties?._id === highlightWaterBodyId)
+      : undefined;
+    return polygonOf(feature?.geometry ?? null);
+  }, [features, highlightWaterBodyId]);
+  const trackMarksFC = useMemo<GeoJSON.FeatureCollection>(
+    () =>
+      trackMarks(trackPath ? [] : (aggregateTracks?.tracks ?? []), trackClock, {
+        water: focusWater,
+      }),
+    [trackPath, aggregateTracks, trackClock, focusWater],
+  );
+  const trackMarkSpecs = useMemo(() => trackMarkLayers(trackColor), [trackColor]);
   const bodyFeaturesFC = useMemo(
     () => bodyFeaturesToFeatureCollection(bodyFeatures ?? []),
     [bodyFeatures],
@@ -925,7 +941,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
          * style object (D34 amendment). Web's `useMapCanvas` re-creates on `flavor` for the same
          * reason, and on native it fixes a visible bug: a style *reload* re-adds these declarative
          * `<Layer>` children in an order nothing guarantees, so `FreezeUpFrames` — the last child,
-         * which uses `beforeId` to sit *below* `sub-area-outline` — could re-register while that
+         * which uses `beforeId` to sit *below* the track marks — could re-register while that
          * anchor didn't exist yet and end up under the water fill. The lake polygon then drew on
          * top of the aerial imagery, and picking a new date kept feeding frames to the same wrong
          * z-position. A remount re-adds every layer from scratch, in child order, once.
@@ -1011,6 +1027,43 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
           />
         </GeoJSONSource>
 
+        {/* ── The community tracks as hexagons on a lattice fixed to the ground (D488): where posted
+          skates went on the open lake in the last ten days, sized by how many and how lately,
+          wholly on the water. A fill and a ring per lattice, coarsest first, each in its own zoom
+          range. On the water fill and over the imagery and contours (which anchor beneath the
+          first), under the shore line, the names, the pins, the walk and every hazard — the web's
+          order. What it shows is where reports went lately — never a word about the ice, and an
+          empty lake says nothing. Mounted right after the water, so its anchor exists when each
+          is added. */}
+        <GeoJSONSource id="tracks" data={trackMarksFC}>
+          {trackMarkSpecs.map((spec) =>
+            // Split by type: the binding's props are a union on it, and a union value won't narrow.
+            spec.type === 'fill' ? (
+              <Layer
+                key={spec.id}
+                id={spec.id}
+                type="fill"
+                beforeId="water-outline"
+                minzoom={spec.minzoom}
+                maxzoom={spec.maxzoom}
+                filter={spec.filter as FilterSpecification}
+                paint={spec.paint as never}
+              />
+            ) : (
+              <Layer
+                key={spec.id}
+                id={spec.id}
+                type="line"
+                beforeId="water-outline"
+                minzoom={spec.minzoom}
+                maxzoom={spec.maxzoom}
+                filter={spec.filter as FilterSpecification}
+                paint={spec.paint as never}
+              />
+            ),
+          )}
+        </GeoJSONSource>
+
         {/* Landmark names (D202): text, never a marker — a landmark has no page, so nothing here takes
           a press. Mounted before the bays so a bay name wins a crowded spot, and far beneath every
           pin. Each name waits for its own zoom; where two collide the more prominent places first. */}
@@ -1093,7 +1146,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
               id={CONTOUR_LAYER_ID}
               type="line"
               source-layer={CONTOUR_SOURCE_LAYER}
-              beforeId={CONTOUR_BEFORE_LAYER_ID}
+              beforeId={PHONE_UNDERLAY_BEFORE_LAYER_ID}
               // A guard rail, not the mechanism: a sheet can be open while the camera is zoomed out,
               // and a lake's isobaths at z6 are a smear that says nothing.
               minzoom={CONTOUR_MIN_ZOOM}
@@ -1173,21 +1226,15 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
           />
         </GeoJSONSource>
 
-        {/* ── Recorded GPS tracks (Phase 08). The path someone actually skated, under the hazard layers
-          so a warning is never hidden by a line. Display-only — a path can only come from a recorded
-          track, so there is no draw interaction. Opacity is data-driven off the linked report's D59
-          freshness, floored so an old path fades but never vanishes (a blank lake would read as
-          "all clear", which we never assert). */}
-        <GeoJSONSource id="tracks" data={tracksFC}>
+        {/* ── One report's recorded path (Phase 08), while its sheet is open: the line someone actually
+          skated, under the hazard layers so a warning is never hidden by it. Display-only — a path
+          can only come from a recorded track, so there is no draw interaction. */}
+        <GeoJSONSource id="report-track" data={reportTrackFC}>
           <Layer
             id="track-line"
             type="line"
             layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-            paint={{
-              'line-color': trackColor,
-              'line-width': 3,
-              'line-opacity': ['coalesce', ['get', 'opacity'], 1] as never,
-            }}
+            paint={{ 'line-color': trackColor, 'line-width': 3 }}
           />
         </GeoJSONSource>
 

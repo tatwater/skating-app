@@ -22,7 +22,6 @@ import {
   NET_THUMBS_MAX,
   NET_THUMBS_MIN,
   NEW_ACCOUNT_WINDOW_MS,
-  PATH_MIN_OPACITY,
   POINT_WEIGHTS,
   RECURRENCE_ADVISORIES_PUBLIC,
   RECURRENCE_MATCH_METERS,
@@ -565,8 +564,8 @@ function AdminTuning() {
 
       {/* ── Report freshness (D59) ───────────────────────────────────────── */}
       <TuningSection
-        title="Report freshness & path decay"
-        blurb="One number decides how faded an aging report reads and how faded its recorded GPS path draws on the lake (D59) — they are the same value by construction, so they cannot drift apart. Boost-only: support extends the window, unhelpful marks never shorten it."
+        title="Report freshness"
+        blurb="How much an aging report still describes the lake (D59). Boost-only: support extends the window, unhelpful marks never shorten it. It no longer fades GPS paths: since D488 the tracks layer counts each skate by its own age, on the TRACK_LAYER knobs in trackLayer.ts."
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <ConstantCard
@@ -574,11 +573,9 @@ function AdminTuning() {
             value={`${REPORT_FRESHNESS_HALF_LIFE_HOURS}h`}
             file="reputationConfig.ts"
           >
-            The decay rate: a report — and its path's opacity — loses half its freshness this often.
-            Deliberately slower than the {FRESH_REPORT_HOURS}h bounty base window, because "does
-            this still describe the lake" stays partly true well past "would a new report be
-            welcome". Raise it and old tracks linger dark; lower it and the lake goes faint a day
-            after a skate.
+            The decay rate: a report loses half its freshness this often. Deliberately slower than
+            the {FRESH_REPORT_HOURS}h bounty base window, because "does this still describe the
+            lake" stays partly true well past "would a new report be welcome".
           </ConstantCard>
           <ConstantCard
             name="REPORT_FRESHNESS_PER_THUMB / _PER_CORROBORATION"
@@ -607,11 +604,6 @@ function AdminTuning() {
             What a meaningful freeze/thaw since the skate does to freshness. Multiplicative, never a
             collapse to zero — unlike the bounty gate, which should reopen outright. Weather is
             evidence about the ice, never a reason to stop showing where a person skated.
-          </ConstantCard>
-          <ConstantCard name="PATH_MIN_OPACITY" value={PATH_MIN_OPACITY} file="reputationConfig.ts">
-            The floor a GPS path fades to but never below (D3/D58) — the same never-hide invariant
-            the hazard and report layers carry. A blank stretch of lake would read as "nobody found
-            a problem here"; a faint old line reads as "someone skated here a while ago".
           </ConstantCard>
         </div>
       </TuningSection>

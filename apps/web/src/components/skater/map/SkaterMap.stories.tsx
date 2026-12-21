@@ -1,3 +1,4 @@
+import { trackMarks } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type * as maplibregl from 'maplibre-gl';
@@ -16,7 +17,13 @@ import type { HazardMarkModel, LakeLabelModel } from './mapDerive';
 import { mapPalette } from './mapPalette';
 import { DOCK_CONTROLS, type DockControls } from './mapSpec';
 import { MapStill, STILL_PAIR, type StillView, stillBands } from './mapStill';
-import { MASCOMA_INTERIOR, MASCOMA_PUT_INS, MASCOMA_RINGS, NEARBY_RINGS } from './mapStoryData';
+import {
+  MASCOMA_INTERIOR,
+  MASCOMA_PUT_INS,
+  MASCOMA_RINGS,
+  NEARBY_RINGS,
+  type Ring,
+} from './mapStoryData';
 import {
   MASCOMA_APPROACH,
   MASCOMA_BAYS,
@@ -252,6 +259,82 @@ export const LakeChosen: Story = {
     // The hazard mark is a stop on the keyboard path.
     hazard.focus();
     expect(hazard).toHaveFocus();
+  },
+};
+
+/** Some skates on Mascoma for the tracks layer: a busy corridor, a route a few share, one alone. */
+const TRACKS_NOW = Date.UTC(2026, 0, 20, 18);
+const HOUR = 60 * 60 * 1000;
+const shifted = (ring: Ring, dLng: number, dLat: number): Ring =>
+  ring.map(([lng, lat]) => [lng + dLng, lat + dLat] as const);
+const skate = (ring: Ring, hoursAgo: number, dLng = 0, dLat = 0) => ({
+  path: { type: 'LineString' as const, coordinates: shifted(ring, dLng, dLat).map((c) => [...c]) },
+  startTime: TRACKS_NOW - hoursAgo * HOUR,
+  opacity: 1,
+  clipped: false,
+});
+const CROSSING: Ring = [
+  [-72.1575, 43.6215],
+  [-72.152, 43.6232],
+  [-72.1465, 43.6252],
+  [-72.141, 43.627],
+  [-72.1365, 43.6292],
+];
+const RECENT_TRACKS = trackMarks(
+  [
+    // Skaters following one another out and back: the corridor.
+    ...[0, 1, 3, 5, 8, 20].map((h, i) => skate(MASCOMA_TRACK, h, i * 0.00004, i * -0.00003)),
+    // A route three took over the last few days.
+    ...[30, 60, 90].map((h, i) => skate(CROSSING, h, 0, i * 0.00005)),
+    // One skate, a week old, on its own.
+    skate(shifted(CROSSING, 0.003, -0.006), 7 * 24),
+  ],
+  TRACKS_NOW,
+  { water: { type: 'Polygon', coordinates: MASCOMA_RINGS.map((r) => r.map((c) => [...c])) } },
+);
+
+/** The community tracks (Tracks on), at the zoom a lake opens to and closer in. */
+function TracksStill({ view }: { view: StillView }) {
+  return (
+    <SkaterPair {...STILL_PAIR}>
+      {(mode) => (
+        <MapStill
+          mode={mode}
+          view={view}
+          water={[{ rings: MASCOMA_RINGS, selected: true, contours: MASCOMA_CONTOURS }]}
+          bands={MASCOMA_BANDS}
+          overlays={{ trackMarks: RECENT_TRACKS }}
+        >
+          {(map) => (
+            <MapMarksLayer
+              map={map}
+              labels={[]}
+              putIns={PUT_INS}
+              hazards={[]}
+              onOpenHazard={fn()}
+            />
+          )}
+        </MapStill>
+      )}
+    </SkaterPair>
+  );
+}
+
+export const RecentTracks: Story = {
+  render: () => (
+    <TracksStill view={{ bounds: [-72.158, 43.612, -72.134, 43.634], width: 1000, height: 640 }} />
+  ),
+  play: async ({ canvasElement }) => {
+    expect(canvasElement.querySelector('[data-layer="track-marks"] path')).not.toBeNull();
+  },
+};
+
+export const RecentTracksClose: Story = {
+  render: () => (
+    <TracksStill view={{ bounds: [-72.152, 43.618, -72.14, 43.628], width: 1000, height: 640 }} />
+  ),
+  play: async ({ canvasElement }) => {
+    expect(canvasElement.querySelector('[data-layer="track-marks"] path')).not.toBeNull();
   },
 };
 
@@ -640,8 +723,19 @@ export const Credits: Story = {
     await waitFor(() => expect(inner(open)).toBeVisible());
     // Folded: the ⓘ alone, the credits one press behind it — and the credit wording exact.
     expect(inner(folded)).not.toBeVisible();
-    expect(inner(folded).textContent).toBe(CREDITS.join(' | '));
-    expect(inner(open).textContent).toBe(CREDITS.join(' | '));
+    // One credit a line, OpenStreetMap's first (2026-12-21), each on its own row of the plate.
+    const lines = (attrib: HTMLElement) => [
+      ...inner(attrib).querySelectorAll<HTMLElement>('.map-credit-line'),
+    ];
+    expect(lines(folded).map((l) => l.textContent)).toEqual([...CREDITS]);
+    expect(lines(open).map((l) => l.textContent)).toEqual([...CREDITS]);
+    const [first, second] = lines(open) as [HTMLElement, HTMLElement];
+    expect(getComputedStyle(first).display).toBe('block');
+    expect(second.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      first.getBoundingClientRect().bottom - 0.5,
+    );
+    // A long credit wraps inside the plate, never across the map.
+    expect(open.getBoundingClientRect().width).toBeLessThanOrEqual(22 * 16 + 0.5);
     // The ⓘ is a pressable (the control corner); the open credits are a plate (square).
     expect(getComputedStyle(button(folded)).borderTopLeftRadius).toBe('2px');
     expect(getComputedStyle(open).borderTopLeftRadius).toBe('0px');

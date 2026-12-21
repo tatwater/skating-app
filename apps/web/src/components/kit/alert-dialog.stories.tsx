@@ -18,7 +18,7 @@ import {
   AlertDialogTrigger,
 } from './alert-dialog';
 import { Button } from './button';
-import { Dialog, DialogTrigger } from './dialog';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from './dialog';
 import { Field, FieldLabel, Input } from './input';
 import { computedColor, JUNCTION_TOLERANCE_PX, resolvePx, sameColor } from './measure';
 import { closeWithEscape, must, openWith, realKeyboard, useQuadOpen } from './storyKit';
@@ -595,6 +595,44 @@ export const JunctionOpen: Story = {
     );
     await expect(getComputedStyle(dim).backdropFilter).toBe('none');
     await closeWithEscape(popup);
+  },
+};
+
+/**
+ * `layer="top"`: a question raised while a viewer is up. A viewer sits above an ordinary dialog's
+ * layer, so on the default one the question would open unseen behind it. Nested in the viewer, it
+ * still draws its own scrim — over the viewer, under the question.
+ */
+export const TopLayer: Story = {
+  render: () => (
+    <Dialog open>
+      <DialogContent size="viewer">
+        <DialogTitle>A viewer</DialogTitle>
+        <AlertDialog open>
+          <AlertDialogContent layer="top">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Leave without posting?</AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel />
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </DialogContent>
+    </Dialog>
+  ),
+  play: async () => {
+    const dialog = await within(document.body).findByRole('alertdialog');
+    await waitFor(() => expect(getComputedStyle(dialog).opacity).toBe('1'));
+    const box = dialog.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    await expect(dialog.contains(hit)).toBe(true);
+    // The viewer's corner, its title, is under the question's scrim.
+    const viewer = must(document.querySelector<HTMLElement>('[data-slot="dialog-content"]'));
+    const corner = viewer.getBoundingClientRect();
+    await waitFor(() =>
+      expect(document.elementFromPoint(corner.left + 8, corner.top + 8)).toBe(scrim()),
+    );
   },
 };
 

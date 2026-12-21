@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { TRACK_MARKS_BOTTOM_LAYER_ID, trackMarkLayers } from '@skating/core';
 import { hexToRgb, hueDistance } from '@skating/design';
 import { describe, expect, it } from 'vitest';
-import { CONTOUR_BEFORE_LAYER_ID, CONTOUR_PALETTE } from './contourMap';
+import { CONTOUR_PALETTE, PHONE_UNDERLAY_BEFORE_LAYER_ID } from './contourMap';
 import { HAZARD_PALETTE } from './hazardMap';
 
 /**
@@ -64,13 +65,32 @@ describe('CONTOUR_PALETTE', () => {
  * `beforeId` on a layer it renders unconditionally — so if that layer is ever renamed, the contour
  * layer lands wherever the native renderer puts it, over every hazard, and nothing says so.
  */
-describe('the layer contours are inserted beneath', () => {
-  it('is a layer MapView actually renders', () => {
-    const mapView = readFileSync(
-      join(import.meta.dirname, '..', 'components', 'MapView.tsx'),
-      'utf8',
-    );
-    expect(mapView).toContain(`id="${CONTOUR_BEFORE_LAYER_ID}"`);
+describe('the layer contours and imagery are inserted beneath', () => {
+  const source = (file: string) =>
+    readFileSync(join(import.meta.dirname, '..', 'components', file), 'utf8');
+
+  it('is the tracks’ first marks layer, which MapView renders unconditionally', () => {
+    expect(PHONE_UNDERLAY_BEFORE_LAYER_ID).toBe(TRACK_MARKS_BOTTOM_LAYER_ID);
+    // MapView mounts the layers in `trackMarkLayers` order, the first lowest.
+    expect(trackMarkLayers('#000')[0]?.id).toBe(TRACK_MARKS_BOTTOM_LAYER_ID);
+    expect(source('MapView.tsx')).toContain('trackMarkSpecs.map(');
+  });
+
+  it('puts the marks under the shore line, which MapView renders before them (D488)', () => {
+    const mapView = source('MapView.tsx');
+    const outline = mapView.indexOf('id="water-outline"');
+    const marks = mapView.indexOf('<GeoJSONSource id="tracks"');
+    expect(outline).toBeGreaterThan(-1);
+    expect(marks).toBeGreaterThan(outline);
+    expect(mapView.slice(marks, marks + 400)).toContain('beforeId="water-outline"');
+  });
+
+  it('anchors the contours and every freeze-up layer beneath the marks, never over them', () => {
+    expect(source('MapView.tsx')).toContain('beforeId={PHONE_UNDERLAY_BEFORE_LAYER_ID}');
+    const frames = source('FreezeUpFrames.tsx');
+    expect(frames.match(/beforeId=\{PHONE_UNDERLAY_BEFORE_LAYER_ID\}/g)).toHaveLength(2);
+    expect(frames).not.toMatch(/beforeId=\{(?!PHONE_UNDERLAY_BEFORE_LAYER_ID)/);
+    expect(source('MapView.tsx')).not.toContain('CONTOUR_BEFORE_LAYER_ID');
   });
 });
 
