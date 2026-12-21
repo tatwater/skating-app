@@ -35,6 +35,7 @@ import {
   ROB_APPEAL,
   SAM_ADDRESS,
   SAM_EMAILED,
+  SAM_USER,
   SETTLING_REPLY,
   TICKET_NOW,
   TICKET_TZ,
@@ -60,6 +61,7 @@ import {
   hintText,
   inboundView,
   leversOf,
+  matchedOf,
   peopleTarget,
   type ReplyStatus,
   replyState,
@@ -825,5 +827,27 @@ describe('the not-kept count beside images', () => {
     const opening = must(inbound('o', 0, 'x', { opening: true }).inbound);
     const view = inboundView(SAM_EMAILED, { ...opening, ...five });
     expect(must(view.attachments).lead.trim()).toBe('5 or more attachments weren’t kept:');
+  });
+});
+
+describe('matchedOf (D480): the account an emailed ticket’s side shows', () => {
+  it('is the server’s matched account on an emailed ticket nobody owns', () => {
+    expect(matchedOf(SAM_EMAILED)).toBe(SAM_USER);
+  });
+
+  it('is none for an app ticket, whatever came with it: its filer is its person', () => {
+    expect(matchedOf({ ...ROB_APPEAL, matchedPerson: SAM_USER })).toBeNull();
+    expect(matchedOf({ ...NO_PROFILE, matchedPerson: SAM_USER })).toBeNull();
+  });
+
+  it('is none when the server sent none, or an account gone or going', () => {
+    expect(matchedOf({ ...SAM_EMAILED, matchedPerson: undefined })).toBeNull();
+    expect(matchedOf({ ...SAM_EMAILED, matchedPerson: null })).toBeNull();
+    for (const status of ['deleted', 'leaving'] as const) {
+      const standing = { status, until: null, by: null };
+      expect(matchedOf({ ...SAM_EMAILED, matchedPerson: { ...SAM_USER, standing } })).toBeNull();
+    }
+    const deleted = { ...SAM_USER, person: { ...SAM_USER.person, deleted: true } };
+    expect(matchedOf({ ...SAM_EMAILED, matchedPerson: deleted })).toBeNull();
   });
 });

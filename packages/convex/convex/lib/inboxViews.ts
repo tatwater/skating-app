@@ -1775,6 +1775,9 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
           personTickets,
           // Last: its reports fill what the budget has left, and say so when they stop short.
           person: await authorBlock(r, t.userId),
+          // An emailed ticket has no `person`, so its matched account takes that place in the read
+          // (D480): the hint's one account, with a passed sender check only. Read here, never stored.
+          matchedPerson: await authorBlock(r, matchedAccountOf(ticket.email)),
           related,
         },
         // The writes' own refusals of who may answer (B06), so a lever they'd refuse isn't drawn;
@@ -1828,6 +1831,18 @@ export const HINT_PROFILES = ACCOUNT_MATCH_READ;
  * {@link HINT_PROFILES} profiles of 1 MiB, and settled at what they really weigh, so the thread after
  * it reads what it always did. A budget that can't start it is a plan error, thrown.
  */
+/**
+ * **The account an emailed ticket's sidebar shows** (D480), or `null`: the hint's one account
+ * ({@link ticketEmailOf}, `accountForEmail`: exactly one live account holds the address, never one
+ * leaving or gone), and only when the opening email's sender check passed. A failed check, or one
+ * that said nothing, shows no account, whatever the address matched. The ticket's head still says
+ * the hint either way.
+ */
+export function matchedAccountOf(email: TicketEmailView | null): Id<'profiles'> | null {
+  if (email === null || email.emailAuth !== 'pass') return null;
+  return email.account?.profileId ?? null;
+}
+
 async function ticketEmailOf(r: InboxReader, t: Doc<'supportTickets'>): Promise<TicketEmailView> {
   const fromEmail = t.fromEmail ?? null;
   const account =

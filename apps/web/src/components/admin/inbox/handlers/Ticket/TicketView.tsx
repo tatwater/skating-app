@@ -59,6 +59,7 @@ import {
   holdOf,
   leversOf,
   MAX_SIGNOFF_LENGTH,
+  matchedOf,
   peopleTarget,
   replyState,
   replyStateWords,
@@ -543,7 +544,10 @@ function Dock({
 function UserBlock({ item, timeZone }: TicketViewProps) {
   const author = item.person;
   if (author === null) {
-    // An emailed ticket belongs to no account (D430): the hint in the head is all it says of one.
+    // An emailed ticket belongs to no account (D430). With a passed check and one account on the
+    // address, that account is shown here under its label, as a read and never an owner (D480).
+    const matched = matchedOf(item);
+    if (matched !== null) return <ProfileBlock author={matched} timeZone={timeZone} matched />;
     return (
       <Section level={3} title={W.user} data-slot="ticket-user">
         <p className="m-0 text-row leading-body text-fg3">
@@ -552,6 +556,26 @@ function UserBlock({ item, timeZone }: TicketViewProps) {
       </Section>
     );
   }
+  return <ProfileBlock author={author} timeZone={timeZone} tickets={item.personTickets} />;
+}
+
+/**
+ * A person's User block: who they are and their standing, their reports, their tickets, their
+ * trust. **`matched`**, an emailed ticket's matched account (D480): the same block under *Matched by
+ * email address*, without the ticket count, which is the filer's and this ticket isn't theirs. The
+ * block offers no lever either way, so nothing here acts on an account.
+ */
+function ProfileBlock({
+  author,
+  timeZone,
+  tickets = null,
+  matched = false,
+}: {
+  author: NonNullable<TicketItem['person']>;
+  timeZone?: string;
+  tickets?: TicketItem['personTickets'];
+  matched?: boolean;
+}) {
   const { person, standing } = author;
   const gone = person.deleted || standing.status === 'deleted';
   const tone =
@@ -581,7 +605,6 @@ function UserBlock({ item, timeZone }: TicketViewProps) {
   }
   if (!gone) {
     rows.push({ label: FLAG_WORDS.reports, value: reportsWords(author) });
-    const tickets = item.personTickets;
     if (tickets !== null) {
       rows.push({
         label: W.tickets,
@@ -596,8 +619,18 @@ function UserBlock({ item, timeZone }: TicketViewProps) {
     }
   }
   return (
-    <Section level={3} title={W.user} data-slot="ticket-user">
+    <Section
+      level={3}
+      title={W.user}
+      data-slot="ticket-user"
+      {...(matched && { 'data-matched': '' })}
+    >
       <div className="flex min-w-0 flex-col gap-(--space-2_5)">
+        {matched && (
+          <p data-slot="ticket-user-matched" className="m-0 text-row leading-body text-fg3">
+            {W.matchedByEmail}
+          </p>
+        )}
         {gone ? (
           <span className="text-row leading-body text-fg3">{W.formerSkater}</span>
         ) : (

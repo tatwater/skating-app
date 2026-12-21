@@ -27,6 +27,7 @@ import {
   EMAILED_STRAY,
   EMAILED_SUSPENDED,
   EMAILED_TEN_FILES,
+  EMAILED_TWO_ACCOUNTS,
   LONG_DOUBLE_EXTENSION,
   SAM_ADDRESS,
   SAM_EMAILED,
@@ -73,6 +74,8 @@ const slots = (q: ParentNode, name: string) => [
 const HINT_WARNING =
   'Anyone can fake a sender, so don’t change anything on the account from an email alone.';
 const CHECK_FAILED = 'The sender check failed — treat this as unverified.';
+const MATCHED = 'Matched by email address. They weren’t signed in.';
+const NO_ACCOUNT = 'They wrote in by email, so no account is attached to this ticket.';
 
 /**
  * Sam's email: the subject as the title, the name beside the address under the mail glyph, the
@@ -112,11 +115,16 @@ export const Emailed: Story = {
         expect(opening).toHaveTextContent('Emailed in');
         expect(opening.querySelector('[data-slot="thread-message-glyph"]')).not.toBeNull();
         expect(opening.querySelector('[data-slot="thread-message-face"]')).toBeNull();
-        // No account is attached to an emailed ticket: nothing to open in People.
+        // No account is attached to an emailed ticket: nothing to open in People, no Related. The
+        // check passed and the address is on one account, so the side shows it, under its label.
         expect(s.queryByRole('link', { name: /Open in People/ })).toBeNull();
-        expect(slot(q, 'ticket-user')).toHaveTextContent(
-          'They wrote in by email, so no account is attached to this ticket.',
-        );
+        const user = must(slot(q, 'ticket-user'));
+        expect(must(slot(q, 'ticket-user-matched'))).toHaveTextContent(MATCHED);
+        expect(user).toHaveTextContent('Sam Ortiz');
+        expect(user).toHaveTextContent('Active');
+        expect(user).not.toHaveTextContent('Tickets');
+        expect(within(user).queryByRole('button')).toBeNull();
+        expect(within(user).queryByRole('link')).toBeNull();
         expect(slot(q, 'ticket-related')).toBeNull();
         // Sam's answer, through its reply link from the ticket's own address.
         expect(slot(q, 'ticket-answered-here')).toHaveTextContent('Answered from this address');
@@ -179,6 +187,9 @@ const failedHint =
         expect(slot(q, 'ticket-check-failed')).toBeNull();
         expect(q.textContent?.split(CHECK_FAILED)).toHaveLength(2);
         expect(q).not.toHaveTextContent(/passed/i);
+        // A failed check shows no account at the side, whichever the address is on.
+        expect(slot(q, 'ticket-user')).toHaveTextContent(NO_ACCOUNT);
+        expect(slot(q, 'ticket-user-matched')).toBeNull();
       });
     }
   };
@@ -235,30 +246,49 @@ export const NameClaimsToBeUs: Story = {
   },
 };
 
-/** The address is on a suspended account. */
+/** The address is on a suspended account: the hint says so, and the side shows it until when. */
 export const HintSuspended: Story = {
   render: () => inspector(EMAILED_SUSPENDED),
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
-      await waitFor(() =>
+      await waitFor(() => {
         expect(slot(q, 'ticket-hint')).toHaveTextContent(
           `This address is on @sam’s account, which is suspended. ${HINT_WARNING}`,
-        ),
-      );
+        );
+        expect(must(slot(q, 'ticket-user-matched'))).toHaveTextContent(MATCHED);
+        expect(must(slot(q, 'ticket-user-standing'))).toHaveTextContent('Suspended');
+        expect(slot(q, 'ticket-user')).toHaveTextContent('Until20 Oct');
+      });
     }
   },
 };
 
-/** The address is on a banned account. */
+/** The address is on a banned account: the hint and the side both say so. */
 export const HintBanned: Story = {
   render: () => inspector(EMAILED_BANNED),
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
-      await waitFor(() =>
+      await waitFor(() => {
         expect(slot(q, 'ticket-hint')).toHaveTextContent(
           `This address is on @sam’s account, which is banned. ${HINT_WARNING}`,
-        ),
-      );
+        );
+        expect(must(slot(q, 'ticket-user-matched'))).toHaveTextContent(MATCHED);
+        expect(must(slot(q, 'ticket-user-standing'))).toHaveTextContent('Banned');
+      });
+    }
+  },
+};
+
+/** A passed check, and the address on two accounts: no hint, and no account at the side. */
+export const TwoAccounts: Story = {
+  render: () => inspector(EMAILED_TWO_ACCOUNTS),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      await waitFor(() => {
+        expect(slot(q, 'ticket-hint')).toBeNull();
+        expect(slot(q, 'ticket-user')).toHaveTextContent(NO_ACCOUNT);
+        expect(slot(q, 'ticket-user-matched')).toBeNull();
+      });
     }
   },
 };
