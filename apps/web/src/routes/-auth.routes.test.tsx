@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import type { ComponentType, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Route as WatchCallbackRoute } from './$maker.callback';
 import { Route as CallbackRoute } from './google-photos.callback';
 import { Route as SignInRoute } from './sign-in';
 import { Route as SignUpRoute } from './sign-up';
@@ -78,6 +79,25 @@ describe('/google-photos/callback', () => {
   it('renders the pop-up', () => {
     page(CallbackRoute);
     expect(screen.getByRole('status')).toHaveTextContent('Opening Google Photos…');
+  });
+});
+
+describe('/$maker/callback', () => {
+  const parse = WatchCallbackRoute.options.params?.parse as (p: { maker: string }) => unknown;
+
+  it('is a watch maker’s alone: any other segment is the 404', () => {
+    expect(parse({ maker: 'garmin' })).toEqual({ maker: 'garmin' });
+    for (const maker of ['strava', 'google-photos', 'GARMIN', '']) {
+      expect(() => parse({ maker })).toThrow();
+    }
+  });
+
+  it('waits on the loader for the maker while Gli’s sign-in loads', () => {
+    vi.spyOn(WatchCallbackRoute, 'useParams').mockReturnValue({ maker: 'garmin' } as never);
+    page(WatchCallbackRoute);
+    expect(
+      screen.getByRole('progressbar', { name: 'Connecting Garmin Connect' }),
+    ).toBeInTheDocument();
   });
 });
 

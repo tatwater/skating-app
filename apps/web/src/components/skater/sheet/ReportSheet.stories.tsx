@@ -1,14 +1,18 @@
+import { silhouetteRings } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { must } from '@/components/kit/storyKit';
+import { MASCOMA_RINGS } from '../map/mapStoryData';
 import { SkaterPair } from '../storySupport';
 import { DayCalendar } from './DayCalendar';
+import { GpxImportView } from './GpxImport';
 import { LeaveDialog, SectionMeter } from './ReportSheet';
 import { dayStartOf } from './reportCalendar';
 import { SheetPanel } from './SheetPanel';
 import { SheetContainerProvider } from './sheetSlots';
+import { SkateShape, type WatchSkateListing, WatchSkatesCard } from './WatchSkatesCard';
 import { WhichLakeCards } from './WhichLakeCards';
 
 /**
@@ -95,6 +99,123 @@ export const WhichLakeGpxOn: Story = {
     const q = within(canvasElement.querySelector('[data-mode="light"]') as HTMLElement);
     await expect(q.getByText('Report 2')).toBeVisible();
     await expect(q.getAllByText('Coming soon')).toHaveLength(1);
+  },
+};
+
+// Times on the viewer's own clock, as the list says them: today and earlier this week.
+const localAt = (daysAgo: number, h: number, m = 0) => {
+  const d = new Date(NOW);
+  d.setDate(d.getDate() - daysAgo);
+  d.setHours(h, m, 0, 0);
+  return d.getTime();
+};
+const MASCOMA_SHAPE = silhouetteRings({
+  type: 'Polygon',
+  coordinates: MASCOMA_RINGS.map((r) => r.map(([lng, lat]) => [lng, lat])),
+});
+const SKATES: WatchSkateListing[] = [
+  {
+    activityId: 'a1',
+    credit: 'Garmin fēnix 8',
+    startTime: localAt(0, 9, 30),
+    endTime: localAt(0, 11, 30),
+    waterBodyId: 'mascoma',
+    waterBodyName: 'Mascoma Lake',
+    path: {
+      type: 'LineString',
+      coordinates: [
+        [-72.1575, 43.6312],
+        [-72.15, 43.6262],
+        [-72.142, 43.621],
+        [-72.136, 43.6174],
+        [-72.144, 43.6235],
+        [-72.156, 43.63],
+      ],
+    },
+    state: 'postable',
+    dismissed: false,
+  },
+  {
+    activityId: 'a2',
+    credit: 'Garmin fēnix 8',
+    startTime: localAt(2, 7, 50),
+    endTime: localAt(2, 8, 40),
+    waterBodyId: 'crystal',
+    waterBodyName: 'Crystal Lake',
+    path: null,
+    state: 'postable',
+    dismissed: false,
+  },
+  {
+    activityId: 'a3',
+    credit: 'Garmin Forerunner 965',
+    startTime: localAt(7, 14, 15),
+    endTime: localAt(7, 15, 5),
+    waterBodyId: 'smith',
+    waterBodyName: 'Smith Pond',
+    path: null,
+    state: 'reported',
+    dismissed: false,
+  },
+];
+
+/**
+ * Which lake? for someone whose watch is connected (board 3): *From your watch* leads, the skates
+ * that can start a report newest first, one already reported marked, no delete; the GPX import at
+ * its foot for a skate from another device.
+ */
+export const WhichLakeFromYourWatch: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <SkaterPair height="46rem">
+      {() => (
+        <div className="flex h-full">
+          <WhichLakeCards
+            ordinal={1}
+            gpxEnabled
+            gpx={<GpxImportView busy={false} error={null} onFile={fn()} />}
+            photosBusy={false}
+            onPhotos={fn()}
+            search={<Search />}
+            watch={({ gpxFoot }) => (
+              <WatchSkatesCard
+                skates={SKATES}
+                now={NOW}
+                busyId={null}
+                onStart={fn()}
+                shapeOf={(skate) => (
+                  <SkateShape
+                    outline={skate.waterBodyId === 'mascoma' ? MASCOMA_SHAPE : null}
+                    path={skate.path}
+                  />
+                )}
+                foot={gpxFoot}
+              />
+            )}
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-theme-pair] > section')) {
+      const q = within(quad);
+      const card = q.getByRole('region', { name: 'From your watch' });
+      await expect(q.queryByRole('region', { name: 'From a GPX file' })).toBeNull();
+      const rows = within(card).getAllByRole('listitem');
+      await expect(rows).toHaveLength(3);
+      await expect(rows[0]).toHaveAttribute('data-lead');
+      await expect(within(card).getAllByRole('button', { name: 'Start' })).toHaveLength(2);
+      await expect(within(rows[2] as HTMLElement).getByText('Reported')).toBeVisible();
+      const credit = within(rows[0] as HTMLElement).getByText('Garmin fēnix 8');
+      await expect(getComputedStyle(credit).textTransform).toBe('none');
+      await expect(within(card).getByText('Record on a different device?')).toBeVisible();
+      await expect(within(card).getByText('Drop a GPX file')).toBeVisible();
+      await expect(within(card).getByRole('button', { name: 'Choose a file' })).toBeVisible();
+      await waitFor(() =>
+        expect(card.querySelector('[data-slot="skate-shape-track"]')).not.toBeNull(),
+      );
+    }
   },
 };
 

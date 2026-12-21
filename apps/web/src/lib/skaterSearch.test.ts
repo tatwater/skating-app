@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { POST_NEW, skaterRootSearchSchema } from './skaterSearch';
+import { POST_NEW, POST_SKATE_PARAM, skaterRootSearchSchema } from './skaterSearch';
 
 /**
  * The root search params degrade, never error (D242): a bad or stale link lands on the default
@@ -12,6 +12,13 @@ describe('skaterRootSearchSchema', () => {
       postBody: 'body1',
     });
     expect(skaterRootSearchSchema.parse({ post: 'report123' })).toEqual({ post: 'report123' });
+  });
+
+  it('reads a held skate’s door by the name the email and the bell link with', () => {
+    expect(POST_SKATE_PARAM).toBe('postSkate');
+    expect(skaterRootSearchSchema.parse({ postSkate: 'act1' })).toEqual({ postSkate: 'act1' });
+    expect(skaterRootSearchSchema.parse({ postSkate: '' })).toEqual({});
+    expect(skaterRootSearchSchema.parse({ postSkate: 7 })).toEqual({});
   });
 
   it('is empty for an empty search', () => {

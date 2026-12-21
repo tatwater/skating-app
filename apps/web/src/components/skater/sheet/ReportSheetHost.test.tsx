@@ -30,6 +30,8 @@ const h = vi.hoisted(() => ({
   openWebDoor: vi.fn(),
   postSheetOnWeb: vi.fn(),
   toastRefusal: vi.fn(),
+  openSkateDoor: vi.fn(),
+  toast: vi.fn(),
   /** What Convex says about the sign-in: settable, so a token landing late re-renders. */
   auth: { isAuthenticated: true, isLoading: false },
   heard: new Set<() => void>(),
@@ -63,6 +65,13 @@ vi.mock('convex/react', async () => {
 vi.mock('@/lib/sheetDoors', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/sheetDoors')>()),
   openWebDoor: (...args: unknown[]) => h.openWebDoor(...args),
+}));
+vi.mock('./watchSkateDoor', () => ({
+  openSkateDoor: (...args: unknown[]) => h.openSkateDoor(...args),
+}));
+vi.mock('@/components/kit/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/kit/toast')>()),
+  toast: (...args: unknown[]) => h.toast(...args),
 }));
 vi.mock('@/lib/sheetActions', () => ({
   postSheetOnWeb: (...args: unknown[]) => h.postSheetOnWeb(...args),
@@ -166,6 +175,8 @@ beforeEach(() => {
   h.openWebDoor.mockReset();
   h.postSheetOnWeb.mockReset();
   h.toastRefusal.mockReset();
+  h.openSkateDoor.mockReset();
+  h.toast.mockReset();
   h.openWebDoor.mockImplementation(async () => freshSheet());
 });
 afterEach(() => {
@@ -267,6 +278,88 @@ describe('opening', () => {
     renderAt('/?post=new');
     expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId);
     expect(h.openWebDoor).not.toHaveBeenCalled();
+  });
+});
+
+describe('the skate door (?postSkate=)', () => {
+  const onSkate = (): PostSheet => {
+    const sheet = freshSheet('b1');
+    return {
+      ...sheet,
+      door: 'activity',
+      reports: sheet.reports.map((r) => ({ ...r, activityId: 'a1' })),
+    };
+  };
+
+  it('opens the sheet on the skate over any skater page, and counts a recorded skate', async () => {
+    const skate = onSkate();
+    h.openSkateDoor.mockResolvedValue({ kind: 'sheet', sheet: skate });
+    renderAt('/latest?postSkate=a1');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', skate.draftId);
+    expect(screen.getByText('Latest')).toBeInTheDocument();
+    expect(h.openSkateDoor.mock.calls[0]?.[1]).toBe('a1');
+    expect(h.openSkateDoor.mock.calls[0]?.[2]).toBe(true);
+    expect(h.openWebDoor).not.toHaveBeenCalled();
+    expect(opened()).toEqual([['report_sheet_opened', { entry: 'recorded_skate' }]]);
+  });
+
+  it('says a skate that can’t start a report in a toast, never in the sheet, and closes', async () => {
+    h.openSkateDoor.mockResolvedValue({
+      kind: 'refused',
+      refusal: { words: 'That skate isn’t here anymore.' },
+    });
+    const router = renderAt('/latest?postSkate=a1');
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith({
+        title: 'That skate isn’t here anymore.',
+        tone: 'warn',
+      }),
+    );
+    await waitFor(() => expect(search(router)).toEqual({}));
+    expect(router.state.location.pathname).toBe('/latest');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByTestId('sheet')).toBeNull();
+  });
+
+  it('goes to the report a skate is already posted on', async () => {
+    h.openSkateDoor.mockResolvedValue({
+      kind: 'refused',
+      refusal: { words: 'You’ve already posted a report from that skate.', reportId: 'r7' },
+    });
+    const router = renderAt('/latest?postSkate=a1');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/report/r7'));
+    expect(h.toast).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a draft being written, and says where the skate is', async () => {
+    const kept = { ...freshSheet(), title: 'Mine', dirty: true };
+    setSheet(kept);
+    renderAt('/latest?postSkate=a1');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId);
+    expect(h.openSkateDoor).not.toHaveBeenCalled();
+    expect(h.toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: expect.stringMatching(/We kept the report you were writing/),
+      }),
+    );
+  });
+
+  it('keeps a draft already on that skate without a word', async () => {
+    const kept = onSkate();
+    setSheet(kept);
+    renderAt('/latest?postSkate=a1');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId);
+    expect(h.openSkateDoor).not.toHaveBeenCalled();
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it('keeps a stored draft that a reload brings back, saying where the skate is', async () => {
+    setSheet({ ...freshSheet(), title: 'Mine', dirty: true });
+    reloadPage('user_1');
+    renderAt('/latest?postSkate=a1');
+    await screen.findByTestId('sheet');
+    await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
+    expect(h.openSkateDoor).not.toHaveBeenCalled();
   });
 });
 

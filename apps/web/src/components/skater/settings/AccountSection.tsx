@@ -41,13 +41,18 @@ export function connectedSummary(
     ...(strava === 'not-connected' ? ['Strava'] : []),
     ...(garmin === 'ready' ? ['Garmin'] : []),
   ];
+  // Strava's gate still closed to them: said as Settings' own row says it.
+  const soon = strava === 'soon' ? ['Strava coming soon'] : [];
   if (connected.length > 0) {
     return {
       value: connected.join(' and '),
-      sub: open.length > 0 ? `Connected · ${open.join(' and ')} not yet` : 'Connected',
+      sub: [
+        open.length > 0 ? `Connected · ${open.join(' and ')} not yet` : 'Connected',
+        ...soon,
+      ].join(' · '),
     };
   }
-  return { value: 'None yet', sub: open.join(' · ') };
+  return { value: 'None yet', sub: [...open, ...soon].join(' · ') };
 }
 
 /**

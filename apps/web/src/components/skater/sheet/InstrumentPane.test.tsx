@@ -177,6 +177,33 @@ describe('InstrumentPane (5.1)', () => {
     );
   });
 
+  it('names the watch beside the lake for a skate from a watch, in the maker’s own spelling', () => {
+    h.queries.set('deliveries:myWatchSkates', [{ activityId: 'a1', credit: 'Garmin fēnix 8' }]);
+    setSheet({
+      ...openSheet(),
+      reports: (openSheet().reports as SheetReport[]).map((r) => ({ ...r, activityId: 'a1' })),
+    });
+    renderPane();
+    const credit = screen.getByText('Garmin fēnix 8');
+    expect(credit).toHaveAttribute('data-slot', 'device-credit');
+    expect(credit).not.toHaveClass('uppercase');
+    expect(screen.getByRole('heading', { name: 'Morey' })).toBeInTheDocument();
+  });
+
+  it('names no watch for a track that isn’t one of the person’s watch skates, or no track', () => {
+    h.queries.set('deliveries:myWatchSkates', [{ activityId: 'a2', credit: 'Garmin fēnix 8' }]);
+    setSheet({
+      ...openSheet(),
+      reports: (openSheet().reports as SheetReport[]).map((r) => ({ ...r, activityId: 'a1' })),
+    });
+    const { unmount } = renderPane();
+    expect(screen.queryByText('Garmin fēnix 8')).toBeNull();
+    unmount();
+    setSheet(openSheet());
+    renderPane();
+    expect(document.querySelector('[data-slot="device-credit"]')).toBeNull();
+  });
+
   it('asks a where question over the lake, hides the hazards, and takes a click as its answer', () => {
     renderPane();
     const onChange = vi.fn();

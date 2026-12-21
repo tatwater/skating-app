@@ -198,17 +198,7 @@ export function InstrumentPane({
           </button>
         </div>
       ) : (
-        <div className="flex items-center gap-(--space-3_5) px-(--space-6) pt-(--space-4_5)">
-          <h2 className="m-0 text-disp leading-none font-semibold tracking-kick text-fg uppercase">
-            {name}
-          </h2>
-          {credit !== null ? (
-            <>
-              <i aria-hidden className="block h-4 w-px bg-line2" />
-              <WatchDeviceName credit={credit} className="text-row leading-none text-fg1" />
-            </>
-          ) : null}
-        </div>
+        <InstrumentTitle name={name} credit={credit} />
       )}
       <div className="relative mx-(--space-6) mt-(--space-1_5) min-h-0 flex-1">
         {body?.polygon ? (
@@ -274,5 +264,25 @@ export function InstrumentPane({
         />
       </div>
     </section>
+  );
+}
+
+/**
+ * The instrument's title: the lake, and for a skate from a watch the watch beside it after a
+ * hairline, by its own name in its own case (the lake is set in caps; the device never is).
+ */
+export function InstrumentTitle({ name, credit }: { name: string; credit: string | null }) {
+  return (
+    <div className="flex items-center gap-(--space-3_5) px-(--space-6) pt-(--space-4_5)">
+      <h2 className="m-0 text-disp leading-none font-semibold tracking-kick text-fg uppercase">
+        {name}
+      </h2>
+      {credit !== null ? (
+        <>
+          <i aria-hidden className="block h-4 w-px bg-line2" />
+          <WatchDeviceName credit={credit} className="text-row leading-none text-fg1" />
+        </>
+      ) : null}
+    </div>
   );
 }
