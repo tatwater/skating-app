@@ -18,12 +18,25 @@ import { describe, expect, it } from 'vitest';
 const ROOT = process.cwd();
 const CONFIGS = ['vite.config.ts', 'vitest.config.ts'];
 
-/** The relative specifiers `file` imports or re-exports from, values and types alike. */
+/**
+ * The shapes a relative import takes: `import … from` and `export … from` (values and types alike,
+ * on one line or several), a bare side-effect import, and a dynamic one. Node resolves each by the
+ * same rule.
+ */
+const SHAPES = [
+  /^\s*(?:import|export)\b[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]/gm,
+  /^\s*import\s+['"](\.{1,2}\/[^'"]+)['"]/gm,
+  /\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]/g,
+];
+
+/** The relative specifiers `text` imports or re-exports from, shape by shape. */
+function relativeSpecifiers(text: string): string[] {
+  return SHAPES.flatMap((shape) => [...text.matchAll(shape)].map((match) => match[1] as string));
+}
+
+/** The relative specifiers the file at `file` imports or re-exports from. */
 function relativeImports(file: string): string[] {
-  const text = readFileSync(join(ROOT, file), 'utf8');
-  return [...text.matchAll(/^\s*(?:import|export)\b[^'"]*?from\s+['"](\.{1,2}\/[^'"]+)['"]/gm)].map(
-    (match) => match[1] as string,
-  );
+  return relativeSpecifiers(readFileSync(join(ROOT, file), 'utf8'));
 }
 
 /** Every relative import a config reaches, as `importer → specifier`, the config's own first. */
@@ -48,10 +61,29 @@ function reached(config: string): { importer: string; specifier: string }[] {
 
 describe('the configs load under Vite’s native config loader', () => {
   it('reads a relative import in each of its shapes', () => {
-    expect(relativeImports('src/lib/securityHeaders.ts')).toEqual([
-      './convexSite',
-      './deploymentTier',
-      './fixedSecurityHeaders',
+    // Written here, never read from a module of the app: its imports change for their own reasons.
+    const source = [
+      "import { defineConfig } from 'vite';",
+      "import { a } from './a';",
+      "import type { B } from '../b.ts';",
+      'import {',
+      '  c,',
+      "} from './c';",
+      "export { d } from './d';",
+      "export * from './e.ts';",
+      "import 'node:fs';",
+      "import './f';",
+      "const g = await import('./g');",
+      "const h = await import('vitest/config');",
+    ].join('\n');
+    expect(relativeSpecifiers(source)).toEqual([
+      './a',
+      '../b.ts',
+      './c',
+      './d',
+      './e.ts',
+      './f',
+      './g',
     ]);
   });
 

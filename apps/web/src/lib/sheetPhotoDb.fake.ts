@@ -84,11 +84,6 @@ export function createFakeClock(): FakeTimers {
   };
 }
 
-const REAL_TIMERS: FakeTimers = {
-  set: (fire, ms) => setTimeout(fire, ms),
-  clear: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-};
-
 export interface FakeIndexedDb<Row extends FakeRow> {
   factory: IDBFactory;
   rows: Map<string, Row>;
@@ -104,10 +99,11 @@ export interface FakeIndexedDb<Row extends FakeRow> {
 /**
  * `keyOf` is the store's key: a photo's `photoId` unless told otherwise (a track's `activityId`).
  * `timers` is what it answers on: give it and the store under test the same {@link createFakeClock}.
+ * Asked for, with no default: the machine's own timers under the fake are the race the clock ends.
  */
 export function createFakeIndexedDb<Row extends FakeRow>(
   keyOf: (row: Row) => string = (row) => (row as unknown as { photoId: string }).photoId,
-  timers: FakeTimers = REAL_TIMERS,
+  timers: FakeTimers,
 ): FakeIndexedDb<Row> {
   const later = (fn: () => void) => {
     timers.set(fn, 0);
