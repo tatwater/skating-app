@@ -49,7 +49,7 @@ import * as hazardWeather from './hazardWeather';
 import * as imageryIngest from './imageryIngest';
 import * as imageryLive from './imageryLive';
 import { DRIFT_EVERY_MINUTES } from './lib/bodyLibrary';
-import { type DeploymentEnv, writesSharedData } from './lib/deployment';
+import { type DeploymentEnv, isProduction } from './lib/deployment';
 import * as waterBodies from './waterBodies';
 import * as weatherAlerts from './weatherAlerts';
 import * as weatherArchive from './weatherArchive';
@@ -155,7 +155,7 @@ export const FREQUENT_CRON_RECORD: CronRecordMode = 'sparse';
  *
  * - `production` — it fetches, spends, or writes shared data (the weather archive, imagery, the
  *   corpus walks), so it runs only where this deployment writes shared data (`lib/deployment`'s
- *   `writesSharedData`: production, and dev until the cutover). Elsewhere the dispatcher skips it
+ *   `isProduction`: production alone). Elsewhere the dispatcher skips it
  *   unrecorded, a press or a continuation is refused, and Machinery reads it *not run here*;
  * - `both` — it works on this deployment's own rows, and runs everywhere.
  */
@@ -237,7 +237,7 @@ export function cronRunsHere(
   entry: Pick<CronJobEntry, 'runsOn'>,
   env: DeploymentEnv = process.env,
 ): boolean {
-  return entry.runsOn === 'both' || writesSharedData(env);
+  return entry.runsOn === 'both' || isProduction(env);
 }
 
 /**

@@ -20,14 +20,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { rulingOf } from '@skating/convex/tableRulings';
 import { redact, Stop } from './stop';
-import {
-  DEV_SHARING_SWITCH,
-  PROVIDED,
-  RUNBOOK_REMINDER,
-  SHAPES_NOTE,
-  type Tier,
-  VARIABLES,
-} from './variables';
+import { PROVIDED, RUNBOOK_REMINDER, SHAPES_NOTE, type Tier, VARIABLES } from './variables';
 
 export interface PreflightResult {
   /** Required and unset: the preflight fails. */
@@ -36,10 +29,6 @@ export interface PreflightResult {
   owed: { name: string; why: string }[];
   /** Optional and unset: listed with what is off without it. */
   off: { name: string; why: string }[];
-  /** Dev's own names, owed at the handover while dev's switch is set: listed, never a failure. */
-  handover: { name: string; why: string }[];
-  /** Dev with its switch set: it still writes production's shared data under production's names. */
-  sharing: boolean;
   /** Set though it must never be: the preflight fails. */
   forbidden: { name: string; why: string }[];
   /** Set, allowed, but worth a look. */
@@ -50,25 +39,21 @@ export interface PreflightResult {
 /** Compares the names set on a deployment with what its tier needs. */
 export function comparePreflight(names: readonly string[], tier: Tier): PreflightResult {
   const set = new Set(names);
-  const sharing = tier === 'dev' && set.has(DEV_SHARING_SWITCH);
   const result: PreflightResult = {
     missing: [],
     owed: [],
     off: [],
-    handover: [],
-    sharing,
     forbidden: [],
     warnings: [],
     reminder: RUNBOOK_REMINDER,
   };
   const groups = new Map<string, { set: string[]; unset: string[] }>();
   for (const [name, v] of Object.entries(VARIABLES)) {
-    const need = sharing && v.devWhileSharing ? v.devWhileSharing : v[tier];
+    const need = v[tier];
     const has = set.has(name);
     if (need === 'required' && !has) result.missing.push({ name, why: v.why });
     if (need === 'launch' && !has) result.owed.push({ name, why: v.why });
     if (need === 'optional' && !has) result.off.push({ name, why: v.why });
-    if (need === 'handover' && !has) result.handover.push({ name, why: v.why });
     if (need === 'never' && has) result.forbidden.push({ name, why: v.why });
     if (v.group) {
       const g = groups.get(v.group) ?? { set: [], unset: [] };
@@ -296,10 +281,9 @@ export function runCli(
 }
 
 /**
- * The preflight's printed report: the three lists (required, owed by launch, optional), and on dev
- * with its switch set what is owed at the handover; the never-set names, warnings, the reminder,
- * and the note that values are the running deployment's to judge;
- * and whether it passed. Required always fails; owed
+ * The preflight's printed report: the three lists (required, owed by launch, optional), the
+ * never-set names, warnings, the reminder, and the note that values are the running deployment's
+ * to judge; and whether it passed. Required always fails; owed
  * fails only with `launch`, which is production's alone.
  */
 export function formatPreflight(
@@ -317,12 +301,6 @@ export function formatPreflight(
   lines.push(`owed by launch: ${result.owed.length} unset${launch ? ' (checked: --launch)' : ''}`);
   for (const o of result.owed)
     lines.push(`  ${launch ? 'MISSING' : 'OWED   '}  ${o.name}: ${o.why}`);
-  if (result.sharing) {
-    lines.push(
-      `owed at the handover: ${result.handover.length} unset (${DEV_SHARING_SWITCH} is set: dev uses production’s names until then)`,
-    );
-    for (const h of result.handover) lines.push(`  HANDOVER ${h.name}: ${h.why}`);
-  }
   lines.push(`optional: ${result.off.length} unset`);
   for (const o of result.off) lines.push(`  OFF      ${o.name}: off without it: ${o.why}`);
   for (const f of result.forbidden)

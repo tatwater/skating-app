@@ -161,55 +161,32 @@ describe('the preflight', () => {
     expect(all.off.map((o) => o.name)).not.toContain('STRAVA_WEBHOOK_SECRET');
   });
 
-  describe('the bucket and app on dev, by the switch', () => {
+  describe('the bucket and app', () => {
     const devRequired = required('dev').filter((n) => n !== 'R2_BUCKET' && n !== 'FLY_APP');
 
-    test('with the switch set, dev owes them at the handover and passes without them', () => {
-      const result = comparePreflight([...devRequired, 'DEV_WRITES_SHARED_DATA'], 'dev');
-      expect(result.missing).toEqual([]);
-      expect(result.handover.map((h) => h.name)).toEqual(['R2_BUCKET', 'FLY_APP']);
-      const { lines, ok } = formatPreflight(result, 'dev');
-      expect(ok).toBe(true);
-      expect(lines).toContain(
-        'owed at the handover: 2 unset (DEV_WRITES_SHARED_DATA is set: dev uses production’s names until then)',
-      );
-      expect(lines).toContain(
-        '  HANDOVER R2_BUCKET: the imagery bucket, stated: its default is production’s',
-      );
-      const named = comparePreflight(
-        [...devRequired, 'DEV_WRITES_SHARED_DATA', 'R2_BUCKET', 'FLY_APP'],
-        'dev',
-      );
-      expect(named.handover).toEqual([]);
-      expect(formatPreflight(named, 'dev').lines).toContain(
-        'owed at the handover: 0 unset (DEV_WRITES_SHARED_DATA is set: dev uses production’s names until then)',
-      );
-    });
-
-    test('without the switch, dev requires them: unset, they would default to production’s', () => {
+    test('dev requires them: unset, they would default to production’s', () => {
       const result = comparePreflight(devRequired, 'dev');
       expect(result.missing.map((m) => m.name)).toEqual(['R2_BUCKET', 'FLY_APP']);
-      const { lines, ok } = formatPreflight(result, 'dev');
-      expect(ok).toBe(false);
-      expect(lines.some((l) => l.startsWith('owed at the handover'))).toBe(false);
+      expect(formatPreflight(result, 'dev').ok).toBe(false);
       expect(formatPreflight(comparePreflight(required('dev'), 'dev'), 'dev').ok).toBe(true);
     });
 
-    test('on production the switch fails the preflight, and the bucket and app stay owed by launch', () => {
-      const result = comparePreflight(
-        [...required('production'), 'DEV_WRITES_SHARED_DATA'],
-        'production',
-      );
-      expect(result.handover).toEqual([]);
+    test('production owes them by launch', () => {
+      const result = comparePreflight(required('production'), 'production');
       expect(result.owed.map((o) => o.name)).toEqual(
         expect.arrayContaining(['R2_BUCKET', 'FLY_APP']),
       );
-      const { lines, ok } = formatPreflight(result, 'production');
-      expect(ok).toBe(false);
-      expect(lines).toContain(
-        'SET      DEV_WRITES_SHARED_DATA (never set on production): dev writing production’s shared data under production’s names, until the handover; no business on production',
-      );
-      expect(lines.at(-1)).toBe('preflight failed for production');
+      expect(formatPreflight(result, 'production').ok).toBe(true);
+    });
+
+    test('dev’s old sharing switch, left set, is a name the code no longer reads: a warning only', () => {
+      for (const tier of ['dev', 'production'] as const) {
+        const result = comparePreflight([...required(tier), 'DEV_WRITES_SHARED_DATA'], tier);
+        expect(result.warnings).toEqual([
+          'DEV_WRITES_SHARED_DATA is set but the code reads no such variable',
+        ]);
+        expect(formatPreflight(result, tier).ok).toBe(true);
+      }
     });
   });
 });

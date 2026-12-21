@@ -79,19 +79,17 @@ D473), and a shell script's single call goes through `run-log call`, never `conv
 - `set-variables -- --tier <production|dev> --deployment <name> [--set <NAME>]… [--unset <NAME>]…`:
   one change. Every set and every unset goes in a single `convex env set --force`, whose dotenv lines
   on standard input the CLI applies in one update call: a set with its value, an unset as an empty
-  value, which the code reads as unset (`||` defaults, the switch's exact `===`). Each emptied name is
+  value, which the code reads as unset (`||` defaults). Each emptied name is
   then removed; if a removal fails it says the change is made and which name to unset again. The
   names are checked before any value is asked for: each one the code reads, once, not a secret (a
   name holding `SECRET`, `_KEY` or `TOKEN`: set those on the dashboard), not one the tier never sets;
-  `DEPLOYMENT_TIER` must be the tier and `DEV_WRITES_SHARED_DATA` `until-cutover`. Each value comes
-  from a hidden prompt on a terminal, or one line each on standard input in the order given, never
-  an argument; only names are printed. It ends by listing the names again: each set is there, each
-  unset gone. The handover, and its undo (`FLY_IMAGE` names the cutter image in the registry of the
-  app dev cuts on: its own app's at the handover, production's in the undo):
+  `DEPLOYMENT_TIER` must be the tier. Each value comes from a hidden prompt on a terminal, or one
+  line each on standard input in the order given, never an argument; only names are printed. It
+  ends by listing the names again: each set is there, each unset gone. For example, dev's own
+  imagery names (`FLY_IMAGE` names the cutter image in the registry of the app dev cuts on):
 
   ```sh
-  <cmd> set-variables -- --tier dev --deployment <dev's name> --set R2_BUCKET --set FLY_APP --set FLY_IMAGE --unset DEV_WRITES_SHARED_DATA
-  <cmd> set-variables -- --tier dev --deployment <dev's name> --set DEV_WRITES_SHARED_DATA --set FLY_IMAGE --unset R2_BUCKET --unset FLY_APP
+  <cmd> set-variables -- --tier dev --deployment <dev's name> --set R2_BUCKET --set FLY_APP --set FLY_IMAGE
   ```
 
 These are for the founder's hand. B07-5's workflow keeps its own import and export steps with dev's
@@ -123,13 +121,12 @@ no credential.
      check before the doors open (`--launch` on dev stops);
    - **optional**: listed with what is off without it.
 
-   `R2_BUCKET` and `FLY_APP` on dev go by `DEV_WRITES_SHARED_DATA`. Until the cutover dev uses
-   production's names, set or by default, and gets its own at the handover, in the same step that
-   unsets the switch (B07 §2.3). So while the switch is set they are listed as owed at the handover
-   and don't fail; once it is gone they are required, since unset they would default to production's.
+   `R2_BUCKET` and `FLY_APP` are required on dev, since unset they would default to production's,
+   which dev refuses (B07 §2.3). The switch that let dev write production's shared data until the
+   cutover, `DEV_WRITES_SHARED_DATA`, is gone from the code; left set somewhere, it is warned about
+   as a name the code doesn't read.
 
-   It also fails on a proof-only knob that is set and on `DEV_WRITES_SHARED_DATA` on production;
-   warns on a name the code doesn't read and a half-set pair; and always prints the one check it
+   It also fails on a proof-only knob that is set and on a dev-only one on production; warns on a name the code doesn't read and a half-set pair; and always prints the one check it
    can't make (Clerk's delivery stays on while `AUTH_FROM_EMAIL` is unset). The list is
    `src/variables.ts`; `packages/guards` holds it equal to what the backend reads.
 

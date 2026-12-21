@@ -648,7 +648,8 @@ describe('who writes the shared data (B07 §2.3)', () => {
         inputs({ summary: { ...healthSummaryFixture(), sharedData } as HealthSummaryView }),
       ).sharedData;
     expect(of('production')).toEqual({ text: H.SHARED_DATA.production, tone: 'default' });
-    expect(of('devUntilCutover')).toEqual({ text: H.SHARED_DATA.devUntilCutover, tone: 'default' });
+    // The state dev answered until the cutover, from a server older than this tab: no note.
+    expect(of('devUntilCutover')).toBeNull();
     expect(of('elsewhere')).toEqual({ text: H.SHARED_DATA.elsewhere, tone: 'default' });
     expect(of('noTier')).toEqual({ text: H.SHARED_DATA.noTier, tone: 'bad' });
     expect(of(undefined)).toBeNull();

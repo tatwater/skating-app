@@ -143,8 +143,8 @@ export const PRODUCTION_IMAGERY = AERIAL_FLY_APP;
  * - **with `--prod`** both must name production's imagery, or a production-recorded build would cut
  *   its tiles into dev's bucket on dev's app. Checked before the deployment is asked, so nothing is
  *   called either;
- * - **without it**, once dev has answered: while dev writes the shared data (until the cutover's
- *   handover) production's names are its own, and nothing changes. Once it says it doesn't, neither
+ * - **without it**, once dev has answered: had dev said it writes the shared data (as it did until
+ *   the cutover's handover), production's names would be its own. It says it doesn't, so neither
  *   may name production's imagery, or a build recorded on dev would cut into production's bucket on
  *   production's app; an answer that doesn't say (code older than the field) is refused the same
  *   way when production's names are given, never guessed. A pilot is left out: its rows go to a
