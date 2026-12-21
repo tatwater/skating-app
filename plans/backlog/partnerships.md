@@ -516,8 +516,9 @@ program on 2026-12-20.
    the connection (D485): `strava.pushActivity` refuses a track from a provider in
    `ACCOUNT_BOUND_TRACK_PROVIDERS` with the reason `account_bound`, before a token is refreshed or
    the app's quota is touched, and says "Skates from your Garmin watch aren't sent to Strava.
-   Garmin Connect can do that for you." The phone's queue settles that answer for good and shows
-   it as a toast. Nothing else in the code sends a track to another service.
+   Garmin Connect can do that for you." The phone's queue settles that answer for good, shows it
+   as a toast and offers no retry. Nothing else in the code sends a track to a fitness service; the
+   group-share email may show it as a map (ruling 4).
 3. **A Garmin-delivered track is erased when account deletion is final**, even on a report that
    stays (D485, amending D62). The report stays as "Deleted skater". Its photos keep the positions
    they were posted with, a photo placed along the track included: that position was granted to
@@ -614,15 +615,25 @@ These are the planning thread's open points, not rulings. Each is a question for
   rulings, 2026-12-21*, ruling 7) and not built: today an unreported row is kept, and a search of
   `packages/convex` found no expiry for one. Account deletion keeps a row only when it is linked to
   a visible report, and never a Garmin row (D485, `accountDeletion.ts`).
-- **A hole in D485 the Garmin build has to close (found in review, 2026-12-21; not reachable until
-  a Garmin row exists).** A report's pin and bays taken from the track were the other finding;
-  they stay by ruling 10.
-  - *The dedup can move a report's link onto the Garmin copy.* `garmin` outranks `apple_health`,
-    `google_health_connect`, `strava` and `gpx` (which has no rank, so it ranks as `other`, below
-    all of them, though D239 trusts it like `native`). When a report's link moves to the Garmin row,
-    the copy it was filed from is left unlinked, so account deletion erases it as an unpublished
-    recording, then erases the Garmin row: the report loses a track a kept copy could have given
-    it. Either never move a link onto an account-bound provider, or hand it back before the erase.
+- **What the review of D485 found (2026-12-21), and where each stands.** None is reachable until a
+  Garmin row exists.
+  - *A report's pin and bays taken from the track* stay, by ruling 10; a redraw of a bay keeps the
+    bays a report stamped from an erased track was given (`resolveReportSubAreas`).
+  - *The dedup could move a report's link onto the Garmin copy* (`garmin` outranks `apple_health`,
+    `google_health_connect`, `strava` and `gpx`), leaving the copy it was filed from unlinked, so
+    account deletion would erase both. Closed: neither the sweep's move nor the report's redirect
+    puts a link on a copy that goes with the account, so the report keeps the copy it was filed
+    from and that copy draws on the lake.
+  - *A pointer to a deleted Garmin winner.* The community layer and the report link read a missing
+    winner as none, but the owner's own lists (`listMine`, the dedup's candidates, the sweep's due
+    rows) read any `supersededByActivityId` as superseded. Harmless at account deletion, where the
+    owner is gone; the build's deletes on a live account (decline, the 14-day expiry, disconnect)
+    must clear the pointers to the row they delete, or the lower-ranked copy vanishes from the
+    owner's history.
+  - *A lake drawn from a track.* `waterBodies.create` can build a public lake outline from a skater's
+    track, whatever its provider. An outline drawn from a Garmin-delivered track would outlive the
+    track. Whether that is allowed, or `create` refuses one as Strava push does, is the founder's
+    call before the build.
 - **Garmin's terms still apply** (*The terms that bind display* above): the "Garmin [device model]"
   credit, 30 days' notice with mockups before any new display, and the AI disclosure clause.
 

@@ -218,7 +218,7 @@ function trackEffects(): TrackFlushEffects {
     // The courtesy copy — "record once, get both" only holds if this is actually wired. `pushActivity`
     // is an action (it talks to Strava over HTTP and may refresh a token first) and it *returns* its
     // failures rather than throwing, so a bad result has to be translated here; only a transport
-    // error escapes as an exception, which `flushTrack` already treats as `failed`.
+    // error escapes as an exception, which `flushTrack` treats as `retry`.
     pushToStrava: async ({ activityId }) => {
       const res = await convex.action(api.strava.pushActivity, {
         activityId: activityId as Id<'gpsActivities'>,

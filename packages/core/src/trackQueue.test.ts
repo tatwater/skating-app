@@ -408,6 +408,20 @@ describe('a temporary push failure is retried, up to a ceiling', () => {
     expect(isTrackFlushable(result.track)).toBe(true);
   });
 
+  it('settles a refused push for good on its first try (D485)', async () => {
+    const pushToStrava = vi.fn().mockResolvedValue('refused');
+    const result = await flushTrack(
+      queued({ status: 'done', activityId: 'activity-1', uploadToStrava: true }),
+      effects({ pushToStrava }),
+      T0 + 600_000,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(pushToStrava).toHaveBeenCalledTimes(1);
+    expect(result.track.stravaPushState).toBe('refused');
+    expect(isTrackFlushable(result.track)).toBe(false);
+  });
+
   it('counts an interrupted attempt, so a phone dying mid-push still terminates', async () => {
     // Written before the attempt: if the app is killed every time, the counter still climbs and the
     // track settles instead of resuming forever.
@@ -471,6 +485,11 @@ describe('the manual push request', () => {
     // would put it back in the queue. Anything the queue still holds shows no button.
     expect(view({ stravaPushState: 'uploaded' }).action).toBeNull();
     expect(view({ stravaPushState: 'failed' }).action).toBe('retry');
+    // Refused for good (D485): asking again could only be refused again.
+    expect(view({ stravaPushState: 'refused' })).toEqual({
+      label: 'Not sent to Strava from Gli',
+      action: null,
+    });
     expect(view({ stravaPushState: 'skipped' }).action).toBe('send');
     expect(view({ uploadToStrava: false }).action).toBe('send');
     expect(view({ stravaPushState: 'pending' }).action).toBeNull();

@@ -2189,6 +2189,36 @@ describe('the two-bay skate and the reportSubAreas join (A09 / D175)', () => {
     expect((await joinRows(t, reportId)).map((r) => r[0])).toEqual([east, west].sort());
   });
 
+  test('a report whose track was erased with its account keeps its bays through a redraw (D485)', async () => {
+    const { t, body, mod, west, east, author } = await setup();
+    const activityId = await seedTrack(t, author.id, body, TWO_BAY_TRACK);
+    const reportId = await author.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: body,
+      skateEndTime: Date.now(),
+      activityId,
+      point: { lat: 44.4, lng: -73.45 },
+    });
+    // What account deletion's `tracks` stage does to a Garmin-delivered track: the row goes, and the
+    // report lets go of it while `source` keeps saying it was filed from one.
+    await t.run(async (ctx) => {
+      await ctx.db.delete(activityId);
+      await ctx.db.patch(reportId, { activityId: undefined });
+    });
+
+    // A redraw re-stamps every report on the lake. The pin is in the west bay, so the pin's rule
+    // would leave it there alone; the bays it was stamped with stay instead.
+    await mod.as.mutation(api.subAreas.redraw, {
+      subAreaId: east,
+      polygon: rect(-72.85, 44.15, -72.5, 44.65),
+    });
+    await settle(t);
+    const report = await t.run((ctx) => ctx.db.get(reportId));
+    expect(report?.subAreaIds).toEqual([east, west]);
+    expect(report?.subAreaNames).toEqual(['East Bay', 'West Bay']);
+    expect((await joinRows(t, reportId)).map((r) => r[0])).toEqual([east, west].sort());
+  });
+
   test('the backfill seeds the join from existing stamps and is idempotent', async () => {
     const { t, body, west, author } = await setup();
     const reportId = await author.as.mutation(api.reports.create, {

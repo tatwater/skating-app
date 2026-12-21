@@ -397,8 +397,9 @@ ours. What stays and what goes:
   `point` from the track's first fix (`pointPlaced: true`) and its `subAreaIds` from the track's
   points when it was filed; both are fields of the report, and the stage leaves them as they are.
 - **A copy of the same skate the erased row had superseded** (A08 §2.4a) keeps its own link and draws
-  in its place; its `supersededByActivityId` now names a missing row, which every reader of that
-  pointer treats as no winner.
+  in its place; its `supersededByActivityId` now names a missing row, which the community layer and
+  the report link treat as no winner. (The owner's own lists read it as superseded; the owner is
+  gone, so nothing shows the difference.)
 
 Every track the stage deletes, under either rule, clears its report's `activityId` the same way, so
 no surviving report points at a row that isn't there.
@@ -607,7 +608,7 @@ and it keeps only what that conversation already holds — never the original em
 | Your reports, hazards and published tracks | indefinitely, pseudonymized | — |
 | A Garmin-delivered track on a visible report | until the deletion is final | the finalize `tracks` stage (D485) |
 | A Garmin-delivered track not published | like any unpublished recording: the redaction clock, and finalization at the latest | the ghost sweep, then the finalize `redact` stage |
-| An emailed export holding a Garmin-delivered track | until the deletion is final, not its own TTL | the finalize `erase` stage (D485) |
+| An emailed export holding a Garmin-delivered track | its own TTL or the deletion being final, whichever comes first | the expired-export sweep, or the finalize `erase` stage (D485) |
 | The **words** on them | 30 days past the skate, and unconditionally at finalization | the ghost sweep (hourly while pending), then the finalize `redact` stage |
 | Your comments | the row indefinitely, the text on the same clock | the same sweep |
 | **Photo images attached to a report or hazard** | indefinitely — only the caption is cleared | — (see [known gaps](#known-gaps)) |

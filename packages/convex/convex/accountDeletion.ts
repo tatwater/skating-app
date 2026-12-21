@@ -1005,9 +1005,12 @@ async function accountAddresses(ctx: MutationCtx, profile: Doc<'profiles'>): Pro
  * the positions they were posted with (`releaseReportTrack`).
  *
  * Every deleted row that its report still names is let go of by the report too, so no surviving
- * report points at a row that isn't there. Another row's `supersededByActivityId` may still name it;
- * every reader of that pointer already treats a missing winner as no winner (`listTracksForBody`,
- * `linkActivityToReport`).
+ * report points at a row that isn't there. Another row's `supersededByActivityId` may still name it.
+ * The readers that draw or link (`listTracksForBody`, `linkActivityToReport`) treat a missing winner
+ * as no winner; the owner's own lists (`listMine`, the dedup's candidates, the sweep's due rows) read
+ * any pointer as superseded, which costs nothing here because the owner is gone. A deletion on a
+ * live account (the Garmin build's decline, expiry and disconnect) has to settle those first
+ * (`backlog/partnerships.md`).
  */
 async function severTracks(
   ctx: MutationCtx,

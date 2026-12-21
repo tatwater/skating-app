@@ -11,14 +11,14 @@ import { STRAVA_LOST_TOAST_KEY, stravaLostNotice } from './stravaLost';
 const PUSH_NOT_ATTEMPTED = new Set(['not_configured', 'not_connected', 'too_short']);
 
 /**
- * Failures a retry cannot fix: the activity is gone, isn't theirs, has no path to send, or came from a
- * provider whose tracks are never sent on (`account_bound`, D485). Everything *else* — a 5xx, an
- * upload still processing when we stopped polling, an auth token not attached yet — is temporary, so
- * it goes back in the queue rather than being written off after one bad moment. That default matters
- * more than the list: a wrongly-terminal push is silently lost, while a wrongly-retried one costs
- * three attempts and then settles anyway.
+ * Failures a retry cannot fix: the activity is gone, isn't theirs, or has no path to send. Everything
+ * *else* — a 5xx, an upload still processing when we stopped polling, an auth token not attached yet
+ * — is temporary, so it goes back in the queue rather than being written off after one bad moment.
+ * That default matters more than the list: a wrongly-terminal push is silently lost, while a
+ * wrongly-retried one costs three attempts and then settles anyway. (A skate never sent on,
+ * `account_bound`, settles as `refused` instead: final, and offered to no one.)
  */
-const PUSH_TERMINAL = new Set(['not_found', 'not_owner', 'no_path', 'account_bound']);
+const PUSH_TERMINAL = new Set(['not_found', 'not_owner', 'no_path']);
 
 /** One toast for a skate kept from Strava however many queued pushes find one (D485). */
 export const STRAVA_KEPT_BACK_TOAST_KEY = 'strava-kept-back';
@@ -48,8 +48,8 @@ export function settleStravaPush(res: StravaPushAnswer): {
   if (res.reason === 'rate_limited') return { outcome: 'held' };
   if (res.reason === 'account_bound') {
     return res.error !== undefined && res.error !== ''
-      ? { outcome: 'failed', toast: { text: res.error, key: STRAVA_KEPT_BACK_TOAST_KEY } }
-      : { outcome: 'failed' };
+      ? { outcome: 'refused', toast: { text: res.error, key: STRAVA_KEPT_BACK_TOAST_KEY } }
+      : { outcome: 'refused' };
   }
   // Strava let go of Gli and the server forgot the connection (D482): settled like a skater who
   // never connected, but said, once, so they know why Settings no longer shows it.

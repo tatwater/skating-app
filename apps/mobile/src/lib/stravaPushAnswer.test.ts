@@ -1,6 +1,7 @@
 import {
   accountBoundPushRefusal,
   createQueuedTrack,
+  describeStravaPush,
   flushTrack,
   isTrackFlushable,
   type QueuedTrack,
@@ -24,11 +25,13 @@ describe('settleStravaPush', () => {
 
   it('settles a skate kept from Strava for good, and tells the person why (D485)', () => {
     expect(settleStravaPush({ ok: false, reason: 'account_bound', error: GARMIN_WORDS })).toEqual({
-      outcome: 'failed',
+      outcome: 'refused',
       toast: { text: GARMIN_WORDS, key: STRAVA_KEPT_BACK_TOAST_KEY },
     });
     // Words missing from the answer: still final, just nothing to say.
-    expect(settleStravaPush({ ok: false, reason: 'account_bound' })).toEqual({ outcome: 'failed' });
+    expect(settleStravaPush({ ok: false, reason: 'account_bound' })).toEqual({
+      outcome: 'refused',
+    });
   });
 
   it('skips what was never sent, and says so once when Strava let go of Gli', () => {
@@ -93,8 +96,13 @@ describe('the track queue on a skate kept from Strava (D485)', () => {
 
     expect(result.ok).toBe(true);
     expect(pushToStrava).toHaveBeenCalledTimes(1);
-    expect(saved.stravaPushState).toBe('failed');
-    // Settled: the drain passes it by, so the queue never asks Strava for it again.
+    expect(saved.stravaPushState).toBe('refused');
+    // Settled: the drain passes it by, so the queue never asks Strava for it again, and the history
+    // list offers nothing that could only be refused again.
     expect(isTrackFlushable(saved)).toBe(false);
+    expect(describeStravaPush(saved)).toEqual({
+      label: 'Not sent to Strava from Gli',
+      action: null,
+    });
   });
 });

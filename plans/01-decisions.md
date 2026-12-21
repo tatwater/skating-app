@@ -13766,9 +13766,11 @@ settles it quietly.
   `strava.pushActivity` refuses one with the reason `account_bound` before a token is refreshed or
   the app's quota is touched, in words that point at the provider's own app
   (`ACCOUNT_BOUND_PUSH_REFUSALS`); the phone's queue settles that answer for good and shows it as
-  a toast (D268). No other code path sends a track to another service.
+  a toast (D268), and the phone's history offers no retry. No other code path sends a track to a
+  fitness service; the group-share email may show it as a map, under ruling 4.
 - **A copy the erased row had superseded** (A08 §2.4a) keeps its link and draws in its place on the
-  community layer: its pointer names a missing row, which every reader of it treats as no winner.
+  community layer: its pointer names a missing row, which the community layer and the report link
+  treat as no winner.
 
 **Why:** a track that arrives through a provider's API is kept under that provider's terms, and
 Gli keeps these providers' tracks no longer than the account and for the skater's own reports
