@@ -14086,7 +14086,10 @@ skate tracks of skaters who came before you."
 - **Every knob is one settings block**, `TRACK_LAYER` in `packages/core/src/trackLayer.ts`: the
   window, the full-strength span, the fade's end and shape, the clock step, the lattice steps and
   their latitude, the marks' spacing on screen, the path sampling, the step thresholds, the mark
-  sizes, the ring's width and each step's opacity.
+  sizes, the ring's width and each step's opacity. The sampling has two limits there too, so no
+  published path or batch of them can freeze a viewer's map: a path is sampled only inside the
+  lake's box, at most `maxSamplesPerPath` samples on a lattice, and a lake's paths share
+  `maxSamplesPerLattice` fairly, the ordinary skates drawn whole and only the longest cut short.
 
 **The D3 rule this keeps: the layer says where someone went, and nothing about the ice beyond
 that.** A mark lights only for a cell a posted skate's path passed through, and the finest
