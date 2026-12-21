@@ -44,6 +44,8 @@ export function usePersonWrites(
   const revokeEditor = useMutation(api.ledger.revokeEditor);
   const grantRunner = useMutation(api.expensiveRuns.grantRunner);
   const revokeRunner = useMutation(api.expensiveRuns.revokeRunner);
+  const inviteToStrava = useMutation(api.stravaGate.invite);
+  const withdrawStravaInvite = useMutation(api.stravaGate.withdraw);
   const { announce } = useUndo();
 
   return useCallback(
@@ -92,6 +94,10 @@ export function usePersonWrites(
               return action.grant
                 ? grantRunner({ userId })
                 : revokeRunner({ userId, reason: action.reason ?? '' });
+            case 'strava':
+              return action.invite
+                ? inviteToStrava({ userId })
+                : withdrawStravaInvite({ userId, reason: action.reason ?? '' });
           }
         },
         (why) => ({ title: RECORD_WORDS.refusalOf(person.displayName), description: why }),
@@ -146,6 +152,8 @@ export function usePersonWrites(
       revokeEditor,
       grantRunner,
       revokeRunner,
+      inviteToStrava,
+      withdrawStravaInvite,
     ],
   );
 }

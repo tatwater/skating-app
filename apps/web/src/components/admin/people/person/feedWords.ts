@@ -1,3 +1,4 @@
+import { STRAVA_GATE_WORDS } from '@skating/core';
 import { actionLabel, rowLabel } from '../../shell/actionLabels';
 import {
   type ActionRow,
@@ -89,6 +90,12 @@ export function rowSentence(row: ActionRow, now: number, timeZone?: string): str
         break;
       case 'revoke_expensive_runs':
         words = WORDS.tookExpensive(who);
+        break;
+      case 'invite_to_strava':
+        words = STRAVA_GATE_WORDS.historyInvited(who);
+        break;
+      case 'withdraw_strava_invite':
+        words = STRAVA_GATE_WORDS.historyWithdrawn(who);
         break;
       default:
         words = `${actionLabel(row.action, row.targetType)}${label !== undefined ? ` · ${label}` : ''}`;

@@ -8,10 +8,15 @@ import {
   isLeaving,
   isMinor,
   type NotificationPrefKey,
+  OAUTH_REASON_PARAM,
+  OAUTH_RESULT_COPY,
+  OAUTH_RESULT_PARAM,
   ONBOARDING_COPY,
   resolveShowPutInDefault,
+  STRAVA_GATE_WORDS,
 } from '@skating/core';
 import { useAction, useMutation, useQuery } from 'convex/react';
+import { ConvexError } from 'convex/values';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { useAnalytics } from '@/lib/analytics';
@@ -73,6 +78,8 @@ export function SettingsPage({
   const profile = useCurrentProfile();
   const guard = useGuardedSignOut();
   const leaving = isLeaving(profile);
+  // Whatever section the Strava callback lands on, what it said is a toast.
+  useStravaCallbackToast();
   // A cleared profile has no section to edit (D62): its link is gone, and so is its page.
   const shown: SettingsSection = leaving && section === 'profile' ? 'account' : section;
 
@@ -153,13 +160,49 @@ function Section({
   }
 }
 
-function useStravaState(): { state: StravaState; since: number | null } {
+function useStravaState(): {
+  state: StravaState;
+  since: number | null;
+  url: string | null;
+  /** Still asking: no connect button yet, or someone not invited would see one flash (D481). */
+  loading?: true;
+} {
   const status = useQuery(api.strava.connectionStatus, {});
-  if (status === undefined) return { state: 'not-connected', since: null };
-  if (!status.configured) return { state: 'unavailable', since: null };
-  return status.connected
-    ? { state: 'connected', since: status.connectedAt }
-    : { state: 'not-connected', since: null };
+  if (status === undefined)
+    return { state: 'not-connected', since: null, url: null, loading: true };
+  if (!status.configured) return { state: 'unavailable', since: null, url: null };
+  if (status.connected)
+    return { state: 'connected', since: status.connectedAt, url: status.stravaUrl };
+  // The Strava gate (D481): not invited reads coming soon, with no connect button.
+  return { state: status.invited ? 'not-connected' : 'soon', since: null, url: null };
+}
+
+/**
+ * What a Strava callback said, from the address it sent the browser back to (`?strava=failed`, with
+ * `strava_reason`), as a toast once, then gone from the address. A refusal reaches a toast, like
+ * every refusal (D268): the gate's in its own words, anything else as "couldn't connect".
+ */
+function useStravaCallbackToast() {
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const result = url.searchParams.get(OAUTH_RESULT_PARAM);
+    if (result === null) return;
+    if (result === 'failed') {
+      const invite = url.searchParams.get(OAUTH_REASON_PARAM) === 'invite';
+      toast({
+        title: invite ? STRAVA_GATE_WORDS.notInvited : OAUTH_RESULT_COPY.failed.title,
+        tone: 'bad',
+      });
+    }
+    url.searchParams.delete(OAUTH_RESULT_PARAM);
+    url.searchParams.delete(OAUTH_REASON_PARAM);
+    window.history.replaceState(window.history.state, '', url.toString());
+  }, []);
+}
+
+/** A connect refused by the server (the gate's words, say) is a toast; a dropped call, the line. */
+function isRefusal(error: unknown): error is ConvexError<string> {
+  return error instanceof ConvexError && typeof error.data === 'string';
 }
 
 function Account({
@@ -360,8 +403,9 @@ function Reporting({ profile }: { profile: Profile }) {
     setFailed(false);
     try {
       await work();
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      if (isRefusal(error)) toast({ title: error.data, tone: 'bad' });
+      else setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -373,7 +417,8 @@ function Reporting({ profile }: { profile: Profile }) {
       excludeTracks={profile.excludeTracksFromAggregate === true}
       strava={strava.state}
       stravaSince={strava.since}
-      canConnect={!leaving}
+      stravaUrl={strava.url}
+      canConnect={!leaving && strava.loading !== true}
       stravaBusy={busy}
       stravaFailed={failed}
       onShowPutInChange={(on) => void setPutIn({ showPutIn: on }).catch(() => {})}

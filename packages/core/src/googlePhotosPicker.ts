@@ -97,6 +97,54 @@ export function readPickerSession(body: unknown, nowMs: number): PickerSession |
 }
 
 /**
+ * One look at a pick in progress: what a `sessions.get` answer says, read only for what the look
+ * needs. The 2026-12-21 pick that never finished is why this is apart from {@link readPickerSession}:
+ * that one demands an `https` `pickerUri`, right for a session being created and never promised for
+ * one already picked from, and its `null` was read as "look again" forever. Google's reference says
+ * `pollingConfig` "is only populated if media items have not yet been picked", and Google's JSON
+ * leaves out a `false` boolean, so before a pick `mediaItemsSet` may be absent altogether.
+ *
+ * - `picked`: `mediaItemsSet === true`, whatever else the answer holds or lacks.
+ * - `picking`: not picked yet; look again in `pollIntervalMs`. `polling` says whether the answer
+ *   carried the polling advice it should while unpicked, so a look that has neither is logged.
+ * - `timedOut`: Google says to stop polling (`timeoutIn` of zero) with nothing picked.
+ * - `unreadable`: not a session at all, or another session's (`why`, for the log).
+ */
+export type PickerPoll =
+  | { kind: 'picked' }
+  | { kind: 'picking'; pollIntervalMs: number; polling: boolean; fields: string[] }
+  | { kind: 'timedOut' }
+  | { kind: 'unreadable'; why: 'not an object' | 'another session' };
+
+export function readPickerPoll(body: unknown, sessionId: string): PickerPoll {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return { kind: 'unreadable', why: 'not an object' };
+  }
+  const b = body as Record<string, unknown>;
+  // We asked for this session by its id; an answer naming another is not about our pick.
+  if (b.id !== undefined && b.id !== sessionId)
+    return { kind: 'unreadable', why: 'another session' };
+  if (b.mediaItemsSet === true) return { kind: 'picked' };
+  const polling =
+    typeof b.pollingConfig === 'object' && b.pollingConfig !== null
+      ? (b.pollingConfig as Record<string, unknown>)
+      : null;
+  if (polling !== null && isZeroDuration(polling.timeoutIn)) return { kind: 'timedOut' };
+  return {
+    kind: 'picking',
+    pollIntervalMs: googleDurationMs(polling?.pollInterval, PICKER_POLL_FALLBACK_MS),
+    polling: polling !== null,
+    // The answer's field names only (Google's own schema words), never a value: what the log says.
+    fields: Object.keys(b).sort(),
+  };
+}
+
+/** A Google `Duration` of zero (`"0s"`, `"0.000s"`): the picker's "stop polling". */
+function isZeroDuration(value: unknown): boolean {
+  return typeof value === 'string' && /^0+(?:\.0+)?s$/.test(value.trim());
+}
+
+/**
  * The picker page, closing itself once the person is done — Google's documented suffix for a
  * picker opened in its own window.
  */
@@ -124,17 +172,39 @@ export interface PickedPhoto {
  * Google-hosted `https` `baseUrl` — the one thing the app will fetch with the person's token, so
  * nothing else is accepted.
  */
-export function readPickedPhotos(body: unknown): { photos: PickedPhoto[]; nextPageToken?: string } {
-  if (typeof body !== 'object' || body === null) return { photos: [] };
+export function readPickedPhotos(body: unknown): {
+  photos: PickedPhoto[];
+  nextPageToken?: string;
+  /** What was left out and why, counted: for the log, so a pick that brings nothing says why. */
+  skipped: PickedSkips;
+} {
+  const skipped: PickedSkips = { notAnItem: 0, notAPhoto: 0, noGoogleUrl: 0 };
+  if (typeof body !== 'object' || body === null) return { photos: [], skipped };
   const b = body as Record<string, unknown>;
   const items = Array.isArray(b.mediaItems) ? b.mediaItems : [];
   const photos: PickedPhoto[] = [];
   for (const raw of items) {
-    if (typeof raw !== 'object' || raw === null) continue;
+    if (typeof raw !== 'object' || raw === null) {
+      skipped.notAnItem += 1;
+      continue;
+    }
     const item = raw as Record<string, unknown>;
-    if (item.type !== 'PHOTO' || typeof item.id !== 'string') continue;
-    const file = (item.mediaFile ?? {}) as Record<string, unknown>;
-    if (typeof file.baseUrl !== 'string' || !isGoogleMediaUrl(file.baseUrl)) continue;
+    if (typeof item.id !== 'string') {
+      skipped.notAnItem += 1;
+      continue;
+    }
+    if (item.type !== 'PHOTO') {
+      skipped.notAPhoto += 1;
+      continue;
+    }
+    const file =
+      typeof item.mediaFile === 'object' && item.mediaFile !== null
+        ? (item.mediaFile as Record<string, unknown>)
+        : {};
+    if (typeof file.baseUrl !== 'string' || !isGoogleMediaUrl(file.baseUrl)) {
+      skipped.noGoogleUrl += 1;
+      continue;
+    }
     const taken = typeof item.createTime === 'string' ? Date.parse(item.createTime) : Number.NaN;
     const zoned = typeof item.createTime === 'string' && ZONED.test(item.createTime.trim());
     photos.push({
@@ -152,7 +222,18 @@ export function readPickedPhotos(body: unknown): { photos: PickedPhoto[]; nextPa
     ...(typeof b.nextPageToken === 'string' && b.nextPageToken
       ? { nextPageToken: b.nextPageToken }
       : {}),
+    skipped,
   };
+}
+
+/** Picked items {@link readPickedPhotos} left out, by why. */
+export interface PickedSkips {
+  /** Not an object, or no `id`. */
+  notAnItem: number;
+  /** A video, or a type Google adds later. */
+  notAPhoto: number;
+  /** No `mediaFile.baseUrl`, or one not on Google's media host. */
+  noGoogleUrl: number;
 }
 
 /** Is this a Google-hosted media URL? The bearer token goes to nothing else. */

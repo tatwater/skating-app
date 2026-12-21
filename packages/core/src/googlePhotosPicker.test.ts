@@ -8,6 +8,7 @@ import {
   isGoogleMediaUrl,
   PICKER_POLL_FALLBACK_MS,
   readPickedPhotos,
+  readPickerPoll,
   readPickerSession,
   sizedBaseUrl,
 } from './googlePhotosPicker';
@@ -203,8 +204,109 @@ describe('readPickedPhotos', () => {
   });
 
   it('reads nothing from nothing', () => {
-    expect(readPickedPhotos(undefined)).toEqual({ photos: [] });
-    expect(readPickedPhotos({ mediaItems: 'no' })).toEqual({ photos: [] });
+    const none = { notAnItem: 0, notAPhoto: 0, noGoogleUrl: 0 };
+    expect(readPickedPhotos(undefined)).toEqual({ photos: [], skipped: none });
+    expect(readPickedPhotos({ mediaItems: 'no' })).toEqual({ photos: [], skipped: none });
+  });
+
+  it('counts what it leaves out, by why, for the log', () => {
+    const { skipped } = readPickedPhotos({
+      mediaItems: [
+        photo('video', { type: 'VIDEO' }),
+        photo('elsewhere', { mediaFile: { baseUrl: 'https://evil.example/x' } }),
+        photo('no-file', { mediaFile: null }),
+        { type: 'PHOTO' },
+        null,
+        'a string',
+        photo('ok'),
+      ],
+    });
+    expect(skipped).toEqual({ notAnItem: 3, notAPhoto: 1, noGoogleUrl: 2 });
+  });
+});
+
+/**
+ * The after-pick answers (2026-12-21): Google's reference says `pollingConfig` "is only populated if
+ * media items have not yet been picked", and promises nothing about `pickerUri` after a pick. A pick
+ * is `mediaItemsSet === true` whatever else is missing — the shapes below are what a finished pick
+ * may look like, none of them seen from Google itself.
+ */
+describe('readPickerPoll', () => {
+  const unpicked = {
+    id: 'sess',
+    pickerUri: 'https://photos.google.com/picker/abc',
+    pollingConfig: { pollInterval: '4s', timeoutIn: '1700s' },
+  };
+
+  it('reads a pick with no pollingConfig as picked', () => {
+    expect(
+      readPickerPoll(
+        { id: 'sess', pickerUri: 'https://photos.google.com/picker/abc', mediaItemsSet: true },
+        'sess',
+      ),
+    ).toEqual({ kind: 'picked' });
+  });
+
+  it('reads a pick with no pickerUri as picked', () => {
+    expect(
+      readPickerPoll(
+        { id: 'sess', mediaItemsSet: true, pollingConfig: { pollInterval: '4s' } },
+        'sess',
+      ),
+    ).toEqual({ kind: 'picked' });
+  });
+
+  it('reads a pick with neither, and no id either, as picked', () => {
+    expect(readPickerPoll({ mediaItemsSet: true }, 'sess')).toEqual({ kind: 'picked' });
+    expect(
+      readPickerPoll({ mediaItemsSet: true, expireTime: '2026-12-22T03:00:00Z' }, 'sess'),
+    ).toEqual({ kind: 'picked' });
+  });
+
+  it('reads an unpicked session — mediaItemsSet false or left out — on Google’s own interval', () => {
+    expect(readPickerPoll(unpicked, 'sess')).toEqual({
+      kind: 'picking',
+      pollIntervalMs: 4000,
+      polling: true,
+      fields: ['id', 'pickerUri', 'pollingConfig'],
+    });
+    expect(readPickerPoll({ ...unpicked, mediaItemsSet: false }, 'sess')).toMatchObject({
+      kind: 'picking',
+      polling: true,
+    });
+  });
+
+  it('says when an unpicked answer has no polling advice, by field name only', () => {
+    expect(
+      readPickerPoll({ id: 'sess', pickerUri: 'https://p/x', mediaItemsSet: 'yes' }, 'sess'),
+    ).toEqual({
+      kind: 'picking',
+      pollIntervalMs: PICKER_POLL_FALLBACK_MS,
+      polling: false,
+      fields: ['id', 'mediaItemsSet', 'pickerUri'],
+    });
+  });
+
+  it('ends a pick Google says to stop polling, with nothing picked', () => {
+    for (const timeoutIn of ['0s', '0.000s', ' 0s ']) {
+      expect(
+        readPickerPoll({ ...unpicked, pollingConfig: { pollInterval: '4s', timeoutIn } }, 'sess'),
+      ).toEqual({ kind: 'timedOut' });
+    }
+    // A pick made is a pick, whatever the clock says.
+    expect(
+      readPickerPoll({ mediaItemsSet: true, pollingConfig: { timeoutIn: '0s' } }, 'sess'),
+    ).toEqual({ kind: 'picked' });
+  });
+
+  it('never reads another session’s answer, or a non-object, as ours', () => {
+    expect(readPickerPoll({ id: 'other', mediaItemsSet: true }, 'sess')).toEqual({
+      kind: 'unreadable',
+      why: 'another session',
+    });
+    for (const body of [null, undefined, 'picked', 3, [{ mediaItemsSet: true }]]) {
+      expect(readPickerPoll(body, 'sess')).toEqual({ kind: 'unreadable', why: 'not an object' });
+    }
   });
 });
 

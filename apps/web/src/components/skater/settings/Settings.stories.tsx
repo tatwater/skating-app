@@ -808,6 +808,7 @@ export const ReportsAndTracks: Story = {
         excludeTracks={false}
         strava="connected"
         stravaSince={new Date(2026, 11, 3).getTime()}
+        stravaUrl="https://www.strava.com/dashboard"
         canConnect
         stravaBusy={false}
         stravaFailed={false}
@@ -846,6 +847,38 @@ export const ConnectStrava: Story = {
       // Never louder than Gli: no taller than the skater button height (2.25rem).
       await waitFor(() => expect(img.getBoundingClientRect().height).toBeGreaterThan(0));
       await expect(img.getBoundingClientRect().height).toBeLessThanOrEqual(2.25 * rootPx() + 0.5);
+    }
+  },
+};
+
+/**
+ * 7.9, not invited to Strava yet (the Strava gate): it reads coming soon, just as Garmin does, with
+ * no button.
+ */
+export const StravaComingSoon: Story = {
+  args: {} as never,
+  render: () => (
+    <Frame section="reporting" height="60rem">
+      <ReportingSection
+        showPutIn
+        excludeTracks={false}
+        strava="soon"
+        stravaSince={null}
+        canConnect
+        stravaBusy={false}
+        stravaFailed={false}
+        onShowPutInChange={() => {}}
+        onExcludeTracksChange={() => {}}
+        onConnectStrava={() => {}}
+        onDisconnectStrava={() => {}}
+      />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getAllByText('Coming soon')).toHaveLength(2);
+      await expect(w.queryByAltText('Connect with Strava')).toBeNull();
     }
   },
 };

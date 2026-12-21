@@ -884,6 +884,21 @@ export default defineSchema({
   }).index('by_user', ['userId']),
 
   /**
+   * **The Strava gate** (D481): who an admin has invited to connect Strava. Strava caps Gli at ten
+   * athletes until it reviews the app, so only an invited person may start or finish a connect
+   * (`lib/stravaGate`); everyone else reads Strava as coming soon. A table of its own, apart from
+   * `profiles`, so the gate comes out by emptying and dropping this table, with nothing to narrow.
+   * Erased with a departing account; never copied between deployments. Server-only rows: what a
+   * read returns of one is a yes or no and a date.
+   */
+  stravaInvites: defineTable({
+    userId: v.id('profiles'),
+    invitedAt: v.number(),
+    /** The admin who invited them (the audit row names them too). */
+    invitedBy: v.id('profiles'),
+  }).index('by_user', ['userId']),
+
+  /**
    * A recorded skate — ours (`native`) or, one day, a watch adapter's.
    *
    * Today's only writer is `gpsActivities.record`, which resolves its user through `requireProfile`
@@ -3388,7 +3403,7 @@ export default defineSchema({
     reportTime: v.number(), // when submitted (may be later, offline sync)
     source: literals(REPORT_SOURCES),
     // Set when source == activity, and cleared when the track is erased with its account while the
-    // report stays (D482): `source` keeps saying the report was filed from a track.
+    // report stays (D485): `source` keeps saying the report was filed from a track.
     activityId: v.optional(v.id('gpsActivities')),
     /**
      * The Post this Report belongs to (A10 / D186). Optional only because the rows predate Posts —
@@ -5750,7 +5765,7 @@ export default defineSchema({
      */
     cleanupAttempts: v.optional(v.number()),
     /**
-     * The bundle holds a track whose provider's tracks go with the account (D482, Garmin to start),
+     * The bundle holds a track whose provider's tracks go with the account (D485, Garmin to start),
      * written when it lands. Such a bundle is reclaimed when the account's deletion is final, even
      * when it was emailed and is still inside its TTL, the carve-out every other bundle gets
      * (`accountDeletion.erasePrivate`). Absent ⇒ none, as for every bundle built before it existed.

@@ -182,6 +182,31 @@ describe('the reads', () => {
     expect(screen.getByText('No such person')).toBeInTheDocument();
   });
 
+  it('an admin reads the Strava row and sees it last in Can do; anyone else asks nothing', () => {
+    answer({
+      'stravaGate:forPerson': {
+        invited: false,
+        invitedAt: null,
+        connected: false,
+        used: 4,
+        cap: 10,
+        full: false,
+        leaving: false,
+      },
+    });
+    const { unmount } = render(<PersonPane userId={ROB_ID} />);
+    expect(mocks.calls.get('stravaGate:forPerson')).toEqual({ userId: ROB_ID });
+    expect(screen.getByText('4 of 10 places used')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Invite' })).toBeInTheDocument();
+    unmount();
+
+    mocks.calls.clear();
+    mocks.denied.add('people.strava');
+    render(<PersonPane userId={ROB_ID} />);
+    expect(mocks.calls.has('stravaGate:forPerson')).toBe(false);
+    expect(screen.queryByText(/places used/)).toBeNull();
+  });
+
   it('without the audit read, no History and no staff reads', () => {
     mocks.denied.add('audit.read');
     answer();
@@ -761,7 +786,14 @@ describe('the write hook', () => {
       allowed: false,
       reason: 'Floods',
     });
-    expect(mocks.announce).toHaveBeenCalledTimes(10);
+    await run({ kind: 'strava', invite: true });
+    expect(called('stravaGate:invite')).toHaveBeenLastCalledWith({ userId: ROB_ID });
+    await run({ kind: 'strava', invite: false, reason: 'Swap' });
+    expect(called('stravaGate:withdraw')).toHaveBeenLastCalledWith({
+      userId: ROB_ID,
+      reason: 'Swap',
+    });
+    expect(mocks.announce).toHaveBeenCalledTimes(12);
   });
 
   it('reports success as soon as the server answers — the toast never holds it up', async () => {

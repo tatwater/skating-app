@@ -364,6 +364,84 @@ and elevation only, and `gpsActivities.ingestTrack` takes a track from our own c
 `gpx`) as that line plus its start and end times. Placing photos along such a track needs those
 times kept somewhere.
 
+## Strava: by invitation, until Strava reviews Gli
+
+**Strava caps the app at 10 connected athletes** and reviews a request for more only once all 10
+are in use. Strava's rate-limits page (<https://developers.strava.com/docs/rate-limits/>, read
+2026-12-21) says an app starts with a capacity of 10 and to "submit your app for review" to raise it.
+The review form is <https://share.hsforms.com/1VXSwPUYqSH6IxK0y51FjHwcnkd8>. It asks for screenshots
+of everywhere Strava data is shown and of the Connect button.
+
+- **Submitted: not yet, and not until 10 athletes are connected.** The founder's ruling,
+  2026-12-21: Strava won't review the request until all 10 are in use.
+- **Who the ten are is the founder's choice.** He invites each one from their People page in the
+  console (an admin's lever; moderators don't see it). Everyone else sees Strava as *Coming soon*,
+  like Garmin, with no button. The founder's reason: "That way I don't run into a situation where 20
+  people try to connect Strava on day 1 and half of them complain to me about it."
+- **The count is the people invited or connected**, each once. A person connected before the gate
+  holds a place without an invitation, and keeps their connection, their pushes and their
+  Disconnect. The server refuses an invitation past 10 and says why. The cap is one constant,
+  `STRAVA_ATHLETE_CAP` in `packages/convex/convex/lib/stravaGate.ts`.
+- **A disconnect frees the place at Strava too** (D482): Gli revokes the token at Strava's
+  `/oauth/revoke`, so the athlete stops counting against the cap. Strava's page doesn't say whether
+  a revoke frees a capacity slot at once; the console's count is ours, not Strava's.
+- **The screenshots the form wants:** Settings › Reports and tracks, connected (*Connected · Since …*,
+  *View on Strava*, *Powered by Strava*) and not connected (Strava's own *Connect with Strava* button);
+  on the phone, the Settings Strava row.
+
+The gate is D481. No personal address, athlete id or account id belongs in this file.
+
+### Removing the Strava gate
+
+Once Strava raises the cap, the gate comes out in two deploys, so the schema is never narrowed under
+live data: widen (done when the gate went in) → deploy → backfill (here, empty the table) → narrow.
+
+**PR 1: stop asking.** Delete or edit, then deploy:
+
+- `packages/convex/convex/lib/stravaGate.ts`: delete it, except `PLACES_READ`, which
+  `stravaGate.clearInvites` needs until PR 2 (move it into `stravaGate.ts`).
+- `packages/convex/convex/stravaGate.ts`: delete `invite`, `withdraw` and `forPerson`; keep only
+  `clearInvites`.
+- `packages/convex/convex/strava.ts`: the `stravaConnectRefusal` check in `beginConnect`, the
+  `notInvited` field in `consumeOAuthState`, the `claim.notInvited` branch in `completeConnect`, and
+  `invited` in `connectionStatus`. The header's *By invitation, for now* paragraph.
+- `packages/convex/convex/lib/undoHandlers.ts`: the `STRAVA_UNDO_HANDLERS` spread.
+- `packages/convex/convex/lib/undoPolicy.ts`: `invite_to_strava` and `withdraw_strava_invite` become
+  `{ kind: 'none', why: 'Strava is open to everyone now.' }`. **The verbs stay** in
+  `lib/enums.ts`, `@skating/core`'s `historyFilter.ts`, and the console's words (`actionLabels.ts`,
+  `overviewData.ts`, `feedWords.ts`) and the export's (`dataExport.accountDecisionWords`): the
+  audit rows that name them outlive the gate.
+- `packages/convex/convex/accountDeletion.ts`: the `eraseStravaInvites` drain (the
+  `scheduleStravaRevoke` beside it is D482's and stays).
+- `packages/convex/convex/dataExport.ts`: the `stravaInvite` field.
+- `packages/core/src/capabilities.ts` and its test: `people.strava`, once the undo policy above no
+  longer names it.
+- `packages/core/src/stravaGate.ts`: keep only the words the verbs still need (`historyInvited`,
+  `historyWithdrawn`, `labelInvited`, `labelWithdrawn`, `exportInvited`, `exportWithdrawn`), or move
+  them beside the verbs' other words and delete the file. `oauthRedirect.ts`: the `'invite'` reason.
+- Web: delete `apps/web/src/components/admin/people/person/stravaInvite.ts` and its test; the
+  `strava` read in `PersonPane.tsx`, the `stravaRow` prop in `PersonView.tsx`, the `strava` action in
+  `levers.ts`, `receipts.ts` and `usePersonWrites.ts`, and the `InviteToStrava` story. In settings:
+  the `'soon'` Strava state in `AccountSection.tsx`, `ReportingSection.tsx` and `SettingsPage.tsx`
+  (the callback toast keeps its plain *Couldn't connect Strava*), and the `StravaComingSoon` story.
+- Mobile: the not-invited branch in `apps/mobile/src/components/StravaConnect.tsx`.
+- Tests: `stravaGate.test.ts` down to `clearInvites`; the gate's describe in `strava.test.ts` and
+  the `invited` option of its `seedUser`.
+
+**Then empty the table**, on each deployment, until it answers `done: true`:
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier dev --deployment agile-bee-397 --function stravaGate:clearInvites
+```
+
+Production the same way, with `--tier production --deployment diligent-guanaco-965`, as the
+cutover runbook's one-offs are (`docs/deployment-and-release.md`).
+
+**PR 2: narrow.** Delete `clearInvites` (and `stravaGate.ts` with it), the `stravaInvites` table in
+`packages/convex/convex/schema.ts`, its line in `packages/convex/rulings/tableRulings.ts` and its row
+in `plans/06-data-model.md`. Run `pnpm codegen:check` in `packages/convex`, then deploy. Record the
+removal as a decision that supersedes D481.
+
 ## Founder rulings, 2026-12-20
 
 These are the founder's, as given on 2026-12-20.
@@ -437,7 +515,7 @@ program on 2026-12-20.
 2. **A Garmin-delivered track is never pushed to Strava or any other service.** Strava push
    (`strava.ts`) has no provider check today; one is owed before a Garmin row can exist.
 3. **A Garmin-delivered track is erased when account deletion is final**, even on a report that
-   stays (D482, amending D62). The report stays as "Deleted skater". Its photos keep the positions
+   stays (D485, amending D62). The report stays as "Deleted skater". Its photos keep the positions
    they were posted with, a photo placed along the track included: that position was granted to
    the photo, and it stays when the track goes.
 4. **The group-share email may show a Garmin-delivered track** on its map, with the Garmin credit
@@ -525,12 +603,12 @@ These are the planning thread's open points, not rulings. Each is a question for
   `dismissed`. What a declined or ignored prompt does to a held Garmin track is ruled (*Founder
   rulings, 2026-12-21*, ruling 7) and not built: today an unreported row is kept, and a search of
   `packages/convex` found no expiry for one. Account deletion keeps a row only when it is linked to
-  a visible report, and never a Garmin row (D482, `accountDeletion.ts`).
-- **Two holes in D482 the Garmin build has to close (found in review, 2026-12-21; neither is
+  a visible report, and never a Garmin row (D485, `accountDeletion.ts`).
+- **Two holes in D485 the Garmin build has to close (found in review, 2026-12-21; neither is
   reachable until a Garmin row exists).**
   - *A report's pin from the track.* A report filed from a track takes its `point` from the track's
     first fix, with `pointPlaced: true` (`lib/reportWrite.ts`), and its bays from the track's
-    points. Both stay when D482 erases the track, so with *Show where I got on the ice* on, the
+    points. Both stay when D485 erases the track, so with *Show where I got on the ice* on, the
     report's put-in marker still draws the watch's first fix. The founder's photo ruling (positions
     stay) may cover it; it needs his call.
   - *The dedup can move a report's link onto the Garmin copy.* `garmin` outranks `apple_health`,

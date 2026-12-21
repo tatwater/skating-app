@@ -21,7 +21,7 @@
  * forever would quietly undo the care taken everywhere else. The TTL runs from when the bundle is
  * **ready** rather than requested, and — since export-then-delete is the commonest reason to ask for
  * one — an emailed bundle inside its TTL outlives the account (`accountDeletion.erasePrivate`),
- * unless it holds a track that goes with the account (D482: `holdsAccountBoundTracks`).
+ * unless it holds a track that goes with the account (D485: `holdsAccountBoundTracks`).
  */
 
 import {
@@ -29,6 +29,7 @@ import {
   DATA_EXPORT_TTL_MS,
   isAccountBoundTrackProvider,
   mintRefCode,
+  STRAVA_GATE_WORDS,
 } from '@skating/core';
 import { dataExportEmail, hudBytes, hudDay, hudStamp, hudWhen } from '@skating/email';
 import { ConvexError, v } from 'convex/values';
@@ -49,6 +50,7 @@ import { recipientZone, sendHud } from './lib/hudMail';
 import { refundLimit, takeLimit } from './lib/limits';
 import { recordSentEmail, sentOutcomeOf, sentSend } from './lib/sentEmails';
 import { deleteStoredBlob } from './lib/storageBlobs';
+import { stravaInviteOf } from './lib/stravaGate';
 import { answersComeBackIn, exportTicketsOf, supportInboundAddress } from './lib/supportThread';
 
 /**
@@ -258,6 +260,8 @@ export const collect = internalQuery({
       .query('activityConnections')
       .withIndex('by_user', (q) => q.eq('userId', userId))
       .take(ROW_CAP);
+    // The Strava gate (D481): whether they were invited to connect, and when.
+    const stravaInvite = await stravaInviteOf(ctx, userId);
     // A photo an erasure let go of but could not delete (D248) is kept only as the pointer to its
     // blobs for the orphan sweep; it is no longer theirs to export.
     const photos = (
@@ -414,6 +418,8 @@ export const collect = internalQuery({
         scopes: c.scopes,
         connectedAt: c.connectedAt,
       })),
+      // The Strava gate (D481): goes with the gate.
+      stravaInvite: stravaInvite === null ? null : { invitedAt: stravaInvite.invitedAt },
       // Their own photos whatever a moderator decided (B01-5e): a hidden or removed photo is still
       // theirs, so it ships with its bytes and its status; a purged one (its bytes deleted on the
       // removal's clock) ships as a line without bytes — no storage id to fetch.
@@ -761,6 +767,10 @@ export function accountDecisionWords(row: Doc<'moderationActions'>): string | nu
       return 'Your access to start the expensive runs was taken away';
     case 'change_name':
       return 'Your name was changed, as you asked';
+    case 'invite_to_strava':
+      return STRAVA_GATE_WORDS.exportInvited;
+    case 'withdraw_strava_invite':
+      return STRAVA_GATE_WORDS.exportWithdrawn;
     default:
       return null;
   }
@@ -809,7 +819,7 @@ export const finishExport = internalMutation({
     sizeBytes: v.optional(v.number()),
     photoCount: v.optional(v.number()),
     omittedPhotoCount: v.optional(v.number()),
-    /** The bundle holds a track that goes with the account (D482). See the schema's field. */
+    /** The bundle holds a track that goes with the account (D485). See the schema's field. */
     holdsAccountBoundTracks: v.optional(v.literal(true)),
     error: v.optional(v.string()),
   },
