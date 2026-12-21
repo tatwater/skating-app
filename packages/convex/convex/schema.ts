@@ -3387,7 +3387,9 @@ export default defineSchema({
     subAreaNames: v.optional(v.array(v.string())),
     reportTime: v.number(), // when submitted (may be later, offline sync)
     source: literals(REPORT_SOURCES),
-    activityId: v.optional(v.id('gpsActivities')), // set when source == activity
+    // Set when source == activity, and cleared when the track is erased with its account while the
+    // report stays (D479): `source` keeps saying the report was filed from a track.
+    activityId: v.optional(v.id('gpsActivities')),
     /**
      * The Post this Report belongs to (A10 / D186). Optional only because the rows predate Posts —
      * `posts.backfillFromReports` gives every existing report a Post of its own, and every create
