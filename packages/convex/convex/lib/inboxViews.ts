@@ -1755,6 +1755,10 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
         repliedAt: repliedAt(t),
         legalHold: await ticketHoldOf(r, t),
       };
+      // The side's matched account (D480), required as the filer is and read before the thread, so
+      // a long thread can never leave the side saying no account while the hint above names one.
+      // `authorBlock` below finds it read.
+      await r.must<'profiles'>('profile', matchedAccountOf(ticket.email));
       const thread = await ticketThread(r, t);
       const related = await ticketRelated(r, t.userId);
       const personTickets = await ticketCountsOf(r, t.userId);
@@ -1773,8 +1777,11 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
           answersByEmail: answersComeBackIn(),
           senderAutomated: thread.automated,
           personTickets,
-          // Last: its reports fill what the budget has left, and say so when they stop short.
+          // Last: its reports fill what the budget has left, and say so when they stop short. An
+          // emailed ticket has no `person`, so its matched account (D480) takes that place: the
+          // hint's one account, with a passed sender check only. Read here, never stored.
           person: await authorBlock(r, t.userId),
+          matchedPerson: await authorBlock(r, matchedAccountOf(ticket.email)),
           related,
         },
         // The writes' own refusals of who may answer (B06), so a lever they'd refuse isn't drawn;
@@ -1816,6 +1823,18 @@ async function ticketHoldOf(
     note: hold?.note ?? null,
     accountGoneAt: hold?.accountGoneAt ?? null,
   };
+}
+
+/**
+ * **The account an emailed ticket's sidebar shows** (D480), or `null`: the hint's one account
+ * ({@link ticketEmailOf}, `accountForEmail`: exactly one live account holds the address, never one
+ * leaving or gone), and only when the opening email's sender check passed. A failed check, or one
+ * that said nothing, shows no account, whatever the address matched. The ticket's head still says
+ * the hint either way.
+ */
+export function matchedAccountOf(email: TicketEmailView | null): Id<'profiles'> | null {
+  if (email === null || email.emailAuth !== 'pass') return null;
+  return email.account?.profileId ?? null;
 }
 
 /** The account hint's one read (`accountForEmail`): its profiles at most, by the sender's key. */

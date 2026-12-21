@@ -119,8 +119,8 @@ export function addReviewLayers(map: maplibregl.Map, haloColor: string): void {
     layout: {
       'text-field': ['get', 'label'],
       'text-size': 12,
-      // Named, not left to MapLibre's default stack — the Protomaps glyph host serves only its own
-      // faces, and a default-font label 404s per glyph range and never draws.
+      // Named, not left to MapLibre's default stack — the glyph host (`GLYPHS_URL`) serves only
+      // Protomaps' faces, and a default-font label 404s per glyph range and never draws.
       'text-font': ['Noto Sans Regular'],
       'text-offset': [0, 1.2],
       'text-anchor': 'top',

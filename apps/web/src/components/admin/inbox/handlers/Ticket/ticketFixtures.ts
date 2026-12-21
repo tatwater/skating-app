@@ -498,9 +498,40 @@ export const SAM_ANSWER = inbound(
   ),
 );
 
+/** The account Sam's address is on: active, 6 reports, none contradicted, a new skater's trust. */
+const SAM_PERSON = {
+  ...ROB,
+  userId: id<'profiles'>('p_sam'),
+  displayName: 'Sam Ortiz',
+  username: 'sam',
+  trustClass: 'new',
+  points: 8,
+} satisfies AuthorBlockData['person'];
+export const SAM_USER: AuthorBlockData = {
+  person: SAM_PERSON,
+  standing: { status: 'active', until: null, by: null },
+  reports: { count: 6, capped: false },
+  contradicted: { count: 0, capped: false },
+  contradictedReports: [],
+  priorActioned: { count: 0, capped: false, lastAt: null },
+  openFlags: { count: 0, capped: false },
+  restrictions: [],
+};
+/** The same account, suspended until 20 Oct (the read names no one who did it); and banned. */
+export const SAM_USER_SUSPENDED: AuthorBlockData = {
+  ...SAM_USER,
+  standing: { status: 'suspended', until: at(10, 20, 12), by: null },
+};
+export const SAM_USER_BANNED: AuthorBlockData = {
+  ...SAM_USER,
+  standing: { status: 'banned', until: null, by: null },
+};
+
 /**
  * Sam's emailed ticket: the subject, the name beside the address, the check passed, and the hint
- * that the address is on @sam's account — the opening email, a reply, and Sam's answer to it.
+ * that the address is on @sam's account — the opening email, a reply, and Sam's answer to it. The
+ * check passed and the address is on one account, so the side shows that account, matched by
+ * address (`matchedPerson`), while the ticket stays nobody's (`person: null`).
  */
 export const SAM_EMAILED = {
   ...ROB_APPEAL,
@@ -532,6 +563,7 @@ export const SAM_EMAILED = {
   messageCount: 3,
   answersByEmail: true,
   person: null,
+  matchedPerson: SAM_USER,
   personTickets: null,
   related: { flags: [], capped: false },
 } satisfies TicketItem as TicketItem;
@@ -544,24 +576,28 @@ const emailOf = (over: Partial<TicketEmail>): TicketItem['ticket'] => ({
 /** No account holds the address (or more than one does): no hint line at all. */
 export const EMAILED_NO_HINT = {
   ...SAM_EMAILED,
+  matchedPerson: null,
   ticket: emailOf({ account: null, emailAuth: 'unknown' }),
 } as TicketItem;
 
 /** The check failed and nobody holds the address: the caution on its own line. */
 export const EMAILED_FAILED = {
   ...SAM_EMAILED,
+  matchedPerson: null,
   ticket: emailOf({ account: null, emailAuth: 'fail' }),
 } as TicketItem;
 
 /** The check failed and the address is on @sam's account: the caution in the hint line instead. */
 export const EMAILED_FAILED_HINT = {
   ...SAM_EMAILED,
+  matchedPerson: null,
   ticket: emailOf({ emailAuth: 'fail' }),
 } as TicketItem;
 
 /** The check failed and the address is on a suspended account; and on a banned one. */
 export const EMAILED_FAILED_SUSPENDED = {
   ...SAM_EMAILED,
+  matchedPerson: null,
   ticket: emailOf({
     emailAuth: 'fail',
     account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'suspended' },
@@ -569,6 +605,7 @@ export const EMAILED_FAILED_SUSPENDED = {
 } as TicketItem;
 export const EMAILED_FAILED_BANNED = {
   ...SAM_EMAILED,
+  matchedPerson: null,
   ticket: emailOf({
     emailAuth: 'fail',
     account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'banned' },
@@ -578,31 +615,58 @@ export const EMAILED_FAILED_BANNED = {
 /** A name that reads like the console's own words, and one that claims to be us. */
 export const EMAILED_IMPOSTOR = {
   ...SAM_EMAILED,
+  matchedPerson: null,
   itemId: id<'inboxItems'>('i_ticket_impostor'),
   ticket: emailOf({ fromName: 'The sender check passed.', account: null, emailAuth: 'unknown' }),
 } as TicketItem;
 export const EMAILED_GLI_NAME = {
   ...SAM_EMAILED,
+  matchedPerson: null,
   ticket: emailOf({ fromName: 'Gli Support', account: null, emailAuth: 'fail' }),
 } as TicketItem;
 
-/** The address is on a suspended account; and on a banned one. */
+/** The address is on a suspended account; and on a banned one: the side shows which. */
 export const EMAILED_SUSPENDED = {
   ...SAM_EMAILED,
+  matchedPerson: SAM_USER_SUSPENDED,
   ticket: emailOf({
     account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'suspended' },
   }),
 } as TicketItem;
 export const EMAILED_BANNED = {
   ...SAM_EMAILED,
+  matchedPerson: SAM_USER_BANNED,
   ticket: emailOf({
     account: { profileId: id<'profiles'>('p_sam'), username: 'sam', standing: 'banned' },
   }),
 } as TicketItem;
 
+/**
+ * The check passed and the address is on @sam's account, but the server sent no `matchedPerson`
+ * (one deploy older): the side says no account is attached, as before.
+ */
+export const EMAILED_OLD_SERVER = {
+  ...SAM_EMAILED,
+  matchedPerson: undefined,
+} as TicketItem;
+
+/** The check passed and the address is on two accounts: no hint, and no account at the side. */
+export const EMAILED_TWO_ACCOUNTS = {
+  ...SAM_EMAILED,
+  matchedPerson: null,
+  ticket: emailOf({ account: null }),
+} as TicketItem;
+
+/** A matched account deleted by the time it was read (the server never sends one): none shown. */
+export const EMAILED_MATCH_GONE = {
+  ...SAM_EMAILED,
+  matchedPerson: { ...SAM_USER, standing: { status: 'deleted', until: null, by: null } },
+} as TicketItem;
+
 /** It came with a reply link for a conversation that's gone; no subject, no name. */
 export const EMAILED_STRAY = {
   ...SAM_EMAILED,
+  matchedPerson: null,
   ticket: emailOf({ stray: true, subject: null, fromName: null, account: null }),
 } as TicketItem;
 
@@ -710,6 +774,8 @@ export const APP_WITH_EMAIL = {
 /** Right-to-left words: the subject, the name and the email, and a direction change inside one. */
 export const EMAILED_RTL = {
   ...SAM_EMAILED,
+  // Another sender's address, on no account: nothing matched at the side.
+  matchedPerson: null,
   ticket: emailOf({
     subject: 'لا أستطيع تسجيل الدخول',
     fromName: 'سامي الحداد',
@@ -738,6 +804,8 @@ export const EMAILED_RTL = {
  */
 export const EMAILED_LONG = {
   ...SAM_EMAILED,
+  // Another sender's address, on no account: nothing matched at the side.
+  matchedPerson: null,
   itemId: id<'inboxItems'>('i_ticket_long_email'),
   ticket: emailOf({
     fromName: null,
@@ -808,6 +876,8 @@ export const BEFORE_EMAIL_FIELDS = (() => {
  */
 export const EMAILED_NAMED_LONG = {
   ...SAM_EMAILED,
+  // Another sender's address, on no account: nothing matched at the side.
+  matchedPerson: null,
   itemId: id<'inboxItems'>('i_ticket_named_long'),
   ticket: {
     ...emailOf({
@@ -974,6 +1044,8 @@ export const SAM_HELD_FORMER_ADMIN = {
 /** Kept past its account: a closed record — no reply, and the lift erases it. */
 export const SAM_HELD_GONE = {
   ...SAM_EMAILED,
+  // The account is gone, so nothing matched at the side.
+  matchedPerson: null,
   ticket: {
     ...SAM_EMAILED.ticket,
     legalHold: { ...SAM_HOLD, state: 'accountGone' as const, accountGoneAt: at(10, 15, 3, 0) },

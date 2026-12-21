@@ -382,6 +382,104 @@ describe('the account hint, read at view time and never stored', () => {
   });
 });
 
+describe('the sidebar’s matched account (D480): shown with a passed check, never an identity', () => {
+  /** The one account the address is on, active. */
+  const sam = (w: Awaited<ReturnType<typeof world>>, extra: Partial<Doc<'profiles'>> = {}) =>
+    w.person('sam', 'member', {
+      email: 'pat@example.test',
+      emailKey: 'pat@example.test',
+      ...extra,
+    });
+
+  test('a passed check and one account: its User block, and the ticket still nobody’s', async () => {
+    const w = await world();
+    const account = await sam(w);
+    const id = await w.emailedTicket();
+    const before = await w.t.run((ctx) => ctx.db.get(id));
+    const view = await w.item(id);
+    expect(view.matchedPerson?.person.userId).toBe(account.id);
+    expect(view.matchedPerson?.person.username).toBe('sam');
+    expect(view.matchedPerson?.standing).toEqual({ status: 'active', until: null, by: null });
+    // Shown, never owned: no author, nothing hung off one, and nothing written.
+    expect(view.person).toBeNull();
+    expect(view.personTickets).toBeNull();
+    expect(view.related).toEqual({ flags: [], capped: false });
+    expect(await w.t.run((ctx) => ctx.db.get(id))).toEqual(before);
+  });
+
+  test('a check that failed, or said nothing: no account, though the head’s hint still names it', async () => {
+    const w = await world();
+    await sam(w);
+    for (const emailAuth of ['fail', 'unknown', undefined] as const) {
+      const id = await w.emailedTicket({ emailAuth });
+      const view = await w.item(id);
+      expect(view.ticket.email?.account?.username).toBe('sam');
+      expect(view.matchedPerson).toBeNull();
+    }
+  });
+
+  test('no account, or two: none', async () => {
+    const w = await world();
+    const none = await w.emailedTicket();
+    expect((await w.item(none)).matchedPerson).toBeNull();
+    await w.person('one', 'member', { email: 'pat@example.test', emailKey: 'pat@example.test' });
+    await w.person('two', 'member', { email: 'Pat@example.test', emailKey: 'pat@example.test' });
+    const two = await w.emailedTicket();
+    expect((await w.item(two)).matchedPerson).toBeNull();
+  });
+
+  test('a suspended account shows its suspension and its end; a banned one, the ban', async () => {
+    const w = await world();
+    const until = NOW + 86_400_000;
+    const account = await sam(w, { status: 'suspended', suspendedUntil: until });
+    const id = await w.emailedTicket();
+    expect((await w.item(id)).matchedPerson?.standing).toEqual({
+      status: 'suspended',
+      until,
+      by: null,
+    });
+    await w.t.run((ctx) =>
+      ctx.db.patch(account.id, { status: 'banned', suspendedUntil: undefined }),
+    );
+    expect((await w.item(id)).matchedPerson?.standing.status).toBe('banned');
+  });
+
+  test('a deleted account, or one leaving, is never shown', async () => {
+    const w = await world();
+    const account = await sam(w, { status: 'deleted' });
+    const id = await w.emailedTicket();
+    expect((await w.item(id)).matchedPerson).toBeNull();
+    await w.t.run((ctx) =>
+      ctx.db.patch(account.id, { status: 'active', deletionRequestedAt: NOW - 1 }),
+    );
+    expect((await w.item(id)).matchedPerson).toBeNull();
+  });
+
+  test('an app ticket has none: its filer is its person', async () => {
+    const w = await world();
+    const account = await sam(w);
+    const id = await account.as.mutation(api.support.create, {
+      category: 'bug',
+      body: 'Map blank',
+    });
+    const view = await w.item(id);
+    expect(view.matchedPerson).toBeNull();
+    expect(view.person?.person.userId).toBe(account.id);
+  });
+
+  test('the account’s own counts never take in the emailed ticket', async () => {
+    const w = await world();
+    const account = await sam(w);
+    await w.emailedTicket();
+    const own = await account.as.mutation(api.support.create, {
+      category: 'bug',
+      body: 'Map blank',
+    });
+    // One ticket of their own, open: the emailed one is not theirs to count.
+    expect((await w.item(own)).personTickets).toEqual({ total: 1, resolved: 0, capped: false });
+  });
+});
+
 describe('a viewer without the support read gets nothing', () => {
   const floor = CAPABILITIES['inbox.support.read'].role;
   afterEach(() => {
@@ -867,6 +965,8 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
     expect(view.messages).toHaveLength(THREAD_MESSAGES);
     expect(view.messagesCut).toBe(false);
     expect(view.ticket.email?.account?.username).toBe('sam');
+    // The side's account (D480) is read before the thread: a full one never crowds it out.
+    expect(view.matchedPerson?.person.username).toBe('sam');
     expect(view.ticket.resolvedBy?.userId).toBe(w.admin.id);
     for (const m of view.messages) {
       if (m.kind === 'reply') expect(m.author?.userId).toBe(w.admin.id);
@@ -1002,6 +1102,8 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
     });
     const view = await w.item(id, mod.as);
     expect(view.ticket.email?.account?.username).toBe('sam');
+    // Cut thread or not, the side still shows the account the hint names (D480).
+    expect(view.matchedPerson?.person.username).toBe('sam');
     expect(view.messagesCut).toBe(true);
     expect(view.messages.length).toBeGreaterThan(80);
     expect(view.messages.length).toBeLessThan(THREAD_MESSAGES);

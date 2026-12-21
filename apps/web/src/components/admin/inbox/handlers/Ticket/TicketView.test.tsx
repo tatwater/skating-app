@@ -17,14 +17,19 @@ import {
   COLLEAGUE_SETTLING,
   EMAILED_ANSWERS,
   EMAILED_AUTOMATED,
+  EMAILED_BANNED,
   EMAILED_EXCERPT,
   EMAILED_FAILED,
   EMAILED_FAILED_HINT,
   EMAILED_IMAGES_OWN_ADDRESS,
   EMAILED_IMAGES_PENDING,
+  EMAILED_MATCH_GONE,
   EMAILED_NO_HINT,
+  EMAILED_OLD_SERVER,
   EMAILED_OWN_DOMAIN,
   EMAILED_STRAY,
+  EMAILED_SUSPENDED,
+  EMAILED_TWO_ACCOUNTS,
   EVERY_STATE,
   GONE,
   IMAGES_BEFORE_FIELDS,
@@ -258,6 +263,64 @@ describe('the thread', () => {
     one.unmount();
     const two = draw({ item: ROB_APPEAL });
     expect(two.container.querySelectorAll('[data-thread-message]')).toHaveLength(2);
+  });
+});
+
+describe('an emailed ticket’s matched account (D480)', () => {
+  const NO_ACCOUNT = 'They wrote in by email, so no account is attached to this ticket.';
+
+  it('shows the account under its label, without the ticket count, and acts on nothing', () => {
+    const { container } = draw({ item: SAM_EMAILED });
+    const user = must(slots(container, 'ticket-user')[0]);
+    expect(user).toHaveAttribute('data-matched');
+    expect(must(slots(container, 'ticket-user-matched')[0])).toHaveTextContent(
+      'Matched by email address. They weren’t signed in.',
+    );
+    expect(user).toHaveTextContent('Sam Ortiz');
+    expect(user).toHaveTextContent('@sam');
+    expect(user).toHaveTextContent('StatusActive');
+    expect(user).toHaveTextContent('Reports6');
+    expect(user).toHaveTextContent('New · 8 pts');
+    expect(user).not.toHaveTextContent(NO_ACCOUNT);
+    // The filer's ticket count isn't theirs to carry: this ticket isn't theirs.
+    expect(user).not.toHaveTextContent('Tickets');
+    // Nothing to press or follow in the block; nothing in the head opens them, and no Related.
+    expect(within(user).queryByRole('button')).toBeNull();
+    expect(within(user).queryByRole('link')).toBeNull();
+    expect(within(container).queryByRole('link', { name: /Open in People/ })).toBeNull();
+    expect(slots(container, 'ticket-related')).toHaveLength(0);
+    // The head's hint still says what it says, its warning included.
+    expect(must(slots(container, 'ticket-hint')[0])).toHaveTextContent(
+      'Anyone can fake a sender, so don’t change anything on the account from an email alone.',
+    );
+  });
+
+  it('a suspended account shows its suspension and its end; a banned one, the ban', () => {
+    const suspended = draw({ item: EMAILED_SUSPENDED });
+    const user = must(slots(suspended.container, 'ticket-user')[0]);
+    expect(must(slots(suspended.container, 'ticket-user-standing')[0])).toHaveTextContent(
+      'Suspended',
+    );
+    // No one is named for it: the read doesn't say who.
+    expect(user).toHaveTextContent('Until20 Oct');
+    expect(user).not.toHaveTextContent('set by');
+    suspended.unmount();
+    const banned = draw({ item: EMAILED_BANNED });
+    expect(must(slots(banned.container, 'ticket-user-standing')[0])).toHaveTextContent('Banned');
+  });
+
+  it.each([
+    ['the check failed', EMAILED_FAILED_HINT],
+    ['two accounts hold the address', EMAILED_TWO_ACCOUNTS],
+    ['no account holds it', EMAILED_NO_HINT],
+    ['the account is gone', EMAILED_MATCH_GONE],
+    ['the server sent none (one deploy older)', EMAILED_OLD_SERVER],
+  ])('stays as it was when %s', (_, item) => {
+    const { container } = draw({ item });
+    const user = must(slots(container, 'ticket-user')[0]);
+    expect(user).toHaveTextContent(NO_ACCOUNT);
+    expect(user).not.toHaveAttribute('data-matched');
+    expect(user).not.toHaveTextContent('Sam Ortiz');
   });
 });
 
@@ -585,8 +648,9 @@ describe('an emailed ticket', () => {
       `Sent from ${SUPPORT_FROM}. They can answer by replying to the email.`,
     );
     expect(slots(container, 'ticket-automated-sender')).toHaveLength(0);
+    // The check passed and the address is on one account: shown at the side, never attached.
     expect(slots(container, 'ticket-user')[0]).toHaveTextContent(
-      'They wrote in by email, so no account is attached to this ticket.',
+      'Matched by email address. They weren’t signed in.',
     );
   });
 
