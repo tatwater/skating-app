@@ -7,6 +7,7 @@ import {
   outlineKey,
   type PartialStandingInput,
   type StandingInput,
+  trackMarkLayers,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
@@ -20,8 +21,23 @@ import {
   OSM_ATTRIBUTION,
   putInsToFeatureCollection,
   subAreasToFeatureCollection,
+  TRACK_PALETTE,
   zoomForViewport,
 } from './waterMap';
+
+describe('the community tracks’ marks on the phone (D488)', () => {
+  it('validate against the phone’s own style spec, in both flavors', () => {
+    // A layer the native renderer can't parse draws nothing and says nothing: the check is here.
+    for (const color of Object.values(TRACK_PALETTE)) {
+      const errors = validateStyleMin({
+        version: 8,
+        sources: { tracks: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
+        layers: trackMarkLayers(color).map((spec) => ({ ...spec, source: 'tracks' })),
+      } as never);
+      expect(errors.map((e) => `${e.message}`)).toEqual([]);
+    }
+  });
+});
 
 describe('putInsToFeatureCollection', () => {
   it('maps markers to points carrying their source', () => {

@@ -264,8 +264,16 @@ describe('skaterMapKeyKinds', () => {
         putIns: true,
         hazards: [{ tone: 'danger' }, { tone: 'passage' }, { tone: 'danger' }, { tone: 'healing' }],
         tracks: true,
+        track: true,
       }),
-    ).toEqual(['putIn', 'hazard', 'passage', 'healing', 'track']);
+    ).toEqual(['putIn', 'hazard', 'passage', 'healing', 'trackMarks', 'track']);
+  });
+
+  it('keys the community marks and one report’s own line apart (D488)', () => {
+    expect(skaterMapKeyKinds({ putIns: false, hazards: [], tracks: true })).toEqual(['trackMarks']);
+    expect(skaterMapKeyKinds({ putIns: false, hazards: [], tracks: false, track: true })).toEqual([
+      'track',
+    ]);
   });
 });
 

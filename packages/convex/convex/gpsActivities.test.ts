@@ -1,8 +1,11 @@
 import {
   FUTURE_REPORT_MESSAGE,
+  SKATE_TIME_FUTURE_TOLERANCE_MS,
   STALE_REPORT_MESSAGE,
   seasonOf,
   seasonStartMs,
+  TRACK_LAYER,
+  trackRecencyWeight,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -61,6 +64,7 @@ const NOTIF_PREFS = {
 const ADULT_DOB = Date.UTC(1990, 0, 1);
 const MINOR_DOB = Date.UTC(2015, 0, 1);
 const T0 = Date.UTC(2026, 0, 15, 14, 0, 0);
+const DAY = 24 * 60 * 60 * 1000;
 
 async function seedUser(
   t: ReturnType<typeof convexTest>,
@@ -1058,24 +1062,182 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     expect(tracks[0]?.opacity).toBeLessThanOrEqual(1);
   });
 
-  test('last season’s paths stop drawing, and come back under last season (A05a/D63)', async () => {
+  test('only the last ten days count: a skate just inside draws, one just outside is never read (D488)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const inside = await skateAndReport(user, bodyId, { key: 'inside' });
+    const outside = await skateAndReport(user, bodyId, { key: 'outside' });
+    const windowMs = TRACK_LAYER.windowDays * DAY;
+    await t.run(async (ctx) => {
+      await ctx.db.patch(inside.activityId, { startTime: Date.now() - windowMs + 1 });
+      await ctx.db.patch(outside.activityId, { startTime: Date.now() - windowMs });
+    });
+
+    const { tracks, truncated } = await t.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+    });
+    expect(tracks.map((tr) => tr.activityId)).toEqual([inside.activityId]);
+    expect(truncated).toBe(0);
+    // At the very edge it counts for almost nothing, never for less than nothing.
+    expect(tracks[0]?.opacity).toBeGreaterThanOrEqual(0);
+    expect(tracks[0]?.opacity).toBeLessThan(0.01);
+  });
+
+  test('a skate counts by its own age: in full for two days, half at six, whatever its report says (D488)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const fresh = await skateAndReport(user, bodyId, { key: 'fresh' });
+    const older = await skateAndReport(user, bodyId, { key: 'older' });
+    const sixDaysAgo = Date.now() - 6 * DAY;
+    await t.run(async (ctx) => {
+      await ctx.db.patch(older.activityId, { startTime: sixDaysAgo });
+      // The report's own age no longer moves its path: the layer asks where people went lately.
+      await ctx.db.patch(fresh.reportId, { skateEndTime: Date.now() - 300 * DAY });
+    });
+
+    const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
+    const byId = new Map(tracks.map((tr) => [tr.activityId, tr]));
+    expect(byId.get(fresh.activityId)?.opacity).toBe(1);
+    expect(byId.get(older.activityId)?.opacity).toBeCloseTo(0.5);
+    // The clock goes out with it, so a map can weigh the skate at its own time.
+    expect(byId.get(older.activityId)?.startTime).toBe(sixDaysAgo);
+    expect(byId.get(fresh.activityId)?.startTime).toBe(T0);
+  });
+
+  test('a skate’s start goes out to the hour, not the minute, and its weight is on that hour (D488)', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');
     const bodyId = await seedBody(t);
     const { activityId } = await skateAndReport(user, bodyId);
-    // Backdate the skate past the July boundary. The bound is in the index, not a post-filter, so a
-    // busy lake's newest 200 rows can't crowd this season's tracks out of the window.
-    const lastSeason = seasonStartMs(seasonOf(Date.now())) - 1;
+    const exact = Date.now() - 3 * DAY - 37 * 60_000 - 12_345;
+    await t.run((ctx) => ctx.db.patch(activityId, { startTime: exact }));
+    expect(exact % HOUR).not.toBe(0);
+
+    // Signed out, the way any caller can ask.
+    const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
+    const published = Math.floor(exact / HOUR) * HOUR;
+    expect(tracks[0]?.startTime).toBe(published);
+    expect(tracks[0]?.opacity).toBeCloseTo(trackRecencyWeight(published, Date.now()), 6);
+  });
+
+  test('a start dated past the hour of clock skew is never read: it would count in full for months', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const skewed = await skateAndReport(user, bodyId, { key: 'skewed' });
+    const future = await skateAndReport(user, bodyId, { key: 'future' });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(skewed.activityId, {
+        startTime: Date.now() + SKATE_TIME_FUTURE_TOLERANCE_MS - 60_000,
+      });
+      await ctx.db.patch(future.activityId, {
+        startTime: Date.now() + SKATE_TIME_FUTURE_TOLERANCE_MS + 60_000,
+      });
+    });
+
+    const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
+    expect(tracks.map((tr) => tr.activityId)).toEqual([skewed.activityId]);
+  });
+
+  test('a run of future-dated starts never spends the scan: the real skates under them still draw', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const real = await skateAndReport(user, bodyId, { key: 'real' });
+    // More future rows than the scan may read, all newer than the real skate in the index.
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 2 * 200 + 5; i++) {
+        await ctx.db.insert('gpsActivities', {
+          userId: user.id,
+          provider: 'native',
+          providerActivityId: `future-${i}`,
+          sportType: 'IceSkate',
+          startTime: Date.now() + 30 * DAY + i,
+          endTime: Date.now() + 30 * DAY + i + 60_000,
+          path: trackPath(),
+          waterBodyId: bodyId,
+          promptState: 'pending',
+          detectedAt: Date.now(),
+        });
+      }
+    });
+    const { tracks, truncated } = await t.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+    });
+    expect(tracks.map((tr) => tr.activityId)).toEqual([real.activityId]);
+    expect(truncated).toBe(0);
+  });
+
+  test('the window stays inside this season: a late-June skate is last season’s on July 3 (D63, D488)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const { activityId } = await skateAndReport(user, bodyId);
+    const boundary = seasonStartMs(seasonOf(Date.now()) + 1);
+    await t.run((ctx) => ctx.db.patch(activityId, { startTime: boundary - DAY }));
+    vi.setSystemTime(boundary + 2 * DAY);
+
+    const current = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
+    expect(current.tracks).toEqual([]);
+    // It is the season boundary that keeps it off, not its age: under its own season it draws.
+    const own = await t.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+      season: seasonOf(boundary - DAY),
+    });
+    expect(own.tracks.map((tr) => tr.activityId)).toEqual([activityId]);
+  });
+
+  test('a past season answers with no paths at all — its skates are long out of the window (D488)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const { activityId } = await skateAndReport(user, bodyId);
+    const lastSeason = seasonStartMs(seasonOf(Date.now())) - DAY;
     await t.run((ctx) => ctx.db.patch(activityId, { startTime: lastSeason }));
 
     const current = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
     expect(current.tracks).toEqual([]);
-
     const past = await t.query(api.gpsActivities.listTracksForBody, {
       waterBodyId: bodyId,
       season: seasonOf(Date.now()) - 1,
     });
-    expect(past.tracks).toHaveLength(1);
+    expect(past).toEqual({ tracks: [], truncated: 0 });
+  });
+
+  test('an older phone’s call is still answered, in the shape it draws lines from (D488)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    await skateAndReport(user, bodyId, { showPutIn: false });
+
+    // The two calls an installed build makes: the lake alone, and the lake with this season.
+    const plain = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
+    const seasoned = await t.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+      season: seasonOf(Date.now()),
+    });
+    expect(seasoned).toEqual(plain);
+    expect(plain.truncated).toBe(0);
+    const [track] = plain.tracks;
+    expect(track?.path.type).toBe('LineString');
+    expect(track?.path.coordinates.length).toBeGreaterThan(1);
+    expect(typeof track?.opacity).toBe('number');
+    expect(track?.opacity).toBeGreaterThan(0);
+    expect(track?.opacity).toBeLessThanOrEqual(1);
+    // And the privacy gates still hold for it: its report withheld the put-in, so it is clipped.
+    expect(track?.clipped).toBe(true);
+  });
+
+  test('a skate past the window is never read, even with every gate open', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const { activityId } = await skateAndReport(user, bodyId, { showPutIn: true });
+    await t.run((ctx) => ctx.db.patch(activityId, { startTime: Date.now() - 30 * DAY }));
+    const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
+    expect(tracks).toEqual([]);
   });
 
   test('an UNLINKED recording never aggregates — publishing the report IS the consent', async () => {
@@ -1166,27 +1328,6 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     expect(
       (await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId })).tracks,
     ).toEqual([]);
-  });
-
-  test('opacity fades with the linked report’s age, and never below the floor', async () => {
-    const t = harness();
-    const user = await seedUser(t, 'skater');
-    const bodyId = await seedBody(t);
-    const { reportId } = await skateAndReport(user, bodyId);
-
-    const fresh = (await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId }))
-      .tracks[0]?.opacity as number;
-
-    // Age the report a year. The path fades — but it is still drawn, because an empty stretch of
-    // lake would read as "nobody found a problem here" (D3).
-    await t.run((ctx) =>
-      ctx.db.patch(reportId, { skateEndTime: Date.now() - 365 * 24 * 3_600_000 }),
-    );
-    const stale = (await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId }))
-      .tracks[0]?.opacity as number;
-
-    expect(stale).toBeLessThan(fresh);
-    expect(stale).toBeGreaterThan(0);
   });
 
   test('returns nothing for a removed body — a takedown reaches the tracks too', async () => {
@@ -1403,7 +1544,7 @@ describe('gpsActivities.sweepUnpromptedActivities', () => {
       for (let i = 0; i < 60; i++) {
         await ctx.db.insert('gpsActivities', {
           userId: me.id,
-          provider: 'garmin',
+          provider: 'gpx',
           providerActivityId: `garmin-later-${i}`,
           sportType: 'IceSkate',
           startTime: T0 + (i + 2) * 24 * HOUR,

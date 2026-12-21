@@ -237,12 +237,11 @@ export const NET_THUMBS_MIN = -2;
 export const NET_THUMBS_MAX = 4;
 
 /**
- * **The report decay rate (D59).** A report — and therefore its GPS path's opacity — loses half its
- * freshness every this many hours. Three days is deliberately slower than the 48h bounty base window:
- * the bounty gate asks "does anyone need fresh eyes here *today*", while this asks "how much does this
- * observation still describe the lake", which stays partly true well past the point where a new report
- * would be welcome. Raise it and old tracks linger dark on the map; lower it and the lake goes faint
- * a day after a skate.
+ * **The report decay rate (D59).** A report loses half its freshness every this many hours. Three
+ * days is deliberately slower than the 48h bounty base window: the bounty gate asks "does anyone need
+ * fresh eyes here *today*", while this asks "how much does this observation still describe the lake",
+ * which stays partly true well past the point where a new report would be welcome. It no longer moves
+ * the tracks layer: since D488 a path counts by its skate's own age, on the knobs in `TRACK_LAYER`.
  */
 export const REPORT_FRESHNESS_HALF_LIFE_HOURS = 72;
 
@@ -266,17 +265,10 @@ export const REPORT_FRESHNESS_MAX_EXTENSION = 2;
  * What a meaningful freeze/thaw since the skate (`weatherExplainsIceChange`) does to report freshness:
  * multiplies it down hard, because the report may describe ice that no longer exists. **Multiplicative,
  * not a collapse to zero** — unlike the bounty gate, which *should* reopen outright. Here a zero would
- * fade a path to the floor after one cold night, and weather is evidence about the ice, never a reason
- * to stop showing where a person actually skated (D3).
+ * call a report worthless after one cold night, and weather is evidence about the ice, never a reason
+ * to stop showing what a person actually saw (D3).
  */
 export const REPORT_FRESHNESS_WEATHER_MULTIPLIER = 0.25;
-
-/**
- * The floor a GPS path fades to but never below (D3/D58) — the never-hide invariant the hazard and
- * report layers already carry, applied to tracks. A blank stretch of lake reads as "nobody found a
- * problem here"; a faint old line reads as "someone skated here a while ago", which is the truth.
- */
-export const PATH_MIN_OPACITY = 0.15;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Recommended feed (decisions 13–15)

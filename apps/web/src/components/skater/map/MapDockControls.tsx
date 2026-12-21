@@ -5,6 +5,7 @@ import {
   faLock,
   faSatellite,
 } from '@fortawesome/sharp-light-svg-icons';
+import { tracksLayerLine } from '@skating/core';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/kit/button';
 import { MapZoom } from '@/components/kit/map-controls';
@@ -88,7 +89,8 @@ const LAKE_ROWS: readonly LayerRowSpec[] = [
   { layer: 'depth', title: 'Depth', line: 'Contours where a survey exists' },
   { layer: 'places', title: 'Bays and places', line: 'Names skaters steer by' },
   { layer: 'putIns', title: 'Put-ins and parking' },
-  { layer: 'tracks', title: 'Tracks', line: 'Where reports this season skated' },
+  // The window's length comes from the setting the server reads by, so the two can't drift (D488).
+  { layer: 'tracks', title: 'Tracks', line: tracksLayerLine() },
 ];
 
 const EVERYWHERE_ROWS: readonly LayerRowSpec[] = [

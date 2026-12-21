@@ -23,7 +23,7 @@
 export const AGGREGATE_OPT_OUT_HEADING = 'Community lake maps';
 
 /** The toggle's label. Phrased so "on" means "opt me out" — matching the stored field's sense. */
-export const AGGREGATE_OPT_OUT_LABEL = "Don't use my paths in community lake maps";
+export const AGGREGATE_OPT_OUT_LABEL = "Don't use my paths in community heatmaps";
 
 /** What the toggle does, including what it deliberately doesn't touch. */
 export const AGGREGATE_OPT_OUT_EXPLAINER =

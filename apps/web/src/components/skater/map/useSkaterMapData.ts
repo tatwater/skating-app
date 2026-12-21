@@ -10,6 +10,8 @@ import {
   mapFilters,
   resolvePutInName,
   SUB_AREA_MIN_RENDER_ZOOM,
+  trackLayerClock,
+  trackMarks,
   viewerDriveTime,
   weatherDimmedBodyIds,
 } from '@skating/core';
@@ -210,17 +212,25 @@ export function useSkaterMapData({
     () => (focusId ? bodyFeaturesToFeatureCollection(bodyFeatures ?? []) : EMPTY_FEATURES),
     [focusId, bodyFeatures],
   );
+  // The community tracks as hexagons on a lattice (D488), each skate weighted by its age at this
+  // map's own clock, so a skate fades and leaves on time even while the server's answer stands
+  // still. Held to the hour: the labels' minute tick would rebuild every mark for a change no one
+  // could see. Kept wholly to the open lake's water: its own outline (a merged lake's survivor's),
+  // else the one the map draws for it; with neither yet, no marks, never marks over the shore.
+  const trackClock = trackLayerClock(now);
+  const focusPolygon = focusBody?.polygon;
+  const focusWater = useMemo(() => {
+    const feature = focusId ? water.features.find((f) => f.properties?._id === focusId) : undefined;
+    for (const geometry of [focusPolygon, feature?.geometry]) {
+      if (geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon') {
+        return geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon;
+      }
+    }
+    return null;
+  }, [focusId, water, focusPolygon]);
   const trackFeatures = useMemo<GeoJSON.FeatureCollection>(
-    () => ({
-      type: 'FeatureCollection',
-      features: (focusId ? (tracks?.tracks ?? []) : []).map((t) => ({
-        type: 'Feature' as const,
-        geometry: t.path,
-        // The server's D59 freshness; the map never re-derives decay.
-        properties: { opacity: t.opacity },
-      })),
-    }),
-    [focusId, tracks],
+    () => trackMarks(focusId ? (tracks?.tracks ?? []) : [], trackClock, { water: focusWater }),
+    [focusId, tracks, trackClock, focusWater],
   );
 
   // Labels: open bounties across the viewport (a small, bounded set), and the report counts for the

@@ -4,14 +4,12 @@ import { bountyFreshWindowHours } from './bounties';
 import {
   clampedNetThumbs,
   netThumbsBoost,
-  pathOpacity,
   type ReportFreshnessSignals,
   reportFreshness,
 } from './reportFreshness';
 import {
   NET_THUMBS_MAX,
   NET_THUMBS_MIN,
-  PATH_MIN_OPACITY,
   REPORT_FRESHNESS_HALF_LIFE_HOURS,
   REPORT_FRESHNESS_MAX_EXTENSION,
   REPORT_FRESHNESS_PER_THUMB,
@@ -129,7 +127,7 @@ describe('reportFreshness (D59)', () => {
     );
   });
 
-  it('property: always within [0, 1] — the never-hide guarantee lives in pathOpacity, not here', () => {
+  it('property: always within [0, 1]', () => {
     fc.assert(
       fc.property(
         fc.double({ min: -1000, max: 1_000_000, noNaN: true }),
@@ -140,42 +138,14 @@ describe('reportFreshness (D59)', () => {
           const f = aged(ageHours, { netThumbs, corroborationCount, weatherExplainsIceChange });
           expect(f).toBeGreaterThanOrEqual(0);
           expect(f).toBeLessThanOrEqual(1);
-          // Whatever the age, the drawn path stays at or above the floor.
-          expect(pathOpacity(f)).toBeGreaterThanOrEqual(PATH_MIN_OPACITY);
         },
       ),
     );
   });
 });
 
-describe('pathOpacity (the D3 never-hide floor)', () => {
-  it('maps full freshness to full opacity and zero freshness to the floor', () => {
-    expect(pathOpacity(1)).toBeCloseTo(1);
-    expect(pathOpacity(0)).toBeCloseTo(PATH_MIN_OPACITY);
-  });
-
-  it('never drops below the floor, however stale the report', () => {
-    fc.assert(
-      fc.property(fc.double({ min: -10, max: 10, noNaN: true }), (f) => {
-        const o = pathOpacity(f);
-        expect(o).toBeGreaterThanOrEqual(PATH_MIN_OPACITY);
-        expect(o).toBeLessThanOrEqual(1);
-      }),
-    );
-    expect(pathOpacity(Number.NaN)).toBeCloseTo(PATH_MIN_OPACITY);
-  });
-
-  it('a decade-old track still draws at the floor, not invisibly', () => {
-    expect(pathOpacity(aged(24 * 365 * 10))).toBeCloseTo(PATH_MIN_OPACITY, 3);
-  });
-
-  it('is monotone in freshness — a fresher report never draws fainter', () => {
-    expect(pathOpacity(0.8)).toBeGreaterThan(pathOpacity(0.2));
-  });
-});
-
-describe('report and path read the identical freshness (the D59 invariant)', () => {
-  it('path opacity is a pure function of the report freshness, same inputs same instant', () => {
+describe('freshness is a pure function of its signals (D59)', () => {
+  it('same signals, same instant, same number', () => {
     fc.assert(
       fc.property(
         fc.double({ min: 0, max: 5000, noNaN: true }),
@@ -187,12 +157,7 @@ describe('report and path read the identical freshness (the D59 invariant)', () 
             netThumbs,
             corroborationCount,
           };
-          // Whatever the report-side display computes and whatever the map layer computes, they call
-          // the same function with the same signals — so they are the same number by construction.
-          const displayed = reportFreshness(signals, NOW);
-          const drawn = reportFreshness(signals, NOW);
-          expect(drawn).toBe(displayed);
-          expect(pathOpacity(drawn)).toBe(pathOpacity(displayed));
+          expect(reportFreshness(signals, NOW)).toBe(reportFreshness(signals, NOW));
         },
       ),
     );

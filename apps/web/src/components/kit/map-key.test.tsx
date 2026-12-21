@@ -45,6 +45,7 @@ describe('MapKey', () => {
       'Healing hazard',
       'Ridge crossing',
       'Photo',
+      'Recent tracks',
       'Track',
       'Your track',
     ]);
@@ -52,6 +53,27 @@ describe('MapKey', () => {
       document.querySelector(`[data-key="${kind}"] path`)?.getAttribute('stroke-dasharray');
     expect(line('track')).toBeNull();
     expect(line('yourTrack')).not.toBeNull();
+  });
+
+  it('keys the community tracks as a few hexagons of one size, never a line or a scale (D488)', () => {
+    render(<MapKey kinds={['trackMarks']} />);
+    const glyph = document.querySelector('[data-key="trackMarks"] svg');
+    expect(glyph).toHaveAttribute('data-kind', 'track-marks');
+    expect(glyph?.querySelector('path')).toBeNull();
+    const marks = [...(glyph?.querySelectorAll('polygon') ?? [])];
+    expect(marks.length).toBeGreaterThan(1);
+    // One size: every hexagon's points are the first one's, moved.
+    const shape = (m: Element) => {
+      const pts = (m.getAttribute('points') ?? '').split(' ').map((p) => p.split(',').map(Number));
+      const [x0, y0] = pts[0] as [number, number];
+      return JSON.stringify(
+        pts.map(([x, y]) => [
+          Math.round(((x as number) - x0) * 10) + 0,
+          Math.round(((y as number) - y0) * 10) + 0,
+        ]),
+      );
+    };
+    expect(new Set(marks.map(shape)).size).toBe(1);
   });
 
   it('sits on the map’s foot, scrolls rather than wraps, and steps back when dimmed', () => {

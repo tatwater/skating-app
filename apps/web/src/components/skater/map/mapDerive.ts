@@ -254,16 +254,21 @@ export const HAZARD_KEY_KIND: Readonly<Record<HazardTone, MapKeyKind>> = {
   passage: 'passage',
 };
 
-/** What the region map's key lists: only the kinds it is drawing right now. */
+/**
+ * What the region map's key lists: only the kinds it is drawing right now. The community tracks'
+ * marks (`tracks`) and one report's own line (`track`) are different marks, so each keys its own.
+ */
 export function skaterMapKeyKinds(shown: {
   putIns: boolean;
   hazards: readonly Pick<HazardMarkModel, 'tone'>[];
   tracks: boolean;
+  track?: boolean;
 }): MapKeyKind[] {
   const kinds = new Set<MapKeyKind>();
   if (shown.putIns) kinds.add('putIn');
   for (const h of shown.hazards) kinds.add(HAZARD_KEY_KIND[h.tone]);
-  if (shown.tracks) kinds.add('track');
+  if (shown.tracks) kinds.add('trackMarks');
+  if (shown.track) kinds.add('track');
   return [...kinds];
 }
 
