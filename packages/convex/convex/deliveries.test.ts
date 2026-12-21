@@ -487,11 +487,14 @@ describe('holding, and every way a held skate goes', () => {
     expect(await activities(t)).toEqual([]);
   });
 
-  test('the hourly prompt sweep hands the expiry out', async () => {
+  test('the invitation sweep hands the expiry out; the hourly prompt sweep no longer does', async () => {
     const { t, user } = await world();
     await deliver(t, user.id, line(20));
     vi.setSystemTime(T0 + 3 * HOUR + DELIVERY_KEEP.keepMs);
     await t.mutation(internal.gpsActivities.sweepUnpromptedActivities, {});
+    await flush(t);
+    expect(await activities(t)).toHaveLength(1);
+    await t.mutation(internal.skateInvitations.sweepSkateInvitations, {});
     await flush(t);
     expect(await activities(t)).toEqual([]);
   });

@@ -18,6 +18,10 @@ const unbold = (text: string): string => text.replace(/\*\*([^*]+)\*\*/g, '$1');
 
 const RULE = '—'.repeat(32);
 
+/** The byline, with its strong tail after a dot. */
+const bylineText = (spec: HudSpec): string =>
+  spec.bylineStrong ? `${spec.byline} · ${spec.bylineStrong}` : (spec.byline ?? '');
+
 function block(b: HudBlock): string {
   switch (b.kind) {
     case 'lede':
@@ -130,7 +134,12 @@ export function renderHudText(spec: HudSpec): string {
     ...(spec.dev ? [`${DEV_BANNER_HEAD} · ${spec.dev.host}\n${DEV_BANNER}`] : []),
     [`GLI · ${spec.channel}`, ...(meta.length ? [meta.join(' · ')] : [])].join('\n'),
     ...(spec.kicker ? [spec.kicker] : []),
-    ...[[...(spec.title ? [spec.title.toUpperCase()] : []), ...(spec.byline ? [spec.byline] : [])]]
+    ...[
+      [
+        ...(spec.title ? [spec.title.toUpperCase()] : []),
+        ...(spec.byline ? [bylineText(spec)] : []),
+      ],
+    ]
       .filter((head) => head.length > 0)
       .map((head) => head.join('\n')),
     ...spec.blocks.map(block),

@@ -39,6 +39,7 @@ import {
   freshnessRefusal,
   isAccountBoundTrackProvider,
   isMinor,
+  isRegionTimeZone,
   isValidCoord,
   isWatchMaker,
   NOTIFICATIONS_COUNTS,
@@ -46,6 +47,7 @@ import {
   nearestBodyForPoint,
   PUT_IN_CLIP_M,
   pointInPolygon,
+  reminderDueAt,
   resolveSeason,
   STALE_REPORT_MESSAGE,
   samplePath,
@@ -73,9 +75,10 @@ import { addToTickRun } from './cronRuns';
 import { failedAttempt } from './lib/attempts';
 import { getCurrentProfile, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { deleteDeliveredSkate } from './lib/deliveredSkates';
+import { deleteDeliveredSkate, dropInviteMap } from './lib/deliveredSkates';
 import { ACTIVITY_PROMPT_STATES } from './lib/enums';
 import { METERS_PER_DEG_LAT } from './lib/geoNear';
+import { lakeTimeZone } from './lib/lakeTimeZone';
 import { isListed } from './lib/listing';
 import { addToNotificationDay } from './lib/notificationDays';
 import { enqueueActorNotification } from './lib/notificationQueue';
@@ -525,9 +528,10 @@ const CANDIDATE_WINDOW_CAP = 50;
  * that nobody was ever asked about. A06f's `UnreportedSkates` list on the You tab is where the skate
  * *lives*; this is the nudge that says it's there.
  *
- * **Our recorder only.** D24's "detected on any linked provider" premise was retired with Phase 08's
- * pivot to push, and the watch adapters sit behind approval queues (L8). The dedup ladder runs anyway
- * — on one provider it has nothing to choose between, and that is the point of settling it now.
+ * **Our recorder's skates.** A watch maker's are invited sooner, by the five-minute sweep
+ * (`skateInvitations.sweepSkateInvitations`, B09 §5.1), so by this one's delay they have left
+ * `pending`; one that hasn't (that sweep fell behind) is invited here through the same step, which
+ * re-reads each row, so a skate is never asked about twice.
  *
  * Runs hourly from `crons.ts`. The notification rides the settle queue like every other producer, with
  * no extra debounce: it has already waited hours, and the flush re-checks the activity is still
@@ -559,13 +563,6 @@ export const sweepUnpromptedActivities = internalMutation({
         const isTick = args.cutoff === undefined;
         const tickAt = isTick ? Date.now() : args.tickAt;
         const cutoff = args.cutoff ?? now;
-        // A watch maker's held skates past their 14 days go hourly too, in their own transaction
-        // (B09 §4.3), so a failure there never holds up an invitation.
-        if (isTick) {
-          await ctx.scheduler.runAfter(0, internal.deliveries.expireHeld, {
-            ...(args.now !== undefined ? { now: args.now } : {}),
-          });
-        }
         const dueBefore = cutoff - ACTIVITY_PROMPT_DELAY_MS;
         // The batch: due rows from where the last pass stopped, read while the pass can still afford a
         // skater's prompt at its whole limits past them. A row that failed earlier in this run (a pass
@@ -980,7 +977,15 @@ export const promptSkater = internalMutation({
           await clearPromptMirror(ctx, row);
           continue;
         }
-        await ctx.db.patch(id, { promptState: 'prompted' });
+        // A watch skate's invitation carries its evening reminder's hour with it (B09 §5.1).
+        const remindAt =
+          canReport && isWatchMaker(row.provider)
+            ? reminderDueAt(now, await reminderZone(ctx, row, recipient))
+            : null;
+        await ctx.db.patch(id, {
+          promptState: 'prompted',
+          ...(remindAt !== null ? { reminderDueAt: remindAt } : {}),
+        });
         prompted++;
         if (!canReport) continue;
         await enqueueActorNotification(ctx, {
@@ -994,6 +999,22 @@ export const promptSkater = internalMutation({
       return { prompted, superseded, settled };
     }),
 });
+
+/**
+ * The zone a watch skate's evening is read in (B09 §5.1): its lake's (`lib/lakeTimeZone`), else the
+ * person's own, else none, and no reminder follows.
+ */
+async function reminderZone(
+  ctx: MutationCtx,
+  row: Doc<'gpsActivities'>,
+  person: Doc<'profiles'> | null,
+): Promise<string | null> {
+  const body = row.waterBodyId !== undefined ? await ctx.db.get(row.waterBodyId) : null;
+  const lake = body ? await lakeTimeZone(ctx, body) : null;
+  if (lake !== null) return lake;
+  const own = person?.timezone;
+  return own !== undefined && isRegionTimeZone(own) ? own : null;
+}
 
 /**
  * Everything of this user's that the dedup should see alongside the due rows: every activity of
@@ -1128,7 +1149,14 @@ export async function linkActivityToReport(
   await clearPromptMirror(ctx, activity);
   // Posting drops a watch skate's per-point times (B09 §4.2): the report keeps when it started and
   // ended, and nothing else needs them once the photos are placed.
-  if (isWatchMaker(activity.provider)) await dropHeldTimes(ctx, activity._id);
+  // Its invitation's map and any evening reminder go too: the skate is reported.
+  if (isWatchMaker(activity.provider)) {
+    await dropHeldTimes(ctx, activity._id);
+    await dropInviteMap(ctx, activity, { keepRow: true });
+    if (activity.reminderDueAt !== undefined) {
+      await ctx.db.patch(activity._id, { reminderDueAt: undefined });
+    }
+  }
   if (activity._id !== activityId) await ctx.db.patch(reportId, { activityId: activity._id });
 }
 

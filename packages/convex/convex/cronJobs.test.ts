@@ -159,6 +159,13 @@ const BEFORE: readonly [string, string, Record<string, unknown>, Record<string, 
     { type: 'interval', hours: 1 },
     {},
   ],
+  // Added in B09-2: a watch maker's skates, invited and reminded.
+  [
+    'invite watch skates',
+    'skateInvitations:sweepSkateInvitations',
+    { type: 'interval', minutes: 5 },
+    {},
+  ],
   // Moved to four fixed UTC times a day (D379, B01-8g-1a): was every 6 h.
   [
     'prune weather cache',
@@ -364,11 +371,12 @@ const FREQUENT = [
   'flush notification queue',
   'drain the bodies library queue',
   'repair bodies library drift',
+  'invite watch skates',
 ];
 
 describe('the registry is the crons as they were', () => {
-  test('the same 58 names, in the same order, and the backbone’s prune after them', () => {
-    expect(BEFORE).toHaveLength(58);
+  test('the same 59 names, in the same order, and the backbone’s prune after them', () => {
+    expect(BEFORE).toHaveLength(59);
     expect(Object.keys(registered)).toEqual(BEFORE.map(([name]) => name));
     expect(CRON_JOBS.map((j) => j.name)).toEqual(BEFORE.map(([name]) => name));
   });
@@ -435,7 +443,7 @@ describe('what each entry carries', () => {
     ]);
   });
 
-  test('the three frequent crons record sparsely; every other cron records every tick', () => {
+  test('the four frequent crons record sparsely; every other cron records every tick', () => {
     expect(FREQUENT_CRON_RECORD).toBe('sparse');
     for (const entry of CRON_JOBS) {
       expect(entry.record, entry.name).toBe(FREQUENT.includes(entry.name) ? 'sparse' : 'every');

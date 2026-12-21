@@ -64,7 +64,16 @@ type ParsedPayload =
       bodies: { waterBodyId: string; reportId: string; count: number }[];
       totalCount: number;
     }
-  | { kind: 'activity'; activityId: string; waterBodyId?: string; startTime: number }
+  | {
+      kind: 'activity';
+      activityId: string;
+      waterBodyId?: string;
+      startTime: number;
+      credit?: string;
+      endTime?: number;
+      nearOnly?: true;
+      reminder?: true;
+    }
   | {
       kind: 'request_decided';
       about: RequestKind | 'drawn';
@@ -201,6 +210,10 @@ export function parsePayload(
         activityId: p.activityId,
         ...(isString(p.waterBodyId) ? { waterBodyId: p.waterBodyId } : {}),
         startTime: p.startTime,
+        ...(isString(p.credit) ? { credit: p.credit } : {}),
+        ...(isNumber(p.endTime) ? { endTime: p.endTime } : {}),
+        ...(p.nearOnly === true ? { nearOnly: true as const } : {}),
+        ...(p.reminder === true ? { reminder: true as const } : {}),
       };
     case 'support_email_received':
       return p.kind === 'email_arrived' ? { kind: 'email_arrived' } : null;
@@ -409,6 +422,10 @@ async function resolveOne(
         activityId: payload.activityId,
         body: await bodyRef(load, payload.waterBodyId),
         startTime: payload.startTime,
+        ...(payload.credit !== undefined ? { credit: payload.credit } : {}),
+        ...(payload.endTime !== undefined ? { endTime: payload.endTime } : {}),
+        ...(payload.nearOnly ? { nearOnly: true } : {}),
+        ...(payload.reminder ? { reminder: true } : {}),
       };
     case 'request_decided':
       return {

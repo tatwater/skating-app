@@ -31,6 +31,7 @@
 
 import {
   type BountyNear,
+  deviceCredit,
   type HazardLifecyclePhase,
   hazardLifecyclePhase,
   isPassageMarker,
@@ -387,6 +388,16 @@ export type ActorPayload =
       activityId: Id<'gpsActivities'>;
       waterBodyId?: Id<'waterBodies'>;
       startTime: number;
+      /**
+       * A watch maker's skate (B09 §5.3): its credit and end, and whether it was kept without its
+       * track, read from the skate at delivery. Its bell rows go with the skate
+       * (`deliveries.dropBellRows`), so nothing here outlives it.
+       */
+      credit?: string;
+      endTime?: number;
+      nearOnly?: true;
+      /** The evening reminder (B09 §5.1). */
+      reminder?: true;
     }
   | {
       kind: 'request_decided';
@@ -561,11 +572,18 @@ export async function settleTrigger(
       if (!activity) return null;
       if (activity.linkedReportId !== undefined || activity.promptState === 'dismissed')
         return null;
+      // A watch skate whose sheet its owner already opened needs no nudge (B09 §5.1).
+      if (activity.sheetOpenedAt !== undefined) return null;
+      const credit = deviceCredit(activity.provider, activity.deviceModel);
       return {
         kind: 'activity',
         activityId: trigger.activityId,
         ...(activity.waterBodyId !== undefined ? { waterBodyId: activity.waterBodyId } : {}),
         startTime: activity.startTime,
+        ...(credit !== null ? { credit } : {}),
+        ...(credit !== null && activity.endTime !== undefined ? { endTime: activity.endTime } : {}),
+        ...(credit !== null && activity.path === undefined ? { nearOnly: true as const } : {}),
+        ...(trigger.reminder === true ? { reminder: true as const } : {}),
       };
     }
     case 'request_decided':

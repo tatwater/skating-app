@@ -1,5 +1,5 @@
 /**
- * **Machinery › Notifications' shared facts** (B01-8g-2, D386–D391): its three crons, what
+ * **Machinery › Notifications' shared facts** (B01-8g-2, D386–D391): its four crons, what
  * each reports, the day counter's keys, the staff mail record's kinds, and the clocks a run that waits
  * on delivery and on Expo's receipts keeps.
  *
@@ -31,6 +31,7 @@ export const NOTIFICATIONS_JOBS = [
   'flush notification queue',
   'retry parked notifications',
   'prompt unreported skates',
+  'invite watch skates',
 ] as const;
 export type NotificationsJob = (typeof NOTIFICATIONS_JOBS)[number];
 
@@ -40,6 +41,11 @@ export const NOTIFICATIONS_FLUSH_JOB = 'flush notification queue' satisfies Noti
 export const NOTIFICATIONS_RETRY_JOB = 'retry parked notifications' satisfies NotificationsJob;
 /** The hourly prompt sweep: it enqueues; the next flush delivers. */
 export const NOTIFICATIONS_PROMPT_JOB = 'prompt unreported skates' satisfies NotificationsJob;
+/**
+ * The five-minute sweep of watch makers' skates (B09 §5.1): their invitations, their evening
+ * reminders, and the 14-day expiry. It enqueues; the next flush delivers.
+ */
+export const NOTIFICATIONS_INVITE_JOB = 'invite watch skates' satisfies NotificationsJob;
 
 /** A count of one notification type, by kind of outcome: `written_report_rated`, `dropped_…`. */
 export type NotificationTypeCountKey = `${'written' | 'dropped'}_${NotificationType}`;
@@ -130,6 +136,19 @@ export const NOTIFICATIONS_COUNTS: Readonly<Record<NotificationsJob, CronCountSp
     keys: ['scanned', 'prompted', 'superseded', 'settled', 'failed', 'parked', 'passes'],
     changed: ['prompted', 'superseded', 'settled'],
   },
+  'invite watch skates': {
+    keys: [
+      'scanned',
+      'prompted',
+      'superseded',
+      'settled',
+      'reminded',
+      'expired',
+      'failed',
+      'parked',
+    ],
+    changed: ['prompted', 'superseded', 'settled', 'reminded', 'expired'],
+  },
 };
 
 /**
@@ -174,9 +193,17 @@ export const NOTIFICATION_DAY_KEEP_DAYS = 35;
  * batch and receipt check of the minute before it would otherwise patch the same row, and a tick that
  * lost its retries to them failed whole. `flush` and `retry` are those jobs' own ticks (with what
  * their settle stops waiting on); `pass` their continuations; `prompt` the skate-prompt sweep, tick
- * and passes; `delivery` what delivery batches and receipt checks add to their runs.
+ * and passes; `invite` the watch skates' sweep; `delivery` what delivery batches and receipt checks
+ * add to their runs.
  */
-export const NOTIFICATION_DAY_WRITERS = ['flush', 'retry', 'pass', 'prompt', 'delivery'] as const;
+export const NOTIFICATION_DAY_WRITERS = [
+  'flush',
+  'retry',
+  'pass',
+  'prompt',
+  'invite',
+  'delivery',
+] as const;
 export type NotificationDayWriter = (typeof NOTIFICATION_DAY_WRITERS)[number];
 
 // ── The flush's bounds (the server's, the page's words) ──────────────────────────────────────────

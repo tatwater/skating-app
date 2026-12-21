@@ -412,6 +412,8 @@ export const notificationTrigger = v.union(
   v.object({
     kind: v.literal('activity'),
     activityId: v.id('gpsActivities'),
+    /** The evening reminder of a watch skate's invitation (B09 §5.1), not the invitation. */
+    reminder: v.optional(v.literal(true)),
   }),
   /**
    * A moderator decided something this person asked for (D285): an ask (`requestId`, approved or

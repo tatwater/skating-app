@@ -28,6 +28,7 @@ import {
   CONVEX_NODE_ACTION_LIMIT_MS,
   canActNow,
   clipPathEnds,
+  deviceCredit,
   GROUP_SHARE_WINDOW_MS,
   type GroupShareFailedWhy,
   groupShareCalls,
@@ -37,10 +38,12 @@ import {
   type HazardType,
   holdsShareSlot,
   isMinor,
+  isWatchMaker,
   type LngLat,
   PUT_IN_CLIP_M,
   representativePoint,
   resolvePutInName,
+  type ShareMapCredit,
   type ShareMapInput,
   type ShareMapPhoto,
   shareGroupsFor,
@@ -500,6 +503,9 @@ async function sectionFor(
     if (p.placeOnMap && p.coord) pins.push({ at: [p.coord.lng, p.coord.lat], n: i + 1 });
   });
   let track: LngLat[] | null = null;
+  // A watch maker's skate is credited while its track exists (B09 §6.2, §6.3): in the map's plate,
+  // and on the byline.
+  let credit: ShareMapCredit | null = null;
   if (report.activityId !== undefined) {
     const activity = await ctx.db.get(report.activityId);
     if (activity?.path?.type === 'LineString') {
@@ -507,7 +513,14 @@ async function sectionFor(
       const kept = shown ? line : clipPathEnds(line, PUT_IN_CLIP_M);
       if (kept) track = kept.coordinates.map((p) => [p[0] as number, p[1] as number] as LngLat);
     }
+    if (activity && isWatchMaker(activity.provider)) {
+      credit = {
+        maker: activity.provider,
+        ...(activity.deviceModel !== undefined ? { model: activity.deviceModel } : {}),
+      };
+    }
   }
+  const creditWords = credit ? deviceCredit(credit.maker, credit.model) : null;
   const input: Omit<ShareMapInput, 'outline'> = {
     subArea: await subAreaRing(ctx, report.subAreaId),
     track,
@@ -515,6 +528,7 @@ async function sectionFor(
     putIn: shown && report.pointPlaced === true ? [report.point.lng, report.point.lat] : null,
     hazards: hazards.map((h) => h.at),
     photos: pins,
+    ...(credit !== null && track !== null ? { credit } : {}),
   };
   // Whether there's a map at all turns on the skate and the pins alone, never the outline.
   const drawn = shareMapFrame({ ...input, outline: null }) !== null;
@@ -571,12 +585,13 @@ async function sectionFor(
     ...(photos.length > GROUP_SHARE_THUMBS ? { more: photos.length - GROUP_SHARE_THUMBS } : {}),
     facts,
     reportHref: `${base}/report/${report._id}`,
+    ...(creditWords ? { credit: creditWords } : {}),
   };
   if (drawn) {
     section.map = {
       waterBodyId: bodyId,
       input,
-      alt: `Map of ${body.name}${track ? ' with the skate’s track' : ''}`,
+      alt: `Map of ${body.name}${track ? ' with the skate’s track' : ''}${track && creditWords ? `, recorded on a ${creditWords}` : ''}`,
     };
     if (named !== null) section.factsWithoutMap = named;
   }

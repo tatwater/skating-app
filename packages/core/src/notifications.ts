@@ -19,6 +19,7 @@
 import type { RequestKind } from './corpusRequests';
 import type { HazardLifecyclePhase } from './hazardLifecycle';
 import { formatSkateTime } from './reportView';
+import { runtimeTimeZone, skateDayLabel, skateDayWords, skateTimeRange } from './skateInvite';
 
 // ── Types and preferences ────────────────────────────────────────────────────────────────────────
 
@@ -327,6 +328,16 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
       activityId: string;
       body: NotificationBodyRef | null;
       startTime: number;
+      /**
+       * A watch maker's skate (B09 §5.3): its device credit (*Garmin fēnix 8*), and when it ended.
+       * Absent for our own recordings and imports, which keep the lake door and today's words.
+       */
+      credit?: string;
+      endTime?: number;
+      /** Kept without its track: the person was out at the lake, not necessarily on it (§5.1). */
+      nearOnly?: boolean;
+      /** The evening reminder, rather than the invitation (§5.1). */
+      reminder?: boolean;
     }
   | {
       /**
@@ -374,7 +385,12 @@ export type NotificationTarget =
   | { kind: 'hazard'; id: string }
   | { kind: 'bounty'; id: string }
   | { kind: 'water'; id: string }
-  | { kind: 'unreported_skates' }
+  /**
+   * The person's skate waiting for a report. `activityId` is set for a watch maker's skate, whose
+   * own door opens it (the website's skate door, the phone's track door); without it, the list of
+   * unreported skates (the You tab on the phone, the lake on the web).
+   */
+  | { kind: 'unreported_skates'; activityId?: string }
   | { kind: 'flags' };
 
 export interface NotificationDescription {
@@ -425,6 +441,11 @@ export interface DescribeNotificationOptions {
    * `profiles.timezone` (or the digest default), or a 2pm skate reads as 7pm.
    */
   timeZone?: string;
+  /**
+   * The clock a sentence about *today* reads against (a watch skate's invitation: *You were out at
+   * Mascoma Lake today*, *Today · 9:30–11:30 AM*). Absent ⇒ the words name the date instead.
+   */
+  now?: number;
 }
 
 /**
@@ -571,17 +592,7 @@ export function describeNotification(
       };
     }
     case 'activity_detected':
-      // The skate's own time is the detail line — it's the one thing that tells two nudges apart,
-      // and it's why the payload carries `startTime` at all. Formatted in `options.timeZone` when
-      // the caller has one, else the runtime's — the device's zone, which is where the skater is
-      // reading it, when this runs on a device.
-      return {
-        title: view.body
-          ? `You skated on ${view.body.name}. Add a report?`
-          : 'You recorded a skate. Add a report?',
-        detail: formatSkateTime(view.startTime, options.timeZone),
-        target: { kind: 'unreported_skates' },
-      };
+      return describeSkateInvitation(view, options);
     case 'moderator_decision':
       return describeModeratorDecision(view);
     case 'support_email_received':
@@ -595,6 +606,56 @@ export function describeNotification(
     case 'unknown':
       return { title: 'An older notification that can no longer be shown', target: null };
   }
+}
+
+type SkateView = Extract<NotificationView, { type: 'activity_detected' }>;
+
+/**
+ * **The invitation to report on a skate, and its evening reminder** (A08 §2.4; B09 §5.1, §5.3).
+ *
+ * The skate's own time is the detail line — it's the one thing that tells two nudges apart, and it's
+ * why the payload carries `startTime` at all. Formatted in `options.timeZone` when the caller has
+ * one, else the runtime's — the device's zone, which is where the skater is reading it, when this
+ * runs on a device. A watch skate's line is the boards': *Today · 9:30–11:30 AM | Garmin fēnix 8*.
+ *
+ * A skate kept without its track can't say *You skated on*: the person may have run along the lake
+ * road, so it says they were out at the lake. The reminder says it's a second ask.
+ */
+function describeSkateInvitation(
+  view: SkateView,
+  options: DescribeNotificationOptions,
+): NotificationDescription {
+  const zone = options.timeZone ?? runtimeTimeZone();
+  const lake = view.body?.name;
+  const day =
+    options.now !== undefined ? ` ${skateDayWords(view.startTime, options.now, zone)}` : '';
+  const title = view.reminder
+    ? lake
+      ? `Still want to add a report on ${lake}?`
+      : 'Still want to add a report on your skate?'
+    : view.nearOnly
+      ? lake
+        ? `You were out at ${lake}${day}. Add a report?`
+        : `You were out near a lake${day}. Add a report?`
+      : lake
+        ? `You skated on ${lake}. Add a report?`
+        : 'You recorded a skate. Add a report?';
+  if (view.credit === undefined) {
+    return {
+      title,
+      detail: formatSkateTime(view.startTime, options.timeZone),
+      target: { kind: 'unreported_skates' },
+    };
+  }
+  const when =
+    options.now !== undefined
+      ? `${skateDayLabel(view.startTime, options.now, zone)} · ${skateTimeRange(view.startTime, view.endTime, zone)}`
+      : formatSkateTime(view.startTime, options.timeZone);
+  return {
+    title,
+    detail: `${when} | ${view.credit}`,
+    target: { kind: 'unreported_skates', activityId: view.activityId },
+  };
 }
 
 type ModeratorDecisionView = Extract<NotificationView, { type: 'moderator_decision' }>;

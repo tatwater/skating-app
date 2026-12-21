@@ -582,6 +582,11 @@ export const RUN_COLUMNS: Readonly<
     { key: 'superseded', label: N.COUNT_WORDS.superseded ?? 'Superseded' },
     { key: 'settled', label: N.COUNT_WORDS.settled ?? 'Settled' },
   ],
+  'invite watch skates': [
+    { key: 'prompted', label: N.COUNT_WORDS.prompted ?? 'Prompted' },
+    { key: 'reminded', label: N.COUNT_WORDS.reminded ?? 'Reminded' },
+    { key: 'expired', label: N.COUNT_WORDS.expired ?? 'Expired' },
+  ],
 };
 
 // ── The head ────────────────────────────────────────────────────────────────────────────────────

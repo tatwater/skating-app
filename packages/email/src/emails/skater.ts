@@ -101,28 +101,66 @@ export function skateDetectedEmail(input: {
   started: string;
   /** "Strava": where the skate came from, when it came from somewhere. */
   source?: string;
+  /**
+   * A watch's skate: the device as its maker writes it, "Garmin fēnix 8". It names the From row in
+   * place of `source`, and the meta line goes without its VIA stamp, which would set the maker's
+   * name in capitals.
+   */
+  device?: string;
+  /**
+   * The map of the person's own track, when one was kept: drawn under the lede at its CSS size,
+   * with its key.
+   */
+  map?: { src: string; alt: string; width: number; height: number };
+  /**
+   * Kept without a track (the watch passed near the lake, not across it): the person may have been
+   * on the lake road, so it says they were out at the lake, on `day` ("today", "on Saturday").
+   */
+  nearOnly?: { day?: string };
+  /** The evening's second ask, rather than the invitation. */
+  reminder?: boolean;
   reportUrl: string;
   label: string;
   links: NotificationLinks;
 }): Content {
-  const title = input.lake
-    ? `You skated on ${input.lake}. Add a report?`
-    : 'You recorded a skate. Add a report?';
-  const text =
-    "Even a line or two helps the next person decide whether it's worth a look. Please share what you saw!";
+  const lake = input.lake;
+  const day = input.nearOnly?.day ? ` ${input.nearOnly.day}` : '';
+  const title = input.reminder
+    ? lake
+      ? `Still want to add a report on ${lake}?`
+      : 'Still want to add a report on your skate?'
+    : input.nearOnly
+      ? lake
+        ? `You were out at ${lake}${day}. Add a report?`
+        : `You were out near a lake${day}. Add a report?`
+      : lake
+        ? `You skated on ${lake}. Add a report?`
+        : 'You recorded a skate. Add a report?';
+  const text = input.reminder
+    ? "There's still time to post about it. Even a line or two helps the next person decide whether it's worth a look."
+    : "Even a line or two helps the next person decide whether it's worth a look. Please share what you saw!";
+  const from = input.device ?? input.source;
   const facts: HudFact[] = [
     ...(input.where ? [{ label: 'Where', value: input.where }] : []),
     { label: 'Started', value: input.started },
-    ...(input.source ? [{ label: 'From', value: `Your ${input.source} activity` }] : []),
+    ...(from ? [{ label: 'From', value: `Your ${from} activity` }] : []),
   ];
+  const via =
+    input.device === undefined && input.source ? [`VIA ${input.source.toUpperCase()}`] : [];
   return {
     subject: title,
     preview: text,
     channel: 'SKATES / DETECTED',
-    meta: [input.stamp, ...(input.source ? [`VIA ${input.source.toUpperCase()}`] : [])],
+    meta: [input.stamp, ...via],
     title,
     blocks: [
       lede(text),
+      ...(input.map
+        ? [
+            { kind: 'image' as const, ...input.map },
+            { kind: 'legend' as const, track: 'Your track' },
+          ]
+        : []),
       { kind: 'facts', rows: facts },
       button('Add a report', input.reportUrl),
       caution('Nothing gets posted unless you write the report and send it.'),

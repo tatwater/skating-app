@@ -51,6 +51,8 @@ export interface GroupPostSection {
   facts: HudFact[];
   /** The report's page on Gli. */
   reportHref: string;
+  /** The device a watch recorded the skate on ("Garmin fēnix 8"), while its track exists. */
+  credit?: string;
 }
 
 export interface GroupPostInput {
@@ -288,6 +290,9 @@ export function groupPostEmail(input: GroupPostInput): Content {
     blocks.push(...sectionBlocks(input, section, i + 1));
   });
   const byline = groupPostByline(input);
+  // The device the first report's skate was recorded on, as the boards end the byline (the others
+  // are credited inside their own maps).
+  const credit = input.sections[0]?.credit;
   return {
     subject: input.subject,
     preview: byline,
@@ -297,6 +302,7 @@ export function groupPostEmail(input: GroupPostInput): Content {
     kicker: lakesKicker(input),
     ...(input.title ? { title: input.title } : {}),
     byline,
+    ...(credit ? { bylineStrong: credit } : {}),
     blocks,
     footer: { text: groupPostFooter(input.first), mark: 'GLI · SKATE.REPORT' },
   };

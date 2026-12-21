@@ -1,6 +1,7 @@
 import type { Id } from '@skating/convex/dataModel';
 import {
   NOTIFICATIONS_FLUSH_JOB,
+  NOTIFICATIONS_INVITE_JOB,
   NOTIFICATIONS_PROMPT_JOB,
   NOTIFICATIONS_RETRY_JOB,
   type NotificationsJob,
@@ -18,7 +19,7 @@ import type {
 
 /**
  * **Machinery › Notifications' fixtures** (stories and tests only) on the cron pieces' pinned clock
- * (Wed 14 Oct 2026, 14:12:30 in New York): the three crons on time, a queue with a digest waiting for
+ * (Wed 14 Oct 2026, 14:12:30 in New York): the four crons on time, a queue with a digest waiting for
  * 8 pm, a day counter for the last 30 days, and the flush's ticks — last night's digest followed
  * through its receipts, a tick still waiting on them, one whose receipt check never reported back,
  * one that only dropped. Counts and kinds only (N2): nothing here names a person.
@@ -35,12 +36,13 @@ export const DAY_MS = Math.floor(NOW / DAY) * DAY;
 const FLUSH_TICK = at(14, 12);
 const RETRY_TICK = at(13, 41);
 const PROMPT_TICK = at(13, 41);
+const INVITE_TICK = at(14, 10);
 
 function cron(job: NotificationsJob, over: Partial<HealthCronView>): HealthCronView {
   return settled(healthCron(job, over), NOW);
 }
 
-/** The family's three, on time. */
+/** The family's four, on time. */
 export const NOTIFICATIONS_CRONS: readonly HealthCronView[] = [
   cron(NOTIFICATIONS_FLUSH_JOB, {
     schedule: { every: MIN },
@@ -60,6 +62,13 @@ export const NOTIFICATIONS_CRONS: readonly HealthCronView[] = [
     inputs: { lastTickAt: PROMPT_TICK, lastOutcome: 'ok' },
     lastOkAt: PROMPT_TICK,
     lastRun: { startedAt: at(12, 41), outcome: 'ok' },
+  }),
+  cron(NOTIFICATIONS_INVITE_JOB, {
+    schedule: { every: 5 * MIN },
+    record: 'sparse',
+    inputs: { lastTickAt: INVITE_TICK, lastOutcome: 'ok' },
+    lastOkAt: INVITE_TICK,
+    lastRun: { startedAt: at(13, 50), outcome: 'ok' },
   }),
 ];
 

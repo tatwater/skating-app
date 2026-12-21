@@ -70,6 +70,7 @@ export const Digest: Story = {
       'flush notification queue',
       'retry parked notifications',
       'prompt unreported skates',
+      'invite watch skates',
     ]);
     await expect(slot(canvasElement, 'cron-strip')).not.toHaveTextContent(/receipts/i);
     const detail = detailOf(canvasElement);

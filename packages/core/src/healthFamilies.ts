@@ -98,6 +98,7 @@ export const HEALTH_FAMILY_OF: Readonly<Record<string, HealthFamily>> = {
   'flush notification queue': 'notifications',
   'retry parked notifications': 'notifications',
   'prompt unreported skates': 'notifications',
+  'invite watch skates': 'notifications',
   // Rollovers (built, B01-8h-2).
   'recompute hazard recurrence at the rollover': 'rollovers',
   'demote inactive bodies at the rollover': 'rollovers',
@@ -171,6 +172,7 @@ export const HEALTH_TITLE_OF: Readonly<Record<string, string>> = {
   'flush notification queue': 'Flush the notification queue',
   'retry parked notifications': 'Retry parked notifications',
   'prompt unreported skates': 'Prompt unreported skates',
+  'invite watch skates': 'Invite watch skates',
   'recompute hazard recurrence at the rollover': 'Recompute hazard recurrence at the rollover',
   'demote inactive bodies at the rollover': 'Demote inactive bodies at the rollover',
   'roll up operator metrics': 'Roll up operator metrics',

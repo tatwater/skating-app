@@ -107,7 +107,13 @@ export type NotificationEmailDetail =
       lastReport?: number;
     }
   | { type: 'bounty_answered'; report?: EmailReport }
-  | { type: 'activity_detected'; where?: string; source?: string }
+  | {
+      type: 'activity_detected';
+      where?: string;
+      source?: string;
+      /** A watch skate's invitation map (B09 §5.2): its file's address, while the file is there. */
+      mapUrl?: string;
+    }
   /** A flag's verdict and a moderator's decision: the inbox row says everything the email does. */
   | { type: 'plain' };
 
@@ -379,10 +385,16 @@ export async function resolveEmailDetail(
           : view.body.name
         : undefined;
       const source = mine ? PROVIDER_NAMES[mine.provider] : undefined;
+      // Only while the skate is still the person's to post: the map is deleted at its posting.
+      const mapUrl =
+        mine?.inviteMapStorageId !== undefined && mine.linkedReportId === undefined
+          ? await load.ctx.storage.getUrl(mine.inviteMapStorageId)
+          : null;
       return {
         type: 'activity_detected',
         ...(where !== undefined ? { where } : {}),
         ...(source !== undefined ? { source } : {}),
+        ...(mapUrl !== null ? { mapUrl } : {}),
       };
     }
     case 'content_flag_resolved':

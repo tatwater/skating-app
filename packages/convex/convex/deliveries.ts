@@ -34,6 +34,7 @@ import {
   heldSkateState,
   isMinor,
   isWatchMaker,
+  NOTIFICATIONS_INVITE_JOB,
   onWaterVerdict,
   parseGpx,
   type SampleHit,
@@ -54,6 +55,7 @@ import {
   type QueryCtx,
   query,
 } from './_generated/server';
+import { addToTickRun } from './cronRuns';
 import {
   bayStampFor,
   classifyTrackSamples,
@@ -67,6 +69,7 @@ import { deleteDeliveredSkate } from './lib/deliveredSkates';
 import { isDev } from './lib/deployment';
 import { ACCOUNT_BOUND_TRACK_PROVIDERS } from './lib/enums';
 import { isListed } from './lib/listing';
+import { addToNotificationDay } from './lib/notificationDays';
 import { literals } from './lib/validators';
 
 const maker = literals(ACCOUNT_BOUND_TRACK_PROVIDERS);
@@ -305,6 +308,9 @@ export const storeDelivery = internalMutation({
         userId: connection.userId,
         times: track.times,
       });
+      // The invitation's map (B09 §5.2), drawn now so it's there when the invitation goes a quarter
+      // of an hour on. Handed the skate's id alone; an invitation that goes first goes without it.
+      await ctx.scheduler.runAfter(0, internal.mapImages.drawInviteMap, { activityId });
     }
     // Not standing evidence for a dormant lake, unlike our own recordings: a held skate is used to
     // invite its owner to report, and for nothing else. A posted report is the evidence.
@@ -330,15 +336,15 @@ export const HELD_DELETE_BATCH = 3;
 const UNPOSTED_STATES = ['pending', 'prompted', 'dismissed'] as const;
 
 /**
- * Internal: **the 14 days** (the founder's answer 2), hourly, handed out by the prompt sweep's tick
- * (`gpsActivities.sweepUnpromptedActivities`) rather than a cron of its own, so Machinery's pages
- * need no new row until B09-2's invitation sweep takes it over. Every maker's skate
+ * Internal: **the 14 days** (the founder's answer 2), handed out by the invitation sweep's tick
+ * (`skateInvitations.sweepSkateInvitations`, every five minutes) in a transaction of its own, and
+ * adding what it deleted to that tick's run (`tickAt`, carried by each continuation). Every maker's skate
  * that hasn't been posted and arrived 14 days ago or more is deleted, with its leftovers. A skate a
  * report took (`converted`) is never in the range; one that kept a report's link while losing the
  * dedup is `converted` too.
  */
 export const expireHeld = internalMutation({
-  args: { now: v.optional(v.number()) },
+  args: { now: v.optional(v.number()), tickAt: v.optional(v.number()) },
   handler: async (ctx, args): Promise<{ expired: number; healed: number; more: boolean }> => {
     const before = (args.now ?? Date.now()) - DELIVERY_KEEP.keepMs;
     let expired = 0;
@@ -374,9 +380,25 @@ export const expireHeld = internalMutation({
     if (more) {
       await ctx.scheduler.runAfter(0, internal.deliveries.expireHeld, {
         ...(args.now !== undefined ? { now: args.now } : {}),
+        ...(args.tickAt !== undefined ? { tickAt: args.tickAt } : {}),
       });
     }
-    if (expired > 0) console.log(`deliveries.expireHeld: ${expired} deleted`);
+    if (expired > 0) {
+      console.log(`deliveries.expireHeld: ${expired} deleted`);
+      // The tick's run, and its day only when the run was reached (as the prompt sweep's passes do).
+      if (
+        args.tickAt !== undefined &&
+        (await addToTickRun(
+          ctx,
+          NOTIFICATIONS_INVITE_JOB,
+          args.tickAt,
+          { expired },
+          { exact: true },
+        ))
+      ) {
+        await addToNotificationDay(ctx, 'invite', args.tickAt, { expired });
+      }
+    }
     return { expired, healed, more };
   },
 });
@@ -473,7 +495,15 @@ export const dropBellRows = internalMutation({
       const payload = row.payload as { activityId?: unknown } | null;
       if (row.type !== 'activity_detected' || payload?.activityId !== args.activityId) continue;
       if (args.handTo !== undefined) {
-        await ctx.db.patch(row._id, { payload: { ...payload, activityId: args.handTo } });
+        // What it said about this skate (its device, its end, kept without a track) isn't true of
+        // the copy that stayed: the row reads as that copy's from here.
+        const {
+          credit: _credit,
+          endTime: _endTime,
+          nearOnly: _nearOnly,
+          ...rest
+        } = payload as Record<string, unknown>;
+        await ctx.db.patch(row._id, { payload: { ...rest, activityId: args.handTo } });
       } else await ctx.db.delete(row._id);
       changed++;
     }

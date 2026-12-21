@@ -31,6 +31,7 @@ import {
   cronOverdueAt,
   cronQuietFloorMs,
   cronSchedulePeriodMs,
+  DELIVERY_INVITE,
   RETENTION_DAILY_TIMES,
   RETENTION_SIX_HOURLY_TIMES,
   ROLLOVER_DAILY_TIMES,
@@ -701,6 +702,23 @@ export const CRON_JOBS: readonly CronJobEntry[] = [
     runsOn: 'both',
     retention: CRON_RETENTION,
     record: 'every',
+  },
+
+  // A watch maker's skates (B09 §5.1): invited about a quarter of an hour after they arrive, reminded
+  // once at seven in the lake's evening, and let go at 14 days. Every five minutes so the invitation
+  // lands while the skate is still fresh; a quiet tick is three small index reads.
+  {
+    name: 'invite watch skates',
+    schedule: { every: { minutes: DELIVERY_INVITE.sweepEveryMinutes } },
+    kind: 'mutation',
+    fn: internal.skateInvitations.sweepSkateInvitations,
+    args: {},
+    pipeline: 'notifications',
+    runsOn: 'both',
+    retention: CRON_RETENTION,
+    record: FREQUENT_CRON_RECORD,
+    // The expiry's deletions add to its run.
+    passesTick: true,
   },
 
   // `weatherCache` retention. Rows are addressable only during their own hour bucket (the cache key

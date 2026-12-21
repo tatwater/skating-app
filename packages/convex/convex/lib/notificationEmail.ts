@@ -17,8 +17,12 @@ import {
   type NotificationTarget,
   type NotificationView,
   type RequestKind,
+  SHARE_MAP_HEIGHT,
+  SHARE_MAP_WIDTH,
   SKATE_QUALITY_LABELS,
   type SkateQuality,
+  skateDayWords,
+  skateDoorPath,
 } from '@skating/core';
 import {
   bountyAnsweredEmail,
@@ -52,6 +56,8 @@ export function webPathForTarget(
     case 'water':
       return `/water/${target.id}`;
     case 'unreported_skates':
+      // A watch skate opens its own door (B09 §7.1): the sheet, filled in from the skate.
+      if (target.activityId !== undefined) return skateDoorPath(target.activityId);
       return view.type === 'activity_detected' && view.body ? `/water/${view.body.id}` : null;
     case 'flags':
     case undefined:
@@ -335,13 +341,36 @@ export function notificationEmailContent(
     }
     case 'activity_detected': {
       if (detail?.type !== view.type) return null;
+      // A watch skate (B09 §5.2): its device names the From row, its map shows the track, and the
+      // button opens the sheet filled in from the skate.
+      const watch = view.credit !== undefined;
+      const lakeName = view.body?.name;
       return skateDetectedEmail({
         stamp,
-        ...(view.body ? { lake: view.body.name } : {}),
+        ...(lakeName !== undefined ? { lake: lakeName } : {}),
         ...(detail.where !== undefined ? { where: detail.where } : {}),
         started: hudWhen(view.startTime, tz),
         ...(detail.source !== undefined ? { source: detail.source } : {}),
-        reportUrl: view.body ? `${base}/water/${view.body.id}` : `${base}/notifications`,
+        ...(view.credit !== undefined ? { device: view.credit } : {}),
+        ...(detail.mapUrl !== undefined && view.credit !== undefined && !view.nearOnly
+          ? {
+              map: {
+                src: detail.mapUrl,
+                alt: `Map of your track${lakeName !== undefined ? ` on ${lakeName}` : ''}, recorded on your ${view.credit}`,
+                width: SHARE_MAP_WIDTH,
+                height: SHARE_MAP_HEIGHT,
+              },
+            }
+          : {}),
+        ...(view.nearOnly
+          ? { nearOnly: { day: skateDayWords(view.startTime, opts.now, tz) } }
+          : {}),
+        ...(view.reminder ? { reminder: true } : {}),
+        reportUrl: watch
+          ? `${base}${skateDoorPath(view.activityId)}`
+          : view.body
+            ? `${base}/water/${view.body.id}`
+            : `${base}/notifications`,
         label,
         links,
       });

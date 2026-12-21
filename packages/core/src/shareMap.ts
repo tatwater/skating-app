@@ -18,8 +18,13 @@
  * **The privacy rules are the caller's** and are the app's (Phase 04 #7, D58): the put-in only when
  * the report shows it, and the track's ends trimmed (`clipPathEnds`) when it doesn't.
  *
- * **No text in the image.** The lake's and the put-in's names are in the email's HTML beside it, so
- * no font ships with the renderer; a photo pin's number is drawn as seven-segment strokes.
+ * **One line of text, the device credit** (B09 §6.3). The lake's and the put-in's names are in the
+ * email's HTML beside the image, and a photo pin's number is drawn as seven-segment strokes; the one
+ * thing written into the image is a watch maker's credit, in a plate at the bottom left: the maker's
+ * own mark, unaltered, and the device's model in Saira (the renderer is handed the font, with Noto
+ * behind it, `packages/convex/fonts/`). The plate is laid out here from the fonts' advance widths
+ * (`mapLettering.ts`), so the drawing stays pure; a model with a letter neither font has is left out,
+ * and the plate shows the mark alone.
  *
  * Nothing here is a claim about the ice (D3): the map shows where the skater went and what they saw.
  */
@@ -27,6 +32,16 @@
 import type { MultiPolygon, Polygon } from 'geojson';
 import { type LngLat, silhouetteProjection } from './bodySilhouette';
 import { type BBox, haversineMeters, outlineInBox, simplifyPath } from './geometry';
+import {
+  NOTO_ADVANCES,
+  NOTO_UNITS_PER_EM,
+  SAIRA_ADVANCES,
+  SAIRA_ASCENT,
+  SAIRA_DESCENT,
+  SAIRA_UNITS_PER_EM,
+} from './mapLettering';
+import { type BrandMark, brandMarkDataUri, GARMIN_MARKS } from './marks/garmin';
+import { creditModel, type WatchMakerId } from './watchMakers';
 
 /** The image's size in CSS pixels; it is drawn at {@link SHARE_MAP_SCALE}× for sharp screens. */
 export const SHARE_MAP_WIDTH = 600;
@@ -56,6 +71,14 @@ export interface ShareMapInput {
   hazards?: readonly LngLat[];
   /** The report's placed photos, each with the number its thumbnail carries in the email. */
   photos?: readonly ShareMapPhoto[];
+  /** The device credit, for a skate a watch maker delivered: drawn in a plate at the bottom left. */
+  credit?: ShareMapCredit | null;
+}
+
+/** A watch maker's credit: whose mark, and the device's model as stored. */
+export interface ShareMapCredit {
+  maker: WatchMakerId;
+  model?: string;
 }
 
 /** A placed photo: where, and the number its thumbnail carries (1 first). */
@@ -345,9 +368,132 @@ export function shareMapSvg(input: ShareMapInput, frame: ShareMapFrame): string 
       `<path d="${segmentNumber(photo.n, x, y, 8 * s)}" fill="none" stroke="${c.halo}" stroke-width="${1.5 * s}" stroke-linecap="square"/>`,
     );
   }
+  if (input.credit) out.push(...creditPlate(input.credit, W, H, s));
   out.push(
     `<rect x="${s / 2}" y="${s / 2}" width="${W - s}" height="${H - s}" fill="none" stroke="${c.frame}" stroke-width="${s}"/>`,
     '</svg>',
   );
   return out.join('');
+}
+
+// ── The credit's plate ───────────────────────────────────────────────────────────────────────────
+
+/** Each maker's mark, as the plate draws it: on white, so the dark one. */
+const MAKER_MARKS: Record<WatchMakerId, BrandMark> = { garmin: GARMIN_MARKS.tagBlack };
+
+/**
+ * The plate's measures, in the image's CSS pixels (the boards' sizes): `inset` from the left and
+ * bottom edges, its `height`, the padding before the mark and after the text, the `gap` between
+ * them, the mark's height, and the text's size and letter spacing (a share of its size).
+ */
+export const SHARE_MAP_CREDIT = {
+  inset: 12,
+  height: 47,
+  padStart: 7,
+  padEnd: 15,
+  gap: 11,
+  markHeight: 33,
+  fontSize: 21,
+  letterSpacing: 0.01,
+  text: '#0A0A0A',
+  fill: '#FFFFFF',
+  ring: '#E1E1E1',
+} as const;
+
+/** The font families the renderer is handed, in the order it falls back through them. */
+export const SHARE_MAP_FONT_FAMILY = "Saira, 'Noto Sans'";
+
+let advanceTables: { saira: Map<number, number>; noto: Map<number, number> } | null = null;
+
+function parseAdvances(runs: string): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const run of runs.split(';')) {
+    const [first, list] = run.split(':') as [string, string];
+    let cp = Number.parseInt(first, 36);
+    for (const adv of list.split(',')) out.set(cp++, Number.parseInt(adv, 36));
+  }
+  return out;
+}
+
+function tables(): { saira: Map<number, number>; noto: Map<number, number> } {
+  advanceTables ??= { saira: parseAdvances(SAIRA_ADVANCES), noto: parseAdvances(NOTO_ADVANCES) };
+  return advanceTables;
+}
+
+/**
+ * **A line's width** at `size` pixels with `spacing` between letters, as the renderer draws it:
+ * in Saira when Saira has every letter of it, otherwise in Noto when Noto has them all (the renderer
+ * sets a line in the first of its fonts that can write the whole line). `null` when neither can, so
+ * the line isn't drawn.
+ */
+export function shareMapTextWidth(text: string, size: number, spacing: number): number | null {
+  const { saira, noto } = tables();
+  const letters = [...text].map((ch) => ch.codePointAt(0) as number);
+  const fonts: [Map<number, number>, number][] = [
+    [saira, SAIRA_UNITS_PER_EM],
+    [noto, NOTO_UNITS_PER_EM],
+  ];
+  for (const [advances, perEm] of fonts) {
+    if (!letters.every((cp) => advances.has(cp))) continue;
+    return letters.reduce(
+      (width, cp) => width + ((advances.get(cp) as number) / perEm) * size + spacing,
+      0,
+    );
+  }
+  return null;
+}
+
+const escapeXml = (text: string): string =>
+  text.replace(/[&<>"']/g, (ch) => `&#${ch.codePointAt(0)};`);
+
+/**
+ * The plate at the bottom left: a white box with a hairline ring, the maker's mark, and the model
+ * beside it when there is one the fonts can write. A model too long for the image is cut with an
+ * ellipsis.
+ */
+function creditPlate(credit: ShareMapCredit, W: number, H: number, s: number): string[] {
+  const m = SHARE_MAP_CREDIT;
+  const mark = MAKER_MARKS[credit.maker];
+  const markH = m.markHeight * s;
+  const markW = (mark.width / mark.height) * markH;
+  const size = m.fontSize * s;
+  const spacing = m.letterSpacing * size;
+  const x = m.inset * s;
+  const h = m.height * s;
+  const y = H - m.inset * s - h;
+  // Room for the text: the image's width less the plate's insets, padding, mark and gap.
+  const room = W - 2 * x - (m.padStart + m.gap + m.padEnd) * s - markW;
+  let text = creditModel(credit.maker, credit.model);
+  let textW = text === undefined ? null : shareMapTextWidth(text, size, spacing);
+  if (text !== undefined && textW !== null && textW > room) {
+    const letters = [...text];
+    while (letters.length > 0) {
+      letters.pop();
+      const cut = `${letters.join('').trimEnd()}…`;
+      const width = shareMapTextWidth(cut, size, spacing);
+      if (width !== null && width <= room) {
+        text = cut;
+        textW = width;
+        break;
+      }
+    }
+    if (letters.length === 0) textW = null;
+  }
+  const writes = text !== undefined && textW !== null;
+  const w = writes
+    ? (m.padStart + m.gap + m.padEnd) * s + markW + (textW as number)
+    : 2 * m.padStart * s + markW;
+  const out = [
+    `<rect x="${fmt(x - s)}" y="${fmt(y - s)}" width="${fmt(w + 2 * s)}" height="${fmt(h + 2 * s)}" fill="${m.ring}"/>`,
+    `<rect x="${fmt(x)}" y="${fmt(y)}" width="${fmt(w)}" height="${fmt(h)}" fill="${m.fill}"/>`,
+    `<image x="${fmt(x + m.padStart * s)}" y="${fmt(y + (h - markH) / 2)}" width="${fmt(markW)}" height="${fmt(markH)}" href="${brandMarkDataUri(mark)}"/>`,
+  ];
+  if (writes) {
+    // A line one em tall, centered in the plate, as the boards' flex row sets it.
+    const baseline = y + h / 2 + ((SAIRA_ASCENT - SAIRA_DESCENT) / 2 / SAIRA_UNITS_PER_EM) * size;
+    out.push(
+      `<text x="${fmt(x + m.padStart * s + markW + m.gap * s)}" y="${fmt(baseline)}" font-family="${SHARE_MAP_FONT_FAMILY}" font-weight="600" font-size="${size}" letter-spacing="${Math.round(spacing * 100) / 100}" fill="${m.text}">${escapeXml(text as string)}</text>`,
+    );
+  }
+  return out;
 }

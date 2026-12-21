@@ -29,6 +29,11 @@ export interface ExpoPushMessage {
   collapseId?: string;
   /** Android channel; the app creates `default` at startup. */
   channelId?: string;
+  /**
+   * The notification category, whose actions the phone registered at start: a watch skate's
+   * invitation is sent under core's `SKATE_INVITE_PUSH.categoryId`.
+   */
+  categoryId?: string;
   sound?: 'default' | null;
 }
 

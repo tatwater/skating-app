@@ -1018,9 +1018,25 @@ export default defineSchema({
     promptParkedAt: v.optional(v.number()),
     promptRetriedAt: v.optional(v.number()),
     promptFailedRun: v.optional(v.number()),
+    /**
+     * A watch maker's skate's invitation and its one evening reminder (B09 §5.1): when the reminder
+     * is due (set as the invitation goes, cleared as the reminder goes or is let go), when it went
+     * (never twice), and when the owner opened the report sheet from the skate (no reminder after).
+     */
+    reminderDueAt: v.optional(v.number()),
+    remindedAt: v.optional(v.number()),
+    sheetOpenedAt: v.optional(v.number()),
+    /**
+     * The invitation email's map of a watch skate's track (B09 §5.2), a PNG in file storage: drawn
+     * when the skate is kept with its track, deleted with the skate or at its posting.
+     */
+    inviteMapStorageId: v.optional(v.id('_storage')),
   })
     .index('by_user', ['userId'])
     .index('by_provider_activity', ['provider', 'providerActivityId']) // unique dedup (D24)
+    // The evening reminders due (B09 §5.1): `gte(reminderDueAt, now − late).lte(now)`. The field is
+    // optional and the index not sparse, so the range always takes its lower bound.
+    .index('by_reminder_due', ['reminderDueAt'])
     .index('by_water_body', ['waterBodyId']) // per-lake skate history + bounty eligibility (D44)
     // The `activity_detected` sweep (A08 §2.4): `eq('pending').lte(detectedAt, now − settle)`. Both
     // fields are required, so no sparse-index trap — and the sweep flips the row to `prompted`, so a
@@ -1040,6 +1056,15 @@ export default defineSchema({
     // `eq(provider).eq(promptState).lt(detectedAt, now − 14 days)`. Every field is required, so the
     // range is honest.
     .index('by_provider_prompt_detected', ['provider', 'promptState', 'detectedAt'])
+    // A watch maker's invitations due (B09 §5.1), the five-minute sweep's range: `eq(provider)
+    // .eq('pending').eq(promptParkedAt, undefined).lte(detectedAt, now − settle)`. The optional field
+    // is an equality, never a range bound, so the parked rows stay out.
+    .index('by_provider_prompt_parked_detected', [
+      'provider',
+      'promptState',
+      'promptParkedAt',
+      'detectedAt',
+    ])
     // One person's skates from one provider, newest last (B09 §4.3, §7.3): a disconnect's drop and
     // *New report*'s list read a maker's rows alone, never the person's own long recordings.
     .index('by_user_provider_start', ['userId', 'provider', 'startTime'])
