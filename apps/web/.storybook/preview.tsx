@@ -14,7 +14,6 @@ const preview: Preview = {
     // The theme decorator paints the canvas; Storybook's own backgrounds would fight it.
     backgrounds: { disable: true },
     controls: { expanded: true },
-    options: { storySort: { order: ['Kit', ['Introduction', '*']] } },
   },
 };
 
