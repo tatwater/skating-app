@@ -181,6 +181,27 @@ describe('WatchSkatesCard', () => {
     expect(screen.getByRole('list')).toHaveAttribute('aria-busy', 'true');
   });
 
+  it('marks a skate already on another lake of this Post, never offering it again or leading with it', () => {
+    render(
+      <WatchSkatesCard
+        skates={LIST}
+        now={at(12)}
+        busyId={null}
+        onStart={vi.fn()}
+        shapeOf={() => null}
+        foot={null}
+        inThisPost={new Set(['a1'])}
+      />,
+    );
+    const rows = screen.getAllByRole('listitem');
+    expect(rows[0]).toHaveAttribute('data-in-post');
+    expect(rows[0]).not.toHaveAttribute('data-lead');
+    expect(within(rows[0] as HTMLElement).getByText(WATCH_CARD_WORDS.onThisPost)).toBeVisible();
+    expect(within(rows[0] as HTMLElement).queryByRole('button')).toBeNull();
+    expect(rows[1]).toHaveAttribute('data-lead');
+    expect(leadSkate(LIST, new Set(['a1', 'a2']))).toBeNull();
+  });
+
   it('names a lake it can no longer name plainly', () => {
     render(
       <WatchSkatesCard
@@ -409,6 +430,35 @@ describe('WatchSkates (the slot)', () => {
     expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
     expect(h.mutation).not.toHaveBeenCalled();
     expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it('never offers a skate another Report of this Post already holds', () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    const post = blank();
+    const first = post.reports[0];
+    const other = { ...(first as PostSheet['reports'][number]), id: 'r2', activityId: 'a1' };
+    setSheet({ ...post, reports: [...post.reports, other] });
+    render(<WatchSkates reportId={first?.id as string} gpxCard={gpxCard} gpxFoot={null} />);
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
+    expect(screen.getByText(WATCH_CARD_WORDS.onThisPost)).toBeVisible();
+  });
+
+  it('stamps nothing when the Report took no change', async () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.oneShot.set('deliveries:skateForSheet', postableA1());
+    const reportId = mount();
+    const store = await import('@/lib/sheetStore');
+    const spy = vi.spyOn(store, 'updateSheet').mockImplementation(() => {});
+    try {
+      await userEvent.click(screen.getByRole('button', { name: 'Start' }));
+      await waitFor(() => expect(spy).toHaveBeenCalled());
+      expect(getSheet()?.reports.find((r) => r.id === reportId)?.activityId).toBeUndefined();
+      expect(h.mutation).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('draws no lake for an outline too small to draw', () => {

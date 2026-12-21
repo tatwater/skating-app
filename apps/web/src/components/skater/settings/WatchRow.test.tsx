@@ -154,7 +154,11 @@ describe('the Garmin row', () => {
     render(<ReportingSection {...base} watch={row} />);
     await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Disconnect Garmin Connect?' });
-    await userEvent.click(within(ask).getByRole('button', { name: 'Disconnect' }));
+    // It takes things away for good: the first press arms it, the second disconnects.
+    const confirm = within(ask).getByRole('button', { name: 'Disconnect' });
+    await userEvent.click(confirm);
+    expect(row.onDisconnect).not.toHaveBeenCalled();
+    await userEvent.click(confirm);
     expect(row.onDisconnect).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
   });
@@ -168,6 +172,7 @@ describe('the Garmin row', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
     const ask = await screen.findByRole('alertdialog');
     await userEvent.click(within(ask).getByRole('button', { name: 'Disconnect' }));
+    await userEvent.click(within(ask).getByRole('button', { name: /^Disconnect/ }));
     expect(row.onDisconnect).toHaveBeenCalled();
     expect(screen.getByRole('alertdialog')).toBeInTheDocument();
   });
@@ -265,6 +270,23 @@ describe('useWatchRow', () => {
       }),
     );
     expect(go).not.toHaveBeenCalled();
+  });
+
+  it('lets Continue be pressed again after Back from the maker into a kept page', async () => {
+    m.status = ready;
+    m.begin.mockResolvedValue({ authorizeUrl: 'https://connect.example/authorize' });
+    const { result } = renderHook(() => useWatchRow('garmin', false, vi.fn()));
+    act(() => result.current.row.onContinue());
+    await waitFor(() => expect(m.begin).toHaveBeenCalled());
+    expect(result.current.row.connecting).toBe(true);
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+    });
+    expect(result.current.row.connecting).toBe(true);
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    });
+    expect(result.current.row.connecting).toBe(false);
   });
 
   it('closes Connect while loading or leaving', () => {

@@ -21,7 +21,7 @@ export const WATCH_INVITE_WORDS = {
     'They stay connected until they disconnect, but they won’t be able to connect again.',
   withdrawConfirm: 'Withdraw',
   invitedReceipt: (name: string, brand: string): string => `${name} can connect ${brand}`,
-  invitedReceiptBody: 'They’ll see it in Settings, under Reporting.',
+  invitedReceiptBody: 'They’ll see it in Settings, under Reports and tracks.',
   withdrawnReceipt: (name: string, brand: string): string => `${name} can’t connect ${brand} now`,
 } as const;
 

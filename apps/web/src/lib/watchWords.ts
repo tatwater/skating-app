@@ -162,6 +162,8 @@ export const WATCH_CARD_WORDS = {
   empty: 'No skates from your watch this week yet. Ones you record on a lake we list show up here.',
   start: 'Start',
   reported: 'Reported',
+  /** On another lake's Report in the Post being written: one skate, one Report. */
+  onThisPost: 'In this post',
   otherDevice: 'Record on a different device?',
   dropGpx: 'Drop a GPX file',
   /** A lake we can't name any more (merged away or unlisted since). */

@@ -207,7 +207,7 @@ describe('the receipt', () => {
     });
     expect(say({ kind: 'watch', provider: 'garmin', invite: true })).toEqual({
       title: 'Sarah Berman can connect Garmin',
-      description: 'They’ll see it in Settings, under Reporting.',
+      description: 'They’ll see it in Settings, under Reports and tracks.',
     });
     expect(say({ kind: 'watch', provider: 'garmin', invite: false, reason: 'x' })).toEqual({
       title: 'Sarah Berman can’t connect Garmin now',

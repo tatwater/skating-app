@@ -325,6 +325,7 @@ function WatchRow({
               <AlertDialogFooter>
                 <AlertDialogCancel />
                 <AlertDialogAction
+                  destructive
                   loading={disconnecting}
                   data-attr={`settings-${provider}-disconnect-confirm`}
                   onClick={async () => {

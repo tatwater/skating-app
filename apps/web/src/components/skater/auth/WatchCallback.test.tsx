@@ -45,6 +45,13 @@ describe('readCallbackParams', () => {
     expect(readCallbackParams('?error=access_denied&state=s1')).toEqual({ kind: 'declined' });
   });
 
+  it('reads any other error as the maker failing, never as the person saying no', () => {
+    expect(readCallbackParams('?error=temporarily_unavailable&state=s1')).toEqual({
+      kind: 'broken',
+    });
+    expect(readCallbackParams('?error=server_error&state=s1&code=c1')).toEqual({ kind: 'broken' });
+  });
+
   it('calls anything else broken', () => {
     expect(readCallbackParams('')).toEqual({ kind: 'broken' });
     expect(readCallbackParams('?state=s1')).toEqual({ kind: 'broken' });

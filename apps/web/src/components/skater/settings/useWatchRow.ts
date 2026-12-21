@@ -2,7 +2,7 @@ import { api } from '@skating/convex/api';
 import type { WatchMakerId } from '@skating/core';
 import { useMutation } from 'convex/react';
 import { ConvexError } from 'convex/values';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useWatchConnection, type WatchView } from '@/lib/watchConnection';
 import { WATCH_ROW_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { toast } from '../../kit/toast';
@@ -17,6 +17,10 @@ function refusalWords(error: unknown): string | null {
  * A watch maker's Settings row, wired (B09 §8): its connection, *Continue* starting the connect
  * (`connections.begin`, then off to the maker's sign-in), and *Disconnect*. Every refusal and
  * failure is a toast (D268); a disconnect that went through says so too.
+ *
+ * An invitee is offered *Connect* even before the maker's sign-in is wired on this deployment
+ * (`available: false`): the explainer reads the same, and *Continue* says it isn't available yet
+ * in the server's words. Only invitees see the row, and the list ships empty.
  */
 export function useWatchRow(
   provider: WatchMakerId,
@@ -29,6 +33,15 @@ export function useWatchRow(
   const [connecting, setConnecting] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const copy = WATCH_SCREEN_COPY[provider];
+
+  // Back from the maker's sign-in into a page the browser kept: Continue is pressable again.
+  useEffect(() => {
+    const back = (event: PageTransitionEvent) => {
+      if (event.persisted) setConnecting(false);
+    };
+    window.addEventListener('pageshow', back);
+    return () => window.removeEventListener('pageshow', back);
+  }, []);
 
   return {
     view,

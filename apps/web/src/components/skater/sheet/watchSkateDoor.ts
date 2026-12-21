@@ -45,6 +45,21 @@ export function skateTimedPoints(track: PostableSkate['track']): TrackPoint[] {
 }
 
 /**
+ * The skate's window as the sheet takes it: its start and end, or — for one with no end after its
+ * start (a recording stopped as it began) — the start as the end and no start of its own, since a
+ * window that starts as it ends is one the sheet refuses and the author couldn't mend.
+ */
+export function skateWindow(skate: Pick<PostableSkate, 'startTime' | 'endTime'>): {
+  startTime: number;
+  endTime: number;
+  hasStart: boolean;
+} {
+  return skate.endTime !== undefined && skate.endTime > skate.startTime
+    ? { startTime: skate.startTime, endTime: skate.endTime, hasStart: true }
+    : { startTime: skate.startTime, endTime: skate.startTime, hasStart: false };
+}
+
+/**
  * Put the skate on a Report: linked, its lake and times seeded where the sheet is blank, and its
  * timed points held in this tab for placing photos. Returns the sheet; the caller writes it.
  */
@@ -55,15 +70,29 @@ export function withWatchSkate(
   lakeName: string | null,
 ): PostSheet {
   recordSheetTrack(skate.activityId, skateTimedPoints(skate.track));
-  return seedFromTrack(
+  const window = skateWindow(skate);
+  const hadStart =
+    post.reports.find((r) => r.id === reportId)?.sheet.scalars.skateStartTime !== undefined;
+  const seeded = seedFromTrack(
     post,
     reportId,
     skate.activityId,
-    { startTime: skate.startTime, endTime: skate.endTime ?? skate.startTime },
+    window,
     skate.waterBodyId !== undefined && lakeName !== null
       ? { waterBodyId: skate.waterBodyId, name: lakeName }
       : null,
   );
+  if (window.hasStart || hadStart) return seeded;
+  // No window to give: the end alone, and the start left for the author.
+  return {
+    ...seeded,
+    reports: seeded.reports.map((r) => {
+      if (r.id !== reportId) return r;
+      const { skateStartTime: _start, ...scalars } = r.sheet.scalars;
+      const { skateStartTime: _touched, ...touched } = r.sheet.touchedScalars;
+      return { ...r, sheet: { ...r.sheet, scalars, touchedScalars: touched } };
+    }),
+  };
 }
 
 /** Why a skate opens nothing, in its words, and the report it's on when it was posted. */
@@ -90,8 +119,12 @@ export async function readSkate(
     return await convex.query(api.deliveries.skateForSheet, {
       activityId: activityId as Id<'gpsActivities'>,
     });
-  } catch {
-    // A dropped connection, or an id that isn't one (a mangled link, refused by the validator).
+  } catch (error) {
+    // An id that isn't one (a mangled link) is refused by the validator: there's nothing to open,
+    // and no try again will find it. Anything else is a read that failed.
+    if (error instanceof Error && error.message.includes('ArgumentValidationError')) {
+      return { state: 'gone' };
+    }
     return { state: 'failed' };
   }
 }
@@ -110,14 +143,21 @@ async function lakeNameOf(
 
 /**
  * **The skate door**: a new Post whose first Report is the skate, or why not. Untouched as it
- * opens (`dirty: false`), so closing it asks nothing; the draft is kept as any is.
+ * opens (`dirty: false`), so closing it asks nothing; the draft is kept as any is. `stillWanted`
+ * is asked once the reads are back: a door the person left meanwhile opens nothing, holds no
+ * track and stamps nothing.
  */
 export async function openSkateDoor(
   convex: Pick<ConvexReactClient, 'query' | 'mutation'>,
   activityId: string,
   showPutInDefault: boolean | undefined,
   now: number,
-): Promise<{ kind: 'sheet'; sheet: PostSheet } | { kind: 'refused'; refusal: SkateRefusal }> {
+  stillWanted: () => boolean = () => true,
+): Promise<
+  | { kind: 'sheet'; sheet: PostSheet }
+  | { kind: 'refused'; refusal: SkateRefusal }
+  | { kind: 'left' }
+> {
   const skate = await readSkate(convex, activityId);
   if (skate.state === 'failed')
     return { kind: 'refused', refusal: { words: SKATE_DOOR_WORDS.failed } };
@@ -125,6 +165,7 @@ export async function openSkateDoor(
     return { kind: 'refused', refusal: skateRefusal(skate) };
   }
   const lakeName = await lakeNameOf(convex, skate.waterBodyId);
+  if (!stillWanted()) return { kind: 'left' };
   const blank = openPostSheet(
     'activity',
     { showPutIn: resolveShowPutInDefault(showPutInDefault) },

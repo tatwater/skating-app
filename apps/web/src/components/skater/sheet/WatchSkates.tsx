@@ -4,14 +4,14 @@ import { silhouetteRings } from '@skating/core';
 import { useConvex, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 import { toast } from '@/components/kit/toast';
-import { getSheet, updateSheet } from '@/lib/sheetStore';
+import { getSheet, updateSheet, useSheet } from '@/lib/sheetStore';
 import { useWatchConnection } from '@/lib/watchConnection';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { trackRefusal } from './GpxImport';
 import type { WatchSkatesSlotProps } from './sheetSlots';
 import { markSkateSheetOpened } from './skateSheetOpened';
 import { SkateShape, type WatchSkateListing, WatchSkatesCard } from './WatchSkatesCard';
-import { readSkate, skateRefusal, withWatchSkate } from './watchSkateDoor';
+import { readSkate, skateRefusal, skateWindow, withWatchSkate } from './watchSkateDoor';
 
 /**
  * The `watchSkates` slot: *From your watch* for someone whose watch is connected, the GPX card for
@@ -28,6 +28,17 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps
   const connected = view.kind === 'connected';
   const skates = useQuery(api.deliveries.myWatchSkates, connected ? {} : 'skip');
   const [busyId, setBusyId] = useState<string | null>(null);
+  // One skate, one Report: a skate already on another lake of this Post isn't offered again.
+  const post = useSheet();
+  const inThisPost = useMemo(
+    () =>
+      new Set(
+        (post?.reports ?? []).flatMap((r) =>
+          r.id !== reportId && r.activityId !== undefined ? [r.activityId] : [],
+        ),
+      ),
+    [post, reportId],
+  );
   if (!connected) return gpxCard;
 
   const start = async (listing: WatchSkateListing) => {
@@ -50,7 +61,7 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps
           : null;
       const refused = trackRefusal(
         report,
-        { startTime: skate.startTime, endTime: skate.endTime ?? skate.startTime },
+        skateWindow(skate),
         lake,
         Intl.DateTimeFormat().resolvedOptions().timeZone,
       );
@@ -59,7 +70,10 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps
         return;
       }
       updateSheet((p) => withWatchSkate(p, reportId, skate, listing.waterBodyName));
-      markSkateSheetOpened(convex, skate.activityId);
+      // Stamped only once the Report holds it: a sheet that took no change (a Post on its way out
+      // refuses every edit) opened nothing.
+      const held = getSheet()?.reports.find((r) => r.id === reportId)?.activityId;
+      if (held === skate.activityId) markSkateSheetOpened(convex, skate.activityId);
     } finally {
       setBusyId(null);
     }
@@ -73,6 +87,7 @@ export function WatchSkates({ reportId, gpxCard, gpxFoot }: WatchSkatesSlotProps
       onStart={(skate) => void start(skate)}
       shapeOf={(skate) => <WiredShape skate={skate} />}
       foot={gpxFoot}
+      inThisPost={inThisPost}
     />
   );
 }

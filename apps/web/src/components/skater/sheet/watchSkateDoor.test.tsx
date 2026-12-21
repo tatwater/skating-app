@@ -1,4 +1,4 @@
-import { openPostSheet, reportEndMs } from '@skating/core';
+import { openPostSheet, reportEndMs, sheetReducer, updateReport } from '@skating/core';
 import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
@@ -11,6 +11,7 @@ import {
   type SkateForSheet,
   skateRefusal,
   skateTimedPoints,
+  skateWindow,
   withWatchSkate,
 } from './watchSkateDoor';
 
@@ -104,12 +105,39 @@ describe('withWatchSkate', () => {
     expect(sheetTracks().act1).toBeUndefined();
   });
 
-  it('leaves the lake to be picked when its name can’t be read, and an endless skate ends at its start', () => {
+  it('leaves the lake to be picked when its name can’t be read', () => {
     const post = blank();
     const id = post.reports[0]?.id as string;
-    const next = withWatchSkate(post, id, skate({ endTime: undefined }), null);
+    const next = withWatchSkate(post, id, skate(), null);
     expect(next.reports[0]?.sheet.waterBodyId).toBeUndefined();
-    expect(next.reports[0] && reportEndMs(next.reports[0])).toBe(START);
+    expect(next.reports[0]?.activityId).toBe('act1');
+  });
+
+  it('gives a skate with no end after its start its start as the end, and no start the sheet would refuse', () => {
+    for (const endTime of [undefined, START, START - 1]) {
+      const post = blank();
+      const id = post.reports[0]?.id as string;
+      const report = withWatchSkate(post, id, skate({ endTime }), 'Mascoma Lake').reports[0];
+      expect(report && reportEndMs(report)).toBe(START);
+      expect(report?.sheet.scalars.skateStartTime).toBeUndefined();
+      expect(report?.sheet.touchedScalars.skateStartTime).toBeUndefined();
+    }
+    expect(skateWindow({ startTime: START, endTime: END })).toEqual({
+      startTime: START,
+      endTime: END,
+      hasStart: true,
+    });
+  });
+
+  it('keeps a start the author already chose, even for a skate with no end', () => {
+    const post = blank();
+    const id = post.reports[0]?.id as string;
+    const chosen = updateReport(post, id, (r) => ({
+      ...r,
+      sheet: sheetReducer(r.sheet, { type: 'setScalar', key: 'skateStartTime', value: START - 5 }),
+    }));
+    const report = withWatchSkate(chosen, id, skate({ endTime: undefined }), null).reports[0];
+    expect(report?.sheet.scalars.skateStartTime).toBe(START - 5);
   });
 });
 
@@ -134,6 +162,13 @@ describe('readSkate', () => {
     expect(ok.query.mock.calls[0]?.[1]).toEqual({ activityId: 'act1' });
     const down = fakeClient({ 'deliveries:skateForSheet': new Error('offline') });
     expect(await readSkate(down, 'act1')).toEqual({ state: 'failed' });
+    // A mangled link's id is refused by the validator: gone, never "try again".
+    const mangled = fakeClient({
+      'deliveries:skateForSheet': new Error(
+        'ArgumentValidationError: Value does not match validator. Path: .activityId',
+      ),
+    });
+    expect(await readSkate(mangled, 'abc')).toEqual({ state: 'gone' });
   });
 });
 
@@ -169,6 +204,18 @@ describe('openSkateDoor', () => {
     const bare = await openSkateDoor(unlisted, 'act1', undefined, END + 60_000);
     expect(bare.kind === 'sheet' && bare.sheet.reports[0]?.bodyName).toBeUndefined();
     expect(unlisted.query).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens nothing, holds no track and stamps nothing for a door left while it read', async () => {
+    const convex = fakeClient({
+      'deliveries:skateForSheet': skate(),
+      'waterBodies:get': mascoma,
+    });
+    expect(await openSkateDoor(convex, 'act1', undefined, END, () => false)).toEqual({
+      kind: 'left',
+    });
+    expect(convex.mutation).not.toHaveBeenCalled();
+    expect(sheetTracks().act1).toBeUndefined();
   });
 
   it.each([

@@ -17,12 +17,14 @@ export type CallbackParams =
 
 /**
  * The maker's answer in the address (OAuth 2.0's own words, RFC 6749 §4.1.2): a `code` with the
- * `state` we minted, or an `error` when the person said no or the maker couldn't ask. Anything else
- * is a broken return.
+ * `state` we minted, or an `error` — `access_denied` when the person said no, anything else when
+ * the maker couldn't ask. Anything else is a broken return.
  */
 export function readCallbackParams(search: string): CallbackParams {
   const q = new URLSearchParams(search);
-  if (q.get('error') !== null) return { kind: 'declined' };
+  const error = q.get('error');
+  if (error === 'access_denied') return { kind: 'declined' };
+  if (error !== null) return { kind: 'broken' };
   const state = q.get('state');
   const code = q.get('code');
   if (!state || !code) return { kind: 'broken' };

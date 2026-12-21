@@ -20,6 +20,7 @@ import {
 } from '@/lib/sheetStore';
 import { installFakeStore, openSheet, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
 import { skaterRootSearchSchema } from '@/lib/skaterSearch';
+import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { ReportSheetHost } from './ReportSheetHost';
 import { ABANDON_KEY, reportSheetLinkState } from './sheetHostModel';
 
@@ -319,6 +320,30 @@ describe('the skate door (?postSkate=)', () => {
     expect(router.state.location.pathname).toBe('/latest');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByTestId('sheet')).toBeNull();
+    // A door that opened nothing isn't counted as an opened sheet.
+    expect(opened()).toEqual([]);
+  });
+
+  it('says a failed read as a failure', async () => {
+    h.openSkateDoor.mockResolvedValue({
+      kind: 'refused',
+      refusal: { words: SKATE_DOOR_WORDS.failed },
+    });
+    renderAt('/latest?postSkate=a1');
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith({ title: SKATE_DOOR_WORDS.failed, tone: 'bad' }),
+    );
+  });
+
+  it('opens nothing for a door left while the skate was read', async () => {
+    h.openSkateDoor.mockResolvedValue({ kind: 'left' });
+    renderAt('/latest?postSkate=a1');
+    await waitFor(() => expect(h.openSkateDoor).toHaveBeenCalled());
+    const stillWanted = h.openSkateDoor.mock.calls[0]?.[4] as (() => boolean) | undefined;
+    expect(stillWanted?.()).toBe(true);
+    expect(screen.queryByTestId('sheet')).toBeNull();
+    expect(h.toast).not.toHaveBeenCalled();
+    expect(opened()).toEqual([]);
   });
 
   it('goes to the report a skate is already posted on', async () => {
@@ -342,6 +367,25 @@ describe('the skate door (?postSkate=)', () => {
         title: expect.stringMatching(/We kept the report you were writing/),
       }),
     );
+    expect(opened()).toEqual([['report_sheet_opened', { entry: 'recorded_skate' }]]);
+  });
+
+  it('says nothing over a Post on its way out: it takes no change', async () => {
+    const kept = { ...freshSheet(), title: 'Mine', dirty: true };
+    setSheet(kept);
+    setSheetAttempt({
+      kind: 'post',
+      id: kept.draftId,
+      idempotencyKey: kept.idempotencyKey,
+      status: 'creating',
+      reports: [],
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    renderAt('/latest?postSkate=a1');
+    expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId);
+    expect(h.openSkateDoor).not.toHaveBeenCalled();
+    expect(h.toast).not.toHaveBeenCalled();
   });
 
   it('keeps a draft already on that skate without a word', async () => {

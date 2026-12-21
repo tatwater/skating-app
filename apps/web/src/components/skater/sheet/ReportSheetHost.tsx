@@ -201,7 +201,11 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       landed: firstDoor.current === key,
       recorded: entryRecorded(navState),
     });
-    if (entry !== null) capture('report_sheet_opened', { entry });
+    // A skate door counts once a sheet is up: a skate that's gone or too old opens nothing.
+    const counted = () => {
+      if (entry !== null) capture('report_sheet_opened', { entry });
+    };
+    if (door.kind !== 'skate') counted();
 
     const params = webDoorParams(door);
     // A sheet already open for this door is the one being written — never rebuilt under the author.
@@ -211,7 +215,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       (restoreMatchesDoor(sheet, params) || postCreateSent(getSheetAttempt()))
     ) {
       settleAbandon(sheet.draftId);
-      keptOverSkate(sheet, params.skate);
+      if (door.kind === 'skate') counted();
+      keptOverSkate(sheet, params.skate, postCreateSent(getSheetAttempt()));
       return;
     }
     void (async () => {
@@ -223,7 +228,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       ) {
         setSheet(restored.sheet, restored.attempt, restored.resendArmed);
         settleAbandon(restored.sheet.draftId);
-        keptOverSkate(restored.sheet, params.skate);
+        if (door.kind === 'skate') counted();
+        keptOverSkate(restored.sheet, params.skate, postCreateSent(restored.attempt));
         capture('report_draft_restored');
         // The reconnect hook fires only on the way into online; a restore owed a resend gets one try.
         if (restored.resendArmed) {
@@ -252,13 +258,17 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
           params.skate,
           profile?.showPutInDefault,
           Date.now(),
+          () => answered.current === key,
         );
-        if (answered.current !== key) return;
+        if (answered.current !== key || opened.kind === 'left') return;
         if (opened.kind === 'sheet') {
           setSheet(opened.sheet);
+          counted();
           return;
         }
-        toast({ title: opened.refusal.words, tone: 'warn' });
+        // A read that failed is a failure; a skate that can't start a report is a heads-up.
+        const failed = opened.refusal.words === SKATE_DOOR_WORDS.failed;
+        toast({ title: opened.refusal.words, tone: failed ? 'bad' : 'warn' });
         const reportId = opened.refusal.reportId;
         if (reportId !== undefined) {
           void navigate({ to: '/report/$id', params: { id: reportId }, replace: true });
@@ -369,9 +379,12 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   );
 }
 
-/** A skate door that found a draft already being written: kept, and the skate is one pick away. */
-function keptOverSkate(kept: PostSheet, skate: string | undefined): void {
-  if (skate === undefined || kept.reports.some((r) => r.activityId === skate)) return;
+/**
+ * A skate door that found a draft already being written: kept, and the skate is one pick away.
+ * Nothing to say over a Post on its way out (it takes no change), or one already on the skate.
+ */
+function keptOverSkate(kept: PostSheet, skate: string | undefined, sent: boolean): void {
+  if (skate === undefined || sent || kept.reports.some((r) => r.activityId === skate)) return;
   toast({ title: SKATE_DOOR_WORDS.keptDraft, tone: 'default' });
 }
 

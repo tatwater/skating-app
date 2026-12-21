@@ -49,9 +49,18 @@ export function skateWhen(skate: WatchSkateListing, now: number): string {
   return `${day} · ${CLOCK.formatRange(skate.startTime, skate.endTime)} · ${formatDurationLabel(minutes)}`;
 }
 
-/** The first row that may start a report and wasn't set aside: the one the card leads with. */
-export function leadSkate(skates: readonly WatchSkateListing[]): string | null {
-  return skates.find((s) => s.state === 'postable' && !s.dismissed)?.activityId ?? null;
+/**
+ * The first row that may start a report, wasn't set aside and isn't already on another Report of
+ * this Post: the one the card leads with.
+ */
+export function leadSkate(
+  skates: readonly WatchSkateListing[],
+  inThisPost: ReadonlySet<string> = new Set(),
+): string | null {
+  return (
+    skates.find((s) => s.state === 'postable' && !s.dismissed && !inThisPost.has(s.activityId))
+      ?.activityId ?? null
+  );
 }
 
 /**
@@ -68,6 +77,7 @@ export function WatchSkatesCard({
   onStart,
   shapeOf,
   foot,
+  inThisPost = new Set(),
 }: {
   /** `undefined` while the list loads. */
   skates: readonly WatchSkateListing[] | undefined;
@@ -78,8 +88,10 @@ export function WatchSkatesCard({
   /** The row's little map: the lake's shape with the skate drawn on it. */
   shapeOf: (skate: WatchSkateListing) => ReactNode;
   foot: ReactNode;
+  /** Skates already on another Report of this Post: marked, never offered a second time. */
+  inThisPost?: ReadonlySet<string>;
 }) {
-  const lead = skates === undefined ? null : leadSkate(skates);
+  const lead = skates === undefined ? null : leadSkate(skates, inThisPost);
   return (
     <Card icon={faRoute} title={WATCH_CARD_WORDS.title} sub={WATCH_CARD_WORDS.sub} foot={foot}>
       <ul
@@ -98,6 +110,7 @@ export function WatchSkatesCard({
             skate={skate}
             when={skateWhen(skate, now)}
             lead={skate.activityId === lead}
+            inThisPost={inThisPost.has(skate.activityId)}
             busy={busyId === skate.activityId}
             disabled={busyId !== null}
             onStart={() => onStart(skate)}
@@ -113,6 +126,7 @@ function SkateRow({
   skate,
   when,
   lead,
+  inThisPost,
   busy,
   disabled,
   onStart,
@@ -121,6 +135,7 @@ function SkateRow({
   skate: WatchSkateListing;
   when: string;
   lead: boolean;
+  inThisPost: boolean;
   busy: boolean;
   disabled: boolean;
   onStart: () => void;
@@ -133,6 +148,7 @@ function SkateRow({
       data-state={skate.state}
       data-lead={lead ? '' : undefined}
       data-dismissed={skate.dismissed ? '' : undefined}
+      data-in-post={inThisPost ? '' : undefined}
       className={cn(
         'flex items-center gap-(--space-4) border-0 border-b border-solid border-line px-(--space-3) py-(--space-3) last:border-b-0',
         lead && 'bg-lift-05',
@@ -148,9 +164,9 @@ function SkateRow({
         </div>
         <span className="truncate text-assist text-fg2">{when}</span>
       </div>
-      {reported ? (
+      {reported || inThisPost ? (
         <Badge variant="outline" className="shrink-0">
-          {WATCH_CARD_WORDS.reported}
+          {reported ? WATCH_CARD_WORDS.reported : WATCH_CARD_WORDS.onThisPost}
         </Badge>
       ) : (
         <Button
