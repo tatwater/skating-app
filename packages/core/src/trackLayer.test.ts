@@ -451,6 +451,25 @@ describe('trackMarks — the cells skates passed through', () => {
     expect(fairShares([10, 1000, 10], 100)).toEqual([10, 80, 10]);
     expect(fairShares([5, 5], 100)).toEqual([5, 5]);
     expect(fairShares([50, 50, 50], 90)).toEqual([30, 30, 30]);
+    // Equal asks with too little left to split evenly: neither gets the odd one (review, #312).
+    expect(fairShares([1, 1], 1)).toEqual([0, 0]);
+    expect(fairShares([3, 7, 7, 7], 12)).toEqual([3, 3, 3, 3]);
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: 12 }), { maxLength: 12 }),
+        fc.integer({ min: 0, max: 60 }),
+        (asks, total) => {
+          const shares = fairShares(asks, total);
+          expect(fairShares([...asks].reverse(), total).reverse()).toEqual(shares);
+          for (const [i, share] of shares.entries()) {
+            for (const [j, other] of shares.entries()) {
+              if (asks[i] === asks[j]) expect(share).toBe(other);
+            }
+          }
+        },
+      ),
+      { numRuns: 500 },
+    );
     fc.assert(
       fc.property(
         fc.array(fc.integer({ min: 0, max: 10_000 }), { maxLength: 30 }),

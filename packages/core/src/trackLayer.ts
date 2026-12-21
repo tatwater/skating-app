@@ -467,17 +467,24 @@ function walkPath(
 
 /**
  * Shares `total` among asks fairly (max-min): each gets what it asked up to an even share of what
- * is left, smallest asks first, so equal asks always get equal shares whatever their order.
+ * is left, smallest asks first. Equal asks are settled together and get the same share, and a
+ * remainder too small to split among them is left unused, so the shares never depend on the order
+ * the asks come in.
  */
 export function fairShares(asks: readonly number[], total: number): number[] {
   const shares = asks.map(() => 0);
   const order = asks.map((_, i) => i).sort((a, b) => (asks[a] as number) - (asks[b] as number));
   let left = Math.max(0, Math.floor(total));
-  order.forEach((index, k) => {
-    const share = Math.min(asks[index] as number, Math.floor(left / (order.length - k)));
-    shares[index] = share;
-    left -= share;
-  });
+  let k = 0;
+  while (k < order.length) {
+    const ask = asks[order[k] as number] as number;
+    let end = k;
+    while (end < order.length && asks[order[end] as number] === ask) end++;
+    const share = Math.min(ask, Math.floor(left / (order.length - k)));
+    for (let j = k; j < end; j++) shares[order[j] as number] = share;
+    left -= share * (end - k);
+    k = end;
+  }
   return shares;
 }
 
