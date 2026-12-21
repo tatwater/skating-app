@@ -16,7 +16,8 @@
  *    path), and only #307's certain answer, Strava refusing the refresh token itself
  *    (`refreshLost`), lets the row go, through `forgetLostConnection`, which also revokes it. Still
  *    authorized: the fresh tokens are kept and the row stays, with one log line. Anything unclear
- *    (no answer, another refusal): the row stays, and the next push settles it as before.
+ *    (no answer, another refusal) is tried again, {@link DEAUTH_CHECK_TRIES} tries in all; after
+ *    that the row stays, and the next push settles it as before.
  *
  * The setup ({@link subscribe}, {@link viewSubscription}, {@link unsubscribe}) is run by hand once
  * per Strava app through `@skating/deployment-data`'s `run-function`; each returns only what is safe
@@ -30,15 +31,25 @@ import { STRAVA_WEBHOOK_PREFIX, webhookSecret } from './lib/stravaWebhookRoute';
 import { refreshConnection, stravaConfigured } from './strava';
 
 /**
- * A connection checked this recently gets no second check from another event: at most 24 token
- * calls a day per connection, 240 across the ten places, whatever a repeated or forged event does.
- * The cost: a real removal inside an hour of a check that found Gli still authorized waits for the
- * next push, as before the webhook. A connect clears the stamp, so a reconnect starts afresh.
+ * A connection checked this recently gets no second check from another event, whatever a repeated
+ * or forged event does: one check an hour per connection, of at most {@link DEAUTH_CHECK_TRIES}
+ * token calls, so 72 a day per connection at the very worst (Strava never answering clearly) and 24
+ * when it answers. The cost: a real removal inside an hour of a check that found Gli still
+ * authorized waits for the next push, as before the webhook. A connect clears the stamp, so a
+ * reconnect starts afresh.
  */
 export const DEAUTH_CHECK_WINDOW_MS = 60 * 60 * 1000;
 
 /** The check waits a minute after the event, so Strava's own revocation has surely landed. */
 export const DEAUTH_CHECK_DELAY_MS = 60 * 1000;
+
+/**
+ * A check with no certain answer (no answer, a 5xx, a refusal that names something else) is tried
+ * again, this many times in all, ten minutes further apart each time: all inside the window, since
+ * Strava sends the event once and the one check is what the removal gets.
+ */
+export const DEAUTH_CHECK_TRIES = 3;
+export const DEAUTH_RETRY_MS = 10 * 60 * 1000;
 
 /** One athlete's rows read at most: a person holds one Strava row; a few people could share one. */
 const ROWS_PER_ATHLETE = 10;
@@ -69,7 +80,7 @@ export const claimDeauthorizationCheck = internalMutation({
       await ctx.scheduler.runAfter(
         DEAUTH_CHECK_DELAY_MS,
         internal.stravaWebhook.confirmDeauthorization,
-        { connectionId: row._id },
+        { connectionId: row._id, athleteId },
       );
       scheduled++;
     }
@@ -99,18 +110,27 @@ export type DeauthorizationCheck =
   | 'forgotten'
   | 'authorized'
   | 'changed'
+  /** No certain answer; tried again later, unless this was the last try. */
   | 'unclear';
 
 /**
  * Internal: ask Strava whether the connection's authorization is really gone, by trading its refresh
- * token; only a certain "gone" lets the row go (see the module note).
+ * token; only a certain "gone" lets the row go (see the module note). A row that now holds another
+ * athlete (reconnected in place meanwhile) isn't the one the event named, and is left alone.
  */
 export const confirmDeauthorization = internalAction({
-  args: { connectionId: v.id('activityConnections') },
-  handler: async (ctx, { connectionId }): Promise<DeauthorizationCheck> => {
+  args: {
+    connectionId: v.id('activityConnections'),
+    athleteId: v.string(),
+    attempt: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<DeauthorizationCheck> => {
     if (!stravaConfigured()) return 'off';
-    const row = await ctx.runQuery(internal.stravaWebhook.connectionToCheck, { connectionId });
+    const row = await ctx.runQuery(internal.stravaWebhook.connectionToCheck, {
+      connectionId: args.connectionId,
+    });
     if (row === null) return 'already_gone';
+    if (row.externalUserId !== args.athleteId) return 'changed';
     const held = await refreshConnection(ctx, row.userId, row);
     if (held.kind === 'lost') {
       const forgot = await ctx.runMutation(internal.strava.forgetLostConnection, {
@@ -126,9 +146,23 @@ export const confirmDeauthorization = internalAction({
       return 'authorized';
     }
     if (held.kind === 'stale') return 'changed';
-    console.warn(
-      'strava.webhook: no certain answer from Strava; the connection stays for its next use to settle',
-    );
+    // The account is being deleted: its erasure lets the row go, and the fresh tokens were revoked.
+    if (held.kind === 'refused') return 'already_gone';
+    const attempt = args.attempt ?? 1;
+    if (attempt < DEAUTH_CHECK_TRIES) {
+      console.warn(
+        `strava.webhook: no certain answer from Strava; trying again (try ${attempt} of ${DEAUTH_CHECK_TRIES})`,
+      );
+      await ctx.scheduler.runAfter(
+        DEAUTH_RETRY_MS * attempt,
+        internal.stravaWebhook.confirmDeauthorization,
+        { ...args, attempt: attempt + 1 },
+      );
+    } else {
+      console.warn(
+        `strava.webhook: no certain answer from Strava after ${attempt} tries; the connection stays for its next use to settle`,
+      );
+    }
     return 'unclear';
   },
 });
@@ -335,24 +369,33 @@ export const viewSubscription = internalAction({
 });
 
 /**
- * Internal, run by hand: delete the app's subscription, when it points at this deployment's
- * webhook; one that points anywhere else is left alone, and said so. Strava answers 204.
+ * Internal, run by hand: delete the app's subscription. Without arguments, the one that points at
+ * this deployment's webhook; one that points anywhere else is left alone, and said so. With
+ * `subscriptionId` (as `viewSubscription` lists it), that one of the app's, wherever it points, so a
+ * stray subscription is deleted without the app's secret passing through a terminal. Strava answers
+ * 204.
  */
 export const unsubscribe = internalAction({
-  args: {},
-  handler: async (): Promise<{ ok: true; deleted: number } | Refused | StravaSaid> => {
+  args: { subscriptionId: v.optional(v.number()) },
+  handler: async (_ctx, args): Promise<{ ok: true; deleted: number } | Refused | StravaSaid> => {
     const app = appCredentials();
     if ('ok' in app) return app;
     const listed = await listSubscriptions(app);
     if (!listed.ok) return listed;
-    const here = listed.subscriptions.filter((s) => s.pointsHere);
-    if (here.length !== 1) {
+    const chosen =
+      args.subscriptionId === undefined
+        ? listed.subscriptions.filter((s) => s.pointsHere)
+        : listed.subscriptions.filter((s) => s.id === args.subscriptionId);
+    if (chosen.length !== 1) {
       return {
         ok: false,
-        refused: `${here.length} of the app's ${listed.subscriptions.length} subscription(s) point at this deployment's webhook; nothing was deleted`,
+        refused:
+          args.subscriptionId === undefined
+            ? `${chosen.length} of the app's ${listed.subscriptions.length} subscription(s) point at this deployment's webhook; nothing was deleted`
+            : `the app has no subscription ${args.subscriptionId}; nothing was deleted`,
       };
     }
-    const id = (here[0] as SubscriptionView).id;
+    const id = (chosen[0] as SubscriptionView).id;
     const query = new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret });
     const answer = await callStrava(`${STRAVA_SUBSCRIPTIONS_URL}/${id}?${query.toString()}`, {
       method: 'DELETE',

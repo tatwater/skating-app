@@ -4,7 +4,12 @@ import { api, internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { deauthorizedAthlete, STRAVA_WEBHOOK_PREFIX, sameSecret } from './lib/stravaWebhookRoute';
 import schema from './schema';
-import { DEAUTH_CHECK_DELAY_MS, DEAUTH_CHECK_WINDOW_MS } from './stravaWebhook';
+import {
+  DEAUTH_CHECK_DELAY_MS,
+  DEAUTH_CHECK_TRIES,
+  DEAUTH_CHECK_WINDOW_MS,
+  DEAUTH_RETRY_MS,
+} from './stravaWebhook';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -311,6 +316,13 @@ describe('an event is read only for a deauthorization', () => {
     expect(calls).toEqual([]);
   });
 
+  test('a POST with no body at all is answered and ignored', async () => {
+    const t = convexTest(schema, modules);
+    const res = await t.fetch(HOOK, { method: 'POST' });
+    expect(res.status).toBe(200);
+    expect(await scheduled(t)).toEqual([]);
+  });
+
   test('a body declared larger than any event is ignored unread', async () => {
     const t = convexTest(schema, modules);
     const user = await seedUser(t, 'skater');
@@ -414,16 +426,84 @@ describe('a deauthorization is checked at Strava before the connection goes', ()
     const user = await seedUser(t, 'skater');
     const connectionId = await seedConnection(t, user.id);
     const calls = stubFetch([route]);
-    expect(await t.action(internal.stravaWebhook.confirmDeauthorization, { connectionId })).toBe(
-      'unclear',
+    expect(
+      await t.action(internal.stravaWebhook.confirmDeauthorization, {
+        connectionId,
+        athleteId: ATHLETE,
+      }),
+    ).toBe('unclear');
+    expect(warn).toHaveBeenCalledWith(
+      'strava.webhook: no certain answer from Strava; trying again (try 1 of 3)',
+    );
+    // Tried again, ten and then twenty minutes later, and left alone after the third.
+    const retry = (await scheduled(t))[0];
+    expect((retry?.scheduledTime ?? 0) - Date.now()).toBeGreaterThanOrEqual(DEAUTH_RETRY_MS - 1000);
+    expect(retry?.args).toEqual([{ connectionId, athleteId: ATHLETE, attempt: 2 }]);
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(tokenCalls(calls)).toHaveLength(DEAUTH_CHECK_TRIES);
+    expect(warn).toHaveBeenCalledWith(
+      'strava.webhook: no certain answer from Strava after 3 tries; the connection stays for its next use to settle',
     );
     const [row] = await rows(t);
     expect(row?.refreshToken).toBe('refresh-old');
     expect(revokeCalls(calls)).toEqual([]);
-    expect(warn).toHaveBeenCalledWith(
-      'strava.webhook: no certain answer from Strava; the connection stays for its next use to settle',
-    );
     expect(JSON.stringify(warn.mock.calls)).not.toContain('refresh-old');
+  });
+
+  test('a retry that finds the authorization gone lets the row go', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const t = convexTest(schema, modules);
+    const user = await seedUser(t, 'skater');
+    await seedConnection(t, user.id);
+    let tries = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL) => {
+        if (String(input).endsWith('/oauth/revoke')) return { ok: true, status: 200 } as Response;
+        tries++;
+        return tries === 1
+          ? ({ ok: false, status: 503, json: async () => null } as unknown as Response)
+          : ({ ok: false, status: 400, json: async () => REFUSED_TOKEN.body } as Response);
+      }),
+    );
+    await post(t, deauthorization());
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(tries).toBe(2);
+    expect(await rows(t)).toEqual([]);
+  });
+
+  test('an account being deleted: Strava answers, the store refuses, and the check says nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const t = convexTest(schema, modules);
+    const user = await seedUser(t, 'skater');
+    const connectionId = await seedConnection(t, user.id);
+    await t.run((ctx) => ctx.db.patch(user.id, { status: 'deleting' as const }));
+    stubFetch([FRESH_TOKENS, { match: /oauth\/revoke/ }]);
+    expect(
+      await t.action(internal.stravaWebhook.confirmDeauthorization, {
+        connectionId,
+        athleteId: ATHLETE,
+      }),
+    ).toBe('already_gone');
+    const lines = [...warn.mock.calls, ...log.mock.calls].map((c) => String(c[0]));
+    expect(lines.filter((l) => l.includes('strava.webhook'))).toEqual([]);
+  });
+
+  test('a row reconnected in place as another athlete is not the one the event named', async () => {
+    const t = convexTest(schema, modules);
+    const user = await seedUser(t, 'skater');
+    const connectionId = await seedConnection(t, user.id);
+    await t.run((ctx) => ctx.db.patch(connectionId, { externalUserId: '777' }));
+    const calls = stubFetch([]);
+    expect(
+      await t.action(internal.stravaWebhook.confirmDeauthorization, {
+        connectionId,
+        athleteId: ATHLETE,
+      }),
+    ).toBe('changed');
+    expect(calls).toEqual([]);
   });
 
   test('our own disconnect makes Strava send this event for a row already gone: a quiet no-op', async () => {
@@ -453,9 +533,12 @@ describe('a deauthorization is checked at Strava before the connection goes', ()
     const connectionId = await seedConnection(t, user.id);
     await t.run((ctx) => ctx.db.delete(connectionId));
     const calls = stubFetch([]);
-    expect(await t.action(internal.stravaWebhook.confirmDeauthorization, { connectionId })).toBe(
-      'already_gone',
-    );
+    expect(
+      await t.action(internal.stravaWebhook.confirmDeauthorization, {
+        connectionId,
+        athleteId: ATHLETE,
+      }),
+    ).toBe('already_gone');
     expect(calls).toEqual([]);
   });
 
@@ -465,9 +548,12 @@ describe('a deauthorization is checked at Strava before the connection goes', ()
     const connectionId = await seedConnection(t, user.id);
     vi.stubEnv('STRAVA_CLIENT_ID', '');
     const calls = stubFetch([]);
-    expect(await t.action(internal.stravaWebhook.confirmDeauthorization, { connectionId })).toBe(
-      'off',
-    );
+    expect(
+      await t.action(internal.stravaWebhook.confirmDeauthorization, {
+        connectionId,
+        athleteId: ATHLETE,
+      }),
+    ).toBe('off');
     expect(calls).toEqual([]);
   });
 
@@ -488,9 +574,12 @@ describe('a deauthorization is checked at Strava before the connection goes', ()
         } as Response;
       }),
     );
-    expect(await t.action(internal.stravaWebhook.confirmDeauthorization, { connectionId })).toBe(
-      'changed',
-    );
+    expect(
+      await t.action(internal.stravaWebhook.confirmDeauthorization, {
+        connectionId,
+        athleteId: ATHLETE,
+      }),
+    ).toBe('changed');
     expect((await rows(t))[0]?.refreshToken).toBe('refresh-reconnected');
   });
 
@@ -505,9 +594,12 @@ describe('a deauthorization is checked at Strava before the connection goes', ()
         return { ok: true, status: 200, json: async () => FRESH_TOKENS.body } as Response;
       }),
     );
-    expect(await t.action(internal.stravaWebhook.confirmDeauthorization, { connectionId })).toBe(
-      'changed',
-    );
+    expect(
+      await t.action(internal.stravaWebhook.confirmDeauthorization, {
+        connectionId,
+        athleteId: ATHLETE,
+      }),
+    ).toBe('changed');
     expect((await rows(t))[0]?.refreshToken).toBe('refresh-rotated');
   });
 });
@@ -837,6 +929,25 @@ describe('the one-time setup says nothing secret', () => {
         "0 of the app's 1 subscription(s) point at this deployment's webhook; nothing was deleted",
     });
     expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);
+  });
+
+  test('unsubscribe with an id deletes that one of the app’s, wherever it points', async () => {
+    const elsewhere = [{ ...LISTED[0], callback_url: `https://other-animal-9.convex.site${HOOK}` }];
+    const calls = stubFetch([
+      { match: /push_subscriptions\?/, method: 'GET', body: elsewhere },
+      { match: /push_subscriptions\/120475\?/, method: 'DELETE', status: 204 },
+    ]);
+    const t = convexTest(schema, modules);
+    expect(await t.action(internal.stravaWebhook.unsubscribe, { subscriptionId: 120475 })).toEqual({
+      ok: true,
+      deleted: 120475,
+    });
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+    expect(await t.action(internal.stravaWebhook.unsubscribe, { subscriptionId: 9 })).toEqual({
+      ok: false,
+      refused: 'the app has no subscription 9; nothing was deleted',
+    });
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
   });
 
   test('unsubscribe reports a refused list, a refused delete and no answer', async () => {

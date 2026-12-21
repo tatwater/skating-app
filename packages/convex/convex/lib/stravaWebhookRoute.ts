@@ -5,8 +5,9 @@
  * **Strava does not sign these calls** (<https://developers.strava.com/docs/webhooks/> gives no way
  * to authenticate an event), so the address is the only key: it ends in `STRAVA_WEBHOOK_SECRET`,
  * compared in constant time. A wrong or missing secret, or the variable unset or malformed on this
- * deployment, is answered exactly as Convex's router answers a path it doesn't route, so a prober
- * learns nothing. Nothing here logs the secret or the address; Convex's own request log names the
+ * deployment, is answered with the status and words Convex's router gives a path it doesn't route,
+ * so a prober learns nothing about the secret (that the route exists shows in timing: it runs an
+ * action, an unrouted path doesn't). Nothing here logs the secret or the address; Convex's own request log names the
  * route as the prefix and `*` (`HttpRouter.lookup`), never the path that matched it.
  *
  * **An event is a hint, never proof.** A forged one with the right address is still only a reason
@@ -102,13 +103,41 @@ export async function validateStravaWebhook(_ctx: ActionCtx, request: Request): 
 export async function receiveStravaEvent(ctx: ActionCtx, request: Request): Promise<Response> {
   const url = new URL(request.url);
   if ((await addressSecret(url)) === null) return notRouted(url);
-  const declared = Number(request.headers.get('content-length') ?? '0');
-  const text = declared > MAX_EVENT_BYTES ? '' : await request.text();
-  const athleteId = text.length <= MAX_EVENT_BYTES ? deauthorizedAthlete(parseJson(text)) : null;
+  const text = await readCapped(request, MAX_EVENT_BYTES);
+  const athleteId = text !== null ? deauthorizedAthlete(parseJson(text)) : null;
   if (athleteId !== null) {
     await ctx.runMutation(internal.stravaWebhook.claimDeauthorizationCheck, { athleteId });
   }
   return new Response(null, { status: 200 });
+}
+
+/**
+ * The body as text, or `null` once it passes `max` bytes: read through the stream and stopped there,
+ * so a large body is never held whole, whether or not it declared its length.
+ */
+async function readCapped(request: Request, max: number): Promise<string | null> {
+  if (Number(request.headers.get('content-length') ?? '0') > max) return null;
+  if (request.body === null) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
 
 function parseJson(text: string): unknown {

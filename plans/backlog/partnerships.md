@@ -396,9 +396,10 @@ The gate is D481. No personal address, athlete id or account id belongs in this 
 When someone removes Gli in Strava's own settings, Strava tells us (D487): one push subscription
 for the app sends every event to `https://<deployment>.convex.site/strava/webhook/<secret>`, the
 secret being production's `STRAVA_WEBHOOK_SECRET`. A deauthorization for an athlete we hold starts
-one check at Strava a minute later (a token refresh), at most once an hour per connection; only
-Strava refusing the refresh token lets the row go, revoked, which frees the place. Still
-authorized, or no clear answer, and the row stays for the next push to settle, as before.
+one check at Strava a minute later (a token refresh), at most once an hour per connection, tried
+up to three times when Strava gives no clear answer; only Strava refusing the refresh token lets
+the row go, revoked, which frees the place. Still authorized, or still no clear answer, and the row
+stays for the next push to settle, as before.
 Everything else Strava sends is answered and ignored. The code is
 `packages/convex/convex/stravaWebhook.ts` and `lib/stravaWebhookRoute.ts`.
 
@@ -439,10 +440,13 @@ folder:
    The whole path, with the founder's own Strava account: connect Strava in Gli, then remove Gli
    at <https://www.strava.com/settings/apps>. A minute or two later Settings reads not connected,
    and production's logs hold `strava: the authorization is gone at Strava; the connection was
-   forgotten`. Connect again afterwards. A log line `strava.webhook: a deauthorization event, but
-   Strava still holds the authorization` instead means Strava's answer to a refresh after a
-   removal isn't the one #307 expects (`refreshLost` in `strava.ts`); the row stays, and that is
-   worth a look.
+   forgotten`. Connect again afterwards. Either of two other lines means Strava's answer to a
+   refresh after a removal isn't the one #307 expects (`refreshLost` in `strava.ts`), and the row
+   stays: `strava.webhook: a deauthorization event, but Strava still holds the authorization`
+   (Strava handed back tokens, or its revocation hadn't landed a minute after the event), or
+   `strava.webhook: no certain answer from Strava`, followed by `strava: token refresh refused:`
+   with Strava's fault in its schema words, which is the answer to read before changing
+   `refreshLost`.
 4. **To undo,** unsubscribe (it deletes only a subscription pointing at this deployment), then
    unset the secret, after which the route answers as a path nothing routes:
    ```sh
@@ -454,10 +458,13 @@ folder:
    **To change the secret,** unsubscribe, set the new value on the dashboard as in step 1, and
    subscribe again: the subscription keeps the old address until then.
 
-If `subscribe` answers that a subscription already exists, `viewSubscription` shows where it
-points: one that points here is already done, and one that points anywhere else is deleted with
-Strava's own `DELETE` (its webhooks page) before subscribing again, since `unsubscribe` deletes only
-a subscription pointing at the deployment it runs on.
+If `subscribe` answers that a subscription already exists, `viewSubscription` shows its id and
+where it points: one that points here is already done, and one that points anywhere else is
+deleted by its id, then subscribe again. In the same terminal, first `SUBSCRIPTION_ID=` followed by
+the id `viewSubscription` printed, then:
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:unsubscribe --args "{\"subscriptionId\": ${SUBSCRIPTION_ID:?set SUBSCRIPTION_ID first}}"
+```
 
 ### Removing the Strava gate
 

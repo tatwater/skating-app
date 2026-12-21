@@ -566,7 +566,9 @@ export type TokenFor =
   /** The connection changed while the refresh was at Strava: try again later. */
   | { kind: 'stale' }
   /** Strava refused the refresh token itself: the athlete has let go of Gli. */
-  | { kind: 'lost'; refreshToken: string };
+  | { kind: 'lost'; refreshToken: string }
+  /** Strava answered, but the write was refused: the account is being deleted. */
+  | { kind: 'refused' };
 
 /** A valid access token for `userId`, refreshing first if it's expired or about to be. */
 async function accessTokenFor(ctx: ActionCtx, userId: Id<'profiles'>): Promise<TokenFor> {
@@ -622,7 +624,7 @@ export async function refreshConnection(
   // Refused ⇒ the account was being deleted while we were at Strava's token endpoint. Returning the
   // token anyway would push a track on behalf of an account mid-erasure, using a credential we just
   // declined to keep.
-  if (!stored) return { kind: 'none' };
+  if (!stored) return { kind: 'refused' };
   return { kind: 'token', token: tokens.access_token, refreshToken: tokens.refresh_token };
 }
 
@@ -746,7 +748,7 @@ export const pushActivity = action({
 
     const held = await accessTokenFor(ctx, profile._id);
     if (held.kind === 'lost') return await letGo(ctx, profile._id, held.refreshToken);
-    if (held.kind === 'none') {
+    if (held.kind === 'none' || held.kind === 'refused') {
       return { ok: false, error: 'Strava is not connected', reason: 'not_connected' };
     }
     if (held.kind === 'stale') return CHANGED_MEANWHILE;
