@@ -25,7 +25,7 @@ import {
   zoomForViewport,
 } from './waterMap';
 
-describe('the community tracks’ marks on the phone (D486)', () => {
+describe('the community tracks’ marks on the phone (D488)', () => {
   it('validate against the phone’s own style spec, in both flavors', () => {
     // A layer the native renderer can't parse draws nothing and says nothing: the check is here.
     for (const color of Object.values(TRACK_PALETTE)) {

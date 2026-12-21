@@ -1677,7 +1677,7 @@ describe('bucket 3 — keep, severed from identity (D62)', () => {
     const activity = await t.run((ctx) => ctx.db.get(activityId));
     expect(activity?.path).toBeDefined();
     expect(activity?.providerActivityId.startsWith('severed:')).toBe(true);
-    // Thirty days on, the skate is past the live layer's ten-day window (D486), as anyone's is…
+    // Thirty days on, the skate is past the live layer's ten-day window (D488), as anyone's is…
     const aged = await viewer.as.query(api.gpsActivities.listTracksForBody, {
       waterBodyId: bodyId,
     });

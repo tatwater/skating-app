@@ -1345,7 +1345,7 @@ generalizes, but the *shape* of each lever must match the abuse it answers — n
   and is the actual over-engineering risk here.
 
 ## D58 — Aggregate-track privacy: publish-is-consent, not k-anonymity (Phase 08)
-> **Amended by [D486](#d486--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** The layer counts only skates from the last ten
+> **Amended by [D488](#d488--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** The layer counts only skates from the last ten
 > days, by each skate's own age, and draws them as hexagons on a lattice rather than lines; paths
 > no longer decay with their report and are gone at ten days. The privacy gates below are
 > unchanged.
@@ -1387,7 +1387,7 @@ to share, they wouldn't include it."* The opt-out is about where the skater came
 what they measured.
 
 ## D59 — Unified report freshness: the report is the unit of decay (Phase 08)
-> **Amended by [D486](#d486--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** A path's weight on the tracks layer is its own
+> **Amended by [D488](#d488--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** A path's weight on the tracks layer is its own
 > skate's age, not its report's freshness, and has no floor; report aging and the bounty
 > primitives are unchanged.
 
@@ -1530,7 +1530,7 @@ and wrong for a private location trace, so the rule is no longer uniform.
 rule couldn't serve both, and the seam that separates them already existed in D58.
 
 ## D63 — A season is July 1 → June 30, and it is derived rather than stored (A05a)
-> **Amended by [D486](#d486--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** The tracks layer reads only the last ten days,
+> **Amended by [D488](#d488--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** The tracks layer reads only the last ten days,
 > inside the season; a past season's tracks query answers with none.
 
 **Decided (2026-07-27).** Nothing in the app expired: `reportFreshness` (D59) is an *opacity*
@@ -13855,7 +13855,7 @@ from Garmin Connect, not from Gli.
 **Related:** D24, D58, D62 (second amendment), D478, `backlog/partnerships.md` *Founder rulings,
 2026-12-21*, `docs/account-deletion.md`.
 
-## D486 — The community tracks layer is hexagons on a lattice from the last ten days of skates (amends D58, D59, D63)
+## D488 — The community tracks layer is hexagons on a lattice from the last ten days of skates (amends D58, D59, D63)
 
 **Decided (2026-12-21, the founder).** In his words: the layer "should not have all paths from the
 whole season, rather recent paths at the brightness you drew them, then paths over the previous

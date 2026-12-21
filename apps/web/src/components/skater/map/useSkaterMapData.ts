@@ -212,7 +212,7 @@ export function useSkaterMapData({
     () => (focusId ? bodyFeaturesToFeatureCollection(bodyFeatures ?? []) : EMPTY_FEATURES),
     [focusId, bodyFeatures],
   );
-  // The community tracks as hexagons on a lattice (D486), each skate weighted by its age at this
+  // The community tracks as hexagons on a lattice (D488), each skate weighted by its age at this
   // map's own clock, so a skate fades and leaves on time even while the server's answer stands
   // still. Held to the hour: the labels' minute tick would rebuild every mark for a change no one
   // could see. Kept wholly to the open lake's water: its own outline (a merged lake's survivor's),

@@ -6,7 +6,7 @@
  *
  * Two things share this module:
  *
- * 1. **`reportFreshness`** → `0..1`, the blended decay of a report. Until D486 (2026-12-21) a path
+ * 1. **`reportFreshness`** → `0..1`, the blended decay of a report. Until D488 (2026-12-21) a path
  *    on the community tracks layer drew at this number, floored; the layer now counts each skate by
  *    its own age (`trackLayer.ts`), and the floor went with it.
  * 2. **The bounded primitives** (`netThumbsBoost`) that `bounties.ts` also calls. Bounties keep their

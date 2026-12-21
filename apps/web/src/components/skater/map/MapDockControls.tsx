@@ -89,7 +89,7 @@ const LAKE_ROWS: readonly LayerRowSpec[] = [
   { layer: 'depth', title: 'Depth', line: 'Contours where a survey exists' },
   { layer: 'places', title: 'Bays and places', line: 'Names skaters steer by' },
   { layer: 'putIns', title: 'Put-ins and parking' },
-  // The window's length comes from the setting the server reads by, so the two can't drift (D486).
+  // The window's length comes from the setting the server reads by, so the two can't drift (D488).
   { layer: 'tracks', title: 'Tracks', line: tracksLayerLine() },
 ];
 

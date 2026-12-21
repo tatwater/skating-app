@@ -94,7 +94,7 @@ describe('the skater style', () => {
     ]) {
       expect(at(under)).toBeLessThan(at('hazard-fill'));
     }
-    // The community tracks' marks lie on the water, under its shore line and every name (D486).
+    // The community tracks' marks lie on the water, under its shore line and every name (D488).
     expect(TRACK_MARK_LAYERS).toHaveLength(2 * TRACK_LAYER.latticeStepsMeters.length);
     for (const marks of TRACK_MARK_LAYERS) {
       for (const over of ['water-outline', 'sub-area-label', 'landmark-label', 'overlay-track']) {

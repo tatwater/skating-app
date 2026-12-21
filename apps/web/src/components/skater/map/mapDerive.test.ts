@@ -269,7 +269,7 @@ describe('skaterMapKeyKinds', () => {
     ).toEqual(['putIn', 'hazard', 'passage', 'healing', 'trackMarks', 'track']);
   });
 
-  it('keys the community marks and one report’s own line apart (D486)', () => {
+  it('keys the community marks and one report’s own line apart (D488)', () => {
     expect(skaterMapKeyKinds({ putIns: false, hazards: [], tracks: true })).toEqual(['trackMarks']);
     expect(skaterMapKeyKinds({ putIns: false, hazards: [], tracks: false, track: true })).toEqual([
       'track',

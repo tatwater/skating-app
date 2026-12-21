@@ -3,7 +3,7 @@
  *
  * **Same ids as the old `MapView`.** The contour helpers in `@skating/core` name these layers —
  * `water-fill`, `sub-area-outline`, `hazard-fill`, … — so keeping them is what lets that code run
- * on this map unchanged. (The community tracks are `track-marks-<level>-<fill|ring>` since D486.)
+ * on this map unchanged. (The community tracks are `track-marks-<level>-<fill|ring>` since D488.)
  *
  * What moved off the GL canvas: lake labels, put-ins and hazard *marks* are DOM (`MapMarksLayer`,
  * `LakeLabelLayer`), because a fixed 45° leader with a mirrored lockup, and a 16 px mark with a
@@ -88,7 +88,7 @@ export const PHOTO_PIN_COUNT_LAYER = 'photo-pin-count';
 export const WALK_LABEL_LAYER = 'approach-label';
 export const SAMPLE_RING_LAYER = 'weather-sample-ring';
 /**
- * The community tracks' layers, a fill and a ring per lattice, coarsest first (D486). One report's
+ * The community tracks' layers, a fill and a ring per lattice, coarsest first (D488). One report's
  * own path is `overlay-track`, a line.
  */
 export const TRACK_MARK_LAYERS: readonly string[] = trackMarkLayers('#000').map((l) => l.id);
@@ -239,7 +239,7 @@ export function skaterLayers(palette: MapPalette, withContours: boolean): LayerS
   if (withContours) {
     layers.push(contourLinesLayer(palette.depth));
   }
-  // The community tracks as hexagons on a lattice fixed to the ground (D486): where posted skates
+  // The community tracks as hexagons on a lattice fixed to the ground (D488): where posted skates
   // went in the last ten days, sized by how many and how lately, wholly on the water, over the depth
   // and under its shore line, the names, the walk and every hazard. A fill and a ring per lattice,
   // each in its own zoom range (`trackMarks`, `trackMarkLayers`).

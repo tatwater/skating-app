@@ -1062,7 +1062,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     expect(tracks[0]?.opacity).toBeLessThanOrEqual(1);
   });
 
-  test('only the last ten days count: a skate just inside draws, one just outside is never read (D486)', async () => {
+  test('only the last ten days count: a skate just inside draws, one just outside is never read (D488)', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');
     const bodyId = await seedBody(t);
@@ -1084,7 +1084,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     expect(tracks[0]?.opacity).toBeLessThan(0.01);
   });
 
-  test('a skate counts by its own age: in full for two days, half at six, whatever its report says (D486)', async () => {
+  test('a skate counts by its own age: in full for two days, half at six, whatever its report says (D488)', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');
     const bodyId = await seedBody(t);
@@ -1106,7 +1106,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     expect(byId.get(fresh.activityId)?.startTime).toBe(T0);
   });
 
-  test('a skate’s start goes out to the hour, not the minute, and its weight is on that hour (D486)', async () => {
+  test('a skate’s start goes out to the hour, not the minute, and its weight is on that hour (D488)', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');
     const bodyId = await seedBody(t);
@@ -1170,7 +1170,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     expect(truncated).toBe(0);
   });
 
-  test('the window stays inside this season: a late-June skate is last season’s on July 3 (D63, D486)', async () => {
+  test('the window stays inside this season: a late-June skate is last season’s on July 3 (D63, D488)', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');
     const bodyId = await seedBody(t);
@@ -1189,7 +1189,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     expect(own.tracks.map((tr) => tr.activityId)).toEqual([activityId]);
   });
 
-  test('a past season answers with no paths at all — its skates are long out of the window (D486)', async () => {
+  test('a past season answers with no paths at all — its skates are long out of the window (D488)', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');
     const bodyId = await seedBody(t);
@@ -1206,7 +1206,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
     expect(past).toEqual({ tracks: [], truncated: 0 });
   });
 
-  test('an older phone’s call is still answered, in the shape it draws lines from (D486)', async () => {
+  test('an older phone’s call is still answered, in the shape it draws lines from (D488)', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');
     const bodyId = await seedBody(t);

@@ -69,7 +69,7 @@ const hexPoints = (cx: number, cy: number, r: number) =>
   }).join(' ');
 
 /**
- * The community tracks' glyph, as the layer draws them (D486): a few hexagons of the lattice, in
+ * The community tracks' glyph, as the layer draws them (D488): a few hexagons of the lattice, in
  * the track's color, all one size. Never a scale: the key says what the mark is, not how much.
  */
 function TrackMarksGlyph() {

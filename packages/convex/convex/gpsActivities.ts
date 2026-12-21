@@ -1167,13 +1167,13 @@ export interface AggregateTrackView {
   path: LineString;
   /**
    * How much the skate counts at the moment the server answered, on 0–1, by its own age
-   * (`trackRecencyWeight`, D486). Phone builds from before D486 draw it as the line's
+   * (`trackRecencyWeight`, D488). Phone builds from before D488 draw it as the line's
    * opacity; a map that has `startTime` weighs the skate at its own clock instead.
    */
   opacity: number;
   /**
    * When the skate started, held to the start of its hour (`trackPublishedStart`) — the clock
-   * its weight is on (D486). Added in D486; an older client ignores it.
+   * its weight is on (D488). Added in D488; an older client ignores it.
    */
   startTime: number;
   /** Whether this track was clipped at the ends because its report withheld its put-in. */
@@ -1182,8 +1182,8 @@ export interface AggregateTrackView {
 
 /**
  * The **aggregate tracks layer** for one water body (D58) — where people skated lately: skates that
- * started in the last ten days (D486), newest first, each with the weight its age gives it. The maps
- * draw them as hexagons on a lattice; phone builds from before D486 draw each as a fading line.
+ * started in the last ten days (D488), newest first, each with the weight its age gives it. The maps
+ * draw them as hexagons on a lattice; phone builds from before D488 draw each as a fading line.
  *
  * Privacy here is structural, not a filter someone has to remember to write. Four things gate it, and
  * every one of them is a property of data that already exists rather than a new consent surface:
@@ -1212,7 +1212,7 @@ export const listTracksForBody = query({
     limit: v.optional(v.number()),
     /**
      * Which season's paths (D63) — absent ⇒ this one. Only skates from the last ten days are ever
-     * returned (D486), so a past season answers with none. Kept so phone builds that browse a past
+     * returned (D488), so a past season answers with none. Kept so phone builds that browse a past
      * season still get an answer. See `by_water_body_start_time` for the field.
      */
     season: v.optional(v.number()),
@@ -1231,7 +1231,7 @@ export const listTracksForBody = query({
     // draw an empty lake rather than refusing the question.
     const now = Date.now();
     const season = resolveSeason(args.season, seasonOf(now));
-    // The last ten days, inside the season asked for (D486, D63): an older skate says nothing useful
+    // The last ten days, inside the season asked for (D488, D63): an older skate says nothing useful
     // about the ice today, and is not read at all. A past season's window is empty, so it reads
     // nothing. The bound is in the index, so a busy lake's older rows never spend the scan.
     // `+ 1`: a skate exactly ten days old counts for nothing (`trackRecencyWeight`), so it isn't read.
@@ -1331,7 +1331,7 @@ export const listTracksForBody = query({
       drawable++;
       if (drawable > limit) break;
 
-      // The skate's own age decides how much it counts (D486, amending D59): the layer answers
+      // The skate's own age decides how much it counts (D488, amending D59): the layer answers
       // "where did people go lately", which the skate's own time answers, not its report's thumbs.
       // Given out to the hour: this read needs no sign-in, and the minute is the report's to show.
       const startTime = trackPublishedStart(activity.startTime);

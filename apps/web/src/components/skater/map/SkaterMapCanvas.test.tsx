@@ -727,7 +727,7 @@ describe('data into the map', () => {
     });
   });
 
-  it('draws the lake’s tracks as hexagons once the viewer turns them on, each skate by its age (D486)', async () => {
+  it('draws the lake’s tracks as hexagons once the viewer turns them on, each skate by its age (D488)', async () => {
     useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, tracks: true } });
     const path = (lat: number) => ({
       type: 'LineString' as const,

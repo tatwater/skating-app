@@ -100,7 +100,7 @@ the one that looks like an exception:
   curiosity ("what was this bay like in December?"), not a safety surface, so the control lives on
   one lake and nowhere near the map's default state — and it governs the *whole* lake view (list,
   hazard pins, aggregate tracks), because two seasons on one screen is exactly the confusion this
-  exists to end. (The tracks layer only ever shows the last ten days since D486, so a past season
+  exists to end. (The tracks layer only ever shows the last ten days since D488, so a past season
   has none to show.)
 - **It applies to everyone equally, forever.** Contrast [account deletion](./account-deletion.md),
   which erases and redacts: *aging never removes anything.*
@@ -186,7 +186,7 @@ doesn't gate visibility, and doesn't weight trust. Its one consumer today is **t
 primitives bounties use**: bounties keep their own policy (a *window in hours*, not this curve) but
 call the same recency/thumbs helpers instead of a private copy of the math.
 
-It used to have a second: the opacity of a path on the aggregate tracks layer. Since **D486**
+It used to have a second: the opacity of a path on the aggregate tracks layer. Since **D488**
 (2026-12-21) that layer is hexagons on a lattice from the last ten days of skates, each counted
 by **its own skate's age** (in full for two days, fading to nothing at ten;
 `packages/core/src/trackLayer.ts`), not by its report's freshness, and nothing older is drawn. A

@@ -76,7 +76,7 @@ describe('the layer contours and imagery are inserted beneath', () => {
     expect(source('MapView.tsx')).toContain('trackMarkSpecs.map(');
   });
 
-  it('puts the marks under the shore line, which MapView renders before them (D486)', () => {
+  it('puts the marks under the shore line, which MapView renders before them (D488)', () => {
     const mapView = source('MapView.tsx');
     const outline = mapView.indexOf('id="water-outline"');
     const marks = mapView.indexOf('<GeoJSONSource id="tracks"');

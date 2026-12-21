@@ -627,7 +627,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
   );
   const hazardsFC = useMemo(() => hazardsToFeatureCollection(hazards ?? []), [hazards]);
   // The aggregate tracks layer (D58) for the open lake — scoped per body like hazards, never a
-  // viewport scan — drawn as hexagons on a lattice from the last ten days (D486). A single report's own path
+  // viewport scan — drawn as hexagons on a lattice from the last ten days (D488). A single report's own path
   // (sheet open) wins over the lake-wide marks: when you're reading one report, that report's line
   // is the subject, at full strength, and the marks step aside.
   const aggregateTracks = useQuery(
@@ -1027,7 +1027,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
           />
         </GeoJSONSource>
 
-        {/* ── The community tracks as hexagons on a lattice fixed to the ground (D486): where posted
+        {/* ── The community tracks as hexagons on a lattice fixed to the ground (D488): where posted
           skates went on the open lake in the last ten days, sized by how many and how lately,
           wholly on the water. A fill and a ring per lattice, coarsest first, each in its own zoom
           range. On the water fill and over the imagery and contours (which anchor beneath the

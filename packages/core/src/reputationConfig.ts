@@ -241,7 +241,7 @@ export const NET_THUMBS_MAX = 4;
  * days is deliberately slower than the 48h bounty base window: the bounty gate asks "does anyone need
  * fresh eyes here *today*", while this asks "how much does this observation still describe the lake",
  * which stays partly true well past the point where a new report would be welcome. It no longer moves
- * the tracks layer: since D486 a path counts by its skate's own age, on the knobs in `TRACK_LAYER`.
+ * the tracks layer: since D488 a path counts by its skate's own age, on the knobs in `TRACK_LAYER`.
  */
 export const REPORT_FRESHNESS_HALF_LIFE_HOURS = 72;
 

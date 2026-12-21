@@ -1,6 +1,6 @@
 /**
  * The community tracks layer: where posted skates went in the last ten days, drawn as small
- * hexagons on a lattice fixed to the ground (D486, amends D58, D59 and D63).
+ * hexagons on a lattice fixed to the ground (D488, amends D58, D59 and D63).
  *
  * The layer used to draw every published path of the season as its own line, faded by its report's
  * freshness. The founder's rulings (2026-12-21): only the last ten days count, the newest strongest,
@@ -282,7 +282,7 @@ function nearestPoint(x: number, y: number, step: number): [number, number] {
 export interface TrackMarkInput {
   path: LineString;
   /**
-   * When the skate started. Absent from servers older than D486; `opacity` then stands in for the
+   * When the skate started. Absent from servers older than D488; `opacity` then stands in for the
    * weight.
    */
   startTime?: number;
@@ -674,7 +674,7 @@ function zoomWhereClipResolves(latitude: number, clipMeters: number): number {
 /**
  * How much more a clipped path is trimmed at each end on one lattice, in meters of travel, so its
  * marks stay at least `CLIP_UNRESOLVED_PX` short of a withheld put-in wherever that lattice draws
- * and the clip shows on screen (D58, D486). Nothing on the finer lattices, whose marks fall far
+ * and the clip shows on screen (D58, D488). Nothing on the finer lattices, whose marks fall far
  * short of the clip; more on the coarser ones, whose marks reach farther from the path.
  */
 export function trackClipTrimMeters(
@@ -693,7 +693,7 @@ export function trackClipTrimMeters(
 }
 
 /**
- * Whether a lattice's marks keep the put-in clip wherever that lattice draws (D58, D486): at every
+ * Whether a lattice's marks keep the put-in clip wherever that lattice draws (D58, D488): at every
  * zoom in its range, either the whole clipped stretch is smaller on screen than a put-in mark, or
  * the nearest a mark can come to the withheld put-in — the clip and the lattice's trim, less how far
  * its ink reaches — is at least that much on screen.

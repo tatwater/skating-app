@@ -55,7 +55,7 @@ describe('MapKey', () => {
     expect(line('yourTrack')).not.toBeNull();
   });
 
-  it('keys the community tracks as a few hexagons of one size, never a line or a scale (D486)', () => {
+  it('keys the community tracks as a few hexagons of one size, never a line or a scale (D488)', () => {
     render(<MapKey kinds={['trackMarks']} />);
     const glyph = document.querySelector('[data-key="trackMarks"] svg');
     expect(glyph).toHaveAttribute('data-kind', 'track-marks');

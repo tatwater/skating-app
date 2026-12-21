@@ -71,7 +71,7 @@ export const CONTOUR_PALETTE: Record<'white' | 'dark', ContourPalette> = {
 /**
  * The layer the phone puts its contours and its freeze-up imagery beneath (D82's z-order: hazards
  * are the product, contours and imagery are decoration): the community tracks' first marks layer
- * (D486), which sits on the water fill and under the shore line. So the order matches the web's —
+ * (D488), which sits on the water fill and under the shore line. So the order matches the web's —
  * water, imagery and contours, the tracks' marks, then the shore and every name, pin and hazard
  * over all of it — and the marks are never under an opaque picture of the lake.
  */
