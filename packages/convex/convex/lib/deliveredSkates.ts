@@ -20,6 +20,7 @@ import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 import { mapDeleteDelayMs } from './groupShares';
+import { photoNamesFile } from './photoFiles';
 import { deleteStoredBlob } from './storageBlobs';
 
 /**
@@ -27,6 +28,9 @@ import { deleteStoredBlob } from './storageBlobs';
  * deletion. A file storage won't delete now is handed to the group share's retrying file job, so its
  * only pointer is never just dropped. An email already delivered then shows a broken image, which
  * is the right failure. Clears the pointer when the row stays (`keepRow`).
+ *
+ * The emailed address names the file, so its owner could hand it to a photo as an upload; a file a
+ * photo names is that photo's now and is left to it (`photoNamesFile`), never deleted from under it.
  */
 export async function dropInviteMap(
   ctx: MutationCtx,
@@ -35,7 +39,10 @@ export async function dropInviteMap(
 ): Promise<void> {
   const storageId = row.inviteMapStorageId;
   if (storageId === undefined) return;
-  if ((await deleteStoredBlob(ctx, storageId)) !== null) {
+  if (
+    !(await photoNamesFile(ctx, storageId)) &&
+    (await deleteStoredBlob(ctx, storageId)) !== null
+  ) {
     await ctx.scheduler.runAfter(mapDeleteDelayMs(0), internal.groupShares.deleteMapFiles, {
       storageIds: [storageId],
       attempt: 1,

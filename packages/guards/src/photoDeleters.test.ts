@@ -72,6 +72,11 @@ const NOT_PHOTO_BLOBS: Record<string, string> = {
   // share, a claim that no longer stands, the post's erase, the account's — goes through it.
   'lib/groupShares.ts:deleteShareMapFiles': 'a group share’s map file',
   'groupShareSend.ts:storeMap': 'a group share’s map file the send stored and couldn’t attach',
+  // A watch skate's invitation map (B09): drawn by the server, never a photo. Its drop leaves a file
+  // a photo has come to name (the emailed address names the file); the draw deletes only the file it
+  // just stored and couldn't attach.
+  'lib/deliveredSkates.ts:dropInviteMap': 'a skate’s invitation map, left to a photo that names it',
+  'mapImages.ts:drawInviteMap': 'an invitation map the draw stored and couldn’t attach',
   'lib/groupShares.ts:deleteOrphanMapFiles':
     'a group share’s map file no share lists (the send’s, refused at its first delete), retried',
 };
@@ -205,6 +210,10 @@ const STORAGE_ID_TAKERS: Record<string, string> = {
     'internal, the send’s own just-stored map files: kept on its share while the claim stands, else deleted at once',
   'groupShares.ts:deleteMapFiles':
     'internal, only ever scheduled by the send or attachMaps with map files they stored themselves and couldn’t delete',
+  'skateInvitations.ts:attachInviteMap':
+    'internal, the draw’s own just-stored map file: kept on its skate while unposted and unmapped, else the draw deletes it',
+  // The schema's own validator: a field, not a function a caller reaches.
+  'schema.ts:<module>': 'gpsActivities.inviteMapStorageId: written only by attachInviteMap',
   'emailImages.ts:attach':
     'internal, the keep run’s own file: refuses one not tagged with the row (notOurs), untouched',
 };

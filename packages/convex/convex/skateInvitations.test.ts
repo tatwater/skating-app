@@ -407,6 +407,31 @@ describe('the invitation’s map', () => {
     expect(await t.run(async (ctx) => (await ctx.storage.get(storageId)) === null)).toBe(true);
   });
 
+  test('is left to a photo its owner made of it: the emailed address names the file', async () => {
+    const { t, user } = await world();
+    await deliver(t, user.id, line(20), { deviceModel: 'fēnix 8' });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const skate = await onlySkate(t);
+    const storageId = skate.inviteMapStorageId;
+    if (storageId === undefined) throw new Error('a map');
+    await t.run(async (ctx) =>
+      ctx.db.insert('photos', {
+        moderationStatus: 'visible' as const,
+        storageId,
+        thumbStorageId: await ctx.storage.store(new Blob(['thumb'])),
+        uploaderId: user.id,
+        takenAt: T0,
+        coord: { lat: 44.5, lng: -73.2 },
+        placeOnMap: true,
+        createdAt: T0,
+      }),
+    );
+    at(ARRIVED + DELIVERY_KEEP.keepMs + HOUR);
+    await t.mutation(internal.deliveries.expireHeld, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.run(async (ctx) => (await ctx.storage.get(storageId)) !== null)).toBe(true);
+  });
+
   test('plans the owner’s track, its start and its device; nothing for a near-only skate', async () => {
     const { t, user } = await world();
     await deliver(t, user.id, line(20, { lng0: 1.0004, lng1: 1.0008 }));
