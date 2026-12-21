@@ -73,6 +73,8 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const restoring = useSheetRestoring();
   const [error, setError] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
+  /** The sheet's own Cancel is asking *Leave without posting?*: the blocker never asks over it. */
+  const [sheetAsking, setSheetAsking] = useState(false);
 
   const open = door.kind !== 'none';
   const key = doorKey(door);
@@ -143,6 +145,13 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     disabled: !open,
     withResolver: true,
   });
+
+  // A Back or a link while Cancel's question is up: held (leaving would lose the draft) but not asked
+  // again — the question already up is the one that answers it.
+  const heldUnderCancel = blocker.status === 'blocked' && sheetAsking;
+  useEffect(() => {
+    if (heldUnderCancel) blocker.reset?.();
+  }, [heldUnderCancel, blocker]);
 
   /** The next open settles a marker: the draft came back, or it was abandoned. */
   const settleAbandon = useCallback(
@@ -283,7 +292,12 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
             ) : ready ? (
               <ReportSheet
                 post={sheet}
-                exits={{ onClose: close, onDiscard: discard, onDone: done }}
+                exits={{
+                  onClose: close,
+                  onDiscard: discard,
+                  onDone: done,
+                  onAsking: setSheetAsking,
+                }}
               />
             ) : (
               <div className="flex size-full items-center justify-center">
@@ -294,7 +308,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         </SheetContainerProvider>
         {/* Inside the sheet, not beside it: drawn over it, and its Esc is its own (Keep writing). */}
         <LeaveDialog
-          open={blocker.status === 'blocked'}
+          open={blocker.status === 'blocked' && !sheetAsking}
           sent={postCreateSent(attempt)}
           container={container}
           onKeep={() => blocker.reset?.()}

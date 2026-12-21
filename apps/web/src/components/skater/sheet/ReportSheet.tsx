@@ -92,6 +92,11 @@ export interface ReportSheetExits {
   onDiscard: () => void;
   /** Posted or saved: the host goes to the published report. */
   onDone: (reportId: string) => void;
+  /**
+   * Cancel's *Leave without posting?* is up (`true`) or answered (`false`): a Back or a link meanwhile
+   * is held without the host asking a second time over it.
+   */
+  onAsking: (asking: boolean) => void;
 }
 
 const SENT_COPY =
@@ -292,6 +297,12 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
     if (post.dirty || sent || pinsOut) setDiscarding(true);
     else exits.onDiscard();
   };
+  const { onAsking } = exits;
+  useEffect(() => {
+    if (!discarding) return;
+    onAsking(true);
+    return () => onAsking(false);
+  }, [discarding, onAsking]);
 
   const addPhotosFromCards = async (files: File[]) => {
     const picked = files.filter((f) => f.type.startsWith('image/') || f.type === '');
@@ -503,7 +514,8 @@ export function LeaveDialog({
 }) {
   return (
     <AlertDialog open={open} onOpenChange={(next) => !next && onKeep()}>
-      <AlertDialogContent data-slot="leave-dialog" {...portalInto(container)}>
+      {/* On top: the host asks it over whatever is up, a hazard stacked on the sheet included. */}
+      <AlertDialogContent data-slot="leave-dialog" layer="top" {...portalInto(container)}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {sent ? 'Leave without finding out?' : 'Leave without posting?'}

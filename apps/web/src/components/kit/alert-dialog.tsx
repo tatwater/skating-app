@@ -65,11 +65,24 @@ function AlertDialogTrigger(props: AlertDialogPrimitive.Trigger.Props) {
 }
 
 type AlertDialogContentProps = AlertDialogPrimitive.Popup.Props &
-  Pick<AlertDialogPrimitive.Portal.Props, 'container'>;
+  Pick<AlertDialogPrimitive.Portal.Props, 'container'> & {
+    /**
+     * `dialog`: an ordinary dialog's layer. `top`: over any viewer (a sheet, or one stacked on it),
+     * still under toasts and menus — for a question that can be raised while a viewer is up.
+     */
+    layer?: 'dialog' | 'top';
+  };
+
+/** The layers each `layer` draws its scrim and popup on. */
+const LAYERS = {
+  dialog: { scrim: 'z-(--z-scrim)', popup: 'z-(--z-sheet)' },
+  top: { scrim: 'z-[calc(var(--z-viewer)+1)]', popup: 'z-[calc(var(--z-viewer)+2)]' },
+} as const;
 
 function AlertDialogContent({
   className,
   container,
+  layer = 'dialog',
   onKeyDown,
   children,
   ...props
@@ -80,14 +93,15 @@ function AlertDialogContent({
       <AlertDialogPrimitive.Backdrop
         data-slot="alert-dialog-scrim"
         // Base UI draws no backdrop for a dialog nested in another unless forced. Scoped inside a
-        // container (a question over a viewer, opened inside it) the scrim is the only cover: without
-        // it the frame stays undimmed and its raised controls take presses through the question.
-        forceRender={container != null}
-        className={cn(position, 'inset-0 z-(--z-scrim) bg-scrim', FADE)}
+        // container (a question over a viewer, opened inside it), or on the top layer (over a viewer
+        // wherever it opens), the scrim is the only cover: without it the viewer stays undimmed and
+        // its raised controls take presses through the question.
+        forceRender={container != null || layer === 'top'}
+        className={cn(position, 'inset-0 bg-scrim', LAYERS[layer].scrim, FADE)}
       />
       <AlertDialogPrimitive.Popup
         data-slot="alert-dialog-content"
-        className={cn(position, POPUP_FACE, 'z-(--z-sheet)', CENTERED, FADE, className)}
+        className={cn(position, POPUP_FACE, LAYERS[layer].popup, CENTERED, FADE, className)}
         onKeyDown={(event) => {
           onKeyDown?.(event);
           if (!isConfirmChord(event)) return;

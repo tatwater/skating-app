@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { must } from '@/components/kit/storyKit';
@@ -282,5 +282,70 @@ export const LeaveOverTheSheet: Story = {
     await expect(sheetEscaped).not.toHaveBeenCalled();
     await userEvent.click(leave);
     await waitFor(() => expect(leaveLeft).toHaveBeenCalled());
+  },
+};
+
+const hazardEscaped = fn();
+
+/**
+ * The host's blocker asking while a hazard is stacked on the sheet (Back from the hazard flow): the
+ * hazard is a viewer inside the sheet's frame, so the question takes the top layer to clear it.
+ */
+function LeaveOverStackedHazard() {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  const [asked, setAsked] = useState(false);
+  // Asked once the hazard is up, as Back arrives after it opened.
+  useEffect(() => {
+    if (el === null) return;
+    const t = setTimeout(() => setAsked(true), 50);
+    return () => clearTimeout(t);
+  }, [el]);
+  return (
+    <Dialog open onOpenChange={(open) => !open && sheetEscaped()}>
+      <DialogContent ref={setEl} size="viewer" className="bg-bg">
+        <DialogTitle>New report</DialogTitle>
+        {el !== null ? (
+          <Dialog open onOpenChange={(open) => !open && hazardEscaped()}>
+            <DialogContent
+              container={el}
+              size="viewer"
+              data-attr="stacked-hazard"
+              className="inset-3.5 bg-bg"
+            >
+              <DialogTitle>Report a hazard</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        ) : null}
+        <LeaveDialog
+          open={asked}
+          sent={false}
+          container={el}
+          onKeep={overKept}
+          onLeave={leaveLeft}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** 5.31 over a stacked hazard: drawn over it, and its Esc keeps writing with the hazard still up. */
+export const LeaveOverAStackedHazard: Story = {
+  render: () => <LeaveOverStackedHazard />,
+  play: async ({ canvasElement }) => {
+    overKept.mockClear();
+    sheetEscaped.mockClear();
+    hazardEscaped.mockClear();
+    const doc = canvasElement.ownerDocument;
+    const body = within(doc.body);
+    const leave = await body.findByRole('button', { name: 'Leave without posting' });
+    await waitFor(() => expect(leave).toBeVisible());
+    const box = leave.getBoundingClientRect();
+    const hit = doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    await expect(leave.contains(hit)).toBe(true);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(overKept).toHaveBeenCalled());
+    await expect(hazardEscaped).not.toHaveBeenCalled();
+    await expect(sheetEscaped).not.toHaveBeenCalled();
+    await expect(body.getByText('Report a hazard')).toBeInTheDocument();
   },
 };
