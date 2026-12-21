@@ -693,7 +693,9 @@ as it does every email.
 (`newDevicePerHour`, index `by_to_kind`). It needs a sign-in that worked, so a stranger can't start
 one; the mark holds an account signing in over and over from fresh devices. Codes never count here
 and it never counts against them, so a stranger filling an inbox's code mark can't hold back word of
-a sign-in. A late one is still sent, like the passkey notices: its *When* says when.
+a sign-in. A late one is still sent, like the passkey notices: its *When* says when. The hour is
+counted back from the earlier of now and Clerk's time, so a batch Clerk delivers hours late after an
+outage still counts itself and is held to the same ten.
 
 **A sign-in by a code to this same inbox sends nothing** (founder, 2026-12-21: not to inundate
 people): they just showed they hold the inbox, and it already got the code. Both must hold: Clerk's

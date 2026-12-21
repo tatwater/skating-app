@@ -909,6 +909,16 @@ describe('POST /clerk-webhook: a sign-in from a new device (D481)', () => {
     expect(sent).toHaveLength(mark + 2);
   });
 
+  test('a batch Clerk delivers hours late, after an outage, is held to the same ten', async () => {
+    const w = world();
+    await w.pat();
+    const late = NOW - 3 * 60 * 60_000;
+    for (let i = 0; i < AUTH_EMAIL_SETTINGS.newDevicePerHour + 2; i++) {
+      await w.post(created('new_device_sign_in', {}, { at: late + i * 1000 }));
+    }
+    expect(sent).toHaveLength(AUTH_EMAIL_SETTINGS.newDevicePerHour);
+  });
+
   test('one by a code emailed to this inbox, just sent it, sends nothing once Clerk’s words for it are set', async () => {
     const settings = AUTH_EMAIL_SETTINGS as { quietNewDeviceMethods: readonly string[] };
     const was = settings.quietNewDeviceMethods;

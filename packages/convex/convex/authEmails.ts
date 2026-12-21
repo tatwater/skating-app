@@ -150,7 +150,9 @@ export const claim = internalMutation({
     const dropped = code
       ? await markPassed(ctx, kind, args.toKey, ipKey, now - HOUR_MS)
       : kind === 'newDeviceSignIn'
-        ? await newDevicePassed(ctx, args.toKey, now - HOUR_MS)
+        ? // From the earlier of now and Clerk's time: a batch Clerk delivers late, after an outage,
+          // still counts itself, since each row keeps Clerk's time.
+          await newDevicePassed(ctx, args.toKey, Math.min(now, args.createdAt) - HOUR_MS)
         : undefined;
     if (code) await alertAtTheMark(ctx, now);
 
