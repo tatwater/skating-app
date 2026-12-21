@@ -791,7 +791,7 @@ describe('reports and tracks', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Show where I got on the ice' }));
     expect(putIn).toHaveBeenCalledWith({ showPutIn: false });
     fireEvent.click(
-      screen.getByRole('switch', { name: "Don't use my paths in community lake maps" }),
+      screen.getByRole('switch', { name: "Don't use my paths in community heatmaps" }),
     );
     expect(optOut).toHaveBeenCalledWith({ excludeTracksFromAggregate: true });
     expect(screen.getByText('Connected · Since December 3, 2026')).toBeInTheDocument();

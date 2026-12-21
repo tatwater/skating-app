@@ -1345,6 +1345,11 @@ generalizes, but the *shape* of each lever must match the abuse it answers — n
   and is the actual over-engineering risk here.
 
 ## D58 — Aggregate-track privacy: publish-is-consent, not k-anonymity (Phase 08)
+> **Amended by [D488](#d488--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** The layer counts only skates from the last ten
+> days, by each skate's own age, and draws them as hexagons on a lattice rather than lines; paths
+> no longer decay with their report and are gone at ten days. The privacy gates below are
+> unchanged.
+
 **Decided (2026-07-24).** With the L7 pivot, cross-user track display is sourced from **our own
 native-recorded tracks** (not Strava data), so *our* privacy design — not an upstream ToS — is what
 protects skaters (promotes **L14**; see `phases/08-native-capture.md`). The model:
@@ -1382,6 +1387,10 @@ to share, they wouldn't include it."* The opt-out is about where the skater came
 what they measured.
 
 ## D59 — Unified report freshness: the report is the unit of decay (Phase 08)
+> **Amended by [D488](#d488--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** A path's weight on the tracks layer is its own
+> skate's age, not its report's freshness, and has no floor; report aging and the bounty
+> primitives are unchanged.
+
 **Decided (2026-07-24).** A GPS path has **no independent freshness** — it is a report's trusted
 extent (`reports.activityId → gpsActivities.path`), so its on-map opacity must be a pure function of
 the *report's* freshness. Rather than keep parallel copies of the "recency × usefulness ×
@@ -1521,6 +1530,9 @@ and wrong for a private location trace, so the rule is no longer uniform.
 rule couldn't serve both, and the seam that separates them already existed in D58.
 
 ## D63 — A season is July 1 → June 30, and it is derived rather than stored (A05a)
+> **Amended by [D488](#d488--the-community-tracks-layer-is-hexagons-on-a-lattice-from-the-last-ten-days-of-skates-amends-d58-d59-d63) (2026-12-21).** The tracks layer reads only the last ten days,
+> inside the season; a past season's tracks query answers with none.
+
 **Decided (2026-07-27).** Nothing in the app expired: `reportFreshness` (D59) is an *opacity*
 multiplier, not a visibility gate, so a report from two seasons ago still rendered in a water body's drawer
 and its GPS path still drew on the aggregate map — at ~0 opacity, but present. The map should show
@@ -14000,3 +14012,142 @@ allows one subscription per app.
 
 **Related:** D481, D482, [`backlog/partnerships.md`](./backlog/partnerships.md) *Strava's
 deauthorization webhook*, `05` § 2a.
+
+## D488 — The community tracks layer is hexagons on a lattice from the last ten days of skates (amends D58, D59, D63)
+
+**Decided (2026-12-21, the founder).** In his words: the layer "should not have all paths from the
+whole season, rather recent paths at the brightness you drew them, then paths over the previous
+week (mayyybe up to 10 days?) increasingly faded, and then any paths older than that should not
+display at all, because that data is basically useless". A soft heat map was built first and
+dropped the same day: the founder found it "misty" and wanted something "crisper and more
+technical looking". From five studies he picked fine pointy-top hexagons on a lattice fixed to
+the ground ("E indeed, this looks great!"). On how wide a lone skate may paint: "I'd love if we
+didn't show band wider than 50 feet around a single path... 140m implies stability where there
+may not be any, whereas 50 feet (or a rough equivalent in whole/even meters) reads more as
+intentional imprecision, because everything is fairly readable/visible on the ice 25ft in every
+direction." On a quiet lake: "Yes,
+we should definitely show a single skate if available." And on how busy the layer will get: "It's
+actually common practice, when skating, to follow right over (or parallel, or near) the leftover
+skate tracks of skaters who came before you."
+
+- **Ten days, on the skate's own clock.** `listTracksForBody` reads only skates that started in
+  the last ten days, bounded below in the `by_water_body_start_time` index, so an older row is never
+  read. The age is the skate's `startTime`, not its report's D59 freshness: the layer answers
+  "where did people go lately", which the skate's own time answers, and the index was already on
+  that field. A skate counts in full for its first two days and fades to nothing at ten
+  (`trackRecencyWeight`). Thumbs and corroboration no longer move a path, which also drops two
+  reads per track. A start more than the hour of clock skew a skate time may have
+  (`SKATE_TIME_FUTURE_TOLERANCE_MS`) ahead of now is not drawn either: dated in the future, it
+  would count in full for months. That cut is a filter in the scan rather than the index's upper
+  bound, because an index range that ends at the moment the query ran would leave every later
+  skate outside what an open map's subscription watches, and a skate posted while the lake is open
+  would never arrive; a filter still skips those rows without spending the scan cap on them.
+- **Drawn as hexagons on a lattice fixed to the ground, on the web and the phone.** The lattice's
+  points sit in rows, each row offset half a step, with one origin for every lake and zoom; its
+  step is 16 m at the finest, doubling to 32, 64, 128 and 256 m as the map zooms out, each lattice
+  drawn only where its points are 8 to 16 px apart on screen, so marks stay about that far apart
+  (`trackMarkLevels`; the 16 m lattice from about zoom 14.9 in, growing with the ground, and the
+  256 m one from about zoom 10.9 out, shrinking, so a lake's tracks show at any zoom). Every
+  coarser lattice's points are points of the finer ones, so no mark jumps as the map zooms. A
+  skate's path lights the cells it passes through (each sample of it snapped to its nearest
+  point), and a cell's count is the summed recency weights of the distinct skates that passed
+  through it, each once however often it crossed (`cellCounts`). The count picks one of three
+  marks: a hairline hexagon ring for any skate at all, a small filled hexagon from a count of 2
+  (two fresh skates' worth), a larger one from 5, so the top waits for a real corridor
+  (`stepThresholds`). A mark is a pointy-top hexagon sized on the ground (0.27, 0.32 and 0.45 of
+  the step, center to corner), never wider than its step, in the track color, and drawn only where
+  the whole hexagon is on the open lake's water: nothing on land, nothing cut by the shore, nothing
+  over an island. Until the map has the lake's outline, it draws no marks at all. On a narrow lake
+  the coarser lattices' larger marks may not fit, and the zoomed-out view shows fewer marks or none. It lies over the depth fill, contours and any imagery, under the shore line, the
+  names, the pins, the walk and every hazard; the phone now anchors its contours and freeze-up
+  imagery beneath the marks to match the web, which also puts the shore line and the landmark
+  names over the imagery there. The marks are polygons on the ground (a fill layer and a ring's
+  line layer per lattice) rather than a sprite: both map libraries draw those with nothing to
+  register, and a mark's drawn size is its size on the ground, which is what the on-the-water test
+  checks. They are worked out on the device from the paths the query already returns, so the
+  payload and Convex's array cap are untouched.
+- **A lone skate always shows.** The first step is any skate at all, so a lake with one recent
+  skate shows it, as rings, until it leaves the window.
+- **Weighed at the viewer's clock.** The response keeps its shape and adds the skate's
+  `startTime`, held to the start of its hour: the read needs no sign-in, and the minute someone set
+  out is their report's to show, to people signed in. A map weighs each skate at its own clock
+  (also held to the hour), so a skate fades and leaves on time even while the server's answer
+  stands still. `opacity` is the same weight at the moment the server answered, which phone builds
+  from before this decision draw as each line's opacity: they get the ten-day window and the fade,
+  as lines, until they update. A Convex query reruns when its data changes, not as time passes, so
+  on such a build a lake left open while nothing on it changes keeps its lines at the weight they
+  had until the query reruns.
+- **The menu line** under "Tracks" says "Where reports from the last 10 days skated", built from
+  the window setting (`tracksLayerLine`) so the words and the query cannot drift apart. The map's
+  key names the layer "Recent tracks", beside a few hexagons of one size, and says nothing about
+  what a bigger mark means. The phone has no menu line.
+- **One report's own path is unchanged**: opening a report still draws its path as a line, and on
+  the phone the marks step aside while it does.
+- **Every knob is one settings block**, `TRACK_LAYER` in `packages/core/src/trackLayer.ts`: the
+  window, the full-strength span, the fade's end and shape, the clock step, the lattice steps and
+  their latitude, the marks' spacing on screen, the path sampling, the step thresholds, the mark
+  sizes, the ring's width and each step's opacity. The sampling has two limits there too, so no
+  published path or batch of them can freeze a viewer's map: a path is sampled only inside the
+  lake's box, at most `maxSamplesPerPath` samples on a lattice, and a lake's paths share
+  `maxSamplesPerLattice` fairly, the ordinary skates drawn whole and only the longest cut short.
+
+**The D3 rule this keeps: the layer says where someone went, and nothing about the ice beyond
+that.** A mark lights only for a cell a posted skate's path passed through, and the finest
+lattice's step is never more than 16 m (`TRACK_BAND_METERS`; the steps are set at 38°N, so the
+finest is 16 m there and about 14.7 m at 43.6°N). Its cells are that wide flat to flat (18.5 m
+corner to corner), and its marks are narrower still, at most 14.4 m across. One skate lights a
+chain of marks about one mark wide, which zigzags as the path crosses cells. A lit mark's center is
+within a cell's reach of the path (step / √3, about 9.2 m), and its ink at most about 16.4 m from
+it (`trackPaintReachMeters`), so at worst a straight skate's chain spans some 30 m from edge to
+edge. The 50 feet is held as the step and the mark, not as the farthest ink from the path. A wider
+band would suggest a stability no one saw. The coarser lattices draw only zoomed out, where their
+marks are a single chain on screen. No setting may make the finest step coarser than 16 m or a
+mark wider than its step.
+
+**Amends D58.** "Paths decay with their report … never fully vanishes" no longer holds: a path
+counts by its own age and is gone at ten days. The four privacy gates (publish-is-consent, minors
+out by construction, put-in-gated clipping, the person-level opt-out) and supersession are
+unchanged and still convex-tested, and the clipping happens on the server before anything is
+binned. The marks do not undo it: the clipped points never leave the server, and every mark is a
+cell the kept path passed through. A mark reaches past the path, though, by a cell's corner plus
+the largest hexagon (`trackPaintReachMeters`): about 16 m on the finest lattice, 131 m on the
+128 m one at 38°N. So on each lattice a clipped path is trimmed further before it is binned
+(`trackClipTrimMeters`), until the nearest a mark can come to the withheld put-in is at least a
+put-in mark's 16 px on screen wherever that lattice draws and the clip is that big at all. At 38°N
+that trims nothing on the 16 m and 32 m lattices, about 44 m on the 64 m one and about 131 m on the
+128 m one. Nothing is trimmed on the 256 m lattice, which draws only where the whole clipped stretch
+is smaller than a put-in mark on screen. `marksRespectClip` states the promise, and a test checks
+it zoom by zoom at every half degree from 30°N to 65°N. A track that comes without its `clipped`
+flag is trimmed as clipped. The clip cuts 150 m of travel, so this holds for a start that runs
+straight: a skater who turned soon after setting out, or came back past their put-in,
+has kept points nearer it, and the marks around them can reach it, as the line they replace could.
+
+**Amends D59.** A path's weight is no longer its report's freshness; report aging is unchanged,
+and the bounty primitives are untouched. The D3 floor on path opacity is retired (`pathOpacity`,
+`PATH_MIN_OPACITY` and its card on the tuning page went with it, having nothing left to floor),
+and this is how it fits D3: the floor was there so an old path would not "disappear into an all
+clear", but a path was never a statement about the ice, in either direction. The layer shows
+where posted reports went in the last ten days and nothing more; a lake with no marks means no
+posted skate with a path in that window, and the menu line says exactly that. Hazards keep their
+floor, and they draw over the marks. No wording, legend or step may read as a rating, as "all
+clear", or as a prediction: the steps are sizes of one color, and the key names the mark, not an
+amount. That leaves `reportFreshness` with no caller in the app; it stays, tested, until something
+reads report age again or it is removed.
+
+**Amends D63.** The window sits inside the season asked for, so the July boundary still holds (a
+late-June skate is last season's on July 3). The phone's season selector still governs the lake's
+list and hazards; asked for a past season, the tracks query answers with none, since its skates
+are all past the window. The admin lake editor's count of contributing tracks now counts the same
+ten days the skater map draws.
+
+**Cost:** a quiet lake shows no marks at all after ten days, where it used to show faint lines;
+installed phone builds keep drawing lines (now only ten days of them, fading) until the next build;
+the zoomed-out view of a clipped skate is shorter at its ends than the skate; and the marks are
+worked out on the device each time the lake's tracks change or the hour turns:
+about a tenth of a second in a desktop browser for a Mascoma-sized lake with 16 long skates
+(some 6,000 marks over every lattice), about half a second for 200, and likely several times that
+on a phone. The look is a
+first pass, to be tuned on real skates through `TRACK_LAYER`.
+
+**Related:** D3, D58, D59, D63, `packages/core/src/trackLayer.ts`,
+`gpsActivities.listTracksForBody`.

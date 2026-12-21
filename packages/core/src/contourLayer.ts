@@ -84,16 +84,6 @@ export interface BandFeatureProperties {
 }
 
 /**
- * The layer the contours are inserted *beneath*.
- *
- * D82's z-order in one constant: hazards are the product and contours are decoration, so the
- * contours go under everything a skater can act on. Both clients add the water fill/outline and the
- * bay outlines at map-init, so inserting before the first bay layer puts contours directly above the
- * lake's own fill and below every pin, track and hazard that comes after it.
- */
-export const CONTOUR_BEFORE_LAYER_ID = 'sub-area-outline';
-
-/**
  * The vector source, from the archive URL.
  *
  * The `pmtiles://` prefix lives here rather than at two call sites because it is the difference

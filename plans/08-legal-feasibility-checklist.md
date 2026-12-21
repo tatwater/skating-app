@@ -244,7 +244,12 @@ The full attribution table is `04-integrations.md` § Attribution; the rows that
 The L7 pivot made *our* privacy model the only one protecting skaters. Decided and built
 (Phase 08, `gpsActivities.listTracksForBody`, each gate convex-tested): **publish-is-consent** (no
 k-anonymity), minors out by construction, put-in-gated endpoint clipping, a person-level opt-out on
-both surfaces, decay with the report and never to zero. Still 🟡 for two reasons:
+both surfaces. Since D488 (2026-12-21) the layer reads only the last ten days of skates and draws
+them as hexagons on a lattice, never as lines; a mark lights only for a cell a kept path passed
+through, and on the coarser lattices a clipped path is trimmed further first, so a mark stays at
+least a put-in mark's width on screen from where the put-in was wherever the cut could be made out
+(`trackClipTrimMeters`, `marksRespectClip`), which keeps it off the put-in for a start that runs
+straight; and the layer gives each skate's start out only to the hour. Still 🟡 for two reasons:
 - [ ] Device verification of the aggregate layer (the roadmap's *Owed*).
 - [ ] The derivations over it (L9) need their own pass; the substrate rules still govern them.
 
