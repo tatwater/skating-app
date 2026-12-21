@@ -16,19 +16,19 @@
   "dependencies": {
     "@skating/core": "workspace:*",
     "@skating/run-log": "workspace:*",
-    "@turf/bbox": "^7.4.0",
-    "@turf/buffer": "^7.4.0",
-    "@turf/difference": "^7.4.0",
-    "@turf/helpers": "^7.4.0",
-    "@turf/intersect": "^7.4.0",
-    "@turf/simplify": "^7.4.0",
-    "@turf/union": "^7.4.0"
+    "@turf/bbox": "^7.5.1",
+    "@turf/buffer": "^7.5.1",
+    "@turf/difference": "^7.5.1",
+    "@turf/helpers": "^7.5.1",
+    "@turf/intersect": "^7.5.1",
+    "@turf/simplify": "^7.5.1",
+    "@turf/union": "^7.5.1"
   },
   "devDependencies": {
     "@types/geojson": "^7946.0.16",
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.1.0",
-    "tsx": "^4.23.15",
-    "vitest": "^5.1.0"
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsx": "^4.23.16",
+    "vitest": "^5.1.2"
   }
 }

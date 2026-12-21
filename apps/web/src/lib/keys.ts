@@ -26,9 +26,9 @@ import {
 
 /**
  * The console's keyboard layer — the **one** module that imports `@tanstack/react-hotkeys`. The
- * library is a beta, pinned to an exact version; everything else (the shell, panes, the kit's
- * `GoBar`) talks to this file, so swapping it for the named fallback (`tinykeys`) touches nothing
- * else. `keys.test.ts` fails if any other file imports the package.
+ * library is pinned to an exact version; everything else (the shell, panes, the kit's `GoBar`)
+ * talks to this file, so swapping it for the named fallback (`tinykeys`) touches nothing else.
+ * `keys.test.ts` fails if any other file imports the package.
  *
  * The founder's rules, as the API enforces them:
  *

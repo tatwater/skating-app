@@ -14,12 +14,12 @@
   "dependencies": {
     "@skating/core": "workspace:*",
     "@skating/run-log": "workspace:*",
-    "effect": "4.1.4"
+    "effect": "4.2.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.1.0",
-    "tsx": "^4.23.15",
-    "vitest": "^5.1.0"
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "tsx": "^4.23.16",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,4 +1,4 @@
-import { Effect, Exit, Layer, Tracer } from 'effect';
+import { Effect, Exit, Layer } from 'effect';
 import { fetchElevationPoints } from './fetchElevation';
 
 /** One opt-in span per fetch batch; no automatic instrumentation or error-event export. */
@@ -14,7 +14,7 @@ export async function runElevationFetch(
 
   const Sentry = await import('@sentry/effect');
   const sentry = Layer.merge(
-    Sentry.effectLayer({
+    Sentry.layer({
       dsn,
       environment: 'manual-scripts',
       tracesSampleRate: 1,
@@ -24,7 +24,7 @@ export async function runElevationFetch(
       sendClientReports: false,
       beforeSend: () => null,
     }),
-    Layer.succeed(Tracer.Tracer, Sentry.SentryEffectTracer),
+    Sentry.layerTracer,
   );
   let fetched = 0;
   let refused = 0;
