@@ -69,6 +69,12 @@ export const PERSON_KIND_WORDS: Readonly<Record<SentEmailKind, string>> = {
   accountLocked: 'Sign-in paused',
   groupPost: 'Post shared to a skating group',
   groupReplyCode: 'Code for a group reply address',
+  passkeyAdded: 'A passkey added',
+  passkeyRemoved: 'A passkey removed',
+  signInNoAccount: 'Sign-in, no account for the address',
+  signUpExisting: 'Sign-up, the address already has an account',
+  invitation: 'Invitation',
+  newDeviceSignIn: 'A sign-in from a new device',
 };
 
 /** The links. The link buttons draw their own arrow. */

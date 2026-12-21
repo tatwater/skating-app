@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import {
   analyticsEraseFailedAlert,
   analyticsEraseOwedAlert,
+  authCodesAlert,
   clerkFailedAlert,
   clerkLocksAlert,
   contradictionAlert,
@@ -458,5 +459,17 @@ describe('supportLaneAlert', () => {
     expect(blockOf(supportLaneAlert({ ...base, topics: '1 bug' }), 'facts').rows).toEqual([
       { label: 'By topic', value: '1 bug' },
     ]);
+  });
+});
+
+describe('authCodesAlert', () => {
+  it('counts the notes sent in a code’s place, and names each mark as it holds', () => {
+    const e = authCodesAlert({ count: 50, at: Date.UTC(2026, 11, 21, 12) });
+    expect(e.subject).toBe('50 sign-in codes in the last hour');
+    const text = JSON.stringify(e.blocks);
+    expect(text).toContain('counting the notes sent instead of a code');
+    expect(text).toContain(
+      '10 sign-in codes an hour to one inbox from one network. Sign-up codes and the two notes: 10 an hour to one inbox, and 10 an hour from one network, all three together.',
+    );
   });
 });

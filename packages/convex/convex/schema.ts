@@ -7352,13 +7352,14 @@ export default defineSchema({
     kind: literals(AUTH_EMAIL_KINDS),
     toKey: v.string(),
     /**
-     * The requesting network's key, for a code (the marks read it; `unknown` when Clerk saw none);
-     * absent on the notices.
+     * The requesting network's key, for a code or a notice sent in a code's place (the marks read
+     * it; `unknown` when Clerk saw none); absent on the other notices.
      */
     ipKey: v.optional(v.string()),
     /**
-     * `true` on a code, absent on a notice: the marks count codes through their own index ranges, so
-     * a run of notices to an inbox never pushes codes out of a bounded read.
+     * `true` on a code and on the two notices Clerk sends in a code's place (D479), absent on the
+     * other notices: the marks count those through their own index ranges, so a run of the other
+     * notices to an inbox never pushes them out of a bounded read.
      */
     isCode: v.optional(v.literal(true)),
     /** When Clerk made the email (the event's timestamp): the hour marks and the email's stamp. */
@@ -7377,8 +7378,12 @@ export default defineSchema({
   })
     .index('by_clerk_email_id', ['clerkEmailId'])
     .index('by_to_code', ['toKey', 'isCode', 'createdAt'])
-    .index('by_to_ip', ['toKey', 'ipKey', 'createdAt'])
+    // One inbox's codes of one kind from one network: the sign-in mark (D448), kind by kind so the
+    // sign-up notices to the inbox never fill it (D479).
+    .index('by_to_ip_kind', ['toKey', 'ipKey', 'kind', 'createdAt'])
     .index('by_ip_kind', ['ipKey', 'kind', 'createdAt'])
+    // One address's emails of one kind: the new-device sign-ins' own mark (D484).
+    .index('by_to_kind', ['toKey', 'kind', 'createdAt'])
     .index('by_code_created', ['isCode', 'createdAt'])
     .index('by_created', ['createdAt']),
 

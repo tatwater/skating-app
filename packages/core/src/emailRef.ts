@@ -43,9 +43,11 @@ export function normalizeRefCode(input: string): string | null {
 }
 
 /**
- * **The sign-in and account emails** (B08, D444), each a send-log kind: the three codes Clerk's one
- * `verification_code` template stands for, the old address's word that the email changed, and the
- * pause after too many wrong codes.
+ * **The sign-in and account emails** (B08, D444, D479), each a send-log kind: the three codes Clerk's
+ * one `verification_code` template stands for, the old address's word that the email changed, the
+ * pause after too many wrong codes, a passkey added or removed, the two notices Clerk sends in a
+ * code's place when an address has no account or already has one, an invitation, and a sign-in from
+ * a new device.
  */
 export const AUTH_EMAIL_KINDS = [
   'signInCode',
@@ -56,6 +58,14 @@ export const AUTH_EMAIL_KINDS = [
   'groupReplyCode',
   'emailChanged',
   'accountLocked',
+  // D479: the rest of Clerk's emails that can reach a skater.
+  'passkeyAdded',
+  'passkeyRemoved',
+  'signInNoAccount',
+  'signUpExisting',
+  'invitation',
+  // D484: a sign-in from a device the account hadn't been used on.
+  'newDeviceSignIn',
 ] as const;
 export type AuthEmailKind = (typeof AUTH_EMAIL_KINDS)[number];
 

@@ -13,11 +13,14 @@ import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx } from './_generated/server';
 import {
   AUTH_EMAIL_SETTINGS,
+  CLERK_NOTICE_SLUGS,
   CODE_KIND,
   CODE_KINDS,
   codePurpose,
   groupReplyKind,
   HOUR_MS,
+  NETWORK_MARK_KINDS,
+  OUR_EMAIL_SLUGS,
 } from './lib/authEmail';
 import { busyUntil, setBusyUntil } from './lib/dailyThrottle';
 import { recordSentEmail, sentSend } from './lib/sentEmails';
@@ -45,7 +48,7 @@ export type AuthClaim =
       stampAt: number;
       timeZone?: string;
     }
-  | { go: false; why: 'repeat' | 'busy' | 'inbox' | 'network' };
+  | { go: false; why: 'repeat' | 'busy' | 'inbox' | 'network' | 'quiet' };
 
 /**
  * **Claim one email Clerk asked for.** The same Clerk email id again (Clerk retries until it hears a
@@ -54,11 +57,18 @@ export type AuthClaim =
  * failed claim, or one sending past {@link SENDING_STALE_MS}, is taken over under the same REF and
  * stamp, so Resend's idempotency key (the email id) sees the same email and keeps it to one.
  *
- * A code is counted before it is claimed (D448), against Clerk's times over the last hour:
- * - a **sign-in or new-address code**, against the codes to its inbox *from its network*: someone
- *   asking for another person's codes from elsewhere fills only their own network's count, never the
- *   person's, so nobody is kept out of their account;
- * - a **sign-up code**, against every code to its inbox, and the sign-ups from its network.
+ * A code is counted before it is claimed (D448), against Clerk's times over the last hour, and so is
+ * each notice Clerk sends in a code's place (D479, `CODE_KINDS`):
+ * - a **sign-in or new-address code** against the sign-in and new-address codes to its inbox *from
+ *   its network*: someone asking for another person's codes from elsewhere fills only their own
+ *   network's count, never the person's, and nobody's sign-ups with the address count there, so
+ *   nobody is kept out of their account;
+ * - a **sign-up code**, or word that the address has an account, or that it has none, against every
+ *   code to its inbox, and the same three from its network: none of them gets anyone into an account
+ *   they have, so a network that sends too many is held.
+ * A **new-device sign-in** (D484) is held to its own mark per address, from any network; one by a
+ * code emailed to the address, right after we sent that inbox a sign-in code, is `quiet`: not sent,
+ * and no row (`quietNewDeviceMethods`).
  * Past a mark it is filed `dropped` and not sent; dropped ones count too, so a flood stays held.
  * The code that brings the hour to `alertCodesPerHour` mails the operator, once an hour. Each claim
  * then clears a few rows past their two days.
@@ -66,17 +76,18 @@ export type AuthClaim =
 export const claim = internalMutation({
   args: {
     clerkEmailId: v.string(),
-    slug: v.union(
-      v.literal('verification_code'),
-      v.literal('primary_email_address_changed'),
-      v.literal('account_locked'),
-    ),
+    slug: literals(OUR_EMAIL_SLUGS),
     clerkUserId: v.union(v.string(), v.null()),
     /** The address, to tell a new address's code from a sign-in's; never stored. */
     to: v.string(),
     toKey: v.string(),
     networkKey: v.union(v.string(), v.null()),
     createdAt: v.number(),
+    /**
+     * A new-device sign-in Clerk says was by a code emailed to the address
+     * (`signedInByEmailCode`): sent nothing if a sign-in code went to this inbox just before it.
+     */
+    byEmailCode: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<AuthClaim> => {
     const now = Date.now();
@@ -128,12 +139,21 @@ export const claim = internalMutation({
           )
         : args.slug === 'primary_email_address_changed'
           ? 'emailChanged'
-          : 'accountLocked';
+          : args.slug === 'account_locked'
+            ? 'accountLocked'
+            : CLERK_NOTICE_SLUGS[args.slug];
+    if (kind === 'newDeviceSignIn' && args.byEmailCode === true) {
+      if (await codeJustSent(ctx, args.toKey, args.createdAt)) return { go: false, why: 'quiet' };
+    }
     const code = CODE_KINDS.has(kind);
     const ipKey = args.networkKey ?? UNKNOWN_NETWORK;
     const dropped = code
       ? await markPassed(ctx, kind, args.toKey, ipKey, now - HOUR_MS)
-      : undefined;
+      : kind === 'newDeviceSignIn'
+        ? // From the earlier of now and Clerk's time: a batch Clerk delivers late, after an outage,
+          // still counts itself, since each row keeps Clerk's time.
+          await newDevicePassed(ctx, args.toKey, Math.min(now, args.createdAt) - HOUR_MS)
+        : undefined;
     if (code) await alertAtTheMark(ctx, now);
 
     const refCode = mintRefCode();
@@ -162,14 +182,28 @@ async function markPassed(
   hourAgo: number,
 ): Promise<'inbox' | 'network' | undefined> {
   const S = AUTH_EMAIL_SETTINGS;
-  if (kind !== 'signUpCode') {
-    const ours = await ctx.db
-      .query('authEmails')
-      .withIndex('by_to_ip', (q) =>
-        q.eq('toKey', toKey).eq('ipKey', ipKey).gte('createdAt', hourAgo),
-      )
-      .take(S.inboxCodesPerHour);
-    return ours.length >= S.inboxCodesPerHour ? 'inbox' : undefined;
+  if (!NETWORK_MARK_KINDS.has(kind)) {
+    // The sign-in kinds alone, kind by kind: a stranger's sign-ups with the address from the
+    // owner's network (word that it has an account) never fill the owner's own sign-in count.
+    let ours = 0;
+    for (const signInKind of CODE_KINDS) {
+      if (NETWORK_MARK_KINDS.has(signInKind)) continue;
+      const left = S.inboxCodesPerHour - ours;
+      if (left <= 0) break;
+      ours += (
+        await ctx.db
+          .query('authEmails')
+          .withIndex('by_to_ip_kind', (q) =>
+            q
+              .eq('toKey', toKey)
+              .eq('ipKey', ipKey)
+              .eq('kind', signInKind)
+              .gte('createdAt', hourAgo),
+          )
+          .take(left)
+      ).length;
+    }
+    return ours >= S.inboxCodesPerHour ? 'inbox' : undefined;
   }
   const toInbox = await ctx.db
     .query('authEmails')
@@ -179,19 +213,64 @@ async function markPassed(
     .take(S.inboxCodesPerHour);
   if (toInbox.length >= S.inboxCodesPerHour) return 'inbox';
   if (ipKey === UNKNOWN_NETWORK) return undefined;
-  const fromNetwork = await ctx.db
+  // Every such email from the network, whichever it was: a code for a new address, or word that the
+  // address has an account, or has none. Counted kind by kind, at most the mark's worth in all.
+  let fromNetwork = 0;
+  for (const markKind of NETWORK_MARK_KINDS) {
+    const left = S.networkSignUpsPerHour - fromNetwork;
+    if (left <= 0) break;
+    fromNetwork += (
+      await ctx.db
+        .query('authEmails')
+        .withIndex('by_ip_kind', (q) =>
+          q.eq('ipKey', ipKey).eq('kind', markKind).gte('createdAt', hourAgo),
+        )
+        .take(left)
+    ).length;
+  }
+  return fromNetwork >= S.networkSignUpsPerHour ? 'network' : undefined;
+}
+
+/**
+ * Whether a sign-in code went to this inbox, and was sent, in the code's ten minutes before `at` (a
+ * new-device sign-in's time, D484): the code that sign-in used. A few rows read at most.
+ */
+async function codeJustSent(ctx: MutationCtx, toKey: string, at: number): Promise<boolean> {
+  const since = at - AUTH_EMAIL_SETTINGS.codeValidMinutes * 60_000;
+  const codes = await ctx.db
     .query('authEmails')
-    .withIndex('by_ip_kind', (q) =>
-      q.eq('ipKey', ipKey).eq('kind', 'signUpCode').gte('createdAt', hourAgo),
+    .withIndex('by_to_kind', (q) =>
+      q.eq('toKey', toKey).eq('kind', 'signInCode').gte('createdAt', since).lte('createdAt', at),
     )
-    .take(S.networkSignUpsPerHour);
-  return fromNetwork.length >= S.networkSignUpsPerHour ? 'network' : undefined;
+    .take(AUTH_EMAIL_SETTINGS.inboxCodesPerHour);
+  return codes.some((r) => r.status === 'sent');
+}
+
+/**
+ * Whether an address has had its hour's new-device sign-ins (D484): counted by its own kind, from any
+ * network, at most the mark's worth read. Codes never count here, so a stranger asking for codes
+ * can't hold back word of a sign-in; and these never count against the codes.
+ */
+async function newDevicePassed(
+  ctx: MutationCtx,
+  toKey: string,
+  hourAgo: number,
+): Promise<'inbox' | undefined> {
+  const mark = AUTH_EMAIL_SETTINGS.newDevicePerHour;
+  const ours = await ctx.db
+    .query('authEmails')
+    .withIndex('by_to_kind', (q) =>
+      q.eq('toKey', toKey).eq('kind', 'newDeviceSignIn').gte('createdAt', hourAgo),
+    )
+    .take(mark);
+  return ours.length >= mark ? 'inbox' : undefined;
 }
 
 /**
  * The operator hears as the hour's codes reach the mark — the claim whose code is the mark's own —
  * and at most once an hour: a count hovering at the mark doesn't mail again while the last alert is
- * under an hour old. Reads at most the mark's worth of codes (notices never in the range).
+ * under an hour old. Reads at most the mark's worth of counted rows: the codes, and the two notices
+ * that stand in for one.
  */
 async function alertAtTheMark(ctx: MutationCtx, now: number): Promise<void> {
   const mark = AUTH_EMAIL_SETTINGS.alertCodesPerHour;

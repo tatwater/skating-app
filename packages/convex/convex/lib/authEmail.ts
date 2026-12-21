@@ -14,10 +14,15 @@ import {
   emailChangedEmail,
   hudStamp,
   hudWhen,
+  invitationEmail,
   maskAddress,
+  newDeviceSignInEmail,
+  passkeyEmail,
+  signInNoAccountEmail,
+  signUpExistingEmail,
 } from '@skating/email';
 import type { ClerkAuthEmail } from './clerkWebhook';
-import type { HudContent } from './hudMail';
+import { emailAssets, type HudContent } from './hudMail';
 
 /**
  * **The knobs, in one place** (founder, 2026-12-15: a safeguard's heuristics are tunable and kept
@@ -27,30 +32,121 @@ import type { HudContent } from './hudMail';
  *   than that when it reaches us (a delivery Clerk retried late) is never sent.
  * - `inboxCodesPerHour` — codes to one address in an hour; past it, dropped and logged (founder,
  *   2026-12-15). Counted over every code, dropped or not, so a flood keeps the inbox quiet.
- * - `networkSignUpsPerHour` — sign-up codes from one network in an hour; sign-in codes are never
+ * - `networkSignUpsPerHour` — sign-up codes from one network in an hour, counted with the two notices
+ *   that say whether an address has an account (`NETWORK_MARK_KINDS`); sign-in codes are never
  *   capped by network, so nobody is locked out of an account they have (founder, 2026-12-15: 10,
  *   not 5, because a phone carrier or a club's Wi-Fi puts many people behind one address).
  * - `alertCodesPerHour` — every code together in an hour; reaching it mails the operator once, and
  *   blocks nothing (B07's ask, founder 2026-12-15).
+ * - `newDevicePerHour` — new-device sign-ins to one address in an hour, from anywhere (D484); past
+ *   it, dropped and logged. Each needs a sign-in that worked, so a stranger can't start one; the
+ *   mark holds an account signing in over and over from fresh devices.
+ * - `quietNewDeviceMethods` — Clerk's `sign_in_method` words that mean a code emailed to the
+ *   address (founder, 2026-12-21: not to inundate people). A new-device sign-in by one of them, with
+ *   a sign-in code we sent to this same address in the code's ten minutes before it, sends nothing:
+ *   they just showed they hold the inbox, and it already got one email. Empty until dev's first
+ *   payloads show Clerk's words (B08 §19), so for now every new-device sign-in is told of.
  * - `keepMs` — how long a counting row lasts; `prunePerClaim` — how many old rows each claim clears.
  */
-export const AUTH_EMAIL_SETTINGS = {
+export const AUTH_EMAIL_SETTINGS: {
+  readonly codeValidMinutes: number;
+  readonly inboxCodesPerHour: number;
+  readonly networkSignUpsPerHour: number;
+  readonly alertCodesPerHour: number;
+  readonly newDevicePerHour: number;
+  readonly quietNewDeviceMethods: readonly string[];
+  readonly keepMs: number;
+  readonly prunePerClaim: number;
+} = {
   codeValidMinutes: 10,
   inboxCodesPerHour: 10,
   networkSignUpsPerHour: 10,
   alertCodesPerHour: 50,
+  newDevicePerHour: 10,
+  quietNewDeviceMethods: [],
   keepMs: 2 * 24 * 60 * 60 * 1000,
   prunePerClaim: 4,
-} as const;
+};
+
+/**
+ * Whether Clerk's `sign_in_method` names a code emailed to the address (`quietNewDeviceMethods`),
+ * compared as words: case and spacing aside. None, or any other way in: no.
+ */
+export function signedInByEmailCode(
+  method: string | null,
+  methods: readonly string[] = AUTH_EMAIL_SETTINGS.quietNewDeviceMethods,
+): boolean {
+  if (method === null) return false;
+  const words = (x: string) => x.trim().replace(/\s+/g, ' ').toLowerCase();
+  return methods.some((m) => words(m) === words(method));
+}
 
 export const HOUR_MS = 60 * 60 * 1000;
 
-/** The three code kinds: the ones the marks count. */
+/**
+ * **The notices of Clerk's that are ours too** (D479, D484), by Clerk's template slug. Each needs
+ * nothing from Clerk's template data but the address it goes to, except the invitation, whose link
+ * is Clerk's own, and a new-device sign-in, whose details are. Kept here, not beside the webhook's
+ * reducer, so the claim's mutations don't load the signature library to read them. Where each slug
+ * comes from, since Clerk documents no list of them:
+ *
+ * - `invitation` — Clerk's Backend API (`template_slug` on *Create an invitation*, default
+ *   `invitation`) and `clerk/javascript`'s `InvitationApi.ts`. Confirmed.
+ * - `sign_in_attempt_email_not_found` — named in a public issue of another Clerk app (2026-11-30);
+ *   not in Clerk's docs. Unproven until dev's first one is seen.
+ * - `new_device_sign_in` — matched on by two other apps' public code (one parses its `email.created`,
+ *   one lists its template's variables); not in Clerk's docs. Unproven until dev's first one is seen.
+ * - `passkey_added`, `passkey_removed`, `sign_up_attempt_email_exists` — read off the dashboard's
+ *   template names the way the ones above are spelled. Unproven until dev's first one is seen.
+ *
+ * A slug that turns out wrong fails safe while Clerk's own delivery is on: that email is ignored here
+ * and Clerk still sends its own. The webhook logs every slug it leaves to Clerk, so dev's log shows
+ * the real one the first time each fires (B08 §18, §19).
+ */
+export const CLERK_NOTICE_SLUGS = {
+  passkey_added: 'passkeyAdded',
+  passkey_removed: 'passkeyRemoved',
+  sign_in_attempt_email_not_found: 'signInNoAccount',
+  sign_up_attempt_email_exists: 'signUpExisting',
+  invitation: 'invitation',
+  new_device_sign_in: 'newDeviceSignIn',
+} as const;
+export type ClerkNoticeSlug = keyof typeof CLERK_NOTICE_SLUGS;
+
+/** Every `email.created` slug that is ours to send (D444, D479, D484). */
+export const OUR_EMAIL_SLUGS = [
+  'verification_code',
+  'primary_email_address_changed',
+  'account_locked',
+  ...(Object.keys(CLERK_NOTICE_SLUGS) as ClerkNoticeSlug[]),
+] as const;
+export type OurEmailSlug = (typeof OUR_EMAIL_SLUGS)[number];
+
+/**
+ * **The kinds the hourly marks count** (D448, D479): the codes, and the two notices Clerk sends in a
+ * code's place while user enumeration protection is Strict — asking for a code to an address with no
+ * account (or, at sign-up, one that has an account) mails one of those instead, so it is counted
+ * with the codes: nobody can fill an inbox with them either (and see {@link NETWORK_MARK_KINDS}).
+ */
 export const CODE_KINDS: ReadonlySet<AuthEmailKind> = new Set([
   'signInCode',
   'signUpCode',
   'newAddressCode',
   'groupReplyCode',
+  'signInNoAccount',
+  'signUpExisting',
+]);
+
+/**
+ * **The counted kinds held to a network's mark too** (D448, D479): the ones nobody needs to get into
+ * an account they have. A sign-up code, word that the address already has an account, and word that it
+ * has none are each held to every code to their inbox and to `networkSignUpsPerHour` from one network;
+ * a sign-in code never is, so nobody can lock an owner out from elsewhere.
+ */
+export const NETWORK_MARK_KINDS: ReadonlySet<AuthEmailKind> = new Set([
+  'signUpCode',
+  'signUpExisting',
+  'signInNoAccount',
 ]);
 
 /** The sender for these emails (`AUTH_FROM_EMAIL`, "Gli <auth@skate.report>"); unset, none are sent. */
@@ -213,10 +309,48 @@ export function pauseOf(duration: string | null): { words: string; ms: number } 
  */
 export type AuthEmailFrame = { kind: AuthEmailKind; timeZone: string; now: number };
 
-/** The email itself, in our frame: the code, the old address's notice, or the pause. */
+/** A page of the web app, for a notice's button; none when `WEB_APP_URL` is unset. */
+function webPage(path: string): string | undefined {
+  const base = emailAssets().base;
+  return base === '' ? undefined : `${base}${path}`;
+}
+
+/** The email itself, in our frame: the code, the old address's notice, the pause, or a notice. */
 export function authEmailContent(event: ClerkAuthEmail, frame: AuthEmailFrame): HudContent {
   const stamp = hudStamp(frame.now, frame.timeZone);
   switch (event.slug) {
+    case 'passkey_added':
+    case 'passkey_removed':
+      return passkeyEmail({
+        stamp,
+        change: event.slug === 'passkey_added' ? 'added' : 'removed',
+        when: hudWhen(event.createdAt, frame.timeZone),
+      });
+    case 'sign_in_attempt_email_not_found': {
+      return signInNoAccountEmail({ stamp });
+    }
+    case 'sign_up_attempt_email_exists': {
+      const signInUrl = webPage('/sign-in');
+      return signUpExistingEmail({ stamp, ...(signInUrl !== undefined ? { signInUrl } : {}) });
+    }
+    case 'new_device_sign_in': {
+      const { method, device, near, ip } = event.signIn;
+      return newDeviceSignInEmail({
+        stamp,
+        when: hudWhen(event.createdAt, frame.timeZone),
+        ...(method !== null ? { method } : {}),
+        ...(device !== null ? { device } : {}),
+        ...(near !== null ? { near } : {}),
+        ...(ip !== null ? { ip } : {}),
+        ...(event.signOutUrl !== null ? { signOutUrl: event.signOutUrl } : {}),
+      });
+    }
+    case 'invitation':
+      return invitationEmail({
+        stamp,
+        actionUrl: event.actionUrl,
+        ...(event.expiresInDays !== null ? { expiresInDays: event.expiresInDays } : {}),
+      });
     case 'verification_code': {
       const purpose = (Object.keys(CODE_KIND) as CodePurpose[]).find(
         (p) => CODE_KIND[p] === frame.kind,

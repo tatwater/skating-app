@@ -233,6 +233,119 @@ describe('reduceEvent: email.created', () => {
   });
 });
 
+describe('reduceEvent: the notices that are ours too (D479)', () => {
+  const invite = (vars: Record<string, unknown>, over?: Parameters<typeof created>[2]) =>
+    created('invitation', vars, { user: null, ...over });
+  const LINK = 'https://clerk.example.test/v1/tickets/accept?ticket=t0k3n.abc';
+
+  test('a passkey added or removed and the two Strict notices need only the email’s id and address', () => {
+    for (const slug of [
+      'passkey_added',
+      'passkey_removed',
+      'sign_in_attempt_email_not_found',
+      'sign_up_attempt_email_exists',
+    ] as const) {
+      expect(reduceEvent(created(slug, {}, { id: 'ema_n' }))).toEqual({
+        type: 'email.created',
+        slug,
+        emailId: 'ema_n',
+        to: 'pat@example.test',
+        clerkUserId: 'user_pat',
+        createdAt: NOW,
+        clientIp: IP,
+      });
+      const noId = created(slug, {});
+      noId.data.id = '';
+      expect(reduceEvent(noId)).toEqual({
+        type: 'ignored',
+        raw: `email.created:${slug}:incomplete`,
+      });
+      const noTo = created(slug, {});
+      noTo.data.to_email_address = undefined as never;
+      expect(reduceEvent(noTo)).toEqual({
+        type: 'ignored',
+        raw: `email.created:${slug}:incomplete`,
+      });
+    }
+    // An address with no account: no user.
+    expect(
+      reduceEvent(created('sign_in_attempt_email_not_found', {}, { user: null })),
+    ).toMatchObject({ clerkUserId: null });
+  });
+
+  test('an invitation carries Clerk’s link untouched, and its days when they read as days', () => {
+    expect(
+      reduceEvent(
+        invite({ action_url: LINK, invitation: { expires_in_days: 30 } }, { id: 'ema_i' }),
+      ),
+    ).toEqual({
+      type: 'email.created',
+      slug: 'invitation',
+      emailId: 'ema_i',
+      to: 'pat@example.test',
+      clerkUserId: null,
+      createdAt: NOW,
+      clientIp: IP,
+      actionUrl: LINK,
+      expiresInDays: 30,
+    });
+    expect(
+      reduceEvent(invite({ action_url: LINK, invitation: { expires_in_days: '7' } })),
+    ).toMatchObject({ expiresInDays: 7 });
+    for (const days of [0, 366, 1.5, '30 days', null, -1]) {
+      expect(
+        reduceEvent(invite({ action_url: LINK, invitation: { expires_in_days: days } })),
+      ).toMatchObject({ actionUrl: LINK, expiresInDays: null });
+    }
+    expect(reduceEvent(invite({ action_url: LINK }))).toMatchObject({ expiresInDays: null });
+  });
+
+  test('an invitation without a link we would send is ignored, never sent half-filled', () => {
+    for (const action_url of [
+      undefined,
+      '',
+      'not a url',
+      'http://clerk.example.test/accept',
+      'javascript:alert(1)',
+      ` ${LINK}`,
+      42,
+    ]) {
+      expect(reduceEvent(invite({ action_url }))).toEqual({
+        type: 'ignored',
+        raw: 'email.created:invitation:no-link',
+      });
+    }
+    const noTo = invite({ action_url: LINK });
+    noTo.data.to_email_address = '';
+    expect(reduceEvent(noTo)).toMatchObject({
+      type: 'ignored',
+      raw: 'email.created:invitation:incomplete',
+    });
+  });
+
+  test('a slug that isn’t ours is logged by name; one Clerk isn’t delivering either is warned', () => {
+    const warn = vi.mocked(console.warn);
+    const log = vi.mocked(console.log);
+    expect(reduceEvent(created('organization_invitation', {}))).toEqual({
+      type: 'ignored',
+      raw: 'email.created:organization_invitation',
+    });
+    expect(log).toHaveBeenCalledWith(
+      "clerk-webhook: email.created (organization_invitation) is Clerk's to send — ignored",
+    );
+    const off = created('passkey_registered', {});
+    off.data.delivered_by_clerk = false;
+    reduceEvent(off);
+    expect(warn).toHaveBeenCalledWith(
+      "clerk-webhook: email.created (passkey_registered) — not ours, and Clerk isn't sending it",
+    );
+    // Nothing personal in either line.
+    for (const call of [...log.mock.calls, ...warn.mock.calls]) {
+      expect(String(call[0])).not.toContain('example.test');
+    }
+  });
+});
+
 describe('POST /clerk-webhook: email.created', () => {
   test('a sign-up code: from auth@, the right words, the digits in the body only, logged by REF', async () => {
     const w = world();
@@ -448,6 +561,426 @@ describe('POST /clerk-webhook: email.created', () => {
     const boom = vi.spyOn(crypto.subtle, 'sign').mockRejectedValueOnce(new Error('no key'));
     expect(await w.post(code('999999', { id: 'ema_boom' }))).toBe(503);
     boom.mockRestore();
+  });
+});
+
+/** A new-device sign-in as Clerk's template has it (variable names from other apps' code: D484). */
+const NEW_DEVICE = {
+  sign_in_method: 'Email code',
+  browser_name: 'Chrome',
+  operating_system: 'macOS',
+  location: 'Duluth, MN, US',
+  ip_address: '203.0.113.7',
+  session_created_at: '15 December 2026, 20:54 UTC',
+  revoke_session_url: 'https://clerk.example.test/v1/sessions/revoke?token=a.b_c-d&x=1',
+  support_email: 'support@skate.report',
+};
+
+describe('reduceEvent: a sign-in from a new device (D484)', () => {
+  test('carries what Clerk says of the sign-in, and its sign-out link untouched', () => {
+    expect(reduceEvent(created('new_device_sign_in', NEW_DEVICE, { id: 'ema_nd' }))).toEqual({
+      type: 'email.created',
+      emailId: 'ema_nd',
+      to: 'pat@example.test',
+      clerkUserId: 'user_pat',
+      createdAt: NOW,
+      clientIp: IP,
+      slug: 'new_device_sign_in',
+      signIn: {
+        method: 'Email code',
+        device: 'Chrome on macOS',
+        near: 'Duluth, MN, US',
+        ip: '203.0.113.7',
+      },
+      signOutUrl: NEW_DEVICE.revoke_session_url,
+    });
+  });
+
+  test('with nothing but its id and address it still reduces, every detail none', () => {
+    expect(reduceEvent(created('new_device_sign_in', {}))).toMatchObject({
+      slug: 'new_device_sign_in',
+      signIn: { method: null, device: null, near: null, ip: null },
+      signOutUrl: null,
+    });
+    const { data } = created('new_device_sign_in', NEW_DEVICE);
+    expect(
+      reduceEvent({ ...created('new_device_sign_in', {}), data: { ...data, id: undefined } }),
+    ).toMatchObject({ type: 'ignored', raw: 'email.created:new_device_sign_in:incomplete' });
+  });
+
+  test('a browser or a system alone names the device by itself', () => {
+    const one = (vars: Record<string, unknown>) =>
+      reduceEvent(created('new_device_sign_in', vars)) as { signIn: { device: string | null } };
+    expect(one({ browser_name: 'Firefox' }).signIn.device).toBe('Firefox');
+    expect(one({ operating_system: 'Android 15' }).signIn.device).toBe('Android 15');
+  });
+
+  test('a detail that isn’t plain words is left out, never cleaned up and shown', () => {
+    const signIn = (vars: Record<string, unknown>) =>
+      (reduceEvent(created('new_device_sign_in', vars)) as { signIn: Record<string, unknown> })
+        .signIn;
+    // A user agent is the signer's to choose: a link, an address or markup in one is never shown.
+    for (const browser_name of [
+      'Visit evil.example now',
+      'Visit gli-help1.com',
+      'Call 1 800 555 0100',
+      'https://evil.example',
+      'Chrome <b>',
+      'help@evil.example',
+      'x'.repeat(61),
+      '   ',
+      42,
+    ]) {
+      expect(signIn({ browser_name }).device).toBeNull();
+    }
+    // Spaces run together; a version's dots are fine.
+    expect(signIn({ operating_system: '  Mac  OS X 10.15 ' }).device).toBe('Mac OS X 10.15');
+    expect(signIn({ location: 'Saint-Jean-sur-Richelieu, QC, CA' }).near).toBe(
+      'Saint-Jean-sur-Richelieu, QC, CA',
+    );
+    expect(signIn({ location: 'y'.repeat(81) }).near).toBeNull();
+    // A place is Clerk's own lookup, not the signer's: its dots stay.
+    expect(signIn({ location: 'Washington, D.C., US' }).near).toBe('Washington, D.C., US');
+    expect(signIn({ operating_system: 'Washington, D.C., US' }).device).toBeNull();
+    expect(signIn({ ip_address: '2603:7081:3201:14e7::5' }).ip).toBe('2603:7081:3201:14e7::5');
+    for (const ip_address of ['not an ip', '1', '203.0.113.7/24', '<1.2.3.4>', 7]) {
+      expect(signIn({ ip_address }).ip).toBeNull();
+    }
+  });
+
+  test('a sign-out link only when it is one we would send: https, untouched', () => {
+    const url = (revoke_session_url: unknown) =>
+      (
+        reduceEvent(created('new_device_sign_in', { revoke_session_url })) as {
+          signOutUrl: string | null;
+        }
+      ).signOutUrl;
+    expect(url(NEW_DEVICE.revoke_session_url)).toBe(NEW_DEVICE.revoke_session_url);
+    for (const bad of [
+      'http://clerk.example.test/revoke',
+      'javascript:alert(1)',
+      ' https://clerk.example.test/revoke',
+      'not a url',
+      '',
+      null,
+    ]) {
+      expect(url(bad)).toBeNull();
+    }
+  });
+
+  test('logs nothing of the sign-in', () => {
+    reduceEvent(created('new_device_sign_in', NEW_DEVICE));
+    const lines = [...vi.mocked(console.log).mock.calls, ...vi.mocked(console.warn).mock.calls];
+    expect(lines.join(' ')).not.toMatch(/Chrome|macOS|Duluth|203\.0\.113|revoke/);
+  });
+});
+
+describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
+  test('a passkey added and removed go to the account’s address, filed under its profile, in its zone', async () => {
+    const w = world();
+    const patId = await w.pat();
+    expect(await w.post(created('passkey_added', {}, { id: 'ema_pk1' }))).toBe(200);
+    expect(await w.post(created('passkey_removed', {}, { id: 'ema_pk2' }))).toBe(200);
+    expect(sent.map((m) => [m.subject, m.to, m.from])).toEqual([
+      ['[DEV] A passkey was added to your Gli account', 'pat@example.test', FROM],
+      ['[DEV] A passkey was removed from your Gli account', 'pat@example.test', FROM],
+    ]);
+    expect(sent[0]?.text).toContain('Tue, Dec 15, 2:54 pm');
+    expect(sent[0]?.reply_to).toBe('support+dev@skate.report');
+    expect(keys).toEqual(['ema_pk1', 'ema_pk2']);
+    expect((await w.log()).map((r) => [r.kind, r.profileId, r.outcome])).toEqual([
+      ['passkeyAdded', patId, 'accepted'],
+      ['passkeyRemoved', patId, 'accepted'],
+    ]);
+    // Not counted by the marks: no network kept.
+    expect((await w.rows()).map((r) => [r.kind, r.isCode, r.ipKey])).toEqual([
+      ['passkeyAdded', undefined, undefined],
+      ['passkeyRemoved', undefined, undefined],
+    ]);
+  });
+
+  test('the two Strict notices go only to the address typed, the second with our own sign-in link', async () => {
+    vi.stubEnv('WEB_APP_URL', 'https://dev.skate.example');
+    const w = world();
+    await w.pat();
+    expect(
+      await w.post(
+        created(
+          'sign_in_attempt_email_not_found',
+          {},
+          { id: 'ema_no', user: null, to: 'nobody@example.test' },
+        ),
+      ),
+    ).toBe(200);
+    expect(await w.post(created('sign_up_attempt_email_exists', {}, { id: 'ema_ex' }))).toBe(200);
+    expect(sent.map((m) => [m.subject, m.to])).toEqual([
+      ['[DEV] There’s no Gli account for this email', 'nobody@example.test'],
+      ['[DEV] You already have a Gli account', 'pat@example.test'],
+    ]);
+    expect(sent[0]?.html).not.toContain('href="https://dev.skate.example/');
+    expect(sent[1]?.html).toContain('href="https://dev.skate.example/sign-in"');
+    // Neither carries a tracking link or another address.
+    for (const m of sent) expect(m.text).not.toMatch(/utm_|resend\.com|click/i);
+    expect((await w.rows()).map((r) => [r.kind, r.isCode])).toEqual([
+      ['signInNoAccount', true],
+      ['signUpExisting', true],
+    ]);
+    expect((await w.log()).map((r) => r.kind)).toEqual(['signInNoAccount', 'signUpExisting']);
+  });
+
+  test('an invitation goes out with Clerk’s link byte for byte, and Clerk’s retry sends it once', async () => {
+    const w = world();
+    const link =
+      'https://clerk.example.test/v1/tickets/accept?ticket=a.b_c-d&redirect_url=https%3A%2F%2Fx';
+    const event = created(
+      'invitation',
+      { action_url: link, invitation: { expires_in_days: 30 } },
+      { id: 'ema_inv', user: null, to: 'friend@example.test' },
+    );
+    expect(await w.post(event)).toBe(200);
+    expect(await w.post(event)).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(keys).toEqual(['ema_inv']);
+    expect(sent[0]?.subject).toBe('[DEV] You’re invited to Gli');
+    expect(sent[0]?.text).toContain(`Accept the invitation: ${link}`);
+    expect(sent[0]?.html).toContain(`href="${link.replaceAll('&', '&amp;')}"`);
+    expect(sent[0]?.text).toContain('The link works for 30 days.');
+    const [logged] = await w.log();
+    expect(logged).toMatchObject({ kind: 'invitation', outcome: 'accepted' });
+    expect(logged?.profileId).toBeUndefined();
+  });
+
+  test('a notice Resend couldn’t take is retried under the same key and REF', async () => {
+    const w = world();
+    await w.pat();
+    resendStatus = 503;
+    const event = created('passkey_added', {}, { id: 'ema_pkr' });
+    expect(await w.post(event)).toBe(503);
+    resendStatus = 200;
+    vi.setSystemTime(NOW + 60 * 60_000);
+    // A notice isn't a code: an hour late, still sent, stamped with Clerk's time.
+    expect(await w.post(event)).toBe(200);
+    expect(keys).toEqual(['ema_pkr', 'ema_pkr']);
+    expect(bodies[1]).toBe(bodies[0]);
+    expect((await w.rows())[0]).toMatchObject({ status: 'sent' });
+  });
+
+  test('the Strict notices are held to every inbox mark and to the network’s', async () => {
+    const w = world();
+    const mark = AUTH_EMAIL_SETTINGS.inboxCodesPerHour;
+    // Sign-ins to an address no account has, each from its own network: the inbox's own mark, since
+    // there is no account to keep anyone out of.
+    for (let i = 0; i < mark + 2; i++) {
+      await w.post(
+        created(
+          'sign_in_attempt_email_not_found',
+          {},
+          { user: null, to: 'nobody@example.test', ip: `198.51.100.${i + 1}` },
+        ),
+      );
+    }
+    expect(sent).toHaveLength(mark);
+    // A code to the same inbox is past the mark too: they share it.
+    await w.post(code('123456', { user: null, to: 'nobody@example.test' }));
+    expect(sent).toHaveLength(mark);
+    sent.length = 0;
+    // From one network, to a new address each time: whether the address is new (a sign-up code), has
+    // an account, or has none, one mark holds them all.
+    const net = AUTH_EMAIL_SETTINGS.networkSignUpsPerHour;
+    for (let i = 0; i < net + 3; i++) {
+      const at = { to: `s${i}@example.test`, ip: '203.0.113.50' };
+      await w.post(
+        i % 3 === 0
+          ? code('123456', { user: null, ...at })
+          : i % 3 === 1
+            ? created('sign_up_attempt_email_exists', {}, { user: `user_${i}`, ...at })
+            : created('sign_in_attempt_email_not_found', {}, { user: null, ...at }),
+      );
+    }
+    expect(sent).toHaveLength(net);
+    expect((await w.rows()).filter((r) => r.dropped === 'network')).toHaveLength(3);
+  });
+
+  test('sign-ups with an owner’s address from their network never hold back their own sign-in code', async () => {
+    const w = world();
+    await w.pat();
+    // Someone on the same Wi-Fi tries to sign up with Pat's address, past every mark.
+    for (let i = 0; i < AUTH_EMAIL_SETTINGS.inboxCodesPerHour + 2; i++) {
+      await w.post(created('sign_up_attempt_email_exists', {}));
+    }
+    sent.length = 0;
+    // Pat's own sign-in, from that network: still sent.
+    expect(await w.post(code('123456'))).toBe(200);
+    expect(sent.map((m) => m.subject)).toEqual(['[DEV] Your Gli sign-in code']);
+  });
+
+  test('a Strict notice older than a code lasts isn’t news: not sent; a passkey notice still is', async () => {
+    const w = world();
+    await w.pat();
+    const late = NOW - (AUTH_EMAIL_SETTINGS.codeValidMinutes * 60_000 + 1);
+    expect(
+      await w.post(
+        created(
+          'sign_in_attempt_email_not_found',
+          {},
+          { user: null, to: 'n@example.test', at: late },
+        ),
+      ),
+    ).toBe(200);
+    expect(await w.post(created('sign_up_attempt_email_exists', {}, { at: late }))).toBe(200);
+    expect(sent).toHaveLength(0);
+    expect(await w.rows()).toHaveLength(0);
+    expect(await w.post(created('passkey_added', {}, { at: late }))).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
+});
+
+describe('POST /clerk-webhook: a sign-in from a new device (D484)', () => {
+  test('goes to the account’s address with what Clerk said of it, and keeps none of it', async () => {
+    const w = world();
+    const patId = await w.pat();
+    expect(await w.post(created('new_device_sign_in', NEW_DEVICE, { id: 'ema_nd1' }))).toBe(200);
+    expect(sent.map((m) => [m.subject, m.to, m.from])).toEqual([
+      ['[DEV] New sign-in to your Gli account', 'pat@example.test', FROM],
+    ]);
+    const [mail] = sent;
+    for (const shown of [
+      'Tue, Dec 15, 2:54 pm',
+      'Email code',
+      'Chrome on macOS',
+      'Duluth, MN, US',
+    ]) {
+      expect(mail?.text).toContain(shown);
+    }
+    expect(mail?.text).toContain('203.0.113.7');
+    // Clerk's link, byte for byte, in both parts.
+    expect(mail?.text).toContain(`Sign that device out: ${NEW_DEVICE.revoke_session_url}`);
+    expect(mail?.html).toContain(
+      `href="${NEW_DEVICE.revoke_session_url.replaceAll('&', '&amp;')}"`,
+    );
+    expect(mail?.reply_to).toBe('support+dev@skate.report');
+    expect(keys).toEqual(['ema_nd1']);
+    // Kept: the kind, the inbox's digest and the REF, as for every notice. Nothing of the sign-in.
+    const kept = JSON.stringify([await w.rows(), await w.log()]);
+    expect(kept).not.toMatch(/Chrome|macOS|Duluth|203\.0\.113|Email code|revoke/);
+    expect((await w.rows()).map((r) => [r.kind, r.isCode, r.ipKey])).toEqual([
+      ['newDeviceSignIn', undefined, undefined],
+    ]);
+    expect((await w.log()).map((r) => [r.kind, r.profileId, r.outcome])).toEqual([
+      ['newDeviceSignIn', patId, 'accepted'],
+    ]);
+    const lines = [
+      ...vi.mocked(console.log).mock.calls,
+      ...vi.mocked(console.warn).mock.calls,
+    ].join(' ');
+    expect(lines).not.toMatch(/Chrome|macOS|Duluth|203\.0\.113|revoke/);
+  });
+
+  test('without Clerk’s sign-out link, the reader is told to reply, and Settings is named for what it has', async () => {
+    const w = world();
+    await w.pat();
+    expect(await w.post(created('new_device_sign_in', {}, { id: 'ema_nd2' }))).toBe(200);
+    const text = sent[0]?.text ?? '';
+    expect(text).toContain('reply to this message right away');
+    expect(text).toContain('Settings → Account');
+    expect(text).not.toContain('Sign that device out');
+  });
+
+  test('ten an hour to one address, from anywhere; codes never hold one back, nor it a code', async () => {
+    const w = world();
+    await w.pat();
+    const mark = AUTH_EMAIL_SETTINGS.newDevicePerHour;
+    // A stranger fills the address's code mark first: word of a sign-in still goes.
+    for (let i = 0; i < AUTH_EMAIL_SETTINGS.inboxCodesPerHour; i++) await w.post(code('123456'));
+    sent.length = 0;
+    for (let i = 0; i < mark + 2; i++) {
+      await w.post(created('new_device_sign_in', NEW_DEVICE, { ip: `198.51.100.${i + 1}` }));
+    }
+    expect(sent).toHaveLength(mark);
+    expect(
+      (await w.rows()).filter((r) => r.kind === 'newDeviceSignIn' && r.dropped === 'inbox'),
+    ).toHaveLength(2);
+    // Another address has its own.
+    await w.post(created('new_device_sign_in', {}, { to: 'sam@example.test', user: 'user_sam' }));
+    expect(sent).toHaveLength(mark + 1);
+    // The hour after, open again.
+    vi.setSystemTime(NOW + 61 * 60_000);
+    await w.post(created('new_device_sign_in', {}, { at: NOW + 61 * 60_000 }));
+    expect(sent).toHaveLength(mark + 2);
+  });
+
+  test('a batch Clerk delivers hours late, after an outage, is held to the same ten', async () => {
+    const w = world();
+    await w.pat();
+    const late = NOW - 3 * 60 * 60_000;
+    for (let i = 0; i < AUTH_EMAIL_SETTINGS.newDevicePerHour + 2; i++) {
+      await w.post(created('new_device_sign_in', {}, { at: late + i * 1000 }));
+    }
+    expect(sent).toHaveLength(AUTH_EMAIL_SETTINGS.newDevicePerHour);
+  });
+
+  test('one by a code emailed to this inbox, just sent it, sends nothing once Clerk’s words for it are set', async () => {
+    const settings = AUTH_EMAIL_SETTINGS as { quietNewDeviceMethods: readonly string[] };
+    const was = settings.quietNewDeviceMethods;
+    settings.quietNewDeviceMethods = ['Email code'];
+    try {
+      const w = world();
+      await w.pat();
+      const at = (minutes: number) => ({ at: NOW + minutes * 60_000 });
+      // The code, then the sign-in it made: quiet, and no row to count.
+      await w.post(code('123456', at(-2)));
+      expect(sent).toHaveLength(1);
+      expect(
+        await w.post(
+          created('new_device_sign_in', { ...NEW_DEVICE, sign_in_method: ' email  CODE' }),
+        ),
+      ).toBe(200);
+      expect(sent).toHaveLength(1);
+      expect((await w.rows()).map((r) => r.kind)).toEqual(['signInCode']);
+      expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+        'auth email not sent: a new-device sign-in by the code this inbox just got',
+      );
+      // Any other way in is told of, code or not.
+      await w.post(created('new_device_sign_in', { ...NEW_DEVICE, sign_in_method: 'Passkey' }));
+      await w.post(created('new_device_sign_in', { ...NEW_DEVICE, sign_in_method: undefined }));
+      expect(sent).toHaveLength(3);
+      // By a code, but none we sent this inbox in the ten minutes before: told of.
+      await w.post(
+        created('new_device_sign_in', NEW_DEVICE, { to: 'sam@example.test', user: 'user_sam' }),
+      );
+      vi.setSystemTime(NOW + 13 * 60_000);
+      await w.post(created('new_device_sign_in', NEW_DEVICE, at(13)));
+      expect(sent).toHaveLength(5);
+    } finally {
+      settings.quietNewDeviceMethods = was;
+    }
+  });
+
+  test('until Clerk’s words for an emailed code are set, every new-device sign-in is told of', async () => {
+    expect(AUTH_EMAIL_SETTINGS.quietNewDeviceMethods).toEqual([]);
+    const w = world();
+    await w.pat();
+    await w.post(code('123456', { at: NOW - 60_000 }));
+    await w.post(created('new_device_sign_in', NEW_DEVICE));
+    expect(sent.map((m) => m.subject)).toEqual([
+      '[DEV] Your Gli sign-in code',
+      '[DEV] New sign-in to your Gli account',
+    ]);
+  });
+
+  test('Clerk’s retry after Resend couldn’t take it sends it once, under the same key, even late', async () => {
+    const w = world();
+    await w.pat();
+    resendStatus = 503;
+    const event = created('new_device_sign_in', NEW_DEVICE, { id: 'ema_nd3' });
+    expect(await w.post(event)).toBe(503);
+    resendStatus = 200;
+    vi.setSystemTime(NOW + 60 * 60_000);
+    expect(await w.post(event)).toBe(200);
+    expect(await w.post(event)).toBe(200);
+    expect(keys).toEqual(['ema_nd3', 'ema_nd3']);
+    expect(bodies[1]).toBe(bodies[0]);
+    expect(sent).toHaveLength(1);
   });
 });
 

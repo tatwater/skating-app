@@ -12376,6 +12376,10 @@ every sign-in, sign-up and new-address code, the email-changed notice and the ac
 to our sender and templates. Clerk's *Sign in from new device* email is switched off: with
 email-code sign-in, every sign-in already needs the inbox. The work moves from B07 §8 to B08.
 
+**Amended 2026-12-21 (B08-4, D484):** *Sign in from new device* is no longer switched off. Passkeys,
+Google, Apple and a phone number (D475) mean a sign-in no longer needs the inbox, so it becomes ours,
+sent from our sender like the rest.
+
 **Why:** the code email is the first mail every skater gets, and it should look like the rest.
 
 **Related:** D443, B07 §8, [`phase-B08`](./phases/B08-email-redesign.md) §6.
@@ -13619,6 +13623,34 @@ without its coordinate if it is sent before the piece arrives.
 
 **Related:** D3, D42, D58, D207, [`phase-A10`](./phases/A10-reporting-flow.md) §8 and A10-10.
 
+## D479 — Clerk's passkey, Strict enumeration and invitation emails come from our sender too (B08-4, extends D444)
+
+**Decided (2026-12-20, the founder).** Five more of Clerk's templates move to our templates and our
+sender, through the same `email.created` route as D444's: *Passkey added*, *Passkey removed*, *Sign
+in attempt with non-existent email*, *Sign up attempt with existing email* and *Invitation*. Each
+gets its own send-log kind and REF. The two enumeration notices go only to the address that was
+typed and say no more than Clerk's own: what happened, that no code went or no account was made,
+and to ignore it if it wasn't them; they are counted with the codes (D448), held like a sign-up
+code to every code to their inbox and to one network's mark, and dropped when late as a code is.
+*No account* offers no sign-up link while sign-up is closed. The passkey notices say what changed and when, and to reply to support if it wasn't them.
+The invitation carries Clerk's own link exactly as Clerk gave it, with no rewriting and no
+tracking, as in every sign-in email. Clerk's own delivery stays on for each until it is seen
+arriving as ours on that instance, then is switched off one template at a time.
+
+In the same ruling, the sign-in code email puts the code first and *Valid for the next 10
+minutes.* after it; the code stays out of the subject and the preview (D444's 2026-12-15 rule).
+
+**Why:** passkeys and Strict enumeration protection (D475) made these reachable, and each would
+otherwise arrive in Clerk's design from Clerk's sender, unlike every other email Gli sends.
+
+**Cost:** Clerk documents no list of its template slugs or their data. Only `invitation` is
+confirmed; the other four slugs are inferred and proven only when dev's first one arrives, so a
+wrong one is a one-line fix found by the webhook's log, and Clerk's delivery covers the gap until
+then. An invitation's link lands on Clerk's Account Portal; our own sign-up page takes no
+invitation ticket yet.
+
+**Related:** D444, D448, D475, [`phase-B08`](./phases/B08-email-redesign.md) §6, §18.
+
 ## D480 — An emailed ticket's side shows the account its address is on, when the sender check passed (B06, amends D430)
 
 **Decided (2026-12-21, the founder, after the launch).** An emailed ticket's User block said no
@@ -13733,6 +13765,32 @@ found it, as a toast on the phone, not by a lasting notice; a phone on a build f
 settles it quietly.
 
 **Related:** D481, [`backlog/partnerships.md`](./backlog/partnerships.md).
+
+## D484 — *Sign in from new device* comes back, from our sender (B08-4, amends D444)
+
+**Decided (2026-12-21, the founder).** Clerk's *Sign in from new device* email, switched off by
+D444, is turned on and sent by us through the same `email.created` route as D479's, with its own
+send-log kind and REF. It shows what Clerk says of the sign-in so the reader can recognize it (when,
+how, the browser and system, the rough place, the IP address), each only when it reads as plain
+words, and keeps none of it: no row, log line or analytics holds a detail. Clerk's link that ends
+that session is sent byte for byte when Clerk gives one (https only); without it, the reader is told
+to reply, since Settings can't sign another device out. Each address gets at most ten an hour,
+counted apart from the codes. One made with a code emailed to that same address is not sent (the
+founder, 2026-12-21: not to inundate people): only when Clerk's `sign_in_method` names an emailed
+code *and* we sent that inbox a sign-in code in the ten minutes before, since anyone can have a code
+sent to an inbox. Clerk's words for an emailed code are unpublished, so until dev's payloads show
+them the list is empty and every new-device sign-in is told of; nothing is guessed.
+
+**Why:** with other ways in than the inbox, a sign-in the person didn't make is no longer
+impossible to miss, and the email that says so should look like Gli's.
+
+**Cost:** the slug and the fields are unproven (two other apps' public code, not Clerk's docs); the
+template stays off on each instance until this is deployed there, then goes on with Clerk's
+delivery off, and the first sign-in proves it. Whether the sign-in used a code to this same inbox is
+knowable only from `sign_in_method`, whose values are unpublished, so no email is skipped until
+they are seen and written into `quietNewDeviceMethods`.
+
+**Related:** D444, D475, D479, [`phase-B08`](./phases/B08-email-redesign.md) §18, §19.
 
 ## D485 — A track from a provider whose tracks are kept only while the account exists is erased at account deletion, even on a report that stays, and is never sent on (amends D62)
 

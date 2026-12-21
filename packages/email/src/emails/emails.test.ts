@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { renderHud } from '../hud/render';
 import type { HudBlock } from '../hud/spec';
 import { hudStamp } from '../hud/stamp';
-import { accountLockedEmail, codeEmail, maskAddress } from './auth';
+import {
+  accountLockedEmail,
+  codeEmail,
+  emailChangedEmail,
+  invitationEmail,
+  maskAddress,
+  newDeviceSignInEmail,
+  passkeyEmail,
+  signInNoAccountEmail,
+  signUpExistingEmail,
+} from './auth';
 import {
   bountyAnsweredEmail,
   bountyRequestEmail,
@@ -241,6 +251,53 @@ describe('auth emails', () => {
     expect(r.html.match(/>\d<\//g)).toBeNull();
   });
 
+  it('put the code first, then how long it lasts; the preview is that line alone', () => {
+    for (const purpose of ['signIn', 'signUp', 'newAddress', 'groupReply'] as const) {
+      const e = codeEmail({ stamp: 's', purpose, code: '615208', validMinutes: 10 });
+      expect(e.preview).toBe('Valid for the next 10 minutes.');
+      expect(e.blocks.slice(0, 2)).toEqual([
+        { kind: 'code', digits: '615208' },
+        { kind: 'paragraph', text: 'Valid for the next 10 minutes.' },
+      ]);
+    }
+  });
+
+  it('say only what a code is worth when nobody asked for it: claims no account needs one', () => {
+    const notes = (['signIn', 'signUp', 'newAddress', 'groupReply'] as const).map((purpose) =>
+      JSON.stringify(codeEmail({ stamp: 's', purpose, code: '615208', validMinutes: 10 }).blocks),
+    );
+    expect(notes[0]).toContain(
+      "Didn't ask for one? You can safely ignore this. The code is no use to anyone who doesn't have it, and it stops working on its own.",
+    );
+    // Since passkeys, Google, Apple and a phone number, none says the code is the only way in.
+    for (const n of notes) {
+      expect(n).not.toMatch(/without the code|only way|every sign-in|only this inbox/i);
+    }
+  });
+
+  it('never carry a code in any sign-in or account email’s subject or preview', () => {
+    // What a lock screen or a watch shows. The code is in a code email's body alone, and the
+    // notices have none to show.
+    const code = '615208';
+    const all = [
+      ...(['signIn', 'signUp', 'newAddress', 'groupReply'] as const).map((purpose) =>
+        codeEmail({ stamp: 's', purpose, code, validMinutes: 10 }),
+      ),
+      emailChangedEmail({ stamp: 's', was: 'a@x.test', now: 'b•••@x.test', when: 'w' }),
+      accountLockedEmail({ stamp: 's', pausedAt: 'a', pausedFor: 'an hour', tryAgain: 'b' }),
+      passkeyEmail({ stamp: 's', change: 'added', when: 'w' }),
+      passkeyEmail({ stamp: 's', change: 'removed', when: 'w' }),
+      signInNoAccountEmail({ stamp: 's' }),
+      signUpExistingEmail({ stamp: 's', signInUrl: 'https://x.test/sign-in' }),
+      invitationEmail({ stamp: 's', actionUrl: 'https://x.test/accept?t=1', expiresInDays: 30 }),
+      newDeviceSignInEmail({ stamp: 's', when: 'w', ip: '203.0.113.7' }),
+    ];
+    for (const e of all) {
+      expect(`${e.subject} ${e.preview}`).not.toContain(code);
+      expect(`${e.subject} ${e.preview}`).not.toMatch(/\d{4,}/);
+    }
+  });
+
   it('say how long sign-in is paused and when it opens again, as Clerk set it', () => {
     const e = accountLockedEmail({
       stamp: 's',
@@ -256,6 +313,150 @@ describe('auth emails', () => {
     expect(unread.subject).toBe('Sign-in to Gli is paused for a while');
     const facts = unread.blocks.find((b) => b.kind === 'facts');
     expect(facts?.kind === 'facts' && facts.rows.map((r) => r.label)).toEqual(['Paused at']);
+    // Since passkeys and Google, not every sign-in needs a code: the email doesn't say it does, nor
+    // that nobody got in, which a pause can't prove.
+    expect(JSON.stringify(e.blocks)).not.toContain('every sign-in needs a code');
+    expect(JSON.stringify(e.blocks)).not.toContain('nobody got in');
+    expect(JSON.stringify(e.blocks)).toContain('the wrong codes were all turned away');
+  });
+
+  it('say a passkey was added or removed, when, and to reply if it wasn’t them', () => {
+    const added = passkeyEmail({ stamp: 's', change: 'added', when: 'Fri, Dec 18, 7:40 pm' });
+    expect(added.subject).toBe('A passkey was added to your Gli account');
+    expect(added.channel).toBe('AUTH / PASSKEY ADDED');
+    expect(added.title).toBe('A passkey was added');
+    expect(added.preview).toBe(
+      'A new passkey was added to your Gli account. Whoever has it can sign in without a code.',
+    );
+    expect(kinds(added.blocks)).toEqual(['lede', 'facts', 'paragraph']);
+    expect(added.blocks[1]).toEqual({
+      kind: 'facts',
+      rows: [{ label: 'When', value: 'Fri, Dec 18, 7:40 pm' }],
+    });
+    expect(JSON.stringify(added.blocks)).toContain('reply to this message right away');
+    expect(JSON.stringify(added.blocks)).toContain('Settings → Account');
+    expect(added.footer.text).toBe(
+      'Sent because a passkey was added on the Gli account for this address. If something seems suspicious, reply to this message to contact support.',
+    );
+    const removed = passkeyEmail({ stamp: 's', change: 'removed', when: 'w' });
+    expect(removed.subject).toBe('A passkey was removed from your Gli account');
+    expect(removed.channel).toBe('AUTH / PASSKEY REMOVED');
+    expect(removed.title).toBe('A passkey was removed');
+    expect(removed.preview).toBe(
+      'A passkey was removed from your Gli account. It can’t be used to sign in anymore.',
+    );
+    expect(JSON.stringify(removed.blocks)).toContain('reply to this message right away');
+    expect(removed.footer.text).toContain('a passkey was removed on the Gli account');
+  });
+
+  it('tell an address no account has that no code went, with no sign-up link while sign-up is closed', () => {
+    const e = signInNoAccountEmail({ stamp: 's' });
+    expect(e.subject).toBe('There’s no Gli account for this email');
+    expect(e.title).toBe('No account for this email');
+    expect(e.preview).toBe(
+      'Someone just tried to sign in to Gli with this address, but there’s no Gli account for it, so no code was sent.',
+    );
+    expect(kinds(e.blocks)).toEqual(['lede', 'paragraph', 'paragraph']);
+    expect(JSON.stringify(e.blocks)).toContain('you might have signed up with a different email');
+    expect(JSON.stringify(e.blocks)).not.toMatch(/sign up|make an account/i);
+    expect(JSON.stringify(e.blocks)).toContain('Didn’t try to sign in? You can ignore this.');
+    expect(e.footer.text).toContain(
+      'Sent because someone tried to sign in to Gli with this address.',
+    );
+  });
+
+  it('tell of a sign-in on a new device: each detail given, Clerk’s sign-out link, and what to do', () => {
+    const e = newDeviceSignInEmail({
+      stamp: 's',
+      when: 'Fri, Dec 18, 7:40 pm',
+      method: 'Email code',
+      device: 'Chrome on macOS',
+      near: 'Duluth, MN, US',
+      ip: '203.0.113.7',
+      signOutUrl: 'https://clerk.x.test/revoke?t=1',
+    });
+    expect(e.subject).toBe('New sign-in to your Gli account');
+    expect(e.channel).toBe('AUTH / NEW DEVICE');
+    expect(e.title).toBe('A sign-in on a new device');
+    expect(e.preview).toBe('Your Gli account was used to sign in on a new device.');
+    expect(kinds(e.blocks)).toEqual(['lede', 'facts', 'paragraph', 'button', 'paragraph']);
+    expect(e.blocks[1]).toEqual({
+      kind: 'facts',
+      rows: [
+        { label: 'When', value: 'Fri, Dec 18, 7:40 pm' },
+        { label: 'How', value: 'Email code' },
+        { label: 'Device', value: 'Chrome on macOS' },
+        { label: 'Near', value: 'Duluth, MN, US' },
+        { label: 'IP address', value: '203.0.113.7', mono: true },
+      ],
+    });
+    expect(e.blocks[3]).toEqual({
+      kind: 'button',
+      label: 'Sign that device out',
+      href: 'https://clerk.x.test/revoke?t=1',
+    });
+    expect(JSON.stringify(e.blocks)).toContain(
+      'sign that device out now, then reply to this message',
+    );
+    expect(JSON.stringify(e.blocks)).toContain('Settings → Account');
+    expect(e.footer.text).toBe(
+      'Sent because the Gli account for this address was signed in to on a new device. If something seems suspicious, reply to this message to contact support.',
+    );
+    // Without Clerk's link or any detail: the time alone, and a reply is the way to end it.
+    const bare = newDeviceSignInEmail({ stamp: 's', when: 'w' });
+    expect(kinds(bare.blocks)).toEqual(['lede', 'facts', 'paragraph', 'paragraph']);
+    expect(bare.blocks[1]).toEqual({ kind: 'facts', rows: [{ label: 'When', value: 'w' }] });
+    expect(JSON.stringify(bare.blocks)).toContain(
+      'reply to this message right away and we’ll help you sign that device out',
+    );
+  });
+
+  it('tell an address with an account that no new one was made, with a way to sign in', () => {
+    const e = signUpExistingEmail({ stamp: 's', signInUrl: 'https://x.test/sign-in' });
+    expect(e.subject).toBe('You already have a Gli account');
+    expect(e.title).toBe('You already have an account');
+    expect(e.preview).toBe(
+      'Someone just tried to sign up for Gli with this address, but it already has an account, so no new one was made.',
+    );
+    expect(kinds(e.blocks)).toEqual(['lede', 'paragraph', 'button', 'paragraph']);
+    expect(e.blocks[2]).toEqual({
+      kind: 'button',
+      label: 'Sign in',
+      href: 'https://x.test/sign-in',
+    });
+    expect(JSON.stringify(e.blocks)).toContain('Didn’t try to sign up? You can ignore this.');
+    expect(e.footer.text).toContain(
+      'Sent because someone tried to sign up for Gli with this address.',
+    );
+    expect(kinds(signUpExistingEmail({ stamp: 's' }).blocks)).toEqual([
+      'lede',
+      'paragraph',
+      'paragraph',
+    ]);
+  });
+
+  it('carry Clerk’s invitation link exactly as given, and say how long it lasts when Clerk does', async () => {
+    const link = 'https://clerk.x.test/v1/tickets/accept?ticket=a.b_c-d&x=1%2F2';
+    const e = invitationEmail({ stamp: 's', actionUrl: link, expiresInDays: 30 });
+    expect(e.subject).toBe('You’re invited to Gli');
+    expect(e.title).toBe('You’re invited to Gli');
+    expect(e.preview).toBe(
+      'You’ve been invited to join Gli, where skaters share what they find on the ice.',
+    );
+    expect(e.blocks[1]).toEqual({ kind: 'button', label: 'Accept the invitation', href: link });
+    expect(JSON.stringify(e.blocks)).toContain('The link works for 30 days.');
+    expect(
+      JSON.stringify(invitationEmail({ stamp: 's', actionUrl: link, expiresInDays: 1 }).blocks),
+    ).toContain('The link works for a day.');
+    expect(kinds(invitationEmail({ stamp: 's', actionUrl: link }).blocks)).toEqual([
+      'lede',
+      'button',
+      'paragraph',
+    ]);
+    const r = await renderHud({ ...e, ref: '0000-0000' }, { base: 'https://x.test' });
+    // The href is Clerk's, untouched (only HTML-escaped), and the text part prints it whole.
+    expect(r.html).toContain(`href="${link.replaceAll('&', '&amp;')}"`);
+    expect(r.text).toContain(`Accept the invitation: ${link}`);
   });
 });
 
