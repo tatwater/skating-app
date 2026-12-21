@@ -790,7 +790,7 @@ export function flyAppFor(
 /**
  * **The bucket this console's rclone lines may name for a build** (D474), by {@link flyAppFor}'s
  * rule: the bucket its own deployment states (`machineryAerial.build`'s `imageryBucket`, which is
- * production's only on production, or on dev until the handover), and only for a build recorded
+ * production's only on production), and only for a build recorded
  * on this deployment. `null`: the uploads' rclone lines are left out, so no console lists or
  * aborts the uploads of a bucket that isn't its own.
  */

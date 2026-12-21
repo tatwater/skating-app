@@ -908,7 +908,10 @@ export const ReportsAndTracks: Story = {
   ),
 };
 
-/** 7.9, unconnected: Strava's own Connect button, never louder than Gli. */
+/**
+ * 7.9, unconnected: our Connect button around Strava's wordmark (D489), at the small button's
+ * height and the controls' corners, in Strava's orange.
+ */
 export const ConnectStrava: Story = {
   args: {} as never,
   render: () => (
@@ -930,10 +933,24 @@ export const ConnectStrava: Story = {
   ),
   play: async ({ canvasElement }) => {
     for (const q of quads(canvasElement)) {
-      const img = within(q).getByAltText('Connect with Strava');
-      // Never louder than Gli: no taller than the skater button height (2.25rem).
-      await waitFor(() => expect(img.getBoundingClientRect().height).toBeGreaterThan(0));
-      await expect(img.getBoundingClientRect().height).toBeLessThanOrEqual(2.25 * rootPx() + 0.5);
+      const button = within(q).getByRole('button', { name: 'Connect with Strava' });
+      await waitFor(() => expect(button.getBoundingClientRect().height).toBeGreaterThan(0));
+      const style = getComputedStyle(button);
+      // Our small button's height, not Strava's 48 px file scaled to 36: the same token Disconnect uses.
+      const small = parseFloat(style.getPropertyValue('--size-btn-sm')) * rootPx();
+      await expect(Math.abs(button.getBoundingClientRect().height - small)).toBeLessThan(0.5);
+      // Our controls' corners, never Strava's rounded ones.
+      await expect(style.borderTopLeftRadius).toBe(
+        style.getPropertyValue('--corner-control').trim(),
+      );
+      await expect(style.backgroundColor).toBe('rgb(252, 82, 0)');
+      await expect(style.color).toBe('rgb(255, 255, 255)');
+      // Strava's wordmark whole: its own proportions, inside the button.
+      const mark = must(button.querySelector<SVGSVGElement>('[data-slot="strava-wordmark"]'));
+      const box = mark.getBoundingClientRect();
+      await expect(Math.abs(box.width / box.height - 87.16 / 16.919)).toBeLessThan(0.05);
+      await expect(box.height).toBeLessThan(button.getBoundingClientRect().height);
+      await expect(within(q).queryByRole('img', { name: 'Connect with Strava' })).toBeNull();
     }
   },
 };
@@ -965,7 +982,7 @@ export const StravaComingSoon: Story = {
     for (const q of quads(canvasElement)) {
       const w = within(q);
       await expect(w.getAllByText('Coming soon')).toHaveLength(2);
-      await expect(w.queryByAltText('Connect with Strava')).toBeNull();
+      await expect(w.queryByRole('button', { name: 'Connect with Strava' })).toBeNull();
     }
   },
 };

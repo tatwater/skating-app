@@ -648,8 +648,8 @@ describe('the sections each state draws', () => {
       `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN}`,
       `caffeinate -i scripts/aerial/run-aerial.sh ${CAMPAIGN} --stage tiles`,
       `tail -f scripts/aerial/.scratch/run-${CAMPAIGN}.log`,
-      'fly machine list --app skating-imagery',
-      expect.stringContaining('xargs -r -n1 fly machine stop --app skating-imagery'),
+      'fly machine list --app skating-imagery-dev',
+      expect.stringContaining('xargs -r -n1 fly machine stop --app skating-imagery-dev'),
     ]);
     expect(running?.pilotMissing).toBe(false);
     expect(lines(between(), BETWEEN_NOW)?.commands[1]?.command).not.toContain('--stage');
@@ -867,8 +867,7 @@ describe('the sections each state draws', () => {
         }),
         (tier, isProd, served) => {
           // The bucket a console's server names (`imageryBucketOf`): production's only on
-          // production's own host, or on dev until the handover, when dev's builds do go there.
-          // Past it, dev's server names dev's own or none, which is what's modeled here.
+          // production's own host; dev's server names dev's own or none.
           const imageryBucket =
             tier !== 'production' && served === 'skating-imagery' ? null : served;
           const v = { ...failed, isProd, imageryBucket };

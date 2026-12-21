@@ -36,16 +36,16 @@ function config() {
 
 describe('imageryBucketOf', () => {
   const dev = { DEPLOYMENT_TIER: 'dev', CONVEX_CLOUD_URL: 'https://agile-bee-397.convex.cloud' };
-  const devWriting = { ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' };
+  /** Dev with the old sharing switch still set: deleted after the cutover, so it changes nothing. */
+  const devOldSwitch = { ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' };
   const prod = { DEPLOYMENT_TIER: 'production', CONVEX_CLOUD_URL: env.CONVEX_CLOUD_URL };
 
   it('names the bucket each tier’s imagery is in, production’s only where production’s may be used', () => {
     // Production, on its own host: its bucket, set or unset.
     expect(imageryBucketOf(prod)).toBe('skating-imagery');
     expect(imageryBucketOf({ ...prod, R2_BUCKET: 'skating-imagery' })).toBe('skating-imagery');
-    // Dev until the handover still writes the shared bucket, as its config does.
-    expect(imageryBucketOf(devWriting)).toBe('skating-imagery');
-    // Dev after the handover: its own bucket, and never a fallback to production's.
+    // Dev: its own bucket, and never a fallback to production's, the old switch left set or not.
+    expect(imageryBucketOf(devOldSwitch)).toBeNull();
     expect(imageryBucketOf({ ...dev, R2_BUCKET: 'gli-imagery-dev' })).toBe('gli-imagery-dev');
     expect(imageryBucketOf(dev)).toBeNull();
     expect(imageryBucketOf({ ...dev, R2_BUCKET: 'skating-imagery' })).toBeNull();
@@ -57,14 +57,14 @@ describe('imageryBucketOf', () => {
     // A name that isn't plain, on any tier.
     for (const R2_BUCKET of ['skating-imagery/dev', 'dev/../skating-imagery', 'Bucket', 'ab']) {
       expect(imageryBucketOf({ ...prod, R2_BUCKET }), R2_BUCKET).toBeNull();
-      expect(imageryBucketOf({ ...devWriting, R2_BUCKET }), R2_BUCKET).toBeNull();
+      expect(imageryBucketOf({ ...devOldSwitch, R2_BUCKET }), R2_BUCKET).toBeNull();
     }
   });
 
   it('is the bucket the config writes to, and none where the config refuses the bucket', () => {
     const tiers = fc.constantFrom<Record<string, string>>(
       dev,
-      devWriting,
+      devOldSwitch,
       prod,
       {},
       {
@@ -338,9 +338,8 @@ describe('r2ConfigFromEnv', () => {
     // Its own bucket is fine anywhere.
     const own = r2ConfigFromEnv({ ...dev, R2_BUCKET: 'skating-imagery-dev' });
     expect(own.ok && own.config.bucket).toBe('skating-imagery-dev');
-    // Dev until the cutover still writes the shared data, so production's name passes there.
-    const writer = r2ConfigFromEnv({ ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' });
-    expect(writer.ok && writer.config.bucket).toBe('skating-imagery');
+    // The old switch, left set on dev, lets production's name through nowhere.
+    expect(r2ConfigFromEnv({ ...dev, DEV_WRITES_SHARED_DATA: 'until-cutover' })).toEqual(refused);
     // What's missing is said first, and never with a value.
     expect(r2ConfigFromEnv({ DEPLOYMENT_TIER: 'dev' })).toMatchObject({
       ok: false,

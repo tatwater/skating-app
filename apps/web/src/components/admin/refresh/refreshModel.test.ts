@@ -11,6 +11,7 @@ import {
   SUCCEEDED_LOOK,
   SUCCEEDED_MOVED,
   status,
+  TOKEN_REFUSED,
   ZONE,
 } from './refreshFixtures';
 import { refreshView, runView, when } from './refreshModel';
@@ -197,6 +198,51 @@ describe('the press', () => {
     expect(refreshView(status({ refilesSeed: false }), NOW).moderatorNote).toBe(true);
     expect(refreshView(status(), NOW).moderatorNote).toBe(false);
     expect(refreshView(status({ run: null }), NOW).run).toBeNull();
+  });
+});
+
+describe('the token’s steps', () => {
+  it('show while dev holds no token, whatever the run', () => {
+    expect(refreshView(status({ configured: false, run: null }), NOW).tokenSteps).toBe('unset');
+    expect(refreshView(status({ configured: false, run: TOKEN_REFUSED }), NOW).tokenSteps).toBe(
+      'unset',
+    );
+  });
+
+  it('show while the newest press was turned down for its token, and the press stays on', () => {
+    const v = refreshView(status({ run: TOKEN_REFUSED }), NOW);
+    expect(v.tokenSteps).toBe('refused');
+    expect(v.press).toEqual({ enabled: true });
+    expect(v.run?.result).toBe(W.RESULT_WORDS.tokenRefused);
+    expect(v.run?.tone).toBe('bad');
+  });
+
+  it('don’t show otherwise: set up, and the newest run not turned down for its token', () => {
+    for (const run of [null, SUCCEEDED, RUNNING, FAILED_CLEARING, NOT_STARTED]) {
+      expect(refreshView(status({ run }), NOW).tokenSteps).toBeNull();
+    }
+    // A reason on a run that isn't a failed one is not read as a refusal.
+    expect(
+      refreshView(status({ run: { ...RUNNING, refusal: 'token' } }), NOW).tokenSteps,
+    ).toBeNull();
+  });
+
+  it('are the checklist’s steps in plain words: no section marks, no decision numbers, no token', () => {
+    const all = [...Object.values(W.TOKEN_STEPS_LEAD), ...W.TOKEN_STEPS, W.TOKEN_STEPS_LINK];
+    for (const text of all) {
+      expect(text).not.toMatch(/§|\bD[0-9]+\b|github_pat_|ghp_/);
+    }
+    const steps = W.TOKEN_STEPS.join(' ');
+    for (const part of [
+      'Fine-grained tokens',
+      'this repository only',
+      'Actions to Read and write',
+      'everything else off',
+      '30 days',
+      'REFRESH_DISPATCH_TOKEN',
+    ]) {
+      expect(steps).toContain(part);
+    }
   });
 });
 

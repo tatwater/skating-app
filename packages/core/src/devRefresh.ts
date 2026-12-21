@@ -78,6 +78,14 @@ export function isRefreshRunUrl(url: string): boolean {
 /** Where every run of the workflow is listed (public, as the repository is). */
 export const REFRESH_RUNS_URL = `https://github.com/${REFRESH_REPOSITORY}/actions/workflows/${REFRESH_WORKFLOW}`;
 
+/**
+ * The checklist's steps for the dispatch token (`docs/deploy-settings.md`, its section on the token
+ * the page starts the workflow with), on GitHub: the Refresh page links it when the token is unset or
+ * GitHub turned it down. `packages/guards`' `refreshTokenSteps.test.ts` holds the anchor to the
+ * heading, and the page's steps to the section's.
+ */
+export const REFRESH_TOKEN_STEPS_URL = `https://github.com/${REFRESH_REPOSITORY}/blob/${REFRESH_REF}/docs/deploy-settings.md#52-the-token-the-page-starts-the-workflow-with`;
+
 /** A run as these rules read it. */
 export interface RunClock {
   state: DevRefreshState;

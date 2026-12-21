@@ -3,7 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import { must } from '@/components/kit/storyKit';
 
-import { GITHUB_REFUSED, RefreshBoard } from './refreshBoard';
+import { GITHUB_REFUSED, RefreshBoard, TOKEN_REFUSED } from './refreshBoard';
 import {
   FAILED_CLEARING,
   FAILED_IMPORTING,
@@ -13,6 +13,7 @@ import {
   SUCCEEDED_LOOK,
   SUCCEEDED_MOVED,
   status,
+  TOKEN_REFUSED as TOKEN_REFUSED_RUN,
 } from './refreshFixtures';
 import * as W from './refreshWords';
 
@@ -20,7 +21,8 @@ import * as W from './refreshWords';
  * **Refresh** (dev only): the page at a console page's size over a fake server — never the real
  * action, which starts a real run. The last run done, going, stopped half way and never started; the
  * press off (not set up, one going) and a moderator's note; the warning in the confirm; a refused
- * start as a toast, never inline. Both modes, and a phone's 360.
+ * start as a toast, never inline; the token's steps while dev has none and after GitHub turns it
+ * down. Both modes, and a phone's 360.
  */
 const meta = {
   title: 'Admin/Refresh',
@@ -179,7 +181,24 @@ export const NeverStartedLight: Story = {
   play: NeverStarted.play,
 };
 
-/** Never refreshed, not set up, and a moderator's note. */
+const stepsOf = (root: HTMLElement) =>
+  boardOf(root).querySelector<HTMLElement>('[data-slot="refresh-token-steps"]');
+
+/** The token's steps, each in order, with the checklist's link opening in a new tab. */
+async function stepsShown(root: HTMLElement, why: 'unset' | 'refused') {
+  const steps = must(stepsOf(root));
+  await expect(steps).toHaveAttribute('data-why', why);
+  await expect(steps).toHaveTextContent(W.TOKEN_STEPS_LEAD[why]);
+  const items = [...steps.querySelectorAll('li')].map((li) => li.textContent);
+  await expect(items).toEqual([...W.TOKEN_STEPS]);
+  const link = within(steps).getByRole('link', { name: W.TOKEN_STEPS_LINK });
+  await expect(link).toHaveAttribute('href', expect.stringContaining('docs/deploy-settings.md#'));
+  await expect(link).toHaveAttribute('target', '_blank');
+  // No section marks or decision numbers on screen, and never a token.
+  await expect(steps).not.toHaveTextContent(/\bD\d{2,}|§|github_pat_/);
+}
+
+/** Never refreshed, not set up, and a moderator's note: the token's steps under the press. */
 export const NotSetUp: Story = {
   args: { status: status({ run: null, configured: false, refilesSeed: false }) },
   play: async ({ canvasElement }) => {
@@ -188,6 +207,7 @@ export const NotSetUp: Story = {
     await expect(board).toHaveTextContent(W.NOT_CONFIGURED);
     await expect(board).toHaveTextContent(W.MODERATOR_SEED);
     await expect(press(canvasElement)).toBeDisabled();
+    await stepsShown(canvasElement, 'unset');
   },
 };
 export const NotSetUpLight: Story = { ...light, args: NotSetUp.args, play: NotSetUp.play };
@@ -216,6 +236,54 @@ export const Refused: Story = {
   },
 };
 export const RefusedLight: Story = { ...light, args: Refused.args, play: Refused.play };
+
+/**
+ * GitHub turned the token down (it has lapsed): a toast, and the token's steps on the page from the
+ * refused run's row, so they stay after the toast has gone. The press stays on for after the new
+ * token is in.
+ */
+export const TokenRefused: Story = {
+  args: { answer: 'token' },
+  play: async ({ canvasElement }) => {
+    await expect(stepsOf(canvasElement)).toBeNull();
+    await userEvent.click(press(canvasElement));
+    const dialog = await within(boardOf(canvasElement)).findByRole('alertdialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: W.DIALOG_CONFIRM }));
+    await waitFor(() => expect(toastOf(canvasElement)).toHaveTextContent(W.NOT_STARTED));
+    await expect(toastOf(canvasElement)).toHaveTextContent(TOKEN_REFUSED);
+    await stepsShown(canvasElement, 'refused');
+    await expect(boardOf(canvasElement)).toHaveTextContent(W.RESULT_WORDS.tokenRefused);
+    await expect(press(canvasElement)).toBeEnabled();
+  },
+};
+export const TokenRefusedLight: Story = {
+  ...light,
+  args: TokenRefused.args,
+  play: TokenRefused.play,
+};
+
+/** Opened later, after the toast is long gone: the steps are still there, from the run's row. */
+export const TokenRefusedLater: Story = {
+  args: { status: status({ run: TOKEN_REFUSED_RUN }) },
+  play: async ({ canvasElement }) => {
+    await stepsShown(canvasElement, 'refused');
+    await expect(boardOf(canvasElement)).toHaveTextContent(W.RESULT_WORDS.tokenRefused);
+  },
+};
+
+/** The steps at a phone's width: inside the page, nothing past its edge. */
+export const TokenStepsPhone: Story = {
+  args: {
+    className: 'h-[48rem] w-[22.5rem]',
+    status: status({ run: TOKEN_REFUSED_RUN }),
+  },
+  play: async ({ canvasElement }) => {
+    const box = boardOf(canvasElement).getBoundingClientRect();
+    const steps = must(stepsOf(canvasElement)).getBoundingClientRect();
+    await expect(steps.left).toBeGreaterThanOrEqual(box.left);
+    await expect(steps.right).toBeLessThanOrEqual(box.right);
+  },
+};
 
 export const Phone: Story = {
   args: { className: 'h-[48rem] w-[22.5rem]' },

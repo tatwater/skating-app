@@ -14152,6 +14152,31 @@ first pass, to be tuned on real skates through `TRACK_LAYER`.
 **Related:** D3, D58, D59, D63, `packages/core/src/trackLayer.ts`,
 `gpsActivities.listTracksForBody`.
 
+## D489 — *Connect with Strava* is our own button around Strava's wordmark, at our small button's size with square corners (B07)
+
+**Decided (2026-12-21, the founder: "B").** Strava's own button file drew about 36 px tall with
+rounded corners in Settings › Reports and tracks › Connected accounts, beside 30 px buttons with
+our controls' corners. The founder wanted it sized like our buttons there and square.
+
+- **What Strava's brand page says** (developers.strava.com/guidelines, read 2026-12-21): the
+  *Connect with Strava* button comes at 48 px, in orange or white, and Strava's logos are never to
+  be modified. It says nothing about resizing the button or the shape of its corners.
+- **So the button is ours, around Strava's wordmark.** Strava's orange (`#FC5200`), white words
+  *Connect with*, then the STRAVA wordmark copied unaltered from Strava's own button file and
+  scaled whole (`StravaWordmark` in `apps/web/src/components/skater/settings/brandMarks.tsx`; its
+  viewBox is cropped to the wordmark, the path untouched, never redrawn or recolored), at our
+  small button's height (`h-btn-sm`, the token Disconnect uses there) with our controls' corners
+  (`rounded-control`), aligned in the row as before. Its accessible name stays *Connect with
+  Strava*, and it still leads to Strava's OAuth through `/strava/start`. *Powered by Strava* stays
+  Strava's own file.
+- **The caution, accepted.** A Strava reviewer could ask for Strava's own button back when the
+  capacity form goes in, since the form wants screenshots of it; that is a quick revert (the file
+  stays in `apps/web/src/assets/brands/`). The founder chose this knowing so.
+- **Web only.** The phone's Strava row is unchanged.
+
+**Related:** D481, D482, [`backlog/partnerships.md`](./backlog/partnerships.md) *Strava: by
+invitation, until Strava reviews Gli*.
+
 ## D490 — *Confirm it's you* is our own dialog: Clerk's reverification never draws its screen on the web (B08 follow-up)
 
 **Decided (2026-12-21, the founder: "Let's build our own please").** Adding a passkey in Settings

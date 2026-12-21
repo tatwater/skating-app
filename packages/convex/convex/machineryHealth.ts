@@ -177,10 +177,9 @@ export type HealthSummaryView = {
   counts: { needsHand: number; retrying: number };
   /**
    * Which deployment writes the shared data (B07 §2.3, `lib/deployment`'s `sharedDataWriter`):
-   * `production`, `devUntilCutover` (this dev deployment, until production takes over), `elsewhere`
-   * (not this one: its production-only crons read *not run here*), or `noTier` (no tier stated, so
-   * not this one either: the web counts it as needing a hand). Optional so an older answer still
-   * draws.
+   * `production`, `elsewhere` (not this one: its production-only crons read *not run here*), or
+   * `noTier` (no tier stated, so not this one either: the web counts it as needing a hand).
+   * Optional so an older answer still draws.
    */
   sharedData?: SharedDataWriter;
   /**

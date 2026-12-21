@@ -10,9 +10,9 @@
  *   it.
  * - {@link setVariables}: sets and unsets variables **in one change**. Every set and every unset goes
  *   to the deployment in a single `convex env set --force` (one update call): a set with its value, an
- *   unset as an empty value, which the code reads as unset (`||` defaults, an exact `===` for dev's
- *   switch). Each emptied name is then removed. So the handover (dev's own `R2_BUCKET` and `FLY_APP`
- *   set, `DEV_WRITES_SHARED_DATA` unset) never leaves dev half switched, even if a later removal
+ *   unset as an empty value, which the code reads as unset (`||` defaults). Each emptied name is
+ *   then removed. So a change of several names (the cutover's, dev's own `R2_BUCKET` and `FLY_APP`
+ *   set while another went) never leaves a deployment half switched, even if a later removal
  *   fails. Values reach the CLI on its standard input, never as an argument; names only are printed.
  *   A secret is refused: those are set on the dashboard (§3).
  */
@@ -27,7 +27,7 @@ import {
   runCli,
 } from './preflight';
 import { Stop } from './stop';
-import { DEV_SHARING_SWITCH, type Tier, VARIABLES } from './variables';
+import { type Tier, VARIABLES } from './variables';
 
 /** A function as `convex run` names it: `module/path:export`, or a module's default export. */
 const FUNCTION = /^[A-Za-z0-9_]+(\/[A-Za-z0-9_]+)*(:[A-Za-z0-9_]+)?$/;
@@ -78,7 +78,6 @@ export const isSecret = (name: string): boolean => /SECRET|_KEY|TOKEN/.test(name
 /** What each value must be, where the code reads an exact one; refused without showing the value. */
 const EXACT: Readonly<Record<string, (tier: Tier) => string>> = {
   DEPLOYMENT_TIER: (tier) => tier,
-  [DEV_SHARING_SWITCH]: () => 'until-cutover',
 };
 
 export interface VariableChange {

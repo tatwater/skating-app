@@ -14,18 +14,18 @@ import { v } from 'convex/values';
 import { query } from './_generated/server';
 import { lastRefreshedAt } from './devRefresh';
 import { DEPLOYED_COMMIT } from './lib/deployedCommit';
-import {
-  DEPLOYMENT_TIERS,
-  deploymentName,
-  deploymentTier,
-  writesSharedData,
-} from './lib/deployment';
+import { DEPLOYMENT_TIERS, deploymentName, deploymentTier, isProduction } from './lib/deployment';
 import { literals } from './lib/validators';
 
 export const current = query({
   args: {},
   returns: v.object({
     tier: v.union(literals(DEPLOYMENT_TIERS), v.null()),
+    /**
+     * Whether this deployment writes the shared data: production alone since the cutover, so the
+     * tier's `production` (`lib/deployment`'s `isProduction`). Kept for the loaders that read it
+     * (the aerial's imagery check, D474; `@skating/run-log`'s `openDeployment`).
+     */
     writesSharedData: v.boolean(),
     /** When dev last took production's copy (`devRefresh`, B07-5): `null` never, and off dev. */
     lastRefreshedAt: v.union(v.number(), v.null()),
@@ -36,7 +36,7 @@ export const current = query({
   }),
   handler: async (ctx) => ({
     tier: deploymentTier(),
-    writesSharedData: writesSharedData(),
+    writesSharedData: isProduction(),
     lastRefreshedAt: await lastRefreshedAt(ctx),
     commit: DEPLOYED_COMMIT,
     name: deploymentName(),

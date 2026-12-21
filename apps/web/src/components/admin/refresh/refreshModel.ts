@@ -48,6 +48,12 @@ export interface RunView {
 export interface RefreshView {
   /** The press: on, or off with why. */
   press: { enabled: true } | { enabled: false; why: string };
+  /**
+   * The token's steps, and why they show: dev holds no token (`unset`), or GitHub turned the token
+   * down on the newest press (`refused`, kept on that run's row, so it outlasts the toast and a
+   * reload until the next press). `null`: nothing to do.
+   */
+  tokenSteps: 'unset' | 'refused' | null;
   /** The viewer isn't an admin: their refresh leaves the Inbox's sample work cleared. */
   moderatorNote: boolean;
   run: RunView | null;
@@ -113,7 +119,7 @@ export function runView(run: RefreshRun, now: number, timeZone?: string): RunVie
       tone = run.seed === 'failed' || look.length > 0 ? 'warn' : 'quiet';
       break;
     case 'failed':
-      result = W.RESULT_WORDS.failed(step);
+      result = run.refusal === 'token' ? W.RESULT_WORDS.tokenRefused : W.RESULT_WORDS.failed(step);
       tone = 'bad';
       break;
     case 'canceled':
@@ -144,6 +150,11 @@ export function refreshView(status: RefreshAvailable, now: number, timeZone?: st
       : busy
         ? { enabled: false, why: W.BUSY }
         : { enabled: true },
+    tokenSteps: !status.configured
+      ? 'unset'
+      : status.run?.state === 'failed' && status.run.refusal === 'token'
+        ? 'refused'
+        : null,
     moderatorNote: !status.refilesSeed,
     run: status.run === null ? null : runView(status.run, now, timeZone),
   };
