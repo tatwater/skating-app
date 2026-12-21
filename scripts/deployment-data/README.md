@@ -124,7 +124,8 @@ no credential.
    `R2_BUCKET` and `FLY_APP` are required on dev, since unset they would default to production's,
    which dev refuses (B07 §2.3). The switch that let dev write production's shared data until the
    cutover, `DEV_WRITES_SHARED_DATA`, is gone from the code; left set somewhere, it is warned about
-   as a name the code doesn't read.
+   as a name the code doesn't read, and deleted on the dashboard (`set-variables` takes only names
+   the code reads).
 
    It also fails on a proof-only knob that is set and on a dev-only one on production; warns on a name the code doesn't read and a half-set pair; and always prints the one check it
    can't make (Clerk's delivery stays on while `AUTH_FROM_EMAIL` is unset). The list is

@@ -76,7 +76,9 @@ export function comparePreflight(names: readonly string[], tier: Tier): Prefligh
   }
   for (const name of [...set].sort()) {
     if (!Object.hasOwn(VARIABLES, name) && !PROVIDED.has(name)) {
-      result.warnings.push(`${name} is set but the code reads no such variable`);
+      result.warnings.push(
+        `${name} is set but the code reads no such variable (delete it on the dashboard: set-variables takes only names the code reads)`,
+      );
     }
   }
   return result;

@@ -538,8 +538,8 @@ describe('what the page and the banner read', () => {
 });
 
 describe('the dispatch', () => {
-  const answering = (status: number, headers: Record<string, string> = {}) =>
-    vi.fn(async () => new Response(status === 204 ? null : 'nope', { status, headers }));
+  const answering = (status: number, headers: Record<string, string> = {}, body = 'nope') =>
+    vi.fn(async () => new Response(status === 204 ? null : body, { status, headers }));
 
   test('the dispatch is a 2xx, the token turned down, or nothing', async () => {
     expect(await dispatchWorkflow('t', 'r', answering(204))).toBe('started');
@@ -564,5 +564,14 @@ describe('the dispatch', () => {
     expect(
       await dispatchWorkflow('t', 'r', answering(403, { 'x-ratelimit-remaining': '4999' })),
     ).toBe('tokenRefused');
+    // A secondary rate limit can come with neither header; GitHub's message names it.
+    const secondary = JSON.stringify({
+      message: 'You have exceeded a secondary rate limit. Please wait a few minutes.',
+    });
+    expect(await dispatchWorkflow('t', 'r', answering(403, {}, secondary))).toBe('failed');
+    const noAccess = JSON.stringify({
+      message: 'Resource not accessible by personal access token',
+    });
+    expect(await dispatchWorkflow('t', 'r', answering(403, {}, noAccess))).toBe('tokenRefused');
   });
 });

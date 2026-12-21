@@ -37,7 +37,7 @@ export const TOKEN_STEPS_LEAD = {
 } as const;
 
 export const TOKEN_STEPS = [
-  'On GitHub, open your avatar’s menu, then Settings, Developer settings and Fine-grained tokens, and generate a new token.',
+  'On GitHub, open your avatar’s menu, then Settings, Developer settings, Personal access tokens and Fine-grained tokens, and generate a new token.',
   'Give it this repository only. Under its repository permissions, set Actions to Read and write and leave everything else off. Have it expire in 30 days.',
   'Copy it. On the Convex dashboard, open the dev deployment, then Settings and Environment Variables, and paste it as the value of REFRESH_DISPATCH_TOKEN.',
   'Put the expiry date in your calendar, then come back here and press Refresh.',

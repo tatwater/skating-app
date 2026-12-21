@@ -389,8 +389,8 @@ of everywhere Strava data is shown and of the Connect button.
   a revoke frees a capacity slot at once; the console's count is ours, not Strava's.
 - **The screenshots the form wants**, taken when the form goes in (the rows may change before
   then):
-  1. Settings › Reports and tracks › Connected accounts, not connected: Strava's own *Connect with
-     Strava* button.
+  1. Settings › Reports and tracks › Connected accounts, not connected: the *Connect with Strava*
+     button, ours around Strava's wordmark (D489).
   2. Strava's consent screen for Gli, with the two scopes it asks for.
   3. The same row connected: *Connected · Since …*, the *View on Strava* link to the person's own
      Strava profile, and *Powered by Strava*.

@@ -162,22 +162,25 @@ export type DispatchOutcome = 'started' | 'tokenRefused' | 'failed';
 /**
  * Whether GitHub's answer turns the token itself down: 401 (it doesn't know the token: lapsed,
  * revoked, mistyped), or 403 (it knows it, and it may not do this: made without Actions write or
- * this repository), unless the 403 is a rate limit (`x-ratelimit-remaining: 0` or a
- * `retry-after`), which a new token wouldn't fix. Reads the status and two headers, never the body.
+ * this repository), unless the 403 is a rate limit, which a new token wouldn't fix: the primary
+ * limit's `x-ratelimit-remaining: 0`, a `retry-after`, or a secondary limit, which GitHub can send
+ * with neither header and names only in its message. So a 403's message is read for the words
+ * "rate limit", and nothing else of it is kept or repeated.
  */
-function refusesTheToken(response: Response): boolean {
+async function refusesTheToken(response: Response): Promise<boolean> {
   if (response.status === 401) return true;
   if (response.status !== 403) return false;
   const limited =
     response.headers.get('x-ratelimit-remaining') === '0' ||
-    response.headers.get('retry-after') !== null;
+    response.headers.get('retry-after') !== null ||
+    /rate limit/i.test(await response.text().catch(() => ''));
   return !limited;
 }
 
 /**
  * **Asks GitHub to start the workflow** for `run`: the repository's `workflow_dispatch`, on `main`,
  * with the run's id as its one input. The token goes only into the request's header; no answer's
- * body is read or repeated.
+ * body is repeated (a 403's is read only for a rate limit).
  */
 export async function dispatchWorkflow(
   token: string,
@@ -200,7 +203,7 @@ export async function dispatchWorkflow(
       },
     );
     if (response.ok) return 'started';
-    return refusesTheToken(response) ? 'tokenRefused' : 'failed';
+    return (await refusesTheToken(response)) ? 'tokenRefused' : 'failed';
   } catch {
     return 'failed';
   }

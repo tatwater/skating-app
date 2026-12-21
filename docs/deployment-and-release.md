@@ -523,7 +523,9 @@ named here, never their values.
 the day written into it; the B07 plan's §3.8 is the record. Since then B07's last pull request
 deleted dev's temporary switch, the variable that let dev write the shared data until production
 took over: dev no longer writes it in any case, so step 4.1 sets dev's own names without it, and
-the abandonment table's undo of step 4.1 is gone with it.
+the abandonment table's undo of step 4.1 is gone with it. Lines below that have dev writing the
+shared data, or naming production's app, until step 4.1 describe the day. On a rerun nothing writes
+it from the snapshot until step 4.3, so the first deploy follows the import in the same sitting.
 
 **Every Convex command that day is one of `@skating/deployment-data`'s** (the plan's §3;
 [`scripts/deployment-data/README.md`](../scripts/deployment-data/README.md)): `preflight`,
@@ -1186,12 +1188,13 @@ census and the seed require it cleared, and its rows are dev's test data.
 - **Check:** it ends by listing the names: all three set. Then
   `pnpm --dir "$GLI_REPO" --filter @skating/deployment-data preflight -- --tier dev --deployment agile-bee-397`
   passes and now requires both names. On dev's Health, the production-only crons read *not run
-  here* from their next tick. The keys themselves are proven by dev's first cut once its imagery is
-  resumed: it lists and writes in `skating-imagery-dev` (Machinery › Imagery's attempt, and the
-  bucket's objects in Cloudflare), and nothing new lands in `skating-imagery`.
+  here* from their next tick. Dev's own keys are not proven by a cut: the imagery jobs are marked
+  `runsOn: 'production'` (`packages/convex/convex/cronJobs.ts`), so dev never cuts once it has
+  handed over, and a press there is skipped the same way (`cronRuns.ts`'s `skipsHere`). Nothing
+  uses them until dev is meant to cut again.
 - **If it fails:** a change is made whole or not at all. Until both names are set, dev's imagery is
-  off by name, never production's. If dev's first cut is refused with an R2 error, the keys on
-  dev's dashboard are wrong for dev's bucket: make a new token scoped to it and set both again.
+  off by name, never production's. If dev is ever made to cut and is refused with an R2 error, the keys
+  on dev's dashboard are wrong for dev's bucket: make a new token scoped to it and set both again.
   Never put a key for production's bucket back on dev: the names guard refuses production's bucket
   by name, but a key that can write it is the risk this step removes.
 - **What changes for dev's summer aerial builds:** from here a build run without `--prod` is
@@ -1608,8 +1611,7 @@ production's bucket and start Machines on production's app, and nothing uses the
 - **Check:** `fly tokens list --app skating-imagery` shows `convex-dev-live-imagery` revoked and
   production's token not; Cloudflare's list no longer shows the deleted token, and rclone still
   reads both buckets. Production's next cut runs (Machinery › Imagery's attempt shows the cutter's
-  own log), which proves the cutter's new key, and so does dev's once dev's imagery is resumed,
-  each in its own bucket.
+  own log), which proves the cutter's new key. Dev never cuts (step 4.1), so its keys wait.
 - **If it fails:** a production cut refused by Fly or R2 means production's own token went instead:
   make a new one as at step 1.4 and set it on production's dashboard, then revoke the old one
   again.

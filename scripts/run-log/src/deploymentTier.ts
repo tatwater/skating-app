@@ -50,7 +50,7 @@ export interface CurrentDeployment {
   tier: DeploymentTier | null;
   /** Its own name (`agile-bee-397`); absent from a backend older than the field, `null` off the cloud. */
   name?: string | null;
-  /** Whether it writes the shared data (`lib/deployment`'s `writesSharedData`); absent when older. */
+  /** Whether it writes the shared data (`lib/deployment`'s `isProduction`); absent when older. */
   writesSharedData?: boolean;
 }
 

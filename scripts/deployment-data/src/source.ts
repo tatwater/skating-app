@@ -195,7 +195,7 @@ export async function readImportsInProgress(source: Source): Promise<number> {
   )) as { status?: unknown; value?: unknown };
   if (answer.status === 'error') {
     throw new Stop(
-      'the imports: the deployment answered with an error in place of its list of imports. A deploy key without deployment:backups:view is answered this way: give dev’s key that permission (docs/deploy-settings.md, step 5.1)',
+      'the imports: the deployment answered with an error in place of its list of imports. A deploy key without deployment:backups:view is answered this way: a key’s permissions can’t be changed, so make a new key with it, put it where this one is kept, and delete the old one (docs/deploy-settings.md, step 5.1)',
     );
   }
   if (answer.status !== 'success' || !Array.isArray(answer.value)) {

@@ -123,7 +123,7 @@ describe('the preflight', () => {
     );
     expect(result.warnings).toEqual([
       'STRAVA_CLIENT_ID set without STRAVA_CLIENT_SECRET; they work together',
-      'SOMETHING_ELSE is set but the code reads no such variable',
+      'SOMETHING_ELSE is set but the code reads no such variable (delete it on the dashboard: set-variables takes only names the code reads)',
     ]);
     expect(formatPreflight(result, 'production').ok).toBe(true);
     for (const name of Object.keys(VARIABLES)) expect(PROVIDED.has(name)).toBe(false);
@@ -183,7 +183,7 @@ describe('the preflight', () => {
       for (const tier of ['dev', 'production'] as const) {
         const result = comparePreflight([...required(tier), 'DEV_WRITES_SHARED_DATA'], tier);
         expect(result.warnings).toEqual([
-          'DEV_WRITES_SHARED_DATA is set but the code reads no such variable',
+          'DEV_WRITES_SHARED_DATA is set but the code reads no such variable (delete it on the dashboard: set-variables takes only names the code reads)',
         ]);
         expect(formatPreflight(result, tier).ok).toBe(true);
       }

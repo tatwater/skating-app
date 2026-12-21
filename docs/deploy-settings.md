@@ -499,8 +499,8 @@ workflow deploys with (`CONVEX_DEPLOY_KEY` in `convex-dev`), and step 2.1's key 
 
 ### 5.2 The token the page starts the workflow with
 
-- **Where:** GitHub → your avatar → **Settings** → **Developer settings** → **Fine-grained
-  tokens** → **Generate new token**: resource owner you, **Only select repositories** → this one,
+- **Where:** GitHub → your avatar → **Settings** → **Developer settings** → **Personal access
+  tokens** → **Fine-grained tokens** → **Generate new token**: resource owner you, **Only select repositories** → this one,
   **Repository permissions** → **Actions: Read and write** and nothing else, an expiry of **30
   days**. Then the Convex dashboard → the **dev** deployment → **Settings** → **Environment
   Variables** → `REFRESH_DISPATCH_TOKEN`.
@@ -518,7 +518,7 @@ workflow deploys with (`CONVEX_DEPLOY_KEY` in `convex-dev`), and step 2.1's key 
 - **Check:** on dev's console, **Refresh** no longer says it isn't set up. Put the expiry in your
   calendar: when it lapses the page's press is refused, and a new token goes in the same way.
 - **To revoke it** (a leak, or refreshes no longer wanted): GitHub → **Settings** → **Developer
-  settings** → **Fine-grained tokens** → the token → **Delete**; then delete
+  settings** → **Personal access tokens** → **Fine-grained tokens** → the token → **Delete**; then delete
   `REFRESH_DISPATCH_TOKEN` from dev's **Environment Variables**. The page then says refreshing isn't
   set up. Check **Actions** for runs you didn't start.
 

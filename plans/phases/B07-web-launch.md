@@ -852,13 +852,15 @@ variables; a deployment made from `production`.
    address (`skating-app-eight.vercel.app`) to the Preview environment on its `dev` branch
    (`docs/deploy-settings.md` Part 3), and build that branch for Preview by hand at once (Vercel's
    **Create Deployment**): dev's deploys are held through the cutover, so nothing else would, and
-   dev's console is needed before the hold lifts. All of it **before** changing the production
-   branch to `production`; then `skate.report` serves production. In the same sitting the site's
-   two addresses swap on Vercel's **Domains**: `skate.report` is served by the production branch
-   and `www.skate.report` redirects to it with a `308`, the other way round from before (§12,
-   2026-12-18; `docs/deploy-settings.md` 4.3). Production's `WEB_APP_URL` is `https://skate.report`.
-2. The production variables on Vercel, and the website deployed by the approved workflow after the
-   backend.
+   dev's console is needed before the hold lifts. All of it **after** the first deploy has made
+   the `production` branch, and right after production's branch tracking changes to it (as it ran,
+   above). In the same sitting the site's two addresses swap on Vercel's **Domains**:
+   `skate.report` is served by the production branch and `www.skate.report` redirects to it with a
+   `308`, the other way round from before (§12, 2026-12-18; `docs/deploy-settings.md` 4.4).
+   Production's `WEB_APP_URL` is `https://skate.report`.
+2. The production variables on Vercel, then the first Production build made by hand from
+   `production`; from the second deploy on, the approved workflow moves the branch after the
+   backend and Vercel builds it.
 
 ### §3.6 — People and services, and last
 
@@ -1089,6 +1091,10 @@ time; this is what the day found.
   token deleted in Cloudflare, after which rclone still read both buckets. No key that sat in dev's
   Convex works anywhere now. Open: production's next imagery cut, which proves the cutter's new key.
   Fly dates a secret by when its name was first made, not when it was last set.
+- **Dev's own imagery keys go unused** (found at B07's close): the imagery jobs are marked
+  `runsOn: 'production'`, so dev, having handed over, never cuts, and a press there is skipped too.
+  Dev's bucket and Fly app (§10's ruling of 2026-12-20, to try a change on dev first) wait for a way
+  to let dev cut on purpose; nothing proves dev's keys until then.
 - **Strava's deauthorization webhook went live on production** after production deployed main at
   `32ff1b39d` (2026-12-21, 18:43 UTC): the secret set, the subscribe run, one subscription pointing
   at production with a matching secret, and a real removal at Strava cleared the founder's
@@ -2528,7 +2534,7 @@ register's row is deleted (§2.3). Small on purpose: the variable and its reader
       variable was never stored.
     - **The Refresh page says how to renew its token.** When `REFRESH_DISPATCH_TOKEN` is unset, and
       after GitHub turns the token down on a press (HTTP 401; or 403 unless it is GitHub's rate
-      limit, `x-ratelimit-remaining: 0` or a `retry-after`), the page shows four short steps
+      limit: `x-ratelimit-remaining: 0`, a `retry-after`, or a message naming a rate limit), the page shows four short steps
       matching `docs/deploy-settings.md` 5.2 and a link to that section on GitHub. The refusal is
       still a toast (D268); the steps are help text. A refused press is kept on the server's record,
       as `devRefreshRuns.refusal: 'token'` (an optional field, a widen only), not in the page: it

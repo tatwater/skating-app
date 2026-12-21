@@ -46,8 +46,8 @@ Read, in this order: `plans/README.md` (conventions), the phase doc, its `07-roa
   files need codegen before a push.
 - **Production deploys only from the approved *Deploy production* workflow** (D466, D469); never
   `convex deploy` to prod by hand. A merge reaches production only when a *Deploy production* run
-  carries it. A one-off on production is a `@skating/deployment-data` command naming production, as
-  the runbook's are (`docs/deployment-and-release.md`).
+  carries it. A one-off on production uses the runbook's tools (`docs/deployment-and-release.md`):
+  a `@skating/deployment-data` command naming production, or a loader's own `--prod`.
 - **Offline codegen is `pnpm codegen:check` (in `packages/convex`), never CI's steps by hand.** On
   2026-12-16 those steps, run in a folder holding dev's `.env.local`, wrote a placeholder Clerk
   issuer to dev, and every dev sign-in was refused. The script refuses a real deployment before any

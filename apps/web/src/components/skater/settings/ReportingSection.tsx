@@ -57,7 +57,8 @@ const SKATES_TO_STRAVA =
 /**
  * Reports and tracks (7.9): the put-in default, the community-maps opt-out (D58 — reachable while
  * leaving, because it governs tracks that outlive the account), and the connected accounts. Strava
- * pushes only; its button and lockup are Strava's own, never altered and never louder than Gli.
+ * pushes only; its lockup is Strava's own and its button ours around Strava's unaltered wordmark
+ * (D489), neither louder than Gli.
  * Garmin waits ("Coming soon"); a GPX file stands in.
  */
 export function ReportingSection(props: ReportingSectionProps) {
