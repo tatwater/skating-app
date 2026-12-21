@@ -53,15 +53,20 @@ export function CodeStepActions({ children }: { children: ReactNode }) {
   return <div className="flex min-w-0 flex-col gap-2">{children}</div>;
 }
 
-/** *Send a new code*, counting down its wait in its own words while the clock runs; full width. */
+/**
+ * *Send a new code*, counting down its wait in its own words while the clock runs; full width, at
+ * the size of the buttons it stacks with (`sm` on the cards, the dialog's own beside its other ways).
+ */
 export function ResendButton({
   cooldown,
   loading,
   disabled = false,
   onClick,
   className,
+  size = 'sm',
 }: {
   cooldown: number;
+  size?: 'sm' | 'default';
   loading: boolean;
   /** Something else is under way (the code being checked). */
   disabled?: boolean;
@@ -70,7 +75,7 @@ export function ResendButton({
 }) {
   return (
     <Button
-      size="sm"
+      size={size}
       className={cn('w-full min-w-0', className)}
       disabled={cooldown > 0 || disabled}
       loading={loading}

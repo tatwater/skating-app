@@ -832,8 +832,13 @@ button, and the second ran past the card's edge on a phone, past its border once
 digits were wide. They now stack full width (`CodeStepActions` in `auth/CodeStep.tsx`), *Use a
 different email* (or *number*) first, then *Send a new code* with its countdown kept in the button
 and set in tabular digits, so the label doesn't shift each second. The dialog's *Send a new code*
-sits in the same stack, and Settings' phone code step uses the same label. `CodeStepNarrow`
-(the sign-in stories) holds every variant at a 320 px phone: nothing passes the card.
+sits in the same stack at the height and width of the dialog's other ways, and Settings' phone code
+step uses the same label. The card's foot (*Nothing after a minute? …* beside *Create an account* or
+*Sign in*) squeezed its words into a column at a phone's width; it now wraps by its own width,
+keeping them beside the way out while they hold a 10rem measure and stacking them above it, whole,
+when they can't. `CodeStepNarrow` (the sign-in stories) holds every variant at 320 px, 360 px and a
+desktop's card: nothing passes the card, the two quiet buttons match, and the foot stacks on a phone
+and sits side by side on a desktop.
 
 **The row's buttons.** The same report found the Passkeys row's *Rename* and *Remove* touching and
 unlike: *Rename* the outlined kicker button, *Remove* the kit's `bare` text button, whose bleed

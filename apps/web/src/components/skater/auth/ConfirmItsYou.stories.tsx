@@ -99,6 +99,19 @@ function Stage({ ways, closeFirstSheet }: { ways?: ConfirmWay[]; closeFirstSheet
 const dialog = () => within(document.body).findByRole('dialog', { name: 'Confirm it’s you' });
 const inCode = () =>
   expect(document.activeElement?.closest('[data-slot="code-input"]')).not.toBeNull();
+/**
+ * *Send a new code* at the height and width of the other ways under it: measured at once, so no
+ * node is held across an await.
+ */
+async function expectResendMatches(other: RegExp) {
+  const d = within(await dialog());
+  const r = (el: Element) => el.getBoundingClientRect();
+  const resend = r(d.getByRole('button', { name: /^Send a new code/ }));
+  const sibling = r(d.getByRole('button', { name: other }));
+  await expect(Math.round(resend.width)).toBe(Math.round(sibling.width));
+  await expect(Math.round(resend.height)).toBe(Math.round(sibling.height));
+}
+
 const firstSlot = async () =>
   within(await dialog()).getByRole('textbox', { name: 'Code' }) as HTMLInputElement;
 
@@ -113,6 +126,7 @@ export const WaitingForCode: Story = {
     await expect(d.getByRole('button', { name: /Send a new code · 0:\d\d/ })).toBeDisabled();
     await expect(d.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await expect(d.queryByText(/Verification required|Secured by Clerk/)).toBeNull();
+    await expectResendMatches(/^Text me a code$/);
   },
 };
 
@@ -126,6 +140,7 @@ export const WrongCode: Story = {
     await expect(await d.findByRole('alert')).toHaveTextContent('That code doesn’t match');
     await expect(d.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await expect(d.getByRole('button', { name: 'Send a new code' })).toBeEnabled();
+    await expectResendMatches(/^Text me a code$/);
   },
 };
 
@@ -151,6 +166,7 @@ export const AnotherWay: Story = {
     await d.findByText(/We’ve texted a code to the number ending in/);
     await expect(d.getByRole('button', { name: 'Email me a code' })).toBeVisible();
     await waitFor(inCode);
+    await expectResendMatches(/^Email me a code$/);
   },
 };
 

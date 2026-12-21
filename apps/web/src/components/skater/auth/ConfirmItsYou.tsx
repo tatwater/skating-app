@@ -457,6 +457,7 @@ export function ConfirmFlow({
           />
           <CodeStepActions>
             <ResendButton
+              size="default"
               cooldown={clock.cooldown}
               disabled={busy !== null}
               loading={sending}

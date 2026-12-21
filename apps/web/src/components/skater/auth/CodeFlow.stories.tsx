@@ -321,11 +321,59 @@ export const SignInLastUsedBetweenLight: Story = {
   globals: stageGlobals('light'),
 };
 
+/** The code step's variants, each at a narrow phone, a common phone, and a desktop's card. */
+const VARIANTS = [
+  ['email', 'Signing in by email'],
+  ['phone', 'Signing in by text'],
+  ['sign-up', 'Signing up'],
+] as const;
+const WIDTHS = [
+  ['320', 'w-[20rem]'],
+  ['360', 'w-[22.5rem]'],
+  ['desktop', 'w-[40rem]'],
+] as const;
+
+/** What one card measures, taken at once so no node is held across an await. */
+function measureCard(region: HTMLElement) {
+  const card = region.querySelector('[data-slot="system-card"]') as HTMLElement;
+  const box = card.getBoundingClientRect();
+  const resend = within(region).getByRole('button', { name: /Send a new code · 0:\d\d/ });
+  const other = within(region).getByRole('button', { name: /^Use a different (email|number)$/ });
+  const foot = card.lastElementChild as HTMLElement;
+  const words = foot.firstElementChild as HTMLElement;
+  const link = within(foot).queryByRole('link');
+  const footStyle = getComputedStyle(foot);
+  const footInner =
+    foot.clientWidth -
+    Number.parseFloat(footStyle.paddingLeft) -
+    Number.parseFloat(footStyle.paddingRight);
+  const r = (el: Element) => el.getBoundingClientRect();
+  return {
+    resend: r(resend),
+    other: r(other),
+    tabular: resend.querySelector('.tabular-nums') !== null,
+    // Every button inside the card, and none clipping its own label (a pixel is sub-pixel rounding:
+    // the faced button's corner dots sit on its edge, not a cut letter).
+    buttons: within(card)
+      .getAllByRole('button')
+      .map((b) => ({
+        name: b.textContent ?? '',
+        inside: r(b).left >= box.left && r(b).right <= box.right,
+        clipped: b.scrollWidth > b.clientWidth + 1,
+      })),
+    words: r(words),
+    link: link === null ? null : r(link),
+    footInner,
+  };
+}
+
 /**
- * The code step at a 320 px phone, in each of its variants: an emailed sign-in code, a texted one,
- * and sign-up's *Create account*. *Use a different email* (or *number*) and *Send a new code* stack
- * full width under the main button, the countdown in the button in tabular digits, and no button
- * runs past the card or clips its own label.
+ * The code step in each of its variants (an emailed sign-in code, a texted one, sign-up's *Create
+ * account*), at a 320 px and a 360 px phone and at a desktop's card. *Use a different email* (or
+ * *number*) and *Send a new code* stack full width at one height under the main button, the
+ * countdown in the button in tabular digits, and no button runs past the card or clips its label.
+ * The foot keeps its words beside the way out at a desktop's card, and on a phone stacks them
+ * above it, whole, rather than squeezing them into a column.
  */
 export const CodeStepNarrow: Story = {
   globals: stageGlobals('dark'),
@@ -334,59 +382,60 @@ export const CodeStepNarrow: Story = {
       data-surface="skater"
       className="flex flex-col gap-6 bg-bg py-4 font-(family-name:--family-sans) text-fg"
     >
-      {(
-        [
-          ['sign-in', 'Signing in by email'],
-          ['phone', 'Signing in by text'],
-          ['sign-up', 'Signing up'],
-        ] as const
-      ).map(([variant, label]) => (
-        <section key={variant} aria-label={label} className="w-[20rem] px-4">
-          <CodeFlow
-            mode={variant === 'sign-up' ? 'sign-up' : 'sign-in'}
-            client={fakeAuthClient()}
-            {...(variant === 'phone' ? { phone: fakePhoneClient() } : {})}
-            otherLink={<ChipLink link={<a href="#story" />}>Create an account</ChipLink>}
-          />
-        </section>
-      ))}
+      {WIDTHS.map(([width, className]) =>
+        VARIANTS.map(([variant, label]) => (
+          <section
+            key={`${variant}-${width}`}
+            aria-label={`${label}, ${width}`}
+            className={`${className} px-4`}
+          >
+            <CodeFlow
+              mode={variant === 'sign-up' ? 'sign-up' : 'sign-in'}
+              client={fakeAuthClient()}
+              {...(variant === 'phone' ? { phone: fakePhoneClient() } : {})}
+              otherLink={
+                <ChipLink link={<a href="#story" />}>
+                  {variant === 'sign-up' ? 'Sign in' : 'Create an account'}
+                </ChipLink>
+              }
+            />
+          </section>
+        )),
+      )}
     </div>
   ),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    const fill = async (label: string, field: string, value: string) => {
-      const region = within(c.getByRole('region', { name: label }));
-      await userEvent.type(region.getByRole('textbox', { name: field }), `${value}{Enter}`);
-      await region.findByRole('textbox', { name: 'Code' });
-    };
-    await fill('Signing in by email', 'Email address', 'kate.donovan.skates@example.com');
-    await fill('Signing in by text', 'Email or phone number', '(612) 555-0123');
-    await fill('Signing up', 'Email address', 'kate.donovan.skates@example.com');
-    for (const label of ['Signing in by email', 'Signing in by text', 'Signing up']) {
-      const region = c.getByRole('region', { name: label });
-      const card = region.querySelector('[data-slot="system-card"]') as HTMLElement;
-      const box = card.getBoundingClientRect();
-      const resend = within(region).getByRole('button', { name: /Send a new code · 0:\d\d/ });
-      const other = within(region).getByRole('button', {
-        name: /^Use a different (email|number)$/,
-      });
-      // Stacked: the other way first, the resend under it, each as wide as the other.
-      await expect(resend.getBoundingClientRect().top).toBeGreaterThan(
-        other.getBoundingClientRect().bottom,
-      );
-      await expect(Math.round(resend.getBoundingClientRect().width)).toBe(
-        Math.round(other.getBoundingClientRect().width),
-      );
-      await expect(resend.querySelector('.tabular-nums')).not.toBeNull();
-      for (const button of within(card).getAllByRole('button')) {
-        const r = button.getBoundingClientRect();
-        await expect(r.left).toBeGreaterThanOrEqual(box.left);
-        await expect(r.right).toBeLessThanOrEqual(box.right);
-        // A label clipped by its own button; a pixel is sub-pixel rounding (the faced button's
-        // corner dots sit on its edge), not a cut letter.
-        await expect(button.scrollWidth, `${label}: ${button.textContent}`).toBeLessThanOrEqual(
-          button.clientWidth + 1,
+    for (const [width] of WIDTHS) {
+      for (const [variant, label] of VARIANTS) {
+        const name = `${label}, ${width}`;
+        const field = variant === 'phone' ? 'Email or phone number' : 'Email address';
+        const value = variant === 'phone' ? '(612) 555-0123' : 'kate.donovan.skates@example.com';
+        await userEvent.type(
+          within(c.getByRole('region', { name })).getByRole('textbox', { name: field }),
+          `${value}{Enter}`,
         );
+        await within(c.getByRole('region', { name })).findByRole('textbox', { name: 'Code' });
+        const m = measureCard(c.getByRole('region', { name }));
+        // Stacked: the other way first, the resend under it, at one width and one height.
+        await expect(m.resend.top).toBeGreaterThan(m.other.bottom);
+        await expect(Math.round(m.resend.width)).toBe(Math.round(m.other.width));
+        await expect(Math.round(m.resend.height)).toBe(Math.round(m.other.height));
+        await expect(m.tabular).toBe(true);
+        for (const b of m.buttons) {
+          await expect(b.inside, `${name}: ${b.name}`).toBe(true);
+          await expect(b.clipped, `${name}: ${b.name}`).toBe(false);
+        }
+        if (m.link === null) continue; // the texted card's foot has words alone
+        if (width === 'desktop') {
+          // Side by side: the way out to the right of the words, on their line.
+          await expect(m.link.left, name).toBeGreaterThan(m.words.right);
+          await expect(m.link.top, name).toBeLessThan(m.words.bottom);
+        } else {
+          // Stacked: the words whole across the foot, the way out under them.
+          await expect(m.link.top, name).toBeGreaterThanOrEqual(m.words.bottom);
+          await expect(Math.round(m.words.width), name).toBe(Math.round(m.footInner));
+        }
       }
     }
   },

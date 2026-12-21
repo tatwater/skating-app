@@ -86,7 +86,9 @@ export function SystemCard({
     >
       <div className="flex flex-col gap-[1.375rem] px-[2.25rem] py-[2rem]">{children}</div>
       {foot != null && (
-        <div className="flex items-center justify-between gap-3 border-line border-t border-solid px-[2.25rem] py-[1rem] text-[0.8125rem] text-fg2 leading-[1.4]">
+        // The words beside the way out while they keep a readable measure (10rem); narrower, the row
+        // wraps by its own width and the words take the line above it, whole.
+        <div className="flex flex-wrap items-center justify-between gap-3 border-line border-t border-solid px-[2.25rem] py-[1rem] text-[0.8125rem] text-fg2 leading-[1.4] [&>:first-child]:min-w-0 [&>:first-child]:flex-[1_1_10rem]">
           {foot}
         </div>
       )}
