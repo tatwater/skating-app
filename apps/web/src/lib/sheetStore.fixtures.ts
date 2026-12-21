@@ -7,7 +7,12 @@
 import { type DraftPhoto, openPostSheet, type PostSheet } from '@skating/core';
 import { vi } from 'vitest';
 import { createSheetPhotoDb, type SheetPhotoRow } from './sheetPhotoDb';
-import { createFakeIndexedDb, type FakeIndexedDb } from './sheetPhotoDb.fake';
+import {
+  createFakeClock,
+  createFakeIndexedDb,
+  type FakeIndexedDb,
+  type FakeTimers,
+} from './sheetPhotoDb.fake';
 import {
   addSheetPhoto,
   releaseAllSheetPhotos,
@@ -45,22 +50,28 @@ export function stubObjectUrls() {
   return live;
 }
 
-/** A short deadline: a test of a hang should not take ten seconds. */
+/**
+ * The stores' deadline, on the fakes' own clock (`createFakeClock`): no real time is counted, so a
+ * hang is given up on within a few turns of the event loop and a healthy answer never is.
+ */
 const DEADLINE_MS = 15;
 let installed: FakeIndexedDb<SheetPhotoRow> | null = null;
 let installedTracks: FakeIndexedDb<SheetTrackRow> | null = null;
+let clock: FakeTimers | null = null;
 
 function connectToInstalled(): void {
   const fake = installed as FakeIndexedDb<SheetPhotoRow>;
-  setSheetPhotoDbForTests(createSheetPhotoDb(() => fake.factory, DEADLINE_MS));
+  const timers = clock as FakeTimers;
+  setSheetPhotoDbForTests(createSheetPhotoDb(() => fake.factory, DEADLINE_MS, timers));
   const tracks = installedTracks as FakeIndexedDb<SheetTrackRow>;
-  setSheetTrackDbForTests(createSheetTrackDb(() => tracks.factory, DEADLINE_MS));
+  setSheetTrackDbForTests(createSheetTrackDb(() => tracks.factory, DEADLINE_MS, timers));
 }
 
 /** Put the store on a fresh fake (and the tracks' store on one of its own, `fakeTrackStore`). */
 export function installFakeStore(): FakeIndexedDb<SheetPhotoRow> {
-  installed = createFakeIndexedDb<SheetPhotoRow>();
-  installedTracks = createFakeIndexedDb<SheetTrackRow>((row) => row.activityId);
+  clock = createFakeClock();
+  installed = createFakeIndexedDb<SheetPhotoRow>(undefined, clock);
+  installedTracks = createFakeIndexedDb<SheetTrackRow>((row) => row.activityId, clock);
   connectToInstalled();
   return installed;
 }

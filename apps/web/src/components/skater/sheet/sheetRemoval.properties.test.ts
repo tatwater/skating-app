@@ -330,7 +330,7 @@ const CASES: Record<string, Op[]> = {
 };
 
 beforeAll(() => {
-  // Only the clock: the fake's zero-delay timers still run.
+  // Only the date: the fake's answers run on their own clock (`createFakeClock`).
   vi.useFakeTimers({ toFake: ['Date'] });
 });
 

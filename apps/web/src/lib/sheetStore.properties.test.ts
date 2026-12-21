@@ -44,7 +44,7 @@ const KEY = 'skating.reportSheet.v2';
 const MAX_AGE_MS = 7 * DAY_MS;
 const BASE_TIME = Date.UTC(2026, 0, 10, 20);
 const RUNS = { numRuns: 60 };
-/** Each interleaving awaits real (zero-delay) timers; a run is a few hundred milliseconds of them. */
+/** Each interleaving waits on the fake store's answers, a turn of the event loop apiece. */
 const SLOW_TEST_MS = 120_000;
 
 type Fake = ReturnType<typeof installFakeStore>;
@@ -92,7 +92,8 @@ const account = fc.constantFrom('user_a', 'user_b', 'user_c');
 const words = fc.string({ maxLength: 12 });
 
 beforeAll(() => {
-  // Only the clock: the fake's zero-delay timers and the store's deadlines still run.
+  // Only the date: the fake's answers and the store's deadlines run on their own clock
+  // (`createFakeClock`), and the event loop's timers stay real.
   vi.useFakeTimers({ toFake: ['Date'] });
 });
 

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createSheetPhotoDb, type SheetPhotoDb, type SheetPhotoRow } from './sheetPhotoDb';
-import { createFakeIndexedDb, type FakeIndexedDb } from './sheetPhotoDb.fake';
+import { createFakeClock, createFakeIndexedDb, type FakeIndexedDb } from './sheetPhotoDb.fake';
 
 const file = (name: string) => new File(['bytes'], name, { type: 'image/jpeg' });
 
@@ -15,8 +15,10 @@ let fake: FakeIndexedDb<SheetPhotoRow>;
 let db: SheetPhotoDb;
 
 beforeEach(() => {
-  fake = createFakeIndexedDb<SheetPhotoRow>();
-  db = createSheetPhotoDb(() => fake.factory, 20);
+  // One clock for the fake's answers and the store's deadline, so load can't decide a test.
+  const clock = createFakeClock();
+  fake = createFakeIndexedDb<SheetPhotoRow>(undefined, clock);
+  db = createSheetPhotoDb(() => fake.factory, 20, clock);
 });
 
 describe('the store', () => {

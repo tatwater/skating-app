@@ -394,40 +394,58 @@ async function roomAlertHolds(t: T, was: Before): Promise<{ filled: boolean; cro
   return { filled, crossed };
 }
 
-test('the total is exactly what is stored and counted, and never past the ceiling', async () => {
-  let reached = 0;
-  let filled = 0;
-  let crossed = 0;
-  await fc.assert(
-    fc.asyncProperty(fc.array(step, { minLength: 10, maxLength: 30 }), async (steps) => {
-      vi.setSystemTime(START);
-      warn.mockClear();
-      const t = harness();
-      const ticketId = await t.run((ctx) =>
-        ctx.db.insert('supportTickets', {
-          category: 'other',
-          body: 'photos',
-          status: 'open',
-          createdAt: START,
-        }),
-      );
-      const messages: Id<'supportMessages'>[] = [];
-      let full = false;
-      for (const s of steps) {
-        const was = await before(t);
-        await apply(t, ticketId, messages, s);
-        // Counted at any step: a later erase deletes the refused rows with their message.
-        if (await holds(t)) full = true;
-        const room = await roomAlertHolds(t, was);
-        if (room.filled) filled++;
-        if (room.crossed) crossed++;
-      }
-      if (full) reached++;
-    }),
-    { numRuns: 60, endOnFailure: true },
-  );
-  // The histories reach the ceiling, and land on it exactly, so the property says something at its edge.
-  expect(reached).toBeGreaterThan(0);
-  expect(filled).toBeGreaterThan(0);
-  expect(crossed).toBeGreaterThan(0);
-});
+/**
+ * A pinned seed and a random one (the policy of the web sheet's property tests,
+ * `sheetStore.propertyRuns.ts`). The pinned run is the same histories on every build, so what it
+ * says about them is reproducible: they reach the ceiling, land on it exactly and cross the near
+ * mark, which is what makes the property say something at its edge. A random seed can't promise
+ * that: now and then none of its sixty histories crosses the mark without filling the room, and a
+ * build went red on exactly that (2026-12-20). So the random run checks the property alone and
+ * keeps the search widening. A failure prints its seed.
+ */
+const PINNED_SEED = 20261214;
+
+test.each([
+  { seed: PINNED_SEED, named: String(PINNED_SEED) },
+  { seed: undefined, named: 'random' },
+])(
+  'the total is exactly what is stored and counted, and never past the ceiling (seed $named)',
+  async ({ seed }) => {
+    let reached = 0;
+    let filled = 0;
+    let crossed = 0;
+    await fc.assert(
+      fc.asyncProperty(fc.array(step, { minLength: 10, maxLength: 30 }), async (steps) => {
+        vi.setSystemTime(START);
+        warn.mockClear();
+        const t = harness();
+        const ticketId = await t.run((ctx) =>
+          ctx.db.insert('supportTickets', {
+            category: 'other',
+            body: 'photos',
+            status: 'open',
+            createdAt: START,
+          }),
+        );
+        const messages: Id<'supportMessages'>[] = [];
+        let full = false;
+        for (const s of steps) {
+          const was = await before(t);
+          await apply(t, ticketId, messages, s);
+          // Counted at any step: a later erase deletes the refused rows with their message.
+          if (await holds(t)) full = true;
+          const room = await roomAlertHolds(t, was);
+          if (room.filled) filled++;
+          if (room.crossed) crossed++;
+        }
+        if (full) reached++;
+      }),
+      { numRuns: 60, endOnFailure: true, ...(seed === undefined ? {} : { seed }) },
+    );
+    if (seed === undefined) return;
+    // The pinned histories reach the ceiling, land on it exactly and cross the near mark.
+    expect(reached).toBeGreaterThan(0);
+    expect(filled).toBeGreaterThan(0);
+    expect(crossed).toBeGreaterThan(0);
+  },
+);
