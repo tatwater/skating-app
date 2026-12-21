@@ -551,7 +551,7 @@ kind, from `auth@`, replies to support:
 | Passkey added | `passkey_added` | `passkeyAdded` | the email's id and address |
 | Passkey removed | `passkey_removed` | `passkeyRemoved` | the email's id and address |
 | Sign in attempt with non-existent email | `sign_in_attempt_email_not_found` | `signInNoAccount` | the email's id and address |
-| Sign up attempt with existing email | `sign_up_attempt_email_exists` | `signUpExisting` | the email's id and address |
+| Sign up attempt with existing email | `sign_up_attempt_email_claimed` | `signUpExisting` | the email's id and address |
 | Invitation | `invitation` | `invitation` | the id, the address, and `action_url` (an `https` URL); `invitation.expires_in_days` when present |
 
 A payload missing what its template needs is logged by slug alone and ignored, never sent half
@@ -564,8 +564,22 @@ template's `data`:
   `template_slug`, and `clerk/javascript`'s `InvitationApi.ts` types it.
 - `sign_in_attempt_email_not_found` is named in a public issue of another app on Clerk
   (2026-11-30), not in Clerk's docs.
-- `passkey_added`, `passkey_removed` and `sign_up_attempt_email_exists` are read off the dashboard's
-  template names the way `primary_email_address_changed` and `account_locked` are spelled. Unproven.
+- `passkey_added`, `passkey_removed` and `sign_up_attempt_email_exists` were read off the
+  dashboard's template names the way `primary_email_address_changed` and `account_locked` are
+  spelled. Unproven.
+
+*Since, 2026-12-21:* all six slugs (these five and §19's `new_device_sign_in`) are confirmed
+against the dev instance's own template list, read through the Clerk CLI (names only). The sign-up
+notice's is `sign_up_attempt_email_claimed`, not the guessed `sign_up_attempt_email_exists`, which
+never matched, so Clerk alone sent that one until the rename (a later commit on the *Confirm it's
+you* PR, D490). `passkey_added` and `passkey_removed` are proven end to end on production as well:
+both emails arrived, ours and Clerk's, and then Clerk's delivery of those two was turned off. The
+fields each handler reads are all in the variables Clerk lists for its template, and none of them is
+required: `action_url` (the invitation's one required field), `invitation.expires_in_days` (read
+nested, as Clerk's `app.*` are, or under its dotted name), and for a new device `sign_in_method`,
+`browser_name`, `operating_system`, `location`, `ip_address` and `revoke_session_url`. The others
+read only the email's id and address. What Clerk writes in `sign_in_method` is still unknown, so
+`quietNewDeviceMethods` stays empty.
 - `action_url` and `invitation.expires_in_days` are the variables Clerk's template docs list; the
   three B08-2 slugs' `data` held exactly their templates' variables, so these are expected there,
   unproven until a real invitation's payload is read.
