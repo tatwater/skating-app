@@ -1,4 +1,4 @@
-import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
+import { useClerk, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import {
   beginEmailChange,
@@ -14,6 +14,7 @@ import {
 import { useState } from 'react';
 import { toast } from '../../kit/toast';
 import { clerkCodes, FAILURE_COPY } from '../auth/authFlow';
+import { useReverification } from '../auth/reverification';
 import type { ChangeEmailStep, ChangeEmailViewProps } from './ChangeEmail';
 import {
   codeOf,
@@ -69,7 +70,7 @@ export const ALREADY_YOURS = 'That’s already your email address.';
  * **Clerk guards these steps when reverification is on** (production's setting): adding an address,
  * making it primary and removing the old one each need a session confirmed in the last ten minutes,
  * and Clerk refuses them otherwise. Each step that starts one goes through `useReverification`, which
- * opens Clerk's "confirm it's you" dialog and runs the step again once it's done; closing that
+ * opens our *Confirm it's you* dialog (D490) and runs the step again once it's done; closing that
  * dialog stops quietly. The first step asks, so the rest normally fall inside the same window. The
  * one that can't ask is removing the old address: core's `removeOldEmail` reports any refusal as
  * `remove_failed` rather than throwing, so a removal past the window says so and offers its retry.
@@ -147,7 +148,7 @@ export function useChangeEmail(): {
     try {
       await work();
     } catch (e) {
-      // Closing Clerk's "confirm it's you" dialog isn't a failure.
+      // Closing the "confirm it's you" dialog isn't a failure.
       if (isReverificationCancelledError(e)) return;
       if (e instanceof Unchecked) {
         toast({ title: UNCHECKED_WORDS, tone: 'bad' });

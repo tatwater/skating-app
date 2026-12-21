@@ -1,5 +1,5 @@
 import type { EmailAddressResource } from '@clerk/shared/types';
-import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
+import { useClerk, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import * as Sentry from '@sentry/tanstackstart-react';
 import { api } from '@skating/convex/api';
@@ -21,6 +21,7 @@ import { Field, FieldDescription, FieldLabel, Input } from '../../kit/input';
 import { Section } from '../../kit/section-slug';
 import { AuthField, NEED_INPUT } from '../auth/AuthField';
 import { CODE_LENGTH, CodeInput } from '../auth/CodeInput';
+import { useReverification } from '../auth/reverification';
 import { INK_PRIMARY } from '../styles';
 import {
   codeOf,
@@ -295,7 +296,7 @@ export function GroupReplies() {
     try {
       await work();
     } catch (e) {
-      // Closing Clerk's "confirm it's you" dialog isn't a failure.
+      // Closing the "confirm it's you" dialog isn't a failure.
       if (isReverificationCancelledError(e)) return;
       if (toastLimitRefusal(e)) return;
       if (e instanceof Unchecked) toast({ title: UNCHECKED_WORDS, tone: 'bad' });

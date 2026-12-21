@@ -1,0 +1,448 @@
+import type { SessionVerificationLevel } from '@clerk/shared/types';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faKey } from '@fortawesome/sharp-regular-svg-icons';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from '../../kit/button';
+import {
+  Dialog,
+  DialogBody,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '../../kit/dialog';
+import { toast } from '../../kit/toast';
+import { OrRule } from '../settings/SettingsParts';
+import { INK_PRIMARY } from '../styles';
+import { type AuthFailure, FAILURE_COPY } from './authFlow';
+import { CODE_LENGTH } from './CodeInput';
+import { CodeField, focusCodeField, ResendButton, useResendClock } from './CodeStep';
+import {
+  CODE_FIELD_FAILURES,
+  CONFIRM_COPY,
+  type CodeWay,
+  type ConfirmNext,
+  type ConfirmStage,
+  type ConfirmWay,
+  confirmFailureWords,
+  type Verifier,
+} from './confirmWays';
+
+/** One of Clerk's requests to confirm, as the provider holds it. */
+export interface ConfirmRequest {
+  id: number;
+  level: SessionVerificationLevel;
+}
+
+const isCode = (way: ConfirmWay | null | undefined): way is CodeWay =>
+  way?.kind === 'email' || way?.kind === 'phone';
+
+const sameWay = (a: ConfirmWay, b: ConfirmWay | null) =>
+  b !== null && a.kind === b.kind && (a.kind === 'passkey' || a.id === (b as CodeWay).id);
+
+/**
+ * **Confirm it's you** (D490): our dialog for Clerk's reverification, in place of Clerk's own. It
+ * opens over the page when Clerk refuses a change for want of a fresh check. With a passkey on the
+ * account and a browser that can use one, it leads with the passkey, as Clerk's own does; otherwise
+ * it sends the emailed code at once (the way every account has). The other ways Clerk reports for
+ * this account sit underneath: the emailed code, a texted code to a number on it, a passkey. A right
+ * code, or a passkey, and the dialog closes and the change goes ahead by itself; a passkey confirms
+ * even the change that removes it.
+ *
+ * - **Refusals.** A code that doesn't match, has expired, or has had too many tries is said under
+ *   the field in sign-in's own words (`FAILURE_COPY`), and a new code can be sent at once. Anything
+ *   else that fails (a send, a check that didn't reach Clerk, a passkey) is a toast (D268).
+ * - **Cancel, Esc or a press outside** closes it and the change doesn't happen, with nothing said:
+ *   the caller hears Clerk's own *cancelled*, which every Settings flow already takes quietly.
+ * - **Keyboard and readers** as the sign-in card: focus goes to the code's first slot as the code
+ *   goes out, the slots are named *Code*, paste and the phone's one-time-code autofill fill all six,
+ *   and Enter checks a full code.
+ */
+export function ConfirmItsYouDialog({
+  request,
+  verifier,
+  passkeys,
+  onConfirmed,
+  onCancel,
+  container,
+}: {
+  /** The request being answered; `null` closes the dialog. */
+  request: ConfirmRequest | null;
+  verifier: Verifier;
+  /** Whether this browser can use a passkey (`usePasskeySupport`). */
+  passkeys: boolean;
+  onConfirmed: (id: number) => void;
+  onCancel: (id: number) => void;
+  container?: HTMLElement | null;
+}) {
+  // What was asked stays drawn while the dialog fades out, so it doesn't empty as it goes.
+  const [shown, setShown] = useState<ConfirmRequest | null>(request);
+  if (request !== null && request !== shown) setShown(request);
+  const current = request ?? shown;
+  return (
+    <Dialog
+      open={request !== null}
+      onOpenChange={(open) => {
+        if (!open && request !== null) onCancel(request.id);
+      }}
+    >
+      <DialogContent container={container} data-attr="confirm-its-you" className="ph-no-capture">
+        {current !== null && (
+          <ConfirmFlow
+            key={current.id}
+            level={current.level}
+            verifier={verifier}
+            passkeys={passkeys}
+            onConfirmed={() => onConfirmed(current.id)}
+            onCancel={() => onCancel(current.id)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type Busy = 'send' | 'verify' | 'passkey' | 'finish' | null;
+
+/** The steps inside the dialog: starting, a passkey, a code, or no way here. */
+export function ConfirmFlow({
+  level,
+  verifier,
+  passkeys,
+  onConfirmed,
+  onCancel,
+}: {
+  level: SessionVerificationLevel;
+  verifier: Verifier;
+  passkeys: boolean;
+  onConfirmed: () => void;
+  onCancel: () => void;
+}) {
+  const [stage, setStage] = useState<ConfirmStage>('first');
+  // `null` while the check starts.
+  const [offered, setOffered] = useState<ConfirmWay[] | null>(null);
+  const [way, setWay] = useState<ConfirmWay | null>(null);
+  // A second step reached from a first one in this dialog says so.
+  const [stepped, setStepped] = useState(false);
+  const [sent, setSent] = useState<'sending' | 'sent' | 'unsent'>('sending');
+  const [code, setCode] = useState('');
+  // A code Clerk refused can't be tried again until it changes, as at sign-in.
+  const [refused, setRefused] = useState<string | null>(null);
+  const [failure, setFailure] = useState<AuthFailure | null>(null);
+  // The browser's passkey sheet closed before it finished, on the passkey's own screen.
+  const [stopped, setStopped] = useState(false);
+  const [busy, setBusy] = useState<Busy>(null);
+  const clock = useResendClock();
+
+  const codeRef = useRef<HTMLDivElement>(null);
+  const passkeyRef = useRef<HTMLButtonElement>(null);
+  // An answer that lands after the dialog closed does nothing.
+  const alive = useRef(true);
+  const started = useRef(false);
+  // Focus moves after the render that follows, as on the sign-in card: the slots are still disabled
+  // from the check when its answer arrives.
+  const [focusTick, setFocusTick] = useState(0);
+  const refocus = () => setFocusTick((t) => t + 1);
+
+  const ways = (offered ?? []).filter((w) => w.kind !== 'passkey' || passkeys);
+  const others = ways.filter((w) => !sameWay(w, way));
+  const hasCode = ways.some(isCode);
+  const phones = ways.filter((w) => w.kind === 'phone').length;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on each way, and each request to refocus
+  useEffect(() => {
+    if (isCode(way)) focusCodeField(codeRef.current);
+    else if (way?.kind === 'passkey') passkeyRef.current?.focus();
+  }, [way, focusTick]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the check starts once, as the dialog opens
+  useEffect(() => {
+    alive.current = true;
+    if (!started.current) {
+      started.current = true;
+      void (async () => {
+        const result = await verifier.start(level);
+        if (!alive.current) return;
+        if (!result.ok) {
+          toast({ title: confirmFailureWords(result.failure, 'start'), tone: 'bad' });
+          onCancel();
+          return;
+        }
+        begin(result.next, false);
+      })();
+    }
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  function begin(next: ConfirmNext, fromStep: boolean) {
+    if (next === 'done') {
+      void finish();
+      return;
+    }
+    const usable = next.ways.filter((w) => w.kind !== 'passkey' || passkeys);
+    const first =
+      usable.find((w) => w.kind === 'passkey') ?? usable.find(isCode) ?? usable[0] ?? null;
+    setStage(next.stage);
+    setOffered(next.ways);
+    setStepped(fromStep && next.stage === 'second');
+    setWay(first);
+    setCode('');
+    setRefused(null);
+    setFailure(null);
+    setStopped(false);
+    setBusy(null);
+    clock.clear();
+    if (isCode(first)) void send(next.stage, first);
+  }
+
+  async function finish() {
+    setBusy('finish');
+    await verifier.finish();
+    if (alive.current) onConfirmed();
+  }
+
+  async function send(at: ConfirmStage, to: CodeWay) {
+    setBusy('send');
+    setSent('sending');
+    setFailure(null);
+    setCode('');
+    setRefused(null);
+    const outcome = await verifier.send(at, to);
+    if (!alive.current) return;
+    // A code typed while this one went (an earlier one, from the inbox) may be being checked.
+    setBusy((b) => (b === 'send' ? null : b));
+    if (outcome.ok) {
+      setSent('sent');
+      clock.start();
+    } else {
+      setSent('unsent');
+      toast({ title: confirmFailureWords(outcome.failure, 'send'), tone: 'bad' });
+    }
+    refocus();
+  }
+
+  // A code can be checked while a new one is on its way: the person may hold an earlier one.
+  const canVerify =
+    (busy === null || busy === 'send') &&
+    isCode(way) &&
+    code.length === CODE_LENGTH &&
+    code !== refused;
+
+  async function onVerify() {
+    if (!canVerify || !isCode(way)) return;
+    setBusy('verify');
+    setFailure(null);
+    const result = await verifier.attempt(stage, way, code);
+    if (!alive.current) return;
+    if (result.ok) {
+      begin(result.next, true);
+      return;
+    }
+    setBusy(null);
+    if (CODE_FIELD_FAILURES.has(result.failure)) {
+      setFailure(result.failure);
+      setRefused(code);
+      // A refused code is the moment someone needs another, as at sign-in.
+      clock.clear();
+    } else {
+      toast({ title: confirmFailureWords(result.failure, 'attempt'), tone: 'bad' });
+    }
+    refocus();
+  }
+
+  async function onPasskey() {
+    if (busy !== null) return;
+    setBusy('passkey');
+    setStopped(false);
+    const result = await verifier.passkey(stage);
+    if (!alive.current) return;
+    if (result?.ok) {
+      begin(result.next, true);
+      return;
+    }
+    setBusy(null);
+    if (result) {
+      toast({
+        title: confirmFailureWords(result.failure, hasCode ? 'passkey' : 'passkey-only'),
+        tone: 'bad',
+      });
+    } else if (way?.kind === 'passkey') {
+      // A closed sheet on the passkey's own screen is said under its line, with the codes below; from
+      // a code's screen it is the person changing their mind, and the code is still there.
+      setStopped(true);
+    }
+    refocus();
+  }
+
+  function onSwitch(to: ConfirmWay) {
+    if (busy !== null) return;
+    if (to.kind === 'passkey') {
+      void onPasskey();
+      return;
+    }
+    setWay(to);
+    setStopped(false);
+    clock.clear();
+    void send(stage, to);
+  }
+
+  const head = (
+    <DialogHeader>
+      <DialogTitle>{CONFIRM_COPY.title}</DialogTitle>
+      <DialogDescription>{CONFIRM_COPY.why}</DialogDescription>
+    </DialogHeader>
+  );
+  const cancel = (
+    <DialogClose render={<Button />} data-attr="confirm-its-you-cancel">
+      {CONFIRM_COPY.cancel}
+    </DialogClose>
+  );
+
+  // Starting: the body keeps a code screen's shape under the spinner, so nothing jumps.
+  if (offered === null) {
+    return (
+      <>
+        {head}
+        <DialogBody loading>
+          <div className="h-[1.5em]" />
+          <div className="h-[4.75rem]" />
+        </DialogBody>
+        <DialogFooter>{cancel}</DialogFooter>
+      </>
+    );
+  }
+
+  if (way === null) {
+    return (
+      <>
+        {head}
+        <DialogBody>
+          <p className="m-0">{CONFIRM_COPY.none}</p>
+        </DialogBody>
+        <DialogFooter>
+          <DialogClose render={<Button />}>{CONFIRM_COPY.close}</DialogClose>
+        </DialogFooter>
+      </>
+    );
+  }
+
+  const otherWays = others.length > 0 && (
+    <div data-slot="other-ways" className="flex flex-col gap-(--space-3)">
+      <OrRule />
+      <div className="flex flex-col gap-(--space-2)">
+        {others.map((other) => (
+          <Button
+            key={other.kind === 'passkey' ? 'passkey' : other.id}
+            className="w-full"
+            disabled={busy !== null}
+            loading={other.kind === 'passkey' && busy === 'passkey'}
+            onClick={() => onSwitch(other)}
+            data-attr={`confirm-its-you-${other.kind}`}
+          >
+            {other.kind === 'passkey' && <FontAwesomeIcon icon={faKey} aria-hidden="true" />}
+            {other.kind === 'passkey'
+              ? CONFIRM_COPY.usePasskey
+              : other.kind === 'email'
+                ? CONFIRM_COPY.emailInstead
+                : phones > 1
+                  ? CONFIRM_COPY.textTo(other.tail)
+                  : CONFIRM_COPY.textInstead}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const step = stepped ? `${CONFIRM_COPY.secondStep} ` : '';
+
+  if (way.kind === 'passkey') {
+    return (
+      <>
+        {head}
+        <DialogBody>
+          {/* A closed sheet takes the line's place, read out as it changes. */}
+          <p className="m-0" aria-live="polite">
+            {step}
+            {stopped ? CONFIRM_COPY.passkeyStopped(hasCode) : CONFIRM_COPY.passkey}
+          </p>
+          {otherWays}
+        </DialogBody>
+        <DialogFooter>
+          {cancel}
+          <Button
+            ref={passkeyRef}
+            variant="primary"
+            className={INK_PRIMARY}
+            loading={busy === 'passkey' || busy === 'finish'}
+            onClick={() => void onPasskey()}
+            data-attr="confirm-its-you-passkey-lead"
+          >
+            <FontAwesomeIcon icon={faKey} aria-hidden="true" />
+            {CONFIRM_COPY.usePasskeyLead}
+          </Button>
+        </DialogFooter>
+      </>
+    );
+  }
+
+  const [before, to, after] =
+    way.kind === 'email' ? CONFIRM_COPY.email[sent](way.to) : CONFIRM_COPY.phone[sent](way.tail);
+
+  return (
+    <>
+      {head}
+      <form
+        noValidate
+        className="contents"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void onVerify();
+        }}
+      >
+        <DialogBody>
+          <p className="m-0" aria-live="polite">
+            {step}
+            {before} <b className="font-medium text-fg">{to}</b>
+            {after}
+          </p>
+          <CodeField
+            rootRef={codeRef}
+            value={code}
+            disabled={busy === 'verify' || busy === 'finish'}
+            need={failure !== null ? FAILURE_COPY[failure] : null}
+            onValueChange={(next) => {
+              setCode(next);
+              if (next !== refused) setFailure(null);
+            }}
+          />
+          <div className="flex">
+            <ResendButton
+              cooldown={clock.cooldown}
+              disabled={busy !== null && busy !== 'send'}
+              loading={busy === 'send'}
+              onClick={() => void send(stage, way)}
+            />
+          </div>
+          {otherWays}
+        </DialogBody>
+        <DialogFooter>
+          {cancel}
+          <Button
+            type="submit"
+            variant="primary"
+            className={INK_PRIMARY}
+            disabled={code.length !== CODE_LENGTH || code === refused}
+            loading={busy === 'verify' || busy === 'finish'}
+            data-attr="confirm-its-you-confirm"
+          >
+            {CONFIRM_COPY.confirm}
+          </Button>
+        </DialogFooter>
+      </form>
+    </>
+  );
+}
