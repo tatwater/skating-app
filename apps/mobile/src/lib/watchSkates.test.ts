@@ -1,0 +1,344 @@
+import { FRESHNESS_WINDOW_MS } from '@skating/core';
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  connectedSince,
+  legCredit,
+  postCredit,
+  type RecordedSkate,
+  recordedOn,
+  SKATE_DOOR_WORDS,
+  type SkateToReport,
+  showWatchRow,
+  skateDoorHref,
+  skateDoorPlan,
+  skatesToReport,
+  timedPoints,
+  trackOwnerLabel,
+  WATCH_MAKER_IDS,
+  WATCH_SERVICE,
+  WATCH_SETTINGS_WORDS,
+  type WatchSkate,
+  watchPostingOpen,
+  withCredit,
+} from './watchSkates';
+
+const NOW = Date.UTC(2027, 0, 16, 17, 0);
+const HOUR = 3600_000;
+
+describe('the device credit', () => {
+  it('rides the author’s name, untouched', () => {
+    expect(withCredit('Kate Donovan', 'Garmin fēnix 8')).toBe('Kate Donovan via Garmin fēnix 8');
+    expect(withCredit('Kate Donovan', undefined)).toBe('Kate Donovan');
+    expect(withCredit('Kate Donovan', null)).toBe('Kate Donovan');
+    expect(withCredit('Kate Donovan', '')).toBe('Kate Donovan');
+  });
+
+  it('words the map key’s line', () => {
+    expect(recordedOn('Garmin fēnix 8')).toBe('Recorded on Garmin fēnix 8');
+  });
+
+  it('names the track by its owner’s first name', () => {
+    expect(trackOwnerLabel('Kate Donovan')).toBe('Kate’s track');
+    expect(trackOwnerLabel('  Chris  ')).toBe('Chris’ track');
+    expect(trackOwnerLabel('')).toBe('Their track');
+    expect(trackOwnerLabel(undefined)).toBe('Their track');
+  });
+
+  it('puts the first credited report’s device on a Post’s byline', () => {
+    expect(postCredit([])).toBeUndefined();
+    expect(postCredit([{}, { silhouette: null }, { silhouette: {} }])).toBeUndefined();
+    expect(
+      postCredit([
+        { silhouette: {} },
+        { silhouette: { pathCredit: 'Garmin fēnix 8' } },
+        { silhouette: { pathCredit: 'Garmin Forerunner 965' } },
+      ]),
+    ).toBe('Garmin fēnix 8');
+  });
+
+  it('names a report’s own device inside a Post only when the byline didn’t', () => {
+    expect(legCredit(undefined, 'Garmin fēnix 8')).toBeUndefined();
+    expect(legCredit('Garmin fēnix 8', 'Garmin fēnix 8')).toBeUndefined();
+    expect(legCredit('Garmin Forerunner 965', 'Garmin fēnix 8')).toBe('Garmin Forerunner 965');
+    expect(legCredit('Garmin fēnix 8', undefined)).toBe('Garmin fēnix 8');
+  });
+});
+
+const recorded = (over: Partial<RecordedSkate> & { activityId: string }): RecordedSkate => ({
+  startTime: NOW - 2 * HOUR,
+  endTime: NOW - HOUR,
+  promptState: 'pending',
+  waterBodyId: 'lake1',
+  waterBodyName: 'Mascoma Lake',
+  ...over,
+});
+const watch = (over: Partial<WatchSkate> & { activityId: string }): WatchSkate => ({
+  credit: 'Garmin fēnix 8',
+  startTime: NOW - 2 * HOUR,
+  endTime: NOW - HOUR,
+  waterBodyId: 'lake1',
+  waterBodyName: 'Mascoma Lake',
+  state: 'postable',
+  dismissed: false,
+  ...over,
+});
+const ids = (list: SkateToReport[]) => list.map((e) => `${e.kind}:${e.skate.activityId}`);
+
+describe('skatesToReport', () => {
+  it('offers recordings as before: unreported, not waved off, inside the week', () => {
+    const list = skatesToReport(
+      [
+        recorded({ activityId: 'fresh' }),
+        recorded({ activityId: 'linked', linkedReportId: 'r1' }),
+        recorded({ activityId: 'nulllink', linkedReportId: null, startTime: NOW - 5 * HOUR }),
+        recorded({ activityId: 'waved', promptState: 'dismissed' }),
+        recorded({
+          activityId: 'old',
+          startTime: NOW - FRESHNESS_WINDOW_MS - 3 * HOUR,
+          endTime: null,
+        }),
+      ],
+      [],
+      NOW,
+    );
+    expect(ids(list)).toEqual(['recorded:fresh', 'recorded:nulllink']);
+  });
+
+  it('offers a watch skate once, from the watch list, while it can be posted', () => {
+    const list = skatesToReport(
+      [recorded({ activityId: 'w1' }), recorded({ activityId: 'w2', linkedReportId: 'r9' })],
+      [watch({ activityId: 'w1' }), watch({ activityId: 'w2', state: 'reported' })],
+      NOW,
+    );
+    expect(ids(list)).toEqual(['watch:w1']);
+  });
+
+  it('keeps a dismissed watch skate, at the bottom', () => {
+    const list = skatesToReport(
+      [recorded({ activityId: 'mine', startTime: NOW - 9 * HOUR })],
+      [
+        watch({ activityId: 'quiet', dismissed: true, startTime: NOW - HOUR }),
+        watch({ activityId: 'new', startTime: NOW - 3 * HOUR }),
+      ],
+      NOW,
+    );
+    expect(ids(list)).toEqual(['watch:new', 'recorded:mine', 'watch:quiet']);
+  });
+
+  it('orders newest first with every dismissed skate below every one that wasn’t', () => {
+    const skate = fc.record({
+      start: fc.integer({ min: 1, max: 6 * 24 }),
+      dismissed: fc.boolean(),
+      fromWatch: fc.boolean(),
+    });
+    fc.assert(
+      fc.property(fc.array(skate, { maxLength: 12 }), (skates) => {
+        const rec: RecordedSkate[] = [];
+        const wat: WatchSkate[] = [];
+        skates.forEach((s, i) => {
+          const startTime = NOW - s.start * HOUR;
+          const endTime = startTime + HOUR / 2;
+          if (s.fromWatch) {
+            wat.push(watch({ activityId: `w${i}`, startTime, endTime, dismissed: s.dismissed }));
+          } else {
+            rec.push(recorded({ activityId: `r${i}`, startTime, endTime }));
+          }
+        });
+        const list = skatesToReport(rec, wat, NOW);
+        // Every one offered: recordings never dismissed here, watch skates all postable.
+        expect(list).toHaveLength(skates.length);
+        const quiet = list.map((e) => e.kind === 'watch' && e.skate.dismissed);
+        const firstQuiet = quiet.indexOf(true);
+        if (firstQuiet >= 0) expect(quiet.slice(firstQuiet).every(Boolean)).toBe(true);
+        for (let i = 1; i < list.length; i++) {
+          if (quiet[i] !== quiet[i - 1]) continue;
+          expect((list[i - 1] as SkateToReport).skate.startTime).toBeGreaterThanOrEqual(
+            (list[i] as SkateToReport).skate.startTime,
+          );
+        }
+      }),
+    );
+  });
+});
+
+describe('watchPostingOpen', () => {
+  it('is closed with both switches off, or with no flags read yet', () => {
+    expect(watchPostingOpen(undefined, 'garmin', true)).toBe(false);
+    expect(watchPostingOpen(null, 'garmin', true)).toBe(false);
+    expect(watchPostingOpen({}, 'garmin', true)).toBe(false);
+    expect(
+      watchPostingOpen({ 'garmin-posts': false, 'garmin-posts-invited': false }, 'garmin', true),
+    ).toBe(false);
+  });
+
+  it('opens to everyone, or to invitees only', () => {
+    expect(watchPostingOpen({ 'garmin-posts': true }, 'garmin', false)).toBe(true);
+    expect(watchPostingOpen({ 'garmin-posts-invited': true }, 'garmin', true)).toBe(true);
+    expect(watchPostingOpen({ 'garmin-posts-invited': true }, 'garmin', false)).toBe(false);
+  });
+
+  it('is never open for something that isn’t a watch maker', () => {
+    expect(watchPostingOpen({ 'garmin-posts': true }, 'native', true)).toBe(false);
+  });
+});
+
+describe('timedPoints', () => {
+  it('pairs each point with its time, one to one', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.tuple(
+            fc.double({ min: -180, max: 180, noNaN: true }),
+            fc.double({ min: -90, max: 90, noNaN: true }),
+            fc.integer({ min: 0, max: 2 ** 41 }),
+          ),
+          { maxLength: 40 },
+        ),
+        (rows) => {
+          const points = timedPoints({
+            path: { coordinates: rows.map(([lng, lat]) => [lng, lat, 200]) },
+            times: rows.map(([, , t]) => t),
+          });
+          expect(points).toHaveLength(rows.length);
+          points.forEach((p, i) => {
+            const [lng, lat, t] = rows[i] as [number, number, number];
+            expect(p).toEqual({ lat, lng, t });
+          });
+        },
+      ),
+    );
+  });
+
+  it('places nothing from a track whose times don’t line up, or from no track', () => {
+    expect(timedPoints(null)).toEqual([]);
+    expect(timedPoints({ path: { coordinates: [[1, 2]] }, times: [1, 2] })).toEqual([]);
+    expect(
+      timedPoints({
+        path: {
+          coordinates: [
+            [1, 2],
+            [Number.NaN, 2],
+          ],
+        },
+        times: [1, 2],
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe('skateDoorPlan', () => {
+  it('says why it opens nothing', () => {
+    expect(skateDoorPlan({ state: 'posted', reportId: 'r1' })).toEqual({
+      kind: 'closed',
+      closed: SKATE_DOOR_WORDS.posted,
+      reportId: 'r1',
+    });
+    expect(skateDoorPlan({ state: 'tooOld' })).toEqual({
+      kind: 'closed',
+      closed: SKATE_DOOR_WORDS.tooOld,
+    });
+    expect(skateDoorPlan({ state: 'gone' })).toEqual({
+      kind: 'closed',
+      closed: SKATE_DOOR_WORDS.gone,
+    });
+    expect(SKATE_DOOR_WORDS.tooOld).toContain('seven days');
+  });
+
+  it('opens with the lake, the times and the timed track', () => {
+    const plan = skateDoorPlan({
+      state: 'postable',
+      activityId: 'a1',
+      provider: 'garmin',
+      credit: 'Garmin fēnix 8',
+      startTime: 100,
+      endTime: 500,
+      waterBodyId: 'lake1',
+      track: {
+        path: {
+          coordinates: [
+            [-72.1, 43.6],
+            [-72.2, 43.7],
+          ],
+        },
+        times: [100, 500],
+      },
+    });
+    expect(plan).toEqual({
+      kind: 'open',
+      activityId: 'a1',
+      waterBodyId: 'lake1',
+      startMs: 100,
+      endMs: 500,
+      start: { lat: 43.6, lng: -72.1 },
+      points: [
+        { lat: 43.6, lng: -72.1, t: 100 },
+        { lat: 43.7, lng: -72.2, t: 500 },
+      ],
+    });
+  });
+
+  it('opens with the lake and the times alone when no track was kept', () => {
+    expect(
+      skateDoorPlan({
+        state: 'postable',
+        activityId: 'a2',
+        provider: 'garmin',
+        credit: 'Garmin',
+        startTime: 100,
+        track: null,
+      }),
+    ).toEqual({ kind: 'open', activityId: 'a2', startMs: 100, endMs: 100, points: [] });
+  });
+});
+
+describe('the Settings row', () => {
+  it('shows connected, or to someone who may connect; nothing to anyone else', () => {
+    expect(showWatchRow(undefined)).toBe(false);
+    expect(showWatchRow(null)).toBe(false);
+    expect(showWatchRow({ connected: false, connectedAt: null, refusal: 'Not yet' })).toBe(false);
+    expect(showWatchRow({ connected: false, connectedAt: null, refusal: null })).toBe(true);
+    expect(showWatchRow({ connected: true, connectedAt: 1, refusal: 'Leaving' })).toBe(true);
+  });
+
+  it('says since when, as a day', () => {
+    expect(connectedSince(Date.UTC(2027, 0, 3, 15), 'America/New_York')).toBe(
+      'Connected · Since January 3, 2027',
+    );
+    // Late in the evening in New York is already the next day in UTC: the viewer's zone decides.
+    expect(connectedSince(Date.UTC(2027, 0, 4, 3), 'America/New_York')).toBe(
+      'Connected · Since January 3, 2027',
+    );
+    expect(connectedSince(Date.UTC(2027, 0, 4, 3))).toMatch(
+      /^Connected · Since January [34], 2027$/,
+    );
+  });
+
+  it('names each maker’s service and words the row without a day count', () => {
+    expect(WATCH_SERVICE.garmin.name).toBe('Garmin Connect™');
+    expect(WATCH_SETTINGS_WORDS.connectedBody('Garmin')).toContain('Garmin watch');
+    expect(WATCH_SETTINGS_WORDS.notConnectedBody('Garmin')).toContain('Garmin watch');
+    expect(WATCH_SETTINGS_WORDS.disconnectTitle('Garmin Connect™')).toBe(
+      'Disconnect Garmin Connect™?',
+    );
+    for (const words of Object.values(WATCH_SETTINGS_WORDS)) {
+      const text = typeof words === 'function' ? words('Garmin') : words;
+      expect(text).not.toMatch(/\d+ days?/);
+    }
+  });
+});
+
+describe('the makers', () => {
+  it('gives every maker in the registry a row', () => {
+    expect(WATCH_MAKER_IDS).toEqual(['garmin']);
+    for (const id of WATCH_MAKER_IDS) expect(WATCH_SERVICE[id].trademark).toContain('trademarks');
+  });
+
+  it('builds the skate door’s address with a fresh stamp', () => {
+    expect(skateDoorHref('a1', 42)).toEqual({
+      pathname: '/report',
+      params: { skate: 'a1', at: '42' },
+    });
+    expect(skateDoorHref('a1').params.at).toMatch(/^\d+$/);
+  });
+});

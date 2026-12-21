@@ -1,8 +1,8 @@
 /**
  * The doors onto the sheet (A10 §4.2 / D187) as the tab's params: a body (`?body=`), a finished
- * recording (`?track=`), an unreported skate (`?activity=`), a saved draft (`?draft=`), a
- * published Report to edit (`?edit=`), or nothing (the tab: your location's lake, else the
- * picker). Each builds the same `PostSheet` through the pure model; this is where the device's
+ * recording (`?track=`), an unreported skate (`?activity=`), a skate a watch delivered or an
+ * invitation names (`?skate=`, B09 §7), a saved draft (`?draft=`), a published Report to edit
+ * (`?edit=`), or nothing (the tab: your location's lake, else the picker). Each builds the same `PostSheet` through the pure model; this is where the device's
  * facts — the GPS fix, the queued track, the cached lake — are read. Native glue, untested;
  * the model it feeds is.
  */
@@ -23,15 +23,22 @@ import { randomUUID } from 'expo-crypto';
 import * as Location from 'expo-location';
 import { resolveCachedBody } from './bodyCache';
 import { convex } from './convex';
-import { getDraft, getTrack } from './draftStore';
+import { getDraft, getTrack, saveImportedTrack } from './draftStore';
 import { getSuggestedSkateWindow } from './dwellTracker';
 import { getSheet } from './sheetStore';
+import { SKATE_DOOR_WORDS, type SkateDoorClosed, skateDoorPlan } from './watchSkates';
 
 export interface DoorParams {
   body?: string;
   name?: string;
   track?: string;
   activity?: string;
+  /**
+   * A skate by its server id (B09 §7.1): a watch skate the person holds, opened from the server's
+   * own answer (`deliveries.skateForSheet`), or else one of their own recordings, by the
+   * `activity` door. The invitation's push and its bell row open this one.
+   */
+  skate?: string;
   draft?: string;
   edit?: string;
   /**
@@ -55,6 +62,7 @@ export function doorKey(p: DoorParams): string {
     p.draft && `draft:${p.draft}`,
     p.track && `track:${p.track}`,
     p.activity && `activity:${p.activity}`,
+    p.skate && `skate:${p.skate}`,
     p.body && `body:${p.body}`,
     p.at && `at:${p.at}`,
   ]
@@ -75,13 +83,14 @@ export function doorHref(params: Omit<DoorParams, 'at'>): {
 /**
  * Build the sheet for the door. Async because the track door snaps its start to a launch (D198)
  * and the edit door reads the published Report; the page door reads GPS. `null` when a door
- * names something that is gone (a draft deleted, a Report not the author's).
+ * names something that is gone (a draft deleted, a Report not the author's); the skate door says
+ * why in words of its own (`SkateDoorClosed`).
  */
 export async function openDoor(
   params: DoorParams,
   showPutInDefault: boolean | undefined,
   now: number,
-): Promise<PostSheet | null> {
+): Promise<PostSheet | SkateDoorClosed | null> {
   const showPutIn = resolveShowPutInDefault(showPutInDefault);
 
   if (params.edit) {
@@ -161,22 +170,7 @@ export async function openDoor(
     );
     // The start snaps to a known launch inside the radius, else the sheet asks (D198).
     if (start && params.body) {
-      const snapped = await snapStart(params.body, { lat: start.lat, lng: start.lng });
-      const first = post.reports[0];
-      if (first) {
-        post = updateReport(post, first.id, (r) => ({
-          ...r,
-          sheet: {
-            ...r.sheet,
-            scalars: {
-              ...r.sheet.scalars,
-              point: { lat: start.lat, lng: start.lng },
-              ...(snapped !== null ? { putInId: snapped } : {}),
-            },
-          },
-        }));
-      }
-      post = { ...post, dirty: false };
+      post = await withStart(post, params.body, { lat: start.lat, lng: start.lng });
     }
     return post;
   }
@@ -202,25 +196,12 @@ export async function openDoor(
     );
     if (start && params.body) {
       const [lng, lat] = start as [number, number];
-      const snapped = await snapStart(params.body, { lat, lng });
-      const first = post.reports[0];
-      if (first) {
-        post = updateReport(post, first.id, (r) => ({
-          ...r,
-          sheet: {
-            ...r.sheet,
-            scalars: {
-              ...r.sheet.scalars,
-              point: { lat, lng },
-              ...(snapped !== null ? { putInId: snapped } : {}),
-            },
-          },
-        }));
-      }
-      post = { ...post, dirty: false };
+      post = await withStart(post, params.body, { lat, lng });
     }
     return post;
   }
+
+  if (params.skate) return openSkateDoor(params.skate, showPutIn, showPutInDefault, now);
 
   if (params.body) {
     const post = openPostSheet(
@@ -304,6 +285,89 @@ function withDwell(post: PostSheet, waterBodyId: string): PostSheet {
     },
   }));
   return { ...next, dirty: false };
+}
+
+/** The track's first point as the Report's point, and the put-in it snaps to (D198), if any. */
+async function withStart(
+  post: PostSheet,
+  waterBodyId: string,
+  start: { lat: number; lng: number },
+): Promise<PostSheet> {
+  const snapped = await snapStart(waterBodyId, start);
+  const first = post.reports[0];
+  if (!first) return post;
+  const next = updateReport(post, first.id, (r) => ({
+    ...r,
+    sheet: {
+      ...r.sheet,
+      scalars: {
+        ...r.sheet.scalars,
+        point: start,
+        ...(snapped !== null ? { putInId: snapped } : {}),
+      },
+    },
+  }));
+  return { ...next, dirty: false };
+}
+
+/**
+ * **The skate door** (B09 §7.1, §7.2): the person's held watch skate, from the server's answer — the
+ * lake, the day, the start and the end, and, when a track was kept, its times written beside the
+ * phone's imported tracks (`saveImportedTrack`), so photos place along it as along a GPX import.
+ * One kept without a track opens with the lake and the times alone. Posted, too old or gone, it says
+ * so. A skate the server doesn't hold as a watch skate is one of the person's own recordings, and
+ * opens as the `activity` door does.
+ */
+async function openSkateDoor(
+  activityId: string,
+  showPutIn: boolean,
+  showPutInDefault: boolean | undefined,
+  now: number,
+): Promise<PostSheet | SkateDoorClosed | null> {
+  const answer = await convex.query(api.deliveries.skateForSheet, {
+    activityId: activityId as Id<'gpsActivities'>,
+  });
+  if (answer.state === 'gone') {
+    const mine = await convex.query(api.gpsActivities.listMine, {}).catch(() => []);
+    const own = mine.find((a) => a.activityId === activityId);
+    if (own?.linkedReportId !== undefined) {
+      return { closed: SKATE_DOOR_WORDS.posted, reportId: own.linkedReportId };
+    }
+    if (own) {
+      return openDoor(
+        {
+          activity: activityId,
+          ...(own.waterBodyId !== undefined ? { body: own.waterBodyId } : {}),
+          ...(own.waterBodyName !== null ? { name: own.waterBodyName } : {}),
+        },
+        showPutInDefault,
+        now,
+      );
+    }
+  }
+  const plan = skateDoorPlan(answer);
+  if (plan.kind === 'closed') {
+    return {
+      closed: plan.closed,
+      ...(plan.reportId !== undefined ? { reportId: plan.reportId } : {}),
+    };
+  }
+  // The times reach the phone and are never sent back (D478); posting drops the server's copy.
+  if (plan.points.length >= 2) saveImportedTrack(plan.activityId, plan.points);
+  const post = openPostSheet(
+    'activity',
+    {
+      ...(plan.waterBodyId !== undefined ? { waterBodyId: plan.waterBodyId } : {}),
+      activityId: plan.activityId,
+      showPutIn,
+      gpsWindow: { endMs: plan.endMs, startMs: plan.startMs },
+    },
+    now,
+    randomUUID,
+  );
+  return plan.start && plan.waterBodyId !== undefined
+    ? withStart(post, plan.waterBodyId, plan.start)
+    : post;
 }
 
 async function snapStart(

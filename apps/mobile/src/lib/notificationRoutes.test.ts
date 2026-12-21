@@ -51,3 +51,34 @@ describe('the support-email notice', () => {
     expect(you).toMatch(/setPrefs\(\{ prefs: \{ \[key\]: v \} \}\)/);
   });
 });
+
+/** **A skate's invitation in the bell** (B09 §5.3): opens the sheet from that skate. */
+describe('the skate invitation’s row', () => {
+  const view: NotificationView = {
+    id: 'n2',
+    createdAt: 1,
+    type: 'activity_detected',
+    activityId: 'k17skate',
+    body: { id: 'lake1', name: 'Mascoma Lake' },
+    startTime: Date.UTC(2027, 0, 16, 14, 30),
+  };
+
+  it('opens the report sheet’s skate door', () => {
+    const { target } = describeNotification(view);
+    expect(notificationRoute(target, view)).toEqual({
+      pathname: '/report',
+      params: { skate: 'k17skate', at: expect.any(String) },
+    });
+  });
+
+  it('sends a skate no lake matched to the You tab, where the lake can be added', () => {
+    const lakeless: NotificationView = { ...view, body: null };
+    expect(notificationRoute(describeNotification(lakeless).target, lakeless)).toBe('/you');
+  });
+
+  it('routes a push’s target, which carries no view, as before', () => {
+    expect(
+      notificationRoute({ kind: 'unreported_skates' }, { type: 'unknown', id: '', createdAt: 0 }),
+    ).toBe('/you');
+  });
+});

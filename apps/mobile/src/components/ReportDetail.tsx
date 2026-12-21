@@ -27,6 +27,7 @@ import { Alert, Image, Pressable } from 'react-native';
 import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
 import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs } from '../lib/signedInArgs';
+import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
 import { Comments } from './CommentThread';
 import { Badge, Chips, DetailLoading, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
@@ -181,7 +182,8 @@ export function ReportDetail({ reportId }: { reportId: string }) {
               size={20}
             />
             <Text color={authorBlocked ? 'foregroundMuted' : 'foreground'} fontSize={13}>
-              by {authorName}
+              {/* The device credit rides the author's name while the track exists (B09 §6.2). */}
+              by {withCredit(authorName, track?.credit)}
             </Text>
             {authorBlocked ? <BlockedChip /> : null}
           </XStack>
@@ -354,6 +356,18 @@ export function ReportDetail({ reportId }: { reportId: string }) {
       >
         View the lake
       </Text>
+
+      {/* The map's key for a track a watch recorded (B09 §6.2): whose line it is, and the device. */}
+      {track?.credit ? (
+        <YStack gap="0-5">
+          <Text color="foreground" fontSize={12} fontWeight="600">
+            {trackOwnerLabel(authorName)}
+          </Text>
+          <Text color="foregroundMuted" fontSize={12}>
+            {recordedOn(track.credit)}
+          </Text>
+        </YStack>
+      ) : null}
 
       {/* The drawn line stops short of where the skater got on and off the ice, because this report
           withheld its put-in (D58 §3). Said out loud rather than left to look like the whole skate —
