@@ -36,9 +36,25 @@ type ServerTicket = ServerTicketItem['ticket'];
  * before its backend, and a server one deploy older sends no such key. Read only through
  * {@link holdOf}, where absent is no hold.
  */
-export type TicketItem = Omit<ServerTicketItem, 'ticket'> & {
+export type TicketItem = Omit<ServerTicketItem, 'ticket' | 'matchedPerson'> & {
   ticket: Omit<ServerTicket, 'legalHold'> & { legalHold?: ServerTicket['legalHold'] };
+  /** Optional the same way: a server one deploy older sends none. Read through {@link matchedOf}. */
+  matchedPerson?: ServerTicketItem['matchedPerson'];
 };
+
+/**
+ * **The account an emailed ticket's sidebar shows** (D480), or `null`: the server sends one only for
+ * a passed sender check and an address on exactly one live account. Shown, never attached — the
+ * ticket is still nobody's (`person` is `null`), so nothing else here reads it: not the head's
+ * *Open in People*, not *Related*, not the dock. An account gone or going by the time of the read is
+ * no match, as the server's own rule has it.
+ */
+export function matchedOf(item: Pick<TicketItem, 'person' | 'ticket' | 'matchedPerson'>) {
+  const matched = item.matchedPerson ?? null;
+  if (matched === null || item.person !== null || item.ticket.email == null) return null;
+  const { status } = matched.standing;
+  return matched.person.deleted || status === 'deleted' || status === 'leaving' ? null : matched;
+}
 
 /** The conversation's legal hold, or `null`: none, or a server too old to say (absent). */
 export const holdOf = (item: Pick<TicketItem, 'ticket'>) => item.ticket.legalHold ?? null;

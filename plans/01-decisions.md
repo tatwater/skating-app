@@ -11941,6 +11941,11 @@ an email speak for anyone.
 **Related:** D289, D428, D431, D438, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §4,
 §12.3.
 
+**Amended 2026-12-21 (D480, the founder).** The match is no longer only the head's line: with a
+passed sender check and the address on exactly one account, the ticket's side shows that account's
+User block, labeled as matched by address. Everything else above stands: nothing is stored, the
+ticket still belongs to no account, and a match still unlocks nothing.
+
 ## D431 — Every support reply can be answered by email (B06, amends D284)
 
 **Decided (2026-12-14, the founder's brief and answers).** A staff reply carries a per-ticket
@@ -13609,3 +13614,28 @@ nothing new. With the put-in hidden, a photo waits unplaced whenever a piece is 
 without its coordinate if it is sent before the piece arrives.
 
 **Related:** D3, D42, D58, D207, [`phase-A10`](./phases/A10-reporting-flow.md) §8 and A10-10.
+
+## D480 — An emailed ticket's side shows the account its address is on, when the sender check passed (B06, amends D430)
+
+**Decided (2026-12-21, the founder, after the launch).** An emailed ticket's User block said no
+account was attached while the head's hint, a line above, named the account. When **the opening
+email's sender check passed** and **the address is on exactly one account** (`accountForEmail`:
+one live holder, never one leaving or gone), the side now shows that account's User block as a
+signed-in ticket's would, under *Matched by email address. They weren't signed in.* (a draft for
+the founder's copy pass). A failed or unknown check, no account, or two, and it reads as before.
+
+- **Shown, never owned.** The item serves the block as `matchedPerson`, read at view time beside
+  the hint and never stored; `person` stays `null`. Ownership, who can read the ticket, what the
+  skater sees, every count that hangs off a ticket's author, the dock's recipient and Related are
+  all as they were.
+- **What the block shows:** the face, name and handle, the standing (a suspension with its end, a
+  ban), the reports, the trust. Not the ticket count, which is the filer's. It offers no lever: the
+  signed-in block has none either, and *Open in People* in the head and *Related* stay off, since
+  both treat the person as the ticket's. The hint's handle still links to People, with its warning.
+
+**Why:** staff were told two things about one ticket a line apart. A passed check on an address
+held by one account is the case where the account is most likely the sender's, and showing its
+standing (a suspension, a ban) saves a lookup. The label, the hint's warning and the absence of
+any lever keep it a read, not an identity.
+
+**Related:** D284, D289, D430, D438, [`phase-B06`](./phases/B06-support-email-and-feedback.md) §4.

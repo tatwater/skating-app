@@ -30,6 +30,13 @@ export { SECURITY_HEADERS } from './fixedSecurityHeaders';
  */
 export const DEMO_BASEMAP_ORIGIN = 'https://build.protomaps.com';
 
+/**
+ * Where the map's label fonts come from on every deployment (`waterMap.GLYPHS_URL`; a test holds
+ * the two together). Named on its own rather than found among the archives: dev's archives are on
+ * the bucket's `r2.dev` address, so the archive list alone would leave this host out of dev's policy.
+ */
+export const GLYPHS_ORIGIN = 'https://tiles.gliapp.co';
+
 /** What the policy is built from: the deployment's own configuration, as the app reads it. */
 export interface PolicyHosts {
   /** Clerk's publishable key; its Frontend API host is encoded inside it. */
@@ -129,7 +136,9 @@ export function contentSecurityPolicy(hosts: PolicyHosts): string {
       posthog,
       posthogAssets(hosts.posthogHost),
       ...tiles,
-      // The map's fonts and the basemap's labels (`@protomaps/basemaps`).
+      // The map's label fonts, on our own storage.
+      GLYPHS_ORIGIN,
+      // The basemap's sprites (`@protomaps/basemaps`), still Protomaps' own.
       'https://protomaps.github.io',
     ]),
     'img-src': present([
