@@ -1755,6 +1755,10 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
         repliedAt: repliedAt(t),
         legalHold: await ticketHoldOf(r, t),
       };
+      // The side's matched account (D480), required as the filer is and read before the thread, so
+      // a long thread can never leave the side saying no account while the hint above names one.
+      // `authorBlock` below finds it read.
+      await r.must<'profiles'>('profile', matchedAccountOf(ticket.email));
       const thread = await ticketThread(r, t);
       const related = await ticketRelated(r, t.userId);
       const personTickets = await ticketCountsOf(r, t.userId);
@@ -1773,10 +1777,10 @@ export async function itemView(r: InboxReader, item: Doc<'inboxItems'>): Promise
           answersByEmail: answersComeBackIn(),
           senderAutomated: thread.automated,
           personTickets,
-          // Last: its reports fill what the budget has left, and say so when they stop short.
+          // Last: its reports fill what the budget has left, and say so when they stop short. An
+          // emailed ticket has no `person`, so its matched account (D480) takes that place: the
+          // hint's one account, with a passed sender check only. Read here, never stored.
           person: await authorBlock(r, t.userId),
-          // An emailed ticket has no `person`, so its matched account takes that place in the read
-          // (D480): the hint's one account, with a passed sender check only. Read here, never stored.
           matchedPerson: await authorBlock(r, matchedAccountOf(ticket.email)),
           related,
         },
@@ -1821,16 +1825,6 @@ async function ticketHoldOf(
   };
 }
 
-/** The account hint's one read (`accountForEmail`): its profiles at most, by the sender's key. */
-export const HINT_PROFILES = ACCOUNT_MATCH_READ;
-
-/**
- * **An emailed ticket's head** (B06, D430): the sender as the email gave them, the subject, the sender
- * check and the stray mark, and **the account hint** — `accountForEmail` at view time, never stored.
- * The hint's read is required (read before the thread, as an attribution is): reserved at its worst,
- * {@link HINT_PROFILES} profiles of 1 MiB, and settled at what they really weigh, so the thread after
- * it reads what it always did. A budget that can't start it is a plan error, thrown.
- */
 /**
  * **The account an emailed ticket's sidebar shows** (D480), or `null`: the hint's one account
  * ({@link ticketEmailOf}, `accountForEmail`: exactly one live account holds the address, never one
@@ -1843,6 +1837,16 @@ export function matchedAccountOf(email: TicketEmailView | null): Id<'profiles'> 
   return email.account?.profileId ?? null;
 }
 
+/** The account hint's one read (`accountForEmail`): its profiles at most, by the sender's key. */
+export const HINT_PROFILES = ACCOUNT_MATCH_READ;
+
+/**
+ * **An emailed ticket's head** (B06, D430): the sender as the email gave them, the subject, the sender
+ * check and the stray mark, and **the account hint** — `accountForEmail` at view time, never stored.
+ * The hint's read is required (read before the thread, as an attribution is): reserved at its worst,
+ * {@link HINT_PROFILES} profiles of 1 MiB, and settled at what they really weigh, so the thread after
+ * it reads what it always did. A budget that can't start it is a plan error, thrown.
+ */
 async function ticketEmailOf(r: InboxReader, t: Doc<'supportTickets'>): Promise<TicketEmailView> {
   const fromEmail = t.fromEmail ?? null;
   const account =

@@ -79,6 +79,8 @@ describe('the map’s label fonts', () => {
 
   it('are asked for only by a stack that was uploaded, one font to a stack', () => {
     // A two-font `text-font` is requested as one comma-joined stack, which isn't in the bucket.
+    // Left out: the old lake editor's own label layer (`LakeEditorMap.tsx`, being retired), which
+    // adds its layer inline and names `Noto Sans Regular` alone.
     const reviewLayers: unknown[] = [];
     addReviewLayers(
       { addSource: vi.fn(), addLayer: (l: unknown) => reviewLayers.push(l) } as never,

@@ -49,7 +49,8 @@ export const DEMO_PMTILES_URL = 'https://build.protomaps.com/20251215.pmtiles';
 /**
  * **The map's lettering, from our own storage**: the glyph files every text label is drawn with, in
  * the `skating-basemap` bucket behind `tiles.gliapp.co` (`docs/deployment-and-release.md`, step 5.4).
- * They were loaded from Protomaps' GitHub Pages until 2026-12-21.
+ * They were loaded from Protomaps' GitHub Pages before. The folder is named for the day they were
+ * uploaded, 2026-12-20 (US Eastern).
  *
  * The files are `protomaps/basemaps-assets`' `fonts/` folder at commit `028c18f`, copied unchanged
  * under a dated folder with the font license (`OFL.txt`) beside them; a new copy goes under a new

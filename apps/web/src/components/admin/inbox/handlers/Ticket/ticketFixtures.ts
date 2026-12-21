@@ -774,6 +774,8 @@ export const APP_WITH_EMAIL = {
 /** Right-to-left words: the subject, the name and the email, and a direction change inside one. */
 export const EMAILED_RTL = {
   ...SAM_EMAILED,
+  // Another sender's address, on no account: nothing matched at the side.
+  matchedPerson: null,
   ticket: emailOf({
     subject: 'لا أستطيع تسجيل الدخول',
     fromName: 'سامي الحداد',
@@ -802,6 +804,8 @@ export const EMAILED_RTL = {
  */
 export const EMAILED_LONG = {
   ...SAM_EMAILED,
+  // Another sender's address, on no account: nothing matched at the side.
+  matchedPerson: null,
   itemId: id<'inboxItems'>('i_ticket_long_email'),
   ticket: emailOf({
     fromName: null,
@@ -872,6 +876,8 @@ export const BEFORE_EMAIL_FIELDS = (() => {
  */
 export const EMAILED_NAMED_LONG = {
   ...SAM_EMAILED,
+  // Another sender's address, on no account: nothing matched at the side.
+  matchedPerson: null,
   itemId: id<'inboxItems'>('i_ticket_named_long'),
   ticket: {
     ...emailOf({
@@ -1038,6 +1044,8 @@ export const SAM_HELD_FORMER_ADMIN = {
 /** Kept past its account: a closed record — no reply, and the lift erases it. */
 export const SAM_HELD_GONE = {
   ...SAM_EMAILED,
+  // The account is gone, so nothing matched at the side.
+  matchedPerson: null,
   ticket: {
     ...SAM_EMAILED.ticket,
     legalHold: { ...SAM_HOLD, state: 'accountGone' as const, accountGoneAt: at(10, 15, 3, 0) },

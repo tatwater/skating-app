@@ -965,6 +965,8 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
     expect(view.messages).toHaveLength(THREAD_MESSAGES);
     expect(view.messagesCut).toBe(false);
     expect(view.ticket.email?.account?.username).toBe('sam');
+    // The side's account (D480) is read before the thread: a full one never crowds it out.
+    expect(view.matchedPerson?.person.username).toBe('sam');
     expect(view.ticket.resolvedBy?.userId).toBe(w.admin.id);
     for (const m of view.messages) {
       if (m.kind === 'reply') expect(m.author?.userId).toBe(w.admin.id);
@@ -1100,6 +1102,8 @@ describe('the item’s reads: a full thread and the hint, inside the limits', ()
     });
     const view = await w.item(id, mod.as);
     expect(view.ticket.email?.account?.username).toBe('sam');
+    // Cut thread or not, the side still shows the account the hint names (D480).
+    expect(view.matchedPerson?.person.username).toBe('sam');
     expect(view.messagesCut).toBe(true);
     expect(view.messages.length).toBeGreaterThan(80);
     expect(view.messages.length).toBeLessThan(THREAD_MESSAGES);

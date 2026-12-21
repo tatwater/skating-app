@@ -1387,7 +1387,8 @@ environment. Google's verification submitted
 - **The map's lettering files on our own storage** (the founder's call, 2026-12-17). The website's
   map draws its labels from glyph files in `skating-basemap` under `fonts/20261220/`, served at
   `tiles.gliapp.co` (`GLYPHS_URL` in `apps/web/src/lib/waterMap.ts`); it loaded them from
-  Protomaps' GitHub Pages before. **Uploaded 2026-12-21**, with the `cf` CLI: Protomaps'
+  Protomaps' GitHub Pages before. **Uploaded 2026-12-20** (US Eastern; 2026-12-21 UTC, the folder
+  named for the Eastern day), with the `cf` CLI: Protomaps'
   `basemaps-assets` repository's `fonts/` folder at commit `028c18f`, unchanged, four stacks of 256
   range files each (`Noto Sans Regular`, `Noto Sans Medium`, `Noto Sans Italic`,
   `Noto Sans Devanagari Regular v1`), 1,024 files of `application/x-protobuf` and the fonts'
@@ -1407,7 +1408,7 @@ environment. Google's verification submitted
     (`apps/mobile/src/lib/waterMap.ts`, `SPRITE_BASE`).
 - **Check:** in `skate.report`'s network tab, the map's `.pbf` font requests go to
   `tiles.gliapp.co`, and the labels draw. From outside, before the pull request merged
-  (2026-12-21), a ranged request for a file of each stack with each allowed origin answered `206`
+  (2026-12-20), a ranged request for a file of each stack with each allowed origin answered `206`
   with that origin's allow line, and a whole one `200`, byte for byte Protomaps' copy.
 
 **5.5 The last check, then the doors open.** *Thread, then the founder.*
