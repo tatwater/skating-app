@@ -179,6 +179,8 @@ const PERSON_GROUP_BY_VERB: Readonly<Record<string, PersonHistoryGroup>> = {
   revoke_expensive_runs: 'role',
   invite_to_strava: 'standing',
   withdraw_strava_invite: 'standing',
+  invite_to_watch: 'standing',
+  withdraw_watch_invite: 'standing',
   hide: 'record',
   remove: 'record',
   restore: 'record',

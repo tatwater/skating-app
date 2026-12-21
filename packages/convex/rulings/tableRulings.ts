@@ -582,7 +582,11 @@ export const TABLE_RULINGS = {
   stravaInvites: leave(
     'who an admin invited to connect Strava (the gate, D481); each deployment its own',
   ),
+  watchInvites: leave(
+    'who an admin invited to connect a watch maker (the gate); each deployment its own',
+  ),
   gpsActivities: leave('a person’s recorded skate'),
+  heldTrackTimes: leave('the times along a person’s held watch skate'),
   blocks: leave('a person’s block'),
   dataExports: leave('a person’s export bundle, in this deployment’s storage'),
   clientSignalEvents: leave('per-person rate-limit bookkeeping'),

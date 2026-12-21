@@ -14,6 +14,7 @@ import {
   ACCESS_ALERT_TARGETS as CORE_ACCESS_ALERT_TARGETS,
   ACCESS_ALERT_VERDICTS as CORE_ACCESS_ALERT_VERDICTS,
   ACCESS_REASONS as CORE_ACCESS_REASONS,
+  ACCOUNT_BOUND_TRACK_PROVIDERS as CORE_ACCOUNT_BOUND_TRACK_PROVIDERS,
   ACTIVITY_PROVIDERS as CORE_ACTIVITY_PROVIDERS,
   APPROACH_KINDS as CORE_APPROACH_KINDS,
   BODY_FEATURE_TYPES as CORE_BODY_FEATURE_TYPES,
@@ -39,6 +40,8 @@ import {
  * (`activityProviders.ts`), beside the providers whose tracks go with the account (D485).
  */
 export const ACTIVITY_PROVIDERS = CORE_ACTIVITY_PROVIDERS;
+/** The watch makers whose delivered tracks go with the account (D485, B09). */
+export const ACCOUNT_BOUND_TRACK_PROVIDERS = CORE_ACCOUNT_BOUND_TRACK_PROVIDERS;
 
 /**
  * Who an OAuth connect nonce (`oauthStates`) is for: every activity provider (Phase 08), plus
@@ -343,6 +346,10 @@ export const MODERATION_ACTIONS = [
   // stay when the gate goes, so the rows already written still read (the undo becomes `none`).
   'invite_to_strava',
   'withdraw_strava_invite',
+  // A watch maker's invitation list (B09 §9): an admin invited a person to connect a maker that is
+  // by invitation, or withdrew it; the maker is in the row's metadata. These stay when the gate goes.
+  'invite_to_watch',
+  'withdraw_watch_invite',
   // A person's name changed by staff on the person's request to support (D476): never self-serve.
   // The row names neither the old name nor the new one.
   'change_name',

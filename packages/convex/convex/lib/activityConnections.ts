@@ -36,9 +36,11 @@
  * `strava.completeConnect`, which reports it to the user as a failed connect).
  */
 
+import { isWatchMaker } from '@skating/core';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
+import { watchAdapterFor } from './watchAdapters';
 
 /** Taken from the column rather than re-declared, so a new `ACTIVITY_PROVIDERS` value lands here free. */
 type ActivityProvider = Doc<'activityConnections'>['provider'];
@@ -105,8 +107,8 @@ export async function storeActivityConnection(
   },
 ): Promise<ConnectionWriteResult> {
   if (!(await canConnectAccount(ctx, args.userId))) {
-    // Refused (the account is going): the tokens just obtained are let go at Strava too (D482).
-    await scheduleStravaRevoke(ctx, args);
+    // Refused (the account is going): the tokens just obtained are let go at the provider too (D482).
+    await scheduleLetGo(ctx, args);
     return { stored: false };
   }
 
@@ -121,7 +123,7 @@ export async function storeActivityConnection(
     // The tokens the stale refresh just got belong to a connection that has gone (disconnected, or
     // replaced by another athlete's): let them go too. The same athlete's are left alone, as below.
     if (existing === undefined || existing.externalUserId !== args.externalUserId) {
-      await scheduleStravaRevoke(ctx, args);
+      await scheduleLetGo(ctx, args);
     }
     return { stored: false, stale: true };
   }
@@ -144,7 +146,7 @@ export async function storeActivityConnection(
   // athlete's new tokens are left alone: revoking the old ones could end the one authorization both
   // belong to.
   if (existing && existing.externalUserId !== args.externalUserId) {
-    await scheduleStravaRevoke(ctx, existing);
+    await scheduleLetGo(ctx, existing);
   }
   // A connect starts the webhook's window afresh (D487): an athlete who removes Gli, connects again
   // and removes it again is checked the second time too. A refresh leaves it as it was.
@@ -155,6 +157,34 @@ export async function storeActivityConnection(
     });
   } else await ctx.db.insert('activityConnections', fields);
   return { stored: true };
+}
+
+/** A connection's provider, the person, and the credentials letting go needs. */
+type LetGoRow = Pick<
+  Doc<'activityConnections'>,
+  'provider' | 'userId' | 'externalUserId' | 'accessToken' | 'refreshToken'
+>;
+
+/**
+ * **Letting go at the provider, whichever it is** (D482, B09 §4.6): the one step a refused store, a
+ * replaced connection, a disconnect and an account's erasure all take for a connection's tokens.
+ * Strava's revoke (below), or a watch maker's adapter's `letGo` when one is registered, scheduled from
+ * the same write so it happens only if that write commits. A provider with nothing to call is a no-op.
+ */
+export async function scheduleLetGo(ctx: MutationCtx, row: LetGoRow): Promise<void> {
+  if (row.provider === 'strava') {
+    await scheduleStravaRevoke(ctx, row);
+    return;
+  }
+  if (!isWatchMaker(row.provider) || watchAdapterFor(row.provider) === null) return;
+  if (row.accessToken === undefined && row.refreshToken === undefined) return;
+  // The tokens ride in the job's arguments, as Strava's revoke's do; let go, they grant nothing.
+  await ctx.scheduler.runAfter(0, internal.connections.letGoAtMaker, {
+    provider: row.provider,
+    externalUserId: row.externalUserId,
+    ...(row.accessToken !== undefined ? { accessToken: row.accessToken } : {}),
+    ...(row.refreshToken !== undefined ? { refreshToken: row.refreshToken } : {}),
+  });
 }
 
 /**

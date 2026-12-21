@@ -85,7 +85,7 @@ import type { Doc, Id, TableNames } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, mutation } from './_generated/server';
 import { queueAnalyticsErasure } from './analyticsErasure';
 import { discardReadings } from './consent';
-import { scheduleStravaRevoke } from './lib/activityConnections';
+import { scheduleLetGo } from './lib/activityConnections';
 import { requireProfile } from './lib/auth';
 import { redactAgedContent } from './lib/contentPurge';
 import {
@@ -113,6 +113,7 @@ import {
 import { isSeedProfile } from './lib/seedPeople';
 import { eraseStravaInvites } from './lib/stravaGate';
 import { eraseTicketsOf } from './lib/supportThread';
+import { eraseWatchInvites } from './lib/watchGate';
 
 /**
  * What deleting a fake person from the dev seed is told (D287). Deletion rewrites the Clerk subject
@@ -770,11 +771,20 @@ async function erasePrivate(
       .query('activityConnections')
       .withIndex('by_user', (q) => q.eq('userId', userId))
       .take(size);
-    for (const row of connections) await scheduleStravaRevoke(ctx, row);
+    for (const row of connections) await scheduleLetGo(ctx, row);
     await drain(connections);
   }
   // Their Strava invitation (D481, the gate): goes with them.
   await drain(await eraseStravaInvites(ctx, userId, size));
+  // Their watch makers' invitations (B09 §9), and the times of any watch skate still held (B09
+  // §4.2): the skates themselves go in the tracks stage, account-bound, whatever their report.
+  await drain(await eraseWatchInvites(ctx, userId, size));
+  await drain(
+    await ctx.db
+      .query('heldTrackTimes')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .take(size),
+  );
   // A photo settlement owed to them, and their place in its queue (D248): the photos it names go
   // with their own photos stage.
   await drain(

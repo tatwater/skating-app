@@ -12,6 +12,7 @@ import {
   canViewComment,
   clipPathEnds,
   type DriveTimeBands,
+  deviceCredit,
   digestIsFresh,
   type FeedAuthor,
   type FeedCardData,
@@ -376,7 +377,11 @@ async function silhouetteFor(
     if (activity?.path?.type === 'LineString') {
       const line = activity.path as { type: 'LineString'; coordinates: number[][] };
       const path = withheld ? clipPathEnds(line, PUT_IN_CLIP_M) : line;
-      if (path) out.path = silhouettePath(path.coordinates, base.bbox);
+      if (path) {
+        out.path = silhouettePath(path.coordinates, base.bbox);
+        const credit = deviceCredit(activity.provider, activity.deviceModel);
+        if (credit !== null) out.pathCredit = credit;
+      }
     }
   }
   const where = reportWhereSummary(r);

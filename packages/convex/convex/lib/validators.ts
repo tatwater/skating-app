@@ -22,10 +22,13 @@ import {
 import { v } from 'convex/values';
 import { EMAIL_IMAGE_LANE_TABLES } from './enums';
 
-/** Build a `v.union(v.literal(...))` from a readonly tuple, keeping literal types. */
-export function literals<
-  const T extends readonly [string | number, string | number, ...(string | number)[]],
->(values: T) {
+/**
+ * Build a `v.union(v.literal(...))` from a readonly tuple, keeping literal types. One value is
+ * allowed (a list that will grow, such as the watch makers).
+ */
+export function literals<const T extends readonly [string | number, ...(string | number)[]]>(
+  values: T,
+) {
   return v.union(
     ...(values.map((value) => v.literal(value)) as {
       [K in keyof T]: ReturnType<typeof v.literal<T[K]>>;

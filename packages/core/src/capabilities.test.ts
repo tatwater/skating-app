@@ -86,6 +86,7 @@ describe('the capability map (D217)', () => {
     for (const cap of [
       'people.role',
       'people.strava',
+      'people.watch',
       'people.trustScore',
       'instruments.tuning',
       'machinery.read',

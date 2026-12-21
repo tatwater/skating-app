@@ -56,6 +56,7 @@ import {
   type UndoRead,
   type UndoScope,
 } from './undoTypes';
+import { WATCH_UNDO_HANDLERS } from './watchGate';
 
 // ── Content: reports, posts, comments, hazards, photos ────────────────────────────────────────────────
 
@@ -518,6 +519,7 @@ export function undoHandlers(): Partial<Record<ModerationAction, UndoHandler>> {
     ...LEDGER_UNDO_HANDLERS,
     // The Strava gate (D481): goes with it.
     ...STRAVA_UNDO_HANDLERS,
+    ...WATCH_UNDO_HANDLERS,
   };
   return composed;
 }

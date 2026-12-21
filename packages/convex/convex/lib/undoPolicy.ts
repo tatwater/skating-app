@@ -210,6 +210,18 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     takesAway: always,
     capability: 'people.strava',
   },
+  // A watch maker's invitation list (B09 §9), the same pair (`lib/watchGate`). When no maker is by
+  // invitation, both become `none` and the verbs stay.
+  invite_to_watch: {
+    undo: inverse('withdraw_watch_invite'),
+    takesAway: never,
+    capability: 'people.watch',
+  },
+  withdraw_watch_invite: {
+    undo: inverse('invite_to_watch'),
+    takesAway: always,
+    capability: 'people.watch',
+  },
   // A name changed on the person's request (D476). The row keeps no name, so there is nothing to put
   // back from it; a mistake is changed again the same way.
   change_name: {

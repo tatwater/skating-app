@@ -77,11 +77,16 @@ export async function stravaConnectRefusal(
  */
 export async function stravaPlacesUsed(ctx: Ctx): Promise<number | null> {
   const invites = await ctx.db.query('stravaInvites').take(PLACES_READ + 1);
-  // `activityConnections` has no index by provider, and every row in it today is a Strava one.
-  const connections = await ctx.db.query('activityConnections').take(PLACES_READ + 1);
+  // Strava's connections only, by the index the webhook reads (B09 §4.6): every other provider's
+  // connections are none of this count's business, and once a watch maker's pass fifty, a count over
+  // the whole table would read past its bound and refuse every invitation as uncountable.
+  const connections = await ctx.db
+    .query('activityConnections')
+    .withIndex('by_provider_external', (q) => q.eq('provider', 'strava'))
+    .take(PLACES_READ + 1);
   if (invites.length > PLACES_READ || connections.length > PLACES_READ) return null;
   const people = new Set<string>(invites.map((i) => i.userId));
-  for (const c of connections) if (c.provider === 'strava') people.add(c.userId);
+  for (const c of connections) people.add(c.userId);
   return people.size;
 }
 

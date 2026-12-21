@@ -1,4 +1,4 @@
-import { STRAVA_GATE_WORDS } from '@skating/core';
+import { STRAVA_GATE_WORDS, WATCH_WORDS, watchBrandOf } from '@skating/core';
 import { actionLabel, rowLabel } from '../../shell/actionLabels';
 import {
   type ActionRow,
@@ -96,6 +96,18 @@ export function rowSentence(row: ActionRow, now: number, timeZone?: string): str
         break;
       case 'withdraw_strava_invite':
         words = STRAVA_GATE_WORDS.historyWithdrawn(who);
+        break;
+      case 'invite_to_watch':
+        words = WATCH_WORDS.historyInvited(
+          who,
+          watchBrandOf((m as { provider?: unknown }).provider),
+        );
+        break;
+      case 'withdraw_watch_invite':
+        words = WATCH_WORDS.historyWithdrawn(
+          who,
+          watchBrandOf((m as { provider?: unknown }).provider),
+        );
         break;
       default:
         words = `${actionLabel(row.action, row.targetType)}${label !== undefined ? ` · ${label}` : ''}`;
