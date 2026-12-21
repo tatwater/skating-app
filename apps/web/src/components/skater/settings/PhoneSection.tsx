@@ -17,8 +17,9 @@ import { Button } from '../../kit/button';
 import { Field, FieldDescription, FieldLabel, Input } from '../../kit/input';
 import { Section } from '../../kit/section-slug';
 import { NEED_INPUT } from '../auth/AuthField';
-import { FAILURE_COPY, formatCooldown } from '../auth/authFlow';
+import { FAILURE_COPY } from '../auth/authFlow';
 import { CODE_LENGTH, CodeInput } from '../auth/CodeInput';
+import { resendLabel } from '../auth/CodeStep';
 import { maskedPhone, parsePhoneNumber, phoneTail } from '../auth/phoneNumber';
 import { INK_PRIMARY } from '../styles';
 import { Actions, Block, BlockText, Row, Rows } from './SettingsParts';
@@ -259,9 +260,7 @@ export function PhoneSection({
                     disabled={inert || cooldown > 0}
                     onClick={onResend}
                   >
-                    {cooldown > 0
-                      ? `Send a new code · ${formatCooldown(cooldown)}`
-                      : 'Send a new code'}
+                    {resendLabel(cooldown)}
                   </Button>
                 </>
               ) : (

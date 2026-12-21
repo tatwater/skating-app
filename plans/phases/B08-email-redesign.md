@@ -789,7 +789,7 @@ shared with the sign-in card.
 Closing the passkey sheet from a code's screen, where the passkey was a second choice, says
 nothing. The dialog is a modal over the page (and over an
 open confirm, as a passkey's *Remove* has), focus goes to the code field or to
-*Use a passkey*, Escape cancels, the field is labeled *Code* with `autocomplete="one-time-code"`,
+*Use your passkey*, Escape cancels, the field is labeled *Code* with `autocomplete="one-time-code"`,
 and a whole code pasted into its first box fills it.
 
 **The email.** A reverification code is Clerk's `verification_code` template (Clerk has no template
@@ -811,6 +811,15 @@ when Clerk's `useReverification` is imported anywhere but the wrapper, a file ma
 guards (by method name) without our hook, Clerk's prebuilt profile or user button components are
 imported, `__internal_openReverification` or `openUserProfile` is called, or `AppProviders` loses
 `<ReverificationProvider>`.
+
+**The code step's buttons, everywhere** (the founder's option A, 2026-12-21). On the sign-in and
+sign-up cards, *Use a different email* and *Send a new code · 0:21* sat side by side under the main
+button, and the second ran past the card's edge on a phone, past its border once the countdown's
+digits were wide. They now stack full width (`CodeStepActions` in `auth/CodeStep.tsx`), *Use a
+different email* (or *number*) first, then *Send a new code* with its countdown kept in the button
+and set in tabular digits, so the label doesn't shift each second. The dialog's *Send a new code*
+sits in the same stack, and Settings' phone code step uses the same label. `CodeStepNarrow`
+(the sign-in stories) holds every variant at a 320 px phone: nothing passes the card.
 
 **The row's buttons.** The same report found the Passkeys row's *Rename* and *Remove* touching and
 unlike: *Rename* the outlined kicker button, *Remove* the kit's `bare` text button, whose bleed

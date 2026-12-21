@@ -1,4 +1,5 @@
-import { type Ref, useEffect, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useState } from 'react';
+import { cn } from '@/lib/utils';
 import { Button } from '../../kit/button';
 import { AuthField } from './AuthField';
 import { formatCooldown, RESEND_COOLDOWN_S } from './authFlow';
@@ -31,7 +32,28 @@ export function useResendClock(): { cooldown: number; start: () => void; clear: 
   };
 }
 
-/** *Send a new code*, counting down its wait in its own words while the clock runs. */
+/**
+ * *Send a new code*, with its wait while the clock runs. The wait's digits are tabular, so the label
+ * holds its width as they count down.
+ */
+export function resendLabel(cooldown: number): ReactNode {
+  if (cooldown <= 0) return 'Send a new code';
+  return (
+    <>
+      Send a new code · <span className="tabular-nums">{formatCooldown(cooldown)}</span>
+    </>
+  );
+}
+
+/**
+ * The code step's quiet buttons, stacked full width under its main one (the founder's option A,
+ * 2026-12-21): side by side, *Send a new code · 0:22* ran past a phone-width card's edge.
+ */
+export function CodeStepActions({ children }: { children: ReactNode }) {
+  return <div className="flex min-w-0 flex-col gap-2">{children}</div>;
+}
+
+/** *Send a new code*, counting down its wait in its own words while the clock runs; full width. */
 export function ResendButton({
   cooldown,
   loading,
@@ -49,12 +71,12 @@ export function ResendButton({
   return (
     <Button
       size="sm"
-      className={className}
+      className={cn('w-full min-w-0', className)}
       disabled={cooldown > 0 || disabled}
       loading={loading}
       onClick={onClick}
     >
-      {cooldown > 0 ? `Send a new code · ${formatCooldown(cooldown)}` : 'Send a new code'}
+      {resendLabel(cooldown)}
     </Button>
   );
 }

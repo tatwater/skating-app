@@ -15,7 +15,13 @@ import {
   isPlausibleEmail,
 } from './authFlow';
 import { CODE_LENGTH } from './CodeInput';
-import { CodeField, focusCodeField, ResendButton, useResendClock } from './CodeStep';
+import {
+  CodeField,
+  CodeStepActions,
+  focusCodeField,
+  ResendButton,
+  useResendClock,
+} from './CodeStep';
 import type { LastUsedWay } from './lastUsed';
 import { MarkedWords, type MethodBusy, OtherMethods } from './MethodButtons';
 import { useOnPageRestore } from './pageRestore';
@@ -456,23 +462,22 @@ export function CodeFlow({
           {copy.verify}
         </Button>
       </form>
-      <div className="flex gap-2">
+      <CodeStepActions>
         <Button
           size="sm"
-          className="flex-1"
+          className="w-full min-w-0"
           disabled={busy === 'verify'}
           onClick={onDifferentEmail}
         >
           {channel === 'phone' ? 'Use a different number' : 'Use a different email'}
         </Button>
         <ResendButton
-          className="flex-1"
           cooldown={cooldown}
           disabled={busy === 'verify'}
           loading={busy === 'resend'}
           onClick={() => void onResend()}
         />
-      </div>
+      </CodeStepActions>
     </SystemCard>
   );
 }

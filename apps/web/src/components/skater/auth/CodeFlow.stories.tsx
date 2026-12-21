@@ -320,3 +320,74 @@ export const SignInLastUsedBetweenLight: Story = {
   ...SignInLastUsedBetween,
   globals: stageGlobals('light'),
 };
+
+/**
+ * The code step at a 320 px phone, in each of its variants: an emailed sign-in code, a texted one,
+ * and sign-up's *Create account*. *Use a different email* (or *number*) and *Send a new code* stack
+ * full width under the main button, the countdown in the button in tabular digits, and no button
+ * runs past the card or clips its own label.
+ */
+export const CodeStepNarrow: Story = {
+  globals: stageGlobals('dark'),
+  render: () => (
+    <div
+      data-surface="skater"
+      className="flex flex-col gap-6 bg-bg py-4 font-(family-name:--family-sans) text-fg"
+    >
+      {(
+        [
+          ['sign-in', 'Signing in by email'],
+          ['phone', 'Signing in by text'],
+          ['sign-up', 'Signing up'],
+        ] as const
+      ).map(([variant, label]) => (
+        <section key={variant} aria-label={label} className="w-[20rem] px-4">
+          <CodeFlow
+            mode={variant === 'sign-up' ? 'sign-up' : 'sign-in'}
+            client={fakeAuthClient()}
+            {...(variant === 'phone' ? { phone: fakePhoneClient() } : {})}
+            otherLink={<ChipLink link={<a href="#story" />}>Create an account</ChipLink>}
+          />
+        </section>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const fill = async (label: string, field: string, value: string) => {
+      const region = within(c.getByRole('region', { name: label }));
+      await userEvent.type(region.getByRole('textbox', { name: field }), `${value}{Enter}`);
+      await region.findByRole('textbox', { name: 'Code' });
+    };
+    await fill('Signing in by email', 'Email address', 'kate.donovan.skates@example.com');
+    await fill('Signing in by text', 'Email or phone number', '(612) 555-0123');
+    await fill('Signing up', 'Email address', 'kate.donovan.skates@example.com');
+    for (const label of ['Signing in by email', 'Signing in by text', 'Signing up']) {
+      const region = c.getByRole('region', { name: label });
+      const card = region.querySelector('[data-slot="system-card"]') as HTMLElement;
+      const box = card.getBoundingClientRect();
+      const resend = within(region).getByRole('button', { name: /Send a new code · 0:\d\d/ });
+      const other = within(region).getByRole('button', {
+        name: /^Use a different (email|number)$/,
+      });
+      // Stacked: the other way first, the resend under it, each as wide as the other.
+      await expect(resend.getBoundingClientRect().top).toBeGreaterThan(
+        other.getBoundingClientRect().bottom,
+      );
+      await expect(Math.round(resend.getBoundingClientRect().width)).toBe(
+        Math.round(other.getBoundingClientRect().width),
+      );
+      await expect(resend.querySelector('.tabular-nums')).not.toBeNull();
+      for (const button of within(card).getAllByRole('button')) {
+        const r = button.getBoundingClientRect();
+        await expect(r.left).toBeGreaterThanOrEqual(box.left);
+        await expect(r.right).toBeLessThanOrEqual(box.right);
+        // A label clipped by its own button; a pixel is sub-pixel rounding (the faced button's
+        // corner dots sit on its edge), not a cut letter.
+        await expect(button.scrollWidth, `${label}: ${button.textContent}`).toBeLessThanOrEqual(
+          button.clientWidth + 1,
+        );
+      }
+    }
+  },
+};
