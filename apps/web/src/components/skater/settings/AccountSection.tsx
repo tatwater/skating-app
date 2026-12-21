@@ -1,6 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronRight, faUser } from '@fortawesome/sharp-light-svg-icons';
-import { nameChangeLine } from '@skating/core';
+import { nameChangeLine, STRAVA_GATE_WORDS } from '@skating/core';
 import type { ReactNode } from 'react';
 
 import { MailLinked } from '@/components/public/MailLinked';
@@ -9,14 +9,18 @@ import { SUPPORT_EMAIL } from '@/lib/links';
 import { Button } from '../../kit/button';
 import { Block, PaneHead, Row, Rows } from './SettingsParts';
 
-/** What the account's connected accounts amount to, in one line (7.1). */
-export type StravaState = 'connected' | 'not-connected' | 'unavailable';
+/**
+ * What the account's connected accounts amount to, in one line (7.1). `soon` is the Strava gate's
+ * (D481): not invited and not connected, so Strava reads coming soon like Garmin.
+ */
+export type StravaState = 'connected' | 'not-connected' | 'soon' | 'unavailable';
 
 export function connectedSummary(strava: StravaState): { value: string; sub: string } {
   if (strava === 'connected') return { value: 'Strava', sub: 'Connected · Garmin coming soon' };
   if (strava === 'not-connected') {
     return { value: 'None yet', sub: 'Strava · Garmin coming soon' };
   }
+  if (strava === 'soon') return { value: 'None yet', sub: STRAVA_GATE_WORDS.soonSummary };
   return { value: 'None yet', sub: 'Garmin coming soon' };
 }
 

@@ -85,6 +85,7 @@ describe('the capability map (D217)', () => {
   it('keeps the D37 admin-only line: role-granting, the constants, imports and seasons', () => {
     for (const cap of [
       'people.role',
+      'people.strava',
       'people.trustScore',
       'instruments.tuning',
       'machinery.read',

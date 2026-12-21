@@ -55,7 +55,9 @@ export type PersonAction =
   | { kind: 'ban'; reason: string }
   | { kind: 'role'; role: Role; reason?: string }
   | { kind: 'ledger'; grant: boolean; reason?: string }
-  | { kind: 'expensive'; grant: boolean; reason?: string };
+  | { kind: 'expensive'; grant: boolean; reason?: string }
+  /** The Strava gate (D481, `stravaInvite.ts`): invite, or withdraw with a reason. */
+  | { kind: 'strava'; invite: boolean; reason?: string };
 
 /** One button on a lever row. */
 export type LeverButton =

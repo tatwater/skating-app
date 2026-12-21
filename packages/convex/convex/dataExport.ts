@@ -23,7 +23,12 @@
  * one — an emailed bundle inside its TTL outlives the account (`accountDeletion.erasePrivate`).
  */
 
-import { DATA_EXPORT_TTL_DAYS, DATA_EXPORT_TTL_MS, mintRefCode } from '@skating/core';
+import {
+  DATA_EXPORT_TTL_DAYS,
+  DATA_EXPORT_TTL_MS,
+  mintRefCode,
+  STRAVA_GATE_WORDS,
+} from '@skating/core';
 import { dataExportEmail, hudBytes, hudDay, hudStamp, hudWhen } from '@skating/email';
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -43,6 +48,7 @@ import { recipientZone, sendHud } from './lib/hudMail';
 import { refundLimit, takeLimit } from './lib/limits';
 import { recordSentEmail, sentOutcomeOf, sentSend } from './lib/sentEmails';
 import { deleteStoredBlob } from './lib/storageBlobs';
+import { stravaInviteOf } from './lib/stravaGate';
 import { answersComeBackIn, exportTicketsOf, supportInboundAddress } from './lib/supportThread';
 
 /**
@@ -252,6 +258,8 @@ export const collect = internalQuery({
       .query('activityConnections')
       .withIndex('by_user', (q) => q.eq('userId', userId))
       .take(ROW_CAP);
+    // The Strava gate (D481): whether they were invited to connect, and when.
+    const stravaInvite = await stravaInviteOf(ctx, userId);
     // A photo an erasure let go of but could not delete (D248) is kept only as the pointer to its
     // blobs for the orphan sweep; it is no longer theirs to export.
     const photos = (
@@ -408,6 +416,8 @@ export const collect = internalQuery({
         scopes: c.scopes,
         connectedAt: c.connectedAt,
       })),
+      // The Strava gate (D481): goes with the gate.
+      stravaInvite: stravaInvite === null ? null : { invitedAt: stravaInvite.invitedAt },
       // Their own photos whatever a moderator decided (B01-5e): a hidden or removed photo is still
       // theirs, so it ships with its bytes and its status; a purged one (its bytes deleted on the
       // removal's clock) ships as a line without bytes — no storage id to fetch.
@@ -755,6 +765,10 @@ export function accountDecisionWords(row: Doc<'moderationActions'>): string | nu
       return 'Your access to start the expensive runs was taken away';
     case 'change_name':
       return 'Your name was changed, as you asked';
+    case 'invite_to_strava':
+      return STRAVA_GATE_WORDS.exportInvited;
+    case 'withdraw_strava_invite':
+      return STRAVA_GATE_WORDS.exportWithdrawn;
     default:
       return null;
   }

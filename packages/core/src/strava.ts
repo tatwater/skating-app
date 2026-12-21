@@ -37,3 +37,24 @@ export const STRAVA_DISCONNECT_LABEL = 'Disconnect';
 
 /** Shown when the deployment has no Strava credentials — honest rather than a broken button. */
 export const STRAVA_UNCONFIGURED_NOTE = 'Strava uploads aren’t available yet.';
+
+/**
+ * The link to the athlete's own Strava account on a connected row. Strava's guidelines fix the
+ * wording of a link to Strava ("View on Strava") and its look (bold, underlined, or Strava orange);
+ * its API policy asks for a clear way to reach one's own Strava account.
+ */
+export const STRAVA_VIEW_LABEL = 'View on Strava';
+
+/** Where the link goes: the athlete's own profile, or their dashboard when we never learned the id. */
+export function stravaAccountUrl(athleteId: string | null | undefined): string {
+  return athleteId !== null && athleteId !== undefined && /^\d+$/.test(athleteId)
+    ? `https://www.strava.com/athletes/${athleteId}`
+    : 'https://www.strava.com/dashboard';
+}
+
+/**
+ * What a push says when Strava has let go of Gli (the athlete removed it in Strava's settings, or
+ * the upload permission is gone): we forget the connection, and say so.
+ */
+export const STRAVA_AUTHORIZATION_LOST =
+  'Strava stopped letting Gli post to your account, so we disconnected it. You can connect again from Settings.';

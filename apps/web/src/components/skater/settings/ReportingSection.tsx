@@ -6,7 +6,9 @@ import {
   SHOW_PUT_IN_LABEL,
   SHOW_PUT_IN_SETTING_EXPLAINER,
   STRAVA_CONNECT_LABEL,
+  STRAVA_GATE_WORDS,
   STRAVA_UNCONFIGURED_NOTE,
+  STRAVA_VIEW_LABEL,
 } from '@skating/core';
 import type { ReactNode } from 'react';
 import poweredByStravaBlack from '@/assets/brands/api_logo_pwrdBy_strava_horiz_black.svg';
@@ -36,6 +38,8 @@ export interface ReportingSectionProps {
   excludeTracks: boolean;
   strava: StravaState;
   stravaSince: number | null;
+  /** Their own Strava account, for the connected row's *View on Strava*. */
+  stravaUrl?: string | null;
   /** Connecting is a contribution path, closed while leaving; disconnecting stays open. */
   canConnect: boolean;
   stravaBusy: boolean;
@@ -101,18 +105,31 @@ export function ReportingSection(props: ReportingSectionProps) {
                   : 'Connected'
                 : props.strava === 'unavailable'
                   ? STRAVA_UNCONFIGURED_NOTE
-                  : 'Not connected'
+                  : props.strava === 'soon'
+                    ? STRAVA_GATE_WORDS.soonState
+                    : 'Not connected'
             }
+            // The Strava gate (D481): not invited reads coming soon, Garmin's way.
+            soon={props.strava === 'soon'}
             after={
               <>
                 {props.stravaFailed && (
                   <FormLine>Strava didn’t answer. Try again in a moment.</FormLine>
                 )}
-                {props.strava === 'connected' && <PoweredByStrava />}
+                {props.strava === 'connected' && (
+                  <>
+                    {props.stravaUrl != null && <ViewOnStrava href={props.stravaUrl} />}
+                    <PoweredByStrava />
+                  </>
+                )}
               </>
             }
             action={
-              props.strava === 'connected' ? (
+              props.strava === 'soon' ? (
+                <Badge variant="outline" tone="dim">
+                  {STRAVA_GATE_WORDS.soonBadge}
+                </Badge>
+              ) : props.strava === 'connected' ? (
                 <Button
                   size="sm"
                   loading={props.stravaBusy}
@@ -139,7 +156,9 @@ export function ReportingSection(props: ReportingSectionProps) {
               ) : undefined
             }
           >
-            {props.strava !== 'unavailable' && SKATES_TO_STRAVA}
+            {props.strava === 'soon'
+              ? STRAVA_GATE_WORDS.soonBody
+              : props.strava !== 'unavailable' && SKATES_TO_STRAVA}
           </Account>
           <Account
             mark={<GarminMark />}
@@ -158,6 +177,26 @@ export function ReportingSection(props: ReportingSectionProps) {
         </div>
       </Section>
     </>
+  );
+}
+
+/**
+ * The link to their own Strava account (Strava's API policy: a clear way there). Strava's
+ * guidelines fix its words, *View on Strava*, and ask that it read as a link by weight, underline or
+ * Strava's orange: bold and underlined here, in Gli's ink, so it is never louder than Gli.
+ */
+function ViewOnStrava({ href }: { href: string }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-slot="view-on-strava"
+      data-attr="settings-strava-view"
+      className="mt-(--space-1) self-start font-semibold text-assist text-fg underline underline-offset-2"
+    >
+      {STRAVA_VIEW_LABEL}
+    </a>
   );
 }
 

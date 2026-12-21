@@ -36,6 +36,7 @@
  * `strava.completeConnect`, which reports it to the user as a failed connect).
  */
 
+import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
 
@@ -117,4 +118,27 @@ export async function storeActivityConnection(
   if (existing) await ctx.db.patch(existing._id, fields);
   else await ctx.db.insert('activityConnections', fields);
   return { stored: true };
+}
+
+/**
+ * **The way credentials leave** (D482): a Strava row this transaction is deleting is revoked at
+ * Strava too, so the athlete stops counting against the app's cap and the tokens die there as well
+ * as here. Scheduled from the same write, so it happens only if the delete commits; best-effort, so
+ * nothing Strava answers can keep the row. The refresh token is the one sent: it works after the
+ * six-hour access token has lapsed, and revoking it revokes the access tokens with it.
+ *
+ * The token rides in the scheduled call's arguments, which Convex keeps with the job for a while
+ * after it runs (dashboard eyes only, as this table is); revoked by then, it grants nothing.
+ */
+export async function scheduleStravaRevoke(
+  ctx: MutationCtx,
+  row: Doc<'activityConnections'>,
+): Promise<void> {
+  if (row.provider !== 'strava') return;
+  const revoke = row.refreshToken
+    ? { token: row.refreshToken, hint: 'refresh_token' as const }
+    : row.accessToken
+      ? { token: row.accessToken, hint: 'access_token' as const }
+      : null;
+  if (revoke !== null) await ctx.scheduler.runAfter(0, internal.strava.revokeAtStrava, revoke);
 }

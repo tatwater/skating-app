@@ -579,6 +579,9 @@ export const TABLE_RULINGS = {
   oauthStates: leave('short-lived OAuth nonces'),
   photoPickerSessions: leave('a person’s Google Photos token'),
   activityConnections: leave('a person’s provider tokens'),
+  stravaInvites: leave(
+    'who an admin invited to connect Strava (the gate, D481); each deployment its own',
+  ),
   gpsActivities: leave('a person’s recorded skate'),
   blocks: leave('a person’s block'),
   dataExports: leave('a person’s export bundle, in this deployment’s storage'),

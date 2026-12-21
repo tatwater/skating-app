@@ -15,7 +15,7 @@ import type { RecordPresence } from '../record/recordModel';
 import { FACT_WORDS } from './factWords';
 import { SectionLevel } from './headingLevel';
 import { LeverBlock } from './LeverBlock';
-import { accountRows, canDoRows, type PersonAction } from './levers';
+import { accountRows, canDoRows, type LeverRow, type PersonAction } from './levers';
 import {
   DecisionsBlock,
   defaultLinkTo,
@@ -92,6 +92,8 @@ export type PersonViewProps = {
   recordPresence?: Loadable<RecordPresence | null>;
   /** *On the record*'s *Review*: opens the record sheet. */
   onReviewRecord?: () => void;
+  /** The Strava gate's row (D481, `stravaInvite.ts`), last in *Can do*; absent for a moderator. */
+  stravaRow?: LeverRow | null;
   className?: string;
 };
 
@@ -119,6 +121,7 @@ export function PersonView({
   onMoreDecisions,
   recordPresence,
   onReviewRecord,
+  stravaRow = null,
   className,
 }: PersonViewProps) {
   const acting = useActing(onAct);
@@ -163,7 +166,7 @@ export function PersonView({
           <div data-slot="person-left" className="flex min-w-0 flex-col">
             <LeverBlock
               title="Can do"
-              rows={canDoRows(p, { now, ...tz })}
+              rows={[...canDoRows(p, { now, ...tz }), ...(stravaRow !== null ? [stravaRow] : [])]}
               person={p}
               acting={acting}
               now={now}
