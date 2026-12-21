@@ -14376,3 +14376,85 @@ copy of the plumbing.
 fake one.
 
 **Related:** D481, D482, D487, D491, [`phase-B09`](./phases/B09-garmin-connection.md) §4.6.
+
+## D496 — A watch skate is invited a quarter hour after it arrives, and reminded once at 7 PM (B09-2, amends A08's prompt delay for watch makers)
+
+**Decided (2026-12-21).** A five-minute sweep (*invite watch skates*) invites a watch maker's skate
+about fifteen minutes after it arrives, through the same per-person step as our recorder's (the
+dedup, then one invitation a skate). Our own recordings keep the hourly sweep's three hours. Every
+hour and delay is one settings block in core (`DELIVERY_INVITE`).
+
+- **One reminder**, at 7 PM in the lake's zone (else the person's own, else none), only when the
+  invitation went by 5 PM. It goes once, and never after a dismissal, after the sheet was opened from
+  the skate (`markSkateSheetOpened`), after a post, after the skate goes, or once the 7 days to post
+  have closed. A reminder the sweep can't send within two hours of 7 PM is let go. Its bell row takes
+  the invitation's place rather than sitting under it.
+- **The sweep invites three of a person's skates a tick** and the rest five minutes on; the
+  reminders go in transactions of their own, five a pass, up to forty passes a tick; the 14-day
+  expiry moved here from the hourly sweep. Each adds what it did to the tick's run.
+- **The invitation email carries a map of the owner's own track** when one was kept (never for a
+  skate seen only from the shore, which says *You were out at Mascoma Lake today* instead of *You
+  skated on*), and the button opens the sheet filled in from the skate (`/latest?postSkate=<id>`).
+
+**Why:** a watch skate arrives minutes after the skater is off the ice, while it is fresh; the
+hourly sweep's three hours waited for a phone that had already synced. One evening reminder catches
+the skater who meant to post later without nagging the one who decided not to.
+
+**Cost:** a person with a backlog of skates (a first sync) holds the people behind them in the sweep
+by a few ticks. Past 200 reminders due in one zone's evening, the rest wait for the next tick,
+inside the two hours.
+
+**Related:** D199, D258, D493, D497, [`phase-B09`](./phases/B09-garmin-connection.md) §5, §21.
+
+## D497 — The bell and the push carry a watch skate's device as written at settle, and the push has its own category (B09-2, amends B09 §5.3)
+
+**Decided (2026-12-21).** The notification's payload stores the device credit, the skate's end and
+whether it was kept without its track when the queue settles it, rather than resolving them as the
+bell is read. The push for a watch skate's invitation carries the category `skateInvite` with two
+actions, *Add a report* and *Not now* (`SKATE_INVITE_PUSH` in core), and its target names the skate
+(`{ kind: 'unreported_skates', activityId }`), so the web and the phone open its own door.
+
+**Why:** resolving at read time would read each skate's row (up to about 240 KB) for every bell row
+in a list or a delivery batch. The payload's few words are what the line shows, and the skate's
+bell rows go with it, so nothing outlives the skate.
+
+**Cost:** a device renamed after the invitation reads as it was named when invited.
+
+**Related:** D496, D498, [`phase-B09`](./phases/B09-garmin-connection.md) §5.3.
+
+## D498 — The server's map images can write one line, the device credit, in Saira with Noto behind it (B09-2, amends B08's "no text in the image")
+
+**Decided (2026-12-21).** The renderer is handed Saira and Noto Sans at weight 600, subset to the
+Latin, Greek and Cyrillic a device name could use and shipped as a module of their bytes
+(`packages/convex/fonts/`, cut by `scripts/renderFonts/cut.sh`); core lays the line out from their
+advance widths (`mapLettering.ts`) so the drawing stays pure. The credit is a plate at the bottom
+left of the invitation's map and each shared post's map: the maker's own mark and the model beside
+it, cut with an ellipsis when long. A model neither font can write shows the mark alone, never a
+box. A device name is stored composed (Unicode NFC), so a name typed with a combining accent
+draws, compares and counts as the precomposed one.
+
+**Why:** a map image that leaves the app has to credit the device inside the image itself, and the
+map's own lettering is Saira.
+
+**Cost:** about 316 KB in the Node bundle (the fonts), and a device name in a script outside the
+subset (Chinese, Japanese) shows the mark without its model.
+
+**Related:** D497, D499, [`phase-B09`](./phases/B09-garmin-connection.md) §6.3, §21.
+
+## D499 — A maker's marks live in core, unaltered, behind one import (B09-2, amends B09 §6.5's place)
+
+**Decided (2026-12-21).** Garmin's tag (black and white) and the Garmin Connect tile are committed
+as Garmin publishes them in `packages/core/src/marks/garmin/`, with a README giving each file's
+source and SHA-256; everything that draws one imports `GARMIN_MARKS` from `@skating/core`, and a
+guard holds the module to the files. Every web and console surface that shows a watch skate names
+its device after the author (`DeviceCredit`), and the Tracks layer, while on with a maker's skate
+among its marks, adds *Some recorded on Garmin devices* to the map's credits; its read says which
+makers, never which marks.
+
+**Why:** the server's map images, the website and the phone all draw the marks, so they live where
+all three can import them; one folder and one import is all that moves if they must leave the
+repository.
+
+**Cost:** the marks ride in core's bundle wherever it is imported (about 47 KB of base64).
+
+**Related:** D498, [`phase-B09`](./phases/B09-garmin-connection.md) §6.2–§6.5.
