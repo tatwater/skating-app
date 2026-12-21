@@ -960,6 +960,8 @@ export const promptSkater = internalMutation({
         recipient.canPostReports !== false;
 
       const dueIdSet = new Set(dueRows.map((r) => r._id));
+      // Each lake's zone read once, however many of its skates are invited here.
+      const lakeZones = new Map<Id<'waterBodies'>, string | null>();
       for (const winner of result.winners) {
         const id = winner.id as Id<'gpsActivities'>;
         const answered = inherited.get(id);
@@ -980,7 +982,7 @@ export const promptSkater = internalMutation({
         // A watch skate's invitation carries its evening reminder's hour with it (B09 §5.1).
         const remindAt =
           canReport && isWatchMaker(row.provider)
-            ? reminderDueAt(now, await reminderZone(ctx, row, recipient))
+            ? reminderDueAt(now, await reminderZone(ctx, row, recipient, lakeZones))
             : null;
         await ctx.db.patch(id, {
           promptState: 'prompted',
@@ -1002,15 +1004,25 @@ export const promptSkater = internalMutation({
 
 /**
  * The zone a watch skate's evening is read in (B09 §5.1): its lake's (`lib/lakeTimeZone`), else the
- * person's own, else none, and no reminder follows.
+ * person's own, else none, and no reminder follows. `lakeZones` keeps each lake's answer for the
+ * call, since a lake's document can be most of a megabyte.
  */
 async function reminderZone(
   ctx: MutationCtx,
   row: Doc<'gpsActivities'>,
   person: Doc<'profiles'> | null,
+  lakeZones: Map<Id<'waterBodies'>, string | null>,
 ): Promise<string | null> {
-  const body = row.waterBodyId !== undefined ? await ctx.db.get(row.waterBodyId) : null;
-  const lake = body ? await lakeTimeZone(ctx, body) : null;
+  let lake: string | null = null;
+  if (row.waterBodyId !== undefined) {
+    const known = lakeZones.get(row.waterBodyId);
+    if (known !== undefined) lake = known;
+    else {
+      const body = await ctx.db.get(row.waterBodyId);
+      lake = body ? await lakeTimeZone(ctx, body) : null;
+      lakeZones.set(row.waterBodyId, lake);
+    }
+  }
   if (lake !== null) return lake;
   const own = person?.timezone;
   return own !== undefined && isRegionTimeZone(own) ? own : null;

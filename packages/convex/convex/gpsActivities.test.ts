@@ -1203,7 +1203,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
       waterBodyId: bodyId,
       season: seasonOf(Date.now()) - 1,
     });
-    expect(past).toEqual({ tracks: [], truncated: 0 });
+    expect(past).toEqual({ tracks: [], truncated: 0, makers: [] });
   });
 
   test('an older phone’s call is still answered, in the shape it draws lines from (D488)', async () => {

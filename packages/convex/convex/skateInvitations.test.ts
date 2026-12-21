@@ -11,7 +11,7 @@ import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { DEV_DEPLOYMENT } from './lib/deployment';
 import schema from './schema';
-import { INVITE_READ } from './skateInvitations';
+import { INVITE_READ, PERSON_INVITE_BATCH, REMIND_BATCH } from './skateInvitations';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -165,6 +165,7 @@ async function onlySkate(t: T): Promise<Doc<'gpsActivities'>> {
   return row;
 }
 const sweep = (t: T) => t.mutation(internal.skateInvitations.sweepSkateInvitations, {});
+const remind = (t: T) => t.mutation(internal.skateInvitations.sendSkateReminders, {});
 /** The queue flushed now (its settle window fast-forwarded), and the bell rows after it. */
 async function bell(t: T) {
   await t.run(async (ctx) => {
@@ -244,6 +245,19 @@ describe('the invitation', () => {
     expect((await onlySkate(zoneless.t)).reminderDueAt).toBeUndefined();
   });
 
+  test('invites a few of one person’s skates a sweep, and the rest on the next', async () => {
+    const { t, user } = await world();
+    for (let i = 0; i < PERSON_INVITE_BATCH + 2; i++) {
+      await deliver(t, user.id, line(20, { start: T0 - (i + 1) * 3 * HOUR }));
+    }
+    at(ARRIVED + DELIVERY_INVITE.settleMs + MIN);
+    expect(await sweep(t)).toMatchObject({
+      scanned: PERSON_INVITE_BATCH + 2,
+      prompted: PERSON_INVITE_BATCH,
+    });
+    expect(await sweep(t)).toMatchObject({ scanned: 2, prompted: 2 });
+  });
+
   test('a parked invitation is the daily retry’s, and never blocks the range behind it', async () => {
     const { t, user } = await world();
     for (let i = 0; i < INVITE_READ + 1; i++) {
@@ -289,9 +303,9 @@ describe('the evening reminder', () => {
   test('waits for 7 PM, goes once, and takes the invitation’s place in the bell', async () => {
     const { t, skate } = await invited();
     at(SEVEN_PM - MIN);
-    expect((await sweep(t)).reminded).toBe(0);
+    expect((await remind(t)).reminded).toBe(0);
     at(SEVEN_PM + 2 * MIN);
-    expect((await sweep(t)).reminded).toBe(1);
+    expect((await remind(t)).reminded).toBe(1);
     const row = await onlySkate(t);
     expect(row.remindedAt).toBe(SEVEN_PM + 2 * MIN);
     expect(row.reminderDueAt).toBeUndefined();
@@ -300,16 +314,46 @@ describe('the evening reminder', () => {
     expect(rows[0]?.payload).toMatchObject({ activityId: skate._id, reminder: true });
     // Once, ever.
     at(SEVEN_PM + 10 * MIN);
-    expect((await sweep(t)).reminded).toBe(0);
+    expect((await remind(t)).reminded).toBe(0);
     // A reminder is the run's count, not the day counter's (whose keys are the page's tiles).
     const days = await t.run((ctx) => ctx.db.query('notificationDays').collect());
     expect(days.some((d) => d.writer === 'invite' && d.day === SEVEN_PM)).toBe(false);
   });
 
+  test('the sweep hands the reminders out in their own transaction, counted on its run', async () => {
+    const { t } = await invited();
+    at(SEVEN_PM + MIN);
+    const tickAt = Date.now();
+    await t.mutation(internal.skateInvitations.sweepSkateInvitations, { tickAt });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    // The test clock moves a little with each transaction.
+    expect((await onlySkate(t)).remindedAt).toBeGreaterThanOrEqual(SEVEN_PM + MIN);
+    const runs = await t.run((ctx) => ctx.db.query('cronRuns').collect());
+    expect(runs.find((r) => r.job === 'invite watch skates')?.counts).toMatchObject({
+      reminded: 1,
+    });
+  });
+
+  test('a full pass chains the next, so an evening’s reminders all go on its tick', async () => {
+    const w = await world();
+    for (let i = 0; i < REMIND_BATCH + 2; i++) {
+      await deliver(w.t, w.user.id, line(20, { start: T0 - (i + 1) * 3 * HOUR }));
+    }
+    at(ARRIVED + DELIVERY_INVITE.settleMs + MIN);
+    for (let i = 0; i < 6; i++) await sweep(w.t);
+    expect((await activities(w.t)).filter((r) => r.reminderDueAt !== undefined)).toHaveLength(
+      REMIND_BATCH + 2,
+    );
+    at(SEVEN_PM + MIN);
+    expect(await remind(w.t)).toMatchObject({ reminded: REMIND_BATCH, more: true });
+    await w.t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await activities(w.t)).every((r) => r.remindedAt !== undefined)).toBe(true);
+  });
+
   test('a sweep that can’t send it within two hours of the hour lets it go', async () => {
     const { t } = await invited();
     at(SEVEN_PM + DELIVERY_INVITE.reminderLateMs + MIN);
-    expect((await sweep(t)).reminded).toBe(0);
+    expect((await remind(t)).reminded).toBe(0);
     expect((await onlySkate(t)).remindedAt).toBeUndefined();
   });
 
@@ -331,7 +375,7 @@ describe('the evening reminder', () => {
     await gone.t.run((ctx) => ctx.db.delete(gone.skate._id));
     for (const w of [dismissed, opened, posted, gone]) {
       at(SEVEN_PM + MIN);
-      expect((await sweep(w.t)).reminded).toBe(0);
+      expect((await remind(w.t)).reminded).toBe(0);
       vi.setSystemTime(ARRIVED);
     }
     // The dismissed skate's due time was cleared as it was asked about, so it isn't read again.
@@ -344,7 +388,7 @@ describe('the evening reminder', () => {
       ctx.db.patch(user.id, { notificationPrefs: { ...NOTIF_PREFS, activityDetected: false } }),
     );
     at(SEVEN_PM + MIN);
-    expect((await sweep(t)).reminded).toBe(0);
+    expect((await remind(t)).reminded).toBe(0);
     expect((await onlySkate(t)).remindedAt).toBe(SEVEN_PM + MIN);
   });
 });

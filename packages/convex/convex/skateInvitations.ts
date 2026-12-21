@@ -33,6 +33,7 @@ import type { LineString } from 'geojson';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, internalQuery, type MutationCtx, mutation } from './_generated/server';
+import { addToTickRun } from './cronRuns';
 import { recordPromptFailure } from './gpsActivities';
 import { requireProfile } from './lib/auth';
 import { ACCOUNT_BOUND_TRACK_PROVIDERS } from './lib/enums';
@@ -48,8 +49,20 @@ import { affords, asItem, type ItemBudget, MiB, runIsolated } from './lib/recurr
  * minutes on, takes the rest.
  */
 export const INVITE_READ = 10;
-/** Reminders a sweep asks about at most; the next sweep takes the rest. */
-export const REMIND_BATCH = 10;
+/**
+ * A person's skates invited a sweep at most. Each costs its row read about three times over (the
+ * read, the dedup's window, the re-read before its write), so one person's ten full tracks passed
+ * the person's budget and none was invited; three fit with room, and a backlog clears a few each
+ * five minutes, holding the people behind it up by as many sweeps.
+ */
+export const PERSON_INVITE_BATCH = 3;
+/**
+ * Reminders one pass sends at most, and the passes one sweep's tick chains at most (200 a tick); the
+ * next tick takes the rest, inside the two hours. A reminder reads its skate's row about four times
+ * over (up to ~240 KB each): ten full tracks were 9.5 MB and 570 ms, so five are about half that.
+ */
+export const REMIND_BATCH = 5;
+export const REMIND_PASSES = 40;
 /** A person's bell rows the reminder reads to find the invitation's row, newest first. */
 export const BELL_READ = 100;
 
@@ -64,22 +77,24 @@ const REMIND_ITEM: ItemBudget = {
   reserve: { bytesRead: 1 * MiB, documentsRead: 100, databaseQueries: 20, documentsWritten: 20 },
 };
 
-/** What one sweep did: its run's counts (core's `NOTIFICATIONS_COUNTS`; `expired` is the expiry's). */
+/**
+ * What one sweep did: its run's counts (core's `NOTIFICATIONS_COUNTS`; `reminded` is the reminders'
+ * and `expired` the expiry's, each added to the run by its own transaction).
+ */
 type SweepCounts = {
   scanned: number;
   prompted: number;
   superseded: number;
   settled: number;
-  reminded: number;
   failed: number;
   parked: number;
 };
 
 /**
- * Internal: **the five-minute sweep** (the *invite watch skates* cron). Invitations first, then the
- * reminders due, each person's and each reminder's work in its own nested transaction, so one
- * failing never holds up the rest; then the expiry is scheduled with the tick's clock, and adds what
- * it deletes to this tick's run. A tick that invited or reminded is a run.
+ * Internal: **the five-minute sweep** (the *invite watch skates* cron). The invitations, each
+ * person's in its own nested transaction, so one failing never holds up the rest; then the reminders
+ * ({@link sendSkateReminders}) and the expiry are scheduled with the tick's clock, and each adds what
+ * it did to this tick's run. A tick that invited, reminded or expired something is a run.
  */
 export const sweepSkateInvitations = internalMutation({
   args: { now: v.optional(v.number()), tickAt: v.optional(v.number()) },
@@ -92,7 +107,6 @@ export const sweepSkateInvitations = internalMutation({
         prompted: 0,
         superseded: 0,
         settled: 0,
-        reminded: 0,
         failed: 0,
         parked: 0,
       };
@@ -113,8 +127,8 @@ export const sweepSkateInvitations = internalMutation({
         out.scanned += due.length;
         for (const row of due) {
           const rows = byUser.get(row.userId);
-          if (rows) rows.push(row);
-          else byUser.set(row.userId, [row]);
+          if (!rows) byUser.set(row.userId, [row]);
+          else if (rows.length < PERSON_INVITE_BATCH) rows.push(row);
         }
       }
       for (const [userId, rows] of byUser) {
@@ -142,32 +156,14 @@ export const sweepSkateInvitations = internalMutation({
         console.error(`skateInvitations: a person's invitations failed (${one.errorClass})`);
       }
 
-      // The evening reminders.
-      const reminders = await ctx.db
-        .query('gpsActivities')
-        .withIndex('by_reminder_due', (q) =>
-          q.gte('reminderDueAt', now - DELIVERY_INVITE.reminderLateMs).lte('reminderDueAt', now),
-        )
-        .take(REMIND_BATCH);
-      for (const row of reminders) {
-        if (!(await affords(ctx, REMIND_ITEM))) break;
-        const one = await runIsolated<boolean>(
-          ctx,
-          internal.skateInvitations.remindSkate,
-          { activityId: row._id, now },
-          REMIND_ITEM.limits,
-        );
-        if (!one.ok) {
-          out.failed++;
-          console.error(`skateInvitations: a reminder failed (${one.errorClass})`);
-        } else if (one.value) out.reminded++;
-      }
-
-      // The 14 days, in their own transaction (one held skate can be a few MB to delete).
-      await ctx.scheduler.runAfter(0, internal.deliveries.expireHeld, {
-        ...(args.now !== undefined ? { now: args.now } : {}),
+      // The evening reminders and the 14 days, each in their own transactions: a reminder reads its
+      // skate's whole row a few times over, and ten are half a transaction's reads and time.
+      const clock = args.now !== undefined ? { now: args.now } : {};
+      await ctx.scheduler.runAfter(0, internal.skateInvitations.sendSkateReminders, {
+        ...clock,
         tickAt,
       });
+      await ctx.scheduler.runAfter(0, internal.deliveries.expireHeld, { ...clock, tickAt });
 
       const spec = NOTIFICATIONS_COUNTS[NOTIFICATIONS_INVITE_JOB];
       const counts: Record<string, number> = { ...out };
@@ -178,12 +174,73 @@ export const sweepSkateInvitations = internalMutation({
         lines: [
           {
             kind: out.failed > 0 ? 'warn' : 'line',
-            text: `sweep scanned=${out.scanned} invited=${out.prompted} superseded=${out.superseded} settled=${out.settled} reminded=${out.reminded} failed=${out.failed} parked=${out.parked}`,
+            text: `sweep scanned=${out.scanned} invited=${out.prompted} superseded=${out.superseded} settled=${out.settled} failed=${out.failed} parked=${out.parked}`,
             loggedAt: Date.now(),
           },
         ],
       });
       return { ...out, cronReport };
+    }),
+});
+
+/**
+ * Internal: **the evening reminders now due** (B09 §5.1), a pass of {@link REMIND_BATCH}, each in its
+ * own nested transaction. A full pass that sent every one chains the next, up to
+ * {@link REMIND_PASSES} a tick; a pass with a failure stops the chain, so a reminder that keeps
+ * failing is asked about once a tick until its two hours are up. What it sent is added to the
+ * sweep's run for the tick.
+ */
+export const sendSkateReminders = internalMutation({
+  args: {
+    now: v.optional(v.number()),
+    tickAt: v.optional(v.number()),
+    pass: v.optional(v.number()),
+  },
+  handler: (ctx, args) =>
+    traced('skateInvitations.sendSkateReminders', args, async () => {
+      const now = args.now ?? Date.now();
+      const pass = args.pass ?? 1;
+      const reminders = await ctx.db
+        .query('gpsActivities')
+        .withIndex('by_reminder_due', (q) =>
+          q.gte('reminderDueAt', now - DELIVERY_INVITE.reminderLateMs).lte('reminderDueAt', now),
+        )
+        .take(REMIND_BATCH);
+      let reminded = 0;
+      let failed = 0;
+      let asked = 0;
+      for (const row of reminders) {
+        if (!(await affords(ctx, REMIND_ITEM))) break;
+        asked++;
+        const one = await runIsolated<boolean>(
+          ctx,
+          internal.skateInvitations.remindSkate,
+          { activityId: row._id, now },
+          REMIND_ITEM.limits,
+        );
+        if (!one.ok) {
+          failed++;
+          console.error(`skateInvitations: a reminder failed (${one.errorClass})`);
+        } else if (one.value) reminded++;
+      }
+      // More may be waiting: the read came back full, or the budget stopped it short.
+      const more = failed === 0 && (reminders.length === REMIND_BATCH || asked < reminders.length);
+      if (more && pass < REMIND_PASSES) {
+        await ctx.scheduler.runAfter(0, internal.skateInvitations.sendSkateReminders, {
+          ...args,
+          pass: pass + 1,
+        });
+      }
+      if ((reminded > 0 || failed > 0) && args.tickAt !== undefined) {
+        await addToTickRun(
+          ctx,
+          NOTIFICATIONS_INVITE_JOB,
+          args.tickAt,
+          { reminded, failed },
+          { exact: true },
+        );
+      }
+      return { reminded, failed, more };
     }),
 });
 
