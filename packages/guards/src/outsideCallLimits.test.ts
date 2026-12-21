@@ -115,6 +115,13 @@ const RULES: Readonly<Record<string, Rule>> = {
       'a second disconnect finds none to revoke.',
     by: 'scheduleStravaRevoke',
   },
+  'http.ts#POST STRAVA_WEBHOOK_PREFIX': {
+    bounded:
+      'Strava’s deauthorization webhook (D487), at an address ending in its secret: one check per ' +
+      'connection per hour (three token refreshes at most), and none for an athlete we hold no ' +
+      'connection for.',
+    by: 'DEAUTH_CHECK_WINDOW_MS',
+  },
   'http.ts#GET /strava/callback': {
     bounded:
       'Each token exchange spends a single-use OAuth state nonce minted for a signed-in flow.',

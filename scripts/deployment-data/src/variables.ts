@@ -33,6 +33,11 @@ export interface Variable {
   why: string;
   /** Variables that only work together: the preflight warns when some of a group are set. */
   group?: string;
+  /**
+   * A group this one works only with, though the group works without it: the preflight warns when
+   * it is set and some of that group isn't, and never the other way round.
+   */
+  needs?: string;
 }
 
 const v = (production: Need, dev: Need, why: string, group?: string): Variable => ({
@@ -180,6 +185,17 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
     'openMeteoProxy',
   ),
   OPEN_METEO_PROXY_KEY: v('optional', 'optional', 'the Worker’s shared key', 'openMeteoProxy'),
+  // Strava's deauthorization webhook (D487): its address ends in this secret. Production's, once the
+  // founder sets it and subscribes; unset, the route answers as if absent, and a removal at Strava is
+  // learned at the next push as before. Useless without the app's id and secret, which it needs.
+  STRAVA_WEBHOOK_SECRET: {
+    ...v(
+      'optional',
+      'optional',
+      'Strava telling Gli at once when someone removes it at Strava; the next push finds out instead',
+    ),
+    needs: 'strava',
+  },
   // NAIP_MANIFEST_URL (B05's July check) joins here as optional the day the backend reads it:
   // packages/guards' preflightVariables fails until it does.
 

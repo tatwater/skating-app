@@ -391,6 +391,81 @@ of everywhere Strava data is shown and of the Connect button.
 
 The gate is D481. No personal address, athlete id or account id belongs in this file.
 
+### Strava's deauthorization webhook
+
+When someone removes Gli in Strava's own settings, Strava tells us (D487): one push subscription
+for the app sends every event to `https://<deployment>.convex.site/strava/webhook/<secret>`, the
+secret being production's `STRAVA_WEBHOOK_SECRET`. A deauthorization for an athlete we hold starts
+one check at Strava a minute later (a token refresh), at most once an hour per connection, tried
+up to three times when Strava gives no clear answer; only Strava refusing the refresh token lets
+the row go, revoked, which frees the place. Still authorized, or still no clear answer, and the row
+stays for the next push to settle, as before.
+Everything else Strava sends is answered and ignored. The code is
+`packages/convex/convex/stravaWebhook.ts` and `lib/stravaWebhookRoute.ts`.
+
+**Not proven until production.** Dev has no Strava app and Strava allows one subscription per app,
+so the first real handshake, the first real event and Strava's real answer to a refresh after a
+removal are all production's, after this merge. Everything else is proven by the convex suite with
+Strava stubbed.
+
+**One time, on production**, once a *Deploy production* run has carried the merge and the
+cutover's step 5.4 has moved the Strava app's callback domain to production. From the repository's
+folder:
+
+1. **Make the secret and set it, without showing it.** This copies 64 random hex characters to the
+   clipboard and prints nothing:
+   ```sh
+   openssl rand -hex 32 | tr -d '\n' | pbcopy
+   ```
+   On production's Convex dashboard, **Settings** → **Environment Variables** → **Add**: name
+   `STRAVA_WEBHOOK_SECRET`, paste the value, save. `set-variables` refuses a secret, so the
+   dashboard is the way. Then empty the clipboard:
+   ```sh
+   pbcopy < /dev/null
+   ```
+   The preflight lists it as set by name, and warns only if the two Strava names are missing:
+   ```sh
+   pnpm --filter @skating/deployment-data preflight -- --tier production --deployment diligent-guanaco-965
+   ```
+2. **Subscribe.** Strava checks the address with a request of its own before it answers. The
+   answer is `ok: true` with the subscription's id and the host it points at; a refusal says why in
+   words that are safe to share:
+   ```sh
+   pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:subscribe
+   ```
+3. **Check.** One subscription, with `pointsHere: true` and `secretMatches: true`:
+   ```sh
+   pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:viewSubscription
+   ```
+   The whole path, with the founder's own Strava account: connect Strava in Gli, then remove Gli
+   at <https://www.strava.com/settings/apps>. A minute or two later Settings reads not connected,
+   and production's logs hold `strava: the authorization is gone at Strava; the connection was
+   forgotten`. Connect again afterwards. Either of two other lines means Strava's answer to a
+   refresh after a removal isn't the one #307 expects (`refreshLost` in `strava.ts`), and the row
+   stays: `strava.webhook: a deauthorization event, but Strava still holds the authorization`
+   (Strava handed back tokens, or its revocation hadn't landed a minute after the event), or
+   `strava.webhook: no certain answer from Strava`, followed by `strava: token refresh refused:`
+   with Strava's fault in its schema words, which is the answer to read before changing
+   `refreshLost`.
+4. **To undo,** unsubscribe (it deletes only a subscription pointing at this deployment), then
+   unset the secret, after which the route answers as a path nothing routes:
+   ```sh
+   pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:unsubscribe
+   ```
+   ```sh
+   pnpm --filter @skating/deployment-data set-variables -- --tier production --deployment diligent-guanaco-965 --unset STRAVA_WEBHOOK_SECRET
+   ```
+   **To change the secret,** unsubscribe, set the new value on the dashboard as in step 1, and
+   subscribe again: the subscription keeps the old address until then.
+
+If `subscribe` answers that a subscription already exists, `viewSubscription` shows its id and
+where it points: one that points here is already done, and one that points anywhere else is
+deleted by its id, then subscribe again. In the same terminal, first `SUBSCRIPTION_ID=` followed by
+the id `viewSubscription` printed, then:
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:unsubscribe --args "{\"subscriptionId\": ${SUBSCRIPTION_ID:?set SUBSCRIPTION_ID first}}"
+```
+
 ### Removing the Strava gate
 
 Once Strava raises the cap, the gate comes out in two deploys, so the schema is never narrowed under
@@ -427,6 +502,9 @@ live data: widen (done when the gate went in) → deploy → backfill (here, emp
 - Mobile: the not-invited branch in `apps/mobile/src/components/StravaConnect.tsx`.
 - Tests: `stravaGate.test.ts` down to `clearInvites`; the gate's describe in `strava.test.ts` and
   the `invited` option of its `seedUser`.
+
+The deauthorization webhook (D487) isn't the gate's and stays: it lets go of a connection, which
+the gate never touches, and nothing in it reads `stravaInvites`.
 
 **Then empty the table**, on each deployment, until it answers `done: true`:
 

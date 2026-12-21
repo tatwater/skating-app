@@ -13750,7 +13750,8 @@ give people a clear way to their Strava account.
   never connected, and the phone shows the words above once, as a toast.
 - **No webhook yet.** Strava's push subscription would say at once when an athlete removes Gli
   (`updates.authorized: "false"`), which is better long term: today a person who removes Gli at
-  Strava and never pushes again keeps a dead row until they disconnect or leave.
+  Strava and never pushes again keeps a dead row until they disconnect or leave. *(Built by D487,
+  2026-12-21: the webhook asks Strava through this same refresh, and lets go the same way.)*
 - **View on Strava.** The connected row links to the athlete's own Strava profile (the dashboard
   when the id was never learned), in Strava's words, bold and underlined, opening apart from Gli.
 
@@ -13894,3 +13895,57 @@ two-browser walk on dev.
 
 **Related:** D268, D475, D484, [`phase-B08`](./phases/B08-email-redesign.md) §19,
 [`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
+
+## D487 — Strava's deauthorization webhook: an unsigned hint, checked at Strava before a connection goes (amends D482)
+
+**Decided (2026-12-21, the founder: "Let's do it").** D482 left a person who removes Gli in
+Strava's own settings with a dead row until their next push, and with ten places (D481) that row
+holds one nobody uses. Strava's push subscription says so at once.
+
+- **The address is the key.** Strava signs nothing (its webhooks page gives no way to authenticate
+  an event), so the routes live at `/strava/webhook/<STRAVA_WEBHOOK_SECRET>` on the Convex HTTP
+  router: the subscription's validation `GET`, which echoes `hub.challenge` when `hub.verify_token`
+  is the same secret, and the event `POST`. The secret is 32 to 128 URL-safe characters, compared
+  in constant time (both sides hashed first). A wrong or missing secret, or the variable unset or of
+  any other shape, is answered with the status and words the router gives a path it doesn't route,
+  so a prober learns nothing about the secret (that the route exists shows in its timing). Nothing logs
+  the secret or the address; Convex's request log names the route as its prefix and `*`.
+- **An event is a hint, never proof.** Every call with the right address is answered 200 at once
+  (Strava retries anything else, three attempts in all). Only an athlete `update` whose `updates`
+  hold `authorized: "false"` is read, for its `owner_id`; anything else is ignored. One mutation
+  stamps each connection held for that athlete (`deauthCheckAt`, a new optional field, and an index
+  on provider and athlete) and schedules one check a minute later, so Strava's own revocation has
+  landed; a row that holds another athlete by then is left alone. The check trades the stored refresh token at Strava (`strava.refreshConnection`, the
+  push's own refresh), and only D482's certain answer, the refresh token itself refused, lets the
+  row go, through `forgetLostConnection`, which also revokes it. Still authorized: the fresh tokens
+  are kept and one line is logged. No answer or any other refusal: tried again ten and then twenty
+  minutes later, three tries in all, since Strava sends the event once; after that the row stays,
+  and the next push settles it as before.
+- **A forged or repeated event can't spend the quota.** A connection checked in the last hour gets
+  no second check, however many events come: one check an hour per connection, of at most three
+  token calls, so 24 a day per connection while Strava answers and 72 at the very worst. An athlete we hold nothing for costs one indexed read and writes nothing,
+  which also makes the event our own disconnect and erasure cause (their revoke, D482) a quiet
+  no-op. The scheduled check carries the connection's id, never a token. A connect clears the stamp.
+- **Set up by hand, once, on production.** `stravaWebhook:subscribe`, `viewSubscription` and
+  `unsubscribe`, run through `@skating/deployment-data`'s `run-function`. Subscribe builds the
+  address from the deployment's own site address and refuses while a Strava name or the secret is
+  unset; each answers with ids, dates, the host and yes-or-no checks, never the secret, the address
+  or the client secret. Unsubscribe deletes the subscription pointing here, or, given its id, a
+  stray one pointing anywhere, so the app's secret never passes through a terminal. `STRAVA_WEBHOOK_SECRET` is optional on both tiers and pairs one way with
+  `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` (`needs`: the preflight warns when it is set without
+  them, never the other way). The steps are in `backlog/partnerships.md`.
+
+**Why:** a removal at Strava should let go of the row and its place promptly, and "we let go of
+your Strava connection" should be true whichever side ends it. Checking at Strava keeps an
+unsigned call from ending anyone's connection.
+
+**Cost:** a real removal within an hour of a check that found Gli still authorized (only a forged
+event or a fast remove, reconnect and remove could cause one) waits for the next push. The check
+leans on D482's undocumented reading of a refused refresh; if Strava answers a removal some other
+way, the row stays and the log says so (Strava still holds it, or no certain answer, with Strava's
+fault beside it). Nothing is proven against Strava itself
+until production's first subscription, handshake and removal: dev has no Strava app, and Strava
+allows one subscription per app.
+
+**Related:** D481, D482, [`backlog/partnerships.md`](./backlog/partnerships.md) *Strava's
+deauthorization webhook*, `05` § 2a.
