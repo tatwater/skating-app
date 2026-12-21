@@ -36,6 +36,7 @@ import {
   dedupActivities,
   FUTURE_REPORT_MESSAGE,
   freshnessRefusal,
+  isAccountBoundTrackProvider,
   isMinor,
   isValidCoord,
   NOTIFICATIONS_COUNTS,
@@ -809,6 +810,9 @@ export const promptSkater = internalMutation({
             winnerRow &&
             winnerRow.linkedReportId === undefined &&
             (winnerRow.path !== undefined || loserRow.path === undefined) &&
+            // Never onto a copy that goes with the account (D485): it would take the report's track
+            // with it at deletion, where the copy the report was filed from would have stayed.
+            !isAccountBoundTrackProvider(winnerRow.provider) &&
             report &&
             report.activityId === loserId
           ) {
@@ -1000,6 +1004,9 @@ export async function linkActivityToReport(
     // The report's path must survive the redirect: a stub winner (start and end, no track) does not
     // take the link off a copy that has one — the same rule the sweep's move applies.
     if (winner.path === undefined && activity.path !== undefined) break;
+    // Nor onto a copy that goes with the account (D485), as in the sweep's move: the report keeps
+    // the copy it was filed from, which outlives the account where that one wouldn't.
+    if (isAccountBoundTrackProvider(winner.provider)) break;
     activity = winner;
   }
   // A winner already carrying another report keeps it, and this report links the copy it was filed

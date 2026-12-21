@@ -412,6 +412,32 @@ describe('pushActivity (upload → poll)', () => {
     expect(calls).toEqual([]);
   });
 
+  test('refuses a Garmin-delivered skate before a token, a try or the quota is spent (D485)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    // An expired token: a push that got as far as the token would refresh it at Strava first.
+    await seedConnection(t, user.id, { tokenExpiresAt: Date.now() - 1000 });
+    const activityId = await seedActivity(t, user.id);
+    await t.run((ctx) =>
+      ctx.db.patch(activityId, { provider: 'garmin', providerActivityId: 'garmin-1' }),
+    );
+    const calls = stubFetch([]);
+
+    const result = await user.as.action(api.strava.pushActivity, { activityId });
+    expect(result).toEqual({
+      ok: false,
+      reason: 'account_bound',
+      error:
+        "Skates from your Garmin watch aren't sent to Strava. Garmin Connect can do that for you.",
+    });
+    // Strava was never asked, not even for a fresh token, and the app's quota is untouched.
+    expect(calls).toEqual([]);
+    const limits = await t.run((ctx) => ctx.db.query('personLimits').collect());
+    expect(limits).toEqual([]);
+    const connection = await t.run((ctx) => ctx.db.query('activityConnections').first());
+    expect(connection?.accessToken).toBe('access-old');
+  });
+
   test('uploads a GPX and returns the created activity id', async () => {
     const t = harness();
     const user = await seedUser(t, 'skater');

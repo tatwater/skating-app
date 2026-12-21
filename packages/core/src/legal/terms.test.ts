@@ -88,6 +88,19 @@ describe('the text', () => {
     }
   });
 
+  it('covers the services Gli relies on, and names Garmin only as something you connect', () => {
+    const sections = new Map(TERMS.sections.map((s) => [s.heading, s.blocks.map((b) => b.text)]));
+    const services = 'the services listed under Third-party services';
+    for (const heading of ['Assumption of risk', 'No warranty']) {
+      const text = (sections.get(heading) ?? []).map(stripBold).join(' ');
+      expect(text).toContain(services);
+      expect(text).toContain('the companies that provide them');
+    }
+    expect(sections.get('Third-party services')?.join(' ')).toContain(
+      'Strava and Garmin, each only if you connect it',
+    );
+  });
+
   it('never names a Code of Conduct', () => {
     // The only one is the repo's CODE_OF_CONDUCT.md, the contributors' covenant: neither app links
     // to it and no record's hash covers it, so the terms must not name it (D295's amendment). Bold

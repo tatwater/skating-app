@@ -3402,7 +3402,9 @@ export default defineSchema({
     subAreaNames: v.optional(v.array(v.string())),
     reportTime: v.number(), // when submitted (may be later, offline sync)
     source: literals(REPORT_SOURCES),
-    activityId: v.optional(v.id('gpsActivities')), // set when source == activity
+    // Set when source == activity, and cleared when the track is erased with its account while the
+    // report stays (D485): `source` keeps saying the report was filed from a track.
+    activityId: v.optional(v.id('gpsActivities')),
     /**
      * The Post this Report belongs to (A10 / D186). Optional only because the rows predate Posts —
      * `posts.backfillFromReports` gives every existing report a Post of its own, and every create
@@ -5762,6 +5764,13 @@ export default defineSchema({
      * with the `storageId` rather than quietly giving up. Absent ⇒ 0.
      */
     cleanupAttempts: v.optional(v.number()),
+    /**
+     * The bundle holds a track whose provider's tracks go with the account (D485, Garmin to start),
+     * written when it lands. Such a bundle is reclaimed when the account's deletion is final, even
+     * when it was emailed and is still inside its TTL, the carve-out every other bundle gets
+     * (`accountDeletion.erasePrivate`). Absent ⇒ none, as for every bundle built before it existed.
+     */
+    holdsAccountBoundTracks: v.optional(v.literal(true)),
     requestedAt: v.number(),
     readyAt: v.optional(v.number()),
     expiresAt: v.number(),

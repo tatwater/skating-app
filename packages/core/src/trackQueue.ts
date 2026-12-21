@@ -28,7 +28,7 @@ import type { LatLng } from './geometry';
 import { processTrack, type TrackPoint, trackStats } from './track';
 
 /** How far the Strava push has got for this track — `null`/absent when the user didn't ask for one. */
-export type StravaPushState = 'pending' | 'uploaded' | 'skipped' | 'failed';
+export type StravaPushState = 'pending' | 'uploaded' | 'skipped' | 'failed' | 'refused';
 
 /**
  * What a push attempt came back as. Deliberately not a boolean: four different things can happen and
@@ -45,11 +45,13 @@ export type StravaPushState = 'pending' | 'uploaded' | 'skipped' | 'failed';
  *  - `held`     — our own per-person limit said "not now" (B07-2's `stravaPush`): Strava was never
  *                 asked, so the attempt is handed back and the push waits for a later drain without
  *                 using up one of its tries.
+ *  - `refused`  — this skate is never sent to Strava from Gli (D485: it came from a provider whose
+ *                 tracks aren't sent on). Final, and unlike `failed` nothing offers to try again.
  *
  * `retry` is an outcome, never a stored state: it persists as `pending`, which is what
  * `isTrackFlushable` reads as "no answer yet".
  */
-export type StravaPushOutcome = 'uploaded' | 'skipped' | 'failed' | 'retry' | 'held';
+export type StravaPushOutcome = 'uploaded' | 'skipped' | 'failed' | 'retry' | 'held' | 'refused';
 
 /**
  * How many times a requested push may be attempted before a temporary failure is treated as a final
@@ -386,6 +388,9 @@ export function describeStravaPush(track: QueuedTrack): StravaPushView {
       return { label: 'Not sent — no Strava connection', action: 'send' };
     case 'failed':
       return { label: "Couldn't send to Strava", action: 'retry' };
+    case 'refused':
+      // Asking again can only be refused again (D485), so nothing is offered.
+      return { label: 'Not sent to Strava from Gli', action: null };
     default:
       // Unsettled: the queue is on it. `pending` after an attempt means a later drain will try again.
       return {

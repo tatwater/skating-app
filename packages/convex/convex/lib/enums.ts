@@ -14,6 +14,7 @@ import {
   ACCESS_ALERT_TARGETS as CORE_ACCESS_ALERT_TARGETS,
   ACCESS_ALERT_VERDICTS as CORE_ACCESS_ALERT_VERDICTS,
   ACCESS_REASONS as CORE_ACCESS_REASONS,
+  ACTIVITY_PROVIDERS as CORE_ACTIVITY_PROVIDERS,
   APPROACH_KINDS as CORE_APPROACH_KINDS,
   BODY_FEATURE_TYPES as CORE_BODY_FEATURE_TYPES,
   CRON_FAILURE_CAUSES as CORE_CRON_FAILURE_CAUSES,
@@ -34,27 +35,10 @@ import {
 } from '@skating/core';
 
 /**
- * Where a GPS activity came *in* from — the A-inputs of the Phase 08 pipeline (D24).
- *
- * `native` is our own in-app recorder and is the only one wired today. It matters that it's a
- * first-class provider value rather than a special case: an activity recorded here is **our**
- * first-party data, legally free to aggregate and draw on public reports, where a track pulled from
- * `strava` never could be (L7). `gpx` is a file the skater chose to import (B03 §11): their own export,
- * so clean under L7 as well, and trusted like `native` for now (D239, see `gpsActivities.ingestTrack`).
- * The remaining values are the deferred watch adapters, kept so adding one later is an adapter, not a
- * schema migration.
+ * Where a GPS activity came *in* from (D24). Single-sourced in `@skating/core`
+ * (`activityProviders.ts`), beside the providers whose tracks go with the account (D485).
  */
-export const ACTIVITY_PROVIDERS = [
-  'native',
-  'gpx',
-  'strava',
-  'garmin',
-  'coros',
-  'polar',
-  'apple_health',
-  'google_health_connect',
-  'other',
-] as const;
+export const ACTIVITY_PROVIDERS = CORE_ACTIVITY_PROVIDERS;
 
 /**
  * Who an OAuth connect nonce (`oauthStates`) is for: every activity provider (Phase 08), plus

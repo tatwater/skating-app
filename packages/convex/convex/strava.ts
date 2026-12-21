@@ -35,6 +35,7 @@
  */
 
 import {
+  accountBoundPushRefusal,
   isSafeOAuthRedirect,
   type OAuthFailureReason,
   STRAVA_AUTHORIZATION_LOST,
@@ -544,6 +545,8 @@ export const getActivityForUpload = internalQuery({
     const body = activity.waterBodyId ? await ctx.db.get(activity.waterBodyId) : null;
     return {
       userId: activity.userId,
+      // Read before anything is spent: a provider's track that is never sent on is refused (D485).
+      provider: activity.provider,
       path: activity.path ?? null,
       startTime: activity.startTime,
       // Both carried because the GPX needs a *span*, not just an origin — see `pathToTrackPoints`.
@@ -676,7 +679,12 @@ export type StravaPushFailure =
   | 'duplicate'
   | 'upload_failed'
   /** Pushed often today (B07-2's limit): the queue tries again later, like a failed upload. */
-  | 'rate_limited';
+  | 'rate_limited'
+  /**
+   * The track came from a provider whose tracks are never sent on (D485, Garmin to start). Final:
+   * no try, token or quota is spent on it, and the queue never sends it again.
+   */
+  | 'account_bound';
 
 interface UploadResult {
   ok: boolean;
@@ -708,6 +716,10 @@ export const pushActivity = action({
     if (activity.userId !== profile._id) {
       return { ok: false, error: 'Not your activity', reason: 'not_owner' };
     }
+    // A Garmin-delivered skate is never sent to Strava (D485), so it is refused here, before a token
+    // is refreshed or the app's quota is touched; its words tell the person where it can go instead.
+    const keptBack = accountBoundPushRefusal(activity.provider);
+    if (keptBack !== null) return { ok: false, error: keptBack, reason: 'account_bound' };
     if (activity.path?.type !== 'LineString') {
       return { ok: false, error: 'That skate has no recorded path', reason: 'no_path' };
     }

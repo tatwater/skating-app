@@ -1713,6 +1713,8 @@ describe('bucket 3 — keep, severed from identity (D62)', () => {
 
     // Publish-is-consent (D58 gate 1): a hidden report is not a published one.
     expect(await t.run((ctx) => ctx.db.get(activityId))).toBeNull();
+    // And the report that stays lets go of it, rather than pointing at a row that isn't there.
+    expect((await t.run((ctx) => ctx.db.get(reportId)))?.activityId).toBeUndefined();
   });
 
   /**
@@ -1780,6 +1782,220 @@ describe('bucket 3 — keep, severed from identity (D62)', () => {
 
     const profile = await t.run((ctx) => ctx.db.get(user.id));
     expect(profile?.excludeTracksFromAggregate).toBe(true);
+  });
+});
+
+/**
+ * **A track that goes with the account (D485, amending D62).** A track that arrives through a
+ * provider's API is kept under that provider's terms; for the providers in
+ * `ACCOUNT_BOUND_TRACK_PROVIDERS` (Garmin to start) that means it is erased at finalization even on a
+ * visible report, where D62 would keep it severed. The report stays as "Deleted skater", without a
+ * track, and its photos stay where they were posted: a position the track gave a photo was the
+ * photo's own from the moment it was posted (the founder, 2026-12-21).
+ *
+ * No Garmin ingest exists yet, so a Garmin row is our own recording relabeled: what the rule reads is
+ * the `provider` column, and nothing else about the row.
+ */
+describe('a track that goes with the account (D485)', () => {
+  const trackPath = {
+    type: 'LineString' as const,
+    coordinates: Array.from({ length: 20 }, (_, i) => [0.2 + i * 0.03, 0.5]) as number[][],
+  };
+
+  async function seedTrack(
+    t: ReturnType<typeof convexTest>,
+    user: SeededUser,
+    key: string,
+    provider: 'native' | 'garmin' | 'apple_health' = 'garmin',
+  ) {
+    const id = await user.as.mutation(api.gpsActivities.ingestTrack, {
+      idempotencyKey: key,
+      path: trackPath,
+      startTime: T0 - 3600_000,
+      endTime: T0,
+      elapsedSeconds: 3600,
+    });
+    if (provider !== 'native') {
+      await t.run((ctx) =>
+        ctx.db.patch(id, { provider, providerActivityId: `${provider}-${key}` }),
+      );
+    }
+    return id;
+  }
+
+  async function seedPhoto(
+    t: ReturnType<typeof convexTest>,
+    user: SeededUser,
+    coord: { lat: number; lng: number } | null,
+  ) {
+    return t.run(async (ctx) =>
+      ctx.db.insert('photos', {
+        moderationStatus: 'visible' as const,
+        storageId: await ctx.storage.store(new Blob(['full'])),
+        thumbStorageId: await ctx.storage.store(new Blob(['thumb'])),
+        uploaderId: user.id,
+        placeOnMap: coord !== null,
+        ...(coord !== null ? { coord } : {}),
+        createdAt: T0,
+      }),
+    );
+  }
+
+  async function report(
+    user: SeededUser,
+    bodyId: Id<'waterBodies'>,
+    activityId: Id<'gpsActivities'>,
+    photoIds: Id<'photos'>[] = [],
+  ) {
+    return user.as.mutation(api.reports.create, {
+      ...OBSERVED,
+      waterBodyId: bodyId,
+      activityId,
+      photoIds,
+      skateEndTime: T0,
+      iceTypes: [{ type: 'black_ice' as const }],
+      surfaceTags: [],
+    });
+  }
+
+  test('a Garmin track on a visible report is erased; the report stays, without a track', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    const viewer = await seedUser(t, 'viewer');
+    const bodyId = await seedBody(t);
+    const activityId = await seedTrack(t, user, 'watch');
+    const reportId = await report(user, bodyId, activityId);
+    // Before: the track is on the report and on the lake.
+    expect(await viewer.as.query(api.gpsActivities.getForReport, { reportId })).not.toBeNull();
+    const before = await viewer.as.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+    });
+    expect(before.tracks.map((track) => track.activityId)).toEqual([activityId]);
+
+    await finalize(t, user.id);
+
+    expect(await t.run((ctx) => ctx.db.get(activityId))).toBeNull();
+    const kept = await t.run((ctx) => ctx.db.get(reportId));
+    expect(kept).not.toBeNull();
+    expect(kept?.moderationStatus).toBe('visible');
+    expect(kept?.activityId).toBeUndefined();
+    // Still filed from a track: the provenance stays true.
+    expect(kept?.source).toBe('activity');
+    expect((await t.run((ctx) => ctx.db.get(user.id)))?.status).toBe('deleted');
+    // Every reader of the track reads it as gone.
+    expect(await viewer.as.query(api.gpsActivities.getForReport, { reportId })).toBeNull();
+    const { tracks } = await viewer.as.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+    });
+    expect(tracks).toEqual([]);
+  });
+
+  test('our own recording beside it keeps the D62 rule: kept, severed, still drawing', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    const viewer = await seedUser(t, 'viewer');
+    const bodyId = await seedBody(t);
+    const garminId = await seedTrack(t, user, 'watch');
+    const nativeId = await seedTrack(t, user, 'phone', 'native');
+    await report(user, bodyId, garminId);
+    const nativeReportId = await report(user, bodyId, nativeId);
+
+    await finalize(t, user.id);
+
+    expect(await t.run((ctx) => ctx.db.get(garminId))).toBeNull();
+    const native = await t.run((ctx) => ctx.db.get(nativeId));
+    expect(native?.providerActivityId.startsWith('severed:')).toBe(true);
+    expect((await t.run((ctx) => ctx.db.get(nativeReportId)))?.activityId).toBe(nativeId);
+    const { tracks } = await viewer.as.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+    });
+    expect(tracks.map((track) => track.activityId)).toEqual([nativeId]);
+  });
+
+  test('every photo on the report stays where it was posted, a track-placed one included', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    const viewer = await seedUser(t, 'viewer');
+    const bodyId = await seedBody(t);
+    const activityId = await seedTrack(t, user, 'watch');
+    // The server can't tell a track-given position from the photo's own (D478 works it out on the
+    // device and sends only the coordinate), and needn't: both are the photo's once it is posted.
+    const alongTrack = await seedPhoto(t, user, { lat: 0.5, lng: 0.41 });
+    const own = await seedPhoto(t, user, { lat: 0.5, lng: 0.6 });
+    const unplaced = await seedPhoto(t, user, null);
+    const reportId = await report(user, bodyId, activityId, [alongTrack, own, unplaced]);
+
+    await finalize(t, user.id);
+
+    expect(await t.run((ctx) => ctx.db.get(activityId))).toBeNull();
+    const [a, b, c] = await t.run((ctx) =>
+      Promise.all([ctx.db.get(alongTrack), ctx.db.get(own), ctx.db.get(unplaced)]),
+    );
+    expect(a?.coord).toEqual({ lat: 0.5, lng: 0.41 });
+    expect(a?.placeOnMap).toBe(true);
+    expect(b?.coord).toEqual({ lat: 0.5, lng: 0.6 });
+    expect(c).not.toBeNull();
+    expect((await t.run((ctx) => ctx.db.get(reportId)))?.photoIds).toEqual([
+      alongTrack,
+      own,
+      unplaced,
+    ]);
+    // And they still draw from the photo row, with the track gone from under them.
+    const urls = await viewer.as.query(api.photos.getUrls, { reportId });
+    expect(urls.filter((p) => p.placeOnMap).map((p) => p.coord)).toEqual([
+      { lat: 0.5, lng: 0.41 },
+      { lat: 0.5, lng: 0.6 },
+    ]);
+  });
+
+  test('a copy the erased Garmin row had superseded draws in its place', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'leaver');
+    const viewer = await seedUser(t, 'viewer');
+    const bodyId = await seedBody(t);
+    // Two copies of one skate, each reported from: the watch's won the dedup and the aggregator's
+    // kept its own link (the state the sweep leaves when a link can't move).
+    const garminId = await seedTrack(t, user, 'watch');
+    const healthId = await seedTrack(t, user, 'health', 'apple_health');
+    await report(user, bodyId, garminId);
+    const healthReportId = await report(user, bodyId, healthId);
+    await t.run((ctx) => ctx.db.patch(healthId, { supersededByActivityId: garminId }));
+    const before = await viewer.as.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+    });
+    expect(before.tracks.map((track) => track.activityId)).toEqual([garminId]);
+
+    await finalize(t, user.id);
+
+    // The winner is gone; the loser's pointer now names nothing, which every reader of it treats as
+    // no winner, so the skate still draws once, from the copy that is left.
+    expect(await t.run((ctx) => ctx.db.get(garminId))).toBeNull();
+    const health = await t.run((ctx) => ctx.db.get(healthId));
+    expect(health?.supersededByActivityId).toBe(garminId);
+    expect((await t.run((ctx) => ctx.db.get(healthReportId)))?.activityId).toBe(healthId);
+    const after = await viewer.as.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+    });
+    expect(after.tracks.map((track) => track.activityId)).toEqual([healthId]);
+  });
+
+  test('a page of many account-bound tracks finishes, over several pages', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'prolific');
+    const bodyId = await seedBody(t);
+    const reportIds: Id<'reports'>[] = [];
+    for (let i = 0; i < 5; i++) {
+      const activityId = await seedTrack(t, user, `watch-${i}`);
+      reportIds.push(await report(user, bodyId, activityId));
+    }
+
+    await finalizePaged(t, user.id, 2);
+
+    expect(await t.run((ctx) => ctx.db.query('gpsActivities').collect())).toEqual([]);
+    for (const id of reportIds) {
+      expect((await t.run((ctx) => ctx.db.get(id)))?.activityId).toBeUndefined();
+    }
+    expect((await t.run((ctx) => ctx.db.get(user.id)))?.status).toBe('deleted');
   });
 });
 
