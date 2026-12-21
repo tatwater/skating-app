@@ -576,15 +576,20 @@ export default function SkaterMapCanvas() {
     [containerRef],
   );
 
-  // The key names what is drawn: the put-ins under their switch, the hazards by tone, a track.
+  // The key names what is drawn: the put-ins under their switch, the hazards by tone, the
+  // community tracks' heat, and one report's own track.
   const putInsShown = spec.layers.putIns && data.putInMarks.length > 0;
-  const tracksShown =
-    (spec.layers.tracks && data.trackFeatures.features.length > 0) ||
-    (spec.overlays.track?.data.features.length ?? 0) > 0;
+  const tracksShown = spec.layers.tracks && data.trackFeatures.features.length > 0;
+  const trackShown = (spec.overlays.track?.data.features.length ?? 0) > 0;
   const keyKinds = useMemo(
     () =>
-      skaterMapKeyKinds({ putIns: putInsShown, hazards: data.hazardMarks, tracks: tracksShown }),
-    [putInsShown, data.hazardMarks, tracksShown],
+      skaterMapKeyKinds({
+        putIns: putInsShown,
+        hazards: data.hazardMarks,
+        tracks: tracksShown,
+        track: trackShown,
+      }),
+    [putInsShown, data.hazardMarks, tracksShown, trackShown],
   );
 
   const map = mapRef.current;

@@ -640,8 +640,19 @@ export const Credits: Story = {
     await waitFor(() => expect(inner(open)).toBeVisible());
     // Folded: the ⓘ alone, the credits one press behind it — and the credit wording exact.
     expect(inner(folded)).not.toBeVisible();
-    expect(inner(folded).textContent).toBe(CREDITS.join(' | '));
-    expect(inner(open).textContent).toBe(CREDITS.join(' | '));
+    // One credit a line, OpenStreetMap's first (2026-12-21), each on its own row of the plate.
+    const lines = (attrib: HTMLElement) => [
+      ...inner(attrib).querySelectorAll<HTMLElement>('.map-credit-line'),
+    ];
+    expect(lines(folded).map((l) => l.textContent)).toEqual([...CREDITS]);
+    expect(lines(open).map((l) => l.textContent)).toEqual([...CREDITS]);
+    const [first, second] = lines(open) as [HTMLElement, HTMLElement];
+    expect(getComputedStyle(first).display).toBe('block');
+    expect(second.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      first.getBoundingClientRect().bottom - 0.5,
+    );
+    // A long credit wraps inside the plate, never across the map.
+    expect(open.getBoundingClientRect().width).toBeLessThanOrEqual(22 * 16 + 0.5);
     // The ⓘ is a pressable (the control corner); the open credits are a plate (square).
     expect(getComputedStyle(button(folded)).borderTopLeftRadius).toBe('2px');
     expect(getComputedStyle(open).borderTopLeftRadius).toBe('0px');

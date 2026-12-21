@@ -32,6 +32,9 @@ import {
   NO_HELD_FRAMES,
   prefetchFrames,
   SUB_AREA_MIN_RENDER_ZOOM,
+  trackHeatClock,
+  trackHeatPaint,
+  trackHeatPoints,
   weatherDimmedBodyIds,
   withAccessDim,
   withoutWeatherFilter,
@@ -624,28 +627,30 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
   );
   const hazardsFC = useMemo(() => hazardsToFeatureCollection(hazards ?? []), [hazards]);
   // The aggregate tracks layer (D58) for the open lake — scoped per body like hazards, never a
-  // viewport scan. A single report's own path (sheet open) wins over the lake-wide aggregate: when
-  // you're reading one report, that report's line is the subject, at full strength.
+  // viewport scan — drawn as heat from the last ten days (D486). A single report's own path (sheet
+  // open) wins over the lake-wide heat: when you're reading one report, that report's line is the
+  // subject, at full strength, and the heat steps aside.
   const aggregateTracks = useQuery(
     api.gpsActivities.listTracksForBody,
     highlightWaterBodyId
       ? { waterBodyId: highlightWaterBodyId as Id<'waterBodies'>, ...seasonArg }
       : 'skip',
   );
-  const tracksFC = useMemo<GeoJSON.FeatureCollection>(
+  const reportTrackFC = useMemo<GeoJSON.FeatureCollection>(
     () => ({
       type: 'FeatureCollection',
-      features: trackPath
-        ? [{ type: 'Feature', geometry: trackPath, properties: { opacity: 1 } }]
-        : (aggregateTracks?.tracks ?? []).map((t) => ({
-            type: 'Feature' as const,
-            geometry: t.path,
-            // Server-computed from the linked report's D59 freshness — never re-derived here.
-            properties: { opacity: t.opacity },
-          })),
+      features: trackPath ? [{ type: 'Feature', geometry: trackPath, properties: {} }] : [],
     }),
-    [trackPath, aggregateTracks],
+    [trackPath],
   );
+  // Each skate weighted at this phone's clock (held to the hour), so it fades and leaves on time
+  // whenever the heat is rebuilt — on a new answer, or on the hour while a render comes by.
+  const heatClock = trackHeatClock(Date.now());
+  const trackHeatFC = useMemo<GeoJSON.FeatureCollection>(
+    () => trackHeatPoints(trackPath ? [] : (aggregateTracks?.tracks ?? []), heatClock),
+    [trackPath, aggregateTracks, heatClock],
+  );
+  const trackHeatLayerPaint = useMemo(() => trackHeatPaint(trackColor), [trackColor]);
   const bodyFeaturesFC = useMemo(
     () => bodyFeaturesToFeatureCollection(bodyFeatures ?? []),
     [bodyFeatures],
@@ -1011,6 +1016,14 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
           />
         </GeoJSONSource>
 
+        {/* ── The community tracks as soft heat (D486): the last ten days of posted skates on the open
+          lake, newest strongest, as points rather than lines so no one skate can be traced out of
+          it. On the water, under the names, the pins, the walk and every hazard. What it shows is
+          where reports went lately — never a word about the ice, and an empty lake says nothing. */}
+        <GeoJSONSource id="tracks" data={trackHeatFC}>
+          <Layer id="track-heat" type="heatmap" paint={trackHeatLayerPaint as never} />
+        </GeoJSONSource>
+
         {/* Landmark names (D202): text, never a marker — a landmark has no page, so nothing here takes
           a press. Mounted before the bays so a bay name wins a crowded spot, and far beneath every
           pin. Each name waits for its own zoom; where two collide the more prominent places first. */}
@@ -1173,21 +1186,15 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
           />
         </GeoJSONSource>
 
-        {/* ── Recorded GPS tracks (Phase 08). The path someone actually skated, under the hazard layers
-          so a warning is never hidden by a line. Display-only — a path can only come from a recorded
-          track, so there is no draw interaction. Opacity is data-driven off the linked report's D59
-          freshness, floored so an old path fades but never vanishes (a blank lake would read as
-          "all clear", which we never assert). */}
-        <GeoJSONSource id="tracks" data={tracksFC}>
+        {/* ── One report's recorded path (Phase 08), while its sheet is open: the line someone actually
+          skated, under the hazard layers so a warning is never hidden by it. Display-only — a path
+          can only come from a recorded track, so there is no draw interaction. */}
+        <GeoJSONSource id="report-track" data={reportTrackFC}>
           <Layer
             id="track-line"
             type="line"
             layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-            paint={{
-              'line-color': trackColor,
-              'line-width': 3,
-              'line-opacity': ['coalesce', ['get', 'opacity'], 1] as never,
-            }}
+            paint={{ 'line-color': trackColor, 'line-width': 3 }}
           />
         </GeoJSONSource>
 

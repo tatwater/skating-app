@@ -88,10 +88,16 @@ describe('the skater style', () => {
       CONTOUR_LAYER_ID,
       'sub-area-label',
       'landmark-label',
-      'track-line',
+      'track-heat',
+      'overlay-track',
     ]) {
       expect(at(under)).toBeLessThan(at('hazard-fill'));
     }
+    // The community heat lies on the water, under its shore line and every name (D486).
+    for (const over of ['water-outline', 'sub-area-label', 'landmark-label', 'overlay-track']) {
+      expect(at('track-heat')).toBeLessThan(at(over));
+    }
+    expect(at('track-heat')).toBeGreaterThan(at(CONTOUR_LAYER_ID));
     expect(at('water-fill')).toBe(0);
   });
 
@@ -113,7 +119,6 @@ describe('the skater style', () => {
       'water-fill',
       'sub-area-outline',
       'sub-area-label',
-      'track-line',
       'hazard-fill',
       'hazard-outline-provisional',
       'hazard-outline-confirmed',

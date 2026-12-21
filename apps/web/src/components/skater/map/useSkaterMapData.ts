@@ -10,6 +10,8 @@ import {
   mapFilters,
   resolvePutInName,
   SUB_AREA_MIN_RENDER_ZOOM,
+  trackHeatClock,
+  trackHeatPoints,
   viewerDriveTime,
   weatherDimmedBodyIds,
 } from '@skating/core';
@@ -210,17 +212,13 @@ export function useSkaterMapData({
     () => (focusId ? bodyFeaturesToFeatureCollection(bodyFeatures ?? []) : EMPTY_FEATURES),
     [focusId, bodyFeatures],
   );
+  // The community tracks as heat points (D486), each skate weighted by its age at this map's own
+  // clock, so a skate fades and leaves on time even while the server's answer stands still. Held to
+  // the hour: the labels' minute tick would re-sample every path for a change no one could see.
+  const heatClock = trackHeatClock(now);
   const trackFeatures = useMemo<GeoJSON.FeatureCollection>(
-    () => ({
-      type: 'FeatureCollection',
-      features: (focusId ? (tracks?.tracks ?? []) : []).map((t) => ({
-        type: 'Feature' as const,
-        geometry: t.path,
-        // The server's D59 freshness; the map never re-derives decay.
-        properties: { opacity: t.opacity },
-      })),
-    }),
-    [focusId, tracks],
+    () => trackHeatPoints(focusId ? (tracks?.tracks ?? []) : [], heatClock),
+    [focusId, tracks, heatClock],
   );
 
   // Labels: open bounties across the viewport (a small, bounded set), and the report counts for the

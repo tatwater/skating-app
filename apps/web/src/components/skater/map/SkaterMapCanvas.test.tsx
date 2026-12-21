@@ -465,7 +465,7 @@ describe('the spec, applied', () => {
     await mount();
     expect(visibility('sub-area-label')).toBe('visible');
     // Tracks are the one lake layer that starts off (board 3.16).
-    expect(visibility('track-line')).toBe('none');
+    expect(visibility('track-heat')).toBe('none');
     expect(map().layers.get('water-selected')?.filter).toEqual(['==', ['get', '_id'], 'mascoma']);
     expect(map().dragPan.enabled).toBe(true);
   });
@@ -726,26 +726,61 @@ describe('data into the map', () => {
     });
   });
 
-  it('draws the lake’s tracks once the viewer turns them on, faded by the server’s freshness', async () => {
+  it('draws the lake’s tracks as heat once the viewer turns them on, each skate by its age (D486)', async () => {
     useSkaterMapStore.setState({ layers: { ...DEFAULT_MAP_LAYERS, tracks: true } });
-    results.set('gpsActivities:listTracksForBody', {
-      tracks: [
-        {
-          path: {
-            type: 'LineString',
-            coordinates: [
-              [-72.14, 43.61],
-              [-72.13, 43.61],
-            ],
-          },
-          opacity: 0.4,
-        },
+    const path = (lat: number) => ({
+      type: 'LineString' as const,
+      coordinates: [
+        [-72.14, lat],
+        [-72.13, lat],
       ],
     });
+    const DAY = 24 * 60 * 60 * 1000;
+    results.set('gpsActivities:listTracksForBody', {
+      tracks: [
+        // Fresh: in full, whatever the server said when it answered.
+        {
+          activityId: 'a',
+          path: path(43.61),
+          startTime: Date.now() - DAY,
+          opacity: 0.1,
+          clipped: false,
+        },
+        // Six days old: half.
+        {
+          activityId: 'b',
+          path: path(43.62),
+          startTime: Date.now() - 6 * DAY,
+          opacity: 1,
+          clipped: false,
+        },
+        // Aged out since the server answered: gone at this map's clock.
+        {
+          activityId: 'c',
+          path: path(43.63),
+          startTime: Date.now() - 11 * DAY,
+          opacity: 1,
+          clipped: false,
+        },
+      ],
+      truncated: 0,
+    });
     await mount();
-    expect(visibility('track-line')).toBe('visible');
-    const tracks = map().sources.get('tracks') as GeoJSON.FeatureCollection;
-    expect(tracks.features[0]?.properties).toEqual({ opacity: 0.4 });
+    expect(visibility('track-heat')).toBe('visible');
+    const heat = map().sources.get('tracks') as GeoJSON.FeatureCollection<GeoJSON.Point>;
+    // Points along each path, never a line a skate could be traced from.
+    expect(heat.features.length).toBeGreaterThan(3);
+    expect(heat.features.every((f) => f.geometry.type === 'Point')).toBe(true);
+    const weightAt = (lat: number) =>
+      new Set(
+        heat.features
+          .filter((f) => f.geometry.coordinates[1] === lat)
+          .map((f) => f.properties?.weight),
+      );
+    expect([...weightAt(43.61)]).toEqual([1]);
+    expect([...weightAt(43.62)][0]).toBeCloseTo(0.5, 1);
+    expect(weightAt(43.63).size).toBe(0);
+    expect(screen.getByRole('list', { name: 'Map key' })).toHaveTextContent('Recent tracks');
   });
 
   it('keeps labels out from under the dock', async () => {
@@ -816,7 +851,10 @@ describe('data into the map', () => {
         },
       },
     });
-    expect(screen.getByRole('list', { name: 'Map key' })).toHaveTextContent('Track');
+    const key = screen.getByRole('list', { name: 'Map key' });
+    expect(key).toHaveTextContent('Track');
+    // One report's line is a line, not the community heat.
+    expect(key).not.toHaveTextContent('Recent tracks');
   });
 
   it('shows the hover both ways', async () => {

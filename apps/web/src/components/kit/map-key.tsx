@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useId } from 'react';
 
 import { cn } from '@/lib/utils';
 
@@ -29,6 +29,7 @@ type MapKeyKind =
   | 'healing'
   | 'passage'
   | 'photo'
+  | 'trackHeat'
   | 'track'
   | 'yourTrack';
 
@@ -56,6 +57,33 @@ function LineGlyph({ dashed }: { dashed: boolean }) {
         strokeDasharray={dashed ? '2.5 2' : undefined}
         className="stroke-acc"
       />
+    </svg>
+  );
+}
+
+/**
+ * The community tracks' glyph, as the heat layer draws them (D486): a soft patch of the track's
+ * color, clear at its edge. One patch, never a scale: the key says what the mark is, not how much.
+ */
+function HeatGlyph() {
+  // A gradient is named by id; React's ids carry characters a `url(#…)` reference can trip on.
+  const id = `heat-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  return (
+    <svg
+      aria-hidden="true"
+      data-kind="track-heat"
+      width={KEY_GLYPH + 4}
+      height={KEY_GLYPH}
+      viewBox="0 0 16 12"
+      className="block shrink-0 text-acc"
+    >
+      <defs>
+        <radialGradient id={id}>
+          <stop offset="0" stopColor="currentColor" />
+          <stop offset="1" stopColor="currentColor" stopOpacity={0} />
+        </radialGradient>
+      </defs>
+      <ellipse cx="8" cy="6" rx="8" ry="6" fill={`url(#${id})`} />
     </svg>
   );
 }
@@ -89,6 +117,7 @@ const ENTRIES: Record<MapKeyKind, { label: string; glyph: () => ReactNode }> = {
   healing: { label: 'Healing hazard', glyph: () => <HazardMark glyph tone="healing" /> },
   passage: { label: 'Ridge crossing', glyph: () => <HazardMark glyph tone="passage" /> },
   photo: { label: 'Photo', glyph: () => <PhotoMark glyph /> },
+  trackHeat: { label: 'Recent tracks', glyph: () => <HeatGlyph /> },
   track: { label: 'Track', glyph: () => <LineGlyph dashed={false} /> },
   yourTrack: { label: 'Your track', glyph: () => <LineGlyph dashed /> },
 };
