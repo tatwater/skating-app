@@ -152,7 +152,7 @@ export function HolderRows<V extends string = string>({
                     'min-w-0 truncate text-body leading-tight font-medium',
                     r.disabled === true
                       ? // Under the choices' names: past the circle and its gap.
-                        'ps-[calc(var(--type-kick)+var(--space-2_5))] text-fg2'
+                        'ps-[calc(var(--type-kick)_+_var(--space-2_5))] text-fg2'
                       : 'text-fg1 group-data-checked/holder:text-fg',
                   )}
                 >
@@ -168,7 +168,7 @@ export function HolderRows<V extends string = string>({
                 <span
                   data-slot="holder-sub"
                   // Under the name, past the circle and its gap.
-                  className="min-w-0 truncate ps-[calc(var(--type-kick)+var(--space-2_5))] text-assist leading-none text-fg3"
+                  className="min-w-0 truncate ps-[calc(var(--type-kick)_+_var(--space-2_5))] text-assist leading-none text-fg3"
                 >
                   {r.sub}
                 </span>

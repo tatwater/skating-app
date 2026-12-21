@@ -95,7 +95,7 @@ export function familyCronItemOf(row: FamilyCronRowView, barLabel?: string): Mid
     meta: (
       // The week hangs under the age, out of the title's line (the board's row keeps one line for
       // the title and the age, the bars on the sub-line's); the column is at least the week wide.
-      <span className="relative flex min-w-[calc(7*var(--space-1)_+_6*var(--space-0_5))] justify-end">
+      <span className="relative flex min-w-[calc(7_*_var(--space-1)_+_6_*_var(--space-0_5))] justify-end">
         <span
           data-slot="cron-row-when"
           data-state={row.verdict.word}
