@@ -108,6 +108,11 @@ components. The remaining recommended lint checks still run.
 | `@react-native-community/datetimepicker`, `@sentry/react-native`, `react-native-gesture-handler`, `react-native-reanimated`, `react-native-svg`, `react-native-worklets` | Follow Expo SDK 58's recommended versions and verify with `expo install --check`. |
 | `@maplibre/maplibre-gl-style-spec` (mobile) | Native MapLibre `11.5.1` depends on `26.4.4` exactly. Web uses a newer style spec; aligning mobile to it broke type-checking. |
 | `@babel/core` (mobile) | Expo SDK 58's transform stack requires Babel 7, even without the old Tamagui plugin. Revisit Babel 8 when Expo supports it. |
+| `convex` | CLI 1.52 can choose a deployment from `CONVEX_DEPLOY_CONFIG` with a Vercel OIDC token, which the five deployment guards don't refuse yet (`codegen-check.mjs`, `deploy.mjs`, `refresh.mjs`, run-log's `deployment.ts`, deployment-data's `preflight.ts`), and the deploy, seed and snapshot tooling was read against CLI 1.50. Move every workspace together, the mobile app included, so no bundle holds two copies. Not before the production cutover is done. |
+| `@clerk/tanstack-react-start`, `@clerk/shared` | An authentication upgrade, so it gets its own PR and a sign-in check on dev. The workspace holds one `@clerk/shared`, so the mobile app's sign-in takes it too. |
+| `convex-test` | The limits harness in `packages/convex/vitest.config.ts` patches the built files of `0.0.72` and refuses a release it wasn't calibrated on. Re-read the new release and update the harness with it. |
+| `fast-check` | Version 5 drops the default export and makes `fc.property` asynchronous: 435 test files to migrate with its codemod, in a PR of their own. |
+| `@biomejs/biome` | `2.6.11` formats 72 files differently and adds one CSS finding. Take it in a formatting-only PR; the range allows it, so the lockfile is what holds `2.6.8`. |
 
 ### Fallow (optional, local only)
 

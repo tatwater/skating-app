@@ -16,22 +16,22 @@
     "tlds:generate": "node src/supportEmail/topLevelDomains.generate.mjs"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "^5.1.0",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "fast-check": "^4.10.2",
     "parse5": "8.1.1",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@turf/area": "^7.4.0",
-    "@turf/boolean-point-in-polygon": "^7.4.0",
-    "@turf/buffer": "^7.4.0",
-    "@turf/helpers": "^7.4.0",
-    "@turf/intersect": "^7.4.0",
-    "@turf/point-on-feature": "^7.4.0",
-    "@turf/simplify": "^7.4.0",
-    "@turf/truncate": "^7.4.0",
-    "@turf/union": "^7.4.0",
+    "@turf/area": "^7.5.1",
+    "@turf/boolean-point-in-polygon": "^7.5.1",
+    "@turf/buffer": "^7.5.1",
+    "@turf/helpers": "^7.5.1",
+    "@turf/intersect": "^7.5.1",
+    "@turf/point-on-feature": "^7.5.1",
+    "@turf/simplify": "^7.5.1",
+    "@turf/truncate": "^7.5.1",
+    "@turf/union": "^7.5.1",
     "@types/geojson": "^7946.0.16"
   }
 }

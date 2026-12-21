@@ -45,6 +45,9 @@ export function describeSentryWire(build: string, load: () => Promise<SentryModu
 
     afterEach(async () => {
       await Sentry?.getClient()?.close();
+      // The server SDK skips `init` while a client is set (11.28), and a closed client sends
+      // nothing, so the next test's `init` needs the scope empty to make its own client.
+      Sentry?.getCurrentScope().setClient(undefined);
       sent.length = 0;
     });
 

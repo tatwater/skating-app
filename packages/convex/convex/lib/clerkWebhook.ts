@@ -12,7 +12,8 @@
  * lookup from `@clerk/shared` — and `@clerk/shared` is the package this monorepo carries in two
  * majors (web on v4, mobile on v3; see the root README). Pulling `@clerk/backend` into the Convex
  * bundle would resolve whichever copy is hoisted. `standardwebhooks` is the verifier itself, pure
- * JS (SHA-256 in `fast-sha256`, no Node crypto), so it bundles into the Convex runtime as-is.
+ * JS (HMAC-SHA-256 from the `@noble/hashes` it bundles, no Node crypto), so it bundles into the
+ * Convex runtime as-is.
  *
  * ## What verification buys
  *
