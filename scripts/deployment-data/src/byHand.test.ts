@@ -233,9 +233,9 @@ describe('set-variables', () => {
 
   test('every credential the preflight knows reads as a secret, and the handover’s names don’t', () => {
     const secrets = Object.keys(VARIABLES).filter(isSecret).sort();
-    // Seventeen: these, and the inbound mail key, which only its reader's module may name
+    // Eighteen: these, and the inbound mail key, which only its reader's module may name
     // (packages/guards' inboundKeyReader).
-    expect(secrets).toHaveLength(17);
+    expect(secrets).toHaveLength(18);
     expect(secrets).toEqual(
       expect.arrayContaining([
         'CLERK_SECRET_KEY',
@@ -254,6 +254,7 @@ describe('set-variables', () => {
         'RESEND_API_KEY',
         'RESEND_WEBHOOK_SECRET',
         'STRAVA_CLIENT_SECRET',
+        'STRAVA_WEBHOOK_SECRET',
       ]),
     );
     for (const name of [

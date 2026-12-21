@@ -27,7 +27,9 @@
  * each delete the row here *and* revoke the token at Strava (`lib/activityConnections`'
  * `scheduleStravaRevoke`), best-effort, so the athlete stops counting against the cap. When a refresh
  * or a push learns Strava has let go of Gli (the athlete removed it in Strava's settings), the row is
- * deleted and the push says so (`STRAVA_AUTHORIZATION_LOST`).
+ * deleted and the push says so (`STRAVA_AUTHORIZATION_LOST`). Strava's deauthorization webhook
+ * (D487, `stravaWebhook.ts`) asks the same question at once, through {@link refreshConnection}, when
+ * Strava says an athlete removed Gli, so a dead row doesn't wait for a push that may never come.
  *
  * Everything degrades quietly when `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` are unset — the same
  * posture `isochrones.ts` takes with `ORS_API_KEY`. A missing key disables the feature; it never
@@ -99,7 +101,7 @@ const TOKEN_REFRESH_SKEW_MS = 5 * 60 * 1000;
 const UPLOAD_POLL_INTERVAL_MS = 1000;
 const UPLOAD_POLL_MAX_ATTEMPTS = 20;
 
-function stravaConfigured(): boolean {
+export function stravaConfigured(): boolean {
   return Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET);
 }
 
@@ -558,13 +560,15 @@ export const getActivityForUpload = internalQuery({
 });
 
 /** What a push holds once it has a usable token, or why it has none. */
-type TokenFor =
+export type TokenFor =
   | { kind: 'token'; token: string; refreshToken: string }
   | { kind: 'none' }
   /** The connection changed while the refresh was at Strava: try again later. */
   | { kind: 'stale' }
   /** Strava refused the refresh token itself: the athlete has let go of Gli. */
-  | { kind: 'lost'; refreshToken: string };
+  | { kind: 'lost'; refreshToken: string }
+  /** Strava answered, but the write was refused: the account is being deleted. */
+  | { kind: 'refused' };
 
 /** A valid access token for `userId`, refreshing first if it's expired or about to be. */
 async function accessTokenFor(ctx: ActionCtx, userId: Id<'profiles'>): Promise<TokenFor> {
@@ -579,6 +583,24 @@ async function accessTokenFor(ctx: ActionCtx, userId: Id<'profiles'>): Promise<T
   // Refresh. This is net-new for this repo — every other integration uses a static key — and it's
   // why the upload path is an action: Strava access tokens live ~6 hours, so a track queued offline
   // for a week will *always* need one before it can be sent.
+  return await refreshConnection(ctx, userId, {
+    externalUserId: connection.externalUserId,
+    refreshToken: connection.refreshToken,
+    scopes: connection.scopes,
+  });
+}
+
+/**
+ * Trade a connection's refresh token at Strava now and keep what comes back, whatever the access
+ * token's expiry. A push calls it when its token is about to lapse; the deauthorization webhook's
+ * check (D487) calls it to ask Strava whether the authorization still stands, since a refused
+ * refresh token is the one answer that says it is gone (`refreshLost`).
+ */
+export async function refreshConnection(
+  ctx: ActionCtx,
+  userId: Id<'profiles'>,
+  connection: { externalUserId: string; refreshToken: string; scopes?: string[] },
+): Promise<TokenFor> {
   const tokens = await requestTokens({
     grant_type: 'refresh_token',
     refresh_token: connection.refreshToken,
@@ -602,7 +624,7 @@ async function accessTokenFor(ctx: ActionCtx, userId: Id<'profiles'>): Promise<T
   // Refused ⇒ the account was being deleted while we were at Strava's token endpoint. Returning the
   // token anyway would push a track on behalf of an account mid-erasure, using a credential we just
   // declined to keep.
-  if (!stored) return { kind: 'none' };
+  if (!stored) return { kind: 'refused' };
   return { kind: 'token', token: tokens.access_token, refreshToken: tokens.refresh_token };
 }
 
@@ -726,7 +748,7 @@ export const pushActivity = action({
 
     const held = await accessTokenFor(ctx, profile._id);
     if (held.kind === 'lost') return await letGo(ctx, profile._id, held.refreshToken);
-    if (held.kind === 'none') {
+    if (held.kind === 'none' || held.kind === 'refused') {
       return { ok: false, error: 'Strava is not connected', reason: 'not_connected' };
     }
     if (held.kind === 'stale') return CHANGED_MEANWHILE;

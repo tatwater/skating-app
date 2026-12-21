@@ -83,7 +83,12 @@ describe('the preflight', () => {
       ].sort(),
     );
     expect(at('production', 'optional').sort()).toEqual(
-      ['EXPO_ACCESS_TOKEN', 'OPEN_METEO_PROXY_KEY', 'OPEN_METEO_PROXY_URL'].sort(),
+      [
+        'EXPO_ACCESS_TOKEN',
+        'OPEN_METEO_PROXY_KEY',
+        'OPEN_METEO_PROXY_URL',
+        'STRAVA_WEBHOOK_SECRET',
+      ].sort(),
     );
     // On dev nothing is owed that production requires less of, but the bucket and app it names itself.
     for (const name of at('dev', 'required')) {
@@ -122,6 +127,38 @@ describe('the preflight', () => {
     ]);
     expect(formatPreflight(result, 'production').ok).toBe(true);
     for (const name of Object.keys(VARIABLES)) expect(PROVIDED.has(name)).toBe(false);
+  });
+
+  test('the Strava webhook’s secret is optional on both tiers and works only with the Strava app', () => {
+    // Dev: every Strava name unset on purpose, and the preflight passes with it listed as off.
+    const dev = comparePreflight(required('dev'), 'dev');
+    expect(dev.off.map((o) => o.name)).toContain('STRAVA_WEBHOOK_SECRET');
+    expect(dev.warnings).toEqual([]);
+    const devLines = formatPreflight(dev, 'dev');
+    expect(devLines.ok).toBe(true);
+    expect(devLines.lines).toContain(
+      '  OFF      STRAVA_WEBHOOK_SECRET: off without it: Strava telling Gli at once when someone removes it at Strava; the next push finds out instead',
+    );
+    // Production with the app's two names and no webhook: no warning, the app works without it.
+    const app = ['STRAVA_CLIENT_ID', 'STRAVA_CLIENT_SECRET'];
+    const withoutHook = comparePreflight([...required('production'), ...app], 'production');
+    expect(withoutHook.warnings).toEqual([]);
+    expect(formatPreflight(withoutHook, 'production', { launch: false }).ok).toBe(true);
+    // The webhook's secret without the app it belongs to is worth a look, but passes.
+    const alone = comparePreflight(
+      [...required('production'), 'STRAVA_WEBHOOK_SECRET'],
+      'production',
+    );
+    expect(alone.warnings).toEqual([
+      'STRAVA_WEBHOOK_SECRET set without STRAVA_CLIENT_ID, STRAVA_CLIENT_SECRET; it works only with them',
+    ]);
+    expect(formatPreflight(alone, 'production').ok).toBe(true);
+    const all = comparePreflight(
+      [...required('production'), ...app, 'STRAVA_WEBHOOK_SECRET'],
+      'production',
+    );
+    expect(all.warnings).toEqual([]);
+    expect(all.off.map((o) => o.name)).not.toContain('STRAVA_WEBHOOK_SECRET');
   });
 
   describe('the bucket and app on dev, by the switch', () => {
