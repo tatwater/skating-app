@@ -107,6 +107,13 @@ export const STORY_REGISTRY: ReadonlyMap<CorpusTaskLane, CorpusHandler> = new Ma
   ['classConflicts', StoryClasses],
 ]);
 
+/**
+ * The boards' status bar: the last campaign's day. Applied in the body (`status ?? BOARD_STATUS`),
+ * never as a parameter default: Storybook's prop table follows a default back to its value, can't
+ * summarize one that holds JSX, and says so in every build (*Unknown node type: JSXElement*).
+ */
+const BOARD_STATUS: readonly ReactNode[] = [<span key="campaign">Last campaign 12 Oct</span>];
+
 export type CorpusBoardProps = {
   initialQuery: TaskQuery;
   /** The list each place draws: its open rows' read. */
@@ -141,12 +148,12 @@ export function CorpusBoard({
   className = 'h-[56.25rem] w-[90rem]',
   registry = STORY_REGISTRY,
   groupShapes,
-  status = [<span key="campaign">Last campaign 12 Oct</span>],
+  status,
 }: CorpusBoardProps) {
   const [query, setQuery] = useState(initialQuery);
   const item = query.item === null ? null : itemFor(query.item);
   return (
-    <CorpusBoardShell className={className} status={status}>
+    <CorpusBoardShell className={className} status={status ?? BOARD_STATUS}>
       <CorpusTaskView
         sidebar={
           <CorpusLanes
@@ -187,7 +194,7 @@ export function CorpusBoard({
 /** The console's frame around a Corpus page, as the boards draw it (the rail, the top bar, the status). */
 export function CorpusBoardShell({
   className = 'h-[56.25rem] w-[90rem]',
-  status = [<span key="campaign">Last campaign 12 Oct</span>],
+  status,
   children,
 }: {
   className?: string;
@@ -250,7 +257,7 @@ export function CorpusBoardShell({
           />
         </>
       }
-      status={[...status]}
+      status={[...(status ?? BOARD_STATUS)]}
       pageKeys={[
         { keys: 'Tab', label: 'panels' },
         { keys: '↑↓', label: 'move' },

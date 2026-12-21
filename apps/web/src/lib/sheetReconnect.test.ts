@@ -217,7 +217,10 @@ describe('a Post a limit held, with the tab left open and online', () => {
     return post;
   }
 
-  /** Back to real time, running what the store queued meanwhile (its photo settling waits on it). */
+  /**
+   * Back to real time, with any wake still pending run first. The fake store's answers are not
+   * among what waits here: they ride a clock of their own (`createFakeClock`).
+   */
   async function realTimers() {
     if (!vi.isFakeTimers()) return;
     await vi.runOnlyPendingTimersAsync();

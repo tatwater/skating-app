@@ -83,7 +83,7 @@ function SheetShareReplies({ replyTo }: { replyTo: string | null }) {
   return (
     <span
       data-slot="sheet-share-replies"
-      className="basis-full ps-[calc(var(--type-kick)*1.4+var(--space-2_5))] text-assist text-fg2"
+      className="basis-full ps-[calc(var(--type-kick)*1.4_+_var(--space-2_5))] text-assist text-fg2"
     >
       Replies go to{' '}
       <span className="ph-no-capture text-fg1">{replyTo ?? 'the address you sign in with'}</span>{' '}

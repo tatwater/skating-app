@@ -58,16 +58,36 @@ export interface ScopedDbConfig {
   keyPath: string;
 }
 
-function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T> {
+/**
+ * What a deadline is timed by: the browser's timers, unless a test stands its own clock in. A test's
+ * fake store answers on timers too, and a deadline on a different clock from the answers it waits
+ * for is a race the machine's load decides (`sheetPhotoDb.fake.ts`'s `createFakeClock`).
+ */
+export interface DeadlineTimers {
+  set: (fire: () => void, ms: number) => unknown;
+  clear: (timer: unknown) => void;
+}
+
+const BROWSER_TIMERS: DeadlineTimers = {
+  set: (fire, ms) => setTimeout(fire, ms),
+  clear: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+};
+
+function withDeadline<T>(
+  work: Promise<T>,
+  ms: number,
+  what: string,
+  timers: DeadlineTimers,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${what} did not answer in time`)), ms);
+    const timer = timers.set(() => reject(new Error(`${what} did not answer in time`)), ms);
     work.then(
       (value) => {
-        clearTimeout(timer);
+        timers.clear(timer);
         resolve(value);
       },
       (error) => {
-        clearTimeout(timer);
+        timers.clear(timer);
         reject(error);
       },
     );
@@ -81,11 +101,13 @@ function withDeadline<T>(work: Promise<T>, ms: number, what: string): Promise<T>
 export function createSheetPhotoDb(
   getFactory: () => IDBFactory | undefined = () => globalThis.indexedDB,
   deadlineMs: number = DEADLINE_MS,
+  timers: DeadlineTimers = BROWSER_TIMERS,
 ): SheetPhotoDb {
   return createScopedDb<SheetPhotoRow>(
     { name: DB_NAME, version: DB_VERSION, store: STORE, keyPath: 'photoId' },
     getFactory,
     deadlineMs,
+    timers,
   );
 }
 
@@ -97,6 +119,7 @@ export function createScopedDb<Row extends SheetPhotoScope>(
   config: ScopedDbConfig,
   getFactory: () => IDBFactory | undefined = () => globalThis.indexedDB,
   deadlineMs: number = DEADLINE_MS,
+  timers: DeadlineTimers = BROWSER_TIMERS,
 ): ScopedDb<Row> {
   const { name, version, store: STORE, keyPath } = config;
   let connection: Promise<IDBDatabase> | null = null;
@@ -135,7 +158,7 @@ export function createScopedDb<Row extends SheetPhotoScope>(
         resolve(db);
       };
     });
-    return withDeadline(opening, deadlineMs, 'IndexedDB open').catch((error) => {
+    return withDeadline(opening, deadlineMs, 'IndexedDB open', timers).catch((error) => {
       abandoned = true;
       connection = null;
       throw error;
@@ -160,6 +183,7 @@ export function createScopedDb<Row extends SheetPhotoScope>(
         }),
         deadlineMs,
         'IndexedDB transaction',
+        timers,
       );
     } catch (error) {
       // A connection closing under us throws on `transaction`; start clean rather than ask again.

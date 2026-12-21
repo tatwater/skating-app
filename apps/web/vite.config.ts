@@ -5,7 +5,9 @@ import { tanstackStart } from '@tanstack/react-start/plugin/vite';
 import viteReact from '@vitejs/plugin-react';
 import { nitro } from 'nitro/vite';
 import { defineConfig } from 'vite';
-import { SECURITY_HEADERS } from './src/lib/securityHeaders';
+// With its extension, and from a module that imports nothing: Vite's native config loader is Node
+// itself, which resolves no extensionless import (`src/test/configImports.test.ts`).
+import { SECURITY_HEADERS } from './src/lib/fixedSecurityHeaders.ts';
 
 /**
  * TanStack Start (Vite) config (D1/D27). Plugin order matters: Tailwind first, then the

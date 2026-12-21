@@ -1,5 +1,10 @@
 import type { PassedTrackPoint } from '@skating/core';
-import { createScopedDb, type ScopedDb, type SheetPhotoScope } from './sheetPhotoDb';
+import {
+  createScopedDb,
+  type DeadlineTimers,
+  type ScopedDb,
+  type SheetPhotoScope,
+} from './sheetPhotoDb';
 
 /**
  * The IndexedDB half of the sheet's timed tracks (D478): one object store of an imported GPX
@@ -18,10 +23,12 @@ export type SheetTrackDb = ScopedDb<SheetTrackRow>;
 export function createSheetTrackDb(
   getFactory?: () => IDBFactory | undefined,
   deadlineMs?: number,
+  timers?: DeadlineTimers,
 ): SheetTrackDb {
   return createScopedDb<SheetTrackRow>(
     { name: 'skating.reportSheet.tracks', version: 1, store: 'tracks', keyPath: 'activityId' },
     getFactory,
     deadlineMs,
+    timers,
   );
 }
