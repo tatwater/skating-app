@@ -18,7 +18,9 @@ import {
   codePurpose,
   groupReplyKind,
   HOUR_MS,
+  SIGN_UP_KINDS,
 } from './lib/authEmail';
+import { CLERK_NOTICE_SLUGS, OUR_EMAIL_SLUGS } from './lib/clerkWebhook';
 import { busyUntil, setBusyUntil } from './lib/dailyThrottle';
 import { recordSentEmail, sentSend } from './lib/sentEmails';
 import { authCodesAlert, authSendFailingAlert } from './lib/staffAlerts';
@@ -54,11 +56,13 @@ export type AuthClaim =
  * failed claim, or one sending past {@link SENDING_STALE_MS}, is taken over under the same REF and
  * stamp, so Resend's idempotency key (the email id) sees the same email and keeps it to one.
  *
- * A code is counted before it is claimed (D448), against Clerk's times over the last hour:
- * - a **sign-in or new-address code**, against the codes to its inbox *from its network*: someone
- *   asking for another person's codes from elsewhere fills only their own network's count, never the
- *   person's, so nobody is kept out of their account;
- * - a **sign-up code**, against every code to its inbox, and the sign-ups from its network.
+ * A code is counted before it is claimed (D448), against Clerk's times over the last hour, and so is
+ * each notice Clerk sends in a code's place (D479, `CODE_KINDS`):
+ * - a **sign-in or new-address code**, or word that no account has the address, against the codes to
+ *   its inbox *from its network*: someone asking for another person's codes from elsewhere fills only
+ *   their own network's count, never the person's, so nobody is kept out of their account;
+ * - a **sign-up code**, or word that the address has an account, against every code to its inbox,
+ *   and the sign-ups from its network.
  * Past a mark it is filed `dropped` and not sent; dropped ones count too, so a flood stays held.
  * The code that brings the hour to `alertCodesPerHour` mails the operator, once an hour. Each claim
  * then clears a few rows past their two days.
@@ -66,11 +70,7 @@ export type AuthClaim =
 export const claim = internalMutation({
   args: {
     clerkEmailId: v.string(),
-    slug: v.union(
-      v.literal('verification_code'),
-      v.literal('primary_email_address_changed'),
-      v.literal('account_locked'),
-    ),
+    slug: literals(OUR_EMAIL_SLUGS),
     clerkUserId: v.union(v.string(), v.null()),
     /** The address, to tell a new address's code from a sign-in's; never stored. */
     to: v.string(),
@@ -128,7 +128,9 @@ export const claim = internalMutation({
           )
         : args.slug === 'primary_email_address_changed'
           ? 'emailChanged'
-          : 'accountLocked';
+          : args.slug === 'account_locked'
+            ? 'accountLocked'
+            : CLERK_NOTICE_SLUGS[args.slug];
     const code = CODE_KINDS.has(kind);
     const ipKey = args.networkKey ?? UNKNOWN_NETWORK;
     const dropped = code
@@ -162,7 +164,7 @@ async function markPassed(
   hourAgo: number,
 ): Promise<'inbox' | 'network' | undefined> {
   const S = AUTH_EMAIL_SETTINGS;
-  if (kind !== 'signUpCode') {
+  if (!SIGN_UP_KINDS.has(kind)) {
     const ours = await ctx.db
       .query('authEmails')
       .withIndex('by_to_ip', (q) =>
@@ -179,13 +181,22 @@ async function markPassed(
     .take(S.inboxCodesPerHour);
   if (toInbox.length >= S.inboxCodesPerHour) return 'inbox';
   if (ipKey === UNKNOWN_NETWORK) return undefined;
-  const fromNetwork = await ctx.db
-    .query('authEmails')
-    .withIndex('by_ip_kind', (q) =>
-      q.eq('ipKey', ipKey).eq('kind', 'signUpCode').gte('createdAt', hourAgo),
-    )
-    .take(S.networkSignUpsPerHour);
-  return fromNetwork.length >= S.networkSignUpsPerHour ? 'network' : undefined;
+  // Every sign-up from the network, whichever notice it brought: a code for a new address, or word
+  // that the address has an account. Counted kind by kind, at most the mark's worth in all.
+  let fromNetwork = 0;
+  for (const signUpKind of SIGN_UP_KINDS) {
+    const left = S.networkSignUpsPerHour - fromNetwork;
+    if (left <= 0) break;
+    fromNetwork += (
+      await ctx.db
+        .query('authEmails')
+        .withIndex('by_ip_kind', (q) =>
+          q.eq('ipKey', ipKey).eq('kind', signUpKind).gte('createdAt', hourAgo),
+        )
+        .take(left)
+    ).length;
+  }
+  return fromNetwork >= S.networkSignUpsPerHour ? 'network' : undefined;
 }
 
 /**

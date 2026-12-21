@@ -180,4 +180,74 @@ describe('each email in our frame', () => {
       rows(authEmailContent(locked(null, null), { ...frame, kind: 'accountLocked' })),
     ).toHaveLength(1);
   });
+
+  test('a passkey added or removed: what changed and when, in their zone (D479)', () => {
+    const added = authEmailContent(
+      { ...head, slug: 'passkey_added' },
+      { ...frame, kind: 'passkeyAdded' },
+    );
+    expect(added.subject).toBe('A passkey was added to your Gli account');
+    expect(added.blocks[1]).toEqual({
+      kind: 'facts',
+      rows: [{ label: 'When', value: 'Tue, Dec 15, 3:54 pm' }],
+    });
+    const removed = authEmailContent(
+      { ...head, slug: 'passkey_removed' },
+      { ...frame, kind: 'passkeyRemoved' },
+    );
+    expect(removed.subject).toBe('A passkey was removed from your Gli account');
+  });
+
+  test('the two notices link the web app’s own sign-up and sign-in pages, or nothing without one', () => {
+    vi.stubEnv('WEB_APP_URL', 'https://skate.report/');
+    const none = authEmailContent(
+      { ...head, clerkUserId: null, slug: 'sign_in_attempt_email_not_found' },
+      { ...frame, kind: 'signInNoAccount' },
+    );
+    expect(none.subject).toBe('There’s no Gli account for this email');
+    expect(none.blocks).toContainEqual({
+      kind: 'button',
+      label: 'Sign up',
+      href: 'https://skate.report/sign-up',
+    });
+    const existing = authEmailContent(
+      { ...head, slug: 'sign_up_attempt_email_exists' },
+      { ...frame, kind: 'signUpExisting' },
+    );
+    expect(existing.subject).toBe('You already have a Gli account');
+    expect(existing.blocks).toContainEqual({
+      kind: 'button',
+      label: 'Sign in',
+      href: 'https://skate.report/sign-in',
+    });
+    vi.stubEnv('WEB_APP_URL', '');
+    for (const slug of [
+      'sign_in_attempt_email_not_found',
+      'sign_up_attempt_email_exists',
+    ] as const) {
+      const e = authEmailContent({ ...head, slug }, { ...frame, kind: 'signInNoAccount' });
+      expect(e.blocks.some((b) => b.kind === 'button')).toBe(false);
+    }
+    vi.unstubAllEnvs();
+  });
+
+  test('an invitation: Clerk’s link exactly as given, and its days when Clerk said', () => {
+    const actionUrl = 'https://clerk.example.test/v1/tickets/accept?ticket=t0k3n';
+    const e = authEmailContent(
+      { ...head, clerkUserId: null, slug: 'invitation', actionUrl, expiresInDays: 30 },
+      { ...frame, kind: 'invitation' },
+    );
+    expect(e.subject).toBe('You’re invited to Gli');
+    expect(e.blocks).toContainEqual({
+      kind: 'button',
+      label: 'Accept the invitation',
+      href: actionUrl,
+    });
+    expect(JSON.stringify(e.blocks)).toContain('30 days');
+    const bare = authEmailContent(
+      { ...head, clerkUserId: null, slug: 'invitation', actionUrl, expiresInDays: null },
+      { ...frame, kind: 'invitation' },
+    );
+    expect(JSON.stringify(bare.blocks)).not.toContain('days');
+  });
 });

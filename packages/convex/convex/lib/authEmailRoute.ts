@@ -1,5 +1,5 @@
 /**
- * **Sending a sign-in or account email Clerk asked for** (B08, D444), from the webhook itself: the
+ * **Sending a sign-in or account email Clerk asked for** (B08, D444, D479), from the webhook itself: the
  * code is in hand for the length of this request and nowhere else — not in a scheduled function's
  * arguments, not in a row, not in a log.
  *

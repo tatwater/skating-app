@@ -14,10 +14,14 @@ import {
   emailChangedEmail,
   hudStamp,
   hudWhen,
+  invitationEmail,
   maskAddress,
+  passkeyEmail,
+  signInNoAccountEmail,
+  signUpExistingEmail,
 } from '@skating/email';
 import type { ClerkAuthEmail } from './clerkWebhook';
-import type { HudContent } from './hudMail';
+import { emailAssets, type HudContent } from './hudMail';
 
 /**
  * **The knobs, in one place** (founder, 2026-12-15: a safeguard's heuristics are tunable and kept
@@ -45,13 +49,23 @@ export const AUTH_EMAIL_SETTINGS = {
 
 export const HOUR_MS = 60 * 60 * 1000;
 
-/** The three code kinds: the ones the marks count. */
+/**
+ * **The kinds the hourly marks count** (D448, D479): the codes, and the two notices Clerk sends in a
+ * code's place while user enumeration protection is Strict — asking for a code to an address with no
+ * account (or, at sign-up, one that has an account) mails one of those instead, so it is held to the
+ * same marks as the code it stands for: nobody can fill an inbox with them either.
+ */
 export const CODE_KINDS: ReadonlySet<AuthEmailKind> = new Set([
   'signInCode',
   'signUpCode',
   'newAddressCode',
   'groupReplyCode',
+  'signInNoAccount',
+  'signUpExisting',
 ]);
+
+/** The counted kinds a sign-up asks for: held to the sign-up marks (every network, and one network). */
+export const SIGN_UP_KINDS: ReadonlySet<AuthEmailKind> = new Set(['signUpCode', 'signUpExisting']);
 
 /** The sender for these emails (`AUTH_FROM_EMAIL`, "Gli <auth@skate.report>"); unset, none are sent. */
 export function authFromAddress(): string {
@@ -213,10 +227,37 @@ export function pauseOf(duration: string | null): { words: string; ms: number } 
  */
 export type AuthEmailFrame = { kind: AuthEmailKind; timeZone: string; now: number };
 
-/** The email itself, in our frame: the code, the old address's notice, or the pause. */
+/** A page of the web app, for a notice's button; none when `WEB_APP_URL` is unset. */
+function webPage(path: string): string | undefined {
+  const base = emailAssets().base;
+  return base === '' ? undefined : `${base}${path}`;
+}
+
+/** The email itself, in our frame: the code, the old address's notice, the pause, or a notice. */
 export function authEmailContent(event: ClerkAuthEmail, frame: AuthEmailFrame): HudContent {
   const stamp = hudStamp(frame.now, frame.timeZone);
   switch (event.slug) {
+    case 'passkey_added':
+    case 'passkey_removed':
+      return passkeyEmail({
+        stamp,
+        change: event.slug === 'passkey_added' ? 'added' : 'removed',
+        when: hudWhen(event.createdAt, frame.timeZone),
+      });
+    case 'sign_in_attempt_email_not_found': {
+      const signUpUrl = webPage('/sign-up');
+      return signInNoAccountEmail({ stamp, ...(signUpUrl !== undefined ? { signUpUrl } : {}) });
+    }
+    case 'sign_up_attempt_email_exists': {
+      const signInUrl = webPage('/sign-in');
+      return signUpExistingEmail({ stamp, ...(signInUrl !== undefined ? { signInUrl } : {}) });
+    }
+    case 'invitation':
+      return invitationEmail({
+        stamp,
+        actionUrl: event.actionUrl,
+        ...(event.expiresInDays !== null ? { expiresInDays: event.expiresInDays } : {}),
+      });
     case 'verification_code': {
       const purpose = (Object.keys(CODE_KIND) as CodePurpose[]).find(
         (p) => CODE_KIND[p] === frame.kind,

@@ -47,10 +47,53 @@ export type ClerkWebhookEvent =
   | { type: 'ignored'; raw: string };
 
 /**
- * **An email Clerk asks us to send** (`email.created`, B08 D444), reduced to what our template needs:
- * one of the three slugs that are ours, the address, the account (none yet for a sign-up code), when
- * Clerk made it and the requesting IP Clerk saw. The code is carried to the send and nowhere else:
- * never logged, never stored.
+ * **The notices of Clerk's that are ours too** (D479), by Clerk's template slug: each needs nothing
+ * from Clerk's template data but the address it goes to, except the invitation, whose link is
+ * Clerk's own. Where each slug comes from, since Clerk documents no list of them:
+ *
+ * - `invitation` — Clerk's Backend API (`template_slug` on *Create an invitation*, default
+ *   `invitation`) and `clerk/javascript`'s `InvitationApi.ts`. Confirmed.
+ * - `sign_in_attempt_email_not_found` — named in a public issue of another Clerk app (2026-11-30);
+ *   not in Clerk's docs. Unproven until dev's first one is seen.
+ * - `passkey_added`, `passkey_removed`, `sign_up_attempt_email_exists` — read off the dashboard's
+ *   template names the way the three above it are spelled. Unproven until dev's first one is seen.
+ *
+ * A slug that turns out wrong fails safe while Clerk's own delivery is on: that email is ignored here
+ * and Clerk still sends its own. The webhook logs every slug it leaves to Clerk, so dev's log shows
+ * the real one the first time each fires (B08 §18).
+ */
+export const CLERK_NOTICE_SLUGS = {
+  passkey_added: 'passkeyAdded',
+  passkey_removed: 'passkeyRemoved',
+  sign_in_attempt_email_not_found: 'signInNoAccount',
+  sign_up_attempt_email_exists: 'signUpExisting',
+  invitation: 'invitation',
+} as const;
+export type ClerkNoticeSlug = keyof typeof CLERK_NOTICE_SLUGS;
+
+/** Every `email.created` slug that is ours to send (D444, D479). */
+export const OUR_EMAIL_SLUGS = [
+  'verification_code',
+  'primary_email_address_changed',
+  'account_locked',
+  ...(Object.keys(CLERK_NOTICE_SLUGS) as ClerkNoticeSlug[]),
+] as const;
+export type OurEmailSlug = (typeof OUR_EMAIL_SLUGS)[number];
+
+/**
+ * Templates switched off on purpose, neither Clerk's to send nor ours: *Sign in from new device*
+ * (D444).
+ */
+export const SWITCHED_OFF_SLUGS: ReadonlySet<string> = new Set(['new_device_sign_in']);
+
+const isOurSlug = (slug: string): slug is OurEmailSlug =>
+  (OUR_EMAIL_SLUGS as readonly string[]).includes(slug);
+
+/**
+ * **An email Clerk asks us to send** (`email.created`, B08 D444, D479), reduced to what our template
+ * needs: one of the slugs that are ours, the address, the account (none yet for a sign-up code or an
+ * invitation), when Clerk made it and the requesting IP Clerk saw. The code is carried to the send and
+ * nowhere else: never logged, never stored.
  */
 export type ClerkAuthEmail = {
   type: 'email.created';
@@ -66,7 +109,32 @@ export type ClerkAuthEmail = {
   | { slug: 'verification_code'; code: string }
   | { slug: 'primary_email_address_changed'; newEmail: string }
   | { slug: 'account_locked'; lockoutDuration: string | null; unlockTime: string | null }
+  | { slug: Exclude<ClerkNoticeSlug, 'invitation'> }
+  | {
+      slug: 'invitation';
+      /** Clerk's own link (`action_url`), sent exactly as Clerk gave it: never rewritten or tracked. */
+      actionUrl: string;
+      /** How many days the invitation lasts (`invitation.expires_in_days`); unread, none. */
+      expiresInDays: number | null;
+    }
 );
+
+/** Clerk's invitation link: an absolute `https` URL, or nothing we will send. */
+function actionUrlOf(x: unknown): string | null {
+  const raw = str(x);
+  if (raw === null || raw.trim() !== raw) return null;
+  try {
+    return new URL(raw).protocol === 'https:' ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A whole number of days from 1 to 365, as a number or its digits; anything else, none. */
+function daysOf(x: unknown): number | null {
+  const n = typeof x === 'number' ? x : typeof x === 'string' && /^\d+$/.test(x) ? Number(x) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= 365 ? n : null;
+}
 
 /** A one-time code as Clerk sends one: digits only. */
 const OTP = /^\d{4,10}$/;
@@ -156,13 +224,17 @@ function reduceEmail(
   data: Record<string, unknown>,
 ): ClerkWebhookEvent {
   const slug = str(data.slug) ?? '';
-  if (
-    slug !== 'verification_code' &&
-    slug !== 'primary_email_address_changed' &&
-    slug !== 'account_locked'
-  ) {
-    // Every other template stays on Clerk's delivery (B08 §6).
-    return { type: 'ignored', raw: `email.created:${slug || 'no-slug'}` };
+  if (!isOurSlug(slug)) {
+    // Every other template stays on Clerk's delivery (B08 §6). Its slug is logged (a template's
+    // name, never a person's), so a template that should be ours shows here under its real name; and
+    // one Clerk has been told not to deliver is said louder, since then nobody sends it.
+    const name = slug || 'no-slug';
+    if (data.delivered_by_clerk === false && !SWITCHED_OFF_SLUGS.has(slug)) {
+      console.warn(`clerk-webhook: email.created (${name}) — not ours, and Clerk isn't sending it`);
+    } else {
+      console.log(`clerk-webhook: email.created (${name}) is Clerk's to send — ignored`);
+    }
+    return { type: 'ignored', raw: `email.created:${name}` };
   }
   const emailId = str(data.id);
   const to = str(data.to_email_address);
@@ -195,6 +267,23 @@ function reduceEmail(
     }
     return { ...head, emailId, to, slug, newEmail };
   }
+  if (slug === 'invitation') {
+    const actionUrl = actionUrlOf(vars.action_url);
+    if (actionUrl === null) {
+      console.warn('clerk-webhook: email.created (invitation) without a link — ignored');
+      return { type: 'ignored', raw: `email.created:${slug}:no-link` };
+    }
+    const invitation = (vars.invitation ?? {}) as Record<string, unknown>;
+    return {
+      ...head,
+      emailId,
+      to,
+      slug,
+      actionUrl,
+      expiresInDays: daysOf(invitation.expires_in_days),
+    };
+  }
+  if (slug !== 'account_locked') return { ...head, emailId, to, slug };
   return {
     ...head,
     emailId,

@@ -233,6 +233,125 @@ describe('reduceEvent: email.created', () => {
   });
 });
 
+describe('reduceEvent: the notices that are ours too (D479)', () => {
+  const invite = (vars: Record<string, unknown>, over?: Parameters<typeof created>[2]) =>
+    created('invitation', vars, { user: null, ...over });
+  const LINK = 'https://clerk.example.test/v1/tickets/accept?ticket=t0k3n.abc';
+
+  test('a passkey added or removed and the two Strict notices need only the email’s id and address', () => {
+    for (const slug of [
+      'passkey_added',
+      'passkey_removed',
+      'sign_in_attempt_email_not_found',
+      'sign_up_attempt_email_exists',
+    ] as const) {
+      expect(reduceEvent(created(slug, {}, { id: 'ema_n' }))).toEqual({
+        type: 'email.created',
+        slug,
+        emailId: 'ema_n',
+        to: 'pat@example.test',
+        clerkUserId: 'user_pat',
+        createdAt: NOW,
+        clientIp: IP,
+      });
+      const noId = created(slug, {});
+      noId.data.id = '';
+      expect(reduceEvent(noId)).toEqual({
+        type: 'ignored',
+        raw: `email.created:${slug}:incomplete`,
+      });
+      const noTo = created(slug, {});
+      noTo.data.to_email_address = undefined as never;
+      expect(reduceEvent(noTo)).toEqual({
+        type: 'ignored',
+        raw: `email.created:${slug}:incomplete`,
+      });
+    }
+    // An address with no account: no user.
+    expect(
+      reduceEvent(created('sign_in_attempt_email_not_found', {}, { user: null })),
+    ).toMatchObject({ clerkUserId: null });
+  });
+
+  test('an invitation carries Clerk’s link untouched, and its days when they read as days', () => {
+    expect(
+      reduceEvent(
+        invite({ action_url: LINK, invitation: { expires_in_days: 30 } }, { id: 'ema_i' }),
+      ),
+    ).toEqual({
+      type: 'email.created',
+      slug: 'invitation',
+      emailId: 'ema_i',
+      to: 'pat@example.test',
+      clerkUserId: null,
+      createdAt: NOW,
+      clientIp: IP,
+      actionUrl: LINK,
+      expiresInDays: 30,
+    });
+    expect(
+      reduceEvent(invite({ action_url: LINK, invitation: { expires_in_days: '7' } })),
+    ).toMatchObject({ expiresInDays: 7 });
+    for (const days of [0, 366, 1.5, '30 days', null, -1]) {
+      expect(
+        reduceEvent(invite({ action_url: LINK, invitation: { expires_in_days: days } })),
+      ).toMatchObject({ actionUrl: LINK, expiresInDays: null });
+    }
+    expect(reduceEvent(invite({ action_url: LINK }))).toMatchObject({ expiresInDays: null });
+  });
+
+  test('an invitation without a link we would send is ignored, never sent half-filled', () => {
+    for (const action_url of [
+      undefined,
+      '',
+      'not a url',
+      'http://clerk.example.test/accept',
+      'javascript:alert(1)',
+      ` ${LINK}`,
+      42,
+    ]) {
+      expect(reduceEvent(invite({ action_url }))).toEqual({
+        type: 'ignored',
+        raw: 'email.created:invitation:no-link',
+      });
+    }
+    const noTo = invite({ action_url: LINK });
+    noTo.data.to_email_address = '';
+    expect(reduceEvent(noTo)).toMatchObject({
+      type: 'ignored',
+      raw: 'email.created:invitation:incomplete',
+    });
+  });
+
+  test('a slug that isn’t ours is logged by name; one Clerk isn’t delivering either is warned', () => {
+    const warn = vi.mocked(console.warn);
+    const log = vi.mocked(console.log);
+    expect(reduceEvent(created('organization_invitation', {}))).toEqual({
+      type: 'ignored',
+      raw: 'email.created:organization_invitation',
+    });
+    expect(log).toHaveBeenCalledWith(
+      "clerk-webhook: email.created (organization_invitation) is Clerk's to send — ignored",
+    );
+    const off = created('passkey_registered', {});
+    off.data.delivered_by_clerk = false;
+    reduceEvent(off);
+    expect(warn).toHaveBeenCalledWith(
+      "clerk-webhook: email.created (passkey_registered) — not ours, and Clerk isn't sending it",
+    );
+    // Switched off on purpose: not a warning.
+    warn.mockClear();
+    const newDevice = created('new_device_sign_in', {});
+    newDevice.data.delivered_by_clerk = false;
+    expect(reduceEvent(newDevice)).toMatchObject({ type: 'ignored' });
+    expect(warn).not.toHaveBeenCalled();
+    // Nothing personal in either line.
+    for (const call of [...log.mock.calls, ...warn.mock.calls]) {
+      expect(String(call[0])).not.toContain('example.test');
+    }
+  });
+});
+
 describe('POST /clerk-webhook: email.created', () => {
   test('a sign-up code: from auth@, the right words, the digits in the body only, logged by REF', async () => {
     const w = world();
@@ -448,6 +567,125 @@ describe('POST /clerk-webhook: email.created', () => {
     const boom = vi.spyOn(crypto.subtle, 'sign').mockRejectedValueOnce(new Error('no key'));
     expect(await w.post(code('999999', { id: 'ema_boom' }))).toBe(503);
     boom.mockRestore();
+  });
+});
+
+describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
+  test('a passkey added and removed go to the account’s address, filed under its profile, in its zone', async () => {
+    const w = world();
+    const patId = await w.pat();
+    expect(await w.post(created('passkey_added', {}, { id: 'ema_pk1' }))).toBe(200);
+    expect(await w.post(created('passkey_removed', {}, { id: 'ema_pk2' }))).toBe(200);
+    expect(sent.map((m) => [m.subject, m.to, m.from])).toEqual([
+      ['[DEV] A passkey was added to your Gli account', 'pat@example.test', FROM],
+      ['[DEV] A passkey was removed from your Gli account', 'pat@example.test', FROM],
+    ]);
+    expect(sent[0]?.text).toContain('Tue, Dec 15, 2:54 pm');
+    expect(sent[0]?.reply_to).toBe('support+dev@skate.report');
+    expect(keys).toEqual(['ema_pk1', 'ema_pk2']);
+    expect((await w.log()).map((r) => [r.kind, r.profileId, r.outcome])).toEqual([
+      ['passkeyAdded', patId, 'accepted'],
+      ['passkeyRemoved', patId, 'accepted'],
+    ]);
+    // Not counted by the marks: no network kept.
+    expect((await w.rows()).map((r) => [r.kind, r.isCode, r.ipKey])).toEqual([
+      ['passkeyAdded', undefined, undefined],
+      ['passkeyRemoved', undefined, undefined],
+    ]);
+  });
+
+  test('the two Strict notices go only to the address typed, with our own sign-up and sign-in links', async () => {
+    vi.stubEnv('WEB_APP_URL', 'https://dev.skate.example');
+    const w = world();
+    await w.pat();
+    expect(
+      await w.post(
+        created(
+          'sign_in_attempt_email_not_found',
+          {},
+          { id: 'ema_no', user: null, to: 'nobody@example.test' },
+        ),
+      ),
+    ).toBe(200);
+    expect(await w.post(created('sign_up_attempt_email_exists', {}, { id: 'ema_ex' }))).toBe(200);
+    expect(sent.map((m) => [m.subject, m.to])).toEqual([
+      ['[DEV] There’s no Gli account for this email', 'nobody@example.test'],
+      ['[DEV] You already have a Gli account', 'pat@example.test'],
+    ]);
+    expect(sent[0]?.html).toContain('href="https://dev.skate.example/sign-up"');
+    expect(sent[1]?.html).toContain('href="https://dev.skate.example/sign-in"');
+    // Neither carries a tracking link or another address.
+    for (const m of sent) expect(m.text).not.toMatch(/utm_|resend\.com|click/i);
+    expect((await w.rows()).map((r) => [r.kind, r.isCode])).toEqual([
+      ['signInNoAccount', true],
+      ['signUpExisting', true],
+    ]);
+    expect((await w.log()).map((r) => r.kind)).toEqual(['signInNoAccount', 'signUpExisting']);
+  });
+
+  test('an invitation goes out with Clerk’s link byte for byte, and Clerk’s retry sends it once', async () => {
+    const w = world();
+    const link =
+      'https://clerk.example.test/v1/tickets/accept?ticket=a.b_c-d&redirect_url=https%3A%2F%2Fx';
+    const event = created(
+      'invitation',
+      { action_url: link, invitation: { expires_in_days: 30 } },
+      { id: 'ema_inv', user: null, to: 'friend@example.test' },
+    );
+    expect(await w.post(event)).toBe(200);
+    expect(await w.post(event)).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(keys).toEqual(['ema_inv']);
+    expect(sent[0]?.subject).toBe('[DEV] You’re invited to Gli');
+    expect(sent[0]?.text).toContain(`Accept the invitation: ${link}`);
+    expect(sent[0]?.html).toContain(`href="${link.replaceAll('&', '&amp;')}"`);
+    expect(sent[0]?.text).toContain('The link works for 30 days.');
+    const [logged] = await w.log();
+    expect(logged).toMatchObject({ kind: 'invitation', outcome: 'accepted' });
+    expect(logged?.profileId).toBeUndefined();
+  });
+
+  test('a notice Resend couldn’t take is retried under the same key and REF', async () => {
+    const w = world();
+    await w.pat();
+    resendStatus = 503;
+    const event = created('passkey_added', {}, { id: 'ema_pkr' });
+    expect(await w.post(event)).toBe(503);
+    resendStatus = 200;
+    vi.setSystemTime(NOW + 60 * 60_000);
+    // A notice isn't a code: an hour late, still sent, stamped with Clerk's time.
+    expect(await w.post(event)).toBe(200);
+    expect(keys).toEqual(['ema_pkr', 'ema_pkr']);
+    expect(bodies[1]).toBe(bodies[0]);
+    expect((await w.rows())[0]).toMatchObject({ status: 'sent' });
+  });
+
+  test('the Strict notices are held to the marks of the code they stand for', async () => {
+    const w = world();
+    const mark = AUTH_EMAIL_SETTINGS.inboxCodesPerHour;
+    // Sign-ins to an address no account has, all from one network: the inbox mark for that network.
+    for (let i = 0; i < mark + 2; i++) {
+      await w.post(
+        created('sign_in_attempt_email_not_found', {}, { user: null, to: 'nobody@example.test' }),
+      );
+    }
+    expect(sent).toHaveLength(mark);
+    // A code to the same inbox is past the mark too: they share it.
+    await w.post(code('123456', { user: null, to: 'nobody@example.test' }));
+    expect(sent).toHaveLength(mark);
+    sent.length = 0;
+    // Sign-ups from one network, whether the address is new or already has an account.
+    const net = AUTH_EMAIL_SETTINGS.networkSignUpsPerHour;
+    for (let i = 0; i < net + 2; i++) {
+      const at = { to: `s${i}@example.test`, ip: '203.0.113.50' };
+      await w.post(
+        i % 2 === 0
+          ? code('123456', { user: null, ...at })
+          : created('sign_up_attempt_email_exists', {}, { user: `user_${i}`, ...at }),
+      );
+    }
+    expect(sent).toHaveLength(net);
+    expect((await w.rows()).filter((r) => r.dropped === 'network')).toHaveLength(2);
   });
 });
 
