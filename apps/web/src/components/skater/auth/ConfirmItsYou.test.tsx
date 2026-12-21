@@ -219,6 +219,19 @@ describe('Confirm it’s you, another way', () => {
     expect(v.attempt).toHaveBeenCalledWith('first', PHONE, RIGHT);
   });
 
+  it('a text that fails to go says it will text, not that it has', async () => {
+    const user = userEvent.setup();
+    const send = vi
+      .fn<Verifier['send']>()
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: false, failure: 'unreachable' });
+    open(verifier({ send }));
+    await line(/^We’ve emailed a code/);
+    await user.click(screen.getByRole('button', { name: 'Text me a code' }));
+    expect(await line(/^We’ll text a code to the number ending in 0123\.$/)).toBeInTheDocument();
+    expect(toast).toHaveBeenCalledWith({ title: FAILURE_COPY.unreachable, tone: 'bad' });
+  });
+
   it('back to the email from a text', async () => {
     const user = userEvent.setup();
     const v = verifier();
