@@ -144,7 +144,7 @@ export function PhoneSection({
                     <AlertDialogTrigger
                       disabled={inert}
                       aria-label="Remove phone number"
-                      render={<Button size="sm" variant="bare" />}
+                      render={<Button size="sm" variant="danger" />}
                     >
                       Remove
                     </AlertDialogTrigger>

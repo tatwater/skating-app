@@ -94,7 +94,7 @@ export function SignInWithSection({
                       <AlertDialogTrigger
                         disabled={inert}
                         aria-label={`Disconnect ${link.name}`}
-                        render={<Button size="sm" variant="bare" />}
+                        render={<Button size="sm" variant="danger" />}
                       >
                         Disconnect
                       </AlertDialogTrigger>

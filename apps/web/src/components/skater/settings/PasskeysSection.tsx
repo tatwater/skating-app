@@ -148,7 +148,7 @@ export function PasskeysSection({
                             disabled={inert}
                             aria-label="Remove passkey"
                             aria-describedby={nameId}
-                            render={<Button size="sm" variant="bare" />}
+                            render={<Button size="sm" variant="danger" />}
                           >
                             Remove
                           </AlertDialogTrigger>
