@@ -1151,6 +1151,27 @@ describe('Google Photos (slot), the ways a pick ends', () => {
     expect(onPhotos).not.toHaveBeenCalled();
     unmount();
   });
+
+  it('says a pick past its time timed out, and a pick of nothing usable says so', async () => {
+    const win = { location: { href: '' }, closed: false, close: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue(win as never);
+    const { status } = await actions();
+    status.mockResolvedValue({ phase: 'gone', why: 'expired' });
+    const onPhotos = vi.fn();
+    const { unmount } = render(<GooglePhotosSlot disabled={false} onPhotos={onPhotos} />);
+    await userEvent.click(screen.getByRole('button', { name: 'From Google Photos' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That Google Photos pick timed out. Try again when you’re ready.',
+    );
+
+    // Picked, and Google handed back nothing it could bring over (videos only, say).
+    status.mockResolvedValue({ phase: 'picked' });
+    (actionOf(api.googlePhotos.list) as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    await userEvent.click(screen.getByRole('button', { name: 'From Google Photos' }));
+    expect(await screen.findByText(/Nothing came over from Google Photos/)).toBeInTheDocument();
+    expect(onPhotos).not.toHaveBeenCalled();
+    unmount();
+  });
 });
 
 describe('SHEET_SLOTS', () => {
