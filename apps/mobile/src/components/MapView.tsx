@@ -32,7 +32,6 @@ import {
   NO_HELD_FRAMES,
   prefetchFrames,
   SUB_AREA_MIN_RENDER_ZOOM,
-  trackLayerClock,
   trackMarkLayers,
   trackMarks,
   weatherDimmedBodyIds,
@@ -99,6 +98,7 @@ import {
   viewTileKeys,
 } from '../lib/mapTiles';
 import { ensureOfflineBasemap, resolveBasemapSource } from '../lib/offlineBasemap';
+import { useTrackLayerClock } from '../lib/useTrackLayerClock';
 import {
   APPROACH_LINE_COLOR,
   boundsToViewport,
@@ -643,11 +643,11 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     }),
     [trackPath],
   );
-  // Each skate weighted at this phone's clock (held to the hour), so it fades and leaves on time
-  // whenever the marks are rebuilt — on a new answer, or on the hour while a render comes by. Kept to
+  // Each skate weighted at this phone's clock, held to the hour and moving on by itself (on the
+  // hour, and as the app comes back), so it fades and leaves on time on a still screen too. Kept to
   // the open lake's water, by the outline the map already draws for it; until that outline is
   // here, no marks, never marks over the shore.
-  const trackClock = trackLayerClock(Date.now());
+  const trackClock = useTrackLayerClock();
   const focusWater = useMemo(() => {
     const feature = highlightWaterBodyId
       ? features.features.find((f) => f.properties?._id === highlightWaterBodyId)
