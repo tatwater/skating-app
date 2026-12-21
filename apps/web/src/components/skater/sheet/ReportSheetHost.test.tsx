@@ -330,6 +330,19 @@ describe('the leave guard (5.31)', () => {
     expect(screen.getByTestId('sheet')).toBeInTheDocument();
   });
 
+  // Raised by the ×, not Back: jsdom's Back is a popstate queued on the file's shared history.
+  it('Esc on the question keeps writing: the sheet under it does not take the Esc too', async () => {
+    const router = await editOpen();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(await screen.findByText('Leave without posting?')).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument(),
+    );
+    expect(search(router).post).toBe('r1');
+    expect(screen.getByTestId('sheet')).toBeInTheDocument();
+  });
+
   it('asks before the × closes a touched edit; Leave goes and forgets the edit', async () => {
     const router = await editOpen();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));

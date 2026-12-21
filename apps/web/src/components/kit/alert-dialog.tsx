@@ -79,6 +79,10 @@ function AlertDialogContent({
     <AlertDialogPrimitive.Portal container={container}>
       <AlertDialogPrimitive.Backdrop
         data-slot="alert-dialog-scrim"
+        // Base UI draws no backdrop for a dialog nested in another unless forced. Scoped inside a
+        // container (a question over a viewer, opened inside it) the scrim is the only cover: without
+        // it the frame stays undimmed and its raised controls take presses through the question.
+        forceRender={container != null}
         className={cn(position, 'inset-0 z-(--z-scrim) bg-scrim', FADE)}
       />
       <AlertDialogPrimitive.Popup

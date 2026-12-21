@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
+import { must } from '@/components/kit/storyKit';
 import { SkaterPair } from '../storySupport';
 import { DayCalendar } from './DayCalendar';
 import { LeaveDialog, SectionMeter } from './ReportSheet';
@@ -218,5 +219,68 @@ export const LeaveWithoutPosting: Story = {
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(leaveKept).toHaveBeenCalled());
     await expect(leaveLeft).not.toHaveBeenCalled();
+  },
+};
+
+const sheetEscaped = fn();
+const overKept = fn();
+
+/**
+ * As Cancel and the host's blocker both open it: inside the sheet's frame, a child of its dialog.
+ * The corner control stands in for the instrument's raised ones (Add your GPS track, the map's
+ * zoom), which sit above the frame's own ground.
+ */
+function LeaveOverSheet() {
+  const [el, setEl] = useState<HTMLElement | null>(null);
+  return (
+    <Dialog open onOpenChange={(open) => !open && sheetEscaped()}>
+      <DialogContent ref={setEl} size="viewer" className="bg-bg">
+        <DialogTitle>New report</DialogTitle>
+        <button
+          type="button"
+          data-attr="raised-control"
+          className="absolute right-0 bottom-0 z-[calc(var(--z-map-control)+1)] h-10 w-24"
+        >
+          Add your GPS track
+        </button>
+        <LeaveDialog open sent={false} container={el} onKeep={overKept} onLeave={leaveLeft} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * 5.31 over the sheet: the sheet is a viewer, a layer above an ordinary dialog, so the question
+ * opens inside it — on the page's own layer it opened unseen behind the sheet and Cancel looked
+ * dead. It is the topmost thing where it's drawn, its scrim dims the sheet and takes the presses
+ * meant for the sheet's raised controls, and its Esc keeps writing without closing the sheet under
+ * it.
+ */
+export const LeaveOverTheSheet: Story = {
+  render: () => <LeaveOverSheet />,
+  play: async ({ canvasElement }) => {
+    leaveLeft.mockClear();
+    overKept.mockClear();
+    sheetEscaped.mockClear();
+    const doc = canvasElement.ownerDocument;
+    const body = within(doc.body);
+    const leave = await body.findByRole('button', { name: 'Leave without posting' });
+    await waitFor(() => expect(leave).toBeVisible());
+    const at = (el: Element) => {
+      const box = el.getBoundingClientRect();
+      return doc.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    };
+    await expect(leave.contains(at(leave))).toBe(true);
+    // A nested dialog draws no backdrop of its own unless forced: this one has to, inside the frame.
+    const frame = must(doc.querySelector<HTMLElement>('[data-slot="dialog-content"]'));
+    const scrim = must(frame.querySelector<HTMLElement>('[data-slot="alert-dialog-scrim"]'));
+    await waitFor(() => expect(scrim).toBeVisible());
+    const raised = must(frame.querySelector<HTMLElement>('[data-attr="raised-control"]'));
+    await expect(at(raised)).toBe(scrim);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(overKept).toHaveBeenCalled());
+    await expect(sheetEscaped).not.toHaveBeenCalled();
+    await userEvent.click(leave);
+    await waitFor(() => expect(leaveLeft).toHaveBeenCalled());
   },
 };

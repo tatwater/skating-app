@@ -79,7 +79,7 @@ import {
   savedState,
   setReportBody,
 } from './sheetModel';
-import { useSheetSlots } from './sheetSlots';
+import { useSheetContainer, useSheetSlots } from './sheetSlots';
 import { usePlaceAlongTracks } from './usePlaceAlongTracks';
 import { useSheetBody } from './useSheetBody';
 import { WhichLakeCards } from './WhichLakeCards';
@@ -129,6 +129,9 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
   const { status } = useConnection();
   const online = status !== 'offline';
   const outlines = useBodyOutlines();
+  // The sheet is a viewer, a layer above an ordinary dialog: its own questions open inside it, or
+  // they open unseen behind it (Cancel looked dead).
+  const container = useSheetContainer();
   // Phone (row 9): one column, the instrument as its summary strip — no second map instance.
   const phone = useIsPhone();
 
@@ -424,7 +427,7 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
       )}
 
       <AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent {...portalInto(container)}>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {removing?.bodyName ?? 'this lake'}?</AlertDialogTitle>
           </AlertDialogHeader>
@@ -460,6 +463,7 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
         open={discarding}
         sent={sent}
         pinsOut={pinsOut}
+        container={container}
         onKeep={() => setDiscarding(false)}
         onLeave={() => {
           setDiscarding(false);
@@ -471,6 +475,12 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
 }
 
 /**
+ * Where the sheet's own questions open: inside its frame when there is one. Never a `null` container
+ * — Base UI reads that as "not mounted yet" and draws nothing.
+ */
+const portalInto = (container: HTMLElement | null | undefined) => (container ? { container } : {});
+
+/**
  * 5.31: *Leave without posting?* — Leave or Keep writing. Shared by Cancel and by the host's blocker
  * (Back, a link) when leaving would lose the draft.
  */
@@ -478,6 +488,7 @@ export function LeaveDialog({
   open,
   sent,
   pinsOut = false,
+  container,
   onKeep,
   onLeave,
 }: {
@@ -485,12 +496,14 @@ export function LeaveDialog({
   sent: boolean;
   /** A failed send put this post's open water or thin ice on the map already (B07). */
   pinsOut?: boolean;
+  /** The sheet's frame: over the sheet the question has to open inside it, or it sits behind. */
+  container?: HTMLElement | null;
   onKeep: () => void;
   onLeave: () => void;
 }) {
   return (
     <AlertDialog open={open} onOpenChange={(next) => !next && onKeep()}>
-      <AlertDialogContent data-slot="leave-dialog">
+      <AlertDialogContent data-slot="leave-dialog" {...portalInto(container)}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {sent ? 'Leave without finding out?' : 'Leave without posting?'}

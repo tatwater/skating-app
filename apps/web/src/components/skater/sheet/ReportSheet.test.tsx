@@ -20,7 +20,7 @@ import {
 } from '@/lib/sheetStore.fixtures';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { ReportSheet } from './ReportSheet';
-import { SheetSlotsProvider } from './sheetSlots';
+import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 
 vi.mock('@/components/photoPipeline', () => import('@/lib/sheetPhotoPipeline.fake'));
 
@@ -578,6 +578,28 @@ describe('leaving and removing (5.4.1, 5.31)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.click(await screen.findByRole('button', { name: /Leave without posting/ }));
     expect(exits.onDiscard).toHaveBeenCalledTimes(1);
+  });
+
+  // The sheet is a viewer, above an ordinary dialog's layer: on the page's layer its questions open
+  // unseen behind it, and Cancel looked dead.
+  it("the sheet's own questions open inside its frame: Cancel's and a lake's Remove", async () => {
+    const frame = document.createElement('div');
+    document.body.append(frame);
+    setSheet({ ...withLake(openSheet()), dirty: true });
+    render(
+      <SheetContainerProvider value={frame}>
+        <Connected />
+      </SheetContainerProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(frame).toContainElement(await screen.findByText('Leave without posting?'));
+    fireEvent.click(screen.getByRole('button', { name: /Keep writing/ }));
+    await waitFor(() =>
+      expect(screen.queryByText('Leave without posting?')).not.toBeInTheDocument(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
+    expect(frame).toContainElement(await screen.findByText('Remove Mascoma Lake?'));
+    frame.remove();
   });
 
   it('Cancel on an untouched sheet just goes', () => {

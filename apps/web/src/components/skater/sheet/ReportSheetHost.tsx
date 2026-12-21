@@ -254,60 +254,58 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
 
   const ready = sheet !== null && !restoring && error === null;
   return (
-    <>
-      <Dialog
-        open={open}
-        disablePointerDismissal
-        onOpenChange={(next, details) => {
-          if (!next && details.reason === 'escape-key') close();
-        }}
+    <Dialog
+      open={open}
+      disablePointerDismissal
+      onOpenChange={(next, details) => {
+        if (!next && details.reason === 'escape-key') close();
+      }}
+    >
+      <DialogContent
+        ref={setContainer}
+        size="viewer"
+        // The words are where a report starts (5.1), or the lake search before a lake (5.2).
+        initialFocus={() =>
+          container?.querySelector<HTMLElement>(
+            '[data-attr="which-lake-search"], [data-attr="sheet-title"]',
+          ) ?? true
+        }
+        data-slot="report-sheet-frame"
+        className="top-18 right-8 bottom-5 left-8 overflow-hidden bg-bg max-md:inset-0"
       >
-        <DialogContent
-          ref={setContainer}
-          size="viewer"
-          // The words are where a report starts (5.1), or the lake search before a lake (5.2).
-          initialFocus={() =>
-            container?.querySelector<HTMLElement>(
-              '[data-attr="which-lake-search"], [data-attr="sheet-title"]',
-            ) ?? true
-          }
-          data-slot="report-sheet-frame"
-          className="top-18 right-8 bottom-5 left-8 overflow-hidden bg-bg max-md:inset-0"
-        >
-          <DialogTitle className="sr-only">
-            {sheet?.mode.kind === 'edit' ? 'Editing a post' : 'New report'}
-          </DialogTitle>
-          <SheetContainerProvider value={container}>
-            <SheetSlotsProvider value={SHEET_SLOTS}>
-              {error !== null ? (
-                <HostMessage text={error} onClose={close} />
-              ) : ready ? (
-                <ReportSheet
-                  post={sheet}
-                  exits={{ onClose: close, onDiscard: discard, onDone: done }}
-                />
-              ) : (
-                <div className="flex size-full items-center justify-center">
-                  <CellLoader
-                    label={restoring ? 'Bringing your draft back' : 'Opening the report'}
-                  />
-                </div>
-              )}
-            </SheetSlotsProvider>
-          </SheetContainerProvider>
-        </DialogContent>
-      </Dialog>
-      <LeaveDialog
-        open={blocker.status === 'blocked'}
-        sent={postCreateSent(attempt)}
-        onKeep={() => blocker.reset?.()}
-        onLeave={() => {
-          // An edit closed without saving leaves nothing behind to restore.
-          if (sheet?.mode.kind === 'edit') setSheet(null);
-          blocker.proceed?.();
-        }}
-      />
-    </>
+        <DialogTitle className="sr-only">
+          {sheet?.mode.kind === 'edit' ? 'Editing a post' : 'New report'}
+        </DialogTitle>
+        <SheetContainerProvider value={container}>
+          <SheetSlotsProvider value={SHEET_SLOTS}>
+            {error !== null ? (
+              <HostMessage text={error} onClose={close} />
+            ) : ready ? (
+              <ReportSheet
+                post={sheet}
+                exits={{ onClose: close, onDiscard: discard, onDone: done }}
+              />
+            ) : (
+              <div className="flex size-full items-center justify-center">
+                <CellLoader label={restoring ? 'Bringing your draft back' : 'Opening the report'} />
+              </div>
+            )}
+          </SheetSlotsProvider>
+        </SheetContainerProvider>
+        {/* Inside the sheet, not beside it: drawn over it, and its Esc is its own (Keep writing). */}
+        <LeaveDialog
+          open={blocker.status === 'blocked'}
+          sent={postCreateSent(attempt)}
+          container={container}
+          onKeep={() => blocker.reset?.()}
+          onLeave={() => {
+            // An edit closed without saving leaves nothing behind to restore.
+            if (sheet?.mode.kind === 'edit') setSheet(null);
+            blocker.proceed?.();
+          }}
+        />
+      </DialogContent>
+    </Dialog>
   );
 }
 
