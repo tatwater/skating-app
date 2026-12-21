@@ -13,14 +13,13 @@ import {
 import type { ReactNode } from 'react';
 import poweredByStravaBlack from '@/assets/brands/api_logo_pwrdBy_strava_horiz_black.svg';
 import poweredByStravaWhite from '@/assets/brands/api_logo_pwrdBy_strava_horiz_white.svg';
-import connectWithStrava from '@/assets/brands/btn_strava_connect_with_orange.svg';
 
 import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
 import { FormLine } from '../auth/SystemStage';
 import type { StravaState } from './AccountSection';
-import { GarminMark, StravaMark } from './brandMarks';
+import { GarminMark, StravaMark, StravaWordmark } from './brandMarks';
 import { PaneHead, ToggleGroupRows, ToggleRow } from './SettingsParts';
 
 /** "December 3, 2026" */
@@ -139,20 +138,7 @@ export function ReportingSection(props: ReportingSectionProps) {
                   Disconnect
                 </Button>
               ) : props.strava === 'not-connected' && props.canConnect ? (
-                <button
-                  type="button"
-                  aria-busy={props.stravaBusy || undefined}
-                  disabled={props.stravaBusy}
-                  onClick={props.onConnectStrava}
-                  data-attr="settings-strava-connect"
-                  className="flex-none cursor-pointer rounded-control border-0 bg-transparent p-0 outline-none focus-visible:shadow-focus disabled:cursor-progress disabled:opacity-60"
-                >
-                  <img
-                    src={connectWithStrava}
-                    alt={STRAVA_CONNECT_LABEL}
-                    className="block h-[2.25rem] w-auto"
-                  />
-                </button>
+                <ConnectWithStrava busy={props.stravaBusy} onClick={props.onConnectStrava} />
               ) : undefined
             }
           >
@@ -197,6 +183,31 @@ function ViewOnStrava({ href }: { href: string }) {
     >
       {STRAVA_VIEW_LABEL}
     </a>
+  );
+}
+
+/**
+ * *Connect with Strava*, our own button around Strava's wordmark (D489): Strava's orange and white
+ * words, at our small button's height and with our controls' corners, so it sits in the row like
+ * the Disconnect it turns into. Strava's guidelines give their button at 48 px and say never to
+ * modify their logos; the wordmark is theirs, unaltered and scaled, and the rest is ours. It still
+ * leads to Strava's OAuth, through our own `/strava/start`.
+ */
+function ConnectWithStrava({ busy, onClick }: { busy: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={STRAVA_CONNECT_LABEL}
+      aria-busy={busy || undefined}
+      disabled={busy}
+      onClick={onClick}
+      data-attr="settings-strava-connect"
+      data-slot="connect-with-strava"
+      className="inline-flex h-btn-sm flex-none cursor-pointer select-none items-center gap-[0.45em] whitespace-nowrap rounded-control border-0 bg-[#FC5200] px-[1em] font-(family-name:--family-sans) font-semibold text-assist text-white leading-none outline-none focus-visible:shadow-focus disabled:cursor-progress disabled:opacity-60"
+    >
+      <span>Connect with</span>
+      <StravaWordmark />
+    </button>
   );
 }
 

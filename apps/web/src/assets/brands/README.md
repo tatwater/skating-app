@@ -4,7 +4,12 @@
   developers.strava.com/guidelines (revised 2025-09-29), copied unaltered from
   `skating-mockups/skater-web/assets/brands/`. Don't modify, alter, or animate them; never draw them
   more prominent than Gli. "Connect with Strava" must lead to Strava's OAuth (here through our own
-  `/strava/start`, which binds the browser first).
+  `/strava/start`, which binds the browser first). Since D489 Settings draws no Strava button file:
+  its *Connect with Strava* is our own button (`ReportingSection.tsx`), at our small button's
+  height and our controls' corners, around the STRAVA wordmark copied unaltered from
+  `btn_strava_connect_with_orange.svg` (`StravaWordmark` in `brandMarks.tsx`). The file stays here
+  as the source of that path, and for a quick revert if Strava's review asks for its own button
+  back.
 - The small Strava and Garmin marks in `components/skater/settings/brandMarks.tsx` are Simple Icons'
   paths. Check Garmin's brand terms when its partner application lands; Garmin ships only as a disabled
   "Coming soon" row until then.
