@@ -402,7 +402,7 @@ describe('auth emails', () => {
     // Clerk's link.
     const settings = {
       kind: 'paragraph',
-      text: 'In Settings → Account you can also choose “Sign out everywhere else” to sign out every device but the one you’re using, and remove any passkey or connected account you don’t recognize.',
+      text: 'In Settings → Account on the web you can also choose “Sign out everywhere else” to sign out every device but the one you’re using, and remove any passkey or connected account you don’t recognize.',
     };
     expect(e.blocks[4]).toEqual(settings);
     expect(e.footer.text).toBe(

@@ -15,8 +15,10 @@ function renderBlock(over: Partial<OtherSessionsSectionProps> = {}) {
     onSignOutOthers: vi.fn(async () => {}),
     ...over,
   };
-  render(<OtherSessionsSection {...props} />);
-  return props;
+  const view = render(<OtherSessionsSection {...props} />);
+  const rerender = (next: Partial<OtherSessionsSectionProps>) =>
+    view.rerender(<OtherSessionsSection {...props} {...next} />);
+  return Object.assign(props, { rerender });
 }
 
 const button = () => screen.queryByRole('button', { name: SIGN_OUT_OTHERS_LABEL });
@@ -55,7 +57,7 @@ describe('OtherSessionsSection', () => {
     expect(button()).toBeEnabled();
   });
 
-  it('signs the others out behind a confirm, and closes it once done', async () => {
+  it('signs the others out behind a confirm, closed before the work starts', async () => {
     const props = renderBlock();
     fireEvent.click(button() as HTMLElement);
     const dialog = await screen.findByRole('alertdialog');
@@ -67,6 +69,39 @@ describe('OtherSessionsSection', () => {
     );
     expect(props.onSignOutOthers).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('lets a confirm left open go with the button, so it never comes back by itself', async () => {
+    const props = renderBlock();
+    fireEvent.click(button() as HTMLElement);
+    await screen.findByRole('alertdialog');
+    props.rerender({ others: 0 });
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    props.rerender({ others: 1 });
+    expect(button()).toBeEnabled();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('puts focus on the block when the button it was on leaves, and takes none on its own', () => {
+    const props = renderBlock({ others: 'checking' });
+    expect(document.activeElement).toBe(document.body);
+    props.rerender({ others: 2 });
+    expect(document.activeElement).toBe(document.body);
+    const block = screen
+      .getByText('You’re also signed in on 2 other devices.')
+      .closest('[tabindex]');
+    // Focus is still somewhere on the page: it stays there.
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    props.rerender({ others: 0 });
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+    // Focus was on the button, which left with it: it lands on the block.
+    props.rerender({ others: 1 });
+    (button() as HTMLElement).focus();
+    props.rerender({ others: 0 });
+    expect(document.activeElement).toBe(block);
   });
 
   it('holds the button while it works', () => {

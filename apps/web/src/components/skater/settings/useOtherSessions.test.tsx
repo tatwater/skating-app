@@ -1,11 +1,9 @@
 import { ClerkRuntimeError } from '@clerk/shared/error';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   user: null as unknown,
-  /** Clerk's live user, when a test makes it differ from the one `useUser` handed over. */
-  liveUser: undefined as unknown,
   sessionId: 'sess_here' as string | undefined,
   toast: vi.fn(),
   confirmations: 0,
@@ -13,8 +11,9 @@ const m = vi.hoisted(() => ({
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user }),
   useClerk: () => ({
+    // Clerk's live user: the newest the fakes made, as `reload` hands one over.
     get user() {
-      return m.liveUser === undefined ? m.user : m.liveUser;
+      return m.user;
     },
     get session() {
       return m.sessionId === undefined ? null : { id: m.sessionId };
@@ -39,6 +38,8 @@ vi.mock('@clerk/tanstack-react-start', () => ({
 vi.mock('../../kit/toast', () => ({ toast: m.toast }));
 
 import {
+  forgetSessions,
+  freshSessions,
   isSignedIn,
   otherSessions,
   signOutWords,
@@ -53,38 +54,86 @@ const cancelled = () => new ClerkRuntimeError('closed', { code: 'reverification_
 type FakeSession = {
   id: string;
   status: string;
-  revoke: ReturnType<typeof vi.fn>;
+  revoke: Mock<() => Promise<FakeSession>>;
 };
 
-/** A session as Clerk's list gives it: its revoke lands on its own status, as Clerk's answer does. */
+/**
+ * Clerk's side, as the fakes see it: the account's sessions, and whether the network is up. Down,
+ * Clerk's reads answer with an empty list and its calls resolve with nothing done, as clerk-js does
+ * offline.
+ */
+const server = { sessions: [] as FakeSession[], up: true, sameUserOnReload: false };
+
+/** A session as Clerk's list gives it: a revoke that reaches Clerk lands on its status. */
 function session(id: string, status = 'active'): FakeSession {
   const made: FakeSession = {
     id,
     status,
     revoke: vi.fn(async () => {
-      made.status = 'revoked';
+      if (server.up) made.status = 'revoked';
       return made;
     }),
   };
   return made;
 }
 
-let list: FakeSession[];
-const user = () => ({ getSessions: vi.fn(async () => list) });
+type FakeUser = {
+  cachedSessionsWithActivities: FakeSession[] | null;
+  getSessions: Mock<() => Promise<FakeSession[]>>;
+  reload: Mock<() => Promise<FakeUser>>;
+};
+
+/**
+ * A user as clerk-js makes one: `getSessions` keeps its first answer on the object, an empty list
+ * from a failed read included, and `reload` hands over a new user (unless the test says not to).
+ */
+function fakeUser(): FakeUser {
+  const made: FakeUser = {
+    cachedSessionsWithActivities: null,
+    getSessions: vi.fn(async () => {
+      if (made.cachedSessionsWithActivities) return made.cachedSessionsWithActivities;
+      const read = server.up ? server.sessions.filter((s) => isSignedIn(s)) : [];
+      made.cachedSessionsWithActivities = read;
+      return read;
+    }),
+    reload: vi.fn(async () => {
+      if (server.up && !server.sameUserOnReload) m.user = fakeUser();
+      return made;
+    }),
+  };
+  return made;
+}
+
+let here: FakeSession;
+let laptop: FakeSession;
+let phone: FakeSession;
 
 beforeEach(() => {
   vi.clearAllMocks();
   m.confirmations = 0;
   m.sessionId = 'sess_here';
-  m.liveUser = undefined;
-  list = [session('sess_here'), session('sess_laptop'), session('sess_phone')];
-  m.user = user();
+  here = session('sess_here');
+  laptop = session('sess_laptop');
+  phone = session('sess_phone');
+  server.sessions = [here, laptop, phone];
+  server.up = true;
+  server.sameUserOnReload = false;
+  m.user = fakeUser();
 });
 
 async function mounted() {
   const hook = renderHook(() => useOtherSessions());
   await waitFor(() => expect(hook.result.current.others).not.toBe('checking'));
   return hook;
+}
+
+/** A promise and the hand that settles it, for a read or a revoke held open. */
+function held<T>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
 }
 
 describe('isSignedIn', () => {
@@ -144,6 +193,63 @@ describe('signOutWords', () => {
   });
 });
 
+describe('forgetSessions', () => {
+  it('drops the list clerk-js keeps on a user, and leaves an object without one alone', () => {
+    const user = { cachedSessionsWithActivities: [] as unknown };
+    forgetSessions(user);
+    expect(user.cachedSessionsWithActivities).toBeNull();
+    const bare = {};
+    forgetSessions(bare);
+    expect(bare).toEqual({});
+  });
+});
+
+describe('freshSessions', () => {
+  it('asks Clerk for the user again, so a list cached before is never the answer', async () => {
+    const first = m.user as FakeUser;
+    await first.getSessions();
+    const tablet = session('sess_tablet');
+    server.sessions.push(tablet);
+    const read = await freshSessions(() => m.user as never);
+    expect(first.reload).toHaveBeenCalled();
+    expect(m.user).not.toBe(first);
+    expect(read.map((s) => s.id)).toContain('sess_tablet');
+  });
+
+  it('drops the cached list when Clerk hands back the same user', async () => {
+    server.sameUserOnReload = true;
+    const user = m.user as FakeUser;
+    await user.getSessions();
+    server.sessions.push(session('sess_tablet'));
+    const read = await freshSessions(() => m.user as never);
+    expect(m.user).toBe(user);
+    expect(read.map((s) => s.id)).toContain('sess_tablet');
+  });
+
+  it('reads the user it began with when Clerk has none after the reload', async () => {
+    const user = m.user as FakeUser;
+    user.reload.mockImplementationOnce(async () => {
+      m.user = null;
+      return user;
+    });
+    const read = await freshSessions(() => m.user as never);
+    expect(read.map((s) => s.id)).toEqual(['sess_here', 'sess_laptop', 'sess_phone']);
+  });
+
+  it('reads a failed reload, or a read that throws, as Clerk does: an empty list', async () => {
+    const user = m.user as FakeUser;
+    user.reload.mockRejectedValueOnce(new Error('offline'));
+    user.getSessions.mockRejectedValueOnce(new Error('offline'));
+    expect(await freshSessions(() => m.user as never)).toEqual([]);
+    expect(await freshSessions(() => null)).toEqual([]);
+    // An empty answer isn't kept for the next read.
+    server.up = false;
+    server.sameUserOnReload = true;
+    expect(await freshSessions(() => m.user as never)).toEqual([]);
+    expect(user.cachedSessionsWithActivities).toBeNull();
+  });
+});
+
 describe('useOtherSessions', () => {
   it('counts the other places from Clerk’s list', async () => {
     const { result } = await mounted();
@@ -158,35 +264,65 @@ describe('useOtherSessions', () => {
     expect(result.current.others).toBe('checking');
   });
 
-  it('says so in one toast when the list can’t be read, and claims no count', async () => {
-    list = [];
-    const { result, rerender } = await mounted();
+  it('says so in one toast when the list can’t be read, claims no count, and forgets the read', async () => {
+    server.up = false;
+    const user = m.user as FakeUser;
+    const { result, rerender, unmount } = await mounted();
     expect(result.current.others).toBe('unknown');
     expect(m.toast).toHaveBeenCalledWith({ title: UNREAD_WORDS, tone: 'bad' });
+    expect(user.cachedSessionsWithActivities).toBeNull();
     // A new user from Clerk reads again; the failure isn't told twice.
-    m.user = user();
+    m.user = fakeUser();
     rerender();
-    await waitFor(() => expect(m.toast).toHaveBeenCalledTimes(1));
-    expect(result.current.others).toBe('unknown');
+    await waitFor(() => expect((m.user as FakeUser).getSessions).toHaveBeenCalled());
+    expect(m.toast).toHaveBeenCalledTimes(1);
+    unmount();
+    // Back online, the same user reads again rather than serving the failure it cached.
+    server.up = true;
+    m.user = user;
+    const again = await mounted();
+    expect(again.result.current.others).toBe(2);
   });
 
   it('treats a read that throws as one that couldn’t be read', async () => {
-    m.user = { getSessions: vi.fn(async () => Promise.reject(new Error('offline'))) };
+    (m.user as FakeUser).getSessions.mockRejectedValueOnce(new Error('offline'));
     const { result } = await mounted();
     expect(result.current.others).toBe('unknown');
   });
 
-  it('reads again when Clerk hands over a new user, and drops the older read', async () => {
+  it('reads again when Clerk hands over a new user', async () => {
     const { result, rerender } = await mounted();
-    list = [session('sess_here')];
-    m.user = user();
+    server.sessions = [here];
+    m.user = fakeUser();
     rerender();
     await waitFor(() => expect(result.current.others).toBe(0));
   });
 
+  it('drops a read that settles after Clerk has handed over a newer user', async () => {
+    const slow = held<FakeSession[]>();
+    (m.user as FakeUser).getSessions.mockReturnValueOnce(slow.promise);
+    const { result, rerender } = renderHook(() => useOtherSessions());
+    server.sessions = [here];
+    m.user = fakeUser();
+    rerender();
+    await waitFor(() => expect(result.current.others).toBe(0));
+    await act(async () => slow.resolve([here, laptop, phone]));
+    expect(result.current.others).toBe(0);
+  });
+
+  it('drops a read begun before a run that settles after it', async () => {
+    const slow = held<FakeSession[]>();
+    const first = m.user as FakeUser;
+    first.getSessions.mockReturnValueOnce(slow.promise);
+    const { result } = renderHook(() => useOtherSessions());
+    await act(async () => result.current.onSignOutOthers());
+    expect(result.current.others).toBe(0);
+    await act(async () => slow.resolve([here, laptop, phone]));
+    expect(result.current.others).toBe(0);
+  });
+
   it('signs out every other session, keeps this one, and says so', async () => {
     const { result } = await mounted();
-    const [here, laptop, phone] = list as [FakeSession, FakeSession, FakeSession];
     await act(async () => result.current.onSignOutOthers());
     expect(here.revoke).not.toHaveBeenCalled();
     expect(laptop.revoke).toHaveBeenCalledTimes(1);
@@ -198,18 +334,28 @@ describe('useOtherSessions', () => {
     });
   });
 
-  it('reads the list again as it runs, from Clerk’s live user', async () => {
+  it('signs out a sign-in made since the page read its list, with no new user from Clerk', async () => {
     const { result } = await mounted();
-    const fresh = [session('sess_here'), session('sess_tablet')];
-    m.liveUser = { getSessions: vi.fn(async () => fresh) };
+    const tablet = session('sess_tablet');
+    server.sessions.push(tablet);
     await act(async () => result.current.onSignOutOthers());
-    expect(fresh[1]?.revoke).toHaveBeenCalledTimes(1);
-    expect(list[1]?.revoke).not.toHaveBeenCalled();
+    expect(tablet.revoke).toHaveBeenCalledTimes(1);
+    expect(result.current.others).toBe(0);
+  });
+
+  it('works once back online after a read that failed', async () => {
+    server.up = false;
+    const { result } = await mounted();
+    expect(result.current.others).toBe('unknown');
+    server.up = true;
+    await act(async () => result.current.onSignOutOthers());
+    expect(laptop.status).toBe('revoked');
+    expect(phone.status).toBe('revoked');
+    expect(result.current.others).toBe(0);
   });
 
   it('keeps going past one that fails, and tells the truth about each', async () => {
     const { result } = await mounted();
-    const [, laptop, phone] = list as [FakeSession, FakeSession, FakeSession];
     laptop.revoke.mockRejectedValueOnce(new Error('network'));
     await act(async () => result.current.onSignOutOthers());
     expect(phone.revoke).toHaveBeenCalledTimes(1);
@@ -220,9 +366,22 @@ describe('useOtherSessions', () => {
     });
   });
 
-  it('counts a revoke that resolved with nothing done (offline) as still signed in', async () => {
+  it('counts a revoke that landed though its answer was lost', async () => {
     const { result } = await mounted();
-    for (const s of list.slice(1)) s.revoke.mockImplementationOnce(async () => s);
+    laptop.revoke.mockImplementationOnce(async () => {
+      laptop.status = 'revoked';
+      throw new Error('timeout');
+    });
+    await act(async () => result.current.onSignOutOthers());
+    expect(result.current.others).toBe(0);
+    expect(m.toast).toHaveBeenCalledWith({
+      title: 'Signed out everywhere else. You’re still signed in here.',
+    });
+  });
+
+  it('counts a revoke that resolved with nothing done as still signed in', async () => {
+    const { result } = await mounted();
+    for (const s of [laptop, phone]) s.revoke.mockImplementationOnce(async () => s);
     await act(async () => result.current.onSignOutOthers());
     expect(result.current.others).toBe(2);
     expect(m.toast).toHaveBeenCalledWith({
@@ -231,9 +390,25 @@ describe('useOtherSessions', () => {
     });
   });
 
+  it('judges by each session’s own status when the list after can’t be read', async () => {
+    const { result } = await mounted();
+    phone.revoke.mockImplementationOnce(async () => {
+      phone.status = 'revoked';
+      // The read after fails: Clerk hands back the same user, and its list comes back empty.
+      const user = m.user as FakeUser;
+      user.reload.mockResolvedValueOnce(user);
+      user.getSessions.mockResolvedValueOnce([]);
+      return phone;
+    });
+    await act(async () => result.current.onSignOutOthers());
+    expect(result.current.others).toBe(0);
+    expect(m.toast).toHaveBeenCalledWith({
+      title: 'Signed out everywhere else. You’re still signed in here.',
+    });
+  });
+
   it('asks the person to confirm it’s them once, then signs the rest out', async () => {
     const { result } = await mounted();
-    const [, laptop, phone] = list as [FakeSession, FakeSession, FakeSession];
     laptop.revoke.mockRejectedValueOnce(REVERIFY);
     await act(async () => result.current.onSignOutOthers());
     expect(m.confirmations).toBe(1);
@@ -243,9 +418,8 @@ describe('useOtherSessions', () => {
     expect(result.current.others).toBe(0);
   });
 
-  it('says nothing, and signs nothing more out, when the person steps back from the check', async () => {
+  it('stops, and says nothing, when the person steps back from the check', async () => {
     const { result } = await mounted();
-    const [, laptop, phone] = list as [FakeSession, FakeSession, FakeSession];
     laptop.revoke.mockRejectedValueOnce(cancelled());
     await act(async () => result.current.onSignOutOthers());
     expect(phone.revoke).not.toHaveBeenCalled();
@@ -255,8 +429,7 @@ describe('useOtherSessions', () => {
 
   it('says it couldn’t check when the list at the press can’t be read, and revokes nothing', async () => {
     const { result } = await mounted();
-    const [, laptop] = list as [FakeSession, FakeSession];
-    m.liveUser = { getSessions: vi.fn(async () => Promise.reject(new Error('offline'))) };
+    server.up = false;
     await act(async () => result.current.onSignOutOthers());
     expect(laptop.revoke).not.toHaveBeenCalled();
     expect(result.current.others).toBe('unknown');
@@ -270,32 +443,19 @@ describe('useOtherSessions', () => {
     expect(m.toast).toHaveBeenCalledWith({ title: UNREAD_WORDS, tone: 'bad' });
   });
 
-  it('runs once at a time, and a read begun during a run doesn’t undo its answer', async () => {
-    const { result, rerender } = await mounted();
-    const [, laptop] = list as [FakeSession, FakeSession];
-    let release = () => {};
-    laptop.revoke.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          release = () => {
-            laptop.status = 'revoked';
-            resolve(laptop);
-          };
-        }),
-    );
+  it('runs once at a time', async () => {
+    const { result } = await mounted();
+    const slow = held<FakeSession>();
+    laptop.revoke.mockImplementationOnce(() => slow.promise);
     let first: Promise<void> = Promise.resolve();
     act(() => {
       first = result.current.onSignOutOthers();
     });
     await waitFor(() => expect(result.current.busy).toBe(true));
-    // A second press while one runs does nothing.
     await act(async () => result.current.onSignOutOthers());
-    // Clerk hands over a new user mid-run, whose list still shows the laptop.
-    const stale = [session('sess_here'), session('sess_laptop'), session('sess_phone')];
-    m.user = { getSessions: vi.fn(async () => stale) };
-    rerender();
     await act(async () => {
-      release();
+      laptop.status = 'revoked';
+      slow.resolve(laptop);
       await first;
     });
     expect(laptop.revoke).toHaveBeenCalledTimes(1);

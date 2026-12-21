@@ -1,6 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowRightFromBracket } from '@fortawesome/sharp-light-svg-icons';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   AlertDialog,
@@ -58,6 +58,7 @@ export function OtherSessionsSection({
   container,
 }: OtherSessionsSectionProps) {
   const [confirming, setConfirming] = useState(false);
+  const block = useRef<HTMLDivElement>(null);
   const line =
     others === 'checking'
       ? 'Checking where else you’re signed in…'
@@ -66,50 +67,67 @@ export function OtherSessionsSection({
         : othersWords(others);
   const offered = others === 'unknown' || (typeof others === 'number' && others > 0);
 
+  // The button leaves once nothing else is signed in: a confirm left open goes with it rather than
+  // coming back on its own the next time there's someone to sign out, and focus the button held
+  // lands on the block, not the top of the page.
+  const wasOffered = useRef(offered);
+  useEffect(() => {
+    const left = wasOffered.current && !offered;
+    wasOffered.current = offered;
+    if (!left) return;
+    setConfirming(false);
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body) block.current?.focus();
+  }, [offered]);
+
   return (
     <Section title="Other devices">
-      <Block>
-        <BlockText muted>
-          Signed in somewhere you don’t use anymore, or got an email about a sign-in that wasn’t
-          you? Sign out on every other device and browser, and stay signed in here.
-        </BlockText>
-        {line !== null && <BlockText>{line}</BlockText>}
-        {offered && (
-          <Actions>
-            <AlertDialog open={confirming} onOpenChange={setConfirming}>
-              <AlertDialogTrigger
-                disabled={busy}
-                data-attr="settings-sign-out-others"
-                render={<Button loading={busy} />}
-              >
-                <FontAwesomeIcon icon={faArrowRightFromBracket} aria-hidden="true" />
-                {SIGN_OUT_OTHERS_LABEL}
-              </AlertDialogTrigger>
-              <AlertDialogContent container={container}>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Sign out everywhere else?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Every other device and browser, the Gli app on your phone included, will need a
-                    new sign-in. You’ll stay signed in here.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel />
-                  <AlertDialogAction
-                    loading={busy}
-                    onClick={async () => {
-                      await onSignOutOthers();
-                      setConfirming(false);
-                    }}
-                  >
-                    {SIGN_OUT_OTHERS_LABEL}
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </Actions>
-        )}
-      </Block>
+      <div ref={block} tabIndex={-1} className="outline-none">
+        <Block>
+          <BlockText muted>
+            Signed in somewhere you don’t use anymore, or got an email about a sign-in that wasn’t
+            you? Sign out on every other device and browser, and stay signed in here.
+          </BlockText>
+          {line !== null && <BlockText>{line}</BlockText>}
+          {offered && (
+            <Actions>
+              <AlertDialog open={confirming} onOpenChange={setConfirming}>
+                <AlertDialogTrigger
+                  disabled={busy}
+                  data-attr="settings-sign-out-others"
+                  render={<Button loading={busy} />}
+                >
+                  <FontAwesomeIcon icon={faArrowRightFromBracket} aria-hidden="true" />
+                  {SIGN_OUT_OTHERS_LABEL}
+                </AlertDialogTrigger>
+                <AlertDialogContent container={container}>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Sign out everywhere else?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      Every other device and browser, the Gli app on your phone included, will need
+                      a new sign-in. You’ll stay signed in here.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel />
+                    {/* Closed before the work, which Clerk may stop to ask "confirm it's you" in
+                      its own dialog; a modal left open under that would hide it. The outcome is
+                      the page's toast, and the button holds busy meanwhile. */}
+                    <AlertDialogAction
+                      onClick={() => {
+                        setConfirming(false);
+                        void onSignOutOthers();
+                      }}
+                    >
+                      {SIGN_OUT_OTHERS_LABEL}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </Actions>
+          )}
+        </Block>
+      </div>
     </Section>
   );
 }

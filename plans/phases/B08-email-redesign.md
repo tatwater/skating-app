@@ -680,15 +680,17 @@ punctuation, a run of digits a phone number could hide in, or more than 60 chara
 place) is left out, not cleaned up; the browser and system, from the user agent, also may not have a
 dot before a letter (a domain). The place is Clerk's own lookup and keeps its dots. With Clerk's `revoke_session_url`, an https link sent byte for byte as the
 invitation's is, a *Sign that device out* button. Without it, the reader is told to reply and we'll
-help sign that device out. Either way its closing line names what Settings → Account has: *Sign out
-everywhere else*, which ends every session but the one the reader is using (D486, added after
-B08-4), and the passkeys and connected accounts to remove. Before D486, Settings had no way to sign
+help sign that device out. Either way its closing line names what Settings → Account on the web
+has: *Sign out everywhere else*, which ends every session but the one the reader is using (D486,
+added after B08-4), and the passkeys and connected accounts to remove. It says *on the web* because
+the phone app's Settings has none of the three yet (B04's running list). Before D486, Settings had no way to sign
 another device out, and the line named only those two. The line, before and after:
 
 - *You can also remove any passkey or connected account you don’t recognize in Settings →
   Account.*
-- *In Settings → Account you can also choose “Sign out everywhere else” to sign out every device
-  but the one you’re using, and remove any passkey or connected account you don’t recognize.*
+- *In Settings → Account on the web you can also choose “Sign out everywhere else” to sign out
+  every device but the one you’re using, and remove any passkey or connected account you don’t
+  recognize.*
 
 The email holds its own copy of the button's words (`@skating/email` can't import the web app), and
 `packages/guards`' `signOutOthersLabel.test.ts` fails the day it and the web's part. The Paper frame

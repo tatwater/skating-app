@@ -1,9 +1,10 @@
-import type { SessionWithActivitiesResource } from '@clerk/shared/types';
+import type { SessionWithActivitiesResource, UserResource } from '@clerk/shared/types';
 import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import { useEffect, useRef, useState } from 'react';
 
 import { toast } from '../../kit/toast';
+import { settle } from './clerkState';
 import type { OtherSessionsCount, OtherSessionsSectionProps } from './OtherSessionsSection';
 
 /** Said when Clerk's list of sessions couldn't be read. */
@@ -62,17 +63,55 @@ type Held =
   | { kind: 'known'; others: readonly SessionWithActivitiesResource[] };
 
 /**
+ * Drops the list clerk-js keeps on a user object (`cachedSessionsWithActivities`, a field its types
+ * don't name), so the next `getSessions` asks Clerk again. A no-op should a later clerk-js call it
+ * something else; the reload in {@link freshSessions} is the documented half.
+ */
+export function forgetSessions(user: object): void {
+  const held = user as { cachedSessionsWithActivities?: unknown };
+  if ('cachedSessionsWithActivities' in held) held.cachedSessionsWithActivities = null;
+}
+
+/**
+ * Clerk's list of the account's sessions as it is now. `getSessions` keeps its first answer on the
+ * user object it was asked of, an empty list from a failed read included, so a read that must be
+ * current asks Clerk for the user again first: `reload` hands over a new user with nothing cached,
+ * and should Clerk hand back the same object, its cached list is dropped. A read that fails is an
+ * empty list, as Clerk's own is, which {@link otherSessions} reads as unknown.
+ */
+export async function freshSessions(
+  live: () => UserResource | null | undefined,
+): Promise<SessionWithActivitiesResource[]> {
+  const before = live();
+  if (!before) return [];
+  await settle(() => before.reload());
+  const user = live() ?? before;
+  if (user === before) forgetSessions(user);
+  let read: SessionWithActivitiesResource[] = [];
+  try {
+    read = await user.getSessions();
+  } catch {
+    // Read as Clerk's own failure is: an empty list.
+  }
+  // An empty list is a failed read (the list always holds the session asking): not kept, so the
+  // next read asks again.
+  if (read.length === 0) forgetSessions(user);
+  return read;
+}
+
+/**
  * The Other devices block, bound to Clerk (D486). The count is Clerk's list of the account's
- * signed-in sessions less this one, read again whenever Clerk hands over a new user (`getSessions`
- * caches on the user it was asked of, and Clerk makes a new one each time the client changes: after
- * a revoke, or the tab's focus touching the session).
+ * signed-in sessions less this one, read again whenever Clerk hands over a new user (Clerk makes a
+ * new one each time the client changes: after a revoke, or the tab's focus touching the session).
+ * A read that failed is forgotten, so the next one asks Clerk again.
  *
- * *Sign out everywhere else* revokes each other session in turn, so one that fails leaves the rest
- * to run, and the toast says how many went and how many didn't. Each revoke is judged by the
- * session's own status after it, since offline Clerk resolves a call with nothing done. Revoking is
- * one of the actions Clerk guards with reverification (its own *Active devices* list wraps it), so
- * `useReverification` opens Clerk's "confirm it's you" when the session is past its window; the
- * first revoke asks, the rest ride on the fresh confirmation. Stepping back from it says nothing.
+ * *Sign out everywhere else* reads the list fresh, then revokes each other session in turn, so one
+ * that fails leaves the rest to run. What went is judged by a fresh list after (`confirmByState`'s
+ * rule): offline, Clerk resolves a call with nothing done, and a revoke whose answer was lost may
+ * still have landed. Revoking is one of the actions Clerk guards with reverification (its own
+ * *Active devices* list wraps it), so `useReverification` opens Clerk's "confirm it's you" when the
+ * session is past its window; the first revoke asks, the rest ride on the fresh confirmation.
+ * Stepping back from it stops the run and, with nothing signed out, says nothing.
  */
 export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'> {
   const { user } = useUser();
@@ -91,7 +130,9 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
     if (!user) return;
     let current = true;
     const at = epoch.current;
-    const settle = (others: SessionWithActivitiesResource[] | null) => {
+    const settleRead = (others: SessionWithActivitiesResource[] | null) => {
+      // A failed read is forgotten whoever reads it, so the next asks Clerk again.
+      if (others === null) forgetSessions(user);
       if (!current || running.current || epoch.current !== at) return;
       if (others === null) {
         setHeld({ kind: 'unknown' });
@@ -104,8 +145,8 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
       setHeld({ kind: 'known', others });
     };
     user.getSessions().then(
-      (sessions) => settle(otherSessions(sessions, clerk.session?.id)),
-      () => settle(null),
+      (sessions) => settleRead(otherSessions(sessions, clerk.session?.id)),
+      () => settleRead(null),
     );
     return () => {
       current = false;
@@ -113,36 +154,28 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
   }, [user]);
 
   const run = async () => {
-    const live = clerk.user ?? user;
-    let sessions: SessionWithActivitiesResource[] = [];
-    try {
-      sessions = (await live?.getSessions()) ?? [];
-    } catch {
-      // Read as unknown below.
-    }
-    const targets = otherSessions(sessions, clerk.session?.id);
+    const live = () => clerk.user ?? user;
+    const targets = otherSessions(await freshSessions(live), clerk.session?.id);
     if (targets === null) {
       setHeld({ kind: 'unknown' });
       toast({ title: UNREAD_WORDS, tone: 'bad' });
       return;
     }
-    const left: SessionWithActivitiesResource[] = [];
-    let done = 0;
     let steppedBack = false;
     for (const session of targets) {
-      if (steppedBack) {
-        left.push(session);
-        continue;
-      }
       try {
         await revoke(session);
-        if (isSignedIn(session)) left.push(session);
-        else done += 1;
       } catch (error) {
-        if (isReverificationCancelledError(error)) steppedBack = true;
-        left.push(session);
+        if (isReverificationCancelledError(error)) {
+          steppedBack = true;
+          break;
+        }
       }
     }
+    // Judged by Clerk's list after; should that read fail, by each session's own status.
+    const after = otherSessions(await freshSessions(live), clerk.session?.id);
+    const left = after ?? targets.filter(isSignedIn);
+    const done = targets.filter((t) => !left.some((s) => s.id === t.id)).length;
     setHeld({ kind: 'known', others: left });
     const words = signOutWords(done, left.length, steppedBack);
     if (words) toast(words);
