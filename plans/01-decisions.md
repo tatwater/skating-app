@@ -13609,3 +13609,83 @@ nothing new. With the put-in hidden, a photo waits unplaced whenever a piece is 
 without its coordinate if it is sent before the piece arrives.
 
 **Related:** D3, D42, D58, D207, [`phase-A10`](./phases/A10-reporting-flow.md) §8 and A10-10.
+
+## D481 — Strava is by invitation while Strava caps Gli at ten athletes: an admin invites, everyone else reads coming soon, and the gate is built to come out (B07)
+
+**Decided (2026-12-21, the founder).** "Let's build our own Strava gate in-app. I will award ten
+users of my choosing access to Strava and have them connect, but nobody else will see the option.
+It should read 'coming soon' like Garmin. That way I don't run into a situation where 20 people try
+to connect Strava on day 1 and half of them complain to me about it. The gate should be something
+easy to strip out later, because I don't want it hanging around in the codebase forever."
+
+- **The server decides, at both ends of a connect.** `strava.beginConnect` refuses a person not
+  invited, in words the app toasts, and the callback's `consumeOAuthState` asks again, so an
+  invitation withdrawn mid-flow stops the connect before the code is traded for a token (the app
+  lands on `?strava=failed&strava_reason=invite` and toasts why). Not invited and not connected, the
+  Strava row reads *Coming soon*, like Garmin's, with no button, on the web and the phone.
+- **An existing connection is never touched.** Someone connected and not invited keeps the row,
+  their pushes and Disconnect. A withdrawal stops only a new connect.
+- **Admins invite and withdraw**, from the person's People page (*Can do*, a Strava row with the
+  places used), as a new capability, `people.strava`, admin-only. Inviting asks nothing; withdrawing
+  asks why (D226). Each is an audit row (`invite_to_strava`, `withdraw_strava_invite`) with its undo
+  through the forward path. The row is drawn on the admin's own page too, so the founder can invite
+  himself (undoing your own action on yourself is refused, as for every person write).
+- **Ten places, counted as the people invited or connected**, each once: a connection made before
+  the gate holds a place. An invitation past the cap is refused, saying so; inviting someone already
+  connected takes no new place. The cap is one constant, `STRAVA_ATHLETE_CAP`, beside the check.
+- **Built to come out.** The data is one table of its own (`stravaInvites`, `leave` under the table
+  rulings, erased with the account, exported as the invitation's date), so removing it never
+  narrows `profiles`. The check is one function (`lib/stravaGate.stravaConnectRefusal`), the
+  console's side one file (`stravaGate.ts`), and the words one block (`@skating/core`'s
+  `STRAVA_GATE_WORDS`). The steps and their deploy order are in `plans/backlog/partnerships.md`,
+  *Removing the Strava gate*. The two audit verbs stay after it, since their rows do.
+
+**Why:** Strava lets an app connect ten athletes and reviews a request for more only once all ten
+are in use (its rate-limits page), so the first ten have to be chosen, and the rest shouldn't meet a
+button that fails.
+
+**Cost:** a table, a capability and two audit verbs for a gate meant to last weeks, and a removal in
+two deploys. A phone on a build from before the gate still shows *Connect with Strava* to someone
+not invited; the server refuses them. The count is Gli's, not Strava's: Strava's page doesn't say
+whether a revoked athlete frees a place at once.
+
+**Related:** D3, D226, D268, D482, [`backlog/partnerships.md`](./backlog/partnerships.md).
+
+## D482 — Letting go of a Strava connection revokes it at Strava too, and a connection Strava has let go of is forgotten, saying so (B07)
+
+**Decided (2026-12-21, the founder's brief for the Strava gate).** Three of Strava's terms the app
+didn't meet: tell Strava when a person disconnects, stop holding a connection Strava has ended, and
+give people a clear way to their Strava account.
+
+- **Every way a connection leaves revokes it at Strava**, best-effort, after the row is already
+  gone: a disconnect, and an account's erasure. `lib/activityConnections.scheduleStravaRevoke` sends
+  the refresh token to `POST https://www.strava.com/oauth/revoke` (HTTP Basic with the app's id and
+  secret), which "will also revoke any associated access tokens". Strava answers 200 "whether or not
+  the token was found"; a 503 is "safe to retry", and is tried again up to three times a minute
+  apart; anything else is logged (`strava.revoke: Strava answered N`) and dropped. Nothing Strava
+  answers keeps the row or holds the person up. This is the endpoint Strava names as "the only
+  endpoint supported for deauthorization effective June 1, 2027".
+- **A lost authorization is forgotten, and the person told.** When a push's token refresh is refused
+  for the refresh token itself (a 400 or 401 whose fault names `refresh_token` or `RefreshToken`), or
+  an upload is answered 401 ("All requests made using invalidated tokens will receive a 401"), the
+  connection is deleted (only if it is still the one the push used, so a reconnect in between is
+  kept), revoked at Strava, and the push answers *Strava stopped letting Gli post to your account, so
+  we disconnected it. You can connect again from Settings.* Strava doesn't document a refused
+  refresh's answer, so the rule is narrow on purpose: any other refusal (a wrong client secret names
+  the application) keeps the row, and every refusal's fault is logged by its schema words.
+- **No webhook yet.** Strava's push subscription would say at once when an athlete removes Gli
+  (`updates.authorized: "false"`), which is better long term: today a person who removes Gli at
+  Strava and never pushes again keeps a dead row until they disconnect or leave.
+- **View on Strava.** The connected row links to the athlete's own Strava profile (the dashboard
+  when the id was never learned), in Strava's words, bold and underlined, opening apart from Gli.
+
+**Why:** Strava's API agreement asks for clear links to the athlete's Strava account and for
+deleting Strava data after a revocation, and a disconnect that leaves the token live at Strava keeps
+a place under the cap that nobody uses.
+
+**Cost:** the refresh token rides in the scheduled revoke's arguments, which Convex keeps for a while
+after it runs (dashboard eyes only, as `activityConnections` is; revoked by then, it grants nothing).
+A revoke that fails for good is only a log line. A lost authorization is told by the push that
+found it, not by a lasting notice.
+
+**Related:** D481, [`backlog/partnerships.md`](./backlog/partnerships.md).
