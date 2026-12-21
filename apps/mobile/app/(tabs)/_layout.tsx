@@ -27,8 +27,7 @@ import { notificationRoute } from '../../src/lib/notificationRoutes';
 import { registerIfPermitted } from '../../src/lib/pushRegistration';
 import {
   NOT_NOW_OPENS_APP,
-  SKATE_INVITE_ACTIONS,
-  SKATE_INVITE_CATEGORY,
+  SKATE_INVITE_PUSH,
   skateInviteAnswer,
 } from '../../src/lib/skateInvitePush';
 import { skateDoorHref } from '../../src/lib/watchSkates';
@@ -157,15 +156,16 @@ export default function TabsLayout() {
   // The skate invitation's two buttons (B09 §5.3), registered at start: a push carrying the
   // category shows them. Registering again on each sign-in replaces the same category.
   useEffect(() => {
-    void Notifications.setNotificationCategoryAsync(SKATE_INVITE_CATEGORY, [
+    const { categoryId, actions } = SKATE_INVITE_PUSH;
+    void Notifications.setNotificationCategoryAsync(categoryId, [
       {
-        identifier: SKATE_INVITE_ACTIONS.addReport.id,
-        buttonTitle: SKATE_INVITE_ACTIONS.addReport.label,
+        identifier: actions.addReport.id,
+        buttonTitle: actions.addReport.title,
         options: { opensAppToForeground: true },
       },
       {
-        identifier: SKATE_INVITE_ACTIONS.notNow.id,
-        buttonTitle: SKATE_INVITE_ACTIONS.notNow.label,
+        identifier: actions.notNow.id,
+        buttonTitle: actions.notNow.title,
         options: { opensAppToForeground: NOT_NOW_OPENS_APP },
       },
     ]).catch(() => {

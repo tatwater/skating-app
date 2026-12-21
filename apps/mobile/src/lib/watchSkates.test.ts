@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest';
 import {
   connectedSince,
   legCredit,
+  ownRecordingDoor,
   postCredit,
   type RecordedSkate,
   recordedOn,
+  restampDoor,
   SKATE_DOOR_WORDS,
   type SkateToReport,
   showWatchRow,
@@ -45,16 +47,21 @@ describe('the device credit', () => {
     expect(trackOwnerLabel(undefined)).toBe('Their track');
   });
 
-  it('puts the first credited report’s device on a Post’s byline', () => {
+  it('puts the first report’s device on a Post’s byline, and only the first’s', () => {
     expect(postCredit([])).toBeUndefined();
     expect(postCredit([{}, { silhouette: null }, { silhouette: {} }])).toBeUndefined();
+    expect(postCredit([{ silhouette: { pathCredit: '' } }])).toBeUndefined();
     expect(
       postCredit([
-        { silhouette: {} },
         { silhouette: { pathCredit: 'Garmin fēnix 8' } },
         { silhouette: { pathCredit: 'Garmin Forerunner 965' } },
       ]),
     ).toBe('Garmin fēnix 8');
+    // A first report recorded on the phone leaves the byline bare; the second names its own.
+    const phoneFirst = [{ silhouette: {} }, { silhouette: { pathCredit: 'Garmin fēnix 8' } }];
+    const byline = postCredit(phoneFirst);
+    expect(byline).toBeUndefined();
+    expect(legCredit(phoneFirst[1]?.silhouette.pathCredit, byline)).toBe('Garmin fēnix 8');
   });
 
   it('names a report’s own device inside a Post only when the byline didn’t', () => {
@@ -296,9 +303,15 @@ describe('the Settings row', () => {
   it('shows connected, or to someone who may connect; nothing to anyone else', () => {
     expect(showWatchRow(undefined)).toBe(false);
     expect(showWatchRow(null)).toBe(false);
-    expect(showWatchRow({ connected: false, connectedAt: null, refusal: 'Not yet' })).toBe(false);
-    expect(showWatchRow({ connected: false, connectedAt: null, refusal: null })).toBe(true);
-    expect(showWatchRow({ connected: true, connectedAt: 1, refusal: 'Leaving' })).toBe(true);
+    const row = { available: true, connected: false, connectedAt: null, refusal: null };
+    expect(showWatchRow({ ...row, refusal: 'Not yet' })).toBe(false);
+    expect(showWatchRow(row)).toBe(true);
+    // No way to connect to the maker yet: the row would point at a door that doesn't open.
+    expect(showWatchRow({ ...row, available: false })).toBe(false);
+    expect(showWatchRow({ ...row, connected: true, connectedAt: 1, refusal: 'Leaving' })).toBe(
+      true,
+    );
+    expect(showWatchRow({ ...row, available: false, connected: true, connectedAt: 1 })).toBe(true);
   });
 
   it('says since when, as a day', () => {
@@ -340,5 +353,68 @@ describe('the makers', () => {
       params: { skate: 'a1', at: '42' },
     });
     expect(skateDoorHref('a1').params.at).toMatch(/^\d+$/);
+  });
+});
+
+describe('ownRecordingDoor', () => {
+  const own = {
+    activityId: 'k17own',
+    startTime: NOW - 2 * HOUR,
+    endTime: NOW - HOUR,
+    waterBodyId: 'lake1',
+    waterBodyName: 'Mascoma Lake',
+  };
+
+  it('opens one of the person’s own recordings as the activity door does', () => {
+    expect(ownRecordingDoor(own, NOW)).toEqual({
+      kind: 'activity',
+      params: { activity: 'k17own', body: 'lake1', name: 'Mascoma Lake' },
+    });
+    expect(
+      ownRecordingDoor({ activityId: 'k17own', startTime: NOW - HOUR, waterBodyName: null }, NOW),
+    ).toEqual({ kind: 'activity', params: { activity: 'k17own' } });
+  });
+
+  it('says a posted recording was posted, with its report', () => {
+    expect(ownRecordingDoor({ ...own, linkedReportId: 'r1' }, NOW)).toEqual({
+      kind: 'closed',
+      closed: SKATE_DOOR_WORDS.posted,
+      reportId: 'r1',
+    });
+  });
+
+  it('says up front that a recording is too old, rather than at Post', () => {
+    const old = { ...own, startTime: NOW - 9 * 24 * HOUR, endTime: NOW - 9 * 24 * HOUR + HOUR };
+    expect(ownRecordingDoor(old, NOW)).toEqual({ kind: 'closed', closed: SKATE_DOOR_WORDS.tooOld });
+    const { endTime: _e, ...noEnd } = old;
+    expect(ownRecordingDoor(noEnd, NOW)).toEqual({
+      kind: 'closed',
+      closed: SKATE_DOOR_WORDS.tooOld,
+    });
+  });
+
+  it('leaves a skate the person has no recording of to the gone answer', () => {
+    expect(ownRecordingDoor(undefined, NOW)).toBeNull();
+  });
+});
+
+describe('restampDoor', () => {
+  it('re-mints a skate door’s moment, so two taps are two openings', () => {
+    const href = skateDoorHref('k17skate', 1);
+    expect(restampDoor(href, 2)).toEqual({
+      pathname: '/report',
+      params: { skate: 'k17skate', at: '2' },
+    });
+    expect(href.params.at).toBe('1');
+  });
+
+  it('hands any other link back as it was', () => {
+    expect(restampDoor('/you', 2)).toBe('/you');
+    const report = { pathname: '/report/[id]', params: { id: 'r1' } };
+    expect(restampDoor(report, 2)).toBe(report);
+    const page = { pathname: '/report', params: { at: '1' } };
+    expect(restampDoor(page, 2)).toBe(page);
+    const bare = { pathname: '/report' };
+    expect(restampDoor(bare, 2)).toBe(bare);
   });
 });

@@ -5,6 +5,7 @@ import {
   NOTIFICATION_PREF_LABELS,
   NOTIFICATION_PREF_ORDER,
   NOTIFICATION_PREF_SUBLINES,
+  type NotificationTarget,
   type NotificationView,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
@@ -32,7 +33,9 @@ describe('the support-email notice', () => {
       fileURLToPath(new URL('../../app/notifications.tsx', import.meta.url)),
       'utf8',
     );
-    expect(screen).toMatch(/onPress=\{route \? \(\) => router\.navigate\(route\) : undefined\}/);
+    expect(screen).toMatch(
+      /onPress=\{route \? \(\) => router\.navigate\(restampDoor\(route\)\) : undefined\}/,
+    );
     expect(screen).toMatch(/accessibilityRole=\{route \? 'button' : undefined\}/);
   });
 
@@ -52,33 +55,31 @@ describe('the support-email notice', () => {
   });
 });
 
-/** **A skate's invitation in the bell** (B09 §5.3): opens the sheet from that skate. */
+/** **A watch skate's invitation** (B09 §5.3), in the bell or a push: opens the sheet from it. */
 describe('the skate invitation’s row', () => {
-  const view: NotificationView = {
-    id: 'n2',
-    createdAt: 1,
-    type: 'activity_detected',
-    activityId: 'k17skate',
-    body: { id: 'lake1', name: 'Mascoma Lake' },
-    startTime: Date.UTC(2027, 0, 16, 14, 30),
-  };
+  const view: NotificationView = { type: 'unknown', id: 'n2', createdAt: 1 };
+  const invite = { kind: 'unreported_skates', activityId: 'k17skate' } as NotificationTarget;
 
-  it('opens the report sheet’s skate door', () => {
-    const { target } = describeNotification(view);
-    expect(notificationRoute(target, view)).toEqual({
+  it('opens the report sheet’s skate door for a target that names a held skate', () => {
+    expect(notificationRoute(invite, view)).toEqual({
       pathname: '/report',
       params: { skate: 'k17skate', at: expect.any(String) },
     });
   });
 
-  it('sends a skate no lake matched to the You tab, where the lake can be added', () => {
-    const lakeless: NotificationView = { ...view, body: null };
-    expect(notificationRoute(describeNotification(lakeless).target, lakeless)).toBe('/you');
+  it('sends a target that names none to the You tab, as before', () => {
+    expect(notificationRoute({ kind: 'unreported_skates' }, view)).toBe('/you');
   });
 
-  it('routes a push’s target, which carries no view, as before', () => {
-    expect(
-      notificationRoute({ kind: 'unreported_skates' }, { type: 'unknown', id: '', createdAt: 0 }),
-    ).toBe('/you');
+  it('keeps a phone recording’s row on the You tab, where its lake can be added', () => {
+    const recorded: NotificationView = {
+      id: 'n3',
+      createdAt: 1,
+      type: 'activity_detected',
+      activityId: 'k17own',
+      body: { id: 'lake1', name: 'Mascoma Lake' },
+      startTime: Date.UTC(2027, 0, 16, 14, 30),
+    };
+    expect(notificationRoute(describeNotification(recorded).target, recorded)).toBe('/you');
   });
 });

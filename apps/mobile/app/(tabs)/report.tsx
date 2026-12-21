@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Paragraph, Spinner, YStack } from 'tamagui';
 import { ReportSheet } from '../../src/components/sheet/ReportSheet';
+import { useToast } from '../../src/components/Toast';
 import { parkForNewDoor } from '../../src/lib/doorParking';
 import { saveSheetAsDraft } from '../../src/lib/sheetActions';
 import {
@@ -43,8 +44,14 @@ export default function ReportScreen() {
   const [state, setState] = useState<'opening' | 'open' | 'gone' | 'failed'>(
     getSheet() ? 'open' : 'opening',
   );
-  /** The skate door's words for why it opened nothing (posted, too old, gone), on the gone screen. */
+  /**
+   * The skate door's answer when it opened nothing (posted, too old, gone): its words are a toast
+   * (D268), and the screen keeps only the ways on.
+   */
   const [closed, setClosed] = useState<SkateDoorClosed | null>(null);
+  const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   /** Why a door did not replace the open sheet, shown on it until the next door. */
   const [heldBecause, setHeldBecause] = useState<string | null>(null);
   const openedFor = useRef<string | null>(getSheet() ? '' : null);
@@ -91,6 +98,7 @@ export default function ReportScreen() {
         if (cancelled || sheet === undefined) return;
         if (sheet === null || isClosed(sheet)) {
           setClosed(isClosed(sheet) ? sheet : null);
+          if (isClosed(sheet)) toastRef.current(sheet.closed);
           setState('gone');
           return;
         }
@@ -138,9 +146,11 @@ export default function ReportScreen() {
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
       {state === 'gone' ? (
         <YStack flex={1} alignItems="center" justifyContent="center" gap="3" padding="4">
-          <Paragraph color="foregroundMuted" textAlign="center">
-            {closed?.closed ?? 'That report is no longer available.'}
-          </Paragraph>
+          {closed === null ? (
+            <Paragraph color="foregroundMuted" textAlign="center">
+              That report is no longer available.
+            </Paragraph>
+          ) : null}
           {closed?.reportId !== undefined ? (
             <Button
               onPress={() =>

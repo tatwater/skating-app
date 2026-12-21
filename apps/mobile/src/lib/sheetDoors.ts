@@ -26,7 +26,8 @@ import { convex } from './convex';
 import { getDraft, getTrack, saveImportedTrack } from './draftStore';
 import { getSuggestedSkateWindow } from './dwellTracker';
 import { getSheet } from './sheetStore';
-import { SKATE_DOOR_WORDS, type SkateDoorClosed, skateDoorPlan } from './watchSkates';
+import { MARK_SKATE_SHEET_OPENED, stampOpenedSheet } from './skateSheetOpened';
+import { ownRecordingDoor, type SkateDoorClosed, skateDoorPlan } from './watchSkates';
 
 export interface DoorParams {
   body?: string;
@@ -314,9 +315,10 @@ async function withStart(
  * **The skate door** (B09 §7.1, §7.2): the person's held watch skate, from the server's answer — the
  * lake, the day, the start and the end, and, when a track was kept, its times written beside the
  * phone's imported tracks (`saveImportedTrack`), so photos place along it as along a GPX import.
- * One kept without a track opens with the lake and the times alone. Posted, too old or gone, it says
- * so. A skate the server doesn't hold as a watch skate is one of the person's own recordings, and
- * opens as the `activity` door does.
+ * One kept without a track opens with the lake and the times alone, and an opened one is stamped so
+ * no evening reminder follows (`stampOpenedSheet`). Posted, too old or gone, it says so. A skate the
+ * server doesn't hold as a watch skate may be one of the person's own recordings, which opens as the
+ * `activity` door does (`ownRecordingDoor`).
  */
 async function openSkateDoor(
   activityId: string,
@@ -328,21 +330,18 @@ async function openSkateDoor(
     activityId: activityId as Id<'gpsActivities'>,
   });
   if (answer.state === 'gone') {
-    const mine = await convex.query(api.gpsActivities.listMine, {}).catch(() => []);
-    const own = mine.find((a) => a.activityId === activityId);
-    if (own?.linkedReportId !== undefined) {
-      return { closed: SKATE_DOOR_WORDS.posted, reportId: own.linkedReportId };
-    }
-    if (own) {
-      return openDoor(
-        {
-          activity: activityId,
-          ...(own.waterBodyId !== undefined ? { body: own.waterBodyId } : {}),
-          ...(own.waterBodyName !== null ? { name: own.waterBodyName } : {}),
-        },
-        showPutInDefault,
-        now,
-      );
+    // A failed read reaches the tab's Try again, rather than saying the skate is gone.
+    const mine = await convex.query(api.gpsActivities.listMine, {});
+    const step = ownRecordingDoor(
+      mine.find((a) => a.activityId === activityId),
+      now,
+    );
+    if (step?.kind === 'activity') return openDoor(step.params, showPutInDefault, now);
+    if (step?.kind === 'closed') {
+      return {
+        closed: step.closed,
+        ...(step.reportId !== undefined ? { reportId: step.reportId } : {}),
+      };
     }
   }
   const plan = skateDoorPlan(answer);
@@ -352,8 +351,16 @@ async function openSkateDoor(
       ...(plan.reportId !== undefined ? { reportId: plan.reportId } : {}),
     };
   }
-  // The times reach the phone and are never sent back (D478); posting drops the server's copy.
-  if (plan.points.length >= 2) saveImportedTrack(plan.activityId, plan.points);
+  stampOpenedSheet(answer, (args) => convex.mutation(MARK_SKATE_SHEET_OPENED, args));
+  // The times reach the phone and are never sent back (D478); posting drops the server's copy. A
+  // failed write costs only the photos' placement, never the sheet.
+  if (plan.points.length >= 2) {
+    try {
+      saveImportedTrack(plan.activityId, plan.points);
+    } catch {
+      // The sheet opens without placement.
+    }
+  }
   const post = openPostSheet(
     'activity',
     {

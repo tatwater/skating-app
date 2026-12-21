@@ -44,15 +44,12 @@ interface CreditedCard {
 }
 
 /**
- * The credit a Post's byline carries: the first of its reports that has one (B09 §6.2: "the
- * post's byline names the first"). Its other reports name their own on their own blocks.
+ * The credit a Post's byline carries: its first report's, when that one has one (B09 §6.2: "the
+ * post's byline names the first"). A first report recorded on the phone leaves the byline bare,
+ * and each later report names its own device on its own block.
  */
 export function postCredit(reports: readonly CreditedCard[]): string | undefined {
-  for (const r of reports) {
-    const credit = r.silhouette?.pathCredit;
-    if (credit) return credit;
-  }
-  return undefined;
+  return reports[0]?.silhouette?.pathCredit || undefined;
 }
 
 /**
@@ -156,6 +153,19 @@ export function skateDoorHref(
   return { pathname: '/report', params: { skate: activityId, at: String(now) } };
 }
 
+/**
+ * A skate door's link with its moment re-minted, for a caller that built it ahead of the tap (an
+ * inbox row, built as it draws): two taps on one row are two openings, as the report tab tells them
+ * apart by that moment. Any other link comes back as it was.
+ */
+export function restampDoor<T>(href: T, now: number = Date.now()): T {
+  if (typeof href !== 'object' || href === null) return href;
+  const { pathname, params } = href as { pathname?: unknown; params?: unknown };
+  if (pathname !== '/report' || typeof params !== 'object' || params === null) return href;
+  if (!('skate' in params)) return href;
+  return { ...href, params: { ...params, at: String(now) } };
+}
+
 /** What `deliveries.skateForSheet` answers, as the door reads it. */
 export type SkateForSheetAnswer =
   | { state: 'gone' }
@@ -251,6 +261,48 @@ export function skateDoorPlan(answer: SkateForSheetAnswer): SkateDoorPlan {
   }
 }
 
+/** One of the person's own recordings, as `gpsActivities.listMine` lists it. */
+export interface OwnRecording {
+  activityId: string;
+  linkedReportId?: string | null;
+  startTime: number;
+  endTime?: number;
+  waterBodyId?: string;
+  waterBodyName: string | null;
+}
+
+/** What the skate door does with one of the person's own recordings. */
+export type OwnRecordingStep =
+  | ({ kind: 'closed' } & SkateDoorClosed)
+  | { kind: 'activity'; params: { activity: string; body?: string; name?: string } };
+
+/**
+ * **A skate the server doesn't hold as a watch skate** (`skateForSheet` answered `gone`): one of the
+ * person's own recordings opens as the `activity` door does, unless it was already posted from or
+ * is too old to post about (D199), which the door says up front rather than at Post. `null` when
+ * the person has no such recording, and the skate is gone.
+ */
+export function ownRecordingDoor(
+  own: OwnRecording | undefined,
+  now: number,
+): OwnRecordingStep | null {
+  if (own === undefined) return null;
+  if (own.linkedReportId !== undefined && own.linkedReportId !== null) {
+    return { kind: 'closed', closed: SKATE_DOOR_WORDS.posted, reportId: own.linkedReportId };
+  }
+  if (freshnessRefusal(own.endTime ?? own.startTime, now) !== null) {
+    return { kind: 'closed', closed: SKATE_DOOR_WORDS.tooOld };
+  }
+  return {
+    kind: 'activity',
+    params: {
+      activity: own.activityId,
+      ...(own.waterBodyId !== undefined ? { body: own.waterBodyId } : {}),
+      ...(own.waterBodyName !== null ? { name: own.waterBodyName } : {}),
+    },
+  };
+}
+
 // ── The Settings row (B09 §8, §11) ──────────────────────────────────────────────────────────────────
 
 /** Every watch maker, in the registry's order: one Settings row each. */
@@ -295,6 +347,8 @@ export function connectedSince(ms: number, timeZone?: string): string {
 
 /** What `connections.status` answers, as the row reads it. */
 export interface WatchConnectionView {
+  /** Whether Gli can connect to this maker at all yet. */
+  available: boolean;
   connected: boolean;
   connectedAt: number | null;
   refusal: string | null;
@@ -302,10 +356,10 @@ export interface WatchConnectionView {
 
 /**
  * Whether the row shows at all. Connected, always (a disconnect stays open, on the way out too);
- * not connected, only to someone who may connect now. Anyone else, an uninvited person among them,
- * sees what the phone showed before: nothing.
+ * not connected, only to someone who may connect now, to a maker Gli can connect to. Anyone else,
+ * an uninvited person among them, sees what the phone showed before: nothing.
  */
 export function showWatchRow(status: WatchConnectionView | null | undefined): boolean {
   if (!status) return false;
-  return status.connected || status.refusal === null;
+  return status.connected || (status.available && status.refusal === null);
 }

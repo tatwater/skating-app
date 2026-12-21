@@ -106,10 +106,14 @@ export function UnreportedSkates() {
                     size="sm"
                     disabled={busy === skate.activityId}
                     onPress={() => {
-                      void setPromptState({
-                        activityId: skate.activityId as Id<'gpsActivities'>,
-                        promptState: 'prompted',
-                      }).catch(() => {});
+                      // A dismissed skate stays dismissed until it's posted: opening it to look
+                      // isn't taking the invitation back.
+                      if (!skate.dismissed) {
+                        void setPromptState({
+                          activityId: skate.activityId as Id<'gpsActivities'>,
+                          promptState: 'prompted',
+                        }).catch(() => {});
+                      }
                       router.navigate(doorHref({ skate: skate.activityId }));
                     }}
                   >

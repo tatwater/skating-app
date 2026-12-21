@@ -16,6 +16,7 @@ import {
 import { applyReadOverlay } from '../src/lib/notificationCacheModel';
 import { NOTIFICATION_LIST_ARGS } from '../src/lib/notificationList';
 import { notificationRoute } from '../src/lib/notificationRoutes';
+import { restampDoor } from '../src/lib/watchSkates';
 
 const PAGE_SIZE = 30;
 
@@ -193,7 +194,7 @@ function NotificationRow({
       alignItems="flex-start"
       opacity={route ? 1 : 0.8}
       backgroundColor={route ? 'press:surfaceMuted' : undefined}
-      onPress={route ? () => router.navigate(route) : undefined}
+      onPress={route ? () => router.navigate(restampDoor(route)) : undefined}
       accessibilityRole={route ? 'button' : undefined}
     >
       {/* Fixed-width gutter so read and unread rows share a left edge. */}
