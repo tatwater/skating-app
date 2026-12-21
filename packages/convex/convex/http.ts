@@ -31,6 +31,11 @@ import { type ActionCtx, httpAction } from './_generated/server';
 import { sendAuthEmail } from './lib/authEmailRoute';
 import { ClerkWebhookError, type ClerkWebhookEvent, verifyClerkWebhook } from './lib/clerkWebhook';
 import { EMAIL_IMAGE_PATH, preflightEmailImage, serveEmailImage } from './lib/emailImageRoute';
+import {
+  receiveStravaEvent,
+  STRAVA_WEBHOOK_PREFIX,
+  validateStravaWebhook,
+} from './lib/stravaWebhookRoute';
 import { receiveResendInbound } from './lib/supportInboundRoute';
 import { OAUTH_STATE_TTL_SECONDS, stravaAuthorizeUrl } from './strava';
 
@@ -305,6 +310,23 @@ http.route({
     const outcome = await ctx.runAction(internal.strava.completeConnect, { code, state });
     return finish(outcome.redirectTo, outcome.ok ? 'connected' : 'failed', outcome.reason);
   }),
+});
+
+/**
+ * Strava's deauthorization webhook (D487, `lib/stravaWebhookRoute.ts`): the subscription's
+ * validation `GET` and its event `POST`, at an address ending in `STRAVA_WEBHOOK_SECRET`. Strava
+ * signs nothing, so the address is the key: anything else is answered as a path this router doesn't
+ * route. An event is only a hint, checked at Strava before a connection goes (`stravaWebhook.ts`).
+ */
+http.route({
+  pathPrefix: STRAVA_WEBHOOK_PREFIX,
+  method: 'GET',
+  handler: httpAction(validateStravaWebhook),
+});
+http.route({
+  pathPrefix: STRAVA_WEBHOOK_PREFIX,
+  method: 'POST',
+  handler: httpAction(receiveStravaEvent),
 });
 
 export default http;

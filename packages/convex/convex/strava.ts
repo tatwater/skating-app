@@ -27,7 +27,9 @@
  * each delete the row here *and* revoke the token at Strava (`lib/activityConnections`'
  * `scheduleStravaRevoke`), best-effort, so the athlete stops counting against the cap. When a refresh
  * or a push learns Strava has let go of Gli (the athlete removed it in Strava's settings), the row is
- * deleted and the push says so (`STRAVA_AUTHORIZATION_LOST`).
+ * deleted and the push says so (`STRAVA_AUTHORIZATION_LOST`). Strava's deauthorization webhook
+ * (D487, `stravaWebhook.ts`) asks the same question at once, through {@link refreshConnection}, when
+ * Strava says an athlete removed Gli, so a dead row doesn't wait for a push that may never come.
  *
  * Everything degrades quietly when `STRAVA_CLIENT_ID` / `STRAVA_CLIENT_SECRET` are unset — the same
  * posture `isochrones.ts` takes with `ORS_API_KEY`. A missing key disables the feature; it never
@@ -99,7 +101,7 @@ const TOKEN_REFRESH_SKEW_MS = 5 * 60 * 1000;
 const UPLOAD_POLL_INTERVAL_MS = 1000;
 const UPLOAD_POLL_MAX_ATTEMPTS = 20;
 
-function stravaConfigured(): boolean {
+export function stravaConfigured(): boolean {
   return Boolean(process.env.STRAVA_CLIENT_ID && process.env.STRAVA_CLIENT_SECRET);
 }
 
@@ -558,7 +560,7 @@ export const getActivityForUpload = internalQuery({
 });
 
 /** What a push holds once it has a usable token, or why it has none. */
-type TokenFor =
+export type TokenFor =
   | { kind: 'token'; token: string; refreshToken: string }
   | { kind: 'none' }
   /** The connection changed while the refresh was at Strava: try again later. */
@@ -579,6 +581,24 @@ async function accessTokenFor(ctx: ActionCtx, userId: Id<'profiles'>): Promise<T
   // Refresh. This is net-new for this repo — every other integration uses a static key — and it's
   // why the upload path is an action: Strava access tokens live ~6 hours, so a track queued offline
   // for a week will *always* need one before it can be sent.
+  return await refreshConnection(ctx, userId, {
+    externalUserId: connection.externalUserId,
+    refreshToken: connection.refreshToken,
+    scopes: connection.scopes,
+  });
+}
+
+/**
+ * Trade a connection's refresh token at Strava now and keep what comes back, whatever the access
+ * token's expiry. A push calls it when its token is about to lapse; the deauthorization webhook's
+ * check (D487) calls it to ask Strava whether the authorization still stands, since a refused
+ * refresh token is the one answer that says it is gone (`refreshLost`).
+ */
+export async function refreshConnection(
+  ctx: ActionCtx,
+  userId: Id<'profiles'>,
+  connection: { externalUserId: string; refreshToken: string; scopes?: string[] },
+): Promise<TokenFor> {
   const tokens = await requestTokens({
     grant_type: 'refresh_token',
     refresh_token: connection.refreshToken,
