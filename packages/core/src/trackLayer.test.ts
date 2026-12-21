@@ -10,6 +10,7 @@ import {
   cellKey,
   cellOfKey,
   cellsOnPath,
+  fairShares,
   latticeStepMetersAt,
   latticeStepPxAt,
   marksRespectClip,
@@ -401,6 +402,72 @@ describe('trackMarks — the cells skates passed through', () => {
     expect(cellsOnPath(jumpy.coordinates, 0, few).size).toBeLessThanOrEqual(10);
     expect(cellsOnPath(skated.coordinates, 0, { ...TRACK_LAYER, maxSamplesPerPath: 0 }).size).toBe(
       0,
+    );
+  });
+
+  it('caps a whole lake’s sampling, so a batch of crafted paths can’t freeze it, and keeps the real skates whole', () => {
+    const lake: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [-72.11, 44.49],
+          [-72.09, 44.49],
+          [-72.09, 44.51],
+          [-72.11, 44.51],
+          [-72.11, 44.49],
+        ],
+      ],
+    };
+    const skated = straight(-72.105, 44.5, 80, 900);
+    // Fifty paths that zigzag corner to corner across the lake's box, each its full 8,192 points.
+    const zigzag = (k: number): LineString => ({
+      type: 'LineString',
+      coordinates: Array.from({ length: 8192 }, (_, i) =>
+        i % 2 === 0 ? [-72.115, 44.485 + k * 1e-5] : [-72.085, 44.515 - k * 1e-5],
+      ),
+    });
+    const crafted = Array.from({ length: 50 }, (_, k) => fresh(zigzag(k)));
+    const started = performance.now();
+    const marks = trackMarks([fresh(skated), ...crafted], NOW, { water: lake });
+    expect(performance.now() - started).toBeLessThan(10_000);
+    // The real skate asks for far less than an even share, so every cell it lit alone is still lit.
+    const key = (f: { geometry: Polygon }) =>
+      centerOf(f)
+        .map((v) => v.toFixed(6))
+        .join();
+    const alone = new Set(onLevel(trackMarks([fresh(skated)], NOW, { water: lake }), 0).map(key));
+    const together = new Set(onLevel(marks, 0).map(key));
+    for (const k of alone) expect(together.has(k)).toBe(true);
+    // And the lattice's cap holds whatever the paths ask.
+    const tight: TrackLayerSettings = { ...TRACK_LAYER, maxSamplesPerLattice: 100 };
+    const coords = [skated, ...crafted.map((t) => t.path)].map((p) => ({
+      coords: p.coordinates,
+      weight: 1,
+    }));
+    expect(cellCounts(coords, 0, tight).size).toBeLessThanOrEqual(100);
+  });
+
+  it('shares samples fairly: whole asks under an even share, equal asks alike, never past the total', () => {
+    expect(fairShares([10, 1000, 10], 100)).toEqual([10, 80, 10]);
+    expect(fairShares([5, 5], 100)).toEqual([5, 5]);
+    expect(fairShares([50, 50, 50], 90)).toEqual([30, 30, 30]);
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: 10_000 }), { maxLength: 30 }),
+        fc.integer({ min: 0, max: 100_000 }),
+        (asks, total) => {
+          const shares = fairShares(asks, total);
+          expect(shares.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(total);
+          shares.forEach((share, i) => {
+            expect(share).toBeGreaterThanOrEqual(0);
+            expect(share).toBeLessThanOrEqual(asks[i] as number);
+          });
+          if (asks.reduce((a, b) => a + b, 0) <= total) expect(shares).toEqual(asks);
+          // The same asks in another order get the same shares.
+          const reversed = fairShares([...asks].reverse(), total);
+          expect(reversed.reverse()).toEqual(shares);
+        },
+      ),
     );
   });
 

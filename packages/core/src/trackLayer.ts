@@ -87,6 +87,14 @@ export const TRACK_LAYER = {
    */
   maxSamplesPerPath: 40_000,
   /**
+   * The most samples all of a lake's paths may take together on the finest lattice, and half that
+   * on each coarser one, whose step is twice as long: room for some 200 skates of 5 km each, so no
+   * batch of published paths, however crafted, can freeze the map either. When the paths ask for
+   * more, they share it fairly: each gets what it needs up to an even share of what is left, so the
+   * shorter, ordinary skates draw whole and only the longest are cut short.
+   */
+  maxSamplesPerLattice: 500_000,
+  /**
    * The latitude the steps are set at. The lattice is fixed to the map's own grid, so its step on
    * the ground shrinks further north: set at the southern edge of where the app could have lakes,
    * the finest step is 16 m there and less everywhere else (about 14.7 m at 43.6°N).
@@ -394,18 +402,40 @@ function clipSegment(
  * vertex breaks the path there rather than being drawn across.
  *
  * The work is bounded whatever the path: only the stretches inside `within` are sampled (the lake's
- * box, for `trackMarks`), and a path stops lighting cells after `maxSamplesPerPath` samples.
+ * box, for `trackMarks`), and a path stops lighting cells after `budget` samples, never more than
+ * `maxSamplesPerPath` (`cellCounts` shares out `maxSamplesPerLattice` among a lake's paths).
  */
 export function cellsOnPath(
   coordinates: readonly (readonly number[])[],
   level: number,
   settings: TrackLayerSettings = TRACK_LAYER,
   within?: MercatorBox,
+  budget: number = settings.maxSamplesPerPath,
 ): Set<number> {
   const step = mercatorStep(level, settings);
   const cells = new Set<number>();
-  const most = step * Math.max(settings.sampleShare, 1e-3);
-  let budget = settings.maxSamplesPerPath;
+  walkPath(coordinates, level, settings, within, budget, (x, y) => {
+    const [row, col] = nearestPoint(x, y, step);
+    cells.add(cellKey(row, col));
+  });
+  return cells;
+}
+
+/**
+ * Walks a path's samples on one lattice, at most `budget` of them, handing each to `visit`, and
+ * says how many it took. Without `visit` it only counts, without touching a sample.
+ */
+function walkPath(
+  coordinates: readonly (readonly number[])[],
+  level: number,
+  settings: TrackLayerSettings,
+  within: MercatorBox | undefined,
+  budget: number,
+  visit?: (x: number, y: number) => void,
+): number {
+  const most = mercatorStep(level, settings) * Math.max(settings.sampleShare, 1e-3);
+  const limit = Math.min(budget, settings.maxSamplesPerPath);
+  let taken = 0;
   let previous: [number, number] | null = null;
   for (const c of coordinates) {
     const lng = c[0];
@@ -421,13 +451,34 @@ export function cellsOnPath(
     if (!kept) continue;
     const [ax, ay, bx, by] = kept as [number, number, number, number];
     const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / most));
+    if (!visit) {
+      taken = Math.min(limit, taken + n + 1);
+      if (taken >= limit) return taken;
+      continue;
+    }
     for (let i = 0; i <= n; i++) {
-      if (budget-- <= 0) return cells;
-      const [row, col] = nearestPoint(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n, step);
-      cells.add(cellKey(row, col));
+      if (taken >= limit) return taken;
+      visit(ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n);
+      taken++;
     }
   }
-  return cells;
+  return taken;
+}
+
+/**
+ * Shares `total` among asks fairly (max-min): each gets what it asked up to an even share of what
+ * is left, smallest asks first, so equal asks always get equal shares whatever their order.
+ */
+export function fairShares(asks: readonly number[], total: number): number[] {
+  const shares = asks.map(() => 0);
+  const order = asks.map((_, i) => i).sort((a, b) => (asks[a] as number) - (asks[b] as number));
+  let left = Math.max(0, Math.floor(total));
+  order.forEach((index, k) => {
+    const share = Math.min(asks[index] as number, Math.floor(left / (order.length - k)));
+    shares[index] = share;
+    left -= share;
+  });
+  return shares;
 }
 
 /**
@@ -441,12 +492,18 @@ export function cellCounts(
   within?: MercatorBox,
 ): Map<number, number> {
   const counts = new Map<number, number>();
-  for (const track of tracks) {
-    if (!(track.weight > 0)) continue;
-    for (const key of cellsOnPath(track.coords, level, settings, within)) {
+  // What every path would take, then the lattice's samples shared out among them, so no batch of
+  // paths can take more than the lattice allows (`maxSamplesPerLattice`).
+  const asks = tracks.map((t) =>
+    t.weight > 0 ? walkPath(t.coords, level, settings, within, settings.maxSamplesPerPath) : 0,
+  );
+  const shares = fairShares(asks, settings.maxSamplesPerLattice / 2 ** level);
+  tracks.forEach((track, i) => {
+    if (!(track.weight > 0)) return;
+    for (const key of cellsOnPath(track.coords, level, settings, within, shares[i])) {
       counts.set(key, (counts.get(key) ?? 0) + track.weight);
     }
-  }
+  });
   return counts;
 }
 
