@@ -329,7 +329,8 @@ fixtures, never against dev or production:
   the test groups, the Inbox seed and `isProd` read the tier alone. The variable is set on dev with
   `DEPLOYMENT_TIER` before B07-1a merges (so no dev deploy of main runs without them), and unset at the cutover — the same moment dev's
   own `R2_BUCKET` and `FLY_APP` are set, before production's first deploy (§3.1, §3.4). Its code is
-  deleted in B07's last PR after the cutover (§14). Machinery's Health says which deployment writes
+  deleted in B07's last PR after the cutover (§14): since then a deployment writes shared data on
+  `production` alone. Machinery's Health says which deployment writes
   the shared data, in a line under its head — red when the deployment states no tier, since then
   nothing writes it and weather and imagery stop quietly; the web app reads the tier and the writer through one
   public query, `deployment.current` (no sign-in: B07-2's sign-in guard must let it through, and
@@ -597,7 +598,7 @@ on it.
    `r2.dev` address is rate-limited and not meant for production. Both allow the origins
    `http://localhost:3000`, dev's address, `https://skate.report` and `https://www.skate.report`
    (the apex is the site's address, §12; `www` stays listed while it redirects there), for `GET`
-   and `HEAD` with the `Range` header. Both answer before the runbook's step 4.3 sets Vercel
+   and `HEAD` with the `Range` header. Both answer before the runbook's step 4.4 sets Vercel
    Production's archive URLs for the first production build: a ranged request with each origin gets
    a `206` with its `content-range` and an `access-control-allow-origin` line naming the origin (the
    runbook's step 1.1 gives the `curl`). The `r2.dev` addresses stay on: dev's website reads them.
@@ -839,8 +840,12 @@ on it.
 The founder can sign in on production only once the website serves it, so this comes before
 people.
 
-Its settings are made before §3.4 step 2: that run moves the `production` branch Vercel builds
-(the runbook's step 4.3).
+Its settings were planned before §3.4 step 2, since that run moves the `production` branch Vercel
+builds. On the day they came after it (the runbook's step 4.4, after the first deploy at 4.3):
+Vercel refused to track a `production` branch that didn't exist yet, and the first deploy is what
+creates it (§3.8). The order then: production's branch tracking to `production`; dev's address to
+Preview and a `dev` deployment made; the apex to Production and `www` redirecting; production's
+variables; a deployment made from `production`.
 
 1. Vercel Authentication off for the project first (`docs/deploy-settings.md` 3.5, the founder's
    ruling of 2026-12-18, §12), so dev's address isn't put behind a Vercel sign-in. Reassign dev's
@@ -1029,6 +1034,65 @@ B07-6's second part (D474) found:
     `run-aerial.sh`) with shell values that differ from the file can pass the check and spawn on
     another app.
   - `preflightVerify` doesn't hold `R2_PUBLIC_BASE_URL` to the deployment the build records on.
+
+### §3.8 — The cutover as it ran (2026-12-20 and 2026-12-21)
+
+The runbook (`docs/deployment-and-release.md`, *The cutover*) now reads as it should be done next
+time; this is what the day found.
+
+- **The first deploy came before Vercel.** Vercel refused to track a `production` branch that
+  didn't exist yet, and the first production deploy is what creates it, so the runbook's steps 4.3
+  and 4.4 swapped: the deploy first, then Vercel's branch tracking, dev's address to Preview with a
+  `dev` deployment made by hand, the apex to Production and `www` redirecting with a `308`,
+  Production's variables, and last a deployment made from `production` (§3.5).
+- **The first deploy needed the large-index box.** Run unticked, Convex stopped the push at the
+  indexes on the weather archive (about 135,000 rows): production holds the seed, so its first
+  deploy builds every index on it. That failed run changed nothing, since Convex applies a push
+  only once it completes, and the deploy went again as a new run with **Accept index changes on
+  large tables** ticked (`docs/deploy-settings.md` 4.3).
+- **The quiet check's corpus repair row** isn't met by waiting: the hourly Corpus repair job laps
+  in about ten days, so its row almost always reads not done. It was met by running the same job by
+  hand until its lap finished, and taking the snapshot before the job's next hourly tick (the
+  runbook's step 2.1).
+- **The Inbox seed's clear left rows behind:** `bodyWeatherCells` rows for the sample lakes it
+  deleted, and one put-in naming a deleted sample bay in `subAreaId`. Deleted and unset by hand on
+  dev's dashboard before the snapshot; the fix in the clear itself is owed (the roadmap's B07
+  entry). After the clear, the snapshot waited a few minutes for its geometry writes to settle
+  (the runbook's step 2.3).
+- **The Inbox on production read *Still being prepared*** until `inboxItems:backfill` ran there:
+  the seed leaves its done record (`inboxJobRuns`) on dev. It ran every phase, `failed: 0`, and is
+  now always run at step 4.6.
+- **`ledger:seedRates` takes its arguments.** The runbook ran it bare; it needs the founder's
+  handle and the rates, so step 4.6 now gives `--args`.
+- **Production's Google Photos client is its own**, in its own Google Cloud project (*Gli
+  Production*), with the Picker scope, which Google labels sensitive; dev and production hold
+  different client ids and secrets. A pick worked on production. The verification is owed
+  (`docs/google-oauth-verification.md`).
+- **Production sets no `VITE_WORLD_PMTILES_URL`.** Unset, the map draws the regional archive
+  alone, ending at its edge (`apps/web/src/lib/waterMap.ts`). The tile and imagery URLs on
+  Vercel's Production are plain config on `tiles.gliapp.co` and `imagery.gliapp.co`.
+- **Dev's refresh key needed nine permissions, not seven.** The imports check reads
+  `_system/cli/queryImport:list`, which needs `deployment:backups:view`, and the snapshot import
+  needs `deployment:backups:import` (Convex's source, read 2026-12-21; `docs/deploy-settings.md`
+  5.1). The miss showed oddly: a system query refused for a missing permission answers HTTP 200
+  with an error status, and the refresh said *the deployment answered without its list of
+  imports*. It now names the likely permission (`scripts/deployment-data/src/source.ts`). A key's
+  permissions can't be changed once it is made, so the wider key was a new key. A key holding only
+  `deployment:data:view` on production begins `prod:diligent-guanaco-965|` like a full key. Dev's
+  first refresh from production then finished.
+- **Dev's old imagery keys** (the runbook's step 5.8). The Fly token dev's Convex used,
+  `convex-dev-live-imagery`, was revoked. The R2 token dev's Convex held turned out to be the one
+  production's cutter (the `skating-imagery` Fly app) used too, and the one this Mac's loaders read
+  the buckets with through rclone, so it couldn't simply be deleted. The founder replaced it
+  outright: a new token scoped to `skating-imagery` staged on the cutter's Fly app, a new token for
+  the loaders on the same buckets put into the rclone remote and read with, and only then the old
+  token deleted in Cloudflare, after which rclone still read both buckets. No key that sat in dev's
+  Convex works anywhere now. Open: production's next imagery cut, which proves the cutter's new key.
+  Fly dates a secret by when its name was first made, not when it was last set.
+- **Strava's deauthorization webhook went live on production** after production deployed main at
+  `32ff1b39d` (2026-12-21, 18:43 UTC): the secret set, the subscribe run, one subscription pointing
+  at production with a matching secret, and a real removal at Strava cleared the founder's
+  connection within minutes, with no push (D487; `backlog/partnerships.md`).
 
 ## §4 — Deploys
 
@@ -2172,9 +2236,6 @@ cleans, beside the app function that removes the same thing.
 
 - Whether Google's 100-user cap ever resets.
 - How `pnpm install` behaves when the Pro registry cannot be reached.
-- Which deploy-key permission `convex import` checks (`deployment:data:write`, or
-  `deployment:backups:import` as well): the first refresh will say, by name
-  (`docs/deploy-settings.md` 5.1).
 - Whether the snapshot ZIP's layout stays as it is: Convex calls it undocumented, so the filter
   checks the layout it expects and stops on anything else, and §3.3 keeps the fallback.
 - **Dev's imagery after the handover: ruled, but for one value.** From the runbook's step 4.1,
@@ -2186,7 +2247,7 @@ cleans, beside the app function that removes the same thing.
     tried on dev before production. He had asked why dev and production don't share them; the
     answer was that reading is shared and only writing can't be.
   - **Dev's map keeps showing production's published imagery** after the handover, as Vercel
-    Preview's `VITE_IMAGERY_ARCHIVE_URL` and `VITE_NAIP_PMTILES_URL` already do (step 4.3 keeps
+    Preview's `VITE_IMAGERY_ARCHIVE_URL` and `VITE_NAIP_PMTILES_URL` already do (step 4.4 keeps
     them). So dev's own bucket stays private: no public address and no CORS policy.
 
   The R2 keys for dev's bucket: two tokens scoped to dev's bucket alone, one staged on dev's Fly
@@ -2453,3 +2514,27 @@ B07-5, not a PR.
 `isProduction`, `sharedDataWriter`'s `devUntilCutover` and Health's words for it go, and the
 register's row is deleted (§2.3). Small on purpose: the variable and its reader live in
 `lib/deployment.ts` alone.
+
+10. **B07's close** (#313), after the cutover — what it found:
+    - **The switch is gone.** `DEV_WRITES_SHARED_DATA` is out of the code, the preflight's register
+      and its tests: production alone writes shared data, production's bucket and Fly app names
+      are allowed on production's own host alone, and a dev that still has the variable set is told
+      by the preflight that no code reads it (a warning, not a failure). The tests now prove the
+      old switch, left set, does nothing.
+    - **`deployment:current` keeps `writesSharedData`**, now always `isProduction()`. The loaders
+      read it (the aerial's imagery check, D474, and `@skating/run-log`'s `openDeployment`), and an
+      answer without it reads as code older than the field and is refused, so dropping it would
+      need those readers changed first; keeping it costs one boolean. No schema narrowing: the
+      variable was never stored.
+    - **The Refresh page says how to renew its token.** When `REFRESH_DISPATCH_TOKEN` is unset, and
+      after GitHub turns the token down on a press (HTTP 401; or 403 unless it is GitHub's rate
+      limit, `x-ratelimit-remaining: 0` or a `retry-after`), the page shows four short steps
+      matching `docs/deploy-settings.md` 5.2 and a link to that section on GitHub. The refusal is
+      still a toast (D268); the steps are help text. A refused press is kept on the server's record,
+      as `devRefreshRuns.refusal: 'token'` (an optional field, a widen only), not in the page: it
+      survives a reload, every staff member sees it, and the next press clears it. The token itself
+      is never shown, logged or returned. `packages/guards`' `refreshTokenSteps.test.ts` holds the
+      page's steps and its link's anchor to the checklist's section.
+    - **The Connect with Strava button is ours** (D489, the founder's ruling): our small button's
+      height and corners, Strava's orange, around Strava's wordmark copied unaltered.
+    - **The runbook, the checklist and the registers corrected** to what the cutover found (§3.8).
