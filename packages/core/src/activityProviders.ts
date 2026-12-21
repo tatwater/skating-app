@@ -33,8 +33,8 @@ export type ActivityProvider = (typeof ACTIVITY_PROVIDERS)[number];
  * A track that arrives through a provider's API is kept under that provider's terms, and for these
  * that means it goes when the person's account goes: account deletion erases it at finalization even
  * when it sits on a report that stays, where D62 would keep a published track, severed from its
- * author. The report stays as "Deleted skater"; only the track, and any photo position the track
- * gave, go with the account.
+ * author. The report stays as "Deleted skater", and its photos keep the positions they were posted
+ * with, a photo placed along the track included; only the track goes with the account.
  *
  * `garmin` to start. Adding a provider is one line here; nothing else names the set.
  */

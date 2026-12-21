@@ -158,9 +158,9 @@ it is, and everything this notice says about what Garmin sends is here.
 - **What we ask Garmin for.** Your activities, and nothing else. We never ask for health, sleep or
   body data.
 - **What Garmin sends, and what we keep.** Once you connect, Garmin sends our server each activity
-  your watch records, whatever kind of activity it was recorded as. One that isn't on a lake Gli
-  lists, during the skating season, is thrown away as it arrives and never stored. For a skate we
-  keep, we store its track, with the time of each point.
+  your watch records, whatever kind of activity it was recorded as. We keep only an activity that
+  was on a lake Gli lists and during the skating season; any other is thrown away as it arrives and
+  never stored. For a skate we keep, we store its track, with the time of each point.
 - **How we use a kept skate.** To invite you to write a report about it: by email, which names the
   lake and the day and may show a map of your own track; by push notification, which names only
   the lake and the day; and in the app. If you say yes, we use it to fill in the report for you

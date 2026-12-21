@@ -1810,6 +1810,10 @@ describe('a track that goes with the account (D479)', () => {
     const reportId = await report(user, bodyId, activityId);
     // Before: the track is on the report and on the lake.
     expect(await viewer.as.query(api.gpsActivities.getForReport, { reportId })).not.toBeNull();
+    const before = await viewer.as.query(api.gpsActivities.listTracksForBody, {
+      waterBodyId: bodyId,
+    });
+    expect(before.tracks.map((track) => track.activityId)).toEqual([activityId]);
 
     await finalize(t, user.id);
 

@@ -5749,6 +5749,13 @@ export default defineSchema({
      * with the `storageId` rather than quietly giving up. Absent ⇒ 0.
      */
     cleanupAttempts: v.optional(v.number()),
+    /**
+     * The bundle holds a track whose provider's tracks go with the account (D479, Garmin to start),
+     * written when it lands. Such a bundle is reclaimed when the account's deletion is final, even
+     * when it was emailed and is still inside its TTL, the carve-out every other bundle gets
+     * (`accountDeletion.erasePrivate`). Absent ⇒ none, as for every bundle built before it existed.
+     */
+    holdsAccountBoundTracks: v.optional(v.literal(true)),
     requestedAt: v.number(),
     readyAt: v.optional(v.number()),
     expiresAt: v.number(),

@@ -601,7 +601,9 @@ and it keeps only what that conversation already holds — never the original em
 |---|---|---|
 | Your profile, once you ask | not at all — cleared at the request | — |
 | Your reports, hazards and published tracks | indefinitely, pseudonymized | — |
-| A Garmin-delivered track, published or not | until the deletion is final | the finalize `tracks` stage (D479) |
+| A Garmin-delivered track on a visible report | until the deletion is final | the finalize `tracks` stage (D479) |
+| A Garmin-delivered track not published | like any unpublished recording: the redaction clock, and finalization at the latest | the ghost sweep, then the finalize `redact` stage |
+| An emailed export holding a Garmin-delivered track | until the deletion is final, not its own TTL | the finalize `erase` stage (D479) |
 | The **words** on them | 30 days past the skate, and unconditionally at finalization | the ghost sweep (hourly while pending), then the finalize `redact` stage |
 | Your comments | the row indefinitely, the text on the same clock | the same sweep |
 | **Photo images attached to a report or hazard** | indefinitely — only the caption is cleared | — (see [known gaps](#known-gaps)) |

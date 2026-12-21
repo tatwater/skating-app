@@ -902,8 +902,11 @@ async function erasePrivate(
     .withIndex('by_user', (q) => q.eq('userId', userId))
     .take(size);
   const reclaimed: Doc<'dataExports'>[] = [];
+  // Not a bundle holding a track that goes with the account (D479): that track is erased at
+  // finalization, so a copy of it in our storage goes too, emailed or not.
   for (const row of exports) {
-    if (row.expiresAt > now && row.emailedAt !== undefined) continue; // still theirs to download
+    const theirs = row.expiresAt > now && row.emailedAt !== undefined;
+    if (theirs && row.holdsAccountBoundTracks !== true) continue; // still theirs to download
     if (await reclaimExportBlob(ctx, row)) {
       reclaimed.push(row);
       // A bundle the expired-export sweep counted as stuck goes here, not there: its count goes too
