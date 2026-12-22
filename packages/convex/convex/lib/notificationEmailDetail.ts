@@ -21,10 +21,17 @@
  * formats them in the reader's zone (`lib/notificationEmail`).
  */
 
-import { type NotificationView, notesExcerpt, type SkateQuality, standingOf } from '@skating/core';
+import {
+  type NotificationView,
+  notesExcerpt,
+  type SkateQuality,
+  standingOf,
+  type ThinIce,
+} from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { publicAuthor } from './authorView';
+import { thinIceField } from './feedCards';
 import { isSeedProfile } from './seedPeople';
 
 /** Lakes a digest email lists; the rest are counted in its subject. */
@@ -73,6 +80,8 @@ export interface EmailReport {
   /** The skate's end, as the feed card dates it. */
   at: number;
   quality?: SkateQuality;
+  /** The thin-ice warning, as the feed card has it (D500). */
+  thinIce?: ThinIce;
   /** The card's notes excerpt. */
   quote?: string;
 }
@@ -179,6 +188,7 @@ async function emailReport(
     ...(where !== undefined ? { where } : {}),
     at: r.skateEndTime,
     ...(r.skateQuality !== undefined ? { quality: r.skateQuality } : {}),
+    ...thinIceField(r),
     ...(quote !== undefined ? { quote } : {}),
   };
 }

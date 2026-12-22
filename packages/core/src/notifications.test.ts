@@ -202,6 +202,106 @@ describe('describeNotification', () => {
     });
   });
 
+  describe('thin ice (D500)', () => {
+    const thin = { underTwo: true, found: '1.5″' };
+    const thinRow: NotificationView = {
+      ...base,
+      type: 'thin_ice_report',
+      target: ok,
+      body: lake,
+      count: 1,
+      thinIce: thin,
+    };
+
+    it('is off until the person says they are experienced on it', () => {
+      expect(NOTIFICATION_PREF_DEFAULTS.thinIceReport).toBe(false);
+      expect(NOTIFICATION_PREF_LABELS.thinIceReport).toMatch(/^I’m experienced on thin ice\./);
+      expect(NOTIFICATION_PREF_ORDER.at(-1)).toBe('thinIceReport');
+    });
+
+    it('its own notice gives the place and the figure in the title', () => {
+      expect(describeNotification(thinRow)).toEqual({
+        title: 'Thin ice reported on Lake Morey: 1.5″',
+        target: { kind: 'water', id: 'b1' },
+      });
+      expect(describeNotification({ ...thinRow, subAreaName: 'West Bay' }).title).toBe(
+        'Thin ice reported in West Bay (Lake Morey): 1.5″',
+      );
+      expect(describeNotification({ ...thinRow, count: 3 })).toMatchObject({
+        title: '3 thin ice reports on Lake Morey',
+        detail: 'Thin ice: 1.5″',
+      });
+    });
+
+    it('a favorite’s notice is marked, and any other is as it was', () => {
+      expect(describeNotification({ ...thinRow, type: 'favorite_report' })).toEqual({
+        title: 'New report on Lake Morey',
+        detail: 'Thin ice: 1.5″',
+        target: { kind: 'water', id: 'b1' },
+      });
+      expect(
+        describeNotification({
+          ...base,
+          type: 'favorite_report',
+          target: ok,
+          body: lake,
+          count: 1,
+        }).detail,
+      ).toBeUndefined();
+    });
+
+    it('never calls a report great ice once it reads under 2″', () => {
+      expect(describeNotification({ ...thinRow, type: 'great_report_nearby' })).toMatchObject({
+        title: 'New report on Lake Morey',
+        detail: 'Thin ice: 1.5″',
+      });
+    });
+
+    it('a notice whose report was corrected upward stops saying thin ice', () => {
+      const corrected: NotificationView = {
+        ...base,
+        type: 'thin_ice_report',
+        target: ok,
+        body: lake,
+        count: 1,
+      };
+      expect(describeNotification(corrected).title).toBe('New report on Lake Morey');
+      expect(describeNotification({ ...corrected, count: 2 }).title).toBe(
+        '2 new reports on Lake Morey',
+      );
+    });
+
+    it('a digest names its thin-ice lakes first and marks each; one lake gives the figure', () => {
+      const entry = (id: string, name: string, thinIce?: typeof thin) => ({
+        body: { id, name },
+        target: ok,
+        count: 1,
+        ...(thinIce ? { thinIce } : {}),
+      });
+      const digest = (bodies: ReturnType<typeof entry>[]) =>
+        describeNotification({
+          ...base,
+          type: 'nearby_report_digest',
+          bodies,
+          totalCount: bodies.length,
+        });
+      expect(
+        digest([
+          entry('b1', 'Lake Morey'),
+          entry('b2', 'Lake Fairlee'),
+          entry('b3', 'Silver Lake'),
+          entry('b4', 'Post Pond', thin),
+        ]),
+      ).toEqual({
+        title: '4 new reports near you across 4 lakes',
+        detail: 'Post Pond (thin ice) · Lake Morey · Lake Fairlee',
+        target: { kind: 'water', id: 'b1' },
+      });
+      expect(digest([entry('b4', 'Post Pond', thin)]).detail).toBe('Thin ice: 1.5″');
+      expect(digest([entry('b1', 'Lake Morey')]).detail).toBeUndefined();
+    });
+  });
+
   it('the unknown row is a sentence too', () => {
     const d = describeNotification({ ...base, type: 'unknown' });
     expect(d.title.length).toBeGreaterThan(0);

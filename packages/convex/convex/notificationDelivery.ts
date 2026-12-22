@@ -22,7 +22,8 @@
  * ## What decides whether a row goes anywhere
  *
  * The inbox row already exists — that is the product (D167). Beyond it: `channelPrefs.push`, at
- * least one enabled token and a type that pushes (core's `NOTIFICATION_PUSHES`) ⇒ push; `channelPrefs.email` and the type in `NOTIFICATION_EMAIL_ELIGIBLE`
+ * least one enabled token, a type that pushes (core's `NOTIFICATION_PUSHES`) and a row the flush didn't
+ * mark `quiet` (a favorite's thin ice report, for someone who hasn't asked for those, D500) ⇒ push; `channelPrefs.email` and the type in `NOTIFICATION_EMAIL_ELIGIBLE`
  * and an address on file ⇒ email. A row that qualifies for neither is simply done. The per-type
  * toggle was applied before the row existed (at enqueue and again at flush), so it isn't re-read here.
  *
@@ -160,8 +161,15 @@ export const loadForDelivery = internalQuery({
         if (!view) continue;
         // An in-app-only type never rings a phone (D432): a property of the type in core's
         // registry, read here, the one push sender — never decided by the code that wrote the row.
+        // A `quiet` row is in the bell only (D500), as the flush settled it.
+        const payload = row.payload as { coalesceKey?: string; quiet?: boolean } | null;
         const push =
-          tokens && row.pushedAt === undefined && notificationPushes(row.type) ? tokens : null;
+          tokens &&
+          row.pushedAt === undefined &&
+          notificationPushes(row.type) &&
+          payload?.quiet !== true
+            ? tokens
+            : null;
         const email =
           channels.email && row.emailedAt === undefined && NOTIFICATION_EMAIL_ELIGIBLE.has(row.type)
             ? {
@@ -169,7 +177,6 @@ export const loadForDelivery = internalQuery({
                 unsubscribeSecret: profile.emailUnsubscribeSecret ?? null,
               }
             : null;
-        const payload = row.payload as { coalesceKey?: string } | null;
         out.push({
           notificationId: row._id,
           userId,

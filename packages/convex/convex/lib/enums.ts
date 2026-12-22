@@ -734,9 +734,9 @@ export const ACCESS_ALERT_TARGETS = CORE_ACCESS_ALERT_TARGETS;
 export const ACCESS_ALERT_KINDS = CORE_ACCESS_ALERT_KINDS;
 
 /**
- * Coalescing-queue bucket (Phase 04, decision #4; widened in A08 / D169). The first three are the
+ * Coalescing-queue bucket (Phase 04, decision #4; widened in A08 / D169). The first four are the
  * report-audience buckets: `digest` = the once-daily 8pm "all within X₁" roll-up; `favorite` /
- * `great` fire after a short per-`(user, body)` debounce. The rest are the **actor-triggered** kinds
+ * `great` / `thin` fire after a short per-`(user, body)` debounce. The rest are the **actor-triggered** kinds
  * that used to insert `notifications` directly and now settle in the queue first, so a misclick can
  * be undone before it rings anyone's phone — each carries a `trigger` the flush re-reads. The bucket
  * picks the `flushAfter` when a row is enqueued; one cron drains everything whose `flushAfter` has
@@ -746,6 +746,7 @@ export const NOTIFICATION_QUEUE_KINDS = [
   'digest',
   'favorite',
   'great',
+  'thin', // `thin_ice_report` — under 2″ within the drive of someone who asked (D500)
   'thumb', // `report_rated` — helpful thumbs on your report or hazard
   'corroboration', // `report_rated` — later reports agreeing with yours
   'comment', // `report_commented` — comments on your report
