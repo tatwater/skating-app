@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, openSheet, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
+import { recordSheetTrack, resetSheetTracksForTests } from '@/lib/sheetTracks';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import { InstrumentPane } from './InstrumentPane';
 import type { SheetBody } from './useSheetBody';
@@ -133,6 +134,7 @@ beforeEach(() => {
   reloadPage('user_1');
   h.queries.clear();
   h.pick = null;
+  resetSheetTracksForTests();
   setSheet(openSheet());
 });
 
@@ -174,6 +176,26 @@ describe('InstrumentPane (5.1)', () => {
     expect(screen.getByRole('region', { name: /with your put-in/ })).toHaveAttribute(
       'data-track',
       '2',
+    );
+  });
+
+  it('draws a skate older than the newest activities from the points this tab holds for it', () => {
+    // `listMine` reads the newest twenty; the watch card offers up to thirty, so a skate it offers
+    // can be missing from that page while its timed points are held here.
+    h.queries.set('gpsActivities:listMine', [{ activityId: 'newer', path: null }]);
+    recordSheetTrack('a1', [
+      { lat: 43.6, lng: -72.1, t: 1 },
+      { lat: 43.65, lng: -72.15, t: 2 },
+      { lat: 43.7, lng: -72.2, t: 3 },
+    ]);
+    setSheet({
+      ...openSheet(),
+      reports: (openSheet().reports as SheetReport[]).map((r) => ({ ...r, activityId: 'a1' })),
+    });
+    renderPane();
+    expect(screen.getByRole('region', { name: /with your put-in/ })).toHaveAttribute(
+      'data-track',
+      '3',
     );
   });
 

@@ -119,8 +119,11 @@ describe('skateWhen', () => {
   it('reads the day and times in the zone it is given', () => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     expect(skateWhen(listing(), now, zone)).toBe(skateWhen(listing(), now));
-    // Fourteen hours east, the same skate is in the evening of the same day.
-    expect(skateWhen(listing(), now, 'Pacific/Kiritimati')).not.toBe(skateWhen(listing(), now));
+    // Two zones twenty-five hours apart read the same skate differently, whatever zone CI runs in
+    // (a comparison with the runtime's own zone is equal when CI runs at UTC+14).
+    expect(skateWhen(listing(), now, 'Pacific/Kiritimati')).not.toBe(
+      skateWhen(listing(), now, 'Pacific/Pago_Pago'),
+    );
   });
 });
 

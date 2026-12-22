@@ -16,6 +16,7 @@ import type * as maplibregl from 'maplibre-gl';
 import { useCallback, useMemo, useState } from 'react';
 import { DeviceCredit } from '@/components/skater/credit/DeviceCredit';
 import { updateSheet } from '@/lib/sheetStore';
+import { useSheetTracks } from '@/lib/sheetTracks';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { AddTrack } from './AddTrack';
@@ -114,10 +115,17 @@ export function InstrumentPane({
 
   // The linked track, when a server activity is attached (an import, an unreported skate).
   const mine = useQuery(api.gpsActivities.listMine, report.activityId !== undefined ? {} : 'skip');
+  const timedTracks = useSheetTracks();
   const track = useMemo(() => {
     const path = mine?.find((a) => a.activityId === report.activityId)?.path;
-    return path?.type === 'LineString' ? (path.coordinates as number[][]) : undefined;
-  }, [mine, report.activityId]);
+    if (path?.type === 'LineString') return path.coordinates as number[][];
+    // `listMine` is the newest twenty, and the watch card offers older skates than that: one it
+    // doesn't name still draws from the timed points this tab holds for it (an import, a watch skate).
+    const points = report.activityId !== undefined ? timedTracks[report.activityId] : undefined;
+    return points !== undefined && points.length >= 2
+      ? points.map((p) => [p.lng, p.lat])
+      : undefined;
+  }, [mine, timedTracks, report.activityId]);
 
   const input: InstrumentInput = useMemo(
     () => ({
