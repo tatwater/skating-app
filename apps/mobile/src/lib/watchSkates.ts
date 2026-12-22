@@ -8,6 +8,7 @@
 import {
   compareHeldSkates,
   type FeatureFlagKey,
+  FRESHNESS_WINDOW_MS,
   freshnessRefusal,
   isWatchMaker,
   type TrackPoint,
@@ -124,6 +125,20 @@ export function skatesToReport(
   }
   out.sort(compareHeldSkates);
   return out.map(({ startTime: _s, dismissed: _d, ...entry }) => entry as SkateToReport);
+}
+
+/**
+ * **The first moment one of these offers leaves the list** (the seven days a report can be about,
+ * D199), so the list can redraw itself then rather than wait for an unrelated update: a skate is
+ * still offered at exactly seven days past its end and gone a millisecond later. `null` for none.
+ */
+export function offersExpireAt(entries: readonly SkateToReport[]): number | null {
+  let first: number | null = null;
+  for (const { skate } of entries) {
+    const at = (skate.endTime ?? skate.startTime) + FRESHNESS_WINDOW_MS + 1;
+    if (first === null || at < first) first = at;
+  }
+  return first;
 }
 
 // ── The Tracks layer's credit (B09 §6.4) ─────────────────────────────────────────────────────────

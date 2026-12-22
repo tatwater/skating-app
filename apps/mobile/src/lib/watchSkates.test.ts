@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   connectedSince,
   legCredit,
+  offersExpireAt,
   ownRecordingDoor,
   postCredit,
   type RecordedSkate,
@@ -468,5 +469,34 @@ describe('withDeadline', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('offersExpireAt', () => {
+  it('is the first moment an offered skate leaves the list, by the phone’s clock', () => {
+    const recordedSkate = recorded({
+      activityId: 'r1',
+      startTime: NOW - 3 * DAY,
+      endTime: NOW - 3 * DAY + HOUR,
+    });
+    const watchSkate = watch({
+      activityId: 'w1',
+      startTime: NOW - 5 * DAY,
+      endTime: NOW - 5 * DAY + HOUR,
+    });
+    const entries = skatesToReport([recordedSkate], [watchSkate], NOW);
+    const at = offersExpireAt(entries) as number;
+    expect(at).toBe(NOW - 5 * DAY + HOUR + FRESHNESS_WINDOW_MS + 1);
+    expect(ids(skatesToReport([recordedSkate], [watchSkate], at - 1))).toContain('watch:w1');
+    expect(ids(skatesToReport([recordedSkate], [watchSkate], at))).not.toContain('watch:w1');
+  });
+
+  it('reads a skate with no end by its start, and is null for an empty list', () => {
+    const noEnd = watch({ activityId: 'w2', startTime: NOW - DAY });
+    delete (noEnd as { endTime?: number }).endTime;
+    expect(offersExpireAt(skatesToReport([], [noEnd], NOW))).toBe(
+      NOW - DAY + FRESHNESS_WINDOW_MS + 1,
+    );
+    expect(offersExpireAt([])).toBeNull();
   });
 });

@@ -1121,7 +1121,10 @@ door, from the push and from the bell alike.
 - **A held skate with no end time** opens without the device's times, as the `activity` door does,
   rather than a zero-length skate at GPS precision.
 - **A watch skate past the seven days leaves the list** on the phone's clock too, since the server's
-  cached answer doesn't move as time passes.
+  cached answer doesn't move as time passes; the list redraws itself at its first skate's last
+  moment and as the app comes back.
+- **Every read the skate door waits on is bounded**, the put-in lookup included: one that doesn't
+  come back opens the sheet without a put-in.
 - **Not now on a watch copy the dedup has since let go** dismisses nothing: the server no longer has
   that skate, and the recording that replaced it stays on the list until it is dismissed there.
 - **The track's times go into the phone's imported tracks**, so photos place along it as along a GPX

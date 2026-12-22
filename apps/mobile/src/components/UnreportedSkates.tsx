@@ -4,10 +4,11 @@ import { formatSkateTime } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { ConvexError } from 'convex/values';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { AppState } from 'react-native';
 import { Button, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { doorHref } from '../lib/sheetDoors';
-import { skatesToReport } from '../lib/watchSkates';
+import { offersExpireAt, skatesToReport } from '../lib/watchSkates';
 import { Section } from './detailUi';
 import { NewWaterPrompt } from './NewWaterPrompt';
 import { useToast } from './Toast';
@@ -54,6 +55,24 @@ export function UnreportedSkates() {
   const toast = useToast();
   /** The row whose "add it from your track" prompt is open (A07b PR 2 / D108). */
   const [adding, setAdding] = useState<string | null>(null);
+  // The server's lists stand still while nothing changes, so the list redraws itself when its first
+  // skate passes the seven days, and as the app comes back, rather than offer a refusal.
+  const [, redraw] = useState(0);
+  const expiresAt =
+    activities !== undefined && watchSkates !== undefined
+      ? offersExpireAt(skatesToReport(activities, watchSkates, Date.now()))
+      : null;
+  useEffect(() => {
+    if (expiresAt === null) return;
+    const timer = setTimeout(() => redraw((n) => n + 1), Math.max(0, expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') redraw((n) => n + 1);
+    });
+    return () => sub.remove();
+  }, []);
 
   /** Wave a skate off. A watch skate is only quieted: it stays, at the bottom, while it can be posted. */
   const dismiss = async (activityId: string) => {

@@ -3,8 +3,8 @@
  * recording (`?track=`), an unreported skate (`?activity=`), a skate a watch delivered or an
  * invitation names (`?skate=`, B09 §7), a saved draft (`?draft=`), a published Report to edit
  * (`?edit=`), or nothing (the tab: your location's lake, else the picker). Each builds the same `PostSheet` through the pure model; this is where the device's
- * facts — the GPS fix, the queued track, the cached lake — are read. Native glue, untested;
- * the model it feeds is.
+ * facts — the GPS fix, the queued track, the cached lake — are read. Native glue, untested but
+ * for the skate door's reads (`sheetDoors.skate.test.ts`); the model it feeds is.
  */
 
 import { api } from '@skating/convex/api';
@@ -397,9 +397,13 @@ async function snapStart(
   waterBodyId: string,
   start: { lat: number; lng: number },
 ): Promise<string | null> {
-  const access = await convex
-    .query(api.accessPoints.accessForBody, { waterBodyId: waterBodyId as Id<'waterBodies'> })
-    .catch(() => null);
+  // Bounded: a put-in is a nicety, so a read that doesn't come back opens the sheet without one.
+  const access = await withDeadline(
+    convex.query(api.accessPoints.accessForBody, {
+      waterBodyId: waterBodyId as Id<'waterBodies'>,
+    }),
+    SKATE_DOOR_READ_MS,
+  ).catch(() => null);
   if (!access) return null;
   const hit = snapPutIn(
     access.putIns.map((p) => ({ id: p.id as string, coord: p.coord })),
