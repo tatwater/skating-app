@@ -25,6 +25,7 @@
  */
 
 import {
+  accidentForReaders,
   CONVEX_NODE_ACTION_LIMIT_MS,
   canActNow,
   clipPathEnds,
@@ -592,6 +593,8 @@ async function sectionFor(
     reportHref: `${base}/report/${report._id}`,
     ...(creditWords ? { credit: creditWords } : {}),
     ...(thinIce !== null ? { thinIce } : {}),
+    // How anyone is stops here: nothing the email is built from says whether they answered (D501).
+    ...(report.accident !== undefined ? { accident: accidentForReaders(report.accident) } : {}),
   };
   if (drawn) {
     section.map = {
@@ -678,12 +681,14 @@ export async function claimShare(
       subject: groupShareSubject(
         sections.map((s) => ({ name: s.lake, ...(s.subArea ? { subArea: s.subArea } : {}) })),
         title,
+        sections.some((s) => s.accident !== undefined),
       ),
       author: author.displayName.trim() || 'A skater',
       first: sharerFirstName(author),
       ...(title ? { title } : {}),
       ...(body ? { body } : {}),
       timeZone: 'America/New_York',
+      now,
       sections,
     },
   };

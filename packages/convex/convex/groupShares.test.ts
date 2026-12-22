@@ -9,7 +9,13 @@
  * scheduler is driven by hand ({@link runDue}), each job at its time.
  */
 
-import { GROUP_SHARE_WINDOW_MS, groupShareDayOf, POST_MAX_REPORTS } from '@skating/core';
+import {
+  ACCIDENT_OUTCOMES,
+  type Accident,
+  GROUP_SHARE_WINDOW_MS,
+  groupShareDayOf,
+  POST_MAX_REPORTS,
+} from '@skating/core';
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
@@ -860,6 +866,84 @@ describe('a report on thin ice (D500)', () => {
     }));
     expect(mail.text).toContain('5″ (measured)');
     expect(`${mail.html}${mail.text}`).not.toMatch(/thin ice|1 reading|Loon Cove/i);
+  });
+});
+
+describe('someone went through the ice (D501)', () => {
+  const ACCIDENT: Accident = {
+    who: ['companion'],
+    at: NOW - 65 * MIN,
+    whyWeak: ['snow_cover'],
+    gotOut: ['group'],
+    gotOutNote: 'They lay down and threw a rope.',
+    rescue: { text: 'The town fire department.', updatedAt: NOW },
+  };
+  /** A post on Crystal then Mascoma, waiting to go, with this accident on Mascoma. */
+  async function waiting(accident: Accident | undefined) {
+    // Each world starts at the same moment, however far the last one's jobs ran the clock.
+    vi.setSystemTime(NOW);
+    const w = await world();
+    const { reportIds } = await post(w, {
+      share: true,
+      bodies: [w.crystal, w.mascoma],
+      title: 'What we learned',
+    });
+    await w.t.run((ctx) =>
+      ctx.db.patch(reportIds[1] as Id<'reports'>, accident !== undefined ? { accident } : {}),
+    );
+    return w;
+  }
+  async function mailed(accident: Accident | undefined) {
+    const w = await waiting(accident);
+    sent.length = 0;
+    await runDue(w.t, NOW + GROUP_SHARE_WINDOW_MS + MIN);
+    expect(sent).toHaveLength(1);
+    return sent[0] as Sent;
+  }
+
+  test('the subject says so first, and the block opens under its own lake', async () => {
+    const mail = await mailed(ACCIDENT);
+    expect(mail.subject).toBe('Accident report: Crystal Lake and Mascoma Lake · What we learned');
+    expect(mail.html).toContain(
+      'Someone went through the ice on Mascoma Lake around 11 AM on Wednesday. Pat Lacasse was on two lakes on Wed, Dec 16',
+    );
+    for (const bit of [
+      'Someone went through the ice here around 11 AM on Wednesday.',
+      'Snow was hiding it',
+      'With help from their group',
+      'They lay down and threw a rope.',
+      'The town fire department.',
+      'Pat may add more later. The report on Gli is the latest version.',
+    ]) {
+      expect(mail.html).toContain(bit);
+      expect(mail.text.indexOf(bit)).toBeGreaterThan(mail.text.indexOf('02 · MASCOMA'));
+    }
+  });
+
+  test('how anyone is reaches nothing: every answer, and none, sends the same bytes', async () => {
+    const plain = await mailed(ACCIDENT);
+    for (const outcome of ACCIDENT_OUTCOMES) {
+      const { html, text, subject } = await mailed({ ...ACCIDENT, outcome });
+      expect(html).toBe(plain.html);
+      expect(text).toBe(plain.text);
+      expect(subject).toBe(plain.subject);
+    }
+    // Nor is it in what the send is handed, or in a log line.
+    const w = await waiting({ ...ACCIDENT, outcome: 'serious' });
+    const [share] = await shares(w.t);
+    const claim = await w.t.mutation(internal.groupShares.claim, {
+      shareId: share?._id as Id<'groupShares'>,
+    });
+    expect(claim?.email.sections[1]?.accident).toEqual(ACCIDENT);
+    expect(JSON.stringify(claim)).not.toMatch(/outcome|serious/);
+    expect(logged.join('\n')).not.toMatch(/outcome:|serious|hurt/);
+  });
+
+  test('without one, the subject and the words are as they were', async () => {
+    const mail = await mailed(undefined);
+    expect(mail.subject).toBe('Crystal Lake and Mascoma Lake · What we learned');
+    expect(`${mail.html}${mail.text}`).not.toMatch(/accident|went through|What happened/i);
+    expect(mail.text).toContain('Pat Lacasse skated two lakes');
   });
 });
 
