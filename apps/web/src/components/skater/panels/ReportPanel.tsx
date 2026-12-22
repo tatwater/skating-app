@@ -256,9 +256,10 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         comments={<Comments reportId={reportId} now={now} />}
       />
       {me && !isOwn ? <ModeratorTools reportId={reportId} postId={report.postId ?? null} /> : null}
-      {/* The map's key for the line it draws: only over the lake, only with a track. */}
+      {/* The map's key for the line it draws: only over the lake, only with a track, and only once
+          it knows whose track it is (so the author's own never reads as someone else's first). */}
       <ReportTrackKey
-        hasTrack={!hosted && track$ !== null}
+        hasTrack={!hosted && track$ !== null && me !== undefined && authors !== undefined}
         author={{
           own: isOwn,
           displayName: author?.displayName ?? null,

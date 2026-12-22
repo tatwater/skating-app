@@ -111,6 +111,11 @@ describe('skateWhen', () => {
     expect(skateWhen(listing({ endTime: undefined }), now)).toBe('Today · 9:30 AM');
   });
 
+  it('says the day a skate ended on when it ran past midnight', () => {
+    const late = listing({ startTime: at(-2), endTime: at(1) - 30 * 60_000 });
+    expect(skateWhen(late, at(12))).toBe('Yesterday · 10:00 PM – Today 12:30 AM · 2h 30m');
+  });
+
   it('reads the day and times in the zone it is given', () => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     expect(skateWhen(listing(), now, zone)).toBe(skateWhen(listing(), now));
@@ -241,7 +246,7 @@ describe('useMoreBelow', () => {
 
   it('says there is more below while rows sit under the fold, and not once scrolled to the end', () => {
     const el = list(600, 400);
-    const { result } = renderHook(() => useMoreBelow(el, 6));
+    const { result } = renderHook(() => useMoreBelow(el, 'a b c d e f'));
     expect(result.current).toBe(true);
     act(() => {
       el.scrollTop = 200;
@@ -250,9 +255,20 @@ describe('useMoreBelow', () => {
     expect(result.current).toBe(false);
   });
 
+  it('looks again when the rows change, even to the same count', () => {
+    const el = list(300, 400);
+    const { result, rerender } = renderHook(({ rows }) => useMoreBelow(el, rows), {
+      initialProps: { rows: 'a b' },
+    });
+    expect(result.current).toBe(false);
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 600 });
+    rerender({ rows: 'a c' });
+    expect(result.current).toBe(true);
+  });
+
   it('says nothing for a list that fits, or before it exists', () => {
-    expect(renderHook(() => useMoreBelow(list(300, 400), 3)).result.current).toBe(false);
-    expect(renderHook(() => useMoreBelow(null, 3)).result.current).toBe(false);
+    expect(renderHook(() => useMoreBelow(list(300, 400), 'a b c')).result.current).toBe(false);
+    expect(renderHook(() => useMoreBelow(null, 'a b c')).result.current).toBe(false);
   });
 
   it('watches the list and its rows for size, and lets go on unmount', () => {
@@ -267,7 +283,7 @@ describe('useMoreBelow', () => {
     );
     try {
       const el = list(600, 400);
-      const { unmount } = renderHook(() => useMoreBelow(el, 1));
+      const { unmount } = renderHook(() => useMoreBelow(el, 'a'));
       expect(observe).toHaveBeenCalledTimes(2);
       unmount();
       expect(disconnect).toHaveBeenCalled();

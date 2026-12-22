@@ -293,60 +293,75 @@ describe('ReportPanel', () => {
   });
 
   describe('the map’s key', () => {
+    const slots: HTMLElement[] = [];
+    afterEach(() => {
+      for (const slot of slots.splice(0)) slot.remove();
+    });
     /** The panel over a map frame's float slot, as the region map hosts it. */
     function overMap(node: React.ReactNode) {
       const slot = document.createElement('div');
       document.body.append(slot);
+      slots.push(slot);
       render(<MapFloatContext.Provider value={slot}>{node}</MapFloatContext.Provider>);
       return slot;
     }
     const key = (slot: HTMLElement) => slot.querySelector('[data-slot="track-key"]');
+    const panel = (
+      <PanelColumn>
+        <ReportPanel reportId="r1" />
+      </PanelColumn>
+    );
+    const someoneElse = { _id: 'u2', status: 'active', displayName: 'Sam' };
 
     it('names the author’s track and the device the server credits for it', async () => {
       seed();
+      fakes.queries.set('profiles:current', someoneElse);
       fakes.queries.set('gpsActivities:getForReport', {
         ...(fakes.queries.get('gpsActivities:getForReport') as object),
         credit: 'Garmin fēnix 8',
       });
-      const slot = overMap(
-        <PanelColumn>
-          <ReportPanel reportId="r1" />
-        </PanelColumn>,
-      );
+      const slot = overMap(panel);
       await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
       await waitFor(() => expect(key(slot)).not.toBeNull());
       expect(key(slot)).toHaveTextContent('Pat’s trackRecorded on Garmin fēnix 8');
-      slot.remove();
     });
 
     it('names the viewer’s own track as theirs, and a track with no device alone', async () => {
       seed();
       fakes.queries.set('profiles:current', { _id: 'u1', status: 'active', displayName: 'Pat' });
-      const slot = overMap(
-        <PanelColumn>
-          <ReportPanel reportId="r1" />
-        </PanelColumn>,
-      );
+      const slot = overMap(panel);
       await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
       await waitFor(() => expect(key(slot)).toHaveTextContent(/^Your track$/));
-      slot.remove();
+    });
+
+    it('waits to know who is looking, so an author’s own track never first reads as another’s', async () => {
+      seed();
+      const slot = overMap(panel);
+      await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
+      expect(key(slot)).toBeNull();
+    });
+
+    it('waits for the author’s name too', async () => {
+      seed();
+      fakes.queries.set('profiles:current', someoneElse);
+      fakes.queries.delete('profiles:publicByIds');
+      const slot = overMap(panel);
+      await screen.findByRole('dialog', { name: /Mascoma South/ });
+      expect(key(slot)).toBeNull();
     });
 
     it('draws no key for a report with no track', async () => {
       seed();
+      fakes.queries.set('profiles:current', someoneElse);
       fakes.queries.delete('gpsActivities:getForReport');
-      const bare = overMap(
-        <PanelColumn>
-          <ReportPanel reportId="r1" />
-        </PanelColumn>,
-      );
+      const slot = overMap(panel);
       await screen.findByRole('dialog', { name: 'Mascoma South · Mascoma Lake' });
-      expect(key(bare)).toBeNull();
-      bare.remove();
+      expect(key(slot)).toBeNull();
     });
 
     it('draws no key when hosted in a drawer, where the map isn’t its own', async () => {
       seed();
+      fakes.queries.set('profiles:current', someoneElse);
       const slot = overMap(
         <PanelDrawerHost
           drawer={<ReportPanel reportId="r1" host={{ backTo: 'Latest', onClose: vi.fn() }} />}
@@ -356,7 +371,6 @@ describe('ReportPanel', () => {
       );
       await screen.findByRole('button', { name: /Back to Latest/ });
       expect(key(slot)).toBeNull();
-      slot.remove();
     });
   });
 

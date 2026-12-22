@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { personNameClass } from '@/components/PersonName';
 import { MapFloatContext } from '../map/MapFloat';
 import { ReportTrackKey, TrackKeyPlate, trackKeyTitle } from './ReportTrackKey';
 
@@ -25,6 +26,8 @@ describe('TrackKeyPlate', () => {
     expect(credit).toHaveTextContent('Recorded on Garmin fēnix 8');
     expect(credit.className).not.toMatch(/uppercase|capitalize|lowercase/);
     expect(screen.getByText('Garmin fēnix 8')).toBeInTheDocument();
+    // The title names a person: kept out of analytics, like every name.
+    expect(screen.getByText('Kate’s track')).toHaveClass(personNameClass);
   });
 
   it('names the track alone when no device is credited', () => {
@@ -39,9 +42,10 @@ describe('TrackKeyPlate', () => {
 
 describe('ReportTrackKey', () => {
   const author = { own: false, displayName: 'Kate Donovan' };
+  const slot = document.createElement('div');
+  afterEach(() => slot.remove());
 
   it('floats over the map, into its float slot, only while there is a track', () => {
-    const slot = document.createElement('div');
     document.body.append(slot);
     const { rerender } = render(
       <MapFloatContext.Provider value={slot}>
@@ -50,6 +54,9 @@ describe('ReportTrackKey', () => {
     );
     const float = slot.querySelector<HTMLElement>('[data-slot="map-float"]') as HTMLElement;
     expect(float).toHaveClass('md:top-(--space-4)', 'md:bottom-auto');
+    // Clear of the dock's column at the top right; and not on a phone, where the card covers the map.
+    expect(float).toHaveClass('md:max-w-[calc(100%-3*var(--space-4)-var(--spacing-btn))]');
+    expect(float).toHaveClass('max-md:hidden');
     expect(float).toHaveTextContent('Kate’s trackRecorded on Garmin fēnix 8');
     rerender(
       <MapFloatContext.Provider value={slot}>
@@ -57,6 +64,5 @@ describe('ReportTrackKey', () => {
       </MapFloatContext.Provider>,
     );
     expect(slot).toBeEmptyDOMElement();
-    slot.remove();
   });
 });

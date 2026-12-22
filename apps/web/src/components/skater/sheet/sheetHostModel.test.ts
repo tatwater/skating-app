@@ -1,3 +1,4 @@
+import { SKATE_DOOR_PARAM } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { mint, openSheet } from '@/lib/sheetStore.fixtures';
 import {
@@ -61,6 +62,9 @@ describe('closedSearch', () => {
     });
     expect(closedSearch({})).toEqual({});
     expect(closedSearch({ postSkate: 'a1', tab: 'weather' })).toEqual({ tab: 'weather' });
+    // Read by core's name for the door, so a rename there can't leave the door open on close.
+    expect(closedSearch({ [SKATE_DOOR_PARAM]: 'a1', tab: 'weather' })).toEqual({ tab: 'weather' });
+    expect(sheetDoorOf({ [SKATE_DOOR_PARAM]: 'a1' })).toEqual({ kind: 'skate', activityId: 'a1' });
   });
 });
 

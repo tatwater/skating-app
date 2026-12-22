@@ -7,7 +7,7 @@
  */
 
 import type { PostDraft, PostSheet } from '@skating/core';
-import { postCreateSent, postHasPinsOut } from '@skating/core';
+import { postCreateSent, postHasPinsOut, SKATE_DOOR_PARAM } from '@skating/core';
 import type { ReportSheetEntry } from '@/lib/analytics';
 import type { WebDoorParams } from '@/lib/sheetDoors';
 import { POST_NEW, type SkaterRootSearch } from '@/lib/skaterSearch';
@@ -25,9 +25,8 @@ export type SheetDoor =
 export function sheetDoorOf(search: SkaterRootSearch): SheetDoor {
   // A `?post=` beside it wins: the sheet already open says what it is about.
   if (search.post === undefined) {
-    return search.postSkate !== undefined
-      ? { kind: 'skate', activityId: search.postSkate }
-      : { kind: 'none' };
+    const skate = search[SKATE_DOOR_PARAM];
+    return skate !== undefined ? { kind: 'skate', activityId: skate } : { kind: 'none' };
   }
   if (search.post === POST_NEW) {
     return search.postBody !== undefined
@@ -62,8 +61,8 @@ export function postRedirectSearch(old: { body?: string; edit?: string }): Skate
 /** The URL's search with the sheet's params removed — closing the sheet, whatever the page. */
 export function closedSearch<T extends Record<string, unknown>>(
   search: T,
-): Omit<T, 'post' | 'postBody' | 'postSkate'> {
-  const { post: _post, postBody: _body, postSkate: _skate, ...rest } = search;
+): Omit<T, 'post' | 'postBody' | typeof SKATE_DOOR_PARAM> {
+  const { post: _post, postBody: _body, [SKATE_DOOR_PARAM]: _skate, ...rest } = search;
   return rest;
 }
 

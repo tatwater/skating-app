@@ -35,8 +35,9 @@ export interface WatchSkateListing {
 
 /**
  * The row's when, in the viewer's zone: "Today · 9:30–11:30 AM · 2h" (the day and times as core
- * says them for a skate). The length is the watch's own moving time when it sent one, else the
- * span; a skate with no end says its start alone.
+ * says them for a skate), and "Yesterday · 9:30 PM – Today 1:30 AM · 4h" past midnight. The length
+ * is the watch's own moving time when it sent one, else the span; a skate with no end says its
+ * start alone.
  */
 export function skateWhen(
   skate: WatchSkateListing,
@@ -44,13 +45,22 @@ export function skateWhen(
   timeZone: string = runtimeTimeZone(),
 ): string {
   const day = skateDayLabel(skate.startTime, now, timeZone);
-  const times = skateTimeRange(skate.startTime, skate.endTime, timeZone);
-  if (skate.endTime === undefined || skate.endTime <= skate.startTime) return `${day} · ${times}`;
+  const { startTime, endTime } = skate;
+  if (endTime === undefined || endTime <= startTime) {
+    return `${day} · ${skateTimeRange(startTime, undefined, timeZone)}`;
+  }
+  // A skate that ran past midnight says the day it ended on, too.
+  const times = sameDay(startTime, endTime, timeZone)
+    ? skateTimeRange(startTime, endTime, timeZone)
+    : `${skateTimeRange(startTime, undefined, timeZone)} – ${skateDayLabel(endTime, now, timeZone)} ${skateTimeRange(endTime, undefined, timeZone)}`;
   const minutes =
-    skate.elapsedSeconds !== undefined
-      ? skate.elapsedSeconds / 60
-      : (skate.endTime - skate.startTime) / 60_000;
+    skate.elapsedSeconds !== undefined ? skate.elapsedSeconds / 60 : (endTime - startTime) / 60_000;
   return `${day} · ${times} · ${formatDurationLabel(minutes)}`;
+}
+
+function sameDay(a: number, b: number, timeZone: string): boolean {
+  const f = new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeZone });
+  return f.format(a) === f.format(b);
 }
 
 /**
@@ -97,7 +107,7 @@ export function WatchSkatesCard({
 }) {
   const lead = skates === undefined ? null : leadSkate(skates, inThisPost);
   const [list, setList] = useState<HTMLUListElement | null>(null);
-  const moreBelow = useMoreBelow(list, skates?.length ?? 0);
+  const moreBelow = useMoreBelow(list, skates?.map((s) => s.activityId).join(' ') ?? '');
   return (
     <Card icon={faRoute} title={WATCH_CARD_WORDS.title} sub={WATCH_CARD_WORDS.sub} foot={foot}>
       <ul
@@ -216,9 +226,9 @@ function SkateRow({
  * Whether the list holds more than it shows below its fold: checked as it scrolls, as it or a
  * row changes size, and as skates come and go.
  */
-export function useMoreBelow(list: HTMLElement | null, count: number): boolean {
+export function useMoreBelow(list: HTMLElement | null, rows: string): boolean {
   const [more, setMore] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `count` re-runs it when skates arrive or leave, for the new rows to watch.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `rows` (the rows' ids) re-runs it when skates arrive, leave or swap, for the new rows to watch.
   useEffect(() => {
     if (list === null) return;
     const check = () => setMore(list.scrollTop + list.clientHeight < list.scrollHeight - 1);
@@ -231,7 +241,7 @@ export function useMoreBelow(list: HTMLElement | null, count: number): boolean {
       list.removeEventListener('scroll', check);
       sizes?.disconnect();
     };
-  }, [list, count]);
+  }, [list, rows]);
   return more;
 }
 
