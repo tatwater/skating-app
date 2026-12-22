@@ -33,6 +33,7 @@ import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { saveHazardItem } from '../lib/draftStore';
 import { queueAfterServerFailure } from '../lib/flushService';
 import { useSignedInArgs } from '../lib/signedInArgs';
+import { AccidentPinNote } from './AccidentStory';
 import { useDrawerScroll } from './DrawerScrollContext';
 import { Badge, DetailLoading, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
@@ -244,6 +245,14 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
         {hazard.expired ? <Badge>Aged off the map</Badge> : null}
         {archived ? <Badge>Retired</Badge> : null}
       </XStack>
+
+      {hazard.wentThroughAt !== undefined ? (
+        <AccidentPinNote
+          waterBodyId={hazard.waterBodyId}
+          wentThroughAt={hazard.wentThroughAt}
+          reportId={hazard.originReportId}
+        />
+      ) : null}
 
       {reporter ? (
         <XStack gap="1-5" alignItems="center" flexWrap="wrap">

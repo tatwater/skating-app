@@ -2,6 +2,7 @@ import BottomSheet, { BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import * as Sentry from '@sentry/react-native';
 import { api } from '@skating/convex/api';
 import {
+  ACCIDENT_STRIP_TITLE,
   type BodyResultData,
   type FeedCardData,
   formatSeason,
@@ -19,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { H1, Paragraph, Spinner, Text, useTheme, YStack } from 'tamagui';
+import { AccidentStripCard } from '../../src/components/AccidentStory';
 import { BodyResultCard } from '../../src/components/BodyResultCard';
 import { FeedFilterBar } from '../../src/components/FeedFilterBar';
 import { MapSelectionProvider } from '../../src/components/MapSelectionContext';
@@ -26,10 +28,15 @@ import { PostCard } from '../../src/components/PostCard';
 import { ProfileSearch } from '../../src/components/ProfileSearch';
 import { RecommendedCard } from '../../src/components/RecommendedCard';
 import { ReportDetail } from '../../src/components/ReportDetail';
+import { recommendedBesideStrip, stripCards } from '../../src/lib/accidentStrip';
+import { useHiddenAccidents } from '../../src/lib/accidentStripStore';
 import { useFeedFilters } from '../../src/lib/feedFiltersStore';
 import { feedHeads } from '../../src/lib/feedHeads';
 import { cacheReports, loadCachedReports } from '../../src/lib/reportCache';
 import { useSignedInArgs, useSignedInQueries } from '../../src/lib/signedInArgs';
+
+/** The strip above the list (D501), through `useQueries`: a failed read shows none and costs no feed. */
+const STRIP_QUERY = { strip: { query: api.accidents.strip, args: {} } };
 
 /** Feed page size per `usePaginatedQuery` load. */
 const PAGE_SIZE = 20;
@@ -42,7 +49,9 @@ type FeedListItem =
   | { kind: 'header'; key: string; label: string }
   | { kind: 'card'; data: PostCardData }
   | { kind: 'body'; data: BodyResultData }
-  | { kind: 'recommended'; key: string; cards: FeedCardData[] };
+  | { kind: 'recommended'; key: string; cards: FeedCardData[] }
+  /** Someone went through the ice lately (D501): the strip above everything else. */
+  | { kind: 'accident'; key: string; data: FeedCardData };
 
 /**
  * Latest tab (Phase 05, renamed from Newsfeed by A06h/D159) — the mobile mirror of web's `/feed`.
@@ -124,7 +133,24 @@ export default function NewsfeedScreen() {
 
   // Recommended filter-breaking bundles (D50) — a separate query interleaved near the top, never spliced
   // into the paginated feed. Renders nothing (the common case) when nothing exceptional qualifies.
-  const recommended = useQuery(api.reports.recommended, useSignedInArgs({}));
+  const recommendedRead = useQuery(api.reports.recommended, useSignedInArgs({}));
+  // The accident strip (D501), without the cards put away on this phone, which keep their own place
+  // in the list below.
+  const stripRead = useQueries(useSignedInQueries(STRIP_QUERY)).strip as
+    | FeedCardData[]
+    | Error
+    | undefined;
+  const strip = stripRead instanceof Error ? [] : stripRead;
+  const hiddenAccidents = useHiddenAccidents();
+  const accidents = stripCards(strip, hiddenAccidents);
+  useEffect(() => {
+    if (stripRead instanceof Error) Sentry.captureException(stripRead);
+    else if (stripRead && stripRead.length > 0) cacheReports(stripRead);
+  }, [stripRead]);
+  const recommended =
+    recommendedRead === undefined || strip === undefined
+      ? undefined
+      : recommendedBesideStrip(recommendedRead, strip);
   // The sections wait for what decides their heads; the offline cache stands in meanwhile. Never
   // longer than `LATEST_HEADS_WAIT_MS` once the first live page is in, per filter set.
   const [waitedOutFor, setWaitedOutFor] = useState<string | null>(null);
@@ -165,11 +191,23 @@ export default function NewsfeedScreen() {
           })),
         ]
       : [];
-  // Subtract the recommended reports from the main feed — a permissive-filter viewer must not see the
+  const accidentItems: FeedListItem[] =
+    accidents.length > 0
+      ? [
+          { kind: 'header', key: 'header:accidents', label: ACCIDENT_STRIP_TITLE },
+          ...accidents.map((data) => ({
+            kind: 'accident' as const,
+            key: `accident:${data.reportId}`,
+            data,
+          })),
+        ]
+      : [];
+  // Subtract what the two strips show from the main feed — a permissive-filter viewer must not see the
   // same report both in the "Recommended" strip and in a recency section below.
-  const recommendedIds = new Set(
-    recommended?.flatMap((rec) => rec.cards.map((c) => c.reportId)) ?? [],
-  );
+  const recommendedIds = new Set([
+    ...accidents.map((c) => c.reportId),
+    ...(recommended?.flatMap((rec) => rec.cards.map((c) => c.reportId)) ?? []),
+  ]);
 
   // Interleave recency scroll-divider headers (Phase 04, decision #5) into the flat list — one header
   // row per section ("Today / Yesterday / …"), then that section's cards, the up-front favorites
@@ -188,6 +226,7 @@ export default function NewsfeedScreen() {
       })
     : [];
   const listItems: FeedListItem[] = [
+    ...accidentItems,
     ...recommendedItems,
     ...sections.flatMap((section) => [
       { kind: 'header' as const, key: `header:${section.key}`, label: section.label },
@@ -267,6 +306,15 @@ export default function NewsfeedScreen() {
               >
                 {item.label}
               </Text>
+            );
+          }
+          if (item.kind === 'accident') {
+            return (
+              <AccidentStripCard
+                data={item.data}
+                now={now}
+                onOpen={() => setSelectedReportId(item.data.reportId)}
+              />
             );
           }
           if (item.kind === 'recommended') {
