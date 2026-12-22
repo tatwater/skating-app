@@ -44,6 +44,7 @@ import { Input, TextArea } from '../ThemedInputs';
 import { useLimitToast, useToast } from '../Toast';
 import { BodyPicker } from './BodyPicker';
 import { LakeMap } from './LakeMap';
+import { NoteNudges } from './NoteNudges';
 import { ReportSections } from './ReportSections';
 import { Eyebrow, StatusSquare } from './SheetSection';
 import { useSheetBody } from './useSheetBody';
@@ -331,6 +332,8 @@ function SheetBody({
   }
   if (!active) return null;
   const filled = sectionsFilled(active.sheet);
+  // The words are the Post's: a thickness in them is this lake's only when it is the one lake.
+  const only = post.reports.length === 1 ? active : null;
   const number = ordered.findIndex((r) => r.id === active.id) + 1;
 
   return (
@@ -405,6 +408,19 @@ function SheetBody({
               minHeight={88}
               maxHeight={proseMaxHeight}
               fontSize={14}
+            />
+            <NoteNudges
+              text={`${post.title}\n${post.body}`}
+              scope={only?.id ?? post.draftId}
+              figureFor={only?.sheet ?? null}
+              onAddFigure={(action) =>
+                updateSheet((p) =>
+                  updateReport(p, active.id, (r) => ({
+                    ...r,
+                    sheet: sheetReducer(r.sheet, action),
+                  })),
+                )
+              }
             />
           </YStack>
         </YStack>

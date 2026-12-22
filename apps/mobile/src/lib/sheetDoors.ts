@@ -27,6 +27,7 @@ import { getDraft, getTrack, saveImportedTrack } from './draftStore';
 import { getSuggestedSkateWindow } from './dwellTracker';
 import { getSheet } from './sheetStore';
 import { MARK_SKATE_SHEET_OPENED, stampOpenedSheet } from './skateSheetOpened';
+import { thinIceContextOf } from './thinIceView';
 import {
   ownRecordingDoor,
   SKATE_DOOR_READ_MS,
@@ -109,6 +110,7 @@ export async function openDoor(
     const body = await convex
       .query(api.waterBodies.get, { waterBodyId: report.waterBodyId })
       .catch(() => null);
+    const thinIceContext = thinIceContextOf(report);
     return postSheetForEdit(
       {
         reportId: report._id,
@@ -126,6 +128,7 @@ export async function openDoor(
         ...(report.skateQuality !== undefined ? { skateQuality: report.skateQuality } : {}),
         ...(report.suitability !== undefined ? { suitability: report.suitability } : {}),
         ...(report.iceThickness !== undefined ? { iceThickness: report.iceThickness } : {}),
+        ...(thinIceContext !== undefined ? { thinIceContext } : {}),
         ...(report.snow !== undefined ? { snow: report.snow } : {}),
         ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
         ...(report.notes !== undefined ? { notes: report.notes } : {}),
