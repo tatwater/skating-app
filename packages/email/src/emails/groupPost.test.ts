@@ -1,4 +1,7 @@
 import {
+  ACCIDENT_OUTCOMES,
+  type Accident,
+  accidentForReaders,
   THIN_ICE_IF_SOMEONE_GOES_IN,
   THIN_ICE_LINE,
   THIN_ICE_LINKS,
@@ -8,15 +11,20 @@ import {
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
+  GROUP_POST_ACCIDENT,
+  GROUP_POST_ACCIDENT_THIN_ICE,
+  GROUP_POST_ACCIDENT_TWO_LAKES,
+  GROUP_POST_ACCIDENT_WHO,
   GROUP_POST_SPARSE,
   GROUP_POST_THIN_ICE,
   GROUP_POST_TWO_LAKES,
   readingsOf,
 } from '../fixtures';
 import { renderHud } from '../hud/render';
-import type { HudBlock } from '../hud/spec';
+import type { HudSpec } from '../hud/spec';
 import { renderHudText } from '../hud/text';
 import {
+  accidentPreview,
   type GroupPostInput,
   type GroupPostSection,
   groupPostByline,
@@ -33,7 +41,7 @@ import {
 
 const NY = 'America/New_York';
 const at = (h: number, m: number) => Date.UTC(2026, 11, 16, h + 5, m);
-const kinds = (blocks: HudBlock[]) => blocks.map((b) => b.kind);
+const kinds = (blocks: HudSpec['blocks']) => blocks.map((b) => b.kind);
 const ASSETS = { base: 'https://skate.report' };
 
 describe('the group post', () => {
@@ -215,25 +223,26 @@ describe("a watch's device in the byline", () => {
   });
 });
 
+/** The HTML's words, as a reader sees them: the head and the hidden preview dropped. */
+const words = (html: string) =>
+  html
+    .replace(/^[\s\S]*?<body/, '<body')
+    .replace(/<!--.*?-->/g, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&#x27;/g, '’')
+    .replace(/\s+/g, ' ');
+const inOrder = (text: string, bits: string[]) => {
+  let at = -1;
+  for (const bit of bits) {
+    const next = text.indexOf(bit, at + 1);
+    expect(next, `“${bit}” after what comes before it`).toBeGreaterThan(at);
+    at = next;
+  }
+};
+const times = (text: string, bit: string) => text.split(bit).length - 1;
+
 describe('thin ice', () => {
   const [otter, tamarack] = GROUP_POST_THIN_ICE.sections as [GroupPostSection, GroupPostSection];
-  /** The HTML's words, as a reader sees them: the head and the hidden preview dropped. */
-  const words = (html: string) =>
-    html
-      .replace(/^[\s\S]*?<body/, '<body')
-      .replace(/<!--.*?-->/g, '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&#x27;/g, '’')
-      .replace(/\s+/g, ' ');
-  const inOrder = (text: string, bits: string[]) => {
-    let at = -1;
-    for (const bit of bits) {
-      const next = text.indexOf(bit, at + 1);
-      expect(next, `“${bit}” after what comes before it`).toBeGreaterThan(at);
-      at = next;
-    }
-  };
-  const times = (text: string, bit: string) => text.split(bit).length - 1;
 
   it('warns under its own lake only, before the author’s words and photos', () => {
     const spec = groupPostEmail(GROUP_POST_THIN_ICE);
@@ -294,6 +303,7 @@ describe('thin ice', () => {
     expect(r.text).toMatch(
       /THICKNESS: {2}1\.5″ .*, south end\n {12}3 pokes .*\n {12}Didn’t hold, north end\n {12}3 readings/,
     );
+    expect(r.html).toMatch(/<strong[^>]*>If someone goes in, call 911 first\.<\/strong>/);
     // The bold start is bold, and nothing folds or runs a script.
     expect(r.html).toMatch(/<strong[^>]*>Thin ice reported: 1\.5″\.<\/strong>/);
     expect(r.html).not.toMatch(/<(script|details|input)/);
@@ -393,5 +403,224 @@ describe('thin ice', () => {
     const oneMore = await size({ ...GROUP_POST_THIN_ICE, sections: [otter, tamarack, otter] });
     const oneMoreThick = await size({ ...GROUP_POST_THIN_ICE, sections: [otter, tamarack, thick] });
     expect(oneMore - oneMoreThick).toBeLessThan(1024);
+  });
+});
+
+describe('someone went through the ice', () => {
+  const only = (section: Partial<GroupPostSection>, over: Partial<GroupPostInput> = {}) => ({
+    ...GROUP_POST_ACCIDENT_WHO,
+    ...over,
+    sections: [{ ...(GROUP_POST_ACCIDENT_WHO.sections[0] as GroupPostSection), ...section }],
+  });
+  const DAY = 86_400_000;
+
+  it('opens that lake’s section, ahead of the author’s words, map and photos', () => {
+    const spec = groupPostEmail(GROUP_POST_ACCIDENT);
+    expect(kinds(spec.blocks)).toEqual([
+      'paragraph',
+      'section',
+      'story',
+      'paragraph',
+      'image',
+      'legend',
+      'thumbs',
+      'facts',
+      'button',
+    ]);
+    expect(spec.blocks[2]).toEqual({
+      kind: 'story',
+      title: 'What happened',
+      lead: 'Someone went through the ice here around noon on Saturday.',
+      rows: [
+        {
+          label: 'Why it was weak there',
+          value: 'Snow was hiding it, a current or a spring',
+          note: 'The brook comes in on that side.\nThe snow was drifted over it, so it looked the same as everything else.',
+        },
+        {
+          label: 'Getting out',
+          value: 'On their own, with help from their group',
+          note: 'I kicked hard and rolled out the way I came. The others lay down and threw my friend a rope.',
+        },
+        {
+          label: 'Who helped',
+          note: 'The Example Pond volunteer fire department came out with a sled and drove us both back to the cars.',
+        },
+      ],
+      foot: 'Pat may add more later. The report on Gli is the latest version.',
+    });
+  });
+
+  it('says it all in the same order in the HTML and the text', async () => {
+    const r = await renderHud(groupPostEmail(GROUP_POST_ACCIDENT), ASSETS);
+    const order = (caps: (label: string) => string) => [
+      'Pat Skater was on Example Pond on Sat, Jan 9, 10:30 am–12:20 pm',
+      '01 · EXAMPLE POND',
+      caps('What happened'),
+      'Someone went through the ice here around noon on Saturday.',
+      caps('Why it was weak there'),
+      'Snow was hiding it, a current or a spring',
+      'The brook comes in on that side.',
+      caps('Getting out'),
+      'On their own, with help from their group',
+      'I kicked hard',
+      caps('Who helped'),
+      'The Example Pond volunteer fire department',
+      'Pat may add more later. The report on Gli is the latest version.',
+      'We’d skated the west side twice',
+      'See Pat’s report on Example Pond',
+    ];
+    inOrder(
+      words(r.html),
+      order((label) => label),
+    );
+    inOrder(
+      r.text,
+      order((label) => label.toUpperCase()),
+    );
+    expect(r.text).toContain('WHO HELPED: The Example Pond volunteer');
+    // The panel is bordered in the safety red on all four sides, in both modes.
+    expect(r.html).toMatch(/<td class="gl-panel gl-bad-bd" style="[^"]*border:2px solid #c80b23/);
+    expect(r.html).toMatch(/<strong[^>]*>Someone went through the ice here/);
+  });
+
+  it('with only who, says that it happened and leaves no blank for the rest', () => {
+    const spec = groupPostEmail(GROUP_POST_ACCIDENT_WHO);
+    expect(kinds(spec.blocks)).toEqual(['section', 'story', 'button']);
+    expect(spec.blocks[1]).toMatchObject({
+      lead: 'Someone went through the ice here on Saturday.',
+      rows: [],
+    });
+    expect(renderHudText(spec)).toContain(
+      'WHAT HAPPENED\nSomeone went through the ice here on Saturday.\n\nPat may add more later.',
+    );
+    // They gave a time for getting off, so it is told as any skate's is.
+    expect(spec.byline).toBe('Pat Skater was on Example Pond on Sat, Jan 9, 2:30 pm');
+    expect(spec.meta).toEqual(['SAT 09 JAN 2027', '14:30 EST']);
+  });
+
+  it('never says how anyone is, or that the question was answered', async () => {
+    const [section] = GROUP_POST_ACCIDENT.sections as [GroupPostSection];
+    const { outcome: _none, ...rest } = section.accident as Accident;
+    const mails = await Promise.all(
+      [undefined, ...ACCIDENT_OUTCOMES].map((outcome) =>
+        renderHud(
+          groupPostEmail({
+            ...GROUP_POST_ACCIDENT,
+            sections: [
+              {
+                ...section,
+                accident: accidentForReaders({
+                  ...rest,
+                  ...(outcome !== undefined ? { outcome } : {}),
+                }),
+              },
+            ],
+          }),
+          ASSETS,
+        ),
+      ),
+    );
+    for (const mail of mails) expect(mail).toEqual(mails[0]);
+    // And the type refuses the stored section, which still has the answer.
+    // @ts-expect-error `outcome` never reaches the email's data
+    const refused: GroupPostSection = { ...section, accident: rest as Accident };
+    expect(refused).toBeDefined();
+  });
+
+  it('leads the inbox preview, then the thin ice, then the byline', () => {
+    expect(groupPostEmail(GROUP_POST_ACCIDENT).preview).toMatch(
+      /^Someone went through the ice on Example Pond around noon on Saturday\. Pat Skater was on/,
+    );
+    expect(groupPostEmail(GROUP_POST_ACCIDENT_THIN_ICE).preview).toBe(
+      'Someone went through the ice on Example Pond around noon on Saturday. Thin ice reported: 1.5″. Pat Skater was on Example Pond on Sat, Jan 9, around noon',
+    );
+    expect(groupPostEmail(GROUP_POST_ACCIDENT_TWO_LAKES).preview).toBe(
+      'Someone went through the ice on Example Pond around 2:15 PM on Saturday. Pat Skater was on two lakes on Sat, Jan 9',
+    );
+    // A week on, the weekday alone could be two of them.
+    expect(accidentPreview(only({}, { now: GROUP_POST_ACCIDENT_WHO.now + 7 * DAY }))).toBe(
+      'Someone went through the ice on Example Pond on Sat, Jan 9.',
+    );
+    expect(accidentPreview(GROUP_POST_TWO_LAKES)).toBeNull();
+  });
+
+  it('names the lakes alone in the preview when it happened on several', () => {
+    const [section] = GROUP_POST_ACCIDENT_WHO.sections as [GroupPostSection];
+    const on = (...lakes: string[]) =>
+      accidentPreview({
+        ...GROUP_POST_ACCIDENT_WHO,
+        sections: lakes.map((lake) => ({ ...section, lake })),
+      });
+    expect(on('A', 'B')).toBe('Someone went through the ice on A and B.');
+    expect(on('A', 'B', 'C')).toBe('Someone went through the ice on A, B and 1 more.');
+    expect(on('A', 'A')).toBe('Someone went through the ice on A on Saturday.');
+  });
+
+  it('tells a time that is only the accident’s as roughly as it was given', () => {
+    const spec = groupPostEmail(GROUP_POST_ACCIDENT_THIN_ICE);
+    expect(spec.meta).toEqual(['SAT 09 JAN 2027', 'AROUND NOON']);
+    expect(spec.byline).toBe('Pat Skater was on Example Pond on Sat, Jan 9, around noon');
+    expect(spec.blocks[0]).toMatchObject({ kind: 'section', time: 'AROUND NOON' });
+    // Among several lakes the span has no edge to give, and each lake's head says its own.
+    const [first] = GROUP_POST_ACCIDENT_TWO_LAKES.sections as [GroupPostSection];
+    const [rough] = GROUP_POST_ACCIDENT_THIN_ICE.sections as [GroupPostSection];
+    const both = { ...GROUP_POST_ACCIDENT_TWO_LAKES, sections: [first, rough] };
+    expect(groupPostMeta(both)).toEqual(['SAT 09 JAN 2027']);
+    // A start, or another time for getting off, is a time they gave.
+    const at = rough.end;
+    const timed = (section: Partial<GroupPostSection>) =>
+      groupPostMeta(only({ accident: { who: ['me'], at }, ...section }))[1];
+    expect(timed({ end: at, start: at - 3_600_000 })).toBe('11:04–12:04 EST');
+    expect(timed({ end: at + 60_000 })).toBe('12:05 EST');
+  });
+
+  it('puts the thin-ice line by the readings, not under what happened', () => {
+    const spec = groupPostEmail(GROUP_POST_ACCIDENT_THIN_ICE);
+    expect(kinds(spec.blocks)).toEqual([
+      'section',
+      'story',
+      'paragraph',
+      'facts',
+      'caution',
+      'button',
+    ]);
+    expect(spec.aside?.title).toBe(THIN_ICE_TITLE);
+    expect(groupPostEmail(GROUP_POST_ACCIDENT).aside).toBeUndefined();
+  });
+
+  it('marks its own lake only, and says the author was on them all', () => {
+    const spec = groupPostEmail(GROUP_POST_ACCIDENT_TWO_LAKES);
+    expect(kinds(spec.blocks)).toEqual([
+      'section',
+      'paragraph',
+      'facts',
+      'button',
+      'section',
+      'story',
+      'button',
+    ]);
+    expect(spec.byline).toBe('Pat Skater was on two lakes on Sat, Jan 9');
+    const [section] = GROUP_POST_ACCIDENT_WHO.sections as [GroupPostSection];
+    const twice = { ...section, end: section.end + DAY };
+    expect(groupPostByline({ ...GROUP_POST_ACCIDENT_WHO, sections: [section, section] })).toBe(
+      'Pat Skater was on Example Pond two times on Sat, Jan 9',
+    );
+    expect(groupPostByline({ ...GROUP_POST_ACCIDENT_WHO, sections: [section, twice] })).toBe(
+      'Pat Skater was on Example Pond two times, Sat, Jan 9 to Sun, Jan 10',
+    );
+    for (const s of [spec.byline, spec.preview]) expect(s).not.toContain('skated');
+  });
+
+  it('shows the author’s words as typed, and starts the foot with a capital for no name', async () => {
+    const input = only(
+      { accident: { who: ['me'], whyNote: '<b>thin</b> & wet\nall over' } },
+      { first: 'the skater' },
+    );
+    const r = await renderHud(groupPostEmail(input), ASSETS);
+    expect(r.html).toContain('&lt;b&gt;thin&lt;/b&gt; &amp; wet\nall over');
+    expect(r.html).toMatch(/white-space:pre-line[^>]*>&lt;b&gt;thin/);
+    expect(r.text).toContain('WHY IT WAS WEAK THERE: <b>thin</b> & wet\nall over');
+    expect(r.text).toContain('\nThe skater may add more later.');
   });
 });

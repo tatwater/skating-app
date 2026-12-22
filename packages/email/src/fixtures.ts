@@ -69,6 +69,7 @@ export const GROUP_POST_TWO_LAKES: GroupPostInput = {
   title: 'First real day',
   body: 'First real day on both. Crystal was solid but snowy along the east shore, so I moved on to Mascoma, which had black ice from the Shaker Bridge launch to the islands.',
   timeZone: 'America/New_York',
+  now: dec16(17, 0),
   sections: [
     {
       lake: 'Crystal Lake',
@@ -133,6 +134,7 @@ export const GROUP_POST_SPARSE: GroupPostInput = {
   author: 'Pat Lacasse',
   first: 'Pat',
   timeZone: 'America/New_York',
+  now: dec16(17, 0),
   sections: [
     {
       lake: 'Crystal Lake',
@@ -163,6 +165,7 @@ export const GROUP_POST_THIN_ICE: GroupPostInput = {
   title: 'Black ice at last',
   body: 'Two stops this morning. Little Otter only caught over on Sunday, so we kept to the edge there and did the miles on Tamarack.',
   timeZone: 'America/New_York',
+  now: dec16(17, 0),
   sections: [
     {
       lake: 'Little Otter Pond',
@@ -219,6 +222,140 @@ export const GROUP_POST_THIN_ICE: GroupPostInput = {
         iceThickness: { readings: [{ valueCm: 12.7, method: 'measured' }] },
       }),
       reportHref: `${WEB}/report/k57tm2`,
+    },
+  ],
+};
+
+/** Sat, Jan 9, 2027 at `h:m` Eastern: the day of the accidents below, all of them invented. */
+const jan9 = (h: number, m: number): number => Date.UTC(2027, 0, 9, h + 5, m);
+
+/** Someone went through the ice, with every question answered but the one only staff read (D501). */
+export const GROUP_POST_ACCIDENT: GroupPostInput = {
+  subject: 'Accident report: Example Pond · Through the ice by the inlet',
+  author: 'Pat Skater',
+  first: 'Pat',
+  title: 'Through the ice by the inlet',
+  body: 'A friend and I both went in on Saturday. Here’s what we saw and what we’d do differently.',
+  timeZone: 'America/New_York',
+  now: jan9(19, 30),
+  sections: [
+    {
+      lake: 'Example Pond',
+      start: jan9(10, 30),
+      end: jan9(12, 20),
+      calls: groupShareCalls({ suitability: 'dont_go' }),
+      map: {
+        src: placeholder(600, 320, 'Map with the spot', '#bad1e3'),
+        alt: 'Map of Example Pond',
+        width: 600,
+        height: 320,
+      },
+      hazards: 1,
+      photos: 1,
+      exploreHref: `${WEB}/water/w-example`,
+      notes: 'We’d skated the west side twice that morning and got too relaxed about the inlet.',
+      thumbs: [{ src: placeholder(320, 220, 'Photo 1'), n: 1, alt: 'Photo 1 on Example Pond' }],
+      facts: [{ label: 'Ice types', value: 'Black ice, Snow ice' }],
+      reportHref: `${WEB}/report/k57ex1`,
+      accident: {
+        who: ['me', 'companion'],
+        at: jan9(12, 4),
+        whyWeak: ['snow_cover', 'current'],
+        whyNote:
+          'The brook comes in on that side.\nThe snow was drifted over it, so it looked the same as everything else.',
+        gotOut: ['self', 'group'],
+        gotOutNote:
+          'I kicked hard and rolled out the way I came. The others lay down and threw my friend a rope.',
+        rescue: {
+          text: 'The Example Pond volunteer fire department came out with a sled and drove us both back to the cars.',
+          updatedAt: jan9(18, 0),
+        },
+      },
+    },
+  ],
+};
+
+/** The least a report can say: who went in. They weren't sure of the time. */
+export const GROUP_POST_ACCIDENT_WHO: GroupPostInput = {
+  subject: 'Accident report: Example Pond',
+  author: 'Pat Skater',
+  first: 'Pat',
+  timeZone: 'America/New_York',
+  now: jan9(19, 30),
+  sections: [
+    {
+      lake: 'Example Pond',
+      end: jan9(14, 30),
+      calls: {},
+      hazards: 0,
+      photos: 0,
+      exploreHref: `${WEB}/water/w-example`,
+      thumbs: [],
+      facts: [],
+      reportHref: `${WEB}/report/k57ex2`,
+      accident: { who: ['companion'] },
+    },
+  ],
+};
+
+/** On thin ice too, and the time they went in is the only one they gave. */
+export const GROUP_POST_ACCIDENT_THIN_ICE: GroupPostInput = {
+  ...GROUP_POST_ACCIDENT_WHO,
+  subject: 'Accident report: Example Pond · Broke through at the east end',
+  title: 'Broke through at the east end',
+  sections: [
+    {
+      ...(GROUP_POST_ACCIDENT_WHO.sections[0] as GroupPostSection),
+      end: jan9(12, 4),
+      notes: 'It held fine by the landing. I didn’t check again until I was in it.',
+      ...readingsOf({
+        iceTypes: ['black_ice'],
+        iceThickness: {
+          readings: [
+            { valueCm: 6.35, method: 'measured', supportable: true, where: { sector: 'S' } },
+            { valueCm: 3.81, method: 'estimated', supportable: false, where: { sector: 'E' } },
+          ],
+        },
+      }),
+      reportHref: `${WEB}/report/k57ex3`,
+      accident: { who: ['me'], at: jan9(12, 4), whyWeak: ['thin_spot'], gotOut: ['self'] },
+    },
+  ],
+};
+
+/** Two lakes in a day, with an accident on the second. */
+export const GROUP_POST_ACCIDENT_TWO_LAKES: GroupPostInput = {
+  ...GROUP_POST_ACCIDENT_WHO,
+  subject: 'Accident report: Sample Lake and Example Pond · Two stops on Saturday',
+  title: 'Two stops on Saturday',
+  sections: [
+    {
+      lake: 'Sample Lake',
+      start: jan9(8, 15),
+      end: jan9(10, 0),
+      calls: groupShareCalls({ suitability: 'not_for_beginners', skateQuality: 'good' }),
+      hazards: 0,
+      photos: 0,
+      exploreHref: `${WEB}/water/w-sample`,
+      notes: 'Snow ice with a few rough patches.',
+      thumbs: [],
+      ...readingsOf({
+        iceTypes: ['snow_ice'],
+        iceThickness: { readings: [{ valueCm: 12.7, method: 'measured' }] },
+      }),
+      reportHref: `${WEB}/report/k57sa1`,
+    },
+    {
+      ...(GROUP_POST_ACCIDENT_WHO.sections[0] as GroupPostSection),
+      start: jan9(11, 0),
+      reportHref: `${WEB}/report/k57ex4`,
+      accident: {
+        who: ['companion'],
+        at: jan9(14, 10),
+        whyWeak: ['crack'],
+        gotOut: ['bystander'],
+        gotOutNote: 'Someone fishing nearby reached them with a ladder.',
+      },
     },
   ],
 };
@@ -580,6 +717,10 @@ export const FIXTURES = {
   groupPost: { ...groupPostEmail(GROUP_POST_TWO_LAKES), ref: '5C20-71AA' },
   groupPostSparse: { ...groupPostEmail(GROUP_POST_SPARSE), ref: '5C20-71AB' },
   groupPostThinIce: { ...groupPostEmail(GROUP_POST_THIN_ICE), ref: '5C20-71AC' },
+  groupPostAccident: { ...groupPostEmail(GROUP_POST_ACCIDENT), ref: '5C20-71AD' },
+  groupPostAccidentWho: { ...groupPostEmail(GROUP_POST_ACCIDENT_WHO), ref: '5C20-71AE' },
+  groupPostAccidentThinIce: { ...groupPostEmail(GROUP_POST_ACCIDENT_THIN_ICE), ref: '5C20-71AF' },
+  groupPostAccidentTwoLakes: { ...groupPostEmail(GROUP_POST_ACCIDENT_TWO_LAKES), ref: '5C20-71B0' },
 
   // ── Staff ───────────────────────────────────────────────────────────────────────────────
   safetyTicket: staff(

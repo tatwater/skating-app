@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`a group post with no thin ice > sparse: the same bytes as before the warning > html 1`] = `"5cd18a1c0410daddae51aa749aa75ac937d2ad1a3d1b49ae342faede47123658"`;
+exports[`a group post with no thin ice > sparse: the same bytes as before the warning > html 1`] = `"c82f2b9602dcb8033e759443af0dbbd513d0f0d8e7a5288a289715fef6145061"`;
 
 exports[`a group post with no thin ice > sparse: the same bytes as before the warning > text 1`] = `
 "GLI · SHARED FROM GLI
@@ -26,7 +26,7 @@ GLI · SKATE.REPORT
 "
 `;
 
-exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > html 1`] = `"83d9600075ebd644f61f1a2b9e7a6b3ce1479d81da5364fc7fc8743953b4aeb4"`;
+exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > html 1`] = `"796add8fcaaf9a8e304e0af0208274bceb6133409153925471c2abe3a0f7026f"`;
 
 exports[`a group post with no thin ice > two lakes: the same bytes as before the warning > text 1`] = `
 "GLI · SHARED FROM GLI

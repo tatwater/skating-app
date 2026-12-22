@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderHud } from '../hud/render';
-import type { HudBlock } from '../hud/spec';
+import type { HudSpec } from '../hud/spec';
 import { hudStamp } from '../hud/stamp';
 import {
   accountLockedEmail,
@@ -32,7 +32,7 @@ import {
 } from './support';
 
 const links = { settingsUrl: 'https://x.test/s', unsubscribeUrl: 'https://x.test/u' };
-const kinds = (blocks: HudBlock[]) => blocks.map((b) => b.kind);
+const kinds = (blocks: HudSpec['blocks']) => blocks.map((b) => b.kind);
 
 describe('notification emails', () => {
   it('quote the setting’s own label in the footer, with both links', () => {

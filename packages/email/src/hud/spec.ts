@@ -124,6 +124,19 @@ export type HudBlock =
   /** What a map shows, by its marks' colors, and a link to explore it on Gli. */
   | { kind: 'legend'; track?: string; hazards?: string; photos?: string; link?: HudLink };
 
+/**
+ * **What happened** (D501): someone went through the ice, in a red border. `title`, `lead` and `foot`
+ * are Gli's words; every row is what the author picked (`value`) or wrote (`note`), as typed. Only a
+ * group post carries one, so it isn't a {@link HudBlock}: no staff email crosses the scheduler with it.
+ */
+export interface HudStory {
+  kind: 'story';
+  title: string;
+  lead: string;
+  rows: { label: string; value?: string; note?: string }[];
+  foot: string;
+}
+
 /** The author's calls under a section head: "Pat's call" · NOT FOR BEGINNERS · FAIR. */
 export interface HudCalls {
   label: string;
@@ -143,8 +156,8 @@ export interface HudAside {
   title: string;
   /** Each drawn as one run: its heading in bold, then the rest. */
   points: { heading: string; body: string }[];
-  /** Paragraphs after the points. */
-  notes: string[];
+  /** Paragraphs after the points, `lead` the bold start of one. */
+  notes: { lead?: string; text: string }[];
   links: HudLink[];
 }
 
@@ -184,7 +197,7 @@ export interface HudSpec {
    * fēnix 8"). Only with a byline.
    */
   bylineStrong?: string;
-  blocks: HudBlock[];
+  blocks: (HudBlock | HudStory)[];
   /** Said once, after the blocks and before the footer, however many blocks it is about. */
   aside?: HudAside;
   footer: HudFooter;

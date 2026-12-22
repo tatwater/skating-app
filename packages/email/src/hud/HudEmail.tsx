@@ -26,6 +26,7 @@ import {
   type HudAssets,
   type HudBlock,
   type HudSpec,
+  type HudStory,
   type HudTone,
 } from './spec';
 
@@ -77,6 +78,8 @@ const PHONE_RULES = [
   '.gl-inl{display:inline-block!important;width:auto!important;text-align:left!important;padding-right:12px!important}',
   '.gl-split-l{padding-right:0!important}',
   '.gl-eom{padding-top:6px!important}',
+  '.gl-over{padding-bottom:2px!important}',
+  '.gl-under{border-top:0!important;padding-top:0!important}',
   '.gl-mark{white-space:normal!important}',
   '.gl-split-r{padding-left:0!important;padding-top:16px!important}',
   '.gl-thumb{width:68px!important;height:47px!important}',
@@ -466,6 +469,103 @@ function Panel({ rule, children }: { rule?: HudTone; children: ReactNode }) {
   );
 }
 
+/**
+ * What happened, when someone went through the ice: a panel bordered red all the way round. A row's
+ * label sits over its words on a phone, where a column of its own would leave them no width.
+ */
+function Story({ story }: { story: HudStory }) {
+  const edge = `1px solid ${P.line}`;
+  const theirs: CSSProperties = {
+    // As typed: the author's own line breaks, and a long word never widens the card.
+    whiteSpace: 'pre-line',
+    overflowWrap: 'anywhere',
+    wordBreak: 'break-word',
+  };
+  return (
+    // Not collapsed: a collapsed table draws half of a cell's outer border outside itself.
+    <Table style={{ borderCollapse: 'separate', marginBottom: 8 }}>
+      <tr>
+        <td
+          className="gl-panel gl-bad-bd"
+          style={{
+            backgroundColor: P.panel,
+            border: `2px solid ${P.bad}`,
+            padding: '16px 20px',
+          }}
+        >
+          <p className="gl-bad" style={{ ...label, color: P.bad }}>
+            {story.title}
+          </p>
+          <p
+            className="gl-fg"
+            style={sans(18, 26, {
+              color: P.fg,
+              paddingTop: 4,
+              paddingBottom: 14,
+              textWrap: 'pretty',
+            } as CSSProperties)}
+          >
+            <strong style={{ fontWeight: 600 }}>{story.lead}</strong>
+          </p>
+          {story.rows.length > 0 ? (
+            <Table>
+              {story.rows.map((row) => (
+                <tr key={row.label}>
+                  <td
+                    width={120}
+                    className="gl-line gl-fg3 gl-stack gl-over"
+                    style={{
+                      ...label,
+                      width: 120,
+                      verticalAlign: 'top',
+                      padding: '10px 16px 10px 0',
+                      borderTop: edge,
+                    }}
+                  >
+                    {row.label}
+                  </td>
+                  <td
+                    className="gl-line gl-stack gl-under"
+                    style={{ verticalAlign: 'top', padding: '10px 0', borderTop: edge }}
+                  >
+                    {row.value !== undefined ? (
+                      <p className="gl-fg1" style={sans(15, 20, { color: P.fg1 })}>
+                        {row.value}
+                      </p>
+                    ) : null}
+                    {row.note !== undefined ? (
+                      <p
+                        className="gl-fg2"
+                        style={sans(14, 21, {
+                          color: P.fg2,
+                          ...theirs,
+                          ...(row.value !== undefined ? { paddingTop: 4 } : {}),
+                        })}
+                      >
+                        {row.note}
+                      </p>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          ) : null}
+          <p
+            className="gl-fg3 gl-line"
+            style={sans(13, 20, { color: P.fg3, paddingTop: 10, borderTop: edge })}
+          >
+            {story.foot}
+          </p>
+        </td>
+      </tr>
+    </Table>
+  );
+}
+
+/**
+ * The button is 40 px tall on one line. The height is padding round an 18 px line, not a 40 px line,
+ * so a label that wraps on a phone reads as one label and not two.
+ */
 function Button({ label: text, href }: { label: string; href: string }) {
   return (
     <table role="presentation" cellPadding={0} cellSpacing={0} border={0}>
@@ -478,8 +578,9 @@ function Button({ label: text, href }: { label: string; href: string }) {
             <a
               href={href}
               className="gl-btn"
-              style={sans(11, 40, {
+              style={sans(11, 18, {
                 color: P.invFg,
+                padding: '11px 0',
                 fontWeight: 600,
                 letterSpacing: '0.22em',
                 textDecoration: 'none',
@@ -488,7 +589,7 @@ function Button({ label: text, href }: { label: string; href: string }) {
               })}
             >
               {text}
-              <span className="gl-arrow" style={mono(12, 40, { color: P.arrow, paddingLeft: 12 })}>
+              <span className="gl-arrow" style={mono(12, 18, { color: P.arrow, paddingLeft: 12 })}>
                 →
               </span>
             </a>
@@ -599,7 +700,7 @@ function Rows({ columns, rows, from }: { columns: string[]; rows: string[][]; fr
   );
 }
 
-function Block({ block }: { block: HudBlock }) {
+function Block({ block }: { block: HudBlock | HudStory }) {
   switch (block.kind) {
     case 'lede':
       return (
@@ -640,6 +741,8 @@ function Block({ block }: { block: HudBlock }) {
       );
     case 'facts':
       return <Facts rows={block.rows} />;
+    case 'story':
+      return <Story story={block} />;
     case 'quote':
       return (
         <Panel {...(block.rule !== undefined ? { rule: block.rule } : {})}>
@@ -1178,7 +1281,7 @@ function Block({ block }: { block: HudBlock }) {
 }
 
 /** The top margin above each block: a little more before the blocks that start a new part. */
-function gapBefore(block: HudBlock, i: number): number {
+function gapBefore(block: HudBlock | HudStory, i: number): number {
   if (i === 0) return block.kind === 'lede' ? 12 : 26;
   switch (block.kind) {
     case 'button':
@@ -1188,6 +1291,7 @@ function gapBefore(block: HudBlock, i: number): number {
     case 'report':
     case 'lakes':
     case 'image':
+    case 'story':
     case 'table':
     case 'terms':
       return 22;
@@ -1227,8 +1331,15 @@ function Aside({ aside }: { aside: HudAside }) {
         </p>
       ))}
       {aside.notes.map((note) => (
-        <p key={note} className="gl-fg2" style={small}>
-          {note}
+        <p key={note.text} className="gl-fg2" style={small}>
+          {note.lead ? (
+            <>
+              <strong className="gl-fg1" style={{ color: P.fg1, fontWeight: 600 }}>
+                {note.lead}
+              </strong>{' '}
+            </>
+          ) : null}
+          {note.text}
         </p>
       ))}
       {aside.links.map((link, i) => (
