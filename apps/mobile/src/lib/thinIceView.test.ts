@@ -8,13 +8,7 @@ import {
 } from '@skating/core';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-  thicknessReadingLine,
-  thinIceContextOf,
-  thinIceFromSummary,
-  thinIceMarkFor,
-  withThinIce,
-} from './thinIceView';
+import { thinIceContextOf, thinIceFromSummary, thinIceMarkFor, withThinIce } from './thinIceView';
 
 const cm = inchesToCm;
 const at = Date.UTC(2027, 0, 5, 16);
@@ -143,44 +137,6 @@ describe('withThinIce', () => {
       thinIce: { underTwo: true, throughout: true, found: 'through in 1 poke' },
     };
     expect(withThinIce(newer)).toBe(newer);
-  });
-});
-
-describe('thicknessReadingLine', () => {
-  it('says where each reading was, and stands with no figure', () => {
-    expect(
-      thicknessReadingLine({
-        method: 'measured',
-        valueCm: cm(1.5),
-        supportable: true,
-        where: { sector: 'N' },
-      }),
-    ).toBe('1.5″ (measured), held, north end');
-    expect(
-      thicknessReadingLine({
-        method: 'estimated',
-        supportable: false,
-        where: { point: { coord: { lat: 44, lng: -72 }, radiusMeters: 75, name: 'the inlet' } },
-      }),
-    ).toBe('Didn’t hold, near the inlet');
-    expect(thicknessReadingLine({ method: 'estimated', supportable: true })).toBe('Held');
-  });
-
-  it('says a place it can’t name is part of the lake, and never invents one', () => {
-    const point = { coord: { lat: 44, lng: -72 }, radiusMeters: 75 };
-    expect(
-      thicknessReadingLine({ method: 'estimated', supportable: false, where: { point } }),
-    ).toBe('Didn’t hold, part of the lake');
-    expect(
-      thicknessReadingLine(
-        { method: 'estimated', supportable: false, where: { subAreaId: 'bay1' } },
-        { bay1: 'Heron Bay' },
-      ),
-    ).toBe('Didn’t hold, Heron Bay');
-    expect(
-      thicknessReadingLine({ method: 'estimated', supportable: true, where: { extent: 'whole' } }),
-    ).toBe('Held');
-    expect(thicknessReadingLine({ method: 'estimated' })).toBeNull();
   });
 });
 

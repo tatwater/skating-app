@@ -17,6 +17,7 @@ import {
   SUITABILITY_LABELS,
   seasonOf,
   sightingsOf,
+  thicknessReadingLine,
   thicknessTestedLine,
   thinIceContextLine,
   thinIceOf,
@@ -43,7 +44,6 @@ import { ModeratorActions } from '../../ModeratorActions';
 import { RevisionHistory } from '../../RevisionHistory';
 import { defineMapSpec, HIDDEN_MAP_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
-import { thicknessReadingLine } from '../thinIce/thinIceWords';
 import { Comments } from './CommentThread';
 import { DELETE_OWN_POST_WORDS } from './deleteWords';
 import { FlagDialog } from './FlagDialog';

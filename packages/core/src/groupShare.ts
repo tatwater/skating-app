@@ -36,7 +36,13 @@ import {
   type ThicknessReading,
 } from './reportView';
 import { cleanHeaderText } from './supportEmail/headers';
-import { type ThinIceContext, thicknessTestedLine, thinIceContextLine, thinIceOf } from './thinIce';
+import {
+  type ThinIceContext,
+  thicknessReadingLine,
+  thicknessTestedLine,
+  thinIceContextLine,
+  thinIceOf,
+} from './thinIce';
 import {
   HAZARD_TYPE_LABELS,
   type HazardType,
@@ -361,10 +367,11 @@ export function groupShareFacts(
   );
   push(chipFact('Ice types', words.iceTypes, humanizeEnum, bayNames));
   push(chipFact('Surface', words.surfaceTags, humanizeEnum, bayNames));
-  const readings = (words.iceThickness?.readings ?? [])
-    .map((r) => formatThicknessReading(r))
-    .filter((r): r is string => r !== null);
   const thin = thinIceOf(words.iceThickness) !== null;
+  // On thin ice each reading says where it was: which spot gave way is the thing to know.
+  const readings = (words.iceThickness?.readings ?? [])
+    .map((r) => (thin ? thicknessReadingLine(r, bayNames) : formatThicknessReading(r)))
+    .filter((r): r is string => r !== null);
   if (readings.length > 0) {
     const tested = thin ? thicknessTestedLine(words.iceThickness, bayNames) : null;
     push({

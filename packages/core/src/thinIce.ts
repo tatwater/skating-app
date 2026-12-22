@@ -22,10 +22,10 @@
  * thick enough, and {@link THIN_ICE_NOT_ALL_CLEAR} says so wherever the long text is shown.
  */
 
-import { formatThicknessCm, type ThicknessReading } from './reportView';
+import { formatThicknessCm, formatThicknessReading, type ThicknessReading } from './reportView';
 import { SUITABILITIES, type Suitability } from './types';
 import { cmToInches } from './units';
-import { describeWhere, type Where } from './where';
+import { describeWhere, type Where, whereCoversBody } from './where';
 
 /** The figure at or under which a report carries the warning, in inches. */
 export const THIN_ICE_INCHES = 2;
@@ -216,6 +216,22 @@ export function thinIceContextLine(context: ThinIceContext | undefined): string 
 }
 
 // ── How much was tested ─────────────────────────────────────────────────────────────────────────
+
+/**
+ * One reading in words, with where it was: `1.5″ (measured), held, north end`. A spot marked only
+ * *held* or *didn't hold* is nothing without its place, so one that can't be named says it was part of
+ * the lake, as a sighting does. `null` for a reading that carries nothing.
+ */
+export function thicknessReadingLine(
+  reading: ThicknessReading & { where?: Where },
+  bayNames?: Readonly<Record<string, string>>,
+): string | null {
+  const words = formatThicknessReading(reading);
+  if (words === null || reading.where === undefined) return words;
+  const place = describeWhere(reading.where, bayNames);
+  if (place) return `${words}, ${place}`;
+  return whereCoversBody(reading.where) ? words : `${words}, part of the lake`;
+}
 
 /** The most places the line names before it only counts them. */
 const PLACES_NAMED = 2;

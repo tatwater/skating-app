@@ -5,9 +5,7 @@
  */
 
 import {
-  describeWhere,
   type FeedCardData,
-  formatThicknessReading,
   inchesToCm,
   THIN_ICE_INCHES,
   type ThicknessReading,
@@ -16,8 +14,6 @@ import {
   type ThinIceContext,
   thinIceMark,
   thinIceOf,
-  type Where,
-  whereCoversBody,
 } from '@skating/core';
 
 /** A row that may say it is thin: worked out by the server, or read from its own readings. */
@@ -69,22 +65,6 @@ export function withThinIce(card: FeedCardData): FeedCardData {
   if (card.thinIce) return card;
   const thinIce = thinIceFromSummary(card.thickness);
   return thinIce ? { ...card, thinIce } : card;
-}
-
-/**
- * One reading in words, with where it was: `1.5″ (measured), held, north end`. A spot marked only
- * *held* or *didn't hold* is nothing without its place, so one that can't be named says it was part
- * of the lake, as a sighting does. `null` for a reading that carries nothing.
- */
-export function thicknessReadingLine(
-  reading: ThicknessReading & { where?: Where },
-  bayNames?: Readonly<Record<string, string>>,
-): string | null {
-  const words = formatThicknessReading(reading);
-  if (words === null || reading.where === undefined) return words;
-  const place = describeWhere(reading.where, bayNames);
-  if (place) return `${words}, ${place}`;
-  return whereCoversBody(reading.where) ? words : `${words}, part of the lake`;
 }
 
 /** The author's answers on a report, absent on one from before they were asked. */

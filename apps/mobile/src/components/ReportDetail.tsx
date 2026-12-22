@@ -17,6 +17,7 @@ import {
   SUITABILITY_LABELS,
   seasonOf,
   sightingsOf,
+  thicknessReadingLine,
   thicknessTestedLine,
   thinIceContextLine,
   thinIceOf,
@@ -29,7 +30,7 @@ import { Alert, Image, Pressable } from 'react-native';
 import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
 import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs } from '../lib/signedInArgs';
-import { thicknessReadingLine, thinIceContextOf } from '../lib/thinIceView';
+import { thinIceContextOf } from '../lib/thinIceView';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
 import { Comments } from './CommentThread';
 import { Badge, Chips, DetailLoading, Section, Unavailable } from './detailUi';

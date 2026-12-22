@@ -290,9 +290,9 @@ describe('thin ice', () => {
       expect(r.html).toContain(`href="${l.url}"`);
       expect(r.text).toContain(`${l.label}: ${l.url}`);
     }
-    // The readings line up under one another, over the line that counts them.
+    // Each reading says where it was, and they line up over the line that counts them.
     expect(r.text).toMatch(
-      /THICKNESS: {2}1\.5″ .*\n {12}3 pokes .*\n {12}Didn’t hold\n {12}3 readings/,
+      /THICKNESS: {2}1\.5″ .*, south end\n {12}3 pokes .*\n {12}Didn’t hold, north end\n {12}3 readings/,
     );
     // The bold start is bold, and nothing folds or runs a script.
     expect(r.html).toMatch(/<strong[^>]*>Thin ice reported: 1\.5″\.<\/strong>/);

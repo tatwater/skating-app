@@ -23,6 +23,7 @@ import {
   THIN_ICE_NOT_ALL_CLEAR,
   THIN_ICE_POINTS,
   THIN_ICE_QUESTIONS,
+  thicknessReadingLine,
   thicknessTestedLine,
   thinFigureIn,
   thinFigureNudge,
@@ -445,5 +446,45 @@ describe('thinIceMark', () => {
     expect(mark({ method: 'measured', valueCm: inchesToCm(1.25) })).toBe('Thin ice: 1.25″');
     expect(mark({ method: 'poke', pokeCount: 2 })).toBe('Thin ice: through in 2 pokes');
     expect(mark({ method: 'estimated', supportable: false })).toBe('Thin ice: didn’t hold');
+  });
+});
+
+describe('thicknessReadingLine', () => {
+  const point = { coord: { lat: 43.6, lng: -72.1 }, radiusMeters: 40 };
+
+  it('says where each reading was, a spot that held or didn’t included', () => {
+    expect(
+      thicknessReadingLine({
+        method: 'measured',
+        valueCm: inchesToCm(1.25),
+        where: { sector: 'N' },
+      }),
+    ).toBe('1.25″ (measured), north end');
+    expect(
+      thicknessReadingLine(
+        { method: 'estimated', supportable: false, where: { subAreaId: 'bay' } },
+        { bay: 'Mill Bay' },
+      ),
+    ).toMatch(/^Didn’t hold, .*Mill Bay$/);
+  });
+
+  it('says part of the lake for a place with no name, never the whole of it', () => {
+    expect(
+      thicknessReadingLine({ method: 'estimated', supportable: false, where: { point } }),
+    ).toBe('Didn’t hold, part of the lake');
+    // A bay this page has no name for is still only a part.
+    expect(
+      thicknessReadingLine({ method: 'estimated', supportable: true, where: { subAreaId: 'x' } }),
+    ).toBe('Held, part of the lake');
+  });
+
+  it('adds no place that was not given, and drops a reading with nothing in it', () => {
+    expect(thicknessReadingLine({ method: 'measured', valueCm: inchesToCm(4) })).toBe(
+      '4″ (measured)',
+    );
+    expect(thicknessReadingLine({ method: 'measured', valueCm: inchesToCm(4), where: {} })).toBe(
+      '4″ (measured)',
+    );
+    expect(thicknessReadingLine({ method: 'measured', where: { sector: 'N' } })).toBeNull();
   });
 });
