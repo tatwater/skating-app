@@ -1101,7 +1101,7 @@ see.*
 - The founder's own checks, each a row in the register's *A founder task*: the Apple relay by a friend's real sign-up, the sign-up challenge from a VPN or Tor, the refresh's staff-id masking, and Strava's capacity form at ten athletes
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
-🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274, #305, #311 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462 D479 D484 D486
+🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274, #305, #311, #315 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462 D479 D484 D486 D490
 
 Every email Gli sends moves onto one library in the HUD style the founder designed in Paper, with a
 dark mode and a REF that is a real row in a send log, so a support conversation can find the exact
@@ -1118,6 +1118,8 @@ like Gli, and a skater's report can reach the group they already read.*
 - 🟢 **Six more of Clerk's emails ours** — B08-4 (PR #305, 2026-12-21, D479, D484): passkey added and removed, the two Strict enumeration notices, the invitation and a sign-in from a new device, from our sender with a REF each, Clerk's links exactly as given; the sign-in code before its *valid for* line, and its note no longer says the code is the only way in → [B08 §18](./phases/B08-email-redesign.md)
 - 🟢 **Sign out everywhere else** — PR #311 (2026-12-21, D486): Settings › Account on the web says how many other places are signed in and signs every one out, keeping this one; the new-device email names it → [B08 §19](./phases/B08-email-redesign.md)
 - ⚪ **Each device listed, and the phone's own control** — a per-device list (browser, rough place, last active, sign out one) and the phone app's *Sign out everywhere else* → [`phase-B04`](./phases/B04-skater-contributions.md)'s running list
+- 🟢 **Confirm it's you, ours** — PR #315 (2026-12-21, D490): every Settings change Clerk guards asks in our dialog, passkey first where there is one, then an emailed or texted code; Clerk's card can't open on the web, and a guard holds it. With it, the code step's buttons stack, a row's Remove and Disconnect match their neighbors, and the sign-up notice routes under Clerk's real slug → [B08 §20](./phases/B08-email-redesign.md)
+- ⚪ **Confirm it's you on the phone** — the phone app makes no guarded call yet; the day it does, it needs its own screen → [`phase-B04`](./phases/B04-skater-contributions.md)'s running list
 - ⚪ **An invitation's link lands on Clerk's Account Portal** — our sign-up page takes no invitation ticket (`signUp.ticket()`); a landing of our own is unscoped → [B08 §18](./phases/B08-email-redesign.md)
 
 #### Owed
@@ -1127,6 +1129,7 @@ like Gli, and a skater's report can reach the group they already read.*
 - The four groups' owners asked how their lists treat a post's Reply-To, before a real group gets a share (phase §10)
 - B08-4's five templates, per Clerk instance: each triggered once with Clerk's delivery on and seen arriving as ours (four slugs are unproven until then), then "Delivered by Clerk" off for that one; and *Sign in from new device* turned on with Clerk's delivery off once it is deployed there, then proven by a sign-in on a new browser (phase §18, §19)
 - *Sign out everywhere else* walked on dev with two browsers and the phone app signed in: the count, the confirm, the toast, and the other browser and the phone signed out within about a minute; it is unproven against real Clerk until then (D486)
+- *Confirm it's you* walked on dev on a session past its window (D490): a passkey added, renamed and removed (with that same passkey), *Sign out everywhere else*, a phone number added and removed; each in our dialog, never Clerk's card. Then the sign-up notice under its real slug seen to arrive twice, ours and Clerk's, before Clerk's delivery of it goes off
 
 ## Phase B09 — The Garmin connection: a skate from the watch becomes an invitation to report
 🟡 **In progress** 2026-12-21 · [plan](./phases/B09-garmin-connection.md) · D491 D492 D493 D494 D495

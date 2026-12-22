@@ -14177,6 +14177,67 @@ our controls' corners. The founder wanted it sized like our buttons there and sq
 **Related:** D481, D482, [`backlog/partnerships.md`](./backlog/partnerships.md) *Strava: by
 invitation, until Strava reviews Gli*.
 
+## D490 — *Confirm it's you* is our own dialog: Clerk's reverification never draws its screen on the web (B08 follow-up)
+
+**Decided (2026-12-21, the founder: "Let's build our own please").** Adding a passkey in Settings
+opened Clerk's stock *Verification required* card, in Clerk's theme and with *Secured by Clerk*
+under it; removing one opened its passkey form, *Use your passkey*. Every Settings change Clerk guards (a passkey added, renamed or removed, *Sign out
+everywhere else*, a group reply address, a new sign-in email, a phone number, Google or Apple
+connected or disconnected) now asks in one dialog of ours, built from the kit and the sign-in card's
+own code field, resend timer and words.
+
+- **One wrapper, one dialog.** `auth/reverification.tsx` wraps Clerk's `useReverification` and
+  always passes `onNeedsReverification`, so Clerk never opens its own UI; a
+  `ReverificationProvider` in `AppProviders` holds one dialog for the whole app. Calls that need
+  confirming at once share it and are all answered by it. Clerk's `level` is always undefined for
+  a refusal from its API, so the dialog asks at `second_factor`, as Clerk's own does; with no second
+  factor on the instance, Clerk answers that with the first factor. A confirmation ends as Clerk's
+  ends, with `setActive` on the same session, and then the change runs again by itself. A retry Clerk
+  still refuses throws, rather than handing back Clerk's silent hint as if it were the answer.
+- **The ways are the ones the session offers, and ours to do.** The emailed code to the profile's
+  primary address, a texted code to any number Clerk lists, and a passkey where this browser can use
+  one. A passkey on the account leads, as in Clerk's own: one button starts the browser's sheet, and
+  nothing is emailed unless asked for. Without one, the emailed code goes the moment the dialog
+  opens. The other ways sit under an *or* rule. A sheet closed before it finished says so in place
+  of the line and leaves the codes a press away; a passkey that fails is a toast. A passkey confirms
+  even the removal of itself. Only the
+  primary address is offered, because the code email names its purpose by where it goes (D444), and
+  a code sent to another address would read as a new-address code. Passwords (not a way in, D475),
+  authenticator apps and backup codes (the instance has neither) are not offered; a session offering
+  none of ours reads *There's no way to confirm it's you in this browser* and points to
+  `support@skate.report`, and never falls back to Clerk's card.
+- **Refusals as sign-in has them.** A wrong code, an expired one and too many tries are told under
+  the field in sign-in's words (`FAILURE_COPY`); everything else, a code that wouldn't send, a check
+  that couldn't run, a passkey that didn't go through, is a toast (D268). Cancel and Escape close
+  it with nothing said, and the change is dropped as Clerk's own cancel drops it.
+- **The email is already ours.** The code is Clerk's `verification_code` template, sent to an
+  account's own address, so our webhook sends it as a sign-in code (*Your Gli sign-in code*) and it
+  counts against the sign-in code mark; the dialog says so (*It comes as your Gli sign-in code*).
+- **Remove beside Rename.** The same report found the Passkeys row's *Rename* (outlined) and
+  *Remove* (the kit's `bare`, whose bleed gives its padding back as negative margin) touching and
+  unlike. A row's destructive action is now the kit's `danger` button at the row's size, outlined at
+  rest like its neighbor and red only in its confirm: *Remove* on a passkey and on a phone number,
+  and *Disconnect* on Google or Apple. A Settings row too narrow for its label, value and actions (a
+  phone) moves the actions to a line of their own instead of crushing the value.
+- **A guard holds it.** `packages/guards`' `reverificationDialog.test.ts` fails when web code imports
+  Clerk's hook anywhere but the wrapper, makes a call Clerk guards without importing ours, imports
+  Clerk's prebuilt profile components, or opens Clerk's own reverification or profile UI, and when
+  `AppProviders` loses the provider.
+
+**Why:** the stock card was the one Clerk screen left on the web, in the wrong theme and voice, at
+the moment someone is changing how they sign in, which is when a screen that doesn't look like Gli
+most looks like a phish.
+
+**Cost:** the dialog drives Clerk's session verification calls (`startVerification`,
+`prepareFirstFactorVerification` and the rest) as their types and the installed clerk-js read; Clerk
+documents the email-code flow only, so the texted code, the passkey and the second step are
+unproven against real Clerk until a walk on dev. A way Clerk adds later is not shown until we build
+it. The phone app has no guarded call today; when it gains one it needs its own screen (B04's
+running list).
+
+**Related:** D268, D444, D475, D477, D486, [`phase-B08`](./phases/B08-email-redesign.md) §20,
+[`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
+
 ## D491 — A watch maker's delivery is filtered in memory on arrival, by two tests: near a lake to invite, on the ice to keep a track (B09-1, amends D24)
 
 **Decided (2026-12-21, the founder's answers 6, 7 and 8 to the B09 plan).** Every activity a watch

@@ -1,9 +1,9 @@
 import type { SessionWithActivitiesResource, UserResource } from '@clerk/shared/types';
-import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
+import { useClerk, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import { useEffect, useRef, useState } from 'react';
-
 import { toast } from '../../kit/toast';
+import { useReverification } from '../auth/reverification';
 import { settle } from './clerkState';
 import type { OtherSessionsCount, OtherSessionsSectionProps } from './OtherSessionsSection';
 
@@ -34,7 +34,7 @@ const places = (n: number) => `${n} other ${n === 1 ? 'device' : 'devices'}`;
 
 /**
  * The toast for a finished run: `done` signed out, `left` still signed in, and whether the person
- * stepped back from Clerk's "confirm it's you" (which says nothing unless some were already out).
+ * stepped back from "confirm it's you" (which says nothing unless some were already out).
  */
 export function signOutWords(
   done: number,
@@ -109,7 +109,7 @@ export async function freshSessions(
  * that fails leaves the rest to run. What went is judged by a fresh list after (`confirmByState`'s
  * rule): offline, Clerk resolves a call with nothing done, and a revoke whose answer was lost may
  * still have landed. Revoking is one of the actions Clerk guards with reverification (its own
- * *Active devices* list wraps it), so `useReverification` opens Clerk's "confirm it's you" when the
+ * *Active devices* list wraps it), so `useReverification` opens our *Confirm it's you* (D490) when the
  * session is past its window; the first revoke asks, the rest ride on the fresh confirmation.
  * Stepping back from it stops the run and, with nothing signed out, says nothing.
  */

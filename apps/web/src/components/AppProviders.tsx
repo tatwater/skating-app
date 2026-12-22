@@ -8,6 +8,7 @@ import { useAuthForConvex } from '../lib/convexSignIn';
 import { env } from '../lib/env';
 import { FeatureFlagsProvider } from '../lib/featureFlags';
 import { AnalyticsBridge } from './Analytics';
+import { ReverificationProvider } from './skater/auth/reverification';
 import { CrashScreen } from './skater/CrashScreen';
 import { ThemeProvider, useTheme } from './theme-provider';
 
@@ -44,8 +45,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
  * Clerk + Convex, under the theme so Clerk's `appearance` can follow it.
  *
  * Setting `appearance` here rather than on each `<SignIn>`/`<SignUp>` means anything Clerk renders
- * later — a `<UserProfile>`, an org switcher, a verification modal — is themed by default instead of
- * arriving unstyled and needing the prop threaded to it.
+ * later is themed by default instead of arriving unstyled and needing the prop threaded to it. The
+ * web draws none of Clerk's own screens today: sign-in is ours, and Clerk's "confirm it's you" is
+ * answered by ours too (`ReverificationProvider`, D490).
  */
 function AuthedProviders({ children }: { children: ReactNode }) {
   const [convex] = useState(() => new ConvexReactClient(env.convexUrl));
@@ -60,7 +62,10 @@ function AuthedProviders({ children }: { children: ReactNode }) {
       <ConvexProviderWithClerk client={convex} useAuth={useAuthForConvex}>
         {/* PostHog on a yes only (B07-4), and the flags it no longer serves. */}
         <AnalyticsBridge />
-        <FeatureFlagsProvider>{children}</FeatureFlagsProvider>
+        <FeatureFlagsProvider>
+          {/* Clerk's "confirm it's you", in our own dialog (D490): one, for every Settings change. */}
+          <ReverificationProvider>{children}</ReverificationProvider>
+        </FeatureFlagsProvider>
       </ConvexProviderWithClerk>
     </ClerkProvider>
   );

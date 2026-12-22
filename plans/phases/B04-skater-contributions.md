@@ -291,6 +291,13 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   a pick, while the picked photos come into the sheet, wants to be calmer. *Not yet planned.*
 - **2026-12-21 · asked for by** the founder, at B07's close — a control in Settings for a skater
   to change their username. *Not yet planned.*
+- **2026-12-21 · found by** the *Confirm it's you* build (D490) — the phone app makes none of the
+  calls Clerk guards with reverification today (no passkeys, phone number, connected accounts or
+  sessions in its Settings), so it has no stock card to replace. The day it gains one, it needs its
+  own *Confirm it's you* screen: `@clerk/expo`'s `useReverification` with `onNeedsReverification`,
+  driving the session's verification calls as the web's `auth/confirmWays.ts` does, and the web's
+  guard (`packages/guards`' `reverificationDialog.test.ts`) widened to `apps/mobile`. *Not yet
+  planned.*
 
 ---
 

@@ -116,8 +116,8 @@ export function OtherSessionsSection({
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel />
-                    {/* Closed before the work, which Clerk may stop to ask "confirm it's you" in
-                      its own dialog; a modal left open under that would hide it. The outcome is
+                    {/* Closed before the work, which Clerk may stop to ask "confirm it's you"
+                      (our dialog, D490); a confirm left open under that would sit behind it. The outcome is
                       the page's toast, and the button holds busy meanwhile. */}
                     <AlertDialogAction
                       onClick={() => {

@@ -153,6 +153,21 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     if (heldUnderCancel) blocker.reset?.();
   }, [heldUnderCancel, blocker]);
 
+  /** The host's leave question is up (5.31): the sheet's own Remove question gives way to it. */
+  const leaveAsked = blocker.status === 'blocked' && !sheetAsking;
+
+  // A Post landing while the leave question is up (a reconnect's resend) closes the sheet past the
+  // blocker, which still holds what it blocked — and would ask it again over the next sheet. Settled
+  // as the sheet goes. A held link or × is dropped: letting it through would go where it was going.
+  // A held Back is let through: the browser has already gone back, and a drop would send it forward
+  // to an entry the Post's navigation replaced, leaving the router to swallow the next real Back.
+  const heldPastClose = !open && blocker.status === 'blocked';
+  useEffect(() => {
+    if (!heldPastClose) return;
+    if (blocker.action === 'PUSH' || blocker.action === 'REPLACE') blocker.reset?.();
+    else blocker.proceed?.();
+  }, [heldPastClose, blocker]);
+
   /** The next open settles a marker: the draft came back, or it was abandoned. */
   const settleAbandon = useCallback(
     (reopenedDraftId: string | null) => {
@@ -298,6 +313,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
                   onDone: done,
                   onAsking: setSheetAsking,
                 }}
+                leaveAsked={leaveAsked}
               />
             ) : (
               <div className="flex size-full items-center justify-center">
@@ -308,7 +324,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
         </SheetContainerProvider>
         {/* Inside the sheet, not beside it: drawn over it, and its Esc is its own (Keep writing). */}
         <LeaveDialog
-          open={blocker.status === 'blocked' && !sheetAsking}
+          open={leaveAsked}
           sent={postCreateSent(attempt)}
           container={container}
           onKeep={() => blocker.reset?.()}

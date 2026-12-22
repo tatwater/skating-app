@@ -87,27 +87,22 @@ export const HOUR_MS = 60 * 60 * 1000;
  * **The notices of Clerk's that are ours too** (D479, D484), by Clerk's template slug. Each needs
  * nothing from Clerk's template data but the address it goes to, except the invitation, whose link
  * is Clerk's own, and a new-device sign-in, whose details are. Kept here, not beside the webhook's
- * reducer, so the claim's mutations don't load the signature library to read them. Where each slug
- * comes from, since Clerk documents no list of them:
+ * reducer, so the claim's mutations don't load the signature library to read them.
  *
- * - `invitation` — Clerk's Backend API (`template_slug` on *Create an invitation*, default
- *   `invitation`) and `clerk/javascript`'s `InvitationApi.ts`. Confirmed.
- * - `sign_in_attempt_email_not_found` — named in a public issue of another Clerk app (2026-11-30);
- *   not in Clerk's docs. Unproven until dev's first one is seen.
- * - `new_device_sign_in` — matched on by two other apps' public code (one parses its `email.created`,
- *   one lists its template's variables); not in Clerk's docs. Unproven until dev's first one is seen.
- * - `passkey_added`, `passkey_removed`, `sign_up_attempt_email_exists` — read off the dashboard's
- *   template names the way the ones above are spelled. Unproven until dev's first one is seen.
+ * **All six are confirmed** against the dev instance's own template list, read through the Clerk
+ * CLI on 2026-12-21 (Clerk documents no list of them). `passkey_added` and `passkey_removed` are also
+ * proven end to end on production: both emails arrived, ours and Clerk's, and then Clerk's delivery
+ * of those two was turned off. Until that list was read the sign-up notice was guessed as
+ * `sign_up_attempt_email_exists`, which never matched, so Clerk alone sent it.
  *
  * A slug that turns out wrong fails safe while Clerk's own delivery is on: that email is ignored here
- * and Clerk still sends its own. The webhook logs every slug it leaves to Clerk, so dev's log shows
- * the real one the first time each fires (B08 §18, §19).
+ * and Clerk still sends its own. The webhook logs every slug it leaves to Clerk (B08 §18, §19).
  */
 export const CLERK_NOTICE_SLUGS = {
   passkey_added: 'passkeyAdded',
   passkey_removed: 'passkeyRemoved',
   sign_in_attempt_email_not_found: 'signInNoAccount',
-  sign_up_attempt_email_exists: 'signUpExisting',
+  sign_up_attempt_email_claimed: 'signUpExisting',
   invitation: 'invitation',
   new_device_sign_in: 'newDeviceSignIn',
 } as const;
@@ -329,7 +324,7 @@ export function authEmailContent(event: ClerkAuthEmail, frame: AuthEmailFrame): 
     case 'sign_in_attempt_email_not_found': {
       return signInNoAccountEmail({ stamp });
     }
-    case 'sign_up_attempt_email_exists': {
+    case 'sign_up_attempt_email_claimed': {
       const signInUrl = webPage('/sign-in');
       return signUpExistingEmail({ stamp, ...(signInUrl !== undefined ? { signInUrl } : {}) });
     }
