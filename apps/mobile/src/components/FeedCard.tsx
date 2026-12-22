@@ -125,13 +125,16 @@ export function FeedCard({
         </XStack>
       )}
 
-      {card.suitabilityLabel ||
+      {card.accidentLabel ||
+      card.suitabilityLabel ||
       card.thinIceLabel ||
       card.qualityLabel ||
       card.vantageLabel ||
       card.sightingLabels.length > 0 ||
       chips.length > 0 ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
+          {/* Someone went through (D501): first, whatever else the report says. */}
+          {card.accidentLabel ? <Badge tone="danger">{card.accidentLabel}</Badge> : null}
           {/* The who-claim leads (D3 / D190): "Don't go" before "Great", in the warning treatment. */}
           {card.suitabilityLabel ? (
             <Badge tone={card.isDontGo ? 'danger' : 'solid'}>{card.suitabilityLabel}</Badge>

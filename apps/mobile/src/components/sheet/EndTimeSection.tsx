@@ -62,8 +62,11 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
   // Photos shared to Gli (A10-8 §8.7) suggest their own end — a ghost the author taps (D188). While
   // one stands, *now* is not preselected: it is the photos' day that is in question, not today's.
   const fromPhotos = sheet.fields.endTime.chips.find((c) => c.key === 'photos');
+  // Nor with an accident in the report (D501): the time they give for that stands for this one, and
+  // *now* would be an answer nobody gave.
+  const accident = sheet.scalars.accident !== undefined;
   useEffect(() => {
-    if (chosen !== undefined || sheet.fields.endTime.touched || fromPhotos) return;
+    if (chosen !== undefined || sheet.fields.endTime.touched || fromPhotos || accident) return;
     const pre = row.preselected !== undefined ? row.chips[row.preselected] : undefined;
     if (!pre) return;
     dispatch(
@@ -76,7 +79,7 @@ export function EndTimeSection({ report, body, dispatch, gaps, editing, timeZone
       },
       { quiet: true },
     );
-  }, [chosen, dispatch, row, sheet.fields.endTime.touched, fromPhotos]);
+  }, [chosen, dispatch, row, sheet.fields.endTime.touched, fromPhotos, accident]);
 
   const choose = (ms: number) =>
     dispatch({

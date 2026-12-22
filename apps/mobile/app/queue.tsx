@@ -1,5 +1,6 @@
 import { useNetInfo } from '@react-native-community/netinfo';
 import {
+  ACCIDENT_MARK,
   formatSkateTime,
   type HazardQueueItem,
   hazardTypeLabel,
@@ -23,6 +24,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { Badge } from '../src/components/detailUi';
 import { useOfflineDrafts } from '../src/components/OfflineDraftsContext';
+import type { AccidentPin } from '../src/lib/accidentPin';
 import { confirmDraftDelete } from '../src/lib/confirmDraftDelete';
 import { doorHref } from '../src/lib/sheetDoors';
 
@@ -194,7 +196,13 @@ function HazardItemRow({
   onResend: () => void;
 }) {
   const pending = isHazardItemFlushable(item);
-  const title = item.kind === 'hazard' ? hazardTypeLabel(item.type) : 'Hazard confirmation';
+  // An accident's pin (D501) says what it is, so it isn't deleted for an ordinary one.
+  const title =
+    item.kind !== 'hazard'
+      ? 'Hazard confirmation'
+      : (item as AccidentPin).wentThroughAt !== undefined
+        ? `${hazardTypeLabel(item.type)} · ${ACCIDENT_MARK.toLowerCase()}`
+        : hazardTypeLabel(item.type);
   return (
     <YStack
       gap="2"

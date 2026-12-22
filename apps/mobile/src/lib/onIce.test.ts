@@ -1,4 +1,10 @@
-import type { DirectionalFix, LatLng } from '@skating/core';
+import {
+  createQueuedHazard,
+  type DirectionalFix,
+  type HazardQueueItem,
+  type LatLng,
+  pointRadiusShape,
+} from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import {
   type AlertSession,
@@ -6,11 +12,14 @@ import {
   dismissBanner,
   emptyAlertSession,
   type HazardRow,
+  handOverSentPins,
+  isLocalPin,
   onIceControlMode,
   type RealertCadence,
   resolveOnIceBody,
   shouldAutoSelectOnIce,
   toProximityHazards,
+  withQueuedAccidentPins,
 } from './onIce';
 
 const HERE: LatLng = { lat: 44.4759, lng: -73.2121 };
@@ -387,5 +396,93 @@ describe('onIceControlMode', () => {
   it('yields the bottom of the screen to a hazard capture, session or not', () => {
     expect(onIceControlMode({ ...base, capturingHazard: true })).toBe('hidden');
     expect(onIceControlMode({ ...base, armed: true, capturingHazard: true })).toBe('hidden');
+  });
+});
+
+describe('where someone went through (D501)', () => {
+  const WENT = Date.UTC(2027, 0, 9, 17);
+  const queued = (over: object = {}): HazardQueueItem =>
+    ({
+      ...createQueuedHazard({
+        id: 'q1',
+        idempotencyKey: 'k1',
+        now: WENT,
+        type: 'thin_ice',
+        shape: pointRadiusShape(HERE, 50),
+        waterBodyId: 'pond',
+      }),
+      wentThroughAt: WENT,
+      ...over,
+    }) as HazardQueueItem;
+  const onServer = row({
+    _id: 'h9',
+    type: 'thin_ice',
+    radiusMeters: 50,
+    confirmCount: 0,
+    wentThroughAt: WENT,
+  });
+
+  it('warns in full with nobody’s confirmation, and says when', () => {
+    const { fired } = advanceOnIceSession(emptyAlertSession(), still(HERE), hazards(onServer));
+    expect(fired).toMatchObject({ hazardId: 'h9', kind: 'warning', wentThroughAt: WENT });
+    const plain = row({ confirmCount: 0 });
+    const soft = advanceOnIceSession(emptyAlertSession(), still(HERE), hazards(plain)).fired;
+    expect(soft).toMatchObject({ kind: 'confirm_request' });
+    expect(soft).not.toHaveProperty('wentThroughAt');
+  });
+
+  it('warns from the phone’s own queue, before it has ever been sent', () => {
+    const pins = withQueuedAccidentPins([], [queued()], 'pond');
+    const { fired } = advanceOnIceSession(emptyAlertSession(), still(HERE), pins);
+    expect(fired).toMatchObject({ kind: 'warning', wentThroughAt: WENT });
+    expect(isLocalPin(fired?.hazardId ?? '')).toBe(true);
+    expect(isLocalPin('h9')).toBe(false);
+  });
+
+  it('takes only an accident’s pin, on this lake or with no lake named, not sent yet', () => {
+    const ids = (item: HazardQueueItem, lake: string | null = 'pond') =>
+      withQueuedAccidentPins([], [item], lake).map((h) => h.id);
+    expect(ids(queued())).toEqual(['local:q1']);
+    expect(ids(queued({ waterBodyId: undefined }))).toEqual(['local:q1']);
+    expect(ids(queued({ waterBodyId: 'elsewhere' }))).toEqual([]);
+    expect(ids(queued({ wentThroughAt: undefined }))).toEqual([]);
+    expect(ids(queued({ status: 'done', hazardId: 'h9' }))).toEqual([]);
+    expect(ids(queued({ kind: 'confirmation' }))).toEqual([]);
+    expect(ids(queued(), null)).toEqual([]);
+  });
+
+  it('is one pin once the server has it, though the answer never came back', () => {
+    const rows = hazards(onServer);
+    expect(withQueuedAccidentPins(rows, [queued({ status: 'creating' })], 'pond')).toEqual(rows);
+    // Another accident, or the same instant across the lake, is its own.
+    const other = hazards(row({ ...onServer, wentThroughAt: WENT + 1 }));
+    expect(withQueuedAccidentPins(other, [queued()], 'pond')).toHaveLength(2);
+    const far = hazards(
+      row({ ...onServer, geometry: { type: 'Point', coordinates: [AWAY.lng, AWAY.lat] } }),
+    );
+    expect(withQueuedAccidentPins(far, [queued()], 'pond')).toHaveLength(2);
+  });
+
+  it('isn’t said twice when it reaches the server, and its banner can then open it', () => {
+    const before = withQueuedAccidentPins([], [queued()], 'pond');
+    const said = advanceOnIceSession(emptyAlertSession(), still(HERE), before);
+    const after = hazards(onServer);
+    const session = handOverSentPins(said, before, after);
+    expect(session.banner?.hazardId).toBe('h9');
+    expect(session.approached.has('h9')).toBe(true);
+    const next = advanceOnIceSession(dismissBanner(session), still(HERE), after);
+    expect(next.fired).toBeNull();
+  });
+
+  it('hands nothing over for a pin not alerted, or not there yet', () => {
+    const before = withQueuedAccidentPins([], [queued()], 'pond');
+    const quiet = emptyAlertSession();
+    expect(handOverSentPins(quiet, before, hazards(onServer))).toBe(quiet);
+    const said: AlertSession = { ...quiet, alerted: new Set(['local:q1']) };
+    expect(handOverSentPins(said, before, before)).toBe(said);
+    const sent = handOverSentPins(said, before, hazards(onServer));
+    expect([...sent.alerted]).toEqual(['local:q1', 'h9']);
+    expect(sent.approached.size).toBe(0);
+    expect(sent.banner).toBeNull();
   });
 });

@@ -1,0 +1,61 @@
+/**
+ * **Someone went through the ice, as a reader sees it on the phone** (D501). Every word is core's; this
+ * reads a report into them, and never hands on how anyone is: the server takes that off everyone
+ * else's read, and the author's own page says no more than anyone's.
+ */
+
+import {
+  type Accident,
+  type AccidentRow,
+  accidentForReaders,
+  accidentLead,
+  accidentRows,
+  accidentWhen,
+  firstName,
+  rescueAddedLine,
+} from '@skating/core';
+
+/** A report as it carries the section; one from before there was one carries nothing. */
+interface MaybeAccident {
+  skateEndTime: number;
+  accident?: Omit<Accident, 'outcome'>;
+}
+
+export interface AccidentStory {
+  /** `Pat went through the ice.` and when, on one line. */
+  lead: string;
+  when: string;
+  rows: AccidentRow[];
+  /** `Rescue details added Jan 11`, once somebody has been named. */
+  rescueLine?: string;
+}
+
+/** *What happened*, or `null` on a report with no accident, which says nothing about the ice (D3). */
+export function accidentStory(
+  report: MaybeAccident,
+  args: { authorName: string | undefined; timeZone: string; now: number },
+): AccidentStory | null {
+  if (!report.accident) return null;
+  const accident = accidentForReaders(report.accident as Accident);
+  const when = accidentWhen(
+    {
+      ...(accident.at !== undefined ? { at: accident.at } : {}),
+      skateEndTime: report.skateEndTime,
+    },
+    args.timeZone,
+    args.now,
+  );
+  return {
+    lead: accidentLead(accident.who, firstName(args.authorName ?? '') || 'The author'),
+    when: `${when.charAt(0).toUpperCase()}${when.slice(1)}`,
+    rows: accidentRows(accident),
+    ...(accident.rescue !== undefined
+      ? { rescueLine: rescueAddedLine(accident.rescue.updatedAt, args.timeZone) }
+      : {}),
+  };
+}
+
+/** The box as `accidents.setRescue` takes it: nothing in it clears what was there. */
+export function rescueToSave(text: string): string | null {
+  return text.trim() === '' ? null : text.trim();
+}

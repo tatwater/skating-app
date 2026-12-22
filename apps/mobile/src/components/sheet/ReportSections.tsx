@@ -41,7 +41,6 @@ import {
   sheetReducer,
   sightingAllowedFrom,
   sightingsMakePins,
-  THIN_ICE_QUESTIONS,
   updateReport,
   whereCardsFor,
   whereMarkText,
@@ -50,9 +49,10 @@ import { useQuery } from 'convex/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Text, XStack, YStack } from 'tamagui';
 import { updateSheet } from '../../lib/sheetStore';
-import { audienceHeld, audienceOptions } from '../../lib/thinIceSheet';
+import { audienceOptions, audienceReason } from '../../lib/thinIceSheet';
 import { TextArea } from '../ThemedInputs';
 import { AccessSection } from './AccessSection';
+import { AccidentSection } from './AccidentSection';
 import { EndTimeSection } from './EndTimeSection';
 import { HazardsSection } from './HazardsSection';
 import { NoteNudges } from './NoteNudges';
@@ -72,10 +72,13 @@ import { type WhereCard, WhereCards } from './WhereCards';
 export function ReportSections({
   report,
   gaps,
+  accidentNeeded,
   editing,
 }: {
   report: SheetReport;
   gaps: SectionProps['gaps'];
+  /** *Post* wants to know who went in (D501). The section is outside the counted ones, and so is this. */
+  accidentNeeded: boolean;
   editing: boolean;
 }) {
   const body = useSheetBody(report.sheet.waterBodyId);
@@ -101,6 +104,7 @@ export function ReportSections({
   return (
     <YStack>
       <HowWasIt {...props} />
+      <AccidentSection {...props} needed={accidentNeeded} />
       <ObservedFromSection {...props} />
       <EndTimeSection {...props} />
       <IceAndSurface {...props} />
@@ -118,6 +122,7 @@ export function ReportSections({
 
 function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
+  const reason = audienceReason(sheet);
   return (
     <SheetSection
       label="How was it?"
@@ -155,7 +160,7 @@ function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
           />
         ))}
       </XStack>
-      {audienceHeld(sheet) ? <SheetHint>{THIN_ICE_QUESTIONS.audience}</SheetHint> : null}
+      {reason !== null ? <SheetHint>{reason}</SheetHint> : null}
     </SheetSection>
   );
 }

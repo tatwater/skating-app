@@ -18,10 +18,14 @@ import {
   evaluateDirectionalAlert,
   evaluateOnIceAlert,
   type HazardAlert,
+  type HazardQueueItem,
   type HazardShape,
   type HazardType,
+  haversineMeters,
+  hazardCenterPoint,
   type ProximityHazard,
 } from '@skating/core';
+import type { AccidentPin } from './accidentPin';
 
 /** The hazard fields the cached list gives us, as `hazards.listForBody` returns them. */
 export interface HazardRow {
@@ -39,6 +43,8 @@ export interface HazardRow {
    * the singleton case, which is nearly every hazard.
    */
   clusterConfirmCount?: number;
+  /** When someone went through the ice there (D501): it warns in full, whoever has confirmed it. */
+  wentThroughAt?: number;
 }
 
 /** Narrow a stored clipped footprint to the areal geometry the distance math measures against. */
@@ -76,8 +82,78 @@ export function toProximityHazards(rows: readonly HazardRow[]): ProximityHazard[
         ...(r.bufferMeters !== undefined ? { bufferMeters: r.bufferMeters } : {}),
       },
       ...(clippedFootprint ? { clippedFootprint } : {}),
+      ...(r.wentThroughAt !== undefined ? { wentThroughAt: r.wentThroughAt } : {}),
     };
   });
+}
+
+// ── An accident's pin still on this phone (D501) ──────────────────────────────────────────────────
+
+const LOCAL_PREFIX = 'local:';
+/** A pin on this phone alone: there is no hazard on the server to open or answer about. */
+export const isLocalPin = (hazardId: string): boolean => hazardId.startsWith(LOCAL_PREFIX);
+
+/** One spot, before the server had it and after. The instant is sent as it is, and so is the shape. */
+const SAME_SPOT_M = 25;
+function isSamePin(a: ProximityHazard, b: ProximityHazard): boolean {
+  if (a.wentThroughAt === undefined || a.wentThroughAt !== b.wentThroughAt) return false;
+  const from = hazardCenterPoint(a.shape.geometry);
+  const to = hazardCenterPoint(b.shape.geometry);
+  return from !== null && to !== null && haversineMeters(from, to) <= SAME_SPOT_M;
+}
+
+/**
+ * The lake's hazards with the accident pins this phone hasn't sent yet, so the spot warns whoever
+ * carries it from the moment it is placed, signal or none. One the server already has is the server's.
+ */
+export function withQueuedAccidentPins(
+  rows: readonly ProximityHazard[],
+  items: readonly HazardQueueItem[],
+  waterBodyId: string | null,
+): ProximityHazard[] {
+  if (waterBodyId === null) return [...rows];
+  const queued = (items as readonly (AccidentPin | HazardQueueItem)[]).flatMap((item) => {
+    if (item.kind !== 'hazard' || item.status === 'done') return [];
+    const { wentThroughAt } = item as AccidentPin;
+    if (wentThroughAt === undefined) return [];
+    // Drawn with no lake named: its own place decides, as the flush's search for its lake will.
+    if (item.waterBodyId !== undefined && item.waterBodyId !== waterBodyId) return [];
+    const pin: ProximityHazard = {
+      id: `${LOCAL_PREFIX}${item.id}`,
+      type: item.type,
+      confirmCount: 0,
+      shape: item.shape,
+      wentThroughAt,
+    };
+    return rows.some((row) => isSamePin(pin, row)) ? [] : [pin];
+  });
+  return [...rows, ...queued];
+}
+
+/**
+ * The session once a pin of this phone's has reached the server and comes back under its own id: what
+ * was said about it stays said, and a banner that is up can now open it.
+ */
+export function handOverSentPins(
+  session: AlertSession,
+  before: readonly ProximityHazard[],
+  after: readonly ProximityHazard[],
+): AlertSession {
+  let next = session;
+  for (const pin of before) {
+    if (!isLocalPin(pin.id) || !session.alerted.has(pin.id)) continue;
+    const sent = after.find((h) => !isLocalPin(h.id) && isSamePin(pin, h));
+    if (sent === undefined) continue;
+    next = {
+      alerted: new Set([...next.alerted, sent.id]),
+      approached: next.approached.has(pin.id)
+        ? new Set([...next.approached, sent.id])
+        : next.approached,
+      banner:
+        next.banner?.hazardId === pin.id ? { ...next.banner, hazardId: sent.id } : next.banner,
+    };
+  }
+  return next;
 }
 
 /** Re-alert cadence (founder call, 2026-07-21) — how often the same hazard may alert you. */
@@ -99,6 +175,8 @@ export const DEFAULT_HYSTERESIS_MULTIPLIER = 2;
 export interface SessionAlert extends HazardAlert {
   /** Present only for a directional (Layer-2) alert: seconds until the projected path reaches it. */
   secondsToEncounter?: number;
+  /** When someone went through the ice there (D501), for the banner to say. */
+  wentThroughAt?: number;
 }
 
 /**
@@ -240,7 +318,10 @@ export function advanceOnIceSession(
   // directional one (distance = where the path meets the footprint), so "you're on it" beats "it's
   // ahead" when both apply to the same fix.
   const merged: SessionAlert[] = [...proximity, ...ahead];
-  const top = merged.sort((a, b) => a.distanceMeters - b.distanceMeters)[0];
+  const nearest = merged.sort((a, b) => a.distanceMeters - b.distanceMeters)[0];
+  const wentThroughAt = hazards.find((h) => h.id === nearest?.hazardId)?.wentThroughAt;
+  const top: SessionAlert | undefined =
+    nearest && wentThroughAt !== undefined ? { ...nearest, wentThroughAt } : nearest;
 
   if (!top) return { alerted, approached, banner: session.banner, fired: null };
   if (session.banner) return { alerted, approached, banner: session.banner, fired: null };

@@ -1,4 +1,5 @@
 import {
+  ACCIDENT_QUESTIONS,
   emptySheet,
   inchesToCm,
   isValidThicknessReading,
@@ -7,6 +8,7 @@ import {
   type Suitability,
   selectedValues,
   sheetReducer,
+  THIN_ICE_QUESTIONS,
   type ThicknessReadingInput,
   toReportInput,
 } from '@skating/core';
@@ -17,6 +19,7 @@ import {
   audienceHeld,
   audienceMoved,
   audienceOptions,
+  audienceReason,
   bandActions,
   type NoteNudgeKind,
   noteNudges,
@@ -103,6 +106,38 @@ describe('who it is for', () => {
       band: '4_6',
     });
     expect(lit(sheet)).toEqual(['not_for_beginners']);
+  });
+});
+
+describe('who it is for after someone went through', () => {
+  const accident: SheetAction = { type: 'setScalar', key: 'accident', value: { who: ['me'] } };
+
+  it('is anyone but beginners, and says why', () => {
+    const sheet = play(blank(), accident);
+    expect(audienceReason(blank())).toBeNull();
+    expect(audienceReason(sheet)).toBe(ACCIDENT_QUESTIONS.audience);
+    expect(option(sheet, 'beginner_friendly')).toMatchObject({ available: false, action: null });
+    for (const value of ['not_for_beginners', 'experienced_only', 'dont_go'] as const) {
+      const picked = play(sheet, option(sheet, value).action);
+      expect(lit(picked)).toEqual([value]);
+      expect(lit(play(picked, option(picked, value).action))).toEqual([]);
+    }
+  });
+
+  it('is nobody’s until they pick, and keeps a beginner pick as Not for beginners', () => {
+    expect(lit(play(blank(), accident))).toEqual([]);
+    const moved = play(blank(), pick('beginner_friendly'), accident);
+    expect(lit(moved)).toEqual(['not_for_beginners']);
+    // Said beside the row alone: no reading moved it.
+    expect(audienceMoved(moved)).toBe(false);
+    const back = play(moved, { type: 'setScalar', key: 'accident', value: undefined });
+    expect(lit(back)).toEqual(['beginner_friendly']);
+  });
+
+  it('gives thin ice’s reason when that holds it tighter', () => {
+    const sheet = play(blank(), accident, under2);
+    expect(audienceReason(sheet)).toBe(THIN_ICE_QUESTIONS.audience);
+    expect(option(sheet, 'not_for_beginners').available).toBe(false);
   });
 });
 

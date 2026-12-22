@@ -1,6 +1,7 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  ACCIDENT_COMMENT_NOTE,
   describeLocatedChip,
   describeSighting,
   describeSnow,
@@ -28,10 +29,12 @@ import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { Alert, Image, Pressable } from 'react-native';
 import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
+import { accidentStory } from '../lib/accidentView';
 import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs } from '../lib/signedInArgs';
 import { thinIceContextOf } from '../lib/thinIceView';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
+import { AccidentMark, AccidentStorySection, useAccidentTimeZone } from './AccidentStory';
 import { Comments } from './CommentThread';
 import { Badge, Chips, DetailLoading, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
@@ -121,6 +124,8 @@ export function ReportDetail({ reportId }: { reportId: string }) {
     return () => setTrackPath(null);
   }, [track, setTrackPath]);
 
+  const accidentZone = useAccidentTimeZone(report?.accident ? report.waterBodyId : undefined);
+
   if (report === undefined) return <DetailLoading />;
   if (report === null) {
     return (
@@ -136,6 +141,11 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const authorName = author?.displayName;
   const authorBlocked = (blockedIds ?? []).includes(report.authorId);
   const isOwn = me?._id === report.authorId;
+  const accident = accidentStory(report, {
+    authorName,
+    timeZone: accidentZone,
+    now: Date.now(),
+  });
   const readings = report.iceThickness?.readings ?? [];
   // This report's own readings only: a Post over several lakes warns on the one that was thin.
   const thinIce = thinIceOf(report.iceThickness);
@@ -205,12 +215,15 @@ export function ReportDetail({ reportId }: { reportId: string }) {
       {/* The who-claim leads (D3 / D190): "Don't go" before "Great", in the warning treatment;
           then the vantage when it was not the ice (D191), and what the author saw rather than
           skated, each where it was (D210). */}
-      {report.suitability ||
+      {accident ||
+      report.suitability ||
       report.skateQuality ||
       (report.observedFrom && report.observedFrom !== 'on_ice') ||
       sightingLines.length > 0 ||
       report.conflicting ? (
         <XStack gap="1-5" flexWrap="wrap" alignItems="center">
+          {/* Someone went through (D501): ahead of all of it. */}
+          {accident ? <AccidentMark /> : null}
           {report.suitability ? (
             <Badge tone={report.suitability === 'dont_go' ? 'danger' : 'solid'}>
               {SUITABILITY_LABELS[report.suitability]}
@@ -227,6 +240,15 @@ export function ReportDetail({ reportId }: { reportId: string }) {
           ))}
           {report.conflicting ? <Badge>Conflicting reports</Badge> : null}
         </XStack>
+      ) : null}
+
+      {accident ? (
+        <AccidentStorySection
+          story={accident}
+          reportId={report._id}
+          rescue={report.accident?.rescue?.text}
+          canEdit={isOwn && report.moderationStatus === 'visible' && !isLeaving(me)}
+        />
       ) : null}
 
       {/* The words this Report was posted with (A10 / D186) — the author's, over the data. */}
@@ -481,7 +503,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         </XStack>
       ) : null}
 
-      <Comments reportId={report._id} />
+      <Comments reportId={report._id} note={accident ? ACCIDENT_COMMENT_NOTE : undefined} />
     </YStack>
   );
 }
