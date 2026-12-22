@@ -1,6 +1,6 @@
 import { useAuth } from '@clerk/tanstack-react-start';
 import { api } from '@skating/convex/api';
-import { resolveEntryRoute } from '@skating/core';
+import { isWatchMaker, resolveEntryRoute } from '@skating/core';
 import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -30,6 +30,18 @@ import { SignInFailedScreen } from './skater/SignInFailedScreen';
  * so it renders bare in every auth state: no shell, and no redirect into an auth zone.
  */
 const GOOGLE_PHOTOS_CALLBACK = '/google-photos/callback';
+
+/**
+ * The pages that render bare in every auth state: the Google Photos callback, and each watch maker's
+ * `/<maker>/callback`. A maker's sign-in can come back after the Gli session has ended, and its page
+ * says so in a toast on its way to Settings (`WatchCallback`); the gate would send it to sign-in
+ * first, and the toast would never show.
+ */
+function rendersBare(pathname: string): boolean {
+  if (pathname === GOOGLE_PHOTOS_CALLBACK) return true;
+  const maker = /^\/([^/]+)\/callback$/.exec(pathname)?.[1];
+  return maker !== undefined && isWatchMaker(maker);
+}
 
 /**
  * Whether the router matched nothing: the root's `notFoundComponent` is about to render, and it
@@ -87,7 +99,7 @@ const STEP_ROUTES: ReadonlySet<string> = new Set(['account', 'terms', 'questions
  *
  * **A sign-in Convex refuses** (`signInFailed`, `lib/convexSignIn`) draws its own screen where the
  * page would be, with no redirect and no boot cookie, so *Try again* that works lands on the page the
- * person asked for and the next load holds as before. The Google Photos callback stays bare.
+ * person asked for and the next load holds as before. The callbacks (`rendersBare`) stay bare.
  */
 export function AuthGate({ children }: { children: ReactNode }) {
   // Read once, at the first render on each side: the server reads the request's cookie and the
@@ -136,7 +148,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   });
   // A 404 under an old-shell prefix (`/admin/nope`, `/u/a/b`) is still the 404: one shell, its own.
   const notFound = useRouterState({ select: isNotFound });
-  const bare = pathname === GOOGLE_PHOTOS_CALLBACK;
+  const bare = rendersBare(pathname);
   // `/terms` is the Terms step on the way in and the terms to read otherwise. A visit that was the
   // step stays the step's until it leaves `/terms`: once through, the gate sends the skater on as it
   // always did (whether the receipt's button, another tab's acceptance or anything else got them

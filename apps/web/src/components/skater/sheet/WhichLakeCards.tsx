@@ -6,6 +6,7 @@ import garminMark from '@/assets/brands/garmin-mark.svg';
 import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
 import { cn } from '@/lib/utils';
+import { WATCH_CARD_WORDS } from '@/lib/watchWords';
 
 /**
  * *Which lake?* (5.2/5.3, 5.17): until a Report has its lake, the instrument is the question — two
@@ -18,6 +19,9 @@ import { cn } from '@/lib/utils';
  *   half's); today the photos land on the Post and the lake is still asked.
  * - **Garmin** ships later (D24): one disabled row under the GPX card, marked *Coming soon*, with
  *   its official mark.
+ * - **From your watch**, for someone whose watch is connected: the `watch` slot takes the GPX card's
+ *   place with the skates their watch sent, and the GPX import moves to its foot (*Record on a
+ *   different device?*). The slot decides; for anyone not connected it hands back the GPX card.
  *
  * The cards take about two thirds of the pane's height, the search directly under them (Review 4).
  * Props only; `ReportSheet` wires it.
@@ -30,6 +34,7 @@ export function WhichLakeCards({
   onPhotos,
   googlePhotos,
   search,
+  watch,
 }: {
   /** 1 for the Post's first Report ("First"), 2+ for another ("Report 2"). */
   ordinal: number;
@@ -43,7 +48,66 @@ export function WhichLakeCards({
   googlePhotos?: ReactNode;
   /** The lake search, under the cards. */
   search: ReactNode;
+  /**
+   * The watch's card, when the slot is mounted: given the GPX card (for someone with no watch
+   * connected) and the GPX import as a foot line (for someone with one), it returns the first card.
+   */
+  watch?: (cards: { gpxCard: ReactNode; gpxFoot: ReactNode }) => ReactNode;
 }) {
+  const gpxImport = gpxEnabled ? (
+    (gpx ?? (
+      <Button size="sm" disabled data-attr="gpx-choose">
+        <FontAwesomeIcon icon={faPlus} />
+        Choose a file
+      </Button>
+    ))
+  ) : (
+    <Badge variant="outline">Coming soon</Badge>
+  );
+  const gpxCard = (
+    <Card
+      icon={faRoute}
+      title="From a GPX file"
+      sub="A track from your watch or phone picks its lake, and its time sets when you were there"
+      foot={
+        <div
+          data-slot="garmin-soon"
+          aria-disabled="true"
+          className="flex items-center gap-(--space-3) border-0 border-t border-solid border-line pt-(--space-3)"
+        >
+          <span
+            role="img"
+            aria-label="Garmin"
+            className="h-4 w-14 shrink-0 bg-fg2 [mask-position:left_center] [mask-repeat:no-repeat] [mask-size:contain]"
+            style={{ maskImage: `url("${garminMark}")` }}
+          />
+          <span className="min-w-0 truncate text-assist text-fg2">Sync skates from your watch</span>
+          <Badge variant="outline" className="ml-auto">
+            Coming soon
+          </Badge>
+        </div>
+      }
+    >
+      <Drop icon={faRoute} title="Drop a GPX file" mount="gpx-import" inert={!gpxEnabled}>
+        {gpxImport}
+      </Drop>
+    </Card>
+  );
+  const gpxFoot = (
+    <div
+      data-slot="watch-other-device"
+      data-mount="gpx-import"
+      className="flex flex-wrap items-center gap-(--space-3) border-0 border-t border-solid border-line pt-(--space-3)"
+    >
+      <FontAwesomeIcon icon={faRoute} className="shrink-0 text-fg2" />
+      {/* The words keep a reading width; on a narrow card the button drops beneath them. */}
+      <span className="flex min-w-0 flex-1 basis-40 flex-col text-assist leading-body text-fg2">
+        <span>{WATCH_CARD_WORDS.otherDevice}</span>
+        <span>{WATCH_CARD_WORDS.dropGpx}</span>
+      </span>
+      <div className="ml-auto shrink-0">{gpxImport}</div>
+    </div>
+  );
   return (
     <div
       data-slot="which-lake"
@@ -58,44 +122,7 @@ export function WhichLakeCards({
         </h2>
       </div>
       <div className="grid h-2/3 min-h-0 grid-cols-2 gap-(--space-6) max-md:h-auto max-md:grid-cols-1 max-md:gap-(--space-2_5)">
-        <Card
-          icon={faRoute}
-          title="From a GPX file"
-          sub="A track from your watch or phone picks its lake, and its time sets when you were there"
-          foot={
-            <div
-              data-slot="garmin-soon"
-              aria-disabled="true"
-              className="flex items-center gap-(--space-3) border-0 border-t border-solid border-line pt-(--space-3)"
-            >
-              <span
-                role="img"
-                aria-label="Garmin"
-                className="h-4 w-14 shrink-0 bg-fg2 [mask-position:left_center] [mask-repeat:no-repeat] [mask-size:contain]"
-                style={{ maskImage: `url("${garminMark}")` }}
-              />
-              <span className="min-w-0 truncate text-assist text-fg2">
-                Sync skates from your watch
-              </span>
-              <Badge variant="outline" className="ml-auto">
-                Coming soon
-              </Badge>
-            </div>
-          }
-        >
-          <Drop icon={faRoute} title="Drop a GPX file" mount="gpx-import" inert={!gpxEnabled}>
-            {gpxEnabled ? (
-              (gpx ?? (
-                <Button size="sm" disabled data-attr="gpx-choose">
-                  <FontAwesomeIcon icon={faPlus} />
-                  Choose a file
-                </Button>
-              ))
-            ) : (
-              <Badge variant="outline">Coming soon</Badge>
-            )}
-          </Drop>
-        </Card>
+        {watch !== undefined ? watch({ gpxCard, gpxFoot }) : gpxCard}
         <Card
           icon={faCamera}
           title="From your photos"
@@ -109,7 +136,8 @@ export function WhichLakeCards({
   );
 }
 
-function Card({
+/** One of *Which lake?*'s cards: its icon square, its title and line, its body, its foot. */
+export function Card({
   icon,
   title,
   sub,

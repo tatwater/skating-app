@@ -94,6 +94,8 @@ export type PersonViewProps = {
   onReviewRecord?: () => void;
   /** The Strava gate's row (D481, `stravaInvite.ts`), last in *Can do*; absent for a moderator. */
   stravaRow?: LeverRow | null;
+  /** The watch makers' invitation rows (`watchInvite.ts`), after Strava's; none for a moderator. */
+  watchRows?: readonly LeverRow[];
   className?: string;
 };
 
@@ -122,6 +124,7 @@ export function PersonView({
   recordPresence,
   onReviewRecord,
   stravaRow = null,
+  watchRows = [],
   className,
 }: PersonViewProps) {
   const acting = useActing(onAct);
@@ -166,7 +169,11 @@ export function PersonView({
           <div data-slot="person-left" className="flex min-w-0 flex-col">
             <LeverBlock
               title="Can do"
-              rows={[...canDoRows(p, { now, ...tz }), ...(stravaRow !== null ? [stravaRow] : [])]}
+              rows={[
+                ...canDoRows(p, { now, ...tz }),
+                ...(stravaRow !== null ? [stravaRow] : []),
+                ...watchRows,
+              ]}
               person={p}
               acting={acting}
               now={now}

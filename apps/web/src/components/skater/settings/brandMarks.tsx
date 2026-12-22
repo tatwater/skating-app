@@ -62,14 +62,15 @@ export function GoogleMark({ size = 18 }: { size?: number }) {
   );
 }
 
-export function StravaMark() {
+/** Strava's mark, scaled whole (the width and height keep its own proportion). */
+export function StravaMark({ width = 14, height = 20 }: { width?: number; height?: number }) {
   return (
     <svg
       role="img"
       aria-label="Strava"
       viewBox="3.46 0 17.08 24"
-      width="14"
-      height="20"
+      width={width}
+      height={height}
       data-slot="strava-mark"
     >
       <path

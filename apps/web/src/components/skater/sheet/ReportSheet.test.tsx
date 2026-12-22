@@ -1,4 +1,10 @@
-import { limitRefusal, type PostDraft, type PostSheet, sheetReducer } from '@skating/core';
+import {
+  limitRefusal,
+  type PostDraft,
+  type PostSheet,
+  sheetReducer,
+  WATCH_WORDS,
+} from '@skating/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
@@ -748,6 +754,24 @@ describe('the rest of the paths', () => {
         id: 'limit:report',
       }),
     );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(exits.onDone).not.toHaveBeenCalled();
+  });
+
+  it('a watch maker’s posting switch is a toast in its own words, never a line on the sheet', async () => {
+    const post = withEnd(withLake(openSheet()));
+    const closed = WATCH_WORDS.postingClosed('Garmin');
+    h.post.mockResolvedValue({
+      kind: 'refused',
+      message: `Mascoma Lake: ${closed}`,
+      draft: failed(post),
+    });
+    setSheet(post);
+    render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Good' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    await waitFor(() => expect(toasts.toast).toHaveBeenCalledWith({ title: closed, tone: 'warn' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(exits.onDone).not.toHaveBeenCalled();
   });

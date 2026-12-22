@@ -24,6 +24,8 @@ export interface WebDoorParams {
   body?: string;
   name?: string;
   edit?: string;
+  /** A held skate from the person's watch (`?postSkate=`); opened by `openSkateDoor`, not here. */
+  skate?: string;
 }
 
 /** Ids are minted here so the pure model never has to guess one. */
@@ -118,6 +120,10 @@ export function restoreMatchesDoor(restored: PostSheet, params: WebDoorParams): 
     return restored.mode.kind === 'edit' && restored.mode.reportId === params.edit;
   }
   if (restored.mode.kind === 'edit') return false;
+  // A skate: the draft already on it, or any touched one (the skate waits in *Which lake?*).
+  if (params.skate !== undefined) {
+    return restored.dirty || restored.reports.some((r) => r.activityId === params.skate);
+  }
   if (params.body === undefined) return true;
   if (restored.dirty) return true;
   return restored.reports.some((r) => r.sheet.waterBodyId === params.body);

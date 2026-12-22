@@ -23,6 +23,7 @@ import { GooglePhotosView } from './GooglePhotos';
 import { GpxImportView } from './GpxImport';
 import { HazardSheetChrome } from './HazardSheetFrame';
 import { InstrumentOverlay, type OverlayMap } from './InstrumentOverlay';
+import { InstrumentTitle } from './InstrumentPane';
 import type { InstrumentPin } from './instrumentFeatures';
 import { PhotoSortNote } from './PhotoSorter';
 import { PhotoTileMenu } from './PhotoTileMenu';
@@ -128,7 +129,13 @@ function LakeGround({ map }: { map: OverlayMap }) {
   );
 }
 
-function Instrument({ chosenPinId }: { chosenPinId?: string }) {
+function Instrument({
+  chosenPinId,
+  photos = [],
+}: {
+  chosenPinId?: string;
+  photos?: { id: string; coord: { lat: number; lng: number } }[];
+}) {
   const { mode } = useConsoleMode();
   const [map] = useState(fittedMap);
   return (
@@ -146,7 +153,7 @@ function Instrument({ chosenPinId }: { chosenPinId?: string }) {
         marks={{
           pins: PINS,
           hazards: [],
-          photos: [],
+          photos,
           ...(chosenPinId !== undefined ? { chosenPinId } : {}),
         }}
       />
@@ -661,5 +668,76 @@ export const HazardNarrow: Story = {
       const close = within(frame).getByRole('button', { name: /Close/ });
       await expect(close.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
     }
+  },
+};
+
+// ── A report from a watch skate (the sheet pre-filled) ───────────────────────────────────────────
+
+/** Three photos the sheet placed along the skate's own times (the server's per-point times). */
+const PLACED = [
+  { id: 'ph1', coord: { lat: 43.6262, lng: -72.15 } },
+  { id: 'ph2', coord: { lat: 43.621, lng: -72.142 } },
+  { id: 'ph3', coord: { lat: 43.6174, lng: -72.136 } },
+];
+
+/**
+ * The sheet opened from a held skate: the lake, and the watch it came from beside it, by its own
+ * name in its own case; no banner over the form. The photos sit where the track says the skater was
+ * when each was taken. (The track's own line is the real map's layer, not drawn on this stand-in.)
+ */
+export const FromAWatchSkate: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <SkaterPair height="30rem">
+      {() => (
+        <ConsoleModeProvider>
+          <div className="flex flex-col">
+            <InstrumentTitle name="Mascoma Lake" credit="Garmin fēnix 8" />
+            <div className="p-(--space-6) pt-(--space-2)">
+              <Instrument photos={PLACED} />
+            </div>
+          </div>
+        </ConsoleModeProvider>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-theme-pair] > section')) {
+      const q = within(quad);
+      const lake = q.getByRole('heading', { name: 'Mascoma Lake' });
+      const credit = q.getByText('Garmin fēnix 8');
+      await expect(getComputedStyle(lake).textTransform).toBe('uppercase');
+      await expect(getComputedStyle(credit).textTransform).toBe('none');
+      // Beside the title, on its line.
+      const a = lake.getBoundingClientRect();
+      const b = credit.getBoundingClientRect();
+      await expect(b.left).toBeGreaterThan(a.right);
+      await expect(Math.abs(a.top + a.height / 2 - (b.top + b.height / 2))).toBeLessThan(4);
+      await waitFor(() => expect(quad.querySelectorAll('[data-pin^="ph"]').length).toBe(3));
+    }
+  },
+};
+
+/** A skate kept without a track (it only passed near a lake): the lake and the watch, nothing placed. */
+export const FromAWatchSkateNoTrack: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <SkaterPair height="30rem">
+      {() => (
+        <ConsoleModeProvider>
+          <div className="flex flex-col">
+            <InstrumentTitle name="Mascoma Lake" credit="Garmin fēnix 8" />
+            <div className="p-(--space-6) pt-(--space-2)">
+              <Instrument />
+            </div>
+          </div>
+        </ConsoleModeProvider>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-pair] > section'));
+    await expect(within(quad).getByText('Garmin fēnix 8')).toBeVisible();
+    await expect(quad.querySelectorAll('[data-pin^="ph"]').length).toBe(0);
   },
 };

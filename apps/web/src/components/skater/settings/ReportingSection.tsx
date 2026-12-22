@@ -1,3 +1,4 @@
+import type { WatchMakerId } from '@skating/core';
 import {
   AGGREGATE_OPT_OUT_EXPLAINER,
   AGGREGATE_OPT_OUT_HEADING,
@@ -10,10 +11,21 @@ import {
   STRAVA_UNCONFIGURED_NOTE,
   STRAVA_VIEW_LABEL,
 } from '@skating/core';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import poweredByStravaBlack from '@/assets/brands/api_logo_pwrdBy_strava_horiz_black.svg';
 import poweredByStravaWhite from '@/assets/brands/api_logo_pwrdBy_strava_horiz_white.svg';
-
+import type { WatchView } from '@/lib/watchConnection';
+import { WATCH_ROW_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../../kit/alert-dialog';
 import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { Section } from '../../kit/section-slug';
@@ -21,6 +33,8 @@ import { FormLine } from '../auth/SystemStage';
 import type { StravaState } from './AccountSection';
 import { GarminMark, StravaMark, StravaWordmark } from './brandMarks';
 import { PaneHead, ToggleGroupRows, ToggleRow } from './SettingsParts';
+import { WatchExplainer } from './WatchExplainer';
+import { StravaTile, WatchMakerTile } from './WatchTile';
 
 /** "December 3, 2026" */
 export function longDate(ms: number): string {
@@ -49,6 +63,27 @@ export interface ReportingSectionProps {
   onDisconnectStrava: () => void;
   /** "Sharing to skating groups": where replies go, and the change (absent while leaving). */
   groupReplies?: ReactNode;
+  /**
+   * A watch maker's row (B09 §8). Absent, or `soon`, it is today's *Coming soon* row; anyone not
+   * invited and not connected sees only that.
+   */
+  watch?: WatchRowProps;
+  /** A story's frame, for the dialogs; the page otherwise. */
+  container?: HTMLElement | null;
+}
+
+export interface WatchRowProps {
+  provider: WatchMakerId;
+  view: WatchView;
+  /** Connecting is a contribution path, closed while leaving; disconnecting stays open. */
+  canConnect: boolean;
+  /** The explainer's *Continue* is starting the connect. */
+  connecting: boolean;
+  disconnecting: boolean;
+  /** Mint the sign-in and leave for the maker; a refusal is the caller's toast. */
+  onContinue: () => void;
+  /** Disconnect; `true` once it went through (the question closes). */
+  onDisconnect: () => Promise<boolean>;
 }
 
 const SKATES_TO_STRAVA =
@@ -59,9 +94,13 @@ const SKATES_TO_STRAVA =
  * leaving, because it governs tracks that outlive the account), and the connected accounts. Strava
  * pushes only; its lockup is Strava's own and its button ours around Strava's unaltered wordmark
  * (D489), neither louder than Gli.
- * Garmin waits ("Coming soon"); a GPX file stands in.
+ * A watch maker (B09 §8) reads *Coming soon* to anyone not invited and not connected, as it always
+ * has; to an invited person it is its own app's tile, *Connect* (the explainer first), and once
+ * connected *Disconnect* (a question first). While a maker draws its tile, Strava's mark takes the
+ * matching square (the founder's ruling); otherwise the page is exactly as it was.
  */
 export function ReportingSection(props: ReportingSectionProps) {
+  const watchShown = props.watch !== undefined && props.watch.view.kind !== 'soon';
   return (
     <>
       <PaneHead title="Reports and tracks">
@@ -96,7 +135,8 @@ export function ReportingSection(props: ReportingSectionProps) {
       <Section title="Connected accounts">
         <div className="flex flex-col border-0 border-line border-t border-solid [&>*:last-child]:border-b-0">
           <Account
-            mark={<StravaMark />}
+            mark={watchShown ? <StravaTile /> : <StravaMark />}
+            tile={watchShown}
             name="Strava"
             state={
               props.strava === 'connected'
@@ -147,20 +187,24 @@ export function ReportingSection(props: ReportingSectionProps) {
               ? STRAVA_GATE_WORDS.soonBody
               : props.strava !== 'unavailable' && SKATES_TO_STRAVA}
           </Account>
-          <Account
-            mark={<GarminMark />}
-            name="Garmin"
-            state="Not available yet"
-            soon
-            action={
-              <Badge variant="outline" tone="dim">
-                Coming soon
-              </Badge>
-            }
-          >
-            Skates recorded on your Garmin watch will come into Gli as tracks you can start a report
-            from. Until then, a GPX file from your watch works the same way.
-          </Account>
+          {watchShown && props.watch !== undefined ? (
+            <WatchRow {...props.watch} container={props.container} />
+          ) : (
+            <Account
+              mark={<GarminMark />}
+              name="Garmin"
+              state="Not available yet"
+              soon
+              action={
+                <Badge variant="outline" tone="dim">
+                  Coming soon
+                </Badge>
+              }
+            >
+              Skates recorded on your Garmin watch will come into Gli as tracks you can start a
+              report from. Until then, a GPX file from your watch works the same way.
+            </Account>
+          )}
         </div>
       </Section>
     </>
@@ -230,37 +274,140 @@ function PoweredByStrava() {
   );
 }
 
+/**
+ * A watch maker's row, invited or connected (boards 1 and 2): its own tile, its app's name, the
+ * state, what connecting does; *Connect* opens the explainer, *Disconnect* asks first.
+ */
+function WatchRow({
+  provider,
+  view,
+  canConnect,
+  connecting,
+  disconnecting,
+  onContinue,
+  onDisconnect,
+  container,
+}: WatchRowProps & { container?: HTMLElement | null | undefined }) {
+  const copy = WATCH_SCREEN_COPY[provider];
+  const [explaining, setExplaining] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const connected = view.kind === 'connected';
+  const state = connected
+    ? view.since === null
+      ? WATCH_ROW_WORDS.connected
+      : view.accountName !== null
+        ? WATCH_ROW_WORDS.connectedAsSince(view.accountName, longDate(view.since))
+        : WATCH_ROW_WORDS.connectedSince(longDate(view.since))
+    : WATCH_ROW_WORDS.notConnected;
+  return (
+    <Account
+      mark={<WatchMakerTile provider={provider} />}
+      tile
+      name={copy.appName}
+      state={state}
+      dataAttr={`settings-watch-${provider}`}
+      action={
+        connected ? (
+          <AlertDialog open={asking} onOpenChange={setAsking}>
+            <Button
+              size="sm"
+              loading={disconnecting}
+              onClick={() => setAsking(true)}
+              data-attr={`settings-${provider}-disconnect`}
+            >
+              {WATCH_ROW_WORDS.disconnect}
+            </Button>
+            <AlertDialogContent container={container}>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{copy.disconnect.title}</AlertDialogTitle>
+                <AlertDialogDescription>{copy.disconnect.body}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel />
+                <AlertDialogAction
+                  destructive
+                  loading={disconnecting}
+                  data-attr={`settings-${provider}-disconnect-confirm`}
+                  onClick={async () => {
+                    if (await onDisconnect()) setAsking(false);
+                  }}
+                >
+                  {copy.disconnect.confirm}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        ) : canConnect ? (
+          <>
+            <Button
+              size="sm"
+              onClick={() => setExplaining(true)}
+              data-attr={`settings-${provider}-connect`}
+            >
+              {WATCH_ROW_WORDS.connect}
+            </Button>
+            <WatchExplainer
+              provider={provider}
+              open={explaining}
+              busy={connecting}
+              onOpenChange={setExplaining}
+              onContinue={onContinue}
+              container={container}
+            />
+          </>
+        ) : undefined
+      }
+    >
+      {connected ? copy.connectedBody : copy.readyBody}
+    </Account>
+  );
+}
+
 function Account({
   mark,
+  tile = false,
   name,
   state,
   soon = false,
   action,
   after,
+  dataAttr,
   children,
 }: {
   after?: ReactNode;
   mark: ReactNode;
+  /** The mark is a whole tile of its own (88 px), drawn as it is rather than in the small box. */
+  tile?: boolean;
   name: string;
   state: string;
   soon?: boolean;
   action?: ReactNode;
+  dataAttr?: string;
   children: ReactNode;
 }) {
   return (
     <div
       data-slot="connected-account"
-      className="flex items-start gap-(--space-3_5) border-0 border-line border-b border-solid py-(--space-4)"
+      data-attr={dataAttr}
+      className={
+        tile
+          ? 'flex items-start gap-(--space-4) border-0 border-line border-b border-solid py-(--space-4)'
+          : 'flex items-start gap-(--space-3_5) border-0 border-line border-b border-solid py-(--space-4)'
+      }
     >
-      <span
-        className={
-          soon
-            ? 'flex h-[2.125rem] w-[4.5rem] flex-none items-center justify-center border border-line2 border-solid text-fg3'
-            : 'flex h-[2.125rem] w-[4.5rem] flex-none items-center justify-center border border-line2 border-solid text-fg'
-        }
-      >
-        {mark}
-      </span>
+      {tile ? (
+        mark
+      ) : (
+        <span
+          className={
+            soon
+              ? 'flex h-[2.125rem] w-[4.5rem] flex-none items-center justify-center border border-line2 border-solid text-fg3'
+              : 'flex h-[2.125rem] w-[4.5rem] flex-none items-center justify-center border border-line2 border-solid text-fg'
+          }
+        >
+          {mark}
+        </span>
+      )}
       <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
         <span className={soon ? 'font-medium text-body text-fg2' : 'font-medium text-body text-fg'}>
           {name}

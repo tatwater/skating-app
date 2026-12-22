@@ -7,18 +7,27 @@
  */
 
 import type { PostDraft, PostSheet } from '@skating/core';
-import { postCreateSent, postHasPinsOut } from '@skating/core';
+import { postCreateSent, postHasPinsOut, SKATE_DOOR_PARAM } from '@skating/core';
 import type { ReportSheetEntry } from '@/lib/analytics';
+import type { WebDoorParams } from '@/lib/sheetDoors';
 import { POST_NEW, type SkaterRootSearch } from '@/lib/skaterSearch';
 
-/** What the root params ask for: nothing, a new report (perhaps on a lake), or an edit. */
+/**
+ * What the root params ask for: nothing, a new report (perhaps on a lake), an edit, or a new report
+ * from one of the owner's skates from their watch (`?postSkate=`, alone, from any skater page).
+ */
 export type SheetDoor =
   | { kind: 'none' }
   | { kind: 'new'; waterBodyId?: string }
-  | { kind: 'edit'; reportId: string };
+  | { kind: 'edit'; reportId: string }
+  | { kind: 'skate'; activityId: string };
 
 export function sheetDoorOf(search: SkaterRootSearch): SheetDoor {
-  if (search.post === undefined) return { kind: 'none' };
+  // A `?post=` beside it wins: the sheet already open says what it is about.
+  if (search.post === undefined) {
+    const skate = search[SKATE_DOOR_PARAM];
+    return skate !== undefined ? { kind: 'skate', activityId: skate } : { kind: 'none' };
+  }
   if (search.post === POST_NEW) {
     return search.postBody !== undefined
       ? { kind: 'new', waterBodyId: search.postBody }
@@ -31,12 +40,14 @@ export function sheetDoorOf(search: SkaterRootSearch): SheetDoor {
 export function doorKey(door: SheetDoor): string {
   if (door.kind === 'none') return '';
   if (door.kind === 'edit') return `edit:${door.reportId}`;
+  if (door.kind === 'skate') return `skate:${door.activityId}`;
   return `new:${door.waterBodyId ?? ''}`;
 }
 
-/** `sheetDoors`' params for the door — the console's old `?body=` / `?edit=` shape. */
-export function webDoorParams(door: SheetDoor): { body?: string; edit?: string } {
+/** `sheetDoors`' params for the door — the console's old `?body=` / `?edit=` shape, and a skate. */
+export function webDoorParams(door: SheetDoor): WebDoorParams {
   if (door.kind === 'edit') return { edit: door.reportId };
+  if (door.kind === 'skate') return { skate: door.activityId };
   if (door.kind === 'new' && door.waterBodyId !== undefined) return { body: door.waterBodyId };
   return {};
 }
@@ -50,8 +61,8 @@ export function postRedirectSearch(old: { body?: string; edit?: string }): Skate
 /** The URL's search with the sheet's params removed — closing the sheet, whatever the page. */
 export function closedSearch<T extends Record<string, unknown>>(
   search: T,
-): Omit<T, 'post' | 'postBody'> {
-  const { post: _post, postBody: _body, ...rest } = search;
+): Omit<T, 'post' | 'postBody' | typeof SKATE_DOOR_PARAM> {
+  const { post: _post, postBody: _body, [SKATE_DOOR_PARAM]: _skate, ...rest } = search;
   return rest;
 }
 
@@ -91,6 +102,8 @@ export function sheetOpenEntry(input: {
   const { door, landed, recorded } = input;
   if (door.kind === 'none' || recorded) return null;
   if (door.kind === 'edit') return 'edit';
+  // A skate door is always a link from outside the sheet: the email, the bell, a bookmark.
+  if (door.kind === 'skate') return 'recorded_skate';
   if (!landed) return null;
   return door.waterBodyId !== undefined ? 'water_body' : 'deep_link';
 }

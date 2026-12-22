@@ -25,6 +25,7 @@ import { Route as SsoCallbackRouteImport } from './routes/sso-callback'
 import { Route as SupportRouteImport } from './routes/support'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as WelcomeRouteImport } from './routes/welcome'
+import { Route as MakerCallbackRouteImport } from './routes/$maker.callback'
 import { Route as SkaterIndexRouteImport } from './routes/_skater.index'
 import { Route as SkaterLatestRouteImport } from './routes/_skater.latest'
 import { Route as SkaterSettingsRouteImport } from './routes/_skater.settings'
@@ -151,6 +152,11 @@ const TermsRoute = TermsRouteImport.update({
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MakerCallbackRoute = MakerCallbackRouteImport.update({
+  id: '/$maker/callback',
+  path: '/$maker/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SkaterIndexRoute = SkaterIndexRouteImport.update({
@@ -413,6 +419,7 @@ export interface FileRoutesByFullPath {
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/welcome': typeof WelcomeRoute
+  '/$maker/callback': typeof MakerCallbackRoute
   '/latest': typeof SkaterLatestRoute
   '/settings': typeof SkaterSettingsRouteWithChildren
   '/admin/corpus': typeof AdminCorpusRoute
@@ -476,6 +483,7 @@ export interface FileRoutesByTo {
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/welcome': typeof WelcomeRoute
+  '/$maker/callback': typeof MakerCallbackRoute
   '/latest': typeof SkaterLatestRoute
   '/admin/corpus': typeof AdminCorpusRoute
   '/admin/dashboard': typeof AdminDashboardRoute
@@ -541,6 +549,7 @@ export interface FileRoutesById {
   '/support': typeof SupportRoute
   '/terms': typeof TermsRoute
   '/welcome': typeof WelcomeRoute
+  '/$maker/callback': typeof MakerCallbackRoute
   '/_skater/latest': typeof SkaterLatestRoute
   '/_skater/settings': typeof SkaterSettingsRouteWithChildren
   '/admin/corpus': typeof AdminCorpusRoute
@@ -609,6 +618,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/terms'
     | '/welcome'
+    | '/$maker/callback'
     | '/latest'
     | '/settings'
     | '/admin/corpus'
@@ -672,6 +682,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/terms'
     | '/welcome'
+    | '/$maker/callback'
     | '/latest'
     | '/admin/corpus'
     | '/admin/dashboard'
@@ -736,6 +747,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/terms'
     | '/welcome'
+    | '/$maker/callback'
     | '/_skater/latest'
     | '/_skater/settings'
     | '/admin/corpus'
@@ -803,6 +815,7 @@ export interface RootRouteChildren {
   SupportRoute: typeof SupportRoute
   TermsRoute: typeof TermsRoute
   WelcomeRoute: typeof WelcomeRoute
+  MakerCallbackRoute: typeof MakerCallbackRoute
   GooglePhotosCallbackRoute: typeof GooglePhotosCallbackRoute
 }
 
@@ -918,6 +931,13 @@ declare module '@tanstack/react-router' {
       path: '/welcome'
       fullPath: '/welcome'
       preLoaderRoute: typeof WelcomeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/$maker/callback': {
+      id: '/$maker/callback'
+      path: '/$maker/callback'
+      fullPath: '/$maker/callback'
+      preLoaderRoute: typeof MakerCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_skater/': {
@@ -1417,6 +1437,7 @@ const rootRouteChildren: RootRouteChildren = {
   SupportRoute: SupportRoute,
   TermsRoute: TermsRoute,
   WelcomeRoute: WelcomeRoute,
+  MakerCallbackRoute: MakerCallbackRoute,
   GooglePhotosCallbackRoute: GooglePhotosCallbackRoute,
 }
 export const routeTree = rootRouteImport

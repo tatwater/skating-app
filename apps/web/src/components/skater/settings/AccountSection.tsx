@@ -15,13 +15,44 @@ import { Block, PaneHead, Row, Rows } from './SettingsParts';
  */
 export type StravaState = 'connected' | 'not-connected' | 'soon' | 'unavailable';
 
-export function connectedSummary(strava: StravaState): { value: string; sub: string } {
-  if (strava === 'connected') return { value: 'Strava', sub: 'Connected · Garmin coming soon' };
-  if (strava === 'not-connected') {
-    return { value: 'None yet', sub: 'Strava · Garmin coming soon' };
+/**
+ * Garmin's part of that line (B09 §9): `soon` to anyone not invited and not connected, which is the
+ * line exactly as it always read; `ready` once invited; `connected` once connected.
+ */
+export type GarminSummaryState = 'soon' | 'ready' | 'connected';
+
+export function connectedSummary(
+  strava: StravaState,
+  garmin: GarminSummaryState = 'soon',
+): { value: string; sub: string } {
+  if (garmin === 'soon') {
+    if (strava === 'connected') return { value: 'Strava', sub: 'Connected · Garmin coming soon' };
+    if (strava === 'not-connected') {
+      return { value: 'None yet', sub: 'Strava · Garmin coming soon' };
+    }
+    if (strava === 'soon') return { value: 'None yet', sub: STRAVA_GATE_WORDS.soonSummary };
+    return { value: 'None yet', sub: 'Garmin coming soon' };
   }
-  if (strava === 'soon') return { value: 'None yet', sub: STRAVA_GATE_WORDS.soonSummary };
-  return { value: 'None yet', sub: 'Garmin coming soon' };
+  const connected = [
+    ...(strava === 'connected' ? ['Strava'] : []),
+    ...(garmin === 'connected' ? ['Garmin'] : []),
+  ];
+  const open = [
+    ...(strava === 'not-connected' ? ['Strava'] : []),
+    ...(garmin === 'ready' ? ['Garmin'] : []),
+  ];
+  // Strava's gate still closed to them: said as Settings' own row says it.
+  const soon = strava === 'soon' ? ['Strava coming soon'] : [];
+  if (connected.length > 0) {
+    return {
+      value: connected.join(' and '),
+      sub: [
+        open.length > 0 ? `Connected · ${open.join(' and ')} not yet` : 'Connected',
+        ...soon,
+      ].join(' · '),
+    };
+  }
+  return { value: 'None yet', sub: [...open, ...soon].join(' · ') };
 }
 
 /**
@@ -45,6 +76,7 @@ export function AccountSection({
   username,
   email,
   strava,
+  garmin = 'soon',
   changingEmail,
   onViewProfile,
   onChangeEmail,
@@ -58,6 +90,8 @@ export function AccountSection({
   username: string;
   email: string | null;
   strava: StravaState;
+  /** Garmin's state for the summary (B09 §9); `soon` reads as it always has. */
+  garmin?: GarminSummaryState;
   /** The change-email form is open (its button leaves the row). */
   changingEmail: boolean;
   onViewProfile: () => void;
@@ -72,7 +106,7 @@ export function AccountSection({
   /** The name is one staff change on request (core's `hasLivingName`), so the row says where to ask. */
   nameChangeable?: boolean;
 }) {
-  const connected = connectedSummary(strava);
+  const connected = connectedSummary(strava, garmin);
   return (
     <>
       <PaneHead title="Account">

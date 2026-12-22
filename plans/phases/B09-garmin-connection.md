@@ -1067,7 +1067,56 @@ key today); the legacy lake editor's tracks (a page being retired); the console'
 `inviteMapStorageId` (optional), and the indexes `by_reminder_due` and
 `by_provider_prompt_parked_detected`. One deploy, nothing to backfill, nothing to narrow.
 
-## §22 — What B09-4's build found
+
+## §22 — What B09-3's build found
+
+Built on `b09-3-web-screens` (2026-12-21), restacked onto B09-2's built branch. The website's
+screens: Settings' Garmin Connect row and its explainer, the callback, *Which lake?*'s watch card,
+the sheet opened from a held skate, the console's invitation row, and the report page's map key. No
+schema change, no server code, no decision numbers.
+
+**Where it lives.** Web: `components/skater/settings/` (`WatchTile.tsx`, `WatchExplainer.tsx`,
+`useWatchRow.ts`, the row in `ReportingSection.tsx`), `skater/auth/WatchCallback.tsx` and
+`routes/$maker.callback.tsx`, `components/skater/sheet/` (`WatchSkates.tsx`, `WatchSkatesCard.tsx`,
+`watchSkateDoor.ts`, `skateSheetOpened.ts`, `useSkateCredit.ts`, the skate door in
+`ReportSheetHost.tsx` and `sheetHostModel.ts`), `components/skater/panels/ReportTrackKey.tsx`,
+`components/admin/people/person/watchInvite.ts`, and the words in `lib/watchWords.ts` and
+`lib/watchConnection.ts`. The Garmin Connect app tile is `assets/brands/gc-app-tile_@480.png`.
+
+**Settled in the build.**
+
+- **Who sees what.** Someone not invited sees Settings exactly as before: the *Coming soon* row and
+  Strava's old mark. The square Strava tile shows only beside the Garmin tile. An invited person
+  with no adapter registered is offered Connect, and the server's refusal reaches a toast.
+- **The callback** reads only a declined sign-in (`access_denied`) as declined; any other error,
+  or a missing state or code, is a broken return. Each outcome is a toast and a return to Settings.
+- **The skate door** is the layout's `?postSkate=` (core's `SKATE_DOOR_PARAM`). A draft with unsaved
+  work wins over it, with a toast saying where the skate is, except over a Post on its way out. A
+  door that opens no sheet counts no opened sheet. A mangled id reads as gone; a failed read says
+  so as a failure. The sheet's stamp (`skateInvitations.markSkateSheetOpened`) goes once a sheet
+  shows, never for a refusal or a door left while the skate was read.
+- **A skate with no usable end** (missing, or not after its start) fills the end alone and leaves
+  the start to the author.
+- **Which lake?** marks a skate already on another Report of the same Post *In this post*, and never
+  offers or leads with it. The card's list fades at its foot while there is more below.
+- **The device's name**, bare, is B09-2's `DeviceCredit` with `lead="none"`; in the card's rows it
+  wraps rather than truncating, so a narrow card never cuts the lake or the device short.
+- **The report page's map key** floats at the map's top left through the map's float slot while the
+  report draws a track: the author's first name's track (*Your track* for the viewer's own; *The
+  skater's track* for an author it can't name), and beneath it *Recorded on …* from the credit
+  `gpsActivities.getForReport` already serves. A track with no credit is keyed alone; Latest's
+  drawer, which has no map of its own, has no key. This closes §21's *the web report map's own key
+  line*.
+
+**Not exercised:** a real maker sign-in, the redirect to Garmin and the token exchange (no adapter
+is registered; the client was tested against a mocked `connections.complete`, the server's outcomes
+by B09-1's fake adapter); the live app against dev; the sheet's real map drawing a skate's track (its
+story's map is a stand-in).
+
+**Left as built:** only Garmin's connection is read for the card (one maker today); each card row
+reads its lake's full outline, where a coarse outline served with the list would be cheaper.
+
+## §23 — What B09-4's build found
 
 Built on `b09-4-phone` (2026-12-21), on top of B09-2. The phone's half only: `apps/mobile`, with
 `fast-check` added to its dev dependencies. No schema change and no new decision.

@@ -1,3 +1,4 @@
+import { SKATE_DOOR_PARAM } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { mint, openSheet } from '@/lib/sheetStore.fixtures';
 import {
@@ -36,6 +37,14 @@ describe('sheetDoorOf', () => {
     expect(webDoorParams({ kind: 'new', waterBodyId: 'b' })).toEqual({ body: 'b' });
     expect(webDoorParams({ kind: 'edit', reportId: 'r' })).toEqual({ edit: 'r' });
   });
+
+  it('opens a held skate from ?postSkate= alone, and a sheet’s own ?post= wins over it', () => {
+    expect(sheetDoorOf({ postSkate: 'a1' })).toEqual({ kind: 'skate', activityId: 'a1' });
+    expect(sheetDoorOf({ post: 'new', postSkate: 'a1' })).toEqual({ kind: 'new' });
+    expect(sheetDoorOf({ post: 'r9', postSkate: 'a1' })).toEqual({ kind: 'edit', reportId: 'r9' });
+    expect(doorKey({ kind: 'skate', activityId: 'a1' })).toBe('skate:a1');
+    expect(webDoorParams({ kind: 'skate', activityId: 'a1' })).toEqual({ skate: 'a1' });
+  });
 });
 
 describe('postRedirectSearch', () => {
@@ -52,6 +61,10 @@ describe('closedSearch', () => {
       tab: 'weather',
     });
     expect(closedSearch({})).toEqual({});
+    expect(closedSearch({ postSkate: 'a1', tab: 'weather' })).toEqual({ tab: 'weather' });
+    // Read by core's name for the door, so a rename there can't leave the door open on close.
+    expect(closedSearch({ [SKATE_DOOR_PARAM]: 'a1', tab: 'weather' })).toEqual({ tab: 'weather' });
+    expect(sheetDoorOf({ [SKATE_DOOR_PARAM]: 'a1' })).toEqual({ kind: 'skate', activityId: 'a1' });
   });
 });
 
@@ -65,6 +78,13 @@ describe('navigation state', () => {
 });
 
 describe('sheetOpenEntry', () => {
+  it('counts a skate door as a recorded skate, landed or not, unless it counted itself', () => {
+    const door = { kind: 'skate', activityId: 'a1' } as const;
+    expect(sheetOpenEntry({ door, landed: true, recorded: false })).toBe('recorded_skate');
+    expect(sheetOpenEntry({ door, landed: false, recorded: false })).toBe('recorded_skate');
+    expect(sheetOpenEntry({ door, landed: false, recorded: true })).toBeNull();
+  });
+
   it('never double-counts a door that recorded itself', () => {
     expect(
       sheetOpenEntry({ door: { kind: 'edit', reportId: 'r' }, landed: true, recorded: true }),

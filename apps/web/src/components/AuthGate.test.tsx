@@ -182,6 +182,30 @@ describe('AuthGate', () => {
     expect(mocks.push).not.toHaveBeenCalled();
   });
 
+  describe('a watch maker’s callback renders bare, so a return signed out still gets its toast', () => {
+    it('signed out, with no redirect to sign in', () => {
+      mocks.pathname = '/garmin/callback';
+      render(<AuthGate>callback</AuthGate>);
+      expect(screen.getByText('callback')).toBeInTheDocument();
+      expect(mocks.push).not.toHaveBeenCalled();
+    });
+
+    it('signed in without a profile, with no redirect to onboarding', () => {
+      mocks.pathname = '/garmin/callback';
+      mocks.auth = { isLoaded: true, isSignedIn: true };
+      mocks.profile = null;
+      render(<AuthGate>callback</AuthGate>);
+      expect(screen.getByText('callback')).toBeInTheDocument();
+      expect(mocks.push).not.toHaveBeenCalled();
+    });
+
+    it('but only for a maker: any other `/<x>/callback` is gated like any page', () => {
+      mocks.pathname = '/nobody/callback';
+      render(<AuthGate>callback</AuthGate>);
+      expect(screen.queryByText('callback')).not.toBeInTheDocument();
+    });
+  });
+
   describe('the Google Photos callback renders bare in every auth state', () => {
     beforeEach(() => {
       mocks.pathname = '/google-photos/callback';

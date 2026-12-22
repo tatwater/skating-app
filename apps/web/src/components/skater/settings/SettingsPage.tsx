@@ -22,6 +22,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useAnalytics } from '@/lib/analytics';
 import { SUPPORT_EMAIL } from '@/lib/links';
 import { APP_VERSION, supportContext } from '@/lib/supportContext';
+import { useWatchConnection } from '@/lib/watchConnection';
 import { toastLimitRefusal } from '../../../lib/limitToast';
 import { Skeleton } from '../../kit/skeleton';
 import { toast } from '../../kit/toast';
@@ -56,6 +57,7 @@ import { usePasskeys } from './usePasskeys';
 import { usePhoneNumber } from './usePhoneNumber';
 import { useProfilePhoto } from './useProfilePhoto';
 import { useSignInLinks } from './useSignInLinks';
+import { useWatchRow } from './useWatchRow';
 
 type Profile = NonNullable<ReturnType<typeof useCurrentProfile>>;
 
@@ -216,6 +218,7 @@ function Account({
 }) {
   const email = useChangeEmail();
   const strava = useStravaState();
+  const garmin = useWatchConnection('garmin');
   const passkeys = usePasskeys();
   const phone = usePhoneNumber();
   const otherSessions = useOtherSessions();
@@ -227,6 +230,7 @@ function Account({
       username={profile.username}
       email={email.currentEmail}
       strava={strava.state}
+      garmin={garmin.view.kind}
       changingEmail={email.step !== 'idle'}
       onViewProfile={() => onNavigate(`/u/${profile.username}`)}
       onChangeEmail={email.start}
@@ -401,6 +405,8 @@ function Reporting({ profile }: { profile: Profile }) {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const leaving = isLeaving(profile);
+  // Garmin's row: *Coming soon* to anyone not invited and not connected (B09 §9).
+  const garmin = useWatchRow('garmin', leaving);
 
   const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -440,6 +446,7 @@ function Reporting({ profile }: { profile: Profile }) {
         })
       }
       onDisconnectStrava={() => void run(() => disconnect({}))}
+      watch={garmin.row}
       // Sharing is a contribution path: closed while leaving.
       {...(leaving ? {} : { groupReplies: <GroupReplies /> })}
     />

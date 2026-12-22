@@ -5,11 +5,13 @@ import { GpxImport } from './GpxImport';
 import { PhotoTileMenu } from './PhotoTileMenu';
 import { StackedHazard } from './StackedHazard';
 import type { SheetSlots } from './sheetSlots';
+import { WatchSkates } from './WatchSkates';
 
 /**
  * The flows the report sheet's second half mounts (B03 §5, agent K): fill a slot here and the sheet
  * calls it where its flow belongs — the stacked hazard (5.10.1), *Another report* (5.16/5.17), the
- * GPX import (5.2, flag `gpx-import`), a photo tile's menu (5.19) and Google Photos (5.21). An empty
+ * GPX import (5.2, flag `gpx-import`), a photo tile's menu (5.19), Google Photos (5.21) and the
+ * skates from a connected watch (*Which lake?*'s first card). An empty
  * slot leaves its affordance inert. The props each receives are documented on `SheetSlots`.
  */
 export const SHEET_SLOTS: SheetSlots = {
@@ -18,4 +20,5 @@ export const SHEET_SLOTS: SheetSlots = {
   gpxImport: (props) => createElement(GpxImport, props),
   photoTileMenu: (props) => createElement(PhotoTileMenu, { key: props.photo.id, ...props }),
   googlePhotos: (props) => createElement(GooglePhotosSlot, props),
+  watchSkates: (props) => createElement(WatchSkates, props),
 };
