@@ -109,6 +109,8 @@ export function AccidentStaffActions({
         announce({
           title: action === 'clear' ? W.clearDone : W.stripDone,
           target: { targetType: 'report', targetId: reportId },
+          // Neither goes back (`undoPolicy`): the words are gone, and only the author writes new ones.
+          undoable: false,
         });
         return true;
       }}

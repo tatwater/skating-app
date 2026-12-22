@@ -395,6 +395,8 @@ function toCreateArgs(input: CreateInput) {
 export async function saveSheetEditOnWeb(
   convex: ConvexReactClient,
   post: PostSheet,
+  /** Pins this edit put on the map, for the Report to take (D501); one it has already is no change. */
+  attachHazardIds: readonly string[] = [],
 ): Promise<string> {
   if (post.mode.kind !== 'edit') throw new Error('Not an edit');
   const reportId = post.mode.reportId as Id<'reports'>;
@@ -463,6 +465,9 @@ export async function saveSheetEditOnWeb(
       ...content,
       reportId,
       photoIds: [...(report.keptPhotoIds as Id<'photos'>[]), ...uploaded],
+      ...(attachHazardIds.length > 0
+        ? { attachHazardIds: attachHazardIds as Id<'hazards'>[] }
+        : {}),
       ...(post.mode.postId !== undefined
         ? {
             post: {

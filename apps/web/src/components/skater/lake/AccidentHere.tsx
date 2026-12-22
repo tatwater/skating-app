@@ -4,7 +4,7 @@ import { ACCIDENT_READ, accidentHereLine } from '@skating/core';
 import { useQuery } from 'convex/react';
 import type { FunctionReturnType } from 'convex/server';
 import { useMemo } from 'react';
-
+import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { ACCIDENT_LINK, AccidentLine } from '../accident/AccidentLine';
 import { panelTriggerProps } from '../panels/panelNavigation';
 import type { HeaderLink } from './LakeHeader';
@@ -53,9 +53,10 @@ export function AccidentHere({
   linkTo: (reportId: string) => HeaderLink;
 }) {
   const now = useMemo(() => Date.now(), []);
-  const accident = useQuery(api.accidents.forBody, {
-    waterBodyId: waterBodyId as Id<'waterBodies'>,
-  });
+  const accident = useQuery(
+    api.accidents.forBody,
+    useSignedInArgs({ waterBodyId: waterBodyId as Id<'waterBodies'> }),
+  );
   if (accident === undefined || accident === null) return null;
   return <AccidentHereView accident={accident} now={now} link={linkTo(accident.reportId)} />;
 }

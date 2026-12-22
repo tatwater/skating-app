@@ -113,6 +113,8 @@ export interface BountyDetail {
     skateQuality?: SkateQuality;
     /** The thin-ice warning, as a card carries it (D500). */
     thinIce?: ThinIce;
+    /** Someone went through (D501). */
+    wentThrough?: true;
   }[];
 }
 

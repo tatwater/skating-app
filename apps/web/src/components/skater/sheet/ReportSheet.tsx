@@ -331,12 +331,16 @@ function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProp
     if (editing) {
       setSaving(true);
       try {
-        // The spot first: it warns people whatever becomes of the words.
+        // The spot first: it warns people whatever becomes of the words. The report takes it after.
         let leftOff = false;
-        for (const r of post.reports)
-          if (hasSpotToSend(r) && (await fileSpotWithReport(convex, r, now)) === null)
-            leftOff = true;
-        const reportId = await saveSheetEditOnWeb(convex, post);
+        const pins: string[] = [];
+        for (const r of post.reports) {
+          if (!hasSpotToSend(r)) continue;
+          const pin = await fileSpotWithReport(convex, r, now);
+          if (pin === null) leftOff = true;
+          else pins.push(pin);
+        }
+        const reportId = await saveSheetEditOnWeb(convex, post, pins);
         if (leftOff) toast({ title: ACCIDENT_WEB_WORDS.pinLeftOff });
         capture('report_updated');
         exits.onDone(reportId);
