@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   BOOT_COOKIE,
+  bootAsSignedOut,
   bootCookieString,
   isBootZone,
   readBootZone,
   readBootZoneFromCookie,
+  wasSignedInLastLoad,
 } from './boot';
 
 function clearBootCookie() {
@@ -85,5 +87,30 @@ describe('readBootZone', () => {
   it('is null with nothing stored', () => {
     clearBootCookie();
     expect(readBootZone()).toBeNull();
+  });
+});
+
+describe('a Sign out', () => {
+  it('makes the next load a signed-out one from the press, and is undone when Clerk doesn’t answer', () => {
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API; this module reads document.cookie
+    document.cookie = bootCookieString('app');
+    const undo = bootAsSignedOut();
+    expect(readBootZone()).toBe('auth');
+    undo();
+    expect(readBootZone()).toBe('app');
+  });
+
+  it('writes nothing where nothing said signed in', () => {
+    bootAsSignedOut()();
+    expect(readBootZone()).toBeNull();
+  });
+});
+
+describe('wasSignedInLastLoad', () => {
+  it('reads any zone but sign-in as signed in, a step of the way in included', () => {
+    expect(wasSignedInLastLoad('app')).toBe(true);
+    expect(wasSignedInLastLoad('terms')).toBe(true);
+    expect(wasSignedInLastLoad('auth')).toBe(false);
+    expect(wasSignedInLastLoad(null)).toBe(false);
   });
 });

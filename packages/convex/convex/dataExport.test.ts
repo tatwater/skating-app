@@ -206,6 +206,7 @@ describe('collect — what a bundle carries', () => {
           createdAt: T0,
         });
         await ctx.db.insert('signInDays', { userId: who, day: '2026-01-15', firstAt: T0 });
+        await ctx.db.insert('sessionNudges', { userId: who, at: T0 });
         await ctx.db.insert('pushTokens', {
           userId: who,
           token: 'ExponentPushToken[secret]',
@@ -277,6 +278,7 @@ describe('collect — what a bundle carries', () => {
     // The kind and the times, never the payload (it names whoever acted, by id).
     expect(records.notifications).toEqual([{ type: 'bounty_answered', createdAt: T0 }]);
     expect(records.signInDays).toEqual([{ day: '2026-01-15', firstAt: T0 }]);
+    expect(records.signedOutOtherDevicesAt).toBe(T0);
     expect(records.groupShares).toHaveLength(1);
     expect(records.groupShares[0]).toMatchObject({ status: 'sent', mapCount: 1 });
     expect(records.groupShares[0]).not.toHaveProperty('replyTo');
@@ -523,6 +525,8 @@ describe('collect — what a bundle carries', () => {
         });
       }
     }
+
+    await t.run((ctx) => ctx.db.insert('sessionNudges', { userId: user.id, at: T0 }));
 
     const records = await t.query(internal.dataExport.collectRecords, { userId: user.id });
     expect(records.notifications).toHaveLength(RECORD_CAPS.notifications);

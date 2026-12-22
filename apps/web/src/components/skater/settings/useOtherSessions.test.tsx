@@ -1,5 +1,8 @@
 import { ClerkRuntimeError } from '@clerk/shared/error';
+import { limitRefusal } from '@skating/core';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { getFunctionName } from 'convex/server';
+import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
@@ -7,6 +10,22 @@ const m = vi.hoisted(() => ({
   sessionId: 'sess_here' as string | undefined,
   toast: vi.fn(),
   confirmations: 0,
+  // What Clerk says of this session when the list can't be read (`lib/askClerk`, tested there).
+  answer: 'unknown' as 'live' | 'over' | 'unknown',
+  asked: vi.fn(),
+  nudge: vi.fn(async () => null),
+}));
+vi.mock('convex/react', () => ({
+  useMutation: (ref: Parameters<typeof getFunctionName>[0]) => {
+    if (getFunctionName(ref) !== 'sessionNudges:nudge') throw new Error('unexpected mutation');
+    return m.nudge;
+  },
+}));
+vi.mock('../../../lib/askClerk', () => ({
+  askClerk: async (...args: unknown[]) => {
+    m.asked(...args);
+    return m.answer;
+  },
 }));
 vi.mock('@clerk/tanstack-react-start', () => ({
   useUser: () => ({ user: m.user }),
@@ -41,6 +60,7 @@ import {
   forgetSessions,
   freshSessions,
   isSignedIn,
+  OVER_WAIT_MS,
   otherSessions,
   signOutWords,
   UNREAD_WORDS,
@@ -111,6 +131,8 @@ let phone: FakeSession;
 beforeEach(() => {
   vi.clearAllMocks();
   m.confirmations = 0;
+  m.answer = 'unknown';
+  m.nudge.mockResolvedValue(null);
   m.sessionId = 'sess_here';
   here = session('sess_here');
   laptop = session('sess_laptop');
@@ -269,7 +291,9 @@ describe('useOtherSessions', () => {
     const user = m.user as FakeUser;
     const { result, rerender, unmount } = await mounted();
     expect(result.current.others).toBe('unknown');
-    expect(m.toast).toHaveBeenCalledWith({ title: UNREAD_WORDS, tone: 'bad' });
+    await waitFor(() => expect(m.toast).toHaveBeenCalledWith({ title: UNREAD_WORDS, tone: 'bad' }));
+    // Asked of Clerk first, with an end to the wait: a press with no network is still answered.
+    expect(m.asked).toHaveBeenCalledWith(expect.anything(), OVER_WAIT_MS);
     expect(user.cachedSessionsWithActivities).toBeNull();
     // A new user from Clerk reads again; the failure isn't told twice.
     m.user = fakeUser();
@@ -441,6 +465,83 @@ describe('useOtherSessions', () => {
     const { result } = renderHook(() => useOtherSessions());
     await act(async () => result.current.onSignOutOthers());
     expect(m.toast).toHaveBeenCalledWith({ title: UNREAD_WORDS, tone: 'bad' });
+  });
+
+  it('says nothing about a connection when it’s this session that is over', async () => {
+    m.answer = 'over';
+    server.up = false;
+    const { result } = await mounted();
+    await act(async () => result.current.onSignOutOthers());
+    expect(m.asked).toHaveBeenCalledTimes(2);
+    expect(m.toast).not.toHaveBeenCalled();
+    expect(result.current.others).toBe('unknown');
+  });
+
+  it('drops the words for a read nobody asked for once Settings is left, never a press’s', async () => {
+    server.up = false;
+    const left = renderHook(() => useOtherSessions());
+    left.unmount();
+    await act(async () => {});
+    expect(m.toast).not.toHaveBeenCalled();
+    m.user = null;
+    const { result, unmount } = renderHook(() => useOtherSessions());
+    await act(async () => {
+      const pressed = result.current.onSignOutOthers();
+      unmount();
+      await pressed;
+    });
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({ title: UNREAD_WORDS, tone: 'bad' });
+  });
+
+  describe('the nudge to the other devices', () => {
+    it('goes once a run has signed any out, after Clerk has', async () => {
+      const { result } = await mounted();
+      laptop.revoke.mockRejectedValueOnce(new Error('network'));
+      m.nudge.mockImplementationOnce(async () => {
+        expect(phone.status).toBe('revoked');
+        return null;
+      });
+      await act(async () => result.current.onSignOutOthers());
+      expect(m.nudge).toHaveBeenCalledExactlyOnceWith({});
+    });
+
+    it('stays home when none went: nobody else, all failed, or stepped back', async () => {
+      const { result } = await mounted();
+      for (const s of [laptop, phone]) s.revoke.mockRejectedValueOnce(new Error('network'));
+      await act(async () => result.current.onSignOutOthers());
+      laptop.revoke.mockRejectedValueOnce(canceled());
+      await act(async () => result.current.onSignOutOthers());
+      server.sessions = [here];
+      await act(async () => result.current.onSignOutOthers());
+      expect(m.nudge).not.toHaveBeenCalled();
+    });
+
+    it('is never waited for', async () => {
+      const { result } = await mounted();
+      m.nudge.mockReturnValueOnce(new Promise(() => {}));
+      await act(async () => result.current.onSignOutOthers());
+      expect(result.current.busy).toBe(false);
+      expect(m.toast).toHaveBeenCalledWith({
+        title: 'Signed out everywhere else. You’re still signed in here.',
+      });
+    });
+
+    it('says a limit’s words, and nothing of any other failure', async () => {
+      const { result } = await mounted();
+      const refusal = limitRefusal('sessionNudge', Date.now() + 3_600_000, Date.now());
+      m.nudge.mockRejectedValueOnce(new ConvexError(refusal));
+      await act(async () => result.current.onSignOutOthers());
+      expect(m.toast).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: refusal.message, tone: 'bad' }),
+      );
+      m.toast.mockClear();
+      const tablet = session('sess_tablet');
+      server.sessions.push(tablet);
+      m.nudge.mockRejectedValueOnce(new Error('closed'));
+      await act(async () => result.current.onSignOutOthers());
+      expect(tablet.status).toBe('revoked');
+      expect(m.toast).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('runs once at a time', async () => {

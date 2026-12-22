@@ -13,6 +13,7 @@
  */
 
 import type { PostDraft, PostSheet } from '@skating/core';
+import { openTabChannel, type TabChannel } from './tabChannel';
 
 /**
  * **What a sign-out would lose**, the one rule for this tab and every other: a sheet the author has
@@ -30,34 +31,11 @@ export const UNSAVED_ASK_MS = 300;
 const CHANNEL = 'gli-unsaved-sheet';
 
 /** The slice of `BroadcastChannel` this needs — the test seam. */
-export interface UnsavedChannel {
-  post: (message: unknown) => void;
-  listen: (heard: (message: unknown) => void) => () => void;
-  close: () => void;
-}
+export type UnsavedChannel = TabChannel;
 
 type Message = { type: 'ask' | 'held'; ask: string };
 
-function browserChannel(): UnsavedChannel | null {
-  if (typeof BroadcastChannel === 'undefined') return null;
-  let channel: BroadcastChannel;
-  try {
-    channel = new BroadcastChannel(CHANNEL);
-  } catch {
-    // A browser can refuse the channel (where this site's storage is blocked): it can't ask its
-    // tabs, so it answers `unknown` — and the tab answering, mounted under every page, never throws.
-    return null;
-  }
-  return {
-    post: (m) => channel.postMessage(m),
-    listen: (heard) => {
-      const on = (e: MessageEvent) => heard(e.data);
-      channel.addEventListener('message', on);
-      return () => channel.removeEventListener('message', on);
-    },
-    close: () => channel.close(),
-  };
-}
+const browserChannel = () => openTabChannel(CHANNEL);
 
 let open: () => UnsavedChannel | null = browserChannel;
 let waitMs = UNSAVED_ASK_MS;

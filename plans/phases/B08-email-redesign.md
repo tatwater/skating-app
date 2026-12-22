@@ -898,3 +898,63 @@ sender, take it, and finish the change by itself, with no Clerk card at any poin
 on the account it should lead: *Use your passkey* confirms without a code; closing the browser's
 sheet says the check didn't finish and leaves *Email me a code instead* a press away. Cancel should leave the
 page as it was with no toast; a wrong code should say so under the field.
+
+---
+
+## §21 — Signed out from elsewhere (D500)
+
+The founder used *Sign out everywhere else* on production with his phone open. The phone went on
+working for a couple of minutes, said in Settings that it couldn't check where else he was signed in
+and to check his connection, and only then went to sign-in. He expected it to leave at once.
+
+**Why it took minutes.** clerk-js answers `getToken()` from the token it holds, good for about a
+minute, and Convex goes on taking that token until it runs out: both check its signature, and
+neither looks the session up. Where Clerk mints tokens at its edge, a refresh can pass once more
+before the edge has heard. And the call behind Settings' list turns every failure into an empty
+list, a session that is over included, which the page could only read as a list it couldn't get.
+
+**The nudge.** `sessionNudges` (`nudge`, `mine`) holds one row a person: who, and when. A table of its
+own rather than a field on the profile, because writing a profile re-runs every query that reads it.
+`useOtherSessions` calls `nudge` after a run that ended at least one session and doesn't wait for it
+(Convex holds a call made offline). `SessionWatch`, mounted once in `AppProviders`, watches `mine`
+while Convex has the sign-in: the first time a session sees is its starting point, and each later one
+is a reason to ask. The query answers `null` for nobody rather than refusing, because a revoked tab is
+still subscribed as its token lapses, and a refusal would take the page down as it should be leaving.
+A suspended or banned person may nudge; an account being finalized may not. Limit: `sessionNudge`,
+twenty a day. It goes in the export (`signedOutOtherDevicesAt`), is erased with the account, and stays
+behind at the seed and on a refresh.
+
+**Asking Clerk** (`lib/askClerk`). `getToken({ skipCache: true })` always asks. Run against the clerk-js
+the CDN serves today (6.50.6) and the one installed (6.44.0), with a pretend Clerk answering:
+
+| Clerk answers | What happens |
+|---|---|
+| a new token | nothing; the session stays |
+| 401 | clerk-js itself reads the client again, sets the session to `null` and tells this browser's other tabs |
+| 404, and no longer lists the session | clerk-js does nothing by itself; we reload its client, see the session gone from the list, and call `setActive({ session: null })` |
+| 404, and still lists it | nothing; the session stays |
+| 500, or no network | clerk-js retries on its own; the session stays |
+
+**Leaving** (`AuthGate`, `lib/signedOutHere`). The gate already told a session that ended by itself from a
+*Sign out* pressed in the tab, to keep the page for its owner; it now says so too. New around it:
+
+- **The map.** Signed out, `/` is the public home page, so the gate would have left a revoked phone
+  there. It goes to sign-in like any other page.
+- **Another tab's *Sign out*** ends this tab's session as well. That tab names the session over a
+  `BroadcastChannel` before it asks Clerk, so this one stays quiet. Nothing is stored for it.
+- **The first load after.** A phone's browser drops a tab it hasn't shown for a while, so the session
+  is often found over by a fresh load. The boot cookie that says which screen to draw first already
+  tells the two apart: it still names a page of the app, where after a *Sign out* it reads signed out
+  (now written at the press).
+- **The dock before the gate.** On that first load the gate can have its toast ready in the same
+  moment the page mounts, and a toast queued before the dock is listening is lost. The root now mounts
+  the dock first.
+
+**Settings.** A list that can't be read asks Clerk about this session before saying anything, for four
+seconds at most. Over: the gate has the words. Otherwise the connection line stands.
+
+**Owed: a two-device walk.** Sign in on a computer and a phone's browser, leave the phone on the map,
+and press *Sign out everywhere else* on the computer. The phone should go to sign-in within a few
+seconds with the toast, and signing in should take the toast away. Then the same with the phone
+locked, and unlocked a few minutes later. An ordinary *Sign out*, with a second tab open, should show
+no toast in either.

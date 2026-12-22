@@ -5,7 +5,7 @@ import { useRouter, useRouterState } from '@tanstack/react-router';
 import { useQuery } from 'convex/react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { authZoneTarget, ENTRY_PATHS, OPEN_PATHS } from '../lib/authZone';
-import { type BootZone, bootCookieString, readBootZone } from '../lib/boot';
+import { type BootZone, bootCookieString, readBootZone, wasSignedInLastLoad } from '../lib/boot';
 import { useConvexSignIn } from '../lib/convexSignIn';
 import { useEntryStore } from '../lib/entryHold';
 import { EntryRouteContext } from '../lib/entryRouteContext';
@@ -17,6 +17,7 @@ import {
   takeSigningOut,
 } from '../lib/returnPath';
 import { useSheetOwnerBinding } from '../lib/sheetOwner';
+import { dropSignedOut, leftInAnotherTab, saySignedOut } from '../lib/signedOutHere';
 import { warmSkater } from '../lib/skaterChunks';
 import { useEntryNow } from '../lib/useEntryNow';
 import { AppShell } from './AppShell';
@@ -105,7 +106,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // Read once, at the first render on each side: the server reads the request's cookie and the
   // browser reads `document.cookie`, so the first client render matches the server's exactly.
   const [booted] = useState<BootZone | null>(readBootZone);
-  const { isLoaded, isSignedIn, userId } = useAuth();
+  const { isLoaded, isSignedIn, userId, sessionId } = useAuth();
   const owner = isSignedIn ? (userId ?? null) : null;
   // Clerk's "signed in" is not Convex's: a session Convex refuses answers every query as nobody.
   const convex = useConvexSignIn();
@@ -172,18 +173,28 @@ export function AuthGate({ children }: { children: ReactNode }) {
   // it was, so signing back in lands there and nowhere else (`lib/returnPath`); a *Sign out* pressed
   // here keeps nothing, and a change of hands forgets the page. A sign-in claims the page a visitor
   // was going to. Declared before the redirect below so it runs first in the same commit.
+  //
+  // A session nobody in this browser ended (another device signed it out, Clerk removed it, it ran
+  // out) is said, once, over sign-in (`lib/signedOutHere`): as it ends under this tab, or on the
+  // first load after it ended with no tab looking. The home page is public, so the gate would leave
+  // a map that turned into it where it is; it goes to sign-in as every other page does. A page anyone
+  // may read stays, with the toast. A callback page (`bare`) has its own words for it.
   const session = useRef<{
     owner: string | null;
+    sessionId: string | null;
+    settled: boolean;
     everSignedIn: boolean;
     endedFor: string | null;
-  }>({ owner: null, everSignedIn: false, endedFor: null });
+  }>({ owner: null, sessionId: null, settled: false, everSignedIn: false, endedFor: null });
   useEffect(() => {
     if (!isLoaded) return;
     const was = session.current.owner;
     let { endedFor } = session.current;
+    let ranOut = !session.current.settled && owner === null && wasSignedInLastLoad(booted);
     if (was !== null && owner === null) {
       endedFor = takeSigningOut() ? null : was;
       if (endedFor === null) forgetReturnPath();
+      ranOut = endedFor !== null && !leftInAnotherTab(session.current.sessionId);
     } else if (was !== owner && owner !== null) {
       if (was !== null) forgetReturnPath();
       endedFor = null;
@@ -191,10 +202,16 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }
     session.current = {
       owner,
+      sessionId: owner === null ? null : (sessionId ?? null),
+      settled: true,
       everSignedIn: session.current.everSignedIn || owner !== null,
       endedFor,
     };
-  }, [isLoaded, owner]);
+    if (owner !== null) dropSignedOut();
+    if (!ranOut || bare) return;
+    saySignedOut();
+    if (pathname === '/') router.history.push('/sign-in');
+  }, [isLoaded, owner, sessionId, booted, bare, pathname, router]);
 
   // The page a visitor comes back to, taken once per trip home: a second run of the same effect
   // (React's development double-run) must send them to the same place, not to the map.

@@ -1,7 +1,11 @@
 import type { SessionWithActivitiesResource, UserResource } from '@clerk/shared/types';
 import { useClerk, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
+import { api } from '@skating/convex/api';
+import { useMutation } from 'convex/react';
 import { useEffect, useRef, useState } from 'react';
+import { askClerk } from '../../../lib/askClerk';
+import { toastLimitRefusal } from '../../../lib/limitToast';
 import { toast } from '../../kit/toast';
 import { useReverification } from '../auth/reverification';
 import { settle } from './clerkState';
@@ -10,6 +14,12 @@ import type { OtherSessionsCount, OtherSessionsSectionProps } from './OtherSessi
 /** Said when Clerk's list of sessions couldn't be read. */
 export const UNREAD_WORDS =
   'We couldn’t check where else you’re signed in. Check your connection and try again.';
+
+/**
+ * How long a list that couldn't be read waits to hear from Clerk whether this session is over: long
+ * enough for an answer, short enough that a press with no network still gets its words.
+ */
+export const OVER_WAIT_MS = 4_000;
 
 /** A session someone is signed in on: the two states Clerk's own *Active devices* list shows. */
 export function isSignedIn(session: { status: string }): boolean {
@@ -112,6 +122,12 @@ export async function freshSessions(
  * *Active devices* list wraps it), so `useReverification` opens our *Confirm it's you* (D490) when the
  * session is past its window; the first revoke asks, the rest ride on the fresh confirmation.
  * Stepping back from it stops the run and, with nothing signed out, says nothing.
+ *
+ * A run that ended at least one session nudges the person's other tabs (`sessionNudges`), so each
+ * asks Clerk at once rather than going on until its token runs out (`SessionWatch`). And a list that
+ * can't be read is asked about first: clerk-js answers a session that is over as it answers a dead
+ * network, and one that is over leaves for sign-in with its own words (`AuthGate`), never
+ * {@link UNREAD_WORDS}.
  */
 export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'> {
   const { user } = useUser();
@@ -122,6 +138,32 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
   /** Bumped as a run starts and ends: a read begun across a run predates its revokes. */
   const epoch = useRef(0);
   const running = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  /**
+   * The list couldn't be read: say so, unless Clerk says it's this session that is over. A press is
+   * answered wherever the person has gone since; a read nobody asked for, only while it's on screen.
+   */
+  const sayUnread = async (pressed: boolean) => {
+    const answer = await askClerk(clerk, OVER_WAIT_MS);
+    if (answer !== 'over' && (pressed || mounted.current))
+      toast({ title: UNREAD_WORDS, tone: 'bad' });
+  };
+
+  const nudge = useMutation(api.sessionNudges.nudge);
+  /**
+   * Not waited for: Convex holds a call made offline until it's back, and the sign-outs are done
+   * whether or not this arrives. Past the day's limit, its words say the devices are out regardless.
+   */
+  const nudgeOthers = () => {
+    nudge({}).catch(toastLimitRefusal);
+  };
 
   const revoke = useReverification((session: SessionWithActivitiesResource) => session.revoke());
 
@@ -138,7 +180,7 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
         setHeld({ kind: 'unknown' });
         if (!told.current) {
           told.current = true;
-          toast({ title: UNREAD_WORDS, tone: 'bad' });
+          void sayUnread(false);
         }
         return;
       }
@@ -160,7 +202,7 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
     const targets = otherSessions(await freshSessions(live), clerk.session?.id);
     if (targets === null) {
       setHeld({ kind: 'unknown' });
-      toast({ title: UNREAD_WORDS, tone: 'bad' });
+      await sayUnread(true);
       return;
     }
     let steppedBack = false;
@@ -179,6 +221,7 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
     const left = after ?? targets.filter(isSignedIn);
     const done = targets.filter((t) => !left.some((s) => s.id === t.id)).length;
     setHeld({ kind: 'known', others: left });
+    if (done > 0) nudgeOthers();
     const words = signOutWords(done, left.length, steppedBack);
     if (words) toast(words);
   };

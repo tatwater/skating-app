@@ -7,8 +7,10 @@
 import { useAuth } from '@clerk/tanstack-react-start';
 import { useCallback, useEffect } from 'react';
 import { bindAccountOwner, forgetAccountScoped } from './accountScoped';
+import { bootAsSignedOut } from './boot';
 import { noteSigningOut, signOutFailed } from './returnPath';
 import { bindSheetOwner, forgetSheet, getSheet, getSheetAttempt } from './sheetStore';
+import { hearTabsSigningOut, tellTabsSigningOut, tellTabsStillHere } from './signedOutHere';
 import { answerUnsavedAsks, holdsUnsentWork } from './unsavedElsewhere';
 
 /**
@@ -27,25 +29,32 @@ export function useSheetOwnerBinding(): void {
   }, [isLoaded, isSignedIn, userId]);
   // Another tab signing out asks whether this one holds unsent work; it answers, nothing more.
   useEffect(() => answerUnsavedAsks(() => holdsUnsentWork(getSheet(), getSheetAttempt())), []);
+  // A *Sign out* pressed in another tab ends this one's session too, and isn't news here.
+  useEffect(() => hearTabsSigningOut(), []);
 }
 
 /**
  * Clerk's sign-out, with the sheet — and every in-memory store the person owns (`accountScoped`: a
  * ticket's unsent reply) — forgotten first: someone signing out is leaving this browser, and what they
  * were writing leaves with them, as does a page they were on their way to (`lib/returnPath`). Every
- * *Sign out* button goes through this.
+ * *Sign out* button goes through this. It also says, to this browser's other tabs and to its next load,
+ * that the session ended by hand (`lib/signedOutHere`), so none of them explains it.
  */
 export function useSignOut(): () => Promise<void> {
-  const { signOut } = useAuth();
+  const { signOut, sessionId } = useAuth();
   return useCallback(async () => {
     forgetSheet();
     forgetAccountScoped();
     noteSigningOut();
+    const bootAsBefore = bootAsSignedOut();
+    if (sessionId) tellTabsSigningOut(sessionId);
     try {
       await signOut();
     } catch (error) {
       signOutFailed();
+      bootAsBefore();
+      if (sessionId) tellTabsStillHere(sessionId);
       throw error;
     }
-  }, [signOut]);
+  }, [signOut, sessionId]);
 }

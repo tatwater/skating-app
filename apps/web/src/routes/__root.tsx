@@ -83,9 +83,12 @@ function RootDocument({ children }: { children: ReactNode }) {
         <AppProviders>
           <RouteAnalytics />
           <RoutePrefetch />
-          <AuthGate>{children}</AuthGate>
-          {/* The app's one dock: an answer reaches the viewer on any page, console or skater. */}
+          {/* The app's one dock: an answer reaches the viewer on any page, console or skater. Before
+              the gate, since a toast queued before the dock listens is lost, and effects run in this
+              order: the gate can have one to say in its first (`lib/signedOutHere`). It's drawn in a
+              portal, so its place here is no place on the page. */}
           <AppToaster />
+          <AuthGate>{children}</AuthGate>
         </AppProviders>
         <Scripts />
       </body>

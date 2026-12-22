@@ -373,6 +373,7 @@ import type * as seasonReach from "../seasonReach.js";
 import type * as seasonWatch from "../seasonWatch.js";
 import type * as sentEmails from "../sentEmails.js";
 import type * as sentinelLows from "../sentinelLows.js";
+import type * as sessionNudges from "../sessionNudges.js";
 import type * as skateInvitations from "../skateInvitations.js";
 import type * as staffEmails from "../staffEmails.js";
 import type * as standing from "../standing.js";
@@ -770,6 +771,7 @@ declare const fullApi: ApiFromModules<{
   seasonWatch: typeof seasonWatch;
   sentEmails: typeof sentEmails;
   sentinelLows: typeof sentinelLows;
+  sessionNudges: typeof sessionNudges;
   skateInvitations: typeof skateInvitations;
   staffEmails: typeof staffEmails;
   standing: typeof standing;
