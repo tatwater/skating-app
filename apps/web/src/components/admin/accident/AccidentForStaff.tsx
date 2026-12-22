@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 
 import { LabelRows } from '@/components/kit/label-rows';
 import { Section } from '@/components/kit/section-slug';
+import { useSignedInQueries } from '@/lib/signedInArgs';
 import { isFailed, read, useConsoleReads } from '../reads/consoleReads';
 import { ReadNote } from '../reads/ReadNote';
 import { useUndo } from '../shell/undo';
@@ -93,9 +94,12 @@ function whoWords({ who }: Pick<Accident, 'who'>): string {
 /** The same, read for one report. It draws nothing when the report has no accident on it. */
 export function AccidentForStaff({ reportId, now }: { reportId: string; now: number }) {
   const { announce } = useUndo();
-  const { report } = useConsoleReads({
-    report: read(api.reports.get, { reportId: reportId as Id<'reports'> }),
-  });
+  // Empty until Convex knows who's asking, so it draws as loading, never as no accident.
+  const { report } = useConsoleReads(
+    useSignedInQueries({
+      report: read(api.reports.get, { reportId: reportId as Id<'reports'> }),
+    }),
+  );
   const told = isFailed(report) || report?.accident === undefined ? null : report;
   const { zone } = useConsoleReads({
     zone: told === null ? null : read(api.waterBodies.timeZone, { waterBodyId: told.waterBodyId }),

@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({
   results: new Map<string, unknown>(),
   mutations: new Map<string, (args: unknown) => Promise<unknown>>(),
+  signedIn: true,
   announce: vi.fn(),
   toast: vi.fn(),
 }));
@@ -23,6 +24,7 @@ vi.mock('convex/react', async () => {
       Object.fromEntries(
         Object.entries(queries).map(([k, q]) => [k, m.results.get(name(q.query))]),
       ),
+    useConvexAuth: () => ({ isLoading: false, isAuthenticated: m.signedIn }),
     useMutation: (ref: never) => (args: unknown) => m.mutations.get(name(ref))?.(args),
   };
 });
@@ -62,6 +64,7 @@ const report = (accident?: Accident) => ({
 beforeEach(() => {
   resetConsoleReads();
   m.results.clear();
+  m.signedIn = true;
   m.mutations.clear();
   m.announce.mockReset();
   m.toast.mockReset();
@@ -107,6 +110,12 @@ describe('read for one report', () => {
       expect(container).toBeEmptyDOMElement();
       unmount();
     }
+  });
+
+  it('asks nothing until sign-in is known', () => {
+    m.signedIn = false;
+    answer(api.reports.get, new Error('no one asked'));
+    expect(drawn().container).toBeEmptyDOMElement();
   });
 
   it('says a failed read in words', () => {
