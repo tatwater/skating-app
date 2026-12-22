@@ -194,7 +194,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (!isLoaded) return;
     const was = session.current.owner;
     let { endedFor } = session.current;
-    let ranOut = !session.current.settled && owner === null && wasSignedInLastLoad(booted);
+    let ranOut = !session.current.settled && !isSignedIn && wasSignedInLastLoad(booted);
     if (was !== null && owner === null) {
       endedFor = takeSigningOut() ? null : was;
       if (endedFor === null) forgetReturnPath();
@@ -217,7 +217,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (pathname !== '/') return;
     setLeavingMap(true);
     router.history.push('/sign-in');
-  }, [isLoaded, owner, sessionId, booted, bare, pathname, router]);
+  }, [isLoaded, isSignedIn, owner, sessionId, booted, bare, pathname, router]);
 
   // The page a visitor comes back to, taken once per trip home: a second run of the same effect
   // (React's development double-run) must send them to the same place, not to the map.
