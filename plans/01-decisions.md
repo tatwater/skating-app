@@ -14523,6 +14523,10 @@ Clerk; how fast it is against the real one is unproven until a two-device walk.
 **Related:** D268, D484, D486, D490, [`phase-B08`](./phases/B08-email-redesign.md) §18–§21,
 [`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
 
+**Amended 2026-12-22 (the founder, the same day).** The toast says only *You were signed out on this
+device.* It reaches anyone whose session ends without *Sign out* pressed there, someone whose account
+was just deleted or banned included, and *sign in again* is wrong for them.
+
 ## D501 — Garmin's adapter is one directory in this repository; its calls are keyed in the query, worked through before they are answered, and its word that someone left is checked (B09-5, amends D487)
 
 **Decided (2026-12-22; the home, the activity types and Strava's move are the founder's).**

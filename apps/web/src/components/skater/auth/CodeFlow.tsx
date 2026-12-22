@@ -3,6 +3,7 @@ import { type ReactElement, useEffect, useRef, useState } from 'react';
 import { useAnalytics } from '../../../lib/analytics';
 import { Button } from '../../kit/button';
 import { Input } from '../../kit/input';
+import { OrSplit } from '../settings/SettingsParts';
 import { AuthField, NEED_INPUT } from './AuthField';
 import {
   type AuthFailure,
@@ -332,79 +333,87 @@ export function CodeFlow({
         <SystemCardHead kicker={copy.kicker} step="1 / 2" title={copy.title}>
           {phone && copy.lede_phone ? copy.lede_phone : copy.lede}
         </SystemCardHead>
-        <form
-          noValidate
-          className="contents"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void onSend();
-          }}
-        >
-          <AuthField
-            label={phone ? 'Email or phone number' : 'Email address'}
-            need={
-              place === 'email' && failure
-                ? words(failure)
-                : phoneAtSignUp
-                  ? PHONE_AT_SIGN_UP
-                  : notANumber
-                    ? FAILURE_COPY.invalid_phone
-                    : null
-            }
-          >
-            <Input
-              ref={emailRef}
-              // One field for either: `username` is the autofill hint for a sign-in identifier, and
-              // a text field takes a number's brackets and spaces as typed.
-              type={phone ? 'text' : 'email'}
-              name={phone ? 'username' : 'email'}
-              // The email keyboard for both: it has the @ and the dot an address needs, and reaches
-              // digits exactly as the plain keyboard does (one key), where a number pad would leave
-              // an address untypeable.
-              inputMode="email"
-              autoComplete={phone ? 'username' : 'email'}
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder={copy.placeholder}
-              value={email}
-              // Held while the code is on its way: an address changed now would be the one the code
-              // screen names, while the code went to the one sent. Held too while another way in
-              // is under way.
-              disabled={busy === 'send' || methodBusy !== null}
-              onValueChange={(next) => {
-                setEmail(next);
-                setFailure(null);
+        <OrSplit
+          above={
+            <form
+              noValidate
+              className="flex flex-col gap-[1.375rem]"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void onSend();
               }}
-              onBlur={() => {
-                if (email.trim() !== '') setTriedField(true);
-              }}
-              // Enter with the button off submits nothing, so it counts as trying here.
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') setTriedField(true);
-              }}
-              className={NEED_INPUT}
-            />
-          </AuthField>
-          {formLine}
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={!sendable || busy === 'send' || methodBusy !== null}
-            loading={busy === 'send'}
-            className={MAIN_BUTTON}
-          >
-            <MarkedWords lastUsed={codeLastUsed}>
-              {offered === 'phone' ? 'Text me a code' : 'Email me a code'}
-            </MarkedWords>
-          </Button>
-        </form>
-        <OtherMethods
-          mode={mode}
-          {...(methods.social ? { social: (p: SocialProviderId) => void onSocial(p) } : {})}
-          {...(methods.passkey ? { passkey: () => void onPasskey() } : {})}
-          busy={methodBusy}
-          disabled={busy === 'send'}
-          lastUsed={lastUsed}
+            >
+              <AuthField
+                label={phone ? 'Email or phone number' : 'Email address'}
+                need={
+                  place === 'email' && failure
+                    ? words(failure)
+                    : phoneAtSignUp
+                      ? PHONE_AT_SIGN_UP
+                      : notANumber
+                        ? FAILURE_COPY.invalid_phone
+                        : null
+                }
+              >
+                <Input
+                  ref={emailRef}
+                  // One field for either: `username` is the autofill hint for a sign-in identifier, and
+                  // a text field takes a number's brackets and spaces as typed.
+                  type={phone ? 'text' : 'email'}
+                  name={phone ? 'username' : 'email'}
+                  // The email keyboard for both: it has the @ and the dot an address needs, and reaches
+                  // digits exactly as the plain keyboard does (one key), where a number pad would leave
+                  // an address untypeable.
+                  inputMode="email"
+                  autoComplete={phone ? 'username' : 'email'}
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder={copy.placeholder}
+                  value={email}
+                  // Held while the code is on its way: an address changed now would be the one the code
+                  // screen names, while the code went to the one sent. Held too while another way in
+                  // is under way.
+                  disabled={busy === 'send' || methodBusy !== null}
+                  onValueChange={(next) => {
+                    setEmail(next);
+                    setFailure(null);
+                  }}
+                  onBlur={() => {
+                    if (email.trim() !== '') setTriedField(true);
+                  }}
+                  // Enter with the button off submits nothing, so it counts as trying here.
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') setTriedField(true);
+                  }}
+                  className={NEED_INPUT}
+                />
+              </AuthField>
+              {formLine}
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={!sendable || busy === 'send' || methodBusy !== null}
+                loading={busy === 'send'}
+                className={MAIN_BUTTON}
+              >
+                <MarkedWords lastUsed={codeLastUsed}>
+                  {offered === 'phone' ? 'Text me a code' : 'Email me a code'}
+                </MarkedWords>
+              </Button>
+            </form>
+          }
+          below={
+            (methods.social || methods.passkey) && (
+              <OtherMethods
+                mode={mode}
+                {...(methods.social ? { social: (p: SocialProviderId) => void onSocial(p) } : {})}
+                {...(methods.passkey ? { passkey: () => void onPasskey() } : {})}
+                busy={methodBusy}
+                disabled={busy === 'send'}
+                lastUsed={lastUsed}
+              />
+            )
+          }
         />
       </SystemCard>
     );

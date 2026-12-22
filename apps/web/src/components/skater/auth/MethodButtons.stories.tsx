@@ -1,5 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import type { ComponentProps } from 'react';
 import { expect, fn, userEvent, within } from 'storybook/test';
+import { Button } from '../../kit/button';
+import { OrSplit } from '../settings/SettingsParts';
 import { SkaterPair } from '../storySupport';
 import { OtherMethods } from './MethodButtons';
 import { SystemCard } from './SystemStage';
@@ -16,14 +19,15 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/** The card's own button above, and its "or" rule: what the first way in has to keep clear of. */
+const UnderTheForm = (args: ComponentProps<typeof OtherMethods>) => (
+  <SystemCard>
+    <OrSplit above={<Button>Email me a code</Button>} below={<OtherMethods {...args} />} />
+  </SystemCard>
+);
+
 const inCard: Story['render'] = (args) => (
-  <SkaterPair {...AUTH_PAIR}>
-    {() => (
-      <SystemCard>
-        <OtherMethods {...args} />
-      </SystemCard>
-    )}
-  </SkaterPair>
+  <SkaterPair {...AUTH_PAIR}>{() => <UnderTheForm {...args} />}</SkaterPair>
 );
 
 /**
@@ -81,9 +85,7 @@ export const LastUsed: Story = {
           {WIDTHS.flatMap((width) =>
             MARKED.map((way) => (
               <div key={`${width}-${way}`} style={{ width }} data-marked={way}>
-                <SystemCard>
-                  <OtherMethods {...args} lastUsed={way} />
-                </SystemCard>
+                <UnderTheForm {...args} lastUsed={way} />
               </div>
             )),
           )}
@@ -96,6 +98,10 @@ export const LastUsed: Story = {
     const marked = c.getAllByRole('button', { name: /, last used$/ });
     // Each way, at each width, in both quads.
     await expect(marked).toHaveLength(MARKED.length * WIDTHS.length * 2);
+    // Google, the first, sits right under the rule: its badge is measured against that.
+    await expect(canvasElement.querySelectorAll('[data-slot="or-rule"]')).toHaveLength(
+      marked.length,
+    );
     for (const button of marked) await expectBadgeInPlace(button);
     await expect(canvasElement.querySelectorAll('[data-slot="last-used"]')).toHaveLength(
       marked.length,

@@ -592,15 +592,27 @@ nested, as Clerk's `app.*` are, or under its dotted name), and for a new device 
 read only the email's id and address. What Clerk writes in `sign_in_method` was still unknown that
 day.
 
-*Since, 2026-12-22:* five of the six are proven end to end, Clerk's email and ours both arriving.
+*Since, 2026-12-23:* all six are proven end to end, Clerk's email and ours both arriving.
 
 | Slug | Proven | Where |
 | --- | --- | --- |
 | `passkey_added`, `passkey_removed` | 2026-12-21 | production; Clerk's delivery then off on both instances |
 | `sign_in_attempt_email_not_found` | 2026-12-21 | production; Clerk's delivery then off on both instances |
 | `invitation` | 2026-12-22 | dev; Clerk's delivery then off on both instances |
-| `new_device_sign_in` | 2026-12-22 | production |
-| `sign_up_attempt_email_claimed` | not yet | Clerk sends that notice to one address at most about once a day; the founder tries again on 2026-12-23 |
+| `new_device_sign_in` | 2026-12-22 | production; Clerk's delivery read back off on dev 2026-12-23, production's switch not recorded |
+| `sign_up_attempt_email_claimed` | 2026-12-23 | production; Clerk's delivery then off on both instances (dev read back that day, production by the founder's word) |
+
+**The sign-up notice took a second day.** On 2026-12-23 at 16:04 UTC one sign-up try on production,
+with an address that already has an account, brought both emails: Clerk's *Sign up attempt matching
+email address on your account* and our *You already have an account*, drawn right, with its *Sign in*
+button and the line that says nothing about the account has changed. Clerk stays quiet for a while
+after it sends this one to an address: a try 80 minutes after its send of 2026-12-22 brought nothing,
+and this one, about 24.5 hours after that send, brought both. So the quiet lasts more than 80 minutes
+and less than 24.5 hours. Ours is sent on Clerk's event, so the try in between brought neither.
+
+**Each was proven on one instance**, not on both as D479 has it: dev runs the same code, so the other
+instance took the first one's proof. What that leaves unseen is an invitation from production, where
+ours has never been seen to arrive and Clerk's is off.
 
 A sign-in by an emailed code reads *Email code* in `sign_in_method` (§19). What was still expected
 rather than seen when this section was first written:
@@ -672,8 +684,9 @@ ours (§19).
 1. Trigger each one for real on dev, with Clerk's delivery still on: add a passkey and remove it
    (Settings › Account), sign in with an address that has no account, and invite a test address from
    Clerk's dashboard. Each should bring two emails, Clerk's and ours. Ours is a
-   `sentEmails` row of its kind with outcome `accepted`. *Sign up attempt with existing email* waits
-   for sign-up to open.
+   `sentEmails` row of its kind with outcome `accepted`. *Sign up attempt with existing email*
+   needs a sign-up try with an address that has an account, and after one Clerk stays quiet for that
+   address for some hours.
 2. Where one brought only Clerk's email, the slug is wrong: dev's Convex log has the line
    `email.created (<slug>) is Clerk's to send`, naming the real one (the endpoint's message log on
    Clerk's Webhooks page shows the payload's `slug` too). Tell the build thread; it's a one-line
@@ -892,6 +905,14 @@ person typing an earlier code would have lost one the same way. A code being typ
 the dialog opens and moving it had the dialog take focus back. The stories type only once the email
 has gone and press Enter only once the slots hold the whole code.
 
+**The *or* rule, tightened** (the founder, 2026-12-22, on the dialog: less space above and below it,
+everywhere it's used like this). It is one piece now, `OrSplit` (`settings/SettingsParts`), which takes
+the way above and the way below and sets the space itself, 10 px on each side: the gap between the
+cards' method buttons, and close to the 8 px between the dialog's. Before, each place set its own: 22 px on each side in the dialog, 22 above
+and 14 below on the sign-in and sign-up cards, 20 in the welcome's home step and 14 in Settings' home
+form. With one way missing it draws the other alone, with no rule. The stories measure it in all five
+places (`expectOrRuleSpacing`).
+
 **The row's buttons.** The same report found the Passkeys row's *Rename* and *Remove* touching and
 unlike: *Rename* the outlined kicker button, *Remove* the kit's `bare` text button, whose bleed
 hands its padding back as negative margin and so ate the row's gap. A row's destructive action is
@@ -966,8 +987,15 @@ the CDN serves today (6.50.6) and the one installed (6.44.0), with a pretend Cle
   moment the page mounts, and a toast queued before the dock is listening is lost. The root now mounts
   the dock first.
 
+**The words.** The toast says only *You were signed out on this device.* As first built it went on
+*Sign in again to keep going*, which is wrong for someone whose account was just deleted or banned,
+and their session ends the same way (the founder, 2026-12-22; noted under D500).
+
 **Settings.** A list that can't be read asks Clerk about this session before saying anything, for four
 seconds at most. Over: the gate has the words. Otherwise the connection line stands.
+
+**On production** since 2026-12-23, 08:08 UTC: *Deploy production* run 51283133237, on main at
+`eb9bd2288`, which carries PR #321.
 
 **Owed: a two-device walk.** Sign in on a computer and a phone's browser, leave the phone on the map,
 and press *Sign out everywhere else* on the computer. The phone should go to sign-in within a few

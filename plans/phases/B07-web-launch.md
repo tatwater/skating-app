@@ -1089,7 +1089,10 @@ time; this is what the day found.
   outright: a new token scoped to `skating-imagery` staged on the cutter's Fly app, a new token for
   the loaders on the same buckets put into the rclone remote and read with, and only then the old
   token deleted in Cloudflare, after which rclone still read both buckets. No key that sat in dev's
-  Convex works anywhere now. Open: production's next imagery cut, which proves the cutter's new key.
+  Convex works anywhere now. The cutter's new key
+  is proven: with the old token gone, it wrote its nothing-to-cut records to production's bucket at
+  20:35 UTC on 2026-12-21 and 02:35 UTC on 2026-12-22. No full frame has landed since; one is
+  written with the same key.
   Fly dates a secret by when its name was first made, not when it was last set.
 - **Dev's own imagery keys go unused** (found at B07's close): the imagery jobs are marked
   `runsOn: 'production'`, so dev, having handed over, never cuts, and a press there is skipped too.
@@ -2173,7 +2176,9 @@ Applied by the founder, or on his word, never silently:
 **As built (B07-5):** the files are in the repository (`SECURITY.md`, `.github/CODEOWNERS`, the
 templates, `greptile.json`, `minimumReleaseAge`, the license line), every action pinned by commit,
 and every workflow's token read-only unless a job names more. The settings themselves are the
-founder's, in order, in `docs/deploy-settings.md`; nothing in the repository changes them. The
+founder's, in order, in `docs/deploy-settings.md`; nothing in the repository changes them. He applied
+them on 2026-12-19, and they were read back on 2026-12-22: both rulesets active, secret scanning and
+push protection on, and production's environment requires a reviewer. The
 founder approved the `dev` branch and the license line as proposed (2026-12-17). The map glyphs,
 the lettering files the map loaded from Protomaps' GitHub Pages, moved to our own R2 storage after
 the cutover (2026-12-20): four stacks, 1,024 files and the font license under `fonts/20261220/` in

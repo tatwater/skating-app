@@ -13,6 +13,7 @@ import {
 } from '../../kit/alert-dialog';
 import { Button } from '../../kit/button';
 import { Toaster } from '../../kit/toast';
+import { expectOrRuleSpacing } from '../settings/orSplitSpacing';
 import { ConfirmItsYouDialog, type ConfirmRequest } from './ConfirmItsYou';
 import type { ConfirmResult, ConfirmWay, Verifier } from './confirmWays';
 
@@ -178,6 +179,7 @@ export const WaitingForCode: Story = {
     const heading = d.getByRole('heading', { name: 'Confirm it’s you' });
     await expect(Number.parseFloat(getComputedStyle(heading).fontSize)).toBeGreaterThan(18);
     await expectSubmitLeads('Confirm', [/^Email a new code/, /^Text me a code instead$/]);
+    await expectOrRuleSpacing(document);
     await expectNothingClipped();
   },
 };
@@ -292,6 +294,7 @@ export const PasskeyFirst: Story = {
       /^Email me a code instead$/,
       /^Text me a code instead$/,
     ]);
+    await expectOrRuleSpacing(document);
     await expectNothingClipped();
   },
 };

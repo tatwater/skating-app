@@ -90,12 +90,12 @@ export const HOUR_MS = 60 * 60 * 1000;
  * reducer, so the claim's mutations don't load the signature library to read them.
  *
  * **All six are confirmed** against the dev instance's own template list, read through the Clerk
- * CLI on 2026-12-21 (Clerk documents no list of them). Five are also proven end to end, both emails
- * arriving, ours and Clerk's: `passkey_added`, `passkey_removed` and `sign_in_attempt_email_not_found`
- * on production (2026-12-21), `invitation` on dev and `new_device_sign_in` on production (2026-12-22).
- * `sign_up_attempt_email_claimed` isn't yet: Clerk sends that notice to one address at most about
- * once a day. Until the list was read it was guessed as `sign_up_attempt_email_exists`, which never
- * matched, so Clerk alone sent it.
+ * CLI on 2026-12-21 (Clerk documents no list of them), and proven end to end, both emails arriving,
+ * ours and Clerk's: `passkey_added`, `passkey_removed` and `sign_in_attempt_email_not_found` on
+ * production (2026-12-21), `invitation` on dev and `new_device_sign_in` on production (2026-12-22),
+ * and `sign_up_attempt_email_claimed` on production (2026-12-23). After that last one Clerk stays
+ * quiet for the address for some hours, more than 80 minutes and less than 24.5. Until the list was
+ * read it was guessed as `sign_up_attempt_email_exists`, which never matched, so Clerk alone sent it.
  *
  * A slug that turns out wrong fails safe while Clerk's own delivery is on: that email is ignored here
  * and Clerk still sends its own. The webhook logs every slug it leaves to Clerk (B08 §18, §19).

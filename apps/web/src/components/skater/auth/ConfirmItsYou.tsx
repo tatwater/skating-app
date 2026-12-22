@@ -20,7 +20,7 @@ import {
   DialogTitle,
 } from '../../kit/dialog';
 import { toast } from '../../kit/toast';
-import { OrRule } from '../settings/SettingsParts';
+import { OrSplit } from '../settings/SettingsParts';
 import { type AuthFailure, FAILURE_COPY } from './authFlow';
 import { CODE_LENGTH } from './CodeInput';
 import {
@@ -397,8 +397,7 @@ export function ConfirmFlow({
   }
 
   const otherWays = others.length > 0 && (
-    <div data-slot="other-ways" className="flex flex-col gap-[1.375rem]">
-      <OrRule />
+    <div data-slot="other-ways">
       <CodeStepActions>
         {others.map((other) => (
           <Button
@@ -435,18 +434,22 @@ export function ConfirmFlow({
           {step}
           {stopped ? CONFIRM_COPY.passkeyStopped(hasCode) : CONFIRM_COPY.passkey}
         </p>
-        <Button
-          ref={passkeyRef}
-          variant="primary"
-          className={MAIN_BUTTON}
-          loading={busy === 'passkey' || busy === 'finish'}
-          onClick={() => void onPasskey()}
-          data-attr="confirm-its-you-passkey-lead"
-        >
-          <FontAwesomeIcon icon={faKey} aria-hidden="true" />
-          {CONFIRM_COPY.usePasskeyLead}
-        </Button>
-        {otherWays}
+        <OrSplit
+          above={
+            <Button
+              ref={passkeyRef}
+              variant="primary"
+              className={MAIN_BUTTON}
+              loading={busy === 'passkey' || busy === 'finish'}
+              onClick={() => void onPasskey()}
+              data-attr="confirm-its-you-passkey-lead"
+            >
+              <FontAwesomeIcon icon={faKey} aria-hidden="true" />
+              {CONFIRM_COPY.usePasskeyLead}
+            </Button>
+          }
+          below={otherWays}
+        />
       </DialogBody>,
     );
   }
@@ -461,43 +464,49 @@ export function ConfirmFlow({
         {before} <b className="font-medium text-fg">{to}</b>
         {after}
       </p>
-      <form
-        noValidate
-        className="contents"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void onVerify();
-        }}
-      >
-        <CodeField
-          rootRef={codeRef}
-          value={code}
-          disabled={busy === 'verify' || busy === 'finish'}
-          need={failure !== null ? FAILURE_COPY[failure] : null}
-          onValueChange={(next) => {
-            setCode(next);
-            if (next !== refused) setFailure(null);
-          }}
-        />
-        <CodeSubmit
-          code={code}
-          refused={refused}
-          loading={busy === 'verify' || busy === 'finish'}
-          data-attr="confirm-its-you-confirm"
-        >
-          {CONFIRM_COPY.confirm}
-        </CodeSubmit>
-      </form>
-      <CodeStepActions>
-        <ResendButton
-          words={way.kind === 'email' ? CONFIRM_COPY.emailAgain : CONFIRM_COPY.textAgain}
-          cooldown={clock.cooldown}
-          disabled={busy !== null}
-          loading={sending}
-          onClick={() => void send(stage, way)}
-        />
-      </CodeStepActions>
-      {otherWays}
+      <OrSplit
+        above={
+          <div className="flex flex-col gap-[1.375rem]">
+            <form
+              noValidate
+              className="flex flex-col gap-[1.375rem]"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void onVerify();
+              }}
+            >
+              <CodeField
+                rootRef={codeRef}
+                value={code}
+                disabled={busy === 'verify' || busy === 'finish'}
+                need={failure !== null ? FAILURE_COPY[failure] : null}
+                onValueChange={(next) => {
+                  setCode(next);
+                  if (next !== refused) setFailure(null);
+                }}
+              />
+              <CodeSubmit
+                code={code}
+                refused={refused}
+                loading={busy === 'verify' || busy === 'finish'}
+                data-attr="confirm-its-you-confirm"
+              >
+                {CONFIRM_COPY.confirm}
+              </CodeSubmit>
+            </form>
+            <CodeStepActions>
+              <ResendButton
+                words={way.kind === 'email' ? CONFIRM_COPY.emailAgain : CONFIRM_COPY.textAgain}
+                cooldown={clock.cooldown}
+                disabled={busy !== null}
+                loading={sending}
+                onClick={() => void send(stage, way)}
+              />
+            </CodeStepActions>
+          </div>
+        }
+        below={otherWays}
+      />
     </DialogBody>,
   );
 }

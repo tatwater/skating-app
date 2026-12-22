@@ -46,6 +46,13 @@ describe('CodeFlow, the email step', () => {
     expect(send).toBeEnabled();
   });
 
+  it('draws no "or" and nothing under it where there is no other way in', () => {
+    renderFlow(client());
+    expect(screen.getByRole('button', { name: 'Email me a code' })).toBeInTheDocument();
+    expect(screen.queryByText('or')).toBeNull();
+    expect(document.querySelector('[data-slot="other-methods"]')).toBeNull();
+  });
+
   it('sends the trimmed address on Enter, counts the send without it, and moves to the code', async () => {
     const user = userEvent.setup();
     const c = client();

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
+import { expectOrRuleSpacing } from '../settings/orSplitSpacing';
 import { SkaterPair } from '../storySupport';
 import { ChipLink } from './ChipLink';
 import { CodeFlow } from './CodeFlow';
@@ -197,6 +198,7 @@ export const SignInOtherMethods: Story = {
     const passkey = () => c.getByRole('button', { name: /Sign in with a passkey/ });
     const google = () => c.getByRole('button', { name: 'Continue with Google' });
     await expect(c.getByText('or')).toBeVisible();
+    await expectOrRuleSpacing(canvasElement);
     await userEvent.click(passkey());
     // Busy is "disabled, but still focusable": wait for the spinner itself to go.
     await waitFor(() => expect(passkey()).toHaveAttribute('aria-busy', 'true'));
@@ -231,6 +233,7 @@ export const SignUpWithGoogle: Story = {
     await expect(c.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
     await expect(c.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
     await expect(c.queryByRole('button', { name: /passkey/ })).toBeNull();
+    await expectOrRuleSpacing(canvasElement);
   },
 };
 
