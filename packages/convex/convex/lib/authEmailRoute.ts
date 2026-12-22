@@ -58,7 +58,7 @@ export function setupFaultOf(outcome: SendOutcome): string | null {
 /** The notices Clerk sends in a code's place (D479): late, they're dropped as a code is. */
 const STAND_IN_SLUGS: ReadonlySet<string> = new Set([
   'sign_in_attempt_email_not_found',
-  'sign_up_attempt_email_exists',
+  'sign_up_attempt_email_claimed',
 ]);
 
 /** Send one, and say what to answer Clerk. Never throws: a failure is a status and a log line. */

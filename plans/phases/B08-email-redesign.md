@@ -551,7 +551,7 @@ kind, from `auth@`, replies to support:
 | Passkey added | `passkey_added` | `passkeyAdded` | the email's id and address |
 | Passkey removed | `passkey_removed` | `passkeyRemoved` | the email's id and address |
 | Sign in attempt with non-existent email | `sign_in_attempt_email_not_found` | `signInNoAccount` | the email's id and address |
-| Sign up attempt with existing email | `sign_up_attempt_email_exists` | `signUpExisting` | the email's id and address |
+| Sign up attempt with existing email | `sign_up_attempt_email_claimed` | `signUpExisting` | the email's id and address |
 | Invitation | `invitation` | `invitation` | the id, the address, and `action_url` (an `https` URL); `invitation.expires_in_days` when present |
 
 A payload missing what its template needs is logged by slug alone and ignored, never sent half
@@ -564,8 +564,22 @@ template's `data`:
   `template_slug`, and `clerk/javascript`'s `InvitationApi.ts` types it.
 - `sign_in_attempt_email_not_found` is named in a public issue of another app on Clerk
   (2026-11-30), not in Clerk's docs.
-- `passkey_added`, `passkey_removed` and `sign_up_attempt_email_exists` are read off the dashboard's
-  template names the way `primary_email_address_changed` and `account_locked` are spelled. Unproven.
+- `passkey_added`, `passkey_removed` and `sign_up_attempt_email_exists` were read off the
+  dashboard's template names the way `primary_email_address_changed` and `account_locked` are
+  spelled. Unproven.
+
+*Since, 2026-12-21:* all six slugs (these five and §19's `new_device_sign_in`) are confirmed
+against the dev instance's own template list, read through the Clerk CLI (names only). The sign-up
+notice's is `sign_up_attempt_email_claimed`, not the guessed `sign_up_attempt_email_exists`, which
+never matched, so Clerk alone sent that one until the rename (a later commit on the *Confirm it's
+you* PR, D490). `passkey_added` and `passkey_removed` are proven end to end on production as well:
+both emails arrived, ours and Clerk's, and then Clerk's delivery of those two was turned off. The
+fields each handler reads are all in the variables Clerk lists for its template, and none of them is
+required: `action_url` (the invitation's one required field), `invitation.expires_in_days` (read
+nested, as Clerk's `app.*` are, or under its dotted name), and for a new device `sign_in_method`,
+`browser_name`, `operating_system`, `location`, `ip_address` and `revoke_session_url`. The others
+read only the email's id and address. What Clerk writes in `sign_in_method` is still unknown, so
+`quietNewDeviceMethods` stays empty.
 - `action_url` and `invitation.expires_in_days` are the variables Clerk's template docs list; the
   three B08-2 slugs' `data` held exactly their templates' variables, so these are expected there,
   unproven until a real invitation's payload is read.
@@ -722,3 +736,126 @@ told of, as Clerk's was. Guessing the words would be worse than an extra email: 
 quiet a sign-in by a passkey or a provider. To know: sign in on dev with an emailed code on a new
 browser, then with a passkey and Google, and read each `sign_in_method` on Clerk's Webhooks page
 (the endpoint's message log); the emailed code's word goes into `quietNewDeviceMethods`, one line.
+
+## §20 — *Confirm it's you*, in our own dialog (D490, added after B08-4)
+
+The founder, 2026-12-21, after *Add a passkey* opened Clerk's own *Verification required* card:
+"Let's build our own please." Removing the passkey then opened the card's passkey form (*Use your
+passkey*, *Use another method*, *Secured by Clerk*). B08 made the code email ours (§6); the screen
+around it was still Clerk's. It is ours now, and Clerk's card can't open on the web.
+
+**Every Settings change Clerk guards**, each through `useReverification` from
+`apps/web/src/components/skater/auth/reverification.tsx` and so through the dialog:
+
+| Where | The guarded calls |
+|---|---|
+| Passkeys (`usePasskeys.ts`) | `user.createPasskey`, `passkey.update` (rename), `passkey.delete` |
+| *Sign out everywhere else* (`useOtherSessions.ts`, D486) | `session.revoke` for each other session |
+| Group reply address (`GroupReplies.tsx`) | `createEmailAddress`, `prepareVerification`, `attemptVerification`, `destroy` |
+| *Change email* (`useChangeEmail.ts`) | the new address added and its code sent, then the code checked and the address made primary |
+| Phone number (`usePhoneNumber.ts`) | add, resend, confirm, remove |
+| Google and Apple (`useSignInLinks.ts`, D477) | `createExternalAccount` (after clearing a stale link), `destroy` |
+
+Account deletion is ours on Convex (`accountDeletion.requestDeletion`) and isn't guarded by Clerk; a
+profile photo isn't either. The web uses none of Clerk's prebuilt profile components. The phone app
+makes none of these calls today, so it has no stock card to replace (B04's running list holds the
+day it does).
+
+**How it is driven.** Clerk's `onNeedsReverification` hands over `cancel` and `complete`; the dialog
+calls the session's own verification methods, as the installed `@clerk/shared` 4.54 types and
+clerk-js 6.44 name them: `startVerification({ level })`, then `prepareFirstFactorVerification`
+(`email_code` with the address's id, `phone_code` with the number's id),
+`attemptFirstFactorVerification`, `prepareSecondFactorVerification` and
+`attemptSecondFactorVerification` for a texted second step, and `verifyWithPasskey({ level })`,
+which prepares, shows the browser's passkey sheet and checks it in one call. Each answers with the
+verification's `status` and the ways it lists (`supportedFirstFactors`, `supportedSecondFactors`).
+At `complete` the dialog calls `setActive` on the same session, as Clerk's own card does, then
+`complete()`, which runs the change again once. The ways are read in `confirmWays.ts`; the screen is
+`ConfirmItsYou.tsx`; the code field, resend timer and its *Send a new code · 0:24* are `CodeStep.tsx`,
+shared with the sign-in card.
+
+**What it says**, in each state (`CONFIRM_COPY`):
+
+- Title *Confirm it's you*; under it *Some changes in Settings need a quick check that it's really
+  you.* On a second step, *One more step.* leads the line.
+- A passkey on the account leads, as in Clerk's own: *Confirm with your passkey. Your device may ask
+  for your fingerprint, face or screen lock.* and one button, *Use your passkey*, with *Email me a
+  code* (and *Text me a code*) under an *or* rule. Nothing is emailed until asked for. A sheet closed
+  before it finished: *The passkey check didn't finish. Try your passkey again, or get a code
+  instead.* in the line's place.
+- Emailed: *Sending a code to kate@example.com…*, then *We've emailed a code to kate@example.com. It
+  comes as your Gli sign-in code and works for 10 minutes.* A send that failed leaves *We'll send a
+  code to …* with the toast.
+- Texted: *Texting a code to the number ending in 0123…*, then *We've texted a code to the number
+  ending in 0123. It works for 10 minutes.*
+- Without a passkey (or in a browser that can't use one) the code is emailed as the dialog opens.
+- Other ways, under an *or* rule: *Email me a code*, *Text me a code* (*Text me a code at ···0123*
+  when there are two numbers), *Use a passkey*.
+- Buttons *Cancel* and *Confirm*; *Confirm* waits for six digits and for a code other than the one
+  just refused.
+- No way of ours: *There's no way to confirm it's you in this browser. Try another browser, or write
+  to support@skate.report and we'll help.* and *Close*.
+- Under the field, sign-in's own words for a wrong code, an expired one and too many tries. As
+  toasts: *We couldn't send a code just now. Try again in a moment.*, *We couldn't check that code
+  just now…*, *We couldn't start the check that it's you…*, *That passkey didn't go through. Try
+  again, or use a code instead.*, and sign-in's words for a rate limit and for no connection.
+
+Closing the passkey sheet from a code's screen, where the passkey was a second choice, says
+nothing. The dialog is a modal over the page (and over an
+open confirm, as a passkey's *Remove* has), focus goes to the code field or to
+*Use your passkey*, Escape cancels, the field is labeled *Code* with `autocomplete="one-time-code"`,
+and a whole code pasted into its first box fills it.
+
+**The email.** A reverification code is Clerk's `verification_code` template (Clerk has no template
+of its own for it), to the account's own address, so `codePurpose` reads it as a sign-in and our
+sender sends *Your Gli sign-in code*; its wording ("someone asked to sign in") is close enough that
+it stays. Only the primary address is offered: a code to any other address would come as a
+new-address or group-reply code. It counts against the codes to one inbox (D448, §6), so a person
+confirming twice in a minute meets the same limit sign-in does. That the template is
+`verification_code` is read from Clerk's code, not seen in a payload; the send log's kind on the
+dev walk settles it.
+
+**What isn't offered.** A password (not a way in, D475), an authenticator app or backup codes (the
+instance has neither) and enterprise SSO. If Clerk ever offers only those, the dialog says there's
+no way in this browser and never opens Clerk's card. A second step is built (a texted code or a
+passkey) though the instance asks for none today.
+
+**The guard.** `packages/guards/src/reverificationDialog.test.ts` reads `apps/web/src` and fails
+when Clerk's `useReverification` is imported anywhere but the wrapper, a file makes a call Clerk
+guards (by method name) without our hook, Clerk's prebuilt profile or user button components are
+imported, `__internal_openReverification` or `openUserProfile` is called, or `AppProviders` loses
+`<ReverificationProvider>`.
+
+**The code step's buttons, everywhere** (the founder's option A, 2026-12-21). On the sign-in and
+sign-up cards, *Use a different email* and *Send a new code · 0:21* sat side by side under the main
+button, and the second ran past the card's edge on a phone, past its border once the countdown's
+digits were wide. They now stack full width (`CodeStepActions` in `auth/CodeStep.tsx`), *Use a
+different email* (or *number*) first, then *Send a new code* with its countdown kept in the button
+and set in tabular digits, so the label doesn't shift each second. The dialog's *Send a new code*
+sits in the same stack at the height and width of the dialog's other ways, and Settings' phone code
+step uses the same label. The card's foot (*Nothing after a minute? …* beside *Create an account* or
+*Sign in*) squeezed its words into a column at a phone's width; it now wraps by its own width.
+The code step's words keep a 10rem measure beside the way out and stack above it, whole, when the
+row can't hold that; step 1's short *New to Gli?* keeps its own width and goes above only when the
+two don't fit. `CodeStepNarrow` (the sign-in stories) holds every variant at 320 px, 360 px and a
+desktop's card: nothing passes the card, the two quiet buttons match, and the foot stacks on a phone
+and sits side by side on a desktop.
+
+**The row's buttons.** The same report found the Passkeys row's *Rename* and *Remove* touching and
+unlike: *Rename* the outlined kicker button, *Remove* the kit's `bare` text button, whose bleed
+hands its padding back as negative margin and so ate the row's gap. A row's destructive action is
+now the kit's `danger` button at `sm` (outlined at rest, red only when armed in its confirm), the
+look *Delete my account* has in *Data and account*; the row's actions keep their `--space-2` gap.
+The phone number's *Remove* and Google's and Apple's *Disconnect* changed with it, so every row on
+the Account page reads the same. At a phone's width the row crushed its value to a word a line;
+`Row` now wraps, keeping the value at least 120 px and moving the actions to their own line at the
+right (`AccountPasskeysPhone` holds it).
+
+**Owed: a walk on dev**, since no test reaches real Clerk. On a session older than ten minutes (or
+after signing in again with a code): add a passkey, rename it, remove it (confirming with that same
+passkey), *Sign out everywhere else*, and a phone number added and removed. With no passkey yet,
+each should open *Confirm it's you*, email a code that arrives as *Your Gli sign-in code* from our
+sender, take it, and finish the change by itself, with no Clerk card at any point. Once a passkey is
+on the account it should lead: *Use your passkey* confirms without a code; closing the browser's
+sheet says the check didn't finish and leaves *Email me a code* a press away. Cancel should leave the
+page as it was with no toast; a wrong code should say so under the field.

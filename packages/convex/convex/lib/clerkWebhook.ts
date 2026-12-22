@@ -75,7 +75,10 @@ export type ClerkAuthEmail = {
       slug: 'invitation';
       /** Clerk's own link (`action_url`), sent exactly as Clerk gave it: never rewritten or tracked. */
       actionUrl: string;
-      /** How many days the invitation lasts (`invitation.expires_in_days`); unread, none. */
+      /**
+       * How many days the invitation lasts (`invitation.expires_in_days`, nested as Clerk's `app.*`
+       * variables are, or under the dotted name); unread, none.
+       */
       expiresInDays: number | null;
     }
   | {
@@ -287,13 +290,14 @@ function reduceEmail(
       return { type: 'ignored', raw: `email.created:${slug}:no-link` };
     }
     const invitation = (vars.invitation ?? {}) as Record<string, unknown>;
+    const expiresIn = invitation.expires_in_days ?? vars['invitation.expires_in_days'];
     return {
       ...head,
       emailId,
       to,
       slug,
       actionUrl,
-      expiresInDays: daysOf(invitation.expires_in_days),
+      expiresInDays: daysOf(expiresIn),
     };
   }
   if (slug === 'new_device_sign_in') {

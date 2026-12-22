@@ -1,10 +1,10 @@
 import type { PhoneNumberResource } from '@clerk/shared/types';
-import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
+import { useClerk, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import { useEffect, useRef, useState } from 'react';
-
 import { toast } from '../../kit/toast';
 import { clerkCodes, FAILURE_COPY, RESEND_COOLDOWN_S } from '../auth/authFlow';
+import { useReverification } from '../auth/reverification';
 import { codeWasSent, confirmByState, NotChanged } from './clerkState';
 import type { PhoneBusy, PhoneSectionProps, PhoneStep } from './PhoneSection';
 
@@ -36,8 +36,8 @@ const verified = (phone: PhoneNumberResource) => phone.verification?.status === 
  * The Phone number block, bound to Clerk: `createPhoneNumber`, then the code it texts
  * (`prepareVerification`, `attemptVerification`), and `destroy` to remove it. Each call goes
  * through `useReverification`, as adding or removing a way in is one of the actions Clerk guards
- * when reverification is on: a session older than its window confirms it's them first, in Clerk's
- * own dialog, and stepping back from it says nothing. Every refusal is a toast.
+ * when reverification is on: a session older than its window confirms it's them first, in our
+ * *Confirm it's you* dialog (D490), and stepping back from it says nothing. Every refusal is a toast.
  *
  * A number left unconfirmed (the code never typed) is Clerk's to hold; adding the same number again
  * picks it up rather than tripping over it, and the block shows it as not confirmed yet, with

@@ -210,7 +210,7 @@ describe('each email in our frame', () => {
       // Sign-up is closed: no link to a page that would refuse them.
       expect(none.blocks.some((b) => b.kind === 'button')).toBe(false);
       const existing = authEmailContent(
-        { ...head, slug: 'sign_up_attempt_email_exists' },
+        { ...head, slug: 'sign_up_attempt_email_claimed' },
         { ...frame, kind: 'signUpExisting' },
       );
       expect(existing.subject).toBe('You already have a Gli account');
@@ -221,7 +221,7 @@ describe('each email in our frame', () => {
       });
       vi.stubEnv('WEB_APP_URL', '');
       const bare = authEmailContent(
-        { ...head, slug: 'sign_up_attempt_email_exists' },
+        { ...head, slug: 'sign_up_attempt_email_claimed' },
         { ...frame, kind: 'signUpExisting' },
       );
       expect(bare.blocks.some((b) => b.kind === 'button')).toBe(false);

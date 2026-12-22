@@ -86,7 +86,10 @@ export function SystemCard({
     >
       <div className="flex flex-col gap-[1.375rem] px-[2.25rem] py-[2rem]">{children}</div>
       {foot != null && (
-        <div className="flex items-center justify-between gap-3 border-line border-t border-solid px-[2.25rem] py-[1rem] text-[0.8125rem] text-fg2 leading-[1.4]">
+        // The row wraps by its own width. Words that run long (`data-slot="foot-words"`) keep a
+        // readable measure (10rem) beside the way out, and when the row can't hold that they take the
+        // line above it, whole; short words ("New to Gli?") keep their own width and stay beside it.
+        <div className="flex flex-wrap items-center justify-between gap-3 border-line border-t border-solid px-[2.25rem] py-[1rem] text-[0.8125rem] text-fg2 leading-[1.4] [&>[data-slot=foot-words]]:min-w-0 [&>[data-slot=foot-words]]:flex-[1_1_10rem]">
           {foot}
         </div>
       )}

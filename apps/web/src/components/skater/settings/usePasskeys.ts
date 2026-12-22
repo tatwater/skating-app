@@ -1,11 +1,11 @@
 import type { PasskeyResource } from '@clerk/shared/types';
-import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
+import { useClerk, useUser } from '@clerk/tanstack-react-start';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
 import { useState } from 'react';
-
 import { toast } from '../../kit/toast';
 import { isPasskeyDismissed } from '../auth/authFlow';
 import { usePasskeySupport } from '../auth/passkeySupport';
+import { useReverification } from '../auth/reverification';
 import { confirmByState } from './clerkState';
 import type { PasskeyRow, PasskeysBusy, PasskeysSectionProps } from './PasskeysSection';
 
@@ -19,8 +19,8 @@ function codeOf(error: unknown): string | undefined {
 }
 
 /**
- * Whether a failure was the person stepping back — the browser's sheet closed, or Clerk's "confirm
- * it's you" closed — rather than anything going wrong. Those say nothing.
+ * Whether a failure was the person stepping back — the browser's sheet closed, or our "confirm it's
+ * you" closed (D490) — rather than anything going wrong. Those say nothing.
  */
 export function stepBack(error: unknown): boolean {
   return isReverificationCancelledError(error) || isPasskeyDismissed(error);
@@ -43,8 +43,8 @@ const toRow = (passkey: PasskeyResource): PasskeyRow => ({
 /**
  * The Passkeys block, bound to Clerk. Adding and removing a passkey are among the actions Clerk
  * guards when reverification is on (production's setting): a session older than its window is
- * asked to confirm it's them first. `useReverification` opens Clerk's own dialog for that, themed
- * like every Clerk surface here, and runs the call again once it's done. Every refusal is a toast;
+ * asked to confirm it's them first. `useReverification` opens our *Confirm it's you* dialog for that
+ * (D490) and runs the call again once it's done. Every refusal is a toast;
  * stepping back from either dialog says nothing. Each change is judged by the passkeys Clerk then
  * holds (`confirmByState`): offline, Clerk's calls resolve with nothing done.
  */

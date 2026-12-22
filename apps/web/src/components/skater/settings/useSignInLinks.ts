@@ -1,5 +1,5 @@
 import type { ExternalAccountResource, UserResource } from '@clerk/shared/types';
-import { useClerk, useReverification, useUser } from '@clerk/tanstack-react-start';
+import { useClerk, useUser } from '@clerk/tanstack-react-start';
 import {
   isClerkAPIResponseError,
   isReverificationCancelledError,
@@ -12,6 +12,7 @@ import { useAnalyticsClient } from '@/lib/analyticsClient';
 import { isConfigured } from '@/lib/env';
 import { toast } from '../../kit/toast';
 import { useOnPageRestore } from '../auth/pageRestore';
+import { useReverification } from '../auth/reverification';
 import { SOCIAL_PROVIDERS, type SocialProviderId, strategyOf } from '../auth/socialProviders';
 import { isLeaving } from '../auth/socialStart';
 import { confirmByState, settle as settleReload, UNCHECKED_WORDS } from './clerkState';

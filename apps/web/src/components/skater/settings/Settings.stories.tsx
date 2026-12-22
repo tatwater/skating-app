@@ -204,6 +204,49 @@ export const AccountPasskeys: Story = {
   },
 };
 
+/**
+ * The Passkeys block at a phone's width: each row's *Rename* and *Remove* are the same outlined
+ * button (Remove the kit's `danger`, red only in its confirm), apart by the row's action gap.
+ */
+export const AccountPasskeysPhone: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="30rem">
+      {() => (
+        // The pane column's own spacing (`SettingsFrame`'s section), at a phone's width.
+        <div className="flex h-full w-[24.375rem] flex-col gap-(--space-8) overflow-hidden px-4 py-5">
+          <PasskeysSection
+            passkeys={PASSKEYS}
+            supported
+            busy={null}
+            onAdd={() => {}}
+            onRename={async () => true}
+            onRemove={async () => true}
+            timeZone="America/New_York"
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const renames = within(q).getAllByRole('button', { name: 'Rename passkey' });
+      const removes = within(q).getAllByRole('button', { name: 'Remove passkey' });
+      for (const [i, rename] of renames.entries()) {
+        const remove = removes[i] as HTMLElement;
+        await expect(remove.dataset.variant).toBe('danger');
+        await expect(rename.dataset.variant).toBe('outline');
+        const a = rename.getBoundingClientRect();
+        const b = remove.getBoundingClientRect();
+        // Side by side, apart by the row's gap, the same height, and both inside the column.
+        await expect(b.left - a.right).toBeGreaterThanOrEqual(6);
+        await expect(Math.round(a.height)).toBe(Math.round(b.height));
+        await expect(b.right).toBeLessThanOrEqual(q.getBoundingClientRect().right);
+      }
+    }
+  },
+};
+
 const PHONE_IDLE: PhoneSectionProps = {
   number: null,
   unconfirmed: null,

@@ -243,7 +243,7 @@ describe('reduceEvent: the notices that are ours too (D479)', () => {
       'passkey_added',
       'passkey_removed',
       'sign_in_attempt_email_not_found',
-      'sign_up_attempt_email_exists',
+      'sign_up_attempt_email_claimed',
     ] as const) {
       expect(reduceEvent(created(slug, {}, { id: 'ema_n' }))).toEqual({
         type: 'email.created',
@@ -298,6 +298,10 @@ describe('reduceEvent: the notices that are ours too (D479)', () => {
       ).toMatchObject({ actionUrl: LINK, expiresInDays: null });
     }
     expect(reduceEvent(invite({ action_url: LINK }))).toMatchObject({ expiresInDays: null });
+    // Clerk names the variable `invitation.expires_in_days`; read flat as well as nested.
+    expect(
+      reduceEvent(invite({ action_url: LINK, 'invitation.expires_in_days': 14 })),
+    ).toMatchObject({ expiresInDays: 14 });
   });
 
   test('an invitation without a link we would send is ignored, never sent half-filled', () => {
@@ -712,7 +716,7 @@ describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
         ),
       ),
     ).toBe(200);
-    expect(await w.post(created('sign_up_attempt_email_exists', {}, { id: 'ema_ex' }))).toBe(200);
+    expect(await w.post(created('sign_up_attempt_email_claimed', {}, { id: 'ema_ex' }))).toBe(200);
     expect(sent.map((m) => [m.subject, m.to])).toEqual([
       ['[DEV] There’s no Gli account for this email', 'nobody@example.test'],
       ['[DEV] You already have a Gli account', 'pat@example.test'],
@@ -793,7 +797,7 @@ describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
         i % 3 === 0
           ? code('123456', { user: null, ...at })
           : i % 3 === 1
-            ? created('sign_up_attempt_email_exists', {}, { user: `user_${i}`, ...at })
+            ? created('sign_up_attempt_email_claimed', {}, { user: `user_${i}`, ...at })
             : created('sign_in_attempt_email_not_found', {}, { user: null, ...at }),
       );
     }
@@ -806,7 +810,7 @@ describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
     await w.pat();
     // Someone on the same Wi-Fi tries to sign up with Pat's address, past every mark.
     for (let i = 0; i < AUTH_EMAIL_SETTINGS.inboxCodesPerHour + 2; i++) {
-      await w.post(created('sign_up_attempt_email_exists', {}));
+      await w.post(created('sign_up_attempt_email_claimed', {}));
     }
     sent.length = 0;
     // Pat's own sign-in, from that network: still sent.
@@ -827,7 +831,7 @@ describe('POST /clerk-webhook: the notices that are ours too (D479)', () => {
         ),
       ),
     ).toBe(200);
-    expect(await w.post(created('sign_up_attempt_email_exists', {}, { at: late }))).toBe(200);
+    expect(await w.post(created('sign_up_attempt_email_claimed', {}, { at: late }))).toBe(200);
     expect(sent).toHaveLength(0);
     expect(await w.rows()).toHaveLength(0);
     expect(await w.post(created('passkey_added', {}, { at: late }))).toBe(200);

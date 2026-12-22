@@ -44,7 +44,8 @@ export function BlockText({ muted = false, children }: { muted?: boolean; childr
 
 /**
  * Ruled rows, label left (150 px), value, then the row's own action. The list ends on its spacing:
- * the last row has no rule (Review 3).
+ * the last row has no rule (Review 3). A row too narrow for all three (a phone) keeps the value at
+ * least 120 px wide and moves the action to its own line under it, at the right.
  */
 export function Rows({ children, label }: { children: ReactNode; label?: string }) {
   return (
@@ -80,12 +81,12 @@ export function Row({
   return (
     <div
       data-slot="settings-row"
-      className="flex min-h-[3.25rem] items-center gap-(--space-4) border-0 border-line border-b border-solid py-(--space-2_5)"
+      className="flex min-h-[3.25rem] flex-wrap items-center gap-x-(--space-4) gap-y-(--space-2) border-0 border-line border-b border-solid py-(--space-2_5)"
     >
       <dt id={labelId} className="w-[9.375rem] flex-none text-assist text-fg2 leading-snug">
         {label}
       </dt>
-      <dd className="m-0 min-w-0 flex-1">
+      <dd className="m-0 min-w-[7.5rem] flex-1">
         <span
           className={cn(
             'block text-body leading-snug',
@@ -100,7 +101,7 @@ export function Row({
         )}
       </dd>
       {action != null && (
-        <div className="flex flex-none items-center gap-(--space-2)">{action}</div>
+        <div className="ms-auto flex flex-none items-center gap-(--space-2)">{action}</div>
       )}
     </div>
   );
