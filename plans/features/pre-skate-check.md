@@ -2,8 +2,8 @@
 
 > **Feature — scoped 2026-12-22, cut down the same day to a page people read; unscheduled.** The
 > founder: *"This one is interesting. I think we should scope it and put it into a feature doc we can
-> come back to later!"* One small pull request, no server work. No register row in `07-roadmap.md`
-> yet: add one when it's scheduled. Delete this doc when it ships.
+> come back to later!"* One small pull request, no server work. The founder on
+> 2026-12-22: it can wait for now. Delete this doc when it ships.
 
 ## The problem
 

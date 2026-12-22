@@ -19,7 +19,7 @@ each other, and each one is a chance to lose twenty minutes calling somebody who
 up and dial 911.
 
 **The one thing to decide first:** this turns the original idea around. The list for "okay but
-stranded" becomes 911 too. [Question 1](#open-questions-for-the-founder) asks for that call.
+stranded" becomes 911 too. The founder agreed on 2026-12-22 ([question 1](#open-questions-for-the-founder)).
 
 ## What the research found
 
@@ -195,6 +195,9 @@ as "nearest put-in on Gli", never as the way off the ice, because the straight l
 ice that stranded you.
 
 ### The app may not open at all without signal
+
+**Written up on its own in [`opens-without-signal.md`](./opens-without-signal.md)** (2026-12-22), with the
+check to run and the likely fix. The founder will test it once the app on their phone is current.
 
 `resolveEntryRoute` answers `loading` until the profile arrives from the server, and
 `apps/mobile/app/_layout.tsx` draws nothing while it's loading. From reading the code, a signed-in
@@ -400,13 +403,10 @@ dispatch experience reads the words.
 
 ## Open questions for the founder
 
-**1. Does the screen tell an unhurt, stranded skater to call 911?** Your idea was a separate list of
-non-emergency numbers for them. The research says those rescues start with 911 in practice in all four
-states.
-*Options:* (a) 911 for everyone who can't get off the ice alone; (b) 911 if hurt, the state line if not;
-(c) let the person choose.
-**I recommend (a).** The state line can't see where they are, New York's sends people to 911 for that, and
-someone "just stranded" can be cold and in trouble an hour later.
+**1. Does the screen tell an unhurt, stranded skater to call 911? Settled 2026-12-22: yes.** 911 comes
+first for everyone who can't get off the ice alone, and the other numbers stay lower on the same
+screen. A person can always decide to skip our advice and call one of those instead. The founder's
+reason: we should have done our best to get them to the right place.
 
 **2. Do we carry any number besides 911?**
 *Options:* (a) only 911; (b) 911 plus one state agency line in Maine, New Hampshire and New York; (c) also
