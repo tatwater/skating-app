@@ -23,6 +23,10 @@ So the map, on-ice mode and offline reports are all behind a door that needs sig
 happen from cold: an app that was already open when the signal went keeps its profile. A phone that
 died and restarted, or an app Android closed to save memory, is from cold.
 
+The *Report* tab waits on the same answer a second time, so opening the door isn't enough: until it is
+fixed there too, nobody can start a report from cold with no signal. That includes *Someone went through
+the ice* (D501), which is the one most likely to be written on a lake with no bars.
+
 **How to check** (a current build, on the Pixel, two minutes):
 
 1. Sign in with signal and open a lake.
