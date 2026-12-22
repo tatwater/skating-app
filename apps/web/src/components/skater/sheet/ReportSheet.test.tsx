@@ -1,4 +1,8 @@
 import {
+  ACCIDENT_OUTCOME_LABELS,
+  ACCIDENT_QUESTIONS,
+  ACCIDENT_WAIT,
+  type AccidentInput,
   limitRefusal,
   type PostDraft,
   type PostSheet,
@@ -8,7 +12,10 @@ import {
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
+import { ConvexError } from 'convex/values';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { spotOf } from '@/lib/accidentSpot';
+import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { sheetPhotoPreview } from '@/lib/sheetPhotos';
 import {
   getSheet,
@@ -38,6 +45,8 @@ const h = vi.hoisted(() => ({
   status: 'online' as 'online' | 'offline' | 'connecting',
   post: vi.fn(),
   save: vi.fn(),
+  /** `hazards.create`: where someone went through, put on the map. */
+  pin: vi.fn(),
   flag: false,
   lost: 0,
   notKept: false,
@@ -89,6 +98,7 @@ const convexClient = vi.hoisted(() => ({
     if (h.lakeAt === null) throw new Error('No lookup in this test');
     return h.lakeAt;
   },
+  mutation: (...a: unknown[]) => h.pin(...a),
 }));
 vi.mock('convex/react', () => ({
   // Signed in: the gated reads (B07-2) ask at once.
@@ -104,7 +114,21 @@ vi.mock('@/lib/sheetActions', () => ({
 }));
 // The instrument's map is MapLibre; its own tests cover it.
 vi.mock('./InstrumentMap', () => ({
-  InstrumentMap: ({ label }: { label: string }) => <section aria-label={label} />,
+  InstrumentMap: ({
+    label,
+    onPick,
+  }: {
+    label: string;
+    onPick?: (at: { lat: number; lng: number }) => void;
+  }) => (
+    <section aria-label={label}>
+      {onPick && label.includes('went through') ? (
+        <button type="button" onClick={() => onPick({ lat: 43.65, lng: -72.15 })}>
+          Tap the map
+        </button>
+      ) : null}
+    </section>
+  ),
 }));
 vi.mock('./useSkateWeather', () => ({ useSkateWeather: () => [], useSkateWindowHours: () => [] }));
 vi.mock('./useSheetBody', () => ({
@@ -138,11 +162,25 @@ vi.mock('./useSheetBody', () => ({
         },
 }));
 
-const exits = { onClose: vi.fn(), onDiscard: vi.fn(), onDone: vi.fn(), onAsking: vi.fn() };
+const exits = {
+  onClose: vi.fn(),
+  onSaveForLater: vi.fn(),
+  onDiscard: vi.fn(),
+  onDone: vi.fn(),
+  onAsking: vi.fn(),
+};
 
-function Connected({ leaveAsked = false }: { leaveAsked?: boolean }) {
+function Connected({
+  leaveAsked = false,
+  accidentAt = null,
+}: {
+  leaveAsked?: boolean;
+  accidentAt?: string | null;
+}) {
   const post = useSheet();
-  return post === null ? null : <ReportSheet post={post} exits={exits} leaveAsked={leaveAsked} />;
+  return post === null ? null : (
+    <ReportSheet post={post} exits={exits} leaveAsked={leaveAsked} accidentAt={accidentAt} />
+  );
 }
 
 /**
@@ -194,6 +232,7 @@ beforeEach(() => {
   h.capture.mockReset();
   h.post.mockReset();
   h.save.mockReset();
+  h.pin.mockReset();
   h.queries.clear();
   h.status = 'online';
   h.flag = false;
@@ -1033,5 +1072,203 @@ describe('the rest of the paths', () => {
     );
     expect(screen.getAllByRole('button', { name: 'From Google Photos' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Another report' })).toBeInTheDocument();
+  });
+});
+
+describe('someone went through the ice (D501)', () => {
+  const wentIn = (accident: AccidentInput, post = withEnd(withLake(openSheet()))): PostSheet => ({
+    ...post,
+    reports: post.reports.map((r) => ({
+      ...r,
+      sheet: sheetReducer(r.sheet, { type: 'setScalar', key: 'accident', value: accident }),
+    })),
+  });
+  const first = () => getSheet()?.reports[0] as PostSheet['reports'][number];
+  const dialog = () => screen.queryByRole('alertdialog', { name: ACCIDENT_WAIT.title });
+  const post = () => fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+  const landed = { kind: 'posted', postId: 'p1', reportId: 'rep-1' };
+  const pickSpot = async () => {
+    fireEvent.click(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.pickSpot }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tap the map' }));
+    fireEvent.click(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.spotDone }));
+  };
+
+  it('is enough to post with, once it says who', async () => {
+    h.post.mockResolvedValue(landed);
+    setSheet(wentIn({ who: [] }));
+    render(<Connected />);
+    post();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/who went through the ice/);
+    expect(screen.getByRole('button', { name: 'Me' })).toHaveFocus();
+    expect(h.post).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Me' }));
+    post();
+    await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('rep-1'));
+    expect(dialog()).toBeNull();
+  });
+
+  it('starts at the section when that was the door', () => {
+    setSheet(wentIn({ who: [] }));
+    const id = first().id;
+    render(<Connected accidentAt={id} />);
+    expect(screen.getByRole('heading', { name: ACCIDENT_QUESTIONS.row })).toHaveFocus();
+  });
+
+  it('can be said before there’s a lake, and the 911 line doesn’t wait for one', () => {
+    setSheet(blank());
+    render(<Connected />);
+    fireEvent.click(
+      screen.getByRole('button', { name: `${ACCIDENT_QUESTIONS.add}: ${ACCIDENT_QUESTIONS.row}` }),
+    );
+    const said = document.querySelector('[data-slot="accident-started"]') as HTMLElement;
+    expect(within(said).getByText(ACCIDENT_QUESTIONS.emergency)).toBeInTheDocument();
+    expect(first().sheet.scalars.accident).toEqual({ who: [] });
+    expect(h.capture).toHaveBeenCalledWith('accident_section_added', { entry: 'which_lake' });
+    fireEvent.click(within(said).getByRole('button', { name: /^Remove/ }));
+    expect(first().sheet.scalars.accident).toBeUndefined();
+  });
+
+  it('for the hardest answer asks once at Post, and Post it now posts', async () => {
+    h.post.mockResolvedValueOnce({
+      kind: 'refused',
+      message: 'The server said no.',
+      draft: { kind: 'post', id: 'd', idempotencyKey: 'k', status: 'pending', reports: [] },
+    });
+    setSheet(wentIn({ who: ['companion'], outcome: 'serious' }));
+    render(<Connected />);
+    post();
+    await waitFor(() => expect(dialog()).toBeInTheDocument());
+    expect(h.post).not.toHaveBeenCalled();
+    // Keep writing puts it down, and the next Post asks again.
+    fireEvent.click(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.keepWriting }));
+    await waitFor(() => expect(dialog()).toBeNull());
+    post();
+    await waitFor(() => expect(dialog()).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: ACCIDENT_WAIT.post }));
+    await waitFor(() => expect(h.post).toHaveBeenCalledTimes(1));
+    // Answered: a send that didn't land isn't asked about again.
+    h.post.mockResolvedValue(landed);
+    fireEvent.click(await screen.findByRole('button', { name: /Try again|Post/ }));
+    await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('rep-1'));
+    expect(dialog()).toBeNull();
+    // Nothing recorded says how anyone is.
+    expect(JSON.stringify(h.capture.mock.calls)).not.toMatch(/serious|hurt|okay/);
+  });
+
+  it('Save it for later leaves the draft as it is and hands the closing to the host', async () => {
+    setSheet(wentIn({ who: ['companion'], outcome: 'serious' }));
+    render(<Connected />);
+    post();
+    fireEvent.click(await screen.findByRole('button', { name: ACCIDENT_WAIT.save }));
+    expect(exits.onSaveForLater).toHaveBeenCalledTimes(1);
+    expect(h.post).not.toHaveBeenCalled();
+    expect(first().sheet.scalars.accident).toMatchObject({ outcome: 'serious' });
+  });
+
+  it('the spot can go up from the question, and the report then carries that pin', async () => {
+    h.pin.mockResolvedValue('h-1');
+    setSheet(wentIn({ who: ['companion'], outcome: 'serious' }));
+    render(<Connected />);
+    post();
+    const asked = await screen.findByRole('alertdialog', { name: ACCIDENT_WAIT.title });
+    fireEvent.click(within(asked).getByRole('button', { name: ACCIDENT_WEB_WORDS.pickSpot }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tap the map' }));
+    fireEvent.click(screen.getByRole('button', { name: ACCIDENT_WEB_WORDS.spotDone }));
+    // Back to the question, with the spot on it.
+    const again = await screen.findByRole('alertdialog', { name: ACCIDENT_WAIT.title });
+    await act(async () => {
+      fireEvent.click(within(again).getByRole('button', { name: ACCIDENT_QUESTIONS.pinNow }));
+    });
+    expect(within(again).getByRole('status')).toHaveTextContent(ACCIDENT_QUESTIONS.pinned);
+    expect(h.pin).toHaveBeenCalledTimes(1);
+    expect(spotOf(first())).toMatchObject({ hazardId: 'h-1' });
+    expect(JSON.stringify(h.pin.mock.calls[0]?.[1])).not.toMatch(/serious/);
+  });
+
+  it('a spot that didn’t reach the map stays picked, and says so in a toast', async () => {
+    h.pin
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockRejectedValueOnce(new ConvexError('You can’t post hazards right now.'));
+    setSheet(wentIn({ who: ['me'] }));
+    render(<Connected />);
+    await pickSpot();
+    const send = async () =>
+      act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: ACCIDENT_QUESTIONS.pinNow }));
+      });
+    await send();
+    expect(toasts.toast).toHaveBeenLastCalledWith({
+      title: ACCIDENT_WEB_WORDS.pinFailed,
+      tone: 'bad',
+    });
+    await send();
+    expect(toasts.toast).toHaveBeenLastCalledWith({
+      title: 'You can’t post hazards right now.',
+      tone: 'bad',
+    });
+    expect(spotOf(first())).toMatchObject({ coord: { lat: 43.65, lng: -72.15 } });
+    expect(spotOf(first())?.hazardId).toBeUndefined();
+  });
+
+  it('leaving after the spot went up asks, since the pin stays', async () => {
+    h.pin.mockResolvedValue('h-1');
+    setSheet(wentIn({ who: ['me'] }));
+    render(<Connected />);
+    await pickSpot();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: ACCIDENT_QUESTIONS.pinNow }));
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Cancel/ }));
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent(/map/);
+    expect(exits.onDiscard).not.toHaveBeenCalled();
+  });
+
+  describe('on a report already posted', () => {
+    const edit = (accident: AccidentInput) => ({
+      ...wentIn(accident),
+      mode: { kind: 'edit' as const, reportId: 'r1' },
+    });
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    it('puts a spot added now on the map, and gives the report that pin', async () => {
+      h.save.mockResolvedValue('r1');
+      h.pin.mockResolvedValue('h-2');
+      setSheet(edit({ who: ['me'] }));
+      render(<Connected />);
+      await pickSpot();
+      save();
+      await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('r1'));
+      expect(h.save.mock.calls[0]?.[2]).toEqual(['h-2']);
+    });
+
+    it('a refused spot is said, and the words are saved all the same', async () => {
+      h.save.mockResolvedValue('r1');
+      h.pin.mockRejectedValue(new ConvexError('Not on this lake'));
+      setSheet(edit({ who: ['me'] }));
+      render(<Connected />);
+      await pickSpot();
+      save();
+      await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('r1'));
+      expect(h.save.mock.calls[0]?.[2]).toEqual([]);
+      expect(toasts.toast).toHaveBeenCalledWith({ title: ACCIDENT_WEB_WORDS.pinLeftOff });
+    });
+
+    it('that said the hardest answer already isn’t asked about it again', async () => {
+      h.save.mockResolvedValue('r1');
+      setSheet(edit({ who: ['companion'], outcome: 'serious' }));
+      render(<Connected />);
+      save();
+      await waitFor(() => expect(exits.onDone).toHaveBeenCalledWith('r1'));
+    });
+
+    it('that says it now is, with no draft to promise', async () => {
+      setSheet(edit({ who: ['companion'] }));
+      render(<Connected />);
+      fireEvent.click(screen.getByRole('button', { name: ACCIDENT_OUTCOME_LABELS.serious }));
+      save();
+      await waitFor(() => expect(dialog()).toBeInTheDocument());
+      expect(screen.queryByRole('button', { name: ACCIDENT_WAIT.save })).toBeNull();
+      expect(h.save).not.toHaveBeenCalled();
+    });
   });
 });

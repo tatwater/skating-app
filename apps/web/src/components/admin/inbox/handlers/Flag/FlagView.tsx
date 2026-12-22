@@ -66,6 +66,8 @@ export type FlagViewProps = {
   retry?: Retry;
   /** The Inbox map embed for this subject (W3's `InboxMap`), when it has a place. */
   map?: ReactNode;
+  /** *What happened* on a report someone went through (D501), read by the handler. */
+  accidentOf?: (reportId: string) => ReactNode;
   onWrite: (write: FlagWrite) => Promise<boolean>;
   /** The inspector pane the bar's keys act in. */
   pane?: RefObject<HTMLElement | null>;
@@ -163,6 +165,7 @@ export function FlagBodyView({
   onCompare,
   retry,
   map,
+  accidentOf,
   pane,
 }: FlagViewProps) {
   const { target } = item;
@@ -216,6 +219,7 @@ export function FlagBodyView({
           <ReportSubject
             report={target.report}
             safety={safety}
+            {...(accidentOf !== undefined && { accident: accidentOf(target.report.reportId) })}
             {...(weather !== undefined && { weather })}
             {...(around !== undefined && { around })}
             {...(onCompare !== undefined && { onCompare })}
@@ -240,6 +244,7 @@ export function FlagBodyView({
             down={down !== null}
             post={target.post}
             safety={safety}
+            {...(accidentOf !== undefined && { accidentOf })}
             {...(timeZone !== undefined && { timeZone })}
           />
         );

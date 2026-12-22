@@ -135,10 +135,18 @@ export function useNewReportHref(): (pathname: string, search: string) => string
  * The current URL with `?post=new` added, keeping every other param: the New report sheet opens
  * over whatever page it was asked from (D242), so the page underneath stays where it was.
  */
-export function withNewReport(pathname: string, search: string, postBody?: string): string {
+export function withNewReport(
+  pathname: string,
+  search: string,
+  postBody?: string,
+  /** `accident`: from *Someone went through the ice*, so the sheet opens on it (D501). */
+  { accident = false }: { accident?: boolean } = {},
+): string {
   const params = new URLSearchParams(search);
   params.set('post', 'new');
   if (postBody !== undefined) params.set('postBody', postBody);
   else params.delete('postBody');
+  if (accident) params.set('postAccident', 'true');
+  else params.delete('postAccident');
   return `${pathname}?${params.toString()}`;
 }

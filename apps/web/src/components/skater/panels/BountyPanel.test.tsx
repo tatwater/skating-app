@@ -172,6 +172,20 @@ describe('BountyPanel', () => {
     expect(within(rows[1] as HTMLElement).queryByText(/thin ice/i)).toBeNull();
   });
 
+  it('marks a candidate where someone went through', async () => {
+    seed({
+      fulfillingReports: [
+        { ...DETAIL.fulfillingReports[0], wentThrough: true },
+        DETAIL.fulfillingReports[1],
+      ],
+    });
+    renderPanel();
+    await screen.findByRole('dialog', { name: 'Mascoma North' });
+    const rows = document.querySelectorAll('[data-slot="bounty-candidate"]');
+    expect(within(rows[0] as HTMLElement).getByText('Went through the ice')).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).queryByText('Went through the ice')).toBeNull();
+  });
+
   it('opens the report sheet over the card, and asks on your behalf', async () => {
     seed();
     const create = vi

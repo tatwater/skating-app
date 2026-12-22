@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ALSO_A_KNOWN_FEATURE,
+  accidentPinLine,
   confirmerClause,
   consensusSummary,
   disputedNote,
@@ -64,6 +65,13 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const cluster = useQuery(api.hazards.listClusterMembers, { hazardId: hid });
   const confirmations = useQuery(api.hazardConfirmations.listForHazard, { hazardId: hid });
   const me = useQuery(api.profiles.current, {});
+  // Someone went in here (D501), the day on the lake's clock. The server answers it only while the
+  // report behind the pin is up and still says so, and names that report.
+  const wentThroughAt = hazard?.wentThroughAt;
+  const lakeZone = useQuery(
+    api.waterBodies.timeZone,
+    hazard && wentThroughAt !== undefined ? { waterBodyId: hazard.waterBodyId } : 'skip',
+  );
   const confirm = useMutation(api.hazardConfirmations.confirm);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -177,6 +185,16 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     bodyId: bodyId ?? hazard.waterBodyId,
     bodyName: lakeName,
     ...(place !== undefined ? { subAreaName: place } : {}),
+    accident:
+      wentThroughAt !== undefined && lakeZone !== undefined
+        ? {
+            line: accidentPinLine(
+              wentThroughAt,
+              lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+            ),
+            reportId: hazard.wentThroughReportId ?? null,
+          }
+        : null,
     freshnessLabel: freshnessLabel(hazard.freshness),
     fresh: hazard.freshness === 'fresh',
     badges,

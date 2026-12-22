@@ -22,8 +22,10 @@ import { Button } from '../../kit/button';
 import { markWaterBodyOpenSource } from '../lake/openSource';
 import { panelLinkState, panelSourceOf } from '../panels/panelNavigation';
 import { ReportPanel } from '../panels/ReportPanel';
+import { AccidentStrip } from './AccidentStrip';
 import { FeedColumn } from './FeedColumn';
 import { ChangeHomeLabel, FilterColumn } from './FilterColumn';
+import { useHiddenAccidents } from './hiddenAccidents';
 import { LatestFrame } from './LatestFrame';
 import { LatestMapView } from './LatestMapView';
 import {
@@ -139,10 +141,18 @@ export function LatestPage({ search }: { search: LatestSearch }) {
 
   // Recommended filter-breakers (D50): their own strip, and out of the feed so none shows twice.
   const recommended = useQuery(api.reports.recommended, useSignedInArgs({}));
-  const recommendedIds = useMemo(
-    () => new Set(recommended?.flatMap((rec) => rec.cards.map((c) => c.reportId)) ?? []),
-    [recommended],
-  );
+  // Accidents first (D501): the strip over it, less what this reader has put away. A lake in the
+  // strip isn't praised beside it, hidden here or not, and its great report keeps its place in the list.
+  const accidents = useQuery(api.accidents.strip, useSignedInArgs({}));
+  const { hidden, hide } = useHiddenAccidents();
+  const accidentCards = accidents?.filter((card) => !hidden.has(card.reportId)) ?? [];
+  const accidentLakes = new Set(accidents?.map((card) => card.waterBodyId));
+  const praised = recommended?.filter((rec) => !accidentLakes.has(rec.waterBodyId)) ?? [];
+  // What a strip above the list already shows, for the list to leave out.
+  const aboveIds = new Set([
+    ...accidentCards.map((c) => c.reportId),
+    ...praised.flatMap((rec) => rec.cards.map((c) => c.reportId)),
+  ]);
 
   // The lakes the weather filter matched (D165), among the posts — not under a search, and not
   // when the skater asked for reports only.
@@ -172,12 +182,12 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const posts = page.results as PostCardData[];
   const bodies = bodyResults?.results ?? [];
   // The sections wait for what decides their heads (D292): drawn before the favorites, the matched
-  // lakes or the recommended strip answer, a favorite would move at the top of a section a moment
-  // later (the strip decides it too: a Post whose favorite member it took isn't lifted).
+  // lakes or the strips above answer, a favorite would move at the top of a section a moment
+  // later (the strips decide it too: a Post whose favorite member one took isn't lifted).
   const headsReady =
     (!lift || favoritePosts !== undefined) &&
     (!wantBodies || bodyResults !== undefined) &&
-    (!lift || recommended !== undefined);
+    (!lift || (recommended !== undefined && accidents !== undefined));
   // Never longer than `LATEST_HEADS_WAIT_MS` once the first page is in, per filter set. A list that
   // drew on the timeout lifts nothing for that filter set: a late answer would otherwise lift a
   // favorite above a section the reader already saw.
@@ -193,7 +203,7 @@ export function LatestPage({ search }: { search: LatestSearch }) {
   const liftNow = lift && !waitedOut;
   const sections = latestSections(
     posts,
-    searching ? new Set<string>() : recommendedIds,
+    searching ? new Set<string>() : aboveIds,
     bodies,
     status === 'Exhausted',
     now,
@@ -367,10 +377,21 @@ export function LatestPage({ search }: { search: LatestSearch }) {
           onClearSkater={() => setSearch({ skater: undefined }, { replace: true })}
         />
       }
+      accidents={
+        accidentCards.length > 0 ? (
+          <AccidentStrip
+            cards={accidentCards}
+            now={now}
+            reportHref={reportHref}
+            onOpenReport={openReport}
+            onHide={hide}
+          />
+        ) : undefined
+      }
       recommended={
-        recommended !== undefined && recommended.length > 0 ? (
+        praised.length > 0 ? (
           <RecommendedStrip
-            bundles={recommended}
+            bundles={praised}
             now={now}
             reportHref={reportHref}
             onOpenReport={openReport}

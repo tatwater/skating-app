@@ -12,6 +12,8 @@ import { Badge } from '../../kit/badge';
  */
 
 export interface ReportClaims {
+  /** `Went through the ice` (D501): before every other mark, *Don't go* included. */
+  accidentLabel?: string | null;
   /** "Don't go", "Experienced only" — the who-claim leads (D190). */
   suitabilityLabel: string | null;
   /** The who-claim is "don't go": red, first. */
@@ -29,11 +31,12 @@ export interface ReportClaims {
 }
 
 /**
- * The claims, in the order a reader needs them: who it's for, that the ice was thin, how it was, how it
- * was seen.
+ * The claims, in the order a reader needs them: that someone went in, who it's for, that the ice was thin,
+ * how it was, how it was seen.
  */
 export function ClaimBadges({ claims, className }: { claims: ReportClaims; className?: string }) {
   const any =
+    claims.accidentLabel != null ||
     claims.suitabilityLabel !== null ||
     claims.thinIceLabel != null ||
     claims.qualityLabel !== null ||
@@ -46,6 +49,7 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
       data-slot="claim-badges"
       className={cn('flex flex-wrap items-center gap-(--space-1_5)', className)}
     >
+      {claims.accidentLabel != null && <AccidentMark label={claims.accidentLabel} />}
       {claims.suitabilityLabel !== null &&
         (claims.isDontGo ? (
           <Badge tone="bad">{claims.suitabilityLabel}</Badge>
@@ -70,10 +74,19 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
  * can run long (*through without a poke*), so in a narrow column it wraps rather than run past the edge.
  */
 export function ThinIceMark({ label }: { label: string }) {
+  return <WarnMark label={label} attr="thin-ice-mark" />;
+}
+
+/** That someone went through (D501), in the same amber, and ahead of it wherever both are due. */
+export function AccidentMark({ label }: { label: string }) {
+  return <WarnMark label={label} attr="accident-mark" />;
+}
+
+function WarnMark({ label, attr }: { label: string; attr: string }) {
   return (
     <Badge
       tone="warn"
-      data-attr="thin-ice-mark"
+      data-attr={attr}
       className="h-auto min-h-badge max-w-full shrink py-[0.25em] leading-[1.15] whitespace-normal"
     >
       {label}

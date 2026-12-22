@@ -34,6 +34,7 @@ export function WhichLakeCards({
   onPhotos,
   googlePhotos,
   search,
+  accident,
   watch,
 }: {
   /** 1 for the Post's first Report ("First"), 2+ for another ("Report 2"). */
@@ -48,6 +49,8 @@ export function WhichLakeCards({
   googlePhotos?: ReactNode;
   /** The lake search, under the cards. */
   search: ReactNode;
+  /** *Someone went through the ice*, under the search: the general door's way to that section. */
+  accident?: ReactNode;
   /**
    * The watch's card, when the slot is mounted: given the GPX card (for someone with no watch
    * connected) and the GPX import as a foot line (for someone with one), it returns the first card.
@@ -132,6 +135,7 @@ export function WhichLakeCards({
         </Card>
       </div>
       {search}
+      {accident}
     </div>
   );
 }

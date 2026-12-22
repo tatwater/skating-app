@@ -106,6 +106,11 @@ export interface AnalyticsEventProperties {
    * `beforeunload` is unreliable, so the count may arrive on the *next* visit.
    */
   report_sheet_abandoned: { sections_answered: number };
+  /**
+   * *Someone went through the ice* was added to a report, from which row. That it was, and nothing
+   * it says: who, how they are, why and where stay out (D501).
+   */
+  accident_section_added: { entry: AccidentEntry };
   /** A stored draft was restored into the sheet. */
   report_draft_restored: undefined;
   /** A failed post was retried from the attempt record. */
@@ -216,6 +221,8 @@ export const ANALYTICS_ENUMS = {
     // A bare `?post=new` landing: a shared or bookmarked link, a reload, the old `/post`.
     'deep_link',
   ],
+  // The row in an open sheet, the one on *Which lake?*, or the one on a lake's page.
+  accident_entry: ['report_sheet', 'which_lake', 'water_body'],
   report_photo_source: ['device', 'google_photos'],
   point_count_bucket: ['1-99', '100-999', '1000-9999', '10000+'],
   hazard_flow_entry: ['water_body', 'report_sheet'],
@@ -256,6 +263,7 @@ export type SearchResultKind = (typeof ANALYTICS_ENUMS.search_result_kind)[numbe
 export type QueryLengthBucket = (typeof ANALYTICS_ENUMS.query_length_bucket)[number];
 export type LatestFilter = (typeof ANALYTICS_ENUMS.latest_filter)[number];
 export type ReportSheetEntry = (typeof ANALYTICS_ENUMS.report_sheet_entry)[number];
+export type AccidentEntry = (typeof ANALYTICS_ENUMS.accident_entry)[number];
 export type ReportPhotoSource = (typeof ANALYTICS_ENUMS.report_photo_source)[number];
 export type PointCountBucket = (typeof ANALYTICS_ENUMS.point_count_bucket)[number];
 export type HazardFlowEntry = (typeof ANALYTICS_ENUMS.hazard_flow_entry)[number];

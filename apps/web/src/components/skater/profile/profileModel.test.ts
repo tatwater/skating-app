@@ -195,4 +195,29 @@ describe('bountyCards', () => {
     );
     expect(open[0]?.candidates[0]?.line).toBe('Today · Great · Thin ice: 1.5″');
   });
+
+  it('says someone went through before how good it was (D501)', () => {
+    const { open } = bountyCards(
+      [
+        {
+          ...base,
+          _id: 'b1',
+          status: 'open',
+          createdAt: NOW,
+          expiresAt: NOW + DAY,
+          fulfillingReports: [
+            {
+              _id: 'r1',
+              authorName: 'Ana Morales',
+              skateEndTime: NOW - 3_600_000,
+              skateQuality: 'poor',
+              wentThrough: true,
+            },
+          ],
+        },
+      ],
+      NOW,
+    );
+    expect(open[0]?.candidates[0]?.line).toBe('Today · Went through the ice · Poor');
+  });
 });
