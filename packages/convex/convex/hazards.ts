@@ -40,7 +40,7 @@ import {
   isMinor,
   isPassageExpired,
   isPassageMarker,
-  isProvisional,
+  isUnconfirmed,
   isValidHazardShape,
   nearestLandmarkWithin,
   promotionTargetFor,
@@ -105,6 +105,8 @@ export const inReportHazardArgs = {
   bufferMeters: v.optional(v.number()),
   description: v.optional(v.string()),
   photoIds: v.optional(v.array(v.id('photos'))),
+  /** Someone went through the ice here, about when (D501). */
+  wentThroughAt: v.optional(v.number()),
 };
 
 /**
@@ -186,6 +188,7 @@ export async function insertHazard(
     bufferMeters?: number;
     description?: string;
     photoIds?: Id<'photos'>[];
+    wentThroughAt?: number;
     idempotencyKey?: string;
     capturedAt?: number;
     dismissedDuplicateOf?: Id<'hazards'>;
@@ -245,6 +248,9 @@ export async function insertHazard(
       ? { dismissedDuplicateOf: args.dismissedDuplicateOf }
       : {}),
     ...(originReportId !== undefined ? { originReportId } : {}),
+    ...(args.wentThroughAt !== undefined
+      ? { wentThroughAt: Math.min(args.wentThroughAt, now) }
+      : {}),
     ...(args.description !== undefined ? { description: args.description } : {}),
     photoIds,
     status: lifecycle.status,
@@ -433,7 +439,10 @@ function toView(
     // one pin type that says you can go this way. Crossings never cluster, so a passage marker's
     // consensus is always its own row: the one pin type where escalating too readily would be the
     // anti-conservative direction is structurally excluded from pooling.
-    provisional: isProvisional(confirmCount, confirmThresholdFor(isPassageMarker(hazard.type))),
+    provisional: isUnconfirmed(
+      { confirmCount, wentThroughAt: hazard.wentThroughAt },
+      confirmThresholdFor(isPassageMarker(hazard.type)),
+    ),
     /**
      * Past its own 72-hour window a passage marker is **expired**: it stops rendering (D64). Carried
      * on the view rather than filtered out here, so `hazards.get` can tell a permalink holder that

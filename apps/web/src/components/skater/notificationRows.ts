@@ -46,6 +46,7 @@ export function notificationMark(view: NotificationView): NotificationMark {
       return view.kind === 'thumb'
         ? { kind: 'person', name: view.actors.names[0] ?? 'Someone' }
         : { kind: 'icon', icon: 'report' };
+    case 'accident_report':
     case 'hazard_confirmation':
       return { kind: 'icon', icon: 'hazard', tone: 'bad' };
     case 'activity_detected':

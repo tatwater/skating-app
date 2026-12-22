@@ -55,6 +55,8 @@ export function openGaps(
 export const TERM_SECTION: Record<MinimumSetTerm, SheetSection | null> = {
   body: null,
   endTime: 'endTime',
+  // The accident section sits outside the sheet's counted ones (D501).
+  accidentWho: null,
   howWasIt: 'howWasIt',
   observation: 'iceAndSurface',
 };

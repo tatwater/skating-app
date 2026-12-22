@@ -8,6 +8,10 @@
  */
 
 import {
+  ACCIDENT_EXITS,
+  ACCIDENT_OUTCOMES,
+  ACCIDENT_REASONS,
+  ACCIDENT_WHO,
   HAZARD_LIFECYCLE_PHASES,
   IMAGE_NOT_KEPT_REASONS,
   KEPT_IMAGE_TYPES,
@@ -249,6 +253,28 @@ export const thinIceContext = v.object({
   reach: v.optional(literals(THIN_ICE_REACHES)),
   gear: v.optional(v.array(literals(THIN_ICE_GEAR))),
   company: v.optional(literals(THIN_ICE_COMPANIES)),
+});
+
+const accidentAnswers = {
+  who: v.array(literals(ACCIDENT_WHO)),
+  at: v.optional(v.number()),
+  outcome: v.optional(literals(ACCIDENT_OUTCOMES)),
+  whyWeak: v.optional(v.array(literals(ACCIDENT_REASONS))),
+  whyNote: v.optional(v.string()),
+  gotOut: v.optional(v.array(literals(ACCIDENT_EXITS))),
+  gotOutNote: v.optional(v.string()),
+};
+
+/** Someone went through the ice (D501), as a client sends it: core's `AccidentInput`. */
+export const accidentInput = v.object({ ...accidentAnswers, rescue: v.optional(v.string()) });
+
+/**
+ * As stored: core's `Accident`. `outcome` is for the author and staff, and leaves every other read
+ * (`accidentForReaders`).
+ */
+export const accident = v.object({
+  ...accidentAnswers,
+  rescue: v.optional(v.object({ text: v.string(), updatedAt: v.number() })),
 });
 
 /** Axis-aligned bounding box — the cheap prefilter before precise Turf tests (D5). */

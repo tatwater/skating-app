@@ -16,6 +16,7 @@
  *    identically on both surfaces, and a copy change is one edit.
  */
 
+import { ACCIDENT_MARK, ACCIDENT_READ, accidentDaypart } from './accident';
 import type { RequestKind } from './corpusRequests';
 import type { HazardLifecyclePhase } from './hazardLifecycle';
 import { formatSkateTime } from './reportView';
@@ -42,6 +43,7 @@ export const NOTIFICATION_TYPES = [
   'great_report_nearby', // a `great` report within X₂ (Phase 04)
   'moderator_decision', // a moderator decided an ask you filed, a body you drew, or retracted your access alert (D285)
   'support_email_received', // an email you sent to support arrived — in-app only, never a push or an email (D432)
+  'accident_report', // someone went through the ice, on a favorite or nearby (D501)
   'thin_ice_report', // a report thin throughout, on a favorite or within the drive, for people who asked for it (D500)
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -60,6 +62,7 @@ export const NOTIFICATION_PREF_KEYS = [
   'greatReportNearby',
   'moderatorDecision',
   'supportEmailReceived',
+  'accidentReport',
   'thinIceReport',
 ] as const;
 export type NotificationPrefKey = (typeof NOTIFICATION_PREF_KEYS)[number];
@@ -78,6 +81,7 @@ export const NOTIFICATION_PREF_KEY_FOR: Record<NotificationType, NotificationPre
   great_report_nearby: 'greatReportNearby',
   moderator_decision: 'moderatorDecision',
   support_email_received: 'supportEmailReceived',
+  accident_report: 'accidentReport',
   thin_ice_report: 'thinIceReport',
 };
 
@@ -85,7 +89,9 @@ export const NOTIFICATION_PREF_KEY_FOR: Record<NotificationType, NotificationPre
  * Per-key default for a fresh profile (D16). Everything defaults ON *except* the two opt-in Phase-04
  * drive-time buckets (decision #4): favorites notify by default, but "all reports nearby" and "great
  * reports nearby" are the surfaces a user must opt into. So is thin ice (D500), which only the person
- * can say they have the experience for; a profile from before it has no value, read as off.
+ * can say they have the experience for; a profile from before it has no value, read as off. An accident
+ * nearby (D501) is the one nearby alert that starts on: it should be rare, and it is the one people
+ * would be sorry to have missed. A profile from before it has no value, read as on.
  */
 export const NOTIFICATION_PREF_DEFAULTS: Record<NotificationPrefKey, boolean> = {
   activityDetected: true,
@@ -100,6 +106,7 @@ export const NOTIFICATION_PREF_DEFAULTS: Record<NotificationPrefKey, boolean> = 
   greatReportNearby: false,
   moderatorDecision: true,
   supportEmailReceived: true,
+  accidentReport: true,
   thinIceReport: false,
 };
 
@@ -122,6 +129,7 @@ export const NOTIFICATION_PREF_LABELS: Record<NotificationPrefKey, string> = {
   moderatorDecision: 'A moderator decides something I asked for or posted',
   // Drafted in the plan (D432), for the copy pass.
   supportEmailReceived: 'Email to support arrived',
+  accidentReport: 'Someone went through the ice nearby or on a lake I’ve favorited',
   // The person says it of themselves (D500): the switch is a claim of experience, not a treat.
   thinIceReport: 'I’m experienced on thin ice. Tell me about reports under 2″',
 };
@@ -132,12 +140,14 @@ export const NOTIFICATION_PREF_LABELS: Record<NotificationPrefKey, string> = {
  */
 export const NOTIFICATION_PREF_SUBLINES: Partial<Record<NotificationPrefKey, string>> = {
   supportEmailReceived: 'When an email you send to support reaches us',
+  accidentReport: 'No alert doesn’t mean nobody went through.',
   thinIceReport:
     'When nothing over 2″ was reported, on your favorites and within your drive. With this off, a favorite’s still lands in your notifications, without a push unless it says Don’t go.',
 };
 
 /** The toggles a settings page renders, in display order — everything, per D16. */
 export const NOTIFICATION_PREF_ORDER: readonly NotificationPrefKey[] = [
+  'accidentReport',
   'favoriteReport',
   'reportCommented',
   'reportRated',
@@ -214,6 +224,7 @@ export const NOTIFICATION_PUSHES: Readonly<Record<NotificationType, boolean>> = 
   great_report_nearby: true,
   moderator_decision: true,
   support_email_received: false,
+  accident_report: true,
   // Only ever written for someone who asked for it. A favorite's thin ice report for everyone else is a
   // `favorite_report` whose own row says it stays in the bell (`quiet`, `notifications.settleReportNotice`).
   thin_ice_report: true,
@@ -338,6 +349,16 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
       thinIce?: ThinIce;
     }
   | {
+      type: 'accident_report';
+      target: NotificationContentRef;
+      body: NotificationBodyRef | null;
+      /** The bay the report was stamped with (A09). */
+      subAreaName?: string;
+      /** When it was, in the lake's own zone. */
+      when: { at?: number; skateEndTime: number };
+      timeZone: string;
+    }
+  | {
       type: 'nearby_report_digest';
       bodies: {
         body: NotificationBodyRef | null;
@@ -345,6 +366,8 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
         count: number;
         /** The lake has a report in the digest that carries the thin-ice warning (D500). */
         thinIce?: ThinIce;
+        /** The lake has a report in the digest that says someone went through (D501). */
+        wentThrough?: true;
       }[];
       totalCount: number;
     }
@@ -612,20 +635,36 @@ export function describeNotification(
           : contentTarget('report', view.target),
       };
     }
+    case 'accident_report': {
+      const lake = view.body ? view.body.name : 'a lake';
+      const place =
+        view.subAreaName !== undefined ? `in ${view.subAreaName} (${lake})` : `on ${lake}`;
+      const day = accidentDaypart(view.when, view.timeZone, options.now ?? view.createdAt);
+      // Nothing of who, or how they are (D501). A report since taken down is said and not opened.
+      return {
+        title: `Someone went through the ice ${place}`,
+        detail: view.target.available ? `${day}. ${ACCIDENT_READ}.` : `${day}.`,
+        target: contentTarget('report', view.target),
+      };
+    }
     case 'nearby_report_digest': {
       const lakes = view.bodies.length;
       const n = view.totalCount;
       const names = view.bodies
         .map((b) => b.body?.name)
         .filter((name): name is string => name !== undefined);
-      // The lakes with thin ice lead and are marked (D500), so the line's three never drop one quietly.
+      // A lake where someone went through leads (D501), then the ones with thin ice (D500), each marked, so
+      // the line's three never drop one quietly.
+      const mark = (b: (typeof view.bodies)[number]) =>
+        b.wentThrough
+          ? ' (someone went through)'
+          : b.thinIce
+            ? ` (${THIN_ICE_MARK.toLowerCase()})`
+            : '';
+      const rank = (b: (typeof view.bodies)[number]) => (b.wentThrough ? 2 : b.thinIce ? 1 : 0);
       const listed = [...view.bodies]
-        .sort((a, b) => Number(b.thinIce !== undefined) - Number(a.thinIce !== undefined))
-        .flatMap((b) =>
-          b.body
-            ? [b.thinIce ? `${b.body.name} (${THIN_ICE_MARK.toLowerCase()})` : b.body.name]
-            : [],
-        );
+        .sort((a, b) => rank(b) - rank(a))
+        .flatMap((b) => (b.body ? [`${b.body.name}${mark(b)}`] : []));
       const title =
         lakes === 1
           ? `${n} new ${plural(n, 'report', 'reports')} near you on ${names[0] ?? 'a lake'}`
@@ -637,9 +676,11 @@ export function describeNotification(
           ? listed.length > 0
             ? { detail: listed.slice(0, 3).join(' · ') }
             : {}
-          : first?.thinIce
-            ? { detail: thinIceMark(first.thinIce) }
-            : {}),
+          : first?.wentThrough
+            ? { detail: `${ACCIDENT_MARK}. ${ACCIDENT_READ}.` }
+            : first?.thinIce
+              ? { detail: thinIceMark(first.thinIce) }
+              : {}),
         target: first?.body ? { kind: 'water', id: first.body.id } : null,
       };
     }

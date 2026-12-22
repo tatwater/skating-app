@@ -1,5 +1,6 @@
 export * from './access';
 export * from './accessAlert';
+export * from './accident';
 export * from './activityDedup';
 export * from './activityProviders';
 export * from './aerialBuild';

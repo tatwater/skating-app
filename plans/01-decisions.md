@@ -14491,3 +14491,30 @@ is read by people with none of its author's gear or eye for ice. The context has
 report without it could be read as approval, so the long text says it isn't.
 
 **Related:** D3, D22, D190, D195, [`features/thin-ice-warning.md`](./features/thin-ice-warning.md).
+
+## D501 — "Someone went through the ice" is a section on a report and a mark on a pin, and it is told at once
+
+**Decided (2026-12-22).** A report may say that its author, or someone with them, went through: who (never
+a companion's name), about when, why it was weak there, how they got out and who helped, which can be added
+any time later. The spot is an ordinary *Thin ice* or *Thawed / rotten ice* pin that remembers it.
+
+- **It alerts, in its own words, once per accident** (`isSameAccident`), to favorites and nearby drivers,
+  on by default. It never sends *Great ice reported*. The group email's subject starts "Accident report:".
+- **Nobody waits for a moderator, and nobody is made to wait after a serious injury or a death.** They're
+  shown why they might, and can post anyway. Staff get an email as it's posted.
+- **How anyone is stays with staff.** No alert, card, pin or email hints at it, on any of these reports, so
+  a missing "we're okay" gives nothing away.
+- **That pin warns at full strength from the start**, amending D54: whoever went in is a better witness
+  than a skater passing by, and a false alarm costs a detour.
+- **It meets the minimum set by itself** (amending D189), since nobody should have to rate the skate they
+  fell in on. *Beginner-friendly* is the one audience it can't have.
+
+It isn't a new hazard type. A type says what is wrong with the ice, and a current or a spring is a claim
+about every season, which one bad day can't establish.
+
+**Why:** whoever skates there next, and everyone who could learn from it, had no way to hear.
+
+**Cost:** an alert and a group email can't be recalled, and a first account may be wrong. Family could work
+out who it was from the lake and the day. The founder heard both and chose the warning.
+
+**Related:** D3, D54, D55, D80, D189, D446, D500, [`features/accident-reports.md`](./features/accident-reports.md).

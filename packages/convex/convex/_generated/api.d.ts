@@ -10,6 +10,7 @@
 
 import type * as accessAlerts from "../accessAlerts.js";
 import type * as accessPoints from "../accessPoints.js";
+import type * as accidents from "../accidents.js";
 import type * as accountDeletion from "../accountDeletion.js";
 import type * as admin from "../admin.js";
 import type * as adminAreas from "../adminAreas.js";
@@ -407,6 +408,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   accessAlerts: typeof accessAlerts;
   accessPoints: typeof accessPoints;
+  accidents: typeof accidents;
   accountDeletion: typeof accountDeletion;
   admin: typeof admin;
   adminAreas: typeof adminAreas;

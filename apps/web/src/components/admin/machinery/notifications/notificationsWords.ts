@@ -148,6 +148,11 @@ export const TYPE_WORDS: Readonly<
     one: 'support email notice',
     many: 'support email notices',
   },
+  accident_report: {
+    title: 'Accident report',
+    one: 'accident report',
+    many: 'accident reports',
+  },
   thin_ice_report: {
     title: 'Thin ice report',
     one: 'thin ice report',

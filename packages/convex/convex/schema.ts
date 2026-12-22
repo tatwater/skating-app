@@ -183,6 +183,7 @@ import {
   seasonWatchSettings as seasonWatchSettingsValidator,
 } from './lib/seasonWatchValidators';
 import {
+  accident,
   bbox,
   boolFlags,
   decileBlock,
@@ -213,6 +214,9 @@ const notificationPrefs = v.object({
   // Off by default (D500), and a profile from before it reads as off: absent is never a claim of
   // experience, so there is nothing to backfill.
   thinIceReport: v.optional(v.boolean()),
+  // On by default (D501), and a profile from before it reads as on (`recipientWants`), so there is
+  // nothing to backfill here either.
+  accidentReport: v.optional(v.boolean()),
 });
 
 /** A People chained job (`lib/peopleRuns.PEOPLE_JOBS`): its run row and its progress row alike. */
@@ -3554,6 +3558,11 @@ export default defineSchema({
      * thin-ice warning (`validateReportInput`).
      */
     thinIceContext: v.optional(thinIceContext),
+    // Someone went through the ice (D501). Its `outcome` never reaches a reader who isn't the author or staff.
+    accident: v.optional(accident),
+    // When the one alert for it was sent or skipped. Kept if the section is removed, so putting it back
+    // doesn't tell everyone twice.
+    accidentAlertedAt: v.optional(v.number()),
     /**
      * Snow (A10 / D194): coverage, whether it mattered, drifts, a depth. The pre-A10 `snowCoverCm`
      * was backfilled into `snow.depthCm` and dropped; the mutation args still accept the number.
@@ -3968,6 +3977,9 @@ export default defineSchema({
     // it the first time. Also carries a nudge dismissal forward when a moderator confirms the split.
     noMergeWith: v.optional(v.array(v.id('hazards'))),
     originReportId: v.optional(v.id('reports')), // set when drawn in-report or bundled later (D55)
+    // When someone went through the ice here (D501). The pin warns in full from the start; the story is
+    // the report's, read through `originReportId`.
+    wentThroughAt: v.optional(v.number()),
     description: v.optional(v.string()),
     // Ice hazards are intensely visual and hard to describe ("folded ridges are hard to see" is a
     // recurring cause of death), so photos are the highest-value aid for the next skater. Plural

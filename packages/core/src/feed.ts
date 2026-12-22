@@ -8,6 +8,7 @@
  * single source drives both surfaces.
  */
 
+import { ACCIDENT_MARK } from './accident';
 import type { SilhouetteData } from './bodySilhouette';
 import { type ChipInput, sightingsOf } from './reportFields';
 import {
@@ -225,6 +226,8 @@ export interface FeedCardData {
   thickness?: ThicknessSummary;
   /** The thin-ice warning (D500) — `thinIceOf`. Absent when there is none, which says nothing about the ice. */
   thinIce?: ThinIce;
+  /** Someone went through the ice (D501). Absent when the report doesn't say so, which says nothing. */
+  wentThrough?: true;
   /**
    * The start of the author's notes (B03 §11) — `notesExcerpt`. Author content, so it rides only
    * where the whole report already rides: a card is only ever built for a visible report.
@@ -468,6 +471,8 @@ export interface FeedCardView {
   isDontGo: boolean;
   /** `Thin ice: 1.5″`, or `null` when the report carries no thin-ice warning (D500). */
   thinIceLabel: string | null;
+  /** `Went through the ice`, the first mark on the card, or `null` (D501). */
+  accidentLabel: string | null;
   /** Humanized ice + surface vocabulary, ready as chip text (UI truncates if it wants). */
   chips: string[];
   photoThumbUrls: string[];
@@ -614,6 +619,7 @@ export function buildFeedCardView(data: FeedCardData, now: number): FeedCardView
     sightingLabels: [...new Set(sightingsOf(data).map((s) => describeSighting(s)))],
     isDontGo: data.suitability === 'dont_go',
     thinIceLabel: data.thinIce ? thinIceMark(data.thinIce) : null,
+    accidentLabel: data.wentThrough ? ACCIDENT_MARK : null,
     chips,
     photoThumbUrls: data.photoThumbUrls,
     author: data.author,

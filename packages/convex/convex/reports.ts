@@ -10,6 +10,8 @@
  */
 
 import {
+  accidentInputOf,
+  accidentToStore,
   type ChipInput,
   capsHeldBy,
   type FeedCardData,
@@ -643,7 +645,15 @@ export const update = mutation({
     const now = Date.now();
     // A Report already past a cap may be corrected or cut down, never grown (B07, `CapsHeld`).
     const held = capsHeldBy(existing);
-    const result = validateReportInput(toReportInput(args, existing.waterBodyId), { now, held });
+    // An edit that says nothing about an accident keeps the one the report has, and is held to it.
+    const accident =
+      args.accident === undefined && existing.accident !== undefined
+        ? accidentInputOf(existing.accident)
+        : args.accident;
+    const result = validateReportInput(toReportInput({ ...args, accident }, existing.waterBodyId), {
+      now,
+      held,
+    });
     if (!result.ok) {
       throw new ConvexError({
         code: 'invalid_report',
@@ -750,6 +760,8 @@ export const update = mutation({
       suitability: n.suitability,
       iceThickness: n.iceThickness,
       thinIceContext: n.thinIceContext,
+      accident:
+        n.accident === undefined ? undefined : accidentToStore(n.accident, existing.accident, now),
       snow: n.snow,
       conditions: mergeEditedConditions(existing.conditions, n.conditions),
       notes: n.notes,

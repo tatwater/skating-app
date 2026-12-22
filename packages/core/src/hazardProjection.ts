@@ -31,8 +31,7 @@
 
 import { destinationPoint, type LatLng } from './geometry';
 import { distanceToHazard } from './hazardGeometry';
-import { isProvisional } from './hazardLifecycle';
-import type { HazardAlert, ProximityHazard } from './hazardProximity';
+import { type HazardAlert, hazardAlertKind, type ProximityHazard } from './hazardProximity';
 import { isPassageMarker } from './types';
 
 /** One GPS fix with the motion vector the projection needs. */
@@ -129,7 +128,7 @@ export function evaluateDirectionalAlert(
       type: hazard.type,
       // The confirm gate still applies: an unconfirmed hazard ahead asks "can you see it?", it doesn't
       // assert. Only an independently-confirmed one becomes a plain "⚠ ahead".
-      kind: isProvisional(hazard.confirmCount, confirmThreshold) ? 'confirm_request' : 'warning',
+      kind: hazardAlertKind(hazard, confirmThreshold),
       distanceMeters: encounterMeters,
       secondsToEncounter,
     });

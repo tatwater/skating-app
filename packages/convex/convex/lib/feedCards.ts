@@ -254,6 +254,7 @@ export async function toFeedCard(
     reportId: r._id,
     waterBodyId: r.waterBodyId,
     bodyName: body.name,
+    ...(r.accident !== undefined ? { wentThrough: true as const } : {}),
     // The bay name, when the lake has one (A02/D60) — `buildFeedCardView` composes it ahead of the
     // body and the town through `formatLocationLine`, so the card can't disagree with report detail.
     ...(r.subAreaName !== undefined ? { subAreaName: r.subAreaName } : {}),

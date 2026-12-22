@@ -18,6 +18,7 @@
  */
 
 import {
+  accidentToStore,
   CONDITION_SOURCES,
   CORROBORATION_MAX_PER_REPORT,
   CORROBORATION_WINDOW_MS,
@@ -91,7 +92,15 @@ import { seedSideOf } from './seedPeople';
 import { deriveSightingHazards, drawnHazardOf } from './sightingHazards';
 import { activateOnEvidence } from './standing';
 import { recordTextLength } from './textLengths';
-import { chipInput, iceThickness, latLng, literals, snow, thinIceContext } from './validators';
+import {
+  accidentInput,
+  chipInput,
+  iceThickness,
+  latLng,
+  literals,
+  snow,
+  thinIceContext,
+} from './validators';
 
 /** Editable report content, shared by `create` and `update` args (the schema mirrors these). */
 export const reportContent = {
@@ -117,6 +126,9 @@ export const reportContent = {
   iceThickness: v.optional(iceThickness),
   // The optional answers under 2″ (D500). Absent from a client that predates them.
   thinIceContext: v.optional(thinIceContext),
+  // Someone went through the ice (D501). On an edit, absent leaves it alone (an older app doesn't know
+  // it is there) and `null` removes it.
+  accident: v.optional(v.union(accidentInput, v.null())),
   // Snow as the D194 object, or the pre-A10 number — the validator folds the number into
   // `snow.depthCm` and refuses two depths that disagree. Both stay accepted forever (see `iceTypes`).
   snow: v.optional(snow),
@@ -159,6 +171,7 @@ export function toReportInput(
     suitability?: ReportInput['suitability'];
     iceThickness?: ReportInput['iceThickness'];
     thinIceContext?: ReportInput['thinIceContext'];
+    accident?: ReportInput['accident'];
     snow?: ReportInput['snow'];
     snowCoverCm?: number;
     conditions?: ReportInput['conditions'];
@@ -182,6 +195,7 @@ export function toReportInput(
     suitability: args.suitability,
     iceThickness: args.iceThickness,
     thinIceContext: args.thinIceContext,
+    accident: args.accident,
     snow: args.snow,
     snowCoverCm: args.snowCoverCm,
     conditions: args.conditions,
@@ -553,6 +567,7 @@ export async function createReportRow(
     ...(n.suitability !== undefined ? { suitability: n.suitability } : {}),
     ...(n.iceThickness !== undefined ? { iceThickness: n.iceThickness } : {}),
     ...(n.thinIceContext !== undefined ? { thinIceContext: n.thinIceContext } : {}),
+    ...(n.accident !== undefined ? { accident: accidentToStore(n.accident, undefined, now) } : {}),
     ...(n.snow !== undefined ? { snow: n.snow } : {}),
     ...(n.conditions !== undefined ? { conditions: n.conditions } : {}),
     ...(n.notes !== undefined ? { notes: n.notes } : {}),

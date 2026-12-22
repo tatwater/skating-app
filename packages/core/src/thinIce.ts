@@ -124,23 +124,32 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
  * The audiences an author may pick for these readings: all four, or, thin throughout, *Experienced
  * only* and *Don't go*. *Don't go* stays because it is the more careful of the two, and a report that
  * says it is never refused or softened (D3, D190).
+ *
+ * After someone went through (D501) *Beginner friendly* is the one taken away: the rest of the lake may
+ * have been thick, so the strictest label isn't forced.
  */
-export function audienceChoices(iceThickness: Readings): readonly Suitability[] {
-  return thinIceOf(iceThickness)?.throughout ? ['dont_go', 'experienced_only'] : SUITABILITIES;
+export function audienceChoices(
+  iceThickness: Readings,
+  wentThrough = false,
+): readonly Suitability[] {
+  if (thinIceOf(iceThickness)?.throughout) return ['dont_go', 'experienced_only'];
+  return wentThrough ? SUITABILITIES.filter((s) => s !== 'beginner_friendly') : SUITABILITIES;
 }
 
 /**
  * The audience a report is kept with: the author's own, or *Experienced only* where the readings hold
  * it there, stated or not. The server applies it as it validates, so an older phone's *Beginner
  * friendly* on 1.5″ is posted, held to *Experienced only*, rather than refused: we take every report.
+ * After an accident a *Beginner friendly* is kept as *Not for beginners*, and silence stays silence.
  */
 export function audienceFor(
   chosen: Suitability | undefined,
   iceThickness: Readings,
+  wentThrough = false,
 ): Suitability | undefined {
-  const choices = audienceChoices(iceThickness);
-  if (choices.length === SUITABILITIES.length) return chosen;
-  return chosen !== undefined && choices.includes(chosen) ? chosen : 'experienced_only';
+  if (thinIceOf(iceThickness)?.throughout)
+    return chosen === 'dont_go' ? chosen : 'experienced_only';
+  return wentThrough && chosen === 'beginner_friendly' ? 'not_for_beginners' : chosen;
 }
 
 // ── The optional questions under two inches ─────────────────────────────────────────────────────

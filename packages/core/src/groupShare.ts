@@ -20,6 +20,7 @@
  * Nothing here is a claim about the ice (D3): a share carries what the skater wrote.
  */
 
+import { ACCIDENT_SUBJECT_PREFIX } from './accident';
 import { haversineMeters } from './geometry';
 import { givenNameOf } from './profile';
 import type { ChipInput, Snow } from './reportFields';
@@ -178,9 +179,14 @@ export const GROUP_SHARE_SUBJECT_MAX = 200;
  * One lake: "Mascoma Lake, North Bay · Title" (the sub-area only when the report has one); two:
  * "Mascoma Lake and Crystal Lake · Title"; three or more: "Mascoma Lake, Crystal Lake and 1 more ·
  * Title"; no title, the lakes alone. A lake skated twice is named once. Clean of line breaks and
- * control characters, within {@link GROUP_SHARE_SUBJECT_MAX}.
+ * control characters, within {@link GROUP_SHARE_SUBJECT_MAX}. When someone went through the ice on any
+ * of them it starts "Accident report: " (D501), because many people read only the subject.
  */
-export function groupShareSubject(lakes: readonly ShareSubjectLake[], title?: string): string {
+export function groupShareSubject(
+  lakes: readonly ShareSubjectLake[],
+  title?: string,
+  accident = false,
+): string {
   const names: string[] = [];
   for (const lake of lakes) {
     const name = cleanHeaderText(lake.name, GROUP_SHARE_SUBJECT_MAX);
@@ -195,7 +201,10 @@ export function groupShareSubject(lakes: readonly ShareSubjectLake[], title?: st
   else where = `${names[0]}, ${names[1]} and ${names.length - 2} more`;
   const words = cleanHeaderText(title ?? '', GROUP_SHARE_SUBJECT_MAX);
   const subject = where === '' ? words : words === '' ? where : `${where} · ${words}`;
-  return cleanHeaderText(subject, GROUP_SHARE_SUBJECT_MAX);
+  return cleanHeaderText(
+    `${accident ? ACCIDENT_SUBJECT_PREFIX : ''}${subject}`,
+    GROUP_SHARE_SUBJECT_MAX,
+  );
 }
 
 /** The longest name a sender line carries before " via Gli". */
@@ -232,11 +241,6 @@ export function sharerFirstName(
     ...(author?.givenName === undefined ? {} : { givenName: clean(author.givenName) }),
   });
   return first === '' ? 'the skater' : first;
-}
-
-/** "Pat's", "James'" (a name ending in s takes the bare apostrophe). */
-export function possessive(name: string): string {
-  return /s$/i.test(name) ? `${name}’` : `${name}’s`;
 }
 
 // ── A report's words, as the email gives them ───────────────────────────────────────────────────

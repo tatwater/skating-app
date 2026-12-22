@@ -23,6 +23,7 @@
 
 import {
   type BountyNear,
+  GROUP_SHARE_TIME_ZONE,
   HAZARD_LIFECYCLE_PHASES,
   type HazardLifecyclePhase,
   type NotificationActors,
@@ -68,6 +69,7 @@ type ParsedPayload =
       /** Its newest report with the thin-ice warning, when that isn't `reportId` (D500). */
       thinReportId?: string;
     }
+  | { kind: 'accident'; waterBodyId: string; reportId: string }
   | {
       kind: 'digest';
       bodies: { waterBodyId: string; reportId: string; count: number; thinReportId?: string }[];
@@ -198,6 +200,9 @@ export function parsePayload(
         count,
         ...(isString(p.thinReportId) ? { thinReportId: p.thinReportId } : {}),
       };
+    case 'accident_report':
+      if (!isString(p.waterBodyId) || !isString(p.reportId)) return null;
+      return { kind: 'accident', waterBodyId: p.waterBodyId, reportId: p.reportId };
     case 'nearby_report_digest': {
       if (!Array.isArray(p.bodies)) return null;
       const bodies: Extract<ParsedPayload, { kind: 'digest' }>['bodies'] = [];
@@ -442,6 +447,26 @@ async function resolveOne(
           ? { subAreaName: report.subAreaName }
           : {}),
         ...(await thinIceFor(load, payload)),
+      };
+    }
+    case 'accident': {
+      const report = await load.get('reports', payload.reportId);
+      const accident = report?.accident;
+      return {
+        ...base,
+        type: 'accident_report',
+        // Taken down, or the section taken out: the row stays, and opens nothing.
+        target: {
+          id: payload.reportId,
+          available: report?.moderationStatus === 'visible' && accident !== undefined,
+        },
+        body: await bodyRef(load, payload.waterBodyId),
+        ...(report?.subAreaName !== undefined ? { subAreaName: report.subAreaName } : {}),
+        when: {
+          ...(accident?.at !== undefined ? { at: accident.at } : {}),
+          skateEndTime: report?.skateEndTime ?? row.createdAt,
+        },
+        timeZone: GROUP_SHARE_TIME_ZONE,
       };
     }
     case 'digest': {

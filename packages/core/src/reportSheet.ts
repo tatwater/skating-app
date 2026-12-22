@@ -38,6 +38,7 @@
  */
 
 import type { AccessConditionReason } from './accessAlert';
+import type { AccidentInput } from './accident';
 import type { LatLng } from './geometry';
 import type { HazardVerdict } from './hazardLifecycle';
 import {
@@ -222,6 +223,8 @@ export interface ReportSheetState {
     thicknessScope?: ThicknessScope;
     /** The optional answers under 2″ (D500). Kept while the readings change; sent only with a thin one. */
     thinIceContext?: ThinIceContext;
+    /** Someone went through the ice (D501). Present once the section is added, with nobody picked yet. */
+    accident?: AccidentInput;
     notes: string;
     point?: LatLng;
     putInId?: string;
@@ -286,6 +289,27 @@ export function emptySheet(
       boolean
     >,
     extractionSeq: 0,
+  };
+}
+
+/**
+ * The sheet from *Someone went through the ice* (D501): that section open and everything else folded,
+ * so it asks for the least it can.
+ */
+export function accidentSheet(
+  openedAtMs: number,
+  waterBodyId?: string,
+  opts: { showPutIn?: boolean } = {},
+): ReportSheetState {
+  const state = emptySheet(openedAtMs, waterBodyId, opts);
+  return {
+    ...state,
+    scalars: { ...state.scalars, accident: { who: [] } },
+    touchedScalars: { accident: true },
+    collapsed: Object.fromEntries(SHEET_SECTIONS.map((s) => [s, true])) as Record<
+      SheetSection,
+      boolean
+    >,
   };
 }
 
@@ -706,6 +730,7 @@ export interface SheetSeed {
   suitability?: Suitability;
   iceThickness?: { readings: readonly ThicknessReadingInput[]; scope?: ThicknessScope };
   thinIceContext?: ThinIceContext;
+  accident?: AccidentInput | null;
   snow?: Snow;
   conditions?: ReportConditionsInput;
   notes?: string;
@@ -784,6 +809,7 @@ export function sheetFromReport(seed: SheetSeed, openedAtMs: number): ReportShee
     ...(snow?.plowedPath !== undefined ? { plowedPath: snow.plowedPath } : {}),
     ...(seed.iceThickness?.scope !== undefined ? { thicknessScope: seed.iceThickness.scope } : {}),
     ...(seed.thinIceContext !== undefined ? { thinIceContext: seed.thinIceContext } : {}),
+    ...(seed.accident ? { accident: seed.accident } : {}),
     ...(seed.point !== undefined ? { point: seed.point } : {}),
     ...(seed.putInId !== undefined ? { putInId: seed.putInId } : {}),
     ...(seed.conditions !== undefined ? { conditions: seed.conditions } : {}),
@@ -856,7 +882,10 @@ export function sheetThinIce(state: ReportSheetState): ThinIce | null {
 
 /** The audiences the author may pick with these readings (`audienceChoices`). */
 export function sheetAudienceChoices(state: ReportSheetState): readonly Suitability[] {
-  return audienceChoices({ readings: selectedValues(state, 'thickness') });
+  return audienceChoices(
+    { readings: selectedValues(state, 'thickness') },
+    state.scalars.accident !== undefined,
+  );
 }
 
 /**
@@ -865,7 +894,11 @@ export function sheetAudienceChoices(state: ReportSheetState): readonly Suitabil
  */
 export function sheetAudience(state: ReportSheetState): Suitability | undefined {
   const [chosen] = selectedValues(state, 'suitability');
-  return audienceFor(chosen, { readings: selectedValues(state, 'thickness') });
+  return audienceFor(
+    chosen,
+    { readings: selectedValues(state, 'thickness') },
+    state.scalars.accident !== undefined,
+  );
 }
 
 /** Serialize the sheet to the validator's input. Solid and extracted chips only; ghosts never. */
@@ -890,7 +923,8 @@ export function toReportInput(state: ReportSheetState): ReportInput {
   const notes = s.notes.trim();
   return {
     waterBodyId: state.waterBodyId ?? '',
-    skateEndTime: endTime?.ms ?? Number.NaN,
+    // Someone who only says when they went in is asked for one time, not two (D501).
+    skateEndTime: endTime?.ms ?? s.accident?.at ?? Number.NaN,
     ...(endTime !== undefined ? { skateEndPrecision: endTime.precision } : {}),
     ...(s.skateStartTime !== undefined ? { skateStartTime: s.skateStartTime } : {}),
     ...(observedFrom !== undefined ? { observedFrom } : {}),
@@ -905,6 +939,12 @@ export function toReportInput(state: ReportSheetState): ReportInput {
     ...(s.thinIceContext !== undefined && thinIceOf({ readings }) !== null
       ? { thinIceContext: s.thinIceContext }
       : {}),
+    // Taken out on purpose is said out loud: an edit without the field leaves the stored one alone.
+    ...(s.accident !== undefined
+      ? { accident: s.accident }
+      : state.touchedScalars.accident
+        ? { accident: null }
+        : {}),
     ...(Object.keys(snow).length > 0 ? { snow } : {}),
     ...(notes ? { notes } : {}),
     ...(s.point !== undefined ? { point: s.point } : {}),
