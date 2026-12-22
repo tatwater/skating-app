@@ -256,6 +256,38 @@ export const Report: Story = {
   },
 };
 
+/**
+ * 6b: a report filed from a watch's skate — the device after the author's name, *by Pat Lacasse via
+ * Garmin fēnix 8*, in the panel's byline.
+ */
+export const ReportFromAWatch: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="72rem">
+      {() => (
+        <Frame backTo="Mascoma Lake" label="Report" foot={thumbs(3)}>
+          <ReportPanelView data={{ ...REPORT_PAT, credit: 'Garmin fēnix 8' }} />
+        </Frame>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of quads(canvasElement)) {
+      const card = await shownCard(quad);
+      const credit = must(card.querySelector<HTMLElement>('[data-slot="device-credit"]'));
+      await expect(credit).toBeVisible();
+      await expect(credit).toHaveTextContent('via Garmin fēnix 8');
+      // On the byline's line, after the name: not wrapped under it, not clipped.
+      const byline = must(credit.parentElement);
+      await expect(byline).toHaveTextContent(/^by Pat Lacasse via Garmin fēnix 8$/);
+      const name = within(byline).getByText('Pat Lacasse').getBoundingClientRect();
+      const words = credit.getBoundingClientRect();
+      await expect(Math.abs(words.top - name.top)).toBeLessThan(4);
+      await expect(credit.scrollWidth).toBeLessThanOrEqual(credit.clientWidth + 1);
+    }
+  },
+};
+
 /** 2.6: the open ask on Mascoma North — "3 want a report", the one place it's said. */
 export const Bounty: Story = {
   args: {} as never,

@@ -313,10 +313,10 @@ export const FIXTURES = {
       started: 'Today, 9:30 am',
       device: 'Garmin fēnix 8',
       map: {
-        src: placeholder(600, 360, 'Map with track', '#bad1e3'),
+        src: placeholder(600, 320, 'Map with track', '#bad1e3'),
         alt: 'Map of your track on Mascoma Lake, recorded on your Garmin fēnix 8',
         width: 600,
-        height: 360,
+        height: 320,
       },
       reportUrl: `${WEB}/latest?postSkate=a1`,
       label: "Skates I recorded but haven't reported",

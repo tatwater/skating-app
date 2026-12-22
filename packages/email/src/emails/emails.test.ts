@@ -100,7 +100,7 @@ describe('notification emails', () => {
   });
 
   it("credit a watch's skate to its device, with its map and key under the lede", async () => {
-    const map = { src: 'https://x.test/m.png', alt: 'Map of your track', width: 600, height: 360 };
+    const map = { src: 'https://x.test/m.png', alt: 'Map of your track', width: 600, height: 320 };
     const e = skateDetectedEmail({
       stamp: 's',
       lake: 'Mascoma Lake',
