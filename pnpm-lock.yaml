@@ -726,6 +726,9 @@ importers:
       '@react-email/render':
         specifier: ^2.3.2
         version: 2.3.2(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      '@skating/core':
+        specifier: workspace:*
+        version: link:../core
       '@skating/design':
         specifier: workspace:*
         version: link:../design
