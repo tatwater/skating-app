@@ -1,3 +1,4 @@
+import { SKATE_DOOR_PARAM } from '@skating/core';
 import { z } from 'zod';
 
 /**
@@ -15,13 +16,6 @@ import { z } from 'zod';
  * works is a link that works.
  */
 
-/**
- * The held-skate door's param: `?postSkate=<activityId>` opens the sheet on one of the owner's skates
- * from their watch, from any skater page. The address the email and the bell link to is built by
- * core's `skateDoorPath`; this name is the seam that must match it.
- */
-export const POST_SKATE_PARAM = 'postSkate';
-
 /** `?post=new` opens a blank sheet; `?post=<reportId>` opens that report for editing. */
 export const skaterRootSearchSchema = z.object({
   post: z
@@ -34,7 +28,8 @@ export const skaterRootSearchSchema = z.object({
     .min(1)
     .optional()
     .catch(() => undefined),
-  [POST_SKATE_PARAM]: z
+  /** The held-skate door (core's `SKATE_DOOR_PARAM`; `skateDoorPath` builds its address). */
+  [SKATE_DOOR_PARAM]: z
     .string()
     .min(1)
     .optional()

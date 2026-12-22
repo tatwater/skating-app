@@ -1,4 +1,4 @@
-import type { PostDraft, PostSheet } from '@skating/core';
+import { type PostDraft, type PostSheet, skateDoorPath } from '@skating/core';
 import {
   createBrowserHistory,
   createMemoryHistory,
@@ -295,7 +295,7 @@ describe('the skate door (?postSkate=)', () => {
   it('opens the sheet on the skate over any skater page, and counts a recorded skate', async () => {
     const skate = onSkate();
     h.openSkateDoor.mockResolvedValue({ kind: 'sheet', sheet: skate });
-    renderAt('/latest?postSkate=a1');
+    renderAt(skateDoorPath('a1'));
     expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', skate.draftId);
     expect(screen.getByText('Latest')).toBeInTheDocument();
     expect(h.openSkateDoor.mock.calls[0]?.[1]).toBe('a1');
@@ -309,7 +309,7 @@ describe('the skate door (?postSkate=)', () => {
       kind: 'refused',
       refusal: { words: 'That skate isn’t here anymore.' },
     });
-    const router = renderAt('/latest?postSkate=a1');
+    const router = renderAt(skateDoorPath('a1'));
     await waitFor(() =>
       expect(h.toast).toHaveBeenCalledWith({
         title: 'That skate isn’t here anymore.',
@@ -329,7 +329,7 @@ describe('the skate door (?postSkate=)', () => {
       kind: 'refused',
       refusal: { words: SKATE_DOOR_WORDS.failed },
     });
-    renderAt('/latest?postSkate=a1');
+    renderAt(skateDoorPath('a1'));
     await waitFor(() =>
       expect(h.toast).toHaveBeenCalledWith({ title: SKATE_DOOR_WORDS.failed, tone: 'bad' }),
     );
@@ -337,7 +337,7 @@ describe('the skate door (?postSkate=)', () => {
 
   it('opens nothing for a door left while the skate was read', async () => {
     h.openSkateDoor.mockResolvedValue({ kind: 'left' });
-    renderAt('/latest?postSkate=a1');
+    renderAt(skateDoorPath('a1'));
     await waitFor(() => expect(h.openSkateDoor).toHaveBeenCalled());
     const stillWanted = h.openSkateDoor.mock.calls[0]?.[4] as (() => boolean) | undefined;
     expect(stillWanted?.()).toBe(true);
@@ -351,7 +351,7 @@ describe('the skate door (?postSkate=)', () => {
       kind: 'refused',
       refusal: { words: 'You’ve already posted a report from that skate.', reportId: 'r7' },
     });
-    const router = renderAt('/latest?postSkate=a1');
+    const router = renderAt(skateDoorPath('a1'));
     await waitFor(() => expect(router.state.location.pathname).toBe('/report/r7'));
     expect(h.toast).toHaveBeenCalledTimes(1);
   });
@@ -359,7 +359,7 @@ describe('the skate door (?postSkate=)', () => {
   it('keeps a draft being written, and says where the skate is', async () => {
     const kept = { ...freshSheet(), title: 'Mine', dirty: true };
     setSheet(kept);
-    renderAt('/latest?postSkate=a1');
+    renderAt(skateDoorPath('a1'));
     expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId);
     expect(h.openSkateDoor).not.toHaveBeenCalled();
     expect(h.toast).toHaveBeenCalledWith(
@@ -382,7 +382,7 @@ describe('the skate door (?postSkate=)', () => {
       createdAt: 1,
       updatedAt: 1,
     });
-    renderAt('/latest?postSkate=a1');
+    renderAt(skateDoorPath('a1'));
     expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId);
     expect(h.openSkateDoor).not.toHaveBeenCalled();
     expect(h.toast).not.toHaveBeenCalled();
@@ -391,7 +391,7 @@ describe('the skate door (?postSkate=)', () => {
   it('keeps a draft already on that skate without a word', async () => {
     const kept = onSkate();
     setSheet(kept);
-    renderAt('/latest?postSkate=a1');
+    renderAt(skateDoorPath('a1'));
     expect(await screen.findByTestId('sheet')).toHaveAttribute('data-draft', kept.draftId);
     expect(h.openSkateDoor).not.toHaveBeenCalled();
     expect(h.toast).not.toHaveBeenCalled();
@@ -400,7 +400,7 @@ describe('the skate door (?postSkate=)', () => {
   it('keeps a stored draft that a reload brings back, saying where the skate is', async () => {
     setSheet({ ...freshSheet(), title: 'Mine', dirty: true });
     reloadPage('user_1');
-    renderAt('/latest?postSkate=a1');
+    renderAt(skateDoorPath('a1'));
     await screen.findByTestId('sheet');
     await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
     expect(h.openSkateDoor).not.toHaveBeenCalled();

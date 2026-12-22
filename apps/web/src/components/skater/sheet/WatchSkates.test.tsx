@@ -15,7 +15,6 @@ import { getSheet, setSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage } from '@/lib/sheetStore.fixtures';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS } from '@/lib/watchWords';
-import { WatchDeviceName } from './WatchDeviceName';
 import { WatchSkates } from './WatchSkates';
 import {
   leadSkate,
@@ -104,12 +103,19 @@ describe('skateWhen', () => {
   const now = at(12);
 
   it('says the day, the clock span in the viewer’s zone and the length', () => {
-    expect(skateWhen(listing(), now)).toMatch(/^Today · 9:30\s–\s11:30\sAM · 2h$/);
+    expect(skateWhen(listing(), now)).toBe('Today · 9:30–11:30 AM · 2h');
     expect(skateWhen(listing({ elapsedSeconds: 50 * 60 }), now)).toMatch(/ · 50m$/);
   });
 
   it('says the start alone for a skate with no end', () => {
-    expect(skateWhen(listing({ endTime: undefined }), now)).toMatch(/^Today · 9:30\sAM$/);
+    expect(skateWhen(listing({ endTime: undefined }), now)).toBe('Today · 9:30 AM');
+  });
+
+  it('reads the day and times in the zone it is given', () => {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(skateWhen(listing(), now, zone)).toBe(skateWhen(listing(), now));
+    // Fourteen hours east, the same skate is in the evening of the same day.
+    expect(skateWhen(listing(), now, 'Pacific/Kiritimati')).not.toBe(skateWhen(listing(), now));
   });
 });
 
@@ -306,18 +312,6 @@ describe('SkateShape', () => {
     expect(container.firstChild).toHaveClass('h-9.5', 'w-13');
     const empty = render(<SkateShape outline={null} path={{ coordinates: [] }} />);
     expect(empty.container.querySelector('svg')).toBeNull();
-  });
-});
-
-describe('WatchDeviceName', () => {
-  it('passes the server’s credit through untouched, and says nothing for none', () => {
-    const { container, rerender } = render(<WatchDeviceName credit="Garmin fēnix 8" />);
-    expect(container).toHaveTextContent('Garmin fēnix 8');
-    expect(container.firstChild).toHaveClass('normal-case');
-    for (const credit of [null, undefined, '', '  ']) {
-      rerender(<WatchDeviceName credit={credit} />);
-      expect(container).toBeEmptyDOMElement();
-    }
   });
 });
 

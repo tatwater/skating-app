@@ -1,9 +1,10 @@
+import { api } from '@skating/convex/api';
 import { openPostSheet, reportEndMs, sheetReducer, updateReport } from '@skating/core';
 import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
 import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
-import { markSkateSheetOpened, markSkateSheetOpenedRef } from './skateSheetOpened';
+import { markSkateSheetOpened } from './skateSheetOpened';
 import {
   openSkateDoor,
   type PostableSkate,
@@ -188,7 +189,9 @@ describe('openSkateDoor', () => {
     expect(opened.sheet.reports[0]?.bodyName).toBe('Mascoma Lake');
     expect(opened.sheet.reports[0]?.sheet.scalars.showPutIn).toBe(false);
     expect(convex.mutation).toHaveBeenCalledTimes(1);
-    expect(convex.mutation).toHaveBeenCalledWith(markSkateSheetOpenedRef, { activityId: 'act1' });
+    expect(convex.mutation).toHaveBeenCalledWith(api.skateInvitations.markSkateSheetOpened, {
+      activityId: 'act1',
+    });
   });
 
   it('opens with no lake when the lake can’t be read, for the person to pick', async () => {
@@ -237,13 +240,17 @@ describe('openSkateDoor', () => {
 });
 
 describe('markSkateSheetOpened', () => {
-  it('names the reminders’ own mutation, and never lets a failed stamp reach the person', async () => {
-    expect(getFunctionName(markSkateSheetOpenedRef)).toBe('deliveries:markSkateSheetOpened');
+  it('calls the reminders’ own mutation, and never lets a failed stamp reach the person', async () => {
+    expect(getFunctionName(api.skateInvitations.markSkateSheetOpened)).toBe(
+      'skateInvitations:markSkateSheetOpened',
+    );
     const mutation = vi.fn(async () => {
       throw new Error('no such function');
     });
     expect(() => markSkateSheetOpened({ mutation } as never, 'act1')).not.toThrow();
     await Promise.resolve();
-    expect(mutation).toHaveBeenCalledWith(markSkateSheetOpenedRef, { activityId: 'act1' });
+    expect(mutation).toHaveBeenCalledWith(api.skateInvitations.markSkateSheetOpened, {
+      activityId: 'act1',
+    });
   });
 });

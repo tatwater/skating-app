@@ -5,16 +5,18 @@ import {
   type LngLat,
   lineToPath,
   ringsToPath,
+  runtimeTimeZone,
   silhouettePath,
   silhouetteProjection,
+  skateDayLabel,
+  skateTimeRange,
 } from '@skating/core';
 import { type ReactNode, useEffect, useState } from 'react';
 import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
+import { DeviceCredit } from '@/components/skater/credit/DeviceCredit';
 import { cn } from '@/lib/utils';
 import { WATCH_CARD_WORDS } from '@/lib/watchWords';
-import { dayLabel } from '../panels/panelTime';
-import { WatchDeviceName } from './WatchDeviceName';
 import { Card } from './WhichLakeCards';
 
 /** One of the person's watch skates, as `deliveries.myWatchSkates` lists it. */
@@ -31,22 +33,24 @@ export interface WatchSkateListing {
   dismissed: boolean;
 }
 
-const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
-
 /**
- * The row's when, in the viewer's zone: "Today · 9:30 – 11:30 AM · 2h". The length is the watch's
- * own moving time when it sent one, else the span; a skate with no end says its start alone.
+ * The row's when, in the viewer's zone: "Today · 9:30–11:30 AM · 2h" (the day and times as core
+ * says them for a skate). The length is the watch's own moving time when it sent one, else the
+ * span; a skate with no end says its start alone.
  */
-export function skateWhen(skate: WatchSkateListing, now: number): string {
-  const day = dayLabel(skate.startTime, now);
-  if (skate.endTime === undefined || skate.endTime <= skate.startTime) {
-    return `${day} · ${CLOCK.format(skate.startTime)}`;
-  }
+export function skateWhen(
+  skate: WatchSkateListing,
+  now: number,
+  timeZone: string = runtimeTimeZone(),
+): string {
+  const day = skateDayLabel(skate.startTime, now, timeZone);
+  const times = skateTimeRange(skate.startTime, skate.endTime, timeZone);
+  if (skate.endTime === undefined || skate.endTime <= skate.startTime) return `${day} · ${times}`;
   const minutes =
     skate.elapsedSeconds !== undefined
       ? skate.elapsedSeconds / 60
       : (skate.endTime - skate.startTime) / 60_000;
-  return `${day} · ${CLOCK.formatRange(skate.startTime, skate.endTime)} · ${formatDurationLabel(minutes)}`;
+  return `${day} · ${times} · ${formatDurationLabel(minutes)}`;
 }
 
 /**
@@ -176,9 +180,11 @@ function SkateRow({
         >
           {skate.waterBodyName ?? WATCH_CARD_WORDS.unknownLake}
         </span>
-        <WatchDeviceName
+        {/* The shared credit, bare; it wraps here rather than truncating, like the lake. */}
+        <DeviceCredit
           credit={skate.credit}
-          className="max-w-full text-assist text-fg1 [overflow-wrap:anywhere]"
+          lead="none"
+          className="max-w-full text-assist text-fg1 whitespace-normal! [overflow-wrap:anywhere]"
         />
       </div>
       {reported || inThisPost ? (

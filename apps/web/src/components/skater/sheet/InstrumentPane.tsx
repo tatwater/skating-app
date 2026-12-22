@@ -14,6 +14,7 @@ import {
 import { useQuery } from 'convex/react';
 import type * as maplibregl from 'maplibre-gl';
 import { useCallback, useMemo, useState } from 'react';
+import { DeviceCredit } from '@/components/skater/credit/DeviceCredit';
 import { updateSheet } from '@/lib/sheetStore';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
@@ -30,7 +31,6 @@ import { Timeline } from './Timeline';
 import type { SheetBody } from './useSheetBody';
 import { useSkateCredit } from './useSkateCredit';
 import { useSkateWeather, useSkateWindowHours } from './useSkateWeather';
-import { WatchDeviceName } from './WatchDeviceName';
 import { WeatherBand } from './WeatherBand';
 
 /**
@@ -280,7 +280,7 @@ export function InstrumentTitle({ name, credit }: { name: string; credit: string
       {credit !== null ? (
         <>
           <i aria-hidden className="block h-4 w-px bg-line2" />
-          <WatchDeviceName credit={credit} className="text-row leading-none text-fg1" />
+          <DeviceCredit credit={credit} lead="none" className="text-row leading-none text-fg1" />
         </>
       ) : null}
     </div>
