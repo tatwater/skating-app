@@ -786,8 +786,8 @@ which prepares, shows the browser's passkey sheet and checks it in one call. Eac
 verification's `status` and the ways it lists (`supportedFirstFactors`, `supportedSecondFactors`).
 At `complete` the dialog calls `setActive` on the same session, as Clerk's own card does, then
 `complete()`, which runs the change again once. The ways are read in `confirmWays.ts`; the screen is
-`ConfirmItsYou.tsx`; the code field, resend timer and its *Send a new code · 0:24* are `CodeStep.tsx`,
-shared with the sign-in card.
+`ConfirmItsYou.tsx`; the code field, the submit under it, the resend timer and its button are
+`CodeStep.tsx`, shared with the sign-in card.
 
 **What it says**, in each state (`CONFIRM_COPY`):
 
@@ -795,7 +795,7 @@ shared with the sign-in card.
   you.* On a second step, *One more step.* leads the line.
 - A passkey on the account leads, as in Clerk's own: *Confirm with your passkey. Your device may ask
   for your fingerprint, face or screen lock.* and one button, *Use your passkey*, with *Email me a
-  code* (and *Text me a code*) under an *or* rule. Nothing is emailed until asked for. A sheet closed
+  code instead* (and *Text me a code instead*) under an *or* rule. Nothing is emailed until asked for. A sheet closed
   before it finished: *The passkey check didn't finish. Try your passkey again, or get a code
   instead.* in the line's place.
 - Emailed: *Sending a code to kate@example.com…*, then *We've emailed a code to kate@example.com. It
@@ -804,10 +804,11 @@ shared with the sign-in card.
 - Texted: *Texting a code to the number ending in 0123…*, then *We've texted a code to the number
   ending in 0123. It works for 10 minutes.*
 - Without a passkey (or in a browser that can't use one) the code is emailed as the dialog opens.
-- Other ways, under an *or* rule: *Email me a code*, *Text me a code* (*Text me a code at ···0123*
-  when there are two numbers), *Use a passkey*.
-- Buttons *Cancel* and *Confirm*; *Confirm* waits for six digits and for a code other than the one
-  just refused.
+- *Confirm* right under the code; it waits for six digits and for a code other than the one just
+  refused. Under it, another code by the way in use, naming it: *Email a new code · 0:27* or *Text a
+  new code · 0:27*.
+- Other ways, under an *or* rule: *Email me a code instead*, *Text me a code instead* (*Text ···0123
+  instead* when there are two numbers), *Use a passkey instead*. Last, *Cancel*.
 - No way of ours: *There's no way to confirm it's you in this browser. Try another browser, or write
   to support@skate.report and we'll help.* and *Close*.
 - Under the field, sign-in's own words for a wrong code, an expired one and too many tries. As
@@ -846,8 +847,7 @@ sign-up cards, *Use a different email* and *Send a new code · 0:21* sat side by
 button, and the second ran past the card's edge on a phone, past its border once the countdown's
 digits were wide. They now stack full width (`CodeStepActions` in `auth/CodeStep.tsx`), *Use a
 different email* (or *number*) first, then *Send a new code* with its countdown kept in the button
-and set in tabular digits, so the label doesn't shift each second. The dialog's *Send a new code*
-sits in the same stack at the height and width of the dialog's other ways, and Settings' phone code
+and set in tabular digits, so the label doesn't shift each second. Settings' phone code
 step uses the same label. The card's foot (*Nothing after a minute? …* beside *Create an account* or
 *Sign in*) squeezed its words into a column at a phone's width; it now wraps by its own width.
 The code step's words keep a 10rem measure beside the way out and stack above it, whole, when the
@@ -855,6 +855,30 @@ row can't hold that; step 1's short *New to Gli?* keeps its own width and goes a
 two don't fit. `CodeStepNarrow` (the sign-in stories) holds every variant at 320 px, 360 px and a
 desktop's card: nothing passes the card, the two quiet buttons match, and the foot stacks on a phone
 and sits side by side on a desktop.
+
+**The dialog drawn as the sign-in card** (the founder, 2026-12-22, after using it on production).
+The first version was a small kit dialog: a kicker-sized title, *Send a new code* and *Text me a code*
+at full width right under the field, and a small *Confirm* in the foot. With the emailed code typed
+in, he nearly pressed *Text me a code*, taking the big buttons beside the code for the submit. Now:
+
+- *Confirm it's you* is a heading at the size of *Check your email*, its line under it as body text,
+  on the card's ground.
+- *Confirm* is the card's own submit (`CodeSubmit`: solid, full width, 2.625rem, off until the code is
+  whole), directly under the code. With a passkey leading, *Use your passkey* has that place and size.
+- Everything under it is small and outlined, one size, in order: a new code by the way in use, naming
+  it; the *or* rule; the other ways, a step fainter, each ending in *instead*; and *Cancel*, plain
+  text, last. Escape and a press outside still cancel.
+- The stories measure it (`expectSubmitLeads`): nothing to press between the code and the submit,
+  every other button under it and shorter. `EveryWayNarrow` holds two numbers' worth of ways at 320 px.
+
+**A lost digit, found by a flaky story.** *Wrong Code* failed once on main's CI with no refusal to
+find. The code had five digits: the emailed code's send finished while the sixth was being typed, and
+its refocus put the cursor back on the slot the field roves to, a beat behind the slot being typed
+into, so two digits went into one. On a throttled Chromium it dropped a digit in 9 tries of 60, and a
+person typing an earlier code would have lost one the same way. A code being typed is now left alone
+(`focusCodeField`): none in 160. *Cancel* also keeps one place in every state, since it holds focus as
+the dialog opens and moving it had the dialog take focus back. The stories type only once the email
+has gone and press Enter only once the slots hold the whole code.
 
 **The row's buttons.** The same report found the Passkeys row's *Rename* and *Remove* touching and
 unlike: *Rename* the outlined kicker button, *Remove* the kit's `bare` text button, whose bleed
@@ -872,5 +896,5 @@ passkey), *Sign out everywhere else*, and a phone number added and removed. With
 each should open *Confirm it's you*, email a code that arrives as *Your Gli sign-in code* from our
 sender, take it, and finish the change by itself, with no Clerk card at any point. Once a passkey is
 on the account it should lead: *Use your passkey* confirms without a code; closing the browser's
-sheet says the check didn't finish and leaves *Email me a code* a press away. Cancel should leave the
+sheet says the check didn't finish and leaves *Email me a code instead* a press away. Cancel should leave the
 page as it was with no toast; a wrong code should say so under the field.

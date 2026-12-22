@@ -86,7 +86,7 @@ describe('Confirm it’s you, the emailed code', () => {
     expect(v.start).toHaveBeenCalledWith('second_factor');
     expect(v.send).toHaveBeenCalledWith('first', EMAIL);
     await waitFor(() => expect(codeBox()).toHaveFocus());
-    expect(screen.getByRole('button', { name: /Send a new code · 0:\d\d/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Email a new code · 0:\d\d/ })).toBeDisabled();
     expect(screen.queryByText(/Verification required|Secured by Clerk/)).toBeNull();
   });
 
@@ -113,13 +113,13 @@ describe('Confirm it’s you, the emailed code', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(FAILURE_COPY.wrong_code);
     expect(confirm()).toBeDisabled();
     await waitFor(inCode);
-    const resend = screen.getByRole('button', { name: 'Send a new code' });
+    const resend = screen.getByRole('button', { name: 'Email a new code' });
     expect(resend).toBeEnabled();
     expect(toast).not.toHaveBeenCalled();
     await user.click(resend);
     expect(v.send).toHaveBeenCalledTimes(2);
     expect(v.send).toHaveBeenLastCalledWith('first', EMAIL);
-    expect(await screen.findByRole('button', { name: 'Send a new code · 0:30' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Email a new code · 0:30' })).toBeDisabled();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -168,7 +168,7 @@ describe('Confirm it’s you, the emailed code', () => {
     open(verifier({ send }));
     expect(await line(/^We’ll send a code to kate@example\.com\.$/)).toBeInTheDocument();
     expect(toast).toHaveBeenCalledWith({ title: FAILURE_COPY.rate_limited, tone: 'bad' });
-    await user.click(screen.getByRole('button', { name: 'Send a new code' }));
+    await user.click(screen.getByRole('button', { name: 'Email a new code' }));
     await waitFor(() =>
       expect(toast).toHaveBeenLastCalledWith({
         title: 'We couldn’t send a code just now. Try again in a moment.',
@@ -184,6 +184,22 @@ describe('Confirm it’s you, the emailed code', () => {
     expect(await line(/^Sending a code to kate@example\.com…$/)).toBeInTheDocument();
     await act(async () => release({ ok: true }));
     expect(await line(/^We’ve emailed a code/)).toBeInTheDocument();
+  });
+
+  it('a send that finishes mid-code leaves the typing where it is', async () => {
+    const user = userEvent.setup();
+    let release: (v: { ok: true }) => void = () => {};
+    const send = vi.fn<Verifier['send']>(() => new Promise((r) => (release = r)));
+    const v = verifier({ send });
+    const { onConfirmed } = open(v);
+    await waitFor(() => expect(codeBox()).toHaveFocus());
+    await user.keyboard(RIGHT.slice(0, 3));
+    const at = document.activeElement;
+    await act(async () => release({ ok: true }));
+    expect(document.activeElement).toBe(at);
+    await user.keyboard(`${RIGHT.slice(3)}{Enter}`);
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
+    expect(v.attempt).toHaveBeenCalledWith('first', EMAIL, RIGHT);
   });
 
   it('a code already in hand can be checked while a new one is on its way', async () => {
@@ -206,13 +222,16 @@ describe('Confirm it’s you, another way', () => {
     const v = verifier();
     const { onConfirmed } = open(v);
     await line(/^We’ve emailed a code/);
-    expect(screen.queryByRole('button', { name: 'Email me a code' })).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Text me a code' }));
+    expect(screen.queryByRole('button', { name: 'Email me a code instead' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Text me a code instead' }));
     expect(v.send).toHaveBeenLastCalledWith('first', PHONE);
     expect(
       await line(/^We’ve texted a code to the number ending in 0123\. It works for 10 minutes\.$/),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Email me a code' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Email me a code instead' })).toBeEnabled();
+    // The resend names the way in use, so it can't be read as the other one.
+    expect(screen.getByRole('button', { name: /^Text a new code · 0:\d\d$/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Email a new code/ })).toBeNull();
     await waitFor(() => expect(codeBox()).toHaveFocus());
     await user.keyboard(`${RIGHT}{Enter}`);
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
@@ -227,7 +246,7 @@ describe('Confirm it’s you, another way', () => {
       .mockResolvedValueOnce({ ok: false, failure: 'unreachable' });
     open(verifier({ send }));
     await line(/^We’ve emailed a code/);
-    await user.click(screen.getByRole('button', { name: 'Text me a code' }));
+    await user.click(screen.getByRole('button', { name: 'Text me a code instead' }));
     expect(await line(/^We’ll text a code to the number ending in 0123\.$/)).toBeInTheDocument();
     expect(toast).toHaveBeenCalledWith({ title: FAILURE_COPY.unreachable, tone: 'bad' });
   });
@@ -237,9 +256,9 @@ describe('Confirm it’s you, another way', () => {
     const v = verifier();
     open(v);
     await line(/^We’ve emailed a code/);
-    await user.click(screen.getByRole('button', { name: 'Text me a code' }));
+    await user.click(screen.getByRole('button', { name: 'Text me a code instead' }));
     await line(/^We’ve texted/);
-    await user.click(screen.getByRole('button', { name: 'Email me a code' }));
+    await user.click(screen.getByRole('button', { name: 'Email me a code instead' }));
     expect(v.send).toHaveBeenLastCalledWith('first', EMAIL);
     expect(await line(/^We’ve emailed a code/)).toBeInTheDocument();
   });
@@ -251,8 +270,8 @@ describe('Confirm it’s you, another way', () => {
     await waitFor(() => expect(lead()).toHaveFocus());
     expect(v.send).not.toHaveBeenCalled();
     expect(screen.queryByRole('textbox', { name: 'Code' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Email me a code' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Text me a code' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Email me a code instead' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Text me a code instead' })).toBeEnabled();
     expect(screen.queryByText(/Use another method|Secured by Clerk/)).toBeNull();
   });
 
@@ -282,7 +301,7 @@ describe('Confirm it’s you, another way', () => {
     ).toBeInTheDocument();
     expect(toast).not.toHaveBeenCalled();
     await waitFor(() => expect(lead()).toHaveFocus());
-    await user.click(screen.getByRole('button', { name: 'Email me a code' }));
+    await user.click(screen.getByRole('button', { name: 'Email me a code instead' }));
     expect(v.send).toHaveBeenCalledWith('first', EMAIL);
     expect(await line(/^We’ve emailed a code to kate@example\.com/)).toBeInTheDocument();
     expect(screen.queryByText(/The passkey check didn’t finish/)).toBeNull();
@@ -308,7 +327,7 @@ describe('Confirm it’s you, another way', () => {
       }),
     );
     expect(screen.queryByText(/The passkey check didn’t finish/)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Email me a code' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Email me a code instead' })).toBeEnabled();
     expect(onCancel).not.toHaveBeenCalled();
     await user.click(lead());
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
@@ -322,14 +341,14 @@ describe('Confirm it’s you, another way', () => {
       .mockResolvedValueOnce({ ok: true, next: 'done' });
     const { onConfirmed } = open(verifier({ start: withPasskey(), passkey }));
     await waitFor(() => expect(lead()).toHaveFocus());
-    await user.click(screen.getByRole('button', { name: 'Email me a code' }));
+    await user.click(screen.getByRole('button', { name: 'Email me a code instead' }));
     await line(/^We’ve emailed a code/);
-    await user.click(screen.getByRole('button', { name: 'Use a passkey' }));
+    await user.click(screen.getByRole('button', { name: 'Use a passkey instead' }));
     await waitFor(() => expect(passkey).toHaveBeenCalledOnce());
     expect(toast).not.toHaveBeenCalled();
     expect(screen.queryByText(/The passkey check didn’t finish/)).toBeNull();
     expect(codeBox()).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Use a passkey' }));
+    await user.click(screen.getByRole('button', { name: 'Use a passkey instead' }));
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledOnce());
   });
 
@@ -339,15 +358,15 @@ describe('Confirm it’s you, another way', () => {
     await line(/^We’ve emailed a code/);
     expect(v.send).toHaveBeenCalledWith('first', EMAIL);
     expect(screen.queryByRole('button', { name: 'Use your passkey' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Use a passkey' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Use a passkey instead' })).toBeNull();
   });
 
   it('with two numbers on the account, each button names its own', async () => {
     const other: ConfirmWay = { kind: 'phone', id: 'idn_phone_2', tail: '0456' };
     open(verifier({ start: vi.fn(async () => first([EMAIL, PHONE, other])) }));
     await line(/^We’ve emailed a code/);
-    expect(screen.getByRole('button', { name: 'Text me a code at ···0123' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Text me a code at ···0456' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Text ···0123 instead' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Text ···0456 instead' })).toBeEnabled();
   });
 
   it('offers nothing else when the email is the only way', async () => {
@@ -504,7 +523,7 @@ describe('Confirm it’s you, stepping back', () => {
     // An earlier code from the inbox, refused while the email is still going.
     await user.keyboard('000000{Enter}');
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    const text = screen.getByRole('button', { name: 'Text me a code' });
+    const text = screen.getByRole('button', { name: 'Text me a code instead' });
     expect(text).toBeDisabled();
     await user.click(text);
     expect(send).toHaveBeenCalledOnce();

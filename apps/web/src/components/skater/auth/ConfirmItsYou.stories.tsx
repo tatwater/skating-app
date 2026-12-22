@@ -68,7 +68,17 @@ function storyVerifier(
 }
 
 /** A page behind the dialog that says how the last request ended, and can ask again. */
-function Stage({ ways, closeFirstSheet }: { ways?: ConfirmWay[]; closeFirstSheet?: boolean }) {
+function Stage({
+  ways,
+  closeFirstSheet,
+  narrow = false,
+}: {
+  ways?: ConfirmWay[];
+  closeFirstSheet?: boolean;
+  /** Holds the dialog in a 320 px column, the narrowest phone. */
+  narrow?: boolean;
+}) {
+  const [column, setColumn] = useState<HTMLElement | null>(null);
   const [verifier] = useState(() => storyVerifier(ways, { closeFirstSheet }));
   const [request, setRequest] = useState<ConfirmRequest | null>({ id: 1, level: 'second_factor' });
   const [said, setSaid] = useState('Waiting');
@@ -79,9 +89,10 @@ function Stage({ ways, closeFirstSheet }: { ways?: ConfirmWay[]; closeFirstSheet
       </Button>
       <output aria-label="Outcome">{said}</output>
       <ConfirmItsYouDialog
-        request={request}
+        request={narrow && column === null ? null : request}
         verifier={verifier}
         passkeys
+        {...(narrow && { container: column })}
         onConfirmed={() => {
           setRequest(null);
           setSaid('Confirmed: the passkey goes on');
@@ -91,6 +102,7 @@ function Stage({ ways, closeFirstSheet }: { ways?: ConfirmWay[]; closeFirstSheet
           setSaid('Canceled: nothing changed');
         }}
       />
+      {narrow && <div ref={setColumn} className="relative h-[46rem] w-[20rem] bg-bg" />}
       <Toaster />
     </div>
   );
@@ -99,21 +111,57 @@ function Stage({ ways, closeFirstSheet }: { ways?: ConfirmWay[]; closeFirstSheet
 const dialog = () => within(document.body).findByRole('dialog', { name: 'Confirm it’s you' });
 const inCode = () =>
   expect(document.activeElement?.closest('[data-slot="code-input"]')).not.toBeNull();
-/**
- * *Send a new code* at the height and width of the other ways under it: measured at once, so no
- * node is held across an await.
- */
-async function expectResendMatches(other: RegExp) {
-  const d = within(await dialog());
-  const r = (el: Element) => el.getBoundingClientRect();
-  const resend = r(d.getByRole('button', { name: /^Send a new code/ }));
-  const sibling = r(d.getByRole('button', { name: other }));
-  await expect(Math.round(resend.width)).toBe(Math.round(sibling.width));
-  await expect(Math.round(resend.height)).toBe(Math.round(sibling.height));
+/** The code as its six slots hold it. */
+const typed = () =>
+  [...document.querySelectorAll<HTMLInputElement>('[role="dialog"] [data-slot="code-input"] input')]
+    .slice(0, 6)
+    .map((slot) => slot.value)
+    .join('');
+
+/** Types a whole code once its email has gone out, and sends it only once the slots hold all of it. */
+async function enterCode(code: string) {
+  await within(await dialog()).findByText(/We’ve (emailed|texted) a code to/);
+  await waitFor(inCode);
+  await userEvent.keyboard(code);
+  await waitFor(() => expect(typed()).toBe(code));
+  await userEvent.keyboard('{Enter}');
 }
 
-const firstSlot = async () =>
-  within(await dialog()).getByRole('textbox', { name: 'Code' }) as HTMLInputElement;
+/**
+ * The code screen's order and weight, as the sign-in card's: the submit right under the code, solid,
+ * full width and taller than anything else; every other button small, outlined and under it, all one
+ * size; *Cancel* last. Measured at once, so no node is held across an await.
+ */
+async function expectSubmitLeads(main: string, rest: RegExp[]) {
+  const d = within(await dialog());
+  const r = (el: Element) => el.getBoundingClientRect();
+  const submit = r(d.getByRole('button', { name: main }));
+  const others = rest.map((name) => r(d.getByRole('button', { name })));
+  const cancel = r(d.getByRole('button', { name: 'Cancel' }));
+  const line = d.queryByRole('group', { name: 'Code' });
+  // The code's own line of help sits between them at most: nothing to press does.
+  if (line) await expect(r(line).bottom).toBeLessThanOrEqual(submit.top);
+  let above = submit;
+  for (const other of others) {
+    await expect(other.top).toBeGreaterThanOrEqual(above.bottom);
+    await expect(Math.round(other.width)).toBe(Math.round(submit.width));
+    await expect(other.height).toBeLessThan(submit.height);
+    await expect(Math.round(other.height)).toBe(Math.round((others[0] as DOMRect).height));
+    above = other;
+  }
+  await expect(cancel.top).toBeGreaterThanOrEqual(above.bottom);
+  await expect(cancel.width).toBeLessThan(submit.width / 2);
+}
+
+/** Every button's label whole, and nothing past the dialog's own edge. */
+async function expectNothingClipped() {
+  const box = (await dialog()).getBoundingClientRect();
+  for (const button of within(await dialog()).getAllByRole('button')) {
+    // The corner dots and rounding read a pixel over on every faced button.
+    await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth + 1);
+    await expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
+  }
+}
 
 /** Waiting for the code: emailed at once, the address named, focus in the slots, the clock running. */
 export const WaitingForCode: Story = {
@@ -123,10 +171,14 @@ export const WaitingForCode: Story = {
     await d.findByText(/We’ve emailed a code to/);
     await expect(d.getByText('kate@example.com')).toBeVisible();
     await waitFor(inCode);
-    await expect(d.getByRole('button', { name: /Send a new code · 0:\d\d/ })).toBeDisabled();
+    await expect(d.getByRole('button', { name: /Email a new code · 0:\d\d/ })).toBeDisabled();
     await expect(d.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await expect(d.queryByText(/Verification required|Secured by Clerk/)).toBeNull();
-    await expectResendMatches(/^Text me a code$/);
+    // A real heading, at the card's size, not the kit dialog's kicker.
+    const heading = d.getByRole('heading', { name: 'Confirm it’s you' });
+    await expect(Number.parseFloat(getComputedStyle(heading).fontSize)).toBeGreaterThan(18);
+    await expectSubmitLeads('Confirm', [/^Email a new code/, /^Text me a code instead$/]);
+    await expectNothingClipped();
   },
 };
 
@@ -134,13 +186,12 @@ export const WaitingForCode: Story = {
 export const WrongCode: Story = {
   render: () => <Stage />,
   play: async () => {
+    await enterCode('000000');
     const d = within(await dialog());
-    await waitFor(inCode);
-    await userEvent.keyboard('000000{Enter}');
     await expect(await d.findByRole('alert')).toHaveTextContent('That code doesn’t match');
     await expect(d.getByRole('button', { name: 'Confirm' })).toBeDisabled();
-    await expect(d.getByRole('button', { name: 'Send a new code' })).toBeEnabled();
-    await expectResendMatches(/^Text me a code$/);
+    await expect(d.getByRole('button', { name: 'Email a new code' })).toBeEnabled();
+    await expectSubmitLeads('Confirm', [/^Email a new code$/, /^Text me a code instead$/]);
   },
 };
 
@@ -150,8 +201,10 @@ export const Resend: Story = {
   play: async (context) => {
     await WrongCode.play?.(context);
     const d = within(await dialog());
-    await userEvent.click(d.getByRole('button', { name: 'Send a new code' }));
-    await expect(await d.findByRole('button', { name: /Send a new code · 0:\d\d/ })).toBeDisabled();
+    await userEvent.click(d.getByRole('button', { name: 'Email a new code' }));
+    await expect(
+      await d.findByRole('button', { name: /Email a new code · 0:\d\d/ }),
+    ).toBeDisabled();
     await expect(d.queryByRole('alert')).toBeNull();
   },
 };
@@ -162,11 +215,31 @@ export const AnotherWay: Story = {
   play: async () => {
     const d = within(await dialog());
     await d.findByText(/We’ve emailed a code to/);
-    await userEvent.click(d.getByRole('button', { name: 'Text me a code' }));
+    await userEvent.click(d.getByRole('button', { name: 'Text me a code instead' }));
     await d.findByText(/We’ve texted a code to the number ending in/);
-    await expect(d.getByRole('button', { name: 'Email me a code' })).toBeVisible();
+    await expect(d.getByRole('button', { name: 'Email me a code instead' })).toBeVisible();
     await waitFor(inCode);
-    await expectResendMatches(/^Email me a code$/);
+    await expect(d.getByRole('button', { name: /^Text a new code · 0:\d\d$/ })).toBeDisabled();
+    await expectSubmitLeads('Confirm', [/^Text a new code/, /^Email me a code instead$/]);
+    await expectNothingClipped();
+  },
+};
+
+/** Every way at once at the narrowest phone: each label whole, the submit still the biggest thing. */
+export const EveryWayNarrow: Story = {
+  render: () => (
+    <Stage ways={[EMAIL, PHONE, { kind: 'phone', id: 'idn_phone_2', tail: '0456' }]} narrow />
+  ),
+  play: async () => {
+    const d = within(await dialog());
+    await d.findByText(/We’ve emailed a code to/);
+    await expectSubmitLeads('Confirm', [
+      /^Email a new code/,
+      /^Text ···0123 instead$/,
+      /^Text ···0456 instead$/,
+    ]);
+    await expectNothingClipped();
+    await expect((await dialog()).getBoundingClientRect().width).toBeLessThanOrEqual(320);
   },
 };
 
@@ -174,11 +247,7 @@ export const AnotherWay: Story = {
 export const Success: Story = {
   render: () => <Stage />,
   play: async ({ canvasElement }) => {
-    await dialog();
-    await waitFor(inCode);
-    (await firstSlot()).focus();
-    await userEvent.paste(RIGHT);
-    await userEvent.keyboard('{Enter}');
+    await enterCode(RIGHT);
     await waitFor(() =>
       expect(within(canvasElement).getByRole('status', { name: 'Outcome' })).toHaveTextContent(
         'Confirmed',
@@ -210,16 +279,29 @@ const WITH_PASSKEY = [EMAIL, PHONE, PASSKEY];
 /** A passkey on the account leads: one button for the browser's sheet, the codes under it. */
 export const PasskeyFirst: Story = {
   render: () => <Stage ways={WITH_PASSKEY} />,
-  play: async ({ canvasElement }) => {
+  play: async () => {
     const d = within(await dialog());
     await d.findByText(PASSKEY_LINE);
     const lead = d.getByRole('button', { name: 'Use your passkey' });
     await waitFor(() => expect(lead).toHaveFocus());
     await expect(d.queryByRole('textbox', { name: 'Code' })).toBeNull();
-    await expect(d.getByRole('button', { name: 'Email me a code' })).toBeVisible();
-    await expect(d.getByRole('button', { name: 'Text me a code' })).toBeVisible();
+    await expect(d.getByRole('button', { name: 'Email me a code instead' })).toBeVisible();
+    await expect(d.getByRole('button', { name: 'Text me a code instead' })).toBeVisible();
     await expect(d.queryByText(/Use another method|Secured by Clerk/)).toBeNull();
-    await userEvent.click(lead);
+    await expectSubmitLeads('Use your passkey', [
+      /^Email me a code instead$/,
+      /^Text me a code instead$/,
+    ]);
+    await expectNothingClipped();
+  },
+};
+
+/** The passkey used: it confirms by itself, with no code. */
+export const PasskeyConfirms: Story = {
+  render: () => <Stage ways={WITH_PASSKEY} />,
+  play: async ({ canvasElement }) => {
+    const d = within(await dialog());
+    await userEvent.click(await d.findByRole('button', { name: 'Use your passkey' }));
     await waitFor(() =>
       expect(within(canvasElement).getByRole('status', { name: 'Outcome' })).toHaveTextContent(
         'Confirmed',
@@ -237,9 +319,9 @@ export const PasskeyClosed: Story = {
     await d.findByText(
       'The passkey check didn’t finish. Try your passkey again, or get a code instead.',
     );
-    await userEvent.click(d.getByRole('button', { name: 'Email me a code' }));
+    await userEvent.click(d.getByRole('button', { name: 'Email me a code instead' }));
     await d.findByText(/We’ve emailed a code to/);
-    await expect(d.getByRole('button', { name: 'Use a passkey' })).toBeVisible();
+    await expect(d.getByRole('button', { name: 'Use a passkey instead' })).toBeVisible();
     await waitFor(inCode);
   },
 };
