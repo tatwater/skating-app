@@ -49,24 +49,33 @@ const of = (...readings: ThicknessReadingInput[]) => thinIceOf({ readings });
 
 describe('thinIceOf', () => {
   it('warns at 2″ and drops it only above', () => {
-    expect(of(inches(2))).toEqual({ underTwo: false, found: '2″' });
+    expect(of(inches(2))).toEqual({ underTwo: false, throughout: false, found: '2″' });
     expect(of(inches(2.01))).toBeNull();
     expect(of(inches(1.99))?.underTwo).toBe(true);
-    expect(of(inches(1.5))).toEqual({ underTwo: true, found: '1.5″' });
+    expect(of(inches(1.5))).toEqual({ underTwo: true, throughout: true, found: '1.5″' });
     expect(of(inches(1.75))?.found).toBe('1.75″');
   });
 
   it('reads a range and a lower bound by its floor', () => {
-    expect(of(thicknessBandReading('under_2'))).toEqual({ underTwo: true, found: 'under 2″' });
-    expect(of(thicknessBandReading('2_3'))).toEqual({ underTwo: false, found: '2–3″' });
+    expect(of(thicknessBandReading('under_2'))).toEqual({
+      underTwo: true,
+      throughout: true,
+      found: 'under 2″',
+    });
+    expect(of(thicknessBandReading('2_3'))).toEqual({
+      underTwo: false,
+      throughout: false,
+      found: '2–3″',
+    });
     expect(of(thicknessBandReading('3_4'))).toBeNull();
-    expect(of(range(1.5, 2.5))).toEqual({ underTwo: true, found: '1.5–2.5″' });
-    expect(of(range(1))).toEqual({ underTwo: true, found: 'at least 1″' });
+    expect(of(range(1.5, 2.5))).toEqual({ underTwo: true, throughout: true, found: '1.5–2.5″' });
+    expect(of(range(1))).toEqual({ underTwo: true, throughout: true, found: 'at least 1″' });
   });
 
   it('goes by the pokes, never the guess beside them', () => {
     expect(of(pokes(2, { valueCm: inchesToCm(3) }))).toEqual({
       underTwo: true,
+      throughout: true,
       found: 'through in 2 pokes',
     });
     expect(of(pokes(1, { valueCm: inchesToCm(1.5) }))?.found).toBe('through in 1 poke');
@@ -77,6 +86,7 @@ describe('thinIceOf', () => {
   it('warns for a spot that didn’t hold, without the narrower line', () => {
     expect(of({ method: 'estimated', supportable: false }, inches(5))).toEqual({
       underTwo: false,
+      throughout: false,
       found: 'a spot that didn’t hold',
     });
     expect(of({ method: 'estimated', supportable: true })).toBeNull();
@@ -84,6 +94,21 @@ describe('thinIceOf', () => {
 
   it('leads with the thinnest of several', () => {
     expect(of(inches(4), inches(1.25), inches(1.5), pokes(2))?.found).toBe('1.25″');
+  });
+
+  it('is thin throughout only with nothing thicker beside it', () => {
+    const throughout = (...r: ThicknessReadingInput[]) => of(...r)?.throughout;
+    expect(throughout(inches(1), inches(5))).toBe(false);
+    expect(of(inches(1), inches(5))?.underTwo).toBe(true);
+    expect(throughout(pokes(1), pokes(5))).toBe(false);
+    expect(throughout(inches(1), range(3))).toBe(false);
+    // Exactly 2″ isn't over it, nor is a range that starts there.
+    expect(throughout(inches(1), inches(2))).toBe(true);
+    expect(throughout(inches(1), thicknessBandReading('2_3'))).toBe(true);
+    // Neither is ice that gave way, a guess beside two pokes, or a spot that only held.
+    expect(throughout(inches(1), inches(4, { supportable: false }))).toBe(true);
+    expect(throughout(inches(1), pokes(2, { valueCm: inchesToCm(4) }))).toBe(true);
+    expect(throughout(inches(1), { method: 'estimated', supportable: true })).toBe(true);
   });
 
   it('says nothing with no readings', () => {
@@ -125,6 +150,12 @@ describe('who it is for', () => {
     expect(audienceFor('not_for_beginners', thin)).toBe('experienced_only');
     expect(audienceFor(undefined, thin)).toBe('experienced_only');
     expect(audienceFor('dont_go', thin)).toBe('dont_go');
+  });
+
+  it('is the author’s own for one thin spot on a thicker lake', () => {
+    const readings = [inches(5), inches(1)];
+    expect(audienceChoices({ readings })).toEqual(SUITABILITIES);
+    expect(audienceFor('beginner_friendly', { readings })).toBe('beginner_friendly');
   });
 
   it('is the author’s own at 2″, beside a spot that didn’t hold, and with no readings', () => {
@@ -365,7 +396,7 @@ describe('the words', () => {
     THIN_ICE_NOT_ALL_CLEAR,
     ...THIN_ICE_POINTS.flatMap((p) => [p.heading, p.body]),
     ...Object.values(THIN_ICE_QUESTIONS),
-    thinIceLead({ underTwo: true, found: '1.5″' }),
+    thinIceLead({ underTwo: true, throughout: true, found: '1.5″' }),
   ];
   it('never call ice safe or ready, or show a decision number (D3)', () => {
     for (const text of all) {

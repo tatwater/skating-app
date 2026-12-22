@@ -14462,21 +14462,23 @@ repository has two homes for Garmin's files, one per reason.
 
 **Related:** D498, [`phase-B09`](./phases/B09-garmin-connection.md) §6.2–§6.5.
 
-## D500 — A report at 2″ or less carries a thin-ice warning everywhere it is read, and under 2″ is held to experienced skaters
+## D500 — A report at 2″ or less carries a thin-ice warning everywhere it is read, and thin throughout is held to experienced skaters
 
 **Decided (2026-12-22).** A report whose lowest reading is 2″ or less, or a pole went through in two
 pokes or fewer, or whose author says a spot didn't hold them, carries a warning beside the author's own
 words: one line, a dialog with the long text, a mark on cards and lists, and both in the group email.
 It is read from the stored readings at display time (`thinIceOf` in core), so older reports have it.
 
-Under 2″, or at two pokes or fewer, three more things hold:
+Under 2″, or at two pokes or fewer, the sheet also asks how far they went, with what and with whom, all
+optional, and the report is never recommended. When no other reading was thicker, two more things hold:
 
 - **The audience is *Experienced only* or *Don't go*.** The server holds it there as it validates
   rather than refusing, so a report from an older phone is always taken. *Great* stays available.
 - **It pushes only to people who asked for thin ice**, a new preference that is off by default and
-  covers favorites and the drive radius. It never sends *Great ice reported*, and it is never
-  recommended. A favorite's bell row is still written, and a *Don't go* still pushes as it did.
-- **The sheet asks how far they went, with what and with whom**, all optional.
+  covers favorites and the drive radius. It never sends *Great ice reported*. A favorite's bell row is still written, and a *Don't go* still pushes as it did.
+
+One thin spot on a thicker lake holds neither (the founder's call, the same day): people would leave
+out the inch at the inlet, which is the reading others most need. The warning shows either way.
 
 A reading may say *held* or *didn't hold* with no figure (an `estimated` reading), so a spot can be
 marked without a guess at its thickness. Readers see *held* and *didn't hold* where they saw
