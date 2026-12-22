@@ -170,4 +170,29 @@ describe('bountyCards', () => {
     const { open } = bountyCards([{ ...rows[1], createdAt: NOW - DAY } as BountyDetail], NOW);
     expect(open[0]?.posted).toBe('Posted yesterday');
   });
+
+  it('marks a candidate whose readings carry the thin-ice warning', () => {
+    const { open } = bountyCards(
+      [
+        {
+          ...base,
+          _id: 'b1',
+          status: 'open',
+          createdAt: NOW,
+          expiresAt: NOW + DAY,
+          fulfillingReports: [
+            {
+              _id: 'r1',
+              authorName: 'Ana Morales',
+              skateEndTime: NOW - 3_600_000,
+              skateQuality: 'great',
+              thinIce: { underTwo: true, found: '1.5″' },
+            },
+          ],
+        },
+      ],
+      NOW,
+    );
+    expect(open[0]?.candidates[0]?.line).toBe('Today · Great · Thin ice: 1.5″');
+  });
 });

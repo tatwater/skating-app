@@ -155,6 +155,20 @@ describe('BountyPanel', () => {
     expect(screen.queryByRole('button', { name: 'Not helpful' })).toBeNull();
   });
 
+  it('marks a candidate whose readings carry the thin-ice warning', async () => {
+    seed({
+      fulfillingReports: [
+        { ...DETAIL.fulfillingReports[0], thinIce: { underTwo: true, found: '1.5″' } },
+        DETAIL.fulfillingReports[1],
+      ],
+    });
+    renderPanel();
+    await screen.findByRole('dialog', { name: 'Mascoma North' });
+    const rows = document.querySelectorAll('[data-slot="bounty-candidate"]');
+    expect(within(rows[0] as HTMLElement).getByText('Thin ice: 1.5″')).toBeInTheDocument();
+    expect(within(rows[1] as HTMLElement).queryByText(/thin ice/i)).toBeNull();
+  });
+
   it('opens the report sheet over the card, and asks on your behalf', async () => {
     seed();
     const create = vi
