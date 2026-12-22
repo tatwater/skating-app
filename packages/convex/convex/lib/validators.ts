@@ -414,6 +414,11 @@ export const notificationTrigger = v.union(
     activityId: v.id('gpsActivities'),
     /** The evening reminder of a watch skate's invitation (B09 §5.1), not the invitation. */
     reminder: v.optional(v.literal(true)),
+    /**
+     * The reminder's last moment (its hour plus `DELIVERY_INVITE.reminderLateMs`): a queue that
+     * flushes it later drops it rather than send an evening ask the next morning.
+     */
+    sendBy: v.optional(v.number()),
   }),
   /**
    * A moderator decided something this person asked for (D285): an ask (`requestId`, approved or

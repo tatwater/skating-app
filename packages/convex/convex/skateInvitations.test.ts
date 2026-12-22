@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { DEV_DEPLOYMENT } from './lib/deployment';
+import * as recurringWork from './lib/recurringWork';
 import schema from './schema';
 import { INVITE_READ, PERSON_INVITE_BATCH, REMIND_BATCH } from './skateInvitations';
 
@@ -273,6 +274,28 @@ describe('the invitation', () => {
     expect(await sweep(t)).toMatchObject({ scanned: 1, prompted: 1 });
   });
 
+  test('a tick whose invitations fail is a failed run, with its counts, never a healthy one', async () => {
+    const { t, user } = await world();
+    await deliver(t, user.id);
+    at(ARRIVED + DELIVERY_INVITE.settleMs + MIN);
+    const real = recurringWork.asItem;
+    vi.spyOn(recurringWork, 'asItem').mockImplementation(async (key, work) => {
+      if (key === user.id) throw new Error('no luck');
+      return real(key, work);
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const out = await t.mutation(internal.skateInvitations.sweepSkateInvitations, {
+      tickAt: Date.now(),
+    });
+    expect(out).toMatchObject({ prompted: 0, failed: 1 });
+    // Nothing changed, yet the tick is a run: a failed report always is.
+    expect(out.cronReport).toMatchObject({ outcome: 'failed', counts: { failed: 1 } });
+    expect(out.cronReport.detail).toBe("1 person's invitations failed");
+    // The failure is the run's to show; the day counter's keys are the page's tiles, which have none.
+    const days = await t.run((ctx) => ctx.db.query('notificationDays').collect());
+    expect(days.some((d) => d.writer === 'invite')).toBe(false);
+  });
+
   test('the hourly prompt sweep no longer hands out the expiry; this one does, counted on its run', async () => {
     const { t, user } = await world();
     await deliver(t, user.id);
@@ -348,6 +371,31 @@ describe('the evening reminder', () => {
     expect(await remind(w.t)).toMatchObject({ reminded: REMIND_BATCH, more: true });
     await w.t.finishAllScheduledFunctions(vi.runAllTimers);
     expect((await activities(w.t)).every((r) => r.remindedAt !== undefined)).toBe(true);
+  });
+
+  test('a reminder the queue holds past its last moment is dropped, and the invitation’s row stays', async () => {
+    const { t, skate } = await invited();
+    at(SEVEN_PM + 2 * MIN);
+    expect((await remind(t)).reminded).toBe(1);
+    // The flush stalls past the reminder's two hours: it goes nowhere, and the bell keeps the
+    // invitation rather than nothing.
+    at(SEVEN_PM + DELIVERY_INVITE.reminderLateMs + MIN);
+    const rows = await bell(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.payload).toMatchObject({ activityId: skate._id });
+    expect(rows[0]?.payload).not.toHaveProperty('reminder');
+  });
+
+  test('a reminder the flush drops leaves the invitation’s bell row where it was', async () => {
+    const { t, skate, user } = await invited();
+    at(SEVEN_PM + 2 * MIN);
+    expect((await remind(t)).reminded).toBe(1);
+    // The sheet opened from the skate between the queue and the flush.
+    await user.as.mutation(api.skateInvitations.markSkateSheetOpened, { activityId: skate._id });
+    const rows = await bell(t);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.payload).toMatchObject({ activityId: skate._id });
+    expect(rows[0]?.payload).not.toHaveProperty('reminder');
   });
 
   test('a sweep that can’t send it within two hours of the hour lets it go', async () => {
@@ -496,6 +544,37 @@ describe('the invitation’s map', () => {
     await t.mutation(internal.deliveries.expireHeld, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await t.run(async (ctx) => (await ctx.storage.get(storageId)) !== null)).toBe(true);
+  });
+
+  test('a retried delete leaves a file a photo came to name between its tries', async () => {
+    const { t, user } = await world();
+    await deliver(t, user.id, line(20), { deviceModel: 'fēnix 8' });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const storageId = (await onlySkate(t)).inviteMapStorageId;
+    if (storageId === undefined) throw new Error('a map');
+    // The first delete was refused; before its retry, the owner made a photo of the emailed file.
+    await t.run(async (ctx) =>
+      ctx.db.insert('photos', {
+        moderationStatus: 'visible' as const,
+        storageId,
+        thumbStorageId: await ctx.storage.store(new Blob(['thumb'])),
+        uploaderId: user.id,
+        takenAt: T0,
+        coord: { lat: 44.5, lng: -73.2 },
+        placeOnMap: true,
+        createdAt: T0,
+      }),
+    );
+    await t.mutation(internal.groupShares.deleteMapFiles, { storageIds: [storageId], attempt: 1 });
+    expect(await t.run(async (ctx) => (await ctx.storage.get(storageId)) !== null)).toBe(true);
+    // Let go from the retries, too: nothing is scheduled to try it again.
+    const retries = await t.run((ctx) =>
+      ctx.db.system
+        .query('_scheduled_functions')
+        .filter((q) => q.eq(q.field('name'), 'groupShares:deleteMapFiles'))
+        .collect(),
+    );
+    expect(retries.filter((j) => j.state.kind === 'pending')).toEqual([]);
   });
 
   test('plans the owner’s track, its start and its device; nothing for a near-only skate', async () => {

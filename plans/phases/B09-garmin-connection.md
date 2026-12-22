@@ -1004,10 +1004,13 @@ map's credits, which now take a list.
   copy that stayed strips it.
 - **The reminder's hour** is set as the invitation goes, read through its own index with a lower
   bound (the field is optional), and stamped once, even for a person with the type switched off.
-  It deletes the invitation's bell rows (the person's newest 100 read) as it queues its own.
+  It carries its last moment (two hours after 7 PM) into the queue, which lets it go once that has
+  passed; it replaces the invitation's bell rows (the person's newest 100 read) only as its own is
+  written, so a reminder the flush drops leaves the invitation's row where it was.
 - **The map is drawn as the skate is stored**, once, and only for a kept track; it goes with the
   skate, at its posting and at the account's deletion. A map file a photo has come to name is left to
-  the photo (the emailed address names the file).
+  the photo (the emailed address names the file), checked at every delete, a retry's included, in
+  the one helper every path's delete goes through.
 - **The email's From row is the device** (*Your Garmin fēnix 8 activity*), and its meta drops the VIA
   stamp, which would set the maker in capitals.
 - **The tag lives in core**, not `apps/web/src/assets/brands/` as §6.5 had it (D499): the server's
@@ -1042,11 +1045,16 @@ attach (it now lets go, handing a refused delete to the retrying file job); a po
 first, a date-headed post and a row shown without its author drew a watch skate's track with no
 credit (each now says *Recorded on …*); the evening reminder could ask someone restricted from
 posting since the morning; one failing reminder stopped the passes behind it, and its failure never
-reached the run. Left as built: the reminder deletes the invitation's bell row as it queues, so a
-reminder the flush then drops (the sheet opened in that minute) leaves the skate with no bell row;
-the Tracks layer's credit is the makers among the lake's listed tracks, so a maker's track clipped
+reached the run. Left as built: the Tracks layer's credit is the makers among the lake's listed tracks, so a maker's track clipped
 wholly off the water still credits it; and the website's skate door and the sheet's stamp are
 B09-3's, so until it lands a watch skate's links open Latest with no sheet.
+
+**What the PR's review found and the build fixed.** A map's delete checked for a photo naming the
+file only before its first try, so a retry could delete a file a photo had come to name in between
+(the check is now in the delete every path and every retry takes). A reminder the queue held past
+its last moment still went, the next morning if the flush was down overnight (it now carries the
+moment and is let go after it). A tick whose invitations all failed read as a healthy quiet tick
+(it is now a failed run, with its counts and the people it failed for).
 
 **Not exercised:** a real Garmin delivery and its device names; the push on a phone (B09-4 draws
 its category); the email in real mail clients (seen as a preview only); a lake whose document is

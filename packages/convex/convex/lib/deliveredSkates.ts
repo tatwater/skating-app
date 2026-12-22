@@ -19,9 +19,7 @@ import { ACTIVITY_DEDUP_START_WINDOW_MS } from '@skating/core';
 import { internal } from '../_generated/api';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
-import { mapDeleteDelayMs } from './groupShares';
-import { photoNamesFile } from './photoFiles';
-import { deleteStoredBlob } from './storageBlobs';
+import { deleteOrphanMapFiles, mapDeleteDelayMs } from './groupShares';
 
 /**
  * **The invitation's map, gone** (B09 §5.2): with its skate, at its posting, and at account
@@ -30,7 +28,8 @@ import { deleteStoredBlob } from './storageBlobs';
  * is the right failure. Clears the pointer when the row stays (`keepRow`).
  *
  * The emailed address names the file, so its owner could hand it to a photo as an upload; a file a
- * photo names is that photo's now and is left to it (`photoNamesFile`), never deleted from under it.
+ * photo names is that photo's now and is left to it (`photoNamesFile`, asked by `deleteOrphanMapFiles`
+ * on the first try and on every retry), never deleted from under it.
  */
 export async function dropInviteMap(
   ctx: MutationCtx,
@@ -39,12 +38,11 @@ export async function dropInviteMap(
 ): Promise<void> {
   const storageId = row.inviteMapStorageId;
   if (storageId === undefined) return;
-  if (
-    !(await photoNamesFile(ctx, storageId)) &&
-    (await deleteStoredBlob(ctx, storageId)) !== null
-  ) {
+  // The retries' own delete, so the first try and every later one ask the same question.
+  const stayed = await deleteOrphanMapFiles(ctx, [storageId]);
+  if (stayed.length > 0) {
     await ctx.scheduler.runAfter(mapDeleteDelayMs(0), internal.groupShares.deleteMapFiles, {
-      storageIds: [storageId],
+      storageIds: stayed,
       attempt: 1,
     });
   }

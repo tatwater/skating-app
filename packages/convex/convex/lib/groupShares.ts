@@ -64,6 +64,7 @@ import { type BodyInfo, bodyInfoFor } from './feedCards';
 import { allGroups, groupMemberAddress } from './groupMail';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { resolvePhotoUrls } from './photoAccess';
+import { photoNamesFile } from './photoFiles';
 import { deleteStoredBlob } from './storageBlobs';
 import { REPLY_SEND_ATTEMPTS, REPLY_WATCH_MS } from './supportThread';
 
@@ -804,16 +805,24 @@ export async function dropReportMapsPage(
 }
 
 /**
- * **Map files no share lists** (a map stored by a send whose share was gone by the attach, or one
- * the send couldn't attach and couldn't delete): deleted here, the ids that stayed returned for the
- * caller to try again. The scheduled job's arguments are their only pointer until then.
+ * **Map files no share lists** (a map stored by a send whose share was gone by the attach, one the
+ * send couldn't attach and couldn't delete, or a watch skate's invitation map storage refused):
+ * deleted here, the ids that stayed returned for the caller to try again. The scheduled job's
+ * arguments are their only pointer until then.
+ *
+ * An emailed map's address names its file, so its owner could hand it to a photo as an upload
+ * between one try and the next: a file a photo names is that photo's now, left to it and let go
+ * from the retries, asked on every try at the moment of the delete (`photoNamesFile`).
  */
 export async function deleteOrphanMapFiles(
   ctx: MutationCtx,
   storageIds: readonly Id<'_storage'>[],
 ): Promise<Id<'_storage'>[]> {
   const stayed: Id<'_storage'>[] = [];
-  for (const id of storageIds) if ((await deleteStoredBlob(ctx, id)) !== null) stayed.push(id);
+  for (const id of storageIds) {
+    if (await photoNamesFile(ctx, id)) continue;
+    if ((await deleteStoredBlob(ctx, id)) !== null) stayed.push(id);
+  }
   return stayed;
 }
 

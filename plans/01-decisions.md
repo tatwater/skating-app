@@ -14387,8 +14387,9 @@ hour and delay is one settings block in core (`DELIVERY_INVITE`).
 - **One reminder**, at 7 PM in the lake's zone (else the person's own, else none), only when the
   invitation went by 5 PM. It goes once, and never after a dismissal, after the sheet was opened from
   the skate (`markSkateSheetOpened`), after a post, after the skate goes, or once the 7 days to post
-  have closed. A reminder the sweep can't send within two hours of 7 PM is let go. Its bell row takes
-  the invitation's place rather than sitting under it.
+  have closed. A reminder that can't go out within two hours of 7 PM, at the sweep or in the queue,
+  is let go. Its bell row takes the invitation's place, as it is written, rather than sitting under
+  it.
 - **The sweep invites three of a person's skates a tick** and the rest five minutes on; the
   reminders go in transactions of their own, five a pass, up to forty passes a tick; the 14-day
   expiry moved here from the hourly sweep. Each adds what it did to the tick's run.

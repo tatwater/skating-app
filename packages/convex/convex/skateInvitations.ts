@@ -9,7 +9,8 @@
  *   due go; and the 14-day expiry is handed out (`deliveries.expireHeld`, in its own transaction).
  * - **The reminder** goes once, only while its owner hasn't dismissed the invitation, opened the
  *   sheet from it or posted, and only while the skate can still be posted. Its bell row takes the
- *   invitation's place rather than sitting under it.
+ *   invitation's place as the flush writes it, rather than sitting under it; the flush drops one
+ *   past its last moment (`sendBy`) rather than send it late.
  * - **The skate door's stamp** ({@link markSkateSheetOpened}): opening the sheet from a skate means
  *   no reminder follows.
  */
@@ -33,7 +34,7 @@ import { v } from 'convex/values';
 import type { LineString } from 'geojson';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { internalMutation, internalQuery, type MutationCtx, mutation } from './_generated/server';
+import { internalMutation, internalQuery, mutation } from './_generated/server';
 import { addToTickRun } from './cronRuns';
 import { recordPromptFailure } from './gpsActivities';
 import { requireProfile } from './lib/auth';
@@ -64,15 +65,12 @@ export const PERSON_INVITE_BATCH = 3;
  */
 export const REMIND_BATCH = 5;
 export const REMIND_PASSES = 40;
-/** A person's bell rows the reminder reads to find the invitation's row, newest first. */
-export const BELL_READ = 100;
-
 /** One person's invitations, isolated as the hourly sweep's are (`gpsActivities.SKATER_ITEM`). */
 const PERSON_ITEM: ItemBudget = {
   limits: { bytesRead: 8 * MiB, documentsRead: 3000, databaseQueries: 300, documentsWritten: 300 },
   reserve: { bytesRead: 1 * MiB, documentsRead: 200, databaseQueries: 100, documentsWritten: 200 },
 };
-/** One reminder: the skate, the person's newest bell rows, and the queue's write. */
+/** One reminder: the skate, the person, and the queue's write. */
 const REMIND_ITEM: ItemBudget = {
   limits: { bytesRead: 2 * MiB, documentsRead: 400, databaseQueries: 50, documentsWritten: 150 },
   reserve: { bytesRead: 1 * MiB, documentsRead: 100, databaseQueries: 20, documentsWritten: 20 },
@@ -171,7 +169,15 @@ export const sweepSkateInvitations = internalMutation({
       if (changedSomething(spec, counts)) {
         await addToNotificationDay(ctx, 'invite', tickAt, counts);
       }
+      // A failed invitation is a run whatever else the tick did (a failed report always is one), so
+      // Machinery shows it and its counts; a quiet tick of failures never reads as a healthy one.
       const cronReport: CronReport = cronReportOf(spec, counts, {
+        ...(out.failed > 0
+          ? {
+              outcome: 'failed' as const,
+              detail: `${out.failed} ${out.failed === 1 ? "person's invitations" : "people's invitations"} failed${out.parked > 0 ? `, ${out.parked} parked` : ''}`,
+            }
+          : {}),
         lines: [
           {
             kind: out.failed > 0 ? 'warn' : 'line',
@@ -286,38 +292,22 @@ export const remindSkate = internalMutation({
       }
       // One reminder a skate, ever: stamped whether or not the person still takes the type.
       await ctx.db.patch(row._id, { remindedAt: now });
-      const queued = await enqueueActorNotification(ctx, {
+      // The invitation's bell rows go when the flush writes this one (`dropInvitationBellRows`), and
+      // the flush drops it past its last moment, so a stalled queue never sends it the next morning.
+      return enqueueActorNotification(ctx, {
         recipientId: row.userId,
         targetId: row._id,
-        trigger: { kind: 'activity', activityId: row._id, reminder: true },
+        trigger: {
+          kind: 'activity',
+          activityId: row._id,
+          reminder: true,
+          sendBy: due + DELIVERY_INVITE.reminderLateMs,
+        },
         now,
         flushAfter: now,
       });
-      if (!queued) return false;
-      await dropInvitationRows(ctx, row);
-      return true;
     }),
 });
-
-/**
- * The invitation's bell rows for a skate, deleted, so the reminder's row stands alone at the top:
- * the person's newest rows back to the skate's arrival (nothing older can name it), at most
- * {@link BELL_READ}.
- */
-async function dropInvitationRows(ctx: MutationCtx, row: Doc<'gpsActivities'>): Promise<void> {
-  const rows = await ctx.db
-    .query('notifications')
-    .withIndex('by_user', (q) => q.eq('userId', row.userId))
-    .order('desc')
-    .take(BELL_READ);
-  for (const bell of rows) {
-    if (bell._creationTime < row._creationTime) break;
-    const payload = bell.payload as { activityId?: unknown } | null;
-    if (bell.type === 'activity_detected' && payload?.activityId === row._id) {
-      await ctx.db.delete(bell._id);
-    }
-  }
-}
 
 /**
  * **The skate door's stamp** (B09 §7.1): the owner opened the report sheet from one of their watch
