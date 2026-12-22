@@ -3,16 +3,17 @@
  * a report carries the thin-ice warning, and the words it says.
  *
  * The rule reads the author's own readings at display time, so a report from before it has the
- * warning too and nothing is backfilled. Two lines, both the founder's (2026-12-22):
+ * warning too and nothing is backfilled. Three lines, all the founder's (2026-12-22):
  *
  * - **the warning** shows when any reading's lowest figure is 2″ or less, when a pole went through in
  *   one or two pokes, or when the author says a spot didn't hold them. Only a figure over 2″ is
  *   without it;
- * - **under two** is the narrower one: a figure strictly under 2″, or one or two pokes. It holds
- *   *Who is it for?* to *Experienced only* ({@link audienceFor}), asks the optional questions
- *   ({@link ThinIceContext}) and keeps the report out of the alerts of anyone who hasn't asked for
- *   thin ice. A *didn't hold* alone doesn't: most lakes have such a spot, and a report that marks one
- *   mustn't lose its say over the rest of the lake for it.
+ * - **under two** is the narrower one: a figure strictly under 2″, or one or two pokes. It asks the
+ *   optional questions ({@link ThinIceContext}) and keeps the report from being recommended;
+ * - **thin throughout** is under two with nothing thicker beside it. It holds *Who is it for?* to
+ *   *Experienced only* ({@link audienceFor}) and keeps the report out of the alerts of anyone who
+ *   hasn't asked for thin ice. One thin spot on a thicker lake does neither: people would leave out
+ *   the inch at the inlet, which is the reading others most need. The warning shows either way.
  *
  * Pokes measure strength, not thickness, so a poke reading counts by its pokes even beside a guess
  * over 2″, and its words never claim an inch figure.
@@ -45,9 +46,22 @@ function lowestInches(reading: ThicknessReading): number | undefined {
 const fewPokes = (r: ThicknessReading) =>
   r.method === 'poke' && r.pokeCount !== undefined && r.pokeCount <= THIN_ICE_POKES;
 
+/**
+ * A reading that found more than the line: a figure whose floor is over 2″, or with no figure, more
+ * than two pokes. Never one that didn't hold, whatever its figure, nor a bare *held*, which says
+ * nothing of how thick it was.
+ */
+function isThicker(reading: ThicknessReading): boolean {
+  if (reading.supportable === false || fewPokes(reading)) return false;
+  const inches = lowestInches(reading);
+  return inches === undefined ? reading.pokeCount !== undefined : inches > THIN_ICE_INCHES;
+}
+
 export interface ThinIce {
   /** The narrower line: a figure strictly under 2″, or one or two pokes. */
   underTwo: boolean;
+  /** Under two, and no reading was thicker ({@link isThicker}): what holds the audience and the alerts. */
+  throughout: boolean;
   /** What was reported, as a phrase after "Thin ice reported:": `1.5″`, `through in 2 pokes`. */
   found: string;
 }
@@ -91,22 +105,21 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
           ? 'through without a poke'
           : `through in ${pokes} ${pokes === 1 ? 'poke' : 'pokes'}`
         : 'a spot that didn’t hold';
-  return {
-    // A range from zero (*Under 2″*) counts by its floor, though its top is the line itself.
-    underTwo: pokes !== undefined || (thinnest !== undefined && thinnest.inches < THIN_ICE_INCHES),
-    found,
-  };
+  // A range from zero (*Under 2″*) counts by its floor, though its top is the line itself.
+  const underTwo =
+    pokes !== undefined || (thinnest !== undefined && thinnest.inches < THIN_ICE_INCHES);
+  return { underTwo, throughout: underTwo && !readings.some(isThicker), found };
 }
 
 // ── Who it is for ───────────────────────────────────────────────────────────────────────────────
 
 /**
- * The audiences an author may pick for these readings: all four, or, under two inches, *Experienced
+ * The audiences an author may pick for these readings: all four, or, thin throughout, *Experienced
  * only* and *Don't go*. *Don't go* stays because it is the more careful of the two, and a report that
  * says it is never refused or softened (D3, D190).
  */
 export function audienceChoices(iceThickness: Readings): readonly Suitability[] {
-  return thinIceOf(iceThickness)?.underTwo ? ['dont_go', 'experienced_only'] : SUITABILITIES;
+  return thinIceOf(iceThickness)?.throughout ? ['dont_go', 'experienced_only'] : SUITABILITIES;
 }
 
 /**
@@ -172,7 +185,7 @@ export const THIN_ICE_QUESTIONS = {
   reach: 'How far did you go?',
   gear: 'What did you have with you?',
   company: 'Were you with anyone?',
-  audience: 'Under 2″ is always marked for experienced skaters, or as Don’t go.',
+  audience: 'With nothing over 2″ here, this goes out for experienced skaters, or as Don’t go.',
 } as const;
 
 /**
