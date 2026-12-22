@@ -17,6 +17,7 @@ import {
 } from '@skating/email';
 import { describe, expect, it } from 'vitest';
 import {
+  accidentReportAlert,
   analyticsEraseFailedAlert,
   analyticsEraseOwedAlert,
   authCodesAlert,
@@ -64,6 +65,68 @@ describe('ordinal', () => {
     [0, '0th'],
   ])('%d is %s', (n, word) => {
     expect(ordinal(n)).toBe(word);
+  });
+});
+
+describe('accidentReportAlert', () => {
+  const facts = {
+    reportId: 'r1',
+    lake: 'Example Pond',
+    at: AT,
+    roughTime: false,
+    who: ['companion'] as const,
+    author: 'Pat Doe',
+    firstName: 'Pat',
+    added: false,
+  };
+
+  it('posted, with the answer only staff and the author may read', () => {
+    expect(accidentReportAlert({ ...facts, subArea: 'South bay', outcome: 'serious' })).toEqual({
+      subject: 'Accident report, someone badly hurt or died: Example Pond',
+      channel: 'ACCIDENT REPORT',
+      tone: 'safety',
+      meta: ['SENT AT ONCE'],
+      title: 'Someone in Pat’s group went through the ice.',
+      blocks: [
+        {
+          kind: 'lede',
+          text: 'The report is up. You can hide it, clear the words about who helped, or take it out of the strip above Latest.',
+        },
+        {
+          kind: 'facts',
+          rows: [
+            { label: 'Where', value: 'Example Pond · South bay' },
+            { label: 'When', value: `About ${hudWhen(AT, ET)}` },
+            {
+              label: 'How everyone is',
+              value: 'Someone was badly hurt or died',
+              tone: 'safety',
+            },
+            { label: 'Posted by', value: 'Pat Doe' },
+          ],
+        },
+        {
+          kind: 'paragraph',
+          text: 'Only staff and the author can see how everyone is. Please keep it that way.',
+        },
+      ],
+      button: { label: 'Read the report', path: '/report/r1' },
+    });
+  });
+
+  it('added later, with no time and no answer; only the worst one is in the subject', () => {
+    const alert = accidentReportAlert({ ...facts, roughTime: true, added: true });
+    expect(alert.subject).toBe('Accident report: Example Pond');
+    expect(blockOf(alert, 'lede').text).toMatch(/^They added it to a report that’s already up\./);
+    expect(blockOf(alert, 'facts').rows.map((r) => r.value)).toEqual([
+      'Example Pond',
+      'Thu, Dec 10, time not given',
+      'They didn’t say',
+      'Pat Doe',
+    ]);
+    const hurt = accidentReportAlert({ ...facts, outcome: 'hurt' });
+    expect(hurt.subject).toBe('Accident report: Example Pond');
+    expect(textOf(hurt)).toContain('Someone was hurt');
   });
 });
 

@@ -125,6 +125,36 @@ async function seedExceptionalReport(
 }
 
 describe('reports.recommended', () => {
+  test('leaves out a lake where someone just went through, and the report of it (D501)', async () => {
+    const t = harness();
+    const author = await seedUser(t, 'expert', 60);
+    const viewer = await seedUser(t, 'viewer');
+    const lake = await seedBody(t);
+    const praised = await seedExceptionalReport(t, author, lake);
+    const other = await seedExceptionalReport(t, author, await seedBody(t));
+    const ids = async () =>
+      (await viewer.as.query(api.reports.recommended, {})).flatMap((lake) =>
+        lake.cards.map((card) => card.reportId),
+      );
+    expect(await ids()).toContain(praised);
+    // Someone else's, on the same lake: nobody is sent there while it leads Latest.
+    const accident = (await viewer.as.mutation(api.reports.create, {
+      waterBodyId: lake,
+      skateEndTime: Date.now(),
+      skateQuality: 'poor',
+      accident: { who: ['me'] },
+    })) as Id<'reports'>;
+    expect(await ids()).toEqual([other]);
+    // And a report of one is never a recommendation, wherever the strip stands.
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('accidentNotices').collect())
+        await ctx.db.delete(row._id);
+      await ctx.db.patch(other, { accident: { who: ['me'] } });
+    });
+    expect(await ids()).toEqual([praised]);
+    expect(accident).toBeDefined();
+  });
+
   test('surfaces a fully-qualifying report as one distinct card', async () => {
     const t = harness();
     const author = await seedUser(t, 'expert', 60); // expert trust

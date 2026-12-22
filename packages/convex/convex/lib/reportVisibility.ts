@@ -11,9 +11,10 @@
  * annotate, not a gate). `loadBlockedAuthorIds` below is the single source of that block set.
  */
 
-import { canViewReport, isLeaving } from '@skating/core';
+import { accidentForReaders, canViewReport, isLeaving } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
+import { hasCapability } from './auth';
 import { defaultSampleAnchor } from './sampling';
 
 /**
@@ -140,4 +141,27 @@ export async function redactPutIn(
   if (body === null) return report;
   // Only the launch: a thickness reading's `coord` stays, by founder call (D58 amendment, 2026-11-07).
   return { ...report, point: defaultSampleAnchor(body) };
+}
+
+/**
+ * **A report as anyone may be handed it**: every query that returns a report's row returns this, never
+ * the row. On top of {@link redactPutIn}, how everyone is after an accident (D501) is for its author and
+ * staff alone, so it leaves here for nobody else — and neither do the stamps that say who was told.
+ */
+export async function servedReport(
+  ctx: QueryCtx,
+  report: Doc<'reports'>,
+  viewer: Doc<'profiles'> | null,
+  loadedBody?: Doc<'waterBodies'> | null,
+): Promise<Doc<'reports'>> {
+  const shown = await redactPutIn(ctx, report, viewer, loadedBody);
+  if (viewer?._id === report.authorId || hasCapability(viewer, 'content.read')) return shown;
+  const {
+    accident,
+    accidentAlertedAt: _sent,
+    accidentAlertSkippedAt: _skipped,
+    accidentStaffMailedAt: _mailed,
+    ...rest
+  } = shown;
+  return accident === undefined ? rest : { ...rest, accident: accidentForReaders(accident) };
 }

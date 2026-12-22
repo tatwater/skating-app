@@ -3560,9 +3560,13 @@ export default defineSchema({
     thinIceContext: v.optional(thinIceContext),
     // Someone went through the ice (D501). Its `outcome` never reaches a reader who isn't the author or staff.
     accident: v.optional(accident),
-    // When the one alert for it was sent or skipped. Kept if the section is removed, so putting it back
-    // doesn't tell everyone twice.
+    // When its one alert was sent: what a second report of the same accident is checked against. This, the
+    // next and the staff mail's are kept if the section is removed, so putting it back tells nobody twice.
     accidentAlertedAt: v.optional(v.number()),
+    // When it was settled that no alert goes: another report's covered the accident, or it was a week old.
+    accidentAlertSkippedAt: v.optional(v.number()),
+    // When staff were mailed about it, once.
+    accidentStaffMailedAt: v.optional(v.number()),
     /**
      * Snow (A10 / D194): coverage, whether it mattered, drifts, a depth. The pre-A10 `snowCoverCm`
      * was backfilled into `snow.depthCm` and dropped; the mutation args still accept the number.
@@ -3687,7 +3691,27 @@ export default defineSchema({
     // Whether any report names a put-in: a put-in placed by hand is removed by its undo only while
     // nothing hangs off it, and a report filed from it counts (B01-6b, D313). `eq()` only: the
     // field is optional, and an index on it is not sparse.
-    .index('by_put_in', ['putInId']),
+    .index('by_put_in', ['putInId'])
+    // The accident alerts already sent on one lake (D501), whatever became of the report. Read with a
+    // lower bound: the field is optional, and an absent value sorts first.
+    .index('by_water_body_accident_alerted', ['waterBodyId', 'accidentAlertedAt']),
+
+  /**
+   * **What may lead Latest** (D501): one row for each report of an accident recent enough to, until when.
+   * It only says where to look: every read goes back to the report (`lib/accidentNotices`), so one taken
+   * down, flagged, or with the section taken out isn't shown, and it holds no lake for a merge to move.
+   */
+  accidentNotices: defineTable({
+    reportId: v.id('reports'),
+    /** `accidentStripUntil`, from when the section was first added. */
+    expiresAt: v.number(),
+    /** When the section was first added. */
+    createdAt: v.number(),
+    /** Staff took it out of the strip, and off its lake's page. An edit doesn't bring it back. */
+    hiddenAt: v.optional(v.number()),
+  })
+    .index('by_expires', ['expiresAt'])
+    .index('by_report', ['reportId']),
 
   /**
    * **A Post: the narrative, the photo set, the ordering, and one or more Reports** (A10 / D186).
@@ -6489,7 +6513,7 @@ export default defineSchema({
      */
     latestAt: v.optional(v.number()),
     /**
-     * The reports a `favorite`, `great` or `thin` row counts, the newest `REPORT_NOTICE_IDS` at most
+     * The reports a `favorite`, `great`, `thin` or `accident` row counts, the newest `REPORT_NOTICE_IDS` at most
      * (D500): the flush reads them back, so whether the ice was thin is decided by what they say when
      * the notice goes, not when it was queued. Absent on a digest's row (its email reads the reports
      * themselves) and on one written before this.
@@ -6497,6 +6521,8 @@ export default defineSchema({
     reportIds: v.optional(v.array(v.id('reports'))),
     /** A digest row's newest report with the thin-ice warning (D500), for the mark on its lake. */
     thinReportId: v.optional(v.id('reports')),
+    /** A digest row's newest report of an accident (D501), for the mark on its lake. */
+    accidentReportId: v.optional(v.id('reports')),
     count: v.number(), // how many events coalesced into this pending notification
     flushAfter: v.number(), // earliest delivery time (next 8pm for digest; debounce/settle otherwise)
     createdAt: v.number(),

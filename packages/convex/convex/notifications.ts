@@ -15,6 +15,8 @@
  *   keeping the earliest `flushAfter`, so two reports on one lake become one "2 new reports".
  *   **Whether the ice was thin is asked at the flush** (`settleReportNotice`), of the reports as they
  *   read by then: an edit inside the window corrects what is queued, and never starts a notice.
+ *   **accident** rows (`accident_report`, on by default) are `accidentAlerts`' to decide and enqueue: one
+ *   a person for one accident, in place of the others for that report (D501).
  * - **Actor-triggered rows** — thumbs, corroborations, comments, hazard lifecycle changes, flag
  *   verdicts, bounties — enqueued through `lib/notificationQueue.ts` with a short settle window and
  *   a `trigger` the flush re-reads. A misclick undone inside the window never sends; see that module.
@@ -65,6 +67,7 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type MutationCtx, mutation, query } from './_generated/server';
 import { addToTickRun, carriedArg, settleOwedRuns } from './cronRuns';
+import { accidentAlertState } from './lib/accidentAlerts';
 import { failedAttempt } from './lib/attempts';
 import { canReceiveNotifications, getCurrentProfile, requireProfile } from './lib/auth';
 import { addToNotificationDay, notificationDayOf } from './lib/notificationDays';
@@ -107,6 +110,8 @@ import { subAreaDriveCoordFor } from './subAreas';
 const DIGEST_HOUR = 20;
 /** Favorite/great pushes fire after this quiet window so a burst on one lake coalesces into one. */
 const DEBOUNCE_MS = 2 * 60 * 1000;
+/** How long a notice waits at a time for its report's accident alert to be decided: the next tick or so. */
+const ACCIDENT_HOLD_MS = 30 * 1000;
 
 type QueueKind = Doc<'notificationQueue'>['kind'];
 type NotificationType = Doc<'notificationQueue'>['type'];
@@ -143,12 +148,23 @@ export async function enqueueReportNotice(
     reportAt: number;
     /** A digest's report that carries the thin-ice warning (D500): its lake is marked. */
     thinIce?: boolean;
+    /** A digest's report of someone going through (D501): its lake is marked, and listed first. */
+    accident?: boolean;
   },
 ): Promise<void> {
   const coalesceKey = `${params.userId}:${params.waterBodyId}:${params.kind}`;
   // Only a row still settling, never one already due or parked (D258): see `coalescingRow`.
   const existing = await coalescingRow(ctx, coalesceKey, params.now, params.flushAfter);
   const isDigest = params.kind === 'digest';
+  /** A digest row's marks: the newest of its reports that carries each. */
+  const marks = (row: Partial<Doc<'notificationQueue'>>, newer: boolean) => ({
+    ...(params.thinIce && (newer || row.thinReportId === undefined)
+      ? { thinReportId: params.reportId }
+      : {}),
+    ...(params.accident && (newer || row.accidentReportId === undefined)
+      ? { accidentReportId: params.reportId }
+      : {}),
+  });
   if (existing) {
     // The row links its newest report by the report's own time, so a late-arriving older report is
     // counted but never replaces a newer one (D258). A row with no `latestAt` takes it, as it did.
@@ -157,9 +173,7 @@ export async function enqueueReportNotice(
       count: existing.count + 1,
       ...(newer ? { latestReportId: params.reportId, latestAt: params.reportAt } : {}),
       ...(isDigest
-        ? params.thinIce && (newer || existing.thinReportId === undefined)
-          ? { thinReportId: params.reportId }
-          : {}
+        ? marks(existing, newer)
         : { reportIds: [...noticeReportIds(existing), params.reportId].slice(-REPORT_NOTICE_IDS) }),
     });
     return;
@@ -172,11 +186,7 @@ export async function enqueueReportNotice(
     coalesceKey,
     latestReportId: params.reportId,
     latestAt: params.reportAt,
-    ...(isDigest
-      ? params.thinIce
-        ? { thinReportId: params.reportId }
-        : {}
-      : { reportIds: [params.reportId] }),
+    ...(isDigest ? marks({}, true) : { reportIds: [params.reportId] }),
     count: 1,
     flushAfter: params.flushAfter,
     // The row's due clock, set once, here (D258).
@@ -296,7 +306,7 @@ export async function enqueueReportNotifications(
  * Whether this person's favorites already brought them this report, by the lake or one of its bays: the
  * favorites half's own test, asked of one person. A few rows at most — a person's favorites on one lake.
  */
-async function favoritedReport(
+export async function favoritedReport(
   ctx: MutationCtx,
   userId: Id<'profiles'>,
   report: Doc<'reports'>,
@@ -349,7 +359,8 @@ export const fanOutNearbyNotifications = internalMutation({
       body.centroid;
 
     const thin = isThin(report);
-    const isGreat = report.skateQuality === 'great' && !thin;
+    // Nor is one where someone went through ever great ice (D501).
+    const isGreat = report.skateQuality === 'great' && !thin && report.accident === undefined;
     const carriesWarning = thinIceOf(report.iceThickness) !== null;
     const page = await ctx.db
       .query('profiles')
@@ -401,6 +412,7 @@ export const fanOutNearbyNotifications = internalMutation({
           now,
           reportAt: report.createdAt,
           thinIce: carriesWarning,
+          accident: report.accident !== undefined,
         });
         enqueued++;
       }
@@ -1097,9 +1109,14 @@ type NoticeReport = {
   dontGo: boolean;
   visible: boolean;
   createdAt: number;
+  /**
+   * Someone went through (D501), and where its own alert stands: `waiting` to be decided, `sent`, or
+   * `none` because another report's covers the accident or it is old news. Absent without the section.
+   */
+  accident?: 'waiting' | 'sent' | 'none';
 } | null;
 
-/** What a favorite, great or thin row says once its reports are read back. */
+/** What a favorite, great, thin or accident row says once its reports are read back. */
 interface SettledNotice {
   type: NotificationType;
   reportId?: Id<'reports'>;
@@ -1131,6 +1148,10 @@ interface SettledNotice {
  * A report deleted or hidden in the window has no say beside one that stands: posting 5″, deleting it
  * and posting 1.5″ is a thin report. With none standing, the notice goes as it always did, and never as
  * thin ice.
+ *
+ * **Someone went through** (D501): `accident_report` goes while its report is up with the section on it. A
+ * person who gets those isn't told of the same report again here, so it is left out of their row; and it is
+ * left out of *great* for everyone, always.
  */
 async function settleReportNotice(
   row: Doc<'notificationQueue'>,
@@ -1143,14 +1164,31 @@ async function settleReportNotice(
     count: row.count,
     ...(row.latestReportId !== undefined ? { reportId: row.latestReportId } : {}),
   };
+  if (row.kind === 'accident') {
+    const report = row.latestReportId === undefined ? null : await read(row.latestReportId);
+    return wants && report?.visible && report.accident !== undefined ? asWritten : null;
+  }
   if (row.kind !== 'favorite' && row.kind !== 'great' && row.kind !== 'thin') {
     return wants ? asWritten : null;
   }
 
   // Newest first, by the report's own time.
   const reports: { id: Id<'reports'>; now: NoticeReport }[] = [];
-  for (const id of noticeReportIds(row)) reports.push({ id, now: await read(id) });
+  const toldOfAccidents = recipientWants(profile, 'accident_report');
+  for (const id of noticeReportIds(row)) {
+    const now = await read(id);
+    // Told by its own alert, or taken down before that went, which stops both.
+    const told = now?.accident !== undefined && (now.accident === 'sent' || !now.visible);
+    if (toldOfAccidents && told && row.kind !== 'great') continue;
+    reports.push({ id, now });
+  }
   reports.sort((a, b) => (b.now?.createdAt ?? 0) - (a.now?.createdAt ?? 0));
+  const leftOut = noticeReportIds(row).length - reports.length;
+  if (leftOut > 0) {
+    if (reports[0] === undefined) return null;
+    asWritten.count -= leftOut;
+    asWritten.reportId = reports[0].id;
+  }
   const standing = reports.filter((r) => r.now?.visible);
   const judged = standing.length > 0 ? standing : reports;
   const thin = judged.filter((r) => r.now?.thin);
@@ -1163,8 +1201,9 @@ async function settleReportNotice(
 
   if (row.kind === 'great') {
     if (!wants) return null;
-    if (thin.length === 0) return { ...asWritten, ...markFrom(judged, row.latestReportId) };
-    const kept = judged.filter((r) => !r.now?.thin);
+    const kept = judged.filter((r) => !r.now?.thin && r.now?.accident === undefined);
+    if (kept.length === judged.length)
+      return { ...asWritten, ...markFrom(judged, row.latestReportId) };
     return kept[0] === undefined
       ? null
       : {
@@ -1190,7 +1229,7 @@ async function settleReportNotice(
     return {
       ...asWritten,
       type: 'favorite_report',
-      ...markFrom(judged, row.latestReportId),
+      ...markFrom(judged, asWritten.reportId),
       ...(quiet ? { quiet } : {}),
     };
   }
@@ -1198,7 +1237,7 @@ async function settleReportNotice(
     ? {
         type: 'thin_ice_report',
         reportId: newestThin.id,
-        count: thin.length === reports.length ? row.count : thin.length,
+        count: thin.length === reports.length ? asWritten.count : thin.length,
       }
     : null;
 }
@@ -1287,6 +1326,7 @@ async function flushRows(
   }
   // The reports the report notices name, read once a batch: a burst is many people's rows about one.
   const noticeReports = new Map<Id<'reports'>, NoticeReport>();
+  const clock = now;
   async function noticeReport(id: Id<'reports'>): Promise<NoticeReport> {
     const memo = noticeReports.get(id);
     if (memo !== undefined) return memo;
@@ -1298,6 +1338,7 @@ async function flushRows(
       dontGo: report.suitability === 'dont_go',
       visible: report.moderationStatus === 'visible',
       createdAt: report.createdAt,
+      ...(report.accident !== undefined ? { accident: accidentAlertState(report, clock) } : {}),
     };
     noticeReports.set(id, now);
     return now;
@@ -1404,6 +1445,7 @@ async function flushRows(
           count: number;
           at: number;
           thinReportId?: Id<'reports'>;
+          accidentReportId?: Id<'reports'>;
         }
       >();
       for (const r of rows) {
@@ -1420,12 +1462,19 @@ async function flushRows(
             count: r.count,
             at,
             ...(r.thinReportId !== undefined ? { thinReportId: r.thinReportId } : {}),
+            ...(r.accidentReportId !== undefined ? { accidentReportId: r.accidentReportId } : {}),
           });
           continue;
         }
         seen.count += r.count;
         if (r.thinReportId !== undefined && (at >= seen.at || seen.thinReportId === undefined)) {
           seen.thinReportId = r.thinReportId;
+        }
+        if (
+          r.accidentReportId !== undefined &&
+          (at >= seen.at || seen.accidentReportId === undefined)
+        ) {
+          seen.accidentReportId = r.accidentReportId;
         }
         if (at >= seen.at) {
           seen.reportId = r.latestReportId;
@@ -1476,6 +1525,21 @@ async function flushRows(
       delivered++;
       tally('written', row.type);
       continue;
+    }
+    // Its report of an accident is still inside its two minutes (D501): this row waits to hear whether
+    // that alert goes, so nobody hears of one report twice. A parked row is tried once and never waits.
+    if (
+      (row.kind === 'favorite' || row.kind === 'thin') &&
+      row.parkedAt === undefined &&
+      recipientWants(profile, 'accident_report')
+    ) {
+      const reports = [];
+      for (const id of noticeReportIds(row)) reports.push(await noticeReport(id));
+      if (reports.some((r) => r?.visible && r.accident === 'waiting')) {
+        await ctx.db.patch(row._id, { flushAfter: Math.max(now, cutoff) + ACCIDENT_HOLD_MS });
+        reads += 1;
+        continue;
+      }
     }
     const notice = await settleReportNotice(row, profile, noticeReport);
     await remove(row);

@@ -268,6 +268,8 @@ export const STAFF_EMAIL_KINDS = [
   'supportImagesNearCap',
   'supportImagesNearFull',
   'safetyFlag',
+  // Someone went through the ice (D501): every accident report, as it's posted, to every staff member.
+  'accidentReport',
   'contradiction',
   'clerkLocks',
   'clerkFailed',

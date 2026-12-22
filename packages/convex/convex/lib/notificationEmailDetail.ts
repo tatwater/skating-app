@@ -31,7 +31,7 @@ import {
 import type { Doc, Id } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
 import { publicAuthor } from './authorView';
-import { thinIceField } from './feedCards';
+import { markFields } from './feedCards';
 import { isSeedProfile } from './seedPeople';
 
 /** Lakes a digest email lists; the rest are counted in its subject. */
@@ -82,6 +82,8 @@ export interface EmailReport {
   quality?: SkateQuality;
   /** The thin-ice warning, as the feed card has it (D500). */
   thinIce?: ThinIce;
+  /** It says someone went through the ice (D501). */
+  wentThrough?: true;
   /** The card's notes excerpt. */
   quote?: string;
 }
@@ -188,7 +190,7 @@ async function emailReport(
     ...(where !== undefined ? { where } : {}),
     at: r.skateEndTime,
     ...(r.skateQuality !== undefined ? { quality: r.skateQuality } : {}),
-    ...thinIceField(r),
+    ...markFields(r),
     ...(quote !== undefined ? { quote } : {}),
   };
 }
