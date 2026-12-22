@@ -19,7 +19,7 @@ import { PasskeysSection } from './PasskeysSection';
 import { PHONE_CONSENT, PhoneSection, type PhoneSectionProps } from './PhoneSection';
 import { ProfilePhoto, type ProfilePhotoProps } from './ProfilePhoto';
 import { ProfileSection } from './ProfileSection';
-import { ReportingSection } from './ReportingSection';
+import { ReportingSection, type WatchRowProps } from './ReportingSection';
 import { SettingsFrame } from './SettingsFrame';
 import { SignInWithSection } from './SignInWithSection';
 import { SignOutDialog, type UnsentDraft } from './SignOutGuard';
@@ -983,6 +983,171 @@ export const StravaComingSoon: Story = {
       const w = within(q);
       await expect(w.getAllByText('Coming soon')).toHaveLength(2);
       await expect(w.queryByRole('button', { name: 'Connect with Strava' })).toBeNull();
+    }
+  },
+};
+
+const watchContinue = fn();
+const watchDisconnect = fn(async () => true);
+const garminRow = (view: WatchRowProps['view']): WatchRowProps => ({
+  provider: 'garmin',
+  view,
+  canConnect: true,
+  connecting: false,
+  disconnecting: false,
+  onContinue: watchContinue,
+  onDisconnect: watchDisconnect,
+});
+
+function GarminFrame({ view }: { view: WatchRowProps['view'] }) {
+  return (
+    <SkaterPair height="64rem">
+      {(_mode, container) => (
+        <SettingsFrame
+          section="reporting"
+          person={PERSON}
+          onNavigate={() => {}}
+          onSignOut={() => {}}
+        >
+          <ReportingSection
+            showPutIn
+            excludeTracks={false}
+            strava="connected"
+            stravaSince={new Date(2026, 11, 3).getTime()}
+            stravaUrl="https://www.strava.com/dashboard"
+            canConnect
+            stravaBusy={false}
+            stravaFailed={false}
+            onShowPutInChange={() => {}}
+            onExcludeTracksChange={() => {}}
+            onConnectStrava={() => {}}
+            onDisconnectStrava={() => {}}
+            watch={garminRow(view)}
+            container={container}
+          />
+        </SettingsFrame>
+      )}
+    </SkaterPair>
+  );
+}
+
+/** The two tiles, Strava's and the maker's: the same square, side by side in their rows. */
+async function tilesMatch(q: HTMLElement) {
+  const strava = must(q.querySelector<HTMLElement>('[data-slot="strava-tile"]'));
+  const garmin = must(q.querySelector<HTMLElement>('[data-slot="watch-tile"]'));
+  await waitFor(() => expect(garmin.getBoundingClientRect().width).toBeGreaterThan(0));
+  const a = strava.getBoundingClientRect();
+  const b = garmin.getBoundingClientRect();
+  await expect(Math.abs(a.width - a.height)).toBeLessThan(0.5);
+  await expect(Math.abs(b.width - b.height)).toBeLessThan(0.5);
+  await expect(Math.abs(a.width - b.width)).toBeLessThan(0.5);
+  await expect(Math.abs(a.left - b.left)).toBeLessThan(0.5);
+}
+
+/**
+ * 7.9, invited to connect Garmin (board 1, ready): Strava and Garmin Connect as matching square
+ * tiles, Garmin's with its own rounded corners, and *Connect*.
+ */
+export const GarminReady: Story = {
+  args: {} as never,
+  render: () => <GarminFrame view={{ kind: 'ready', available: true }} />,
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText('Garmin Connect™')).toBeVisible();
+      await expect(w.getByText('Not connected')).toBeVisible();
+      await expect(w.getByRole('button', { name: 'Connect' })).toBeVisible();
+      await expect(w.queryByText('Coming soon')).toBeNull();
+      // The maker's name in its own case: never uppercased by a style.
+      await expect(getComputedStyle(w.getByText('Garmin Connect™')).textTransform).toBe('none');
+      await tilesMatch(q);
+    }
+  },
+};
+
+/** 7.9, connected (board 1, connected): when, what comes in, and *Disconnect*. */
+export const GarminConnected: Story = {
+  args: {} as never,
+  render: () => (
+    <GarminFrame
+      view={{ kind: 'connected', since: new Date(2027, 0, 9).getTime(), accountName: null }}
+    />
+  ),
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText('Connected · Since January 9, 2027')).toBeVisible();
+      await expect(
+        w.getByText(/A skate only goes public if you post a report from it/),
+      ).toBeVisible();
+      await expect(w.getAllByRole('button', { name: 'Disconnect' })).toHaveLength(2);
+      await tilesMatch(q);
+    }
+  },
+};
+
+/** 7.9, Connect pressed (board 2): the explainer before Garmin's own sign-in. */
+export const GarminExplainer: Story = {
+  args: {} as never,
+  globals: { mode: 'dark' },
+  render: () => <GarminFrame view={{ kind: 'ready', available: true }} />,
+  play: async ({ canvasElement }) => {
+    watchContinue.mockClear();
+    const quad = must(quads(canvasElement)[0]);
+    await userEvent.click(within(quad).getByRole('button', { name: 'Connect' }));
+    const dialog = await waitFor(() => must(quad.querySelector<HTMLElement>('[role="dialog"]')));
+    const w = within(dialog);
+    const title = w.getByRole('heading', { name: 'Bring your watch’s skates into Gli' });
+    await waitFor(() => expect(title).toBeVisible());
+    await expect(getComputedStyle(title).textTransform).toBe('none');
+    for (const head of [
+      'What we get',
+      'What we throw away',
+      'What other skaters see',
+      'How to stop',
+    ]) {
+      await expect(w.getByText(head)).toBeVisible();
+    }
+    await expect(w.getByText(/is deleted the moment it arrives/)).toBeVisible();
+    await expect(w.getByText(/Gli never sees your Garmin password/)).toBeVisible();
+    await expect(w.getByText(/trademarks of Garmin Ltd\. or its subsidiaries/)).toBeVisible();
+    await expect(w.getByRole('button', { name: 'Not now' })).toBeVisible();
+    await userEvent.click(w.getByRole('button', { name: /Continue/ }));
+    await expect(watchContinue).toHaveBeenCalledTimes(1);
+  },
+};
+
+/** 7.9, Disconnect pressed: the question first. */
+export const GarminDisconnect: Story = {
+  args: {} as never,
+  globals: { mode: 'dark' },
+  render: () => <GarminFrame view={{ kind: 'connected', since: null, accountName: null }} />,
+  play: async ({ canvasElement }) => {
+    watchDisconnect.mockClear();
+    const quad = must(quads(canvasElement)[0]);
+    const row = must(quad.querySelector<HTMLElement>('[data-attr="settings-watch-garmin"]'));
+    await userEvent.click(within(row).getByRole('button', { name: 'Disconnect' }));
+    const ask = await waitFor(() => must(quad.querySelector<HTMLElement>('[role="alertdialog"]')));
+    await expect(ask).toHaveTextContent('Disconnect Garmin Connect?');
+    await expect(ask).toHaveTextContent('Reports you’ve already posted keep their tracks.');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(quad.querySelector('[role="alertdialog"]')).toBeNull());
+    await expect(watchDisconnect).not.toHaveBeenCalled();
+  },
+};
+
+/** 7.9, not invited to Garmin: today's row, unchanged, and Strava's mark in its small box. */
+export const GarminComingSoon: Story = {
+  args: {} as never,
+  render: () => <GarminFrame view={{ kind: 'soon' }} />,
+  play: async ({ canvasElement }) => {
+    for (const q of quads(canvasElement)) {
+      const w = within(q);
+      await expect(w.getByText('Not available yet')).toBeVisible();
+      await expect(w.getByText('Coming soon')).toBeVisible();
+      await expect(w.queryByText('Garmin Connect™')).toBeNull();
+      await expect(q.querySelector('[data-slot="strava-tile"]')).toBeNull();
+      await expect(q.querySelector('[data-slot="watch-tile"]')).toBeNull();
     }
   },
 };

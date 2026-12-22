@@ -58,6 +58,7 @@ import {
 import { useConnection } from '@/lib/useConnection';
 import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
+import { watchPostingClosedWords } from '@/lib/watchConnection';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
 import { ConsoleModeProvider } from './ConsoleMode';
 import { InstrumentPane } from './InstrumentPane';
@@ -244,7 +245,12 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
         // A limit's refusal is a toast in its own words (D268), and the sheet keeps the Post — and
         // sends it once the window clears, unless the author changes it (`useResendOnReconnect`).
         if (result.refusal !== undefined) toastRefusal(result.refusal);
-        else setMessage(result.message);
+        else {
+          // A watch maker's posting switch is the server's refusal, so it's a toast too (D268).
+          const closed = watchPostingClosedWords(result.message);
+          if (closed !== null) toast({ title: closed, tone: 'warn' });
+          else setMessage(result.message);
+        }
         return;
       }
       capture('report_posted', { report_count: post.reports.length });
@@ -755,7 +761,7 @@ function WhichLake({
   onPhotos: (files: File[]) => void;
 }) {
   const gpxEnabled = useFeatureFlag('gpx-import', false);
-  const { gpxImport, googlePhotos } = useSheetSlots();
+  const { gpxImport, googlePhotos, watchSkates } = useSheetSlots();
   const outlines = useBodyOutlines();
   return (
     <section
@@ -783,6 +789,9 @@ function WhichLake({
             onPick={(picked) => updateSheet((p) => setReportBody(p, reportId, picked))}
           />
         }
+        {...(watchSkates !== undefined
+          ? { watch: (cards) => watchSkates({ reportId, ...cards }) }
+          : {})}
       />
     </section>
   );

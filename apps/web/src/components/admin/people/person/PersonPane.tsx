@@ -22,6 +22,7 @@ import { type PersonRead, shownName } from './personModel';
 import { stravaInviteRow } from './stravaInvite';
 import { usePersonHistoryControls } from './usePersonHistoryControls';
 import { usePersonWrites } from './usePersonWrites';
+import { watchInviteRows } from './watchInvite';
 
 /**
  * **The person page, wired** — the detail pane for one person, standing alone in its route or beside
@@ -105,6 +106,8 @@ function PersonPage({
     recordPresence: valid && people ? read(api.contentRecord.recordPresence, { userId: id }) : null,
     // The Strava gate's row (D481): an admin's alone.
     strava: valid && can('people.strava') ? read(api.stravaGate.forPerson, { userId: id }) : null,
+    // The watch makers' invitation rows: an admin's alone, as Strava's.
+    watch: valid && can('people.watch') ? read(api.watchGate.forPerson, { userId: id }) : null,
   });
   // Open as the page opens when it came back to a sitting a followed link left.
   const [recordOpen, setRecordOpen] = useState(recordSitting !== null);
@@ -159,6 +162,8 @@ function PersonPage({
   // The Strava row is a secondary read too: no row while on its way or failed.
   const stravaState = readState(reads.strava);
   const strava = stravaState.kind === 'value' ? stravaState.value : null;
+  const watchState = readState(reads.watch);
+  const watch = watchState.kind === 'value' ? watchState.value : null;
   // The person the record sheet is about, held through a blink of the person read (a failure, a
   // retry): an open sitting never unmounts under the operator, taking its open item and every row
   // restored in it along. The page is keyed on the person, so what is held is always theirs.
@@ -210,6 +215,7 @@ function PersonPage({
         recordPresence={reads.recordPresence}
         onReviewRecord={() => setRecordOpen(true)}
         stravaRow={stravaInviteRow(strava)}
+        watchRows={watchInviteRows(watch)}
         {...(className !== undefined && { className })}
       />
       {sheetPerson !== undefined && subject !== null && (

@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setSheet, useSheet } from '@/lib/sheetStore';
 import { installFakeStore, openSheet, reloadPage, stubObjectUrls } from '@/lib/sheetStore.fixtures';
+import { recordSheetTrack, resetSheetTracksForTests } from '@/lib/sheetTracks';
 import { type ConsoleMode, ConsoleModeProvider, useConsoleMode } from './ConsoleMode';
 import { InstrumentPane } from './InstrumentPane';
 import type { SheetBody } from './useSheetBody';
@@ -133,6 +134,7 @@ beforeEach(() => {
   reloadPage('user_1');
   h.queries.clear();
   h.pick = null;
+  resetSheetTracksForTests();
   setSheet(openSheet());
 });
 
@@ -175,6 +177,53 @@ describe('InstrumentPane (5.1)', () => {
       'data-track',
       '2',
     );
+  });
+
+  it('draws a skate older than the newest activities from the points this tab holds for it', () => {
+    // `listMine` reads the newest twenty; the watch card offers up to thirty, so a skate it offers
+    // can be missing from that page while its timed points are held here.
+    h.queries.set('gpsActivities:listMine', [{ activityId: 'newer', path: null }]);
+    recordSheetTrack('a1', [
+      { lat: 43.6, lng: -72.1, t: 1 },
+      { lat: 43.65, lng: -72.15, t: 2 },
+      { lat: 43.7, lng: -72.2, t: 3 },
+    ]);
+    setSheet({
+      ...openSheet(),
+      reports: (openSheet().reports as SheetReport[]).map((r) => ({ ...r, activityId: 'a1' })),
+    });
+    renderPane();
+    expect(screen.getByRole('region', { name: /with your put-in/ })).toHaveAttribute(
+      'data-track',
+      '3',
+    );
+  });
+
+  it('names the watch beside the lake for a skate from a watch, in the maker’s own spelling', () => {
+    h.queries.set('deliveries:myWatchSkates', [{ activityId: 'a1', credit: 'Garmin fēnix 8' }]);
+    setSheet({
+      ...openSheet(),
+      reports: (openSheet().reports as SheetReport[]).map((r) => ({ ...r, activityId: 'a1' })),
+    });
+    renderPane();
+    const credit = screen.getByText('Garmin fēnix 8');
+    expect(credit).toHaveAttribute('data-slot', 'device-credit');
+    expect(credit).not.toHaveClass('uppercase');
+    expect(screen.getByRole('heading', { name: 'Morey' })).toBeInTheDocument();
+  });
+
+  it('names no watch for a track that isn’t one of the person’s watch skates, or no track', () => {
+    h.queries.set('deliveries:myWatchSkates', [{ activityId: 'a2', credit: 'Garmin fēnix 8' }]);
+    setSheet({
+      ...openSheet(),
+      reports: (openSheet().reports as SheetReport[]).map((r) => ({ ...r, activityId: 'a1' })),
+    });
+    const { unmount } = renderPane();
+    expect(screen.queryByText('Garmin fēnix 8')).toBeNull();
+    unmount();
+    setSheet(openSheet());
+    renderPane();
+    expect(document.querySelector('[data-slot="device-credit"]')).toBeNull();
   });
 
   it('asks a where question over the lake, hides the hazards, and takes a click as its answer', () => {

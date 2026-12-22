@@ -1,3 +1,4 @@
+import { SKATE_DOOR_PARAM } from '@skating/core';
 import { z } from 'zod';
 
 /**
@@ -23,6 +24,12 @@ export const skaterRootSearchSchema = z.object({
     .optional()
     .catch(() => undefined),
   postBody: z
+    .string()
+    .min(1)
+    .optional()
+    .catch(() => undefined),
+  /** The held-skate door (core's `SKATE_DOOR_PARAM`; `skateDoorPath` builds its address). */
+  [SKATE_DOOR_PARAM]: z
     .string()
     .min(1)
     .optional()

@@ -45,6 +45,7 @@ import {
   TREND_CAPPED,
 } from './personFixtures';
 import { stravaInviteRow } from './stravaInvite';
+import { watchInviteRows } from './watchInvite';
 
 /**
  * Boards 8.1, 8.2, 8.5 and 8.6: the person page in the boards' detail column (760 × 900), on the
@@ -283,6 +284,49 @@ export const InviteToStrava: Story = {
     await expect(
       within(lever(canvasElement, 'strava')).getByRole('button', { name: 'Withdraw' }),
     ).toBeVisible();
+  },
+};
+
+/**
+ * A watch maker's invitation row, after Strava's: Invite at once, then Withdraw (asking why) once
+ * invited. The list ships empty; this is how the founder fills it, one person at a time.
+ */
+export const InviteToWatch: Story = {
+  render: function Render(args) {
+    const [invited, setInvited] = useState(false);
+    return (
+      <PersonBoard
+        {...args}
+        watchRows={watchInviteRows([
+          {
+            provider: 'garmin',
+            brand: 'Garmin',
+            byInvitation: true,
+            invited,
+            invitedAt: invited ? NOW : null,
+            connected: false,
+            leaving: false,
+          },
+        ])}
+        onWrite={(action) => {
+          args.onWrite?.(action);
+          if (action.kind === 'watch') setInvited(action.invite);
+          return true;
+        }}
+      />
+    );
+  },
+  play: async ({ canvasElement }) => {
+    await faceLoaded(slot(canvasElement, 'person-name'));
+    const row = () => lever(canvasElement, 'watch-garmin');
+    await expect(row()).toHaveTextContent('Garmin');
+    await expect(row()).toHaveTextContent('Not invited');
+    await userEvent.click(within(row()).getByRole('button', { name: 'Invite' }));
+    await waitFor(() => expect(row()).toHaveTextContent('Invited · Not connected yet'));
+    await waitFor(() =>
+      expect(slot(canvasElement, 'toast')).toHaveTextContent('Rob Tremblay can connect Garmin'),
+    );
+    await expect(within(row()).getByRole('button', { name: 'Withdraw' })).toBeVisible();
   },
 };
 

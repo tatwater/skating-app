@@ -1183,6 +1183,7 @@ describe('SHEET_SLOTS', () => {
       'gpxImport',
       'photoTileMenu',
       'stackedHazard',
+      'watchSkates',
     ]);
     setSheet(lakeSheet());
     fakes.queries.set('googlePhotos:available', true);

@@ -90,6 +90,15 @@ describe('restoreMatchesDoor', () => {
     expect(restoreMatchesDoor(onMorey(), { body: 'wb1' })).toBe(true);
   });
 
+  it('a skate door keeps a draft already on that skate, or any touched one, and replaces an untouched one', () => {
+    const onSkate = openPostSheet('activity', { activityId: 'a1' }, NOW, mint);
+    expect(restoreMatchesDoor(onSkate, { skate: 'a1' })).toBe(true);
+    expect(restoreMatchesDoor(onMorey(), { skate: 'a1' })).toBe(false);
+    expect(restoreMatchesDoor({ ...onMorey(), dirty: true }, { skate: 'a1' })).toBe(true);
+    const editing = { ...onSkate, mode: { kind: 'edit' as const, reportId: 'r1' } };
+    expect(restoreMatchesDoor(editing, { skate: 'a1' })).toBe(false);
+  });
+
   it('a different lake in the URL wins over an untouched restore', () => {
     expect(restoreMatchesDoor(onMorey(), { body: 'wb2' })).toBe(false);
   });

@@ -14,7 +14,9 @@ import {
 import { useQuery } from 'convex/react';
 import type * as maplibregl from 'maplibre-gl';
 import { useCallback, useMemo, useState } from 'react';
+import { DeviceCredit } from '@/components/skater/credit/DeviceCredit';
 import { updateSheet } from '@/lib/sheetStore';
+import { useSheetTracks } from '@/lib/sheetTracks';
 import { useCoarsePointer } from '@/lib/useCoarsePointer';
 import { cn } from '@/lib/utils';
 import { AddTrack } from './AddTrack';
@@ -28,6 +30,7 @@ import { mapProjection } from './instrumentProjection';
 import { offeredEndChips } from './reportCalendar';
 import { Timeline } from './Timeline';
 import type { SheetBody } from './useSheetBody';
+import { useSkateCredit } from './useSkateCredit';
 import { useSkateWeather, useSkateWindowHours } from './useSkateWeather';
 import { WeatherBand } from './WeatherBand';
 
@@ -112,10 +115,17 @@ export function InstrumentPane({
 
   // The linked track, when a server activity is attached (an import, an unreported skate).
   const mine = useQuery(api.gpsActivities.listMine, report.activityId !== undefined ? {} : 'skip');
+  const timedTracks = useSheetTracks();
   const track = useMemo(() => {
     const path = mine?.find((a) => a.activityId === report.activityId)?.path;
-    return path?.type === 'LineString' ? (path.coordinates as number[][]) : undefined;
-  }, [mine, report.activityId]);
+    if (path?.type === 'LineString') return path.coordinates as number[][];
+    // `listMine` is the newest twenty, and the watch card offers older skates than that: one it
+    // doesn't name still draws from the timed points this tab holds for it (an import, a watch skate).
+    const points = report.activityId !== undefined ? timedTracks[report.activityId] : undefined;
+    return points !== undefined && points.length >= 2
+      ? points.map((p) => [p.lng, p.lat])
+      : undefined;
+  }, [mine, timedTracks, report.activityId]);
 
   const input: InstrumentInput = useMemo(
     () => ({
@@ -152,6 +162,8 @@ export function InstrumentPane({
     });
 
   const name = report.bodyName ?? body?.name ?? 'This lake';
+  // The watch it came from, beside the lake, when the linked skate is one from a watch.
+  const credit = useSkateCredit(report.activityId);
   const question =
     mode?.kind === 'where'
       ? {
@@ -194,11 +206,7 @@ export function InstrumentPane({
           </button>
         </div>
       ) : (
-        <div className="flex items-center gap-(--space-3_5) px-(--space-6) pt-(--space-4_5)">
-          <h2 className="m-0 text-disp leading-none font-semibold tracking-kick text-fg uppercase">
-            {name}
-          </h2>
-        </div>
+        <InstrumentTitle name={name} credit={credit} />
       )}
       <div className="relative mx-(--space-6) mt-(--space-1_5) min-h-0 flex-1">
         {body?.polygon ? (
@@ -264,5 +272,25 @@ export function InstrumentPane({
         />
       </div>
     </section>
+  );
+}
+
+/**
+ * The instrument's title: the lake, and for a skate from a watch the watch beside it after a
+ * hairline, by its own name in its own case (the lake is set in caps; the device never is).
+ */
+export function InstrumentTitle({ name, credit }: { name: string; credit: string | null }) {
+  return (
+    <div className="flex items-center gap-(--space-3_5) px-(--space-6) pt-(--space-4_5)">
+      <h2 className="m-0 text-disp leading-none font-semibold tracking-kick text-fg uppercase">
+        {name}
+      </h2>
+      {credit !== null ? (
+        <>
+          <i aria-hidden className="block h-4 w-px bg-line2" />
+          <DeviceCredit credit={credit} lead="none" className="text-row leading-none text-fg1" />
+        </>
+      ) : null}
+    </div>
   );
 }

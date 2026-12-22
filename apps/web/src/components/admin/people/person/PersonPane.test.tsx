@@ -207,6 +207,34 @@ describe('the reads', () => {
     expect(screen.queryByText(/places used/)).toBeNull();
   });
 
+  it('an admin reads the watch makers’ rows and sees them after Strava’s; anyone else asks nothing', () => {
+    answer({
+      'watchGate:forPerson': [
+        {
+          provider: 'garmin',
+          brand: 'Garmin',
+          byInvitation: true,
+          invited: true,
+          invitedAt: NOW - 1,
+          connected: false,
+          leaving: false,
+        },
+      ],
+    });
+    const { unmount } = render(<PersonPane userId={ROB_ID} />);
+    expect(mocks.calls.get('watchGate:forPerson')).toEqual({ userId: ROB_ID });
+    expect(screen.getByText('Garmin')).toBeInTheDocument();
+    expect(screen.getByText('Invited · Not connected yet')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeInTheDocument();
+    unmount();
+
+    mocks.calls.clear();
+    mocks.denied.add('people.watch');
+    render(<PersonPane userId={ROB_ID} />);
+    expect(mocks.calls.has('watchGate:forPerson')).toBe(false);
+    expect(screen.queryByText('Invited · Not connected yet')).toBeNull();
+  });
+
   it('without the audit read, no History and no staff reads', () => {
     mocks.denied.add('audit.read');
     answer();
@@ -793,7 +821,24 @@ describe('the write hook', () => {
       userId: ROB_ID,
       reason: 'Swap',
     });
-    expect(mocks.announce).toHaveBeenCalledTimes(12);
+    await run({ kind: 'watch', provider: 'garmin', invite: true });
+    expect(called('watchGate:invite')).toHaveBeenLastCalledWith({
+      userId: ROB_ID,
+      provider: 'garmin',
+    });
+    await run({ kind: 'watch', provider: 'garmin', invite: false, reason: 'Trial over' });
+    expect(called('watchGate:withdraw')).toHaveBeenLastCalledWith({
+      userId: ROB_ID,
+      provider: 'garmin',
+      reason: 'Trial over',
+    });
+    await run({ kind: 'watch', provider: 'garmin', invite: false });
+    expect(called('watchGate:withdraw')).toHaveBeenLastCalledWith({
+      userId: ROB_ID,
+      provider: 'garmin',
+      reason: '',
+    });
+    expect(mocks.announce).toHaveBeenCalledTimes(15);
   });
 
   it('reports success as soon as the server answers — the toast never holds it up', async () => {
