@@ -1,6 +1,6 @@
 import { FRESHNESS_WINDOW_MS } from '@skating/core';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   connectedSince,
   legCredit,
@@ -24,10 +24,12 @@ import {
   type WatchSkate,
   watchPostingOpen,
   withCredit,
+  withDeadline,
 } from './watchSkates';
 
 const NOW = Date.UTC(2027, 0, 16, 17, 0);
 const HOUR = 3600_000;
+const DAY = 24 * HOUR;
 
 describe('the device credit', () => {
   it('rides the author’s name, untouched', () => {
@@ -94,6 +96,19 @@ const watch = (over: Partial<WatchSkate> & { activityId: string }): WatchSkate =
 const ids = (list: SkateToReport[]) => list.map((e) => `${e.kind}:${e.skate.activityId}`);
 
 describe('skatesToReport', () => {
+  it('stops offering a watch skate that crossed the seven days while the list was cached', () => {
+    const old = watch({
+      activityId: 'w-old',
+      startTime: NOW - 8 * DAY,
+      endTime: NOW - 8 * DAY + HOUR,
+    });
+    const noEnd = watch({ activityId: 'w-noend', startTime: NOW - 8 * DAY });
+    delete (noEnd as { endTime?: number }).endTime;
+    expect(ids(skatesToReport([], [old, noEnd, watch({ activityId: 'w-new' })], NOW))).toEqual([
+      'watch:w-new',
+    ]);
+  });
+
   it('offers recordings as before: unreported, not waved off, inside the week', () => {
     const list = skatesToReport(
       [
@@ -246,9 +261,11 @@ describe('skateDoorPlan', () => {
       kind: 'closed',
       closed: SKATE_DOOR_WORDS.tooOld,
     });
+    // Gone may mean replaced by the phone's own recording of it, which waits in the list.
     expect(skateDoorPlan({ state: 'gone' })).toEqual({
       kind: 'closed',
       closed: SKATE_DOOR_WORDS.gone,
+      toList: true,
     });
     expect(SKATE_DOOR_WORDS.tooOld).toContain('seven days');
   });
@@ -296,7 +313,7 @@ describe('skateDoorPlan', () => {
         startTime: 100,
         track: null,
       }),
-    ).toEqual({ kind: 'open', activityId: 'a2', startMs: 100, endMs: 100, points: [] });
+    ).toEqual({ kind: 'open', activityId: 'a2', startMs: 100, points: [] });
   });
 });
 
@@ -430,5 +447,26 @@ describe('tracksLayerCredit', () => {
     expect(tracksLayerCredit(3, [])).toBeNull();
     expect(tracksLayerCredit(3, undefined)).toBeNull();
     expect(tracksLayerCredit(3, ['strava', 'gpx'])).toBeNull();
+  });
+});
+
+describe('withDeadline', () => {
+  it('hands on what settles in time', async () => {
+    await expect(withDeadline(Promise.resolve(7), 1000)).resolves.toBe(7);
+    await expect(withDeadline(Promise.reject(new Error('refused')), 1000)).rejects.toThrow(
+      'refused',
+    );
+  });
+
+  it('rejects a read that never comes back, so the door says it couldn’t open', async () => {
+    vi.useFakeTimers();
+    try {
+      const pending = withDeadline(new Promise<number>(() => {}), 1000);
+      const settled = expect(pending).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(1000);
+      await settled;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

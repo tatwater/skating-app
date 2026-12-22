@@ -27,7 +27,13 @@ import { getDraft, getTrack, saveImportedTrack } from './draftStore';
 import { getSuggestedSkateWindow } from './dwellTracker';
 import { getSheet } from './sheetStore';
 import { MARK_SKATE_SHEET_OPENED, stampOpenedSheet } from './skateSheetOpened';
-import { ownRecordingDoor, type SkateDoorClosed, skateDoorPlan } from './watchSkates';
+import {
+  ownRecordingDoor,
+  SKATE_DOOR_READ_MS,
+  type SkateDoorClosed,
+  skateDoorPlan,
+  withDeadline,
+} from './watchSkates';
 
 export interface DoorParams {
   body?: string;
@@ -326,12 +332,19 @@ async function openSkateDoor(
   showPutInDefault: boolean | undefined,
   now: number,
 ): Promise<PostSheet | SkateDoorClosed | null> {
-  const answer = await convex.query(api.deliveries.skateForSheet, {
-    activityId: activityId as Id<'gpsActivities'>,
-  });
+  // A read that fails, or doesn't come back (no connection), reaches the tab's Try again.
+  const answer = await withDeadline(
+    convex.query(api.deliveries.skateForSheet, {
+      activityId: activityId as Id<'gpsActivities'>,
+    }),
+    SKATE_DOOR_READ_MS,
+  );
   if (answer.state === 'gone') {
-    // A failed read reaches the tab's Try again, rather than saying the skate is gone.
-    const mine = await convex.query(api.gpsActivities.listMine, {});
+    // Not "gone" for a failed read either.
+    const mine = await withDeadline(
+      convex.query(api.gpsActivities.listMine, {}),
+      SKATE_DOOR_READ_MS,
+    );
     const step = ownRecordingDoor(
       mine.find((a) => a.activityId === activityId),
       now,
@@ -349,6 +362,7 @@ async function openSkateDoor(
     return {
       closed: plan.closed,
       ...(plan.reportId !== undefined ? { reportId: plan.reportId } : {}),
+      ...(plan.toList ? { toList: plan.toList } : {}),
     };
   }
   stampOpenedSheet(answer, (args) => convex.mutation(MARK_SKATE_SHEET_OPENED, args));
@@ -367,7 +381,9 @@ async function openSkateDoor(
       ...(plan.waterBodyId !== undefined ? { waterBodyId: plan.waterBodyId } : {}),
       activityId: plan.activityId,
       showPutIn,
-      gpsWindow: { endMs: plan.endMs, startMs: plan.startMs },
+      ...(plan.endMs !== undefined
+        ? { gpsWindow: { endMs: plan.endMs, startMs: plan.startMs } }
+        : {}),
     },
     now,
     randomUUID,

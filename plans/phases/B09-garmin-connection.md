@@ -1114,7 +1114,16 @@ door, from the push and from the bell alike.
 - **A `gone` answer falls back to the person's own recordings**, which open as the `activity` door
   does, unless already posted from or too old, which the door says up front.
 - **The door's words are a toast** (D268): *You already posted a report from this skate.* (with *See
-  your report*), the founder's too-old sentence, and *That skate isn't here anymore.*
+  your report*), the founder's too-old sentence, and *That skate isn't here anymore.* (with *See your
+  skates*: a watch copy the dedup let go has a phone recording in its place, waiting on the You tab).
+- **The door waits ten seconds for the server**, then offers *Try again*: a one-shot read waits for a
+  connection rather than failing, and the push's tap used to open the You tab, which works offline.
+- **A held skate with no end time** opens without the device's times, as the `activity` door does,
+  rather than a zero-length skate at GPS precision.
+- **A watch skate past the seven days leaves the list** on the phone's clock too, since the server's
+  cached answer doesn't move as time passes.
+- **Not now on a watch copy the dedup has since let go** dismisses nothing: the server no longer has
+  that skate, and the recording that replaced it stays on the list until it is dismissed there.
 - **The track's times go into the phone's imported tracks**, so photos place along it as along a GPX
   import; a failed write costs only the placement. A held skate kept without a track opens with the
   lake and the times alone.

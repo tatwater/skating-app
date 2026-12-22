@@ -117,6 +117,9 @@ export function skatesToReport(
   }
   for (const skate of watch) {
     if (skate.state !== 'postable') continue;
+    // The server's answer stands still while it's cached: a skate that crosses the seven days
+    // meanwhile isn't offered, rather than offering a refusal.
+    if (freshnessRefusal(skate.endTime ?? skate.startTime, now) !== null) continue;
     out.push({ kind: 'watch', skate, startTime: skate.startTime, dismissed: skate.dismissed });
   }
   out.sort(compareHeldSkates);
@@ -210,6 +213,34 @@ export const SKATE_DOOR_WORDS = {
 export interface SkateDoorClosed {
   closed: string;
   reportId?: string;
+  /**
+   * Whether to offer the person's list of skates: a skate that's gone may have been replaced by
+   * the same skate from another device (a recording of the phone's own), which waits there.
+   */
+  toList?: true;
+}
+
+/**
+ * How long the skate door waits for the server before saying it couldn't open, so a phone with no
+ * connection reaches *Try again* rather than a spinner (a one-shot read waits for the server).
+ */
+export const SKATE_DOOR_READ_MS = 10_000;
+
+/** `promise`, or a rejection once `ms` has passed without it settling. */
+export function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('The server didn’t answer in time.')), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 /** What the skate door does with the server's answer. */
@@ -219,7 +250,8 @@ export type SkateDoorPlan =
       activityId: string;
       waterBodyId?: string;
       startMs: number;
-      endMs: number;
+      /** When the skate ended, when the device said; unknown, the sheet asks as it does for any. */
+      endMs?: number;
       /** The track's first point, for snapping the put-in, when a track was kept. */
       start?: { lat: number; lng: number };
       /** The track's timed points, for placing photos (D478); empty when none was kept. */
@@ -259,7 +291,7 @@ export function skateDoorPlan(answer: SkateForSheetAnswer): SkateDoorPlan {
     case 'tooOld':
       return { kind: 'closed', closed: SKATE_DOOR_WORDS.tooOld };
     case 'gone':
-      return { kind: 'closed', closed: SKATE_DOOR_WORDS.gone };
+      return { kind: 'closed', closed: SKATE_DOOR_WORDS.gone, toList: true };
     case 'postable': {
       const first = answer.track?.path.coordinates[0];
       return {
@@ -267,7 +299,7 @@ export function skateDoorPlan(answer: SkateForSheetAnswer): SkateDoorPlan {
         activityId: answer.activityId,
         ...(answer.waterBodyId !== undefined ? { waterBodyId: answer.waterBodyId } : {}),
         startMs: answer.startTime,
-        endMs: answer.endTime ?? answer.startTime,
+        ...(answer.endTime !== undefined ? { endMs: answer.endTime } : {}),
         ...(first !== undefined && first.length >= 2
           ? { start: { lat: first[1] as number, lng: first[0] as number } }
           : {}),

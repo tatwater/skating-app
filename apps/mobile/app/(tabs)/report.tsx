@@ -52,6 +52,8 @@ export default function ReportScreen() {
   const toast = useToast();
   const toastRef = useRef(toast);
   toastRef.current = toast;
+  /** The door that answered closed: not opened (or toasted) again when only the profile changes. */
+  const closedFor = useRef<string | null>(null);
   /** Why a door did not replace the open sheet, shown on it until the next door. */
   const [heldBecause, setHeldBecause] = useState<string | null>(null);
   const openedFor = useRef<string | null>(getSheet() ? '' : null);
@@ -69,6 +71,8 @@ export default function ReportScreen() {
     // A door already open, or the tab revisited with the sheet still there: leave it.
     if (openedFor.current === key && getSheet() !== null) return;
     if (openedFor.current !== null && key === '' && getSheet() !== null) return;
+    if (closedFor.current === key) return;
+    closedFor.current = null;
     let cancelled = false;
     openedFor.current = key;
     setHeldBecause(null);
@@ -98,7 +102,10 @@ export default function ReportScreen() {
         if (cancelled || sheet === undefined) return;
         if (sheet === null || isClosed(sheet)) {
           setClosed(isClosed(sheet) ? sheet : null);
-          if (isClosed(sheet)) toastRef.current(sheet.closed);
+          if (isClosed(sheet)) {
+            closedFor.current = key;
+            toastRef.current(sheet.closed);
+          }
           setState('gone');
           return;
         }
@@ -162,6 +169,9 @@ export default function ReportScreen() {
             >
               See your report
             </Button>
+          ) : null}
+          {closed?.toList ? (
+            <Button onPress={() => router.navigate('/you')}>See your skates</Button>
           ) : null}
           <Button onPress={() => router.navigate(doorHref({}))}>Start a new one</Button>
         </YStack>
