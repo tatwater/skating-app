@@ -160,23 +160,27 @@ it is, and everything this notice says about what Garmin sends is here.
 - **What we ask Garmin for.** Your activities, and nothing else. We never ask for health, sleep or
   body data.
 - **What Garmin sends, and what we keep.** Once you connect, Garmin sends our server each activity
-  your watch records, whatever kind of activity it was recorded as. We keep only an activity that
-  was on a lake Gli lists and during the skating season; any other is thrown away as it arrives and
-  never stored. For a skate we keep, we store its track, with the time of each point.
+  your watch records, whatever kind of activity it was recorded as. Anything that isn't on or
+  adjacent to a lake Gli lists, during the skating season, is deleted the moment it arrives and
+  never stored. For a skate on the ice, we keep its track, with the time of each point, and the
+  name of the device that recorded it. For something recorded beside a lake but not on the ice,
+  like a run along the lake road, we never keep its route: only the lake, when it started and
+  ended, and the device's name, so we can invite you to write a report.
 - **How we use a kept skate.** To invite you to write a report about it: by email, which names the
   lake and the day and may show a map of your own track; by push notification, which names only
   the lake and the day; and in the app. If you say yes, we use it to fill in the report for you
-  (the lake, the day and the track) and to place your photos along the track.
+  (the lake, the day and the track, when we kept one) and to place your photos along the track.
 - **Nothing from your watch is published unless you post the report.** Once you post it, the track
   shows on your report and can appear in the community skate-paths layer under the same switches
   as any recorded skate (the report's **"Show where I got on the ice"**, and the setting for all
   your tracks in Settings), credited as coming from a Garmin device. When you post, the time of
   each point is dropped; the report keeps when the skate started and ended. A photo placed along
   the track keeps that place on the map.
-- **Saying no, or not answering.** If you say no to the invitation, the track is deleted. One you
-  leave unanswered is deleted after **14 days**.
-- **Disconnecting**, in Settings, stops Garmin sending anything and deletes the tracks you haven't
-  posted. Tracks on reports you've posted stay with those reports.
+- **Dismissing the invitation, or not answering it.** Dismissing an invitation deletes nothing:
+  you can still write a report from that skate for **7 days** after it. Anything you haven't
+  posted is deleted after **14 days**.
+- **Disconnecting**, in Settings, stops Garmin sending anything and deletes at once everything it
+  sent that you haven't posted. Tracks on reports you've posted stay with those reports.
 - **Who receives it.** Convex stores it and runs our server. Vercel hosts the website that shows
   you your track and, once you post, your report. Sentry gets error diagnostics only, with location
   and personal data removed before anything is sent. Resend delivers the invitation email. Expo,

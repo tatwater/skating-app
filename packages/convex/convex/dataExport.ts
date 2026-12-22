@@ -30,6 +30,8 @@ import {
   isAccountBoundTrackProvider,
   mintRefCode,
   STRAVA_GATE_WORDS,
+  WATCH_WORDS,
+  watchBrandOf,
 } from '@skating/core';
 import { dataExportEmail, hudBytes, hudDay, hudStamp, hudWhen } from '@skating/email';
 import { ConvexError, v } from 'convex/values';
@@ -69,6 +71,11 @@ const PHOTO_BYTE_BUDGET = 25 * 1024 * 1024;
 
 /** Per-table ceiling on what one bundle carries. Far above any real contributor. */
 const ROW_CAP = 5000;
+/**
+ * Held watch skates' times read at most (B09 §4.2): each row is up to 8,192 numbers, so the bound is
+ * on bytes, and far above the skates one person holds inside their 14 days.
+ */
+const HELD_TIMES_CAP = 60;
 
 /**
  * **Per-table caps for `collectRecords`** (B07-4). Sized so the worst case of all of them together
@@ -262,6 +269,17 @@ export const collect = internalQuery({
       .take(ROW_CAP);
     // The Strava gate (D481): whether they were invited to connect, and when.
     const stravaInvite = await stravaInviteOf(ctx, userId);
+    // A watch maker's invitation list (B09 §9), and the times of the watch skates still held (B09
+    // §4.2): each held skate's times are theirs until it is posted or deleted. A held skate lasts
+    // 14 days, so a person has a few; the cap is a bound, and a cut list says so.
+    const watchInvites = await ctx.db
+      .query('watchInvites')
+      .withIndex('by_user_provider', (q) => q.eq('userId', userId))
+      .take(ROW_CAP);
+    const heldTimes = await ctx.db
+      .query('heldTrackTimes')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .take(HELD_TIMES_CAP + 1);
     // A photo an erasure let go of but could not delete (D248) is kept only as the pointer to its
     // blobs for the orphan sweep; it is no longer theirs to export.
     const photos = (
@@ -420,6 +438,11 @@ export const collect = internalQuery({
       })),
       // The Strava gate (D481): goes with the gate.
       stravaInvite: stravaInvite === null ? null : { invitedAt: stravaInvite.invitedAt },
+      watchInvites: watchInvites.map((i) => ({ provider: i.provider, invitedAt: i.invitedAt })),
+      heldTrackTimes: heldTimes
+        .slice(0, HELD_TIMES_CAP)
+        .map((h) => ({ activityId: h.activityId, times: h.times })),
+      ...(heldTimes.length > HELD_TIMES_CAP ? { heldTrackTimesCapped: true as const } : {}),
       // Their own photos whatever a moderator decided (B01-5e): a hidden or removed photo is still
       // theirs, so it ships with its bytes and its status; a purged one (its bytes deleted on the
       // removal's clock) ships as a line without bytes — no storage id to fetch.
@@ -771,6 +794,10 @@ export function accountDecisionWords(row: Doc<'moderationActions'>): string | nu
       return STRAVA_GATE_WORDS.exportInvited;
     case 'withdraw_strava_invite':
       return STRAVA_GATE_WORDS.exportWithdrawn;
+    case 'invite_to_watch':
+      return WATCH_WORDS.exportInvited(watchBrandOf(m.provider));
+    case 'withdraw_watch_invite':
+      return WATCH_WORDS.exportWithdrawn(watchBrandOf(m.provider));
     default:
       return null;
   }

@@ -1131,6 +1131,26 @@ like Gli, and a skater's report can reach the group they already read.*
 - *Sign out everywhere else* walked on dev with two browsers and the phone app signed in: the count, the confirm, the toast, and the other browser and the phone signed out within about a minute; it is unproven against real Clerk until then (D486)
 - *Confirm it's you* walked on dev on a session past its window (D490): a passkey added, renamed and removed (with that same passkey), *Sign out everywhere else*, a phone number added and removed; each in our dialog, never Clerk's card. Then the sign-up notice under its real slug seen to arrive twice, ours and Clerk's, before Clerk's delivery of it goes off
 
+## Phase B09 — The Garmin connection: a skate from the watch becomes an invitation to report
+🟡 **In progress** 2026-12-21 · [plan](./phases/B09-garmin-connection.md) · D491 D492 D493 D494 D495
+
+A skater the founder has invited connects Garmin Connect from Settings on the web. Each activity
+Garmin sends is kept only when it was on or adjacent to a listed lake inside the season window, whatever
+the watch called it; everything else is dropped on arrival. A skate with enough of its track on the
+ice is held with a time on each point; one that only passed a lake keeps no points at all. Either
+becomes an invitation by email, in the bell and as a push, with one reminder that evening; the
+report sheet opens with the lake, the day and any track filled in, and the skater's photos placed
+along it. Nothing is published unless they post, and posting from a watch skate has a switch of its
+own. A skate can be posted from for 7 days; dismissing only quiets it; anything unposted goes after
+14 days, or at once on a disconnect. A shown Garmin skate carries the device credit beside its
+author's name, drawn inside any map image that leaves the app. The provider-neutral part, built for
+any watch maker, comes first; the Garmin adapter waits on Garmin's answer about a public repository.
+
+#### Owed
+- Garmin's answer on where the adapter's code may live, and the portal facts in the plan's §17, before B09-5
+- The founder's word that Garmin is content, before anyone but his testers is invited or posting opens for anyone (no date set: it may come early)
+- B09-1 (the provider-neutral server half, D491–D495) on its branch, its largest writes proven on a throwaway local backend: its PR, then a widen-only deploy with nothing to backfill → [plan §20](./phases/B09-garmin-connection.md)
+
 ## Deferred register
 
 Everything deliberately not done, in one place, with what it waits on — grouped by the blocker, since
@@ -1170,7 +1190,7 @@ here and defers to this table. The long-form register this table replaced is arc
 
 | Item | Status | Blocked on | Where |
 | --- | --- | --- | --- |
-| **GPS-provider partner applications — Garmin / COROS / Polar** — Garmin accepted 2026-12-20; ahead of any Garmin build, account deletion erases a Garmin-delivered track even on a report that stays and Strava push refuses one (D485), and the terms and the privacy notice of 2026-12-21 say what Garmin will do | 🟡 | founder: COROS and Polar, none submitted (2026-09-17); Garmin's next step is the build, then mockups to Garmin 30 days before its first screen | [`backlog/partnerships.md`](./backlog/partnerships.md) *Founder rulings, 2026-12-21* · `08` L8 |
+| **GPS-provider partner applications — Garmin / COROS / Polar** — Garmin accepted 2026-12-20; ahead of any Garmin build, account deletion erases a Garmin-delivered track even on a report that stays and Strava push refuses one (D485), and the terms and the privacy notice of 2026-12-21 say what Garmin will do | 🟡 | founder: COROS and Polar, none submitted (2026-09-17); Garmin's next step is the build, then advance notice to Garmin, with mockups, before its first screen | [`backlog/partnerships.md`](./backlog/partnerships.md) *Founder rulings, 2026-12-21* · `08` L8 |
 | **Watch capture adapters + the watch-wins ingest path (L8)** — a provider-aware ingest (`ingestTrack` is `native`-only), the server webhook, per-provider ToS/brand at landing; for Garmin, the invitation's 14-day expiry and per-point times held until posting (D478 changes); Health Connect after the Play account and its health-data review; the first look at A08 §2.4a's dedup thresholds against real dual-source rows | ⚪ | one partner approval, or the Play account | `backlog/partnerships.md`, A08 |
 | **Removing the Strava gate** (D481) — the invitation gate comes out once Strava raises Gli's cap; the steps are written | ⚪ | Strava's review of the capacity form, which waits on ten athletes | [`backlog/partnerships.md`](./backlog/partnerships.md) *Removing the Strava gate* |
 | **Planet** (PlanetScope, ~3 m near-daily) | ⚪ | real use of the Copernicus link **and** a freeze event the 5-day revisit missed — the first is unmeasurable until analytics exist (L12) | `05`, D75 |

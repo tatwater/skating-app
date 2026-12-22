@@ -1828,6 +1828,19 @@ describe('a track that goes with the account (D485)', () => {
         ctx.db.patch(id, { provider, providerActivityId: `${provider}-${key}` }),
       );
     }
+    // Posting from a watch skate is a switch of its own (B09 §9), off by default: opened here.
+    if (provider === 'garmin') {
+      await t.run(async (ctx) => {
+        const flags = await ctx.db.query('featureFlags').collect();
+        if (!flags.some((f) => f.key === 'garmin-posts')) {
+          await ctx.db.insert('featureFlags', {
+            key: 'garmin-posts',
+            enabled: true,
+            updatedAt: T0,
+          });
+        }
+      });
+    }
     return id;
   }
 

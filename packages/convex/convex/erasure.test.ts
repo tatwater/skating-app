@@ -823,6 +823,33 @@ describe('a report', () => {
     );
   });
 
+  test('a skate a watch maker delivered goes with its erased report, its times with it (B09 §4.3)', async () => {
+    const { t, author, waterBodyId } = await setup();
+    const { reportIds } = await seedPost(t, author.id, waterBodyId, 2);
+    const [gone] = reportIds as [Id<'reports'>];
+    const activityId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert('gpsActivities', {
+        userId: author.id,
+        provider: 'garmin' as const,
+        providerActivityId: 'garmin-1',
+        sportType: 'IceSkate',
+        startTime: T0 - 3600_000,
+        detectedAt: T0,
+        promptState: 'converted' as const,
+        linkedReportId: gone,
+      });
+      await ctx.db.patch(gone, { activityId: id });
+      await ctx.db.insert('heldTrackTimes', { activityId: id, userId: author.id, times: [1, 2] });
+      return id;
+    });
+    await author.as.mutation(api.reports.remove, { reportId: gone });
+    advance(31 * DAY);
+    await sweep(t);
+    expect(await erasedCount(t, 'report')).toBe(1);
+    expect(await get(t, activityId)).toBeNull();
+    expect(await t.run((ctx) => ctx.db.query('heldTrackTimes').collect())).toEqual([]);
+  });
+
   test("one tick's erasures of one author settle their photos together, against what still stands", async () => {
     const { t, author, waterBodyId } = await setup();
     const { reportIds, photoIds } = await seedPost(t, author.id, waterBodyId, 3);

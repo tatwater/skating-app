@@ -199,6 +199,12 @@ export const CAPABILITIES = {
     'Invite a person to connect Strava, or withdraw it, while Strava caps Gli at ten athletes (D481).',
   ),
 
+  // The watch makers' invitation lists (B09 §9): goes when no maker is by invitation.
+  'people.watch': write(
+    'admin',
+    'Invite a person to connect a watch maker, or withdraw it, while that maker is by invitation.',
+  ),
+
   // ── Machinery ─────────────────────────────────────────────────────────────────────────────────
   'machinery.read': read(
     'admin',

@@ -115,6 +115,19 @@ const RULES: Readonly<Record<string, Rule>> = {
       'a second disconnect finds none to revoke.',
     by: 'scheduleStravaRevoke',
   },
+  // B09 §4.6: the watch makers' connect and disconnect, through the one let-go step.
+  'connections.ts#complete': {
+    bounded:
+      'Each token exchange spends a single-use state the same signed-in person minted; a refused ' +
+      'store lets go of the tokens just obtained, once.',
+    by: 'takeState',
+  },
+  'connections.ts#disconnect': {
+    bounded:
+      'One let-go at the maker per connection it deletes: a person holds one row per maker, and a ' +
+      'second disconnect finds none.',
+    by: 'scheduleLetGo',
+  },
   'http.ts#POST STRAVA_WEBHOOK_PREFIX': {
     bounded:
       'Strava’s deauthorization webhook (D487), at an address ending in its secret: one check per ' +

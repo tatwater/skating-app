@@ -163,10 +163,12 @@ One line per table: what it's for, and the decision or phase that made it. Group
 
 | Table | For |
 | --- | --- |
-| `gpsActivities` | a recorded skate — ours (`native`); one day an imported GPX (backlog) or a watch adapter's — resolved to the body it was on (D44), linked to a report, the substrate of the aggregate layer (D58) — Phase 08 |
+| `gpsActivities` | a recorded skate — ours (`native`), an imported GPX, or one a watch maker delivered (held for an invitation, credited by `deviceModel`, its route kept only when it was on the ice) — resolved to the body it was on (D44), linked to a report, the substrate of the aggregate layer (D58) — Phase 08, B09 |
+| `heldTrackTimes` | a held watch skate's time per track point, one row per skate kept with its track, for placing photos while its owner writes the report; deleted when the report is posted and with the skate — B09 §4.2 |
 | `activityConnections` | a person's link to a provider, tokens included; Strava push today — D24 |
-| `oauthStates` | short-lived OAuth `state` nonces — Phase 08; Google Photos' too, marked `consumedAt` rather than deleted while its pick is in flight — A10-8 |
+| `oauthStates` | short-lived OAuth `state` nonces — Phase 08; Google Photos' too, marked `consumedAt` rather than deleted while its pick is in flight — A10-8; a watch maker's, with a PKCE `codeVerifier` when its sign-in takes one — B09 §4.6 |
 | `stravaInvites` | the Strava gate: who an admin invited to connect Strava while Strava caps the app at ten athletes; one row per invited person, erased with the account, exported as a date; goes when the gate does (`plans/backlog/partnerships.md`) — D481 |
+| `watchInvites` | the watch makers' gate: who an admin invited to connect a maker that is by invitation; one row per person per maker, erased with the account, exported as a date; goes when no maker is by invitation — B09 §9 |
 | `photoPickerSessions` | a web *From Google Photos* in flight: one Photos Picker session and its one-hour access token, no refresh token; deleted when done, swept past its hour, erased with the account — A10-8, D207 |
 
 ### Weather

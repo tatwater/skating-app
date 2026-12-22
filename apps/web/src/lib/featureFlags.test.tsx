@@ -99,11 +99,13 @@ describe('useFeatureFlag', () => {
     expect(hook.result.current).toBe(true);
   });
 
-  it('registers exactly the three B03 flags, still', () => {
+  it('registers exactly the three B03 flags and the two watch posting switches (B09)', () => {
     expect([...FEATURE_FLAGS]).toEqual([
       'latest-text-search',
       'latest-skater-filter',
       'gpx-import',
+      'garmin-posts',
+      'garmin-posts-invited',
     ]);
   });
 });

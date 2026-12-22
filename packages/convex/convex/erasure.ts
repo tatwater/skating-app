@@ -33,6 +33,7 @@
 import {
   type CronReport,
   cronReportOf,
+  isWatchMaker,
   POST_MAX_REPORTS,
   PRIVACY_COUNTS,
   type PrivacyJob,
@@ -1507,7 +1508,9 @@ function eraseRevisions(
  *   both ways (`linkedReportId` cleared; the Report's `activityId` goes with the row), which is
  *   exactly D58's "not linked to a visible report" — an unpublished recording, as account deletion
  *   reads it — and the prompt is settled (`dismissed`), so nobody is asked again to report a skate
- *   they deleted the report of. It stays in their list of skates, and the path is theirs.
+ *   they deleted the report of. It stays in their list of skates, and the path is theirs. **Except
+ *   a skate a watch maker delivered** (B09 §4.3), which was kept only to be reported from: it is
+ *   deleted with its leftovers, in a job right after this tick.
  * - **An access alert filed from it** keeps its own life too (others vote on it), with its link to
  *   the Report removed.
  * - **Point events stay** (founder ruling): they carry no content — a delta, a reason, the Report's
@@ -1617,6 +1620,13 @@ async function eraseReport(
     if (activity?.linkedReportId === report._id) {
       tick.reads.touch('activity');
       await ctx.db.patch(activity._id, { linkedReportId: undefined, promptState: 'dismissed' });
+      // A watch maker's skate is kept only to be reported from (B09 §4.3): with its report gone it
+      // has no reason to stay, so it goes too, with its leftovers, in a job of its own.
+      if (isWatchMaker(activity.provider)) {
+        await ctx.scheduler.runAfter(0, internal.deliveries.dropDeliveredSkate, {
+          activityId: activity._id,
+        });
+      }
     }
   }
 

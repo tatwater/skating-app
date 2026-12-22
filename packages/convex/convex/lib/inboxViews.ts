@@ -20,6 +20,7 @@ import {
   INBOX_FACETS,
   INBOX_LANE_ORDER,
   INBOX_LANES,
+  isHeldWatchSkate,
   type LatLng,
   medianOpenedAt,
   type RequestKind,
@@ -1136,7 +1137,8 @@ async function drawnSkateOf(
       .order('desc')
       .take(k),
   );
-  const a = page.find((x) => x.userId === drawer);
+  // A watch skate nobody posted is its owner's alone (B09 §4.1), staff included.
+  const a = page.find((x) => x.userId === drawer && !isHeldWatchSkate(x));
   if (!a) return none;
   const skate: DrawnSkateView = {
     activityId: a._id,

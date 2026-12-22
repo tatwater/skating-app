@@ -38,6 +38,11 @@ export interface SilhouetteData {
   putIn?: LatLng;
   /** The recorded skate, simplified, its ends trimmed when the put-in is withheld (D58). */
   path?: LngLat[];
+  /**
+   * The device credit (B09 §6), with `path`, when a watch maker delivered the skate: *Garmin fēnix
+   * 8*. The card puts it on the author's line wherever the track is drawn.
+   */
+  pathCredit?: string;
   /** The part of the lake the author's chips are about (D193), when they say. */
   sector?: Sector;
   /** The named bay a chip is about, as its ring, when one is named. */

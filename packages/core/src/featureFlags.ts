@@ -11,7 +11,15 @@
  * every one with a fallback of `false`, which is also what it got whenever PostHog was unconfigured,
  * unreachable, still loading, or had no flag by that key.
  */
-export const FEATURE_FLAGS = ['latest-text-search', 'latest-skater-filter', 'gpx-import'] as const;
+export const FEATURE_FLAGS = [
+  'latest-text-search',
+  'latest-skater-filter',
+  'gpx-import',
+  // Posting a report from a watch maker's delivered skate (B09 §9): to everyone, or to the people
+  // on its invitation list only. Named on the maker's entry in `WATCH_MAKERS`.
+  'garmin-posts',
+  'garmin-posts-invited',
+] as const;
 
 /** A registered flag key: the only strings the read and the write accept. */
 export type FeatureFlagKey = (typeof FEATURE_FLAGS)[number];

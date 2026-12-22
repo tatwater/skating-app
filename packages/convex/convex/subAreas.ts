@@ -28,6 +28,7 @@ import {
   displayScore,
   fetchProfileMeters,
   isActive,
+  isHeldWatchSkate,
   type LatLng,
   MAX_PLAUSIBLE_DEPTH_M,
   memberSubAreaIds,
@@ -3291,7 +3292,8 @@ export const adminStatsForBody = query({
         .take(MOUTH_LINE_SCAN_CAP + 1);
       // One past the cap, so exactly the cap is a whole count (B01-3c).
       const truncatedSkates = skates.length > MOUTH_LINE_SCAN_CAP;
-      const counted = skates.slice(0, MOUTH_LINE_SCAN_CAP);
+      // A held watch skate is its owner's alone (B09 §4.1): counted once it's on a posted report.
+      const counted = skates.slice(0, MOUTH_LINE_SCAN_CAP).filter((s) => !isHeldWatchSkate(s));
       out[bay._id] = {
         leftSubAreaCount: counted.filter((s) => s.leftSubArea === true).length,
         leftSubAreaTruncated: truncatedSkates,

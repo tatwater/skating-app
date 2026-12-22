@@ -110,6 +110,7 @@ import {
   ACCESS_ALERT_VERDICTS,
   ACCESS_AMENITIES,
   ACCESS_REASONS,
+  ACCOUNT_BOUND_TRACK_PROVIDERS,
   ACTIVITY_PROMPT_STATES,
   ACTIVITY_PROVIDERS,
   ADMIN_AREA_LEVELS,
@@ -820,6 +821,11 @@ export default defineSchema({
      * The session's write deletes it; a failed callback deletes it. Strava's are deleted on consume.
      */
     consumedAt: v.optional(v.number()),
+    /**
+     * A watch maker's sign-in that uses PKCE (RFC 7636, B09 §4.6): the verifier `connections.begin`
+     * minted, sent with the code when the sign-in completes. Absent for every other flow.
+     */
+    codeVerifier: v.optional(v.string()),
     expiresAt: v.number(),
     createdAt: v.number(),
   })
@@ -908,6 +914,38 @@ export default defineSchema({
   }).index('by_user', ['userId']),
 
   /**
+   * **The watch makers' invitation lists** (B09 §9): who an admin has invited to connect a maker
+   * whose entry in core's `WATCH_MAKERS` says `byInvitation`. Only an invited person may start or
+   * finish that maker's connect (`lib/watchGate`); everyone else reads it as coming soon. One row per
+   * person per maker, apart from `profiles`, so the gate comes out with nothing to narrow. Erased
+   * with a departing account; never copied between deployments. Server-only rows.
+   */
+  watchInvites: defineTable({
+    userId: v.id('profiles'),
+    provider: literals(ACCOUNT_BOUND_TRACK_PROVIDERS),
+    invitedAt: v.number(),
+    /** The admin who invited them (the audit row names them too). */
+    invitedBy: v.id('profiles'),
+  }).index('by_user_provider', ['userId', 'provider']),
+
+  /**
+   * **A held watch skate's times** (B09 §4.2): one row per delivered skate kept with its track, an
+   * epoch-ms time for each of the track's points, in order, one-to-one with `path.coordinates`.
+   * Held only so the owner's photos can be placed along the track while they write the report;
+   * deleted when the report is posted (the report keeps when the skate started and ended), and with
+   * the skate on every other way it goes. Apart from `gpsActivities` so the lists and layers that
+   * read those rows whole don't read these. Owner-only; erased with the account; never copied
+   * between deployments.
+   */
+  heldTrackTimes: defineTable({
+    activityId: v.id('gpsActivities'),
+    userId: v.id('profiles'),
+    times: v.array(v.number()),
+  })
+    .index('by_activity', ['activityId'])
+    .index('by_user', ['userId']),
+
+  /**
    * A recorded skate — ours (`native`) or, one day, a watch adapter's.
    *
    * Today's only writer is `gpsActivities.record`, which resolves its user through `requireProfile`
@@ -947,6 +985,12 @@ export default defineSchema({
      */
     leftSubArea: v.optional(v.literal(true)),
     photoUrls: v.optional(v.array(v.string())),
+    /**
+     * The device a watch maker says recorded it (B09 §4.2), cleaned (`cleanDeviceModel`): the credit
+     * every display of the skate carries (`deviceCredit`). Absent on our own recordings, imports, and
+     * a delivery that named no device (credited as the brand alone).
+     */
+    deviceModel: v.optional(v.string()),
     promptState: literals(ACTIVITY_PROMPT_STATES),
     linkedReportId: v.optional(v.id('reports')),
     detectedAt: v.number(),
@@ -992,6 +1036,13 @@ export default defineSchema({
     // an already-prompted copy behind fifty later syncs fell out of it and the skate was asked
     // about twice.
     .index('by_user_start_time', ['userId', 'startTime'])
+    // A watch maker's held skates by how long they have been held (B09 §4.3): the hourly expiry's
+    // `eq(provider).eq(promptState).lt(detectedAt, now − 14 days)`. Every field is required, so the
+    // range is honest.
+    .index('by_provider_prompt_detected', ['provider', 'promptState', 'detectedAt'])
+    // One person's skates from one provider, newest last (B09 §4.3, §7.3): a disconnect's drop and
+    // *New report*'s list read a maker's rows alone, never the person's own long recordings.
+    .index('by_user_provider_start', ['userId', 'provider', 'startTime'])
     /**
      * The aggregate-tracks layer, season-scoped (A05a/D63).
      *

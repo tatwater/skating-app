@@ -31,6 +31,7 @@ import {
   ledgerMonthStartMs,
   type RunListing,
   STRAVA_GATE_WORDS,
+  WATCH_WORDS,
 } from '@skating/core';
 import type { FunctionReturnType } from 'convex/server';
 import { shortAge } from '@/lib/ages';
@@ -732,6 +733,8 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   revoke_expensive_runs: 'Took expensive runs',
   invite_to_strava: STRAVA_GATE_WORDS.labelInvited,
   withdraw_strava_invite: STRAVA_GATE_WORDS.labelWithdrawn,
+  invite_to_watch: WATCH_WORDS.labelInvited,
+  withdraw_watch_invite: WATCH_WORDS.labelWithdrawn,
   change_name: 'Changed a name',
   set_posting_permission: 'Changed posting rights',
   promote_body_feature: 'Promoted hazard to feature',

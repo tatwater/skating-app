@@ -174,6 +174,33 @@ describe('inviting and withdrawing', () => {
 });
 
 describe('the ten places', () => {
+  test('counts Strava’s connections only, however many other providers have (B09 §4.6)', async () => {
+    const t = convexTest(schema, modules);
+    const admin = await seed(t, 'adm', 'admin');
+    const strava = await seed(t, 'on-strava');
+    await connect(t, strava.id);
+    // More watch connections than the count's read bound: once counted over the whole table, these
+    // made every invitation uncountable.
+    for (let i = 0; i <= PLACES_READ; i++) {
+      const p = await seed(t, `watch-${i}`);
+      await t.run((ctx) =>
+        ctx.db.insert('activityConnections', {
+          userId: p.id,
+          provider: 'garmin' as const,
+          externalUserId: `g-${i}`,
+          scopes: [],
+          connectedAt: Date.now(),
+        }),
+      );
+    }
+    const next = await seed(t, 'next');
+    expect(await admin.as.query(api.stravaGate.forPerson, { userId: next.id })).toMatchObject({
+      used: 1,
+      full: false,
+    });
+    await admin.as.mutation(api.stravaGate.invite, { userId: next.id });
+  });
+
   test(`the cap is ${STRAVA_ATHLETE_CAP}, counting the invited and the connected once each`, async () => {
     const t = convexTest(schema, modules);
     const admin = await seed(t, 'adm', 'admin');

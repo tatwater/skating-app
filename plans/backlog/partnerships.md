@@ -115,30 +115,22 @@ where in December 2022 Garmin had no skating profile at all
 (<https://dcrainmaker.com/2022/12/skating-watches-tidbits.html>). *Could not confirm* whether the
 profile records GPS.
 
-**The terms that bind display.** Two texts of the Garmin Connect Developer Program Agreement are
-online. The one Garmin's site links now is dated 2026-03-03 and names Garmin China Shanghai RHQ and
-the law of the People's Republic of China
-(<https://www8.garmin.com/en-US/GARMINCONNECTDEVELOPERPROGRAMAGREEMENT/GARMINCONNECTDEVELOPERPROGRAMAGREEMENT_EN.pdf>).
-The Garmin International text is dated 2023-10-04
-(<https://developerportal.garmin.com/sites/default/files/Garmin%20Connect%20Developer%20Program%20Agreement.pdf>).
-*Could not confirm* which one a US applicant signs today. What they say:
+**What Gli does with Garmin data, and why.** Garmin's program terms are the founder's to keep; this
+public note doesn't quote or cite them, and his private notes hold them. In plain words, what Gli
+does:
 
-- **Consent.** §4.1 licenses the data "solely for internal business purposes", "only to the extent
-  necessary to format and display such data … in Licensee Applications", and "only as allowed by law
-  and in compliance with each End User's consent" (both texts). Nothing forbids showing a user's
-  track to other users of our app when the user chooses to post it, and nothing names that case.
-- **Income and review.** §5.2(e) bars deriving "income from the use or provision of the API" without
-  Garmin's written permission. §4.2 lets Garmin require review of the app before it launches. §10
-  says no fee is due under the agreement, while reserving fees for the future and for request volume
-  over the limits (both texts).
+- **Only with the skater's say-so.** A Garmin-delivered skate is shown to its owner, and reaches
+  other skaters only on a report its owner chose to post from it.
+- **No money from it.** Gli earns nothing from the data Garmin delivers. If that were ever to
+  change, the founder would talk to Garmin first.
 - **The "Garmin [device model]" credit.** The API Brand Guidelines
   (<https://developer.garmin.com/downloads/brand/Garmin-Developer-API-Brand-Guidelines.pdf>,
   v6.30.2025) require a "Garmin [device model]" credit directly beside the title of any feed, card
   or summary view, "above the fold", never in a tooltip or footnote, and in every detail view. Maps
   and images shared beyond the app carry it "visible in every image". Data blended with other sources
   or fed to "analytics, algorithms, machine learning models, artificial intelligence" carries a Garmin
-  credit too. The 2026 text's §6.4 makes the credit a term of the agreement for any display "to third
-  parties". I found no requirement for a "Works with Garmin" badge.
+  credit too. Gli shows the credit wherever Garmin data appears, to its owner or to anyone else. I
+  found no requirement for a "Works with Garmin" badge.
 - **A Garmin mark where no Garmin data is present: it stays (founder, 2026-12-20).** B03's disabled
   *Coming soon* rows draw a Garmin wordmark though no Garmin data exists yet. The founder ruled to
   keep it, and to remove it only if Garmin objects. The web's report sheet draws it in the GPX
@@ -154,18 +146,15 @@ The Garmin International text is dated 2023-10-04
   names Garmin in text only. The guideline it may run against: "Do not use the Garmin tag logo in
   instances where Garmin device-sourced data is not present." *Could not confirm* that this wordmark
   counts as the "Garmin tag logo" the guideline names.
-- **30 days' notice with mockups.** The 2026 text's §6.6 requires 30 calendar days' written notice to
-  connect-support@developer.garmin.com, with "representative samples or mockups", before any new
-  content format, interface or display mechanism that shows Garmin data. §6.5 gives 14 days to cure a
-  branding lapse before Garmin may cut data, then suspend.
-- **The AI disclosure duty.** The 2026 text's §15.10 requires a conspicuous AI transparency
-  statement in the privacy policy, with explicit and revocable consent, if user data "will be used
-  for training with, or processing by, artificial intelligence systems". It is a disclosure duty, not
-  a ban. The 2023 text has no AI clause.
-- **Erasure.** Neither text sets a deletion deadline. §15.4 requires honoring a user's requests to
-  access, erase or export their data. The 2023 text's data-transfer annex keeps data "for duration of
-  the End User maintaining an account … or until End User exercises rights to delete Personal Data,
-  whichever comes first". On termination, §9.5 requires erasing the API and the brand features.
+- **Advance notice, with mockups.** Before Gli introduces a screen that shows Garmin data or uses
+  Garmin's marks, the founder gives Garmin advance notice with mockups of it, so Garmin sees how its
+  data and marks will look before skaters do. The support address for that is in his private notes.
+  If Garmin points out a problem with how its brand is shown, Gli fixes it straight away.
+- **No AI.** No Garmin-delivered skate, or anything derived from one, goes to an AI system (the
+  founder's rulings below), so there is nothing about AI for the privacy notice to disclose for it.
+- **Erasure.** Gli gives a skater their Garmin data in their export and deletes it when they ask or
+  delete their account; disconnecting deletes every skate not yet posted. If Gli ever left the
+  program, it would delete the Garmin data it holds and take down Garmin's marks.
 
 ## Apple Watch, through HealthKit
 
@@ -588,7 +577,7 @@ These are the founder's, as given on 2026-12-20.
    activities we keep, never anything about the ice (D3). What marks the two moments in the code
    today is under *Open design points* below.
 7. **The Garmin mark on the two *Coming soon* rows stays**, and comes off only if Garmin objects
-   (*The terms that bind display* above).
+   (*What Gli does with Garmin data, and why* above).
 
 What the Starter form will promise (the founder's rulings, also 2026-12-20):
 
@@ -641,10 +630,13 @@ program on 2026-12-20.
 5. **No AI extraction, evaluation set or path-clustering inference ever takes a Garmin-delivered
    track, or anything derived from one.** This covers A10's author-side extraction, its eval sets,
    and L9's path-cluster hazard deduction.
-6. **Mockups go to Garmin 30 days before any Garmin screen ships.** The founder sends them, and the
-   clock for a screen starts when he does; he will ask whether Garmin can move faster.
+6. **Mockups go to Garmin before any Garmin screen ships.** The founder sends them with advance
+   notice, and a screen waits on that notice, not on a date; Garmin may answer quickly.
 7. **The invitation's answers.** Declining deletes the track. One left unanswered is deleted after
    14 days: people are meant to report within a week anyway.
+   *Reversed the same day* by the founder's answers to the B09 plan: dismissing deletes nothing, the
+   skate can still be posted from for 7 days and sits at the bottom of *New report*'s list, and
+   anything not posted is deleted 14 days after it arrived ([B09 §4.3, §16](../phases/B09-garmin-connection.md)).
 8. **Disconnecting Garmin** stops delivery and deletes the tracks not yet posted. Tracks on posted
    reports stay.
 9. **Per-point times stay on the server for a Garmin-delivered skate** until its report is posted,
@@ -747,8 +739,8 @@ These are the planning thread's open points, not rulings. Each is a question for
     track, whatever its provider. An outline drawn from a Garmin-delivered track would outlive the
     track. Whether that is allowed, or `create` refuses one as Strava push does, is the founder's
     call before the build.
-- **Garmin's terms still apply** (*The terms that bind display* above): the "Garmin [device model]"
-  credit, 30 days' notice with mockups before any new display, and the AI disclosure clause.
+- **What Gli does with Garmin data still holds** (*What Gli does with Garmin data, and why* above):
+  the "Garmin [device model]" credit, advance notice with mockups before any new screen, and no AI.
 
 ## Build order
 
@@ -774,6 +766,11 @@ A proposal for the founder from the thread that wrote this note, not a ruling.
   once the applications are in.
 
 ## When it becomes a phase
+
+**It has: Garmin is [Phase B09](../phases/B09-garmin-connection.md)**, scoped 2026-12-21 after
+Garmin approved Gli's app that day. The phase plan answers this note's *Open design points* or puts
+them to the founder (its §16); this note stays the record of the providers, the rulings and the
+Strava gate.
 
 Once at least one approval lands, this is a `B`-era phase: the shared adapter shape (normalize any
 track → `gpsActivities`, resolve to water body, link to report — the B spine Phase 08 already built), one

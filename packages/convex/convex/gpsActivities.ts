@@ -34,11 +34,13 @@ import {
   cronReportOf,
   type DedupActivity,
   dedupActivities,
+  deviceCredit,
   FUTURE_REPORT_MESSAGE,
   freshnessRefusal,
   isAccountBoundTrackProvider,
   isMinor,
   isValidCoord,
+  isWatchMaker,
   NOTIFICATIONS_COUNTS,
   NOTIFICATIONS_PROMPT_JOB,
   nearestBodyForPoint,
@@ -71,6 +73,7 @@ import { addToTickRun } from './cronRuns';
 import { failedAttempt } from './lib/attempts';
 import { getCurrentProfile, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
+import { deleteDeliveredSkate } from './lib/deliveredSkates';
 import { ACTIVITY_PROMPT_STATES } from './lib/enums';
 import { METERS_PER_DEG_LAT } from './lib/geoNear';
 import { isListed } from './lib/listing';
@@ -90,6 +93,7 @@ import {
 import { signedOut } from './lib/signedIn';
 import { activateOnEvidence } from './lib/standing';
 import { geoJson, literals } from './lib/validators';
+import { watchPostingRefusal } from './lib/watchGate';
 import { stampCandidates, trackSubAreaStamp } from './subAreas';
 import { listedBodiesNearCoord } from './waterBodies';
 
@@ -120,10 +124,20 @@ export async function resolveTrackToBodies(
   path: LineString,
 ): Promise<{ primary: Id<'waterBodies'> | null; all: Id<'waterBodies'>[] }> {
   const samples = samplePath(path, SPAN_SAMPLE_POINTS);
-  // Count how many sampled points fall on each body — "where was most of this skate" is a far better
-  // primary than "where did it start", which would pick the channel you left from.
+  return rankSampleBodies(await resolveTrackSamples(ctx, samples));
+}
+
+/**
+ * The primary body and every body touched, from what each sample counts toward. Count how many
+ * sampled points fall on each body — "where was most of this skate" is a far better primary than
+ * "where did it start", which would pick the channel you left from.
+ */
+export function rankSampleBodies(perSample: readonly (Id<'waterBodies'>[] | null)[]): {
+  primary: Id<'waterBodies'> | null;
+  all: Id<'waterBodies'>[];
+} {
   const hits = new Map<Id<'waterBodies'>, number>();
-  for (const bodies of await resolveTrackSamples(ctx, samples)) {
+  for (const bodies of perSample) {
     for (const id of bodies ?? []) hits.set(id, (hits.get(id) ?? 0) + 1);
   }
   if (hits.size === 0) return { primary: null, all: [] };
@@ -168,6 +182,34 @@ export async function resolveTrackSamples(
   ctx: QueryCtx,
   samples: readonly { lat: number; lng: number }[],
 ): Promise<(Id<'waterBodies'>[] | null)[]> {
+  return (await classifyTrackSamples(ctx, samples)).map((c) => {
+    if (c === null) return null;
+    if (c.inside.length > 0) return c.inside;
+    if (!c.complete) return null;
+    return c.near === null ? [] : [c.near];
+  });
+}
+
+/** What one sampled point fell on: the bodies whose outline holds it, or the nearest within the buffer. */
+export interface SampleClass {
+  /** The listed bodies whose outline holds it. */
+  inside: Id<'waterBodies'>[];
+  /** Holding none, the nearest within {@link TRACK_RESOLVE_BUFFER_M}, from a read that reached it. */
+  near: Id<'waterBodies'> | null;
+  /** Whether a complete read's box held the point's whole buffer, so `near` can be trusted. */
+  complete: boolean;
+}
+
+/**
+ * Each sample's bodies, inside and near apart (B09 §4.1): {@link resolveTrackSamples}' one lookup,
+ * before it folds the two together. A watch maker's delivery asks both questions of it — near a lake
+ * to be invited, inside an outline to keep a track. `null` where the lookups can't vouch for the
+ * point at all.
+ */
+export async function classifyTrackSamples(
+  ctx: QueryCtx,
+  samples: readonly { lat: number; lng: number }[],
+): Promise<(SampleClass | null)[]> {
   const byId = new Map<Id<'waterBodies'>, Doc<'waterBodies'>>();
   const complete: BBox[] = [];
   const trust: ('complete' | 'point' | 'none')[] = [];
@@ -194,11 +236,13 @@ export async function resolveTrackSamples(
     const how = trust[k];
     if (how === 'none') return null;
     const holding = shaped.filter((c) => pointInPolygon(sample, c.polygon)).map((c) => c.ref);
-    if (holding.length > 0) return holding;
+    const complete = how === 'complete';
     // Nothing holds it: the nearest within the buffer, only from a read that reached the buffer.
-    if (how !== 'complete') return null;
-    const near = nearestBodyForPoint(sample, shaped, TRACK_RESOLVE_BUFFER_M);
-    return near === null ? [] : [near];
+    const near =
+      holding.length === 0 && complete
+        ? nearestBodyForPoint(sample, shaped, TRACK_RESOLVE_BUFFER_M)
+        : null;
+    return { inside: holding, near, complete };
   });
 }
 
@@ -405,7 +449,7 @@ export const backfillGpxProvider = internalMutation({
  * The bay stamp for a track on a resolved body (A09) — the read around `trackSubAreaStamp`, which is
  * the rule. Empty when the track resolved to nothing or the body has no bays.
  */
-async function bayStampFor(
+export async function bayStampFor(
   ctx: QueryCtx,
   waterBodyId: Id<'waterBodies'> | null,
   path: LineString,
@@ -433,6 +477,15 @@ export const setPromptState = mutation({
     const activity = await ctx.db.get(args.activityId);
     if (!activity) throw new ConvexError('Activity not found');
     if (activity.userId !== profile._id) throw new ConvexError('Not your activity');
+    // A watch maker's skate is `converted` exactly while a report holds it (B09 §4.3): the 14-day
+    // expiry reads every other state, so neither side of that may be written from here.
+    // A posted one stays as it is (a late dismissal has nothing left to quiet).
+    if (isWatchMaker(activity.provider)) {
+      if (activity.linkedReportId !== undefined) return;
+      if (args.promptState === 'converted') {
+        throw new ConvexError('Post a report to use this skate.');
+      }
+    }
     await ctx.db.patch(args.activityId, { promptState: args.promptState });
     // Answered by its owner: out of the sweep, so its failing prompt is no longer Machinery's (D258).
     if (args.promptState !== 'pending') await clearPromptMirror(ctx, activity);
@@ -506,6 +559,13 @@ export const sweepUnpromptedActivities = internalMutation({
         const isTick = args.cutoff === undefined;
         const tickAt = isTick ? Date.now() : args.tickAt;
         const cutoff = args.cutoff ?? now;
+        // A watch maker's held skates past their 14 days go hourly too, in their own transaction
+        // (B09 §4.3), so a failure there never holds up an invitation.
+        if (isTick) {
+          await ctx.scheduler.runAfter(0, internal.deliveries.expireHeld, {
+            ...(args.now !== undefined ? { now: args.now } : {}),
+          });
+        }
         const dueBefore = cutoff - ACTIVITY_PROMPT_DELAY_MS;
         // The batch: due rows from where the last pass stopped, read while the pass can still afford a
         // skater's prompt at its whole limits past them. A row that failed earlier in this run (a pass
@@ -783,6 +843,10 @@ export const promptSkater = internalMutation({
       // flushes a day after the watch copy was prompted doesn't ask a second time about the same
       // afternoon — the double prompt A08 §2.4a exists to prevent.
       const inherited = new Map<Id<'gpsActivities'>, 'prompted' | 'dismissed'>();
+      // A watch maker's winner over a copy already reported from, whose link couldn't move onto it
+      // (D485): the skate is reported, so the watch copy has nothing left to invite. It goes below,
+      // and the reported copy stands on its own. Winner → the reported copy.
+      const reportedElsewhere = new Map<Id<'gpsActivities'>, Id<'gpsActivities'>>();
       for (const { loser, winner } of result.superseded) {
         const loserId = loser.id as Id<'gpsActivities'>;
         const winnerId = winner.id as Id<'gpsActivities'>;
@@ -846,6 +910,27 @@ export const promptSkater = internalMutation({
             moved = true;
           }
         }
+        const winnerProvider = candidateById.get(winnerId)?.provider;
+        if (
+          !moved &&
+          loserRow.linkedReportId !== undefined &&
+          winnerProvider !== undefined &&
+          isWatchMaker(winnerProvider) &&
+          !reportedElsewhere.has(winnerId)
+        ) {
+          reportedElsewhere.set(winnerId, loserId);
+        }
+        // A watch maker's copy that lost holds nothing anyone can use (the founder's answer 9): it is
+        // deleted as it loses, its bell rows handed to the copy that stayed, unless it is still the
+        // track of a report the link couldn't move from.
+        if (isWatchMaker(loserRow.provider) && (moved || loserRow.linkedReportId === undefined)) {
+          if (moved) await ctx.db.patch(loserId, { linkedReportId: undefined });
+          await clearPromptMirror(ctx, loserRow);
+          const current = await ctx.db.get(loserId);
+          if (current) await deleteDeliveredSkate(ctx, current, { handTo: winnerId });
+          superseded++;
+          continue;
+        }
         await ctx.db.patch(loserId, {
           supersededByActivityId: winnerId,
           // `dismissed` takes it off every list and out of the sweep's range. A loser whose link
@@ -856,6 +941,14 @@ export const promptSkater = internalMutation({
           ...(moved ? { linkedReportId: undefined } : {}),
         });
         await clearPromptMirror(ctx, loserRow);
+        superseded++;
+      }
+
+      for (const [winnerId, reportedId] of reportedElsewhere) {
+        const winnerRow = await ctx.db.get(winnerId);
+        if (winnerRow === null || winnerRow.linkedReportId !== undefined) continue;
+        await clearPromptMirror(ctx, winnerRow);
+        await deleteDeliveredSkate(ctx, winnerRow, { handTo: reportedId });
         superseded++;
       }
 
@@ -986,12 +1079,18 @@ export async function linkActivityToReport(
   if (!requested) throw new ConvexError('Activity not found');
   if (requested.userId !== userId) throw new ConvexError('Not your activity');
   // D199 holds for an imported track at the link as well as the ingest: a file imported within the window
-  // can be attached days later, under a report whose own end time says something fresher.
+  // can be attached days later, under a report whose own end time says something fresher. A watch
+  // maker's held skate the same way: offered only while it can still be posted (the founder's answer 2).
   if (
-    requested.provider === 'gpx' &&
+    (requested.provider === 'gpx' || isWatchMaker(requested.provider)) &&
     freshnessRefusal(requested.endTime ?? requested.startTime, Date.now()) === 'too_old'
   ) {
     throw new ConvexError({ code: 'stale_report', message: STALE_REPORT_MESSAGE });
+  }
+  // Posting from a watch maker's skate has a switch of its own (B09 §9), closed until opened.
+  if (isWatchMaker(requested.provider)) {
+    const closed = await watchPostingRefusal(ctx, userId, requested.provider);
+    if (closed !== null) throw new ConvexError(closed);
   }
   let activity = requested;
   for (
@@ -1027,7 +1126,20 @@ export async function linkActivityToReport(
   }
   await ctx.db.patch(activity._id, { linkedReportId: reportId, promptState: 'converted' });
   await clearPromptMirror(ctx, activity);
+  // Posting drops a watch skate's per-point times (B09 §4.2): the report keeps when it started and
+  // ended, and nothing else needs them once the photos are placed.
+  if (isWatchMaker(activity.provider)) await dropHeldTimes(ctx, activity._id);
   if (activity._id !== activityId) await ctx.db.patch(reportId, { activityId: activity._id });
+}
+
+/** A watch skate's held times, gone (B09 §4.2): at its posting, and with the skate. */
+async function dropHeldTimes(ctx: MutationCtx, activityId: Id<'gpsActivities'>): Promise<void> {
+  for (const row of await ctx.db
+    .query('heldTrackTimes')
+    .withIndex('by_activity', (q) => q.eq('activityId', activityId))
+    .take(4)) {
+    await ctx.db.delete(row._id);
+  }
 }
 
 /** The shape the map layers consume — a path plus the metadata the drawer shows. */
@@ -1043,6 +1155,11 @@ export interface ActivityPathView {
   startTime: number;
   endTime?: number;
   elapsedSeconds?: number;
+  /**
+   * The device credit (B09 §6): *Garmin fēnix 8*, for a skate a watch maker delivered; absent on our
+   * own recordings and imports. Every display of the track to anyone carries it.
+   */
+  credit?: string;
 }
 
 /**
@@ -1101,9 +1218,18 @@ export const getForReport = query({
       startTime: activity.startTime,
       ...(activity.endTime !== undefined ? { endTime: activity.endTime } : {}),
       ...(activity.elapsedSeconds !== undefined ? { elapsedSeconds: activity.elapsedSeconds } : {}),
+      ...creditOf(activity),
     };
   },
 });
+
+/** `{ credit }` for a watch maker's skate, else nothing (B09 §6.1). */
+function creditOf(activity: Pick<Doc<'gpsActivities'>, 'provider' | 'deviceModel'>): {
+  credit?: string;
+} {
+  const credit = deviceCredit(activity.provider, activity.deviceModel);
+  return credit !== null ? { credit } : {};
+}
 
 /**
  * The signed-in user's own recent skates — the recorder's history and the source of the "turn this
