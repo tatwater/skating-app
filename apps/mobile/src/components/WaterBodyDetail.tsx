@@ -47,6 +47,7 @@ import { RequestButtons } from './RequestLake';
 import { SeasonEmptyState, SeasonFilter, useResetBrowseSeason } from './SeasonFilter';
 import { StandingNotice } from './StandingNotice';
 import { SubAreaSpread } from './SubAreaSpread';
+import { ThinIceMark } from './ThinIce';
 import { WeatherPlacePicker } from './WeatherPlacePicker';
 import { WindExposure } from './WindExposure';
 
@@ -599,6 +600,7 @@ function ReportFeed({
                   <Badge tone="solid">{SKATE_QUALITY_LABELS[report.skateQuality]}</Badge>
                 ) : null}
               </XStack>
+              <ThinIceMark row={report} />
               {report.iceTypes.length > 0 ? (
                 <XStack gap="1-5" flexWrap="wrap">
                   {iceTypeKeys(report.iceTypes).map((iceType) => (

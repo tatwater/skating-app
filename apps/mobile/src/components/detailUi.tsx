@@ -40,29 +40,39 @@ export function Section({ label, children }: { label: string; children: ReactNod
 
 /**
  * An outline pill (chip). `tone="solid"` renders the filled variant used for skate quality;
- * `tone="danger"` the warning fill an author's "Don't go" wears (A10 / D190, D3).
+ * `tone="danger"` the warning fill an author's "Don't go" wears (A10 / D190, D3); `tone="warning"`
+ * the thin-ice mark (D500).
  */
 export function Badge({
   children,
   tone = 'outline',
 }: {
   children: ReactNode;
-  tone?: 'outline' | 'solid' | 'danger';
+  tone?: 'outline' | 'solid' | 'danger' | 'warning';
 }) {
-  const fill = tone === 'solid' ? 'primary' : tone === 'danger' ? 'danger' : 'transparent';
-  const text =
-    tone === 'solid' ? 'primaryForeground' : tone === 'danger' ? 'dangerForeground' : 'foreground';
+  const fill = {
+    outline: 'transparent',
+    solid: 'primary',
+    danger: 'danger',
+    warning: 'warning',
+  } as const;
+  const text = {
+    outline: 'foreground',
+    solid: 'primaryForeground',
+    danger: 'dangerForeground',
+    warning: 'warningForeground',
+  } as const;
   return (
     <XStack
       borderWidth={1}
-      borderColor={tone === 'outline' ? 'border' : fill}
-      backgroundColor={fill}
+      borderColor={tone === 'outline' ? 'border' : fill[tone]}
+      backgroundColor={fill[tone]}
       borderRadius="4"
       paddingHorizontal="2-5"
       paddingVertical="1"
       alignSelf="flex-start"
     >
-      <Text color={text} fontSize={12}>
+      <Text color={text[tone]} fontSize={12}>
         {children}
       </Text>
     </XStack>

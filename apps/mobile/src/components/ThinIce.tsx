@@ -1,0 +1,161 @@
+import {
+  THIN_ICE_IF_SOMEONE_GOES_IN,
+  THIN_ICE_LINE,
+  THIN_ICE_LINKS,
+  THIN_ICE_MORE,
+  THIN_ICE_NOT_ALL_CLEAR,
+  THIN_ICE_POINTS,
+  THIN_ICE_TITLE,
+  type ThinIce,
+  thinIceLead,
+} from '@skating/core';
+import { openBrowserAsync } from 'expo-web-browser';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, type HostInstance, Linking, Modal, ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Button, Paragraph, type TamaguiElement, Text, YStack } from 'tamagui';
+import { thinIceMarkFor } from '../lib/thinIceView';
+import { Badge } from './detailUi';
+
+/** Long enough for the page to slide away before the screen reader is sent back to its button. */
+const RETURN_FOCUS_MS = 400;
+
+/**
+ * The thin-ice warning on an open report (D500), above anything its author said. Never dismissible,
+ * and not an alert: it is part of the report, read in its turn. Core decides when there is one and
+ * holds every word.
+ */
+export function ThinIceBanner({ thin }: { thin: ThinIce }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<TamaguiElement>(null);
+  const wasOpen = useRef(false);
+  useEffect(() => {
+    if (open) {
+      wasOpen.current = true;
+      return;
+    }
+    if (!wasOpen.current) return;
+    wasOpen.current = false;
+    const timer = setTimeout(() => {
+      const host = button.current as unknown as HostInstance | null;
+      if (host) AccessibilityInfo.sendAccessibilityEvent(host, 'focus');
+    }, RETURN_FOCUS_MS);
+    return () => clearTimeout(timer);
+  }, [open]);
+
+  return (
+    <YStack
+      gap="2"
+      padding="3"
+      borderRadius="3"
+      borderWidth={2}
+      borderColor="warning"
+      backgroundColor="surfaceMuted"
+    >
+      <Paragraph color="foreground" fontSize={14} lineHeight="20px">
+        <Text color="foreground" fontWeight="700">
+          {thinIceLead(thin)}
+        </Text>{' '}
+        {THIN_ICE_LINE}
+      </Paragraph>
+      <Button
+        ref={button}
+        size="md"
+        variant="outlined"
+        alignSelf="flex-start"
+        onPress={() => setOpen(true)}
+      >
+        {THIN_ICE_MORE}
+      </Button>
+      <ThinIcePage open={open} onClose={() => setOpen(false)} />
+    </YStack>
+  );
+}
+
+/** The mark on a compact row that isn't a feed card: `Thin ice: 1.5″`. Nothing without a warning. */
+export function ThinIceMark({ row }: { row: Parameters<typeof thinIceMarkFor>[0] }) {
+  const mark = thinIceMarkFor(row);
+  return mark ? <Badge tone="warning">{mark}</Badge> : null;
+}
+
+/** In-app first, so a reader comes back to where they were (D76); the phone's own browser if not. */
+function openGuide(url: string) {
+  openBrowserAsync(url).catch(() => Linking.openURL(url).catch(() => {}));
+}
+
+/**
+ * The long text, as a page over the report: the app's full-screen modal (`sheet/BodyPicker`), which
+ * the back button closes. Everything on it is in the app, so it reads with no signal; only the links
+ * need one. The title scrolls with the rest and the one fixed thing is *Close*, so large type still
+ * leaves room to read.
+ */
+function ThinIcePage({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={open} animationType="slide" onRequestClose={onClose}>
+      <YStack
+        flex={1}
+        backgroundColor="background"
+        paddingTop={insets.top}
+        paddingBottom={insets.bottom}
+        accessibilityViewIsModal
+      >
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 18 }}>
+          <Text color="foreground" fontSize={22} fontWeight="700" accessibilityRole="header">
+            {THIN_ICE_TITLE}
+          </Text>
+          {THIN_ICE_POINTS.map((point) => (
+            <YStack key={point.heading} gap="1">
+              <Text color="foreground" fontSize={16} fontWeight="700" accessibilityRole="header">
+                {point.heading}
+              </Text>
+              <Paragraph color="foreground" fontSize={16} lineHeight="23px">
+                {point.body}
+              </Paragraph>
+            </YStack>
+          ))}
+          <YStack
+            padding="3"
+            borderRadius="3"
+            borderWidth={2}
+            borderColor="danger"
+            backgroundColor="surfaceMuted"
+          >
+            <Paragraph color="foreground" fontSize={16} lineHeight="23px" fontWeight="600">
+              {THIN_ICE_IF_SOMEONE_GOES_IN}
+            </Paragraph>
+          </YStack>
+          <Paragraph color="foreground" fontSize={16} lineHeight="23px">
+            {THIN_ICE_NOT_ALL_CLEAR}
+          </Paragraph>
+          <YStack>
+            {THIN_ICE_LINKS.map((link) => (
+              <YStack
+                key={link.url}
+                minHeight={52}
+                justifyContent="center"
+                paddingVertical="2"
+                borderTopWidth={1}
+                borderTopColor="border"
+                opacity="press:0.7"
+                accessible
+                accessibilityRole="link"
+                accessibilityLabel={link.label}
+                onPress={() => openGuide(link.url)}
+              >
+                <Text color="primary" fontSize={16} textDecorationLine="underline">
+                  {link.label}
+                </Text>
+              </YStack>
+            ))}
+          </YStack>
+        </ScrollView>
+        <YStack padding="3" borderTopWidth={1} borderTopColor="border">
+          <Button size="xl" onPress={onClose}>
+            Close
+          </Button>
+        </YStack>
+      </YStack>
+    </Modal>
+  );
+}
