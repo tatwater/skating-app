@@ -8,6 +8,7 @@ import {
   faUser,
 } from '@fortawesome/sharp-duotone-solid-svg-icons';
 import { api } from '@skating/convex/api';
+import type { Id } from '@skating/convex/dataModel';
 import { deviceTimeZone, type NotificationTarget, onceADay, timezoneToSync } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import * as Notifications from 'expo-notifications';
@@ -24,6 +25,12 @@ import {
 import { unreadAfterOverlay } from '../../src/lib/notificationCacheModel';
 import { notificationRoute } from '../../src/lib/notificationRoutes';
 import { registerIfPermitted } from '../../src/lib/pushRegistration';
+import {
+  NOT_NOW_OPENS_APP,
+  SKATE_INVITE_PUSH,
+  skateInviteAnswer,
+} from '../../src/lib/skateInvitePush';
+import { skateDoorHref } from '../../src/lib/watchSkates';
 
 /**
  * Notification taps already opened this session. The launch tap is cleared natively once handled
@@ -146,11 +153,35 @@ export default function TabsLayout() {
     });
   }, [hasProfile, registerToken, unregisterToken, releaseToken]);
 
+  // The skate invitation's two buttons (B09 §5.3), registered at start: a push carrying the
+  // category shows them. Registering again on each sign-in replaces the same category.
+  useEffect(() => {
+    const { categoryId, actions } = SKATE_INVITE_PUSH;
+    void Notifications.setNotificationCategoryAsync(categoryId, [
+      {
+        identifier: actions.addReport.id,
+        buttonTitle: actions.addReport.title,
+        options: { opensAppToForeground: true },
+      },
+      {
+        identifier: actions.notNow.id,
+        buttonTitle: actions.notNow.title,
+        options: { opensAppToForeground: NOT_NOW_OPENS_APP },
+      },
+    ]).catch(() => {
+      // No native module (a test), or the platform refused: the push still opens on a tap.
+    });
+  }, []);
+
   // Tapping a remote notification lands where the inbox row would (A08 PR 3). The payload carries
   // the platform-neutral target `describeNotification` produced server-side; the same mapper the
   // inbox uses turns it into a route. The on-ice local alert has its own listener in the map layout
   // keyed on `hazardId`, so a payload without `target` is left to it.
+  // A skate invitation's push (B09 §5.3) opens the sheet from its skate, by a tap or *Add a report*;
+  // *Not now* clears it and marks the invitation dismissed, which only quiets it: nothing here
+  // deletes a skate.
   const router = useRouter();
+  const setPromptState = useMutation(api.gpsActivities.setPromptState);
   useEffect(() => {
     /** Route a tap this layout owns; `false` when the payload is somebody else's (or nothing). */
     const open = (response: Notifications.NotificationResponse | null): boolean => {
@@ -158,8 +189,24 @@ export default function TabsLayout() {
       const data = response.notification.request.content.data as
         | { target?: NotificationTarget | null; notificationId?: string }
         | undefined;
-      if (!data || !('target' in data)) return false;
       const key = response.notification.request.identifier;
+      const invite = skateInviteAnswer(response.actionIdentifier, data);
+      if (invite !== null) {
+        if (handledTaps.has(key)) return true;
+        handledTaps.add(key);
+        // A button doesn't clear its notification on Android; a tap already has.
+        void Notifications.dismissNotificationAsync(key).catch(() => {});
+        if (invite.kind === 'dismiss') {
+          void setPromptState({
+            activityId: invite.activityId as Id<'gpsActivities'>,
+            promptState: 'dismissed',
+          }).catch(() => {
+            // Gone, posted or not theirs: there is nothing left to quiet.
+          });
+        } else router.navigate(skateDoorHref(invite.activityId));
+        return true;
+      }
+      if (!data || !('target' in data)) return false;
       if (handledTaps.has(key)) return true;
       handledTaps.add(key);
       const route = notificationRoute(data.target ?? null, {
@@ -186,7 +233,7 @@ export default function TabsLayout() {
       open(response);
     });
     return () => sub.remove();
-  }, [router]);
+  }, [router, setPromptState]);
   return (
     <>
       <ShareIntentHandler />

@@ -5,6 +5,7 @@ import {
   NOTIFICATION_PREF_LABELS,
   NOTIFICATION_PREF_ORDER,
   NOTIFICATION_PREF_SUBLINES,
+  type NotificationTarget,
   type NotificationView,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
@@ -32,7 +33,9 @@ describe('the support-email notice', () => {
       fileURLToPath(new URL('../../app/notifications.tsx', import.meta.url)),
       'utf8',
     );
-    expect(screen).toMatch(/onPress=\{route \? \(\) => router\.navigate\(route\) : undefined\}/);
+    expect(screen).toMatch(
+      /onPress=\{route \? \(\) => router\.navigate\(restampDoor\(route\)\) : undefined\}/,
+    );
     expect(screen).toMatch(/accessibilityRole=\{route \? 'button' : undefined\}/);
   });
 
@@ -49,5 +52,50 @@ describe('the support-email notice', () => {
     expect(you).toMatch(/explainer=\{NOTIFICATION_PREF_SUBLINES\[key\]\}/);
     expect(you).toMatch(/value=\{prefs\[key\]\}/);
     expect(you).toMatch(/setPrefs\(\{ prefs: \{ \[key\]: v \} \}\)/);
+  });
+});
+
+/** **A watch skate's invitation** (B09 §5.3), in the bell or a push: opens the sheet from it. */
+describe('the skate invitation’s row', () => {
+  const view: NotificationView = { type: 'unknown', id: 'n2', createdAt: 1 };
+  const invite: NotificationTarget = { kind: 'unreported_skates', activityId: 'k17skate' };
+
+  it('opens the report sheet’s skate door for a target that names a held skate', () => {
+    expect(notificationRoute(invite, view)).toEqual({
+      pathname: '/report',
+      params: { skate: 'k17skate', at: expect.any(String) },
+    });
+  });
+
+  it('sends a target that names none to the You tab, as before', () => {
+    expect(notificationRoute({ kind: 'unreported_skates' }, view)).toBe('/you');
+  });
+
+  it('opens a watch skate’s bell row, as described, at its skate door', () => {
+    const watch: NotificationView = {
+      id: 'n4',
+      createdAt: 1,
+      type: 'activity_detected',
+      activityId: 'k17watch',
+      body: { id: 'lake1', name: 'Mascoma Lake' },
+      startTime: Date.UTC(2027, 0, 16, 14, 30),
+      credit: 'Garmin fēnix 8',
+    };
+    expect(notificationRoute(describeNotification(watch).target, watch)).toEqual({
+      pathname: '/report',
+      params: { skate: 'k17watch', at: expect.any(String) },
+    });
+  });
+
+  it('keeps a phone recording’s row on the You tab, where its lake can be added', () => {
+    const recorded: NotificationView = {
+      id: 'n3',
+      createdAt: 1,
+      type: 'activity_detected',
+      activityId: 'k17own',
+      body: { id: 'lake1', name: 'Mascoma Lake' },
+      startTime: Date.UTC(2027, 0, 16, 14, 30),
+    };
+    expect(notificationRoute(describeNotification(recorded).target, recorded)).toBe('/you');
   });
 });

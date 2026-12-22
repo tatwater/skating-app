@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Paragraph, Spinner, YStack } from 'tamagui';
 import { ReportSheet } from '../../src/components/sheet/ReportSheet';
+import { useToast } from '../../src/components/Toast';
 import { parkForNewDoor } from '../../src/lib/doorParking';
 import { saveSheetAsDraft } from '../../src/lib/sheetActions';
 import {
@@ -15,6 +16,12 @@ import {
   openDoor,
 } from '../../src/lib/sheetDoors';
 import { getSheet, setSheet, updateSheet } from '../../src/lib/sheetStore';
+import type { SkateDoorClosed } from '../../src/lib/watchSkates';
+
+/** A door's answer: a sheet, nothing (gone), or the skate door's words for why not (B09 §7.1). */
+function isClosed(answer: object | null): answer is SkateDoorClosed {
+  return answer !== null && 'closed' in answer;
+}
 
 /**
  * The center "＋ Report" tab (D28) — **the report sheet is the page** (A10-3, founder call
@@ -37,6 +44,16 @@ export default function ReportScreen() {
   const [state, setState] = useState<'opening' | 'open' | 'gone' | 'failed'>(
     getSheet() ? 'open' : 'opening',
   );
+  /**
+   * The skate door's answer when it opened nothing (posted, too old, gone): its words are a toast
+   * (D268), and the screen keeps only the ways on.
+   */
+  const [closed, setClosed] = useState<SkateDoorClosed | null>(null);
+  const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  /** The door that answered closed: not opened (or toasted) again when only the profile changes. */
+  const closedFor = useRef<string | null>(null);
   /** Why a door did not replace the open sheet, shown on it until the next door. */
   const [heldBecause, setHeldBecause] = useState<string | null>(null);
   const openedFor = useRef<string | null>(getSheet() ? '' : null);
@@ -54,9 +71,12 @@ export default function ReportScreen() {
     // A door already open, or the tab revisited with the sheet still there: leave it.
     if (openedFor.current === key && getSheet() !== null) return;
     if (openedFor.current !== null && key === '' && getSheet() !== null) return;
+    if (closedFor.current === key) return;
+    closedFor.current = null;
     let cancelled = false;
     openedFor.current = key;
     setHeldBecause(null);
+    setClosed(null);
     // A share's report (A10-8 §8.7) is already the open sheet — built, and whatever was open before
     // it set aside, by the share handler. Adopt it: parking it here would send it to Drafts.
     if (paramsRef.current.share !== undefined && getSheet()?.draftId === paramsRef.current.share) {
@@ -80,7 +100,12 @@ export default function ReportScreen() {
       })
       .then((sheet) => {
         if (cancelled || sheet === undefined) return;
-        if (sheet === null) {
+        if (sheet === null || isClosed(sheet)) {
+          setClosed(isClosed(sheet) ? sheet : null);
+          if (isClosed(sheet)) {
+            closedFor.current = key;
+            toastRef.current(sheet.closed);
+          }
           setState('gone');
           return;
         }
@@ -109,7 +134,9 @@ export default function ReportScreen() {
         openedFor.current = null;
         setState('opening');
         void openDoor({}, profile?.showPutInDefault, Date.now())
-          .then((sheet) => {
+          .then((answer) => {
+            // The tab's own door never names a skate, so it never answers with words.
+            const sheet = isClosed(answer) ? null : answer;
             if (sheet) setSheet(sheet);
             setState(sheet ? 'open' : 'gone');
             if (sheet) void locateTabSheet(sheet.draftId, getSheet, updateSheet);
@@ -126,7 +153,26 @@ export default function ReportScreen() {
     <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
       {state === 'gone' ? (
         <YStack flex={1} alignItems="center" justifyContent="center" gap="3" padding="4">
-          <Paragraph color="foregroundMuted">That report is no longer available.</Paragraph>
+          {closed === null ? (
+            <Paragraph color="foregroundMuted" textAlign="center">
+              That report is no longer available.
+            </Paragraph>
+          ) : null}
+          {closed?.reportId !== undefined ? (
+            <Button
+              onPress={() =>
+                router.navigate({
+                  pathname: '/report/[id]',
+                  params: { id: closed.reportId as string },
+                })
+              }
+            >
+              See your report
+            </Button>
+          ) : null}
+          {closed?.toList ? (
+            <Button onPress={() => router.navigate('/you')}>See your skates</Button>
+          ) : null}
           <Button onPress={() => router.navigate(doorHref({}))}>Start a new one</Button>
         </YStack>
       ) : state === 'failed' ? (

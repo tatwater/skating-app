@@ -108,6 +108,7 @@ export function WaterBodyDetail({
     setHighlightWaterBodyId,
     setContourBodyKey,
     contourCredit,
+    tracksCredit,
     requestHazardCapture,
     highlightWaterBodyId,
   } = useMapSelection();
@@ -414,6 +415,13 @@ export function WaterBodyDetail({
             {contourCredit ? (
               <Text color="foregroundMuted" fontSize="1">
                 {contourCredit}
+              </Text>
+            ) : null}
+            {/* The Tracks layer's credit (B09 §6.4), while its marks are on the map and a watch
+                      maker's skate is among them: the makers' names, in their own spelling. */}
+            {tracksCredit ? (
+              <Text color="foregroundMuted" fontSize="1">
+                {tracksCredit}
               </Text>
             ) : null}
           </>

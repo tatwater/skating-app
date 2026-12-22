@@ -1115,3 +1115,79 @@ story's map is a stand-in).
 
 **Left as built:** only Garmin's connection is read for the card (one maker today); each card row
 reads its lake's full outline, where a coarse outline served with the list would be cheaper.
+
+## §23 — What B09-4's build found
+
+Built on `b09-4-phone` (2026-12-21), on top of B09-2. The phone's half only: `apps/mobile`, with
+`fast-check` added to its dev dependencies. No schema change and no new decision.
+
+**Where it lives.** `src/lib/watchSkates.ts` (the credit's two forms, the list's order, the skate
+door's plan and words, the Settings row's words, the Tracks layer's credit rule),
+`src/lib/skateInvitePush.ts` (how the phone reads the push, by core's `SKATE_INVITE_PUSH`), `src/lib/skateSheetOpened.ts` (the stamp that quiets the evening reminder),
+`src/components/WatchConnection.tsx` (the Settings row), and the skate door in `sheetDoors.ts`
+(`?skate=<activityId>`).
+
+**The credit, everywhere the phone names someone's watch skate.** "Kate Donovan via Garmin fēnix 8"
+on a feed card's author line (`FeedCard`, the Latest tab's recommended cards among them), a Post's
+byline (`PostCard`, on the Latest tab and a profile), and a report's byline (`ReportDetail`); a
+Post's report recorded on another device names its own on its block ("skated … · Recorded on …");
+the report map's key reads *Kate's track* and "Recorded on Garmin fēnix 8". The person's own held
+skates show the device in `UnreportedSkates`, under the lake in the sheet's header, and in the bell
+row (core's description, from the device B09-2 stores on it). The Tracks layer's line (*Some
+recorded on Garmin devices*) reads at the bottom of the lake's sheet, beside the contours' credit,
+by the web's rule: while the layer draws marks on the open lake (not while one report's own line
+has the map) and a maker's skate is among `listTracksForBody`'s `makers`. The string is the server's
+`credit` or `pathCredit`, as served; no style uppercases it.
+
+**Not covered, because the server serves no credit there yet.** A lake's report list
+(`WaterBodyDetail`, over `reports.listByWaterBody`) and a bounty's candidate reports name their
+authors and draw no track.
+
+**The push, as the phone reads it.** Category `skateInvite` (Expo's `categoryId`), buttons
+`addReport` (*Add a report*) and `notNow` (*Not now*); the data keeps `notificationId`, `target` and
+`url`, and a watch skate's target is `{ kind: 'unreported_skates', activityId }`. A target without an
+`activityId` goes to the You tab as before, and so does the bell row; one with it opens the skate
+door, from the push and from the bell alike.
+
+**Settled in the build.**
+
+- **Not now brings the app forward.** A button that leaves the app in the background runs no code at
+  all once the system has closed the app, short of a background task that would start the app for
+  every push that arrives; so the app comes forward, clears the notification, calls
+  `setPromptState({ promptState: 'dismissed' })` and goes nowhere. It deletes nothing. Whether the
+  founder would rather it stay in the background (and miss the dismissal when the app was closed) is
+  his call.
+- **The skate door stamps the sheet opened** (`skateInvitations.markSkateSheetOpened`) once, when
+  `skateForSheet` answered `postable`, and never for `gone`, `posted` or `tooOld`; a failed stamp is
+  dropped.
+- **A `gone` answer falls back to the person's own recordings**, which open as the `activity` door
+  does, unless already posted from or too old, which the door says up front.
+- **The door's words are a toast** (D268): *You already posted a report from this skate.* (with *See
+  your report*), the founder's too-old sentence, and *That skate isn't here anymore.* (with *See your
+  skates*: a watch copy the dedup let go has a phone recording in its place, waiting on the You tab).
+- **The door waits ten seconds for the server**, then offers *Try again*: a one-shot read waits for a
+  connection rather than failing, and the push's tap used to open the You tab, which works offline.
+- **A held skate with no end time** opens without the device's times, as the `activity` door does,
+  rather than a zero-length skate at GPS precision.
+- **A watch skate past the seven days leaves the list** on the phone's clock too, since the server's
+  cached answer doesn't move as time passes; the list redraws itself at its first skate's last
+  moment and as the app comes back.
+- **Every read the skate door waits on is bounded**, the put-in lookup included: one that doesn't
+  come back opens the sheet without a put-in.
+- **Not now on a watch copy the dedup has since let go** dismisses nothing: the server no longer has
+  that skate, and the recording that replaced it stays on the list until it is dismissed there.
+- **The track's times go into the phone's imported tracks**, so photos place along it as along a GPX
+  import; a failed write costs only the placement. A held skate kept without a track opens with the
+  lake and the times alone.
+- **Report this skate on a dismissed skate leaves it dismissed**: opening it to look isn't taking the
+  invitation back.
+- **A Post's byline takes its first report's credit, and only its first's.**
+- **The Settings row shows** when connected (with *Disconnect*), or when the person may connect to a
+  maker Gli can connect to (`available`, `refusal: null`), saying to connect on the website. Anyone
+  else sees nothing, as before; no sign-in from the phone.
+- **The posting switch** is read where the sheet posts: closed, the sheet says
+  `WATCH_WORDS.postingClosed` above its header and refuses Post with it as a toast.
+- **A phone recording that was dismissed still leaves the list**, as before; only a
+  watch skate stays, at the bottom.
+
+**Owed.** A device pass on a preview build, since nothing here has been seen on a phone.

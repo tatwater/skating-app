@@ -20,6 +20,9 @@ import {
   sectionsFilled,
   sheetReducer,
   updateReport,
+  WATCH_MAKERS,
+  WATCH_WORDS,
+  type WatchMakerId,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
 import { randomUUID } from 'expo-crypto';
@@ -34,10 +37,11 @@ import {
   saveSheetEdit,
 } from '../../lib/sheetActions';
 import { setOnScreenReport, setSheet, updateSheet, useSheet } from '../../lib/sheetStore';
+import { watchPostingOpen } from '../../lib/watchSkates';
 import { LeavingNotice, useIsLeaving } from '../LeavingNotice';
 import { useOfflineDrafts } from '../OfflineDraftsContext';
 import { Input, TextArea } from '../ThemedInputs';
-import { useLimitToast } from '../Toast';
+import { useLimitToast, useToast } from '../Toast';
 import { BodyPicker } from './BodyPicker';
 import { LakeMap } from './LakeMap';
 import { ReportSections } from './ReportSections';
@@ -95,6 +99,7 @@ function SheetBody({
   const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const limitToast = useLimitToast();
+  const toast = useToast();
   const [picking, setPicking] = useState<
     { kind: 'add' } | { kind: 'set'; reportId: string } | null
   >(null);
@@ -108,6 +113,31 @@ function SheetBody({
     drafts.filter((d) => isFlushable(d) || d.status === 'error').length +
     hazardItems.filter((i) => isHazardItemFlushable(i) || i.status === 'error').length;
   const proseMaxHeight = Math.round(Dimensions.get('window').height * 0.3);
+
+  // A watch skate's Reports (B09 §7, §9): the device beside each one's lake, and whether this
+  // person may post from that maker's skates yet, said before they write and again at *Post*. The
+  // server asks again where the Report links its skate; its answer is the one that holds.
+  const linksASkate = !editing && post.reports.some((r) => r.activityId !== undefined);
+  const watchSkates = useQuery(api.deliveries.myWatchSkates, linksASkate ? {} : 'skip');
+  const heldSkate = (r: SheetReport | undefined) =>
+    r?.activityId === undefined
+      ? undefined
+      : watchSkates?.find((w) => w.activityId === r.activityId);
+  const heldMaker: WatchMakerId | undefined = post.reports
+    .map((r) => heldSkate(r)?.provider)
+    .find((p) => p !== undefined);
+  const flags = useQuery(api.featureFlags.current, heldMaker !== undefined ? {} : 'skip');
+  const connection = useQuery(
+    api.connections.status,
+    heldMaker !== undefined ? { provider: heldMaker } : 'skip',
+  );
+  const postingClosed =
+    heldMaker !== undefined &&
+    flags !== undefined &&
+    connection !== undefined &&
+    !watchPostingOpen(flags, heldMaker, connection?.invited ?? false)
+      ? WATCH_WORDS.postingClosed(WATCH_MAKERS[heldMaker].brand)
+      : null;
 
   const ordered = useMemo(() => reportsInTimeOrder(post), [post]);
   // The tab a removed Report leaves behind falls back to the first.
@@ -146,6 +176,12 @@ function SheetBody({
       );
       // Land on the leg that needs something.
       if (post.reports.some((r) => r.id === first.reportId)) setActiveId(first.reportId);
+      return;
+    }
+    // Posting from a watch skate isn't open to them yet (B09 §9): a toast in the server's own words
+    // (D268), and the sheet stays as it is, to save as a draft.
+    if (postingClosed !== null) {
+      toast(postingClosed);
       return;
     }
     setBusy('post');
@@ -373,8 +409,14 @@ function SheetBody({
           </YStack>
         </YStack>
 
+        {postingClosed !== null ? (
+          <Text color="foregroundMuted" fontSize={13} paddingHorizontal={14} paddingTop={12}>
+            {postingClosed}
+          </Text>
+        ) : null}
         <ReportHeader
           post={post}
+          credit={heldSkate(active)?.credit}
           reportId={active.id}
           number={number}
           filled={filled}
@@ -667,12 +709,15 @@ function ActionButton({
  */
 function ReportHeader({
   post,
+  credit,
   reportId,
   number,
   filled,
   onPickBody,
 }: {
   post: PostSheet;
+  /** The device a watch skate was recorded on, beside its lake (*Garmin fēnix 8*, B09 §7). */
+  credit: string | undefined;
   reportId: string;
   number: number;
   filled: number;
@@ -702,6 +747,11 @@ function ReportHeader({
           {name ?? (report.coord ? 'The lake you were on' : 'Which lake?')}
           {editing ? '' : '  ›'}
         </Text>
+        {credit !== undefined ? (
+          <Text color="foregroundMuted" fontSize={12}>
+            {credit}
+          </Text>
+        ) : null}
         {name === undefined && report.coord ? (
           <Text color="foregroundMuted" fontSize={11}>
             Matched from your location when it posts — or pick it by name.

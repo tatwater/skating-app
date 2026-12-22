@@ -1151,6 +1151,7 @@ any watch maker, comes first; the Garmin adapter waits on Garmin's answer about 
 - The founder's word that Garmin is content, before anyone but his testers is invited or posting opens for anyone (no date set: it may come early)
 - B09-2 (the invitation's timing, email and map, the device credit and the marks, D496–D499) on its branch, its largest reads proven on a throwaway local backend: its PR, then a widen-only deploy with nothing to backfill → [plan §21](./phases/B09-garmin-connection.md)
 - B09-3 (the web's screens: Settings' Garmin Connect, the callback, Which lake?'s watch card, the sheet from a held skate, the report map's key, the console's invitation row) walked by eye against a real maker sign-in, which can't happen before B09-5 → [plan §22](./phases/B09-garmin-connection.md)
+- B09-4 (the phone's half: the device credit, the held skates, the push's buttons, the skate door, the Settings row, the Tracks credit) in its PR, not yet seen on a device: a pass on a preview build → [plan §23](./phases/B09-garmin-connection.md)
 
 ## Deferred register
 

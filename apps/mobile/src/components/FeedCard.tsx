@@ -3,6 +3,7 @@ import { faStar } from '@fortawesome/sharp-solid-svg-icons';
 import { buildFeedCardView, type FeedCardData } from '@skating/core';
 import { Image, ScrollView } from 'react-native';
 import { Text, useTheme, XStack, YStack } from 'tamagui';
+import { recordedOn, withCredit } from '../lib/watchSkates';
 import { BodySilhouette } from './BodySilhouette';
 import { Badge } from './detailUi';
 import { BlockedChip } from './SafetyControls';
@@ -24,6 +25,7 @@ export function FeedCard({
   now,
   onOpen,
   nested = false,
+  legCredit,
 }: {
   data: FeedCardData;
   now: number;
@@ -33,6 +35,11 @@ export function FeedCard({
    * said who and when, and the frame is the Post's. Standing alone, the card is what it always was.
    */
   nested?: boolean;
+  /**
+   * Inside a `PostCard`: the device credit this report names itself, when the Post's byline above
+   * didn't already (B09 §6.2). Standing alone, the card puts its own credit on its author line.
+   */
+  legCredit?: string | undefined;
 }) {
   const card = buildFeedCardView(data, now);
   const chips = card.chips.slice(0, MAX_CHIPS);
@@ -87,9 +94,14 @@ export function FeedCard({
       </XStack>
 
       {nested ? (
-        card.durationLabel ? (
+        card.durationLabel || legCredit ? (
           <Text color="foregroundMuted" fontSize={13}>
-            skated {card.durationLabel}
+            {[
+              card.durationLabel ? `skated ${card.durationLabel}` : null,
+              legCredit ? recordedOn(legCredit) : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </Text>
         ) : null
       ) : (
@@ -101,7 +113,8 @@ export function FeedCard({
             size={20}
           />
           <Text color={card.blocked ? 'foregroundMuted' : 'foreground'} fontSize={13}>
-            by {card.author.displayName}
+            {/* The device credit rides the author's name while the track is drawn (B09 §6.2). */}
+            by {withCredit(card.author.displayName, data.silhouette?.pathCredit)}
           </Text>
           {card.blocked ? <BlockedChip /> : null}
           {card.durationLabel ? (

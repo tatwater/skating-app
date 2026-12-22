@@ -99,6 +99,7 @@ import {
 } from '../lib/mapTiles';
 import { ensureOfflineBasemap, resolveBasemapSource } from '../lib/offlineBasemap';
 import { useTrackLayerClock } from '../lib/useTrackLayerClock';
+import { tracksLayerCredit } from '../lib/watchSkates';
 import {
   APPROACH_LINE_COLOR,
   boundsToViewport,
@@ -226,6 +227,7 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
     browseSeason,
     contourBodyKey,
     setContourCredit,
+    setTracksCredit,
   } = useMapSelection();
   const insets = useSafeAreaInsets();
   // The map's own height, measured — **not** the window's. The sheet's snap points are percentages of
@@ -661,6 +663,13 @@ export default function MapView({ geolocateOnMount }: { geolocateOnMount: boolea
       }),
     [trackPath, aggregateTracks, trackClock, focusWater],
   );
+  // The Tracks layer's credit (B09 §6.4), the web's rule: while its marks are drawn and a maker's
+  // skate is among the lake's tracks. It reads at the bottom of the lake's sheet, with the contours'.
+  const tracksCredit = tracksLayerCredit(trackMarksFC.features.length, aggregateTracks?.makers);
+  useEffect(() => {
+    setTracksCredit(tracksCredit);
+  }, [tracksCredit, setTracksCredit]);
+  useEffect(() => () => setTracksCredit(null), [setTracksCredit]);
   const trackMarkSpecs = useMemo(() => trackMarkLayers(trackColor), [trackColor]);
   const bodyFeaturesFC = useMemo(
     () => bodyFeaturesToFeatureCollection(bodyFeatures ?? []),

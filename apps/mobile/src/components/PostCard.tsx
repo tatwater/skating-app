@@ -2,6 +2,7 @@ import { buildPostCardView, type PostCardData } from '@skating/core';
 import { useState } from 'react';
 import { Pressable } from 'react-native';
 import { Text, View, XStack, YStack } from 'tamagui';
+import { legCredit, postCredit, withCredit } from '../lib/watchSkates';
 import { FeedCard } from './FeedCard';
 import { BlockedChip } from './SafetyControls';
 import { TrustAvatar } from './TrustDisplay';
@@ -34,6 +35,8 @@ export function PostCard({
   }
   const sequence = view.reports.length > 1;
   const clamped = view.body !== null && view.body.length > CLAMP_CHARS && !expanded;
+  // The byline names the first report's device; a report from another device names its own (B09 §6.2).
+  const credit = postCredit(data.reports);
 
   return (
     <YStack borderWidth={1} borderColor="border" borderRadius="4" backgroundColor="surface">
@@ -51,7 +54,7 @@ export function PostCard({
             numberOfLines={1}
             flexShrink={1}
           >
-            {view.author.displayName}
+            {withCredit(view.author.displayName, credit)}
           </Text>
           {view.blocked ? <BlockedChip /> : null}
           <Text color="foregroundMuted" fontSize={12} marginLeft="auto">
@@ -117,6 +120,7 @@ export function PostCard({
                   data={report}
                   now={now}
                   nested
+                  legCredit={legCredit(report.silhouette?.pathCredit, credit)}
                   onOpen={() => onOpenReport(report.reportId)}
                 />
               </YStack>

@@ -35,6 +35,7 @@ import { StravaConnect } from '../../src/components/StravaConnect';
 import { useToast } from '../../src/components/Toast';
 import { TrackHistory } from '../../src/components/TrackHistory';
 import { UnreportedSkates } from '../../src/components/UnreportedSkates';
+import { WatchConnection } from '../../src/components/WatchConnection';
 import { readSaveRefusal } from '../../src/lib/consentClient';
 import {
   disablePushOnThisDevice,
@@ -46,6 +47,7 @@ import { tapTargetSlop } from '../../src/lib/tapTarget';
 import { THEME_PREFERENCE_LABELS } from '../../src/lib/themePreference';
 import { useLocateRead } from '../../src/lib/useLocateRead';
 import { useSignOut } from '../../src/lib/useSignOut';
+import { WATCH_MAKER_IDS } from '../../src/lib/watchSkates';
 import { useThemePreference } from '../../src/providers/ThemeProvider';
 
 /**
@@ -148,6 +150,10 @@ export default function YouScreen() {
               sits directly under it because that's where a push that didn't land is retried by hand,
               and because connecting an account here is the thing that makes those retries work. */}
           <StravaConnect />
+          {/* Each watch maker's connection (B09 §11): read here, connected on the website. */}
+          {WATCH_MAKER_IDS.map((provider) => (
+            <WatchConnection key={provider} provider={provider} />
+          ))}
           {/* Server-backed, above the device-local `TrackHistory` (A06f): "which skates still owe a
               report" is the actionable question, and it is the one this phone alone can't answer. */}
           <UnreportedSkates />
