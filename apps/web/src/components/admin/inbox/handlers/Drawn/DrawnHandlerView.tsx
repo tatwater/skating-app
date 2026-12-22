@@ -15,6 +15,7 @@ import { OverlapGauge } from '@/components/kit/overlap-gauge';
 import { PersonLockup } from '@/components/kit/person-lockup';
 import { Section } from '@/components/kit/section-slug';
 import { ComingSoonLink } from '@/components/kit/unavailable-button';
+import { DeviceCredit } from '@/components/skater/credit/DeviceCredit';
 import { ReasonAsk } from '../../../body/tabs/access/ReasonAsk';
 import {
   InspectorHeadAge,
@@ -189,7 +190,17 @@ export function DrawnBody({
                 },
                 { label: W.trust, value: standingLine(drawer, item.drawerReports) },
                 ...(item.skate !== null
-                  ? [{ label: W.skate, value: skateWords(item.skate, timeZone) }]
+                  ? [
+                      {
+                        label: W.skate,
+                        value: (
+                          <>
+                            {skateWords(item.skate, timeZone)}{' '}
+                            <DeviceCredit credit={item.skate.credit} />
+                          </>
+                        ),
+                      },
+                    ]
                   : report !== null
                     ? [{ label: W.skated, value: dayMonth(report.skateEndTime, timeZone) }]
                     : []),

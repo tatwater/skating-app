@@ -31,6 +31,7 @@
 
 import {
   type BountyNear,
+  deviceCredit,
   type HazardLifecyclePhase,
   hazardLifecyclePhase,
   isPassageMarker,
@@ -193,7 +194,10 @@ export function triggerCount(trigger: NotificationTrigger): number {
  * kind whose re-check grows (a second read per id, say) changes both in one place.
  */
 export function settleReadCost(trigger: NotificationTrigger): number {
-  return 1 + triggerCount(trigger);
+  // A reminder written also reads back through its person's newest bell rows for the invitation's
+  // (`dropInvitationBellRows`).
+  const bell = trigger.kind === 'activity' && trigger.reminder === true ? INVITE_BELL_READ : 0;
+  return 1 + triggerCount(trigger) + bell;
 }
 
 /**
@@ -209,8 +213,47 @@ export function settleByteCost(trigger: NotificationTrigger): number {
     case 'request_decided':
     case 'alert_retracted':
       return 2 * DOC_MAX;
+    case 'activity':
+      // A reminder's bell rows read back (small rows, well under one document's limit in all).
+      return trigger.reminder === true ? 2 * DOC_MAX : DOC_MAX;
     default:
       return DOC_MAX;
+  }
+}
+
+/** How many of a person's newest bell rows a written reminder looks through for the invitation's. */
+export const INVITE_BELL_READ = 100;
+
+/**
+ * **A watch skate's invitation bell rows, gone** (B09 §5.1), once its evening reminder is written to
+ * the bell: the reminder's row then stands alone at the top. Run where the reminder's row is written
+ * (the flush), never when it is queued, so a reminder the flush drops (the sheet opened, its last
+ * moment passed) leaves the invitation's row where it was. Reads the person's newest
+ * {@link INVITE_BELL_READ} rows back to the skate's arrival (nothing older can name it); the
+ * reminder's own row is kept.
+ */
+export async function dropInvitationBellRows(
+  ctx: MutationCtx,
+  userId: Id<'profiles'>,
+  activityId: Id<'gpsActivities'>,
+): Promise<void> {
+  const activity = await ctx.db.get(activityId);
+  const since = activity?._creationTime ?? 0;
+  const rows = await ctx.db
+    .query('notifications')
+    .withIndex('by_user', (q) => q.eq('userId', userId))
+    .order('desc')
+    .take(INVITE_BELL_READ);
+  for (const bell of rows) {
+    if (bell._creationTime < since) break;
+    const payload = bell.payload as { activityId?: unknown; reminder?: unknown } | null;
+    if (
+      bell.type === 'activity_detected' &&
+      payload?.activityId === activityId &&
+      payload.reminder !== true
+    ) {
+      await ctx.db.delete(bell._id);
+    }
   }
 }
 
@@ -387,6 +430,16 @@ export type ActorPayload =
       activityId: Id<'gpsActivities'>;
       waterBodyId?: Id<'waterBodies'>;
       startTime: number;
+      /**
+       * A watch maker's skate (B09 §5.3): its credit and end, and whether it was kept without its
+       * track, read from the skate at delivery. Its bell rows go with the skate
+       * (`deliveries.dropBellRows`), so nothing here outlives it.
+       */
+      credit?: string;
+      endTime?: number;
+      nearOnly?: true;
+      /** The evening reminder (B09 §5.1). */
+      reminder?: true;
     }
   | {
       kind: 'request_decided';
@@ -432,6 +485,7 @@ export async function settleTrigger(
   ctx: MutationCtx,
   trigger: NotificationTrigger,
   blocked: ReadonlySet<string>,
+  now: number = Date.now(),
 ): Promise<ActorPayload | null> {
   switch (trigger.kind) {
     case 'thumb': {
@@ -557,15 +611,24 @@ export async function settleTrigger(
       };
     }
     case 'activity': {
+      // An evening reminder past its last moment (a stalled queue) is dropped, never sent late.
+      if (trigger.sendBy !== undefined && now >= trigger.sendBy) return null;
       const activity = await ctx.db.get(trigger.activityId);
       if (!activity) return null;
       if (activity.linkedReportId !== undefined || activity.promptState === 'dismissed')
         return null;
+      // A watch skate whose sheet its owner already opened needs no nudge (B09 §5.1).
+      if (activity.sheetOpenedAt !== undefined) return null;
+      const credit = deviceCredit(activity.provider, activity.deviceModel);
       return {
         kind: 'activity',
         activityId: trigger.activityId,
         ...(activity.waterBodyId !== undefined ? { waterBodyId: activity.waterBodyId } : {}),
         startTime: activity.startTime,
+        ...(credit !== null ? { credit } : {}),
+        ...(credit !== null && activity.endTime !== undefined ? { endTime: activity.endTime } : {}),
+        ...(credit !== null && activity.path === undefined ? { nearOnly: true as const } : {}),
+        ...(trigger.reminder === true ? { reminder: true as const } : {}),
       };
     }
     case 'request_decided':

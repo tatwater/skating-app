@@ -278,6 +278,22 @@ describe('FoldedAttributionControl', () => {
       expect(container.open).toBe(true);
     });
 
+    it('takes several credits at once, a line each, and drops the blank ones', () => {
+      const TRACKS = 'Some recorded on Garmin devices';
+      const { map, control, inner } = mount();
+      map.addSource('water', OSM);
+      control.setExtraAttribution([SURVEYED, '  ', TRACKS]);
+      // In MapLibre's order after OpenStreetMap's, as the sources' own are (shorter first).
+      expect(lines(inner)).toEqual([OSM, TRACKS, SURVEYED]);
+      // One left is a string again, and none is none.
+      control.setExtraAttribution([TRACKS]);
+      expect(control.options.customAttribution).toBe(TRACKS);
+      expect(lines(inner)).toEqual([OSM, TRACKS]);
+      control.setExtraAttribution([]);
+      expect(control.options.customAttribution).toBeUndefined();
+      expect(lines(inner)).toEqual([OSM]);
+    });
+
     it('folds on arrival when it is the first credit the control gets', () => {
       const { control, container, inner } = mount();
       expect(container.classList.contains('maplibregl-attrib-empty')).toBe(true);

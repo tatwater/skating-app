@@ -184,6 +184,80 @@ describe('notificationEmailContent', () => {
     expect(notificationEmailContent(view, plain, opts)).toBeNull();
   });
 
+  test('a watch’s skate names its device, shows its map and opens the skate door', () => {
+    const view: NotificationView = {
+      ...base,
+      type: 'activity_detected',
+      activityId: 'a/1',
+      body: lake,
+      startTime: Date.UTC(2026, 11, 17, 14, 30),
+      endTime: Date.UTC(2026, 11, 17, 16, 30),
+      credit: 'Garmin fēnix 8',
+    };
+    const detail: NotificationEmailDetail = {
+      type: 'activity_detected',
+      where: 'Lake Fairlee',
+      source: 'Garmin',
+      mapUrl: 'https://x.convex.cloud/api/storage/m1',
+    };
+    const c = must(notificationEmailContent(view, detail, opts));
+    expect(c.subject).toBe('You skated on Lake Fairlee. Add a report?');
+    // The maker's own case: no VIA stamp in capitals; the From row names the device.
+    expect(c.meta).toEqual(['17 DEC 2026 · 15:22 EST']);
+    const facts = c.blocks.find((b) => b.kind === 'facts');
+    expect(facts?.kind === 'facts' && facts.rows.map((r) => r.value)).toContain(
+      'Your Garmin fēnix 8 activity',
+    );
+    expect(c.blocks.map((b) => b.kind)).toEqual([
+      'lede',
+      'image',
+      'legend',
+      'facts',
+      'button',
+      'caution',
+    ]);
+    expect(c.blocks[1]).toEqual({
+      kind: 'image',
+      src: detail.mapUrl,
+      alt: 'Map of your track on Lake Fairlee, recorded on your Garmin fēnix 8',
+      width: 600,
+      height: 320,
+    });
+    expect(c.blocks[2]).toEqual({ kind: 'legend', track: 'Your track' });
+    expect(buttons(c)[0]?.href).toBe(`${WEB}/latest?postSkate=a%2F1`);
+    expect(webPathForTarget({ kind: 'unreported_skates', activityId: 'a/1' }, view)).toBe(
+      '/latest?postSkate=a%2F1',
+    );
+    expectNoVerdict(c);
+
+    // No map kept: no image, no key.
+    const noMap = must(
+      notificationEmailContent(view, { type: 'activity_detected', where: 'Lake Fairlee' }, opts),
+    );
+    expect(noMap.blocks.map((b) => b.kind)).not.toContain('image');
+
+    // Kept near only: out at the lake, on its day, and never a map even with a file.
+    const near = must(notificationEmailContent({ ...view, nearOnly: true }, detail, opts));
+    expect(near.subject).toBe('You were out at Lake Fairlee today. Add a report?');
+    expect(near.blocks.map((b) => b.kind)).not.toContain('image');
+    const nearNoLake = must(
+      notificationEmailContent({ ...view, nearOnly: true, body: null }, detail, opts),
+    );
+    expect(nearNoLake.subject).toBe('You were out near a lake today. Add a report?');
+
+    // The evening's reminder says it is a second ask.
+    const reminder = must(notificationEmailContent({ ...view, reminder: true }, detail, opts));
+    expect(reminder.subject).toBe('Still want to add a report on Lake Fairlee?');
+    expect(reminder.preview).toMatch(/^There's still time/);
+    const reminderNoLake = must(
+      notificationEmailContent({ ...view, reminder: true, body: null }, detail, opts),
+    );
+    expect(reminderNoLake.subject).toBe('Still want to add a report on your skate?');
+    expect(reminderNoLake.blocks[1]).toMatchObject({
+      alt: 'Map of your track, recorded on your Garmin fēnix 8',
+    });
+  });
+
   test('a new bounty says when it was posted and the reader’s own last look', () => {
     const view: NotificationView = {
       ...base,

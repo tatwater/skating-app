@@ -43,6 +43,11 @@ export const NewDeviceSignIn: Story = emailStory(
 // ── Notifications ────────────────────────────────────────────────────────────────────────────
 export const Digest: Story = emailStory(FIXTURES.digest, 'Daily digest');
 export const SkateDetected: Story = emailStory(FIXTURES.skateDetected, 'Skate detected');
+export const SkateInvited: Story = emailStory(
+  FIXTURES.skateInvited,
+  'Skate from a watch, with its map',
+);
+export const SkateReminder: Story = emailStory(FIXTURES.skateReminder, 'Skate reminder, evening');
 export const BountyReported: Story = emailStory(
   FIXTURES.bountyReported,
   'Bounty, you reported there',

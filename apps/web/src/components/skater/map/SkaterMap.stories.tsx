@@ -1,4 +1,4 @@
-import { trackMarks } from '@skating/core';
+import { trackMarks, tracksCreditLine } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type * as maplibregl from 'maplibre-gl';
@@ -659,18 +659,28 @@ function creditsMap(credits: readonly string[]) {
 }
 
 /** The real folded control, docked bottom right over a still, as `useMapCanvas` mounts it. */
-function MapCredits({ credits, open }: { credits: readonly string[]; open: boolean }) {
+function MapCredits({
+  credits,
+  extra,
+  open,
+}: {
+  credits: readonly string[];
+  /** The map's own credits, as `useMapCanvas` hands them: the contours' and the Tracks layer's. */
+  extra?: readonly string[];
+  open: boolean;
+}) {
   const corner = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = corner.current;
     if (!el) return;
     const map = creditsMap(credits);
     const control = new FoldedAttributionControl();
+    if (extra) control.setExtraAttribution(extra);
     el.append(control.onAdd(map as unknown as maplibregl.Map));
     map.load();
     if (open) el.querySelector('summary')?.click();
     return () => control.onRemove();
-  }, [credits, open]);
+  }, [credits, extra, open]);
   return (
     // MapLibre's stylesheet pins `.maplibregl-map` to `position: relative`, so it fills a
     // positioned wrapper rather than being positioned itself.
@@ -765,5 +775,59 @@ export const Credits: Story = {
     await userEvent.click(toggle);
     await waitFor(() => expect(inner(folded)).not.toBeVisible());
     expect(folded).not.toHaveAttribute('open');
+  },
+};
+
+const TRACKS_CREDIT = tracksCreditLine(['garmin']) ?? '';
+const CONTOURS_CREDIT = 'Depth contours, surveyed by NH Department of Environmental Services';
+const TRACK_CREDITS_VIEW: StillView = { ...CREDITS_VIEW, width: 560, height: 260 };
+
+/**
+ * The credits opened over a lake whose Tracks layer holds a watch's skate: the layer's own line,
+ * *Some recorded on Garmin devices*, on a line of its own between OpenStreetMap's and the contours'.
+ */
+export const CreditsWithTracks: Story = {
+  render: () => (
+    <SkaterPair {...STILL_PAIR}>
+      {(mode) => (
+        <div data-credits="open">
+          <MapStill mode={mode} view={TRACK_CREDITS_VIEW} water={[{ rings: MASCOMA_RINGS }]}>
+            {() => (
+              <MapCredits
+                credits={[OSM_ATTRIBUTION]}
+                extra={[CONTOURS_CREDIT, TRACKS_CREDIT]}
+                open
+              />
+            )}
+          </MapStill>
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const section of canvasElement.querySelectorAll<HTMLElement>('section')) {
+      const open = section.querySelector('.maplibregl-ctrl-attrib') as HTMLElement;
+      const inner = open.querySelector('.maplibregl-ctrl-attrib-inner') as HTMLElement;
+      await waitFor(() => expect(inner).toBeVisible());
+      const lines = [...inner.querySelectorAll<HTMLElement>('.map-credit-line')];
+      expect(TRACKS_CREDIT).toBe('Some recorded on Garmin devices');
+      expect(lines.map((l) => l.textContent)).toEqual([
+        OSM_ATTRIBUTION,
+        TRACKS_CREDIT,
+        CONTOURS_CREDIT,
+      ]);
+      // Each credit on its own row: the Tracks line starts below OpenStreetMap's and ends above the
+      // contours'.
+      const [osm, tracks, contours] = lines.map((l) => l.getBoundingClientRect()) as [
+        DOMRect,
+        DOMRect,
+        DOMRect,
+      ];
+      expect(tracks.top).toBeGreaterThanOrEqual(osm.bottom - 0.5);
+      expect(contours.top).toBeGreaterThanOrEqual(tracks.bottom - 0.5);
+      // The long contours' credit wraps inside the plate's 22rem, never across the map.
+      expect(inner.getBoundingClientRect().width).toBeLessThanOrEqual(22 * 16 + 0.5);
+      expect(contours.height).toBeGreaterThan(tracks.height);
+    }
   },
 };

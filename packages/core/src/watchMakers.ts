@@ -63,10 +63,14 @@ export const DEVICE_MODEL_MAX = 48;
  * A device model as stored: trimmed, control and invisible format characters (a direction override,
  * a zero-width space) and runs of spaces taken out, cut to {@link DEVICE_MODEL_MAX}. `undefined` for
  * nothing usable, so the credit is the brand alone.
+ *
+ * Composed (Unicode NFC) first, so *fēnix* typed as an `e` and a combining macron is stored as the
+ * one letter `ē`: the same name compares, counts and draws the same whichever way it was typed.
  */
 export function cleanDeviceModel(model: string | undefined): string | undefined {
   if (model === undefined) return undefined;
   const clean = model
+    .normalize('NFC')
     .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -88,6 +92,43 @@ export function deviceCredit(provider: string, model?: string): string | null {
   const lower = clean.toLocaleLowerCase('en-US');
   const brandLower = brand.toLocaleLowerCase('en-US');
   return lower === brandLower || lower.startsWith(`${brandLower} `) ? clean : `${brand} ${clean}`;
+}
+
+/**
+ * **The model alone, as a credit drawn beside the maker's own mark** (B09 §6.3): the map image's
+ * plate shows Garmin's tag and then *fēnix 8*, so a model that starts with the brand loses it here.
+ * `undefined` when there is no model left, and the plate shows the mark alone.
+ */
+export function creditModel(provider: string, model: string | undefined): string | undefined {
+  if (!isWatchMaker(provider)) return undefined;
+  const clean = cleanDeviceModel(model);
+  if (clean === undefined) return undefined;
+  const brand = WATCH_MAKERS[provider].brand.toLocaleLowerCase('en-US');
+  const lower = clean.toLocaleLowerCase('en-US');
+  if (lower === brand) return undefined;
+  return lower.startsWith(`${brand} `) ? clean.slice(brand.length + 1).trim() : clean;
+}
+
+/**
+ * **The Tracks layer's line for the makers among its skates** (B09 §6.4): *Some recorded on Garmin
+ * devices*, or *Some recorded on Garmin and Polar devices*, or *Apple, Garmin, and Polar* past two,
+ * from the providers the layer says are among its marks. Never a model: a blended view credits each
+ * maker once. `null` when none is a maker.
+ */
+export function tracksCreditLine(providers: readonly string[]): string | null {
+  const brands = [
+    ...new Set(providers.filter(isWatchMaker).map((p) => WATCH_MAKERS[p].brand)),
+  ].sort((a, b) => a.localeCompare(b, 'en-US'));
+  if (brands.length === 0) return null;
+  return `Some recorded on ${joinBrands(brands)} devices`;
+}
+
+/** Brands as a reader lists them: *Garmin*, *Garmin and Polar*, *Apple, Garmin, and Polar*. */
+export function joinBrands(brands: readonly string[]): string {
+  const last = brands[brands.length - 1] ?? '';
+  if (brands.length <= 1) return last;
+  if (brands.length === 2) return `${brands[0]} and ${last}`;
+  return `${brands.slice(0, -1).join(', ')}, and ${last}`;
 }
 
 /**

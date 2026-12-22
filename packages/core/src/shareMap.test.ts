@@ -3,7 +3,10 @@ import type { Polygon } from 'geojson';
 import { describe, expect, test } from 'vitest';
 import type { LngLat } from './bodySilhouette';
 import { haversineMeters } from './geometry';
+import { brandMarkDataUri, GARMIN_MARKS } from './marks/garmin';
 import {
+  SHARE_MAP_CREDIT,
+  SHARE_MAP_FONT_FAMILY,
   SHARE_MAP_HEIGHT,
   SHARE_MAP_MAX_LINE_POINTS,
   SHARE_MAP_MIN_SPAN_M,
@@ -14,6 +17,7 @@ import {
   shareMapFrame,
   shareMapRings,
   shareMapSvg,
+  shareMapTextWidth,
 } from './shareMap';
 
 /** A rough lake: a long ellipse around Mascoma's latitude, `n` points. */
@@ -181,5 +185,96 @@ describe('the drawing', () => {
     );
     for (let d = 0; d <= 9; d++) expect(segmentNumber(d, 0, 0, 8).length).toBeGreaterThan(0);
     expect(segmentNumber(-3, 0, 0, 8)).toBe(segmentNumber(0, 0, 0, 8));
+  });
+});
+
+describe('the device credit', () => {
+  const base: ShareMapInput = {
+    outline: MASCOMA,
+    track: [
+      [-72.16, 43.62],
+      [-72.14, 43.625],
+    ],
+  };
+  const draw = (credit: ShareMapInput['credit']) => {
+    const input = { ...base, credit };
+    const frame = shareMapFrame(input);
+    if (!frame) throw new Error('expected a frame');
+    return shareMapSvg(input, frame);
+  };
+  const textOf = (svg: string) => /<text[^>]*>([^<]*)<\/text>/.exec(svg)?.[1];
+
+  test('no credit, no plate and no text', () => {
+    const svg = draw(undefined);
+    expect(svg).not.toContain('<image');
+    expect(svg).not.toContain('<text');
+    expect(draw(null)).toBe(svg);
+  });
+
+  test("the maker's dark mark on a white plate, and the model beside it in the shipped fonts", () => {
+    const svg = draw({ maker: 'garmin', model: 'Garmin fēnix 8' });
+    expect(svg).toContain(`href="${brandMarkDataUri(GARMIN_MARKS.tagBlack)}"`);
+    expect(svg).toContain(`fill="${SHARE_MAP_CREDIT.fill}"`);
+    expect(textOf(svg)).toBe('fēnix 8');
+    expect(svg).toContain(`font-family="${SHARE_MAP_FONT_FAMILY}"`);
+    // The plate sits inside the image, before the frame's ring is drawn over everything.
+    expect(svg.indexOf('<image')).toBeLessThan(svg.lastIndexOf('<rect'));
+  });
+
+  test('the mark alone when there is no model, or none the fonts can write', () => {
+    for (const model of [undefined, 'Garmin', '佳明 手表']) {
+      const svg = draw({ maker: 'garmin', model });
+      expect(svg).toContain('<image');
+      expect(svg).not.toContain('<text');
+    }
+  });
+
+  test("a letter the fonts can't write takes the model out, never a box in its place", () => {
+    expect(shareMapTextWidth('fēnix 8', 21, 0)).not.toBeNull();
+    expect(shareMapTextWidth('Φένιξ', 21, 0)).not.toBeNull();
+    expect(shareMapTextWidth('fēnix 手', 21, 0)).toBeNull();
+  });
+
+  test('a line is measured in Saira when Saira writes all of it, else in Noto', () => {
+    const latin = shareMapTextWidth('fenix', 21, 0) as number;
+    expect(latin).toBeGreaterThan(0);
+    // Letter spacing adds once per letter.
+    expect(shareMapTextWidth('fenix', 21, 2)).toBeCloseTo(latin + 10, 6);
+    expect(shareMapTextWidth('', 21, 0)).toBe(0);
+  });
+
+  test('a model too long for the image is cut with an ellipsis and fits', () => {
+    const svg = draw({ maker: 'garmin', model: 'W'.repeat(48) });
+    const text = textOf(svg) as string;
+    expect(text.endsWith('…')).toBe(true);
+    expect(text.length).toBeLessThan(48);
+    const plate = /<rect x="([\d.]+)" y="[\d.]+" width="([\d.]+)"[^>]*fill="#FFFFFF"/.exec(svg);
+    if (!plate) throw new Error('expected the plate');
+    const right = Number(plate[1]) + Number(plate[2]);
+    expect(right).toBeLessThanOrEqual(SHARE_MAP_WIDTH * SHARE_MAP_SCALE);
+  });
+
+  test('a model is written as text, never as markup', () => {
+    const svg = draw({ maker: 'garmin', model: '<b>&"x"</b>' });
+    expect(svg).not.toContain('<b>');
+    expect(textOf(svg)).toBe('&#60;b&#62;&#38;&#34;x&#34;&#60;/b&#62;');
+  });
+
+  test('any model stays inside the image', () => {
+    fc.assert(
+      fc.property(fc.string({ maxLength: 48 }), (model) => {
+        const svg = draw({ maker: 'garmin', model });
+        const plate =
+          /<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" fill="#FFFFFF"/.exec(
+            svg,
+          );
+        if (!plate) return false;
+        const [x, y, w, h] = plate.slice(1).map(Number) as [number, number, number, number];
+        return (
+          x + w <= SHARE_MAP_WIDTH * SHARE_MAP_SCALE && y + h <= SHARE_MAP_HEIGHT * SHARE_MAP_SCALE
+        );
+      }),
+      { numRuns: 200 },
+    );
   });
 });

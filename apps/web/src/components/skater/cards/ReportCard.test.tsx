@@ -1,3 +1,4 @@
+import type { FeedCardData } from '@skating/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -157,6 +158,119 @@ describe('ReportCard', () => {
       />,
     );
     expect(screen.getByText('Watched from shore')).toBeInTheDocument();
+  });
+});
+
+describe('the device credit', () => {
+  // The report's own silhouette, or Pat's for one drawn without one, with the device's credit.
+  const credited = <C extends { silhouette?: FeedCardData['silhouette'] }>(
+    card: C,
+    credit: string,
+  ) => {
+    const silhouette = card.silhouette ?? CARD_PAT.silhouette;
+    if (!silhouette) throw new Error('a silhouette');
+    return { ...card, silhouette: { ...silhouette, pathCredit: credit } };
+  };
+  const watch = credited(CARD_PAT, 'Garmin fēnix 8');
+
+  it('follows the author on a row and a block, and is absent for our own recordings', () => {
+    const { container, rerender } = render(
+      <ReportCard report={watch} now={now} href="/report/r1" onOpen={vi.fn()} />,
+    );
+    expect(container.querySelector('[data-slot="device-credit"]')).toHaveTextContent(
+      'via Garmin fēnix 8',
+    );
+    rerender(<ReportCard report={CARD_PAT} now={now} href="/report/r1" onOpen={vi.fn()} />);
+    expect(container.querySelector('[data-slot="device-credit"]')).toBeNull();
+  });
+
+  it('names its own device on each block the post’s byline doesn’t, and on a date-headed post', () => {
+    const [first, second, ...rest] = POST_ANA.reports;
+    if (!first || !second) throw new Error('two reports');
+    const post = {
+      ...POST_ANA,
+      reports: [
+        credited(first, 'Garmin fēnix 8'),
+        credited(second, 'Garmin Forerunner 965'),
+        ...rest,
+      ],
+    };
+    const { container, rerender } = render(
+      <FeedCard
+        post={post}
+        now={now}
+        reportHref={(id) => `/report/${id}`}
+        onOpenReport={vi.fn()}
+      />,
+    );
+    const credits = () =>
+      [...container.querySelectorAll('[data-slot="device-credit"]')].map((c) => c.textContent);
+    // The byline names the first; the second block names its own; the first block doesn't repeat it.
+    expect(credits()).toEqual(['via Garmin fēnix 8', 'Recorded on Garmin Forerunner 965']);
+    rerender(
+      <FeedCard
+        post={post}
+        now={now}
+        head="date"
+        reportHref={(id) => `/report/${id}`}
+        onOpenReport={vi.fn()}
+      />,
+    );
+    expect(credits()).toEqual(['Recorded on Garmin fēnix 8', 'Recorded on Garmin Forerunner 965']);
+  });
+
+  it('names the device on a row shown without its author', () => {
+    const { container } = render(
+      <ReportCard report={watch} now={now} href="/report/r1" onOpen={vi.fn()} showAuthor={false} />,
+    );
+    expect(container.querySelector('[data-slot="device-credit"]')).toHaveTextContent(
+      'Recorded on Garmin fēnix 8',
+    );
+  });
+
+  // The credit flows in the line's own text, so a narrow column wraps the words rather than squeezing
+  // the credit beside a wrapped place (the screenshot review, 2026-12-21).
+  it('runs in one line of text with the place on a row and the time skated on a block', () => {
+    const { container } = render(
+      <ReportCard report={watch} now={now} href="/report/r1" onOpen={vi.fn()} showAuthor={false} />,
+    );
+    const where = container.querySelector('[data-slot="report-where"]');
+    expect(where?.querySelector('[data-slot="device-credit"]')).not.toBeNull();
+    expect(where?.textContent).toBe(
+      'Mascoma South · Mascoma Lake · on the ice 2h · Recorded on Garmin fēnix 8',
+    );
+    const [first, second] = POST_ANA.reports;
+    if (!first || !second) throw new Error('two reports');
+    const post = { ...POST_ANA, reports: [first, credited(second, 'Garmin')] };
+    const { container: feed } = render(
+      <FeedCard
+        post={post}
+        now={now}
+        reportHref={(id) => `/report/${id}`}
+        onOpenReport={vi.fn()}
+      />,
+    );
+    const skated = [...feed.querySelectorAll('[data-slot="report-skated"]')].map(
+      (line) => line.textContent,
+    );
+    expect(skated).toEqual(['Skated 45m', 'Skated 30m · Recorded on Garmin']);
+  });
+
+  it("ends a post's byline on its first report's device", () => {
+    const [first, ...rest] = POST_ANA.reports;
+    if (!first) throw new Error('a report');
+    const post = { ...POST_ANA, reports: [credited(first, 'Garmin'), ...rest] };
+    const { container } = render(
+      <FeedCard
+        post={post}
+        now={now}
+        reportHref={(id) => `/report/${id}`}
+        onOpenReport={vi.fn()}
+      />,
+    );
+    const byline = container.querySelector('[data-slot="device-credit"]');
+    expect(byline).toHaveTextContent('via Garmin');
+    expect(byline?.parentElement).toHaveTextContent(/Ana Morales\s*via Garmin/);
   });
 });
 

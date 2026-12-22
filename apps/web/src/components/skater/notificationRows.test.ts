@@ -1,4 +1,4 @@
-import { describeNotification, type NotificationView } from '@skating/core';
+import { describeNotification, type NotificationView, skateDoorPath } from '@skating/core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -154,6 +154,23 @@ describe('notificationRowHref', () => {
     expect(
       notificationRowHref(v({ type: 'content_flag_resolved', resolution: 'actioned' })),
     ).toBeNull();
+  });
+});
+
+describe("a watch's skate", () => {
+  it("opens the skate's own door, and reads its day against the list's clock", () => {
+    const skate = v({
+      type: 'activity_detected',
+      activityId: 'a 1',
+      body,
+      startTime: NOW - 3_600_000,
+      endTime: NOW - 600_000,
+      credit: 'Garmin fēnix 8',
+    });
+    expect(notificationRowHref(skate)).toBe(skateDoorPath('a 1'));
+    expect(skateDoorPath('a 1')).toBe('/latest?postSkate=a%201');
+    const [row] = notificationRows([skate], new Set(), NOW, 'America/New_York');
+    expect(row?.detail).toMatch(/^Today · .* \| Garmin fēnix 8$/);
   });
 });
 

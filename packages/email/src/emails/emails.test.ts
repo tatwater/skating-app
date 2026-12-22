@@ -99,6 +99,97 @@ describe('notification emails', () => {
     expect(facts?.kind === 'facts' && facts.rows.map((r) => r.label)).toEqual(['Started']);
   });
 
+  it("credit a watch's skate to its device, with its map and key under the lede", async () => {
+    const map = { src: 'https://x.test/m.png', alt: 'Map of your track', width: 600, height: 320 };
+    const e = skateDetectedEmail({
+      stamp: 's',
+      lake: 'Mascoma Lake',
+      started: 'Today, 9:30 AM',
+      device: 'Garmin fēnix 8',
+      source: 'Strava',
+      map,
+      reportUrl: 'https://x.test/latest?postSkate=a1',
+      label: 'L',
+      links,
+    });
+    expect(e.title).toBe('You skated on Mascoma Lake. Add a report?');
+    // The maker's name is never set in capitals: no VIA stamp for a device.
+    expect(e.meta).toEqual(['s']);
+    expect(kinds(e.blocks).slice(0, 3)).toEqual(['lede', 'image', 'legend']);
+    expect(e.blocks[1]).toEqual({ kind: 'image', ...map });
+    const facts = e.blocks.find((b) => b.kind === 'facts');
+    expect(facts?.kind === 'facts' && facts.rows.at(-1)).toEqual({
+      label: 'From',
+      value: 'Your Garmin fēnix 8 activity',
+    });
+    const r = await renderHud({ ...e, ref: '0000-0000' }, { base: 'https://x.test' });
+    expect(r.html).toContain('src="https://x.test/m.png"');
+    expect(r.html).toContain('href="https://x.test/latest?postSkate=a1"');
+    expect(r.text).toContain('Garmin fēnix 8');
+    expect(r.text).not.toContain('GARMIN');
+  });
+
+  it('say a skate kept without its track was out at the lake, and draw no map', () => {
+    const e = skateDetectedEmail({
+      stamp: 's',
+      lake: 'Mascoma Lake',
+      started: 'Today, 9:30 AM',
+      device: 'Garmin',
+      nearOnly: { day: 'today' },
+      reportUrl: 'r',
+      label: 'L',
+      links,
+    });
+    expect(e.title).toBe('You were out at Mascoma Lake today. Add a report?');
+    expect(kinds(e.blocks)).not.toContain('image');
+    expect(
+      skateDetectedEmail({
+        stamp: 's',
+        started: 'x',
+        nearOnly: {},
+        reportUrl: 'r',
+        label: 'L',
+        links,
+      }).title,
+    ).toBe('You were out near a lake. Add a report?');
+  });
+
+  it('ask a second time in the evening, in its own words', () => {
+    const e = skateDetectedEmail({
+      stamp: 's',
+      lake: 'Mascoma Lake',
+      started: 'x',
+      device: 'Garmin',
+      reminder: true,
+      reportUrl: 'r',
+      label: 'L',
+      links,
+    });
+    expect(e.title).toBe('Still want to add a report on Mascoma Lake?');
+    expect(e.preview).toMatch(/^There's still time/);
+    expect(
+      skateDetectedEmail({
+        stamp: 's',
+        started: 'x',
+        reminder: true,
+        reportUrl: 'r',
+        label: 'L',
+        links,
+      }).title,
+    ).toBe('Still want to add a report on your skate?');
+    // A source without a device keeps its stamp.
+    expect(
+      skateDetectedEmail({
+        stamp: 's',
+        started: 'x',
+        source: 'Strava',
+        reportUrl: 'r',
+        label: 'L',
+        links,
+      }).meta,
+    ).toEqual(['s', 'VIA STRAVA']);
+  });
+
   it('tell the two bounty reasons apart', () => {
     const near = bountyRequestEmail({
       stamp: 's',

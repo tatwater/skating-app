@@ -1203,7 +1203,7 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
       waterBodyId: bodyId,
       season: seasonOf(Date.now()) - 1,
     });
-    expect(past).toEqual({ tracks: [], truncated: 0 });
+    expect(past).toEqual({ tracks: [], truncated: 0, makers: [] });
   });
 
   test('an older phone’s call is still answered, in the shape it draws lines from (D488)', async () => {
@@ -1352,6 +1352,30 @@ describe('gpsActivities.listTracksForBody — the D58 privacy chain', () => {
 
     const { tracks } = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
     expect(tracks).toHaveLength(1);
+  });
+
+  test('names the watch makers among the drawn skates, never which skate is whose (B09 §6.4)', async () => {
+    const t = harness();
+    const user = await seedUser(t, 'skater');
+    const bodyId = await seedBody(t);
+    const { activityId } = await skateAndReport(user, bodyId);
+    await skateAndReport(user, bodyId, { key: 'session-2' });
+    const before = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
+    expect(before.makers).toEqual([]);
+    // One of the two came from a watch (as a posted watch skate stays, with its device).
+    await t.run((ctx) => ctx.db.patch(activityId, { provider: 'garmin', deviceModel: 'fēnix 8' }));
+    const after = await t.query(api.gpsActivities.listTracksForBody, { waterBodyId: bodyId });
+    expect(after.makers).toEqual(['garmin']);
+    expect(after.tracks).toHaveLength(2);
+    for (const track of after.tracks) {
+      expect(Object.keys(track).sort()).toEqual([
+        'activityId',
+        'clipped',
+        'opacity',
+        'path',
+        'startTime',
+      ]);
+    }
   });
 });
 

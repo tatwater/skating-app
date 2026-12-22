@@ -129,13 +129,19 @@ export class FoldedAttributionControl extends maplibregl.AttributionControl {
 
   /**
    * Show `text` with the sources' credits, replacing whatever was set before — or drop it with
-   * `null`. Replacing (one slot, not a list) is what keeps a credit from going stale or doubling
-   * when the lines in view change hands; MapLibre then dedupes it against the sources' credits as
-   * it does theirs against each other. Safe before the control is added: `onAdd` reads it.
+   * `null`. Replacing (one slot, not a list kept here) is what keeps a credit from going stale or
+   * doubling when the lines in view change hands; MapLibre then dedupes it against the sources'
+   * credits as it does theirs against each other. A list is several credits at once (the contours'
+   * and the Tracks layer's), each on its own line. Safe before the control is added: `onAdd` reads
+   * it.
    */
-  setExtraAttribution(text: string | null): void {
-    const credit = text?.trim();
-    this.options.customAttribution = credit ? asHtmlText(credit) : undefined;
+  setExtraAttribution(text: string | readonly string[] | null): void {
+    const credits = (typeof text === 'string' ? [text] : (text ?? []))
+      .map((t) => t.trim())
+      .filter((t) => t !== '')
+      .map(asHtmlText);
+    this.options.customAttribution =
+      credits.length === 0 ? undefined : credits.length === 1 ? credits[0] : credits;
     // Rebuilds only when the joined credits changed, and only then re-runs the (wrapped) compact.
     if (this._map) this._updateAttributions();
   }

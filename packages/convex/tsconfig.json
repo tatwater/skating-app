@@ -5,5 +5,5 @@
     // `@skating/email` is TSX, and its templates are type-checked through the senders that import it.
     "jsx": "react-jsx"
   },
-  "include": ["convex", "rulings", "vitest.config.ts"]
+  "include": ["convex", "fonts", "rulings", "vitest.config.ts"]
 }

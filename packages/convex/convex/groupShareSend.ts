@@ -3,19 +3,16 @@
 /**
  * **A share's send** (B08 §8, §17; D451, D462), scheduled at its `sendAfter`: claim it (the claim
  * re-checks everything and reads the post as it is now), draw each report's map — from what the
- * claim read and its lake's outline, as an SVG (core's `shareMapSvg`), rasterized here by resvg (WebAssembly, an external package: `convex.json`) and stored once per
- * share — then send the whole post to each group: from "Pat Skater via Gli" at
+ * claim read and its lake's outline, as an SVG (core's `shareMapSvg`), rasterized by resvg
+ * (`mapImages.rasterize`) and stored once per share — then send the whole post to each group: from "Pat Skater via Gli" at
  * `GROUP_MEMBER_EMAIL`, replies to the skater, under an idempotency key per share and group, each
  * send logged as `groupPost` with the author's profile. Sent when any group took it; otherwise
  * failed, `outcomeUnknown` when an answer never came (never sent again).
  *
- * Node, because the rasterizer reads its WebAssembly from disk; this file holds the one action and
- * no queries or mutations (Convex's rule for `"use node"` files).
+ * Node, because the rasterizer it calls reads its WebAssembly from disk; this file holds the one
+ * action and no queries or mutations (Convex's rule for `"use node"` files).
  */
 
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { initWasm, Resvg } from '@resvg/resvg-wasm';
 import { groupSenderFrom, mintRefCode, SHARE_MAP_HEIGHT, SHARE_MAP_WIDTH } from '@skating/core';
 import { type GroupPostSection, groupPostEmail } from '@skating/email';
 import { v } from 'convex/values';
@@ -33,29 +30,7 @@ import {
 import { sendHud } from './lib/hudMail';
 import type { SendOutcome } from './lib/resend';
 import { sentOutcomeOf } from './lib/sentEmails';
-
-let ready: Promise<void> | null = null;
-
-/** Load the rasterizer's WebAssembly once per warm instance. */
-function rasterizer(): Promise<void> {
-  if (ready === null) {
-    const require = createRequire(import.meta.url);
-    const path = require.resolve('@resvg/resvg-wasm/index_bg.wasm');
-    ready = initWasm(readFileSync(path)).catch((err) => {
-      ready = null;
-      throw err;
-    });
-  }
-  return ready;
-}
-
-/** One SVG as a PNG, at its own size (the SVG is drawn at `SHARE_MAP_SCALE`×). */
-export async function rasterize(svg: string): Promise<Uint8Array> {
-  await rasterizer();
-  const resvg = new Resvg(svg, { fitTo: { mode: 'original' }, font: { loadSystemFonts: false } });
-  const png = resvg.render().asPng();
-  return png;
-}
+import { rasterize } from './mapImages';
 
 /**
  * Where replies go: the chosen address while Clerk still has it verified (or can't say: it was

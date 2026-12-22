@@ -95,6 +95,7 @@ import {
   recordDeletionStage,
   sealDeletionRecord,
 } from './lib/deletionRecords';
+import { dropInviteMap } from './lib/deliveredSkates';
 import { reclaimExportBlob } from './lib/exportBundles';
 import { deleteShareMapFiles } from './lib/groupShares';
 import { refreshPersonRow } from './lib/peopleRows';
@@ -1047,6 +1048,8 @@ async function severTracks(
     const accountBound = isAccountBoundTrackProvider(activity.provider);
     if (report?.moderationStatus !== 'visible' || accountBound) {
       if (report?.activityId === activity._id) await releaseReportTrack(ctx, report);
+      // A watch skate's invitation map goes with it (B09 §5.2).
+      await dropInviteMap(ctx, activity);
       await ctx.db.delete(activity._id);
       deleted++;
       continue;

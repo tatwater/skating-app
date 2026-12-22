@@ -66,7 +66,7 @@ vi.mock('convex/react', () => ({
 }));
 
 const { useSkaterMapData } = await import('./useSkaterMapData');
-const { exploreMapSpec, defineMapSpec } = await import('./mapSpec');
+const { exploreMapSpec, defineMapSpec, lakeMapSpec } = await import('./mapSpec');
 
 function row(id: string, over: Partial<MapRow> = {}): MapRow {
   return {
@@ -146,5 +146,51 @@ describe('useSkaterMapData', () => {
     );
     expect(view.result.current.offscreen).toBe(true);
     expect(subscribedTiles.size).toBe(0);
+  });
+});
+
+describe("the Tracks layer's credit", () => {
+  // A skate across the lake's water, an hour old.
+  const skate = {
+    path: {
+      type: 'LineString',
+      coordinates: [
+        [-73.16, 44.41],
+        [-73.13, 44.43],
+        [-73.11, 44.45],
+      ],
+    },
+    startTime: NOW - 3_600_000,
+    clipped: false,
+  };
+  const focus = () => {
+    results.set('waterBodies:get', {
+      available: true,
+      body: { ...row('w1'), _id: 'w1', polygon: square },
+    });
+  };
+  const render = (spec = lakeMapSpec('w1')) =>
+    renderHook(() => useSkaterMapData({ query: { viewport: VIEW, zoom: 12 }, spec, now: NOW }));
+
+  it("names the makers among the layer's marks, and nothing about which mark", () => {
+    focus();
+    results.set('gpsActivities:listTracksForBody', { tracks: [skate], makers: ['garmin'] });
+    const view = render();
+    expect(view.result.current.trackFeatures.features.length).toBeGreaterThan(0);
+    expect(view.result.current.trackCredit).toBe('Some recorded on Garmin devices');
+    for (const mark of view.result.current.trackFeatures.features) {
+      expect(JSON.stringify(mark.properties)).not.toMatch(/garmin/i);
+    }
+  });
+
+  it('is absent with no maker among them, with no marks, and with the layer off', () => {
+    focus();
+    results.set('gpsActivities:listTracksForBody', { tracks: [skate], makers: [] });
+    expect(render().result.current.trackCredit).toBeNull();
+    results.set('gpsActivities:listTracksForBody', { tracks: [], makers: ['garmin'] });
+    expect(render().result.current.trackCredit).toBeNull();
+    results.set('gpsActivities:listTracksForBody', { tracks: [skate], makers: ['garmin'] });
+    const off = defineMapSpec({ ...lakeMapSpec('w1'), layers: { tracks: false } } as never);
+    expect(render(off).result.current.trackCredit).toBeNull();
   });
 });

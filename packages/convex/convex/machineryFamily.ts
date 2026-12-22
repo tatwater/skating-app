@@ -53,7 +53,8 @@ export const FAMILY_TODAY_RUNS = 48;
  * reads sum only their keys. Retention's thirteen (B01-8g-1); Notifications' two hourly crons
  * (B01-8g-2). **Not the flush**: it ticks every minute, so a busy day is hundreds of runs, past the
  * rollup's {@link FAMILY_TODAY_RUNS}-a-day read (every day would be `capped`, a floor); its totals are
- * the day counter's (`notificationDays`, every run's counts summed as they happen). Analytics' five
+ * the day counter's (`notificationDays`, every run's counts summed as they happen). Nor the
+ * five-minute invitation sweep, for the same reason (B09 §5.1). Analytics' five
  * (B01-8h-1): the rollup's four runs a day, the body-summary sweep's hourly ones that refreshed a
  * card, the weekly coverage sweep and the two daily prunes — each well inside the day's read.
  */

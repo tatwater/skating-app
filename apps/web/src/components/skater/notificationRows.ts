@@ -1,4 +1,9 @@
-import { describeNotification, type NotificationType, type NotificationView } from '@skating/core';
+import {
+  describeNotification,
+  type NotificationType,
+  type NotificationView,
+  skateDoorPath,
+} from '@skating/core';
 
 import { notificationHref } from '@/lib/notificationTargets';
 
@@ -88,10 +93,14 @@ export function notificationWhen(createdAt: number, now: number, timeZone?: stri
 
 /**
  * Where a row goes. A recorded skate asks "Add a report?", so it opens the New report sheet on
- * that lake (D242's `?post=new&postBody=`) rather than only the lake page.
+ * that lake (D242's `?post=new&postBody=`) rather than only the lake page; a watch's skate opens
+ * its own door, the sheet filled in from the skate (`skateDoorPath`).
  */
 export function notificationRowHref(view: NotificationView): string | null {
   const { target } = describeNotification(view);
+  if (target?.kind === 'unreported_skates' && target.activityId !== undefined) {
+    return skateDoorPath(target.activityId);
+  }
   const to = notificationHref(target, view);
   if (to === null) return null;
   const path = to.to.replace('$id', encodeURIComponent(to.params.id));
@@ -114,7 +123,10 @@ export function notificationRows(
   timeZone?: string,
 ): NotificationRowModel[] {
   return views.map((view) => {
-    const { title, detail } = describeNotification(view, timeZone ? { timeZone } : {});
+    const { title, detail } = describeNotification(view, {
+      ...(timeZone ? { timeZone } : {}),
+      now,
+    });
     return {
       id: view.id,
       title,

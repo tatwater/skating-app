@@ -17,3 +17,6 @@
   cards (`components/skater/sheet/WhichLakeCards.tsx`); the same Garmin terms apply. Its viewBox is
   cropped to the wordmark (`0 8.74 24 6.52`, as the boards draw it) so it fills its row; the paths
   are untouched.
+- Garmin's tag (black and white), as Garmin publishes it, lives in `packages/core/src/marks/garmin/`
+  with its source, since the server's map images draw it too; anything that draws it imports
+  `GARMIN_MARKS` from `@skating/core`.

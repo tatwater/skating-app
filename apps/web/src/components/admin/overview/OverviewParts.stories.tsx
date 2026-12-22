@@ -267,7 +267,7 @@ export const MachineryRunningLight: Story = {
 /**
  * Machinery by the one state rule, over every cron: the five worst — stalled, failed three times
  * running, parked work (red: a person has to step in), late and retrying (amber: it tries again on
- * its own) — then *And 53 more*; the two counts at the rule's end; the time in a fixed column.
+ * its own) — then *And 54 more*; the two counts at the rule's end; the time in a fixed column.
  */
 export const MachineryRows: Story = {
   render: () => (
@@ -300,7 +300,7 @@ export const MachineryRows: Story = {
     await expect(slot(canvasElement, 'machinery-counts')).toHaveTextContent(
       '3 need a hand · 3 retrying',
     );
-    await expect(canvasElement).toHaveTextContent('And 53 more');
+    await expect(canvasElement).toHaveTextContent('And 54 more');
     // The times share one right edge.
     const rights = rows.map((r) => slot(r, 'count-value').getBoundingClientRect().right);
     for (const r of rights) await expect(Math.abs(r - must(rights[0]))).toBeLessThanOrEqual(0.5);
@@ -343,7 +343,7 @@ export const MachineryQuiet: Story = {
       'ok',
     ]);
     await expect(canvasElement.querySelector('[data-slot="machinery-counts"]')).toBeNull();
-    await expect(canvasElement).toHaveTextContent('And 53 more, all ok');
+    await expect(canvasElement).toHaveTextContent('And 54 more, all ok');
   },
 };
 
@@ -375,7 +375,7 @@ export const MachineryCampaign: Story = {
     await expect(cron?.getAttribute('href')).toMatch(
       /^\/admin\/machinery\/(weather|imagery|health)\?/,
     );
-    await expect(canvasElement).toHaveTextContent('And 54 more, all ok');
+    await expect(canvasElement).toHaveTextContent('And 55 more, all ok');
   },
 };
 

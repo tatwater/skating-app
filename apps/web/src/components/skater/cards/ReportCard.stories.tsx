@@ -1,3 +1,4 @@
+import type { FeedCardData, PostCardData } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
@@ -115,5 +116,122 @@ export const Post: Story = {
     await expect(blocks).toHaveLength(2);
     for (const block of blocks) await expect(getComputedStyle(block).borderRadius).toBe('0px');
     await expect(within(post).getByText('Hike-in')).toBeVisible();
+  },
+};
+
+/** A watch's skate: its silhouette carries the device the track came from. */
+const fromWatch = (card: FeedCardData, credit: string): FeedCardData => ({
+  ...card,
+  silhouette: { ...must(CARD_PAT.silhouette), pathCredit: credit },
+});
+
+const [ANA_FIRST, ANA_SECOND] = POST_ANA.reports as [FeedCardData, FeedCardData];
+
+/** Kate's morning on Mascoma, from her watch: one lake, her words over it. */
+const POST_KATE_WATCH: PostCardData = {
+  postId: 'post-kate',
+  title: 'Glass out to the islands',
+  body: 'Glass from the Shaker Bridge launch to the islands, a skim of new snow past them. Drilled 5″ off the beach and 4″ near the islands.',
+  latestSkateEndTime: must(CARD_PAT.skateEndTime),
+  author: { displayName: 'Kate Donovan', username: 'kdonovan' },
+  blocked: false,
+  isFavorite: false,
+  omittedCount: 0,
+  reports: [
+    fromWatch(
+      {
+        ...CARD_PAT,
+        reportId: 'r6',
+        author: { displayName: 'Kate Donovan', username: 'kdonovan' },
+      },
+      'Garmin fēnix 8',
+    ),
+  ],
+};
+
+/** Ana's two stops, each from a different watch: the head names the first's, the second block its own. */
+const POST_ANA_WATCHES: PostCardData = {
+  ...POST_ANA,
+  reports: [fromWatch(ANA_FIRST, 'Garmin Forerunner 965'), fromWatch(ANA_SECOND, 'Garmin')],
+};
+
+/**
+ * Skates a watch recorded (6a): the device after the author's name — *via Garmin fēnix 8* — in a
+ * post's head, a lake's row and a block whose head names another device; *Recorded on* where the
+ * card goes without its author (a profile's list).
+ */
+export const FromAWatch: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair height="78rem">
+      {() => (
+        <div className="flex w-[40rem] flex-col gap-(--space-5) px-(--space-7) py-(--space-5)">
+          <FeedCard
+            post={POST_KATE_WATCH}
+            now={BOARD_NOW}
+            reportHref={(id) => `/latest?report=${id}`}
+            onOpenReport={(id) => opened(id)}
+            helpfulCount={3}
+            commentCount={1}
+          />
+          <FeedCard
+            post={POST_ANA_WATCHES}
+            now={BOARD_NOW}
+            reportHref={(id) => `/latest?report=${id}`}
+            onOpenReport={(id) => opened(id)}
+            helpfulCount={5}
+            commentCount={2}
+          />
+          {/* A lake's Reports tab is narrower than Latest's column. */}
+          <div data-story-part="rows" className="w-[27.5rem]">
+            <ReportCard
+              report={fromWatch(CARD_PAT, 'Garmin fēnix 8')}
+              now={BOARD_NOW}
+              href="/report/r1"
+              onOpen={() => opened('r1')}
+              hideBody
+              helpfulCount={6}
+            />
+            <ReportCard
+              report={fromWatch(CARD_PAT, 'Garmin Forerunner 965')}
+              now={BOARD_NOW}
+              href="/report/r7"
+              onOpen={() => opened('r7')}
+              showAuthor={false}
+              last
+            />
+          </div>
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const quad = must(canvasElement.querySelector<HTMLElement>('[data-theme-pair] > section'));
+    const [kate, ana] = within(quad).getAllByRole('article') as [HTMLElement, HTMLElement];
+    const credits = (root: HTMLElement) =>
+      [...root.querySelectorAll<HTMLElement>('[data-slot="device-credit"]')].map((c) =>
+        c.parentElement?.textContent?.replace(/\s+/g, ' ').trim(),
+      );
+    // The head names the device once; the block under it doesn't repeat it.
+    await expect(within(kate).getByText('Garmin fēnix 8')).toBeVisible();
+    await expect(credits(kate)).toHaveLength(1);
+    // Two watches: the head names the first's, the second block its own.
+    await expect(within(ana).getByText('Garmin Forerunner 965')).toBeVisible();
+    await expect(within(ana).getByText('Garmin')).toBeVisible();
+    await expect(credits(ana)).toHaveLength(2);
+    // A post over two lakes counts once, under its last block.
+    await expect(within(ana).getByText(/5 helpful/)).toBeVisible();
+    await expect(within(ana).getByText(/2 comments/)).toBeVisible();
+    const rows = must(quad.querySelector<HTMLElement>('[data-story-part="rows"]'));
+    await expect(within(rows).getByText('Garmin fēnix 8')).toBeVisible();
+    await expect(within(rows).getByText(/Recorded on/)).toBeVisible();
+    // At the sidebar's width the place line wraps as words, the credit whole inside the column.
+    const own = must(
+      rows.querySelector<HTMLElement>('[data-slot="report-where"] [data-slot="device-credit"]'),
+    );
+    const column = rows.getBoundingClientRect();
+    for (const box of own.getClientRects()) {
+      await expect(box.right).toBeLessThanOrEqual(column.right + 0.5);
+    }
   },
 };

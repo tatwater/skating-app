@@ -39,6 +39,7 @@ import {
   freshnessRefusal,
   isAccountBoundTrackProvider,
   isMinor,
+  isRegionTimeZone,
   isValidCoord,
   isWatchMaker,
   NOTIFICATIONS_COUNTS,
@@ -46,6 +47,7 @@ import {
   nearestBodyForPoint,
   PUT_IN_CLIP_M,
   pointInPolygon,
+  reminderDueAt,
   resolveSeason,
   STALE_REPORT_MESSAGE,
   samplePath,
@@ -73,9 +75,10 @@ import { addToTickRun } from './cronRuns';
 import { failedAttempt } from './lib/attempts';
 import { getCurrentProfile, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
-import { deleteDeliveredSkate } from './lib/deliveredSkates';
+import { deleteDeliveredSkate, dropInviteMap } from './lib/deliveredSkates';
 import { ACTIVITY_PROMPT_STATES } from './lib/enums';
 import { METERS_PER_DEG_LAT } from './lib/geoNear';
+import { lakeTimeZone } from './lib/lakeTimeZone';
 import { isListed } from './lib/listing';
 import { addToNotificationDay } from './lib/notificationDays';
 import { enqueueActorNotification } from './lib/notificationQueue';
@@ -525,9 +528,10 @@ const CANDIDATE_WINDOW_CAP = 50;
  * that nobody was ever asked about. A06f's `UnreportedSkates` list on the You tab is where the skate
  * *lives*; this is the nudge that says it's there.
  *
- * **Our recorder only.** D24's "detected on any linked provider" premise was retired with Phase 08's
- * pivot to push, and the watch adapters sit behind approval queues (L8). The dedup ladder runs anyway
- * — on one provider it has nothing to choose between, and that is the point of settling it now.
+ * **Our recorder's skates.** A watch maker's are invited sooner, by the five-minute sweep
+ * (`skateInvitations.sweepSkateInvitations`, B09 §5.1), so by this one's delay they have left
+ * `pending`; one that hasn't (that sweep fell behind) is invited here through the same step, which
+ * re-reads each row, so a skate is never asked about twice.
  *
  * Runs hourly from `crons.ts`. The notification rides the settle queue like every other producer, with
  * no extra debounce: it has already waited hours, and the flush re-checks the activity is still
@@ -559,13 +563,6 @@ export const sweepUnpromptedActivities = internalMutation({
         const isTick = args.cutoff === undefined;
         const tickAt = isTick ? Date.now() : args.tickAt;
         const cutoff = args.cutoff ?? now;
-        // A watch maker's held skates past their 14 days go hourly too, in their own transaction
-        // (B09 §4.3), so a failure there never holds up an invitation.
-        if (isTick) {
-          await ctx.scheduler.runAfter(0, internal.deliveries.expireHeld, {
-            ...(args.now !== undefined ? { now: args.now } : {}),
-          });
-        }
         const dueBefore = cutoff - ACTIVITY_PROMPT_DELAY_MS;
         // The batch: due rows from where the last pass stopped, read while the pass can still afford a
         // skater's prompt at its whole limits past them. A row that failed earlier in this run (a pass
@@ -963,6 +960,8 @@ export const promptSkater = internalMutation({
         recipient.canPostReports !== false;
 
       const dueIdSet = new Set(dueRows.map((r) => r._id));
+      // Each lake's zone read once, however many of its skates are invited here.
+      const lakeZones = new Map<Id<'waterBodies'>, string | null>();
       for (const winner of result.winners) {
         const id = winner.id as Id<'gpsActivities'>;
         const answered = inherited.get(id);
@@ -980,7 +979,15 @@ export const promptSkater = internalMutation({
           await clearPromptMirror(ctx, row);
           continue;
         }
-        await ctx.db.patch(id, { promptState: 'prompted' });
+        // A watch skate's invitation carries its evening reminder's hour with it (B09 §5.1).
+        const remindAt =
+          canReport && isWatchMaker(row.provider)
+            ? reminderDueAt(now, await reminderZone(ctx, row, recipient, lakeZones))
+            : null;
+        await ctx.db.patch(id, {
+          promptState: 'prompted',
+          ...(remindAt !== null ? { reminderDueAt: remindAt } : {}),
+        });
         prompted++;
         if (!canReport) continue;
         await enqueueActorNotification(ctx, {
@@ -994,6 +1001,32 @@ export const promptSkater = internalMutation({
       return { prompted, superseded, settled };
     }),
 });
+
+/**
+ * The zone a watch skate's evening is read in (B09 §5.1): its lake's (`lib/lakeTimeZone`), else the
+ * person's own, else none, and no reminder follows. `lakeZones` keeps each lake's answer for the
+ * call, since a lake's document can be most of a megabyte.
+ */
+async function reminderZone(
+  ctx: MutationCtx,
+  row: Doc<'gpsActivities'>,
+  person: Doc<'profiles'> | null,
+  lakeZones: Map<Id<'waterBodies'>, string | null>,
+): Promise<string | null> {
+  let lake: string | null = null;
+  if (row.waterBodyId !== undefined) {
+    const known = lakeZones.get(row.waterBodyId);
+    if (known !== undefined) lake = known;
+    else {
+      const body = await ctx.db.get(row.waterBodyId);
+      lake = body ? await lakeTimeZone(ctx, body) : null;
+      lakeZones.set(row.waterBodyId, lake);
+    }
+  }
+  if (lake !== null) return lake;
+  const own = person?.timezone;
+  return own !== undefined && isRegionTimeZone(own) ? own : null;
+}
 
 /**
  * Everything of this user's that the dedup should see alongside the due rows: every activity of
@@ -1128,7 +1161,14 @@ export async function linkActivityToReport(
   await clearPromptMirror(ctx, activity);
   // Posting drops a watch skate's per-point times (B09 §4.2): the report keeps when it started and
   // ended, and nothing else needs them once the photos are placed.
-  if (isWatchMaker(activity.provider)) await dropHeldTimes(ctx, activity._id);
+  // Its invitation's map and any evening reminder go too: the skate is reported.
+  if (isWatchMaker(activity.provider)) {
+    await dropHeldTimes(ctx, activity._id);
+    await dropInviteMap(ctx, activity, { keepRow: true });
+    if (activity.reminderDueAt !== undefined) {
+      await ctx.db.patch(activity._id, { reminderDueAt: undefined });
+    }
+  }
   if (activity._id !== activityId) await ctx.db.patch(reportId, { activityId: activity._id });
 }
 
@@ -1343,13 +1383,24 @@ export const listTracksForBody = query({
      */
     season: v.optional(v.number()),
   },
-  handler: async (ctx, args): Promise<{ tracks: AggregateTrackView[]; truncated: number }> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{
+    tracks: AggregateTrackView[];
+    truncated: number;
+    /**
+     * The watch makers among the drawn skates (B09 §6.4), sorted, each once: the layer's credit
+     * line (core's `tracksCreditLine`). Never which mark is whose, never a device model.
+     */
+    makers: string[];
+  }> => {
     const body = await resolveSurvivor(ctx, args.waterBodyId);
     // Reachable and not removed (A07b): a dormant lake's tracks are its history and the reason it may
     // come back; a taken-down pond's would publish exactly the ground somebody asked us to stop
     // showing.
     if (!body || !isListed(body) || standingOf(body).standing === 'removed') {
-      return { tracks: [], truncated: 0 };
+      return { tracks: [], truncated: 0, makers: [] };
     }
 
     const limit = Math.min(Math.max(args.limit ?? MAX_TRACKS_PER_BODY, 1), MAX_TRACKS_PER_BODY);
@@ -1368,7 +1419,7 @@ export const listTracksForBody = query({
     const from = Math.max(seasonStartMs(season), trackWindowStartMs(now) + 1);
     const until = seasonEndMs(season);
     const latest = trackWindowEndMs(now);
-    if (from >= until) return { tracks: [], truncated: 0 };
+    if (from >= until) return { tracks: [], truncated: 0, makers: [] };
     const scanned = await ctx.db
       .query('gpsActivities')
       .withIndex('by_water_body_start_time', (q) =>
@@ -1406,6 +1457,7 @@ export const listTracksForBody = query({
       return report?.moderationStatus === 'visible' ? report : null;
     }
     const tracks: AggregateTrackView[] = [];
+    const makers = new Set<string>();
     // Scan until one more than `limit` is drawable: the extra is the `truncated` flag, and finding
     // it is the only honest way to say "there is more" (the `cap + 1` trick from `lib/scan.ts`).
     let drawable = 0;
@@ -1468,12 +1520,13 @@ export const listTracksForBody = query({
         startTime,
         clipped,
       });
+      if (isWatchMaker(activity.provider)) makers.add(activity.provider);
     }
 
     // `truncated` is a flag with a count's shape (it has only ever been 0 or 1): a drawable track
     // past the limit, or a scan that hit its cap before it could tell — reported as truncated rather
     // than complete, because "this is everything" is the wrong direction to be wrong in (D5).
     const truncated = drawable > limit || scanned.length === TRACK_SCAN_CAP ? 1 : 0;
-    return { tracks, truncated };
+    return { tracks, truncated, makers: [...makers].sort() };
   },
 });

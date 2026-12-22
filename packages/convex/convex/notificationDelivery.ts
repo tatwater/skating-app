@@ -49,6 +49,7 @@ import {
   SENT_EMAIL_KINDS,
   SENT_EMAIL_OUTCOMES,
   type SentEmailKind,
+  SKATE_INVITE_PUSH,
 } from '@skating/core';
 import { type Infer, v } from 'convex/values';
 import { internal } from './_generated/api';
@@ -502,7 +503,10 @@ export const deliverBatch = internalAction({
       try {
         const { title, detail, target } = describeNotification(row.view, {
           timeZone: row.timeZone,
+          now,
         });
+        // A watch skate's invitation carries its two actions (*Add a report*, *Not now*).
+        const invite = row.view.type === 'activity_detected' && row.view.credit !== undefined;
         for (const device of row.push) {
           messages.push({
             to: device.token,
@@ -517,6 +521,7 @@ export const deliverBatch = internalAction({
             },
             collapseId: collapseId(row.collapseKey),
             channelId: 'default',
+            ...(invite ? { categoryId: SKATE_INVITE_PUSH.categoryId } : {}),
             sound: 'default',
           });
           messageOwners.push({ notificationId: row.notificationId, tokenId: device.tokenId });

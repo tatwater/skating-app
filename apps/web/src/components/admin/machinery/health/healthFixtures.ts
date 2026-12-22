@@ -120,6 +120,7 @@ export const FIXTURE_SCHEDULE: Readonly<Record<string, CronSchedule>> = {
   'flush notification queue': every(MIN),
   'retry parked notifications': every(HOUR),
   'prompt unreported skates': every(HOUR),
+  'invite watch skates': every(5 * MIN),
   'recompute hazard recurrence at the rollover': every(DAY),
   'demote inactive bodies at the rollover': every(DAY),
   'roll up operator metrics': every(6 * HOUR),

@@ -68,9 +68,10 @@ export interface MapCanvasOptions {
   /**
    * A credit for something drawn whose source can't declare one, shown in the map's own credits
    * beside the sources' — the skater map's contour credit, which depends on whose lines are in
-   * view. `null`/omitted shows none. Changing it updates the credits in place, never the map.
+   * view, and the Tracks layer's makers. `null`/omitted shows none; a list shows each on its own
+   * line. Changing it updates the credits in place, never the map.
    */
-  extraAttribution?: string | null;
+  extraAttribution?: string | readonly string[] | null;
 }
 
 /**
@@ -499,9 +500,13 @@ export function useMapCanvas(options: MapCanvasOptions): MapCanvas {
   }, [pmtilesUrl, worldPmtilesUrl, flavor, boundsKey, fitKey, navigationControl]);
 
   // The credit follows the caller in place; a re-created map took the current one at construction.
+  // Keyed on the words, so a list built afresh each render with the same credits changes nothing.
+  const extraKey =
+    typeof extraAttribution === 'string' ? extraAttribution : (extraAttribution ?? []).join('\n');
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the credits' words, not the list's identity.
   useEffect(() => {
-    attributionRef.current?.setExtraAttribution(extraAttribution);
-  }, [extraAttribution]);
+    attributionRef.current?.setExtraAttribution(extraAttributionRef.current);
+  }, [extraKey]);
 
   return { containerRef, mapRef, loaded, liveMap };
 }

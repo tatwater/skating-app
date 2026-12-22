@@ -28,6 +28,7 @@ import {
   CONVEX_NODE_ACTION_LIMIT_MS,
   canActNow,
   clipPathEnds,
+  deviceCredit,
   GROUP_SHARE_WINDOW_MS,
   type GroupShareFailedWhy,
   groupShareCalls,
@@ -37,10 +38,12 @@ import {
   type HazardType,
   holdsShareSlot,
   isMinor,
+  isWatchMaker,
   type LngLat,
   PUT_IN_CLIP_M,
   representativePoint,
   resolvePutInName,
+  type ShareMapCredit,
   type ShareMapInput,
   type ShareMapPhoto,
   shareGroupsFor,
@@ -61,6 +64,7 @@ import { type BodyInfo, bodyInfoFor } from './feedCards';
 import { allGroups, groupMemberAddress } from './groupMail';
 import { OPEN_FLAG_STATUSES } from './openFlags';
 import { resolvePhotoUrls } from './photoAccess';
+import { photoNamesFile } from './photoFiles';
 import { deleteStoredBlob } from './storageBlobs';
 import { REPLY_SEND_ATTEMPTS, REPLY_WATCH_MS } from './supportThread';
 
@@ -500,14 +504,24 @@ async function sectionFor(
     if (p.placeOnMap && p.coord) pins.push({ at: [p.coord.lng, p.coord.lat], n: i + 1 });
   });
   let track: LngLat[] | null = null;
+  // A watch maker's skate is credited while its track exists (B09 §6.2, §6.3): in the map's plate,
+  // and on the byline.
+  let credit: ShareMapCredit | null = null;
   if (report.activityId !== undefined) {
     const activity = await ctx.db.get(report.activityId);
     if (activity?.path?.type === 'LineString') {
       const line = activity.path as unknown as LineString;
       const kept = shown ? line : clipPathEnds(line, PUT_IN_CLIP_M);
       if (kept) track = kept.coordinates.map((p) => [p[0] as number, p[1] as number] as LngLat);
+      if (isWatchMaker(activity.provider)) {
+        credit = {
+          maker: activity.provider,
+          ...(activity.deviceModel !== undefined ? { model: activity.deviceModel } : {}),
+        };
+      }
     }
   }
+  const creditWords = credit ? deviceCredit(credit.maker, credit.model) : null;
   const input: Omit<ShareMapInput, 'outline'> = {
     subArea: await subAreaRing(ctx, report.subAreaId),
     track,
@@ -515,6 +529,7 @@ async function sectionFor(
     putIn: shown && report.pointPlaced === true ? [report.point.lng, report.point.lat] : null,
     hazards: hazards.map((h) => h.at),
     photos: pins,
+    ...(credit !== null && track !== null ? { credit } : {}),
   };
   // Whether there's a map at all turns on the skate and the pins alone, never the outline.
   const drawn = shareMapFrame({ ...input, outline: null }) !== null;
@@ -571,12 +586,13 @@ async function sectionFor(
     ...(photos.length > GROUP_SHARE_THUMBS ? { more: photos.length - GROUP_SHARE_THUMBS } : {}),
     facts,
     reportHref: `${base}/report/${report._id}`,
+    ...(creditWords ? { credit: creditWords } : {}),
   };
   if (drawn) {
     section.map = {
       waterBodyId: bodyId,
       input,
-      alt: `Map of ${body.name}${track ? ' with the skate’s track' : ''}`,
+      alt: `Map of ${body.name}${track ? ' with the skate’s track' : ''}${track && creditWords ? `, recorded on a ${creditWords}` : ''}`,
     };
     if (named !== null) section.factsWithoutMap = named;
   }
@@ -789,16 +805,24 @@ export async function dropReportMapsPage(
 }
 
 /**
- * **Map files no share lists** (a map stored by a send whose share was gone by the attach, or one
- * the send couldn't attach and couldn't delete): deleted here, the ids that stayed returned for the
- * caller to try again. The scheduled job's arguments are their only pointer until then.
+ * **Map files no share lists** (a map stored by a send whose share was gone by the attach, one the
+ * send couldn't attach and couldn't delete, or a watch skate's invitation map storage refused):
+ * deleted here, the ids that stayed returned for the caller to try again. The scheduled job's
+ * arguments are their only pointer until then.
+ *
+ * An emailed map's address names its file, so its owner could hand it to a photo as an upload
+ * between one try and the next: a file a photo names is that photo's now, left to it and let go
+ * from the retries, asked on every try at the moment of the delete (`photoNamesFile`).
  */
 export async function deleteOrphanMapFiles(
   ctx: MutationCtx,
   storageIds: readonly Id<'_storage'>[],
 ): Promise<Id<'_storage'>[]> {
   const stayed: Id<'_storage'>[] = [];
-  for (const id of storageIds) if ((await deleteStoredBlob(ctx, id)) !== null) stayed.push(id);
+  for (const id of storageIds) {
+    if (await photoNamesFile(ctx, id)) continue;
+    if ((await deleteStoredBlob(ctx, id)) !== null) stayed.push(id);
+  }
   return stayed;
 }
 

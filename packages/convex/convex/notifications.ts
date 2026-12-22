@@ -68,6 +68,7 @@ import {
   coalescingRow,
   DELIVERY_BATCH,
   DIGEST_TIMEZONE,
+  dropInvitationBellRows,
   dueClockOf,
   isStaleQueueRow,
   recipientWants,
@@ -1212,7 +1213,7 @@ async function flushRows(
       // An actor row (D169): re-read the trigger and deliver only what's still true. A dropped row
       // is deleted, not retried — the thing that would make it true again is a *new* action, which
       // enqueues its own row.
-      const payload = await settleTrigger(ctx, row.trigger, await blockedFor(row.userId));
+      const payload = await settleTrigger(ctx, row.trigger, await blockedFor(row.userId), now);
       reads += settleReadCost(row.trigger);
       await remove(row);
       if (!payload) {
@@ -1228,6 +1229,11 @@ async function flushRows(
           createdAt: now,
         }),
       );
+      // A watch skate's evening reminder, written: the invitation's bell rows go now, not when it
+      // was queued, so a reminder dropped above never leaves the skate with none (B09 §5.1).
+      if (row.trigger.kind === 'activity' && row.trigger.reminder === true) {
+        await dropInvitationBellRows(ctx, row.userId, row.trigger.activityId);
+      }
       delivered++;
       tally('written', row.type);
       continue;

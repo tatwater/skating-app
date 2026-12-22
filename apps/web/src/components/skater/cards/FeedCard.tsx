@@ -6,6 +6,7 @@ import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { PersonName } from '../../PersonName';
+import { DeviceCredit } from '../credit/DeviceCredit';
 import { clockLabel, dayLabel, whenLabel } from '../panels/panelTime';
 import { Counts, ReportCard, Thumbs } from './ReportCard';
 
@@ -87,6 +88,8 @@ export function FeedCard({
                 >
                   {view.author.displayName}
                 </PersonName>
+                {/* The post's byline names its first report's device; each block after it names its own. */}
+                <DeviceCredit credit={post.reports[0]?.silhouette?.pathCredit} />
                 {view.blocked && <Badge variant="outline">Blocked</Badge>}
               </span>
             ) : (
@@ -137,7 +140,7 @@ export function FeedCard({
             'relative pl-[1.125rem] before:absolute before:top-2 before:bottom-2 before:left-1 before:w-px before:bg-line2',
         )}
       >
-        {post.reports.map((report) => (
+        {post.reports.map((report, i) => (
           <li
             key={report.reportId}
             className={cn(
@@ -151,6 +154,7 @@ export function FeedCard({
               now={now}
               variant="block"
               showAuthor={!view.hasHeader}
+              creditShown={view.hasHeader && head === 'author' && i === 0}
               href={reportHref(report.reportId)}
               onOpen={() => onOpenReport(report.reportId)}
               selected={selectedReportId === report.reportId}

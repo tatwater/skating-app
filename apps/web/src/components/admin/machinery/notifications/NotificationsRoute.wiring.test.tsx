@@ -246,7 +246,7 @@ describe('the reads', () => {
 });
 
 describe('the page', () => {
-  it('the head, the three cards from the summary, and the digest hour in the status bar', () => {
+  it('the head, the four cards from the summary, and the digest hour in the status bar', () => {
     mount();
     // The viewer's zone, named once (the route reads the browser's); the day counter's tiles keep
     // the UTC day and say so on their own labels.
@@ -259,6 +259,7 @@ describe('the page', () => {
       'flush notification queue',
       'retry parked notifications',
       'prompt unreported skates',
+      'invite watch skates',
     ]);
     expect(slot('cron-sub', must(cards[0], 'flush'))).toHaveTextContent(N.QUIET_HOURLY);
     expect(slot('digest-hour')).toHaveTextContent(N.DIGEST_HOUR);

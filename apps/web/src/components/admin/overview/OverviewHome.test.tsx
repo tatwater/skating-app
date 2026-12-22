@@ -108,7 +108,7 @@ describe('OverviewHome', () => {
     expect(within(must(rowNamed('Suspended'))).getByText('until 19 Jan')).toBeInTheDocument();
     expect(screen.getByText('Oldest open 4 d · median age 1.5 d')).toBeInTheDocument();
     // Machinery: the five worst of every cron, the rest counted, and the two counts at the rule's end.
-    expect(screen.getByText('And 53 more')).toBeInTheDocument();
+    expect(screen.getByText('And 54 more')).toBeInTheDocument();
     expect(screen.getByText('3 need a hand')).toHaveClass('text-bad');
     expect(screen.getByText('3 retrying')).toHaveClass('text-warn');
     expect(screen.getByText('19 open')).toBeInTheDocument();
@@ -656,7 +656,7 @@ describe('useOverviewHome', () => {
     );
     const feed = result.current.feed;
     expect(result.current.machinery).toMatchObject({
-      more: 53,
+      more: 54,
       counts: { needsHand: 3, retrying: 3 },
     });
     // The console's read moves on: the card follows it, asks nothing, and the feed stays put.

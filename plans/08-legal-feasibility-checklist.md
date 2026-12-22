@@ -171,9 +171,10 @@ health-data review — [`backlog/partnerships.md`](./backlog/partnerships.md).
   report that stays, and Strava push refuses one (D485); the terms name Garmin among the
   third-party services, and the privacy notice says what will happen once Garmin can be connected
   (both 2026-12-21).
-- [ ] Garmin, before any Garmin screen ships: mockups to Garmin 30 days ahead; the "Garmin [device
-  model]" credit on every display of its data and in any map image sent beyond the app; no AI
-  extraction, eval set or path clustering reads one.
+- [ ] Garmin, before any Garmin screen ships: mockups of it to Garmin ahead of its release, with
+  no date assumed for the reply; the "Garmin [device model]" credit on every display of its data
+  and in any map image sent beyond the app; no AI extraction, eval set or path clustering reads
+  one.
 - [ ] COROS / Polar: not applied for (2026-09-17).
 - [ ] Per-provider ToS + brand checklist when each adapter lands. [ ] Play health-data review.
 - **Not gated:** GPX import — a skater's own export file is not a provider integration.

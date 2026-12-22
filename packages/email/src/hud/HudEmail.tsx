@@ -351,6 +351,12 @@ function Head_({ spec }: { spec: HudSpec }) {
       {spec.byline ? (
         <p className="gl-fg2" style={sans(14, 22, { color: P.fg2, paddingTop: 8 })}>
           {spec.byline}
+          {spec.bylineStrong ? (
+            <>
+              {' · '}
+              <strong style={{ color: P.fg, fontWeight: 600 }}>{spec.bylineStrong}</strong>
+            </>
+          ) : null}
         </p>
       ) : null}
     </Inset>

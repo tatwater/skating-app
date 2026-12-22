@@ -65,11 +65,13 @@ export const CRON_LABEL = {
   'flush notification queue': 'Flush the queue',
   'retry parked notifications': 'Retry parked notifications',
   'prompt unreported skates': 'Prompt unreported skates',
+  'invite watch skates': 'Invite watch skates',
 } as const;
 export const CRON_TAB = {
   'flush notification queue': 'Flush',
   'retry parked notifications': 'Retry',
   'prompt unreported skates': 'Prompt',
+  'invite watch skates': 'Invite',
 } as const;
 /** The sparse flush: its quiet ticks are kept once an hour, so its time can be an hour old. */
 export const QUIET_HOURLY = 'quiet ticks recorded hourly';
@@ -86,6 +88,8 @@ export const SCHEDULE_ONLY_REASON = {
   'flush notification queue': 'It already runs every minute, so there’s nothing to hurry.',
   'prompt unreported skates':
     'A press would send real pushes to skaters, and it runs every hour anyway.',
+  'invite watch skates':
+    'A press would send real pushes to skaters, and it runs every five minutes anyway.',
 } as const;
 export const CRON_BAR = 'This cron';
 
@@ -256,6 +260,7 @@ export const COUNT_WORDS: Readonly<Record<string, string>> = {
   prompted: 'Prompted',
   superseded: 'Superseded',
   settled: 'Settled',
+  reminded: 'Reminded',
   pushMessages: 'Pushes sent',
   pushOk: 'Push tickets ok',
   pushErrors: 'Push errors',

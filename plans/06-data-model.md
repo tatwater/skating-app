@@ -163,7 +163,7 @@ One line per table: what it's for, and the decision or phase that made it. Group
 
 | Table | For |
 | --- | --- |
-| `gpsActivities` | a recorded skate — ours (`native`), an imported GPX, or one a watch maker delivered (held for an invitation, credited by `deviceModel`, its route kept only when it was on the ice) — resolved to the body it was on (D44), linked to a report, the substrate of the aggregate layer (D58) — Phase 08, B09 |
+| `gpsActivities` | a recorded skate — ours (`native`), an imported GPX, or one a watch maker delivered (held for an invitation, its emailed map and one evening reminder, credited by `deviceModel`, its route kept only when it was on the ice) — resolved to the body it was on (D44), linked to a report, the substrate of the aggregate layer (D58) — Phase 08, B09 |
 | `heldTrackTimes` | a held watch skate's time per track point, one row per skate kept with its track, for placing photos while its owner writes the report; deleted when the report is posted and with the skate — B09 §4.2 |
 | `activityConnections` | a person's link to a provider, tokens included; Strava push today — D24 |
 | `oauthStates` | short-lived OAuth `state` nonces — Phase 08; Google Photos' too, marked `consumedAt` rather than deleted while its pick is in flight — A10-8; a watch maker's, with a PKCE `codeVerifier` when its sign-in takes one — B09 §4.6 |

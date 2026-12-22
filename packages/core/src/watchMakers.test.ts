@@ -3,9 +3,12 @@ import { ACCOUNT_BOUND_TRACK_PROVIDERS, ACTIVITY_PROVIDERS } from './activityPro
 import { FEATURE_FLAGS } from './featureFlags';
 import {
   cleanDeviceModel,
+  creditModel,
   DEVICE_MODEL_MAX,
   deviceCredit,
   isWatchMaker,
+  joinBrands,
+  tracksCreditLine,
   WATCH_MAKERS,
   WATCH_WORDS,
   watchBrandOf,
@@ -85,5 +88,48 @@ describe('WATCH_WORDS', () => {
     expect(watchBrandOf('garmin')).toBe('Garmin');
     expect(watchBrandOf('strava')).toBe('a watch');
     expect(watchBrandOf(undefined)).toBe('a watch');
+  });
+});
+
+describe('the same name, whichever way it was typed', () => {
+  it('stores a combining mark as the one letter, so both spellings credit alike', () => {
+    const composed = 'f\u0113nix 8';
+    const combining = 'fe\u0304nix 8';
+    expect(combining).not.toBe(composed);
+    expect(cleanDeviceModel(combining)).toBe(composed);
+    expect(deviceCredit('garmin', combining)).toBe(deviceCredit('garmin', composed));
+    expect(creditModel('garmin', combining)).toBe(composed);
+  });
+});
+
+describe('creditModel', () => {
+  it('is the model alone, without the brand the mark already shows', () => {
+    expect(creditModel('garmin', 'fēnix 8')).toBe('fēnix 8');
+    expect(creditModel('garmin', 'Garmin fēnix 8')).toBe('fēnix 8');
+    expect(creditModel('garmin', 'GARMIN Forerunner 965')).toBe('Forerunner 965');
+    expect(creditModel('garmin', 'Garminfoo')).toBe('Garminfoo');
+  });
+
+  it('is nothing when only the brand, nothing, or no maker is left', () => {
+    expect(creditModel('garmin', 'Garmin')).toBeUndefined();
+    expect(creditModel('garmin', ' garmin ')).toBeUndefined();
+    expect(creditModel('garmin', undefined)).toBeUndefined();
+    expect(creditModel('garmin', '\u200b')).toBeUndefined();
+    expect(creditModel('gli', 'fēnix 8')).toBeUndefined();
+  });
+});
+
+describe('tracksCreditLine', () => {
+  it('names each maker once, never a model, and nothing without one', () => {
+    expect(tracksCreditLine([])).toBeNull();
+    expect(tracksCreditLine(['gli', 'gpx'])).toBeNull();
+    expect(tracksCreditLine(['garmin'])).toBe('Some recorded on Garmin devices');
+    expect(tracksCreditLine(['garmin', 'gli', 'garmin'])).toBe('Some recorded on Garmin devices');
+  });
+
+  it('joins two makers with "and" and three or more with a serial comma', () => {
+    expect(joinBrands(['Garmin'])).toBe('Garmin');
+    expect(joinBrands(['Garmin', 'Polar'])).toBe('Garmin and Polar');
+    expect(joinBrands(['Apple', 'Garmin', 'Polar'])).toBe('Apple, Garmin, and Polar');
   });
 });

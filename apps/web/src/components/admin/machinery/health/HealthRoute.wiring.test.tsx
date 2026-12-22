@@ -187,7 +187,7 @@ describe('the reads', () => {
     expect(slot('health-quota-open-meteo')).toHaveTextContent('1,940');
     expect(slot('health-quota-ors')).toHaveTextContent('14');
     // The page asks nothing of its own for the passes a campaign owes: they ride the console's one read.
-    expect(slot('health-kicker')).toHaveTextContent('58 crons on Convex · 5 by hand · live');
+    expect(slot('health-kicker')).toHaveTextContent('59 crons on Convex · 5 by hand · live');
   });
 
   it('a viewer without machinery.read is asked nothing, and sees no page', () => {
@@ -383,7 +383,7 @@ describe('the runs drawer', () => {
     const drawer = slot('stub-drawer');
     expect(drawer.dataset.pipeline).toBe('Notifications');
     expect(drawer.dataset.tabs).toBe(
-      'flush notification queue|retry parked notifications|prompt unreported skates',
+      'flush notification queue|retry parked notifications|prompt unreported skates|invite watch skates',
     );
     fireEvent.click(within(slot('stub-foot')).getByRole('button', { name: 'Run now' }));
     expect(writes.runNow).toHaveBeenCalledWith('retry parked notifications');

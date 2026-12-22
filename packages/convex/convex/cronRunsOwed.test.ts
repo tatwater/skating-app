@@ -92,7 +92,7 @@ const linesOf = (t: T, id: Id<'cronRuns'>) =>
   );
 
 describe('the dispatcher hands a passesTick job its run’s start', () => {
-  test('the flush, the retry and Analytics’ four take it; no other job is flagged', () => {
+  test('the flush, the retry, the invitation sweep and Analytics’ four take it; no other job is flagged', () => {
     const flagged = CRON_JOBS.filter((j) => j.kind === 'mutation' && j.passesTick === true).map(
       (j) => j.name,
     );
@@ -106,6 +106,8 @@ describe('the dispatcher hands a passesTick job its run’s start', () => {
         'sweep water-body coverage',
         'prune bounty gate events',
         'prune client signal events',
+        // B09-2: the expiry it hands out adds its deletions to the tick's run.
+        'invite watch skates',
       ].sort(),
     );
   });

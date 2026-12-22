@@ -974,3 +974,96 @@ limit is 16 MiB (16,777,216 bytes), the execution limit 1 s.
 - **The owner's list** at its thirty full tracks: 7,163,232 bytes in 61 documents, 236 ms, the answer
   about 850 KB with every drawing thinned to 256 points. It reads thirty a maker, so a third watch
   maker with full lists would pass the read limit; B09-5 or the maker after Garmin should bound it.
+
+## §21 — What B09-2's build found
+
+Built on `b09-2-invitation-and-credit` (2026-12-21), D496–D499, from B09-1's branch. The
+invitation's timing, its email and map, the bell and the push's server half, the text in the
+server's map images, the device credit on the web and the console, the Tracks layer's credit, and
+the marks.
+
+**Where it lives.** Core: `skateInvite.ts` (`DELIVERY_INVITE`, the invite and reminder clocks, the
+day words, `skateDoorPath` and `SKATE_DOOR_PARAM`, `SKATE_INVITE_PUSH`), `watchMakers.ts`
+(`creditModel`, `tracksCreditLine`), `shareMap.ts` (the credit plate), `mapLettering.ts` (generated
+advances), `marks/garmin/` (`GARMIN_MARKS`, the tag), `notifications.ts` (the invitation's and reminder's
+words). Convex: `skateInvitations.ts` (the sweep, the reminders, the sheet's stamp, the map's plan
+and attach), `mapImages.ts` (`rasterize`, `drawInviteMap`), `fonts/` (the renderer's fonts).
+Email: `skateDetectedEmail` takes a device, a map, near-only and the reminder; a group post's
+byline ends on the device. Web: `components/skater/credit/DeviceCredit.tsx`
+(`{ credit?: string | null; lead?: 'via' | 'recordedOn'; className? }`) on the feed card, the report
+row and block, the report panel and the console's drawn skate; the Tracks layer's line through the
+map's credits, which now take a list.
+
+**Settled in the build.**
+
+- **The push's names**, for B09-4: category `skateInvite`, actions `addReport` (*Add a report*) and
+  `notNow` (*Not now*); the data stays `notificationId`, `target` and `url`, with
+  `target = { kind: 'unreported_skates', activityId }`. The website's door is
+  `/latest?postSkate=<activityId>`.
+- **The bell row's device is stored at settle** (D497), not resolved at read; a hand-off to the
+  copy that stayed strips it.
+- **The reminder's hour** is set as the invitation goes, read through its own index with a lower
+  bound (the field is optional), and stamped once, even for a person with the type switched off.
+  It carries its last moment (two hours after 7 PM) into the queue, which lets it go once that has
+  passed; it replaces the invitation's bell rows (the person's newest 100 read) only as its own is
+  written, so a reminder the flush drops leaves the invitation's row where it was.
+- **The map is drawn as the skate is stored**, once, and only for a kept track; it goes with the
+  skate, at its posting and at the account's deletion. A map file a photo has come to name is left to
+  the photo (the emailed address names the file), checked at every delete, a retry's included, in
+  the one helper every path's delete goes through.
+- **The email's From row is the device** (*Your Garmin fēnix 8 activity*), and its meta drops the VIA
+  stamp, which would set the maker in capitals.
+- **The tag lives in core**, not `apps/web/src/assets/brands/` as §6.5 had it (D499): the server's
+  renderer draws it, and can't import from the website. The Garmin Connect app tile, which only the
+  website draws, is B09-3's, in `apps/web/src/assets/brands/`.
+- **The expiry's count is the tick's run's only**: the day counter's `expired` is the queue's rows let
+  go, and its keys don't include `reminded`.
+- **The five-minute cron isn't on the Machinery family rollup**, like the flush: the rollup counts
+  crons of at most about 48 runs a day. Its page row, tab and words are built.
+
+**Proven on a throwaway local backend** (2026-12-21, the recipe of §20: a copy outside the
+repository, an anonymous local deployment stating `DEPLOYMENT_TIER=dev`, crons emptied, a
+placeholder issuer, no `.env.local` copied in; stopped and deleted after). Every track 8,192 points
+with elevations, rows of about 238 KB.
+
+- **The bundle**: the fonts are one 315,974-byte chunk in the Node bundle (3.0 MB of JavaScript in
+  all), and nowhere in the V8 one; the advances (8 KB) and the tag (28 KB) ride in core.
+- **The map**: `drawInviteMap` 196–373 ms for a full track, a 25,402-byte PNG; its plan read 239 KB
+  in two documents.
+- **The invitations, as first built, failed**: one person's ten full tracks in one tick passed the
+  person's 8 MiB budget (the sweep read 13.3 MB) and none was invited. Now three a person a tick,
+  and a lake's zone read once a call: the worst tick read 5.96 MB (36% of the limit) in 321 ms, and
+  the twelve went in four ticks. Ten people with a full track each: the first tick invited six and
+  stopped on its budget at 7.87 MB in 359 ms; the next took the rest.
+- **The reminders, as first built**, read 9.5 MB in 570 ms for ten in the sweep's own transaction,
+  beside the invitations. Now in passes of their own, five a pass: 4.77 MB in 278 ms.
+
+**What the review found and the build fixed** (`/code-review xhigh`, against B09-1's branch, before
+the PR): an account's erasure deleted its held watch skates before their maps could go (the purge
+now drops each map with its skate); the map draw could lose track of a file it stored and couldn't
+attach (it now lets go, handing a refused delete to the retrying file job); a post's blocks after the
+first, a date-headed post and a row shown without its author drew a watch skate's track with no
+credit (each now says *Recorded on …*); the evening reminder could ask someone restricted from
+posting since the morning; one failing reminder stopped the passes behind it, and its failure never
+reached the run. Left as built: the Tracks layer's credit is the makers among the lake's listed tracks, so a maker's track clipped
+wholly off the water still credits it; and the website's skate door and the sheet's stamp are
+B09-3's, so until it lands a watch skate's links open Latest with no sheet.
+
+**What the PR's review found and the build fixed.** A map's delete checked for a photo naming the
+file only before its first try, so a retry could delete a file a photo had come to name in between
+(the check is now in the delete every path and every retry takes). A reminder the queue held past
+its last moment still went, the next morning if the flush was down overnight (it now carries the
+moment and is let go after it). A tick whose invitations all failed read as a healthy quiet tick
+(it is now a failed run, with its counts and the people it failed for).
+
+**Not exercised:** a real Garmin delivery and its device names; the push on a phone (B09-4 draws
+its category); the email in real mail clients (seen as a preview only); a lake whose document is
+near a megabyte under the reminder's zone read.
+
+**Left for later:** the web report map's own key line (*Recorded on …*: the web report map has no
+key today); the legacy lake editor's tracks (a page being retired); the console's ask skates.
+
+**Schema, all widening:** `gpsActivities.reminderDueAt`, `remindedAt`, `sheetOpenedAt` and
+`inviteMapStorageId` (optional), and the indexes `by_reminder_due` and
+`by_provider_prompt_parked_detected`. One deploy, nothing to backfill, nothing to narrow.
+

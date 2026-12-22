@@ -768,7 +768,13 @@ describe('on dev', () => {
 
 describe('the claim’s map and facts', () => {
   /** A post on Mascoma with everything a map can show, its put-in shown or not. */
-  async function full(w: World, showPutIn: boolean, bare = false, moderated = false) {
+  async function full(
+    w: World,
+    showPutIn: boolean,
+    bare = false,
+    moderated = false,
+    watch?: { deviceModel: string },
+  ) {
     const { postId, reportIds } = await post(w);
     const reportId = reportIds[0] as Id<'reports'>;
     await w.t.run(async (ctx) => {
@@ -776,7 +782,9 @@ describe('the claim’s map and facts', () => {
       // A track across the lake, about 4 km.
       const activityId = await ctx.db.insert('gpsActivities', {
         userId: w.pat.id,
-        provider: 'native' as const,
+        ...(watch
+          ? { provider: 'garmin' as const, deviceModel: watch.deviceModel }
+          : { provider: 'native' as const }),
         providerActivityId: `s-${showPutIn}`,
         sportType: 'IceSkate',
         startTime: NOW - 2 * 60 * MIN,
@@ -960,6 +968,20 @@ describe('the claim’s map and facts', () => {
     const trimmed = (shown.trackMiles ?? 0) - (hidden.trackMiles ?? 0);
     expect(trimmed).toBeGreaterThan(0.1);
     expect(trimmed).toBeLessThan(0.35);
+  });
+
+  test('a watch’s skate names its device on the byline, in the map’s plate and in its alt text', async () => {
+    const w = await world();
+    const plain = await full(w, true);
+    expect(plain.credit).toBeUndefined();
+    expect(plain.map?.input.credit).toBeUndefined();
+    const watch = await full(w, true, false, false, { deviceModel: 'fēnix 8' });
+    expect(watch.credit).toBe('Garmin fēnix 8');
+    expect(watch.map?.input.credit).toEqual({ maker: 'garmin', model: 'fēnix 8' });
+    expect(watch.map?.alt).toBe(
+      'Map of Mascoma Lake with the skate’s track, recorded on a Garmin fēnix 8',
+    );
+    expect(watch.svg).toContain('fēnix 8</text>');
   });
 
   test('a photo or hazard a moderator hid is left off, and the share still goes', async () => {

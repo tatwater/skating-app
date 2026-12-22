@@ -12,6 +12,7 @@ import {
   SUB_AREA_MIN_RENDER_ZOOM,
   trackLayerClock,
   trackMarks,
+  tracksCreditLine,
   viewerDriveTime,
   weatherDimmedBodyIds,
 } from '@skating/core';
@@ -232,6 +233,12 @@ export function useSkaterMapData({
     () => trackMarks(focusId ? (tracks?.tracks ?? []) : [], trackClock, { water: focusWater }),
     [focusId, tracks, trackClock, focusWater],
   );
+  // The Tracks layer's own credit line (B09 §6.4), only while it is on and a maker's skate is among
+  // its marks: *Some recorded on Garmin devices*. The read says which makers, never which marks.
+  const trackCredit =
+    focusId && spec.layers.tracks && trackFeatures.features.length > 0
+      ? tracksCreditLine(tracks?.makers ?? [])
+      : null;
 
   // Labels: open bounties across the viewport (a small, bounded set), and the report counts for the
   // labeled bodies only — the cap is what bounds that read.
@@ -296,6 +303,7 @@ export function useSkaterMapData({
     landmarkFeatures,
     bodyFeatureFeatures,
     trackFeatures,
+    trackCredit,
     labels,
   };
 }
