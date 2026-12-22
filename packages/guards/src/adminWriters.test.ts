@@ -33,6 +33,8 @@ const ROUTES = /^routes\/admin[.\w$-]*\.tsx$/;
 
 /** Every file allowed to reach a mutation directly, and the path that says its refusals. */
 const INVENTORY: Record<string, string> = {
+  'components/admin/accident/AccidentStaffActions.tsx':
+    'said, naming the rescue words or the strip',
   'components/admin/said.ts': 'the one helper itself, and the Legacy net (`useSaidMutation`)',
   'components/admin/body/frame/BodyConsoleRoute.tsx': 'the boost: sendFor',
   'components/admin/body/tabs/access/AccessTab.tsx': 'the pick store; act (sendFor)',
