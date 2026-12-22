@@ -16,6 +16,7 @@ import {
   useRecorder,
 } from '../lib/recorder';
 import { doorHref } from '../lib/sheetDoors';
+import { AccidentRow } from './AccidentRow';
 import { useIsLeaving } from './LeavingNotice';
 import { useMapSelection } from './MapSelectionContext';
 
@@ -159,9 +160,15 @@ export function OnIceDock({
                 <FinishedSkate
                   finished={finished}
                   onDismiss={() => setFinished(null)}
-                  onReport={(bodyId, trackId) => {
+                  onReport={(bodyId, trackId, accident) => {
                     setFinished(null);
-                    router.navigate(doorHref({ body: bodyId, track: trackId }));
+                    router.navigate(
+                      doorHref({
+                        body: bodyId,
+                        track: trackId,
+                        ...(accident ? { accident: '1' } : {}),
+                      }),
+                    );
                   }}
                 />
               ) : (
@@ -368,7 +375,7 @@ function FinishedSkate({
 }: {
   finished: { id: string; waterBodyId?: string };
   onDismiss: () => void;
-  onReport: (waterBodyId: string, trackId: string) => void;
+  onReport: (waterBodyId: string, trackId: string, accident: boolean) => void;
 }) {
   return (
     <>
@@ -386,7 +393,7 @@ function FinishedSkate({
           flex={1}
           disabled={!finished.waterBodyId}
           onPress={() => {
-            if (finished.waterBodyId) onReport(finished.waterBodyId, finished.id);
+            if (finished.waterBodyId) onReport(finished.waterBodyId, finished.id, false);
           }}
         >
           Report this skate
@@ -395,6 +402,9 @@ function FinishedSkate({
           Not now
         </Button>
       </XStack>
+      {finished.waterBodyId ? (
+        <AccidentRow onAdd={() => onReport(finished.waterBodyId as string, finished.id, true)} />
+      ) : null}
     </>
   );
 }
