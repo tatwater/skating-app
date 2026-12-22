@@ -492,6 +492,68 @@ export async function storeGroupMail(
   return 'stored';
 }
 
+// ── Filing stored messages again ─────────────────────────────────────────────────────────────────
+
+/**
+ * Rows one filing pass reads: at the heaviest row (~100 KB) about 3.2 MB read and, when every one of
+ * them moves, as much written.
+ */
+export const GROUP_MAIL_REFILE_PAGE = 32;
+
+/** What one pass did, or with `dryRun` would do: counts only. */
+export type RefilePass = {
+  scanned: number;
+  /** Messages no group had matched, now under the group their headers name. */
+  matched: number;
+  /** Messages under one group, now under another: a post to several, filed by its recipients. */
+  moved: number;
+  cursor: string;
+  isDone: boolean;
+};
+
+/**
+ * **Stored messages filed as {@link storeGroupMail} would file them now**, a page of them: each
+ * `stored` row whose own headers ({@link groupByHeaders}) name another group than the one it is under,
+ * or name one when it is under none. Every stored row is looked at, not only the unmatched, since a
+ * post to two groups was filed twice under one of them. A row whose group stands is left as it is, its
+ * `matchedBy` included, so a second run finds nothing.
+ *
+ * The day's displayed count moves with the message and the admission doesn't, as at the store. The
+ * group's day cap isn't asked: it is there to stop fetches, and this message is fetched already, so it
+ * is never turned into a `capped` row and never loses its words.
+ */
+export async function refilePass(
+  ctx: MutationCtx,
+  args: { cursor: string | null; dryRun: boolean; pageSize?: number },
+): Promise<RefilePass> {
+  const groups = await allGroups(ctx);
+  const page = await ctx.db
+    .query('groupMail')
+    .withIndex('by_received')
+    .paginate({ cursor: args.cursor, numItems: args.pageSize ?? GROUP_MAIL_REFILE_PAGE });
+  let matched = 0;
+  let moved = 0;
+  for (const row of page.page) {
+    if (row.status !== 'stored' || row.headers === undefined) continue;
+    const named = groupByHeaders(groups, row.headers);
+    if (named === null || named.group._id === row.groupId) continue;
+    if (row.groupId === undefined) matched++;
+    else moved++;
+    if (args.dryRun) continue;
+    const day = groupMailDayOf(row.receivedAt);
+    await bumpDay(ctx, day, row.groupId ?? null, { count: -1 });
+    await bumpDay(ctx, day, named.group._id, { count: 1 });
+    await ctx.db.patch(row._id, { groupId: named.group._id, matchedBy: named.by });
+  }
+  return {
+    scanned: page.page.length,
+    matched,
+    moved,
+    cursor: page.continueCursor,
+    isDone: page.isDone,
+  };
+}
+
 // ── Deleting ─────────────────────────────────────────────────────────────────────────────────────
 
 /**

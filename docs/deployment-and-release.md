@@ -218,6 +218,34 @@ done. What each line holds is in
 [`scripts/deployment-data/README.md`](../scripts/deployment-data/README.md). Never read the mail
 through Resend instead: the key that can has full account access and stays on Convex.
 
+**Owed once, after the deploy that carries them** (2026-12-22). First, how Resend shapes a group
+message's headers, asked about the newest one stored. It prints each header's name and the type of
+its value, never a value, and writes nothing. `readsListId` should be `true`; if it isn't, the list
+shows where `List-Id` went (or that it never came):
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function groupMail:headerShapes
+```
+
+To ask about another message, add `--args '{"emailId": "<its Resend id>"}'` (from the `groupMail`
+table on the dashboard).
+
+Then the messages stored before `Sender` was read, filed under the group their headers name. The
+first command is a dry run, which is what it does unless told otherwise: `matched` is how many had no
+group, `moved` how many were under another group (a post to two groups, filed twice under one):
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function groupMail:refile
+```
+
+If the counts look right, do it. It answers the same counts; run once more, both are 0:
+
+```sh
+pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function groupMail:refile --args '{"dryRun": false}'
+```
+
+On dev, the same commands with `--tier dev --deployment agile-bee-397`.
+
 ---
 
 ## Web (`apps/web`)
