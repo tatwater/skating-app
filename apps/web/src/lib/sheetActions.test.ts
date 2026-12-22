@@ -3,6 +3,7 @@ import {
   limitRefusal,
   openPostSheet,
   type PostSheet,
+  type SheetAction,
   sheetReducer,
   unplacePhotoByHand,
 } from '@skating/core';
@@ -68,6 +69,32 @@ function filled(): PostSheet {
     ],
   };
 }
+
+/** The same Post on 1.5″, with the optional questions answered and a friendlier audience picked. */
+function filledThin(): PostSheet {
+  const post = filled();
+  const [first] = post.reports;
+  if (first === undefined) throw new Error('no report');
+  const actions: SheetAction[] = [
+    { type: 'select', field: 'suitability', key: 'beginner_friendly', value: 'beginner_friendly' },
+    {
+      type: 'select',
+      field: 'thickness',
+      key: 'reading:1',
+      value: { method: 'measured', valueCm: 3.81 },
+    },
+    {
+      type: 'setScalar',
+      key: 'thinIceContext',
+      value: { reach: 'near_shore', gear: ['ice_claws'], company: 'with_others' },
+    },
+  ];
+  return { ...post, reports: [{ ...first, sheet: actions.reduce(sheetReducer, first.sheet) }] };
+}
+const THIN_SENT = {
+  suitability: 'experienced_only',
+  thinIceContext: { reach: 'near_shore', gear: ['ice_claws'], company: 'with_others' },
+};
 
 interface Call {
   name: string;
@@ -655,6 +682,27 @@ describe('postSheetOnWeb — a failure inside the server (B07)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('thin ice in what is sent (D500)', () => {
+  it('a new Post carries the answers, and the audience its readings allow', async () => {
+    const { client, find } = recorder({
+      'posts:create': () => ({ postId: 'post-1', reportIds: ['rep-1'] }),
+    });
+    await postSheetOnWeb(client, filledThin(), NOW);
+    const args = find('posts:create')[0]?.args as { reports: unknown[] };
+    expect(args.reports[0]).toMatchObject(THIN_SENT);
+  });
+
+  it('a saved edit carries them too', async () => {
+    const { client, find } = recorder();
+    const post = filledThin();
+    await saveSheetEditOnWeb(client, {
+      ...post,
+      mode: { kind: 'edit', reportId: 'rep-1', postId: 'post-1' },
+    });
+    expect(find('reports:update')[0]?.args).toMatchObject(THIN_SENT);
   });
 });
 

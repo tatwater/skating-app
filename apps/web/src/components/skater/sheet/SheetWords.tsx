@@ -14,6 +14,7 @@ import {
   POST_TITLE_MAX_CHARS,
   type PostSheet,
   type SheetReport,
+  sheetReducer,
   updateReport,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
@@ -30,6 +31,7 @@ import { useSignedInArgs } from '../../../lib/signedInArgs';
 import { addSheetPhotos } from './PhotoSorter';
 import { releaseIfDropped } from './photoRelease';
 import { useSheetSlots } from './sheetSlots';
+import { WritingNudges } from './WritingNudges';
 
 /**
  * The words and photos (5.1): the Post's title and story — the Post's, not a lake's (D186) — then
@@ -52,6 +54,7 @@ export function SheetWords({
   editing: boolean;
   activeReport: SheetReport;
 }) {
+  const story = useRef<HTMLInputElement>(null);
   return (
     <div
       data-slot="sheet-words"
@@ -67,15 +70,34 @@ export function SheetWords({
         className="text-[1.0625rem] font-semibold"
       />
       {/* Board 5.1: the story is the page's writing, so it sits on the underline, as the title does. */}
-      <Textarea
-        variant="underline"
-        aria-label="How was it?"
-        data-attr="sheet-story"
-        rows={3}
-        placeholder="How was it? Write it the way you'd tell a friend — the chips below are for the hard numbers."
-        value={post.body}
-        onChange={(e) => updateSheet((p) => ({ ...p, body: e.target.value, dirty: true }))}
-      />
+      <div>
+        <Textarea
+          ref={story}
+          variant="underline"
+          aria-label="How was it?"
+          data-attr="sheet-story"
+          rows={3}
+          placeholder="How was it? Write it the way you'd tell a friend — the chips below are for the hard numbers."
+          value={post.body}
+          onChange={(e) => updateSheet((p) => ({ ...p, body: e.target.value, dirty: true }))}
+        />
+        {/* The Post's words, so with several lakes a figure in them could be any one's. */}
+        <WritingNudges
+          reportId={activeReport.id}
+          sheet={activeReport.sheet}
+          text={post.body}
+          figure={post.reports.length === 1}
+          dispatch={(action) =>
+            updateSheet((p) =>
+              updateReport(p, activeReport.id, (r) => ({
+                ...r,
+                sheet: sheetReducer(r.sheet, action),
+              })),
+            )
+          }
+          field={story}
+        />
+      </div>
       <PhotoStrip post={post} ordered={ordered} editing={editing} activeReport={activeReport} />
     </div>
   );

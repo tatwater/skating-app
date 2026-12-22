@@ -1,4 +1,4 @@
-import { type PostDraft, type PostSheet, postSheetForEdit } from '@skating/core';
+import { type PostDraft, type PostSheet, postSheetForEdit, sheetReducer } from '@skating/core';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createSheetPhotoDb } from './sheetPhotoDb';
@@ -68,6 +68,29 @@ async function storedSheetWithPhotos(title = 'Half written') {
   await whenSheetPhotosSettled();
   return { post, reportId, onReport, inPool };
 }
+
+describe('the answers about thin ice', () => {
+  it('come back with a stored sheet', async () => {
+    const post = openSheet();
+    const thinIceContext = { reach: 'near_shore', company: 'with_others' } as const;
+    setSheet({
+      ...post,
+      dirty: true,
+      reports: post.reports.map((r) => ({
+        ...r,
+        sheet: sheetReducer(r.sheet, {
+          type: 'setScalar',
+          key: 'thinIceContext',
+          value: thinIceContext,
+        }),
+      })),
+    });
+    await whenSheetPhotosSettled();
+    reloadPage('user_a');
+    const restored = await restoreStoredSheet(Date.now());
+    expect(restored?.sheet.reports[0]?.sheet.scalars.thinIceContext).toEqual(thinIceContext);
+  });
+});
 
 describe('photos reach IndexedDB', () => {
   it('stores each picked photo under its draft and its owner', async () => {

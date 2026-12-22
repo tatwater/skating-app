@@ -41,15 +41,18 @@ import {
   sectionSummary,
   selectedChips,
   selectedValues,
+  sheetAudience,
+  sheetAudienceChoices,
   sheetReducer,
   sightingAllowedFrom,
   sightingsMakePins,
+  THIN_ICE_QUESTIONS,
   updateReport,
   whereCardsFor,
   whereMarkText,
 } from '@skating/core';
 import { useQuery } from 'convex/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Textarea } from '@/components/kit/textarea';
 import { updateSheet, useSheetAttempt } from '@/lib/sheetStore';
 import { cn } from '@/lib/utils';
@@ -62,6 +65,7 @@ import type { DispatchOpts, SectionProps } from './sectionProps';
 import { ThicknessPanel } from './ThicknessPanel';
 import type { SheetBody } from './useSheetBody';
 import { type WhereCard, WhereCards } from './WhereCards';
+import { WritingNudges } from './WritingNudges';
 
 /**
  * One Report's panels, in the order that never changes (D187): *How was it?* first, then how it
@@ -123,7 +127,7 @@ export function ReportPanels({
 
 // ── How was it? (D190) ───────────────────────────────────────────────────────────────────────────
 
-function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
+export function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
   return (
     <SheetPanel
@@ -149,15 +153,64 @@ function HowWasIt({ report, dispatch, gaps, timeZone }: SectionProps) {
         onDeselect={(key) => dispatch({ type: 'deselect', field: 'quality', key })}
       />
       <SubLabel>Who is it for?</SubLabel>
+      <Audience sheet={sheet} dispatch={dispatch} />
+    </SheetPanel>
+  );
+}
+
+/**
+ * *Who is it for?* Under 2″ it is *Experienced only* or *Don't go* (D500): the other two are drawn
+ * unavailable with the reason under them, and what will be posted is what is lit. The author's own
+ * answer stays in the sheet, so correcting the reading gives it back. *How good it was* is theirs
+ * whatever the thickness.
+ */
+function Audience({
+  sheet,
+  dispatch,
+}: {
+  sheet: ReportSheetState;
+  dispatch: SectionProps['dispatch'];
+}) {
+  const reasonId = useId();
+  const choices = sheetAudienceChoices(sheet);
+  const held = choices.length < SUITABILITIES.length;
+  const select = (s: Suitability) =>
+    dispatch({ type: 'select', field: 'suitability', key: s, value: s });
+  const deselect = (key: string) => dispatch({ type: 'deselect', field: 'suitability', key });
+  if (!held) {
+    return (
       <ChipRow<'suitability', Suitability>
         sheet={sheet}
         field="suitability"
         options={SUITABILITIES}
         label={(s) => SUITABILITY_LABELS[s]}
-        onSelect={(s) => dispatch({ type: 'select', field: 'suitability', key: s, value: s })}
-        onDeselect={(key) => dispatch({ type: 'deselect', field: 'suitability', key })}
+        onSelect={select}
+        onDeselect={deselect}
       />
-    </SheetPanel>
+    );
+  }
+  const audience = sheetAudience(sheet);
+  return (
+    <div className="flex flex-col gap-(--space-2)">
+      <div className="flex flex-wrap gap-(--space-1_5)">
+        {SUITABILITIES.map((s) => {
+          const lit = audience === s;
+          return (
+            <SheetChip
+              key={s}
+              label={SUITABILITY_LABELS[s]}
+              {...(lit ? { tier: 'solid' as const } : {})}
+              {...(choices.includes(s) ? {} : { unavailable: true, describedBy: reasonId })}
+              // *Experienced only* is where it rests, so only *Don't go* can be taken back.
+              onClick={() => (lit && s === 'dont_go' ? deselect(s) : select(s))}
+            />
+          );
+        })}
+      </div>
+      <p id={reasonId} className="m-0 text-assist leading-body text-fg2 [text-wrap:pretty]">
+        {THIN_ICE_QUESTIONS.audience}
+      </p>
+    </div>
   );
 }
 
@@ -571,8 +624,9 @@ function Snow({ report, dispatch, gaps, timeZone }: SectionProps) {
 
 // ── A note about this lake ───────────────────────────────────────────────────────────────────────
 
-function Note({ report, dispatch, gaps, timeZone }: SectionProps) {
+export function Note({ report, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
+  const field = useRef<HTMLInputElement>(null);
   return (
     <SheetPanel
       id="section-note"
@@ -584,15 +638,24 @@ function Note({ report, dispatch, gaps, timeZone }: SectionProps) {
       }
       gap={gaps.has('writing')}
     >
-      <Textarea
-        aria-label="Anything else about this lake"
-        data-attr="sheet-notes"
-        className="ph-no-capture"
-        value={sheet.scalars.notes}
-        onChange={(e) => dispatch({ type: 'setScalar', key: 'notes', value: e.target.value })}
-        placeholder="A line the lake's page shows on its own — the story goes up top."
-        rows={3}
-      />
+      <div className="ph-no-capture">
+        <Textarea
+          ref={field}
+          aria-label="Anything else about this lake"
+          data-attr="sheet-notes"
+          value={sheet.scalars.notes}
+          onChange={(e) => dispatch({ type: 'setScalar', key: 'notes', value: e.target.value })}
+          placeholder="A line the lake's page shows on its own — the story goes up top."
+          rows={3}
+        />
+        <WritingNudges
+          reportId={report.id}
+          sheet={sheet}
+          text={sheet.scalars.notes}
+          dispatch={dispatch}
+          field={field}
+        />
+      </div>
     </SheetPanel>
   );
 }

@@ -28,6 +28,7 @@ import {
   type SearchGroup,
   type SearchRow,
 } from './searchModel';
+import { useDebounced } from './useDebounced';
 
 /**
  * Global search, wired (boards 3.17–3.20): the two server searches (`waterBodies.searchByName` with
@@ -64,15 +65,6 @@ export function useOpenSearch(): (surface: SearchOpenSurface) => void {
     },
     [capture],
   );
-}
-
-function useDebounced(value: string, ms: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const id = setTimeout(() => setDebounced(value), ms);
-    return () => clearTimeout(id);
-  }, [value, ms]);
-  return debounced;
 }
 
 /** A pick as `search.resolveRecents` takes it: a bay by its own sub-area id. */
