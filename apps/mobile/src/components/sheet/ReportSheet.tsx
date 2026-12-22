@@ -30,6 +30,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Dimensions, ScrollView, type ScrollViewInstance } from 'react-native';
 import { Text, XStack, YStack } from 'tamagui';
+import { spotLeftOff } from '../../lib/accidentPinActions';
 import { openAccident, reportToWaitOn } from '../../lib/accidentSheet';
 import {
   DRAFT_SYNCING_MESSAGE,
@@ -51,6 +52,10 @@ import { NoteNudges } from './NoteNudges';
 import { ReportSections } from './ReportSections';
 import { Eyebrow, StatusSquare } from './SheetSection';
 import { useSheetBody } from './useSheetBody';
+
+/** The report went and the server refused its accident's spot (D501), so nobody thinks it's on the map (D3). */
+const SPOT_LEFT_OFF =
+  'Your report is up, but the spot isn’t on the map. You can see why under Waiting to send.';
 
 /** Which section a minimum-set term points at, for the *needed* mark (D189). */
 const TERM_SECTION: Record<MinimumSetTerm, SheetSection | null> = {
@@ -203,6 +208,7 @@ function SheetBody({
     try {
       if (editing) {
         const reportId = await saveSheetEdit(post, now);
+        if (spotLeftOff(post)) toast(SPOT_LEFT_OFF);
         setSheet(null);
         onDone();
         router.navigate({ pathname: '/report/[id]', params: { id: reportId } });
@@ -214,6 +220,7 @@ function SheetBody({
         toast(outcome.message);
         return;
       }
+      if (outcome.kind === 'posted' && spotLeftOff(post)) toast(SPOT_LEFT_OFF);
       setSheet(null);
       onDone();
       if (outcome.kind === 'posted') {

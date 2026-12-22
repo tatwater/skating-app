@@ -5,6 +5,7 @@
  */
 
 import {
+  type Accident,
   accidentInputOf,
   accidentStrip,
   bandForCoord,
@@ -17,11 +18,17 @@ import {
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { type MutationCtx, mutation, type QueryCtx, query } from './_generated/server';
-import { accidentHappenedAt, hideAccidentNotice, promotedAccidents } from './lib/accidentNotices';
+import {
+  accidentHappenedAt,
+  hideAccidentNotice,
+  inAccidentStrip,
+  promotedAccidents,
+} from './lib/accidentNotices';
 import { typed, writeAudit } from './lib/audit';
 import { getCurrentProfile, requireCapability, requireContributor } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { type BodyInfo, bodyInfoFor, type FeedCardCaches, toFeedCard } from './lib/feedCards';
+import { lakeTimeZone } from './lib/lakeTimeZone';
 import { loadBlockedAuthorIds } from './lib/reportVisibility';
 import { recordRevision, reportSnapshotOf } from './lib/revisions';
 import { signedOut } from './lib/signedIn';
@@ -116,6 +123,37 @@ export const forBody = query({
       ...(newest.accident.at !== undefined ? { at: newest.accident.at } : {}),
       skateEndTime: newest.skateEndTime,
       timeZone: GROUP_SHARE_TIME_ZONE,
+    };
+  },
+});
+
+/** *What happened* as staff read it: every answer, and where the report stands. */
+export interface StaffAccident {
+  accident: Accident;
+  skateEndTime: number;
+  /** The lake's clock, or `null` when it isn't known. */
+  timeZone: string | null;
+  /** The strip above Latest could still show it, so there is something to take it out of. */
+  inStrip: boolean;
+}
+
+/**
+ * One report's accident for staff, on a report hidden or removed too: that is when how everyone is
+ * matters most, and `reports.get` answers a hidden one with nothing. `null` when there's no section on it.
+ */
+export const forStaff = query({
+  args: { reportId: v.id('reports') },
+  handler: async (ctx, { reportId }): Promise<StaffAccident | null> => {
+    await requireCapability(ctx, 'content.read');
+    const report = await ctx.db.get(reportId);
+    if (report?.accident === undefined) return null;
+    const lake = await resolveSurvivor(ctx, report.waterBodyId);
+    return {
+      accident: report.accident,
+      skateEndTime: report.skateEndTime,
+      timeZone: lake ? await lakeTimeZone(ctx, lake) : null,
+      inStrip:
+        report.moderationStatus === 'visible' && (await inAccidentStrip(ctx, reportId, Date.now())),
     };
   },
 });

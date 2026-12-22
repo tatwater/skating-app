@@ -32,7 +32,7 @@ import {
 import { randomUUID } from 'expo-crypto';
 import { uploadToStorage } from '../components/photoPipeline';
 import { withAccidentPins } from './accidentPin';
-import { saveSpotsForPost } from './accidentPinActions';
+import { saveSpotsForPost, sendSpotsForEdit } from './accidentPinActions';
 import { convex } from './convex';
 import { isPersistedUri, persistDraftPhoto } from './draftPhotos';
 import { getDraft, getHazardItem, saveDraft, saveHazardItem } from './draftStore';
@@ -261,6 +261,8 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
         uploadPhoto(p, report, (update) => checkpointPhoto(report.id, p.id, update), stale),
       ),
     );
+    // An edit has no bundle, so the spot where someone went in goes to the map first and this takes it (D501).
+    const attachHazardIds = (await sendSpotsForEdit(post, now)) as Id<'hazards'>[];
     const { waterBodyId: _body, ...content } = toReportInput(report.sheet);
     // One mutation for both halves — the Report's content and its Post's words — so a refusal of
     // either lands neither, and the sheet's "couldn't save" is always true of the whole edit.
@@ -268,6 +270,7 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
       ...content,
       reportId,
       photoIds: [...(report.keptPhotoIds as Id<'photos'>[]), ...uploaded],
+      ...(attachHazardIds.length > 0 ? { attachHazardIds } : {}),
       ...(post.mode.postId !== undefined
         ? {
             post: {
@@ -280,8 +283,6 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
     for (const photoId of stale) {
       void convex.mutation(api.photos.remove, { photoId }).catch(() => {});
     }
-    // An edit has no bundle, so a spot drawn on one goes to the map as a pin of its own (D501).
-    saveSpotsForPost(post, now);
     queueConfirmations(post, now);
     void flushDrafts();
     return reportId;

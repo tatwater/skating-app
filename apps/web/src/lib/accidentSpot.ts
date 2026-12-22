@@ -103,6 +103,9 @@ export async function fileSpot(
   if (spot === undefined) throw new Error('No spot to put on the map');
   if (spot.hazardId !== undefined) return spot.hazardId;
   const shape = spotShape(report, spot.coord);
+  // Seen when they went in, as the phone sends it: a report edited weeks on isn't a pin found today,
+  // and the server drops a mark much older than its pin.
+  const at = spotTime(report, now);
   const hazardId = String(
     await convex.mutation(api.hazards.create, {
       waterBodyId: report.sheet.waterBodyId as Id<'waterBodies'>,
@@ -111,7 +114,8 @@ export async function fileSpot(
       geometryKind: shape.geometryKind,
       geometry: shape.geometry,
       ...(shape.radiusMeters !== undefined ? { radiusMeters: shape.radiusMeters } : {}),
-      wentThroughAt: spotTime(report, now),
+      capturedAt: at,
+      wentThroughAt: at,
     }),
   );
   filed.set(spot.key, hazardId);

@@ -89,12 +89,22 @@ export function reportSheetLinkState(): Record<typeof SHEET_ENTRY_RECORDED, true
   return { [SHEET_ENTRY_RECORDED]: true };
 }
 
+const flagged = (state: unknown, flag: string): boolean =>
+  typeof state === 'object' && state !== null && (state as Record<string, unknown>)[flag] === true;
+
 export function entryRecorded(state: unknown): boolean {
-  return (
-    typeof state === 'object' &&
-    state !== null &&
-    (state as Record<string, unknown>)[SHEET_ENTRY_RECORDED] === true
-  );
+  return flagged(state, SHEET_ENTRY_RECORDED);
+}
+
+/**
+ * The navigation-state flag the host leaves once *Someone went through the ice* has been answered (D501).
+ * The door stays in the address bar, and the browser keeps this beside it over a reload: what the author
+ * did to the section since is theirs, so the door doesn't add it a second time.
+ */
+export const ACCIDENT_ANSWERED = 'reportSheetAccidentAnswered';
+
+export function accidentAnswered(state: unknown): boolean {
+  return flagged(state, ACCIDENT_ANSWERED);
 }
 
 /**

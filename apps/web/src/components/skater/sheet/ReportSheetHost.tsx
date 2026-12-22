@@ -31,6 +31,8 @@ import { SKATE_DOOR_WORDS } from '@/lib/watchWords';
 import { LeaveDialog, ReportSheet } from './ReportSheet';
 import {
   ABANDON_KEY,
+  ACCIDENT_ANSWERED,
+  accidentAnswered,
   closedSearch,
   doorKey,
   entryRecorded,
@@ -187,6 +189,18 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     else blocker.proceed?.();
   }, [heldPastClose, blocker]);
 
+  /** The accident door is answered, for this entry in the browser's history (`ACCIDENT_ANSWERED`). */
+  const markAccidentAnswered = useCallback(() => {
+    void navigate({
+      to: '.',
+      search: (prev: Record<string, unknown>) => prev,
+      state: (prev: Record<string, unknown>) => ({ ...prev, [ACCIDENT_ANSWERED]: true }),
+      replace: true,
+      resetScroll: false,
+      ignoreBlocker: true,
+    } as never);
+  }, [navigate]);
+
   /** The next open settles a marker: the draft came back, or it was abandoned. */
   const settleAbandon = useCallback(
     (reopenedDraftId: string | null) => {
@@ -227,6 +241,12 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     // everything in it stays. A Post on its way out takes no change, and is shown as it is.
     const joinIfAccident = async () => {
       if (!params.accident || postCreateSent(getSheetAttempt())) return;
+      if (accidentAnswered(navState)) {
+        const told = getSheet()?.reports.filter((r) => r.sheet.scalars.accident !== undefined);
+        const here = told?.find((r) => r.sheet.waterBodyId === params.body) ?? told?.[0];
+        setAccidentAt(here?.id ?? null);
+        return;
+      }
       const opened = await openWebDoor(convex, params, profile?.showPutInDefault, Date.now());
       if (answered.current !== key || opened === null) return;
       let at: { reportId: string; added: boolean } | null = null;
@@ -238,6 +258,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       const joined = at as { reportId: string; added: boolean } | null;
       if (joined === null) return;
       setAccidentAt(joined.reportId);
+      markAccidentAnswered();
       if (!joined.added) return;
       capture('accident_section_added', { entry: 'water_body' });
       toast({ title: ACCIDENT_WEB_WORDS.joined });
@@ -323,6 +344,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
       setSheet(next);
       if (params.accident) {
         setAccidentAt(next.reports[0]?.id ?? null);
+        markAccidentAnswered();
         capture('accident_section_added', { entry: 'water_body' });
       }
     })();
@@ -338,6 +360,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     capture,
     done,
     settleAbandon,
+    markAccidentAnswered,
     navigate,
     leaveTo,
   ]);

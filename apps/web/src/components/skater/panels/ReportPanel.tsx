@@ -26,7 +26,7 @@ import {
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
-import { type ComponentProps, type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { ACCIDENT_WEB_WORDS } from '../../../lib/accidentWords';
 import { toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
@@ -303,15 +303,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       />
       {me && !isOwn ? (
         <ModeratorTools reportId={reportId} postId={report.postId ?? null}>
-          {report.accident !== undefined ? (
-            <AccidentTools
-              reportId={reportId}
-              accident={report.accident}
-              skateEndTime={report.skateEndTime}
-              postedAt={report.createdAt}
-              now={now}
-            />
-          ) : null}
+          {report.accident !== undefined ? <AccidentTools reportId={reportId} /> : null}
         </ModeratorTools>
       ) : null}
       {/* The map's key for the line it draws: only over the lake, only with a track, and only once
@@ -363,9 +355,20 @@ function ModeratorTools({
  * Staff's two levers on an accident report (D501), here because this is where one is read when nobody
  * has flagged it. The buttons alone: how everyone is stays on the console.
  */
-function AccidentTools(props: ComponentProps<typeof AccidentStaffActions>) {
+function AccidentTools({ reportId }: { reportId: string }) {
   const { canModerate } = useRole();
-  return canModerate ? <AccidentStaffActions {...props} /> : null;
+  const told = useQuery(
+    api.accidents.forStaff,
+    useSignedInArgs(canModerate ? { reportId: reportId as Id<'reports'> } : 'skip'),
+  );
+  if (!canModerate || !told) return null;
+  return (
+    <AccidentStaffActions
+      reportId={reportId}
+      canClear={told.accident.rescue !== undefined}
+      canStrip={told.inStrip}
+    />
+  );
 }
 
 /**

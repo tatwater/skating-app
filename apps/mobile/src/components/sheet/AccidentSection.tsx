@@ -44,7 +44,7 @@ import { AccidentRow } from '../AccidentRow';
 import { useOfflineDrafts } from '../OfflineDraftsContext';
 import { TextArea } from '../ThemedInputs';
 import { useToast } from '../Toast';
-import { AccidentSpot } from './AccidentSpot';
+import { AccidentSpot, useCanPin } from './AccidentSpot';
 import { AccidentWaitWords } from './AccidentWait';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetSection, SubLabel } from './SheetSection';
@@ -78,6 +78,7 @@ function Section({
   const accident = sheet.scalars.accident as AccidentInput;
   const toast = useToast();
   const { refresh } = useOfflineDrafts();
+  const canPin = useCanPin();
   const [open, setOpen] = useState(true);
   const [unsure, setUnsure] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -189,8 +190,12 @@ function Section({
       <SheetHint>{ACCIDENT_QUESTIONS.outcomeHint}</SheetHint>
       {accident.outcome === 'serious' ? <AccidentWaitWords report={report} /> : null}
 
-      <SubLabel>{ACCIDENT_QUESTIONS.where}</SubLabel>
-      <AccidentSpot report={report} editing={editing} />
+      {canPin ? (
+        <>
+          <SubLabel>{ACCIDENT_QUESTIONS.where}</SubLabel>
+          <AccidentSpot report={report} editing={editing} />
+        </>
+      ) : null}
 
       <SubLabel>{ACCIDENT_QUESTIONS.why}</SubLabel>
       <XStack gap={6} flexWrap="wrap">

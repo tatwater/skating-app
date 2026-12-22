@@ -3,11 +3,12 @@ import { Modal, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, H4, Paragraph, XStack, YStack } from 'tamagui';
 import { accidentPinState, accidentSpotOf } from '../../lib/accidentPin';
-import { AccidentSpot, spotRow } from './AccidentSpot';
+import { AccidentSpot, spotRow, useCanPin } from './AccidentSpot';
 
 /** The three reminders (D501), and the spot's while it isn't on its way to the map. */
 export function AccidentWaitWords({ report }: { report: SheetReport }) {
   const state = accidentPinState(accidentSpotOf(report.sheet), spotRow(report));
+  const canPin = useCanPin();
   return (
     <YStack gap="2">
       <Paragraph color="foreground">{ACCIDENT_WAIT.sorry}</Paragraph>
@@ -19,7 +20,7 @@ export function AccidentWaitWords({ report }: { report: SheetReport }) {
           {reminder}
         </Paragraph>
       ))}
-      {state === 'waiting' || state === 'onMap' ? null : (
+      {!canPin || state === 'waiting' || state === 'onMap' ? null : (
         <Paragraph color="foreground" fontSize={14}>
           {ACCIDENT_WAIT.spot}
         </Paragraph>
@@ -46,6 +47,7 @@ export function AccidentWaitModal({
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const canPin = useCanPin();
   return (
     <Modal visible={report !== null} animationType="slide" onRequestClose={onClose}>
       <YStack flex={1} backgroundColor="background" paddingTop={insets.top}>
@@ -61,7 +63,7 @@ export function AccidentWaitModal({
                 </Button>
               </XStack>
               <AccidentWaitWords report={report} />
-              <AccidentSpot report={report} editing={editing} onLeave={onClose} />
+              {canPin ? <AccidentSpot report={report} editing={editing} onLeave={onClose} /> : null}
               {/* A change to a report that is out already can't be held as a draft. */}
               {editing ? null : (
                 <Button backgroundColor="primary" color="primaryForeground" onPress={onSave}>

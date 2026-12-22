@@ -378,16 +378,8 @@ export function accidentDaypart(accident: When, timeZone: string, now: number): 
   const day = dayWords(accident.at ?? accident.skateEndTime, timeZone, now);
   if (accident.at === undefined) return day;
   const hour = Number(parts(accident.at, timeZone, { hour: 'numeric', hourCycle: 'h23' }));
-  const part =
-    hour < 5
-      ? 'night'
-      : hour < 12
-        ? 'morning'
-        : hour < 17
-          ? 'afternoon'
-          : hour < 21
-            ? 'evening'
-            : 'night';
+  // After midnight is that day's morning: *Saturday night* for 3 AM on Saturday would name the wrong night.
+  const part = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night';
   return `${day} ${part}`;
 }
 

@@ -111,9 +111,21 @@ describe('filing it', () => {
       geometryKind: 'point_radius',
       geometry: expect.anything(),
       radiusMeters: expect.any(Number),
+      capturedAt: NOW - 60_000,
       wentThroughAt: NOW - 60_000,
     });
     expect(JSON.stringify(args)).not.toMatch(/serious|brook/);
+  });
+
+  it('is dated when they went in, on an edit weeks later too', async () => {
+    const { convex, mutation } = answering(() => 'h-old');
+    const at = NOW - 30 * 24 * 3_600_000;
+    await fileSpot(
+      convex,
+      placeSpot(report({ who: ['me'], at }), HERE, () => 'k-old'),
+      NOW,
+    );
+    expect(mutation.mock.calls[0]?.[1]).toMatchObject({ capturedAt: at, wentThroughAt: at });
   });
 
   it('is never sent twice: the sheet learns the pin even if it was told nothing', async () => {

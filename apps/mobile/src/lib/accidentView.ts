@@ -33,7 +33,12 @@ export interface AccidentStory {
 /** *What happened*, or `null` on a report with no accident, which says nothing about the ice (D3). */
 export function accidentStory(
   report: MaybeAccident,
-  args: { authorName: string | undefined; timeZone: string; now: number },
+  args: {
+    /** Absent while it loads, and when nobody's name stands by the report: an account since deleted. */
+    authorName: string | undefined;
+    timeZone: string;
+    now: number;
+  },
 ): AccidentStory | null {
   if (!report.accident) return null;
   const accident = accidentForReaders(report.accident as Accident);
@@ -45,8 +50,9 @@ export function accidentStory(
     args.timeZone,
     args.now,
   );
+  const lead = accidentLead(accident.who, firstName(args.authorName ?? '') || 'the author');
   return {
-    lead: accidentLead(accident.who, firstName(args.authorName ?? '') || 'The author'),
+    lead: `${lead.charAt(0).toUpperCase()}${lead.slice(1)}`,
     when: `${when.charAt(0).toUpperCase()}${when.slice(1)}`,
     rows: accidentRows(accident),
     ...(accident.rescue !== undefined

@@ -192,13 +192,20 @@ function effects(): PostFlushEffects {
  * What a Post draft's bundled local hazard is at flush (D55 offline, A10 §9.1): the row is flushed
  * now if it hasn't landed, then read again — sent, still waiting, refused, or deleted by the
  * author (core's `queuedHazardResolution` says which, and `flushPost` what each means for the Post).
+ * An edit asks the same of its accident's spot (`saveSheetEdit`).
+ *
+ * **The spot where someone went in never holds its story back** (D501): refused, it stays on *Waiting to
+ * send* with the server's words, the report goes without it, and the sheet says so (`spotLeftOff`).
  */
-async function resolveQueuedHazard(localId: string): Promise<HazardRefResolution> {
+export async function resolveQueuedHazard(localId: string): Promise<HazardRefResolution> {
   const queued = getHazardItem(localId);
   if (queued?.kind === 'hazard' && queued.hazardId === undefined && isHazardItemFlushable(queued)) {
     await flushOneHazard(localId);
   }
-  return queuedHazardResolution(getHazardItem(localId));
+  const item = getHazardItem(localId);
+  const resolution = queuedHazardResolution(item);
+  const isSpot = item?.kind === 'hazard' && item.wentThroughAt !== undefined;
+  return resolution.kind === 'refused' && isSpot ? { kind: 'gone' } : resolution;
 }
 
 /** The recorded-track adapter (Phase 08) — ingest, then the optional Strava courtesy copy. */

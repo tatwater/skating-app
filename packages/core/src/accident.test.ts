@@ -317,7 +317,7 @@ describe('the words', () => {
     const part = (hour: number) =>
       accidentDaypart({ at: NOON + (hour - 12) * HOUR, skateEndTime: END }, ZONE, NOON + DAY);
     expect([3, 9, 13, 18, 22].map(part)).toEqual([
-      'Saturday night',
+      'Saturday morning',
       'Saturday morning',
       'Saturday afternoon',
       'Saturday evening',

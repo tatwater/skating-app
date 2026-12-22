@@ -52,6 +52,16 @@ export async function syncAccidentNotice(
   await ctx.db.insert('accidentNotices', { reportId: report._id, expiresAt, createdAt: now });
 }
 
+/** Could the strip still show it: its row is running, and staff haven't taken it out. */
+export async function inAccidentStrip(
+  ctx: QueryCtx,
+  reportId: Id<'reports'>,
+  now: number,
+): Promise<boolean> {
+  const row = await noticeOf(ctx, reportId);
+  return row !== null && row.hiddenAt === undefined && row.expiresAt > now;
+}
+
 /** Take a report out of the strip for good. Answers whether it was in it to take out. */
 export async function hideAccidentNotice(
   ctx: MutationCtx,
@@ -59,7 +69,7 @@ export async function hideAccidentNotice(
   now: number,
 ): Promise<boolean> {
   const row = await noticeOf(ctx, reportId);
-  if (row === null || row.hiddenAt !== undefined || row.expiresAt <= now) return false;
+  if (row === null || !(await inAccidentStrip(ctx, reportId, now))) return false;
   await ctx.db.patch(row._id, { hiddenAt: now });
   return true;
 }

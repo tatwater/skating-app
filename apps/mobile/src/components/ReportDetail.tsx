@@ -142,7 +142,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const authorBlocked = (blockedIds ?? []).includes(report.authorId);
   const isOwn = me?._id === report.authorId;
   const accident = accidentStory(report, {
-    authorName,
+    authorName: author?.deleted ? undefined : authorName,
     timeZone: accidentZone,
     now: Date.now(),
   });

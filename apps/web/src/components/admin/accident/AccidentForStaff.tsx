@@ -91,37 +91,29 @@ function whoWords({ who }: Pick<Accident, 'who'>): string {
   return who.includes('me') ? W.both : W.companion;
 }
 
-/** The same, read for one report. It draws nothing when the report has no accident on it. */
+/** The same, read for one report, hidden or not. It draws nothing when there's no accident on it. */
 export function AccidentForStaff({ reportId, now }: { reportId: string; now: number }) {
   const { announce } = useUndo();
   // Empty until Convex knows who's asking, so it draws as loading, never as no accident.
-  const { report } = useConsoleReads(
+  const { told } = useConsoleReads(
     useSignedInQueries({
-      report: read(api.reports.get, { reportId: reportId as Id<'reports'> }),
+      told: read(api.accidents.forStaff, { reportId: reportId as Id<'reports'> }),
     }),
   );
-  const told = isFailed(report) || report?.accident === undefined ? null : report;
-  const { zone } = useConsoleReads({
-    zone: told === null ? null : read(api.waterBodies.timeZone, { waterBodyId: told.waterBodyId }),
-  });
-  if (isFailed(report)) return <ReadNote reads={[report]}>{W.failed}</ReadNote>;
-  if (told?.accident === undefined || zone === undefined) return null;
+  if (isFailed(told)) return <ReadNote reads={[told]}>{W.failed}</ReadNote>;
+  if (!told) return null;
   return (
     <AccidentForStaffView
       accident={told.accident}
       skateEndTime={told.skateEndTime}
       // Without the lake's clock, the reader's own: an answer is worth more here than its exact hour.
-      timeZone={
-        isFailed(zone) || zone === null ? Intl.DateTimeFormat().resolvedOptions().timeZone : zone
-      }
+      timeZone={told.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone}
       now={now}
     >
       <AccidentStaffActions
         reportId={reportId}
-        accident={told.accident}
-        skateEndTime={told.skateEndTime}
-        postedAt={told.createdAt}
-        now={now}
+        canClear={told.accident.rescue !== undefined}
+        canStrip={told.inStrip}
         announce={(receipt) => void announce(receipt)}
       />
     </AccidentForStaffView>

@@ -54,11 +54,11 @@ const lands = (ref: Parameters<typeof getFunctionName>[0], fn: () => Promise<unk
   m.mutations.set(getFunctionName(ref), spy);
   return spy;
 };
-const report = (accident?: Accident) => ({
-  waterBodyId: 'wb-example',
+const told = (accident: Accident, timeZone: string | null = ZONE) => ({
+  accident,
   skateEndTime: OFF_ICE,
-  createdAt: OFF_ICE + 60_000,
-  ...(accident ? { accident } : {}),
+  timeZone,
+  inStrip: true,
 });
 
 beforeEach(() => {
@@ -103,9 +103,9 @@ describe('what happened, for staff', () => {
 describe('read for one report', () => {
   const drawn = () => render(<AccidentForStaff reportId="r1" now={BOARD_NOW} />);
 
-  it('draws nothing while it loads, on a report without one, and on one staff can’t read', () => {
-    for (const r of [undefined, report(), null]) {
-      answer(api.reports.get, r);
+  it('draws nothing while it loads, and on a report without one', () => {
+    for (const r of [undefined, null]) {
+      answer(api.accidents.forStaff, r);
       const { container, unmount } = drawn();
       expect(container).toBeEmptyDOMElement();
       unmount();
@@ -114,29 +114,30 @@ describe('read for one report', () => {
 
   it('asks nothing until sign-in is known', () => {
     m.signedIn = false;
-    answer(api.reports.get, new Error('no one asked'));
+    answer(api.accidents.forStaff, new Error('no one asked'));
     expect(drawn().container).toBeEmptyDOMElement();
   });
 
   it('says a failed read in words', () => {
-    answer(api.reports.get, new Error('boom'));
+    answer(api.accidents.forStaff, new Error('boom'));
     drawn();
     expect(screen.getByText(new RegExp(W.failed))).toBeInTheDocument();
   });
 
-  it('waits for the lake’s clock, and does without one it can’t have', () => {
-    answer(api.reports.get, report(ACCIDENT));
-    const { container, unmount } = drawn();
-    expect(container).toBeEmptyDOMElement();
-    unmount();
-    answer(api.waterBodies.timeZone, null);
+  it('does without the lake’s clock when there isn’t one', () => {
+    answer(api.accidents.forStaff, told(ACCIDENT, null));
     drawn();
     expect(screen.getByRole('heading', { name: ACCIDENT_STORY_TITLE })).toBeInTheDocument();
   });
 
+  it('offers the strip only while it could be there', () => {
+    answer(api.accidents.forStaff, { ...told(ACCIDENT), inStrip: false });
+    drawn();
+    expect(screen.queryByRole('button', { name: W.strip })).toBeNull();
+  });
+
   it('hands the console’s receipt what was done, with no undo to press', async () => {
-    answer(api.reports.get, report({ ...ACCIDENT, rescue: RESCUE }));
-    answer(api.waterBodies.timeZone, ZONE);
+    answer(api.accidents.forStaff, told({ ...ACCIDENT, rescue: RESCUE }));
     const clear = lands(api.accidents.clearRescue, async () => null);
     drawn();
     fireEvent.click(screen.getByRole('button', { name: W.clear }));
@@ -154,14 +155,8 @@ describe('read for one report', () => {
 });
 
 describe('the two actions', () => {
-  const actions = (rescue: boolean, now = BOARD_NOW) => (
-    <AccidentStaffActions
-      reportId="r1"
-      accident={rescue ? { rescue: RESCUE } : {}}
-      skateEndTime={OFF_ICE}
-      postedAt={OFF_ICE + 60_000}
-      now={now}
-    />
+  const actions = (canClear: boolean, canStrip = true) => (
+    <AccidentStaffActions reportId="r1" canClear={canClear} canStrip={canStrip} />
   );
   const strip = async () => {
     fireEvent.click(screen.getByRole('button', { name: W.strip }));
@@ -173,20 +168,17 @@ describe('the two actions', () => {
     const { rerender, container } = render(actions(false));
     expect(screen.queryByRole('button', { name: W.clear })).toBeNull();
     expect(screen.getByRole('button', { name: W.strip })).toBeInTheDocument();
-    // Long out of the strip on its own.
-    rerender(actions(false, BOARD_NOW + 30 * 86_400_000));
+    rerender(actions(false, false));
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('takes it out of the strip without needing a reason, once', async () => {
+  it('takes it out of the strip without needing a reason', async () => {
     const hide = lands(api.accidents.hideFromStrip, async () => null);
     render(actions(true));
     await strip();
     await waitFor(() => expect(m.toast).toHaveBeenCalledWith({ title: W.stripDone }));
     expect(hide).toHaveBeenCalledWith({ reportId: 'r1' });
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.queryByRole('button', { name: W.strip })).toBeNull();
-    expect(screen.getByRole('button', { name: W.clear })).toBeInTheDocument();
   });
 
   it('puts a refusal in a toast and leaves the action there', async () => {

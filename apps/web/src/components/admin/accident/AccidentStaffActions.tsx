@@ -1,6 +1,6 @@
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
-import { type Accident, AUDIT_REASON_MAX, accidentStripUntil } from '@skating/core';
+import { AUDIT_REASON_MAX } from '@skating/core';
 import { useMutation } from 'convex/react';
 import { useState } from 'react';
 
@@ -72,29 +72,22 @@ export function AccidentStaffActionsView({
 /** The actions, wired: `announce` is the console's receipt, or a plain toast off the console. */
 export function AccidentStaffActions({
   reportId,
-  accident,
-  skateEndTime,
-  postedAt,
-  now,
+  canClear,
+  canStrip,
   announce = plainReceipt,
 }: {
   reportId: string;
-  accident: Pick<Accident, 'rescue'>;
-  skateEndTime: number;
-  postedAt: number;
-  now: number;
+  canClear: boolean;
+  canStrip: boolean;
   announce?: (receipt: Receipt) => void;
 }) {
   const clearRescue = useMutation(api.accidents.clearRescue);
   const hideFromStrip = useMutation(api.accidents.hideFromStrip);
-  // Nothing on the report says it's out of the strip, so the button goes once this page has done it.
-  const [out, setOut] = useState(false);
-  const until = accidentStripUntil(skateEndTime, postedAt);
   const id = reportId as Id<'reports'>;
   return (
     <AccidentStaffActionsView
-      canClear={accident.rescue !== undefined}
-      canStrip={!out && until !== null && until > now}
+      canClear={canClear}
+      canStrip={canStrip}
       onAct={async (action, reason) => {
         const args = { reportId: id, ...(reason !== '' ? { reason } : {}) };
         const answer = await said(
@@ -105,7 +98,6 @@ export function AccidentStaffActions({
           }),
         );
         if (!answer.landed) return false;
-        if (action === 'strip') setOut(true);
         announce({
           title: action === 'clear' ? W.clearDone : W.stripDone,
           target: { targetType: 'report', targetId: reportId },

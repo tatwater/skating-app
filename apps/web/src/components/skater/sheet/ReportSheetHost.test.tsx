@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { whenSheetPhotosSettled } from '@/lib/sheetPhotos';
@@ -137,7 +137,8 @@ function browserAt(url: string) {
   return createBrowserHistory();
 }
 
-function renderAt(url: string, kind: 'memory' | 'browser' = 'memory') {
+/** `reload`: the browser's own entry as the page left it, its state with it, as a reload finds it. */
+function renderAt(url: string, kind: 'memory' | 'browser' | 'reload' = 'memory') {
   const root = createRootRoute({
     validateSearch: skaterRootSearchSchema,
     component: () => (
@@ -155,7 +156,12 @@ function renderAt(url: string, kind: 'memory' | 'browser' = 'memory') {
       page('/latest', 'Latest'),
       page('/report/$id', 'The report'),
     ]),
-    history: kind === 'memory' ? createMemoryHistory({ initialEntries: [url] }) : browserAt(url),
+    history:
+      kind === 'memory'
+        ? createMemoryHistory({ initialEntries: [url] })
+        : kind === 'browser'
+          ? browserAt(url)
+          : createBrowserHistory(),
   });
   render(<RouterProvider router={router} />);
   return router;
@@ -867,6 +873,46 @@ describe('Someone went through the ice, as the door (D501)', () => {
     await waitFor(() => expect(h.toast).toHaveBeenCalledWith({ title: ACCIDENT_WEB_WORDS.joined }));
     expect(getSheet()).toMatchObject({ draftId: kept.draftId, title: 'Half written' });
     expect(getSheet()?.reports[0]?.sheet.scalars.accident).toEqual({ who: [] });
+  });
+
+  it('is answered once: a reload doesn’t put back a section taken out, or a lake changed since', async () => {
+    accidentDoor();
+    renderAt(door, 'browser');
+    await screen.findByTestId('sheet');
+    // They picked the wrong lake, and nobody went in after all.
+    act(() =>
+      updateSheet((post) => ({
+        ...freshSheet('b2'),
+        draftId: post.draftId,
+        title: 'A quiet day',
+        dirty: true,
+      })),
+    );
+    await act(() => whenSheetPhotosSettled());
+    cleanup();
+    reloadPage('user_1');
+    renderAt(door, 'reload');
+    await screen.findByTestId('sheet');
+    await act(async () => {});
+    expect(getSheet()).toMatchObject({ title: 'A quiet day' });
+    expect(getSheet()?.reports).toHaveLength(1);
+    expect(getSheet()?.reports[0]?.sheet.scalars.accident).toBeUndefined();
+    expect(h.toast).not.toHaveBeenCalled();
+  });
+
+  it('a reload still opens at the section while it’s there', async () => {
+    accidentDoor();
+    renderAt(door, 'browser');
+    await screen.findByTestId('sheet');
+    act(() => updateSheet((post) => ({ ...post, title: 'Half written', dirty: true })));
+    await act(() => whenSheetPhotosSettled());
+    cleanup();
+    reloadPage('user_1');
+    renderAt(door, 'reload');
+    await waitFor(() =>
+      expect(sheet()).toHaveAttribute('data-accident-at', getSheet()?.reports[0]?.id),
+    );
+    expect(h.toast).not.toHaveBeenCalled();
   });
 
   it('goes to the section that’s there already, with nothing to say', async () => {

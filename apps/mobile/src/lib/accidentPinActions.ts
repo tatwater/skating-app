@@ -22,7 +22,7 @@ import {
   withAccidentSpot,
 } from './accidentPin';
 import { deleteHazardItem, getHazardItem, saveHazardItem } from './draftStore';
-import { isHazardSending, sendCapturedHazard } from './flushService';
+import { isHazardSending, resolveQueuedHazard, sendCapturedHazard } from './flushService';
 import { getSheet, updateSheet } from './sheetStore';
 
 /**
@@ -75,6 +75,35 @@ export function saveSpotsForPost(post: PostSheet, now: number): PostSheet {
     saveHazardItem(pin);
   updateSheet((open) => (open.draftId === post.draftId ? markSpotsPlaced(open) : open));
   return markSpotsPlaced(post);
+}
+
+/**
+ * The pins an edit has for its Report to take, the spot sent first: it warns people whatever becomes of
+ * the words, and without its Report it links to no story and outlives one taken down. One that can't go
+ * now waits in the queue, and is attached if the edit is tried again.
+ */
+export async function sendSpotsForEdit(post: PostSheet, now: number): Promise<string[]> {
+  const pins: string[] = [];
+  for (const { sheet } of saveSpotsForPost(post, now).reports) {
+    const spot = accidentSpotOf(sheet);
+    if (spot === undefined) continue;
+    if (!('pinId' in spot)) {
+      pins.push(spot.hazardId);
+      continue;
+    }
+    const sent = await resolveQueuedHazard(spot.pinId);
+    if (sent.kind === 'sent') pins.push(sent.hazardId);
+  }
+  return pins;
+}
+
+/** Did the report go without a spot the server refused? It is on *Waiting to send*, with why. */
+export function spotLeftOff(post: PostSheet): boolean {
+  return post.reports.some((r) => {
+    const spot = accidentSpotOf(r.sheet);
+    const row = spot && 'pinId' in spot ? getHazardItem(spot.pinId) : null;
+    return accidentPinState(spot, row) === 'refused';
+  });
 }
 
 /**

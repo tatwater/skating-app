@@ -656,6 +656,7 @@ describe('a report of someone going through (D501)', () => {
   it('gives a moderator the two levers here too, and still not how anyone is', async () => {
     seedAccident({ ...told, rescue }, 'u2', 'moderator');
     fakes.queries.set('revisions:listForTarget', []);
+    fakes.queries.set('accidents:forStaff', { accident: { ...told, rescue }, inStrip: true });
     renderPanel();
     const tools = await waitFor(() => {
       const node = document.querySelector<HTMLElement>('[data-slot="accident-staff-actions"]');

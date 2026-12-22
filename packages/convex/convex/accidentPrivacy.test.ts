@@ -254,6 +254,7 @@ describe('how everyone is', () => {
       'reports.listByWaterBody',
     ]);
     expect((await askAll(mod.as, pool)).told).toEqual([
+      'accidents.forStaff',
       'contentRecord.item',
       'contentRevisions.listForTarget',
       'reports.get',

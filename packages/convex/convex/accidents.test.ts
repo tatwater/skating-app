@@ -293,6 +293,42 @@ describe('who helped', () => {
   });
 });
 
+describe('what happened, for staff', () => {
+  const told = (person: Person, reportId: Id<'reports'>) =>
+    person.as.query(api.accidents.forStaff, { reportId });
+
+  test('every answer, on a hidden report too, and never for a reader or the author', async () => {
+    const { t, lake, author, reader, mod } = await world();
+    const accident = { ...WENT_IN, outcome: 'serious' };
+    const id = await post(author, lake, { accident });
+    for (const person of [reader, author]) await expect(told(person, id)).rejects.toThrow();
+    expect(await told(mod, id)).toEqual({
+      accident,
+      skateEndTime: OFF_ICE,
+      timeZone: null,
+      inStrip: true,
+    });
+    await t.run((ctx) => ctx.db.patch(id, { moderationStatus: 'hidden' }));
+    expect(await told(mod, id)).toMatchObject({ accident, inStrip: false });
+  });
+
+  test('says when it’s out of the strip: taken out, run out, or never in it', async () => {
+    const { t, lake, author, mod } = await world();
+    const id = await post(author, lake);
+    await mod.as.mutation(api.accidents.hideFromStrip, { reportId: id });
+    expect(await told(mod, id)).toMatchObject({ inStrip: false });
+    const other = await post(author, await seedLake(t, 'Sample Pond'));
+    vi.setSystemTime(NOW + 30 * DAY);
+    expect(await told(mod, other)).toMatchObject({ inStrip: false });
+  });
+
+  test('nothing on a report that says nobody went in', async () => {
+    const { lake, author, mod } = await world();
+    const id = await post(author, lake, { accident: undefined });
+    expect(await told(mod, id)).toBeNull();
+  });
+});
+
 describe('the two staff levers', () => {
   test('clearing the words about who helped: gone from the report, and from the audit row', async () => {
     const { t, lake, author, reader, mod } = await world();

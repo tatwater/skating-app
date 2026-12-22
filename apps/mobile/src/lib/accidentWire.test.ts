@@ -105,7 +105,12 @@ import {
   placedSpotFor,
   withAccidentSpot,
 } from './accidentPin';
-import { keepDrawnSpot, putSpotOnMap, removeAccidentSection } from './accidentPinActions';
+import {
+  keepDrawnSpot,
+  putSpotOnMap,
+  removeAccidentSection,
+  spotLeftOff,
+} from './accidentPinActions';
 import { reportToWaitOn } from './accidentSheet';
 import { getHazardItem, listDrafts, listHazardItems } from './draftStore';
 import { flushDrafts } from './flushService';
@@ -312,16 +317,62 @@ describe('the spot, left for the report', () => {
     expect(posted()).toHaveLength(1);
   });
 
-  it('goes to the map by itself on an edit', async () => {
+  it('refused, it doesn’t hold the report, and is still there to say why', async () => {
+    phone.refuse.set('hazards:create', new ConvexError('Your hazard posting has been restricted'));
+    await sheetWithSpot();
+    expect(await postSheet(openSheet(), NOW)).toMatchObject({ kind: 'posted' });
+    expect(posted()[0]).not.toHaveProperty('attachHazardIds');
+    expect(spotLeftOff(openSheet())).toBe(true);
+    expect(listHazardItems()).toMatchObject([
+      { status: 'error', errorMessage: 'Your hazard posting has been restricted' },
+    ]);
+  });
+});
+
+describe('the spot, drawn on an edit', () => {
+  /** The published report open to edit, with no spot of its own, and one tapped now. */
+  async function editWithSpot() {
     phone.report = published();
     await door({ edit: 'rep-1' });
     updateSheet((p) =>
       updateReport(p, first().id, (r) => ({ ...r, sheet: withAccidentSpot(r.sheet, undefined) })),
     );
     keepDrawnSpot(first().id, SPOT);
+  }
+
+  it('goes to the map first, and the report takes it', async () => {
+    await editWithSpot();
     await saveSheetEdit(openSheet(), NOW);
-    await flushDrafts();
+    expect(phone.calls.map((c) => c.name)).toEqual(['hazards:create', 'reports:update']);
+    expect(sent('reports:update')[0]?.attachHazardIds).toEqual(['hz-1']);
+    expect(spotLeftOff(openSheet())).toBe(false);
+  });
+
+  it('put on the map already, it is taken all the same', async () => {
+    await editWithSpot();
+    await putSpotOnMap(first().id);
+    await saveSheetEdit(openSheet(), NOW);
     expect(sent('hazards:create')).toHaveLength(1);
+    expect(sent('reports:update')[0]?.attachHazardIds).toEqual(['hz-1']);
+  });
+
+  it('stays one pin when the words are refused and saved again', async () => {
+    phone.refuse.set('reports:update', new ConvexError('Say who went in.'));
+    await editWithSpot();
+    await expect(saveSheetEdit(openSheet(), NOW)).rejects.toThrow('Say who went in.');
+    expect(state()).toBe('onMap');
+    phone.refuse.clear();
+    await saveSheetEdit(openSheet(), NOW);
+    expect(sent('hazards:create')).toHaveLength(1);
+    expect(sent('reports:update')[0]?.attachHazardIds).toEqual(['hz-1']);
+  });
+
+  it('refused, it doesn’t hold the edit', async () => {
+    phone.refuse.set('hazards:create', new ConvexError('That lake was removed.'));
+    await editWithSpot();
+    await saveSheetEdit(openSheet(), NOW);
+    expect(sent('reports:update')[0]).not.toHaveProperty('attachHazardIds');
+    expect(spotLeftOff(openSheet())).toBe(true);
   });
 });
 

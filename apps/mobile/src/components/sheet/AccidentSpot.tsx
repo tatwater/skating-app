@@ -1,3 +1,4 @@
+import { api } from '@skating/convex/api';
 import {
   ACCIDENT_QUESTIONS,
   accidentPinType,
@@ -6,6 +7,7 @@ import {
   retryingAfterServerFailures,
   type SheetReport,
 } from '@skating/core';
+import { useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
@@ -21,6 +23,11 @@ import { SheetHint } from './SheetSection';
 export function spotRow(report: SheetReport): HazardQueueItem | null {
   const spot = accidentSpotOf(report.sheet);
   return spot !== undefined && 'pinId' in spot ? getHazardItem(spot.pinId) : null;
+}
+
+/** Someone whose hazard posting is off (D57) isn't asked for a spot the server would refuse. */
+export function useCanPin(): boolean {
+  return useQuery(api.profiles.current, {})?.canPostHazards !== false;
 }
 
 /**

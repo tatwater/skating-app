@@ -54,6 +54,9 @@ describe('what happened, as it is read', () => {
       when: 'On Saturday',
       rows: [],
     });
+    expect(
+      accidentStory({ skateEndTime: NOON, accident }, { ...args, authorName: undefined })?.lead,
+    ).toBe('Someone in the author’s group went through the ice.');
   });
 });
 
