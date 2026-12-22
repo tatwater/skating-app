@@ -264,10 +264,23 @@ export const ACCIDENT_EXIT_LABELS: Record<AccidentExit, string> = {
 };
 export const ACCIDENT_EXIT_WORDS: Record<AccidentExit, string> = {
   self: 'on their own',
-  group: 'with help from their group',
-  bystander: 'with help from someone nearby',
-  crew: 'with help from a rescue crew',
+  group: 'their group',
+  bystander: 'someone nearby',
+  crew: 'a rescue crew',
 };
+
+/** `on their own`, `with help from their group and a rescue crew`, `on their own and with help from …`. */
+function exitWords(exits: readonly AccidentExit[]): string[] {
+  const helpers = exits.filter((e) => e !== 'self').map((e) => ACCIDENT_EXIT_WORDS[e]);
+  const last = helpers.pop();
+  const help =
+    last === undefined
+      ? []
+      : [`with help from ${helpers.length > 0 ? `${helpers.join(', ')} and ` : ''}${last}`];
+  // Someone hauled part of the way out did both, so it's *and*: a comma would read as a contradiction.
+  const said = [...(exits.includes('self') ? [ACCIDENT_EXIT_WORDS.self] : []), ...help];
+  return said.length > 0 ? [said.join(' and ')] : [];
+}
 
 /** The section as the sheet asks it. */
 export const ACCIDENT_QUESTIONS = {
@@ -418,11 +431,7 @@ export function accidentRows(accident: Omit<Accident, 'outcome'>): AccidentRow[]
       (accident.whyWeak ?? []).map((r) => ACCIDENT_REASON_WORDS[r]),
       accident.whyNote,
     ),
-    ...row(
-      'Getting out',
-      (accident.gotOut ?? []).map((e) => ACCIDENT_EXIT_WORDS[e]),
-      accident.gotOutNote,
-    ),
+    ...row('Getting out', exitWords(accident.gotOut ?? []), accident.gotOutNote),
     ...row('Who helped', [], accident.rescue?.text),
   ];
 }

@@ -344,12 +344,18 @@ describe('the words', () => {
       },
       {
         label: 'Getting out',
-        value: 'On their own, with help from their group',
+        value: 'On their own and with help from their group',
         note: 'Picks, then a throw rope.',
       },
       { label: 'Who helped', note: 'The town fire department.' },
     ]);
     expect(accidentRows({ who: ['me'] })).toEqual([]);
+    const out = (gotOut: AccidentInput['gotOut']) =>
+      accidentRows({ who: ['me'], ...(gotOut ? { gotOut } : {}) })[0]?.value;
+    expect(out(['self'])).toBe('On their own');
+    expect(out(['group', 'bystander', 'crew'])).toBe(
+      'With help from their group, someone nearby and a rescue crew',
+    );
     expect(rescueAddedLine(NOON + 2 * DAY, ZONE)).toBe('Rescue details added Jan 11');
   });
 

@@ -439,7 +439,7 @@ describe('someone went through the ice', () => {
         },
         {
           label: 'Getting out',
-          value: 'On their own, with help from their group',
+          value: 'On their own and with help from their group',
           note: 'I kicked hard and rolled out the way I came. The others lay down and threw my friend a rope.',
         },
         {
@@ -462,7 +462,7 @@ describe('someone went through the ice', () => {
       'Snow was hiding it, a current or a spring',
       'The brook comes in on that side.',
       caps('Getting out'),
-      'On their own, with help from their group',
+      'On their own and with help from their group',
       'I kicked hard',
       caps('Who helped'),
       'The Example Pond volunteer fire department',
