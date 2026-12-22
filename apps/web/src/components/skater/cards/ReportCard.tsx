@@ -223,9 +223,14 @@ function RowBody({
       {(where.length > 0 || card.isHikeIn || ownCredit) && (
         <span className="flex items-center gap-(--space-2) text-assist text-fg2">
           {showAuthor && card.isFavorite && <FavoriteStar />}
-          {where.length > 0 && <span className="min-w-0">{where.join(' · ')}</span>}
-          {ownCredit && where.length > 0 && <span aria-hidden>·</span>}
-          {ownCredit && <DeviceCredit credit={credit} lead="recordedOn" />}
+          {/* One run of text, so a narrow list wraps it as words: the credit never squeezed. */}
+          {(where.length > 0 || ownCredit) && (
+            <span data-slot="report-where" className="min-w-0">
+              {where.join(' · ')}
+              {ownCredit && where.length > 0 && ' · '}
+              {ownCredit && <DeviceCredit credit={credit} lead="recordedOn" />}
+            </span>
+          )}
           {card.isHikeIn && <HikeIn />}
         </span>
       )}
@@ -262,6 +267,12 @@ function BlockBody({
   credit: string | undefined;
 }) {
   const secondary = hideBody ? null : card.locationSecondary;
+  const skated =
+    card.durationLabel !== null
+      ? `Skated ${card.durationLabel}`
+      : report.observedFrom === 'shore'
+        ? 'Watched from shore'
+        : null;
   return (
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-(--space-2_5)">
@@ -281,16 +292,10 @@ function BlockBody({
             {card.durationLabel !== null && <span>· skated {card.durationLabel}</span>}
           </span>
         ) : (
-          <span className="flex min-w-0 items-center gap-(--space-2) text-assist text-fg2">
-            {card.durationLabel !== null
-              ? `Skated ${card.durationLabel}`
-              : report.observedFrom === 'shore'
-                ? 'Watched from shore'
-                : null}
-            {(credit?.trim() ?? '') !== '' &&
-              (card.durationLabel !== null || report.observedFrom === 'shore') && (
-                <span aria-hidden>·</span>
-              )}
+          // One run of text, as the row's place line: a narrow column wraps it, never clips it.
+          <span data-slot="report-skated" className="text-assist text-fg2">
+            {skated}
+            {skated !== null && (credit?.trim() ?? '') !== '' && ' · '}
             <DeviceCredit credit={credit} lead="recordedOn" />
           </span>
         )}
