@@ -206,6 +206,56 @@ describe('ReportPanel', () => {
     expect(within(foot).getByRole('button', { name: 'Flag' })).toBeInTheDocument();
   });
 
+  it('warns of thin ice over the author’s words, with where each reading was and how they were set up', async () => {
+    seed({
+      iceThickness: {
+        readings: [
+          { valueCm: 3.175, method: 'measured', where: { sector: 'N' } },
+          { supportable: false, method: 'estimated', where: { subAreaId: 'gone' } },
+        ],
+      },
+      thinIceContext: { reach: 'near_shore', company: 'with_others' },
+    });
+    renderPanel();
+    const banner = await screen.findByRole('note');
+    expect(banner).toHaveTextContent(/^Thin ice reported: 1\.25″/);
+    const words = screen.getByText('Black ice to the islands');
+    expect(banner.compareDocumentPosition(words)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByText('1.25″ (measured), north end')).toBeInTheDocument();
+    expect(screen.getByText('Didn’t hold, part of the lake')).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="thickness-tested"]')).toHaveTextContent(
+      /^2 readings/,
+    );
+    expect(document.querySelector('[data-slot="thin-ice-context"]')).toHaveTextContent(
+      'Stayed near shore · with others',
+    );
+  });
+
+  it('warns of one thin spot on a thicker lake, whoever its author says it is for', async () => {
+    seed({
+      suitability: 'beginner_friendly',
+      iceThickness: {
+        readings: [
+          { valueCm: 12.7, method: 'measured' },
+          { valueCm: 2.54, method: 'measured', where: { sector: 'N' } },
+        ],
+      },
+    });
+    renderPanel();
+    expect(await screen.findByRole('note')).toHaveTextContent(/^Thin ice reported: 1″/);
+    expect(screen.getByText('Beginner-friendly')).toBeInTheDocument();
+    expect(screen.getByText('5″ (measured)')).toBeInTheDocument();
+    expect(screen.getByText('1″ (measured), north end')).toBeInTheDocument();
+  });
+
+  it('has no warning on a thicker reading, and says nothing in its place', async () => {
+    seed();
+    renderPanel();
+    expect(await screen.findByText('Black ice to the islands')).toBeInTheDocument();
+    expect(document.querySelector('[data-attr="thin-ice-banner"]')).toBeNull();
+    expect(document.querySelector('[data-slot="thin-ice-context"]')).toBeNull();
+  });
+
   it('dims a blocked author and says so, and never hides the report (D3)', async () => {
     seed();
     fakes.queries.set('profiles:current', { _id: 'u2', status: 'active', displayName: 'Kate' });

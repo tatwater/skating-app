@@ -9,9 +9,11 @@ import {
   THICKNESS_BANDS,
   THICKNESS_METHOD_LABELS,
   THICKNESS_METHODS,
+  type ThicknessBand,
   type ThicknessMethod,
   type ThicknessReadingInput,
   type ThicknessScope,
+  thicknessBandKey,
   thicknessBandOfKey,
   type Where,
 } from '@skating/core';
@@ -19,9 +21,11 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useConsoleMode } from './ConsoleMode';
+import { HeldChips } from './HeldChips';
 import { SheetChip } from './SheetChip';
 import { SheetHint, SheetPanel, SubLabel } from './SheetPanel';
 import type { SectionProps } from './sectionProps';
+import { ThinIceQuestions } from './ThinIceQuestions';
 import { WhereCards } from './WhereCards';
 
 const SCOPE_LABELS: Record<ThicknessScope, string> = {
@@ -31,9 +35,11 @@ const SCOPE_LABELS: Record<ThicknessScope, string> = {
 
 /**
  * *Thickness* (A10 / D195). The quick path first — *under 2 / 2–3 / 3–4 / 4–6 / 6+* — with a
- * scope; the precise path underneath: a number or a range in inches, measured or estimated or a
- * poke count, a lower bound alone ("at least 4"), the skater's own *held me* / *didn't hold* word,
- * and a where per reading. The word is the skater's, never ours (D3).
+ * scope and whether it held them; the precise path underneath: a number or a range in inches,
+ * measured or estimated or a poke count, a lower bound alone ("at least 4"), the skater's own *held
+ * me* / *didn't hold me*, and a where per reading. A spot can be only that word and its place, with
+ * no figure at all (D500). The word is the skater's, never ours (D3). Under 2″, the optional
+ * questions follow.
  */
 export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: SectionProps) {
   const sheet = report.sheet;
@@ -43,19 +49,42 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
   // The reading being typed, by the key it will be stored under: minted when *+ A measurement* is
   // clicked, so the fresh editor stays the same editor from the first digit to the last.
   const [addingKey, setAddingKey] = useState<string | null>(null);
+  /** The fresh editor was opened as a spot with no figure (*+ A spot that held or didn't*). */
+  const [addingSpot, setAddingSpot] = useState(false);
   const [whereFor, setWhereFor] = useState<string | null>(null);
   const scope = sheet.scalars.thicknessScope;
-  const nextKey = () => {
-    let n = 1;
-    while (chips.some((c) => c.key === `reading:${n}`)) n++;
-    return `reading:${n}`;
-  };
   const adding = addingKey === null ? null : (precise.find((c) => c.key === addingKey) ?? null);
   // A where chosen on the fresh editor before its first digit: there is no chip to hold it yet.
   const [pendingWhere, setPendingWhere] = useState<Where | undefined>(undefined);
   const freshReading: ThicknessReadingInput = adding?.value ?? {
-    method: 'measured',
+    method: addingSpot ? 'estimated' : 'measured',
     ...(pendingWhere !== undefined ? { where: pendingWhere } : {}),
+  };
+  // A second reading: the one being typed settles into the list as its chip and a fresh editor opens
+  // under the next key. With nothing said in it yet, the next key is the one already open, and the
+  // same button again is a no-op; the other one reopens it the other way.
+  const add = (spot: boolean) => {
+    let n = 1;
+    while (chips.some((c) => c.key === `reading:${n}`)) n++;
+    const key = `reading:${n}`;
+    if (key === addingKey && spot === addingSpot) return;
+    if (key !== addingKey) setPendingWhere(undefined);
+    setAddingSpot(spot);
+    setAddingKey(key);
+  };
+  const closeAdding = () => {
+    setPendingWhere(undefined);
+    setAddingKey(null);
+  };
+  const bandHeld =
+    band === null
+      ? undefined
+      : chips.find((c) => c.key === thicknessBandKey(band))?.value.supportable;
+  // *Held* or *didn't hold* stays with the ice when only its thickness is corrected.
+  const pickBand = (next: ThicknessBand) => {
+    dispatch({ type: 'selectThicknessBand', band: band === next ? null : next });
+    if (band !== next && bandHeld !== undefined)
+      dispatch({ type: 'setHeld', key: thicknessBandKey(next), held: bandHeld });
   };
   const setWhere = (key: string, where: Where | undefined) =>
     dispatch({
@@ -84,15 +113,17 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
     key: string,
     reading: ThicknessReadingInput,
     onChange: (where: Where | undefined) => void,
-  ) =>
-    openKey === key ? (
+  ) => {
+    const newSpot = key === addingKey && addingSpot && adding === null;
+    const question = newSpot || onlyHeld(reading) ? 'Where was that?' : 'Where did you measure?';
+    return openKey === key ? (
       <>
         <WhereCards
           cards={[
             {
               id: `thickness:${key}`,
-              label: readingLabel(reading),
-              question: 'Where did you measure?',
+              label: newSpot ? 'New spot' : readingLabel(reading),
+              question,
               where: reading.where,
               onChange,
             },
@@ -109,7 +140,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       </>
     ) : (
       <div className="flex flex-wrap items-center gap-2">
-        <SubLabel>Where did you measure?</SubLabel>
+        <SubLabel>{question}</SubLabel>
         <SheetChip
           compact
           label={placeLabel(reading.where, bayNames, instrument)}
@@ -118,6 +149,7 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
         />
       </div>
     );
+  };
 
   return (
     <SheetPanel
@@ -139,15 +171,22 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             key={b}
             label={THICKNESS_BAND_LABELS[b]}
             {...(band === b ? { tier: 'solid' as const } : {})}
-            onClick={() => dispatch({ type: 'selectThicknessBand', band: band === b ? null : b })}
+            onClick={() => pickBand(b)}
           />
         ))}
         <SheetChip
           label="Didn't check"
-          {...(band === null && precise.length === 0 && sheet.fields.thickness.touched
+          {...(band === null &&
+          precise.length === 0 &&
+          addingKey === null &&
+          sheet.fields.thickness.touched
             ? { tier: 'solid' as const }
             : {})}
-          onClick={() => dispatch({ type: 'selectThicknessBand', band: null })}
+          onClick={() => {
+            // A blank editor goes with it: nothing was said in it.
+            if (adding === null) closeAdding();
+            dispatch({ type: 'selectThicknessBand', band: null });
+          }}
         />
       </div>
       {band !== null || precise.length > 0 ? (
@@ -168,6 +207,18 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
             />
           ))}
         </div>
+      ) : null}
+      {band !== null ? (
+        <HeldChips
+          held={bandHeld}
+          onChange={(held) =>
+            dispatch({
+              type: 'setHeld',
+              key: thicknessBandKey(band),
+              ...(held !== undefined ? { held } : {}),
+            })
+          }
+        />
       ) : null}
 
       {precise.map((chip) => {
@@ -193,17 +244,22 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
       {addingKey !== null ? (
         <div className="flex flex-col gap-2 rounded-[2px] border border-border bg-background p-2.5">
           <ReadingEditor
-            key={addingKey}
+            key={`${addingKey}:${addingSpot ? 'spot' : 'figure'}`}
             // The stored chip once there is one, so a `where` set beside it rides the next keystroke;
             // before the first digit, the where waits here and rides the first one.
             reading={freshReading}
+            spot={addingSpot}
             onChange={(next) =>
               dispatch({ type: 'select', field: 'thickness', key: addingKey, value: next })
             }
+            onEmpty={() => {
+              if (!adding) return;
+              setPendingWhere(adding.value.where);
+              dispatch({ type: 'deselect', field: 'thickness', key: addingKey });
+            }}
             onRemove={() => {
               if (adding) dispatch({ type: 'deselect', field: 'thickness', key: addingKey });
-              setPendingWhere(undefined);
-              setAddingKey(null);
+              closeAdding();
             }}
             fresh
           />
@@ -213,33 +269,41 @@ export function ThicknessPanel({ report, body, dispatch, gaps, timeZone }: Secti
           })}
         </div>
       ) : null}
-      <Button
-        size="sm"
-        variant="ghost"
-        className="self-start"
-        // A second measurement: the one being typed settles into the list as its chip and a fresh
-        // editor opens under the next key. With nothing typed yet, `nextKey()` is the key already
-        // open, and the click is a no-op.
-        onClick={() => {
-          const key = nextKey();
-          if (key === addingKey) return;
-          setPendingWhere(undefined);
-          setAddingKey(key);
-        }}
-      >
-        + A measurement
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="ghost" onClick={() => add(false)}>
+          + A measurement
+        </Button>
+        <Button size="sm" variant="ghost" data-attr="sheet-add-spot" onClick={() => add(true)}>
+          {ADD_SPOT}
+        </Button>
+      </div>
+      <ThinIceQuestions sheet={sheet} dispatch={dispatch} />
     </SheetPanel>
   );
 }
 
+/** A spot marked by whether it held, with no figure: the way in, and the editor's own kind. */
+export const ADD_SPOT = "+ A spot that held or didn't";
+export const SPOT_PLACE_HINT = 'Say where it was too, so people know which spot you mean.';
+export const SPOT_MODE = 'No number';
+
+/** Is this reading only *held* or *didn't hold*? */
+const onlyHeld = (r: ThicknessReadingInput) =>
+  r.supportable !== undefined &&
+  r.valueCm === undefined &&
+  r.minCm === undefined &&
+  r.maxCm === undefined &&
+  r.pokeCount === undefined;
+
 /**
  * A reading named by its figure, for the where question's banner — "Where is the 4.5″ measurement?"
- * — so two readings' questions are told apart. The method and the skater's word stay off it.
+ * — so two readings' questions are told apart. The method and the skater's word stay off it, unless
+ * the word is all there is.
  */
 export function readingLabel(reading: ThicknessReadingInput): string {
+  if (onlyHeld(reading)) return reading.supportable ? 'Spot that held' : 'Spot that didn’t hold';
   const { supportable: _word, ...figure } = reading;
-  const text = formatThicknessReading(figure);
+  const text = formatThicknessReading(figure, 2);
   if (text === null) return 'New measurement';
   const method = ` (${THICKNESS_METHOD_LABELS[reading.method]})`;
   return `${text.endsWith(method) ? text.slice(0, -method.length) : text} measurement`;
@@ -257,35 +321,58 @@ function placeLabel(
   return where.point ? 'A point on the lake' : 'Somewhere on the lake';
 }
 
-type Mode = 'single' | 'range' | 'poke';
+type Mode = 'single' | 'range' | 'poke' | 'spot';
+
+const MODE_LABELS: Record<Mode, string> = {
+  single: 'A number',
+  range: 'A range',
+  poke: 'Pokes',
+  spot: SPOT_MODE,
+};
 
 function modeOf(r: ThicknessReadingInput): Mode {
   if (r.method === 'poke') return 'poke';
+  if (onlyHeld(r)) return 'spot';
   if (r.valueCm !== undefined || (r.minCm === undefined && r.maxCm === undefined)) return 'single';
   return 'range';
 }
 
+/** To the hundredth: a quarter inch must survive an edit, and 1.96″ must never come back as 2″. */
 const inches = (cm: number | undefined) =>
-  cm === undefined ? '' : String(roundTo(cmToInches(cm), 1));
+  cm === undefined ? '' : String(roundTo(cmToInches(cm), 2));
 
 /**
  * One reading, as the skater enters it: inches (a number or a range, either end optional — a lower
  * bound is "at least"), the method, a poke count, the word. Emits a whole reading on every change
- * so the chip's value is always what is on screen; a fresh editor emits once it has anything.
+ * so the chip's value is always what is on screen; a fresh editor emits once it has anything, and
+ * takes it back (`onEmpty`) when the last of it is cleared.
+ *
+ * *Held me* or *Didn't hold me* with no figure is a reading of its own (D500), an estimate until a
+ * number is typed beside it: a spot that didn't hold is never lost for want of a figure.
  */
 function ReadingEditor({
   reading,
   onChange,
+  onEmpty,
   onRemove,
   fresh = false,
+  spot = false,
 }: {
   reading: ThicknessReadingInput;
   onChange: (next: ThicknessReadingInput) => void;
+  /** A fresh reading with nothing left in it. */
+  onEmpty?: () => void;
   onRemove: () => void;
   fresh?: boolean;
+  /** Open as a spot with no figure. */
+  spot?: boolean;
 }) {
-  const [mode, setMode] = useState<Mode>(modeOf(reading));
-  const [method, setMethod] = useState<ThicknessMethod>(reading.method);
+  const [mode, setMode] = useState<Mode>(spot ? 'spot' : modeOf(reading));
+  // A spot's *estimated* is only how it is stored: a number typed for it later starts as measured,
+  // as any other does.
+  const [method, setMethod] = useState<ThicknessMethod>(
+    spot || onlyHeld(reading) ? 'measured' : reading.method,
+  );
   const [value, setValue] = useState(inches(reading.valueCm));
   const [min, setMin] = useState(inches(reading.minCm));
   const [max, setMax] = useState(inches(reading.maxCm));
@@ -315,34 +402,40 @@ function ReadingEditor({
     const count = num(over.pokes ?? pokes);
     const word = 'supportable' in over ? over.supportable : supportable;
     const single = m === 'single' || (m === 'poke' && v !== undefined);
+    const hasFigure =
+      m !== 'spot' &&
+      ((single && v !== undefined) ||
+        (!single && (lo !== undefined || hi !== undefined)) ||
+        (meth === 'poke' && count !== undefined));
+    if (fresh && !hasFigure && word === undefined) {
+      onEmpty?.();
+      return;
+    }
     const next: ThicknessReadingInput = {
-      method: meth,
+      method: hasFigure || word === undefined ? meth : 'estimated',
       // A number in the single mode, and the poke mode's guess — the validator takes a `valueCm`
       // beside a count, never beside a range — else whatever range the reading carries.
       ...(single && v !== undefined ? { valueCm: inchesToCm(v) } : {}),
-      ...(!single && lo !== undefined ? { minCm: inchesToCm(lo) } : {}),
-      ...(!single && hi !== undefined ? { maxCm: inchesToCm(hi) } : {}),
+      ...(hasFigure && !single && lo !== undefined ? { minCm: inchesToCm(lo) } : {}),
+      ...(hasFigure && !single && hi !== undefined ? { maxCm: inchesToCm(hi) } : {}),
       ...(meth === 'poke' && count !== undefined ? { pokeCount: Math.round(count) } : {}),
       ...(word !== undefined ? { supportable: word } : {}),
+      // What the reading carries that these fields don't edit.
       ...(reading.where !== undefined ? { where: reading.where } : {}),
+      ...(reading.coord !== undefined ? { coord: reading.coord } : {}),
+      ...(reading.note !== undefined ? { note: reading.note } : {}),
     };
-    const hasFigure =
-      next.valueCm !== undefined ||
-      next.minCm !== undefined ||
-      next.maxCm !== undefined ||
-      next.pokeCount !== undefined;
-    if (fresh && !hasFigure) return;
     onChange(next);
   };
 
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        {(['single', 'range', 'poke'] as const).map((m) => (
+        {(['single', 'range', 'poke', 'spot'] as const).map((m) => (
           <SheetChip
             key={m}
             compact
-            label={m === 'single' ? 'A number' : m === 'range' ? 'A range' : 'Pokes'}
+            label={MODE_LABELS[m]}
             {...(mode === m ? { tier: 'solid' as const } : {})}
             onClick={() => {
               setMode(m);
@@ -393,7 +486,7 @@ function ReadingEditor({
             }}
           />
         </div>
-      ) : (
+      ) : mode === 'poke' ? (
         <div className="flex max-w-96 items-center gap-2">
           <Input
             inputMode="numeric"
@@ -416,8 +509,8 @@ function ReadingEditor({
             }}
           />
         </div>
-      )}
-      {mode !== 'poke' ? (
+      ) : null}
+      {mode === 'single' || mode === 'range' ? (
         <div className="flex flex-wrap gap-1.5">
           {THICKNESS_METHODS.filter((m) => m !== 'poke').map((m) => (
             <SheetChip
@@ -433,29 +526,17 @@ function ReadingEditor({
           ))}
         </div>
       ) : null}
-      <SubLabel>Did it hold you?</SubLabel>
-      <div className="flex flex-wrap gap-1.5">
-        <SheetChip
-          compact
-          label="Held me"
-          {...(supportable === true ? { tier: 'solid' as const } : {})}
-          onClick={() => {
-            const next = supportable === true ? undefined : true;
-            setSupportable(next);
-            build({ supportable: next });
-          }}
-        />
-        <SheetChip
-          compact
-          label="Didn't hold"
-          {...(supportable === false ? { tier: 'solid' as const } : {})}
-          onClick={() => {
-            const next = supportable === false ? undefined : false;
-            setSupportable(next);
-            build({ supportable: next });
-          }}
-        />
-      </div>
+      <HeldChips
+        held={supportable}
+        required={mode === 'spot'}
+        onChange={(next) => {
+          setSupportable(next);
+          build({ supportable: next });
+        }}
+      />
+      {mode === 'spot' && reading.where === undefined ? (
+        <SheetHint>{SPOT_PLACE_HINT}</SheetHint>
+      ) : null}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { buildFeedCardView, type FeedCardData, SKATE_QUALITY_LABELS } from '@ska
 import { BodySilhouette } from '../../BodySilhouette';
 import { Section } from '../../kit/section-slug';
 import { PersonName } from '../../PersonName';
-import { Chips } from '../cards/ReportChips';
+import { Chips, ThinIceMark } from '../cards/ReportChips';
 import { navLinkProps } from '../chrome';
 import { panelTriggerProps } from '../panels/panelNavigation';
 import { ageLabel, dayLabel } from '../panels/panelTime';
@@ -88,7 +88,9 @@ function RecommendedCard({
         onClick={link.onClick}
         {...panelTriggerProps('report', first.reportId)}
         data-attr="latest-recommended"
-        aria-label={`Recommended: ${first.bodyName}, ${line}`}
+        aria-label={[`Recommended: ${first.bodyName}, ${line}`, view.thinIceLabel]
+          .filter((part) => part !== null)
+          .join('. ')}
         className="ph-no-capture flex flex-col gap-(--space-2) p-(--space-3_5) text-inherit no-underline outline-none hover:bg-lift-03 focus-visible:shadow-focus"
       >
         <span className="flex items-center gap-(--space-3)">
@@ -109,6 +111,7 @@ function RecommendedCard({
             <span className="text-assist text-fg2">{line}</span>
           </span>
         </span>
+        {view.thinIceLabel !== null && <ThinIceMark label={view.thinIceLabel} />}
         <Chips values={view.chips.slice(0, 3)} />
       </a>
       {others.map((card) => (
@@ -137,6 +140,7 @@ function OtherReportLink({
   onOpenReport: (reportId: string) => void;
 }) {
   const link = navLinkProps(reportHref(card.reportId), () => onOpenReport(card.reportId));
+  const { thinIceLabel } = buildFeedCardView(card, now);
   return (
     <a
       href={link.href}
@@ -148,6 +152,11 @@ function OtherReportLink({
     >
       Also from <PersonName>{card.author.displayName}</PersonName> ·{' '}
       {ageLabel(card.skateEndTime, now)}
+      {thinIceLabel !== null && (
+        <span className="mt-(--space-1_5) flex">
+          <ThinIceMark label={thinIceLabel} />
+        </span>
+      )}
     </a>
   );
 }

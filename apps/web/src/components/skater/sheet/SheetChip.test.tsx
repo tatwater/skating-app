@@ -93,3 +93,22 @@ describe('ChipRow', () => {
     expect(spies.deselect).not.toHaveBeenCalled();
   });
 });
+
+describe('SheetChip unavailable', () => {
+  it('stays reachable, says why, and does nothing', () => {
+    const onClick = vi.fn();
+    render(
+      <>
+        <SheetChip label="Two" unavailable describedBy="why" onClick={onClick} />
+        <p id="why">Because of one.</p>
+      </>,
+    );
+    const chip = screen.getByRole('button', { name: 'Two' });
+    expect(chip).toHaveAttribute('aria-disabled', 'true');
+    expect(chip).toHaveAccessibleDescription('Because of one.');
+    chip.focus();
+    expect(chip).toHaveFocus();
+    fireEvent.click(chip);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+});

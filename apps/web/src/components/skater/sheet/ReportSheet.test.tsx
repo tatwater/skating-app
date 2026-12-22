@@ -15,6 +15,7 @@ import {
   restoreStoredSheet,
   setSheet,
   setSheetAttempt,
+  updateSheet,
   useSheet,
 } from '@/lib/sheetStore';
 import {
@@ -24,6 +25,7 @@ import {
   reloadPage,
   stubObjectUrls,
 } from '@/lib/sheetStore.fixtures';
+import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 import { NAME_SEARCH_DEBOUNCE_MS } from './LakeNameSearch';
 import { ReportSheet } from './ReportSheet';
 import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
@@ -464,6 +466,30 @@ describe('sharing to a skating group (9.7, 9.8)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Experienced only/ }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Glass' })[0] as HTMLElement);
   }
+
+  it('says the email will carry a note about thin ice, once a reading is thin', () => {
+    h.queries.set('groupShares:sheetOffer', OFFER);
+    setSheet(withEnd(withLake(openSheet())));
+    render(<Connected />);
+    const box = () => screen.getByRole('checkbox', { name: /Also share to 2 groups/ });
+    expect(screen.queryByText(new RegExp(THIN_ICE_EMAIL_NOTE))).toBeNull();
+    act(() =>
+      updateSheet((post) => ({
+        ...post,
+        reports: post.reports.map((r) => ({
+          ...r,
+          sheet: sheetReducer(r.sheet, { type: 'selectThicknessBand', band: 'under_2' }),
+        })),
+      })),
+    );
+    expect(
+      screen.getByText(`Emails your whole post to the NH and VT lists. ${THIN_ICE_EMAIL_NOTE}`),
+    ).toBeInTheDocument();
+    fireEvent.click(box());
+    expect(
+      screen.getByText(new RegExp(`cancel it\\. ${THIN_ICE_EMAIL_NOTE}$`)),
+    ).toBeInTheDocument();
+  });
 
   it('one unticked box; ticked, Post reads Post and share and the post carries it', async () => {
     h.queries.set('groupShares:sheetOffer', OFFER);

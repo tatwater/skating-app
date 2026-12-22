@@ -69,12 +69,15 @@ export const REPORT_PAT: ReportPanelData = {
     vantageLabel: null,
     sightingLabels: [],
   },
+  thinIce: null,
   postTitle: 'Black ice to the islands',
   postBody:
     'Black ice from the launch to the islands, a skim of new snow past them. Drilled 5″ off the beach and 4″ near the islands. Wind picked up from the northwest around 11.',
   iceTypes: ['Black ice', 'Snow ice'],
   surfaceTags: ['Smooth', 'Snow covered'],
-  thickness: ['5″ (drilled)', '4″ (drilled)'],
+  thickness: ['5″ (measured), near the beach', '4″ (measured), near the islands'],
+  thicknessTested: '2 readings, near the beach and near the islands',
+  thinIceContext: null,
   snow: 'A skim, under ½″, past the islands',
   conditions: [
     { label: 'Air temp', value: '12 → 18°F' },
@@ -90,6 +93,38 @@ export const REPORT_PAT: ReportPanelData = {
   ],
   trackClipped: false,
   bountiesAnswered: 0,
+};
+
+/** A lovely skate on 1¼″: *Great*, held to experienced skaters, with the warning over its words. */
+export const REPORT_THIN: ReportPanelData = {
+  ...REPORT_PAT,
+  reportId: 'r7',
+  title: 'Crystal Lake',
+  when: 'Today · off the ice 10:05 AM · skated 40m',
+  author: { displayName: 'Ana Morales', username: 'amorales' },
+  claims: {
+    suitabilityLabel: 'Experienced only',
+    isDontGo: false,
+    qualityLabel: 'Great',
+    vantageLabel: null,
+    sightingLabels: [],
+  },
+  thinIce: { underTwo: true, throughout: true, found: '1.25″' },
+  postTitle: 'First black ice of the year',
+  postBody:
+    'Smooth, clear and singing the whole time. We kept to the shallow end and turned back where it got thinner by the inlet.',
+  iceTypes: ['Black ice'],
+  surfaceTags: ['Glass'],
+  thickness: [
+    '1.25″ (measured), near shore',
+    '1.75″ (measured), south end',
+    'Didn’t hold, north end',
+  ],
+  thicknessTested: '3 readings, 3 places',
+  thinIceContext: 'Stayed near shore · with others · had ice claws, throw rope',
+  snow: null,
+  siblings: [],
+  photos: [],
 };
 
 /** 2.6: the open ask on Mascoma North — three want a report. */
@@ -178,6 +213,18 @@ export const CARD_PAT: FeedCardData = {
   author: { displayName: 'Pat Lacasse', username: 'placasse' },
   blocked: false,
   silhouette: mascoma,
+};
+
+/** Ana's 1¼″: a great skate that carries the thin-ice mark. */
+export const CARD_THIN: FeedCardData = {
+  ...CARD_PAT,
+  reportId: 'r7',
+  skateEndTime: at(16, 10, 5),
+  skateStartTime: at(16, 9, 25),
+  surfaceTags: ['glass'],
+  skateQuality: 'great',
+  author: { displayName: 'Ana Morales', username: 'amorales' },
+  thinIce: { underTwo: true, throughout: true, found: '1.25″' },
 };
 
 export const CARD_SARAH: FeedCardData = {

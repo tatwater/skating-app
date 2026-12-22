@@ -514,6 +514,33 @@ describe('RecommendedStrip', () => {
     expect(screen.getAllByRole('link')).toHaveLength(2);
   });
 
+  it('marks thin ice on the card and on each of the lake’s other reports', () => {
+    const thinIce = { underTwo: true, throughout: true, found: '1.5″' };
+    render(
+      <RecommendedStrip
+        bundles={[
+          {
+            waterBodyId: 'wb1',
+            cards: [
+              { ...REPORT, thinIce },
+              {
+                ...REPORT,
+                reportId: 'rep2',
+                thinIce: { underTwo: false, throughout: false, found: '2″' },
+              },
+            ],
+          },
+        ]}
+        now={NOW}
+        reportHref={String}
+        onOpenReport={vi.fn()}
+      />,
+    );
+    const card = screen.getByRole('link', { name: /^Recommended: .*\. Thin ice: 1\.5″$/ });
+    expect(within(card).getByText('Thin ice: 1.5″')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Also from .*Thin ice: 2″$/ })).toBeInTheDocument();
+  });
+
   it('says one report, and leaves out a quality it was not given', () => {
     render(
       <RecommendedStrip
