@@ -4,6 +4,7 @@
  * finished spec, REF included, as the send step would hand it to the layout.
  */
 
+import { groupShareCalls, groupShareFacts, type ShareReportWords, thinIceOf } from '@skating/core';
 import {
   accountLockedEmail,
   codeEmail,
@@ -14,7 +15,7 @@ import {
   signInNoAccountEmail,
   signUpExistingEmail,
 } from './emails/auth';
-import { type GroupPostInput, groupPostEmail } from './emails/groupPost';
+import { type GroupPostInput, type GroupPostSection, groupPostEmail } from './emails/groupPost';
 import {
   bountyAnsweredEmail,
   bountyRequestEmail,
@@ -144,6 +145,80 @@ export const GROUP_POST_SPARSE: GroupPostInput = {
       thumbs: [],
       facts: [{ label: 'Ice types', value: 'Snow ice' }],
       reportHref: `${WEB}/report/k57db9`,
+    },
+  ],
+};
+
+/** A section's readings as the server hands them over: the facts, and the warning when they carry one. */
+export function readingsOf(words: ShareReportWords): Pick<GroupPostSection, 'facts' | 'thinIce'> {
+  const thinIce = thinIceOf(words.iceThickness);
+  return { facts: groupShareFacts(words), ...(thinIce !== null ? { thinIce } : {}) };
+}
+
+/** Two lakes, the first on thin ice: 1½″ by the landing and a spot that didn't hold. */
+export const GROUP_POST_THIN_ICE: GroupPostInput = {
+  subject: 'Little Otter Pond and Tamarack Lake · Black ice at last',
+  author: 'Robin Ashby',
+  first: 'Robin',
+  title: 'Black ice at last',
+  body: 'Two stops this morning. Little Otter only caught over on Sunday, so we kept to the edge there and did the miles on Tamarack.',
+  timeZone: 'America/New_York',
+  sections: [
+    {
+      lake: 'Little Otter Pond',
+      start: dec16(7, 15),
+      end: dec16(8, 5),
+      calls: groupShareCalls({ suitability: 'experienced_only', skateQuality: 'great' }),
+      hazards: 0,
+      photos: 2,
+      exploreHref: `${WEB}/water/w-otter`,
+      notes:
+        'Clear black ice, the smoothest I’ve been on this year. It was flexing under us past the big rock, so we turned around there.',
+      thumbs: [1, 2].map((n) => ({
+        src: placeholder(320, 220, `Photo ${n}`),
+        n,
+        alt: `Photo ${n} on Little Otter Pond`,
+      })),
+      ...readingsOf({
+        iceTypes: ['black_ice'],
+        iceThickness: {
+          readings: [
+            { valueCm: 3.81, method: 'measured', supportable: true, where: { sector: 'S' } },
+            { method: 'poke', pokeCount: 3, where: { sector: 'S' } },
+            { method: 'estimated', supportable: false, where: { sector: 'N' } },
+          ],
+        },
+        thinIceContext: {
+          reach: 'near_shore',
+          company: 'with_others',
+          gear: ['ice_claws', 'throw_rope', 'dry_clothes'],
+        },
+        conditions: { airTempC: -8, windSpeedKph: 5, sky: 'clear', source: 'user' },
+      }),
+      reportHref: `${WEB}/report/k57ot1`,
+    },
+    {
+      lake: 'Tamarack Lake',
+      start: dec16(9, 40),
+      end: dec16(11, 40),
+      calls: groupShareCalls({ suitability: 'not_for_beginners', skateQuality: 'good' }),
+      map: {
+        src: placeholder(600, 320, 'Map with track', '#bad1e3'),
+        alt: 'Map of Tamarack Lake with the skate’s track',
+        width: 600,
+        height: 320,
+      },
+      trackMiles: 6.2,
+      hazards: 1,
+      photos: 0,
+      exploreHref: `${WEB}/water/w-tamarack`,
+      notes: 'Snow ice with a few rough patches. One pressure ridge off the point.',
+      thumbs: [],
+      ...readingsOf({
+        iceTypes: ['snow_ice'],
+        iceThickness: { readings: [{ valueCm: 12.7, method: 'measured' }] },
+      }),
+      reportHref: `${WEB}/report/k57tm2`,
     },
   ],
 };
@@ -504,6 +579,7 @@ export const FIXTURES = {
   // ── Shared to a skating group (light: no REF on the page; it rides the send's tags) ─────────
   groupPost: { ...groupPostEmail(GROUP_POST_TWO_LAKES), ref: '5C20-71AA' },
   groupPostSparse: { ...groupPostEmail(GROUP_POST_SPARSE), ref: '5C20-71AB' },
+  groupPostThinIce: { ...groupPostEmail(GROUP_POST_THIN_ICE), ref: '5C20-71AC' },
 
   // ── Staff ───────────────────────────────────────────────────────────────────────────────
   safetyTicket: staff(

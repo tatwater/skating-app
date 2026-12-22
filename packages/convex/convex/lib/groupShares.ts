@@ -52,6 +52,7 @@ import {
   sharerFirstName,
   shareStates,
   sharesLeftToday,
+  thinIceOf,
   trackMiles,
 } from '@skating/core';
 import type { GroupPostInput, GroupPostSection } from '@skating/email';
@@ -423,8 +424,8 @@ function hazardPoint(geometry: Doc<'hazards'>['geometry']): LngLat | null {
 
 /** A sub-area's outer ring, when it is still listed. */
 /**
- * The names of the bays a report's chips are located in ("Black ice, north end of Malletts Bay"),
- * so the email says where each was seen, as the app does. Bounded by the report's own chips; a bay
+ * The names of the bays a report's chips and readings are located in ("Black ice, north end of
+ * Malletts Bay"), so the email says where each was, as the app does. Bounded by the report's own; a bay
  * since removed keeps no name and its chip reads without it.
  */
 async function chipBayNames(
@@ -542,12 +543,14 @@ async function sectionFor(
         : undefined;
     if (name) putIn = report.place?.town ? `${name}, ${report.place.town}` : name;
   }
+  const thinIce = thinIceOf(report.iceThickness);
   const words = {
     ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),
     ...(report.sightings !== undefined ? { sightings: report.sightings } : {}),
     iceTypes: report.iceTypes,
     surfaceTags: report.surfaceTags,
     ...(report.iceThickness !== undefined ? { iceThickness: report.iceThickness } : {}),
+    ...(report.thinIceContext !== undefined ? { thinIceContext: report.thinIceContext } : {}),
     ...(report.snow !== undefined ? { snow: report.snow } : {}),
     ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
     ...(putIn !== undefined ? { putIn } : {}),
@@ -556,6 +559,7 @@ async function sectionFor(
     ...(report.sightings ?? []),
     ...report.iceTypes,
     ...report.surfaceTags,
+    ...(report.iceThickness?.readings ?? []),
   ]);
   // Hazards the map can't show (there is no map) are named in the facts instead.
   const named =
@@ -587,6 +591,7 @@ async function sectionFor(
     facts,
     reportHref: `${base}/report/${report._id}`,
     ...(creditWords ? { credit: creditWords } : {}),
+    ...(thinIce !== null ? { thinIce } : {}),
   };
   if (drawn) {
     section.map = {

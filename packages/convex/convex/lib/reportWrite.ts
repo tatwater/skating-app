@@ -91,7 +91,7 @@ import { seedSideOf } from './seedPeople';
 import { deriveSightingHazards, drawnHazardOf } from './sightingHazards';
 import { activateOnEvidence } from './standing';
 import { recordTextLength } from './textLengths';
-import { chipInput, iceThickness, latLng, literals, snow } from './validators';
+import { chipInput, iceThickness, latLng, literals, snow, thinIceContext } from './validators';
 
 /** Editable report content, shared by `create` and `update` args (the schema mirrors these). */
 export const reportContent = {
@@ -115,6 +115,8 @@ export const reportContent = {
   skateQuality: v.optional(literals(SKATE_QUALITIES)),
   suitability: v.optional(literals(SUITABILITIES)),
   iceThickness: v.optional(iceThickness),
+  // The optional answers under 2″ (D500). Absent from a client that predates them.
+  thinIceContext: v.optional(thinIceContext),
   // Snow as the D194 object, or the pre-A10 number — the validator folds the number into
   // `snow.depthCm` and refuses two depths that disagree. Both stay accepted forever (see `iceTypes`).
   snow: v.optional(snow),
@@ -156,6 +158,7 @@ export function toReportInput(
     skateQuality?: ReportInput['skateQuality'];
     suitability?: ReportInput['suitability'];
     iceThickness?: ReportInput['iceThickness'];
+    thinIceContext?: ReportInput['thinIceContext'];
     snow?: ReportInput['snow'];
     snowCoverCm?: number;
     conditions?: ReportInput['conditions'];
@@ -178,6 +181,7 @@ export function toReportInput(
     skateQuality: args.skateQuality,
     suitability: args.suitability,
     iceThickness: args.iceThickness,
+    thinIceContext: args.thinIceContext,
     snow: args.snow,
     snowCoverCm: args.snowCoverCm,
     conditions: args.conditions,
@@ -548,6 +552,7 @@ export async function createReportRow(
     ...(n.skateQuality !== undefined ? { skateQuality: n.skateQuality } : {}),
     ...(n.suitability !== undefined ? { suitability: n.suitability } : {}),
     ...(n.iceThickness !== undefined ? { iceThickness: n.iceThickness } : {}),
+    ...(n.thinIceContext !== undefined ? { thinIceContext: n.thinIceContext } : {}),
     ...(n.snow !== undefined ? { snow: n.snow } : {}),
     ...(n.conditions !== undefined ? { conditions: n.conditions } : {}),
     ...(n.notes !== undefined ? { notes: n.notes } : {}),

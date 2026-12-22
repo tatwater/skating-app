@@ -23,6 +23,7 @@ import {
   type SkateQuality,
   skateDayWords,
   skateDoorPath,
+  THIN_ICE_MARK,
 } from '@skating/core';
 import {
   bountyAnsweredEmail,
@@ -85,6 +86,10 @@ export interface NotificationEmailOptions {
 const ratingWord = (q: SkateQuality | undefined): string | undefined =>
   q !== undefined ? SKATE_QUALITY_LABELS[q].toUpperCase() : undefined;
 
+/** The thin-ice mark and the figure, as a feed card says them: "Thin ice: 1.5″" (D500). */
+const markOf = (r: EmailReport): { mark?: string } =>
+  r.thinIce ? { mark: `${THIN_ICE_MARK}: ${r.thinIce.found}` } : {};
+
 function dayKey(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -123,6 +128,7 @@ function previewOf(r: EmailReport, timeZone: string) {
     ...(r.where !== undefined ? { where: r.where } : {}),
     when: reportWhen(r.at, timeZone),
     ...(rating !== undefined ? { rating } : {}),
+    ...markOf(r),
     ...(r.quote !== undefined ? { quote: r.quote } : {}),
   };
 }
@@ -330,6 +336,7 @@ export function notificationEmailContent(
               ...(r.where !== undefined ? { where: r.where } : {}),
               time: digestTime(r.at, view.createdAt, tz),
               ...(rating !== undefined ? { rating } : {}),
+              ...markOf(r),
             };
           }),
         })),

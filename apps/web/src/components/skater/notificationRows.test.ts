@@ -48,6 +48,44 @@ describe('the support-email notice', () => {
   });
 });
 
+describe('thin ice in the bell', () => {
+  const thinIce = { underTwo: true, throughout: true, found: '1.5″' };
+
+  it.each(['favorite_report', 'great_report_nearby', 'thin_ice_report'])(
+    'a %s with thin ice wears the hazard’s mark; without, the report’s',
+    (type) => {
+      expect(notificationMark(v({ type, target, body, count: 1, thinIce }))).toEqual({
+        kind: 'icon',
+        icon: 'hazard',
+        tone: 'bad',
+      });
+      expect(notificationMark(v({ type, target, body, count: 1 }))).toEqual({
+        kind: 'icon',
+        icon: 'report',
+      });
+    },
+  );
+
+  it('says so in words too, and opens the lake', () => {
+    const rows = notificationRows(
+      [
+        v({ type: 'thin_ice_report', target, body, count: 1, thinIce }),
+        v({ id: 'n2', type: 'favorite_report', target, body, count: 1, thinIce }),
+      ],
+      new Set(),
+      NOW,
+      ZONE,
+    );
+    expect(rows[0]).toMatchObject({ title: 'Thin ice reported on Mascoma Lake: 1.5″' });
+    expect(rows[1]).toMatchObject({
+      title: 'New report on Mascoma Lake',
+      detail: 'Thin ice: 1.5″',
+    });
+    expect(rows[0]?.href).toBe(rows[1]?.href);
+    expect(rows[0]?.href).toContain('w1');
+  });
+});
+
 describe('notificationMark', () => {
   it('shows the person for what someone did, a glyph for what happened', () => {
     const actors = { names: ['Sarah Berman'], count: 1 };

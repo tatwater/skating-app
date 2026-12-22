@@ -17,12 +17,46 @@ function passing(overrides: Partial<RecommendableReport> = {}): RecommendableRep
     skateEndTime: NOW - HOUR,
     skateQuality: 'great',
     iceTypes: ['black_ice'],
+    iceThickness: undefined,
     photoCount: 2,
     corroborationCount: 3,
     authorTrust: 'expert',
     ...overrides,
   };
 }
+
+describe('isRecommendable — a report under 2″ (D500)', () => {
+  const measured = (inches: number) => ({
+    readings: [{ method: 'measured' as const, valueCm: inches * 2.54 }],
+  });
+
+  it('is never recommended, however good the skate was', () => {
+    expect(isRecommendable(passing({ iceThickness: measured(1.5) }), NOW)).toBe(false);
+    expect(
+      isRecommendable(
+        passing({ iceThickness: { readings: [{ method: 'poke', pokeCount: 2, valueCm: 10 }] } }),
+        NOW,
+      ),
+    ).toBe(false);
+    // One thin reading among thick ones is enough.
+    expect(
+      isRecommendable(
+        passing({
+          iceThickness: {
+            readings: [...measured(5).readings, ...measured(1.75).readings],
+          },
+        }),
+        NOW,
+      ),
+    ).toBe(false);
+  });
+
+  it('leaves the bar where it was at exactly 2″, over it, and with nothing measured', () => {
+    for (const iceThickness of [measured(2), measured(2.5), measured(5), undefined]) {
+      expect(isRecommendable(passing({ iceThickness }), NOW)).toBe(true);
+    }
+  });
+});
 
 describe('isRecommendable — black ice claimed of the lake, not of a corner (A10 §12.2)', () => {
   it('a located or patchy black-ice chip does not recommend the lake; a whole-lake one does', () => {

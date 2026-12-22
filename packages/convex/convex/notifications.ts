@@ -10,8 +10,11 @@
  * - **Report-audience buckets**, enqueued by `reports.create` for each candidate recipient — one row
  *   per (user, body, kind): **favorite** (`favorite_report`, any distance, default on), **digest**
  *   (`nearby_report_digest`, opt-in, rolled up to the next 8pm), **great** (`great_report_nearby`,
- *   opt-in, a `great` report within X₂). A row *bumps* `count`/`latestReportId` instead of stacking,
+ *   opt-in, a `great` report within X₂), **thin** (`thin_ice_report`, opt-in, a report thin
+ *   throughout within X₁ of someone who asked for thin ice, D500). A row *bumps* `count`/`latestReportId` instead of stacking,
  *   keeping the earliest `flushAfter`, so two reports on one lake become one "2 new reports".
+ *   **Whether the ice was thin is asked at the flush** (`settleReportNotice`), of the reports as they
+ *   read by then: an edit inside the window corrects what is queued, and never starts a notice.
  * - **Actor-triggered rows** — thumbs, corroborations, comments, hazard lifecycle changes, flag
  *   verdicts, bounties — enqueued through `lib/notificationQueue.ts` with a short settle window and
  *   a `trigger` the flush re-reads. A misclick undone inside the window never sends; see that module.
@@ -53,6 +56,7 @@ import {
   nextZonedHourMs,
   notificationTypeCountKey,
   standingOf,
+  thinIceOf,
   viewerDriveTime,
 } from '@skating/core';
 import { paginationOptsValidator } from 'convex/server';
@@ -77,7 +81,7 @@ import {
   settleTrigger,
 } from './lib/notificationQueue';
 import { resolveNotifications } from './lib/notificationResolve';
-import { traced } from './lib/readBudget';
+import { DOC_MAX, traced } from './lib/readBudget';
 import {
   affords,
   asItem,
@@ -107,6 +111,20 @@ const DEBOUNCE_MS = 2 * 60 * 1000;
 type QueueKind = Doc<'notificationQueue'>['kind'];
 type NotificationType = Doc<'notificationQueue'>['type'];
 
+/**
+ * The reports a notice remembers, at most: the newest. Far past what one lake gets inside the two-minute
+ * window; past it the notice still counts every report, and is judged on these.
+ */
+export const REPORT_NOTICE_IDS = 20;
+
+/**
+ * Under 2″, or through in one or two pokes, with nothing thicker in the report (D500): the line the alerts
+ * turn on. The warning on a card is the wider one, so a report of 2–3″ or of 5″ with an inch at the inlet
+ * carries it, and is news like any other.
+ */
+const isThin = (r: Pick<Doc<'reports'>, 'iceThickness'>): boolean =>
+  thinIceOf(r.iceThickness)?.throughout === true;
+
 /** Upsert a coalescing queue row for `(user, body, kind)` — bump an existing pending row, else insert. */
 export async function enqueueReportNotice(
   ctx: MutationCtx,
@@ -123,11 +141,14 @@ export async function enqueueReportNotice(
      * enqueue ran: a fan-out page for an older report can land after a newer report's.
      */
     reportAt: number;
+    /** A digest's report that carries the thin-ice warning (D500): its lake is marked. */
+    thinIce?: boolean;
   },
 ): Promise<void> {
   const coalesceKey = `${params.userId}:${params.waterBodyId}:${params.kind}`;
   // Only a row still settling, never one already due or parked (D258): see `coalescingRow`.
   const existing = await coalescingRow(ctx, coalesceKey, params.now, params.flushAfter);
+  const isDigest = params.kind === 'digest';
   if (existing) {
     // The row links its newest report by the report's own time, so a late-arriving older report is
     // counted but never replaces a newer one (D258). A row with no `latestAt` takes it, as it did.
@@ -135,6 +156,11 @@ export async function enqueueReportNotice(
     await ctx.db.patch(existing._id, {
       count: existing.count + 1,
       ...(newer ? { latestReportId: params.reportId, latestAt: params.reportAt } : {}),
+      ...(isDigest
+        ? params.thinIce && (newer || existing.thinReportId === undefined)
+          ? { thinReportId: params.reportId }
+          : {}
+        : { reportIds: [...noticeReportIds(existing), params.reportId].slice(-REPORT_NOTICE_IDS) }),
     });
     return;
   }
@@ -146,12 +172,22 @@ export async function enqueueReportNotice(
     coalesceKey,
     latestReportId: params.reportId,
     latestAt: params.reportAt,
+    ...(isDigest
+      ? params.thinIce
+        ? { thinReportId: params.reportId }
+        : {}
+      : { reportIds: [params.reportId] }),
     count: 1,
     flushAfter: params.flushAfter,
     // The row's due clock, set once, here (D258).
     firstDueAt: params.flushAfter,
     createdAt: params.now,
   });
+}
+
+/** The reports a queued notice is judged on: its own list, or the one report a row from before it names. */
+function noticeReportIds(row: Doc<'notificationQueue'>): Id<'reports'>[] {
+  return row.reportIds ?? (row.latestReportId !== undefined ? [row.latestReportId] : []);
 }
 
 /**
@@ -174,8 +210,8 @@ export const FLUSH_BATCH_CAP = 250;
  */
 export const FLUSH_READ_BUDGET = NOTIFICATIONS_FLUSH_READ_BUDGET;
 
-/** Profiles classified per scheduled fan-out page. Each costs a band test + at most two queue
- *  upserts, so a few hundred sits far inside a mutation's budget with room for the upserts. */
+/** Profiles classified per scheduled fan-out page. Each costs a band test + at most three queue
+ *  upserts (and, for someone thin ice would go to, one look at their favorites), so a few hundred sits far inside a mutation's budget with room for the upserts. */
 const FANOUT_PAGE_SIZE = 200;
 
 /**
@@ -226,30 +262,63 @@ export async function enqueueReportNotifications(
     if (fav.subAreaId !== undefined && !members.has(fav.subAreaId)) continue;
     recipients.add(fav.userId);
   }
+  const thin = isThin(report);
   for (const userId of recipients) {
     const user = await ctx.db.get(userId);
-    if (!user || !recipientWants(user, 'favorite_report')) continue;
+    if (!user) continue;
+    // One row per person and lake whichever switch wants it: a thin report is a favorite's news too, and
+    // what it says and whether it rings are settled at the flush (`settleReportNotice`, D500).
+    const type = recipientWants(user, 'favorite_report')
+      ? ('favorite_report' as const)
+      : thin && recipientWants(user, 'thin_ice_report')
+        ? ('thin_ice_report' as const)
+        : null;
+    if (type === null) continue;
     await enqueueReportNotice(ctx, {
       userId,
       waterBodyId: report.waterBodyId,
       reportId: report._id,
       kind: 'favorite',
-      type: 'favorite_report',
+      type,
       flushAfter: now + DEBOUNCE_MS,
       now,
       reportAt: report.createdAt,
     });
   }
 
-  // 2 & 3. Digest + great — scheduled, not inline (see above).
+  // 2–4. Digest, great and thin — scheduled, not inline (see above).
   await ctx.scheduler.runAfter(0, internal.notifications.fanOutNearbyNotifications, {
     reportId: report._id,
   });
 }
 
 /**
+ * Whether this person's favorites already brought them this report, by the lake or one of its bays: the
+ * favorites half's own test, asked of one person. A few rows at most — a person's favorites on one lake.
+ */
+async function favoritedReport(
+  ctx: MutationCtx,
+  userId: Id<'profiles'>,
+  report: Doc<'reports'>,
+): Promise<boolean> {
+  const members = new Set(memberSubAreaIds(report));
+  const favorites = await ctx.db
+    .query('waterBodyFavorites')
+    .withIndex('by_user_water_body_sub_area', (q) =>
+      q.eq('userId', userId).eq('waterBodyId', report.waterBodyId),
+    )
+    .collect();
+  return favorites.some((fav) => fav.subAreaId === undefined || members.has(fav.subAreaId));
+}
+
+/**
  * One page of the distance-based fan-out (A01): classify up to `FANOUT_PAGE_SIZE` profiles against
- * the report's body, enqueue the digest/great rows they qualify for, and schedule the next page.
+ * the report's body, enqueue the digest/great/thin rows they qualify for, and schedule the next page.
+ *
+ * A report thin throughout is never *great ice reported*, whatever its rating (D500). It goes to the people who
+ * asked for thin ice within their digest drive time instead, whatever its rating, and not to one whose
+ * favorites already brought it to them. That last is one small indexed read, and only for someone who
+ * would otherwise be told.
  *
  * Self-continuing rather than capped, because a cap here would mean quietly not telling someone
  * about ice near them — a silent wrong answer, which is the one outcome worse than a slow one (D5).
@@ -279,7 +348,9 @@ export const fanOutNearbyNotifications = internalMutation({
       (report.subAreaId === undefined ? null : await subAreaDriveCoordFor(ctx, report.subAreaId)) ??
       body.centroid;
 
-    const isGreat = report.skateQuality === 'great';
+    const thin = isThin(report);
+    const isGreat = report.skateQuality === 'great' && !thin;
+    const carriesWarning = thinIceOf(report.iceThickness) !== null;
     const page = await ctx.db
       .query('profiles')
       .paginate({ cursor: cursor ?? null, numItems: FANOUT_PAGE_SIZE });
@@ -329,6 +400,7 @@ export const fanOutNearbyNotifications = internalMutation({
           flushAfter: digestFlushAfterIn(p.timezone ?? DIGEST_TIMEZONE),
           now,
           reportAt: report.createdAt,
+          thinIce: carriesWarning,
         });
         enqueued++;
       }
@@ -345,6 +417,26 @@ export const fanOutNearbyNotifications = internalMutation({
           reportId: report._id,
           kind: 'great',
           type: 'great_report_nearby',
+          flushAfter: now + DEBOUNCE_MS,
+          now,
+          reportAt: report.createdAt,
+        });
+        enqueued++;
+      }
+
+      if (
+        thin &&
+        recipientWants(p, 'thin_ice_report') &&
+        isDriveTimeBand(p.allRadiusMinutes) &&
+        bandWithinRadius(band, p.allRadiusMinutes) &&
+        !(await favoritedReport(ctx, p._id, report))
+      ) {
+        await enqueueReportNotice(ctx, {
+          userId: p._id,
+          waterBodyId: report.waterBodyId,
+          reportId: report._id,
+          kind: 'thin',
+          type: 'thin_ice_report',
           flushAfter: now + DEBOUNCE_MS,
           now,
           reportAt: report.createdAt,
@@ -376,7 +468,8 @@ export const fanOutNearbyNotifications = internalMutation({
  * the coalesced `count` + `coalesceKey` (the collapse-id / tag seed) so a later push layer can replace
  * rather than stack.
  *
- * **Favorite / great** rows deliver **one notification per row** (already coalesced per user×body×kind).
+ * **Favorite / great / thin** rows deliver **one notification per row** (already coalesced per
+ * user×body×kind), once their reports have been read back (`settleReportNotice`, D500).
  * **Digest** rows are different (decision #4, refined): the "all nearby" digest is inherently per-user —
  * scoped to *that* user's drive-time bands — so all of a user's due digest rows roll up into **one**
  * `nearby_report_digest` notification whose payload enumerates the bodies ("3 lakes near you have new
@@ -995,6 +1088,115 @@ function retryLines(
   return lines;
 }
 
+/** What a report says now, as far as a notice cares; `null` for one that is gone. */
+type NoticeReport = {
+  /** Thin throughout: what the alerts turn on. */
+  thin: boolean;
+  /** Carries the warning at all, a single thin spot included: what is marked. */
+  warned: boolean;
+  dontGo: boolean;
+  visible: boolean;
+  createdAt: number;
+} | null;
+
+/** What a favorite, great or thin row says once its reports are read back. */
+interface SettledNotice {
+  type: NotificationType;
+  reportId?: Id<'reports'>;
+  count: number;
+  /** Its newest report with the warning, when that isn't `reportId`: what the bell's mark reads. */
+  thinReportId?: Id<'reports'>;
+  /** In the bell only: every report in it is thin throughout, and this person hasn't asked for those. */
+  quiet?: true;
+}
+
+/**
+ * **What a report notice says, and whether it rings** (D500), from its reports as they stand at the
+ * flush and the person's switches now. `null` drops the row. *Thin* is thin throughout; a report with a
+ * thin spot on thicker ice is delivered as ever and only marked.
+ *
+ * | row | delivered as |
+ * |---|---|
+ * | favorite, some report not thin | *New report*, with a push as ever |
+ * | favorite, all thin, thin ice asked for | *Thin ice reported*, with a push |
+ * | favorite, all thin, not asked for | *New report*, marked, no push — unless one says *Don't go* |
+ * | favorite switch off, thin ice asked for | its thin reports only, as *Thin ice reported* |
+ * | great | its reports that aren't thin, or nothing |
+ * | thin (nearby) | its visible thin reports, or nothing |
+ *
+ * So an edit before the notice goes is followed: a report made thin can no longer ring as great ice or
+ * as a favorite's news, and one corrected upward is ordinary news to a favorite and none to the rest. An
+ * edit never tells anyone new, as before.
+ */
+async function settleReportNotice(
+  row: Doc<'notificationQueue'>,
+  profile: Doc<'profiles'>,
+  read: (id: Id<'reports'>) => Promise<NoticeReport>,
+): Promise<SettledNotice | null> {
+  const wants = recipientWants(profile, row.type);
+  const asWritten: SettledNotice = {
+    type: row.type,
+    count: row.count,
+    ...(row.latestReportId !== undefined ? { reportId: row.latestReportId } : {}),
+  };
+  if (row.kind !== 'favorite' && row.kind !== 'great' && row.kind !== 'thin') {
+    return wants ? asWritten : null;
+  }
+
+  // Newest first, by the report's own time.
+  const reports: { id: Id<'reports'>; now: NoticeReport }[] = [];
+  for (const id of noticeReportIds(row)) reports.push({ id, now: await read(id) });
+  reports.sort((a, b) => (b.now?.createdAt ?? 0) - (a.now?.createdAt ?? 0));
+  const thin = reports.filter((r) => r.now?.thin);
+  const newestThin = thin[0];
+
+  /** The mark's report, among those the notice counts. */
+  const markFrom = (kept: typeof reports, reportId?: Id<'reports'>) => {
+    const warned = kept.find((r) => r.now?.warned);
+    return warned !== undefined && warned.id !== reportId ? { thinReportId: warned.id } : {};
+  };
+
+  if (row.kind === 'great') {
+    if (!wants) return null;
+    if (newestThin === undefined) return { ...asWritten, ...markFrom(reports, row.latestReportId) };
+    const kept = reports.filter((r) => !r.now?.thin);
+    return kept[0] === undefined
+      ? null
+      : {
+          type: row.type,
+          reportId: kept[0].id,
+          count: row.count - thin.length,
+          ...markFrom(kept, kept[0].id),
+        };
+  }
+
+  const wantsThin = recipientWants(profile, 'thin_ice_report');
+  if (row.kind === 'thin') {
+    const kept = thin.filter((r) => r.now?.visible);
+    return wantsThin && kept[0] !== undefined
+      ? { type: 'thin_ice_report', reportId: kept[0].id, count: kept.length }
+      : null;
+  }
+
+  const allThin = newestThin !== undefined && thin.length === reports.length;
+  if (recipientWants(profile, 'favorite_report') && !(allThin && wantsThin)) {
+    const quiet = allThin && !thin.some((r) => r.now?.dontGo);
+    return {
+      ...asWritten,
+      type: 'favorite_report',
+      ...markFrom(reports, row.latestReportId),
+      ...(quiet ? { quiet } : {}),
+    };
+  }
+  return wantsThin && newestThin !== undefined
+    ? {
+        type: 'thin_ice_report',
+        reportId: newestThin.id,
+        count: allThin ? row.count : thin.length,
+      }
+    : null;
+}
+
 /**
  * The delivery: a batch of due rows, or one row. See `flushNotificationQueue`'s notes for the
  * batching, the digest pull and the budget guard — all unchanged by D258, which only wraps this.
@@ -1077,6 +1279,23 @@ async function flushRows(
     blockSets.set(userId, set);
     return set;
   }
+  // The reports the report notices name, read once a batch: a burst is many people's rows about one.
+  const noticeReports = new Map<Id<'reports'>, NoticeReport>();
+  async function noticeReport(id: Id<'reports'>): Promise<NoticeReport> {
+    const memo = noticeReports.get(id);
+    if (memo !== undefined) return memo;
+    const report = await ctx.db.get(id);
+    reads += 1;
+    const now: NoticeReport = report && {
+      thin: isThin(report),
+      warned: thinIceOf(report.iceThickness) !== null,
+      dontGo: report.suitability === 'dont_go',
+      visible: report.moderationStatus === 'visible',
+      createdAt: report.createdAt,
+    };
+    noticeReports.set(id, now);
+    return now;
+  }
   // A delete fetches the row it removes, so it is charged like a read. Every row the batch
   // processes ends in one (delivered or dropped), as does every digest row the pull reaches — left
   // uncharged, a full batch would sit ~250 + one digest's worth under the tally it reports.
@@ -1138,9 +1357,11 @@ async function flushRows(
     // re-checks — a declined admit's asks, each near the document limit — then ends here and goes on
     // in its continuation, rather than reading past the batch's limit, rolling back whole, and
     // falling to one row at a time.
-    if (i > 0 && row.trigger !== undefined) {
+    // A report notice reads its reports back (D500), nearly always one another row has already read.
+    if (i > 0 && row.kind !== 'digest') {
       const left = (await ctx.meta.getTransactionMetrics()).bytesRead.remaining;
-      if (left < settleByteCost(row.trigger) + FLUSH_ROW_BYTES) {
+      const cost = row.trigger !== undefined ? settleByteCost(row.trigger) : DOC_MAX;
+      if (left < cost + FLUSH_ROW_BYTES) {
         stoppedEarly = true;
         break;
       }
@@ -1153,8 +1374,10 @@ async function flushRows(
     }
     const profile = await deliverable(row.userId);
     // The type's own toggle is re-read too: a person who switched "comments on my reports" off
-    // during the settle window meant it to apply to the comment that was already queued.
-    if (!profile || !recipientWants(profile, row.type)) {
+    // during the settle window meant it to apply to the comment that was already queued. A report
+    // notice asks its own switches below, since which one it needs depends on what its reports say now.
+    const isReportNotice = row.kind !== 'digest' && row.trigger === undefined;
+    if (!profile || (!isReportNotice && !recipientWants(profile, row.type))) {
       await remove(row);
       dropped++;
       tally('dropped', row.type);
@@ -1169,7 +1392,13 @@ async function flushRows(
       // flush) — its counts summed, its report the newest row's.
       const byBody = new Map<
         Id<'waterBodies'>,
-        { waterBodyId: Id<'waterBodies'>; reportId: Id<'reports'>; count: number; at: number }
+        {
+          waterBodyId: Id<'waterBodies'>;
+          reportId: Id<'reports'>;
+          count: number;
+          at: number;
+          thinReportId?: Id<'reports'>;
+        }
       >();
       for (const r of rows) {
         if (r.waterBodyId === undefined || r.latestReportId === undefined) continue;
@@ -1184,10 +1413,14 @@ async function flushRows(
             reportId: r.latestReportId,
             count: r.count,
             at,
+            ...(r.thinReportId !== undefined ? { thinReportId: r.thinReportId } : {}),
           });
           continue;
         }
         seen.count += r.count;
+        if (r.thinReportId !== undefined && (at >= seen.at || seen.thinReportId === undefined)) {
+          seen.thinReportId = r.thinReportId;
+        }
         if (at >= seen.at) {
           seen.reportId = r.latestReportId;
           seen.at = at;
@@ -1238,22 +1471,24 @@ async function flushRows(
       tally('written', row.type);
       continue;
     }
+    const notice = await settleReportNotice(row, profile, noticeReport);
+    await remove(row);
+    if (!notice) {
+      dropped++;
+      tally('dropped', row.type);
+      continue;
+    }
+    const { type, ...says } = notice;
     inserted.push(
       await ctx.db.insert('notifications', {
         userId: row.userId,
-        type: row.type,
-        payload: {
-          waterBodyId: row.waterBodyId,
-          reportId: row.latestReportId,
-          count: row.count,
-          coalesceKey: row.coalesceKey,
-        },
+        type,
+        payload: { waterBodyId: row.waterBodyId, ...says, coalesceKey: row.coalesceKey },
         createdAt: now,
       }),
     );
-    await remove(row);
     delivered++;
-    tally('written', row.type);
+    tally('written', type);
   }
 
   const continued = batchFull || stoppedEarly;

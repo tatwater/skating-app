@@ -34,7 +34,12 @@ export const NOTIFICATION_GROUPS: { title: string; end?: string; keys: Notificat
   },
   // The support-email notice (B06, D432): in-app only, so no email mark. The boards predate it.
   { title: 'Support', keys: ['supportEmailReceived'] },
-  { title: 'Nearby', end: 'From your home', keys: ['nearbyReportDigest', 'greatReportNearby'] },
+  // Thin ice (D500) last, so it is never the first thing offered; it covers favorites too, as it says.
+  {
+    title: 'Nearby',
+    end: 'From your home',
+    keys: ['nearbyReportDigest', 'greatReportNearby', 'thinIceReport'],
+  },
 ];
 
 const TYPE_FOR = Object.fromEntries(
@@ -117,6 +122,12 @@ export function NotificationsSection(props: NotificationsSectionProps) {
                       value={props.greatRadius}
                       onChange={(m) => props.onRadiusChange('great', m)}
                       note="At least as far as the digest"
+                    />
+                  ) : key === 'thinIceReport' && prefs[key] ? (
+                    <Within
+                      value={props.allRadius}
+                      onChange={(m) => props.onRadiusChange('all', m)}
+                      note="Same as the digest"
                     />
                   ) : undefined
                 }

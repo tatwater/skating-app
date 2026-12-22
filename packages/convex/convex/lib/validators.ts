@@ -17,6 +17,9 @@ import {
   SNOW_IMPEDIMENTS,
   THICKNESS_METHODS,
   THICKNESS_SCOPES,
+  THIN_ICE_COMPANIES,
+  THIN_ICE_GEAR,
+  THIN_ICE_REACHES,
   WHERE_EXTENTS,
 } from '@skating/core';
 import { v } from 'convex/values';
@@ -236,6 +239,16 @@ export const thicknessReading = v.object({
 export const iceThickness = v.object({
   readings: v.array(thicknessReading),
   scope: v.optional(literals(THICKNESS_SCOPES)),
+});
+
+/**
+ * How the author was out there, asked when a reading is under 2″ and always optional (D500, core's
+ * `ThinIceContext`). The core validator drops it from a report without the thin-ice warning.
+ */
+export const thinIceContext = v.object({
+  reach: v.optional(literals(THIN_ICE_REACHES)),
+  gear: v.optional(v.array(literals(THIN_ICE_GEAR))),
+  company: v.optional(literals(THIN_ICE_COMPANIES)),
 });
 
 /** Axis-aligned bounding box — the cheap prefilter before precise Turf tests (D5). */

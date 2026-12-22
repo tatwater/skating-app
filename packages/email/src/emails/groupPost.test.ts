@@ -1,5 +1,18 @@
+import {
+  THIN_ICE_IF_SOMEONE_GOES_IN,
+  THIN_ICE_LINE,
+  THIN_ICE_LINKS,
+  THIN_ICE_NOT_ALL_CLEAR,
+  THIN_ICE_POINTS,
+  THIN_ICE_TITLE,
+} from '@skating/core';
 import { describe, expect, it } from 'vitest';
-import { GROUP_POST_SPARSE, GROUP_POST_TWO_LAKES } from '../fixtures';
+import {
+  GROUP_POST_SPARSE,
+  GROUP_POST_THIN_ICE,
+  GROUP_POST_TWO_LAKES,
+  readingsOf,
+} from '../fixtures';
 import { renderHud } from '../hud/render';
 import type { HudBlock } from '../hud/spec';
 import { renderHudText } from '../hud/text';
@@ -14,6 +27,8 @@ import {
   sectionClock,
   sectionHead,
   sectionTime,
+  THIN_ICE_ASIDE_LABEL,
+  thinIcePreview,
 } from './groupPost';
 
 const NY = 'America/New_York';
@@ -197,5 +212,186 @@ describe("a watch's device in the byline", () => {
   it('has no strong tail without a device', () => {
     expect(groupPostEmail(GROUP_POST_TWO_LAKES).bylineStrong).toBeUndefined();
     expect(renderHudText(groupPostEmail(GROUP_POST_TWO_LAKES))).not.toContain(' · Garmin');
+  });
+});
+
+describe('thin ice', () => {
+  const [otter, tamarack] = GROUP_POST_THIN_ICE.sections as [GroupPostSection, GroupPostSection];
+  /** The HTML's words, as a reader sees them: the head and the hidden preview dropped. */
+  const words = (html: string) =>
+    html
+      .replace(/^[\s\S]*?<body/, '<body')
+      .replace(/<!--.*?-->/g, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&#x27;/g, '’')
+      .replace(/\s+/g, ' ');
+  const inOrder = (text: string, bits: string[]) => {
+    let at = -1;
+    for (const bit of bits) {
+      const next = text.indexOf(bit, at + 1);
+      expect(next, `“${bit}” after what comes before it`).toBeGreaterThan(at);
+      at = next;
+    }
+  };
+  const times = (text: string, bit: string) => text.split(bit).length - 1;
+
+  it('warns under its own lake only, before the author’s words and photos', () => {
+    const spec = groupPostEmail(GROUP_POST_THIN_ICE);
+    expect(kinds(spec.blocks)).toEqual([
+      'paragraph',
+      'section',
+      'caution',
+      'paragraph',
+      'legend',
+      'thumbs',
+      'facts',
+      'button',
+      'section',
+      'paragraph',
+      'image',
+      'legend',
+      'facts',
+      'button',
+    ]);
+    expect(spec.blocks[2]).toEqual({
+      kind: 'caution',
+      tone: 'safety',
+      lead: 'Thin ice reported: 1.5″.',
+      text: THIN_ICE_LINE,
+    });
+  });
+
+  it('says it all in the same order in the HTML and the text, the long part once', async () => {
+    const r = await renderHud(groupPostEmail(GROUP_POST_THIN_ICE), ASSETS);
+    const order = [
+      '01 · LITTLE OTTER POND',
+      'Thin ice reported: 1.5″.',
+      THIN_ICE_LINE,
+      'Clear black ice, the smoothest',
+      '1.5″ (measured), held',
+      '3 pokes (poke test)',
+      'Didn’t hold',
+      '3 readings, south end and north end',
+      'Stayed near shore · with others · had ice claws, throw rope, dry clothes',
+      '02 · TAMARACK LAKE',
+      'See Robin’s report on Tamarack Lake',
+    ];
+    const after = [
+      ...THIN_ICE_POINTS.flatMap((p) => [`${p.heading}.`, p.body]),
+      THIN_ICE_IF_SOMEONE_GOES_IN,
+      THIN_ICE_NOT_ALL_CLEAR,
+      ...THIN_ICE_LINKS.map((l) => l.label),
+      'Robin posted this from Gli',
+    ];
+    const html = words(r.html);
+    inOrder(html, [...order, THIN_ICE_ASIDE_LABEL, THIN_ICE_TITLE, ...after]);
+    inOrder(r.text, [...order, THIN_ICE_TITLE.toUpperCase(), THIN_ICE_ASIDE_LABEL, ...after]);
+    for (const l of THIN_ICE_LINKS) {
+      expect(r.html).toContain(`href="${l.url}"`);
+      expect(r.text).toContain(`${l.label}: ${l.url}`);
+    }
+    // The readings line up under one another, over the line that counts them.
+    expect(r.text).toMatch(
+      /THICKNESS: {2}1\.5″ .*\n {12}3 pokes .*\n {12}Didn’t hold\n {12}3 readings/,
+    );
+    // The bold start is bold, and nothing folds or runs a script.
+    expect(r.html).toMatch(/<strong[^>]*>Thin ice reported: 1\.5″\.<\/strong>/);
+    expect(r.html).not.toMatch(/<(script|details|input)/);
+  });
+
+  it('gives each thin lake its line and the long part once', async () => {
+    const both: GroupPostInput = {
+      ...GROUP_POST_THIN_ICE,
+      sections: [
+        otter,
+        { ...tamarack, thinIce: { underTwo: false, throughout: false, found: '2″' } },
+      ],
+    };
+    const r = await renderHud(groupPostEmail(both), ASSETS);
+    for (const part of [words(r.html), r.text]) {
+      expect(times(part, THIN_ICE_LINE)).toBe(2);
+      expect(times(part, THIN_ICE_IF_SOMEONE_GOES_IN)).toBe(1);
+      expect(times(part, THIN_ICE_NOT_ALL_CLEAR)).toBe(1);
+    }
+  });
+
+  it('leads the inbox preview with it, and leaves the subject the author’s', async () => {
+    const spec = groupPostEmail(GROUP_POST_THIN_ICE);
+    expect(spec.subject).toBe(GROUP_POST_THIN_ICE.subject);
+    expect(spec.preview).toBe(
+      'Thin ice reported on Little Otter Pond: 1.5″. Robin Ashby skated two lakes on Wed, Dec 16',
+    );
+    expect((await renderHud(spec, ASSETS)).html).toContain(spec.preview);
+    // One report: the lake is already the subject.
+    expect(groupPostEmail({ ...GROUP_POST_THIN_ICE, sections: [otter] }).preview).toMatch(
+      /^Thin ice reported: 1\.5″\. Robin Ashby skated Wed/,
+    );
+  });
+
+  it('names the thin lakes in the preview, each once, and counts past two', () => {
+    const at = (lake: string): GroupPostSection => ({ ...otter, lake });
+    const { thinIce: _thin, ...thick } = otter;
+    expect(thinIcePreview([])).toBeNull();
+    expect(thinIcePreview([thick, tamarack])).toBeNull();
+    expect(thinIcePreview([at('A'), at('B')])).toBe('Thin ice reported on A and B.');
+    expect(thinIcePreview([at('A'), at('A')])).toBe('Thin ice reported on A.');
+    expect(thinIcePreview([at('A'), at('B'), at('C'), at('D'), tamarack])).toBe(
+      'Thin ice reported on A, B and 2 more.',
+    );
+  });
+
+  it('a pole through in two pokes is told by its pokes, never in inches', async () => {
+    const poked: GroupPostInput = {
+      ...GROUP_POST_THIN_ICE,
+      sections: [
+        {
+          ...otter,
+          ...readingsOf({ iceThickness: { readings: [{ method: 'poke', pokeCount: 2 }] } }),
+        },
+      ],
+    };
+    const spec = groupPostEmail(poked);
+    const caution = spec.blocks.find((b) => b.kind === 'caution');
+    expect(caution?.kind === 'caution' && caution.lead).toBe(
+      'Thin ice reported: through in 2 pokes.',
+    );
+    expect(spec.preview).toMatch(/^Thin ice reported: through in 2 pokes\. /);
+    const r = await renderHud(spec, ASSETS);
+    // Everything the post says about this lake: the long part speaks of 2″ in general.
+    const [post = ''] = r.text.split(THIN_ICE_TITLE.toUpperCase());
+    expect(post).toContain('2 pokes (poke test)');
+    expect(`${post}${spec.preview}`).not.toMatch(/″|\binch/i);
+  });
+
+  it('a spot that only didn’t hold warns too, with no figure', () => {
+    const spec = groupPostEmail({
+      ...GROUP_POST_THIN_ICE,
+      sections: [
+        {
+          ...otter,
+          ...readingsOf({
+            iceThickness: { readings: [{ method: 'estimated', supportable: false }] },
+          }),
+        },
+      ],
+    });
+    const text = renderHudText(spec);
+    expect(text).toContain(`Thin ice reported: a spot that didn’t hold. ${THIN_ICE_LINE}`);
+    expect(text).toMatch(/THICKNESS: +Didn’t hold/);
+  });
+
+  it('costs a few KB once, well under the size Gmail clips at', async () => {
+    const GMAIL_CLIPS_AT = 102 * 1024;
+    const size = async (input: GroupPostInput) =>
+      Buffer.byteLength((await renderHud(groupPostEmail(input), ASSETS)).html);
+    const { thinIce: _thin, ...thick } = otter;
+    const pair = await size(GROUP_POST_THIN_ICE);
+    const without = await size({ ...GROUP_POST_THIN_ICE, sections: [thick, tamarack] });
+    expect(pair).toBeLessThan(GMAIL_CLIPS_AT / 2);
+    // The whole warning costs a few KB, once, and little more for each further lake.
+    expect(pair - without).toBeLessThan(7 * 1024);
+    const oneMore = await size({ ...GROUP_POST_THIN_ICE, sections: [otter, tamarack, otter] });
+    const oneMoreThick = await size({ ...GROUP_POST_THIN_ICE, sections: [otter, tamarack, thick] });
+    expect(oneMore - oneMoreThick).toBeLessThan(1024);
   });
 });

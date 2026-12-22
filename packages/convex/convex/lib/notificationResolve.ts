@@ -30,6 +30,8 @@ import {
   type NotificationView,
   REQUEST_KINDS,
   type RequestKind,
+  type ThinIce,
+  thinIceOf,
 } from '@skating/core';
 import type { Doc } from '../_generated/dataModel';
 import type { QueryCtx } from '../_generated/server';
@@ -58,10 +60,17 @@ type ParsedPayload =
   | { kind: 'flag_resolved'; resolution: 'actioned' | 'dismissed' }
   | { kind: 'bounty_request'; bountyId: string; waterBodyId: string; near?: BountyNear }
   | { kind: 'bounty_answered'; bountyId: string; waterBodyId: string; count: number }
-  | { kind: 'report_bucket'; waterBodyId: string; reportId: string; count: number }
+  | {
+      kind: 'report_bucket';
+      waterBodyId: string;
+      reportId: string;
+      count: number;
+      /** Its newest report with the thin-ice warning, when that isn't `reportId` (D500). */
+      thinReportId?: string;
+    }
   | {
       kind: 'digest';
-      bodies: { waterBodyId: string; reportId: string; count: number }[];
+      bodies: { waterBodyId: string; reportId: string; count: number; thinReportId?: string }[];
       totalCount: number;
     }
   | {
@@ -180,11 +189,18 @@ export function parsePayload(
       return { kind: 'bounty_answered', bountyId: p.bountyId, waterBodyId: p.waterBodyId, count };
     case 'favorite_report':
     case 'great_report_nearby':
+    case 'thin_ice_report':
       if (!isString(p.waterBodyId) || !isString(p.reportId)) return null;
-      return { kind: 'report_bucket', waterBodyId: p.waterBodyId, reportId: p.reportId, count };
+      return {
+        kind: 'report_bucket',
+        waterBodyId: p.waterBodyId,
+        reportId: p.reportId,
+        count,
+        ...(isString(p.thinReportId) ? { thinReportId: p.thinReportId } : {}),
+      };
     case 'nearby_report_digest': {
       if (!Array.isArray(p.bodies)) return null;
-      const bodies: { waterBodyId: string; reportId: string; count: number }[] = [];
+      const bodies: Extract<ParsedPayload, { kind: 'digest' }>['bodies'] = [];
       for (const entry of p.bodies) {
         const b = asRecord(entry);
         if (!b || !isString(b.waterBodyId) || !isString(b.reportId)) continue;
@@ -192,6 +208,7 @@ export function parsePayload(
           waterBodyId: b.waterBodyId,
           reportId: b.reportId,
           count: isNumber(b.count) ? b.count : 1,
+          ...(isString(b.thinReportId) ? { thinReportId: b.thinReportId } : {}),
         });
       }
       if (bodies.length === 0) return null;
@@ -273,6 +290,26 @@ async function bodyRef(load: Loader, id: string | undefined): Promise<Notificati
   if (id === undefined) return null;
   const body = await load.get('waterBodies', id);
   return body ? { id: body._id, name: body.name } : null;
+}
+
+/**
+ * `{ thinIce }` when the row's newest report, or the thin one it names, is thin as it reads now (D500):
+ * an edit is followed, a hidden report's readings are never shown, and a row from before the warning
+ * has it too. The mark goes wherever a card has it, a single thin spot included; the narrower line the alerts
+ * turn on is in `thinIce.throughout`, for the sentence.
+ */
+async function thinIceFor(
+  load: Loader,
+  ids: { reportId: string; thinReportId?: string },
+): Promise<{ thinIce?: ThinIce }> {
+  for (const id of [ids.reportId, ids.thinReportId]) {
+    if (id === undefined) continue;
+    const report = await load.get('reports', id);
+    if (report?.moderationStatus !== 'visible') continue;
+    const thinIce = thinIceOf(report.iceThickness);
+    if (thinIce) return { thinIce };
+  }
+  return {};
 }
 
 /** Names for the sentence, blocked actors removed. `null` when nobody is left to attribute it to. */
@@ -391,7 +428,10 @@ async function resolveOne(
       const report = await load.get('reports', payload.reportId);
       return {
         ...base,
-        type: row.type === 'great_report_nearby' ? 'great_report_nearby' : 'favorite_report',
+        type:
+          row.type === 'great_report_nearby' || row.type === 'thin_ice_report'
+            ? row.type
+            : 'favorite_report',
         target: { id: payload.reportId, available: report?.moderationStatus === 'visible' },
         body: await bodyRef(load, payload.waterBodyId),
         count: payload.count,
@@ -401,6 +441,7 @@ async function resolveOne(
         ...(payload.count === 1 && report?.subAreaName !== undefined
           ? { subAreaName: report.subAreaName }
           : {}),
+        ...(await thinIceFor(load, payload)),
       };
     }
     case 'digest': {
@@ -411,6 +452,7 @@ async function resolveOne(
           body: await bodyRef(load, entry.waterBodyId),
           target: { id: entry.reportId, available: report?.moderationStatus === 'visible' },
           count: entry.count,
+          ...(await thinIceFor(load, entry)),
         });
       }
       return { ...base, type: 'nearby_report_digest', bodies, totalCount: payload.totalCount };

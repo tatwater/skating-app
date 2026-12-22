@@ -537,6 +537,8 @@ export const recommended = query({
         ...(r.skateQuality !== undefined ? { skateQuality: r.skateQuality } : {}),
         // The located chips, so the bar can ask whether black ice was claimed of the lake (§12.2).
         iceTypes: r.iceTypes,
+        // The bar leaves out a report under 2″ (D500).
+        iceThickness: r.iceThickness,
         photoCount: r.photoIds.length,
         corroborationCount,
         authorTrust: trust,
@@ -747,6 +749,7 @@ export const update = mutation({
       skateQuality: n.skateQuality,
       suitability: n.suitability,
       iceThickness: n.iceThickness,
+      thinIceContext: n.thinIceContext,
       snow: n.snow,
       conditions: mergeEditedConditions(existing.conditions, n.conditions),
       notes: n.notes,

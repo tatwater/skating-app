@@ -370,6 +370,7 @@ describe('recommended counts visible photos only', () => {
       skateEndTime: T0 - 60_000,
       skateQuality: 'great' as const,
       iceTypes: [{ type: 'black_ice' as const }],
+      iceThickness: undefined,
       photoCount,
       corroborationCount: 9,
       authorTrust: 'expert' as const,

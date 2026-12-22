@@ -7,7 +7,7 @@ import {
   hasLivingName,
   isLeaving,
   isMinor,
-  type NotificationPrefKey,
+  NOTIFICATION_PREF_DEFAULTS,
   OAUTH_REASON_PARAM,
   OAUTH_RESULT_COPY,
   OAUTH_RESULT_PARAM,
@@ -377,7 +377,8 @@ function Notifications({ profile }: { profile: Profile }) {
   const quiet = (p: Promise<unknown>) => void p.catch(() => {});
   return (
     <NotificationsSection
-      prefs={profile.notificationPrefs as Record<NotificationPrefKey, boolean>}
+      // A switch newer than the profile reads as its default (thin ice: off).
+      prefs={{ ...NOTIFICATION_PREF_DEFAULTS, ...profile.notificationPrefs }}
       channels={effectiveChannelPrefs(profile.channelPrefs)}
       allRadius={profile.allRadiusMinutes}
       greatRadius={profile.greatRadiusMinutes}

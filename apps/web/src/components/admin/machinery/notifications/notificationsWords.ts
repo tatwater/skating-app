@@ -148,6 +148,11 @@ export const TYPE_WORDS: Readonly<
     one: 'support email notice',
     many: 'support email notices',
   },
+  thin_ice_report: {
+    title: 'Thin ice report',
+    one: 'thin ice report',
+    many: 'thin ice reports',
+  },
 };
 
 /** A tick that wrote nothing: what it did instead. */

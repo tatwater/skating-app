@@ -5,9 +5,26 @@
  * own map, the skate's time, the author's calls, its facts, its photos and one link to that report.
  * The footer's caution stays (D3). Every block is left out when its data is absent, so a post with
  * no title, words, track or photos still reads whole.
+ *
+ * **Thin ice** (D500): a lake whose report carries the warning says so right under its head, before
+ * the author's words and photos; what that means is said once, above the footer; and the inbox
+ * preview leads with it, because many people never open the email. The subject stays the author's,
+ * since replies thread by it. The words are core's (`thinIce.ts`), and no input turns them off.
  */
 
-import type { HudBlock, HudFact, HudSpec, HudThumb } from '../hud/spec';
+import {
+  listWords,
+  THIN_ICE_IF_SOMEONE_GOES_IN,
+  THIN_ICE_LINE,
+  THIN_ICE_LINKS,
+  THIN_ICE_MARK,
+  THIN_ICE_NOT_ALL_CLEAR,
+  THIN_ICE_POINTS,
+  THIN_ICE_TITLE,
+  type ThinIce,
+  thinIceLead,
+} from '@skating/core';
+import type { HudAside, HudBlock, HudFact, HudSpec, HudThumb } from '../hud/spec';
 
 type Content = Omit<HudSpec, 'ref' | 'dev'>;
 
@@ -53,6 +70,8 @@ export interface GroupPostSection {
   reportHref: string;
   /** The device a watch recorded the skate on ("Garmin fēnix 8"), while its track exists. */
   credit?: string;
+  /** The report's thin-ice warning (core's `thinIceOf`), when it carries one. */
+  thinIce?: ThinIce;
 }
 
 export interface GroupPostInput {
@@ -189,6 +208,14 @@ function sectionBlocks(input: GroupPostInput, section: GroupPostSection, n: numb
         : {}),
     },
   ];
+  if (section.thinIce) {
+    blocks.push({
+      kind: 'caution',
+      tone: 'safety',
+      lead: thinIceLead(section.thinIce),
+      text: THIN_ICE_LINE,
+    });
+  }
   if (section.notes) blocks.push({ kind: 'paragraph', text: section.notes });
   if (section.map) {
     blocks.push({
@@ -282,6 +309,39 @@ function lakesKicker(input: GroupPostInput): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/** The most lakes the preview names before it counts the rest, as the subject does. */
+const PREVIEW_LAKES = 2;
+
+/**
+ * What the inbox preview opens on when a lake's ice is thin: "Thin ice reported: 1.5″." for a post
+ * of one report; with more, which lake it was ("Thin ice reported on Loon Pond: 1.5″."), or the
+ * lakes alone when several are. `null` with none.
+ */
+export function thinIcePreview(sections: readonly GroupPostSection[]): string | null {
+  const thin = sections.filter((s) => s.thinIce !== undefined);
+  const [first] = thin;
+  if (first?.thinIce === undefined) return null;
+  if (sections.length === 1) return thinIceLead(first.thinIce);
+  if (thin.length === 1)
+    return `${THIN_ICE_MARK} reported on ${first.lake}: ${first.thinIce.found}.`;
+  const lakes = [...new Set(thin.map((s) => s.lake))];
+  const more = lakes.length - PREVIEW_LAKES;
+  const named = more > 0 ? [...lakes.slice(0, PREVIEW_LAKES), `${more} more`] : lakes;
+  return `${THIN_ICE_MARK} reported on ${listWords(named)}.`;
+}
+
+/** Whose words the long text is: the post goes out under its author's name, and this part isn't theirs. */
+export const THIN_ICE_ASIDE_LABEL = 'Added by Gli';
+
+/** The long text about thin ice, the same for every post that carries the warning. */
+const THIN_ICE_ASIDE: HudAside = {
+  label: THIN_ICE_ASIDE_LABEL,
+  title: THIN_ICE_TITLE,
+  points: [...THIN_ICE_POINTS],
+  notes: [THIN_ICE_IF_SOMEONE_GOES_IN, THIN_ICE_NOT_ALL_CLEAR],
+  links: THIN_ICE_LINKS.map((l) => ({ label: l.label, href: l.url })),
+};
+
 /** The group post as a spec, for the library to render. */
 export function groupPostEmail(input: GroupPostInput): Content {
   const blocks: HudBlock[] = [];
@@ -293,9 +353,10 @@ export function groupPostEmail(input: GroupPostInput): Content {
   // The device the first report's skate was recorded on, as the boards end the byline (the others
   // are credited inside their own maps).
   const credit = input.sections[0]?.credit;
+  const thin = thinIcePreview(input.sections);
   return {
     subject: input.subject,
-    preview: byline,
+    preview: thin !== null ? `${thin} ${byline}` : byline,
     variant: 'light',
     channel: 'SHARED FROM GLI',
     meta: groupPostMeta(input),
@@ -304,6 +365,7 @@ export function groupPostEmail(input: GroupPostInput): Content {
     byline,
     ...(credit ? { bylineStrong: credit } : {}),
     blocks,
+    ...(thin !== null ? { aside: THIN_ICE_ASIDE } : {}),
     footer: { text: groupPostFooter(input.first), mark: 'GLI · SKATE.REPORT' },
   };
 }
