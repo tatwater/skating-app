@@ -1,8 +1,9 @@
-import type { FeedCardData } from '@skating/core';
+import { type FeedCardData, SUITABILITY_LABELS } from '@skating/core';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import { CARD_ACCIDENT } from '../accident/accidentFixtures';
 import {
   BOARD_NOW,
   CARD_KATE_BLOCKED,
@@ -42,6 +43,18 @@ describe('ReportCard', () => {
     expect(within(card).getByText('Great')).toBeInTheDocument();
     rerender(<ReportCard report={CARD_PAT} now={now} href="/report/r1" onOpen={vi.fn()} />);
     expect(screen.queryByText(/thin ice/i)).toBeNull();
+  });
+
+  it('says someone went through before anything else, Don’t go included (D501)', () => {
+    render(<ReportCard report={CARD_ACCIDENT} now={now} href="/report/r9" onOpen={vi.fn()} />);
+    const card = screen.getByRole('link', {
+      name: /\. Went through the ice\. Thin ice: 1\.5″$/,
+    });
+    const text = card.textContent ?? '';
+    const at = (words: string) => text.indexOf(words);
+    expect(at('Went through the ice')).toBeGreaterThan(-1);
+    expect(at('Went through the ice')).toBeLessThan(at(SUITABILITY_LABELS.dont_go));
+    expect(at('Went through the ice')).toBeLessThan(at('Thin ice'));
   });
 
   it('draws a row: the face and name, the day, where and how long, the claims, the chips, the counts', () => {

@@ -1,8 +1,8 @@
-import { limitRefusal } from '@skating/core';
+import { limitRefusal, SERVER_TROUBLE_WORDS } from '@skating/core';
 import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toastSaveRefusal } from '../components/skater/onboarding/consentRefusal';
-import { limitToasted, toastLimitRefusal } from './limitToast';
+import { limitToasted, toastLimitRefusal, toastServerRefusal } from './limitToast';
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../components/kit/toast', () => ({ toast }));
@@ -25,6 +25,18 @@ describe('a limit’s refusal reaches a toast (B07-2)', () => {
   it('leaves any other error to its caller', () => {
     expect(toastLimitRefusal(new ConvexError('Target not found'))).toBe(false);
     expect(toastLimitRefusal(new Error('offline'))).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('any no from the server is said, and silence is left to the caller', () => {
+    expect(toastServerRefusal(refused())).toBe(true);
+    expect(toast).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'limit:comment' }));
+    expect(toastServerRefusal(new ConvexError('That report isn’t yours.'))).toBe(true);
+    expect(toast).toHaveBeenLastCalledWith({ title: 'That report isn’t yours.', tone: 'bad' });
+    expect(toastServerRefusal(new Error('[Request ID: abc] Server Error'))).toBe(true);
+    expect(toast).toHaveBeenLastCalledWith({ title: SERVER_TROUBLE_WORDS, tone: 'bad' });
+    toast.mockClear();
+    expect(toastServerRefusal(new TypeError('Failed to fetch'))).toBe(false);
     expect(toast).not.toHaveBeenCalled();
   });
 

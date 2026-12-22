@@ -27,6 +27,24 @@ describe('sheetDoorOf', () => {
     expect(sheetDoorOf({ post: 'r9', postBody: 'b1' })).toEqual({ kind: 'edit', reportId: 'r9' });
   });
 
+  it('reads Someone went through the ice beside a new report, and never beside an edit', () => {
+    const door = sheetDoorOf({ post: 'new', postBody: 'b1', postAccident: true });
+    expect(door).toEqual({ kind: 'new', waterBodyId: 'b1', accident: true });
+    expect(doorKey(door)).toBe('new:b1:accident');
+    expect(webDoorParams(door)).toEqual({ body: 'b1', accident: true });
+    expect(webDoorParams(sheetDoorOf({ post: 'new', postAccident: true }))).toEqual({
+      accident: true,
+    });
+    expect(webDoorParams({ kind: 'none' })).toEqual({});
+    expect(sheetDoorOf({ post: 'r9', postAccident: true })).toEqual({
+      kind: 'edit',
+      reportId: 'r9',
+    });
+    expect(closedSearch({ post: 'new', postAccident: true, tab: 'weather' })).toEqual({
+      tab: 'weather',
+    });
+  });
+
   it('keys each door, and maps it onto the old console params', () => {
     expect(doorKey({ kind: 'none' })).toBe('');
     expect(doorKey({ kind: 'new' })).toBe('new:');

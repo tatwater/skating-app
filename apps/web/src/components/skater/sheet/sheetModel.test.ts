@@ -10,6 +10,7 @@ import {
   sheetReducer,
 } from '@skating/core';
 import { describe, expect, it } from 'vitest';
+import { spotOf, withSpot } from '@/lib/accidentSpot';
 import {
   ago,
   defaultFold,
@@ -17,6 +18,7 @@ import {
   meterCells,
   meterLabel,
   missingCount,
+  needsAccidentWho,
   OPEN_BY_DEFAULT,
   openGaps,
   refusalMessage,
@@ -44,6 +46,12 @@ describe('refusals', () => {
   it('mark the sections a Report needs, and nothing for the lake or the pool', () => {
     expect([...gapsFor(refusals, 'a')].sort()).toEqual(['howWasIt', 'iceAndSurface']);
     expect(gapsFor(refusals, 'b').size).toBe(0);
+    // Who went in is asked in its own section, which isn't one of the counted ones.
+    expect(needsAccidentWho(refusals, 'a')).toBe(false);
+    const who = [{ reportId: 'a', gaps: ['accidentWho'] }] as ReportRefusal[];
+    expect(needsAccidentWho(who, 'a')).toBe(true);
+    expect(needsAccidentWho(who, 'b')).toBe(false);
+    expect(gapsFor(who, 'a').size).toBe(0);
   });
 
   it('count every gap, and one for a refusal with none', () => {
@@ -218,6 +226,23 @@ describe('lakes', () => {
     expect(other.reports[0]?.photos).toEqual([
       { ...pinned, placeOnMap: false, unplacedByApp: true },
     ]);
+  });
+});
+
+describe('where someone went through, when the lake changes', () => {
+  it('goes with the other lake, and stays on a re-pick of the same', () => {
+    const post = openPostSheet('body', { waterBodyId: 'b1', bodyName: 'Example Pond' }, NOW, mint);
+    const first = post.reports[0];
+    if (first === undefined) throw new Error('no report');
+    const spot = { coord: { lat: 43.65, lng: -72.32 }, key: 'pin-1' };
+    const picked = { ...post, reports: [withSpot(first, spot)] };
+    const at = (p: PostSheet) => spotOf(p.reports[0] as PostSheet['reports'][number]);
+    expect(
+      at(setReportBody(picked, first.id, { waterBodyId: 'b1', name: 'Example Pond' })),
+    ).toEqual(spot);
+    expect(
+      at(setReportBody(picked, first.id, { waterBodyId: 'b2', name: 'Sample Lake' })),
+    ).toBeUndefined();
   });
 });
 
