@@ -865,12 +865,13 @@ export const Traveling: Story = {
 export const Notifications: Story = {
   args: {} as never,
   render: () => (
-    <Frame section="notifications" height="84rem">
+    <Frame section="notifications" height="94rem">
       <NotificationsSection
         prefs={{
           ...NOTIFICATION_PREF_DEFAULTS,
           nearbyReportDigest: true,
           greatReportNearby: true,
+          thinIceReport: true,
           reportRated: false,
         }}
         channels={{ push: true, email: true }}

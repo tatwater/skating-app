@@ -203,7 +203,9 @@ describe('describeNotification', () => {
   });
 
   describe('thin ice (D500)', () => {
-    const thin = { underTwo: true, found: '1.5″' };
+    const thin = { underTwo: true, throughout: true, found: '1.5″' };
+    /** 5″, with an inch at the inlet. */
+    const spot = { underTwo: true, throughout: false, found: '1″' };
     const thinRow: NotificationView = {
       ...base,
       type: 'thin_ice_report',
@@ -254,6 +256,21 @@ describe('describeNotification', () => {
       expect(describeNotification({ ...thinRow, type: 'great_report_nearby' })).toMatchObject({
         title: 'New report on Lake Morey',
         detail: 'Thin ice: 1.5″',
+      });
+    });
+
+    it('a thin spot on thicker ice changes no title, and is marked', () => {
+      const detail = 'Thin ice: 1″';
+      expect(
+        describeNotification({ ...thinRow, type: 'great_report_nearby', thinIce: spot }),
+      ).toMatchObject({ title: 'Great ice reported on Lake Morey', detail });
+      expect(
+        describeNotification({ ...thinRow, type: 'favorite_report', thinIce: spot }),
+      ).toMatchObject({ title: 'New report on Lake Morey', detail });
+      // A thin row whose report has since gained a thicker reading.
+      expect(describeNotification({ ...thinRow, thinIce: spot })).toMatchObject({
+        title: 'New report on Lake Morey',
+        detail,
       });
     });
 

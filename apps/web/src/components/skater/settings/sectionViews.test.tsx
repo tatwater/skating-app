@@ -44,6 +44,32 @@ describe('notifications', () => {
     expect(onPrefChange).toHaveBeenCalledWith('supportEmailReceived', true);
   });
 
+  it('asks for thin ice in the person’s own words, off to start, within the digest’s drive', () => {
+    const onPrefChange = vi.fn();
+    const view = (thinIceReport: boolean) => (
+      <NotificationsSection
+        prefs={{ ...NOTIFICATION_PREF_DEFAULTS, thinIceReport }}
+        channels={{ push: true, email: true }}
+        allRadius={60}
+        greatRadius={undefined}
+        hasHome
+        onPrefChange={onPrefChange}
+        onRadiusChange={() => {}}
+        onChannelChange={() => {}}
+      />
+    );
+    const { rerender } = render(view(NOTIFICATION_PREF_DEFAULTS.thinIceReport));
+    const toggle = screen.getByRole('switch', { name: /^I’m experienced on thin ice\./ });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByRole('combobox', { name: 'Within' })).toBeNull();
+    fireEvent.click(toggle);
+    expect(onPrefChange).toHaveBeenCalledWith('thinIceReport', true);
+    rerender(view(true));
+    expect(screen.getByRole('combobox', { name: 'Within' })).toHaveTextContent('60 min');
+    expect(screen.getByText('Same as the digest')).toBeInTheDocument();
+    expect(emailEligible('thinIceReport')).toBe(false);
+  });
+
   it('knows which kinds come by email', () => {
     expect(emailEligible('nearbyReportDigest')).toBe(true);
     expect(emailEligible('reportRated')).toBe(false);

@@ -65,7 +65,7 @@ type ParsedPayload =
       waterBodyId: string;
       reportId: string;
       count: number;
-      /** Its newest report under 2″, when that isn't `reportId` (D500). */
+      /** Its newest report with the thin-ice warning, when that isn't `reportId` (D500). */
       thinReportId?: string;
     }
   | {
@@ -295,19 +295,19 @@ async function bodyRef(load: Loader, id: string | undefined): Promise<Notificati
 /**
  * `{ thinIce }` when the row's newest report, or the thin one it names, is thin as it reads now (D500):
  * an edit is followed, a hidden report's readings are never shown, and a row from before the warning
- * has it too. `line` is what counts as thin: an alert turns on under 2″, a digest marks what a card does.
+ * has it too. The mark goes wherever a card has it, a single thin spot included; the narrower line the alerts
+ * turn on is in `thinIce.throughout`, for the sentence.
  */
 async function thinIceFor(
   load: Loader,
   ids: { reportId: string; thinReportId?: string },
-  line: 'underTwo' | 'warning',
 ): Promise<{ thinIce?: ThinIce }> {
   for (const id of [ids.reportId, ids.thinReportId]) {
     if (id === undefined) continue;
     const report = await load.get('reports', id);
     if (report?.moderationStatus !== 'visible') continue;
     const thinIce = thinIceOf(report.iceThickness);
-    if (thinIce && (line === 'warning' || thinIce.underTwo)) return { thinIce };
+    if (thinIce) return { thinIce };
   }
   return {};
 }
@@ -441,7 +441,7 @@ async function resolveOne(
         ...(payload.count === 1 && report?.subAreaName !== undefined
           ? { subAreaName: report.subAreaName }
           : {}),
-        ...(await thinIceFor(load, payload, 'underTwo')),
+        ...(await thinIceFor(load, payload)),
       };
     }
     case 'digest': {
@@ -452,7 +452,7 @@ async function resolveOne(
           body: await bodyRef(load, entry.waterBodyId),
           target: { id: entry.reportId, available: report?.moderationStatus === 'visible' },
           count: entry.count,
-          ...(await thinIceFor(load, entry, 'warning')),
+          ...(await thinIceFor(load, entry)),
         });
       }
       return { ...base, type: 'nearby_report_digest', bodies, totalCount: payload.totalCount };

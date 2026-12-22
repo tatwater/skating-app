@@ -42,7 +42,7 @@ export const NOTIFICATION_TYPES = [
   'great_report_nearby', // a `great` report within X₂ (Phase 04)
   'moderator_decision', // a moderator decided an ask you filed, a body you drew, or retracted your access alert (D285)
   'support_email_received', // an email you sent to support arrived — in-app only, never a push or an email (D432)
-  'thin_ice_report', // a report under 2″ on a favorite or within the drive, for people who asked for it (D500)
+  'thin_ice_report', // a report thin throughout, on a favorite or within the drive, for people who asked for it (D500)
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -133,7 +133,7 @@ export const NOTIFICATION_PREF_LABELS: Record<NotificationPrefKey, string> = {
 export const NOTIFICATION_PREF_SUBLINES: Partial<Record<NotificationPrefKey, string>> = {
   supportEmailReceived: 'When an email you send to support reaches us',
   thinIceReport:
-    'On your favorites and within your drive. With this off, a favorite’s thin ice report still lands in your notifications, without a push unless it says Don’t go.',
+    'When nothing over 2″ was reported, on your favorites and within your drive. With this off, a favorite’s still lands in your notifications, without a push unless it says Don’t go.',
 };
 
 /** The toggles a settings page renders, in display order — everything, per D16. */
@@ -332,7 +332,7 @@ export type NotificationView = { id: string; createdAt: number; readAt?: number 
        */
       subAreaName?: string;
       /**
-       * A report in the bucket is under 2″ (D500), read from its readings as they stand now, so an
+       * A report in the bucket carries the thin-ice warning (D500), read from its readings as they stand now, so an
        * edit is followed. Absent when none is, which says nothing about the ice.
        */
       thinIce?: ThinIce;
@@ -584,14 +584,16 @@ export function describeNotification(
           ? `in ${view.subAreaName} (${lake})`
           : `on ${lake}`;
       const thin = view.thinIce;
-      // Under 2″ is never "great ice", even in a row written before the readings were (D500); and a
-      // thin ice row whose report has since been corrected upward is a new report like any other.
+      // Thin throughout is never "great ice", even in a row written before an edit made it so (D500); and
+      // a thin ice row whose report has since been corrected upward is a new report like any other. A thin
+      // spot on thicker ice changes no title, and is marked.
+      const throughout = thin?.throughout === true;
       const title =
-        view.type === 'great_report_nearby' && !thin
+        view.type === 'great_report_nearby' && !throughout
           ? n === 1
             ? `Great ice reported ${place}`
             : `${n} great reports on ${lake}`
-          : view.type === 'thin_ice_report' && thin
+          : view.type === 'thin_ice_report' && throughout
             ? n === 1
               ? `Thin ice reported ${place}: ${thin.found}`
               : `${n} thin ice reports on ${lake}`
@@ -599,7 +601,7 @@ export function describeNotification(
               ? `New report ${place}`
               : `${n} new reports on ${lake}`;
       // The one title that says it already needs no mark beside it.
-      const marked = thin && !(view.type === 'thin_ice_report' && n === 1);
+      const marked = thin && !(view.type === 'thin_ice_report' && throughout && n === 1);
       // A body-level target rather than the report: the report may have been superseded by the time
       // the tap lands, and the lake's report list is where "N new reports" makes sense anyway.
       return {

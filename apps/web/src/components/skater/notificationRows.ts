@@ -62,7 +62,7 @@ export function notificationMark(view: NotificationView): NotificationMark {
     case 'favorite_report':
     case 'great_report_nearby':
     case 'thin_ice_report':
-      // Under 2″ wears the hazard's mark, whichever way it reached them; the words beside it say why.
+      // Thin ice wears the hazard's mark, whichever way it reached them; the words beside it say why.
       return view.thinIce
         ? { kind: 'icon', icon: 'hazard', tone: 'bad' }
         : { kind: 'icon', icon: 'report' };

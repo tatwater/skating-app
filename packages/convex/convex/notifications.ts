@@ -10,8 +10,8 @@
  * - **Report-audience buckets**, enqueued by `reports.create` for each candidate recipient — one row
  *   per (user, body, kind): **favorite** (`favorite_report`, any distance, default on), **digest**
  *   (`nearby_report_digest`, opt-in, rolled up to the next 8pm), **great** (`great_report_nearby`,
- *   opt-in, a `great` report within X₂), **thin** (`thin_ice_report`, opt-in, a report under 2″ within
- *   X₁ of someone who asked for thin ice, D500). A row *bumps* `count`/`latestReportId` instead of stacking,
+ *   opt-in, a `great` report within X₂), **thin** (`thin_ice_report`, opt-in, a report thin
+ *   throughout within X₁ of someone who asked for thin ice, D500). A row *bumps* `count`/`latestReportId` instead of stacking,
  *   keeping the earliest `flushAfter`, so two reports on one lake become one "2 new reports".
  *   **Whether the ice was thin is asked at the flush** (`settleReportNotice`), of the reports as they
  *   read by then: an edit inside the window corrects what is queued, and never starts a notice.
@@ -118,11 +118,12 @@ type NotificationType = Doc<'notificationQueue'>['type'];
 export const REPORT_NOTICE_IDS = 20;
 
 /**
- * Under 2″, or through in one or two pokes (D500): the line the alerts turn on. The warning on a card is
- * the wider one, so a report of 2–3″ carries it and is news like any other.
+ * Under 2″, or through in one or two pokes, with nothing thicker in the report (D500): the line the alerts
+ * turn on. The warning on a card is the wider one, so a report of 2–3″ or of 5″ with an inch at the inlet
+ * carries it, and is news like any other.
  */
-const isUnderTwo = (r: Pick<Doc<'reports'>, 'iceThickness'>): boolean =>
-  thinIceOf(r.iceThickness)?.underTwo === true;
+const isThin = (r: Pick<Doc<'reports'>, 'iceThickness'>): boolean =>
+  thinIceOf(r.iceThickness)?.throughout === true;
 
 /** Upsert a coalescing queue row for `(user, body, kind)` — bump an existing pending row, else insert. */
 export async function enqueueReportNotice(
@@ -209,8 +210,8 @@ export const FLUSH_BATCH_CAP = 250;
  */
 export const FLUSH_READ_BUDGET = NOTIFICATIONS_FLUSH_READ_BUDGET;
 
-/** Profiles classified per scheduled fan-out page. Each costs a band test + at most two queue
- *  upserts, so a few hundred sits far inside a mutation's budget with room for the upserts. */
+/** Profiles classified per scheduled fan-out page. Each costs a band test + at most three queue
+ *  upserts (and, for someone thin ice would go to, one look at their favorites), so a few hundred sits far inside a mutation's budget with room for the upserts. */
 const FANOUT_PAGE_SIZE = 200;
 
 /**
@@ -261,7 +262,7 @@ export async function enqueueReportNotifications(
     if (fav.subAreaId !== undefined && !members.has(fav.subAreaId)) continue;
     recipients.add(fav.userId);
   }
-  const underTwo = isUnderTwo(report);
+  const thin = isThin(report);
   for (const userId of recipients) {
     const user = await ctx.db.get(userId);
     if (!user) continue;
@@ -269,7 +270,7 @@ export async function enqueueReportNotifications(
     // what it says and whether it rings are settled at the flush (`settleReportNotice`, D500).
     const type = recipientWants(user, 'favorite_report')
       ? ('favorite_report' as const)
-      : underTwo && recipientWants(user, 'thin_ice_report')
+      : thin && recipientWants(user, 'thin_ice_report')
         ? ('thin_ice_report' as const)
         : null;
     if (type === null) continue;
@@ -314,7 +315,7 @@ async function favoritedReport(
  * One page of the distance-based fan-out (A01): classify up to `FANOUT_PAGE_SIZE` profiles against
  * the report's body, enqueue the digest/great/thin rows they qualify for, and schedule the next page.
  *
- * A report under 2″ is never *great ice reported*, whatever its rating (D500). It goes to the people who
+ * A report thin throughout is never *great ice reported*, whatever its rating (D500). It goes to the people who
  * asked for thin ice within their digest drive time instead, whatever its rating, and not to one whose
  * favorites already brought it to them. That last is one small indexed read, and only for someone who
  * would otherwise be told.
@@ -347,8 +348,8 @@ export const fanOutNearbyNotifications = internalMutation({
       (report.subAreaId === undefined ? null : await subAreaDriveCoordFor(ctx, report.subAreaId)) ??
       body.centroid;
 
-    const underTwo = isUnderTwo(report);
-    const isGreat = report.skateQuality === 'great' && !underTwo;
+    const thin = isThin(report);
+    const isGreat = report.skateQuality === 'great' && !thin;
     const carriesWarning = thinIceOf(report.iceThickness) !== null;
     const page = await ctx.db
       .query('profiles')
@@ -424,7 +425,7 @@ export const fanOutNearbyNotifications = internalMutation({
       }
 
       if (
-        underTwo &&
+        thin &&
         recipientWants(p, 'thin_ice_report') &&
         isDriveTimeBand(p.allRadiusMinutes) &&
         bandWithinRadius(band, p.allRadiusMinutes) &&
@@ -1089,7 +1090,10 @@ function retryLines(
 
 /** What a report says now, as far as a notice cares; `null` for one that is gone. */
 type NoticeReport = {
-  underTwo: boolean;
+  /** Thin throughout: what the alerts turn on. */
+  thin: boolean;
+  /** Carries the warning at all, a single thin spot included: what is marked. */
+  warned: boolean;
   dontGo: boolean;
   visible: boolean;
   createdAt: number;
@@ -1100,24 +1104,25 @@ interface SettledNotice {
   type: NotificationType;
   reportId?: Id<'reports'>;
   count: number;
-  /** Its newest report under 2″, when that isn't `reportId`: what the bell's mark reads. */
+  /** Its newest report with the warning, when that isn't `reportId`: what the bell's mark reads. */
   thinReportId?: Id<'reports'>;
-  /** In the bell only: every report in it is under 2″, and this person hasn't asked for those. */
+  /** In the bell only: every report in it is thin throughout, and this person hasn't asked for those. */
   quiet?: true;
 }
 
 /**
  * **What a report notice says, and whether it rings** (D500), from its reports as they stand at the
- * flush and the person's switches now. `null` drops the row.
+ * flush and the person's switches now. `null` drops the row. *Thin* is thin throughout; a report with a
+ * thin spot on thicker ice is delivered as ever and only marked.
  *
  * | row | delivered as |
  * |---|---|
- * | favorite, some report not under 2″ | *New report*, with a push as ever |
- * | favorite, all under 2″, thin ice asked for | *Thin ice reported*, with a push |
- * | favorite, all under 2″, not asked for | *New report*, marked, no push — unless one says *Don't go* |
- * | favorite switch off, thin ice asked for | its reports under 2″ only, as *Thin ice reported* |
- * | great | its reports not under 2″, or nothing |
- * | thin (nearby) | its visible reports under 2″, or nothing |
+ * | favorite, some report not thin | *New report*, with a push as ever |
+ * | favorite, all thin, thin ice asked for | *Thin ice reported*, with a push |
+ * | favorite, all thin, not asked for | *New report*, marked, no push — unless one says *Don't go* |
+ * | favorite switch off, thin ice asked for | its thin reports only, as *Thin ice reported* |
+ * | great | its reports that aren't thin, or nothing |
+ * | thin (nearby) | its visible thin reports, or nothing |
  *
  * So an edit before the notice goes is followed: a report made thin can no longer ring as great ice or
  * as a favorite's news, and one corrected upward is ordinary news to a favorite and none to the rest. An
@@ -1142,15 +1147,27 @@ async function settleReportNotice(
   const reports: { id: Id<'reports'>; now: NoticeReport }[] = [];
   for (const id of noticeReportIds(row)) reports.push({ id, now: await read(id) });
   reports.sort((a, b) => (b.now?.createdAt ?? 0) - (a.now?.createdAt ?? 0));
-  const thin = reports.filter((r) => r.now?.underTwo);
+  const thin = reports.filter((r) => r.now?.thin);
   const newestThin = thin[0];
 
+  /** The mark's report, among those the notice counts. */
+  const markFrom = (kept: typeof reports, reportId?: Id<'reports'>) => {
+    const warned = kept.find((r) => r.now?.warned);
+    return warned !== undefined && warned.id !== reportId ? { thinReportId: warned.id } : {};
+  };
+
   if (row.kind === 'great') {
-    if (!wants || newestThin === undefined) return wants ? asWritten : null;
-    const kept = reports.filter((r) => !r.now?.underTwo);
+    if (!wants) return null;
+    if (newestThin === undefined) return { ...asWritten, ...markFrom(reports, row.latestReportId) };
+    const kept = reports.filter((r) => !r.now?.thin);
     return kept[0] === undefined
       ? null
-      : { type: row.type, reportId: kept[0].id, count: row.count - thin.length };
+      : {
+          type: row.type,
+          reportId: kept[0].id,
+          count: row.count - thin.length,
+          ...markFrom(kept, kept[0].id),
+        };
   }
 
   const wantsThin = recipientWants(profile, 'thin_ice_report');
@@ -1167,9 +1184,7 @@ async function settleReportNotice(
     return {
       ...asWritten,
       type: 'favorite_report',
-      ...(newestThin !== undefined && newestThin.id !== row.latestReportId
-        ? { thinReportId: newestThin.id }
-        : {}),
+      ...markFrom(reports, row.latestReportId),
       ...(quiet ? { quiet } : {}),
     };
   }
@@ -1272,7 +1287,8 @@ async function flushRows(
     const report = await ctx.db.get(id);
     reads += 1;
     const now: NoticeReport = report && {
-      underTwo: isUnderTwo(report),
+      thin: isThin(report),
+      warned: thinIceOf(report.iceThickness) !== null,
       dontGo: report.suitability === 'dont_go',
       visible: report.moderationStatus === 'visible',
       createdAt: report.createdAt,
