@@ -20,6 +20,7 @@ import {
   unplacedByTheApp,
   updateReport,
 } from '@skating/core';
+import { withSpot } from '@/lib/accidentSpot';
 
 /** The questions the sheet keeps open by default (5.1): how it was, and what you saw. */
 export const OPEN_BY_DEFAULT: ReadonlySet<SheetSection> = new Set(['howWasIt', 'iceAndSurface']);
@@ -74,6 +75,11 @@ export function gapsFor(refusals: readonly ReportRefusal[], reportId: string): S
   return set;
 }
 
+/** Does a refusal need to know who went in (D501)? Its section isn't one of the counted ones. */
+export function needsAccidentWho(refusals: readonly ReportRefusal[], reportId: string): boolean {
+  return refusals.some((r) => r.reportId === reportId && r.gaps.includes('accidentWho'));
+}
+
 /** `report_sheet_refused`'s count: every gap term across the Post, or one for a refusal with none. */
 export function missingCount(refusals: readonly ReportRefusal[]): number {
   return refusals.reduce((n, r) => n + Math.max(r.gaps.length, 1), 0);
@@ -123,13 +129,17 @@ export function setReportBody(
   reportId: string,
   picked: { waterBodyId: string; name: string },
 ): PostSheet {
-  return updateReport(post, reportId, (r) => ({
-    ...r,
-    bodyName: picked.name,
-    sheet: sheetReducer(r.sheet, { type: 'setBody', waterBodyId: picked.waterBodyId }),
-    coord: undefined,
-    photos: r.sheet.waterBodyId === picked.waterBodyId ? r.photos : unplaced(r.photos),
-  }));
+  return updateReport(post, reportId, (r) => {
+    const same = r.sheet.waterBodyId === picked.waterBodyId;
+    return {
+      // Where someone went through was on the other lake too (D501).
+      ...(same ? r : withSpot(r, undefined)),
+      bodyName: picked.name,
+      sheet: sheetReducer(r.sheet, { type: 'setBody', waterBodyId: picked.waterBodyId }),
+      coord: undefined,
+      photos: same ? r.photos : unplaced(r.photos),
+    };
+  });
 }
 
 /**

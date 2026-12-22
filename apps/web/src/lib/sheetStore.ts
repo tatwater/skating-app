@@ -304,8 +304,14 @@ function persist(): void {
   if (typeof window === 'undefined') return;
   cancelRestore();
   // An edit is never restored: the published Report is the durable copy, and a stale draft of it
-  // restored over a later edit would silently undo someone else's save.
-  if (current === null || current.mode.kind === 'edit') {
+  // restored over a later edit would silently undo someone else's save. A new report left for later
+  // is not the edit's to take, so the record (and its photos) stays as it is (D501).
+  if (current?.mode.kind === 'edit') {
+    persistedAt = null;
+    recordRefused = false;
+    return;
+  }
+  if (current === null) {
     persistedAt = null;
     recordRefused = false;
     removeStored();
@@ -573,12 +579,14 @@ export function setSheet(
   nextAttempt: PostDraft | null = null,
   armed = false,
 ): void {
+  const leavingEdit = next === null && current?.mode.kind === 'edit';
   current = next;
   attempt = next === null ? null : nextAttempt;
   resendArmed = armed && canResend(current, attempt);
   // A restore this door turned down brought back photos no sheet is using.
   releaseRestoredPhotosExcept(next === null ? [] : photoIdsOf(next));
-  persist();
+  if (leavingEdit) cancelRestore();
+  else persist();
   emit();
 }
 

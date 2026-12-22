@@ -138,7 +138,13 @@ vi.mock('./useSheetBody', () => ({
         },
 }));
 
-const exits = { onClose: vi.fn(), onDiscard: vi.fn(), onDone: vi.fn(), onAsking: vi.fn() };
+const exits = {
+  onClose: vi.fn(),
+  onSaveForLater: vi.fn(),
+  onDiscard: vi.fn(),
+  onDone: vi.fn(),
+  onAsking: vi.fn(),
+};
 
 function Connected({ leaveAsked = false }: { leaveAsked?: boolean }) {
   const post = useSheet();

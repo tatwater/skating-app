@@ -46,6 +46,8 @@ import {
 } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 import { uploadToStorage } from '../components/photoPipeline';
+import { fileSpotWithReport, hasSpotToSend } from './accidentSpot';
+import { ACCIDENT_WEB_WORDS } from './accidentWords';
 import { tabPlacementKnown } from './placementKnown';
 import { sheetPhotoBlob } from './sheetPhotos';
 import { getSheetResend, setSheetAttempt } from './sheetStore';
@@ -138,7 +140,30 @@ export async function postSheetOnWeb(
     const { shareToGroups: _dropped, ...rest } = attempt;
     attempt = rest;
   }
-  const effects = webEffects(convex, { shareToGroups, onShare: share?.onShare ?? (() => {}) });
+  // Where someone went through goes first, on its own key, and the Report picks it up (D501): the
+  // same pin whether it was sent already, goes now, or went with an attempt that failed after it.
+  let spotLeftOff = false;
+  const attachSpots = async (input: CreateInput): Promise<CreateInput> => {
+    const reports: CreateInput['reports'] = [];
+    for (const sent of input.reports) {
+      const report = post.reports.find((r) => r.idempotencyKey === sent.idempotencyKey);
+      if (report === undefined || !hasSpotToSend(report)) {
+        reports.push(sent);
+        continue;
+      }
+      const pin = await fileSpotWithReport(convex, report, now);
+      if (pin === null) spotLeftOff = true;
+      const attached = sent.attachHazardIds ?? [];
+      const take = pin !== null && !attached.includes(pin);
+      reports.push(take ? { ...sent, attachHazardIds: [...attached, pin] } : sent);
+    }
+    return { ...input, reports };
+  };
+  const effects = webEffects(
+    convex,
+    { shareToGroups, onShare: share?.onShare ?? (() => {}) },
+    attachSpots,
+  );
   let result = await flushPost(attempt, effects, now);
   // A failure inside the server (B07) is tried again from this tab, spaced as the phone's queue
   // spaces it, and the third in a row comes back with its words. What was seen does not wait on
@@ -166,12 +191,15 @@ export async function postSheetOnWeb(
   if (result.ok) {
     if (!votesFiled) await fileConfirmations(convex, post);
     const reportId = result.reportIds[0];
+    const notice = [result.notice, spotLeftOff ? ACCIDENT_WEB_WORDS.pinLeftOff : undefined]
+      .filter((words) => words !== undefined)
+      .join(' ');
     return reportId !== undefined
       ? {
           kind: 'posted',
           postId: result.postId,
           reportId,
-          ...(result.notice !== undefined ? { notice: result.notice } : {}),
+          ...(notice !== '' ? { notice } : {}),
         }
       : { kind: 'refused', message: 'That post came back without a report.', draft: result.draft };
   }
@@ -225,7 +253,11 @@ async function fileConfirmations(convex: ConvexReactClient, post: PostSheet): Pr
   return filed;
 }
 
-function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
+function webEffects(
+  convex: ConvexReactClient,
+  share: ShareOptions,
+  attachSpots: (input: CreateInput) => Promise<CreateInput>,
+) {
   return {
     // Each photo's coordinate is decided as it uploads, against what the tab holds then (D478).
     placementKnown: (r: ReportDraft) => tabPlacementKnown(reportDraftPlacementIds(r)),
@@ -270,12 +302,12 @@ function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
         waterBodyId: waterBodyId as Id<'waterBodies'>,
         coveredBy: coveredBy as Id<'hazards'>[],
       }),
-    createPost: async (input: Parameters<typeof toCreateArgs>[0]) => {
+    createPost: async (input: CreateInput) => {
       const created = await convex.mutation(api.posts.create, {
-        ...toCreateArgs(input),
-        ...(share?.shareToGroups ? { shareToGroups: true } : {}),
+        ...toCreateArgs(await attachSpots(input)),
+        ...(share.shareToGroups ? { shareToGroups: true } : {}),
       });
-      if ('share' in created && created.share !== undefined) share?.onShare(created.share);
+      if ('share' in created && created.share !== undefined) share.onShare(created.share);
       return created;
     },
     attachAccessPhoto: async (input: { photoId: string; target: AccessPhotoTarget }) => {
@@ -315,13 +347,7 @@ function webEffects(convex: ConvexReactClient, share?: ShareOptions) {
   };
 }
 
-/**
- * Core's wire input for `posts.create`, with Convex's branded ids reapplied. The content goes
- * through **whole** — the args are core's `ReportInput` plus the ids — for the reason mobile's
- * `toReportArgs` learned the hard way: a version that listed the fields by name silently dropped
- * every field it did not list, and naming them again is how the next one goes missing.
- */
-function toCreateArgs(input: {
+interface CreateInput {
   idempotencyKey: string;
   title?: string;
   body?: string;
@@ -332,7 +358,15 @@ function toCreateArgs(input: {
     activityId?: string;
     attachHazardIds?: string[];
   })[];
-}) {
+}
+
+/**
+ * Core's wire input for `posts.create`, with Convex's branded ids reapplied. The content goes
+ * through **whole** — the args are core's `ReportInput` plus the ids — for the reason mobile's
+ * `toReportArgs` learned the hard way: a version that listed the fields by name silently dropped
+ * every field it did not list, and naming them again is how the next one goes missing.
+ */
+function toCreateArgs(input: CreateInput) {
   return {
     idempotencyKey: input.idempotencyKey,
     ...(input.title !== undefined ? { title: input.title } : {}),

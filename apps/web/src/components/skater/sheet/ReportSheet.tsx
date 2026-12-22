@@ -34,6 +34,8 @@ import { Button } from '@/components/kit/button';
 import { Kbd } from '@/components/kit/kbd';
 import { toast } from '@/components/kit/toast';
 import { INK_PRIMARY } from '@/components/skater/styles';
+import { fileSpotWithReport, hasSpotToSend, spotIsOut, withFiledSpots } from '@/lib/accidentSpot';
+import { ACCIDENT_WEB_WORDS } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
 import { useBodyOutlines } from '@/lib/bodyOutlines';
 import { useFeatureFlag } from '@/lib/featureFlags';
@@ -61,6 +63,10 @@ import { useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 import { watchPostingClosedWords } from '@/lib/watchConnection';
 import { PhoneInstrumentStrip } from '../phone/PhoneInstrumentStrip';
+import { AccidentRow, AccidentStarted } from './AccidentPanel';
+import { AccidentSpotFrame } from './AccidentSpotFrame';
+import { AccidentWaitDialog } from './AccidentWaitDialog';
+import { seriousReport, startOnAccident } from './accidentModel';
 import { ConsoleModeProvider } from './ConsoleMode';
 import { InstrumentPane } from './InstrumentPane';
 import { LakeNameSearch } from './LakeNameSearch';
@@ -75,6 +81,7 @@ import {
   meterCells,
   meterLabel,
   missingCount,
+  needsAccidentWho,
   openGaps,
   refusalMessage,
   removeLake,
@@ -82,6 +89,7 @@ import {
   setReportBody,
 } from './sheetModel';
 import { useSheetContainer, useSheetSlots } from './sheetSlots';
+import { useAccidentSpot } from './useAccidentSpot';
 import { usePlaceAlongTracks } from './usePlaceAlongTracks';
 import { useSheetBody } from './useSheetBody';
 import { WhichLakeCards } from './WhichLakeCards';
@@ -90,6 +98,8 @@ import { WhichLakeCards } from './WhichLakeCards';
 export interface ReportSheetExits {
   /** × or Esc: close, keeping the draft. The host's blocker asks first when that would lose it. */
   onClose: () => void;
+  /** *Save it for later* (D501): the same, said: the host tells them where the draft is. */
+  onSaveForLater: () => void;
   /** Cancel, confirmed: the draft is thrown away; the host closes. */
   onDiscard: () => void;
   /** Posted or saved: the host goes to the published report. */
@@ -132,9 +142,11 @@ interface SheetProps {
    * kept, so one question is up at a time and the leave's answer leaves nothing behind it.
    */
   leaveAsked?: boolean;
+  /** The Report a door opened on *Someone went through the ice* (D501): its tab, at that section. */
+  accidentAt?: string | null;
 }
 
-function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
+function Sheet({ post, exits, leaveAsked = false, accidentAt = null }: SheetProps) {
   const convex = useConvex();
   const { capture } = useAnalytics();
   const profile = useQuery(api.profiles.current, {});
@@ -153,6 +165,17 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   const phone = useIsPhone();
 
   const [activeId, setActiveId] = useState(post.reports[0]?.id ?? '');
+  // The section to start at: the door's, or the row pressed on *Which lake?*.
+  const [leadAt, setLeadAt] = useState<string | null>(accidentAt);
+  useEffect(() => {
+    if (accidentAt === null) return;
+    setActiveId(accidentAt);
+    setLeadAt(accidentAt);
+  }, [accidentAt]);
+  const spot = useAccidentSpot();
+  /** *You might want to wait a little* is up; answered once, it isn't asked again on a retry. */
+  const [waiting, setWaiting] = useState(false);
+  const waitAnswered = useRef(false);
   const [refusals, setRefusals] = useState<ReportRefusal[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -175,6 +198,10 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   const shareAnswer = useRef<ShareAnswer | null>(null);
 
   const editing = post.mode.kind === 'edit';
+  // What an edit opened saying, so only an accident told for the first time is asked about.
+  const [saidBefore] = useState(() => editing && seriousReport(post) !== undefined);
+  const serious = seriousReport(post);
+  const needsWait = serious !== undefined && !saidBefore;
   const sent = postCreateSent(attempt);
   const posting = resend === 'sending' || saving;
   const ordered = useMemo(() => reportsInTimeOrder(post), [post]);
@@ -243,6 +270,8 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
     (result: SheetSendResult) => {
       if (result.kind === 'skipped') return;
       if (result.kind === 'refused') {
+        // A spot that got there ahead of a report that didn't is on the map: the sheet says so.
+        updateSheet(withFiledSpots, { quiet: true });
         // A limit's refusal is a toast in its own words (D268), and the sheet keeps the Post — and
         // sends it once the window clears, unless the author changes it (`useResendOnReconnect`).
         if (result.refusal !== undefined) toastRefusal(result.refusal);
@@ -292,10 +321,23 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
       if (gapReport) setActiveId(gapReport.id);
       return;
     }
+    // Badly hurt, or worse: the three reminders again, and they decide (D501). Never on a resend of
+    // a Post that may be up, nor on an edit of a report that already said so.
+    if (!sent && !waitAnswered.current && needsWait) {
+      setActiveId(serious.id);
+      setWaiting(true);
+      return;
+    }
     if (editing) {
       setSaving(true);
       try {
+        // The spot first: it warns people whatever becomes of the words.
+        let leftOff = false;
+        for (const r of post.reports)
+          if (hasSpotToSend(r) && (await fileSpotWithReport(convex, r, now)) === null)
+            leftOff = true;
         const reportId = await saveSheetEditOnWeb(convex, post);
+        if (leftOff) toast({ title: ACCIDENT_WEB_WORDS.pinLeftOff });
         capture('report_updated');
         exits.onDone(reportId);
       } catch (error) {
@@ -312,7 +354,7 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   };
 
   // Open water or thin ice a failed send already put on the map stays there: the leave says so (B07).
-  const pinsOut = attempt !== null && postHasPinsOut(attempt);
+  const pinsOut = (attempt !== null && postHasPinsOut(attempt)) || (!editing && spotIsOut(post));
   const onDiscard = () => {
     if (post.dirty || sent || pinsOut) setDiscarding(true);
     else exits.onDiscard();
@@ -340,7 +382,9 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   };
 
   const minor = profile ? isMinor(profile.dateOfBirth, Date.now()) : false;
+  const canPin = profile?.canPostHazards !== false;
   if (!active) return null;
+  const spotFor = post.reports.find((r) => r.id === spot.pickingFor);
   const waitingForLake = active.sheet.waterBodyId === undefined && active.coord === undefined;
   const ordinal = ordered.findIndex((r) => r.id === active.id) + 1;
   const saved = savedState({ editing, persistedAt, online, now: Date.now() });
@@ -376,6 +420,19 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
               reportId={active.id}
               photosBusy={photosBusy}
               onPhotos={(files) => void addPhotosFromCards(files)}
+              accident={active.sheet.scalars.accident !== undefined}
+              onAccident={(on) => {
+                if (on) {
+                  capture('accident_section_added', { entry: 'which_lake' });
+                  setLeadAt(active.id);
+                }
+                updateSheet((p) =>
+                  updateReport(p, active.id, (r) => ({
+                    ...r,
+                    sheet: startOnAccident(r.sheet, on),
+                  })),
+                );
+              }}
             />
           ) : phone ? (
             <PhoneInstrumentStrip
@@ -418,6 +475,12 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
                     body={body}
                     gaps={gapsFor(refusals, active.id)}
                     editing={editing}
+                    accident={{
+                      spot,
+                      canPin,
+                      needsWho: needsAccidentWho(refusals, active.id),
+                      lead: leadAt === active.id && !waitingForLake,
+                    }}
                   />
                 </div>
               </div>
@@ -490,6 +553,37 @@ function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {serious !== undefined ? (
+        <AccidentWaitDialog
+          // Down while the spot is picked on its map, and back with it on.
+          open={waiting && spot.pickingFor === null}
+          report={serious}
+          editing={editing}
+          canPin={canPin}
+          spot={spot}
+          container={container}
+          onKeep={() => setWaiting(false)}
+          onSave={() => {
+            setWaiting(false);
+            exits.onSaveForLater();
+          }}
+          onPost={() => {
+            waitAnswered.current = true;
+            setWaiting(false);
+            void onPost();
+          }}
+        />
+      ) : null}
+      {spotFor !== undefined ? (
+        <AccidentSpotFrame
+          report={spotFor}
+          body={spotFor.id === active.id ? body : null}
+          container={container}
+          onPlace={(coord) => spot.place(spotFor.id, coord)}
+          onClose={() => spot.pick(null)}
+        />
+      ) : null}
 
       <LeaveDialog
         open={discarding}
@@ -756,11 +850,16 @@ function WhichLake({
   reportId,
   photosBusy,
   onPhotos,
+  accident,
+  onAccident,
 }: {
   ordinal: number;
   reportId: string;
   photosBusy: boolean;
   onPhotos: (files: File[]) => void;
+  /** *Someone went through the ice* is on this Report already. */
+  accident: boolean;
+  onAccident: (on: boolean) => void;
 }) {
   const gpxEnabled = useFeatureFlag('gpx-import', false);
   const { gpxImport, googlePhotos, watchSkates } = useSheetSlots();
@@ -790,6 +889,16 @@ function WhichLake({
           <LakeNameSearch
             onPick={(picked) => updateSheet((p) => setReportBody(p, reportId, picked))}
           />
+        }
+        accident={
+          accident ? (
+            <AccidentStarted onRemove={() => onAccident(false)} />
+          ) : (
+            <AccidentRow
+              onAdd={() => onAccident(true)}
+              className="border-0 border-t max-md:mt-(--space-2)"
+            />
+          )
         }
         {...(watchSkates !== undefined
           ? { watch: (cards) => watchSkates({ reportId, ...cards }) }
