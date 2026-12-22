@@ -365,15 +365,20 @@ prod at the cutover. Every step can be undone, and nothing here runs until the p
   and Gmail's dots don't hide one). A group's own address deletes only the mail Google sent as the
   group (its notices), never a member's post: a message still being fetched (its sender reads as the
   group's until then) is never touched by a deletion pass.
-- **Matching** is by `List-Id` (`<slug.googlegroups.com>` against each group's address), else a group
-  address among the recipients, else none: an unmatched message is kept and counted under
-  *Unmatched*. The day's count is taken when the webhook arrives, by recipient, and moves if the
-  fetched `List-Id` names another group. Every group matches, test groups and ones turned off alike.
+- **Matching** is by `List-Id` (`<slug.googlegroups.com>` against each group's address), else by
+  `Sender` when it is exactly a group's address, else a group address among the recipients, else none:
+  an unmatched message is kept and counted under *Unmatched*. The day's count is taken when the
+  webhook arrives, by recipient, and moves if the fetched headers name another group. Every group
+  matches, test groups and ones turned off alike. *`Sender` was added on 2026-12-22:* of the first 32
+  group messages on production none had a `List-Id` in the archive, and the 5 no group matched all
+  carried their group's address as `Sender`. It outranks the recipients because it names the group
+  that sent this copy: a post to two groups arrives twice with the same recipients. Messages stored
+  before it keep the match they had.
 - **Limits.** At most 300 messages a UTC day for each group, and 300 for the unmatched mail, so one
   noisy group can't use up the others' room. Past its group's cap a message is counted *past 300 a
   day* and kept by its Resend id alone (no sender, no words), so a redelivery is still a duplicate,
   even after midnight; it is never fetched. The cap is spent when the webhook lets a message in and
-  is never given back: a cross-post whose fetched `List-Id` moves it to another group moves the count
+  is never given back: a cross-post whose fetched headers move it to another group moves the count
   the tab shows, but the group it left stays as full as it was, and when the group it moves to is
   already at its cap that day the message is kept by its id alone, counted past that group's cap,
   its words dropped. A fetch is tried three times, at support's spacing, then
