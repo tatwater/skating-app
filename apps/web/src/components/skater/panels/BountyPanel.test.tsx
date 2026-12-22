@@ -158,7 +158,10 @@ describe('BountyPanel', () => {
   it('marks a candidate whose readings carry the thin-ice warning', async () => {
     seed({
       fulfillingReports: [
-        { ...DETAIL.fulfillingReports[0], thinIce: { underTwo: true, found: '1.5″' } },
+        {
+          ...DETAIL.fulfillingReports[0],
+          thinIce: { underTwo: true, throughout: true, found: '1.5″' },
+        },
         DETAIL.fulfillingReports[1],
       ],
     });

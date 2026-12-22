@@ -17,7 +17,7 @@ import { THIN_ICE_LINKS_HEAD, ThinIceBanner } from './ThinIceBanner';
 
 beforeAll(polyfillAnimate);
 
-const THIN = { underTwo: true, found: '1.25″' } as const;
+const THIN = { underTwo: true, throughout: true, found: '1.25″' } as const;
 
 describe('ThinIceBanner', () => {
   it('says what was found and what it can do, with no way to dismiss it', () => {

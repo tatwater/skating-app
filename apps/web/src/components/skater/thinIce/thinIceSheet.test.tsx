@@ -7,6 +7,7 @@ import {
   THIN_ICE_QUESTIONS,
   type ThicknessReadingInput,
   thinFigureNudge,
+  thinIceOf,
   toReportInput,
 } from '@skating/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -62,7 +63,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-describe('who it is for, under 2″', () => {
+describe('who it is for, with nothing over 2″', () => {
   it('rests on Experienced only, with the other two unavailable and the reason said', () => {
     const s = open([reading(1.5)]);
     expect(button('Experienced only')).toHaveAttribute('aria-pressed', 'true');
@@ -109,6 +110,23 @@ describe('who it is for, under 2″', () => {
     expect(screen.queryByText(THIN_ICE_QUESTIONS.audience)).toBeNull();
     click('Beginner-friendly');
     expect(sheetAudience(s.sheet())).toBeUndefined();
+  });
+
+  it('is all the author’s with one thin spot on a thicker lake, and the warning still shows', () => {
+    const s = open([reading(5), reading(1, 'reading:2')]);
+    for (const name of ["Don't go", 'Experienced only', 'Not for beginners', 'Beginner-friendly']) {
+      expect(button(name)).not.toHaveAttribute('aria-disabled');
+    }
+    expect(screen.queryByText(THIN_ICE_QUESTIONS.audience)).toBeNull();
+    click('Beginner-friendly');
+    const sent = toReportInput(s.sheet());
+    expect(sent.suitability).toBe('beginner_friendly');
+    expect(thinIceOf(sent.iceThickness)).toMatchObject({ found: '1″', throughout: false });
+    // The optional questions are still asked: they are about the thin spot.
+    expect(screen.getByRole('region', { name: THIN_ICE_QUESTIONS.title })).toBeInTheDocument();
+    // Taking the thicker reading away leaves only thin ice, and holds it again.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0] as HTMLElement);
+    expect(sheetAudience(s.sheet())).toBe('experienced_only');
   });
 
   it('is open at exactly 2″, and for a spot that didn’t hold alone', () => {

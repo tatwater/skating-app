@@ -1,28 +1,36 @@
 import {
   type FeedCardData,
+  inchesToCm,
   promiseNudge,
   type SheetAction,
+  SUITABILITIES,
+  SUITABILITY_LABELS,
+  sheetThinIce,
   THIN_ICE_MORE,
   THIN_ICE_NOT_ALL_CLEAR,
   THIN_ICE_QUESTIONS,
   THIN_ICE_TITLE,
+  type ThinIce,
   thinFigureNudge,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 
 import { must } from '../../kit/storyKit';
 import { FeedCard } from '../cards/FeedCard';
 import { ReportCard } from '../cards/ReportCard';
+import { GroupShareView } from '../panels/GroupShare';
 import { InsetCard, PanelColumn } from '../panels/InsetCard';
 import { BOARD_NOW, CARD_PAT, CARD_THIN, POST_ANA, REPORT_THIN } from '../panels/panelFixtures';
 import { ReportPanelView } from '../panels/ReportPanelView';
 import { StoryRouter } from '../panels/storyRouter';
+import { SheetShare } from '../sheet/SheetShare';
 import { ADD_SPOT } from '../sheet/ThicknessPanel';
 import { pairQuads, SkaterPair } from '../storySupport';
 import { ThinIceBanner } from './ThinIceBanner';
 import { ThinIceSheet } from './thinIceStoryParts';
+import { THIN_ICE_EMAIL_NOTE } from './thinIceWords';
 
 /**
  * Thin ice, everywhere the website says it: the warning on an open report and its long text, the mark
@@ -73,7 +81,9 @@ export const BannerNarrow: Story = {
     <SkaterPair>
       {() => (
         <div className="w-[18rem]">
-          <ThinIceBanner thin={{ underTwo: false, found: 'a spot that didn’t hold' }} />
+          <ThinIceBanner
+            thin={{ underTwo: false, throughout: false, found: 'a spot that didn’t hold' }}
+          />
         </div>
       )}
     </SkaterPair>
@@ -87,7 +97,10 @@ export const WhyItMatters: Story = {
     <SkaterPair height="44rem">
       {(_mode, container) => (
         <div className="p-(--space-4)">
-          <ThinIceBanner thin={{ underTwo: true, found: '1.5″' }} container={container} />
+          <ThinIceBanner
+            thin={{ underTwo: true, throughout: true, found: '1.5″' }}
+            container={container}
+          />
         </div>
       )}
     </SkaterPair>
@@ -133,7 +146,7 @@ export const WhyItMattersOpen: Story = {
 const HELD_THIN: FeedCardData = {
   ...CARD_PAT,
   reportId: 'r8',
-  thinIce: { underTwo: false, found: 'a spot that didn’t hold' },
+  thinIce: { underTwo: false, throughout: false, found: 'a spot that didn’t hold' },
 };
 
 /** The mark on a lake's rows and in a post, beside a report that carries none. */
@@ -162,11 +175,11 @@ export const Cards: Story = {
                 {
                   ...must(POST_ANA.reports[0]),
                   suitability: 'experienced_only',
-                  thinIce: { underTwo: true, found: '1.25″' },
+                  thinIce: { underTwo: true, throughout: true, found: '1.25″' },
                 },
                 {
                   ...must(POST_ANA.reports[1]),
-                  thinIce: { underTwo: false, found: 'a spot that didn’t hold' },
+                  thinIce: { underTwo: false, throughout: false, found: 'a spot that didn’t hold' },
                 },
               ],
             }}
@@ -212,7 +225,7 @@ const UNDER_TWO: SheetAction[] = [
   },
 ];
 
-/** Under 2″: *Great* stays, the audience is held with its reason, and the optional questions follow. */
+/** Nothing over 2″: *Great* stays, the audience is held with its reason, and the optional questions follow. */
 export const SheetUnderTwo: Story = {
   args: {} as never,
   render: () => (
@@ -235,6 +248,92 @@ export const SheetUnderTwo: Story = {
     );
     await expect(q.getByRole('button', { name: 'Great' })).toHaveAttribute('aria-pressed', 'true');
     await expect(q.getByRole('region', { name: THIN_ICE_QUESTIONS.title })).toBeVisible();
+  },
+};
+
+/** The report the sheet would send, as its reader gets the warning: over the sheet that made it. */
+function MixedSheet({ id }: { id: string }) {
+  const [thin, setThin] = useState<ThinIce | null>(null);
+  return (
+    <Sheet>
+      {thin !== null && <ThinIceBanner thin={thin} className="mb-(--space-4)" />}
+      <ThinIceSheet
+        id={id}
+        start={MIXED}
+        onReport={(r) => {
+          const next = sheetThinIce(r.sheet);
+          queueMicrotask(() => setThin((was) => (was?.found === next?.found ? was : next)));
+        }}
+      />
+    </Sheet>
+  );
+}
+
+const MIXED = [5, 1].map(
+  (inches, i): SheetAction => ({
+    type: 'select',
+    field: 'thickness',
+    key: `reading:${i + 1}`,
+    value: { method: 'measured', valueCm: inchesToCm(inches) },
+  }),
+);
+
+/** 5″ and 1″ on one lake: the audience stays the author's, all four of it, and the warning still shows. */
+export const SheetOneThinSpot: Story = {
+  args: {} as never,
+  render: () => <SkaterPair>{(mode) => <MixedSheet id={`mixed-${mode}`} />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const q = within(quad);
+      await expect(await q.findByRole('note')).toHaveTextContent(/^Thin ice reported: 1″\./);
+      for (const s of SUITABILITIES) {
+        await expect(q.getByRole('button', { name: SUITABILITY_LABELS[s] })).not.toHaveAttribute(
+          'aria-disabled',
+        );
+      }
+    }
+  },
+};
+
+const SHARE_OFFER = {
+  groups: [{ id: 'g1', name: 'Upper Valley Skaters' }],
+  states: ['NH'],
+  left: 3,
+  replyTo: 'ana@example.test',
+  allowed: true,
+};
+
+/** The two places an author shares to a group, each saying the email will carry a note about thin ice. */
+export const Sharing: Story = {
+  args: {} as never,
+  render: () => (
+    <SkaterPair>
+      {() => (
+        <StoryRouter>
+          <div className="flex w-full max-w-[27.5rem] flex-col gap-(--space-6)">
+            <SheetShare
+              offer={SHARE_OFFER}
+              checked={false}
+              disabled={false}
+              thinIce
+              onCheckedChange={fn()}
+            />
+            <GroupShareView
+              state={{ share: null, offer: SHARE_OFFER, lakes: 1, thinIce: true }}
+              now={BOARD_NOW}
+              onShare={fn()}
+              onCancel={fn()}
+            />
+          </div>
+        </StoryRouter>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const notes = await within(quad).findAllByText(new RegExp(THIN_ICE_EMAIL_NOTE));
+      await expect(notes).toHaveLength(2);
+    }
   },
 };
 

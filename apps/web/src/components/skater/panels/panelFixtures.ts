@@ -109,7 +109,7 @@ export const REPORT_THIN: ReportPanelData = {
     vantageLabel: null,
     sightingLabels: [],
   },
-  thinIce: { underTwo: true, found: '1.25″' },
+  thinIce: { underTwo: true, throughout: true, found: '1.25″' },
   postTitle: 'First black ice of the year',
   postBody:
     'Smooth, clear and singing the whole time. We kept to the shallow end and turned back where it got thinner by the inlet.',
@@ -224,7 +224,7 @@ export const CARD_THIN: FeedCardData = {
   surfaceTags: ['glass'],
   skateQuality: 'great',
   author: { displayName: 'Ana Morales', username: 'amorales' },
-  thinIce: { underTwo: true, found: '1.25″' },
+  thinIce: { underTwo: true, throughout: true, found: '1.25″' },
 };
 
 export const CARD_SARAH: FeedCardData = {

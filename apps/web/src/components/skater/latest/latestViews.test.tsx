@@ -515,7 +515,7 @@ describe('RecommendedStrip', () => {
   });
 
   it('marks thin ice on the card and on each of the lake’s other reports', () => {
-    const thinIce = { underTwo: true, found: '1.5″' };
+    const thinIce = { underTwo: true, throughout: true, found: '1.5″' };
     render(
       <RecommendedStrip
         bundles={[
@@ -523,7 +523,11 @@ describe('RecommendedStrip', () => {
             waterBodyId: 'wb1',
             cards: [
               { ...REPORT, thinIce },
-              { ...REPORT, reportId: 'rep2', thinIce: { underTwo: false, found: '2″' } },
+              {
+                ...REPORT,
+                reportId: 'rep2',
+                thinIce: { underTwo: false, throughout: false, found: '2″' },
+              },
             ],
           },
         ]}

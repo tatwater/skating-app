@@ -186,7 +186,7 @@ describe('bountyCards', () => {
               authorName: 'Ana Morales',
               skateEndTime: NOW - 3_600_000,
               skateQuality: 'great',
-              thinIce: { underTwo: true, found: '1.5″' },
+              thinIce: { underTwo: true, throughout: true, found: '1.5″' },
             },
           ],
         },
