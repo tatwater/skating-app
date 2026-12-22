@@ -226,12 +226,20 @@ async function weatherMatchedFor(
 }
 
 /**
- * `{ thinIce }` for a report that carries the thin-ice warning (D500), else nothing: the one field
- * every compact report row spreads in, so a card, a bounty's candidate and a digest's line agree.
+ * The marks a report wears wherever it is one row among others: `thinIce` when it carries the thin-ice
+ * warning (D500), `wentThrough` when it says someone went through the ice (D501), else nothing. Every
+ * compact report row spreads this in, so a card, a bounty's candidate and a digest's line agree. It says
+ * that it happened and nothing of who, or how they are.
  */
-export function thinIceField(r: Pick<Doc<'reports'>, 'iceThickness'>): { thinIce?: ThinIce } {
+export function markFields(r: Pick<Doc<'reports'>, 'iceThickness' | 'accident'>): {
+  thinIce?: ThinIce;
+  wentThrough?: true;
+} {
   const thinIce = thinIceOf(r.iceThickness);
-  return thinIce ? { thinIce } : {};
+  return {
+    ...(thinIce ? { thinIce } : {}),
+    ...(r.accident !== undefined ? { wentThrough: true as const } : {}),
+  };
 }
 
 /**
@@ -254,7 +262,6 @@ export async function toFeedCard(
     reportId: r._id,
     waterBodyId: r.waterBodyId,
     bodyName: body.name,
-    ...(r.accident !== undefined ? { wentThrough: true as const } : {}),
     // The bay name, when the lake has one (A02/D60) — `buildFeedCardView` composes it ahead of the
     // body and the town through `formatLocationLine`, so the card can't disagree with report detail.
     ...(r.subAreaName !== undefined ? { subAreaName: r.subAreaName } : {}),
@@ -286,7 +293,7 @@ export async function toFeedCard(
     // only ever built for a visible report, the same gate the full report sits behind.
     ...(thickness ? { thickness } : {}),
     // From the readings as stored, so a report from before the warning carries it too (D500).
-    ...thinIceField(r),
+    ...markFields(r),
     ...(excerpt ? { notesExcerpt: excerpt } : {}),
     ...(await cardCountsFor(ctx, r, caches.viewer?._id ?? '', sets.blocked)),
     ...(await putInNameFor(ctx, r, body, caches)),
