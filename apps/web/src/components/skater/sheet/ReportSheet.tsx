@@ -112,17 +112,27 @@ const SENT_COPY =
  * The model, the doors, what refuses a Post and what *Post* does are all core's and the store's
  * (`postSheet`, `flushPost`, `sendSheet`) — the same sheet the phone draws; this is the composition.
  */
-export function ReportSheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
+export function ReportSheet(props: SheetProps) {
   // Phone (row 9): the instrument is a summary strip, which takes no mode.
   const phone = useIsPhone();
   return (
     <ConsoleModeProvider instrument={!phone}>
-      <Sheet post={post} exits={exits} />
+      <Sheet {...props} />
     </ConsoleModeProvider>
   );
 }
 
-function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
+interface SheetProps {
+  post: PostSheet;
+  exits: ReportSheetExits;
+  /**
+   * The host is asking *Leave without posting?* (a Back, a link): a lake's *Remove …?* closes as if
+   * kept, so one question is up at a time and the leave's answer leaves nothing behind it.
+   */
+  leaveAsked?: boolean;
+}
+
+function Sheet({ post, exits, leaveAsked = false }: SheetProps) {
   const convex = useConvex();
   const { capture } = useAnalytics();
   const profile = useQuery(api.profiles.current, {});
@@ -145,6 +155,9 @@ function Sheet({ post, exits }: { post: PostSheet; exits: ReportSheetExits }) {
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState<SheetReport | null>(null);
+  useEffect(() => {
+    if (leaveAsked) setRemoving(null);
+  }, [leaveAsked]);
   const [discarding, setDiscarding] = useState(false);
   const [photosBusy, setPhotosBusy] = useState(false);
   // "Also share to N groups" (9.7, 9.8): unticked each time a sheet opens, but a failed "Post and

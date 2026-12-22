@@ -132,9 +132,9 @@ vi.mock('./useSheetBody', () => ({
 
 const exits = { onClose: vi.fn(), onDiscard: vi.fn(), onDone: vi.fn(), onAsking: vi.fn() };
 
-function Connected() {
+function Connected({ leaveAsked = false }: { leaveAsked?: boolean }) {
   const post = useSheet();
-  return post === null ? null : <ReportSheet post={post} exits={exits} />;
+  return post === null ? null : <ReportSheet post={post} exits={exits} leaveAsked={leaveAsked} />;
 }
 
 /**
@@ -850,6 +850,20 @@ describe('the rest of the paths', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Keep it' }));
     await waitFor(() => expect(screen.queryByText('Remove Mascoma Lake?')).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { name: 'Mascoma Lake' })).toBeInTheDocument();
+  });
+
+  it('a lake’s Remove gives way to the host’s leave question, as if kept', async () => {
+    setSheet(withLake(openSheet()));
+    const { rerender } = render(<Connected />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
+    expect(await screen.findByText('Remove Mascoma Lake?')).toBeInTheDocument();
+    rerender(<Connected leaveAsked />);
+    await waitFor(() => expect(screen.queryByText('Remove Mascoma Lake?')).not.toBeInTheDocument());
+    // Answered Keep writing: the lake is still there, and its Remove asks afresh.
+    rerender(<Connected />);
+    expect(screen.getByRole('heading', { name: 'Mascoma Lake' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Mascoma Lake from the report' }));
+    expect(await screen.findByText('Remove Mascoma Lake?')).toBeInTheDocument();
   });
 
   it('says what a restore could not keep, and lets the author dismiss it', () => {
