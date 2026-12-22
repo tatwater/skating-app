@@ -72,7 +72,13 @@ type ParsedPayload =
   | { kind: 'accident'; waterBodyId: string; reportId: string }
   | {
       kind: 'digest';
-      bodies: { waterBodyId: string; reportId: string; count: number; thinReportId?: string }[];
+      bodies: {
+        waterBodyId: string;
+        reportId: string;
+        count: number;
+        thinReportId?: string;
+        accidentReportId?: string;
+      }[];
       totalCount: number;
     }
   | {
@@ -214,6 +220,7 @@ export function parsePayload(
           reportId: b.reportId,
           count: isNumber(b.count) ? b.count : 1,
           ...(isString(b.thinReportId) ? { thinReportId: b.thinReportId } : {}),
+          ...(isString(b.accidentReportId) ? { accidentReportId: b.accidentReportId } : {}),
         });
       }
       if (bodies.length === 0) return null;
@@ -313,6 +320,21 @@ async function thinIceFor(
     if (report?.moderationStatus !== 'visible') continue;
     const thinIce = thinIceOf(report.iceThickness);
     if (thinIce) return { thinIce };
+  }
+  return {};
+}
+
+/** `{ wentThrough }` when a digest lake's newest report, or the one it names, is still of an accident (D501). */
+async function wentThroughFor(
+  load: Loader,
+  ids: { reportId: string; accidentReportId?: string },
+): Promise<{ wentThrough?: true }> {
+  for (const id of [ids.reportId, ids.accidentReportId]) {
+    if (id === undefined) continue;
+    const report = await load.get('reports', id);
+    if (report?.moderationStatus === 'visible' && report.accident !== undefined) {
+      return { wentThrough: true };
+    }
   }
   return {};
 }
@@ -478,6 +500,7 @@ async function resolveOne(
           target: { id: entry.reportId, available: report?.moderationStatus === 'visible' },
           count: entry.count,
           ...(await thinIceFor(load, entry)),
+          ...(await wentThroughFor(load, entry)),
         });
       }
       return { ...base, type: 'nearby_report_digest', bodies, totalCount: payload.totalCount };

@@ -776,6 +776,9 @@ const ACTION_WORDS: Record<AuditAction, string> = {
   erase_support_conversation: 'Erased support conversation',
   hold_support_conversation: 'Kept support conversation for a legal reason',
   lift_support_hold: 'Lifted legal hold',
+  // An accident report's two staff levers (D501).
+  clear_rescue_words: 'Cleared who helped',
+  hide_from_strip: 'Took report out of the strip',
   // T0 PLACEHOLDER (B01-5e): words for the copy pass; the photos slice's web builder settles it.
   purge_photo: 'Deleted photo file',
   author_resolve_access_alert: 'Said “It’s open” on their pinned alert',

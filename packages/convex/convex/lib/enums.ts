@@ -467,6 +467,11 @@ export const MODERATION_ACTIONS = [
   // rows carry who and when for good, with a fixed reason: never the hold's note.
   'hold_support_conversation',
   'lift_support_hold',
+  // An accident report's two staff levers (D501): the words about who helped cleared, for someone named
+  // there who asked to be left out, and the report taken out of the strip above Latest without hiding
+  // it. The first row never carries the words.
+  'clear_rescue_words',
+  'hide_from_strip',
   // B01-5e, photos (D222): a removed photo's bytes deleted 30 days on, by the sweep with no actor.
   // Permanent; a photo's hide and removal reuse `hide` / `remove` / `restore` on the `photo` target.
   'purge_photo',
@@ -747,6 +752,7 @@ export const NOTIFICATION_QUEUE_KINDS = [
   'favorite',
   'great',
   'thin', // `thin_ice_report` — thin throughout, within the drive of someone who asked (D500)
+  'accident', // `accident_report` — someone went through, on a favorite or within the drive (D501)
   'thumb', // `report_rated` — helpful thumbs on your report or hazard
   'corroboration', // `report_rated` — later reports agreeing with yours
   'comment', // `report_commented` — comments on your report
