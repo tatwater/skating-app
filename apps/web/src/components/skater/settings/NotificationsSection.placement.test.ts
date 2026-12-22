@@ -10,7 +10,14 @@ import { NOTIFICATION_GROUPS } from './NotificationsSection';
  */
 describe('the moderator’s-decision toggle', () => {
   it('reads the groups in core’s order, every key once', () => {
-    expect(NOTIFICATION_GROUPS.flatMap((g) => g.keys)).toEqual([...NOTIFICATION_PREF_ORDER]);
+    // Core's list, which the phone shows ungrouped, opens on the accident switch (D501). Here it sits
+    // with the others that reach out from home, first among them.
+    const rest = (keys: readonly string[]) => keys.filter((k) => k !== 'accidentReport');
+    const shown = NOTIFICATION_GROUPS.flatMap((g) => g.keys);
+    expect(rest(shown)).toEqual(rest(NOTIFICATION_PREF_ORDER));
+    expect(shown.filter((k) => k === 'accidentReport')).toHaveLength(1);
+    expect(NOTIFICATION_PREF_ORDER[0]).toBe('accidentReport');
+    expect(NOTIFICATION_GROUPS.find((g) => g.title === 'Nearby')?.keys[0]).toBe('accidentReport');
   });
 
   it('sits in Moderation and recording, after the flag ruling', () => {

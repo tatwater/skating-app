@@ -5,6 +5,7 @@ import {
   TRUST_CLASS_LABELS,
   type TrustClass,
 } from '@skating/core';
+import { accidentMarkOf } from '@/lib/accidentWords';
 import { thinIceMark } from '../thinIce/thinIceWords';
 
 /**
@@ -158,6 +159,7 @@ export function bountyCards(
         name: r.authorName,
         line: [
           dayKicker(r.skateEndTime, now, timeZone),
+          accidentMarkOf(r),
           r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
           thinIceMark(r.thinIce),
         ]

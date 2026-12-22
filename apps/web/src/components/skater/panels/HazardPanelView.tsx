@@ -1,6 +1,7 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronRight } from '@fortawesome/sharp-light-svg-icons';
 import {
+  ACCIDENT_READ,
   FOOTPRINT_IS_APPROXIMATE,
   type HazardType,
   type HazardVerdict,
@@ -16,7 +17,9 @@ import { Avatar } from '../../kit/avatar';
 import { Badge } from '../../kit/badge';
 import { Button } from '../../kit/button';
 import { PersonName } from '../../PersonName';
+import { ACCIDENT_LINK, AccidentLine } from '../accident/AccidentLine';
 import { CardHead, CardNote, CardRule, PlaceGlyph, useCardEscape } from './InsetCard';
+import { panelTriggerProps } from './panelNavigation';
 
 /**
  * The open hazard (boards 2.1–2.3), props only: what it is and where, how current the report is,
@@ -41,6 +44,11 @@ export interface HazardPanelData {
   bodyName: string | null;
   /** The place before the lake: the bay, or the place line ("The Narrows, by Shaker Bridge"). */
   subAreaName?: string;
+  /**
+   * Someone went in here (D501): the dated line, and the report to read when there's one this viewer
+   * can open.
+   */
+  accident?: { line: string; reportId: string | null } | null;
   /** "Recently reported", "Not confirmed recently" — the observation's age, never the ice's state. */
   freshnessLabel: string;
   fresh: boolean;
@@ -140,6 +148,21 @@ export function HazardPanelView({
   return (
     <>
       <CardHead kind="Hazard" title={data.title} where={where} />
+      {data.accident != null && (
+        <AccidentLine line={data.accident.line}>
+          {data.accident.reportId !== null && (
+            <Link
+              to="/report/$id"
+              params={{ id: data.accident.reportId }}
+              data-attr="hazard-accident-report"
+              {...panelTriggerProps('report', data.accident.reportId)}
+              className={ACCIDENT_LINK}
+            >
+              {ACCIDENT_READ}
+            </Link>
+          )}
+        </AccidentLine>
+      )}
       <div className="flex flex-wrap items-center gap-(--space-1_5)">
         {data.fresh ? (
           <Badge>{data.freshnessLabel}</Badge>

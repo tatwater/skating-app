@@ -133,6 +133,7 @@ const MASCOMA_HEADER: LakeHeaderProps = {
   ],
   favorite: { on: false, pending: false, onToggle: fn() },
   newReport: link('/water/mascoma?post=new&postBody=mascoma'),
+  reportAccident: link('/water/mascoma?post=new&postBody=mascoma'),
   reportHazard: link('/water/mascoma?act=hazard'),
   postBounty: link('/water/mascoma?act=bounty'),
   directions: {
@@ -306,6 +307,7 @@ export const LakeReports: Story = {
       'Report a hazard',
       'Post a bounty',
       'Directions to parking',
+      'Someone went through the ice? Report it',
     ]) {
       await userEvent.tab();
       await expect(document.activeElement).toBe(q.getByRole('link', { name }));

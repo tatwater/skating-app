@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useIsMidWidth } from '@/lib/usePhoneLayout';
+import { useIsMidWidth, useIsPhone } from '@/lib/usePhoneLayout';
 import { cn } from '@/lib/utils';
 import { useChromeStore } from '@/stores/chromeStore';
 import { PanelDrawerHost } from '../panels/PanelDrawer';
@@ -20,10 +20,14 @@ import { LatestPhoneBar } from '../phone/LatestPhoneBar';
  * Recommended never steps out with it (D50): its reports are subtracted from the feed, so a hidden
  * strip would hide them everywhere. Between `md` and `xl` it rides at the top of the feed column —
  * one copy, mounted where it shows; below `md` it stays in the right column the phone bar opens.
+ *
+ * The accident strip (D501) sits above Recommended in the right column, and at the top of the feed at
+ * every narrower width, the phone's included: it can't wait behind a button.
  */
 export function LatestFrame({
   filters,
   feed,
+  accidents,
   recommended,
   aside,
   report,
@@ -31,6 +35,8 @@ export function LatestFrame({
 }: {
   filters: ReactNode;
   feed: ReactNode;
+  /** The accident strip: over Recommended, or the head of the feed below `xl`. */
+  accidents?: ReactNode;
   /** The Recommended strip: the right column's head, or the feed's between `md` and `xl`. */
   recommended?: ReactNode;
   aside: ReactNode;
@@ -45,6 +51,8 @@ export function LatestFrame({
   const chosen = useChromeStore((s) => s.latestPhonePane);
   const pane = open ? 'feed' : chosen;
   const midWidth = useIsMidWidth();
+  const phone = useIsPhone();
+  const oneColumn = midWidth || phone;
   const phoneColumn = 'max-md:w-full max-md:flex-1 max-md:px-(--space-4) max-md:pt-(--space-4)';
   return (
     <PanelDrawerHost className="h-full min-h-0" drawer={open ? report : undefined}>
@@ -76,6 +84,11 @@ export function LatestFrame({
             inert={open || undefined}
             className="h-full overflow-y-auto pt-(--space-7) pb-(--space-14) max-md:px-(--space-4) max-md:pt-(--space-4)"
           >
+            {oneColumn && accidents && (
+              <div data-slot="latest-accidents-lead" className="mb-(--space-6)">
+                {accidents}
+              </div>
+            )}
             {midWidth && recommended && (
               <div data-slot="latest-recommended-lead" className="mb-(--space-6)">
                 {recommended}
@@ -91,6 +104,7 @@ export function LatestFrame({
             pane === 'wanted' && `max-md:flex ${phoneColumn}`,
           )}
         >
+          {!oneColumn && accidents}
           {!midWidth && recommended}
           {aside}
         </aside>

@@ -3,6 +3,8 @@ import { faPen } from '@fortawesome/sharp-light-svg-icons';
 import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
+  ACCIDENT_COMMENT_NOTE,
+  ACCIDENT_MARK,
   describeLocatedChip,
   describeSighting,
   describeSnow,
@@ -24,8 +26,12 @@ import {
 } from '@skating/core';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery } from 'convex/react';
-import { useMemo, useState } from 'react';
+import { type ComponentProps, type ReactNode, useMemo, useState } from 'react';
+import { ACCIDENT_WEB_WORDS } from '../../../lib/accidentWords';
+import { toastServerRefusal } from '../../../lib/limitToast';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
+import { useRole } from '../../../lib/useRole';
+import { AccidentStaffActions } from '../../admin/accident/AccidentStaffActions';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,8 +46,10 @@ import {
   AlertDialogTrigger,
 } from '../../kit/alert-dialog';
 import { Button } from '../../kit/button';
+import { toast } from '../../kit/toast';
 import { ModeratorActions } from '../../ModeratorActions';
 import { RevisionHistory } from '../../RevisionHistory';
+import { accidentStory } from '../accident/accidentStoryModel';
 import { defineMapSpec, HIDDEN_MAP_SPEC, panelMapSpec } from '../map/mapSpec';
 import { useMapSpec } from '../map/useMapSpec';
 import { Comments } from './CommentThread';
@@ -92,6 +100,12 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     api.profiles.publicByIds,
     useSignedInArgs(report ? { profileIds: [report.authorId] } : 'skip'),
   );
+  // An accident's time is told on the lake's clock (D501), and only such a report asks for it.
+  const lakeZone = useQuery(
+    api.waterBodies.timeZone,
+    report?.accident !== undefined ? { waterBodyId: report.waterBodyId } : 'skip',
+  );
+  const setRescue = useMutation(api.accidents.setRescue);
   const photos = useQuery(
     api.photos.getUrls,
     useSignedInArgs(report && report.photoIds.length > 0 ? { reportId: rid } : 'skip'),
@@ -189,6 +203,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           },
     authorBlocked,
     claims: {
+      accidentLabel: report.accident !== undefined ? ACCIDENT_MARK : null,
       suitabilityLabel: report.suitability ? SUITABILITY_LABELS[report.suitability] : null,
       isDontGo: report.suitability === 'dont_go',
       qualityLabel: report.skateQuality ? SKATE_QUALITY_LABELS[report.skateQuality] : null,
@@ -202,6 +217,16 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       ],
       conflicting: report.conflicting === true,
     },
+    // Held until the author and the lake's clock are both in, so no name or hour changes as it's read.
+    accident:
+      report.accident === undefined || authors === undefined || lakeZone === undefined
+        ? null
+        : accidentStory(report.accident, {
+            skateEndTime: report.skateEndTime,
+            authorName: author === null || author.deleted ? null : author.displayName,
+            timeZone: lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+            now,
+          }),
     ...(post?.title !== undefined ? { postTitle: post.title } : {}),
     ...(post?.body !== undefined ? { postBody: post.body } : {}),
     iceTypes: report.iceTypes.map((chip) => describeLocatedChip(chip, report.bayNames)),
@@ -233,9 +258,21 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       />
     ) : undefined;
 
+  const canChange = isOwn && report.moderationStatus === 'visible' && !leaving;
+  const saveRescue = async (rescue: string | null): Promise<boolean> => {
+    try {
+      await setRescue({ reportId: rid, rescue });
+      return true;
+    } catch (error) {
+      if (!toastServerRefusal(error))
+        toast({ title: ACCIDENT_WEB_WORDS.rescueFailed, tone: 'bad' });
+      return false;
+    }
+  };
+
   const foot =
     isOwn && me ? (
-      report.moderationStatus === 'visible' && !leaving ? (
+      canChange ? (
         <OwnActions reportId={reportId} />
       ) : undefined
     ) : (
@@ -254,14 +291,29 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       <ReportPanelView
         data={data}
         weather={weather}
-        share={
-          isOwn && report.postId && report.moderationStatus === 'visible' && !leaving ? (
-            <GroupShare postId={report.postId} />
-          ) : undefined
+        share={canChange && report.postId ? <GroupShare postId={report.postId} /> : undefined}
+        {...(canChange ? { onSaveRescue: saveRescue } : {})}
+        comments={
+          <Comments
+            reportId={reportId}
+            now={now}
+            {...(report.accident !== undefined ? { note: ACCIDENT_COMMENT_NOTE } : {})}
+          />
         }
-        comments={<Comments reportId={reportId} now={now} />}
       />
-      {me && !isOwn ? <ModeratorTools reportId={reportId} postId={report.postId ?? null} /> : null}
+      {me && !isOwn ? (
+        <ModeratorTools reportId={reportId} postId={report.postId ?? null}>
+          {report.accident !== undefined ? (
+            <AccidentTools
+              reportId={reportId}
+              accident={report.accident}
+              skateEndTime={report.skateEndTime}
+              postedAt={report.createdAt}
+              now={now}
+            />
+          ) : null}
+        </ModeratorTools>
+      ) : null}
       {/* The map's key for the line it draws: only over the lake, only with a track, and only once
           it knows whose track it is (so the author's own never reads as someone else's first). */}
       <ReportTrackKey
@@ -282,7 +334,15 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
  * renders nothing for anyone else, so the section only appears for a moderator. They keep the old
  * console's skin until the console's report tools replace them.
  */
-function ModeratorTools({ reportId, postId }: { reportId: string; postId: string | null }) {
+function ModeratorTools({
+  reportId,
+  postId,
+  children,
+}: {
+  reportId: string;
+  postId: string | null;
+  children?: ReactNode;
+}) {
   return (
     <div
       data-slot="report-moderator"
@@ -294,8 +354,18 @@ function ModeratorTools({ reportId, postId }: { reportId: string; postId: string
       )}
       <RevisionHistory targetType="report" targetId={reportId} />
       {postId !== null && <RevisionHistory targetType="post" targetId={postId} />}
+      {children}
     </div>
   );
+}
+
+/**
+ * Staff's two levers on an accident report (D501), here because this is where one is read when nobody
+ * has flagged it. The buttons alone: how everyone is stays on the console.
+ */
+function AccidentTools(props: ComponentProps<typeof AccidentStaffActions>) {
+  const { canModerate } = useRole();
+  return canModerate ? <AccidentStaffActions {...props} /> : null;
 }
 
 /**

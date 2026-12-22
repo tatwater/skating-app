@@ -74,6 +74,7 @@ beforeEach(() => {
   fakes.queries.set('weatherDiscovery:status', { available: true, asOfDayMs: Date.now() });
   fakes.queries.set('bounties:listOpen', []);
   fakes.queries.set('posts:listFavoritePosts', []);
+  fakes.queries.set('accidents:strip', []);
 });
 
 /** The last navigation, with its `search` updater applied to `prev`. */

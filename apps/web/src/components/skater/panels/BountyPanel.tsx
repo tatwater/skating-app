@@ -7,6 +7,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { useMemo, useState } from 'react';
 
+import { accidentMarkOf } from '@/lib/accidentWords';
 import { useAnalytics } from '@/lib/analytics';
 import { cn } from '@/lib/utils';
 import { useSignedInArgs } from '../../../lib/signedInArgs';
@@ -177,6 +178,7 @@ export function BountyPanel({ bountyId }: { bountyId: string }) {
       authorName: r.authorName,
       when: whenLabel(r.skateEndTime, now).replace(' · ', ' '),
       qualityLabel: r.skateQuality ? SKATE_QUALITY_LABELS[r.skateQuality] : null,
+      accidentLabel: accidentMarkOf(r),
       thinIceLabel: thinIceMark(r.thinIce),
       isOwn: r.isOwn,
     })),

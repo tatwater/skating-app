@@ -84,9 +84,10 @@ export function ReportCard({
 }: ReportCardProps) {
   const card = buildFeedCardView(report, now);
   const link = navLinkProps(href, () => onOpen());
-  // The label stands in for everything inside the link, so the thin-ice mark is said in it too.
+  // The label stands in for everything inside the link, so the warning marks are said in it too.
   const label = [
     `Report on ${placeLine(card, hideBody) ?? card.bodyName}, ${whenLabel(card.skateEndTime, now)}`,
+    card.accidentLabel,
     card.thinIceLabel,
   ]
     .filter((part) => part !== null)

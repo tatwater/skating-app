@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import type { Id } from '@skating/convex/dataModel';
 import {
   ALSO_A_KNOWN_FEATURE,
+  accidentPinLine,
   confirmerClause,
   consensusSummary,
   disputedNote,
@@ -64,6 +65,24 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
   const cluster = useQuery(api.hazards.listClusterMembers, { hazardId: hid });
   const confirmations = useQuery(api.hazardConfirmations.listForHazard, { hazardId: hid });
   const me = useQuery(api.profiles.current, {});
+  // Someone went in here (D501): the day on the lake's clock, and the report, when the pin came with
+  // one this viewer can open.
+  const wentThroughAt = hazard?.wentThroughAt;
+  const originReportId = wentThroughAt !== undefined ? hazard?.originReportId : undefined;
+  const lakeZone = useQuery(
+    api.waterBodies.timeZone,
+    hazard && wentThroughAt !== undefined ? { waterBodyId: hazard.waterBodyId } : 'skip',
+  );
+  const origin = useQuery(
+    api.reports.get,
+    useSignedInArgs(originReportId !== undefined ? { reportId: originReportId } : 'skip'),
+  );
+  // The line goes with a report that's been taken down, and the pin stays. A visitor's read answers
+  // nothing either way, so theirs has the line and no link.
+  const accidentShows =
+    wentThroughAt !== undefined &&
+    lakeZone !== undefined &&
+    (originReportId === undefined || me === null || (me !== undefined && !!origin));
   const confirm = useMutation(api.hazardConfirmations.confirm);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -177,6 +196,15 @@ export function HazardPanel({ hazardId, action }: { hazardId: string; action?: '
     bodyId: bodyId ?? hazard.waterBodyId,
     bodyName: lakeName,
     ...(place !== undefined ? { subAreaName: place } : {}),
+    accident: accidentShows
+      ? {
+          line: accidentPinLine(
+            wentThroughAt,
+            lakeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ),
+          reportId: origin?.accident !== undefined ? origin._id : null,
+        }
+      : null,
     freshnessLabel: freshnessLabel(hazard.freshness),
     fresh: hazard.freshness === 'fresh',
     badges,
