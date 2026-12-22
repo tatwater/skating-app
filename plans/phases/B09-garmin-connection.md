@@ -1069,12 +1069,12 @@ key today); the legacy lake editor's tracks (a page being retired); the console'
 
 ## §23 — What B09-4's build found
 
-Built on `b09-4-phone` (2026-12-21), on top of B09-1. The phone's half only: `apps/mobile`, with
+Built on `b09-4-phone` (2026-12-21), on top of B09-2. The phone's half only: `apps/mobile`, with
 `fast-check` added to its dev dependencies. No schema change and no new decision.
 
 **Where it lives.** `src/lib/watchSkates.ts` (the credit's two forms, the list's order, the skate
-door's plan and words, the Settings row's words), `src/lib/skateInvitePush.ts` (every name the push
-carries), `src/lib/skateSheetOpened.ts` (the stamp that quiets the evening reminder),
+door's plan and words, the Settings row's words, the Tracks layer's credit rule),
+`src/lib/skateInvitePush.ts` (how the phone reads the push, by core's `SKATE_INVITE_PUSH`), `src/lib/skateSheetOpened.ts` (the stamp that quiets the evening reminder),
 `src/components/WatchConnection.tsx` (the Settings row), and the skate door in `sheetDoors.ts`
 (`?skate=<activityId>`).
 
@@ -1083,20 +1083,22 @@ on a feed card's author line (`FeedCard`, the Latest tab's recommended cards amo
 byline (`PostCard`, on the Latest tab and a profile), and a report's byline (`ReportDetail`); a
 Post's report recorded on another device names its own on its block ("skated … · Recorded on …");
 the report map's key reads *Kate's track* and "Recorded on Garmin fēnix 8". The person's own held
-skates show the device in `UnreportedSkates` and under the lake in the sheet's header. The string is
-the server's `credit` or `pathCredit`, as served; no style uppercases it.
+skates show the device in `UnreportedSkates`, under the lake in the sheet's header, and in the bell
+row (core's description, from the device B09-2 stores on it). The Tracks layer's line (*Some
+recorded on Garmin devices*) reads at the bottom of the lake's sheet, beside the contours' credit,
+by the web's rule: while the layer draws marks on the open lake (not while one report's own line
+has the map) and a maker's skate is among `listTracksForBody`'s `makers`. The string is the server's
+`credit` or `pathCredit`, as served; no style uppercases it.
 
 **Not covered, because the server serves no credit there yet.** A lake's report list
 (`WaterBodyDetail`, over `reports.listByWaterBody`) and a bounty's candidate reports name their
-authors and draw no track; the Tracks layer's credit line on `MapView` waits on
-`listTracksForBody`'s field, which is B09-2's.
+authors and draw no track.
 
 **The push, as the phone reads it.** Category `skateInvite` (Expo's `categoryId`), buttons
 `addReport` (*Add a report*) and `notNow` (*Not now*); the data keeps `notificationId`, `target` and
 `url`, and a watch skate's target is `{ kind: 'unreported_skates', activityId }`. A target without an
 `activityId` goes to the You tab as before, and so does the bell row; one with it opens the skate
-door, from the push and from the bell alike. The names are copied from what B09-2 adds to core
-(`SKATE_INVITE_PUSH`), so the swap is an import.
+door, from the push and from the bell alike.
 
 **Settled in the build.**
 
@@ -1106,9 +1108,9 @@ door, from the push and from the bell alike. The names are copied from what B09-
   `setPromptState({ promptState: 'dismissed' })` and goes nowhere. It deletes nothing. Whether the
   founder would rather it stay in the background (and miss the dismissal when the app was closed) is
   his call.
-- **The skate door stamps the sheet opened** (`deliveries.markSkateSheetOpened`, B09-2's) once, when
-  `skateForSheet` answered `postable`, and never for `gone`, `posted` or `tooOld`. Until the mutation
-  is on this branch it is named by its path, and a failed stamp is dropped.
+- **The skate door stamps the sheet opened** (`skateInvitations.markSkateSheetOpened`) once, when
+  `skateForSheet` answered `postable`, and never for `gone`, `posted` or `tooOld`; a failed stamp is
+  dropped.
 - **A `gone` answer falls back to the person's own recordings**, which open as the `activity` door
   does, unless already posted from or too old, which the door says up front.
 - **The door's words are a toast** (D268): *You already posted a report from this skate.* (with *See
@@ -1127,6 +1129,4 @@ door, from the push and from the bell alike. The names are copied from what B09-
 - **A phone recording that was dismissed still leaves the list**, as before; only a
   watch skate stays, at the bottom.
 
-**Owed.** The swap to core's `SKATE_INVITE_PUSH` and to `api.deliveries.markSkateSheetOpened` once
-B09-2 lands; the credit on the Tracks layer; and a device pass on a preview build, since nothing here
-has been seen on a phone.
+**Owed.** A device pass on a preview build, since nothing here has been seen on a phone.
