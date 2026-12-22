@@ -1067,7 +1067,7 @@ key today); the legacy lake editor's tracks (a page being retired); the console'
 `inviteMapStorageId` (optional), and the indexes `by_reminder_due` and
 `by_provider_prompt_parked_detected`. One deploy, nothing to backfill, nothing to narrow.
 
-## §23 — What B09-4's build found
+## §22 — What B09-4's build found
 
 Built on `b09-4-phone` (2026-12-21), on top of B09-2. The phone's half only: `apps/mobile`, with
 `fast-check` added to its dev dependencies. No schema change and no new decision.
