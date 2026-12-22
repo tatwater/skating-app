@@ -67,7 +67,7 @@ export function ClaimBadges({ claims, className }: { claims: ReportClaims; class
 
 /**
  * The thin-ice mark on a compact row (D500): solid amber, second only to *Don't go*'s red. Its words
- * can run long (*a spot that didn't hold*), so in a narrow column it wraps rather than run past the edge.
+ * can run long (*through without a poke*), so in a narrow column it wraps rather than run past the edge.
  */
 export function ThinIceMark({ label }: { label: string }) {
   return (

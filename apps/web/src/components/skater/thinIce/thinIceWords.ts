@@ -1,7 +1,7 @@
 import {
   describeWhere,
   formatThicknessReading,
-  THIN_ICE_MARK,
+  thinIceMark as markOf,
   type ThicknessReading,
   type ThinIce,
   type Where,
@@ -13,7 +13,7 @@ import {
  * `buildFeedCardView` says it, or `null` with none. No mark says nothing about the ice (D3).
  */
 export function thinIceMark(thin: ThinIce | null | undefined): string | null {
-  return thin ? `${THIN_ICE_MARK}: ${thin.found}` : null;
+  return thin ? markOf(thin) : null;
 }
 
 /**
@@ -32,7 +32,7 @@ export function thicknessReadingLine(
   reading: ThicknessReading & { where?: Where },
   bayNames?: Readonly<Record<string, string>>,
 ): string | null {
-  const words = formatThicknessReading(reading, 2);
+  const words = formatThicknessReading(reading);
   if (words === null || reading.where === undefined) return words;
   const place = describeWhere(reading.where, bayNames);
   if (place) return `${words}, ${place}`;

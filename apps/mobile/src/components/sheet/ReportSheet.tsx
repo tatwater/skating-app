@@ -295,8 +295,9 @@ function SheetBody({
     </XStack>
   );
   const header = (
-    <XStack alignItems="center" gap="2" height={44} paddingHorizontal={14}>
+    <XStack alignItems="center" gap="2" minHeight={44} paddingVertical={4} paddingHorizontal={14}>
       <Text
+        flexShrink={1}
         color="foreground"
         fontSize={14}
         fontWeight="600"
@@ -394,7 +395,7 @@ function SheetBody({
               maxLength={POST_TITLE_MAX_CHARS}
               onChangeText={(title) => updateSheet((p) => ({ ...p, title, dirty: true }))}
               borderWidth={0}
-              paddingHorizontal={0}
+              paddingHorizontal={10}
               fontWeight="600"
               fontSize={17}
             />
@@ -404,7 +405,7 @@ function SheetBody({
               onChangeText={(body) => updateSheet((p) => ({ ...p, body, dirty: true }))}
               autoFocus={post.door === 'page' && !post.dirty}
               borderWidth={0}
-              paddingHorizontal={0}
+              paddingHorizontal={10}
               minHeight={88}
               maxHeight={proseMaxHeight}
               fontSize={14}
@@ -557,7 +558,7 @@ function CountBadge({
 }) {
   return (
     <XStack
-      height={24}
+      minHeight={24}
       paddingHorizontal={8}
       alignItems="center"
       gap={6}
@@ -608,7 +609,7 @@ function ReportTabs({
   return (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }}>
       <XStack
-        height={34}
+        minHeight={34}
         borderBottomWidth={1}
         borderBottomColor="border"
         backgroundColor="surface"
@@ -692,7 +693,8 @@ function ActionButton({
   return (
     <XStack
       flex={flex}
-      height={38}
+      minHeight={38}
+      paddingVertical={4}
       alignItems="center"
       justifyContent="center"
       borderRadius="xs"
@@ -711,6 +713,7 @@ function ActionButton({
         fontWeight="700"
         letterSpacing={1}
         textTransform="uppercase"
+        textAlign="center"
       >
         {label}
       </Text>

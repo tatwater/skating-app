@@ -28,6 +28,7 @@ import {
   thinFigureNudge,
   thinIceContextLine,
   thinIceLead,
+  thinIceMark,
   thinIceOf,
 } from './thinIce';
 import { SUITABILITIES } from './types';
@@ -406,5 +407,17 @@ describe('the words', () => {
   it('say that no warning isn’t an all-clear, and link out over https', () => {
     expect(THIN_ICE_NOT_ALL_CLEAR).toContain('without this warning');
     for (const l of THIN_ICE_LINKS) expect(l.url).toMatch(/^https:\/\//);
+  });
+});
+
+describe('thinIceMark', () => {
+  it('says what was found, with the spot that gave way in its short form', () => {
+    const mark = (reading: ThicknessReadingInput) => {
+      const thin = thinIceOf({ readings: [reading] });
+      return thin && thinIceMark(thin);
+    };
+    expect(mark({ method: 'measured', valueCm: inchesToCm(1.25) })).toBe('Thin ice: 1.25″');
+    expect(mark({ method: 'poke', pokeCount: 2 })).toBe('Thin ice: through in 2 pokes');
+    expect(mark({ method: 'estimated', supportable: false })).toBe('Thin ice: didn’t hold');
   });
 });

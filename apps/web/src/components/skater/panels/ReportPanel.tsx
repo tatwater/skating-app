@@ -17,7 +17,6 @@ import {
   SUITABILITY_LABELS,
   seasonOf,
   sightingsOf,
-  type ThinIceContext,
   thicknessTestedLine,
   thinIceContextLine,
   thinIceOf,
@@ -212,9 +211,7 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
       .map((reading) => thicknessReadingLine(reading, report.bayNames))
       .filter((line): line is string => !!line),
     thicknessTested: thicknessTestedLine(report.iceThickness, report.bayNames),
-    thinIceContext: thinIceContextLine(
-      (report as { thinIceContext?: ThinIceContext }).thinIceContext,
-    ),
+    thinIceContext: thinIceContextLine(report.thinIceContext),
     snow,
     conditions: report.conditions ? formatConditions(report.conditions) : [],
     ...(report.notes !== undefined ? { notes: report.notes } : {}),

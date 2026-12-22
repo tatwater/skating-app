@@ -10,11 +10,11 @@ import {
   formatThicknessReading,
   inchesToCm,
   THIN_ICE_INCHES,
-  THIN_ICE_MARK,
   type ThicknessReading,
   type ThicknessSummary,
   type ThinIce,
   type ThinIceContext,
+  thinIceMark,
   thinIceOf,
   type Where,
   whereCoversBody,
@@ -33,7 +33,7 @@ interface MaybeThin {
  */
 export function thinIceMarkFor(row: MaybeThin): string | null {
   const thin = row.thinIce ?? thinIceOf(row.iceThickness);
-  return thin ? `${THIN_ICE_MARK}: ${thin.found}` : null;
+  return thin ? thinIceMark(thin) : null;
 }
 
 /**
@@ -54,7 +54,11 @@ export function thinIceFromSummary(summary: ThicknessSummary | undefined): ThinI
           minCm === 0 && maxCm !== 0
           ? { method, minCm, maxCm: inchesToCm(THIN_ICE_INCHES) }
           : { method, valueCm: minCm };
-  return thinIceOf({ readings: [reading] });
+  const thin = thinIceOf({ readings: [reading] });
+  // The span's top is a thicker reading's, unless it is one range's own.
+  const thicker =
+    readingCount !== 1 && maxCm !== undefined && maxCm > inchesToCm(THIN_ICE_INCHES) + 0.01;
+  return thin && thicker ? { ...thin, throughout: false } : thin;
 }
 
 /**

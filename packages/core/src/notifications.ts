@@ -20,7 +20,7 @@ import type { RequestKind } from './corpusRequests';
 import type { HazardLifecyclePhase } from './hazardLifecycle';
 import { formatSkateTime } from './reportView';
 import { runtimeTimeZone, skateDayLabel, skateDayWords, skateTimeRange } from './skateInvite';
-import { THIN_ICE_MARK, type ThinIce } from './thinIce';
+import { THIN_ICE_MARK, type ThinIce, thinIceMark } from './thinIce';
 
 // ── Types and preferences ────────────────────────────────────────────────────────────────────────
 
@@ -606,7 +606,7 @@ export function describeNotification(
       // the tap lands, and the lake's report list is where "N new reports" makes sense anyway.
       return {
         title,
-        ...(marked ? { detail: `${THIN_ICE_MARK}: ${thin.found}` } : {}),
+        ...(marked ? { detail: thinIceMark(thin) } : {}),
         target: view.body
           ? { kind: 'water', id: view.body.id }
           : contentTarget('report', view.target),
@@ -638,7 +638,7 @@ export function describeNotification(
             ? { detail: listed.slice(0, 3).join(' · ') }
             : {}
           : first?.thinIce
-            ? { detail: `${THIN_ICE_MARK}: ${first.thinIce.found}` }
+            ? { detail: thinIceMark(first.thinIce) }
             : {}),
         target: first?.body ? { kind: 'water', id: first.body.id } : null,
       };

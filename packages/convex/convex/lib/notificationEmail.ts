@@ -23,7 +23,7 @@ import {
   type SkateQuality,
   skateDayWords,
   skateDoorPath,
-  THIN_ICE_MARK,
+  thinIceMark,
 } from '@skating/core';
 import {
   bountyAnsweredEmail,
@@ -88,7 +88,7 @@ const ratingWord = (q: SkateQuality | undefined): string | undefined =>
 
 /** The thin-ice mark and the figure, as a feed card says them: "Thin ice: 1.5″" (D500). */
 const markOf = (r: EmailReport): { mark?: string } =>
-  r.thinIce ? { mark: `${THIN_ICE_MARK}: ${r.thinIce.found}` } : {};
+  r.thinIce ? { mark: thinIceMark(r.thinIce) } : {};
 
 function dayKey(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', {

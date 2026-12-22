@@ -152,13 +152,17 @@ describe('the optional questions', () => {
     expect(questions()).toBeNull();
     fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value: '1.96' } });
     expect(questions()).toBeInTheDocument();
-    expect(within(questions() as HTMLElement).queryByText(THIN_ICE_QUESTIONS.audience)).toBeNull();
+    expect(
+      within(questions() as HTMLElement).queryByText(THIN_ICE_QUESTIONS.audienceMoved),
+    ).toBeNull();
     fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value: '3' } });
     click('Beginner-friendly');
     fireEvent.change(screen.getByLabelText('Thickness in inches'), { target: { value: '1' } });
     expect(
-      within(questions() as HTMLElement).getByText(THIN_ICE_QUESTIONS.audience),
+      within(questions() as HTMLElement).getByText(THIN_ICE_QUESTIONS.audienceMoved),
     ).toBeInTheDocument();
+    // The reason itself is said once, beside the row it holds.
+    expect(screen.getAllByText(THIN_ICE_QUESTIONS.audience)).toHaveLength(1);
   });
 
   it('go with the report, take back one at a time, and leave nothing behind', () => {

@@ -303,7 +303,7 @@ const onlyHeld = (r: ThicknessReadingInput) =>
 export function readingLabel(reading: ThicknessReadingInput): string {
   if (onlyHeld(reading)) return reading.supportable ? 'Spot that held' : 'Spot that didn’t hold';
   const { supportable: _word, ...figure } = reading;
-  const text = formatThicknessReading(figure, 2);
+  const text = formatThicknessReading(figure);
   if (text === null) return 'New measurement';
   const method = ` (${THICKNESS_METHOD_LABELS[reading.method]})`;
   return `${text.endsWith(method) ? text.slice(0, -method.length) : text} measurement`;

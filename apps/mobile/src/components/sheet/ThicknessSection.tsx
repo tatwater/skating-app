@@ -9,7 +9,7 @@ import {
   thicknessBandOfKey,
   type Where,
 } from '@skating/core';
-import { useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { Button, Text, XStack, YStack } from 'tamagui';
 import {
   bandActions,
@@ -104,18 +104,6 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
           onPress={() => dispatch({ type: 'selectThicknessBand', band: null })}
         />
       </XStack>
-      {picked ? (
-        <HeldRow
-          held={picked.held}
-          onChange={(held) =>
-            dispatch({
-              type: 'setHeld',
-              key: picked.key,
-              ...(held !== undefined ? { held } : {}),
-            })
-          }
-        />
-      ) : null}
       {band !== null || precise.length > 0 ? (
         <XStack gap={6} flexWrap="wrap" alignItems="center">
           {(Object.keys(SCOPE_LABELS) as ThicknessScope[]).map((s) => (
@@ -135,34 +123,36 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
           ))}
         </XStack>
       ) : null}
+      {picked ? (
+        <HeldRow
+          held={picked.held}
+          onChange={(held) =>
+            dispatch({
+              type: 'setHeld',
+              key: picked.key,
+              ...(held !== undefined ? { held } : {}),
+            })
+          }
+        />
+      ) : null}
 
       {precise.map((chip) => {
         if (chip.key === addingKey) return null; // drawn below, as the editor that is typing it
         const r = chip.value;
         return (
-          <YStack
-            key={chip.key}
-            gap="2"
-            padding="3"
-            borderRadius="xs"
-            backgroundColor="surfaceMuted"
-          >
+          <ReadingCard key={chip.key}>
             <ReadingEditor
               reading={r}
               onChange={(next) => {
                 if (next)
                   dispatch({ type: 'select', field: 'thickness', key: chip.key, value: next });
               }}
+            />
+            <ReadingFoot
+              where={r.where}
+              onWhere={() => setWhereFor(whereFor === chip.key ? null : chip.key)}
               onRemove={() => dispatch({ type: 'deselect', field: 'thickness', key: chip.key })}
             />
-            <XStack gap="2">
-              <SheetChip
-                compact
-                label={r.where ? 'Where: set' : 'Where?'}
-                tier={r.where ? 'solid' : undefined}
-                onPress={() => setWhereFor(whereFor === chip.key ? null : chip.key)}
-              />
-            </XStack>
             {whereFor === chip.key ? (
               <WherePicker
                 where={r.where}
@@ -172,12 +162,12 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
                 }
               />
             ) : null}
-          </YStack>
+          </ReadingCard>
         );
       })}
 
       {addingKey !== null ? (
-        <YStack gap="2" padding="3" borderRadius="xs" backgroundColor="surfaceMuted">
+        <ReadingCard>
           <ReadingEditor
             key={`${addingKey}:${addingAs}`}
             // The stored chip once there is one, so a `where` set beside it rides the next keystroke.
@@ -194,22 +184,19 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
               // A spot with no number is its place: the question opens by itself.
               if (next && addingAs === 'spot' && !adding) setWhereFor(addingKey);
             }}
+            fresh={addingAs}
+          />
+          <ReadingFoot
+            where={adding?.value.where}
+            // Nothing to place until there is a reading.
+            {...(adding
+              ? { onWhere: () => setWhereFor(whereFor === addingKey ? null : addingKey) }
+              : {})}
             onRemove={() => {
               if (adding) dispatch({ type: 'deselect', field: 'thickness', key: addingKey });
               setAddingKey(null);
             }}
-            fresh={addingAs}
           />
-          {adding ? (
-            <XStack gap="2">
-              <SheetChip
-                compact
-                label={adding.value.where ? 'Where: set' : 'Where?'}
-                tier={adding.value.where ? 'solid' : undefined}
-                onPress={() => setWhereFor(whereFor === addingKey ? null : addingKey)}
-              />
-            </XStack>
-          ) : null}
           {adding && whereFor === addingKey ? (
             <WherePicker
               where={adding.value.where}
@@ -219,7 +206,7 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
               }
             />
           ) : null}
-        </YStack>
+        </ReadingCard>
       ) : null}
       <XStack gap="2" flexWrap="wrap">
         <Button size="sm" variant="quiet" onPress={() => add('single')}>
@@ -231,6 +218,53 @@ export function ThicknessSection({ report, body, dispatch, gaps, timeZone }: Sec
       </XStack>
       <ThinIceQuestions sheet={sheet} dispatch={dispatch} />
     </SheetSection>
+  );
+}
+
+/**
+ * One reading's card. On the app's backdrop, not `surfaceMuted`: a chip's hairline is that same shade
+ * in dark, so on it an unpicked chip had no outline at all.
+ */
+function ReadingCard({ children }: { children: ReactNode }) {
+  return (
+    <YStack
+      gap="2"
+      padding="3"
+      borderRadius="xs"
+      borderWidth={1}
+      borderColor="border"
+      backgroundColor="background"
+    >
+      {children}
+    </YStack>
+  );
+}
+
+/** The foot of a reading's card: where it was, once there is a reading to place, and *Remove*. */
+function ReadingFoot({
+  where,
+  onWhere,
+  onRemove,
+}: {
+  where: Where | undefined;
+  onWhere?: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <XStack gap="2" alignItems="center">
+      {onWhere ? (
+        <SheetChip
+          compact
+          label={where ? 'Where: set' : 'Where?'}
+          tier={where ? 'solid' : undefined}
+          onPress={onWhere}
+        />
+      ) : null}
+      <XStack flex={1} />
+      <Button size="sm" variant="quiet" onPress={onRemove}>
+        Remove
+      </Button>
+    </XStack>
   );
 }
 
@@ -250,12 +284,10 @@ const MODE_LABELS: Record<ReadingMode, string> = {
 function ReadingEditor({
   reading,
   onChange,
-  onRemove,
   fresh,
 }: {
   reading: ThicknessReadingInput;
   onChange: (next: ThicknessReadingInput | null) => void;
-  onRemove: () => void;
   /** The reading being added, and how it starts. */
   fresh?: ReadingMode;
 }) {
@@ -280,10 +312,6 @@ function ReadingEditor({
             onPress={() => edit({ mode: m })}
           />
         ))}
-        <XStack flex={1} />
-        <Button size="sm" variant="quiet" onPress={onRemove}>
-          Remove
-        </Button>
       </XStack>
       {mode === 'single' ? (
         <Input

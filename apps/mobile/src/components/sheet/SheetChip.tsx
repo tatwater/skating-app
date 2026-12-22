@@ -13,9 +13,10 @@ import { Text, XStack, YStack } from 'tamagui';
  *   muted foreground as fill — with a ✎. Pre-selected, but visibly less than a tap (founder call
  *   2026-09-23).
  * - **ghost** — someone else implied it: a dashed outline and a leading `+`, muted. An offer.
- * - **danger** — *don't go* (D190), the one chip that wears red.
+ * - **danger** — *don't go* (D190), the one chip that wears red: its outline until it is tapped, then
+ *   its fill. Its words stay in ink, since the red is too dark to read on the dark theme.
  *
- * Two pixels of radius, one hairline, a 32-dp height so a row stays tappable while more chips fit.
+ * Two pixels of radius, one hairline, at least 32 dp tall (more with large text) so a row stays tappable while more chips fit.
  * One component for every chip row on the sheet, so the tiers cannot drift between sections.
  */
 export function SheetChip({
@@ -71,9 +72,7 @@ export function SheetChip({
         ? 'background'
         : tier === 'ghost'
           ? 'foregroundMuted'
-          : danger
-            ? 'danger'
-            : 'foreground';
+          : 'foreground';
   return (
     <XStack
       borderWidth={1}
@@ -81,11 +80,12 @@ export function SheetChip({
       borderColor={border}
       backgroundColor={fill}
       borderRadius="xs"
-      height={compact ? 26 : 32}
+      minHeight={compact ? 26 : 32}
+      paddingVertical={2}
       paddingHorizontal={compact ? 9 : 11}
       alignItems="center"
       gap={5}
-      opacity={disabled ? 0.45 : 'press:0.7'}
+      opacity={disabled ? 0.65 : 'press:0.7'}
       onPress={disabled ? undefined : onPress}
       onLongPress={disabled ? undefined : onLongPress}
       // With no press to take, only this keeps it in a screen reader's path.

@@ -44,7 +44,7 @@ describe('thinIceMarkFor', () => {
     expect(
       thinIceMarkFor({
         skateEndTime: at,
-        thinIce: { underTwo: true, found: 'through in 2 pokes' },
+        thinIce: { underTwo: true, throughout: true, found: 'through in 2 pokes' },
       }),
     ).toBe('Thin ice: through in 2 pokes');
   });
@@ -55,7 +55,7 @@ describe('thinIceMarkFor', () => {
         skateEndTime: at,
         iceThickness: { readings: [{ method: 'estimated', supportable: false }] },
       }),
-    ).toBe('Thin ice: a spot that didn’t hold');
+    ).toBe('Thin ice: didn’t hold');
     expect(thinIceMarkFor({ skateEndTime: at })).toBeNull();
     expect(
       thinIceMarkFor({
@@ -85,10 +85,14 @@ describe('thinIceFromSummary — a card saved before cards carried the warning',
   it('leads with the thinnest of several, not the span of them', () => {
     expect(
       from({ method: 'measured', valueCm: cm(1.5) }, { method: 'measured', valueCm: cm(4) }),
-    ).toEqual({ underTwo: true, found: '1.5″' });
+    ).toEqual({
+      underTwo: true,
+      throughout: false,
+      found: '1.5″',
+    });
     expect(
       from({ method: 'estimated', minCm: 0, maxCm: cm(2) }, { method: 'measured', valueCm: cm(5) }),
-    ).toEqual({ underTwo: true, found: 'under 2″' });
+    ).toEqual({ underTwo: true, throughout: false, found: 'under 2″' });
   });
 
   it('has nothing to go on without a thin figure', () => {
@@ -128,9 +132,16 @@ describe('withThinIce', () => {
       ...CARD,
       thickness: thicknessSummaryOf({ readings: [{ method: 'measured', valueCm: cm(1) }] }),
     };
-    expect(withThinIce(older).thinIce).toEqual({ underTwo: true, found: '1″' });
+    expect(withThinIce(older).thinIce).toEqual({
+      underTwo: true,
+      throughout: true,
+      found: '1″',
+    });
     expect(withThinIce(CARD)).toBe(CARD);
-    const newer = { ...older, thinIce: { underTwo: true, found: 'through in 1 poke' } };
+    const newer = {
+      ...older,
+      thinIce: { underTwo: true, throughout: true, found: 'through in 1 poke' },
+    };
     expect(withThinIce(newer)).toBe(newer);
   });
 });

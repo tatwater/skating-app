@@ -434,7 +434,7 @@ describe('where the line is', () => {
     [
       'a spot that didn’t hold',
       { readings: [{ ...reading(5), supportable: false }] },
-      'Thin ice: a spot that didn’t hold',
+      'Thin ice: didn’t hold',
     ],
   ])('%s changes who hears about it for no one, and is marked', async (_, iceThickness, detail) => {
     const t = harness();

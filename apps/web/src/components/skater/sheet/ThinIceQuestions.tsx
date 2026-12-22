@@ -60,7 +60,7 @@ export function ThinIceQuestions({
         {THIN_ICE_QUESTIONS.title}
       </h3>
       <SheetHint>{THIN_ICE_QUESTIONS.lead}</SheetHint>
-      {overruled ? <SheetHint>{THIN_ICE_QUESTIONS.audience}</SheetHint> : null}
+      {overruled ? <SheetHint>{THIN_ICE_QUESTIONS.audienceMoved}</SheetHint> : null}
       <AnswerRow
         question={THIN_ICE_QUESTIONS.reach}
         options={THIN_ICE_REACHES}

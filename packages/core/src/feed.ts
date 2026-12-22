@@ -18,7 +18,7 @@ import {
   SUITABILITY_LABELS,
 } from './reportView';
 import type { TrustClass } from './reputationConfig';
-import { THIN_ICE_MARK, type ThinIce } from './thinIce';
+import { type ThinIce, thinIceMark } from './thinIce';
 import type {
   IceType,
   ObservedFrom,
@@ -613,7 +613,7 @@ export function buildFeedCardView(data: FeedCardData, now: number): FeedCardView
     // Two that read the same (two bays the card cannot name) are one line on a card.
     sightingLabels: [...new Set(sightingsOf(data).map((s) => describeSighting(s)))],
     isDontGo: data.suitability === 'dont_go',
-    thinIceLabel: data.thinIce ? `${THIN_ICE_MARK}: ${data.thinIce.found}` : null,
+    thinIceLabel: data.thinIce ? thinIceMark(data.thinIce) : null,
     chips,
     photoThumbUrls: data.photoThumbUrls,
     author: data.author,

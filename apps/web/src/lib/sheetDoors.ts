@@ -17,7 +17,6 @@ import {
   type PostSheet,
   postSheetForEdit,
   resolveShowPutInDefault,
-  type ThinIceContext,
 } from '@skating/core';
 import type { ConvexReactClient } from 'convex/react';
 
@@ -49,7 +48,7 @@ export async function openWebDoor(
     const reportId = params.edit as Id<'reports'>;
     const report = await convex.query(api.reports.get, { reportId }).catch(() => null);
     if (!report) return null;
-    const { thinIceContext } = report as { thinIceContext?: ThinIceContext };
+    const { thinIceContext } = report;
     const words = await convex.query(api.posts.getForReport, { reportId }).catch(() => null);
     const body = await convex
       .query(api.waterBodies.get, { waterBodyId: report.waterBodyId })

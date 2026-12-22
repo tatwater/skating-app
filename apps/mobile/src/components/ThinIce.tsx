@@ -17,17 +17,18 @@ import { Button, Paragraph, type TamaguiElement, Text, YStack } from 'tamagui';
 import { thinIceMarkFor } from '../lib/thinIceView';
 import { Badge } from './detailUi';
 
-/** Long enough for the page to slide away before the screen reader is sent back to its button. */
+/** Long enough for the page to slide away before the screen reader is sent back to the warning. */
 const RETURN_FOCUS_MS = 400;
 
 /**
  * The thin-ice warning on an open report (D500), above anything its author said. Never dismissible,
- * and not an alert: it is part of the report, read in its turn. Core decides when there is one and
- * holds every word.
+ * and not an alert: it is part of the report, read in its turn. All of it is the button that opens the
+ * long text, which a cold thumb can't miss, with *Why it matters* running on in the line. Core decides
+ * when there is one and holds every word.
  */
 export function ThinIceBanner({ thin }: { thin: ThinIce }) {
   const [open, setOpen] = useState(false);
-  const button = useRef<TamaguiElement>(null);
+  const banner = useRef<TamaguiElement>(null);
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open) {
@@ -37,7 +38,7 @@ export function ThinIceBanner({ thin }: { thin: ThinIce }) {
     if (!wasOpen.current) return;
     wasOpen.current = false;
     const timer = setTimeout(() => {
-      const host = button.current as unknown as HostInstance | null;
+      const host = banner.current as unknown as HostInstance | null;
       if (host) AccessibilityInfo.sendAccessibilityEvent(host, 'focus');
     }, RETURN_FOCUS_MS);
     return () => clearTimeout(timer);
@@ -45,28 +46,27 @@ export function ThinIceBanner({ thin }: { thin: ThinIce }) {
 
   return (
     <YStack
-      gap="2"
+      ref={banner}
       padding="3"
       borderRadius="3"
       borderWidth={2}
       borderColor="warning"
       backgroundColor="surfaceMuted"
+      opacity="press:0.7"
+      onPress={() => setOpen(true)}
+      accessible
+      accessibilityRole="button"
+      accessibilityLabel={`${thinIceLead(thin)} ${THIN_ICE_LINE} ${THIN_ICE_MORE}`}
     >
       <Paragraph color="foreground" fontSize={14} lineHeight="20px">
         <Text color="foreground" fontWeight="700">
           {thinIceLead(thin)}
         </Text>{' '}
-        {THIN_ICE_LINE}
+        {THIN_ICE_LINE}{' '}
+        <Text color="foreground" fontWeight="700" textDecorationLine="underline">
+          {THIN_ICE_MORE}
+        </Text>
       </Paragraph>
-      <Button
-        ref={button}
-        size="md"
-        variant="outlined"
-        alignSelf="flex-start"
-        onPress={() => setOpen(true)}
-      >
-        {THIN_ICE_MORE}
-      </Button>
       <ThinIcePage open={open} onClose={() => setOpen(false)} />
     </YStack>
   );

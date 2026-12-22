@@ -35,7 +35,7 @@ export function ThinIceQuestions({
   return (
     <YStack gap="2" paddingTop="2" borderTopWidth={1} borderTopColor="border">
       {/* *How was it?* is a screen away by now, so a pick this reading changed is said here too. */}
-      {audienceMoved(sheet) ? <SheetHint>{THIN_ICE_QUESTIONS.audience}</SheetHint> : null}
+      {audienceMoved(sheet) ? <SheetHint>{THIN_ICE_QUESTIONS.audienceMoved}</SheetHint> : null}
       <Text color="foreground" fontSize={14} fontWeight="600">
         {THIN_ICE_QUESTIONS.title}
       </Text>

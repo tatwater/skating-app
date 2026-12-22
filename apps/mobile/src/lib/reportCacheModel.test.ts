@@ -38,9 +38,13 @@ describe('toCachedRow / fromCachedRow', () => {
     };
     expect(fromCachedRow(toCachedRow(older, 1))?.thinIce).toEqual({
       underTwo: true,
+      throughout: true,
       found: '1.5″',
     });
-    const newer = { ...CARD, thinIce: { underTwo: false, found: 'a spot that didn’t hold' } };
+    const newer = {
+      ...CARD,
+      thinIce: { underTwo: false, throughout: false, found: 'a spot that didn’t hold' },
+    };
     expect(fromCachedRow(toCachedRow(newer, 1))).toEqual(newer);
   });
 

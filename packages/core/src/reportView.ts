@@ -77,7 +77,7 @@ export function formatThicknessCm(reading: ThicknessReading, decimals: number): 
  * word for the ice (D3), and stands alone for a spot marked with no figure (D500). Returns `null` for a reading that carries nothing (the core validator forbids that,
  * but the display layer never assumes clean input).
  */
-export function formatThicknessReading(reading: ThicknessReading, decimals = 1): string | null {
+export function formatThicknessReading(reading: ThicknessReading, decimals = 2): string | null {
   const cm = formatThicknessCm(reading, decimals);
   const parts: string[] = [];
   if (reading.method === 'poke' && reading.pokeCount !== undefined) {
