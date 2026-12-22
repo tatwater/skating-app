@@ -24,6 +24,7 @@ const lakeReport = v.object({
   where: v.optional(v.string()),
   time: v.string(),
   rating: v.optional(v.string()),
+  mark: v.optional(v.string()),
 });
 
 const termsRun = v.union(
@@ -46,7 +47,12 @@ export const hudBlock = v.union(
   v.object({ kind: v.literal('code'), digits: v.string() }),
   v.object({ kind: v.literal('button'), label: v.string(), href: v.string() }),
   v.object({ kind: v.literal('link'), label: v.string(), href: v.string() }),
-  v.object({ kind: v.literal('caution'), text: v.string(), tone: v.optional(tone) }),
+  v.object({
+    kind: v.literal('caution'),
+    lead: v.optional(v.string()),
+    text: v.string(),
+    tone: v.optional(tone),
+  }),
   v.object({
     kind: v.literal('table'),
     columns: v.array(v.string()),
@@ -59,6 +65,7 @@ export const hudBlock = v.union(
     where: v.optional(v.string()),
     when: v.string(),
     rating: v.optional(v.string()),
+    mark: v.optional(v.string()),
     quote: v.optional(v.string()),
   }),
   v.object({

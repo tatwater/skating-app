@@ -86,14 +86,9 @@ export interface NotificationEmailOptions {
 const ratingWord = (q: SkateQuality | undefined): string | undefined =>
   q !== undefined ? SKATE_QUALITY_LABELS[q].toUpperCase() : undefined;
 
-/**
- * Where on the lake, then the thin-ice mark and the figure: "South End · Thin ice: 1.5″" (D500). In the
- * row's words rather than beside the rating, whose column has room for one.
- */
-function whereWords(r: EmailReport): { where?: string } {
-  const words = [r.where, r.thinIce && `${THIN_ICE_MARK}: ${r.thinIce.found}`].filter(Boolean);
-  return words.length > 0 ? { where: words.join(' · ') } : {};
-}
+/** The thin-ice mark and the figure, as a feed card says them: "Thin ice: 1.5″" (D500). */
+const markOf = (r: EmailReport): { mark?: string } =>
+  r.thinIce ? { mark: `${THIN_ICE_MARK}: ${r.thinIce.found}` } : {};
 
 function dayKey(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat('en-US', {
@@ -130,9 +125,10 @@ function previewOf(r: EmailReport, timeZone: string) {
   const rating = ratingWord(r.quality);
   return {
     who: r.who,
-    ...whereWords(r),
+    ...(r.where !== undefined ? { where: r.where } : {}),
     when: reportWhen(r.at, timeZone),
     ...(rating !== undefined ? { rating } : {}),
+    ...markOf(r),
     ...(r.quote !== undefined ? { quote: r.quote } : {}),
   };
 }
@@ -337,9 +333,10 @@ export function notificationEmailContent(
             const rating = ratingWord(r.quality);
             return {
               who: r.who,
-              ...whereWords(r),
+              ...(r.where !== undefined ? { where: r.where } : {}),
               time: digestTime(r.at, view.createdAt, tz),
               ...(rating !== undefined ? { rating } : {}),
+              ...markOf(r),
             };
           }),
         })),

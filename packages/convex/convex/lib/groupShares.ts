@@ -52,7 +52,6 @@ import {
   sharerFirstName,
   shareStates,
   sharesLeftToday,
-  type ThinIceContext,
   thinIceOf,
   trackMiles,
 } from '@skating/core';
@@ -544,9 +543,6 @@ async function sectionFor(
         : undefined;
     if (name) putIn = report.place?.town ? `${name}, ${report.place.town}` : name;
   }
-  // Named here because the field reaches the schema with the thin-ice server work (D500), on its own
-  // branch; once it is there this reads `report.thinIceContext`.
-  const { thinIceContext } = report as Doc<'reports'> & { thinIceContext?: ThinIceContext };
   const thinIce = thinIceOf(report.iceThickness);
   const words = {
     ...(report.observedFrom !== undefined ? { observedFrom: report.observedFrom } : {}),
@@ -554,7 +550,7 @@ async function sectionFor(
     iceTypes: report.iceTypes,
     surfaceTags: report.surfaceTags,
     ...(report.iceThickness !== undefined ? { iceThickness: report.iceThickness } : {}),
-    ...(thinIceContext !== undefined ? { thinIceContext } : {}),
+    ...(report.thinIceContext !== undefined ? { thinIceContext: report.thinIceContext } : {}),
     ...(report.snow !== undefined ? { snow: report.snow } : {}),
     ...(report.conditions !== undefined ? { conditions: report.conditions } : {}),
     ...(putIn !== undefined ? { putIn } : {}),

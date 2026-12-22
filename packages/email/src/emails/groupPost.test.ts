@@ -302,7 +302,10 @@ describe('thin ice', () => {
   it('gives each thin lake its line and the long part once', async () => {
     const both: GroupPostInput = {
       ...GROUP_POST_THIN_ICE,
-      sections: [otter, { ...tamarack, thinIce: { underTwo: false, found: '2″' } }],
+      sections: [
+        otter,
+        { ...tamarack, thinIce: { underTwo: false, throughout: false, found: '2″' } },
+      ],
     };
     const r = await renderHud(groupPostEmail(both), ASSETS);
     for (const part of [words(r.html), r.text]) {

@@ -768,7 +768,10 @@ describe('on dev', () => {
 
 describe('a report on thin ice (D500)', () => {
   /** Share a post on Crystal then Mascoma, with these readings on Crystal, and take its one email. */
-  async function mailed(iceThickness: (bay: string) => Doc<'reports'>['iceThickness']) {
+  async function mailed(
+    iceThickness: (bay: string) => Doc<'reports'>['iceThickness'],
+    thinIceContext?: Doc<'reports'>['thinIceContext'],
+  ) {
     const w = await world();
     const { reportIds } = await post(w, {
       share: true,
@@ -790,7 +793,10 @@ describe('a report on thin ice (D500)', () => {
         createdAt: NOW,
         updatedAt: NOW,
       });
-      await ctx.db.patch(reportIds[0] as Id<'reports'>, { iceThickness: iceThickness(bay) });
+      await ctx.db.patch(reportIds[0] as Id<'reports'>, {
+        iceThickness: iceThickness(bay),
+        ...(thinIceContext ? { thinIceContext } : {}),
+      });
     });
     await runDue(w.t, NOW + GROUP_SHARE_WINDOW_MS + MIN);
     expect(sent).toHaveLength(1);
@@ -813,6 +819,39 @@ describe('a report on thin ice (D500)', () => {
       expect(count(part, 'If someone goes in, call 911 first.')).toBe(1);
     }
     expect(mail.text.indexOf('Thin ice reported')).toBeLessThan(mail.text.indexOf('02 · MASCOMA'));
+  });
+
+  test('it says how the author went about it, from what they answered', async () => {
+    const mail = await mailed(() => ({ readings: [{ method: 'measured', valueCm: 3.81 }] }), {
+      reach: 'near_shore',
+      company: 'with_others',
+      gear: ['ice_claws', 'throw_rope'],
+    });
+    for (const part of [mail.html, mail.text]) {
+      expect(part).toContain('Stayed near shore · with others · had ice claws, throw rope');
+    }
+  });
+
+  test('the author’s page knows whether the email carries the warning', async () => {
+    const w = await world();
+    const { postId, reportIds } = await post(w, { bodies: [w.crystal, w.mascoma] });
+    const thinIce = async () =>
+      (await w.pat.as.query(api.groupShares.forPost, { postId }))?.thinIce;
+    const read = (...inches: number[]) =>
+      w.t.run((ctx) =>
+        ctx.db.patch(reportIds[1] as Id<'reports'>, {
+          iceThickness: {
+            readings: inches.map((n) => ({ method: 'measured' as const, valueCm: n * 2.54 })),
+          },
+        }),
+      );
+    expect(await thinIce()).toBe(false);
+    await read(5);
+    expect(await thinIce()).toBe(false);
+    await read(5, 1);
+    expect(await thinIce()).toBe(true);
+    await read(2);
+    expect(await thinIce()).toBe(true);
   });
 
   test('with no thin reading, nothing about it', async () => {
