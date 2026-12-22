@@ -166,6 +166,11 @@ describe('ThicknessPanel', () => {
     expect(p.readings()[0]?.maxCm).toBeUndefined();
     type('At most, in inches', '6');
     near(p.readings()[0]?.maxCm, 6);
+    // *At most* alone counts from zero: a top with no floor would be refused at Post.
+    type('At least, in inches', '');
+    expect(p.readings()[0]?.minCm).toBe(0);
+    near(p.readings()[0]?.maxCm, 6);
+    expect(screen.getByLabelText('At least, in inches')).toHaveValue('');
 
     click('Pokes');
     type('Pokes to go through', '3.4');

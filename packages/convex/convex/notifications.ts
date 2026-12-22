@@ -1127,6 +1127,10 @@ interface SettledNotice {
  * So an edit before the notice goes is followed: a report made thin can no longer ring as great ice or
  * as a favorite's news, and one corrected upward is ordinary news to a favorite and none to the rest. An
  * edit never tells anyone new, as before.
+ *
+ * A report deleted or hidden in the window has no say beside one that stands: posting 5″, deleting it
+ * and posting 1.5″ is a thin report. With none standing, the notice goes as it always did, and never as
+ * thin ice.
  */
 async function settleReportNotice(
   row: Doc<'notificationQueue'>,
@@ -1147,8 +1151,9 @@ async function settleReportNotice(
   const reports: { id: Id<'reports'>; now: NoticeReport }[] = [];
   for (const id of noticeReportIds(row)) reports.push({ id, now: await read(id) });
   reports.sort((a, b) => (b.now?.createdAt ?? 0) - (a.now?.createdAt ?? 0));
-  const thin = reports.filter((r) => r.now?.thin);
-  const newestThin = thin[0];
+  const standing = reports.filter((r) => r.now?.visible);
+  const judged = standing.length > 0 ? standing : reports;
+  const thin = judged.filter((r) => r.now?.thin);
 
   /** The mark's report, among those the notice counts. */
   const markFrom = (kept: typeof reports, reportId?: Id<'reports'>) => {
@@ -1158,33 +1163,34 @@ async function settleReportNotice(
 
   if (row.kind === 'great') {
     if (!wants) return null;
-    if (newestThin === undefined) return { ...asWritten, ...markFrom(reports, row.latestReportId) };
-    const kept = reports.filter((r) => !r.now?.thin);
+    if (thin.length === 0) return { ...asWritten, ...markFrom(judged, row.latestReportId) };
+    const kept = judged.filter((r) => !r.now?.thin);
     return kept[0] === undefined
       ? null
       : {
           type: row.type,
           reportId: kept[0].id,
-          count: row.count - thin.length,
+          count: row.count - (reports.length - kept.length),
           ...markFrom(kept, kept[0].id),
         };
   }
 
   const wantsThin = recipientWants(profile, 'thin_ice_report');
+  const newestThin = standing.length > 0 ? thin[0] : undefined;
   if (row.kind === 'thin') {
-    const kept = thin.filter((r) => r.now?.visible);
-    return wantsThin && kept[0] !== undefined
-      ? { type: 'thin_ice_report', reportId: kept[0].id, count: kept.length }
+    return wantsThin && newestThin !== undefined
+      ? { type: 'thin_ice_report', reportId: newestThin.id, count: thin.length }
       : null;
   }
 
-  const allThin = newestThin !== undefined && thin.length === reports.length;
-  if (recipientWants(profile, 'favorite_report') && !(allThin && wantsThin)) {
+  const allThin = thin.length > 0 && thin.length === judged.length;
+  const asThinIce = wantsThin && allThin && newestThin !== undefined;
+  if (recipientWants(profile, 'favorite_report') && !asThinIce) {
     const quiet = allThin && !thin.some((r) => r.now?.dontGo);
     return {
       ...asWritten,
       type: 'favorite_report',
-      ...markFrom(reports, row.latestReportId),
+      ...markFrom(judged, row.latestReportId),
       ...(quiet ? { quiet } : {}),
     };
   }
@@ -1192,7 +1198,7 @@ async function settleReportNotice(
     ? {
         type: 'thin_ice_report',
         reportId: newestThin.id,
-        count: allThin ? row.count : thin.length,
+        count: thin.length === reports.length ? row.count : thin.length,
       }
     : null;
 }

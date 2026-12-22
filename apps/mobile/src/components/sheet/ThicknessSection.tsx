@@ -376,7 +376,7 @@ function ReadingEditor({
       ) : mode === 'poke' ? (
         <SheetHint>Pokes are yours and your pole's — the count is kept as a count.</SheetHint>
       ) : null}
-      <HeldRow held={draft.held} onChange={(held) => edit({ held })} />
+      <HeldRow held={draft.held} onChange={(held) => edit({ held })} required={mode === 'spot'} />
       {mode === 'spot' && reading.where === undefined ? (
         <SheetHint>Say where it was too, so people know which spot you mean.</SheetHint>
       ) : null}

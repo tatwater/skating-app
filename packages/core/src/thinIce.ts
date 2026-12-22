@@ -92,17 +92,20 @@ export function thinIceOf(iceThickness: Readings): ThinIce | null {
   let pokes: number | undefined;
   let gaveWay = false;
   for (const reading of readings) {
+    if (reading.supportable === false) gaveWay = true;
+    // A poke test's inches are a guess; its count is what was found, so its guess never leads.
+    if (fewPokes(reading)) {
+      pokes = Math.min(pokes ?? THIN_ICE_POKES, reading.pokeCount as number);
+      continue;
+    }
     const inches = lowestInches(reading);
     if (inches !== undefined && inches <= THIN_ICE_INCHES) {
       if (thinnest === undefined || inches < thinnest.inches) thinnest = { reading, inches };
     }
-    if (fewPokes(reading)) pokes = Math.min(pokes ?? THIN_ICE_POKES, reading.pokeCount as number);
-    if (reading.supportable === false) gaveWay = true;
   }
   if (thinnest === undefined && pokes === undefined && !gaveWay) return null;
   const found =
-    // A poke test's inches are a guess; its count is what was found.
-    thinnest !== undefined && !(pokes !== undefined && fewPokes(thinnest.reading))
+    thinnest !== undefined
       ? figureWords(thinnest.reading)
       : pokes !== undefined
         ? pokes === 0
@@ -306,16 +309,21 @@ export const THIN_ICE_LINKS: readonly { label: string; url: string }[] = [
 // ── Nudges as the notes are written ─────────────────────────────────────────────────────────────
 
 const SOON =
-  '(?:today|tonight|tomorrow|soon|by|on|in|this|next|over|for|mon|tues|wednes|thurs|fri|satur|sun)';
+  '(?:(?:today|tonight|tomorrow|soon|once|by|on|in|this|next|over|for)\\b|(?:mon|tues?|wed(?:nes)?|thurs?|fri|sat(?:ur)?|sun)(?:day)?\\b)';
+/** Said the other way: *not going to be safe*, *I don’t think it will be ready*. */
+const NOT_BEFORE = "(?<!\\b(?:not|never|nobody|\\w+n['’]t)\\s(?:\\w+\\s){0,2})";
 /**
  * Words that read as a promise about the ice, or about a day that hasn't come: *good to go*, *will be
  * ready*, *should be good tomorrow*, *safe to skate*. Only the plain shapes; a miss costs nothing.
  */
 const PROMISES: readonly RegExp[] = [
   /(?<!\b(?:not|isn['’]t|never|no|nowhere near|far from)\s(?:\w+\s)?)\bgood to go\b(?:\s+(?:today|tomorrow|tonight))?/i,
-  /\b(?:will|should|ought to|going to|gonna)\s+(?:definitely\s+|probably\s+)?be\s+(?:ready|skateable|skatable|good to go|safe)\b(?:\s+(?:by|on|this)?\s*\w+)?/i,
   new RegExp(
-    `\\b(?:will|should)\\s+(?:definitely\\s+|probably\\s+)?be\\s+(?:good|great|fine|perfect)\\s+${SOON}\\w*`,
+    `${NOT_BEFORE}\\b(?:will|should|ought to|going to|gonna)\\s+(?:definitely\\s+|probably\\s+)?be\\s+(?:ready|skateable|skatable|good to go|safe)\\b(?:\\s+(?:by|on|this)?\\s*\\w+)?`,
+    'i',
+  ),
+  new RegExp(
+    `${NOT_BEFORE}\\b(?:will|should)\\s+(?:definitely\\s+|probably\\s+)?be\\s+(?:good|great|fine|perfect)\\s+${SOON}`,
     'i',
   ),
   /(?<!\b(?:not|isn['’]t|never|no)\s(?:\w+\s)?)\b(?:safe ice|safe to (?:skate|go|walk))\b/i,
@@ -344,8 +352,14 @@ const FRACTIONS: Readonly<Record<string, number>> = {
 /** A number in inches as people type it: `1.5"`, `1 1/2 inches`, `1-3/4″`, `1½ in`, `3/4"`, `1.5-2"`. */
 const INCHES =
   /(?<![\d./-])(?:(\d{1,2})[\s-]+(\d)\/(\d{1,2})|(\d)\/(\d{1,2})|(\d{0,2})([¼½¾⅛⅜⅝⅞])|(\d{1,2}(?:\.\d+)?)\s*(?:-|–|to)\s*\d{1,2}(?:\.\d+)?|(\d{0,2}(?:\.\d+)?))\s*-?\s*(?:"|”|″|''|inch(?:es)?\b|in\b(?!\s+(?:the|a|my|some|this|that|\d)))/gi;
-/** Snow, on either side of the figure: `an inch of snow`, `snow about 1"`. */
-const SNOW_AFTER = /^\s*(?:or so\s+)?(?:of\s+)?(?:\w+\s+){0,2}(?:snow|slush|powder|water|crust)\b/i;
+/** Snow, on either side of the figure: `an inch of snow`, `snow about 1"`. Snow ice is ice. */
+const SNOW_AFTER =
+  /^\s*(?:or so\s+)?(?:of\s+)?(?:\w+\s+){0,2}(?:snow|slush|powder|water|crust)\b(?!\s+ice\b)/i;
+const SNOW_BEFORE =
+  /\b(?:snow|slush|powder|water|crust)(?:\s+(?:cover|depth|was|is|of|about|around|maybe|only|just)){0,3}[\s:~]*$/i;
+/** The ice named right after its figure, which settles it: `no snow, 1.5" of black ice`. */
+const ICE_AFTER =
+  /^\s*(?:or so\s+)?(?:of\s+)?(?:(?:black|white|clear|gr[ae]y|snow|slush|new)\s+){0,2}ice\b/i;
 
 /**
  * The thinnest ice figure of 2″ or less written in the notes, in inches, or `null`. For the nudge that
@@ -363,7 +377,12 @@ export function thinFigureIn(notes: string): number | null {
     else if (plain) inches = Number(plain);
     else continue;
     if (!Number.isFinite(inches) || inches <= 0 || inches > THIN_ICE_INCHES) continue;
-    if (SNOW_AFTER.test(notes.slice(m.index + whole.length))) continue;
+    const after = notes.slice(m.index + whole.length);
+    if (
+      !ICE_AFTER.test(after) &&
+      (SNOW_AFTER.test(after) || SNOW_BEFORE.test(notes.slice(0, m.index)))
+    )
+      continue;
     if (thinnest === null || inches < thinnest) thinnest = inches;
   }
   return thinnest;

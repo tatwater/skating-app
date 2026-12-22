@@ -106,7 +106,7 @@ function SheetBody({
   >(null);
   const [activeId, setActiveId] = useState<string>(post.reports[0]?.id ?? '');
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const [wordsHeight, setWordsHeight] = useState(0);
+  const [wordsEnd, setWordsEnd] = useState(0);
   const editing = post.mode.kind === 'edit';
   const minor = profile ? isMinor(profile.dateOfBirth, Date.now()) : false;
   const held = drafts.filter(isHeldDraft).length;
@@ -355,11 +355,12 @@ function SheetBody({
           onPost={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
           onSelect={(id) => {
             setActiveId(id);
-            scrollRef.current?.scrollTo({ y: wordsHeight, animated: true });
+            scrollRef.current?.scrollTo({ y: wordsEnd, animated: true });
           }}
           onAdd={onAnotherReport}
         />
-        <YStack onLayout={(e) => setWordsHeight(e.nativeEvent.layout.height + 44 + 34)}>
+        {/* Measured from the top of the page: the header and the tabs grow with large text. */}
+        <YStack onLayout={({ nativeEvent: { layout } }) => setWordsEnd(layout.y + layout.height)}>
           {!editing && offline ? (
             <XStack
               gap="2"

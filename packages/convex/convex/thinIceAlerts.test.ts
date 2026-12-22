@@ -624,6 +624,73 @@ describe('an edit before the notice goes', () => {
     await flush(t);
     expect(await heard(t, near)).toEqual([]);
   });
+
+  test('taken down in the window, on a favorite: in the bell as before, never as thin ice', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const author = await seedPerson(t, 'author');
+    const asked = await seedPerson(t, 'asked', THIN_ON);
+    const only = await seedPerson(t, 'only', { ...THIN_ON, favoriteReport: false });
+    await favorite(asked, lake);
+    await favorite(only, lake);
+    const reportId = await post(t, author, lake, { iceThickness: measured(1.5) });
+    await t.run((ctx) => ctx.db.patch(reportId, { moderationStatus: 'hidden' }));
+    await flush(t);
+    expect(await heard(t, asked)).toEqual([{ ...NEWS, push: false }]);
+    expect(await heard(t, only)).toEqual([]);
+  });
+
+  test('deleted and posted again thin: judged by the one that stands', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const author = await seedPerson(t, 'author');
+    const fan = await seedPerson(t, 'fan');
+    const asked = await seedPerson(t, 'asked', THIN_ON);
+    await favorite(fan, lake);
+    await favorite(asked, lake);
+    const first = await post(t, author, lake, { iceThickness: measured(5) });
+    await author.as.mutation(api.reports.remove, { reportId: first });
+    vi.setSystemTime(NOW + 1000);
+    await post(t, author, lake, { iceThickness: measured(1.5) });
+    await flush(t);
+    expect(await heard(t, fan)).toEqual([{ ...SILENT, title: '2 new reports on Loon Pond' }]);
+    expect(await heard(t, asked)).toEqual([RINGS]);
+  });
+
+  test('a deleted Don’t go doesn’t ring for the thin one that stands', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const author = await seedPerson(t, 'author');
+    const fan = await seedPerson(t, 'fan');
+    await favorite(fan, lake);
+    const first = await post(t, author, lake, {
+      iceThickness: measured(1),
+      suitability: 'dont_go',
+    });
+    await author.as.mutation(api.reports.remove, { reportId: first });
+    vi.setSystemTime(NOW + 1000);
+    await post(t, author, lake, { iceThickness: measured(1.5) });
+    await flush(t);
+    expect(await heard(t, fan)).toEqual([{ ...SILENT, title: '2 new reports on Loon Pond' }]);
+  });
+
+  test('a deleted great report doesn’t announce great ice beside a thin one, and its thin spot is no mark', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const otter = await seedLake(t, 'Otter Pond');
+    const author = await seedPerson(t, 'author');
+    const near = await seedPerson(t, 'near', { greatReportNearby: true });
+    const gone = await post(t, author, lake, { iceThickness: measured(5) });
+    const thinned = await post(t, author, lake, { iceThickness: MIXED });
+    await author.as.mutation(api.reports.remove, { reportId: gone });
+    await edit(author, thinned, { iceThickness: measured(1.5) });
+    const spot = await post(t, author, otter, { iceThickness: MIXED });
+    vi.setSystemTime(NOW + 1000);
+    await post(t, author, otter, { iceThickness: measured(5) });
+    await author.as.mutation(api.reports.remove, { reportId: spot });
+    await flush(t);
+    expect(await heard(t, near)).toEqual([{ ...GREAT, title: '2 great reports on Otter Pond' }]);
+  });
 });
 
 describe('an edit after the notice went', () => {

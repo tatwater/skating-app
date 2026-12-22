@@ -416,7 +416,8 @@ function ReadingEditor({
       // A number in the single mode, and the poke mode's guess — the validator takes a `valueCm`
       // beside a count, never beside a range — else whatever range the reading carries.
       ...(single && v !== undefined ? { valueCm: inchesToCm(v) } : {}),
-      ...(hasFigure && !single && lo !== undefined ? { minCm: inchesToCm(lo) } : {}),
+      // *At most* alone is a range from zero: a top with no floor is refused as no range.
+      ...(hasFigure && !single && (lo ?? hi) !== undefined ? { minCm: inchesToCm(lo ?? 0) } : {}),
       ...(hasFigure && !single && hi !== undefined ? { maxCm: inchesToCm(hi) } : {}),
       ...(meth === 'poke' && count !== undefined ? { pokeCount: Math.round(count) } : {}),
       ...(word !== undefined ? { supportable: word } : {}),

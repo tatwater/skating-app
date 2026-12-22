@@ -95,6 +95,18 @@ describe('thinIceOf', () => {
 
   it('leads with the thinnest of several', () => {
     expect(of(inches(4), inches(1.25), inches(1.5), pokes(2))?.found).toBe('1.25″');
+    // A guess beside the pokes never hides a figure someone measured.
+    expect(of(pokes(2, { valueCm: inchesToCm(1) }), inches(1.5))).toEqual({
+      underTwo: true,
+      throughout: true,
+      found: '1.5″',
+    });
+    // Under two by its pokes alone: a guess doesn't make it so, nor undo it.
+    expect(of(pokes(1, { valueCm: inchesToCm(3) }), inches(2))).toEqual({
+      underTwo: true,
+      throughout: true,
+      found: '2″',
+    });
   });
 
   it('is thin throughout only with nothing thicker beside it', () => {
@@ -357,12 +369,21 @@ describe('the nudges', () => {
     ['the bay should be good by Friday', 'should be good by'],
     ['Totally safe to skate', 'safe to skate'],
     ['We were good to go', 'good to go'],
+    ['Going to be safe by the weekend', 'Going to be safe'],
+    ['should be great on Saturday', 'should be great on'],
+    ['It should be good Saturday', 'should be good Saturday'],
+    ['Should be good Sat', 'Should be good Sat'],
+    ['will be good once it freezes', 'will be good once'],
   ])('hears a promise in %j', (notes, part) => {
     expect(promiseIn(notes)).toContain(part);
   });
   it.each([
     'Not good to go yet',
     'It isn’t safe to skate',
+    'The channel is not going to be safe this week',
+    'I don’t think it will be ready by Friday',
+    "It isn't going to be skateable",
+    'The ramp should be fine only for cars',
     'We measured 4 inches of black ice and had a great day',
     'The surface was good on the north side',
   ])('hears none in %j', (notes) => {
@@ -380,6 +401,11 @@ describe('the nudges', () => {
     ['12 inches', null],
     ['1/2" of snow on top', null],
     ['1 inch of fluffy snow over 5" of ice', null],
+    ['snow about 1", ice 4"', null],
+    ['Snow depth: 1.5" everywhere', null],
+    ['1.5" of snow ice', 1.5],
+    ['no snow 1.5" of black ice', 1.5],
+    ['bare of snow, 1.5" by the dock', 1.5],
     ['we did 2 in the morning', null],
     ['No numbers here', null],
   ])('reads %j as %j', (notes, want) => {

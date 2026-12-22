@@ -260,6 +260,14 @@ describe('validateReportInput — thickness readings (D22)', () => {
     expect(fieldsOf(base({ iceThickness: { readings: [{ method: 'measured' }] } }))).toContain(
       'iceThickness.readings[0]',
     );
+    // *No number* with nothing said of it either: the way out is in the words, not only the fault.
+    const blank = validateReportInput(
+      base({ iceThickness: { readings: [{ method: 'estimated' }] } }),
+      { now: NOW },
+    );
+    expect(blank.ok ? [] : blank.errors.map((e) => e.message)).toEqual([
+      'add a number, a range or whether it held you, or remove the reading',
+    ]);
   });
 
   it('rejects an invalid reading coord', () => {

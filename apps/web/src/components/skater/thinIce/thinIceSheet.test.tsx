@@ -249,6 +249,10 @@ describe('the nudges under the note', () => {
     expect(screen.getByRole('region', { name: THIN_ICE_QUESTIONS.title })).toBeInTheDocument();
     // The writing is theirs, untouched.
     expect(s.sheet().scalars.notes).toBe('About 1.5" by the ramp');
+    // Taken off the sheet and another given instead, "added" would be about a reading that is gone.
+    click('Remove');
+    click('Under 2"');
+    expect(screen.queryByText(NUDGE_ADDED)).toBeNull();
   });
 
   it('asks nothing about a figure once a reading was given, or it was turned down', () => {

@@ -375,7 +375,10 @@ function validateReading(
       errors.push({ field: path, message: 'minCm must be ≤ maxCm' });
     }
   } else if (!isPoke && !(reading.method === 'estimated' && reading.supportable !== undefined)) {
-    errors.push({ field: path, message: 'give a value or a min/max range' });
+    errors.push({
+      field: path,
+      message: 'add a number, a range or whether it held you, or remove the reading',
+    });
   }
 
   if (reading.supportable !== undefined && typeof reading.supportable !== 'boolean') {

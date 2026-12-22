@@ -73,6 +73,10 @@ export function WritingNudges({
   // A new one waits for the pause and holds still while they write on; one taken out goes at once.
   const phrase = open('promise') && promiseIn(text) !== null ? promiseIn(still) : null;
   const measured = selectedValues(sheet, 'thickness').length > 0;
+  // Said of the reading the nudge added, for as long as it is on the sheet.
+  const noted =
+    added &&
+    sheet.fields.thickness.chips.some((c) => c.key === NOTED_READING_KEY && c.tier !== 'ghost');
   const inches =
     figure && !measured && open('figure') && thinFigureIn(text) !== null
       ? thinFigureIn(still)
@@ -92,7 +96,7 @@ export function WritingNudges({
       />
       <Nudge
         kind="figure"
-        words={inches !== null ? thinFigureNudge(inches) : added && measured ? NUDGE_ADDED : null}
+        words={inches !== null ? thinFigureNudge(inches) : noted ? NUDGE_ADDED : null}
         {...(inches !== null
           ? {
               onDismiss: leave(() => dismiss(reportId, 'figure')),

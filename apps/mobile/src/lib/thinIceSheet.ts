@@ -120,6 +120,18 @@ export function readingDraftOf(r: ThicknessReadingInput, mode = readingModeOf(r)
 
 const num = (v: string) => (v.trim() === '' || !Number.isFinite(Number(v)) ? undefined : Number(v));
 
+/**
+ * *Held me* or *Didn't hold me*, tapped. The chosen one tapped again is taken back, unless it is all
+ * the reading says (`required`): a stored spot emptied that way would be refused at *Post*.
+ */
+export function tapHeld(
+  held: boolean | undefined,
+  tapped: boolean,
+  required: boolean,
+): boolean | undefined {
+  return held === tapped && !required ? undefined : tapped;
+}
+
 /** Does this reading say anything yet: a figure, a count, or whether it held? */
 export function saysSomething(r: ThicknessReadingInput): boolean {
   return (
@@ -154,7 +166,8 @@ export function readingFromDraft(
       ? {}
       : {
           ...(single && v !== undefined ? { valueCm: inchesToCm(v) } : {}),
-          ...(!single && lo !== undefined ? { minCm: inchesToCm(lo) } : {}),
+          // *At most* alone is a range from zero: a top with no floor is refused as no range.
+          ...(!single && (lo ?? hi) !== undefined ? { minCm: inchesToCm(lo ?? 0) } : {}),
           ...(!single && hi !== undefined ? { maxCm: inchesToCm(hi) } : {}),
           ...(mode === 'poke' && count !== undefined ? { pokeCount: Math.round(count) } : {}),
         };

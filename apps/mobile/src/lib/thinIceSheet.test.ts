@@ -28,6 +28,7 @@ import {
   saysSomething,
   tapCompany,
   tapGear,
+  tapHeld,
   tapReach,
 } from './thinIceSheet';
 
@@ -125,6 +126,12 @@ describe('a reading being typed', () => {
       minCm: cm(1),
       maxCm: cm(2),
     });
+    // One end is enough: *at most* alone counts from zero, which is how the server takes it.
+    const atMost = readingFromDraft({ ...empty, mode: 'range', max: '1.5' });
+    expect(atMost).toEqual({ method: 'measured', minCm: 0, maxCm: cm(1.5) });
+    const atLeast = readingFromDraft({ ...empty, mode: 'range', min: '4' });
+    expect(atLeast).toEqual({ method: 'measured', minCm: cm(4) });
+    for (const reading of [atMost, atLeast]) expect(isValidThicknessReading(reading)).toBe(true);
     expect(readingFromDraft({ ...empty, mode: 'poke', pokes: '2', value: '3' })).toEqual({
       method: 'poke',
       pokeCount: 2,
@@ -144,6 +151,14 @@ describe('a reading being typed', () => {
       method: 'estimated',
       supportable: true,
     });
+  });
+
+  it('gives held and didn’t hold back on a second tap, unless it is all the reading says', () => {
+    expect(tapHeld(undefined, true, false)).toBe(true);
+    expect(tapHeld(true, true, false)).toBeUndefined();
+    expect(tapHeld(true, false, false)).toBe(false);
+    expect(tapHeld(false, false, true)).toBe(false);
+    expect(tapHeld(false, true, true)).toBe(true);
   });
 
   it('keeps the place and the note it doesn’t edit', () => {
