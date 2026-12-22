@@ -92,20 +92,15 @@ export function readBootZone(): BootZone | null {
   return readRequestBootZone();
 }
 
-function writeBoot(zone: BootZone): void {
-  // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is missing from Firefox, and this cookie must be readable by the server on the next request
-  document.cookie = bootCookieString(zone);
-}
-
 /**
  * *Sign out* was pressed: the next load is a signed-out one, written before Clerk is asked, since a
- * page can go away before the gate has settled. Returns the undo, for when Clerk doesn't answer.
+ * page can go away before the gate has settled. Never undone when Clerk doesn't answer, because the
+ * session may have ended all the same: at worst the next load holds on the splash, and writes the
+ * zone it settles in.
  */
-export function bootAsSignedOut(): () => void {
-  const before = readBootZone();
-  if (before === null || before === 'auth') return () => {};
-  writeBoot('auth');
-  return () => writeBoot(before);
+export function bootAsSignedOut(): void {
+  // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is missing from Firefox, and this cookie must be readable by the server on the next request
+  document.cookie = bootCookieString('auth');
 }
 
 /** Whether the last load settled signed in, by the boot cookie this one read. */

@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from 'react';
-import { cn } from '@/lib/utils';
 import { Button } from '../../kit/button';
 import {
   Dialog,
@@ -56,8 +55,8 @@ const isCode = (way: ConfirmWay | null | undefined): way is CodeWay =>
 const sameWay = (a: ConfirmWay, b: ConfirmWay | null) =>
   b !== null && a.kind === b.kind && (a.kind === 'passkey' || a.id === (b as CodeWay).id);
 
-/** The sign-in card's column inside the dialog's own gutter. */
-const BODY = 'gap-[1.375rem] pt-[1.375rem] pb-0';
+/** The sign-in card's column inside the dialog's own gutter; its foot leaves room for a focus ring. */
+const BODY = 'gap-[1.375rem] pt-[1.375rem] pb-[0.375rem]';
 
 /**
  * **Confirm it's you** (D490): our dialog for Clerk's reverification, in place of Clerk's own. It
@@ -354,17 +353,24 @@ export function ConfirmFlow({
   );
   // One place for *Cancel* in every state: it holds focus as the dialog opens, and moving it as the
   // check starts would drop that focus and have the dialog take it back from what we focus next.
-  const screen = (body: ReactNode) => (
+  // With no way to confirm it is the only button, so it takes the main one's look in the same place.
+  const screen = (body: ReactNode, onlyWayOut = false) => (
     <>
       {head}
       {body}
-      <div className="flex shrink-0 flex-col px-gutter pt-[1.375rem] pb-[1.5rem]">
+      <div className="flex shrink-0 flex-col px-gutter pt-[1rem] pb-[1.5rem]">
         <DialogClose
-          render={<Button variant="bare" size="sm" className="self-center" />}
+          render={
+            onlyWayOut ? (
+              <Button className={MAIN_BUTTON} />
+            ) : (
+              <Button variant="bare" size="sm" className="self-center" />
+            )
+          }
           disabled={busy === 'finish'}
           data-attr="confirm-its-you-cancel"
         >
-          {CONFIRM_COPY.cancel}
+          {onlyWayOut ? CONFIRM_COPY.close : CONFIRM_COPY.cancel}
         </DialogClose>
       </div>
     </>
@@ -382,16 +388,11 @@ export function ConfirmFlow({
   }
 
   if (way === null) {
-    return (
-      <>
-        {head}
-        <DialogBody className={cn(BODY, 'pb-[1.5rem]')}>
-          <p className="m-0">{CONFIRM_COPY.none}</p>
-          <DialogClose render={<Button className={MAIN_BUTTON} />}>
-            {CONFIRM_COPY.close}
-          </DialogClose>
-        </DialogBody>
-      </>
+    return screen(
+      <DialogBody className={BODY}>
+        <p className="m-0">{CONFIRM_COPY.none}</p>
+      </DialogBody>,
+      true,
     );
   }
 

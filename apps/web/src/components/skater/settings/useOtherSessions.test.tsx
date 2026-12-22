@@ -23,7 +23,7 @@ vi.mock('convex/react', () => ({
 }));
 vi.mock('../../../lib/askClerk', () => ({
   askClerk: async (...args: unknown[]) => {
-    m.asked(...args);
+    await m.asked(...args);
     return m.answer;
   },
 }));
@@ -493,6 +493,20 @@ describe('useOtherSessions', () => {
     expect(m.toast).toHaveBeenCalledExactlyOnceWith({ title: UNREAD_WORDS, tone: 'bad' });
   });
 
+  it('drops the words when a newer read has worked by the time Clerk answers', async () => {
+    const clerkSays = held<void>();
+    m.asked.mockReturnValueOnce(clerkSays.promise);
+    server.up = false;
+    const { result, rerender } = await mounted();
+    expect(result.current.others).toBe('unknown');
+    server.up = true;
+    m.user = fakeUser();
+    rerender();
+    await waitFor(() => expect(result.current.others).toBe(2));
+    await act(async () => clerkSays.resolve());
+    expect(m.toast).not.toHaveBeenCalled();
+  });
+
   describe('the nudge to the other devices', () => {
     it('goes once a run has signed any out, after Clerk has', async () => {
       const { result } = await mounted();
@@ -534,6 +548,17 @@ describe('useOtherSessions', () => {
       expect(m.toast).toHaveBeenLastCalledWith(
         expect.objectContaining({ title: refusal.message, tone: 'bad' }),
       );
+      m.toast.mockClear();
+      // One left signed in: its own words stand, never ones that say all are out.
+      const stuck = session('sess_stuck');
+      stuck.revoke.mockRejectedValue(new Error('network'));
+      server.sessions.push(stuck, session('sess_new'));
+      m.nudge.mockRejectedValueOnce(new ConvexError(refusal));
+      await act(async () => result.current.onSignOutOthers());
+      expect(m.toast).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ title: expect.stringMatching(/but 1 is still signed in/) }),
+      );
+      stuck.status = 'revoked';
       m.toast.mockClear();
       const tablet = session('sess_tablet');
       server.sessions.push(tablet);

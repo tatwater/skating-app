@@ -433,7 +433,9 @@ describe('Confirm it’s you, the other shapes Clerk can ask', () => {
     expect(
       await screen.findByText(/There’s no way to confirm it’s you in this browser/),
     ).toHaveTextContent('support@skate.report');
-    await user.click(screen.getByRole('button', { name: 'Close' }));
+    // The same button *Cancel* was, so whoever was on it still is.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
+    await user.keyboard('{Enter}');
     expect(onCancel).toHaveBeenCalledWith(REQUEST.id);
   });
 

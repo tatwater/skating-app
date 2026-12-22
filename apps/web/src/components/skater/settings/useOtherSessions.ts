@@ -138,31 +138,36 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
   /** Bumped as a run starts and ends: a read begun across a run predates its revokes. */
   const epoch = useRef(0);
   const running = useRef(false);
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  /** The page is up and its list still can't be read: what an unasked-for read has to say it. */
+  const unread = useRef(false);
+  useEffect(
+    () => () => {
+      unread.current = false;
+    },
+    [],
+  );
 
   /**
    * The list couldn't be read: say so, unless Clerk says it's this session that is over. A press is
-   * answered wherever the person has gone since; a read nobody asked for, only while it's on screen.
+   * answered wherever the person has gone since; a read nobody asked for, only while it's
+   * still true on screen.
    */
   const sayUnread = async (pressed: boolean) => {
     const answer = await askClerk(clerk, OVER_WAIT_MS);
-    if (answer !== 'over' && (pressed || mounted.current))
+    if (answer !== 'over' && (pressed || unread.current))
       toast({ title: UNREAD_WORDS, tone: 'bad' });
   };
 
   const nudge = useMutation(api.sessionNudges.nudge);
   /**
    * Not waited for: Convex holds a call made offline until it's back, and the sign-outs are done
-   * whether or not this arrives. Past the day's limit, its words say the devices are out regardless.
+   * whether or not this arrives. Past the day's limit, its words say the devices are out regardless,
+   * so they're said only when all of them are: one still signed in has its own toast.
    */
-  const nudgeOthers = () => {
-    nudge({}).catch(toastLimitRefusal);
+  const nudgeOthers = (allOut: boolean) => {
+    nudge({}).catch((error) => {
+      if (allOut) toastLimitRefusal(error);
+    });
   };
 
   const revoke = useReverification((session: SessionWithActivitiesResource) => session.revoke());
@@ -176,6 +181,7 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
       // A failed read is forgotten whoever reads it, so the next asks Clerk again.
       if (others === null) forgetSessions(user);
       if (!current || running.current || epoch.current !== at) return;
+      unread.current = others === null;
       if (others === null) {
         setHeld({ kind: 'unknown' });
         if (!told.current) {
@@ -221,7 +227,7 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
     const left = after ?? targets.filter(isSignedIn);
     const done = targets.filter((t) => !left.some((s) => s.id === t.id)).length;
     setHeld({ kind: 'known', others: left });
-    if (done > 0) nudgeOthers();
+    if (done > 0) nudgeOthers(left.length === 0);
     const words = signOutWords(done, left.length, steppedBack);
     if (words) toast(words);
   };

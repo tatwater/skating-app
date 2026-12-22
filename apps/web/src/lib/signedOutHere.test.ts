@@ -8,6 +8,7 @@ import { toastManager } from '../components/kit/toast';
 import {
   dropSignedOut,
   hearTabsSigningOut,
+  LEAVING_MS,
   leftInAnotherTab,
   SIGNED_OUT_WORDS,
   saySignedOut,
@@ -49,6 +50,21 @@ describe('a sign-out in another tab', () => {
     tellTabsSigningOut('sess_3');
     expect(leftInAnotherTab('sess_3')).toBe(false);
     expect(hub.open.size).toBe(0);
+  });
+
+  it('lapses: a session still going minutes later wasn’t signed out', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const stop = hearTabsSigningOut();
+      tellTabsSigningOut('sess_6');
+      vi.setSystemTime(Date.now() + LEAVING_MS - 1);
+      expect(leftInAnotherTab('sess_6')).toBe(true);
+      vi.setSystemTime(Date.now() + 1);
+      expect(leftInAnotherTab('sess_6')).toBe(false);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('hears nothing it doesn’t know', () => {

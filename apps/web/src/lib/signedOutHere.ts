@@ -64,8 +64,15 @@ export function tellTabsStillHere(session: string): void {
   tell({ type: 'stayed', session });
 }
 
-/** Sessions another tab said it was signing out. Clerk's ids, in this page's memory only. */
-const leaving = new Set<string>();
+/**
+ * How long another tab's word that it is signing out holds. Clerk's own word to this tab follows in
+ * seconds; with no network clerk-js finishes a sign-out it never sent as though it had, and a session
+ * still going minutes later was not signed out: its end, whenever it comes, is news.
+ */
+export const LEAVING_MS = 2 * 60_000;
+
+/** Sessions another tab said it was signing out, and when. Clerk's ids, in this page's memory only. */
+const leaving = new Map<string, number>();
 
 /** Hear the other tabs while mounted; returns the stop. */
 export function hearTabsSigningOut(): () => void {
@@ -73,7 +80,7 @@ export function hearTabsSigningOut(): () => void {
   if (channel === null) return () => {};
   const stop = channel.listen((m) => {
     if (!isMessage(m)) return;
-    if (m.type === 'leaving') leaving.add(m.session);
+    if (m.type === 'leaving') leaving.set(m.session, Date.now());
     else leaving.delete(m.session);
   });
   return () => {
@@ -82,7 +89,8 @@ export function hearTabsSigningOut(): () => void {
   };
 }
 
-/** Whether `session` was signed out by hand in another tab of this browser. */
+/** Whether `session` was just signed out by hand in another tab of this browser. */
 export function leftInAnotherTab(session: string | null | undefined): boolean {
-  return typeof session === 'string' && leaving.has(session);
+  const at = typeof session === 'string' ? leaving.get(session) : undefined;
+  return at !== undefined && Date.now() - at < LEAVING_MS;
 }

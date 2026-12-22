@@ -165,8 +165,12 @@ export function AuthGate({ children }: { children: ReactNode }) {
       ? '/'
       : authZoneTarget(route, path);
   const target = bare ? null : zoneTarget(pathname);
+  // The map of a session that just ended, on its way to sign-in (below): held like any page being
+  // left, since signed out its path is the public home page. Over once that path is behind.
+  const [leavingMap, setLeavingMap] = useState(false);
+  if (leavingMap && (owner !== null || (pathname !== '/' && drawn !== '/'))) setLeavingMap(false);
   // The push keys off `location` alone (it never pushes twice); the hold also covers the page left.
-  const leaving = !bare && drawn !== pathname && zoneTarget(drawn) !== null;
+  const leaving = leavingMap || (!bare && drawn !== pathname && zoneTarget(drawn) !== null);
 
   // Who was signed in when this load last settled, and whose session ran out here. A session that
   // runs out (it expired, or another tab signed out) keeps the page this tab was on for the person
@@ -210,7 +214,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     if (owner !== null) dropSignedOut();
     if (!ranOut || bare) return;
     saySignedOut();
-    if (pathname === '/') router.history.push('/sign-in');
+    if (pathname !== '/') return;
+    setLeavingMap(true);
+    router.history.push('/sign-in');
   }, [isLoaded, owner, sessionId, booted, bare, pathname, router]);
 
   // The page a visitor comes back to, taken once per trip home: a second run of the same effect

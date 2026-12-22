@@ -692,7 +692,8 @@ sign-out button may come with it on a paid plan:
 | What | Where it comes from | Status |
 |---|---|---|
 | `new_device_sign_in` | Two other apps' public code: one matches its `email.created` on it, one lists its dashboard template | Proven on production, 2026-12-22 |
-| `sign_in_method`, `browser_name`, `operating_system`, `location`, `ip_address` | The same two; Clerk's docs name the same five things | Unproven |
+| `sign_in_method` | The same two; Clerk's docs name it too | Proven on production, 2026-12-22: *Email code* |
+| `browser_name`, `operating_system`, `location`, `ip_address` | The same two; Clerk's docs name the same four things | Unproven |
 | `revoke_session_url` | The second app's template list; Clerk's docs: a button that "immediately revokes the session", a paid plan's in production | Unproven |
 | `session_created_at`, `support_email` | The same list | Unused: the event's own time is the *When*, and replies come to us |
 
@@ -917,8 +918,9 @@ list, a session that is over included, which the page could only read as a list 
 own rather than a field on the profile, because writing a profile re-runs every query that reads it.
 `useOtherSessions` calls `nudge` after a run that ended at least one session and doesn't wait for it
 (Convex holds a call made offline). `SessionWatch`, mounted once in `AppProviders`, watches `mine`
-while Convex has the sign-in: the first time a session sees is its starting point, and each later one
-is a reason to ask. The query answers `null` for nobody rather than refusing, because a revoked tab is
+while Convex has the sign-in: the first time a session sees is its starting point (asked about only when
+it's from the last two minutes, since it may have come as the tab loaded), and each later one is a
+reason to ask. The query answers `null` for nobody rather than refusing, because a revoked tab is
 still subscribed as its token lapses, and a refusal would take the page down as it should be leaving.
 A suspended or banned person may nudge; an account being finalized may not. Limit: `sessionNudge`,
 twenty a day. It goes in the export (`signedOutOtherDevicesAt`), is erased with the account, and stays
@@ -939,13 +941,16 @@ the CDN serves today (6.50.6) and the one installed (6.44.0), with a pretend Cle
 *Sign out* pressed in the tab, to keep the page for its owner; it now says so too. New around it:
 
 - **The map.** Signed out, `/` is the public home page, so the gate would have left a revoked phone
-  there. It goes to sign-in like any other page.
+  there. It goes to sign-in like any other page, held on the way so the home page never flashes.
 - **Another tab's *Sign out*** ends this tab's session as well. That tab names the session over a
-  `BroadcastChannel` before it asks Clerk, so this one stays quiet. Nothing is stored for it.
+  `BroadcastChannel` before it asks Clerk, so this one stays quiet. Nothing is stored for it, and it
+  holds for two minutes: with no network, clerk-js finishes a sign-out it never sent as though it had.
 - **The first load after.** A phone's browser drops a tab it hasn't shown for a while, so the session
   is often found over by a fresh load. The boot cookie that says which screen to draw first already
   tells the two apart: it still names a page of the app, where after a *Sign out* it reads signed out
   (now written at the press).
+- **An open *Confirm it's you*** closes when the session it was asking about ends, rather than sit
+  over sign-in.
 - **The dock before the gate.** On that first load the gate can have its toast ready in the same
   moment the page mounts, and a toast queued before the dock is listening is lost. The root now mounts
   the dock first.

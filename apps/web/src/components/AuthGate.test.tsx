@@ -1096,6 +1096,20 @@ describe('a session nobody here ended', () => {
     view.rerender(<AuthGate>page</AuthGate>);
     expect(signedOut.say).toHaveBeenCalledTimes(1);
     expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/sign-in');
+    // Held, not turned into the home page, until sign-in is drawn.
+    expect(screen.queryByText('page')).not.toBeInTheDocument();
+    mocks.pathname = '/sign-in';
+    mocks.drawn = '/';
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(screen.queryByText('page')).not.toBeInTheDocument();
+    mocks.drawn = null;
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    // And the home page is theirs to visit after.
+    mocks.pathname = '/';
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    expect(mocks.push).toHaveBeenCalledTimes(1);
   });
 
   it('stays on a page anyone may read, with the toast', () => {

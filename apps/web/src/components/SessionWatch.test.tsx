@@ -23,7 +23,7 @@ vi.mock('convex/react', () => ({
 }));
 vi.mock('../lib/askClerk', () => ({ askClerk: m.asked }));
 
-import { SessionWatch } from './SessionWatch';
+import { JUST_NOW_MS, SessionWatch } from './SessionWatch';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -66,6 +66,14 @@ describe('SessionWatch', () => {
     then({ at: 100 });
     then({ at: 200 });
     expect(m.asked).not.toHaveBeenCalled();
+  });
+
+  it('asks about a first time from just now: it may have come while the tab was loading', () => {
+    const then = watch();
+    then({ at: Date.now() - JUST_NOW_MS - 1 });
+    expect(m.asked).not.toHaveBeenCalled();
+    then({ sessionId: 'sess_2', at: Date.now() - 5_000 });
+    expect(m.asked).toHaveBeenCalledTimes(1);
   });
 
   it('starts over with a new session, and keeps its place through a gap in Convex’s sign-in', () => {

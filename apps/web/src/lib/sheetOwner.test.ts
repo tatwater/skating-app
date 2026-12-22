@@ -28,7 +28,6 @@ const here = vi.hoisted(() => ({
   hearTabsSigningOut: vi.fn(() => () => {}),
   tellTabsSigningOut: vi.fn(),
   tellTabsStillHere: vi.fn(),
-  bootAsBefore: vi.fn(),
   bootAsSignedOut: vi.fn(),
 }));
 vi.mock('./signedOutHere', () => here);
@@ -36,7 +35,6 @@ vi.mock('./boot', () => here);
 
 beforeEach(() => {
   Object.assign(auth, { isLoaded: true, isSignedIn: true, userId: 'user_a', sessionId: 'sess_a' });
-  here.bootAsSignedOut.mockReturnValue(here.bootAsBefore);
 });
 
 /** A registered in-memory store (as a ticket's drafts are): how often it was forgotten. */
@@ -149,15 +147,11 @@ describe('useSignOut', () => {
     expect(takeSigningOut()).toBe(false);
   });
 
-  it('tells the other tabs and the next load before asking Clerk, and takes both back when it fails', async () => {
+  it('tells the other tabs and the next load before asking Clerk, and the tabs again when it fails', async () => {
     const told: string[] = [];
     here.tellTabsSigningOut.mockImplementation((s: string) => told.push(`leaving ${s}`));
     here.tellTabsStillHere.mockImplementation((s: string) => told.push(`still here ${s}`));
-    here.bootAsBefore.mockImplementation(() => told.push('boot put back'));
-    here.bootAsSignedOut.mockImplementation(() => {
-      told.push('boot signed out');
-      return here.bootAsBefore;
-    });
+    here.bootAsSignedOut.mockImplementation(() => told.push('boot signed out'));
     auth.signOut.mockImplementation(async () => {
       told.push('Clerk');
     });
@@ -167,12 +161,7 @@ describe('useSignOut', () => {
     told.length = 0;
     auth.signOut.mockRejectedValueOnce(new Error('offline'));
     await expect(result.current()).rejects.toThrow('offline');
-    expect(told).toEqual([
-      'boot signed out',
-      'leaving sess_a',
-      'boot put back',
-      'still here sess_a',
-    ]);
+    expect(told).toEqual(['boot signed out', 'leaving sess_a', 'still here sess_a']);
   });
 
   it('names no session when Clerk has none to name', async () => {

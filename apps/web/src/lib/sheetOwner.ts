@@ -46,13 +46,12 @@ export function useSignOut(): () => Promise<void> {
     forgetSheet();
     forgetAccountScoped();
     noteSigningOut();
-    const bootAsBefore = bootAsSignedOut();
+    bootAsSignedOut();
     if (sessionId) tellTabsSigningOut(sessionId);
     try {
       await signOut();
     } catch (error) {
       signOutFailed();
-      bootAsBefore();
       if (sessionId) tellTabsStillHere(sessionId);
       throw error;
     }

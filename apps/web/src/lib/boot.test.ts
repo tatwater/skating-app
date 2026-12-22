@@ -91,18 +91,11 @@ describe('readBootZone', () => {
 });
 
 describe('a Sign out', () => {
-  it('makes the next load a signed-out one from the press, and is undone when Clerk doesn’t answer', () => {
+  it('makes the next load a signed-out one from the press', () => {
     // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API; this module reads document.cookie
     document.cookie = bootCookieString('app');
-    const undo = bootAsSignedOut();
+    bootAsSignedOut();
     expect(readBootZone()).toBe('auth');
-    undo();
-    expect(readBootZone()).toBe('app');
-  });
-
-  it('writes nothing where nothing said signed in', () => {
-    bootAsSignedOut()();
-    expect(readBootZone()).toBeNull();
   });
 });
 
