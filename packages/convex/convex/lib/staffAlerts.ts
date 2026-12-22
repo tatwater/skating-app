@@ -119,7 +119,7 @@ export function accidentReportAlert(input: {
     blocks: [
       {
         kind: 'lede',
-        text: `${input.added ? 'They added it to a report that’s already up.' : 'The report is up.'} You can hide it, clear the words about who helped, or take it out of the strip above Latest.`,
+        text: `${input.added ? 'This was added or changed on a report that’s already up.' : 'The report is up.'} You can hide it, clear the words about who helped, or take it out of the strip above Latest.`,
       },
       {
         kind: 'facts',

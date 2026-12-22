@@ -634,7 +634,7 @@ describe('staff are mailed at once', () => {
     expect(JSON.stringify(mail)).not.toContain('PROSE');
   });
 
-  test('added by an edit too, however late, and once in a report’s life', async () => {
+  test('added by an edit too, however late, and not again when it is put back', async () => {
     const t = harness();
     const lake = await seedLake(t);
     const author = await seedPerson(t, 'Pat');
@@ -643,10 +643,35 @@ describe('staff are mailed at once', () => {
     vi.setSystemTime(OFF_ICE + 9 * DAY);
     await edit(author, reportId, { accident: WENT_IN });
     await edit(author, reportId, { accident: null });
-    await edit(author, reportId, { accident: { ...WENT_IN, outcome: 'serious' } });
+    await edit(author, reportId, { accident: { ...WENT_IN, outcome: 'okay' } });
     const sent = await mails(t);
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ hud: { subject: 'Accident report: Example Pond' } });
+  });
+
+  test('again when an answer turns to badly hurt or died, once, and no skater hears of it', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const near = await seedPerson(t, 'near');
+    const author = await seedPerson(t, 'Pat');
+    const reportId = await post(author, lake, { accident: { ...WENT_IN, outcome: 'hurt' } });
+    expect(await decide(t, reportId)).toBe('sent');
+    await flush(t);
+    const before = await heard(t, near);
+    const serious = { ...WENT_IN, outcome: 'serious' as const };
+    await edit(author, reportId, { accident: serious });
+    await edit(author, reportId, { accident: { ...serious, whyNote: 'PROSE' } });
+    const sent = await mails(t);
+    expect(sent.map((m) => m.hud.subject)).toEqual([
+      'Accident report: Example Pond',
+      'Accident report, someone badly hurt or died: Example Pond',
+    ]);
+    // Taken out and put back that way, too.
+    await edit(author, reportId, { accident: null });
+    await edit(author, reportId, { accident: serious });
+    expect(await mails(t)).toHaveLength(3);
+    await flush(t);
+    expect(await heard(t, near)).toEqual(before);
   });
 
   test('a made-up skater from the dev seed mails and alerts no one', async () => {

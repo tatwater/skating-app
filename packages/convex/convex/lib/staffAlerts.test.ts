@@ -117,7 +117,7 @@ describe('accidentReportAlert', () => {
   it('added later, with no time and no answer; only the worst one is in the subject', () => {
     const alert = accidentReportAlert({ ...facts, roughTime: true, added: true });
     expect(alert.subject).toBe('Accident report: Example Pond');
-    expect(blockOf(alert, 'lede').text).toMatch(/^They added it to a report that’s already up\./);
+    expect(blockOf(alert, 'lede').text).toMatch(/^This was added or changed on a report that’s already up\./);
     expect(blockOf(alert, 'facts').rows.map((r) => r.value)).toEqual([
       'Example Pond',
       'Thu, Dec 10, time not given',

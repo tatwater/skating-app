@@ -43,25 +43,9 @@ export async function noteAccident(
   now: number,
 ): Promise<void> {
   if (report.accident === undefined || isSeedProfile(author)) return;
-  if (report.accidentStaffMailedAt === undefined) {
-    await ctx.db.patch(report._id, { accidentStaffMailedAt: now });
-    await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
-      hud: accidentReportAlert({
-        reportId: report._id,
-        lake: lake?.name ?? 'an unknown lake',
-        ...(report.subAreaName !== undefined ? { subArea: report.subAreaName } : {}),
-        at: accidentHappenedAt(report),
-        roughTime: report.accident.at === undefined,
-        who: report.accident.who,
-        ...(report.accident.outcome !== undefined ? { outcome: report.accident.outcome } : {}),
-        author: author.displayName,
-        firstName: givenNameOf(author),
-        added: report.editedAt !== undefined,
-      }),
-      kind: 'accidentReport',
-      ref: `report:${report._id}`,
-    });
-  }
+  // Put back with someone badly hurt is news to staff, whatever the first one said.
+  if (report.accidentStaffMailedAt === undefined || report.accident.outcome === 'serious')
+    await mailStaff(ctx, report, author, lake, now);
   if (report.accidentAlertedAt !== undefined || report.accidentAlertSkippedAt !== undefined) return;
   if (!accidentIsNews(report.skateEndTime, now)) {
     await ctx.db.patch(report._id, { accidentAlertSkippedAt: now });
@@ -71,4 +55,49 @@ export async function noteAccident(
     reportId: report._id,
     addedAt: now,
   });
+}
+
+async function mailStaff(
+  ctx: MutationCtx,
+  report: Doc<'reports'>,
+  author: Doc<'profiles'>,
+  lake: Pick<Doc<'waterBodies'>, 'name'> | null,
+  now: number,
+): Promise<void> {
+  const { accident } = report;
+  if (accident === undefined) return;
+  await ctx.db.patch(report._id, { accidentStaffMailedAt: now });
+  await ctx.scheduler.runAfter(0, internal.operatorAlerts.broadcastToStaff, {
+    hud: accidentReportAlert({
+      reportId: report._id,
+      lake: lake?.name ?? 'an unknown lake',
+      ...(report.subAreaName !== undefined ? { subArea: report.subAreaName } : {}),
+      at: accidentHappenedAt(report),
+      roughTime: accident.at === undefined,
+      who: accident.who,
+      ...(accident.outcome !== undefined ? { outcome: accident.outcome } : {}),
+      author: author.displayName,
+      firstName: givenNameOf(author),
+      added: report.editedAt !== undefined,
+    }),
+    kind: 'accidentReport',
+    ref: `report:${report._id}`,
+  });
+}
+
+/**
+ * An edit that now says someone was badly hurt or died mails staff again: it is the answer they most need
+ * to act on, and it may come a day after the report did. Nobody else is told, then or ever.
+ */
+export async function noteTurnedSerious(
+  ctx: MutationCtx,
+  report: Doc<'reports'>,
+  before: Doc<'reports'>['accident'],
+  author: Doc<'profiles'>,
+  lake: Pick<Doc<'waterBodies'>, 'name'> | null,
+  now: number,
+): Promise<void> {
+  if (report.accident?.outcome !== 'serious' || before === undefined) return;
+  if (before.outcome === 'serious' || isSeedProfile(author)) return;
+  await mailStaff(ctx, report, author, lake, now);
 }

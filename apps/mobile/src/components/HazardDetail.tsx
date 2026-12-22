@@ -250,7 +250,7 @@ export function HazardDetail({ hazardId, action }: { hazardId: string; action?: 
         <AccidentPinNote
           waterBodyId={hazard.waterBodyId}
           wentThroughAt={hazard.wentThroughAt}
-          reportId={hazard.originReportId}
+          reportId={hazard.wentThroughReportId}
         />
       ) : null}
 
