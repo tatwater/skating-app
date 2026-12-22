@@ -15,6 +15,7 @@ vi.mock('@/components/kit/toast', async (original) => ({
   toast: m.toast,
 }));
 
+import { THIN_ICE_EMAIL_NOTE } from '../thinIce/thinIceWords';
 import { GroupShare, type GroupShareState, GroupShareView } from './GroupShare';
 
 const NOW = new Date(2026, 11, 16, 11, 54, 19).getTime();
@@ -84,6 +85,26 @@ describe('the share block on your own report', () => {
     expect(screen.getByText('NHNordicSkating, VTNordicSkating')).toBeInTheDocument();
     expect(screen.getByText('The address you sign in with')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Share to 2 groups' })).toBeEnabled();
+  });
+
+  it('tells the author the email will carry the thin-ice note, until it has gone', () => {
+    const lede = () => document.querySelector('[data-slot="group-share-lede"]');
+    const share = { sendAfter: NOW + MIN, cancelable: true };
+    for (const state of [{ share: null }, { share: { ...share, status: 'waiting' as const } }]) {
+      const { unmount } = render(
+        <GroupShareView
+          state={{ offer: OFFER, lakes: 1, thinIce: true, ...state }}
+          now={NOW}
+          onShare={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+      );
+      expect(lede()).toHaveTextContent(new RegExp(`${THIN_ICE_EMAIL_NOTE}$`));
+      unmount();
+    }
+    view({ thinIce: true, share: { ...share, status: 'sent' } });
+    view({ thinIce: false });
+    expect(screen.queryByText(new RegExp(THIN_ICE_EMAIL_NOTE))).toBeNull();
   });
 
   it('with three shared today, the button waits for tomorrow', () => {
