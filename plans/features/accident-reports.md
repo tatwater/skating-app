@@ -1,8 +1,8 @@
 # Accident reports — "Someone went through the ice"
 
-> **Feature — scoped 2026-12-22, unscheduled; waits on the founder's answers at the end.** Two pull
-> requests. It mints one `D#` and amends D54 and D189. No register row in `07-roadmap.md` yet: add
-> one when it's scheduled. Delete this doc when it ships.
+> **Feature — scoped 2026-12-22, unscheduled; three rulings the same day are in the design, and the
+> rest wait at the end.** Two pull requests. It mints one `D#` and amends D54 and D189. No register
+> row in `07-roadmap.md` yet: add one when it's scheduled. Delete this doc when it ships.
 
 ## The problem
 
@@ -19,6 +19,11 @@ The founder's calls so far:
 - Who helped can be added later on its own. People often find out a day or two afterwards.
 - It looks different in the feed, and may sit higher so more people see it.
 - It's probably not anonymous.
+- **2026-12-22: an alert goes out.** The community needs to know. It has its own words and never says
+  *Great ice reported*.
+- **2026-12-22: a companion is never named by the author**, who is reminded to ask them first.
+- **2026-12-22: nobody is made to wait after a serious injury or a death**, and no moderator has to
+  approve it first. This is the current direction, with the concerns listed below.
 
 ## What exists today (checked 2026-12-22)
 
@@ -31,7 +36,7 @@ The founder's calls so far:
 | What does a hazard need? | Exactly one type, a shape and a decay rate (`HAZARD_TYPES`, `HAZARD_DECAY`). It keeps a link to its report (`hazards.originReportId`). |
 | How loud is a new pin? | Quiet. Until a second skater confirms it, on-ice mode only asks "can you see it?" (D54, `isProvisional`, `hazardProximity.ts`). |
 | How long does it last? | *Thin ice* reads as old after 72 hours. It fades on the map but never leaves, and the website's list tucks it behind *Show older* (`isHazardVisibleByDefault`). |
-| Who gets notified? | People who favorited the lake, on posting; nearby people by the evening digest; and *Great ice reported* for any report rated great (`notifications.ts`). Nothing is sent on an edit. |
+| Who gets notified? | People who favorited the lake, on posting; nearby people by the evening digest; and *Great ice reported* for any report rated great (`notifications.ts`). Nothing is sent on an edit. A lake alert waits two minutes, then goes without checking whether the report is still up. |
 | The group email? | One share per post, sent after ten minutes (D446, D451). Later edits never reach the list. |
 | Deleting a report? | Its pins stay on the map, since a hazard is moderated and withdrawn separately (`applyReportStatus` in `moderation.ts`). |
 | Deleting an account? | The report stays, by "Deleted skater". Typed words are cleared at 30 days, field by field (`reportRedaction` in `lib/contentPurge.ts`), so a new text field has to be added there or it's kept. |
@@ -75,6 +80,7 @@ Drafted words:
 >
 > **Who went in?** Me · Someone in my group
 > **How's everyone now?** We're okay · Someone was hurt · Someone was badly hurt or died · Skip
+> *Only Gli's staff see this answer.*
 > **Where was it?** Tap the spot. Close is fine.
 > **Why do you think it was weak there?** Thin spot I didn't see · Snow was hiding it · Current or a
 > spring · By a ridge or crack · Warm or rotten ice · Near shore or a dock · Not sure
@@ -111,10 +117,10 @@ Recommended: the author's name shows, as on every report.
   says **"They shared this so the rest of us can learn. Be kind."** Someone who won't put their name
   to a story can still drop a pin, though a pin shows a name too.
 
-**The companion is never named.** The report says "Someone in my group". There's no field for their
-name, no tagging, and the box says **"Leave out their name, and ask them before you post this."**
-They don't have to approve it in the app: they may not have an account, and waiting would hold back
-the warning. A companion who objects can flag the report or write to support.
+**The companion is never named (settled 2026-12-22).** The report says "Someone in my group". There's
+no field for their name, no tagging, and the box says **"Leave out their name, and ask them before
+you post this."** They don't have to approve it in the app: they may not have an account, and waiting
+would hold back the warning. A companion who objects can flag the report or write to support.
 
 ### How it looks
 
@@ -144,29 +150,78 @@ A strip above *Recommended*, titled **"Went through the ice"**, copied from how 
 - **Not while a lake is being praised.** An accident report never sends *Great ice reported*, and
   its lake stays out of *Recommended* while the strip shows it.
 
-### Notifications and the group email
+### The alert
 
-- **No new kind of push at first.** People who favorited the lake already get one when a report is
-  posted; for these it says **"Someone went through the ice on Example Pond"**. The nearby digest
-  lists it first. Adding the section by edit within 72 hours sends the favorites push once.
-- **The group email** puts a *What happened* block first in that lake's section. Rescue details added
-  later won't reach the list, so the block ends **"Pat may add more later. The report on Gli is the
-  latest version."**
+One goes out for an accident report (settled 2026-12-22). Drafted words:
+
+> **Someone went through the ice on Example Pond**
+> Saturday afternoon. Read what happened and see where.
+
+It never says how anyone is, never uses a name and never mentions the rating. A bay is named the way
+other lake alerts name one. The rest of this section is recommended, not yet ruled:
+
+- **Who gets it:** everyone who favorited the lake or that bay, at any distance, plus everyone whose
+  drive-time area includes it. "Nearby" is the larger of the two distances a person has already
+  picked in Settings, or 60 minutes if they've picked neither. Someone with no home set gets it for
+  favorites only. The author doesn't get it. Someone who has blocked the author does, because it
+  names nobody and it's a warning about a place.
+- **On by default, with its own switch.** Today's two nearby alerts are off until someone turns them
+  on, so this would be the first nearby one that starts on. It should be rare, and it's the one
+  people would be upset to have missed. The switch: **"Someone went through the ice nearby or on a
+  lake I've favorited"**, and under it **"No alert doesn't mean nobody went through."**
+- **It replaces the others.** Nobody also gets *New report*, *Great ice reported* or a thin-ice alert
+  for the same report. It goes out even when a thin reading would have kept the report quiet under
+  `plans/features/thin-ice-warning.md`. Someone who turned this switch off gets whatever an ordinary
+  report would have sent them, but never *Great ice reported*.
+- **Once per accident.** When two people in a group each write it up, the second accident report for
+  the same lake and the same day of skating sends no alert. Both are in the feed.
+- **An edit** sends it only when the section is added for the first time, within seven days of the
+  skate. Changing the story, moving the pin or adding who helped sends nothing. Removing the section
+  and putting it back doesn't send it again.
+- **Two minutes after posting**, as lake alerts do today. That's long enough to undo a mistap. This
+  one checks again before it goes, and is dropped if the report or the section is gone.
+- **Where it shows:** a push on the phone, and a row in the bell on both. It has no email of its own,
+  like the other lake alerts, so someone who only uses the website sees it in the bell. The evening
+  digest lists it first.
+
+### The group email
+
+The author still chooses whether to share. If they do, a *What happened* block comes first in that
+lake's section. Its fixed words say only that someone went through, and where; the rest is what the
+author wrote. Rescue details added later won't reach the list, so the block ends **"Pat may add more
+later. The report on Gli is the latest version."**
 
 ### A bad injury or a death
 
-The app shouldn't break this news. When someone picks **Someone was badly hurt or died**:
+**The founder's current direction (2026-12-22): nothing is held.** The report posts, goes in the
+strip and sends its alert like any other accident report. Nobody is asked to wait, and no moderator
+approves it first. What's different:
 
-> We're so sorry. Please think about waiting to post the story. Their family may not know yet, and
-> the people who responded may still be working. You can mark the spot now so others stay clear of it.
->
-> **Just mark the spot** · **Keep writing**
+- **One line, when they pick *Someone was badly hurt or died*:** **"We're so sorry. Please leave out
+  who it was and how they are until their family knows."** It doesn't stop anything.
+- **Staff are told at once.** Every accident report sends staff an email as it's posted, the way a
+  safety ticket does (`lib/staffAlerts.ts`). For this answer the subject says so. They can then hide
+  the report, clear the rescue words or take it out of the strip.
+- **Gli never says it.** Readers never see the answer to *How's everyone now?*, on any report, so a
+  missing "we're okay" can't give it away. The alert, the strip, the pin and the email's fixed words
+  say only that someone went through and where.
 
-*Keep writing* works: we don't block reports. But it stays out of the strip, the push and the group
-email until a moderator has read it. The app never states the outcome in its own words, never asks
-for details of an injury, and never sums up accidents as a count or a record for a lake, since a
-zero would read as a good sign. For **every** accident report, staff get one email when it's posted,
-so a person reads each one. That holds nothing back, except in this case.
+**The concerns, so they're on the record:**
+
+- **A group email can't be taken back.** It goes to every member and stays in their inboxes and the
+  group's archive. For ten minutes after sharing, the author can cancel it, or staff can stop it by
+  hiding the report. After that nobody can.
+- A push can't be recalled either. Taking the report down leaves the alert on people's phones.
+- Family could work out who it was from the lake, the day and the author's name, even if the author
+  follows the line.
+- First accounts are often wrong, and crews may still be working there.
+- Staff may be asleep. "At once" is when they're told, not when they act.
+
+If that direction changes, the smallest step back is to hold only the group email. It carries the
+author's own words and it's permanent.
+
+The app never asks for details of an injury, and never sums up accidents as a count or a record for a
+lake, since a zero would read as a good sign.
 
 **An accident to strangers** isn't this feature. A witness can mark the spot, and the report belongs
 to the people it happened to.
@@ -180,15 +235,19 @@ is already on the map if they put it there.
 
 ### Moderation
 
-Flags work as they do now; *unsafe false report* covers an invented accident. Two gaps:
+Flags work as they do now; *unsafe false report* covers an invented accident. Three gaps:
 
 - A moderator can only hide a whole report today. Someone named as a rescuer needs a way out, so
   staff get **Clear the rescue words**, recorded like any moderator action.
+- Staff can also take a card out of the strip without hiding the report. Hiding the report within two
+  minutes of posting stops the alert too.
 - An open flag already stops a group share. It should take a report out of the strip too.
 
 ## Data shape and migration
 
-All new fields are optional, so there's no backfill and nothing to narrow.
+The new report and hazard fields are optional, so they need no backfill. The new switch does. Every
+profile's switches are required, and a missing one counts as off today (`recipientWants`), so it
+lands optional and reads as on, a backfill fills it, and then it narrows to required.
 
 ```ts
 // reports
@@ -208,6 +267,11 @@ wentThroughAt: v.optional(v.number()),   // the mark; the story is read through 
 // new: what the strip reads. A handful of rows, instead of scanning three days of reports
 accidentNotices: defineTable({ reportId: v.id('reports'), expiresAt: v.number(), createdAt: v.number() })
   .index('by_expires', ['expiresAt']).index('by_report', ['reportId'])
+
+// reports: set once, when the alert is sent or skipped, and kept if the section is removed
+accidentAlertedAt: v.optional(v.number()),
+
+// core's notification list: 'accident_report', with the switch `accidentReport`, on by default
 ```
 
 What the build has to get right:
@@ -218,6 +282,11 @@ What the build has to get right:
   mark if any pin folded into it has one.
 - **The strip re-reads each report** and shows only visible ones. The notice row holds no lake, so
   merging two lakes needs no extra step.
+- **`outcome` never leaves the server** except to the author and staff. It has to be taken out of
+  every read that returns a report, not only hidden on screen.
+- **The nearby alert reuses the paged walk over profiles** (`fanOutNearbyNotifications`). Like the
+  other nearby alerts it skips a lake that isn't active; favorites still hear.
+- **Older phones** get the push, but their bell leaves out a type they don't know.
 - **Every list of report fields:** the revision snapshot (`lib/revisions.ts`), the 30-day clearing
   (`reportRedaction`), and the data model register (`06-data-model.md`). The export already sends
   whole report rows.
@@ -235,18 +304,25 @@ What the build has to get right:
   rules. `D3_BANNED` can't be used whole, since it bans the word "ice".
 - Convex: create, edit, the old-client edit that must keep the section, `null` removing it, *Who
   helped* alone and by someone who isn't the author; the pin's mark through a merge and an unmerge;
-  the strip's limits, blocks, flags and takedowns; no *Great ice* push; the serious case held until a
-  moderator acts; account deletion clearing every typed field.
+  the strip's limits, blocks, flags and takedowns; no *Great ice* push, ever; account
+  deletion clearing every typed field.
+- The alert: favorites, a bay, each distance, no home, the switch on, off and never set; one alert for
+  someone who qualifies twice; a second report of the same accident; the section added by edit inside
+  and outside seven days, then removed and put back; the report hidden before the alert goes.
+- The serious case: it posts, promotes and alerts exactly like the others; staff are told; no read by
+  anyone else includes the answer, and no alert, strip, pin or fixed email line hints at it.
 - Both apps: the row, the door, three answers posting, a draft surviving a restart, the card's first
   chip, hiding a strip card. The email's block, with and without rescue details.
 
 ## Size
 
 1. **The report, the pin and *Who helped*:** core, server, both sheets, card, detail, deletion, the
-   staff email. About 4,000 lines.
-2. **Being seen:** the strip, the lake line, push and digest words, the group email. About 2,000.
+   staff emails, and no *Great ice reported* for these. About 4,000 lines.
+2. **Being seen:** the alert and its switch, the strip, the lake line, the digest, the group email.
+   About 3,000.
 
-The serious case has to ship in the first one, so nothing is ever promoted without it.
+The line about family and the staff email ship in the first one, so nothing is ever promoted without
+them.
 
 ## Out of scope
 
@@ -262,21 +338,20 @@ The serious case has to ship in the first one, so nothing is ever promoted witho
    report; (b) the author can hide it from readers while staff still see it; (c) fully anonymous.
    *I recommend (a).* It makes the story believable and answerable, at the cost of some people never
    posting. If few arrive after a season, (b) is the one to try.
-2. **Does a companion have to agree before a report mentions them?** Options: (a) no, but they're
-   never named and the author is asked to check with them; (b) they must approve in the app first;
-   (c) the author may name them. *I recommend (a)*, because (b) delays a warning and needs them to
-   have an account.
-3. **How should these be promoted in Latest?** Options: (a) a strip at the top for 72 hours, two
+2. **Who should get the accident alert, and is it on by default?** Options: (a) people who favorited
+   the lake and people within their drive distance, on by default, with its own switch; (b) the same
+   people, but the nearby half stays off until they turn it on; (c) favorites only. *I recommend
+   (a).* "Nearby" would be the larger distance they've already picked, or 60 minutes.
+3. **Should a second report of the same accident send a second alert?** Options: (a) no, one alert per
+   lake per day of skating; (b) yes, every accident report sends one. *I recommend (a).* The cost is
+   that a separate accident on that lake the same day wouldn't alert again, though it would still be
+   in the feed.
+4. **Should a pin alone send the alert?** Someone can mark the spot and never write the report.
+   Options: (a) no, only a report does; (b) yes, right away, and the report then sends nothing. *I
+   recommend (a)*: a pin has no story to read, and one mistap would alert everyone nearby.
+5. **How should these be promoted in Latest?** Options: (a) a strip at the top for 72 hours, two
    lakes at most, near the reader or favorited; (b) only a different look, in normal order; (c) a
    strip for everyone, everywhere. *I recommend (a).*
-4. **Should people nearby get a push when someone goes through?** Options: (a) no, only the push that
-   people who favorited the lake already get, with new words; (b) a new setting, off by default; (c)
-   a new setting, on by default. *I recommend (a) first.* If you build the thin-ice push setting in
-   `plans/features/thin-ice-warning.md`, that's the natural home for (b).
-5. **What should happen when someone was badly hurt or died?** Options: (a) suggest waiting, offer to
-   mark only the spot, and if they post anyway keep it out of the strip, push and email until a
-   moderator has read it; (b) treat it like any other; (c) refuse the story and take only the pin.
-   *I recommend (a).*
 6. **Should this pin warn at full strength before anyone confirms it?** Today a new pin only asks
    "can you see it?", so a prank can't alarm people (D54). Options: (a) yes, for these pins only,
    with the author's name on it; (b) no, keep the rule. *I recommend (a)*: a false alarm costs a
@@ -291,6 +366,6 @@ The serious case has to ship in the first one, so nothing is ever promoted witho
    title. Options: (a) keep that; (b) put "Went through the ice" first. *I recommend (b)*, for these
    only, because many people read just the subject.
 10. **Can an accident report still be marked *Beginner-friendly*?** Options: (a) no, take that one
-    choice away; (b) force *Experienced only*, as you've suggested for thin ice; (c) leave all four.
-    *I recommend (a).* Someone can go through by an inlet on a lake that was otherwise thick, so
-    forcing the strictest label would sometimes be wrong.
+    choice away; (b) force *Experienced only*, as you ruled for thin ice; (c) leave all four. *I
+    recommend (a).* Someone can go through by an inlet on a lake that was otherwise thick, so forcing
+    the strictest label would sometimes be wrong. A thin reading would still force it.
