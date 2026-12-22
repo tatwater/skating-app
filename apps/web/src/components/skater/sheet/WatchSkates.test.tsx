@@ -1,5 +1,13 @@
 import { openPostSheet, type PostSheet } from '@skating/core';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +21,7 @@ import {
   leadSkate,
   SkateShape,
   skateWhen,
+  useMoreBelow,
   type WatchSkateListing,
   WatchSkatesCard,
 } from './WatchSkatesCard';
@@ -211,6 +220,54 @@ describe('WatchSkatesCard', () => {
       />,
     );
     expect(screen.getByText(WATCH_CARD_WORDS.unknownLake)).toBeVisible();
+  });
+});
+
+describe('useMoreBelow', () => {
+  /** A list of the given heights, scrolled to `top`. */
+  function list(scrollHeight: number, clientHeight: number) {
+    const el = document.createElement('ul');
+    el.appendChild(document.createElement('li'));
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: scrollHeight });
+    Object.defineProperty(el, 'clientHeight', { configurable: true, value: clientHeight });
+    return el;
+  }
+
+  it('says there is more below while rows sit under the fold, and not once scrolled to the end', () => {
+    const el = list(600, 400);
+    const { result } = renderHook(() => useMoreBelow(el, 6));
+    expect(result.current).toBe(true);
+    act(() => {
+      el.scrollTop = 200;
+      fireEvent.scroll(el);
+    });
+    expect(result.current).toBe(false);
+  });
+
+  it('says nothing for a list that fits, or before it exists', () => {
+    expect(renderHook(() => useMoreBelow(list(300, 400), 3)).result.current).toBe(false);
+    expect(renderHook(() => useMoreBelow(null, 3)).result.current).toBe(false);
+  });
+
+  it('watches the list and its rows for size, and lets go on unmount', () => {
+    const observe = vi.fn();
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = observe;
+        disconnect = disconnect;
+      },
+    );
+    try {
+      const el = list(600, 400);
+      const { unmount } = renderHook(() => useMoreBelow(el, 1));
+      expect(observe).toHaveBeenCalledTimes(2);
+      unmount();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

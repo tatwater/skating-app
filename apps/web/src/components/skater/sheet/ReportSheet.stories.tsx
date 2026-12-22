@@ -113,6 +113,34 @@ const MASCOMA_SHAPE = silhouetteRings({
   type: 'Polygon',
   coordinates: MASCOMA_RINGS.map((r) => r.map(([lng, lat]) => [lng, lat])),
 });
+/** Made-up outlines for the list's other two lakes: a long narrow lake and a round pond. */
+const CRYSTAL_RING: [number, number][] = [
+  [-72.081, 43.612],
+  [-72.074, 43.611],
+  [-72.071, 43.604],
+  [-72.073, 43.596],
+  [-72.077, 43.589],
+  [-72.083, 43.588],
+  [-72.086, 43.594],
+  [-72.084, 43.602],
+  [-72.081, 43.612],
+];
+const SMITH_RING: [number, number][] = [
+  [-72.212, 43.701],
+  [-72.204, 43.703],
+  [-72.197, 43.699],
+  [-72.195, 43.693],
+  [-72.2, 43.688],
+  [-72.208, 43.687],
+  [-72.214, 43.691],
+  [-72.215, 43.697],
+  [-72.212, 43.701],
+];
+const SHAPES: Record<string, ReturnType<typeof silhouetteRings>> = {
+  mascoma: MASCOMA_SHAPE,
+  crystal: silhouetteRings({ type: 'Polygon', coordinates: [CRYSTAL_RING] }),
+  smith: silhouetteRings({ type: 'Polygon', coordinates: [SMITH_RING] }),
+};
 const SKATES: WatchSkateListing[] = [
   {
     activityId: 'a1',
@@ -142,7 +170,16 @@ const SKATES: WatchSkateListing[] = [
     endTime: localAt(2, 8, 40),
     waterBodyId: 'crystal',
     waterBodyName: 'Crystal Lake',
-    path: null,
+    path: {
+      type: 'LineString',
+      coordinates: [
+        [-72.079, 43.607],
+        [-72.077, 43.6],
+        [-72.079, 43.593],
+        [-72.081, 43.6],
+        [-72.079, 43.607],
+      ],
+    },
     state: 'postable',
     dismissed: false,
   },
@@ -153,7 +190,16 @@ const SKATES: WatchSkateListing[] = [
     endTime: localAt(7, 15, 5),
     waterBodyId: 'smith',
     waterBodyName: 'Smith Pond',
-    path: null,
+    path: {
+      type: 'LineString',
+      coordinates: [
+        [-72.206, 43.697],
+        [-72.2, 43.695],
+        [-72.201, 43.69],
+        [-72.208, 43.691],
+        [-72.206, 43.697],
+      ],
+    },
     state: 'reported',
     dismissed: false,
   },
@@ -167,9 +213,11 @@ const SKATES: WatchSkateListing[] = [
 export const WhichLakeFromYourWatch: Story = {
   globals: { mode: 'dark' },
   render: () => (
-    <SkaterPair height="46rem">
+    // Stacked, at the width the sheet's left side has on a laptop, so the cards are as wide as a
+    // skater sees them.
+    <SkaterPair height="46rem" columns="one">
       {() => (
-        <div className="flex h-full">
+        <div className="flex h-full w-[56.5rem] max-w-full">
           <WhichLakeCards
             ordinal={1}
             gpxEnabled
@@ -184,10 +232,7 @@ export const WhichLakeFromYourWatch: Story = {
                 busyId={null}
                 onStart={fn()}
                 shapeOf={(skate) => (
-                  <SkateShape
-                    outline={skate.waterBodyId === 'mascoma' ? MASCOMA_SHAPE : null}
-                    path={skate.path}
-                  />
+                  <SkateShape outline={SHAPES[skate.waterBodyId ?? ''] ?? null} path={skate.path} />
                 )}
                 foot={gpxFoot}
               />
@@ -209,12 +254,88 @@ export const WhichLakeFromYourWatch: Story = {
       await expect(within(rows[2] as HTMLElement).getByText('Reported')).toBeVisible();
       const credit = within(rows[0] as HTMLElement).getByText('Garmin fēnix 8');
       await expect(getComputedStyle(credit).textTransform).toBe('none');
+      // At the card's usual width each row reads whole: nothing clipped sideways, the day, times
+      // and length on one line, and no row cut off by the list unless the list says it scrolls.
+      const list = card.querySelector<HTMLElement>('[data-slot="watch-skates"]') as HTMLElement;
+      for (const row of rows) {
+        for (const slot of ['watch-skate-lake', 'device-credit', 'watch-skate-when']) {
+          const el = row.querySelector<HTMLElement>(`[data-slot="${slot}"]`) as HTMLElement;
+          await expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
+        }
+        const when = row.querySelector<HTMLElement>(
+          '[data-slot="watch-skate-when"]',
+        ) as HTMLElement;
+        const line = Number.parseFloat(getComputedStyle(when).lineHeight);
+        await expect(when.getBoundingClientRect().height).toBeLessThan(line * 1.5);
+        const cut = row.getBoundingClientRect().bottom > list.getBoundingClientRect().bottom + 0.5;
+        if (cut) await expect(list).toHaveAttribute('data-more-below');
+      }
       await expect(within(card).getByText('Record on a different device?')).toBeVisible();
       await expect(within(card).getByText('Drop a GPX file')).toBeVisible();
       await expect(within(card).getByRole('button', { name: 'Choose a file' })).toBeVisible();
       await waitFor(() =>
         expect(card.querySelector('[data-slot="skate-shape-track"]')).not.toBeNull(),
       );
+      // Every row draws its lake, with the skate on it.
+      await expect(card.querySelectorAll('[data-slot="skate-shape"]')).toHaveLength(3);
+      await expect(card.querySelectorAll('[data-slot="skate-shape-track"]')).toHaveLength(3);
+    }
+  },
+};
+
+/** A week of skates, more than the card holds: the last row in view fades, so the list plainly scrolls. */
+const MANY_SKATES: WatchSkateListing[] = [
+  ...SKATES.slice(0, 2),
+  ...[3, 4, 5, 6].map((daysAgo) => ({
+    ...(SKATES[1] as WatchSkateListing),
+    activityId: `b${daysAgo}`,
+    startTime: localAt(daysAgo, 7, 50),
+    endTime: localAt(daysAgo, 8, 40),
+  })),
+  ...SKATES.slice(2),
+];
+
+export const WhichLakeFromYourWatchLongList: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <SkaterPair height="46rem" columns="one">
+      {() => (
+        <div className="flex h-full w-[56.5rem] max-w-full">
+          <WhichLakeCards
+            ordinal={1}
+            gpxEnabled
+            gpx={<GpxImportView busy={false} error={null} onFile={fn()} />}
+            photosBusy={false}
+            onPhotos={fn()}
+            search={<Search />}
+            watch={({ gpxFoot }) => (
+              <WatchSkatesCard
+                skates={MANY_SKATES}
+                now={NOW}
+                busyId={null}
+                onStart={fn()}
+                shapeOf={(skate) => (
+                  <SkateShape outline={SHAPES[skate.waterBodyId ?? ''] ?? null} path={skate.path} />
+                )}
+                foot={gpxFoot}
+              />
+            )}
+          />
+        </div>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const list = quad.querySelector<HTMLElement>('[data-slot="watch-skates"]') as HTMLElement;
+      await waitFor(() => expect(list).toHaveAttribute('data-more-below'));
+      await expect(getComputedStyle(list).maskImage).toMatch(/linear-gradient/);
+      // Scrolled to its end, the list has nothing more below and stops fading.
+      list.scrollTop = list.scrollHeight;
+      await waitFor(() => expect(list).not.toHaveAttribute('data-more-below'));
+      // And back at the top it fades again, which is where the story rests.
+      list.scrollTop = 0;
+      await waitFor(() => expect(list).toHaveAttribute('data-more-below'));
     }
   },
 };
@@ -236,10 +357,7 @@ export const WhichLakeFromYourWatchNarrow: Story = {
             busyId={null}
             onStart={fn()}
             shapeOf={(skate) => (
-              <SkateShape
-                outline={skate.waterBodyId === 'mascoma' ? MASCOMA_SHAPE : null}
-                path={skate.path}
-              />
+              <SkateShape outline={SHAPES[skate.waterBodyId ?? ''] ?? null} path={skate.path} />
             )}
             foot={null}
           />

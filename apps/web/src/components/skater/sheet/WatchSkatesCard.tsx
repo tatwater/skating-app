@@ -8,7 +8,7 @@ import {
   silhouettePath,
   silhouetteProjection,
 } from '@skating/core';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Badge } from '@/components/kit/badge';
 import { Button } from '@/components/kit/button';
 import { cn } from '@/lib/utils';
@@ -92,12 +92,20 @@ export function WatchSkatesCard({
   inThisPost?: ReadonlySet<string>;
 }) {
   const lead = skates === undefined ? null : leadSkate(skates, inThisPost);
+  const [list, setList] = useState<HTMLUListElement | null>(null);
+  const moreBelow = useMoreBelow(list, skates?.length ?? 0);
   return (
     <Card icon={faRoute} title={WATCH_CARD_WORDS.title} sub={WATCH_CARD_WORDS.sub} foot={foot}>
       <ul
+        ref={setList}
         data-slot="watch-skates"
+        data-more-below={moreBelow ? '' : undefined}
         aria-busy={skates === undefined}
-        className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0"
+        className={cn(
+          'm-0 flex min-h-0 flex-1 list-none flex-col overflow-y-auto p-0',
+          // More skates than fit: the last visible one fades out, so it's plain the list scrolls.
+          moreBelow && '[mask-image:linear-gradient(to_bottom,#000_calc(100%_-_3rem),transparent)]',
+        )}
       >
         {skates?.length === 0 ? (
           <li className="py-(--space-3) text-assist leading-body text-fg2 [text-wrap:pretty]">
@@ -150,33 +158,31 @@ function SkateRow({
       data-dismissed={skate.dismissed ? '' : undefined}
       data-in-post={inThisPost ? '' : undefined}
       className={cn(
-        'flex items-center gap-(--space-4) border-0 border-b border-solid border-line px-(--space-3) py-(--space-3) last:border-b-0',
+        // Shape | lake and device | action; the when line runs under the action too, so the day,
+        // the times and the length sit on one line wherever the card leaves room for them.
+        'grid shrink-0 grid-cols-[3.25rem_minmax(0,1fr)_auto] items-center gap-x-(--space-4) gap-y-(--space-1) border-0 border-b border-solid border-line px-(--space-3) py-(--space-3) last:border-b-0',
         lead && 'bg-lift-05',
       )}
     >
-      <span className="flex h-9.5 w-13 shrink-0 items-center justify-center">{shape}</span>
-      <div className="flex min-w-0 flex-1 flex-col gap-(--space-1)">
-        {/* The lake leads; the device sits beside it, and drops beneath it when the row is narrow.
-            Neither is cut short: on a phone-width row a long name wraps instead. */}
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-(--space-2_5)">
-          <span
-            data-slot="watch-skate-lake"
-            className="max-w-full text-row font-medium text-fg [overflow-wrap:anywhere]"
-          >
-            {skate.waterBodyName ?? WATCH_CARD_WORDS.unknownLake}
-          </span>
-          <WatchDeviceName
-            credit={skate.credit}
-            className="max-w-full text-assist text-fg1 [overflow-wrap:anywhere]"
-          />
-        </div>
-        {/* A dot stays with the part before it, so a narrow row never starts a line with one. */}
-        <span data-slot="watch-skate-when" className="text-assist text-fg2">
-          {when.replaceAll(' · ', '\u00a0· ')}
+      <span className="row-span-2 flex h-9.5 w-13 items-center justify-center self-center">
+        {shape}
+      </span>
+      {/* The lake leads; the device sits beside it, and drops beneath it when the row is narrow.
+          Neither is cut short: on a phone-width row a long name wraps instead. */}
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-(--space-2_5)">
+        <span
+          data-slot="watch-skate-lake"
+          className="max-w-full text-row font-medium text-fg [overflow-wrap:anywhere]"
+        >
+          {skate.waterBodyName ?? WATCH_CARD_WORDS.unknownLake}
         </span>
+        <WatchDeviceName
+          credit={skate.credit}
+          className="max-w-full text-assist text-fg1 [overflow-wrap:anywhere]"
+        />
       </div>
       {reported || inThisPost ? (
-        <Badge variant="outline" className="shrink-0">
+        <Badge variant="outline" className="justify-self-end">
           {reported ? WATCH_CARD_WORDS.reported : WATCH_CARD_WORDS.onThisPost}
         </Badge>
       ) : (
@@ -186,14 +192,41 @@ function SkateRow({
           loading={busy}
           disabled={disabled && !busy}
           data-attr="watch-skate-start"
-          className="shrink-0"
+          className="justify-self-end"
           onClick={onStart}
         >
           {WATCH_CARD_WORDS.start}
         </Button>
       )}
+      {/* A dot stays with the part before it, so a narrow row never starts a line with one. */}
+      <span data-slot="watch-skate-when" className="col-span-2 col-start-2 text-assist text-fg2">
+        {when.replaceAll(' · ', '\u00a0· ')}
+      </span>
     </li>
   );
+}
+
+/**
+ * Whether the list holds more than it shows below its fold: checked as it scrolls, as it or a
+ * row changes size, and as skates come and go.
+ */
+export function useMoreBelow(list: HTMLElement | null, count: number): boolean {
+  const [more, setMore] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `count` re-runs it when skates arrive or leave, for the new rows to watch.
+  useEffect(() => {
+    if (list === null) return;
+    const check = () => setMore(list.scrollTop + list.clientHeight < list.scrollHeight - 1);
+    check();
+    list.addEventListener('scroll', check, { passive: true });
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
+    sizes?.observe(list);
+    for (const row of list.children) sizes?.observe(row);
+    return () => {
+      list.removeEventListener('scroll', check);
+      sizes?.disconnect();
+    };
+  }, [list, count]);
+  return more;
 }
 
 /** 52 × 38: a row's little map. */
