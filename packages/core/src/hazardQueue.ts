@@ -110,6 +110,8 @@ export interface QueuedHazard {
    * ice must survive the round trip to signal unchanged.
    */
   dismissedDuplicateOf?: string;
+  /** Someone went through the ice here, about when (D501). */
+  wentThroughAt?: number;
   /**
    * Flush checkpoint: the server hazard id, once created (A10 §9.1). A flushed hazard's row is
    * **kept**, `done`, while a Post draft still bundles it by local id (D55 offline) — the draft's
@@ -237,6 +239,7 @@ export function createQueuedHazard(args: {
   photos?: DraftPhoto[];
   capturedAt?: number;
   dismissedDuplicateOf?: string;
+  wentThroughAt?: number;
   /**
    * The create already went out once, from the capture screen, and its answer never came (B07-2):
    * queued as `creating`, so the flush replays the key with the photos the create had and leaves
@@ -257,6 +260,7 @@ export function createQueuedHazard(args: {
     photos: args.photos ?? [],
     capturedAt: args.capturedAt ?? args.now,
     dismissedDuplicateOf: args.dismissedDuplicateOf,
+    ...(args.wentThroughAt !== undefined ? { wentThroughAt: args.wentThroughAt } : {}),
     createdAt: args.now,
     updatedAt: args.now,
   };
@@ -315,6 +319,7 @@ export interface HazardFlushEffects {
     capturedAt: number;
     /** Carried so a dismissal made offline still blocks the merge it was made about (D80). */
     dismissedDuplicateOf?: string;
+    wentThroughAt?: number;
   }): Promise<string>;
   confirmHazard(input: {
     hazardId: string;
@@ -518,6 +523,7 @@ export async function flushHazardItem(
       ...(h.dismissedDuplicateOf !== undefined
         ? { dismissedDuplicateOf: h.dismissedDuplicateOf }
         : {}),
+      ...(h.wentThroughAt !== undefined ? { wentThroughAt: h.wentThroughAt } : {}),
     });
     // The server id is checkpointed on the row: a hazard's row outlives its flush while a draft
     // bundles it (a confirmation returned above — it carries the id it voted on already). The

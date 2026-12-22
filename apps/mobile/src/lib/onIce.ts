@@ -25,7 +25,6 @@ import {
   hazardCenterPoint,
   type ProximityHazard,
 } from '@skating/core';
-import type { AccidentPin } from './accidentPin';
 
 /** The hazard fields the cached list gives us, as `hazards.listForBody` returns them. */
 export interface HazardRow {
@@ -112,9 +111,9 @@ export function withQueuedAccidentPins(
   waterBodyId: string | null,
 ): ProximityHazard[] {
   if (waterBodyId === null) return [...rows];
-  const queued = (items as readonly (AccidentPin | HazardQueueItem)[]).flatMap((item) => {
+  const queued = items.flatMap((item) => {
     if (item.kind !== 'hazard' || item.status === 'done') return [];
-    const { wentThroughAt } = item as AccidentPin;
+    const { wentThroughAt } = item;
     if (wentThroughAt === undefined) return [];
     // Drawn with no lake named: its own place decides, as the flush's search for its lake will.
     if (item.waterBodyId !== undefined && item.waterBodyId !== waterBodyId) return [];

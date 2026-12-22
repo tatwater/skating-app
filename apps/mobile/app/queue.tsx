@@ -24,7 +24,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, H4, Paragraph, Text, XStack, YStack } from 'tamagui';
 import { Badge } from '../src/components/detailUi';
 import { useOfflineDrafts } from '../src/components/OfflineDraftsContext';
-import type { AccidentPin } from '../src/lib/accidentPin';
 import { confirmDraftDelete } from '../src/lib/confirmDraftDelete';
 import { doorHref } from '../src/lib/sheetDoors';
 
@@ -200,7 +199,7 @@ function HazardItemRow({
   const title =
     item.kind !== 'hazard'
       ? 'Hazard confirmation'
-      : (item as AccidentPin).wentThroughAt !== undefined
+      : item.wentThroughAt !== undefined
         ? `${hazardTypeLabel(item.type)} · ${ACCIDENT_MARK.toLowerCase()}`
         : hazardTypeLabel(item.type);
   return (

@@ -44,12 +44,6 @@ export interface DrawnSpot {
   placed?: true;
 }
 
-/**
- * A pin in the queue that says someone went in there. Core's `QueuedHazard` has no field for it, so
- * it rides the row as an extra one; the flush spreads the row, so it survives every checkpoint.
- */
-export type AccidentPin = QueuedHazard & { wentThroughAt?: number };
-
 /** The sheet's state with the spot beside it. A draft stores the state whole, so the spot goes with it. */
 type SheetWithSpot = ReportSheetState & { accidentSpot?: AccidentSpot };
 
@@ -117,22 +111,24 @@ function pinFacts(sheet: ReportSheetState, now: number) {
 }
 
 /** The spot's row for the hazard queue. */
-export function accidentPinFor(sheet: ReportSheetState, spot: DrawnSpot, now: number): AccidentPin {
+export function accidentPinFor(
+  sheet: ReportSheetState,
+  spot: DrawnSpot,
+  now: number,
+): QueuedHazard {
   const { type, capturedAt, wentThroughAt } = pinFacts(sheet, now);
   const coord = hazardCenterPoint(spot.shape.geometry);
-  return {
-    ...createQueuedHazard({
-      id: spot.pinId,
-      idempotencyKey: spot.idempotencyKey,
-      now,
-      type,
-      shape: spot.shape,
-      ...(spot.waterBodyId !== undefined ? { waterBodyId: spot.waterBodyId } : {}),
-      ...(coord !== null ? { coord } : {}),
-      capturedAt,
-    }),
+  return createQueuedHazard({
+    id: spot.pinId,
+    idempotencyKey: spot.idempotencyKey,
+    now,
+    type,
+    shape: spot.shape,
+    ...(spot.waterBodyId !== undefined ? { waterBodyId: spot.waterBodyId } : {}),
+    ...(coord !== null ? { coord } : {}),
+    capturedAt,
     wentThroughAt,
-  };
+  });
 }
 
 /**
@@ -145,7 +141,7 @@ export function accidentPinsToSave(
   rowOf: (pinId: string) => HazardQueueItem | null,
   isSending: (pinId: string) => boolean,
   now: number,
-): AccidentPin[] {
+): QueuedHazard[] {
   return post.reports.flatMap((r) => {
     const spot = accidentSpotOf(r.sheet);
     if (!isDrawn(spot)) return [];
@@ -278,11 +274,11 @@ export function placedSpotFor(args: {
   const recent = (at: number | undefined): at is number =>
     at !== undefined && Math.abs(args.around - at) <= DAY;
   const found: { at: number; spot: AccidentSpot }[] = [];
-  for (const item of args.items as readonly (AccidentPin | HazardQueueItem)[]) {
+  for (const item of args.items) {
     if (item.kind !== 'hazard' || item.waterBodyId !== args.waterBodyId) continue;
     // One that has gone is the server's to list, and only while no report holds it.
     if (item.status === 'error' || item.hazardId !== undefined || args.taken.has(item.id)) continue;
-    const at = (item as AccidentPin).wentThroughAt;
+    const at = item.wentThroughAt;
     if (!recent(at)) continue;
     const { id: pinId, idempotencyKey, shape, waterBodyId } = item;
     found.push({ at, spot: { pinId, idempotencyKey, shape, waterBodyId, placed: true } });

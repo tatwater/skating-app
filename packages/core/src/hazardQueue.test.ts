@@ -151,6 +151,15 @@ describe('flushHazardItem — hazards', () => {
     expect('dismissedDuplicateOf' in arg).toBe(false);
   });
 
+  it('carries when someone went in there, and says nothing on an ordinary pin (D501)', async () => {
+    const { eff } = effects();
+    await flushHazardItem(hazard({ wentThroughAt: NOW - 1 }), eff, NOW);
+    await flushHazardItem(hazard(), eff, NOW);
+    const [marked, plain] = vi.mocked(eff.createHazard).mock.calls.map(([arg]) => arg);
+    expect(marked?.wentThroughAt).toBe(NOW - 1);
+    expect(plain && 'wentThroughAt' in plain).toBe(false);
+  });
+
   it('keeps the dismissal across a retry, exactly as the idempotency key is kept', async () => {
     const { eff } = effects();
     const item = hazard({ dismissedDuplicateOf: 'other-pin' });

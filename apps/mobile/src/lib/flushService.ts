@@ -43,7 +43,7 @@ import {
   trackRetention,
 } from '@skating/core';
 import { uploadToStorage } from '../components/photoPipeline';
-import { type AccidentPin, spotPinIds } from './accidentPin';
+import { spotPinIds } from './accidentPin';
 import { convex } from './convex';
 import { deleteDraftPhotoFiles } from './draftPhotos';
 import {
@@ -254,13 +254,9 @@ async function flushOneTrack(id: string, now: number): Promise<{ activityId: str
 /**
  * The hazard-queue adapter (Phase 09a offline). Shares the photo/body effects with the report queue —
  * an uploaded photo is an uploaded photo — and adds the two hazard mutations.
- *
- * Built for the row it sends: when someone went in there (D501) is on the row and not among the fields
- * core's flush hands `createHazard`, so it is read from the row here.
  */
-function hazardEffects(item: HazardQueueItem): HazardFlushEffects {
+function hazardEffects(): HazardFlushEffects {
   const shared = effects();
-  const wentThroughAt = item.kind === 'hazard' ? (item as AccidentPin).wentThroughAt : undefined;
   return {
     clock: Date.now,
     resolveBody: shared.resolveBody,
@@ -295,7 +291,7 @@ function hazardEffects(item: HazardQueueItem): HazardFlushEffects {
         ...(input.description !== undefined ? { description: input.description } : {}),
         photoIds: input.photoIds as Id<'photos'>[],
         capturedAt: input.capturedAt,
-        ...(wentThroughAt !== undefined ? { wentThroughAt } : {}),
+        ...(input.wentThroughAt !== undefined ? { wentThroughAt: input.wentThroughAt } : {}),
         ...(input.dismissedDuplicateOf !== undefined
           ? { dismissedDuplicateOf: input.dismissedDuplicateOf as Id<'hazards'> }
           : {}),
@@ -623,7 +619,7 @@ async function flushHazardNow(id: string): Promise<HazardFlushResult | null> {
   const now = Date.now();
   // Not before its time: one waiting out a server failure (B07) waits, whoever asks.
   if (!fresh || !isHazardItemFlushable(fresh) || !isDue(fresh, now)) return null;
-  const result = await flushHazardItem(fresh, hazardEffects(fresh), now);
+  const result = await flushHazardItem(fresh, hazardEffects(), now);
   if (!result.ok) {
     // The third server failure in a row (B07, D3): it isn't on the map, said now, wherever the
     // person is. The capture's own send says it in its toast instead.
