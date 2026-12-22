@@ -31,6 +31,19 @@ describe('toCachedRow / fromCachedRow', () => {
     expect(fromCachedRow(row)).toEqual(CARD);
   });
 
+  it('marks thin ice on a card saved before cards carried it (D500)', () => {
+    const older = {
+      ...CARD,
+      thickness: { readingCount: 1, minCm: 3.81, maxCm: 3.81, methods: [] },
+    };
+    expect(fromCachedRow(toCachedRow(older, 1))?.thinIce).toEqual({
+      underTwo: true,
+      found: '1.5″',
+    });
+    const newer = { ...CARD, thinIce: { underTwo: false, found: 'a spot that didn’t hold' } };
+    expect(fromCachedRow(toCachedRow(newer, 1))).toEqual(newer);
+  });
+
   it('returns null for corrupt JSON', () => {
     expect(fromCachedRow({ data: 'not json' })).toBeNull();
   });

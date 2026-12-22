@@ -1,0 +1,260 @@
+import {
+  emptySheet,
+  inchesToCm,
+  isValidThicknessReading,
+  type ReportSheetState,
+  type SheetAction,
+  type Suitability,
+  selectedValues,
+  sheetReducer,
+  type ThicknessReadingInput,
+  toReportInput,
+} from '@skating/core';
+import { describe, expect, it, vi } from 'vitest';
+import { dismissNudge, isNudgeDismissed, subscribeNudges } from './dismissedNudges';
+import {
+  addNotedFigure,
+  audienceHeld,
+  audienceMoved,
+  audienceOptions,
+  bandActions,
+  type NoteNudgeKind,
+  noteNudges,
+  pickedBand,
+  type ReadingDraft,
+  readingDraftOf,
+  readingFromDraft,
+  readingModeOf,
+  saysSomething,
+  tapCompany,
+  tapGear,
+  tapReach,
+} from './thinIceSheet';
+
+const NOW = Date.UTC(2027, 0, 5, 18);
+const cm = inchesToCm;
+const play = (sheet: ReportSheetState, ...actions: (SheetAction | null)[]) =>
+  actions.reduce((s, a) => (a ? sheetReducer(s, a) : s), sheet);
+const blank = () => emptySheet(NOW, 'wb1');
+const pick = (value: Suitability): SheetAction => ({
+  type: 'select',
+  field: 'suitability',
+  key: value,
+  value,
+});
+const under2: SheetAction = { type: 'selectThicknessBand', band: 'under_2' };
+const option = (sheet: ReportSheetState, value: Suitability) => {
+  const found = audienceOptions(sheet).find((o) => o.value === value);
+  if (!found) throw new Error(value);
+  return found;
+};
+const lit = (sheet: ReportSheetState) =>
+  audienceOptions(sheet)
+    .filter((o) => o.tier === 'solid' || o.tier === 'extracted')
+    .map((o) => o.value);
+
+describe('who it is for', () => {
+  it('is the author’s own pick over 2″', () => {
+    let sheet = blank();
+    expect(audienceHeld(sheet)).toBe(false);
+    expect(lit(sheet)).toEqual([]);
+    sheet = play(sheet, option(sheet, 'beginner_friendly').action);
+    expect(lit(sheet)).toEqual(['beginner_friendly']);
+    sheet = play(sheet, option(sheet, 'beginner_friendly').action);
+    expect(lit(sheet)).toEqual([]);
+  });
+
+  it('is held under 2″, with the other two in sight and not pickable', () => {
+    const sheet = play(blank(), pick('beginner_friendly'), under2);
+    expect(audienceHeld(sheet)).toBe(true);
+    expect(lit(sheet)).toEqual(['experienced_only']);
+    expect(audienceMoved(sheet)).toBe(true);
+    expect(audienceMoved(play(blank(), under2))).toBe(false);
+    expect(audienceMoved(play(blank(), pick('dont_go'), under2))).toBe(false);
+    for (const value of ['beginner_friendly', 'not_for_beginners'] as const) {
+      expect(option(sheet, value)).toEqual({
+        value,
+        tier: undefined,
+        available: false,
+        action: null,
+      });
+    }
+  });
+
+  it('lights what will be posted, whatever was tapped', () => {
+    let sheet = play(blank(), under2);
+    const posted = () => toReportInput(sheet).suitability;
+    expect(lit(sheet)).toEqual([posted()]);
+    sheet = play(sheet, option(sheet, 'dont_go').action);
+    expect(posted()).toBe('dont_go');
+    expect(lit(sheet)).toEqual(['dont_go']);
+    // Taking *Don't go* back falls to *Experienced only*, never to nothing.
+    sheet = play(sheet, option(sheet, 'dont_go').action);
+    expect(posted()).toBe('experienced_only');
+    expect(lit(sheet)).toEqual(['experienced_only']);
+    sheet = play(sheet, option(sheet, 'experienced_only').action);
+    expect(option(sheet, 'experienced_only').action).toBeNull();
+  });
+
+  it('gives the author’s choice back when the reading was a slip', () => {
+    const sheet = play(blank(), pick('not_for_beginners'), under2, {
+      type: 'selectThicknessBand',
+      band: '4_6',
+    });
+    expect(lit(sheet)).toEqual(['not_for_beginners']);
+  });
+});
+
+describe('a reading being typed', () => {
+  const empty: ReadingDraft = {
+    mode: 'single',
+    method: 'measured',
+    value: '',
+    min: '',
+    max: '',
+    pokes: '',
+  };
+
+  it('is a number, a range, or a count with a guess', () => {
+    expect(readingFromDraft({ ...empty, value: '1.5' })).toEqual({
+      method: 'measured',
+      valueCm: cm(1.5),
+    });
+    expect(readingFromDraft({ ...empty, mode: 'range', min: '1', max: '2' })).toEqual({
+      method: 'measured',
+      minCm: cm(1),
+      maxCm: cm(2),
+    });
+    expect(readingFromDraft({ ...empty, mode: 'poke', pokes: '2', value: '3' })).toEqual({
+      method: 'poke',
+      pokeCount: 2,
+      valueCm: cm(3),
+    });
+    expect(readingFromDraft({ ...empty, method: 'poke', value: '3' }).method).toBe('estimated');
+  });
+
+  it('may be only held or didn’t hold, in any mode, and is one the server takes', () => {
+    for (const mode of ['single', 'range', 'poke', 'spot'] as const) {
+      const reading = readingFromDraft({ ...empty, mode, held: false });
+      expect(reading).toEqual({ method: 'estimated', supportable: false });
+      expect(isValidThicknessReading(reading)).toBe(true);
+    }
+    // A number left in the field behind *No number* is not in the report.
+    expect(readingFromDraft({ ...empty, mode: 'spot', value: '4', held: true })).toEqual({
+      method: 'estimated',
+      supportable: true,
+    });
+  });
+
+  it('keeps the place and the note it doesn’t edit', () => {
+    const kept = {
+      where: { sector: 'N' as const },
+      coord: { lat: 44, lng: -72 },
+      note: 'by the dock',
+    };
+    expect(readingFromDraft({ ...empty, value: '3' }, kept)).toMatchObject(kept);
+  });
+
+  it('says nothing until there is a figure, a count or a word', () => {
+    expect(saysSomething(readingFromDraft(empty))).toBe(false);
+    expect(saysSomething(readingFromDraft({ ...empty, value: 'x' }))).toBe(false);
+    expect(saysSomething(readingFromDraft({ ...empty, value: '0' }))).toBe(true);
+    expect(saysSomething(readingFromDraft({ ...empty, mode: 'poke', pokes: '1' }))).toBe(true);
+    expect(saysSomething(readingFromDraft({ ...empty, held: true }))).toBe(true);
+  });
+
+  it('opens again the way it was left', () => {
+    const readings: [ThicknessReadingInput, string][] = [
+      [{ method: 'measured', valueCm: cm(1.5), supportable: true }, 'single'],
+      // A quarter inch is not rounded off: 1¼″ opened and saved again is still 1¼″.
+      [{ method: 'measured', valueCm: cm(1.25) }, 'single'],
+      [{ method: 'estimated', minCm: cm(4) }, 'range'],
+      [{ method: 'poke', pokeCount: 2 }, 'poke'],
+      [{ method: 'estimated', supportable: false }, 'spot'],
+      [{ method: 'measured' }, 'single'],
+    ];
+    for (const [reading, mode] of readings) {
+      expect(readingModeOf(reading)).toBe(mode);
+      expect(readingFromDraft(readingDraftOf(reading))).toEqual(reading);
+    }
+    expect(readingDraftOf({ method: 'measured' }, 'spot').mode).toBe('spot');
+  });
+});
+
+describe('the quick band', () => {
+  it('takes held and didn’t hold, and keeps it when only the thickness changes', () => {
+    let sheet = play(blank(), ...bandActions(blank(), 'under_2'));
+    expect(pickedBand(sheet)?.held).toBeUndefined();
+    sheet = play(sheet, { type: 'setHeld', key: pickedBand(sheet)?.key ?? '', held: true });
+    sheet = play(sheet, ...bandActions(sheet, '2_3'));
+    expect(pickedBand(sheet)).toMatchObject({ band: '2_3', held: true });
+    expect(selectedValues(sheet, 'thickness')).toEqual([
+      { method: 'estimated', minCm: cm(2), maxCm: cm(3), supportable: true },
+    ]);
+  });
+
+  it('goes with its word when tapped again', () => {
+    const sheet = play(blank(), under2);
+    expect(pickedBand(play(sheet, ...bandActions(sheet, 'under_2')))).toBeNull();
+  });
+});
+
+describe('the optional questions', () => {
+  it('take one answer each, any gear, and give each back', () => {
+    let context = tapReach(undefined, 'near_shore');
+    context = tapCompany(context, 'with_others');
+    context = tapGear(context, 'throw_rope');
+    context = tapGear(context, 'ice_claws');
+    expect(context).toEqual({
+      reach: 'near_shore',
+      company: 'with_others',
+      gear: ['throw_rope', 'ice_claws'],
+    });
+    context = tapReach(context, 'skated_it');
+    expect(context?.reach).toBe('skated_it');
+    context = tapGear(tapGear(context, 'ice_claws'), 'throw_rope');
+    expect(context).toEqual({ reach: 'skated_it', company: 'with_others' });
+    expect(tapCompany(tapReach(context, 'skated_it'), 'with_others')).toBeUndefined();
+  });
+});
+
+describe('the nudges by the notes', () => {
+  const none = (_kind: NoteNudgeKind) => false;
+  const kinds = (text: string, figureFor: ReportSheetState | null = blank(), dismissed = none) =>
+    noteNudges({ text, figureFor, dismissed }).map((n) => n.kind);
+
+  it('offers a thin figure as a reading, and is quiet once there is one', () => {
+    const [nudge] = noteNudges({
+      text: 'about 1.5" by the dock',
+      figureFor: blank(),
+      dismissed: none,
+    });
+    expect(nudge).toMatchObject({ kind: 'figure', inches: 1.5 });
+    const added = play(blank(), addNotedFigure(1.5));
+    expect(selectedValues(added, 'thickness')).toEqual([{ method: 'estimated', valueCm: cm(1.5) }]);
+    expect(audienceHeld(added)).toBe(true);
+    expect(kinds('about 1.5" by the dock', added)).toEqual([]);
+  });
+
+  it('doesn’t guess which lake a figure is about', () => {
+    expect(kinds('1.5" on one, 5" on the other', null)).toEqual([]);
+  });
+
+  it('mentions a promise, in writing over one lake or several', () => {
+    expect(kinds('Good to go!')).toEqual(['promise']);
+    expect(kinds('Good to go!', null)).toEqual(['promise']);
+    expect(kinds('Black ice, sang the whole way')).toEqual([]);
+  });
+
+  it('stays gone for that report once waved off, and only that kind', () => {
+    const heard = vi.fn();
+    const stop = subscribeNudges(heard);
+    dismissNudge('r1', 'figure');
+    stop();
+    dismissNudge('r2', 'promise');
+    expect(heard).toHaveBeenCalledTimes(1);
+    const text = '1.5" and good to go';
+    expect(kinds(text, blank(), (k) => isNudgeDismissed('r1', k))).toEqual(['promise']);
+    expect(kinds(text, blank(), (k) => isNudgeDismissed('r3', k))).toEqual(['figure', 'promise']);
+  });
+});

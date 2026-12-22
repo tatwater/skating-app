@@ -25,6 +25,7 @@ export function SheetChip({
   onLongPress,
   danger = false,
   compact = false,
+  disabled = false,
   trailing,
 }: {
   label: string;
@@ -35,6 +36,8 @@ export function SheetChip({
   /** The warning treatment — *don't go* (D190). */
   danger?: boolean;
   compact?: boolean;
+  /** Not on offer, and still drawn: faded and struck through, with the reason beside the row. */
+  disabled?: boolean;
   /** A small mark after the label — the `where` a chip carries. */
   trailing?: ReactNode;
 }) {
@@ -82,11 +85,13 @@ export function SheetChip({
       paddingHorizontal={compact ? 9 : 11}
       alignItems="center"
       gap={5}
-      opacity="press:0.7"
-      onPress={onPress}
-      onLongPress={onLongPress}
+      opacity={disabled ? 0.45 : 'press:0.7'}
+      onPress={disabled ? undefined : onPress}
+      onLongPress={disabled ? undefined : onLongPress}
+      // With no press to take, only this keeps it in a screen reader's path.
+      accessible={disabled ? true : undefined}
       accessibilityRole="button"
-      accessibilityState={{ selected }}
+      accessibilityState={{ selected, disabled }}
       accessibilityLabel={
         tier === 'ghost'
           ? `${label}, suggested`
@@ -100,7 +105,12 @@ export function SheetChip({
           +
         </Text>
       ) : null}
-      <Text color={color} fontSize={compact ? 12 : 13.5} fontWeight={selected ? '600' : '500'}>
+      <Text
+        color={color}
+        fontSize={compact ? 12 : 13.5}
+        fontWeight={selected ? '600' : '500'}
+        textDecorationLine={disabled ? 'line-through' : 'none'}
+      >
         {label}
       </Text>
       {trailing}

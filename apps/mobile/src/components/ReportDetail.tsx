@@ -9,7 +9,6 @@ import {
   formatSeason,
   formatSkateTime,
   formatSkateWindow,
-  formatThicknessReading,
   isLeaving,
   OBSERVED_FROM_LABELS,
   type ReportConditions,
@@ -18,6 +17,9 @@ import {
   SUITABILITY_LABELS,
   seasonOf,
   sightingsOf,
+  thicknessTestedLine,
+  thinIceContextLine,
+  thinIceOf,
 } from '@skating/core';
 import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
@@ -27,12 +29,14 @@ import { Alert, Image, Pressable } from 'react-native';
 import { Button, H4, Paragraph, Separator, Text, XStack, YStack } from 'tamagui';
 import { doorHref } from '../lib/sheetDoors';
 import { useSignedInArgs } from '../lib/signedInArgs';
+import { thicknessReadingLine, thinIceContextOf } from '../lib/thinIceView';
 import { recordedOn, trackOwnerLabel, withCredit } from '../lib/watchSkates';
 import { Comments } from './CommentThread';
 import { Badge, Chips, DetailLoading, Section, Unavailable } from './detailUi';
 import { useMapSelection } from './MapSelectionContext';
 import { ModeratorActions } from './ModeratorActions';
 import { BlockedChip, FlagControl } from './SafetyControls';
+import { ThinIceBanner } from './ThinIce';
 import { ThumbControl } from './ThumbControl';
 import { TrustAvatar } from './TrustDisplay';
 import { WeatherStrip } from './WeatherStrip';
@@ -132,6 +136,10 @@ export function ReportDetail({ reportId }: { reportId: string }) {
   const authorBlocked = (blockedIds ?? []).includes(report.authorId);
   const isOwn = me?._id === report.authorId;
   const readings = report.iceThickness?.readings ?? [];
+  // This report's own readings only: a Post over several lakes warns on the one that was thin.
+  const thinIce = thinIceOf(report.iceThickness);
+  const testedLine = thicknessTestedLine(report.iceThickness, report.bayNames);
+  const contextLine = thinIceContextLine(thinIceContextOf(report));
   const snow = report.snow ? describeSnow(report.snow) : null;
   // Each sighting where it was (D210), in words; two that read the same are said once.
   const sightingLines = [
@@ -189,6 +197,9 @@ export function ReportDetail({ reportId }: { reportId: string }) {
           </XStack>
         ) : null}
       </YStack>
+
+      {/* The thin-ice warning (D500), above everything the author said. */}
+      {thinIce ? <ThinIceBanner thin={thinIce} /> : null}
 
       {/* The who-claim leads (D3 / D190): "Don't go" before "Great", in the warning treatment;
           then the vantage when it was not the ice (D191), and what the author saw rather than
@@ -256,7 +267,7 @@ export function ReportDetail({ reportId }: { reportId: string }) {
         <Section label="Thickness">
           <YStack gap="0-5">
             {readings.map((reading, i) => {
-              const formatted = formatThicknessReading(reading);
+              const formatted = thicknessReadingLine(reading, report.bayNames);
               return formatted ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: readings are an ordered, stable list.
                 <Text key={i} color="foreground">
@@ -264,6 +275,17 @@ export function ReportDetail({ reportId }: { reportId: string }) {
                 </Text>
               ) : null;
             })}
+            {/* How little the figures may stand for, then how the author was out there (D500). */}
+            {testedLine ? (
+              <Text color="foregroundMuted" fontSize={13}>
+                {testedLine}
+              </Text>
+            ) : null}
+            {contextLine ? (
+              <Text color="foregroundMuted" fontSize={13}>
+                {contextLine}
+              </Text>
+            ) : null}
           </YStack>
         </Section>
       ) : null}
