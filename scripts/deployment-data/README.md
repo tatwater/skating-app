@@ -6,8 +6,8 @@ and the census that check them, and the environment preflight. Every table's rul
 `packages/convex/rulings/tableRulings.ts`; this package applies it.
 
 **Only `import-data`, `empty-production`, `run-function` and `set-variables` write to a
-deployment**, each only to the one it names and proves. Every other command reads a file or a
-deployment and writes a new file, refusing a path that exists.
+deployment**, each only to the one it names and proves. Every other command, `read-group-mail` among
+them, reads a file or a deployment and writes a new file, refusing a path that exists.
 
 **Files stay outside the repository.** A snapshot, a seed and an export hold everyone's data. Run
 every command from the folder that holds the files, outside the repository, as `pnpm --dir <the
@@ -46,6 +46,16 @@ D473), and a shell script's single call goes through `run-log call`, never `conv
 - `export-data -- --tier <production|dev> --deployment <name> --out <file.zip>`: without file
   storage, into `<file>.partial.zip`, moved into place when the CLI has finished (removed if it
   fails). An existing output or partial is refused first.
+- `read-group-mail -- --tier <production|dev> --deployment <name> [--since <YYYY-MM-DD>] --out
+  <file.jsonl>`: the group emails the deployment has archived (`groupMail`, B08 §9), oldest first, one
+  JSON line each: `receivedAt`, `status`, `group` (its name, or null when none matched), `fromName`,
+  `fromEmail`, `subject`, `text`, `textCut` and `headers`; a field the archive doesn't hold is absent,
+  so a row that isn't `stored` has no text. `--since` starts at that day's midnight, UTC. It writes
+  nothing to the deployment: it reads by `convex run --inline-query`, a read-only query, 40 rows a
+  page, and never touches the mail provider, whose reading key stays on Convex. Lines go to
+  `<file>.partial`, moved into place after the last page (removed if it fails); an existing output or
+  partial is refused first. It prints counts by status and by group. **The file is people's private
+  mail**: outside the repository like every output, readable by you alone, and deleted when done.
 - `import-data -- --tier <production|dev> --deployment <name> --file <file.zip>`: onto production in
   the CLI's default mode, which refuses any table that exists, and only a seed (one profile row at
   most); onto dev with `--replace`, and only a refresh's ZIP (every table it lists in the refresh

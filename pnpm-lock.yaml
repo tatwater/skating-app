@@ -946,6 +946,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(@vitest/browser-playwright@5.1.2)(@vitest/browser@5.1.2)(@vitest/ui@5.1.2)(utf-8-validate@6.0.6)(vitest@5.1.2)
+      convex-test:
+        specifier: 0.0.72
+        version: 0.0.72(convex@1.50.0(@clerk/react@6.18.9(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0)(utf-8-validate@6.0.6))
       fast-check:
         specifier: ^4.10.2
         version: 4.10.2

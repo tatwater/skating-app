@@ -204,6 +204,20 @@ environment. The run's summary says what it did, and the table at the end of
 `.mcp.json` runs it. Use `runOneoffQuery` / `logs` / `envList` to inspect a deployment instead of
 deploying a throwaway query.
 
+### Reading the group emails
+
+The emails Gli receives from the skating groups are archived in Convex (`groupMail`), and one command
+reads them, from production or dev. It only reads, and prints counts only:
+
+```sh
+pnpm --filter @skating/deployment-data read-group-mail -- --tier production --deployment diligent-guanaco-965 --since 2026-07-01 --out ~/Desktop/group-mail.jsonl
+```
+
+The file holds people's private mail: it can't be written inside the repository; delete it when you're
+done. What each line holds is in
+[`scripts/deployment-data/README.md`](../scripts/deployment-data/README.md). Never read the mail
+through Resend instead: the key that can has full account access and stays on Convex.
+
 ---
 
 ## Web (`apps/web`)
