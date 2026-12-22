@@ -57,6 +57,27 @@ describe('describeRevisionValue', () => {
     expect(describeRevisionValue('snow', {})).toBeNull();
   });
 
+  it('reads the thin-ice answers as readers see them (D500)', () => {
+    expect(
+      describeRevisionValue('thinIceContext', {
+        reach: 'near_shore',
+        gear: ['ice_claws', 'throw_rope'],
+        company: 'with_others',
+      }),
+    ).toBe('Stayed near shore · with others · had ice claws, throw rope');
+    expect(describeRevisionValue('thinIceContext', { gear: [] })).toBeNull();
+    // What they had with them says nothing about the ice, so changing it is not a changed claim.
+    expect(
+      diffContentBlocks({ thinIceContext: { reach: 'stepped_on' } }, { thinIceContext: undefined }),
+    ).toEqual([
+      expect.objectContaining({
+        label: 'How they were out there',
+        before: 'Stepped on it',
+        claim: false,
+      }),
+    ]);
+  });
+
   it('leaves the author’s own prose alone — the underscores are the enums’, not the writing’s', () => {
     expect(describeRevisionValue('notes', 'the plank_by the ramp')).toBe('the plank_by the ramp');
     expect(describeRevisionValue('title', 'Crystal_Lake 12/6')).toBe('Crystal_Lake 12/6');

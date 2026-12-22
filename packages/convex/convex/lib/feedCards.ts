@@ -38,7 +38,9 @@ import {
   silhouetteRings,
   standingOf,
   surfaceTagKeys,
+  type ThinIce,
   thicknessSummaryOf,
+  thinIceOf,
   viewerDriveTime,
   visiblePostReports,
   type WeatherDiscoveryFilter,
@@ -224,6 +226,15 @@ async function weatherMatchedFor(
 }
 
 /**
+ * `{ thinIce }` for a report that carries the thin-ice warning (D500), else nothing: the one field
+ * every compact report row spreads in, so a card, a bounty's candidate and a digest's line agree.
+ */
+export function thinIceField(r: Pick<Doc<'reports'>, 'iceThickness'>): { thinIce?: ThinIce } {
+  const thinIce = thinIceOf(r.iceThickness);
+  return thinIce ? { thinIce } : {};
+}
+
+/**
  * Shape one visible report into a `FeedCardData` — the single source of truth for the feed-card
  * payload, shared by the global `listFeed` and the offline-cache `recentCardsForBodies` so the two
  * can never drift. `blocked` de-emphasizes a blocked author but never hides the report (D3); a block
@@ -273,6 +284,8 @@ export async function toFeedCard(
     // put-in's name. The excerpt is author content and rides only because the card does — a card is
     // only ever built for a visible report, the same gate the full report sits behind.
     ...(thickness ? { thickness } : {}),
+    // From the readings as stored, so a report from before the warning carries it too (D500).
+    ...thinIceField(r),
     ...(excerpt ? { notesExcerpt: excerpt } : {}),
     ...(await cardCountsFor(ctx, r, caches.viewer?._id ?? '', sets.blocked)),
     ...(await putInNameFor(ctx, r, body, caches)),
