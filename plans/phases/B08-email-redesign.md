@@ -578,8 +578,22 @@ fields each handler reads are all in the variables Clerk lists for its template,
 required: `action_url` (the invitation's one required field), `invitation.expires_in_days` (read
 nested, as Clerk's `app.*` are, or under its dotted name), and for a new device `sign_in_method`,
 `browser_name`, `operating_system`, `location`, `ip_address` and `revoke_session_url`. The others
-read only the email's id and address. What Clerk writes in `sign_in_method` is still unknown, so
-`quietNewDeviceMethods` stays empty.
+read only the email's id and address. What Clerk writes in `sign_in_method` was still unknown that
+day.
+
+*Since, 2026-12-22:* five of the six are proven end to end, Clerk's email and ours both arriving.
+
+| Slug | Proven | Where |
+| --- | --- | --- |
+| `passkey_added`, `passkey_removed` | 2026-12-21 | production; Clerk's delivery then off on both instances |
+| `sign_in_attempt_email_not_found` | 2026-12-21 | production; Clerk's delivery then off on both instances |
+| `invitation` | 2026-12-22 | dev; Clerk's delivery then off on both instances |
+| `new_device_sign_in` | 2026-12-22 | production |
+| `sign_up_attempt_email_claimed` | not yet | Clerk sends that notice to one address at most about once a day; the founder tries again on 2026-12-23 |
+
+A sign-in by an emailed code reads *Email code* in `sign_in_method` (§19). What was still expected
+rather than seen when this section was first written:
+
 - `action_url` and `invitation.expires_in_days` are the variables Clerk's template docs list; the
   three B08-2 slugs' `data` held exactly their templates' variables, so these are expected there,
   unproven until a real invitation's payload is read.
@@ -677,7 +691,7 @@ sign-out button may come with it on a paid plan:
 
 | What | Where it comes from | Status |
 |---|---|---|
-| `new_device_sign_in` | Two other apps' public code: one matches its `email.created` on it, one lists its dashboard template | Unproven |
+| `new_device_sign_in` | Two other apps' public code: one matches its `email.created` on it, one lists its dashboard template | Proven on production, 2026-12-22 |
 | `sign_in_method`, `browser_name`, `operating_system`, `location`, `ip_address` | The same two; Clerk's docs name the same five things | Unproven |
 | `revoke_session_url` | The second app's template list; Clerk's docs: a button that "immediately revokes the session", a paid plan's in production | Unproven |
 | `session_created_at`, `support_email` | The same list | Unused: the event's own time is the *When*, and replies come to us |
@@ -730,12 +744,13 @@ sent to this same address was sent in the code's ten minutes before the sign-in.
 won't do: anyone can have a code sent to someone's inbox and then sign in another way. A quiet one
 leaves no row and a log line that says only that.
 
-**But the way in isn't known yet, so nothing is skipped yet.** `sign_in_method` is Clerk's own words
-and nobody has published them, so `quietNewDeviceMethods` is empty and every new-device sign-in is
-told of, as Clerk's was. Guessing the words would be worse than an extra email: a wrong guess could
-quiet a sign-in by a passkey or a provider. To know: sign in on dev with an emailed code on a new
-browser, then with a passkey and Google, and read each `sign_in_method` on Clerk's Webhooks page
-(the endpoint's message log); the emailed code's word goes into `quietNewDeviceMethods`, one line.
+**The word for an emailed code is *Email code*, so such a sign-in is quiet now** (2026-12-22).
+`sign_in_method` is Clerk's own words and nobody has published them, so the list began empty and every
+new-device sign-in was told of: a wrong guess could have quieted a sign-in by a passkey or a provider.
+Then the founder signed in on production with an emailed code from a browser the account hadn't used.
+Both emails came, Clerk's and ours, and both read *Email code*, so that one word is the whole of
+`quietNewDeviceMethods`. The words for a passkey, Google, Apple and a texted code aren't seen yet, and
+needn't be: anything not in the list is told of.
 
 ## §20 — *Confirm it's you*, in our own dialog (D490, added after B08-4)
 
