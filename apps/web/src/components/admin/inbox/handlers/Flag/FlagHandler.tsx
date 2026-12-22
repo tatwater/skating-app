@@ -2,6 +2,7 @@ import { api } from '@skating/convex/api';
 import { AROUND_IT_DEFAULT_DAYS } from '@skating/core';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { type ReactNode, useState } from 'react';
+import { AccidentForStaff } from '../../../accident/AccidentForStaff';
 import { InspectorFrame } from '../../../inspector/InspectorFrame';
 import { useInspectorContext } from '../../../inspector/inspectorContext';
 import { isFailed, read, useConsoleReadSet } from '../../../reads/consoleReads';
@@ -90,6 +91,7 @@ function FlagInspector({
     onCompare: () => setOpen(true),
     retry: { onRetry: retry, retrying: pending },
     ...(map !== undefined && { map }),
+    accidentOf: (id) => <AccidentForStaff key={id} reportId={id} now={now} />,
     onWrite,
     pane,
     bodyLink: (id) => <Link to="/admin/body/$id" params={{ id }} search={{ from: here }} />,
