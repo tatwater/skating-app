@@ -17,6 +17,7 @@ import {
   skatesToReport,
   timedPoints,
   trackOwnerLabel,
+  tracksLayerCredit,
   WATCH_MAKER_IDS,
   WATCH_SERVICE,
   WATCH_SETTINGS_WORDS,
@@ -416,5 +417,18 @@ describe('restampDoor', () => {
     expect(restampDoor(page, 2)).toBe(page);
     const bare = { pathname: '/report' };
     expect(restampDoor(bare, 2)).toBe(bare);
+  });
+});
+
+describe('tracksLayerCredit', () => {
+  it('credits the makers while the layer draws marks', () => {
+    expect(tracksLayerCredit(3, ['garmin'])).toBe('Some recorded on Garmin devices');
+  });
+
+  it('says nothing with no marks drawn, or no maker among the tracks', () => {
+    expect(tracksLayerCredit(0, ['garmin'])).toBeNull();
+    expect(tracksLayerCredit(3, [])).toBeNull();
+    expect(tracksLayerCredit(3, undefined)).toBeNull();
+    expect(tracksLayerCredit(3, ['strava', 'gpx'])).toBeNull();
   });
 });

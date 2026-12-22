@@ -74,7 +74,7 @@ describe('skateInviteAnswer', () => {
     ).toBeNull();
   });
 
-  it('carries the names the server’s half sends', () => {
+  it('reads the names the server sends', () => {
     expect(SKATE_INVITE_PUSH).toEqual({
       categoryId: 'skateInvite',
       actions: {

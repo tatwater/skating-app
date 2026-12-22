@@ -11,6 +11,7 @@ import {
   freshnessRefusal,
   isWatchMaker,
   type TrackPoint,
+  tracksCreditLine,
   WATCH_MAKERS,
   type WatchMakerId,
 } from '@skating/core';
@@ -120,6 +121,21 @@ export function skatesToReport(
   }
   out.sort(compareHeldSkates);
   return out.map(({ startTime: _s, dismissed: _d, ...entry }) => entry as SkateToReport);
+}
+
+// ── The Tracks layer's credit (B09 §6.4) ─────────────────────────────────────────────────────────
+
+/**
+ * **The Tracks layer's credit line** (*Some recorded on Garmin devices*), by the web's rule: only
+ * while the layer draws marks on the open lake (none while one report's own line has the map, or
+ * before the lake's outline is in), and only when a maker's skate is among the lake's served tracks
+ * (`listTracksForBody`'s `makers`). Never a model, never which mark is whose. `null` otherwise.
+ */
+export function tracksLayerCredit(
+  drawnMarks: number,
+  makers: readonly string[] | undefined,
+): string | null {
+  return drawnMarks > 0 ? tracksCreditLine(makers ?? []) : null;
 }
 
 // ── The posting switch (B09 §9) ─────────────────────────────────────────────────────────────────────

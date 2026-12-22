@@ -36,6 +36,6 @@ describe('stampOpenedSheet', () => {
   });
 
   it('names the server’s mutation', () => {
-    expect(getFunctionName(MARK_SKATE_SHEET_OPENED)).toBe('deliveries:markSkateSheetOpened');
+    expect(getFunctionName(MARK_SKATE_SHEET_OPENED)).toBe('skateInvitations:markSkateSheetOpened');
   });
 });

@@ -58,7 +58,7 @@ describe('the support-email notice', () => {
 /** **A watch skate's invitation** (B09 §5.3), in the bell or a push: opens the sheet from it. */
 describe('the skate invitation’s row', () => {
   const view: NotificationView = { type: 'unknown', id: 'n2', createdAt: 1 };
-  const invite = { kind: 'unreported_skates', activityId: 'k17skate' } as NotificationTarget;
+  const invite: NotificationTarget = { kind: 'unreported_skates', activityId: 'k17skate' };
 
   it('opens the report sheet’s skate door for a target that names a held skate', () => {
     expect(notificationRoute(invite, view)).toEqual({
@@ -69,6 +69,22 @@ describe('the skate invitation’s row', () => {
 
   it('sends a target that names none to the You tab, as before', () => {
     expect(notificationRoute({ kind: 'unreported_skates' }, view)).toBe('/you');
+  });
+
+  it('opens a watch skate’s bell row, as described, at its skate door', () => {
+    const watch: NotificationView = {
+      id: 'n4',
+      createdAt: 1,
+      type: 'activity_detected',
+      activityId: 'k17watch',
+      body: { id: 'lake1', name: 'Mascoma Lake' },
+      startTime: Date.UTC(2027, 0, 16, 14, 30),
+      credit: 'Garmin fēnix 8',
+    };
+    expect(notificationRoute(describeNotification(watch).target, watch)).toEqual({
+      pathname: '/report',
+      params: { skate: 'k17watch', at: expect.any(String) },
+    });
   });
 
   it('keeps a phone recording’s row on the You tab, where its lake can be added', () => {

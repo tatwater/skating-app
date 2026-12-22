@@ -151,6 +151,12 @@ interface MapSelectionValue {
    */
   contourCredit: string | null;
   setContourCredit: (line: string | null) => void;
+  /**
+   * The Tracks layer's credit line (B09 §6.4), *Some recorded on Garmin devices*, while its marks
+   * are drawn and a maker's skate is among them; `null` otherwise. Map → sheet, like the contours'.
+   */
+  tracksCredit: string | null;
+  setTracksCredit: (line: string | null) => void;
 }
 
 const MapSelectionContext = createContext<MapSelectionValue | null>(null);
@@ -178,6 +184,7 @@ export function MapSelectionProvider({ children }: { children: ReactNode }) {
   const [onIceCoord, setOnIceCoord] = useState<{ lat: number; lng: number } | null>(null);
   const [contourBodyKey, setContourBodyKey] = useState<string | null>(null);
   const [contourCredit, setContourCredit] = useState<string | null>(null);
+  const [tracksCredit, setTracksCredit] = useState<string | null>(null);
 
   const value = useMemo(
     () => ({
@@ -217,6 +224,8 @@ export function MapSelectionProvider({ children }: { children: ReactNode }) {
       setContourBodyKey,
       contourCredit,
       setContourCredit,
+      tracksCredit,
+      setTracksCredit,
     }),
     [
       highlightWaterBodyId,
@@ -239,6 +248,7 @@ export function MapSelectionProvider({ children }: { children: ReactNode }) {
       browseSeason,
       contourBodyKey,
       contourCredit,
+      tracksCredit,
     ],
   );
 

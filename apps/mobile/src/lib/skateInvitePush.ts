@@ -1,10 +1,7 @@
 /**
  * **The skate invitation as a push** (B09 §5.3), the phone's half: the one place that names what
- * the push carries, so it matches the server's half field by field.
- *
- * The names mirror `SKATE_INVITE_PUSH` in `@skating/core`'s `skateInvite` module, which the
- * server's half adds. Until it lands on this branch they are copied here; once it does,
- * `SKATE_INVITE_PUSH` below becomes a re-export of core's and nothing else changes.
+ * the push carries, read from the names the server sends it under (`SKATE_INVITE_PUSH` in
+ * `@skating/core`'s `skateInvite` module, re-exported here).
  *
  * What the phone reads from a push:
  *
@@ -23,14 +20,10 @@
  * taps here ever deletes a skate.
  */
 
+import { SKATE_INVITE_PUSH } from '@skating/core';
+
 /** The push's names, as the server's half sends them. */
-export const SKATE_INVITE_PUSH = {
-  categoryId: 'skateInvite',
-  actions: {
-    addReport: { id: 'addReport', title: 'Add a report' },
-    notNow: { id: 'notNow', title: 'Not now' },
-  },
-} as const;
+export { SKATE_INVITE_PUSH };
 
 /**
  * Whether *Not now* brings the app forward. It does, so the dismissal is always sent: a button that
