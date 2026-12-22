@@ -19,7 +19,9 @@ import { shareMapFrame, shareMapSvg } from '@skating/core';
 import { v } from 'convex/values';
 import { NOTO_FONT_BASE64, SAIRA_FONT_BASE64 } from '../fonts/renderFontData';
 import { internal } from './_generated/api';
-import { internalAction } from './_generated/server';
+import type { Id } from './_generated/dataModel';
+import { type ActionCtx, internalAction } from './_generated/server';
+import { mapDeleteDelayMs } from './lib/groupShares';
 
 let ready: Promise<void> | null = null;
 let fonts: Uint8Array[] | null = null;
@@ -72,11 +74,33 @@ export const drawInviteMap = internalAction({
     const storageId = await ctx.storage.store(
       new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }),
     );
-    const kept = await ctx.runMutation(internal.skateInvitations.attachInviteMap, {
-      activityId,
-      storageId,
-    });
-    if (!kept) await ctx.storage.delete(storageId);
+    let kept = false;
+    try {
+      kept = await ctx.runMutation(internal.skateInvitations.attachInviteMap, {
+        activityId,
+        storageId,
+      });
+    } catch {
+      console.warn('invite map: a map was not attached; its file is deleted');
+    }
+    if (!kept) await letGo(ctx, storageId);
     return kept;
   },
 });
+
+/**
+ * A just-stored map no skate names, deleted; when storage refuses, the group share's retrying file
+ * job holds its only pointer until it goes, so a file of someone's track is never just dropped.
+ */
+async function letGo(ctx: ActionCtx, storageId: Id<'_storage'>): Promise<void> {
+  try {
+    await ctx.storage.delete(storageId);
+  } catch {
+    await ctx.scheduler
+      .runAfter(mapDeleteDelayMs(0), internal.groupShares.deleteMapFiles, {
+        storageIds: [storageId],
+        attempt: 1,
+      })
+      .catch(() => console.error('invite map: an unattached file could not be scheduled'));
+  }
+}

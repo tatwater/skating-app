@@ -21,6 +21,7 @@ import {
   DELIVERY_INVITE,
   heldSkateState,
   inviteDueBefore,
+  isMinor,
   isWatchMaker,
   type LngLat,
   NOTIFICATIONS_COUNTS,
@@ -185,10 +186,9 @@ export const sweepSkateInvitations = internalMutation({
 
 /**
  * Internal: **the evening reminders now due** (B09 §5.1), a pass of {@link REMIND_BATCH}, each in its
- * own nested transaction. A full pass that sent every one chains the next, up to
- * {@link REMIND_PASSES} a tick; a pass with a failure stops the chain, so a reminder that keeps
- * failing is asked about once a tick until its two hours are up. What it sent is added to the
- * sweep's run for the tick.
+ * own nested transaction. A full pass chains the next, up to {@link REMIND_PASSES} a tick. A
+ * reminder that fails is asked about once, as one that went is, so it never holds the rest up; the
+ * failure marks the tick's run. What it sent is added to the sweep's run for the tick.
  */
 export const sendSkateReminders = internalMutation({
   args: {
@@ -221,10 +221,12 @@ export const sendSkateReminders = internalMutation({
         if (!one.ok) {
           failed++;
           console.error(`skateInvitations: a reminder failed (${one.errorClass})`);
+          // Asked about once, as a reminder that went is: a failing one never holds the line.
+          await ctx.db.patch(row._id, { reminderDueAt: undefined });
         } else if (one.value) reminded++;
       }
       // More may be waiting: the read came back full, or the budget stopped it short.
-      const more = failed === 0 && (reminders.length === REMIND_BATCH || asked < reminders.length);
+      const more = reminders.length === REMIND_BATCH || asked < reminders.length;
       if (more && pass < REMIND_PASSES) {
         await ctx.scheduler.runAfter(0, internal.skateInvitations.sendSkateReminders, {
           ...args,
@@ -237,7 +239,12 @@ export const sendSkateReminders = internalMutation({
           NOTIFICATIONS_INVITE_JOB,
           args.tickAt,
           { reminded, failed },
-          { exact: true },
+          {
+            exact: true,
+            ...(failed > 0
+              ? { failure: `${failed} reminder${failed === 1 ? '' : 's'} failed` }
+              : {}),
+          },
         );
       }
       return { reminded, failed, more };
@@ -269,6 +276,12 @@ export const remindSkate = internalMutation({
         row.supersededByActivityId !== undefined ||
         heldSkateState(row, now) !== 'postable'
       ) {
+        return false;
+      }
+      // Only someone who could still act on it, as the invitation asks: a restriction since the
+      // morning means no evening ask the sheet would then refuse.
+      const person = await ctx.db.get(row.userId);
+      if (person === null || isMinor(person.dateOfBirth, now) || person.canPostReports === false) {
         return false;
       }
       // One reminder a skate, ever: stamped whether or not the person still takes the type.

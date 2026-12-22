@@ -20,6 +20,19 @@ describe('DeviceCredit', () => {
     expect(credit).toHaveClass('text-assist');
   });
 
+  it('draws the credit bare, exactly as served, with no lead words', () => {
+    const { container } = render(
+      <DeviceCredit credit="Garmin fēnix 8" lead="none" className="x" />,
+    );
+    const credit = container.querySelector('[data-slot="device-credit"]');
+    expect(credit?.textContent).toBe('Garmin fēnix 8');
+    expect(credit).toHaveClass('x');
+    expect(credit?.className).not.toMatch(/uppercase|capitalize|font-medium/);
+    expect(credit?.querySelector('span')).toBeNull();
+    const { container: blank } = render(<DeviceCredit credit="  " lead="none" />);
+    expect(blank).toBeEmptyDOMElement();
+  });
+
   it('draws nothing without a credit: our own recordings and imports carry none', () => {
     for (const credit of [undefined, null, '', '   ']) {
       const { container } = render(<DeviceCredit credit={credit} />);

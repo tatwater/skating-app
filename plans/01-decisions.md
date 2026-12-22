@@ -14441,20 +14441,22 @@ subset (Chinese, Japanese) shows the mark without its model.
 
 **Related:** D497, D499, [`phase-B09`](./phases/B09-garmin-connection.md) §6.3, §21.
 
-## D499 — A maker's marks live in core, unaltered, behind one import (B09-2, amends B09 §6.5's place)
+## D499 — A maker's tag lives in core, unaltered, behind one import, and every watch skate shown names its device (B09-2, amends B09 §6.5's place)
 
-**Decided (2026-12-21).** Garmin's tag (black and white) and the Garmin Connect tile are committed
-as Garmin publishes them in `packages/core/src/marks/garmin/`, with a README giving each file's
+**Decided (2026-12-21).** Garmin's tag (black and white) is committed as Garmin publishes it in
+`packages/core/src/marks/garmin/`, with a README giving each file's
 source and SHA-256; everything that draws one imports `GARMIN_MARKS` from `@skating/core`, and a
 guard holds the module to the files. Every web and console surface that shows a watch skate names
 its device after the author (`DeviceCredit`), and the Tracks layer, while on with a maker's skate
 among its marks, adds *Some recorded on Garmin devices* to the map's credits; its read says which
 makers, never which marks.
 
-**Why:** the server's map images, the website and the phone all draw the marks, so they live where
-all three can import them; one folder and one import is all that moves if they must leave the
-repository.
+**Why:** the server's map images draw the tag, and the server can't import from the website, so it
+lives where all three surfaces can; one folder and one import is all that moves if it must leave
+the repository. The Garmin Connect app tile, which only the website draws, stays with the
+website's brand files.
 
-**Cost:** the marks ride in core's bundle wherever it is imported (about 47 KB of base64).
+**Cost:** the tag rides in core's bundle wherever it is imported (about 28 KB of base64), and the
+repository has two homes for Garmin's files, one per reason.
 
 **Related:** D498, [`phase-B09`](./phases/B09-garmin-connection.md) §6.2–§6.5.

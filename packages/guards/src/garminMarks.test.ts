@@ -1,9 +1,9 @@
 /**
- * **The generated lettering and the maker's marks match the files they were made from.**
+ * **The generated lettering and the maker's tag match the files they were made from.**
  *
  * The server's map images draw text from `packages/convex/fonts/renderFontData.ts` (each font's
  * bytes) and lay it out from `packages/core/src/mapLettering.ts` (each font's advances), both written
- * by `scripts/renderFonts/cut.sh` from the TTFs beside them. Garmin's marks are drawn from
+ * by `scripts/renderFonts/cut.sh` from the TTFs beside them. Garmin's tag is drawn from
  * `packages/core/src/marks/garmin/index.ts`, which carries the folder's PNGs as base64, and the
  * folder's README records each PNG's SHA-256 as downloaded, so a mark that was edited, recolored or
  * recompressed fails here. A font replaced without rerunning the script would draw one width and
@@ -155,7 +155,7 @@ describe('the map lettering matches the fonts the renderer loads', () => {
   });
 });
 
-describe("Garmin's marks are the files as downloaded", () => {
+describe("Garmin's tag is the files as downloaded", () => {
   const readme = readFileSync(resolve(MARKS, 'README.md'), 'utf8');
   const recorded = new Map(
     [...readme.matchAll(/^([0-9a-f]{64}) {2}(\S+\.png)$/gm)].map((m) => [m[2], m[1]]),
@@ -164,8 +164,6 @@ describe("Garmin's marks are the files as downloaded", () => {
   const files: Record<keyof typeof GARMIN_MARKS, string> = {
     tagBlack: 'garmin-tag-black.png',
     tagWhite: 'garmin-tag-white.png',
-    connectTile240: 'garmin-connect-tile-240.png',
-    connectTile480: 'garmin-connect-tile-480.png',
   };
 
   test('every mark in the module has its file, and every file its SHA-256 in the README', () => {

@@ -382,6 +382,16 @@ describe('the evening reminder', () => {
     expect((await onlySkate(dismissed.t)).reminderDueAt).toBeUndefined();
   });
 
+  test('never to a person restricted from posting since the invitation', async () => {
+    const { t, user } = await invited();
+    await t.run((ctx) => ctx.db.patch(user.id, { canPostReports: false }));
+    at(SEVEN_PM + MIN);
+    expect((await remind(t)).reminded).toBe(0);
+    const row = await onlySkate(t);
+    expect(row.remindedAt).toBeUndefined();
+    expect(row.reminderDueAt).toBeUndefined();
+  });
+
   test('a person who turned the type off is reminded never, and the skate counts as reminded', async () => {
     const { t, user } = await invited();
     await t.run((ctx) =>
@@ -448,6 +458,18 @@ describe('the invitation’s map', () => {
     at(ARRIVED + DELIVERY_KEEP.keepMs + HOUR);
     await t.mutation(internal.deliveries.expireHeld, {});
     await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.run(async (ctx) => (await ctx.storage.get(storageId)) === null)).toBe(true);
+  });
+
+  test('goes when its owner’s account is erased, with the held skate', async () => {
+    const { t, user } = await world();
+    await deliver(t, user.id, line(20), { deviceModel: 'fēnix 8' });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const storageId = (await onlySkate(t)).inviteMapStorageId;
+    if (storageId === undefined) throw new Error('a map');
+    await t.mutation(internal.accountDeletion.finalizeNow, { userId: user.id });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await activities(t)).toEqual([]);
     expect(await t.run(async (ctx) => (await ctx.storage.get(storageId)) === null)).toBe(true);
   });
 

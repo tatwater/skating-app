@@ -23,7 +23,7 @@ describe('the cron families (D357)', () => {
     expect(sizes).toEqual({
       weather: 7,
       imagery: 3,
-      notifications: 3,
+      notifications: 4,
       rollovers: 2,
       analytics: 5,
       retention: 18,

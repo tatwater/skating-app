@@ -76,7 +76,8 @@ const NOT_PHOTO_BLOBS: Record<string, string> = {
   // a photo has come to name (the emailed address names the file); the draw deletes only the file it
   // just stored and couldn't attach.
   'lib/deliveredSkates.ts:dropInviteMap': 'a skate’s invitation map, left to a photo that names it',
-  'mapImages.ts:drawInviteMap': 'an invitation map the draw stored and couldn’t attach',
+  'mapImages.ts:letGo':
+    'an invitation map the draw stored and couldn’t attach (a refused delete is handed to the group share’s retrying file job)',
   'lib/groupShares.ts:deleteOrphanMapFiles':
     'a group share’s map file no share lists (the send’s, refused at its first delete), retried',
 };

@@ -58,6 +58,25 @@ export const RecordedOn: Story = {
   },
 };
 
+/** Bare, the device alone where the mocks show it so: a watch card's row, beside the sheet's lake. */
+export const Bare: Story = {
+  args: { credit: 'Garmin fēnix 8', lead: 'none' },
+  render: (args) => (
+    <SkaterPair height="8rem">
+      {() => (
+        <p className="px-(--space-7) py-(--space-5) text-assist text-fg2">
+          <DeviceCredit {...args} />
+        </p>
+      )}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    const credits = canvasElement.querySelectorAll<HTMLElement>('[data-slot="device-credit"]');
+    await expect(credits).toHaveLength(2);
+    for (const credit of credits) await expect(credit.textContent).toBe('Garmin fēnix 8');
+  },
+};
+
 /** A long model truncates inside a narrow row instead of pushing the row wider. */
 export const LongModel: Story = {
   args: { credit: 'Garmin Forerunner 965 Music Edition with a very long name' },

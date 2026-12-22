@@ -985,7 +985,7 @@ the marks.
 **Where it lives.** Core: `skateInvite.ts` (`DELIVERY_INVITE`, the invite and reminder clocks, the
 day words, `skateDoorPath` and `SKATE_DOOR_PARAM`, `SKATE_INVITE_PUSH`), `watchMakers.ts`
 (`creditModel`, `tracksCreditLine`), `shareMap.ts` (the credit plate), `mapLettering.ts` (generated
-advances), `marks/garmin/` (`GARMIN_MARKS`), `notifications.ts` (the invitation's and reminder's
+advances), `marks/garmin/` (`GARMIN_MARKS`, the tag), `notifications.ts` (the invitation's and reminder's
 words). Convex: `skateInvitations.ts` (the sweep, the reminders, the sheet's stamp, the map's plan
 and attach), `mapImages.ts` (`rasterize`, `drawInviteMap`), `fonts/` (the renderer's fonts).
 Email: `skateDetectedEmail` takes a device, a map, near-only and the reminder; a group post's
@@ -1010,8 +1010,9 @@ map's credits, which now take a list.
   the photo (the emailed address names the file).
 - **The email's From row is the device** (*Your Garmin fēnix 8 activity*), and its meta drops the VIA
   stamp, which would set the maker in capitals.
-- **The marks live in core**, not `apps/web/src/assets/brands/` as §6.5 had it (D499): the server's
-  renderer draws them too.
+- **The tag lives in core**, not `apps/web/src/assets/brands/` as §6.5 had it (D499): the server's
+  renderer draws it, and can't import from the website. The Garmin Connect app tile, which only the
+  website draws, is B09-3's, in `apps/web/src/assets/brands/`.
 - **The expiry's count is the tick's run's only**: the day counter's `expired` is the queue's rows let
   go, and its keys don't include `reminded`.
 - **The five-minute cron isn't on the Machinery family rollup**, like the flush: the rollup counts
@@ -1023,7 +1024,7 @@ placeholder issuer, no `.env.local` copied in; stopped and deleted after). Every
 with elevations, rows of about 238 KB.
 
 - **The bundle**: the fonts are one 315,974-byte chunk in the Node bundle (3.0 MB of JavaScript in
-  all), and nowhere in the V8 one; the advances (8 KB) and the marks (47 KB) ride in core.
+  all), and nowhere in the V8 one; the advances (8 KB) and the tag (28 KB) ride in core.
 - **The map**: `drawInviteMap` 196–373 ms for a full track, a 25,402-byte PNG; its plan read 239 KB
   in two documents.
 - **The invitations, as first built, failed**: one person's ten full tracks in one tick passed the

@@ -46,6 +46,11 @@ export interface ReportCardProps {
   showAuthor?: boolean;
   /** The list is already this lake's (its own Reports tab): say the bay, not the lake. */
   hideBody?: boolean;
+  /**
+   * The post's head already names this report's device after the author (its first report's): the
+   * block leaves it out. Otherwise a card without its author says *Recorded on …* itself.
+   */
+  creditShown?: boolean;
   /** The words the row quotes — the post's body or the report's notes — clamped to three lines. */
   excerpt?: string;
   /** The public counts for the row's foot, when the list carries them. */
@@ -68,6 +73,7 @@ export function ReportCard({
   variant = 'row',
   showAuthor = variant === 'row',
   hideBody = false,
+  creditShown = false,
   excerpt,
   helpfulCount,
   commentCount,
@@ -116,7 +122,13 @@ export function ReportCard({
           commentCountCapped={commentCountCapped}
         />
       ) : (
-        <BlockBody card={card} report={report} showAuthor={showAuthor} hideBody={hideBody} />
+        <BlockBody
+          card={card}
+          report={report}
+          showAuthor={showAuthor}
+          hideBody={hideBody}
+          credit={creditShown ? undefined : report.silhouette?.pathCredit}
+        />
       )}
     </a>
   );
@@ -190,6 +202,8 @@ function RowBody({
     place,
     card.durationLabel !== null ? `on the ice ${card.durationLabel}` : null,
   ].filter((part): part is string => part !== null);
+  // A row without its author names the device itself (a profile's list); one with it, in the byline.
+  const ownCredit = !showAuthor && (credit?.trim() ?? '') !== '';
   return (
     <>
       <span className="flex items-center gap-(--space-2_5)">
@@ -206,10 +220,12 @@ function RowBody({
           {card.edited ? ' · edited' : ''}
         </span>
       </span>
-      {(where.length > 0 || card.isHikeIn) && (
+      {(where.length > 0 || card.isHikeIn || ownCredit) && (
         <span className="flex items-center gap-(--space-2) text-assist text-fg2">
           {showAuthor && card.isFavorite && <FavoriteStar />}
-          <span className="min-w-0">{where.join(' · ')}</span>
+          {where.length > 0 && <span className="min-w-0">{where.join(' · ')}</span>}
+          {ownCredit && where.length > 0 && <span aria-hidden>·</span>}
+          {ownCredit && <DeviceCredit credit={credit} lead="recordedOn" />}
           {card.isHikeIn && <HikeIn />}
         </span>
       )}
@@ -236,11 +252,14 @@ function BlockBody({
   report,
   showAuthor,
   hideBody,
+  credit,
 }: {
   card: FeedCardView;
   report: FeedCardData;
   showAuthor: boolean;
   hideBody: boolean;
+  /** The device to name, unless the post's head names it already. */
+  credit: string | undefined;
 }) {
   const secondary = hideBody ? null : card.locationSecondary;
   return (
@@ -258,16 +277,21 @@ function BlockBody({
         </span>
         {showAuthor ? (
           <span className="flex items-center gap-(--space-2) text-assist text-fg2">
-            <Byline card={card} credit={report.silhouette?.pathCredit} compact />
+            <Byline card={card} credit={credit} compact />
             {card.durationLabel !== null && <span>· skated {card.durationLabel}</span>}
           </span>
         ) : (
-          <span className="text-assist text-fg2">
+          <span className="flex min-w-0 items-center gap-(--space-2) text-assist text-fg2">
             {card.durationLabel !== null
               ? `Skated ${card.durationLabel}`
               : report.observedFrom === 'shore'
                 ? 'Watched from shore'
                 : null}
+            {(credit?.trim() ?? '') !== '' &&
+              (card.durationLabel !== null || report.observedFrom === 'shore') && (
+                <span aria-hidden>·</span>
+              )}
+            <DeviceCredit credit={credit} lead="recordedOn" />
           </span>
         )}
         <ClaimBadges claims={card} />

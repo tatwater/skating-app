@@ -70,6 +70,7 @@
 import { DEPARTED_CONTENT_MAX_AGE_MS } from '@skating/core';
 import type { Doc, Id } from '../_generated/dataModel';
 import type { MutationCtx } from '../_generated/server';
+import { dropInviteMap } from './deliveredSkates';
 import { deletePhotoAndBlobs, referencedPhotoIds } from './photoOrphans';
 import { refreshPostSearchText } from './postSync';
 
@@ -503,6 +504,8 @@ export async function redactAgedContent(
     for (const activity of page.page) {
       if (activity.linkedReportId !== undefined) continue; // published — its report owns its lifetime
       if (!isDue(activity.endTime ?? activity.startTime)) continue;
+      // A watch skate's invitation map goes with it: its file is the person's whole track.
+      await dropInviteMap(ctx, activity);
       await ctx.db.delete(activity._id);
       result.erased.recordings++;
     }
