@@ -7691,6 +7691,17 @@ export default defineSchema({
     .index('by_user', ['userId']) // the upsert, and account erasure
     .index('by_seen_at', ['seenAt']), // who was seen lately: a bounded range
 
+  /**
+   * **When a person's sessions last changed by their own hand** (B08 §21): one row per person who has
+   * used *Sign out everywhere else*, replaced in place. Their open tabs watch it and, when it moves,
+   * ask Clerk about their own session; it signs nobody out itself. The profile id and a time, and
+   * nothing else — no session id, no device. Erased with the account (D33).
+   */
+  sessionNudges: defineTable({
+    userId: v.id('profiles'),
+    at: v.number(),
+  }).index('by_user', ['userId']),
+
   // ── B01-3: the Bodies library ───────────────────────────────────────────────────────────────
 
   /**

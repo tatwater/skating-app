@@ -13860,6 +13860,9 @@ they are seen and written into `quietNewDeviceMethods`.
 device, so the email names *Sign out everywhere else* there; the reply to us stays for a reader
 without Clerk's link.
 
+**Amended by D500 (2026-12-22):** Clerk's words for an emailed code are *Email code*, seen on a real
+sign-in, so the list holds them and a sign-in by a code to that same inbox sends no email.
+
 ## D485 — A track from a provider whose tracks are kept only while the account exists is erased at account deletion, even on a report that stays, and is never sent on (amends D62)
 
 **Decided (2026-12-21, the founder, on joining Garmin's developer program).**
@@ -13958,6 +13961,9 @@ two-browser walk on dev.
 
 **Related:** D268, D475, D484, [`phase-B08`](./phases/B08-email-redesign.md) §19,
 [`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
+
+**Amended by D500 (2026-12-22):** a website tab signed out this way now asks Clerk at once and leaves
+for sign-in, rather than going on until its token runs out; the phone app still does.
 
 ## D487 — Strava's deauthorization webhook: an unsigned hint, checked at Strava before a connection goes (amends D482)
 
@@ -14238,6 +14244,9 @@ running list).
 **Related:** D268, D444, D475, D477, D486, [`phase-B08`](./phases/B08-email-redesign.md) §20,
 [`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
 
+**Amended by D500 (2026-12-22):** the dialog is drawn as the sign-in card is, its submit big and right
+under the code.
+
 ## D491 — A watch maker's delivery is filtered in memory on arrival, by two tests: near a lake to invite, on the ice to keep a track (B09-1, amends D24)
 
 **Decided (2026-12-21, the founder's answers 6, 7 and 8 to the B09 plan).** Every activity a watch
@@ -14461,3 +14470,43 @@ website's brand files.
 repository has two homes for Garmin's files, one per reason.
 
 **Related:** D498, [`phase-B09`](./phases/B09-garmin-connection.md) §6.2–§6.5.
+
+## D500 — A browser signed out from elsewhere asks Clerk at once and is told why; one submit on every code screen; no new-device email after an emailed code (B08 follow-up, amends D484, D486, D490)
+
+**Decided (2026-12-22, the founder, after walking these on production).**
+
+- **Clerk stays the judge; Convex only says when to ask.** When *Sign out everywhere else* has ended
+  at least one session, that browser records in Convex that this person's sessions changed, and when
+  (`sessionNudges`: the person and a server time, one row each, no session id). Every signed-in
+  website tab watches its own person's time, and when it moves asks Clerk for a new token past the
+  one it holds (`lib/askClerk`). If Clerk says the session is over, it ends in that browser; if
+  Clerk says it is fine, or can't be reached, nothing happens. The record never signs anyone out.
+- **A session nobody ended here lands on sign-in with one toast**: *You were signed out on this
+  device. Sign in again to keep going.* That covers a session signed out from another device, removed
+  by Clerk, or run out, as it happens under an open tab or on the first load after. It stays until it
+  is dismissed or someone signs in. A *Sign out* pressed in this browser, in any of its tabs, stays
+  silent. A page anyone may read (About, the terms, privacy, support, deleting an account) stays
+  where it is, with the toast.
+- **Settings never blames the connection for a session that is over.** A list of devices that can't be
+  read is asked about first.
+- **One submit on every code screen.** *Confirm it's you* takes the sign-in card's shape: a heading,
+  the code, and a big solid *Confirm* right under it. What sends another code names its channel
+  (*Email a new code*, *Text a new code*), each other way ends in *instead*, and none is drawn like
+  the submit.
+- **No new-device email after an emailed code.** Clerk's word for that way in is *Email code*, now on
+  D484's list; its other test, that we sent that inbox a code in the ten minutes before, still has to
+  hold.
+
+**Why:** the founder signed his phone out from his computer and went on using the app on it for a
+couple of minutes, with a toast in Settings about his connection; and with the right code typed into
+*Confirm it's you*, his instinct was to press *Text me a code*. A signed-out device that carries on
+reads as a sign-out that didn't work.
+
+**Cost:** one small subscription for every signed-in tab, and one request to Clerk from each when a
+nudge arrives. Twenty nudges a person a day; past that the devices are signed out all the same and
+take a few minutes to show it. A tab with no connection hears when it is back. The phone app doesn't
+listen yet (B04's running list). Checked by driving the clerk-js the site loads against a pretend
+Clerk; how fast it is against the real one is unproven until a two-device walk.
+
+**Related:** D268, D484, D486, D490, [`phase-B08`](./phases/B08-email-redesign.md) §18–§21,
+[`phase-B04`](./phases/B04-skater-contributions.md) (the running list).

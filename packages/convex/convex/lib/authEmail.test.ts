@@ -302,7 +302,9 @@ describe('whether a new-device sign-in was by a code emailed to the address (D48
     for (const method of ['Passkey', 'Google', 'Email code via phone', null]) {
       expect(signedInByEmailCode(method, words)).toBe(false);
     }
-    // Unset (today): nothing is ever by an emailed code.
-    expect(signedInByEmailCode('Email code')).toBe(false);
+    // The settings' own word: what Clerk wrote for one on production.
+    expect(signedInByEmailCode('Email code')).toBe(true);
+    // No words set: nothing is ever by an emailed code.
+    expect(signedInByEmailCode('Email code', [])).toBe(false);
   });
 });

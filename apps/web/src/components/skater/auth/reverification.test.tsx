@@ -2,7 +2,7 @@ import { ClerkAPIResponseError } from '@clerk/shared/error';
 import { ClerkInstanceContext } from '@clerk/shared/react';
 import type { SessionVerificationResource } from '@clerk/shared/types';
 import { isReverificationCancelledError } from '@clerk/tanstack-react-start/errors';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,6 +36,7 @@ const needsCheck = () => refusal('session_reverification_required', 403);
  */
 function fakeClerk() {
   const state = { fresh: false };
+  const listeners = new Set<(now: { session: unknown }) => void>();
   const shape = (status: SessionVerificationResource['status']) =>
     ({
       status,
@@ -71,10 +72,16 @@ function fakeClerk() {
       phoneNumbers: [],
     },
     setActive: vi.fn(async () => undefined),
+    // As clerk-js: told at once of what holds now, then of each change, until it stops listening.
+    addListener: vi.fn((heard: (now: { session: unknown }) => void) => {
+      listeners.add(heard);
+      heard({ session });
+      return () => listeners.delete(heard);
+    }),
     __internal_openReverification: vi.fn(),
     telemetry: undefined,
   };
-  return { clerk, session, state };
+  return { clerk, session, state, listeners };
 }
 
 let fake: ReturnType<typeof fakeClerk>;
@@ -178,6 +185,31 @@ describe('useReverification, answered by our dialog', () => {
     );
     expect(change).toHaveBeenCalledOnce();
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('closes as a cancel does when the session it would confirm ends, never over a change of session', async () => {
+    const user = userEvent.setup();
+    render(
+      <Clerk>
+        <ReverificationProvider>
+          <Action />
+        </ReverificationProvider>
+      </Clerk>,
+    );
+    expect(fake.listeners.size).toBe(0);
+    await user.click(screen.getByRole('button', { name: 'Add a passkey' }));
+    await codeBox();
+    const say = (session: unknown) =>
+      act(async () => {
+        for (const heard of [...fake.listeners]) heard({ session });
+      });
+    await say(undefined);
+    expect(screen.getByRole('dialog', { name: 'Confirm it’s you' })).toBeInTheDocument();
+    await say(null);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Add a passkey')).toHaveTextContent('canceled');
+    expect(toast).not.toHaveBeenCalled();
+    expect(fake.listeners.size).toBe(0);
   });
 
   it('two changes that ask at once share one dialog, and one check answers both', async () => {

@@ -289,13 +289,19 @@ export const CONFIRM_COPY = {
   confirm: 'Confirm',
   cancel: 'Cancel',
   close: 'Close',
-  usePasskey: 'Use a passkey',
   usePasskeyLead: 'Use your passkey',
-  /** As sign-in's buttons say it; the line above the field names where it went once it's sent. */
-  emailInstead: 'Email me a code',
-  textInstead: 'Text me a code',
+  /** Another code by the way in use, naming it, since the other way is offered under it. */
+  emailAgain: 'Email a new code',
+  textAgain: 'Text a new code',
+  /**
+   * The other ways, each worded as a change of way: with a code in hand, *Text me a code* read as what
+   * to press next (the founder, 2026-12-22).
+   */
+  usePasskey: 'Use a passkey instead',
+  emailInstead: 'Email me a code instead',
+  textInstead: 'Text me a code instead',
   /** With more than one number on the account, each button names its own. */
-  textTo: (tail: string) => `Text me a code at ···${tail}`,
+  textTo: (tail: string) => `Text ···${tail} instead`,
 } as const;
 
 /** Why the dialog couldn't go on, as a toast: a send, a check, the start, a passkey. */
