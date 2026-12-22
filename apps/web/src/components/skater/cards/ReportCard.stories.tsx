@@ -179,6 +179,8 @@ export const FromAWatch: Story = {
             now={BOARD_NOW}
             reportHref={(id) => `/latest?report=${id}`}
             onOpenReport={(id) => opened(id)}
+            helpfulCount={5}
+            commentCount={2}
           />
           {/* A lake's Reports tab is narrower than Latest's column. */}
           <div data-story-part="rows" className="w-[27.5rem]">
@@ -217,6 +219,9 @@ export const FromAWatch: Story = {
     await expect(within(ana).getByText('Garmin Forerunner 965')).toBeVisible();
     await expect(within(ana).getByText('Garmin')).toBeVisible();
     await expect(credits(ana)).toHaveLength(2);
+    // A post over two lakes counts once, under its last block.
+    await expect(within(ana).getByText(/5 helpful/)).toBeVisible();
+    await expect(within(ana).getByText(/2 comments/)).toBeVisible();
     const rows = must(quad.querySelector<HTMLElement>('[data-story-part="rows"]'));
     await expect(within(rows).getByText('Garmin fēnix 8')).toBeVisible();
     await expect(within(rows).getByText(/Recorded on/)).toBeVisible();
