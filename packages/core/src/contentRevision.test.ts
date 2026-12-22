@@ -16,7 +16,7 @@ describe('describeRevisionValue', () => {
         readings: [{ method: 'measured', valueCm: 10.16, supportable: true }],
         scope: 'at_spot',
       }),
-    ).toBe('4″ (measured), supportable — at spot');
+    ).toBe('4″ (measured), held — at spot');
   });
 
   it('names a located chip with where it was', () => {

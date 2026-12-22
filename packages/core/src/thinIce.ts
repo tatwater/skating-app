@@ -1,0 +1,350 @@
+/**
+ * **Thin ice** (D500): one rule, read by the web, the phone, the alerts and the group email, for when
+ * a report carries the thin-ice warning, and the words it says.
+ *
+ * The rule reads the author's own readings at display time, so a report from before it has the
+ * warning too and nothing is backfilled. Two lines, both the founder's (2026-12-22):
+ *
+ * - **the warning** shows when any reading's lowest figure is 2″ or less, when a pole went through in
+ *   one or two pokes, or when the author says a spot didn't hold them. Only a figure over 2″ is
+ *   without it;
+ * - **under two** is the narrower one: a figure strictly under 2″, or one or two pokes. It holds
+ *   *Who is it for?* to *Experienced only* ({@link audienceFor}), asks the optional questions
+ *   ({@link ThinIceContext}) and keeps the report out of the alerts of anyone who hasn't asked for
+ *   thin ice. A *didn't hold* alone doesn't: most lakes have such a spot, and a report that marks one
+ *   mustn't lose its say over the rest of the lake for it.
+ *
+ * Pokes measure strength, not thickness, so a poke reading counts by its pokes even beside a guess
+ * over 2″, and its words never claim an inch figure.
+ *
+ * ⚠ **No warning is not an all-clear (D3).** Nothing here may say or imply that ice without it is
+ * thick enough, and {@link THIN_ICE_NOT_ALL_CLEAR} says so wherever the long text is shown.
+ */
+
+import { formatThicknessCm, type ThicknessReading } from './reportView';
+import { SUITABILITIES, type Suitability } from './types';
+import { cmToInches } from './units';
+import { describeWhere, type Where } from './where';
+
+/** The figure at or under which a report carries the warning, in inches. */
+export const THIN_ICE_INCHES = 2;
+/** The most pokes that still read as thin. */
+export const THIN_ICE_POKES = 2;
+
+/** Rounded past any drift from the cm conversion, and finer than anything a skater types. */
+const inchesOf = (cm: number) => Math.round(cmToInches(cm) * 100) / 100;
+
+type Readings = { readings: readonly ThicknessReading[] } | undefined;
+
+/** A reading's lowest figure in inches (a value, or a range's or lower bound's floor), if it has one. */
+function lowestInches(reading: ThicknessReading): number | undefined {
+  const cm = reading.valueCm ?? reading.minCm;
+  return cm === undefined || !Number.isFinite(cm) ? undefined : inchesOf(cm);
+}
+
+const fewPokes = (r: ThicknessReading) =>
+  r.method === 'poke' && r.pokeCount !== undefined && r.pokeCount <= THIN_ICE_POKES;
+
+export interface ThinIce {
+  /** The narrower line: a figure strictly under 2″, or one or two pokes. */
+  underTwo: boolean;
+  /** What was reported, as a phrase after "Thin ice reported:": `1.5″`, `through in 2 pokes`. */
+  found: string;
+}
+
+/** How the thinnest figure reads: `1.5″`, `under 2″` for a range from zero, `at least 1″`, `1–3″`. */
+function figureWords(reading: ThicknessReading): string {
+  if (reading.valueCm === undefined && reading.minCm === 0 && reading.maxCm !== undefined) {
+    return `under ${formatThicknessCm({ method: reading.method, valueCm: reading.maxCm }, 2)}`;
+  }
+  if (reading.valueCm === undefined && reading.maxCm === undefined && reading.minCm !== undefined) {
+    return `at least ${formatThicknessCm({ method: reading.method, valueCm: reading.minCm }, 2)}`;
+  }
+  return formatThicknessCm(reading, 2) ?? '';
+}
+
+/**
+ * Does this report carry the thin-ice warning, and what did its author find? `null` when it doesn't,
+ * which says nothing about the ice (D3). The thinnest figure leads, then the fewest pokes, then the
+ * spot that didn't hold.
+ */
+export function thinIceOf(iceThickness: Readings): ThinIce | null {
+  const readings = iceThickness?.readings ?? [];
+  let thinnest: { reading: ThicknessReading; inches: number } | undefined;
+  let pokes: number | undefined;
+  let gaveWay = false;
+  for (const reading of readings) {
+    const inches = lowestInches(reading);
+    if (inches !== undefined && inches <= THIN_ICE_INCHES) {
+      if (thinnest === undefined || inches < thinnest.inches) thinnest = { reading, inches };
+    }
+    if (fewPokes(reading)) pokes = Math.min(pokes ?? THIN_ICE_POKES, reading.pokeCount as number);
+    if (reading.supportable === false) gaveWay = true;
+  }
+  if (thinnest === undefined && pokes === undefined && !gaveWay) return null;
+  const found =
+    // A poke test's inches are a guess; its count is what was found.
+    thinnest !== undefined && !(pokes !== undefined && fewPokes(thinnest.reading))
+      ? figureWords(thinnest.reading)
+      : pokes !== undefined
+        ? pokes === 0
+          ? 'through without a poke'
+          : `through in ${pokes} ${pokes === 1 ? 'poke' : 'pokes'}`
+        : 'a spot that didn’t hold';
+  return {
+    // A range from zero (*Under 2″*) counts by its floor, though its top is the line itself.
+    underTwo: pokes !== undefined || (thinnest !== undefined && thinnest.inches < THIN_ICE_INCHES),
+    found,
+  };
+}
+
+// ── Who it is for ───────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The audiences an author may pick for these readings: all four, or, under two inches, *Experienced
+ * only* and *Don't go*. *Don't go* stays because it is the more careful of the two, and a report that
+ * says it is never refused or softened (D3, D190).
+ */
+export function audienceChoices(iceThickness: Readings): readonly Suitability[] {
+  return thinIceOf(iceThickness)?.underTwo ? ['dont_go', 'experienced_only'] : SUITABILITIES;
+}
+
+/**
+ * The audience a report is kept with: the author's own, or *Experienced only* where the readings hold
+ * it there, stated or not. The server applies it as it validates, so an older phone's *Beginner
+ * friendly* on 1.5″ is posted, held to *Experienced only*, rather than refused: we take every report.
+ */
+export function audienceFor(
+  chosen: Suitability | undefined,
+  iceThickness: Readings,
+): Suitability | undefined {
+  const choices = audienceChoices(iceThickness);
+  if (choices.length === SUITABILITIES.length) return chosen;
+  return chosen !== undefined && choices.includes(chosen) ? chosen : 'experienced_only';
+}
+
+// ── The optional questions under two inches ─────────────────────────────────────────────────────
+
+/** How far the author went, least exposure first. */
+export const THIN_ICE_REACHES = ['from_shore', 'stepped_on', 'near_shore', 'skated_it'] as const;
+export type ThinIceReach = (typeof THIN_ICE_REACHES)[number];
+/** What they had with them. */
+export const THIN_ICE_GEAR = [
+  'ice_claws',
+  'throw_rope',
+  'flotation',
+  'dry_suit',
+  'dry_clothes',
+] as const;
+export type ThinIceGear = (typeof THIN_ICE_GEAR)[number];
+export const THIN_ICE_COMPANIES = ['alone', 'with_others'] as const;
+export type ThinIceCompany = (typeof THIN_ICE_COMPANIES)[number];
+
+/** What the author added about how they were out there. Every part is optional, and so is the whole. */
+export interface ThinIceContext {
+  reach?: ThinIceReach;
+  gear?: ThinIceGear[];
+  company?: ThinIceCompany;
+}
+
+export const THIN_ICE_REACH_LABELS: Record<ThinIceReach, string> = {
+  from_shore: 'Checked from shore',
+  stepped_on: 'Stepped on it',
+  near_shore: 'Stayed near shore',
+  skated_it: 'Skated it',
+};
+export const THIN_ICE_GEAR_LABELS: Record<ThinIceGear, string> = {
+  ice_claws: 'Ice claws',
+  throw_rope: 'Throw rope',
+  flotation: 'Flotation',
+  dry_suit: 'Dry suit',
+  dry_clothes: 'Dry clothes',
+};
+export const THIN_ICE_COMPANY_LABELS: Record<ThinIceCompany, string> = {
+  alone: 'On my own',
+  with_others: 'With others',
+};
+
+/** The questions as the sheet asks them. */
+export const THIN_ICE_QUESTIONS = {
+  title: 'Since it’s thin, a bit more helps',
+  lead: 'Thanks for reporting it. These are optional, and they help people see what you were set up for.',
+  reach: 'How far did you go?',
+  gear: 'What did you have with you?',
+  company: 'Were you with anyone?',
+  audience: 'Under 2″ is always marked for experienced skaters, or as Don’t go.',
+} as const;
+
+/**
+ * The author's answers as readers see them: `Stayed near shore · with others · had ice claws, throw
+ * rope`. What they said and nothing more: gear left blank is not "no gear". `null` when they said
+ * nothing.
+ */
+export function thinIceContextLine(context: ThinIceContext | undefined): string | null {
+  if (context === undefined) return null;
+  const gear = context.gear ?? [];
+  const parts = [
+    context.reach && THIN_ICE_REACH_LABELS[context.reach],
+    context.company && (context.company === 'alone' ? 'on their own' : 'with others'),
+    gear.length > 0 && `had ${gear.map((g) => THIN_ICE_GEAR_LABELS[g].toLowerCase()).join(', ')}`,
+  ].filter((p): p is string => typeof p === 'string' && p.length > 0);
+  if (parts.length === 0) return null;
+  const line = parts.join(' · ');
+  return line.charAt(0).toUpperCase() + line.slice(1);
+}
+
+// ── How much was tested ─────────────────────────────────────────────────────────────────────────
+
+/** The most places the line names before it only counts them. */
+const PLACES_NAMED = 2;
+
+/**
+ * How many readings a report's thickness rests on and where they were taken: `1 reading, near the
+ * boat ramp`, `4 readings, 3 places`, `2 readings, everywhere they tested`. It says how little a
+ * figure may stand for, so it never adds them up into a claim about the lake (D3). `null` with none.
+ */
+export function thicknessTestedLine(
+  iceThickness:
+    | { readings: readonly { where?: Where }[]; scope?: 'everywhere_tested' | 'at_spot' }
+    | undefined,
+  bayNames?: Readonly<Record<string, string>>,
+): string | null {
+  const readings = iceThickness?.readings ?? [];
+  if (readings.length === 0) return null;
+  const count = `${readings.length} ${readings.length === 1 ? 'reading' : 'readings'}`;
+  const places = readings.map((r) => (r.where ? describeWhere(r.where, bayNames) : ''));
+  if (places.every((p) => p !== '')) {
+    const distinct = [...new Set(places)];
+    return distinct.length <= PLACES_NAMED
+      ? `${count}, ${distinct.join(' and ')}`
+      : `${count}, ${distinct.length} places`;
+  }
+  // Some readings carry no place in words, so the author's scope is the most that can be said.
+  if (places.some((p) => p !== '')) return count;
+  if (iceThickness?.scope === 'at_spot') return `${count}, at one spot`;
+  if (iceThickness?.scope === 'everywhere_tested') return `${count}, everywhere they tested`;
+  return count;
+}
+
+// ── The words ───────────────────────────────────────────────────────────────────────────────────
+
+/** The bold start of the one-line warning. */
+export const thinIceLead = (thin: ThinIce): string => `Thin ice reported: ${thin.found}.`;
+/** The rest of the line. */
+export const THIN_ICE_LINE =
+  'You can break through without warning, and it may keep breaking as you try to climb out.';
+/** What opens the long text. */
+export const THIN_ICE_MORE = 'Why it matters';
+/** The mark on a card or a list row, where there is no room for the line. */
+export const THIN_ICE_MARK = 'Thin ice';
+
+export const THIN_ICE_TITLE = 'Skating on thin ice';
+export const THIN_ICE_POINTS: readonly { heading: string; body: string }[] = [
+  {
+    heading: 'It varies more than it looks',
+    body: 'Ice can lose an inch within a few strides, often with nothing to see, and snow hides it. One good spot says little about the next.',
+  },
+  {
+    heading: 'Getting back out may not work',
+    body: 'Ice too thin to hold you is often too thin to climb onto. It keeps breaking at the edge, and breaking your way to shore wears you out fast.',
+  },
+  {
+    heading: 'You have less time than you’d think',
+    body: 'Cold water takes your breath first, for about a minute. After that you have around ten minutes before your hands and arms stop doing what you ask.',
+  },
+  {
+    heading: 'Help is slow, and it’s risky for whoever comes',
+    body: 'A rescue can take an hour. A friend who comes close, or pulls on a rope from thin ice, can go in too.',
+  },
+  {
+    heading: 'Gear buys time',
+    body: 'Claws, a rope, flotation and a dry suit all help, and all of them can fail. An open zipper can fill a suit with water.',
+  },
+  {
+    heading: 'Someone else skating it isn’t an invitation',
+    body: 'They may have better gear and intel, and know this lake’s currents and shallows.',
+  },
+];
+export const THIN_ICE_IF_SOMEONE_GOES_IN =
+  'If someone goes in, call 911 first. Stay back, talk to them, and throw something that floats or a rope. Don’t walk out to them.';
+/** Said wherever the long text is. */
+export const THIN_ICE_NOT_ALL_CLEAR =
+  'Many experienced skaters treat 2″ as their own limit, on small ponds they know, with full gear. A report without this warning isn’t a sign the ice is thick enough either. Check it yourself, and keep checking.';
+
+/** Where to read more. Other people's guides, linked and never quoted. */
+export const THIN_ICE_LINKS: readonly { label: string; url: string }[] = [
+  {
+    label: 'Lake Ice: how thin is too thin',
+    url: 'https://lakeice.squarespace.com/breakthrough-thickness/',
+  },
+  { label: 'Lake Ice: ice safety', url: 'https://lakeice.squarespace.com/ice-safety/' },
+  { label: 'Nordic Skaters: guides', url: 'https://nordicskaters.squarespace.com/' },
+];
+
+// ── Nudges as the notes are written ─────────────────────────────────────────────────────────────
+
+const SOON =
+  '(?:today|tonight|tomorrow|soon|by|on|in|this|next|over|for|mon|tues|wednes|thurs|fri|satur|sun)';
+/**
+ * Words that read as a promise about the ice, or about a day that hasn't come: *good to go*, *will be
+ * ready*, *should be good tomorrow*, *safe to skate*. Only the plain shapes; a miss costs nothing.
+ */
+const PROMISES: readonly RegExp[] = [
+  /(?<!\b(?:not|isn['’]t|never|no|nowhere near|far from)\s(?:\w+\s)?)\bgood to go\b(?:\s+(?:today|tomorrow|tonight))?/i,
+  /\b(?:will|should|ought to|going to|gonna)\s+(?:definitely\s+|probably\s+)?be\s+(?:ready|skateable|skatable|good to go|safe)\b(?:\s+(?:by|on|this)?\s*\w+)?/i,
+  new RegExp(
+    `\\b(?:will|should)\\s+(?:definitely\\s+|probably\\s+)?be\\s+(?:good|great|fine|perfect)\\s+${SOON}\\w*`,
+    'i',
+  ),
+  /(?<!\b(?:not|isn['’]t|never|no)\s(?:\w+\s)?)\b(?:safe ice|safe to (?:skate|go|walk))\b/i,
+];
+
+/** The first promise in the notes, as it was typed, or `null`. Suggests only: it never blocks a post. */
+export function promiseIn(notes: string): string | null {
+  for (const re of PROMISES) {
+    const found = re.exec(notes)?.[0];
+    if (found) return found.replace(/\s+/g, ' ').trim();
+  }
+  return null;
+}
+export const promiseNudge = (phrase: string): string =>
+  `“${phrase}” can sound like a promise. If you can, say what you measured and where. You can post it either way.`;
+
+const FRACTIONS: Readonly<Record<string, number>> = {
+  '¼': 0.25,
+  '½': 0.5,
+  '¾': 0.75,
+  '⅛': 0.125,
+  '⅜': 0.375,
+  '⅝': 0.625,
+  '⅞': 0.875,
+};
+/** A number in inches as people type it: `1.5"`, `1 1/2 inches`, `1-3/4″`, `1½ in`, `3/4"`, `1.5-2"`. */
+const INCHES =
+  /(?<![\d./-])(?:(\d{1,2})[\s-]+(\d)\/(\d{1,2})|(\d)\/(\d{1,2})|(\d{0,2})([¼½¾⅛⅜⅝⅞])|(\d{1,2}(?:\.\d+)?)\s*(?:-|–|to)\s*\d{1,2}(?:\.\d+)?|(\d{0,2}(?:\.\d+)?))\s*-?\s*(?:"|”|″|''|inch(?:es)?\b|in\b(?!\s+(?:the|a|my|some|this|that|\d)))/gi;
+/** Snow, on either side of the figure: `an inch of snow`, `snow about 1"`. */
+const SNOW_AFTER = /^\s*(?:or so\s+)?(?:of\s+)?(?:\w+\s+){0,2}(?:snow|slush|powder|water|crust)\b/i;
+
+/**
+ * The thinnest ice figure of 2″ or less written in the notes, in inches, or `null`. For the nudge that
+ * offers to add it as a reading, since the warning reads readings and not prose.
+ */
+export function thinFigureIn(notes: string): number | null {
+  let thinnest: number | null = null;
+  for (const m of notes.matchAll(INCHES)) {
+    const [whole, mixed, top, bottom, n, d, lead, glyph, low, plain] = m;
+    let inches: number;
+    if (mixed !== undefined) inches = Number(mixed) + Number(top) / Number(bottom);
+    else if (n !== undefined) inches = Number(n) / Number(d);
+    else if (glyph !== undefined) inches = Number(lead || 0) + (FRACTIONS[glyph] ?? 0);
+    else if (low !== undefined) inches = Number(low);
+    else if (plain) inches = Number(plain);
+    else continue;
+    if (!Number.isFinite(inches) || inches <= 0 || inches > THIN_ICE_INCHES) continue;
+    if (SNOW_AFTER.test(notes.slice(m.index + whole.length))) continue;
+    if (thinnest === null || inches < thinnest) thinnest = inches;
+  }
+  return thinnest;
+}
+export const thinFigureNudge = (inches: number): string =>
+  `You mention about ${Math.round(inches * 100) / 100}″. Want to add it as a thickness reading, so people see the thin-ice warning?`;

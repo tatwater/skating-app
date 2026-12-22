@@ -36,6 +36,14 @@ import {
   toLocatedChip,
 } from './reportFields';
 import {
+  audienceFor,
+  THIN_ICE_COMPANIES,
+  THIN_ICE_GEAR,
+  THIN_ICE_REACHES,
+  type ThinIceContext,
+  thinIceOf,
+} from './thinIce';
+import {
   CONDITION_SOURCES,
   type ConditionSource,
   ICE_TYPES,
@@ -77,7 +85,7 @@ export interface ThicknessReadingInput {
   method: ThicknessMethod;
   /** Pole-test count, `poke` readings only (D195). Person- and pole-relative; never converted to cm. */
   pokeCount?: number;
-  /** The skater's word — "supportable" / "unsupportable" — never ours (D195, D3). */
+  /** Whether it held the skater: what happened, never our word for the ice (D195, D3). */
   supportable?: boolean;
   where?: Where;
   coord?: LatLng;
@@ -115,6 +123,8 @@ export interface ReportInput {
   skateQuality?: SkateQuality;
   suitability?: Suitability;
   iceThickness?: { readings: ThicknessReadingInput[]; scope?: ThicknessScope };
+  /** How the author was out there, asked under 2″ and always optional (D500). */
+  thinIceContext?: ThinIceContext;
   snow?: Snow;
   /** @deprecated The pre-A10 single number; normalized into `snow.depthCm`. Older clients only. */
   snowCoverCm?: number;
@@ -171,8 +181,11 @@ export interface NormalizedReport {
   iceTypes: LocatedIceType[];
   surfaceTags: LocatedSurfaceTag[];
   skateQuality?: SkateQuality;
+  /** Held to *Experienced only* or *Don't go* where the readings are under 2″ (D500, `audienceFor`). */
   suitability?: Suitability;
   iceThickness?: { readings: NormalizedThicknessReading[]; scope?: ThicknessScope };
+  /** Present only with something said, on a report that carries the thin-ice warning. */
+  thinIceContext?: ThinIceContext;
   snow?: Snow;
   conditions?: NormalizedConditions;
   notes?: string;
@@ -314,6 +327,8 @@ function isNonNegativeFinite(value: number): boolean {
  * with `minCm <= maxCm` when both are present. A `poke` reading is the exception to "a value or a
  * range": its count *is* the reading, and the cm figure beside it is the skater's own estimate,
  * optional. Every other method forbids `pokeCount`, so a count can never masquerade as a measurement.
+ * A spot marked only *held* or *didn't hold* (D500) is an `estimated` reading with the word and no
+ * figure; a *measured* one still needs its number.
  */
 function validateReading(
   reading: ThicknessReadingInput,
@@ -359,7 +374,7 @@ function validateReading(
     } else if (maxCm !== undefined && minCm > maxCm) {
       errors.push({ field: path, message: 'minCm must be ≤ maxCm' });
     }
-  } else if (!isPoke) {
+  } else if (!isPoke && !(reading.method === 'estimated' && reading.supportable !== undefined)) {
     errors.push({ field: path, message: 'give a value or a min/max range' });
   }
 
@@ -391,6 +406,30 @@ function validateReading(
   const note = reading.note?.trim();
   if (note) normalized.note = note;
   return normalized;
+}
+
+/** The optional answers under 2″ (D500): each a known one, the gear once each; nothing said is absent. */
+function validateThinIceContext(
+  context: ThinIceContext | undefined,
+  errors: ReportValidationError[],
+): ThinIceContext | undefined {
+  if (context === undefined) return undefined;
+  const { reach, gear, company } = context;
+  if (reach !== undefined && !isMember(THIN_ICE_REACHES, reach))
+    errors.push({ field: 'thinIceContext.reach', message: 'is not a known answer' });
+  if (company !== undefined && !isMember(THIN_ICE_COMPANIES, company))
+    errors.push({ field: 'thinIceContext.company', message: 'is not a known answer' });
+  if (gear !== undefined && !(Array.isArray(gear) && gear.every((g) => isMember(THIN_ICE_GEAR, g))))
+    errors.push({ field: 'thinIceContext.gear', message: 'is not a known list of gear' });
+  const kept: ThinIceContext = {
+    ...(reach !== undefined ? { reach } : {}),
+    // In the list's own order, each once, whatever order they were tapped in.
+    ...(Array.isArray(gear) && gear.length > 0
+      ? { gear: THIN_ICE_GEAR.filter((g) => gear.includes(g)) }
+      : {}),
+    ...(company !== undefined ? { company } : {}),
+  };
+  return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
 /**
@@ -687,6 +726,8 @@ export function validateReportInput(
     }
   }
 
+  const thinIceContext = validateThinIceContext(input.thinIceContext, errors);
+
   const snow = validateSnow(input.snow, input.snowCoverCm, errors);
 
   let normalizedConditions: NormalizedConditions | undefined;
@@ -725,7 +766,12 @@ export function validateReportInput(
   if (input.observedFrom !== undefined) normalized.observedFrom = input.observedFrom;
   if (sightings.length > 0) normalized.sightings = sightings;
   if (input.skateQuality !== undefined) normalized.skateQuality = input.skateQuality;
-  if (input.suitability !== undefined) normalized.suitability = input.suitability;
+  const readingsKept = { readings: normalizedReadings };
+  const audience = audienceFor(input.suitability, readingsKept);
+  if (audience !== undefined) normalized.suitability = audience;
+  // Answers about thin ice go with the thin reading: an edit that corrects it upward drops them.
+  if (thinIceContext !== undefined && thinIceOf(readingsKept) !== null)
+    normalized.thinIceContext = thinIceContext;
   // Drop an empty thickness section — an `iceThickness: { readings: [] }` carries no information.
   if (normalizedReadings.length > 0) {
     normalized.iceThickness = { readings: normalizedReadings };
