@@ -1276,6 +1276,13 @@ describe('an answer to a ticket', () => {
     const list = await email(t, { to: toToken(token) }, { headers: { precedence: 'bulk' } });
     expect(list).toMatchObject({ outcome: 'dropped', dropWhy: 'bulk' });
     expect(await messagesOf(t, ticket._id)).toHaveLength(3);
+    // As the provider really sends a newsletter's List-* headers: folded into one `list`, as text.
+    const folded = await email(
+      t,
+      {},
+      { headers: { list: '{"unsubscribe":{"url":"https://example.com/leave"}}' } },
+    );
+    expect(folded).toMatchObject({ outcome: 'dropped', dropWhy: 'bulk' });
   });
 
   // A closed record (D458), kept for a legal reason past its account, takes mail the same way.

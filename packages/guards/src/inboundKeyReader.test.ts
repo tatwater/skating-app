@@ -31,8 +31,8 @@
  *    `` `${'RESEND'}_INBOUND_API_KEY` ``).
  *
  * 4. **the reader grows a door** (B06-6): it exports exactly the functions and types listed below —
- *    fetching a received email and one of its attachments, by ids, and nothing that sends, lists or
- *    takes a URL or a path; its code names one API URL (the receiving base) and one download host;
+ *    fetching a received email, how that email's headers are shaped (names and types, never a value),
+ *    and one of its attachments, by ids, and nothing that sends, lists or takes a URL or a path; its code names one API URL (the receiving base) and one download host;
  *    `Authorization` is written once, in the try that talks to the API; and it calls `fetch` twice —
  *    that try, and the attachment's download, which sends no header at all.
  *
@@ -182,11 +182,14 @@ const READER_EXPORTS = [
   'function dmarcOf',
   'function parseReceivedEmail',
   'async function fetchReceivedEmail',
+  'async function fetchHeaderShapes',
   'async function fetchImageAttachment',
   'type DmarcResult',
   'type ReceivedEmail',
   'type ReceivedFetchError',
   'type ReceivedFetch',
+  'type HeaderShape',
+  'type HeaderShapesFetch',
   'type Sleep',
   'type AttachmentFetchError',
   'type AttachmentFetch',
@@ -234,8 +237,9 @@ describe('the reader has no other door', () => {
   });
 
   test('no exported fetch takes a URL or a path', () => {
-    for (const name of ['fetchReceivedEmail', 'fetchImageAttachment']) {
+    for (const name of ['fetchReceivedEmail', 'fetchHeaderShapes', 'fetchImageAttachment']) {
       const head = functionBody(text, name).split('{')[0] ?? '';
+      expect(head, name).not.toBe('');
       expect(head, name).not.toMatch(/\b(?:url|path|href|host|endpoint)\b/i);
     }
   });
