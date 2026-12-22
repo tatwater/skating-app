@@ -240,6 +240,8 @@ export function useOtherSessions(): Omit<OtherSessionsSectionProps, 'container'>
     onSignOutOthers: async () => {
       if (running.current) return;
       running.current = true;
+      // A press has its own answer coming, so an earlier read still waiting on Clerk has nothing to say.
+      unread.current = false;
       epoch.current += 1;
       setBusy(true);
       try {

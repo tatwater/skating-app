@@ -507,6 +507,19 @@ describe('useOtherSessions', () => {
     expect(m.toast).not.toHaveBeenCalled();
   });
 
+  it('drops the words when a press has given its own answer by the time Clerk does', async () => {
+    const clerkSays = held<void>();
+    m.asked.mockReturnValueOnce(clerkSays.promise);
+    server.up = false;
+    const { result } = await mounted();
+    server.up = true;
+    await act(async () => result.current.onSignOutOthers());
+    await act(async () => clerkSays.resolve());
+    expect(m.toast).toHaveBeenCalledExactlyOnceWith({
+      title: 'Signed out everywhere else. You’re still signed in here.',
+    });
+  });
+
   describe('the nudge to the other devices', () => {
     it('goes once a run has signed any out, after Clerk has', async () => {
       const { result } = await mounted();
