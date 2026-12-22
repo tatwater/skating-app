@@ -1150,6 +1150,7 @@ any watch maker, comes first; the Garmin adapter waits on Garmin's answer about 
 - Garmin's answer on where the adapter's code may live, and the portal facts in the plan's §17, before B09-5
 - The founder's word that Garmin is content, before anyone but his testers is invited or posting opens for anyone (no date set: it may come early)
 - B09-2 (the invitation's timing, email and map, the device credit and the marks, D496–D499) on its branch, its largest reads proven on a throwaway local backend: its PR, then a widen-only deploy with nothing to backfill → [plan §21](./phases/B09-garmin-connection.md)
+- B09-4 (the phone's half: the device credit, the held skates, the push's buttons, the skate door, the Settings row, the Tracks credit) in its PR, not yet seen on a device: a pass on a preview build → [plan §22](./phases/B09-garmin-connection.md)
 
 ## Deferred register
 
