@@ -10,6 +10,8 @@
  */
 
 import {
+  type Accident,
+  type AccidentInput,
   accidentInputOf,
   accidentToStore,
   type ChipInput,
@@ -38,6 +40,7 @@ import {
   selectRecommended,
   type TrustClass,
   toLocatedChip,
+  validateAccident,
   validateReportInput,
 } from '@skating/core';
 import { type PaginationResult, paginationOptsValidator } from 'convex/server';
@@ -48,6 +51,9 @@ import type { Doc } from './_generated/dataModel';
 import { internalMutation, mutation, type QueryCtx, query } from './_generated/server';
 import { resolvePlaceForCoord } from './adminAreas';
 import { HAZARD_MAX_PER_REPORT } from './hazards';
+import { noteAccident } from './lib/accidentAlerts';
+import { accidentHappenedAt, promotedAccidents, syncAccidentNotice } from './lib/accidentNotices';
+import { followAccident } from './lib/accidentPins';
 import { getCurrentProfile, hasCapability, requireContributor, requireProfile } from './lib/auth';
 import { resolveSurvivor } from './lib/bodies';
 import { recomputeBodySummary } from './lib/bodySummary';
@@ -70,10 +76,11 @@ import {
 import { keepAndWithdrawHeld } from './lib/photoWithdraw';
 import { refreshPostLatestSkateEnd, refreshPostSearchText, syncPostPhotos } from './lib/postSync';
 import { syncReportSubAreas } from './lib/reportSubAreas';
-import { getViewableReport, loadBlockedAuthorIds, redactPutIn } from './lib/reportVisibility';
+import { getViewableReport, loadBlockedAuthorIds, servedReport } from './lib/reportVisibility';
 import {
   assertLocatedSubAreas,
   assertPutInOfBody,
+  attachHazardsOnEdit,
   createPost,
   editPostWords,
   inlineReportArgs,
@@ -167,10 +174,11 @@ export const listByWaterBody = query({
     if (await signedOut(ctx)) return NO_PAGE;
     const viewer = await getCurrentProfile(ctx);
     const result = await pageBodyReports(ctx, args);
-    // Served docs honor the put-in opt-out (`redactPutIn`); the rows themselves are untouched.
+    // Served docs honor the put-in opt-out and keep an accident's staff answer back (`servedReport`);
+    // the rows themselves are untouched.
     return {
       ...result,
-      page: await Promise.all(result.page.map((r) => redactPutIn(ctx, r, viewer))),
+      page: await Promise.all(result.page.map((r) => servedReport(ctx, r, viewer))),
     };
   },
 });
@@ -300,9 +308,10 @@ export const get = query({
       const bay = bayId ? await ctx.db.get(bayId) : null;
       if (bay && bay.removedAt === undefined) bayNames[id] = bay.name;
     }
-    // The put-in opt-out is honored at the API, not left to the drawer (`redactPutIn`).
+    // The put-in opt-out and an accident's staff answer are kept at the API, not left to the drawer
+    // (`servedReport`).
     const viewer = await getCurrentProfile(ctx);
-    const shown = await redactPutIn(ctx, report, viewer);
+    const shown = await servedReport(ctx, report, viewer);
     // A hidden or removed photo's id is staff's alone (B01-5e): anyone else learns of the visible.
     const photoIds = hasCapability(viewer, 'content.read')
       ? report.photoIds
@@ -505,8 +514,14 @@ export const recommended = query({
     const candidates: RecommendableReport[] = [];
     const authorTrust = new Map<string, TrustClass | null>();
     const recommendedBodies = new Map<string, BodyInfo>();
+    // A lake is not praised while an accident on it leads Latest, for this reader or any other (D501),
+    // and the report of one is never a recommendation.
+    const accidentLakes = new Set(
+      (await promotedAccidents(ctx, now)).map((r) => r.waterBodyId as string),
+    );
     for (const r of recent) {
       recentById.set(r._id, r);
+      if (r.accident !== undefined || accidentLakes.has(r.waterBodyId)) continue;
       // Cheap mandatory gates first (each also re-checked by `isRecommendable`): never break blocks (D3),
       // then the exact quality / ice / photo bar — so we only pay for trust + corroboration on survivors.
       if (blocked.has(r.authorId)) continue;
@@ -630,6 +645,8 @@ export const update = mutation({
      * a title past its bound — lands neither, and the history never holds half of it.
      */
     post: v.optional(postWordsArgs),
+    /** The author's own pins to add to it, dropped while editing (D501). Absent leaves its pins alone. */
+    attachHazardIds: v.optional(v.array(v.id('hazards'))),
   },
   handler: async (ctx, args) => {
     const profile = await requireContributor(ctx);
@@ -645,10 +662,10 @@ export const update = mutation({
     const now = Date.now();
     // A Report already past a cap may be corrected or cut down, never grown (B07, `CapsHeld`).
     const held = capsHeldBy(existing);
-    // An edit that says nothing about an accident keeps the one the report has, and is held to it.
+    // An edit that says nothing about an accident keeps the one the report has.
     const accident =
       args.accident === undefined && existing.accident !== undefined
-        ? accidentInputOf(existing.accident)
+        ? keptAccident(existing.accident, args.skateEndTime)
         : args.accident;
     const result = validateReportInput(toReportInput({ ...args, accident }, existing.waterBodyId), {
       now,
@@ -834,11 +851,30 @@ export const update = mutation({
     // there is a single card to refresh rather than an old one and a new one.
     await recomputeBodySummary(ctx, existing.waterBodyId);
 
+    // Pins dropped while editing join it, before the time below is given to every pin it has.
+    const attached =
+      args.attachHazardIds === undefined
+        ? []
+        : await attachHazardsOnEdit(ctx, profile, existing, args.attachHazardIds);
+    const hazardIds = [...new Set([...existing.hazardIdsCreated, ...attached])];
+    if (attached.length > 0) await ctx.db.patch(args.reportId, { hazardIdsCreated: hazardIds });
+
+    // Its pins say when it says, and lose the mark with the section (D501); a section the edit adds is
+    // told like one posted with the Report. Nothing else an edit does tells anyone.
+    const edited = await ctx.db.get(args.reportId);
+    if (edited && (edited.accident !== undefined || existing.accident !== undefined)) {
+      const addedNow = existing.accident === undefined;
+      const at = edited.accident === undefined ? undefined : accidentHappenedAt(edited);
+      await followAccident(ctx, edited._id, at, now);
+      await syncAccidentNotice(ctx, edited, addedNow, now);
+      if (addedNow) await noteAccident(ctx, edited, profile, body, now);
+    }
+
     // A sighting the edit adds pins its hazard like one posted with the Report (D210); the ones it
     // kept already have theirs, with their own confirmations and decay, which an edit never restarts.
     const added = addedSightings(existing.sightings, n.sightings);
     if (added.length > 0 && body && profile.canPostHazards !== false) {
-      const had = await Promise.all(existing.hazardIdsCreated.map((id) => ctx.db.get(id)));
+      const had = await Promise.all(hazardIds.map((id) => ctx.db.get(id)));
       const derived = await deriveSightingHazards(ctx, {
         body,
         sightings: added,
@@ -846,11 +882,11 @@ export const update = mutation({
         authorId: profile._id,
         reportId: args.reportId,
         now,
-        budget: HAZARD_MAX_PER_REPORT - existing.hazardIdsCreated.length,
+        budget: HAZARD_MAX_PER_REPORT - hazardIds.length,
       });
       if (derived.length > 0) {
         await ctx.db.patch(args.reportId, {
-          hazardIdsCreated: [...new Set([...existing.hazardIdsCreated, ...derived])],
+          hazardIdsCreated: [...new Set([...hazardIds, ...derived])],
         });
       }
     }
@@ -876,6 +912,20 @@ export const remove = mutation({
     return reportId;
   },
 });
+
+/**
+ * An accident an edit didn't mention, as it stays (D501). An older app doesn't know it is there, so an
+ * edit that moves the skate past the time it gave keeps the story and lets that time go: it is never
+ * refused over an answer its author can't see.
+ */
+function keptAccident(stored: Accident, skateEndTime: number): AccidentInput {
+  const { at, ...rest } = accidentInputOf(stored);
+  if (at === undefined) return rest;
+  const errors: { field: string; message: string }[] = [];
+  const whole = { ...rest, at };
+  validateAccident(whole, skateEndTime, errors);
+  return errors.some((e) => e.field === 'accident.at') ? rest : whole;
+}
 
 /**
  * Merge an edited conditions block over the stored one, keeping both the measurement and its

@@ -1,0 +1,98 @@
+/**
+ * **Which accidents may lead Latest, and until when** (D501, `accidentNotices`). A report of someone
+ * going through gets one row when its section is first added, if that is soon enough to be news
+ * (`accidentStripUntil`). The strip, a lake's line and *Recommended* read the few rows still running
+ * instead of days of reports, and each goes back to its report: a row says where to look, never what is so.
+ */
+
+import { ACCIDENT_NEWS_MS, accidentStripUntil } from '@skating/core';
+import type { Doc, Id } from '../_generated/dataModel';
+import type { MutationCtx, QueryCtx } from '../_generated/server';
+import { hasOpenFlag } from './openFlags';
+
+/** Rows still running read at a time, those with longest to run first. Far past what one week has held. */
+export const ACCIDENT_NOTICES_READ = 100;
+/** A row is kept this long after it runs out: until its report is too old for a new one to be started. */
+const KEPT_AFTER_MS = 2 * ACCIDENT_NEWS_MS;
+/** Rows past that, cleared as a new one is written. */
+const CLEARED_AT_ONCE = 20;
+
+const noticeOf = (ctx: QueryCtx, reportId: Id<'reports'>) =>
+  ctx.db
+    .query('accidentNotices')
+    .withIndex('by_report', (q) => q.eq('reportId', reportId))
+    .first();
+
+/**
+ * Keep a report's row in step after it is written. It starts when the section is first added, and its
+ * end follows an edited skate time. Taking the section out leaves the row where it is, so putting it back
+ * carries on where it was: no second day at the top, and still out if staff took it out.
+ */
+export async function syncAccidentNotice(
+  ctx: MutationCtx,
+  report: Pick<Doc<'reports'>, '_id' | 'accident' | 'skateEndTime'>,
+  /** The section is new on this write: an edit that changes one starts nothing. */
+  added: boolean,
+  now: number,
+): Promise<void> {
+  if (report.accident === undefined) return;
+  const row = await noticeOf(ctx, report._id);
+  if (row) {
+    const expiresAt = accidentStripUntil(report.skateEndTime, row.createdAt) ?? row.createdAt;
+    if (expiresAt !== row.expiresAt) await ctx.db.patch(row._id, { expiresAt });
+    return;
+  }
+  const expiresAt = added ? accidentStripUntil(report.skateEndTime, now) : null;
+  if (expiresAt === null) return;
+  const old = await ctx.db
+    .query('accidentNotices')
+    .withIndex('by_expires', (q) => q.lt('expiresAt', now - KEPT_AFTER_MS))
+    .take(CLEARED_AT_ONCE);
+  for (const gone of old) await ctx.db.delete(gone._id);
+  await ctx.db.insert('accidentNotices', { reportId: report._id, expiresAt, createdAt: now });
+}
+
+/** Take a report out of the strip for good. Answers whether it was in it to take out. */
+export async function hideAccidentNotice(
+  ctx: MutationCtx,
+  reportId: Id<'reports'>,
+  now: number,
+): Promise<boolean> {
+  const row = await noticeOf(ctx, reportId);
+  if (row === null || row.hiddenAt !== undefined || row.expiresAt <= now) return false;
+  await ctx.db.patch(row._id, { hiddenAt: now });
+  return true;
+}
+
+/**
+ * The reports that may lead Latest now, before anyone's own lakes or blocks: still running, not taken
+ * out by staff, visible with the section on it, and no open flag on it or its post. `keep` narrows them
+ * before the flags are read.
+ */
+export async function promotedAccidents(
+  ctx: QueryCtx,
+  now: number,
+  keep: (report: Doc<'reports'>) => boolean = () => true,
+): Promise<Doc<'reports'>[]> {
+  const rows = await ctx.db
+    .query('accidentNotices')
+    .withIndex('by_expires', (q) => q.gt('expiresAt', now))
+    .order('desc')
+    .take(ACCIDENT_NOTICES_READ);
+  const out: Doc<'reports'>[] = [];
+  for (const row of rows) {
+    if (row.hiddenAt !== undefined) continue;
+    const report = await ctx.db.get(row.reportId);
+    if (report?.moderationStatus !== 'visible' || report.accident === undefined) continue;
+    if (!keep(report)) continue;
+    if (await hasOpenFlag(ctx, 'report', report._id)) continue;
+    if (report.postId !== undefined && (await hasOpenFlag(ctx, 'post', report.postId))) continue;
+    out.push(report);
+  }
+  return out;
+}
+
+/** When it happened, as near as the author said: the time they gave, or when they came off the ice. */
+export const accidentHappenedAt = (
+  report: Pick<Doc<'reports'>, 'accident' | 'skateEndTime'>,
+): number => report.accident?.at ?? report.skateEndTime;

@@ -143,6 +143,19 @@ export const UNDO_POLICY: Record<ModerationAction, UndoRule> = {
     capability: 'content.moderate',
   },
 
+  // An accident report's two levers (D501). The cleared words named someone who asked to be left out, so
+  // the clearing keeps no copy to put back; the report, and its place in the feed, never moved.
+  clear_rescue_words: {
+    undo: { kind: 'none', why: 'The words are cleared. Only the author can write them again.' },
+    takesAway: always,
+    capability: 'content.moderate',
+  },
+  hide_from_strip: {
+    undo: { kind: 'none', why: 'It stays out of the strip. The report is still in Latest.' },
+    takesAway: always,
+    capability: 'content.moderate',
+  },
+
   // The reporter's own "it's open" (founder ruling, 2026-11-13): theirs to say, not a moderator's to
   // take back. A moderator who thinks it still stands pins it again.
   author_resolve_access_alert: {
