@@ -1035,6 +1035,19 @@ with elevations, rows of about 238 KB.
 - **The reminders, as first built**, read 9.5 MB in 570 ms for ten in the sweep's own transaction,
   beside the invitations. Now in passes of their own, five a pass: 4.77 MB in 278 ms.
 
+**What the review found and the build fixed** (`/code-review xhigh`, against B09-1's branch, before
+the PR): an account's erasure deleted its held watch skates before their maps could go (the purge
+now drops each map with its skate); the map draw could lose track of a file it stored and couldn't
+attach (it now lets go, handing a refused delete to the retrying file job); a post's blocks after the
+first, a date-headed post and a row shown without its author drew a watch skate's track with no
+credit (each now says *Recorded on …*); the evening reminder could ask someone restricted from
+posting since the morning; one failing reminder stopped the passes behind it, and its failure never
+reached the run. Left as built: the reminder deletes the invitation's bell row as it queues, so a
+reminder the flush then drops (the sheet opened in that minute) leaves the skate with no bell row;
+the Tracks layer's credit is the makers among the lake's listed tracks, so a maker's track clipped
+wholly off the water still credits it; and the website's skate door and the sheet's stamp are
+B09-3's, so until it lands a watch skate's links open Latest with no sheet.
+
 **Not exercised:** a real Garmin delivery and its device names; the push on a phone (B09-4 draws
 its category); the email in real mail clients (seen as a preview only); a lake whose document is
 near a megabyte under the reminder's zone read.
