@@ -43,6 +43,7 @@ import {
   trackRetention,
 } from '@skating/core';
 import { uploadToStorage } from '../components/photoPipeline';
+import { type AccidentPin, spotPinIds } from './accidentPin';
 import { convex } from './convex';
 import { deleteDraftPhotoFiles } from './draftPhotos';
 import {
@@ -59,6 +60,7 @@ import {
   saveHazardItem,
   saveTrack,
 } from './draftStore';
+import { getSheet } from './sheetStore';
 import { settleStravaPush } from './stravaPushAnswer';
 import { announceToast, limitToastKey } from './toastQueue';
 import { queuedPlacementKnown } from './trackPoints';
@@ -252,9 +254,13 @@ async function flushOneTrack(id: string, now: number): Promise<{ activityId: str
 /**
  * The hazard-queue adapter (Phase 09a offline). Shares the photo/body effects with the report queue —
  * an uploaded photo is an uploaded photo — and adds the two hazard mutations.
+ *
+ * Built for the row it sends: when someone went in there (D501) is on the row and not among the fields
+ * core's flush hands `createHazard`, so it is read from the row here.
  */
-function hazardEffects(): HazardFlushEffects {
+function hazardEffects(item: HazardQueueItem): HazardFlushEffects {
   const shared = effects();
+  const wentThroughAt = item.kind === 'hazard' ? (item as AccidentPin).wentThroughAt : undefined;
   return {
     clock: Date.now,
     resolveBody: shared.resolveBody,
@@ -289,6 +295,7 @@ function hazardEffects(): HazardFlushEffects {
         ...(input.description !== undefined ? { description: input.description } : {}),
         photoIds: input.photoIds as Id<'photos'>[],
         capturedAt: input.capturedAt,
+        ...(wentThroughAt !== undefined ? { wentThroughAt } : {}),
         ...(input.dismissedDuplicateOf !== undefined
           ? { dismissedDuplicateOf: input.dismissedDuplicateOf as Id<'hazards'> }
           : {}),
@@ -534,11 +541,15 @@ function wakeForHeldPosts(retryAts: readonly (number | null)[]): void {
 /**
  * Drop the flushed hazards no Post draft bundles any more (A10 §9.1). A flushed hazard's row is
  * kept — `done`, with its server id — while a draft still points at it by local id, the way a
- * flushed track's row is kept for the report it belongs to; this is the other half of that rule.
+ * flushed track's row is kept for the report it belongs to; this is the other half of that rule. The
+ * open sheet's accident spot (D501) holds its row the same way before there is a draft.
  */
 function sweepFlushedHazards(): void {
   try {
-    const referenced = referencedHazardLocalIds(listDrafts());
+    const referenced = new Set([
+      ...referencedHazardLocalIds(listDrafts()),
+      ...spotPinIds(getSheet()),
+    ]);
     for (const item of removableHazardItems(listHazardItems(), referenced)) {
       deleteHazardItem(item.id);
     }
@@ -586,7 +597,24 @@ function applyTrackRetention(now: number): void {
  * new entry point cannot miss it. A second caller joins the flush already running and gets its
  * result. One that arrives just after it settled finds the row `done` and is handed its server id.
  */
-const flushOneHazard = createKeyedSingleFlight(flushHazardNow);
+const flushOneHazard = createKeyedSingleFlight(async (id: string) => {
+  sendingHazards.add(id);
+  try {
+    return await flushHazardNow(id);
+  } finally {
+    sendingHazards.delete(id);
+  }
+});
+
+const sendingHazards = new Set<string>();
+
+/**
+ * Is this hazard's row going out right now? Its checkpoints would write over a change made meanwhile,
+ * so the accident's pin (D501), the one queued hazard whose facts can still change, is left alone.
+ */
+export function isHazardSending(id: string): boolean {
+  return sendingHazards.has(id);
+}
 
 async function flushHazardNow(id: string): Promise<HazardFlushResult | null> {
   const fresh = getHazardItem(id);
@@ -595,7 +623,7 @@ async function flushHazardNow(id: string): Promise<HazardFlushResult | null> {
   const now = Date.now();
   // Not before its time: one waiting out a server failure (B07) waits, whoever asks.
   if (!fresh || !isHazardItemFlushable(fresh) || !isDue(fresh, now)) return null;
-  const result = await flushHazardItem(fresh, hazardEffects(), now);
+  const result = await flushHazardItem(fresh, hazardEffects(fresh), now);
   if (!result.ok) {
     // The third server failure in a row (B07, D3): it isn't on the map, said now, wherever the
     // person is. The capture's own send says it in its toast instead.
@@ -616,7 +644,8 @@ async function flushHazardNow(id: string): Promise<HazardFlushResult | null> {
  * successful one is settled by `flushOneHazard`.
  *
  * Unlike report drafts there's no edit-during-flush race to guard: a queued hazard is immutable once
- * captured (the capture bar is gone by then), so there's nothing for an edit to clobber.
+ * captured (the capture bar is gone by then), so there's nothing for an edit to clobber. The one that
+ * can still change, an accident's pin (D501), is left alone while it sends (`isHazardSending`).
  */
 async function flushHazardQueue(now: number): Promise<void> {
   for (const { id } of flushableHazardItems(listHazardItems(), now)) {

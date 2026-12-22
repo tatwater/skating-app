@@ -31,9 +31,11 @@ import {
 } from '@skating/core';
 import { randomUUID } from 'expo-crypto';
 import { uploadToStorage } from '../components/photoPipeline';
+import { withAccidentPins } from './accidentPin';
+import { saveSpotsForPost } from './accidentPinActions';
 import { convex } from './convex';
 import { isPersistedUri, persistDraftPhoto } from './draftPhotos';
-import { getDraft, saveDraft, saveHazardItem } from './draftStore';
+import { getDraft, getHazardItem, saveDraft, saveHazardItem } from './draftStore';
 import { flushDrafts, isDraftFlushing, takeFlushResult } from './flushService';
 import { updateSheet } from './sheetStore';
 import { phonePlacementKnown } from './trackPoints';
@@ -75,12 +77,21 @@ function assertNotFlushing(post: PostSheet): void {
   if (postCreateSent(getDraft(post.draftId))) throw new Error(POST_SENT_COPY);
 }
 
+/** The sheet as its draft row, each accident's spot bundled when the map or the queue has it (D501). */
+function draftOf(post: PostSheet, status: 'draft' | 'pending', now: number) {
+  return withAccidentPins(
+    toPostDraft(post, status, now, getDraft(post.draftId)),
+    post,
+    getHazardItem,
+  );
+}
+
 /** Hold the sheet as a draft on the phone. Returns the sheet with its photos on durable paths. */
 export async function saveSheetAsDraft(post: PostSheet, now: number): Promise<PostSheet> {
   assertNotFlushing(post);
   const persisted = await withPersistedPhotos(post);
   assertNotFlushing(post);
-  saveDraft(toPostDraft(persisted, 'draft', now, getDraft(post.draftId)));
+  saveDraft(draftOf(persisted, 'draft', now));
   return { ...persisted, dirty: false };
 }
 
@@ -136,7 +147,8 @@ export async function postSheet(post: PostSheet, now: number): Promise<PostOutco
   const persisted = await withPersistedPhotos(post);
   const after = busy();
   if (after !== null) return { kind: 'refused', message: after };
-  saveDraft(toPostDraft(persisted, 'pending', now, getDraft(post.draftId)));
+  // The accident's spot first (D501): its own row in the hazard queue, which the Post then points at.
+  saveDraft(draftOf(saveSpotsForPost(persisted, now), 'pending', now));
   queueConfirmations(persisted, now);
   await flushDrafts();
   const result = takeFlushResult(post.draftId);
@@ -268,6 +280,8 @@ export async function saveSheetEdit(post: PostSheet, now: number): Promise<strin
     for (const photoId of stale) {
       void convex.mutation(api.photos.remove, { photoId }).catch(() => {});
     }
+    // An edit has no bundle, so a spot drawn on one goes to the map as a pin of its own (D501).
+    saveSpotsForPost(post, now);
     queueConfirmations(post, now);
     void flushDrafts();
     return reportId;
