@@ -302,7 +302,8 @@ async function ticketDayFull(ctx: MutationCtx, now: number): Promise<boolean> {
 /**
  * Whether list mail has opened its share of the day's tickets ({@link INBOUND_LIST_TICKETS_PER_DAY}).
  * Asked only when the day has room for everyone ({@link ticketDayFull}), so the read holds every
- * ticket of the day and the count is exact. Staff aren't told: nothing a person wrote is waiting on it.
+ * ticket of the day and the count is exact. Staff aren't emailed about it: the ledger row says `bulk`, and the provider keeps
+ * the email.
  */
 async function listDayFull(ctx: MutationCtx, now: number): Promise<boolean> {
   const since = now - INBOUND_DAY_MS;
