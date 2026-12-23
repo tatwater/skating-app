@@ -712,31 +712,30 @@ describe('both 7b lanes, under random histories', () => {
 });
 
 describe('both 7b lanes, pinned histories', () => {
-  test('a drawing flagged in review over a lake merged away before its approval: the unmerge does not find it; the repair files the pair', async () => {
-    // Found at 60× (seed -582761396): the pair property's pinned gap (a lake *removed* before the
-    // drawing's approval) reached by a merge and its unmerge instead. The drawing lists the lake
-    // one-sidedly (D36) and no index finds a body's listers, so the unmerge's syncs never visit it.
+  test('a drawing flagged in review over a lake merged away before its approval: the unmerge asks about the pair', async () => {
+    // Found at 60× (seed -582761396), and by CI's draw of the pair property. The drawing lists the
+    // lake one-sidedly (D36) and no index finds a body's listers, so the approval keeps the pair as
+    // a left task, and the unmerge finds the drawing by it.
     const w = await world();
     await apply(w, { k: 'drawnFlag' });
     await apply(w, { k: 'reconcile' });
     // Keep B: the pond (the greater id) kept, the lake merged into it.
     await apply(w, { k: 'decideDup', i: 0, verb: 1 });
     const lake = w.ids[LAKE] as Id<'waterBodies'>;
+    const key = pairKeyOf(lake, w.drawn);
+    const pair = () =>
+      w.t.run(async (ctx) =>
+        (await ctx.db.query('corpusTasks').collect())
+          .filter((x) => x.key === key)
+          .map((x) => x.leftBecause ?? x.status),
+      );
     expect((await w.t.run((ctx) => ctx.db.get(lake)))?.mergedIntoId).toBe(w.ids[POND]);
+    expect(await pair()).toEqual([]);
     await apply(w, { k: 'review', approved: true });
+    expect(await pair()).toEqual(['merged']);
     expect(await apply(w, { k: 'undo', i: 0 })).toBeNull();
     expect((await w.t.run((ctx) => ctx.db.get(lake)))?.mergedIntoId).toBeUndefined();
-    // The gap, named: the live pair lake–drawing has no task, and the repair sees it.
-    const holes = await invariants(w.t);
-    expect(holes).toContain(`${pairKeyOf(lake, w.drawn)}: 0 open pair tasks`);
-    expect(holes).toContain(`repair finds question_without_task on ${w.drawn}`);
-    // The repair's lap over flagged bodies files it from the drawing.
-    expect(await w.t.mutation(internal.corpusTaskJobs.repairOne, { waterBodyId: w.drawn })).toEqual(
-      {
-        fixed: 1,
-        kinds: ['question_without_task'],
-      },
-    );
+    expect(await pair()).toContain('open');
     expect(await invariants(w.t)).toEqual([]);
   });
 

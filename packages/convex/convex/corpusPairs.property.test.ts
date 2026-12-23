@@ -24,7 +24,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { drawnNow } from './corpusDrawn.testing';
 import { drawingInReview, goneBecause, pairKeyOf } from './lib/corpusTaskKinds/pairs';
 import { bodyTaskDrift, CORPUS_TASK_LANES_6A, laneCountDrift } from './lib/corpusTaskRepair';
-import { countKeysOf, syncBodyTasks } from './lib/corpusTasks';
+import { countKeysOf, keepMissedPairs, syncBodyTasks } from './lib/corpusTasks';
 import schema from './schema';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -167,9 +167,7 @@ async function world(): Promise<World> {
       searchText: 'Drawn Pond',
       type: 'lakePond',
       source: 'user',
-      // Approved from the start: a drawing flagged while in review over a lake removed before its
-      // approval is the one pair the writer can't find again when the lake comes back (no index
-      // finds a body's listers) — the repair's lap over flagged bodies files it, pinned below.
+      // Approved from the start; the `review` events put it back in review and out again.
       reviewStatus: 'approved',
       polygon: square(20),
       bbox: { minLat: 0, minLng: 20, maxLat: 1, maxLng: 21 },
@@ -244,6 +242,7 @@ async function apply(w: World, e: Ev): Promise<void> {
         if (!d || d.dedupStatus === 'merged') return;
         await ctx.db.patch(w.drawn, { reviewStatus: e.approved ? 'approved' : 'pending' });
         await syncBodyTasks(ctx, w.drawn);
+        if (e.approved) await keepMissedPairs(ctx, d);
       });
       return;
     }
@@ -386,14 +385,62 @@ describe('the pair kind, under random histories', () => {
 });
 
 describe('the pair kind, pinned histories', () => {
-  test('a drawing flagged in review over a lake removed before its approval: the repair files the pair once the lake is back', async () => {
+  // A drawing in review files no pair, so a lake gone before the approval had no pair to be found by.
+  test('a drawing flagged in review, its lake removed, the drawing approved, the lake restored: the pair is asked', async () => {
+    await run([
+      { k: 'review', approved: false },
+      { k: 'drawnFlag', b: 0 },
+      { k: 'remove', b: 0 },
+      { k: 'review', approved: true },
+      { k: 'restore', b: 0 },
+    ]);
+  });
+
+  test('a drawing flagged in review, its lake merged away, the drawing approved, the merge undone: the pair is asked', async () => {
+    // Lake 0 is the pair's lesser id, so *Keep B* merges it away (CI's draw: seed 868268982).
+    await run([
+      { k: 'review', approved: false },
+      { k: 'reconcile', a: 0, b: 2 },
+      { k: 'drawnFlag', b: 0 },
+      { k: 'campaign', b: 2, dup: false, twice: false, partners: 1 },
+      { k: 'decide', i: 1, verb: 1 },
+      { k: 'review', approved: true },
+      { k: 'undo', i: 0 },
+    ]);
+  });
+
+  test('the pair a drawing missed is kept once, uncounted, and only once the drawing is approved', async () => {
     const w = await world();
-    await w.t.run((ctx) => ctx.db.patch(w.drawn, { reviewStatus: 'pending' }));
+    const kept = () =>
+      w.t.run(async (ctx) =>
+        (await ctx.db.query('corpusTasks').collect()).filter((x) => x.kind === 'pair'),
+      );
+    await apply(w, { k: 'review', approved: false });
+    await apply(w, { k: 'drawnFlag', b: 0 });
+    await apply(w, { k: 'remove', b: 0 });
+    await apply(w, { k: 'review', approved: false });
+    expect(await kept()).toEqual([]);
+    await apply(w, { k: 'review', approved: true });
+    await apply(w, { k: 'review', approved: true });
+    const rows = await kept();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'left', leftBecause: 'removed', lane: 'duplicates' });
+    // No count moved, and the repair sees nothing to fix.
+    expect(await invariants(w.t)).toEqual([]);
+  });
+
+  test('a pair no left task names (written before one was kept): the repair files it once the lake is back', async () => {
+    const w = await world();
+    await apply(w, { k: 'review', approved: false });
     await apply(w, { k: 'drawnFlag', b: 0 });
     await apply(w, { k: 'remove', b: 0 });
     await apply(w, { k: 'review', approved: true });
+    await w.t.run(async (ctx) => {
+      for (const x of await ctx.db.query('corpusTasks').collect()) {
+        if (x.kind === 'pair') await ctx.db.delete(x._id);
+      }
+    });
     await apply(w, { k: 'restore', b: 0 });
-    // The gap, named: nothing found the drawing from the lake.
     expect((await invariants(w.t)).some((h) => h.includes('0 open pair tasks'))).toBe(true);
     // The repair's lap visits flagged bodies (`dedup:*` phases) and files it from the drawing.
     const fixed = await w.t.mutation(internal.corpusTaskJobs.repairOne, { waterBodyId: w.drawn });
