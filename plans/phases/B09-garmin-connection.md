@@ -1398,7 +1398,8 @@ differ, this section is current; so it is for §1's line that the *Coming soon* 
 - **The list had to stop pushing the page around.** The two cards were a share of the pane that shrank
   for whatever was under them, so each letter typed would have resized them. Their height now comes
   from the pane alone. The search's card grows once, at the second letter, to the height of a full
-  list, and keeps it however many lakes match; the page scrolls once to bring it into view.
+  list, and keeps it however many lakes match; the page scrolls once to bring it into view. Each
+  result is one line: long names shorten, the state never does.
 - **Three cards need about 610 px of pane.** With the taller window all of them fit at 1280 × 720 and
   at 1440 × 700. In a shorter one (a 1366 × 768 laptop under its browser's bars) the pane scrolls and
   the search's field sits at the fold, because the two cards never get shorter than the watch prompt

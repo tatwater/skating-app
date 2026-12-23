@@ -49,6 +49,37 @@ const LAKES = [
   ['Massasecum Lake', 'NH'],
   ['Massawepie Lake', 'NY'],
 ] as const;
+/** Six bays with names too long for a phone's row, in a lake with a long name. */
+const LONG_BAYS = [
+  'North',
+  'Northeast',
+  'Northwest',
+  'Far north',
+  'Upper north',
+  'Lower north',
+].map((which) => `${which} shore meadows inlet and landing`);
+const hitsFor = (query: string) => {
+  const has = (name: string) => name.toLowerCase().includes(query.toLowerCase());
+  return [
+    ...LAKES.filter(([name]) => has(name)).map(([name, state]) => ({
+      kind: 'body',
+      _id: name,
+      waterBodyId: name,
+      name,
+      type: 'lake',
+      states: [state],
+    })),
+    ...LONG_BAYS.filter(has).map((name) => ({
+      kind: 'subArea',
+      _id: name,
+      waterBodyId: 'long',
+      name,
+      parentName: 'Upper Kezar and Massabesic Reservoir',
+      type: 'bay',
+      states: ['ME', 'NH'],
+    })),
+  ];
+};
 const foundLakes = new Map<string, unknown>();
 /** Answers the name search from `LAKES`: the one query the page's own parts ask here. */
 const LAKES_CLIENT = {
@@ -56,20 +87,7 @@ const LAKES_CLIENT = {
     onUpdate: () => () => {},
     journal: () => undefined,
     localQueryResult: () => {
-      if (!foundLakes.has(query)) {
-        const hits = LAKES.filter(([name]) => name.toLowerCase().includes(query.toLowerCase()));
-        foundLakes.set(
-          query,
-          hits.map(([name, state]) => ({
-            kind: 'body',
-            _id: name,
-            waterBodyId: name,
-            name,
-            type: 'lake',
-            states: [state],
-          })),
-        );
-      }
+      if (!foundLakes.has(query)) foundLakes.set(query, hitsFor(query));
       return foundLakes.get(query);
     },
   }),
@@ -287,6 +305,38 @@ export const WhichLakeSearching: Story = {
       await userEvent.type(field, 'mass');
       await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(4));
     }
+  },
+};
+
+/**
+ * The search on a phone's width, finding bays with long names: each stays on one line, its names cut
+ * short and its states whole, so the card keeps its height there too.
+ */
+export const WhichLakeSearchingLongNames: Story = {
+  globals: { mode: 'dark' },
+  render: () => (
+    <div className="flex h-[52rem] w-[22rem] bg-bg">
+      <ConnectPage onContinue={fn()} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const q = within(canvasElement);
+    const card = q.getByRole('region', { name: 'From a search' });
+    const height = () => card.getBoundingClientRect().height;
+    const field = q.getByRole('searchbox', { name: 'Find a lake by name' });
+    await userEvent.type(field, 'north');
+    await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(6));
+    const open = height();
+    for (const row of within(card).getAllByRole('button')) {
+      await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
+      const lake = within(row).getByText('Upper Kezar and Massabesic Reservoir');
+      await expect(lake.clientWidth).toBeGreaterThan(48);
+      const states = within(row).getByText(/ME, NH/);
+      await expect(states.scrollWidth).toBeLessThanOrEqual(states.clientWidth);
+    }
+    await userEvent.type(field, 'e');
+    await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(1));
+    await expect(height()).toBe(open);
   },
 };
 

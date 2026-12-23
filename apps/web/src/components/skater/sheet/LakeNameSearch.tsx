@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 
 export const NAME_SEARCH_DEBOUNCE_MS = 200;
 const MAX_ROWS = 6;
-/** The height of `MAX_ROWS` rows of one line each, held while there's something to look for. */
+/** The height of `MAX_ROWS` rows, one line each, held while there's something to look for. */
 const RESULTS_HEIGHT = 'min-h-[15.75rem]';
 
 const reducedMotion = mediaQueryStore('(prefers-reduced-motion: reduce)');
@@ -133,12 +133,11 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
                       i === active && 'bg-lift-08 text-fg',
                     )}
                   >
-                    <span className="font-medium">{hit.name}</span>
-                    <span className="text-assist text-fg3">
-                      {[hit.kind === 'subArea' ? hit.parentName : undefined, hit.states.join(', ')]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
+                    <ResultWords
+                      name={hit.name}
+                      lake={hit.kind === 'subArea' ? hit.parentName : undefined}
+                      states={hit.states}
+                    />
                   </button>
                 </li>
               ))}
@@ -151,5 +150,37 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * A result's words, on one line however long its names: a bay's and its lake's shorten together, and
+ * the state never does, since it is what tells two lakes of one name apart.
+ */
+function ResultWords({
+  name,
+  lake,
+  states,
+}: {
+  name: string;
+  /** A bay's lake. */
+  lake: string | undefined;
+  states: readonly string[];
+}) {
+  return (
+    <>
+      <span className="min-w-0 truncate font-medium">{name}</span>
+      {lake !== undefined ? (
+        <span className="min-w-0 truncate text-assist text-fg3">{lake}</span>
+      ) : null}
+      {states.length > 0 ? (
+        <span
+          className={cn('flex-none text-assist text-fg3', lake !== undefined && '-ml-(--space-1)')}
+        >
+          {lake !== undefined ? '· ' : ''}
+          {states.join(', ')}
+        </span>
+      ) : null}
+    </>
   );
 }
