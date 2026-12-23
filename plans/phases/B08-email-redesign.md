@@ -589,8 +589,22 @@ fields each handler reads are all in the variables Clerk lists for its template,
 required: `action_url` (the invitation's one required field), `invitation.expires_in_days` (read
 nested, as Clerk's `app.*` are, or under its dotted name), and for a new device `sign_in_method`,
 `browser_name`, `operating_system`, `location`, `ip_address` and `revoke_session_url`. The others
-read only the email's id and address. What Clerk writes in `sign_in_method` is still unknown, so
-`quietNewDeviceMethods` stays empty.
+read only the email's id and address. What Clerk writes in `sign_in_method` was still unknown that
+day.
+
+*Since, 2026-12-22:* five of the six are proven end to end, Clerk's email and ours both arriving.
+
+| Slug | Proven | Where |
+| --- | --- | --- |
+| `passkey_added`, `passkey_removed` | 2026-12-21 | production; Clerk's delivery then off on both instances |
+| `sign_in_attempt_email_not_found` | 2026-12-21 | production; Clerk's delivery then off on both instances |
+| `invitation` | 2026-12-22 | dev; Clerk's delivery then off on both instances |
+| `new_device_sign_in` | 2026-12-22 | production |
+| `sign_up_attempt_email_claimed` | not yet | Clerk sends that notice to one address at most about once a day; the founder tries again on 2026-12-23 |
+
+A sign-in by an emailed code reads *Email code* in `sign_in_method` (§19). What was still expected
+rather than seen when this section was first written:
+
 - `action_url` and `invitation.expires_in_days` are the variables Clerk's template docs list; the
   three B08-2 slugs' `data` held exactly their templates' variables, so these are expected there,
   unproven until a real invitation's payload is read.
@@ -688,8 +702,9 @@ sign-out button may come with it on a paid plan:
 
 | What | Where it comes from | Status |
 |---|---|---|
-| `new_device_sign_in` | Two other apps' public code: one matches its `email.created` on it, one lists its dashboard template | Unproven |
-| `sign_in_method`, `browser_name`, `operating_system`, `location`, `ip_address` | The same two; Clerk's docs name the same five things | Unproven |
+| `new_device_sign_in` | Two other apps' public code: one matches its `email.created` on it, one lists its dashboard template | Proven on production, 2026-12-22 |
+| `sign_in_method` | The same two; Clerk's docs name it too | Proven on production, 2026-12-22: *Email code* |
+| `browser_name`, `operating_system`, `location`, `ip_address` | The same two; Clerk's docs name the same four things | Unproven |
 | `revoke_session_url` | The second app's template list; Clerk's docs: a button that "immediately revokes the session", a paid plan's in production | Unproven |
 | `session_created_at`, `support_email` | The same list | Unused: the event's own time is the *When*, and replies come to us |
 
@@ -741,12 +756,13 @@ sent to this same address was sent in the code's ten minutes before the sign-in.
 won't do: anyone can have a code sent to someone's inbox and then sign in another way. A quiet one
 leaves no row and a log line that says only that.
 
-**But the way in isn't known yet, so nothing is skipped yet.** `sign_in_method` is Clerk's own words
-and nobody has published them, so `quietNewDeviceMethods` is empty and every new-device sign-in is
-told of, as Clerk's was. Guessing the words would be worse than an extra email: a wrong guess could
-quiet a sign-in by a passkey or a provider. To know: sign in on dev with an emailed code on a new
-browser, then with a passkey and Google, and read each `sign_in_method` on Clerk's Webhooks page
-(the endpoint's message log); the emailed code's word goes into `quietNewDeviceMethods`, one line.
+**The word for an emailed code is *Email code*, so such a sign-in is quiet now** (2026-12-22).
+`sign_in_method` is Clerk's own words and nobody has published them, so the list began empty and every
+new-device sign-in was told of: a wrong guess could have quieted a sign-in by a passkey or a provider.
+Then the founder signed in on production with an emailed code from a browser the account hadn't used.
+Both emails came, Clerk's and ours, and both read *Email code*, so that one word is the whole of
+`quietNewDeviceMethods`. The words for a passkey, Google, Apple and a texted code aren't seen yet, and
+needn't be: anything not in the list is told of.
 
 ## §20 — *Confirm it's you*, in our own dialog (D490, added after B08-4)
 
@@ -782,8 +798,8 @@ which prepares, shows the browser's passkey sheet and checks it in one call. Eac
 verification's `status` and the ways it lists (`supportedFirstFactors`, `supportedSecondFactors`).
 At `complete` the dialog calls `setActive` on the same session, as Clerk's own card does, then
 `complete()`, which runs the change again once. The ways are read in `confirmWays.ts`; the screen is
-`ConfirmItsYou.tsx`; the code field, resend timer and its *Send a new code · 0:24* are `CodeStep.tsx`,
-shared with the sign-in card.
+`ConfirmItsYou.tsx`; the code field, the submit under it, the resend timer and its button are
+`CodeStep.tsx`, shared with the sign-in card.
 
 **What it says**, in each state (`CONFIRM_COPY`):
 
@@ -791,7 +807,7 @@ shared with the sign-in card.
   you.* On a second step, *One more step.* leads the line.
 - A passkey on the account leads, as in Clerk's own: *Confirm with your passkey. Your device may ask
   for your fingerprint, face or screen lock.* and one button, *Use your passkey*, with *Email me a
-  code* (and *Text me a code*) under an *or* rule. Nothing is emailed until asked for. A sheet closed
+  code instead* (and *Text me a code instead*) under an *or* rule. Nothing is emailed until asked for. A sheet closed
   before it finished: *The passkey check didn't finish. Try your passkey again, or get a code
   instead.* in the line's place.
 - Emailed: *Sending a code to kate@example.com…*, then *We've emailed a code to kate@example.com. It
@@ -800,10 +816,11 @@ shared with the sign-in card.
 - Texted: *Texting a code to the number ending in 0123…*, then *We've texted a code to the number
   ending in 0123. It works for 10 minutes.*
 - Without a passkey (or in a browser that can't use one) the code is emailed as the dialog opens.
-- Other ways, under an *or* rule: *Email me a code*, *Text me a code* (*Text me a code at ···0123*
-  when there are two numbers), *Use a passkey*.
-- Buttons *Cancel* and *Confirm*; *Confirm* waits for six digits and for a code other than the one
-  just refused.
+- *Confirm* right under the code; it waits for six digits and for a code other than the one just
+  refused. Under it, another code by the way in use, naming it: *Email a new code · 0:27* or *Text a
+  new code · 0:27*.
+- Other ways, under an *or* rule: *Email me a code instead*, *Text me a code instead* (*Text ···0123
+  instead* when there are two numbers), *Use a passkey instead*. Last, *Cancel*.
 - No way of ours: *There's no way to confirm it's you in this browser. Try another browser, or write
   to support@skate.report and we'll help.* and *Close*.
 - Under the field, sign-in's own words for a wrong code, an expired one and too many tries. As
@@ -842,8 +859,7 @@ sign-up cards, *Use a different email* and *Send a new code · 0:21* sat side by
 button, and the second ran past the card's edge on a phone, past its border once the countdown's
 digits were wide. They now stack full width (`CodeStepActions` in `auth/CodeStep.tsx`), *Use a
 different email* (or *number*) first, then *Send a new code* with its countdown kept in the button
-and set in tabular digits, so the label doesn't shift each second. The dialog's *Send a new code*
-sits in the same stack at the height and width of the dialog's other ways, and Settings' phone code
+and set in tabular digits, so the label doesn't shift each second. Settings' phone code
 step uses the same label. The card's foot (*Nothing after a minute? …* beside *Create an account* or
 *Sign in*) squeezed its words into a column at a phone's width; it now wraps by its own width.
 The code step's words keep a 10rem measure beside the way out and stack above it, whole, when the
@@ -851,6 +867,30 @@ row can't hold that; step 1's short *New to Gli?* keeps its own width and goes a
 two don't fit. `CodeStepNarrow` (the sign-in stories) holds every variant at 320 px, 360 px and a
 desktop's card: nothing passes the card, the two quiet buttons match, and the foot stacks on a phone
 and sits side by side on a desktop.
+
+**The dialog drawn as the sign-in card** (the founder, 2026-12-22, after using it on production).
+The first version was a small kit dialog: a kicker-sized title, *Send a new code* and *Text me a code*
+at full width right under the field, and a small *Confirm* in the foot. With the emailed code typed
+in, he nearly pressed *Text me a code*, taking the big buttons beside the code for the submit. Now:
+
+- *Confirm it's you* is a heading at the size of *Check your email*, its line under it as body text,
+  on the card's ground.
+- *Confirm* is the card's own submit (`CodeSubmit`: solid, full width, 2.625rem, off until the code is
+  whole), directly under the code. With a passkey leading, *Use your passkey* has that place and size.
+- Everything under it is small and outlined, one size, in order: a new code by the way in use, naming
+  it; the *or* rule; the other ways, a step fainter, each ending in *instead*; and *Cancel*, plain
+  text, last. Escape and a press outside still cancel.
+- The stories measure it (`expectSubmitLeads`): nothing to press between the code and the submit,
+  every other button under it and shorter. `EveryWayNarrow` holds two numbers' worth of ways at 320 px.
+
+**A lost digit, found by a flaky story.** *Wrong Code* failed once on main's CI with no refusal to
+find. The code had five digits: the emailed code's send finished while the sixth was being typed, and
+its refocus put the cursor back on the slot the field roves to, a beat behind the slot being typed
+into, so two digits went into one. On a throttled Chromium it dropped a digit in 9 tries of 60, and a
+person typing an earlier code would have lost one the same way. A code being typed is now left alone
+(`focusCodeField`): none in 160. *Cancel* also keeps one place in every state, since it holds focus as
+the dialog opens and moving it had the dialog take focus back. The stories type only once the email
+has gone and press Enter only once the slots hold the whole code.
 
 **The row's buttons.** The same report found the Passkeys row's *Rename* and *Remove* touching and
 unlike: *Rename* the outlined kicker button, *Remove* the kit's `bare` text button, whose bleed
@@ -868,5 +908,69 @@ passkey), *Sign out everywhere else*, and a phone number added and removed. With
 each should open *Confirm it's you*, email a code that arrives as *Your Gli sign-in code* from our
 sender, take it, and finish the change by itself, with no Clerk card at any point. Once a passkey is
 on the account it should lead: *Use your passkey* confirms without a code; closing the browser's
-sheet says the check didn't finish and leaves *Email me a code* a press away. Cancel should leave the
+sheet says the check didn't finish and leaves *Email me a code instead* a press away. Cancel should leave the
 page as it was with no toast; a wrong code should say so under the field.
+
+---
+
+## §21 — Signed out from elsewhere (D500)
+
+The founder used *Sign out everywhere else* on production with his phone open. The phone went on
+working for a couple of minutes, said in Settings that it couldn't check where else he was signed in
+and to check his connection, and only then went to sign-in. He expected it to leave at once.
+
+**Why it took minutes.** clerk-js answers `getToken()` from the token it holds, good for about a
+minute, and Convex goes on taking that token until it runs out: both check its signature, and
+neither looks the session up. Where Clerk mints tokens at its edge, a refresh can pass once more
+before the edge has heard. And the call behind Settings' list turns every failure into an empty
+list, a session that is over included, which the page could only read as a list it couldn't get.
+
+**The nudge.** `sessionNudges` (`nudge`, `mine`) holds one row a person: who, and when. A table of its
+own rather than a field on the profile, because writing a profile re-runs every query that reads it.
+`useOtherSessions` calls `nudge` after a run that ended at least one session and doesn't wait for it
+(Convex holds a call made offline). `SessionWatch`, mounted once in `AppProviders`, watches `mine`
+while Convex has the sign-in: the first time a session sees is its starting point (asked about only when
+it's from the last two minutes, since it may have come as the tab loaded), and each later one is a
+reason to ask. The query answers `null` for nobody rather than refusing, because a revoked tab is
+still subscribed as its token lapses, and a refusal would take the page down as it should be leaving.
+A suspended or banned person may nudge; an account being finalized may not. Limit: `sessionNudge`,
+twenty a day. It goes in the export (`signedOutOtherDevicesAt`), is erased with the account, and stays
+behind at the seed and on a refresh.
+
+**Asking Clerk** (`lib/askClerk`). `getToken({ skipCache: true })` always asks. Run against the clerk-js
+the CDN serves today (6.50.6) and the one installed (6.44.0), with a pretend Clerk answering:
+
+| Clerk answers | What happens |
+|---|---|
+| a new token | nothing; the session stays |
+| 401 | clerk-js itself reads the client again, sets the session to `null` and tells this browser's other tabs |
+| 404, and no longer lists the session | clerk-js does nothing by itself; we reload its client, see the session gone from the list, and call `setActive({ session: null })` |
+| 404, and still lists it | nothing; the session stays |
+| 500, or no network | clerk-js retries on its own; the session stays |
+
+**Leaving** (`AuthGate`, `lib/signedOutHere`). The gate already told a session that ended by itself from a
+*Sign out* pressed in the tab, to keep the page for its owner; it now says so too. New around it:
+
+- **The map.** Signed out, `/` is the public home page, so the gate would have left a revoked phone
+  there. It goes to sign-in like any other page, held on the way so the home page never flashes.
+- **Another tab's *Sign out*** ends this tab's session as well. That tab names the session over a
+  `BroadcastChannel` before it asks Clerk, so this one stays quiet. Nothing is stored for it, and it
+  holds for two minutes: with no network, clerk-js finishes a sign-out it never sent as though it had.
+- **The first load after.** A phone's browser drops a tab it hasn't shown for a while, so the session
+  is often found over by a fresh load. The boot cookie that says which screen to draw first already
+  tells the two apart: it still names a page of the app, where after a *Sign out* it reads signed out
+  (now written at the press).
+- **An open *Confirm it's you*** closes when the session it was asking about ends, rather than sit
+  over sign-in.
+- **The dock before the gate.** On that first load the gate can have its toast ready in the same
+  moment the page mounts, and a toast queued before the dock is listening is lost. The root now mounts
+  the dock first.
+
+**Settings.** A list that can't be read asks Clerk about this session before saying anything, for four
+seconds at most. Over: the gate has the words. Otherwise the connection line stands.
+
+**Owed: a two-device walk.** Sign in on a computer and a phone's browser, leave the phone on the map,
+and press *Sign out everywhere else* on the computer. The phone should go to sign-in within a few
+seconds with the toast, and signing in should take the toast away. Then the same with the phone
+locked, and unlocked a few minutes later. An ordinary *Sign out*, with a second tab open, should show
+no toast in either.

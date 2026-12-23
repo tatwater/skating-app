@@ -498,6 +498,64 @@ Part 5.
 
 ---
 
+## Switching Garmin on
+
+The Garmin connection ships dark: with its three variables unset, Garmin reads as not available
+everywhere. Switching it on is the founder's, on **production only**. Dev never gets the variables:
+Gli has one app at Garmin and its sign-in returns to `skate.report`, so dev tests with
+`deliveries:deliverFromGpx` instead, and the preflight fails if dev has any of the three.
+
+1. **Release** a commit that has `packages/convex/convex/garmin/` to production, through the
+   approved *Deploy production* run.
+2. **Make the webhook secret**: `openssl rand -hex 32`, kept in the password manager.
+3. **Set the three variables** on production's Convex dashboard: `GARMIN_CLIENT_ID`,
+   `GARMIN_CLIENT_SECRET`, `GARMIN_WEBHOOK_SECRET`. They take effect at once, with no deploy.
+4. **At Garmin**, on Gli's app: the return address is `https://skate.report/garmin/callback`, exactly;
+   the one permission asked for is activities; and one address,
+   `https://<production's deployment>.convex.site/garmin/notify/?key=<the secret>`, takes activity
+   details, deregistrations and permission changes. The secret has to be the `key`: in the path, where
+   Convex's log would show it, it is refused.
+5. **Invite yourself** from your People page, connect in Settings, and sync a skate from the watch.
+   The Convex log has one line for each activity, `deliveries: garmin` and what became of it, and one
+   for the call it came in, `watch notify: garmin read 1, took 1, 0 let go`; never whose it was or where.
+6. **Invite the testers.** Posting from a Garmin skate stays closed until its own switch is opened: the
+   feature flag `garmin-posts-invited` for people on the invitation list, `garmin-posts` for everyone.
+
+**If nothing arrives**, look for a `watch notify: garmin` line. None at all means the address Garmin
+has is not the one above, or a variable is missing (either is answered as a page that isn't there).
+`named another app` means the client ID set here isn't the app's. `read 1, took 0` means a call came
+whose contents Gli doesn't take: most likely another kind of data was switched on at Garmin.
+`unreadable` is a call Gli couldn't parse; `failed` is one of ours, and the call comes again.
+**Never paste a line of a webhook route's log anywhere** (`/garmin/notify/`, `/strava/webhook/`): Convex
+prints the route's whole path, and Strava's first address has its secret there. Say the words after it
+instead.
+
+**If the address keeps failing, Garmin may stop calling it**, and Gli has no alert for that. Look in two
+places after the first skates, and whenever someone says theirs never came: Convex's log for errors on
+`POST /garmin/notify/`, and the address's state on Gli's app at Garmin. One failure has no
+`watch notify` line because it happens before Gli's code runs: *ran out of memory*, a call of more than
+about 32 MB. A three-hour skate is about 4 MB, so it takes a full day's recording or nine such skates in
+one call. It fails the same way each time it is sent again, and the skates in it don't arrive; the
+person can still add the route from a file. A call refused before it reaches Convex's code would show
+only at Garmin.
+
+**To change the webhook secret**, set the new one and give Garmin the new address straight after:
+between the two, calls are refused and sent again later.
+
+**To switch it off**, take each person's connection down first (Settings › *Disconnect*, theirs to
+press), since Gli can only tell Garmin while it has the variables. Wait ten minutes, which is how long it goes
+on trying when Garmin is busy, then unset the three. Held skates
+still go at their 14 days.
+
+**To take the code out**, delete `packages/convex/convex/garmin/` and its registration in
+`lib/watchAdapters.ts` (the import and the entry), and run the codegen: the app then compiles and says
+Garmin isn't available. What only describes it goes with it: the three names in
+`scripts/deployment-data/src/variables.ts` and its two tests, their rows in
+`plans/05-accounts-and-credentials.md`, this section, and in `packages/guards`,
+`garminAdapter.test.ts` and the Garmin rows of `webhookAddresses.test.ts`.
+
+---
+
 ## Pre-PR checklist
 
 One PR per phase, sub-workstreams as separate commits (reviews are metered). Before opening:

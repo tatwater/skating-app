@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { photosOverlay, trackOverlay } from './reportMap';
+import { photosOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 
 const path: GeoJSON.LineString = {
   type: 'LineString',
@@ -39,5 +39,18 @@ describe('reportMap', () => {
   it('draws no pins when none is placed', () => {
     expect(photosOverlay('r1', [{ photoId: 'p1' }])).toBeNull();
     expect(photosOverlay('r1', undefined)).toBeNull();
+  });
+});
+
+describe('trackKeyTitle', () => {
+  it('names the author by first name, the viewer’s own as theirs, and nobody it can’t name', () => {
+    expect(trackKeyTitle({ own: false, displayName: 'Kate Donovan' })).toBe('Kate’s track');
+    expect(trackKeyTitle({ own: false, displayName: '  Pat  ' })).toBe('Pat’s track');
+    expect(trackKeyTitle({ own: true, displayName: 'Kate Donovan' })).toBe('Your track');
+    expect(trackKeyTitle({ own: false, displayName: null })).toBe('The skater’s track');
+    expect(trackKeyTitle({ own: false, displayName: '   ' })).toBe('The skater’s track');
+    expect(trackKeyTitle({ own: false, displayName: 'Kate Donovan', deleted: true })).toBe(
+      'The skater’s track',
+    );
   });
 });

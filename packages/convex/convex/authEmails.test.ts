@@ -898,7 +898,13 @@ describe('POST /clerk-webhook: a sign-in from a new device (D484)', () => {
     for (let i = 0; i < AUTH_EMAIL_SETTINGS.inboxCodesPerHour; i++) await w.post(code('123456'));
     sent.length = 0;
     for (let i = 0; i < mark + 2; i++) {
-      await w.post(created('new_device_sign_in', NEW_DEVICE, { ip: `198.51.100.${i + 1}` }));
+      await w.post(
+        created(
+          'new_device_sign_in',
+          { ...NEW_DEVICE, sign_in_method: 'Passkey' },
+          { ip: `198.51.100.${i + 1}` },
+        ),
+      );
     }
     expect(sent).toHaveLength(mark);
     expect(
@@ -923,53 +929,36 @@ describe('POST /clerk-webhook: a sign-in from a new device (D484)', () => {
     expect(sent).toHaveLength(AUTH_EMAIL_SETTINGS.newDevicePerHour);
   });
 
-  test('one by a code emailed to this inbox, just sent it, sends nothing once Clerk’s words for it are set', async () => {
-    const settings = AUTH_EMAIL_SETTINGS as { quietNewDeviceMethods: readonly string[] };
-    const was = settings.quietNewDeviceMethods;
-    settings.quietNewDeviceMethods = ['Email code'];
-    try {
-      const w = world();
-      await w.pat();
-      const at = (minutes: number) => ({ at: NOW + minutes * 60_000 });
-      // The code, then the sign-in it made: quiet, and no row to count.
-      await w.post(code('123456', at(-2)));
-      expect(sent).toHaveLength(1);
-      expect(
-        await w.post(
-          created('new_device_sign_in', { ...NEW_DEVICE, sign_in_method: ' email  CODE' }),
-        ),
-      ).toBe(200);
-      expect(sent).toHaveLength(1);
-      expect((await w.rows()).map((r) => r.kind)).toEqual(['signInCode']);
-      expect(vi.mocked(console.log)).toHaveBeenCalledWith(
-        'auth email not sent: a new-device sign-in by the code this inbox just got',
-      );
-      // Any other way in is told of, code or not.
-      await w.post(created('new_device_sign_in', { ...NEW_DEVICE, sign_in_method: 'Passkey' }));
-      await w.post(created('new_device_sign_in', { ...NEW_DEVICE, sign_in_method: undefined }));
-      expect(sent).toHaveLength(3);
-      // By a code, but none we sent this inbox in the ten minutes before: told of.
-      await w.post(
-        created('new_device_sign_in', NEW_DEVICE, { to: 'sam@example.test', user: 'user_sam' }),
-      );
-      vi.setSystemTime(NOW + 13 * 60_000);
-      await w.post(created('new_device_sign_in', NEW_DEVICE, at(13)));
-      expect(sent).toHaveLength(5);
-    } finally {
-      settings.quietNewDeviceMethods = was;
-    }
-  });
-
-  test('until Clerk’s words for an emailed code are set, every new-device sign-in is told of', async () => {
-    expect(AUTH_EMAIL_SETTINGS.quietNewDeviceMethods).toEqual([]);
+  test('one by a code emailed to this inbox, just sent it, sends nothing', async () => {
+    // The word Clerk uses, as production showed it.
+    expect(AUTH_EMAIL_SETTINGS.quietNewDeviceMethods).toEqual(['Email code']);
     const w = world();
     await w.pat();
-    await w.post(code('123456', { at: NOW - 60_000 }));
-    await w.post(created('new_device_sign_in', NEW_DEVICE));
-    expect(sent.map((m) => m.subject)).toEqual([
-      '[DEV] Your Gli sign-in code',
-      '[DEV] New sign-in to your Gli account',
-    ]);
+    const at = (minutes: number) => ({ at: NOW + minutes * 60_000 });
+    // The code, then the sign-in it made: quiet, and no row to count.
+    await w.post(code('123456', at(-2)));
+    expect(sent).toHaveLength(1);
+    expect(
+      await w.post(
+        created('new_device_sign_in', { ...NEW_DEVICE, sign_in_method: ' email  CODE' }),
+      ),
+    ).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect((await w.rows()).map((r) => r.kind)).toEqual(['signInCode']);
+    expect(vi.mocked(console.log)).toHaveBeenCalledWith(
+      'auth email not sent: a new-device sign-in by the code this inbox just got',
+    );
+    // Any other way in is told of, code or not.
+    await w.post(created('new_device_sign_in', { ...NEW_DEVICE, sign_in_method: 'Passkey' }));
+    await w.post(created('new_device_sign_in', { ...NEW_DEVICE, sign_in_method: undefined }));
+    expect(sent).toHaveLength(3);
+    // By a code, but none we sent this inbox in the ten minutes before: told of.
+    await w.post(
+      created('new_device_sign_in', NEW_DEVICE, { to: 'sam@example.test', user: 'user_sam' }),
+    );
+    vi.setSystemTime(NOW + 13 * 60_000);
+    await w.post(created('new_device_sign_in', NEW_DEVICE, at(13)));
+    expect(sent).toHaveLength(5);
   });
 
   test('Clerk’s retry after Resend couldn’t take it sends it once, under the same key, even late', async () => {

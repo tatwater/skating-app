@@ -1,7 +1,16 @@
 import { isReverificationHint } from '@clerk/shared/authorization-errors';
 import { useClerk, useReverification as useClerkReverification } from '@clerk/tanstack-react-start';
 import * as Sentry from '@sentry/tanstackstart-react';
-import { createContext, type ReactNode, use, useCallback, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { isConfigured } from '@/lib/env';
 import { ConfirmItsYouDialog, type ConfirmRequest } from './ConfirmItsYou';
 import { clerkVerifier, type Verifier } from './confirmWays';
@@ -128,6 +137,17 @@ export function ReverificationProvider({
     setRequest(null);
     for (const answer of held.answers) answer[how]();
   }, []);
+
+  // The session it would confirm can end while it's open (signed out from another device): there is
+  // nobody left to confirm, and it would sit over sign-in. Closed as a cancel is, with nothing said.
+  // Clerk says `undefined` for a moment as it changes sessions, and `null` once there is none.
+  const open = request?.id;
+  useEffect(() => {
+    if (open === undefined || given !== undefined) return;
+    return clerk.addListener(({ session }) => {
+      if (session === null) settle(open, 'cancel');
+    });
+  }, [open, given, clerk, settle]);
 
   return (
     <AskContext value={ask}>

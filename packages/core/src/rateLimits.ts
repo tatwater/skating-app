@@ -76,6 +76,12 @@ export const LIMITS = {
   groupReplyBegin: { max: 20, windowMs: DAY_MS },
   /** Sending a skate to Strava: the app's Strava quota is one for everyone. */
   stravaPush: { max: 10, windowMs: DAY_MS },
+  /**
+   * Telling a person's other tabs that *Sign out everywhere else* ended some sessions (B08): each
+   * has every tab they have open ask Clerk once. Past it the sign-outs still happen, only slower to
+   * show.
+   */
+  sessionNudge: { max: 20, windowMs: DAY_MS },
 } as const satisfies Record<string, LimitRule>;
 
 export type LimitAction = keyof typeof LIMITS;
@@ -96,6 +102,7 @@ export const LIMIT_ACTIONS = [
   'groupReplyConfirm',
   'groupReplyBegin',
   'stravaPush',
+  'sessionNudge',
 ] as const satisfies readonly LimitAction[];
 
 export function isLimitAction(value: string): value is LimitAction {
@@ -298,6 +305,9 @@ const PERSON_WORDS: Readonly<Record<LimitAction, (when: string) => string>> = {
   // Each code sent counts, a resend included, so the line is about codes, not address changes.
   groupReplyBegin: (when) => `That's a lot of codes for one day. You can send another ${when}.`,
   stravaPush: (when) => `You've sent a lot to Strava today. You can send more ${when}.`,
+  // The sign-outs have happened by the time this is said, so it says so first.
+  sessionNudge: (when) =>
+    `Your other devices are signed out, but may take a few minutes to show it. They'll show it right away again ${when}.`,
 };
 
 /**

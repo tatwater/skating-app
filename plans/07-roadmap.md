@@ -1101,7 +1101,7 @@ see.*
 - The founder's own checks, each a row in the register's *A founder task*: the Apple relay by a friend's real sign-up, the sign-up challenge from a VPN or Tor, the refresh's staff-id masking, and Strava's capacity form at ten athletes
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
-🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274, #305, #311, #315 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462 D479 D484 D486 D490
+🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274, #305, #311, #315, #321 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462 D479 D484 D486 D490 D500
 
 Every email Gli sends moves onto one library in the HUD style the founder designed in Paper, with a
 dark mode and a REF that is a real row in a send log, so a support conversation can find the exact
@@ -1119,6 +1119,7 @@ like Gli, and a skater's report can reach the group they already read.*
 - 🟢 **Sign out everywhere else** — PR #311 (2026-12-21, D486): Settings › Account on the web says how many other places are signed in and signs every one out, keeping this one; the new-device email names it → [B08 §19](./phases/B08-email-redesign.md)
 - ⚪ **Each device listed, and the phone's own control** — a per-device list (browser, rough place, last active, sign out one) and the phone app's *Sign out everywhere else* → [`phase-B04`](./phases/B04-skater-contributions.md)'s running list
 - 🟢 **Confirm it's you, ours** — PR #315 (2026-12-21, D490): every Settings change Clerk guards asks in our dialog, passkey first where there is one, then an emailed or texted code; Clerk's card can't open on the web, and a guard holds it. With it, the code step's buttons stack, a row's Remove and Disconnect match their neighbors, and the sign-up notice routes under Clerk's real slug → [B08 §20](./phases/B08-email-redesign.md)
+- 🟢 **Signed out from elsewhere, told at once** — PR #321 (2026-12-22, D500): a website tab signed out by *Sign out everywhere else* asks Clerk right away and lands on sign-in with one toast saying why; *Confirm it's you* puts its submit right under the code, as the sign-in card does; a sign-in by an emailed code sends no new-device email → [B08 §20, §21](./phases/B08-email-redesign.md)
 - ⚪ **Confirm it's you on the phone** — the phone app makes no guarded call yet; the day it does, it needs its own screen → [`phase-B04`](./phases/B04-skater-contributions.md)'s running list
 - ⚪ **An invitation's link lands on Clerk's Account Portal** — our sign-up page takes no invitation ticket (`signUp.ticket()`); a landing of our own is unscoped → [B08 §18](./phases/B08-email-redesign.md)
 
@@ -1127,12 +1128,13 @@ like Gli, and a skater's report can reach the group they already read.*
 - Clerk's per-template switches on dev, after a second account proves the path (the next dev sign-in gets both emails)
 - Sentry's missing report of the dev crash: a content blocker, or no DSN on Vercel
 - The four groups' owners asked how their lists treat a post's Reply-To, before a real group gets a share (phase §10)
-- B08-4's five templates, per Clerk instance: each triggered once with Clerk's delivery on and seen arriving as ours (four slugs are unproven until then), then "Delivered by Clerk" off for that one; and *Sign in from new device* turned on with Clerk's delivery off once it is deployed there, then proven by a sign-in on a new browser (phase §18, §19)
+- B08-4's five templates, per Clerk instance: each triggered once with Clerk's delivery on and seen arriving as ours (every slug is confirmed; the phase's §18 says which have been seen to arrive), then "Delivered by Clerk" off for that one; and *Sign in from new device* turned on with Clerk's delivery off once it is deployed there, then proven by a sign-in on a new browser (phase §18, §19)
 - *Sign out everywhere else* walked on dev with two browsers and the phone app signed in: the count, the confirm, the toast, and the other browser and the phone signed out within about a minute; it is unproven against real Clerk until then (D486)
+- A browser signed out from elsewhere, walked with two devices (D500): the open one leaves within seconds with its toast, a locked one when it is next opened, and an ordinary *Sign out* with a second tab open says nothing
 - *Confirm it's you* walked on dev on a session past its window (D490): a passkey added, renamed and removed (with that same passkey), *Sign out everywhere else*, a phone number added and removed; each in our dialog, never Clerk's card. Then the sign-up notice under its real slug seen to arrive twice, ours and Clerk's, before Clerk's delivery of it goes off
 
 ## Phase B09 — The Garmin connection: a skate from the watch becomes an invitation to report
-🟡 **In progress** 2026-12-21 · PR #317 · [plan](./phases/B09-garmin-connection.md) · D491 D492 D493 D494 D495 D496 D497 D498 D499
+🟡 **In progress** 2026-12-21 · PRs #317 #318 #319 #320 #323 #324 · [plan](./phases/B09-garmin-connection.md) · D491 D492 D493 D494 D495 D496 D497 D498 D499 D501
 
 A skater the founder has invited connects Garmin Connect from Settings on the web. Each activity
 Garmin sends is kept only when it was on or adjacent to a listed lake inside the season window, whatever
@@ -1143,15 +1145,17 @@ report sheet opens with the lake, the day and any track filled in, and the skate
 along it. Nothing is published unless they post, and posting from a watch skate has a switch of its
 own. A skate can be posted from for 7 days; dismissing only quiets it; anything unposted goes after
 14 days, or at once on a disconnect. A shown Garmin skate carries the device credit beside its
-author's name, drawn inside any map image that leaves the app. The provider-neutral part, built for
-any watch maker, comes first; the Garmin adapter waits on Garmin's answer about a public repository.
+author's name, drawn inside any map image that leaves the app. Everything of Garmin's sits in
+one directory behind an interface any watch maker can use.
 
 #### Owed
-- Garmin's answer on where the adapter's code may live, and the portal facts in the plan's §17, before B09-5
+- B09-5 (the Garmin adapter, #324) released to production and switched on, then the first real sign-in, skate and disconnect; dev can't sign in to Garmin → [plan §25](./phases/B09-garmin-connection.md), `docs/deployment-and-release.md` *Switching Garmin on*
+- Strava's webhook given a new secret and address on production, then the old path form taken out of its route → [`backlog/partnerships.md`](./backlog/partnerships.md) *Giving Strava a new secret and address*
 - The founder's word that Garmin is content, before anyone but his testers is invited or posting opens for anyone (no date set: it may come early)
-- B09-2 (the invitation's timing, email and map, the device credit and the marks, D496–D499) on its branch, its largest reads proven on a throwaway local backend: its PR, then a widen-only deploy with nothing to backfill → [plan §21](./phases/B09-garmin-connection.md)
-- B09-3 (the web's screens: Settings' Garmin Connect, the callback, Which lake?'s watch card, the sheet from a held skate, the report map's key, the console's invitation row) walked by eye against a real maker sign-in, which can't happen before B09-5 → [plan §22](./phases/B09-garmin-connection.md)
-- B09-4 (the phone's half: the device credit, the held skates, the push's buttons, the skate door, the Settings row, the Tracks credit) in its PR, not yet seen on a device: a pass on a preview build → [plan §23](./phases/B09-garmin-connection.md)
+- B09-2 (the invitation, the device credit and the marks, D496–D499; #318) merged and switched off: one invitation, its evening reminder and its push seen to arrive for a real held skate, on production once Garmin is on → [plan §21](./phases/B09-garmin-connection.md)
+- B09-3 (the web's screens: Settings' Garmin Connect, the callback, Which lake?'s watch card, the sheet from a held skate, the report map's key, the console's invitation row; #319) merged and switched off: walked by eye against a real maker sign-in, on production once Garmin is on → [plan §22](./phases/B09-garmin-connection.md)
+- B09-4 (the phone's half: the device credit, the held skates, the push's buttons, the skate door, the Settings row, the Tracks credit; #320) merged and switched off, not yet seen on a device: a pass on a preview build → [plan §23](./phases/B09-garmin-connection.md)
+- B09-6 (the screens brought into line with the final mockups, #323): the feed and the report page still write a skate's length as *2h* where the mockups have *2 h*, a founder call → [plan §24](./phases/B09-garmin-connection.md)
 
 ## Deferred register
 

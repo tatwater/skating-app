@@ -88,6 +88,9 @@ describe('the preflight', () => {
     expect(at('production', 'optional').sort()).toEqual(
       [
         'EXPO_ACCESS_TOKEN',
+        'GARMIN_CLIENT_ID',
+        'GARMIN_CLIENT_SECRET',
+        'GARMIN_WEBHOOK_SECRET',
         'OPEN_METEO_PROXY_KEY',
         'OPEN_METEO_PROXY_URL',
         'STRAVA_WEBHOOK_SECRET',
@@ -162,6 +165,19 @@ describe('the preflight', () => {
     );
     expect(all.warnings).toEqual([]);
     expect(all.off.map((o) => o.name)).not.toContain('STRAVA_WEBHOOK_SECRET');
+  });
+
+  test('Garmin’s three are production’s only: together there, never on dev', () => {
+    const garmin = ['GARMIN_CLIENT_ID', 'GARMIN_CLIENT_SECRET', 'GARMIN_WEBHOOK_SECRET'];
+    const some = comparePreflight([...required('production'), ...garmin.slice(0, 2)], 'production');
+    expect(some.warnings).toEqual([
+      'GARMIN_CLIENT_ID, GARMIN_CLIENT_SECRET set without GARMIN_WEBHOOK_SECRET; they work together',
+    ]);
+    expect(formatPreflight(some, 'production').ok).toBe(true);
+    const all = comparePreflight([...required('production'), ...garmin], 'production');
+    expect(all.warnings).toEqual([]);
+    const dev = comparePreflight([...required('dev'), 'GARMIN_CLIENT_ID'], 'dev');
+    expect(formatPreflight(dev, 'dev').ok).toBe(false);
   });
 
   describe('the bucket and app', () => {

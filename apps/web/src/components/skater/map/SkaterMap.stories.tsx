@@ -1,11 +1,7 @@
 import { trackMarks, tracksCreditLine } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import 'maplibre-gl/dist/maplibre-gl.css';
-import type * as maplibregl from 'maplibre-gl';
-import { useEffect, useRef } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { type BandFeatureProperties, lakeBands } from '@/lib/depthBands';
-import { FoldedAttributionControl } from '@/lib/mapAttribution';
 import { OSM_ATTRIBUTION } from '@/lib/waterMap';
 import { DEFAULT_MAP_LAYERS, useSkaterMapStore } from '@/stores/skaterMapStore';
 import { SkaterPair } from '../storySupport';
@@ -17,6 +13,7 @@ import type { HazardMarkModel, LakeLabelModel } from './mapDerive';
 import { mapPalette } from './mapPalette';
 import { DOCK_CONTROLS, type DockControls } from './mapSpec';
 import { MapStill, STILL_PAIR, type StillView, stillBands } from './mapStill';
+import { MapCredits } from './mapStillCredits';
 import {
   MASCOMA_INTERIOR,
   MASCOMA_PUT_INS,
@@ -256,6 +253,12 @@ export const LakeChosen: Story = {
     expect(squares[0]?.getAttribute('width')).toBe('20');
     expect(canvas.getAllByRole('img', { name: /^Put-in/ })).toHaveLength(6);
     expect(canvas.getByRole('img', { name: /Depth bands/ })).toBeVisible();
+    // The legend and the imagery entry sit on the map's bottom edge.
+    const pane = canvasElement.querySelector('[data-slot="map-pane"]') as HTMLElement;
+    const imagery = canvas.getByRole('button', { name: 'Latest imagery' });
+    expect(
+      pane.getBoundingClientRect().bottom - imagery.getBoundingClientRect().bottom,
+    ).toBeCloseTo(16, 0);
     // The hazard mark is a stop on the keyboard path.
     hazard.focus();
     expect(hazard).toHaveFocus();
@@ -626,72 +629,6 @@ export const Labels: Story = {
   },
 };
 
-/**
- * The smallest map MapLibre's attribution control will run against: events, a style whose sources
- * carry credits, the UI-string lookup, a container to measure. The control itself is the real one.
- */
-function creditsMap(credits: readonly string[]) {
-  const handlers = new Map<string, Set<(e: unknown) => void>>();
-  const tileManagers: Record<string, unknown> = {};
-  const stub = {
-    style: { stylesheet: {}, tileManagers },
-    on: (event: string, fn: (e: unknown) => void) => {
-      handlers.set(event, (handlers.get(event) ?? new Set()).add(fn));
-      return stub;
-    },
-    off: (event: string, fn: (e: unknown) => void) => {
-      handlers.get(event)?.delete(fn);
-      return stub;
-    },
-    getCanvasContainer: () => document.createElement('div'),
-    _getUIString: () => 'Toggle attribution',
-    /** The sources load after the control mounts, as they do on the real map. */
-    load: () => {
-      credits.forEach((attribution, i) => {
-        tileManagers[`s${i}`] = { used: true, getSource: () => ({ attribution }) };
-      });
-      for (const fn of handlers.get('sourcedata') ?? []) {
-        fn({ type: 'sourcedata', dataType: 'source', sourceDataType: 'metadata' });
-      }
-    },
-  };
-  return stub;
-}
-
-/** The real folded control, docked bottom right over a still, as `useMapCanvas` mounts it. */
-function MapCredits({
-  credits,
-  extra,
-  open,
-}: {
-  credits: readonly string[];
-  /** The map's own credits, as `useMapCanvas` hands them: the contours' and the Tracks layer's. */
-  extra?: readonly string[];
-  open: boolean;
-}) {
-  const corner = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const el = corner.current;
-    if (!el) return;
-    const map = creditsMap(credits);
-    const control = new FoldedAttributionControl();
-    if (extra) control.setExtraAttribution(extra);
-    el.append(control.onAdd(map as unknown as maplibregl.Map));
-    map.load();
-    if (open) el.querySelector('summary')?.click();
-    return () => control.onRemove();
-  }, [credits, extra, open]);
-  return (
-    // MapLibre's stylesheet pins `.maplibregl-map` to `position: relative`, so it fills a
-    // positioned wrapper rather than being positioned itself.
-    <div className="pointer-events-none absolute inset-0">
-      <div className="maplibregl-map h-full w-full">
-        <div ref={corner} className="maplibregl-ctrl-bottom-right" />
-      </div>
-    </div>
-  );
-}
-
 const CREDITS = [OSM_ATTRIBUTION, 'Copernicus Sentinel data 2025–2026'] as const;
 const CREDITS_VIEW: StillView = {
   bounds: [-72.19, 43.6, -72.12, 43.64],
@@ -733,6 +670,13 @@ export const Credits: Story = {
     await waitFor(() => expect(inner(open)).toBeVisible());
     // Folded: the ⓘ alone, the credits one press behind it — and the credit wording exact.
     expect(inner(folded)).not.toBeVisible();
+    // In the map's bottom corner, folded or open.
+    for (const attrib of [folded, open]) {
+      const pane = attrib.closest('[data-slot="map-pane"]') as HTMLElement;
+      expect(
+        pane.getBoundingClientRect().bottom - attrib.getBoundingClientRect().bottom,
+      ).toBeLessThan(20);
+    }
     // One credit a line, OpenStreetMap's first (2026-12-21), each on its own row of the plate.
     const lines = (attrib: HTMLElement) => [
       ...inner(attrib).querySelectorAll<HTMLElement>('.map-credit-line'),
@@ -784,7 +728,7 @@ const TRACK_CREDITS_VIEW: StillView = { ...CREDITS_VIEW, width: 560, height: 260
 
 /**
  * The credits opened over a lake whose Tracks layer holds a watch's skate: the layer's own line,
- * *Some recorded on Garmin devices*, on a line of its own between OpenStreetMap's and the contours'.
+ * *Some tracks recorded on Garmin devices*, on a line of its own between OpenStreetMap's and the contours'.
  */
 export const CreditsWithTracks: Story = {
   render: () => (
@@ -810,7 +754,7 @@ export const CreditsWithTracks: Story = {
       const inner = open.querySelector('.maplibregl-ctrl-attrib-inner') as HTMLElement;
       await waitFor(() => expect(inner).toBeVisible());
       const lines = [...inner.querySelectorAll<HTMLElement>('.map-credit-line')];
-      expect(TRACKS_CREDIT).toBe('Some recorded on Garmin devices');
+      expect(TRACKS_CREDIT).toBe('Some tracks recorded on Garmin devices');
       expect(lines.map((l) => l.textContent)).toEqual([
         OSM_ATTRIBUTION,
         TRACKS_CREDIT,

@@ -335,6 +335,7 @@ export default function SkaterMapCanvas() {
           break;
         }
         case 'id':
+        case 'trackKey':
         case 'mode':
         case 'dock':
           // Read straight off the spec by the React tree below.
@@ -637,6 +638,7 @@ export default function SkaterMapCanvas() {
           onOpenImagery={handlers.onOpenImagery}
           depthShown={depthDrawn}
           depthBands={bands}
+          trackKey={spec.trackKey}
           onReturnToRegion={() =>
             mapRef.current?.flyTo({ center: INITIAL_CENTER, zoom: INITIAL_ZOOM, duration: 900 })
           }

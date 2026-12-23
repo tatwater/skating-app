@@ -13867,6 +13867,9 @@ they are seen and written into `quietNewDeviceMethods`.
 device, so the email names *Sign out everywhere else* there; the reply to us stays for a reader
 without Clerk's link.
 
+**Amended by D500 (2026-12-22):** Clerk's words for an emailed code are *Email code*, seen on a real
+sign-in, so the list holds them and a sign-in by a code to that same inbox sends no email.
+
 ## D485 — A track from a provider whose tracks are kept only while the account exists is erased at account deletion, even on a report that stays, and is never sent on (amends D62)
 
 **Decided (2026-12-21, the founder, on joining Garmin's developer program).**
@@ -13966,6 +13969,9 @@ two-browser walk on dev.
 **Related:** D268, D475, D484, [`phase-B08`](./phases/B08-email-redesign.md) §19,
 [`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
 
+**Amended by D500 (2026-12-22):** a website tab signed out this way now asks Clerk at once and leaves
+for sign-in, rather than going on until its token runs out; the phone app still does.
+
 ## D487 — Strava's deauthorization webhook: an unsigned hint, checked at Strava before a connection goes (amends D482)
 
 **Decided (2026-12-21, the founder: "Let's do it").** D482 left a person who removes Gli in
@@ -13979,7 +13985,10 @@ holds one nobody uses. Strava's push subscription says so at once.
   in constant time (both sides hashed first). A wrong or missing secret, or the variable unset or of
   any other shape, is answered with the status and words the router gives a path it doesn't route,
   so a prober learns nothing about the secret (that the route exists shows in its timing). Nothing logs
-  the secret or the address; Convex's request log names the route as its prefix and `*`.
+  the secret or the address. **Amended (2026-12-23, the founder):** Convex's own log prints the
+  route's whole path beside each line, though not its query, so a new subscription's address is
+  `/strava/webhook/?key=<STRAVA_WEBHOOK_SECRET>`. The route takes the first form too until
+  production has subscribed again with a new secret.
 - **An event is a hint, never proof.** Every call with the right address is answered 200 at once
   (Strava retries anything else, three attempts in all). Only an athlete `update` whose `updates`
   hold `authorized: "false"` is read, for its `owner_id`; anything else is ignored. One mutation
@@ -14245,6 +14254,9 @@ running list).
 **Related:** D268, D444, D475, D477, D486, [`phase-B08`](./phases/B08-email-redesign.md) §20,
 [`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
 
+**Amended by D500 (2026-12-22):** the dialog is drawn as the sign-in card is, its submit big and right
+under the code.
+
 ## D491 — A watch maker's delivery is filtered in memory on arrival, by two tests: near a lake to invite, on the ice to keep a track (B09-1, amends D24)
 
 **Decided (2026-12-21, the founder's answers 6, 7 and 8 to the B09 plan).** Every activity a watch
@@ -14456,7 +14468,7 @@ subset (Chinese, Japanese) shows the mark without its model.
 source and SHA-256; everything that draws one imports `GARMIN_MARKS` from `@skating/core`, and a
 guard holds the module to the files. Every web and console surface that shows a watch skate names
 its device after the author (`DeviceCredit`), and the Tracks layer, while on with a maker's skate
-among its marks, adds *Some recorded on Garmin devices* to the map's credits; its read says which
+among its marks, adds *Some tracks recorded on Garmin devices* to the map's credits; its read says which
 makers, never which marks.
 
 **Why:** the server's map images draw the tag, and the server can't import from the website, so it
@@ -14468,3 +14480,70 @@ website's brand files.
 repository has two homes for Garmin's files, one per reason.
 
 **Related:** D498, [`phase-B09`](./phases/B09-garmin-connection.md) §6.2–§6.5.
+
+## D500 — A browser signed out from elsewhere asks Clerk at once and is told why; one submit on every code screen; no new-device email after an emailed code (B08 follow-up, amends D484, D486, D490)
+
+**Decided (2026-12-22, the founder, after walking these on production).**
+
+- **Clerk stays the judge; Convex only says when to ask.** When *Sign out everywhere else* has ended
+  at least one session, that browser records in Convex that this person's sessions changed, and when
+  (`sessionNudges`: the person and a server time, one row each, no session id). Every signed-in
+  website tab watches its own person's time, and when it moves asks Clerk for a new token past the
+  one it holds (`lib/askClerk`). If Clerk says the session is over, it ends in that browser; if
+  Clerk says it is fine, or can't be reached, nothing happens. The record never signs anyone out.
+- **A session nobody ended here lands on sign-in with one toast**: *You were signed out on this
+  device. Sign in again to keep going.* That covers a session signed out from another device, removed
+  by Clerk, or run out, as it happens under an open tab or on the first load after. It stays until it
+  is dismissed or someone signs in. A *Sign out* pressed in this browser, in any of its tabs, stays
+  silent. A page anyone may read (About, the terms, privacy, support, deleting an account) stays
+  where it is, with the toast.
+- **Settings never blames the connection for a session that is over.** A list of devices that can't be
+  read is asked about first.
+- **One submit on every code screen.** *Confirm it's you* takes the sign-in card's shape: a heading,
+  the code, and a big solid *Confirm* right under it. What sends another code names its channel
+  (*Email a new code*, *Text a new code*), each other way ends in *instead*, and none is drawn like
+  the submit.
+- **No new-device email after an emailed code.** Clerk's word for that way in is *Email code*, now on
+  D484's list; its other test, that we sent that inbox a code in the ten minutes before, still has to
+  hold.
+
+**Why:** the founder signed his phone out from his computer and went on using the app on it for a
+couple of minutes, with a toast in Settings about his connection; and with the right code typed into
+*Confirm it's you*, his instinct was to press *Text me a code*. A signed-out device that carries on
+reads as a sign-out that didn't work.
+
+**Cost:** one small subscription for every signed-in tab, and one request to Clerk from each when a
+nudge arrives. Twenty nudges a person a day; past that the devices are signed out all the same and
+take a few minutes to show it. A tab with no connection hears when it is back. The phone app doesn't
+listen yet (B04's running list). Checked by driving the clerk-js the site loads against a pretend
+Clerk; how fast it is against the real one is unproven until a two-device walk.
+
+**Related:** D268, D484, D486, D490, [`phase-B08`](./phases/B08-email-redesign.md) §18–§21,
+[`phase-B04`](./phases/B04-skater-contributions.md) (the running list).
+
+## D501 — Garmin's adapter is one directory in this repository; its calls are keyed in the query, worked through before they are answered, and its word that someone left is checked (B09-5, amends D487)
+
+**Decided (2026-12-22; the home, the activity types and Strava's move are the founder's).**
+
+- **Its home.** `packages/convex/convex/garmin/`, reached only through the watch makers' registry, so
+  it can move to a package or go by deleting it and its registration. In the founder's words: "its own
+  directory where we build our own internal set of functions to interface with it so it can be easily
+  relocated to an external package", with "a similar interface for other device integrations in the
+  future". A guard holds it.
+- **Where an activity was decides whether it is held, never its type**: "because they know best".
+- **A webhook's secret travels in the query** (`?key=`), since Convex's log prints an HTTP action's path
+  and not its query. Strava's address moves too, with a new secret (amends D487's form).
+- **A call is worked through before it is answered**, so nothing is stored to be looked at later. What
+  fails here is sent again.
+- **A maker's word that someone left is checked with the connection's own token a minute later**, as
+  Strava's is (D487). A refused refresh token alone ends nothing.
+- **Tokens are traded on a timer**, so a disconnect reaches the maker however long it has been.
+
+**Why:** the skater's own skates are what a wrong turn here deletes, so nothing goes on a late notice or a
+lost answer; and what Gli throws away should never have been written down.
+
+**Cost:** someone who leaves at Garmin's end stays connected here for a minute, or half an hour when
+Garmin can't be asked. A call of more than about 32 MB can't be taken at all. The Garmin code, and which
+fields it reads, are public.
+
+**Related:** D482, D485, D487, D491, D495, [`phase-B09`](./phases/B09-garmin-connection.md) §3.3 and §25.

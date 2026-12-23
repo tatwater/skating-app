@@ -1202,6 +1202,9 @@ describe('bucket 1 — erase (private artifacts)', () => {
       // When they were last in the console (B01), and a colleague's, which must survive.
       await ctx.db.insert('consolePresence', { userId: user.id, seenAt: T0 });
       await ctx.db.insert('consolePresence', { userId: other.id, seenAt: T0 });
+      // When they last signed out their other devices (B08), and someone else's, which must survive.
+      await ctx.db.insert('sessionNudges', { userId: user.id, at: T0 });
+      await ctx.db.insert('sessionNudges', { userId: other.id, at: T0 });
     });
 
     await finalize(t, user.id);
@@ -1222,6 +1225,7 @@ describe('bucket 1 — erase (private artifacts)', () => {
       ],
       signInDays: (await ctx.db.query('signInDays').collect()).map((r) => r.userId),
       presence: (await ctx.db.query('consolePresence').collect()).map((r) => r.userId),
+      nudges: (await ctx.db.query('sessionNudges').collect()).map((r) => r.userId),
     }));
     expect(counts).toEqual({
       connections: 0,
@@ -1235,6 +1239,7 @@ describe('bucket 1 — erase (private artifacts)', () => {
       inbox: [0, 0, 0], // the ticket's Inbox item, member and count went with it
       signInDays: [other.id], // a behavioral record of one person; the other person's stays
       presence: [other.id],
+      nudges: [other.id],
     });
   });
 

@@ -886,6 +886,13 @@ async function erasePrivate(
       .withIndex('by_user', (q) => q.eq('userId', userId))
       .take(size),
   );
+  // When they last signed out their other devices (B08): one row.
+  await drain(
+    await ctx.db
+      .query('sessionNudges')
+      .withIndex('by_user', (q) => q.eq('userId', userId))
+      .take(size),
+  );
   // A terms reading that never became an acceptance (D295): the opened and read-to-the-end stamps,
   // keyed by the Clerk subject — which the tombstone is about to scrub, so it goes here. (An accepted
   // reading was consumed by its acceptance; what it proved lives on in the consent record.)

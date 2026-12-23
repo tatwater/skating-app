@@ -26,11 +26,11 @@ vi.mock('../components/AppProviders', () => ({
   AppProviders: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock('../components/AuthGate', () => ({
-  AuthGate: ({ children }: { children: ReactNode }) => children,
+  AuthGate: ({ children }: { children: ReactNode }) => <main>{children}</main>,
 }));
 vi.mock('../components/RouteAnalytics', () => ({ RouteAnalytics: () => null }));
 vi.mock('../components/RoutePrefetch', () => ({ RoutePrefetch: () => null }));
-vi.mock('../components/AppToaster', () => ({ AppToaster: () => null }));
+vi.mock('../components/AppToaster', () => ({ AppToaster: () => <aside>dock</aside> }));
 vi.mock('../components/skater/SkaterShell', () => ({ NotFoundRoute: () => null }));
 
 import { DEV_BANNER } from '../components/public/publicWords';
@@ -55,6 +55,13 @@ function page(facts: typeof m.facts): string {
 
 const robots = (facts: typeof m.facts) =>
   options.head({ loaderData: facts }).meta.find((tag) => tag.name === 'robots');
+
+describe('the toast dock', () => {
+  it('is mounted before the gate, whose first effect can have a toast to queue', () => {
+    const html = page({ tier: 'production', origin: 'https://skate.report' });
+    expect(html).toMatch(/<aside>dock<\/aside><main>/);
+  });
+});
 
 describe('the root’s dev marking', () => {
   it('draws no banner over production, and marks nothing', () => {

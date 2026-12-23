@@ -888,9 +888,10 @@ export default defineSchema({
     tokenExpiresAt: v.optional(v.number()),
     connectedAt: v.number(),
     /**
-     * When Strava's deauthorization webhook last started a check at Strava for this connection
-     * (D487): a second event inside the window starts none, so a repeated or forged event can't spend
-     * the app's Strava quota. Absent until the first event; cleared by a connect.
+     * When a maker's word that this person let go last started a check there (Strava's webhook, D487;
+     * a watch maker's notice, B09 §10): a second event inside the window starts none, so a repeated or
+     * forged event can't spend the app's Strava quota. Absent until the first event; cleared by a
+     * Strava connect, and as a watch maker's check ends.
      */
     deauthCheckAt: v.optional(v.number()),
   })
@@ -7693,6 +7694,17 @@ export default defineSchema({
   })
     .index('by_user', ['userId']) // the upsert, and account erasure
     .index('by_seen_at', ['seenAt']), // who was seen lately: a bounded range
+
+  /**
+   * **When a person's sessions last changed by their own hand** (B08 §21): one row per person who has
+   * used *Sign out everywhere else*, replaced in place. Their open tabs watch it and, when it moves,
+   * ask Clerk about their own session; it signs nobody out itself. The profile id and a time, and
+   * nothing else — no session id, no device. Erased with the account (D33).
+   */
+  sessionNudges: defineTable({
+    userId: v.id('profiles'),
+    at: v.number(),
+  }).index('by_user', ['userId']),
 
   // ── B01-3: the Bodies library ───────────────────────────────────────────────────────────────
 

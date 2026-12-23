@@ -298,6 +298,10 @@ Each entry: the date, where it was found, what is wrong or missing, and where th
   driving the session's verification calls as the web's `auth/confirmWays.ts` does, and the web's
   guard (`packages/guards`' `reverificationDialog.test.ts`) widened to `apps/mobile`. *Not yet
   planned.*
+- **2026-12-22 · found by** the signed-out-elsewhere build (D500) — the phone app, signed out by *Sign
+  out everywhere else*, goes on until its token runs out and then lands on sign-in with nothing said.
+  The website's tabs watch `sessionNudges.mine`, ask Clerk at once and say why (`SessionWatch`,
+  `lib/askClerk`, `lib/signedOutHere`); the phone needs the same three. *Not yet planned.*
 
 ---
 

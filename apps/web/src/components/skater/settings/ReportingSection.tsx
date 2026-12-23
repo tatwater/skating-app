@@ -339,13 +339,15 @@ function WatchRow({
           </AlertDialog>
         ) : canConnect ? (
           <>
-            <Button
-              size="sm"
-              onClick={() => setExplaining(true)}
-              data-attr={`settings-${provider}-connect`}
-            >
-              {WATCH_ROW_WORDS.connect}
-            </Button>
+            <DisconnectWidth>
+              <Button
+                size="sm"
+                onClick={() => setExplaining(true)}
+                data-attr={`settings-${provider}-connect`}
+              >
+                {WATCH_ROW_WORDS.connect}
+              </Button>
+            </DisconnectWidth>
             <WatchExplainer
               provider={provider}
               open={explaining}
@@ -358,8 +360,24 @@ function WatchRow({
         ) : undefined
       }
     >
-      {connected ? copy.connectedBody : copy.readyBody}
+      {copy.body}
     </Account>
+  );
+}
+
+/**
+ * *Connect* in the space *Disconnect* takes, at its right edge, so the row's paragraph wraps the same
+ * either way and nothing moves when the button changes. The width is the real button's, drawn
+ * unseen underneath: nobody can see, press or tab to it, and no screen reader reads it.
+ */
+function DisconnectWidth({ children }: { children: ReactNode }) {
+  return (
+    <div className="grid justify-items-end [&>*]:[grid-area:1/1]">
+      <span aria-hidden inert className="invisible" data-slot="disconnect-width">
+        <Button size="sm">{WATCH_ROW_WORDS.disconnect}</Button>
+      </span>
+      {children}
+    </div>
   );
 }
 

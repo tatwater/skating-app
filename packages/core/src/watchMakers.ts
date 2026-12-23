@@ -110,8 +110,8 @@ export function creditModel(provider: string, model: string | undefined): string
 }
 
 /**
- * **The Tracks layer's line for the makers among its skates** (B09 §6.4): *Some recorded on Garmin
- * devices*, or *Some recorded on Garmin and Polar devices*, or *Apple, Garmin, and Polar* past two,
+ * **The Tracks layer's line for the makers among its skates** (B09 §6.4): *Some tracks recorded on Garmin
+ * devices*, or *Some tracks recorded on Garmin and Polar devices*, or *Apple, Garmin, and Polar* past two,
  * from the providers the layer says are among its marks. Never a model: a blended view credits each
  * maker once. `null` when none is a maker.
  */
@@ -120,7 +120,7 @@ export function tracksCreditLine(providers: readonly string[]): string | null {
     ...new Set(providers.filter(isWatchMaker).map((p) => WATCH_MAKERS[p].brand)),
   ].sort((a, b) => a.localeCompare(b, 'en-US'));
   if (brands.length === 0) return null;
-  return `Some recorded on ${joinBrands(brands)} devices`;
+  return `Some tracks recorded on ${joinBrands(brands)} devices`;
 }
 
 /** Brands as a reader lists them: *Garmin*, *Garmin and Polar*, *Apple, Garmin, and Polar*. */

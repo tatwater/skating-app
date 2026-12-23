@@ -85,12 +85,16 @@ describe('the Garmin row', () => {
     expect(screen.getByText('Garmin Connect™')).toBeInTheDocument();
     // Strava's and Garmin's both.
     expect(screen.getAllByText('Not connected')).toHaveLength(2);
-    expect(
-      screen.getByText(/Bring the skates you record on your Garmin watch into Gli/),
-    ).toBeVisible();
+    expect(screen.getByText(/A skate only goes public if you post a report from it/)).toBeVisible();
     expect(screen.getByRole('img', { name: 'Garmin Connect' })).toBeInTheDocument();
     expect(container.querySelector('[data-slot="strava-tile"]')).not.toBeNull();
     expect(accounts()).toHaveLength(2);
+    // Disconnect's width is held under Connect, out of every reader's and the keyboard's way.
+    const held = container.querySelector('[data-slot="disconnect-width"]');
+    expect(held).toHaveTextContent('Disconnect');
+    expect(held).toHaveAttribute('aria-hidden', 'true');
+    expect(held).toHaveAttribute('inert');
+    expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
   });
 
   it('opens the explainer on Connect, and Continue starts the connect', async () => {

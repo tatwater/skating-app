@@ -3,12 +3,14 @@
  * {@link STRAVA_WEBHOOK_PREFIX}, the subscription's validation `GET` and its event `POST`.
  *
  * **Strava does not sign these calls** (<https://developers.strava.com/docs/webhooks/> gives no way
- * to authenticate an event), so the address is the only key: it ends in `STRAVA_WEBHOOK_SECRET`,
- * compared in constant time. A wrong or missing secret, or the variable unset or malformed on this
+ * to authenticate an event), so the address is the only key: it carries `STRAVA_WEBHOOK_SECRET` as
+ * its `key`, compared in constant time. A wrong or missing secret, or the variable unset or malformed on this
  * deployment, is answered with the status and words Convex's router gives a path it doesn't route,
  * so a prober learns nothing about the secret (that the route exists shows in timing: it runs an
- * action, an unrouted path doesn't). Nothing here logs the secret or the address; Convex's own request log names the
- * route as the prefix and `*` (`HttpRouter.lookup`), never the path that matched it.
+ * action, an unrouted path doesn't). Nothing here logs the secret or the address, and
+ * Convex's own log names the path without its query (`lib/webhookAddress`). The first subscription
+ * was made with the secret as the path's last segment, which that log does show: the route still
+ * takes that form, so events keep arriving until the founder subscribes again with a new secret.
  *
  * **An event is a hint, never proof.** A forged one with the right address is still only a reason
  * to ask Strava: `stravaWebhook.claimDeauthorizationCheck` starts at most one check per connection
@@ -20,15 +22,14 @@
 
 import { internal } from '../_generated/api';
 import type { ActionCtx } from '../_generated/server';
+import { notRouted, pathCarries, queryCarries, sameSecret, usableSecret } from './webhookAddress';
 
-/** Where the webhook lives; the secret is the one path segment after it. */
+/** Where the webhook lives. */
 export const STRAVA_WEBHOOK_PREFIX = '/strava/webhook/';
 
-/**
- * What a usable secret looks like: URL-safe, so it sits in the path as it is, and long enough that
- * guessing it is hopeless (`openssl rand -hex 32` makes 64 characters). Anything else reads as unset.
- */
-const SECRET_SHAPE = /^[A-Za-z0-9_-]{32,128}$/;
+/** The address a subscription is given: the secret in the query, which Convex's log leaves out. */
+export const stravaCallback = (site: string, secret: string): string =>
+  `${site}${STRAVA_WEBHOOK_PREFIX}?key=${secret}`;
 
 /** A larger body than any event Strava sends is ignored unread. */
 const MAX_EVENT_BYTES = 4096;
@@ -38,36 +39,26 @@ const CHALLENGE_SHAPE = /^[\x21-\x7e]{1,255}$/;
 
 /** This deployment's webhook secret, or `null` while it is unset or not a usable one. */
 export function webhookSecret(): string | null {
-  const secret = process.env.STRAVA_WEBHOOK_SECRET;
-  return secret !== undefined && SECRET_SHAPE.test(secret) ? secret : null;
-}
-
-async function sha256(text: string): Promise<Uint8Array> {
-  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
-}
-
-/**
- * Whether `given` is `secret`, in time that doesn't depend on where they differ: both are hashed
- * first, so even their lengths are compared only as two 32-byte digests.
- */
-export async function sameSecret(given: string, secret: string): Promise<boolean> {
-  const [a, b] = await Promise.all([sha256(given), sha256(secret)]);
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= (a[i] as number) ^ (b[i] as number);
-  return diff === 0;
-}
-
-/** The answer Convex's router gives a path it doesn't route (`HttpRouter.runRequest`). */
-function notRouted(url: URL): Response {
-  return new Response(`No HttpAction routed for ${url.pathname}`, { status: 404 });
+  return usableSecret(process.env.STRAVA_WEBHOOK_SECRET);
 }
 
 /** The secret this deployment holds, when the request's address carries exactly it. */
 async function addressSecret(url: URL): Promise<string | null> {
   const secret = webhookSecret();
-  if (secret === null) return null;
-  const given = url.pathname.slice(STRAVA_WEBHOOK_PREFIX.length);
-  return (await sameSecret(given, secret)) ? secret : null;
+  const carried =
+    (await queryCarries(url, STRAVA_WEBHOOK_PREFIX, secret)) ||
+    (await pathCarries(url, STRAVA_WEBHOOK_PREFIX, secret));
+  return carried ? secret : null;
+}
+
+/**
+ * The validation request's address, its query read whichever way Strava joins its own parameters to
+ * ours: with `&`, or with a second `?`, since its documentation shows only an address without any.
+ */
+function validationUrl(request: Request): URL {
+  const url = new URL(request.url);
+  url.search = url.search.slice(1).replaceAll('?', '&');
+  return url;
 }
 
 /**
@@ -76,7 +67,7 @@ async function addressSecret(url: URL): Promise<string | null> {
  * `hub.challenge` as JSON, which Strava wants within two seconds.
  */
 export async function validateStravaWebhook(_ctx: ActionCtx, request: Request): Promise<Response> {
-  const url = new URL(request.url);
+  const url = validationUrl(request);
   const secret = await addressSecret(url);
   if (secret === null) return notRouted(url);
   const mode = url.searchParams.get('hub.mode');
