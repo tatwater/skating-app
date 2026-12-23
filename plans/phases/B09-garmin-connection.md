@@ -1370,3 +1370,34 @@ differs, this section is current.
   draft's photos, leaving the page with them now asks first, as leaving unsaved words does.
 - **A GPX file dropped on *Drop a GPX file* went nowhere.** Only the button took it. The whole line does
   now, and a refusal reads across the card under it.
+
+## §27 — One mark per brand, and a card for the search (B09-8)
+
+Built on `b09-8-tiles-and-search-card` (2026-12-23), from the founder's look at §26. Web screens
+and copy only: no flag, no schema change, nothing switched on, no new decision. Where §24 and §26
+differ, this section is current.
+
+**What changed.**
+
+- **One mark per brand, whatever the person's state.** Settings' two rows draw Strava's square and
+  Garmin Connect's tile for everyone, coming soon included, and the waiting row is named *Garmin
+  Connect™* like the open one. A coming-soon row dims its words, never its tile. The small Garmin
+  wordmark and the ruled box it sat in are gone from the repo.
+- ***Garmin import coming soon* is the connect prompt without its button:** the same box, tile, name
+  and place for the line, at every size.
+- **The search is a third card**, *From a search*, full width under the other two, with their icon
+  square, heading and line. All three stack on a narrow pane, evenly spaced.
+- **Copy.** *Activities you recorded on lakes we track*; *Disconnect in Settings anytime*, since the
+  explainer also opens over the report sheet.
+
+**What the build found.**
+
+- **The list had to stop pushing the page around.** The two cards were a share of the pane that shrank
+  for whatever was under them, so each letter typed would have resized them. Their height now comes
+  from the pane alone. The search's card grows once, at the second letter, to the height of a full
+  list, and keeps it however many lakes match; the page scrolls once to bring it into view.
+- **On a short window the search's card starts at the fold.** At 1280 × 720 the pane scrolls a little
+  so that the watch prompt keeps its whole tile and its button; the search's heading and field are in
+  view, the card's lower edge isn't.
+- **The example skate from another sport was already a cross-country ski** in the tests, so nothing
+  there changed.

@@ -131,21 +131,14 @@ does:
   or fed to "analytics, algorithms, machine learning models, artificial intelligence" carries a Garmin
   credit too. Gli shows the credit wherever Garmin data appears, to its owner or to anyone else. I
   found no requirement for a "Works with Garmin" badge.
-- **A Garmin mark where no Garmin data is present: it stays (founder, 2026-12-20).** B03's disabled
-  *Coming soon* rows draw a Garmin wordmark though no Garmin data exists yet. The founder ruled to
-  keep it, and to remove it only if Garmin objects. The web's report sheet draws it in the GPX
-  card's foot on the *Which lake?* view
-  (`apps/web/src/components/skater/sheet/WhichLakeCards.tsx`, as a CSS mask over
-  `apps/web/src/assets/brands/garmin-mark.svg`). That view opens on the live skater layout
-  (`ReportSheetHost` in `SkaterLayout.tsx`) for any Report with no lake yet, whatever the
-  `gpx-import` flag says. *Settings › Reports and tracks* (`/settings/reporting`) draws it too, through
-  `GarminMark` in `apps/web/src/components/skater/settings/brandMarks.tsx`, in
-  `ReportingSection.tsx`. Both are Simple Icons' Garmin path, not a file from Garmin's kit, with
-  the viewBox cropped to the wordmark (`0 8.74 24 6.52`) and recolored to the ink
-  (`apps/web/src/assets/brands/README.md`). The phone app shows no Garmin mark: its `TrackImport.tsx`
-  names Garmin in text only. The guideline it may run against: "Do not use the Garmin tag logo in
-  instances where Garmin device-sourced data is not present." *Could not confirm* that this wordmark
-  counts as the "Garmin tag logo" the guideline names.
+- **A Garmin mark where no Garmin data is present: it stays (founder, 2026-12-20).** The *Coming
+  soon* states name Garmin though that person has no Garmin data. The founder ruled to keep the mark
+  there, and to remove it only if Garmin objects. Since 2026-12-23 that mark is Garmin Connect's own
+  app tile, the same one a connected person sees, never dimmed: he found two logos for one brand odd.
+  The Simple Icons wordmark it replaced is gone from the repo. The web draws the tile in *Settings ›
+  Reports and tracks* and on the report sheet's *From your devices* card
+  (`apps/web/src/assets/brands/README.md` lists where). The phone app draws no Garmin mark in either
+  place; it names Garmin in text only.
 - **Advance notice, with mockups.** Before Gli introduces a screen that shows Garmin data or uses
   Garmin's marks, the founder gives Garmin advance notice with mockups of it, so Garmin sees how its
   data and marks will look before skaters do. The support address for that is in his private notes.

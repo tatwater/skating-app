@@ -53,7 +53,7 @@ export const WATCH_SCREEN_COPY: Record<WatchMakerId, WatchScreenCopy> = {
         'Anything that isn’t on or adjacent to a lake we list, during skating season, is deleted the moment it arrives. You have 7 days to write a report from a device recording, and unreported activities are deleted after 14 days.',
       othersSee:
         'Nothing, until you write a report from a recording and post it. Then they see your track on that report, and it can show up without your name in the lake’s Tracks layer. To keep yours out, go to Settings › Reports and tracks › Community lake maps.',
-      stop: 'Disconnect here anytime, or from Garmin Connect. New activities stop coming in right away, and any we’re holding that you haven’t reported are deleted. Tracks on reports you’ve already posted are kept.',
+      stop: 'Disconnect in Settings anytime, or from Garmin Connect. New activities stop coming in right away, and any we’re holding that you haven’t reported are deleted. Tracks on reports you’ve already posted are kept.',
       trademark: 'Garmin and Garmin Connect are trademarks of Garmin Ltd. or its subsidiaries.',
     },
     prompt: 'Connect your Garmin watch to automatically import your activities',
@@ -157,7 +157,7 @@ export const SKATE_DOOR_WORDS = {
 /** *Which lake?*'s first card. */
 export const WATCH_CARD_WORDS = {
   title: 'From your devices',
-  sub: 'Skates you recorded on lakes we track',
+  sub: 'Activities you recorded on lakes we track',
   empty: 'No activities waiting for a report. New ones you record on lakes we track show up here.',
   start: 'Start',
   /** On another lake's Report in the Post being written: one skate, one Report. */

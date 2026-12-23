@@ -35,6 +35,19 @@ export function pairQuads(root: ParentNode): HTMLElement[] {
   return quads;
 }
 
+/**
+ * Whether a mark is drawn as its file has it: no opacity, filter, blend or mask on it or on anything
+ * it sits in, up to the story's frame.
+ */
+export function undimmed(mark: Element): boolean {
+  for (let el: Element | null = mark; el !== null; el = el.parentElement) {
+    const { opacity, filter, mixBlendMode, maskImage } = getComputedStyle(el);
+    if (`${opacity} ${filter} ${mixBlendMode} ${maskImage}` !== '1 none normal none') return false;
+    if (el.matches('[data-theme-pair]')) break;
+  }
+  return true;
+}
+
 /** The region picture, as `RegionBackdrop` will draw it: one per theme, chosen at paint. */
 export function StoryRegion({ className }: { className?: string }) {
   return (

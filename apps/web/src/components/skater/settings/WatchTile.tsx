@@ -6,7 +6,9 @@ import { StravaMark } from './brandMarks';
 
 /**
  * The marks a connected-account row and the explainer draw at the size of a maker's app tile
- * (88 px, the boards' size for Garmin Connect's tile):
+ * (88 px, the boards' size for Garmin Connect's tile). They are the only marks either service has
+ * here, the same in every state, for everyone: a row that is still coming dims its words, never its
+ * tile (the founder's ruling):
  *
  * - **A maker's own tile**, its file from `assets/brands/` whole and unaltered, the rounded corners
  *   drawn into it.

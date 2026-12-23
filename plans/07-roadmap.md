@@ -1134,7 +1134,7 @@ like Gli, and a skater's report can reach the group they already read.*
 - *Confirm it's you* walked on dev on a session past its window (D490): a passkey added, renamed and removed (with that same passkey), *Sign out everywhere else*, a phone number added and removed; each in our dialog, never Clerk's card. Then the sign-up notice under its real slug seen to arrive twice, ours and Clerk's, before Clerk's delivery of it goes off
 
 ## Phase B09 — The Garmin connection: a skate from the watch becomes an invitation to report
-🟡 **In progress** 2026-12-21 · PRs #317 #318 #319 #320 #323 #324 #325 · [plan](./phases/B09-garmin-connection.md) · D491 D492 D493 D494 D495 D496 D497 D498 D499 D501
+🟡 **In progress** 2026-12-21 · PRs #317 #318 #319 #320 #323 #324 #325 #327 · [plan](./phases/B09-garmin-connection.md) · D491 D492 D493 D494 D495 D496 D497 D498 D499 D501
 
 A skater the founder has invited connects Garmin Connect from Settings on the web. Each activity
 Garmin sends is kept only when it was on or adjacent to a listed lake inside the season window, whatever

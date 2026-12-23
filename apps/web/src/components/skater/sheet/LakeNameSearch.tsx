@@ -4,10 +4,15 @@ import { api } from '@skating/convex/api';
 import { useQuery } from 'convex/react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Input, InputGroup, InputGroupIcon, InputGroupKbd } from '@/components/kit/input';
+import { mediaQueryStore } from '@/lib/mediaQuery';
 import { cn } from '@/lib/utils';
 
 export const NAME_SEARCH_DEBOUNCE_MS = 200;
 const MAX_ROWS = 6;
+/** The height of `MAX_ROWS` rows of one line each, held while there's something to look for. */
+const RESULTS_HEIGHT = 'min-h-[15.75rem]';
+
+const reducedMotion = mediaQueryStore('(prefers-reduced-motion: reduce)');
 
 /** A lake the search found — a body, or a bay standing for its body. */
 export interface PickedLake {
@@ -16,14 +21,19 @@ export interface PickedLake {
 }
 
 /**
- * *Or find a lake by name* (5.2), under the cards: the bounded name search (`waterBodies.searchByName`,
- * lakes and their bays). A bay picks its lake — a report is about a water body; where on it is the
- * where questions'. `/` focuses it while the sheet is open.
+ * The lake by its name (5.2), in *From a search*'s card: the bounded name search
+ * (`waterBodies.searchByName`, lakes and their bays). A bay picks its lake — a report is about a water
+ * body; where on it is the where questions'. `/` focuses it while the sheet is open.
+ *
+ * What it finds is in the flow, under the field. From the second letter it holds the height of a full
+ * list, so the card grows once and then stays put while the author types, however many match; and it
+ * brings itself into view then, since it opens at the foot of the page.
  */
 export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => void }) {
   const [text, setText] = useState('');
   const [term, setTerm] = useState('');
   const [active, setActive] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
 
@@ -43,9 +53,18 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const open = term.length >= 2;
+  useEffect(() => {
+    if (!open) return;
+    // Taller than the room there is (a phone with its keyboard up), it keeps the field at the top.
+    rootRef.current?.scrollIntoView?.({
+      block: 'nearest',
+      behavior: reducedMotion.getSnapshot() ? 'auto' : 'smooth',
+    });
+  }, [open]);
   const hits = useQuery(
     api.waterBodies.searchByName,
-    term.length >= 2 ? { query: term, limit: MAX_ROWS } : 'skip',
+    open ? { query: term, limit: MAX_ROWS } : 'skip',
   );
   const rows = (hits ?? []).slice(0, MAX_ROWS);
   const pick = (i: number) => {
@@ -58,7 +77,11 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
   };
 
   return (
-    <div data-slot="lake-name-search" className="flex flex-col">
+    <div
+      ref={rootRef}
+      data-slot="lake-name-search"
+      className="flex scroll-mt-(--space-4) scroll-mb-[calc(var(--space-5)+var(--space-8))] flex-col"
+    >
       <InputGroup>
         <InputGroupIcon>
           <FontAwesomeIcon icon={faMagnifyingGlass} />
@@ -69,7 +92,7 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
           aria-controls={listId}
           aria-label="Find a lake by name"
           data-attr="which-lake-search"
-          placeholder="Or find a lake by name"
+          placeholder="Lake name"
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -90,38 +113,42 @@ export function LakeNameSearch({ onPick }: { onPick: (picked: PickedLake) => voi
         />
         <InputGroupKbd>/</InputGroupKbd>
       </InputGroup>
-      {rows.length > 0 ? (
-        <ul id={listId} aria-label="Lakes" className="m-0 flex list-none flex-col p-0">
-          {rows.map((hit, i) => (
-            <li
-              key={hit._id}
-              className="border-0 border-b border-solid border-line last:border-b-0"
-            >
-              <button
-                type="button"
-                data-attr="which-lake-result"
-                data-active={i === active ? '' : undefined}
-                onClick={() => pick(i)}
-                className={cn(
-                  'flex w-full cursor-pointer items-baseline gap-(--space-2) rounded-control border-0 bg-transparent px-(--space-2) py-(--space-2_5) text-left text-row text-fg1 outline-none',
-                  'hover:bg-lift-08 focus-visible:shadow-focus',
-                  i === active && 'bg-lift-08 text-fg',
-                )}
-              >
-                <span className="font-medium">{hit.name}</span>
-                <span className="text-assist text-fg3">
-                  {[hit.kind === 'subArea' ? hit.parentName : undefined, hit.states.join(', ')]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : term.length >= 2 && hits !== undefined ? (
-        <p className="m-0 py-(--space-2_5) text-assist text-fg3">
-          No lake by that name. Try another spelling, or drop a photo from the water.
-        </p>
+      {open ? (
+        <div data-slot="lake-name-results" className={RESULTS_HEIGHT}>
+          {rows.length > 0 ? (
+            <ul id={listId} aria-label="Lakes" className="m-0 flex list-none flex-col p-0">
+              {rows.map((hit, i) => (
+                <li
+                  key={hit._id}
+                  className="border-0 border-b border-solid border-line last:border-b-0"
+                >
+                  <button
+                    type="button"
+                    data-attr="which-lake-result"
+                    data-active={i === active ? '' : undefined}
+                    onClick={() => pick(i)}
+                    className={cn(
+                      'flex w-full cursor-pointer items-baseline gap-(--space-2) rounded-control border-0 bg-transparent px-(--space-2) py-(--space-2_5) text-left text-row text-fg1 outline-none',
+                      'hover:bg-lift-08 focus-visible:shadow-focus',
+                      i === active && 'bg-lift-08 text-fg',
+                    )}
+                  >
+                    <span className="font-medium">{hit.name}</span>
+                    <span className="text-assist text-fg3">
+                      {[hit.kind === 'subArea' ? hit.parentName : undefined, hit.states.join(', ')]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : hits !== undefined ? (
+            <p className="m-0 py-(--space-2_5) text-assist text-fg3">
+              No lake by that name. Try another spelling, or drop a photo from the water.
+            </p>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

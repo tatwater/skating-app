@@ -63,20 +63,45 @@ const accounts = () =>
   screen.getAllByRole('generic').filter((el) => el.dataset.slot === 'connected-account');
 
 describe('the Garmin row', () => {
-  it('is today’s Coming soon row, wordmark and all, to anyone not invited', () => {
+  it('waits as Coming soon for anyone not invited, under the tile and name it keeps', () => {
     const { container } = render(<ReportingSection {...base} watch={watch({ kind: 'soon' })} />);
-    expect(screen.getByText('Garmin')).toBeInTheDocument();
+    expect(screen.getByText('Garmin Connect™')).toBeInTheDocument();
     expect(screen.getByText('Not available yet')).toBeInTheDocument();
     expect(screen.getByText('Coming soon')).toBeInTheDocument();
-    expect(screen.queryByText('Garmin Connect™')).not.toBeInTheDocument();
-    expect(container.querySelector('[data-slot="watch-tile"]')).toBeNull();
-    // Strava's row is exactly as it was: its mark in the small box, no tile.
-    expect(container.querySelector('[data-slot="strava-tile"]')).toBeNull();
+    expect(screen.getByText(/a GPX file from your watch works the same way/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+    expect(screen.getByRole('img', { name: 'Garmin Connect' })).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="strava-tile"]')).not.toBeNull();
   });
 
   it('is the same with no watch row at all', () => {
     render(<ReportingSection {...base} />);
     expect(screen.getByText('Not available yet')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Garmin Connect' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['soon', 'soon'],
+    ['not-connected', 'soon'],
+    ['connected', 'soon'],
+    ['unavailable', 'soon'],
+    ['soon', 'ready'],
+    ['not-connected', 'ready'],
+    ['connected', 'connected'],
+  ] as const)('draws one mark per brand with Strava %s and Garmin %s', (strava, garmin) => {
+    const view: WatchView =
+      garmin === 'ready'
+        ? { kind: 'ready', available: true }
+        : garmin === 'connected'
+          ? { kind: 'connected', since: 1, accountName: null }
+          : { kind: 'soon' };
+    const { container } = render(
+      <ReportingSection {...base} strava={strava} watch={watch(view)} />,
+    );
+    const slots = accounts().map((row) => row.firstElementChild?.getAttribute('data-slot'));
+    expect(slots).toEqual(['strava-tile', 'watch-tile']);
+    expect(container.querySelectorAll('[data-slot="watch-tile"]')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-slot="strava-mark"]')).toHaveLength(1);
   });
 
   it('offers Connect to an invitee, with both makers as matching tiles', () => {

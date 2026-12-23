@@ -1,13 +1,15 @@
 import { silhouetteRings } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { ConvexProvider, type ConvexReactClient } from 'convex/react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Dialog, DialogContent, DialogTitle } from '@/components/kit/dialog';
 import { must } from '@/components/kit/storyKit';
 import { MASCOMA_RINGS } from '../map/mapStoryData';
-import { pairQuads, SkaterPair } from '../storySupport';
+import { pairQuads, SkaterPair, undimmed } from '../storySupport';
 import { DayCalendar } from './DayCalendar';
 import { GpxImportView } from './GpxImport';
+import { LakeNameSearch } from './LakeNameSearch';
 import { LeaveDialog, SectionMeter } from './ReportSheet';
 import { dayStartOf } from './reportCalendar';
 import { SheetPanel } from './SheetPanel';
@@ -34,11 +36,48 @@ type Story = StoryObj<typeof meta>;
 const NOW = Date.UTC(2027, 0, 16, 16, 52);
 const NH = 'America/New_York';
 
+/** Seven lakes to find, one more than the search lists. */
+const LAKES = [
+  ['Mascoma Lake', 'NH'],
+  ['Mascot Pond', 'NH'],
+  ['Mascuppic Lake', 'MA'],
+  ['Massabesic Lake', 'NH'],
+  ['Massapoag Lake', 'MA'],
+  ['Massasecum Lake', 'NH'],
+  ['Massawepie Lake', 'NY'],
+] as const;
+const foundLakes = new Map<string, unknown>();
+/** Answers the name search from `LAKES`: the one query the page's own parts ask here. */
+const LAKES_CLIENT = {
+  watchQuery: (_query: unknown, { query }: { query: string }) => ({
+    onUpdate: () => () => {},
+    journal: () => undefined,
+    localQueryResult: () => {
+      if (!foundLakes.has(query)) {
+        const hits = LAKES.filter(([name]) => name.toLowerCase().includes(query.toLowerCase()));
+        foundLakes.set(
+          query,
+          hits.map(([name, state]) => ({
+            kind: 'body',
+            _id: name,
+            waterBodyId: name,
+            name,
+            type: 'lake',
+            states: [state],
+          })),
+        );
+      }
+      return foundLakes.get(query);
+    },
+  }),
+} as unknown as ConvexReactClient;
+
+/** The search itself, on made-up lakes. */
 function Search() {
   return (
-    <div className="border-0 border-b border-solid border-line2 py-(--space-2) text-row text-fg3">
-      Or find a lake by name
-    </div>
+    <ConvexProvider client={LAKES_CLIENT}>
+      <LakeNameSearch onPick={fn()} />
+    </ConvexProvider>
   );
 }
 
@@ -47,7 +86,7 @@ const gpxRow = (lead: ReactNode) => (
   <GpxImportView lead={lead} busy={false} error={null} onFile={fn()} />
 );
 
-/** 5.2 / 5.3: the cards take about two thirds of the pane, the search right under them. */
+/** 5.2 / 5.3: three cards, the search's under the other two at their full width, all in view. */
 export const WhichLake: Story = {
   render: () => (
     <SkaterPair height="42rem">
@@ -78,8 +117,21 @@ export const WhichLake: Story = {
     const grid = card.parentElement as HTMLElement;
     const pane = grid.parentElement as HTMLElement;
     const share = grid.getBoundingClientRect().height / pane.getBoundingClientRect().height;
-    await expect(share).toBeGreaterThan(0.55);
+    await expect(share).toBeGreaterThan(0.5);
     await expect(share).toBeLessThan(0.75);
+    const search = q.getByRole('region', { name: 'From a search' });
+    await expect(within(search).getByText('Find any lake we track by name')).toBeVisible();
+    await expect(
+      within(search).getByRole('searchbox', { name: 'Find a lake by name' }),
+    ).toHaveAttribute('placeholder', 'Lake name');
+    const [under, over] = [search.getBoundingClientRect(), grid.getBoundingClientRect()];
+    await expect([under.left, under.right]).toEqual([over.left, over.right]);
+    await expect(under.top).toBeGreaterThan(over.bottom);
+    await expect(under.bottom).toBeLessThan(pane.getBoundingClientRect().bottom);
+    // The same card as the other two.
+    for (const rule of ['borderTopColor', 'borderTopStyle', 'padding'] as const) {
+      await expect(getComputedStyle(search)[rule]).toBe(getComputedStyle(card)[rule]);
+    }
     // The keyboard path: Photos is reachable by Tab.
     await userEvent.tab();
     await expect(document.activeElement?.getAttribute('data-attr')).toBe('which-lake-photos');
@@ -87,8 +139,8 @@ export const WhichLake: Story = {
 };
 
 /**
- * For someone who can't connect a watch yet: that it's coming soon, the mark as Settings' row draws
- * it, and the GPX import at the foot. On a second Report, whose page says which one it is over the
+ * For someone who can't connect a watch yet: the prompt's own box without its button, saying it's
+ * coming soon, the maker's tile undimmed, and the GPX import at the foot. On a second Report, whose page says which one it is over the
  * same heading.
  */
 export const WhichLakeComingSoon: Story = {
@@ -110,17 +162,84 @@ export const WhichLakeComingSoon: Story = {
     </SkaterPair>
   ),
   play: async ({ canvasElement }) => {
-    const q = within(canvasElement.querySelector('[data-mode="light"]') as HTMLElement);
-    await expect(q.getByText('Report 2')).toBeVisible();
-    await expect(q.getByRole('heading', { level: 2, name: 'Quick start' })).toBeVisible();
-    const card = within(q.getByRole('region', { name: 'From your devices' }));
-    await expect(card.getByText('Garmin import coming soon')).toBeVisible();
-    await expect(card.getByRole('img', { name: 'Garmin' })).toBeVisible();
-    await expect(card.getByText('Record on a different device?')).toBeVisible();
-    // The GPX import is the only thing to press.
-    await expect(card.getAllByRole('button')).toEqual([
-      card.getByRole('button', { name: 'Choose a file' }),
-    ]);
+    for (const quad of pairQuads(canvasElement)) {
+      const q = within(quad);
+      await expect(q.getByText('Report 2')).toBeVisible();
+      await expect(q.getByRole('heading', { level: 2, name: 'Quick start' })).toBeVisible();
+      const card = within(q.getByRole('region', { name: 'From your devices' }));
+      await expect(card.getByText('Garmin import coming soon')).toBeVisible();
+      await expect(card.getByText('Garmin Connect™')).toBeVisible();
+      await tileAsItsOwnerDrawsIt(
+        card.getByRole<HTMLImageElement>('img', { name: 'Garmin Connect' }),
+      );
+      await expect(card.getByText('Record on a different device?')).toBeVisible();
+      // The GPX import is the only thing to press.
+      await expect(card.getAllByRole('button')).toEqual([
+        card.getByRole('button', { name: 'Choose a file' }),
+      ]);
+    }
+  },
+};
+
+/** The maker's tile whole: its file, at 88 px, nothing over it or around it changing its colors. */
+async function tileAsItsOwnerDrawsIt(tile: HTMLImageElement) {
+  await waitFor(() => expect(tile.naturalWidth).toBe(480));
+  await expect(tile.getBoundingClientRect().width).toBe(88);
+  await expect(tile.getBoundingClientRect().height).toBe(88);
+  await expect(undimmed(tile)).toBe(true);
+}
+
+/**
+ * The search with something typed: what it finds is inside its card. The card grows once and brings
+ * itself into view, then keeps its height however many lakes match, and the two over it never change
+ * size.
+ */
+export const WhichLakeSearching: Story = {
+  render: () => (
+    <SkaterPair height="46rem" columns="one">
+      {() => <ConnectPage onContinue={fn()} />}
+    </SkaterPair>
+  ),
+  play: async ({ canvasElement }) => {
+    for (const quad of pairQuads(canvasElement)) {
+      const q = within(quad);
+      const card = q.getByRole('region', { name: 'From a search' });
+      const pane = must(card.closest<HTMLElement>('[data-slot="which-lake"]'));
+      const devices = q.getByRole('region', { name: 'From your devices' });
+      const height = (el: Element) => el.getBoundingClientRect().height;
+      const [resting, over] = [height(card), height(devices)];
+      const field = q.getByRole('searchbox', { name: 'Find a lake by name' });
+      await userEvent.type(field, 'mas');
+      await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(6));
+      const open = height(card);
+      await expect(open).toBeGreaterThan(resting);
+      await expect(height(devices)).toBe(over);
+      // All of it in view, field and last row, and none of it cut by the card.
+      const last = must(within(card).getAllByRole('listitem').at(-1));
+      await waitFor(() =>
+        expect(card.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+          pane.getBoundingClientRect().bottom,
+        ),
+      );
+      await expect(last.getBoundingClientRect().bottom).toBeLessThan(
+        card.getBoundingClientRect().bottom,
+      );
+      await expect(field.getBoundingClientRect().top).toBeGreaterThan(
+        pane.getBoundingClientRect().top,
+      );
+      await expect(card.scrollHeight).toBeLessThanOrEqual(card.clientHeight);
+      // Fewer, then none, then more again: nothing moves.
+      await userEvent.type(field, 'c');
+      await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(3));
+      await expect(height(card)).toBe(open);
+      await userEvent.type(field, 'zz');
+      await waitFor(() => expect(within(card).getByText(/No lake by that name/)).toBeVisible());
+      await expect(height(card)).toBe(open);
+      await userEvent.clear(field);
+      await waitFor(() => expect(height(card)).toBe(resting));
+      await userEvent.type(field, 'mass');
+      await waitFor(() => expect(within(card).getAllByRole('listitem')).toHaveLength(4));
+    }
   },
 };
 
@@ -354,9 +473,7 @@ export const WhichLakeConnectYourWatch: Story = {
       const name = c.getByText('Garmin Connect™');
       await expect(getComputedStyle(name).textTransform).toBe('none');
       const tile = c.getByRole<HTMLImageElement>('img', { name: 'Garmin Connect' });
-      await waitFor(() => expect(tile.naturalWidth).toBe(480));
-      await expect(tile.getBoundingClientRect().width).toBe(88);
-      await expect(tile.getBoundingClientRect().height).toBe(88);
+      await tileAsItsOwnerDrawsIt(tile);
       // The whole prompt is in view at this size, and the GPX line stays under it.
       const prompt = card.querySelector<HTMLElement>('[data-slot="watch-connect"]') as HTMLElement;
       await expect(prompt.scrollHeight).toBeLessThanOrEqual(prompt.clientHeight);
@@ -369,7 +486,7 @@ export const WhichLakeConnectYourWatch: Story = {
 
 /**
  * The prompt on the smaller panes a skater has: beside the photos on a laptop's short window it lies
- * down, and on a tablet the cards stack and the pane scrolls. *Connect* is in view on both.
+ * down, and on a tablet all three cards stack and the pane scrolls. *Connect* is in view on both.
  */
 export const WhichLakeConnectSmallPanes: Story = {
   globals: { mode: 'dark' },
@@ -402,6 +519,11 @@ export const WhichLakeConnectSmallPanes: Story = {
       await expect(tile.width).toBe(88);
       const connect = box(q.getByRole('button', { name: 'Connect' }));
       await expect(connect.left > tile.right).toBe(sideBySide);
+      // The search's card is under both, as wide as the page's column.
+      const search = box(q.getByRole('region', { name: 'From a search' }));
+      await expect(search.top).toBeGreaterThan(Math.max(devices.bottom, photos.bottom));
+      await expect(search.left).toBe(devices.left);
+      await expect(search.right).toBe(photos.right);
       await expect(connect.bottom).toBeLessThan(box(pane).bottom);
     }
   },
