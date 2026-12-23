@@ -1147,6 +1147,9 @@ interface SettledNotice {
  * A report deleted or hidden in the window has no say beside one that stands: posting 5″, deleting it
  * and posting 1.5″ is a thin report. With none standing, the notice goes as it always did, and never as
  * thin ice.
+ *
+ * A report that couldn't be read back (`readNotice`) counts as one that isn't thin: a favorite's push is
+ * held only when every report in the notice is known to be thin and none says *Don't go*.
  */
 function settleReportNotice(
   row: Doc<'notificationQueue'>,
@@ -1203,7 +1206,8 @@ function settleReportNotice(
       : null;
   }
 
-  const allThin = thin.length > 0 && thin.length === judged.length;
+  const allRead = noticeReportIds(row).every((id) => read.has(id));
+  const allThin = allRead && thin.length > 0 && thin.length === judged.length;
   const asThinIce = wantsThin && allThin && newestThin !== undefined;
   if (recipientWants(profile, 'favorite_report') && !asThinIce) {
     const quiet = allThin && !thin.some((r) => r.now?.dontGo);
@@ -1324,9 +1328,9 @@ async function flushRows(
   }
   /**
    * Read back a notice's reports, newest first, while the transaction's live bytes hold another at its
-   * worst (a report can weigh 1 MiB). `false` when some didn't fit: a batch then ends before this row,
-   * which leads the next with a whole budget; a row that leads is settled on the newest that fit, so a
-   * run of giant reports can never hold it up for good.
+   * worst. `false` when some didn't fit: a batch then ends before this row, which leads the next with a
+   * whole budget. That holds a full notice of reports at every one of core's caps; one that leads and
+   * still doesn't fit is settled on what was read, so it can never be held up for good.
    */
   async function readNotice(row: Doc<'notificationQueue'>): Promise<boolean> {
     const ids = [...noticeReportIds(row)].reverse();

@@ -398,6 +398,12 @@ async function sentPinsToAttach(
   return [...kept, ...pins.slice(0, Math.max(0, args.room - kept.length))];
 }
 
+/** An idempotency key is a UUID, with a short suffix at most; a longer one isn't a key any client mints. */
+export const IDEMPOTENCY_KEY_MAX_CHARS = 200;
+function assertKeyLength(key: string): void {
+  if (key.length > IDEMPOTENCY_KEY_MAX_CHARS) throw new ConvexError('Idempotency key too long');
+}
+
 /**
  * Write one Report for `profile` (D3/D13/D41): re-validate via `@skating/core`; resolve a merged
  * target body to its survivor; set `point` from the put-in pin else the body centroid;
@@ -426,6 +432,7 @@ export async function createReportRow(
   // by the Post's key before this runs; a Report key that already exists here is a second Post
   // trying to claim a Report the first one wrote, and is refused rather than shared.
   if (args.idempotencyKey !== undefined) {
+    assertKeyLength(args.idempotencyKey);
     const existing = await ctx.db
       .query('reports')
       .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', args.idempotencyKey))
@@ -778,6 +785,7 @@ export async function createPost(
   // concurrent double-flush via OCC — the second call's index read conflicts with the first's
   // insert and retries, then finds the row here.
   if (args.idempotencyKey !== undefined) {
+    assertKeyLength(args.idempotencyKey);
     const existing = await ctx.db
       .query('posts')
       .withIndex('by_idempotency_key', (q) => q.eq('idempotencyKey', args.idempotencyKey))

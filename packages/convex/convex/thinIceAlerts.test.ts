@@ -2,12 +2,17 @@ import {
   describeNotification,
   NOTIFICATION_PREF_DEFAULTS,
   NOTIFICATION_TYPES,
+  REPORT_CHIP_NOTE_MAX_CHARS,
+  REPORT_MAX_CHIPS_PER_FIELD,
+  REPORT_MAX_READINGS,
+  REPORT_NOTES_MAX_CHARS,
 } from '@skating/core';
 import { convexTest } from 'convex-test';
 import type { Polygon } from 'geojson';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
+import { OTHER_REPORTS_READ } from './lib/notificationResolve';
 import { enqueueReportNotice, MARK_REPORT_IDS, REPORT_NOTICE_IDS } from './notifications';
 import schema from './schema';
 
@@ -871,7 +876,7 @@ describe('a mark whose newest thin report changes', () => {
 });
 
 describe('what it costs', () => {
-  test('a notice about many giant reports is delivered, judged on the newest that fit', async () => {
+  test('a notice about reports too large to read back is delivered, and rings: not all are known to be thin', async () => {
     const t = harness();
     const lake = await seedLake(t);
     const author = await seedPerson(t, 'author');
@@ -907,10 +912,90 @@ describe('what it costs', () => {
       (r) => r.userId === fan.id,
     );
     expect(rows).toHaveLength(2);
-    expect(rows.find((r) => r.payload.waterBodyId === lake)?.payload).toMatchObject({
-      count: REPORT_NOTICE_IDS,
-      quiet: true,
+    const giant = rows.find((r) => r.payload.waterBodyId === lake);
+    expect(giant).toMatchObject({ type: 'favorite_report', payload: { count: REPORT_NOTICE_IDS } });
+    expect(giant?.payload).not.toHaveProperty('quiet');
+    expect(giant?.payload.thinReportIds).toHaveLength(MARK_REPORT_IDS);
+  });
+
+  test('a full notice of reports at every cap is read back whole, and says what all of them do', async () => {
+    const t = harness();
+    const lake = await seedLake(t);
+    const author = await seedPerson(t, 'author');
+    const second = await seedPerson(t, 'second');
+    const fan = await seedPerson(t, 'fan');
+    await favorite(fan, lake);
+    const note = '冰'.repeat(REPORT_CHIP_NOTE_MAX_CHARS);
+    const chips = <K extends string>(type: K) =>
+      Array.from({ length: REPORT_MAX_CHIPS_PER_FIELD }, () => ({ type, note }));
+    for (let i = 0; i < REPORT_NOTICE_IDS; i++) {
+      vi.setSystemTime(NOW + (i + 1) * 1000);
+      await post(t, i % 2 ? author : second, lake, {
+        iceThickness: {
+          readings: Array.from({ length: REPORT_MAX_READINGS }, () => ({
+            method: 'measured',
+            valueCm: 3,
+            note,
+          })),
+        },
+        iceTypes: chips('black_ice'),
+        surfaceTags: chips('glass'),
+        notes: '冰'.repeat(REPORT_NOTES_MAX_CHARS),
+      });
+    }
+    await t.run(async (ctx) => {
+      for (const row of await ctx.db.query('notificationQueue').collect()) {
+        if (row.userId !== fan.id) await ctx.db.delete(row._id);
+      }
     });
+    vi.setSystemTime(NOW + 10 * 60_000);
+    await t.mutation(internal.notifications.flushNotificationQueue, {});
+    const [row] = await t.run((ctx) => ctx.db.query('notifications').collect());
+    expect(row?.payload).toMatchObject({ count: REPORT_NOTICE_IDS, quiet: true });
+  });
+
+  test('a bell full of corrected marks reads a bounded number of them, and opens', async () => {
+    const t = harness();
+    const author = await seedPerson(t, 'author');
+    const near = await seedPerson(t, 'near', { nearbyReportDigest: true });
+    const lakes = OTHER_REPORTS_READ + 2;
+    const model = await post(t, author, await seedLake(t));
+    // Copied from one posted report: one person can't post this many in a day.
+    const report = (waterBodyId: Id<'waterBodies'>, inches: number) =>
+      t.run(async (ctx) => {
+        const { _id, _creationTime, ...rest } = (await ctx.db.get(model)) as Doc<'reports'>;
+        return ctx.db.insert('reports', {
+          ...rest,
+          waterBodyId,
+          iceThickness: measured(inches),
+        });
+      });
+    const bodies: object[] = [];
+    for (let i = 0; i < lakes; i++) {
+      const lake = await seedLake(t, `Pond ${i}`);
+      bodies.push({
+        waterBodyId: lake,
+        reportId: await report(lake, 5),
+        count: 2,
+        thinReportIds: [await report(lake, i === 0 || i === lakes - 1 ? 1.5 : 5)],
+      });
+    }
+    await t.run(async (ctx) => {
+      await ctx.db.insert('notifications', {
+        userId: near.id,
+        type: 'nearby_report_digest',
+        payload: { bodies, totalCount: 2 * lakes, coalesceKey: 'k' },
+        createdAt: NOW,
+      });
+    });
+    const { page } = await near.as.query(api.notifications.list, {
+      paginationOpts: { numItems: 20, cursor: null },
+      knows: ['nearby_report_digest'],
+    } as never);
+    const lines = (page[0] as unknown as { bodies: { thinIce?: unknown }[] }).bodies;
+    expect(lines).toHaveLength(lakes);
+    expect(lines[0]).toHaveProperty('thinIce');
+    expect(lines[lakes - 1]).not.toHaveProperty('thinIce');
   });
 
   test('a full page of people who all asked for everything stays inside one transaction', async () => {

@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { HAZARD_MAX_PER_REPORT } from './hazards';
+import { IDEMPOTENCY_KEY_MAX_CHARS } from './lib/reportWrite';
 import { profileFor } from './limits.testing';
 import schema from './schema';
 
@@ -185,6 +186,13 @@ describe('the caps on what a Report carries', () => {
         ],
       }),
     ).rejects.toThrow(`surfaceTags[0].note: is ${REPORT_CHIP_NOTE_MAX_CHARS + 1} characters`);
+    const longKey = 'k'.repeat(IDEMPOTENCY_KEY_MAX_CHARS + 1);
+    await expect(
+      as.mutation(api.posts.create, { idempotencyKey: longKey, reports: [report(lake)] }),
+    ).rejects.toThrow('Idempotency key too long');
+    await expect(
+      as.mutation(api.posts.create, { reports: [report(lake, { idempotencyKey: longKey })] }),
+    ).rejects.toThrow('Idempotency key too long');
     const reading = { method: 'measured' as const, valueCm: 10 };
     await expect(
       as.mutation(api.posts.create, {
