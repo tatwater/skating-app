@@ -158,13 +158,26 @@ export async function storeActivityConnection(
     }
   }
   // A connect starts the webhook's window afresh (D487): an athlete who removes Gli, connects again
-  // and removes it again is checked the second time too. A refresh leaves it as it was.
+  // and removes it again is checked the second time too. A refresh leaves it as it was, and so does a
+  // watch maker's connect: its check may still be under way (`connections.noteLetGo`).
+  let connectionId = existing?._id;
   if (existing) {
     await ctx.db.patch(existing._id, {
       ...fields,
-      ...(args.replacing === undefined ? { deauthCheckAt: undefined } : {}),
+      ...(args.replacing === undefined && !isWatchMaker(args.provider)
+        ? { deauthCheckAt: undefined }
+        : {}),
     });
-  } else await ctx.db.insert('activityConnections', fields);
+  } else connectionId = await ctx.db.insert('activityConnections', fields);
+  // A watch maker's tokens are traded for new ones before they run out (B09 §10), each store booking
+  // the next.
+  const trade = isWatchMaker(args.provider) ? watchAdapterFor(args.provider)?.keepFresh : undefined;
+  if (trade !== undefined && connectionId !== undefined) {
+    await ctx.scheduler.runAfter(trade.everyMs, internal.connections.keepFresh, {
+      connectionId,
+      tokenExpiresAt: args.tokenExpiresAt,
+    });
+  }
   return { stored: true };
 }
 
@@ -186,7 +199,12 @@ export async function scheduleLetGo(ctx: MutationCtx, row: LetGoRow): Promise<vo
     return;
   }
   if (!isWatchMaker(row.provider) || watchAdapterFor(row.provider) === null) return;
-  if (row.accessToken === undefined && row.refreshToken === undefined) return;
+  if (row.accessToken === undefined && row.refreshToken === undefined) {
+    console.warn(
+      `activityConnections: no tokens left to let go of someone at ${row.provider} with`,
+    );
+    return;
+  }
   // The tokens ride in the job's arguments, as Strava's revoke's do; let go, they grant nothing.
   await ctx.scheduler.runAfter(0, internal.connections.letGoAtMaker, {
     provider: row.provider,

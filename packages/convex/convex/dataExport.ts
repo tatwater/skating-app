@@ -54,6 +54,7 @@ import { recordSentEmail, sentOutcomeOf, sentSend } from './lib/sentEmails';
 import { deleteStoredBlob } from './lib/storageBlobs';
 import { stravaInviteOf } from './lib/stravaGate';
 import { answersComeBackIn, exportTicketsOf, supportInboundAddress } from './lib/supportThread';
+import { nudgeOf } from './sessionNudges';
 
 /**
  * How long a built bundle stays downloadable — single-sourced in `@skating/core` because both clients
@@ -80,7 +81,7 @@ const HELD_TIMES_CAP = 60;
 /**
  * **Per-table caps for `collectRecords`** (B07-4). Sized so the worst case of all of them together
  * fits one query by the harness's own counting (`vitest.config.ts`): rows read, with one more each to
- * tell a cap was reached, plus one `get` per blocked person — 15,013 documents and 1,109 index
+ * tell a cap was reached, plus one `get` per blocked person — 15,014 documents and 1,110 index
  * ranges at most, the 96 a function is charged to start included (the limits are 32,000 and 4,096),
  * and, at about half a kilobyte a row, near 8 MB of
  * the 16 MiB read limit. Real accounts sit far below: notifications are purged each season, the send
@@ -585,6 +586,9 @@ export const collectRecords = internalQuery({
         .take(RECORD_CAPS.clientSignals + 1),
     );
 
+    // When they last used *Sign out everywhere else* (B08): one row at most.
+    const nudge = await nudgeOf(ctx, userId);
+
     // Each hide, removal or retraction a moderator made on their content, standing or since reversed
     // (`lib/contentVerdicts`): the standing first, then the ended, newest first within each.
     const verdicts = capOf(
@@ -616,6 +620,7 @@ export const collectRecords = internalQuery({
         ...(n.emailedAt !== undefined ? { emailedAt: n.emailedAt } : {}),
       })),
       signInDays: signInDays.map((d) => ({ day: d.day, firstAt: d.firstAt })),
+      ...(nudge !== null ? { signedOutOtherDevicesAt: nudge.at } : {}),
       // The reply address a share went out with is a delivery address (the profile's rule), and its
       // maps are files in storage: counted, not linked.
       groupShares: groupShares.map(({ authorId: _a, replyTo: _to, maps, ...g }) => ({

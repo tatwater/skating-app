@@ -414,8 +414,8 @@ The gate is D481. No personal address, athlete id or account id belongs in this 
 ### Strava's deauthorization webhook
 
 When someone removes Gli in Strava's own settings, Strava tells us (D487): one push subscription
-for the app sends every event to `https://<deployment>.convex.site/strava/webhook/<secret>`, the
-secret being production's `STRAVA_WEBHOOK_SECRET`. A deauthorization for an athlete we hold starts
+for the app sends every event to `https://<deployment>.convex.site/strava/webhook/?key=<secret>`,
+the secret being production's `STRAVA_WEBHOOK_SECRET`. A deauthorization for an athlete we hold starts
 one check at Strava a minute later (a token refresh), at most once an hour per connection, tried
 up to three times when Strava gives no clear answer; only Strava refusing the refresh token lets
 the row go, revoked, which frees the place. Still authorized, or still no clear answer, and the row
@@ -431,6 +431,54 @@ again worked. Still unknown: whether a removal frees a place in Strava's own cou
 console's count is ours). Dev has no Strava app and Strava allows one subscription per app, so dev
 never subscribes; the rest is proven by the convex suite with Strava stubbed. The steps below are
 kept for a rerun (a new secret, or a new app).
+
+**The subscription made that day has its secret in the address's path**, which Convex's log prints
+beside every line the route logs; the query, where new subscriptions carry it, isn't printed. It
+gets a new secret and a new address by the steps just below. Until then the route takes both forms,
+and no line of its log is pasted anywhere.
+
+#### Giving Strava a new secret and address
+
+On production, after a *Deploy production* run that has `stravaCallback` in
+`lib/stravaWebhookRoute.ts`. From the repository's folder, in this order:
+
+1. **Make a new secret and replace the old one.** This copies it to the clipboard and prints nothing:
+   ```sh
+   openssl rand -hex 32 | tr -d '\n' | pbcopy
+   ```
+   On production's Convex dashboard, **Settings** → **Environment Variables**, edit
+   `STRAVA_WEBHOOK_SECRET`, paste over the old value, save. Then empty the clipboard:
+   ```sh
+   pbcopy < /dev/null
+   ```
+   **What stops, and for how long.** From this save until step 4 comes back, a few minutes, Gli
+   doesn't hear of anyone removing it in Strava's settings: such a person's connection stays until
+   their next push to Strava finds it gone. Nothing else stops. Connecting, pushing and disconnecting
+   in Gli all go on as usual.
+2. **Check that the old address is refused.** The one subscription should read `pointsHere: true`,
+   `secretMatches: false` and `secretInPath: true`: it holds the old secret, and the route takes only
+   today's:
+   ```sh
+   pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:viewSubscription
+   ```
+3. **Delete the old subscription.** Strava allows one, so it goes first:
+   ```sh
+   pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:unsubscribe
+   ```
+4. **Subscribe again.** Strava checks the new address before it answers, so `ok: true` means it
+   validated:
+   ```sh
+   pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:subscribe
+   ```
+   Strava's documentation doesn't say whether an address may have a query of its own. If this
+   answers with a fault about the callback, Strava won't take one: stop there and say so. Gli then
+   goes on as in step 1's note until it is settled.
+5. **Check the new one**, with step 2's command: `pointsHere: true`, `secretMatches: true` and
+   `secretInPath: false`.
+
+Then the path form comes out of the route (`addressSecret` in `lib/stravaWebhookRoute.ts`).
+
+#### Setting it up from nothing
 
 **One time, on production**, once a *Deploy production* run has carried the merge and the
 cutover's step 5.4 has moved the Strava app's callback domain to production. From the repository's
@@ -457,7 +505,8 @@ folder:
    ```sh
    pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:subscribe
    ```
-3. **Check.** One subscription, with `pointsHere: true` and `secretMatches: true`:
+3. **Check.** One subscription, with `pointsHere: true`, `secretMatches: true` and
+   `secretInPath: false`:
    ```sh
    pnpm --filter @skating/deployment-data run-function -- --tier production --deployment diligent-guanaco-965 --function stravaWebhook:viewSubscription
    ```
@@ -479,8 +528,7 @@ folder:
    ```sh
    pnpm --filter @skating/deployment-data set-variables -- --tier production --deployment diligent-guanaco-965 --unset STRAVA_WEBHOOK_SECRET
    ```
-   **To change the secret,** unsubscribe, set the new value on the dashboard as in step 1, and
-   subscribe again: the subscription keeps the old address until then.
+   **To change the secret,** take the steps under *Giving Strava a new secret and address*.
 
 If `subscribe` answers that a subscription already exists, `viewSubscription` shows its id and
 where it points: one that points here is already done, and one that points anywhere else is

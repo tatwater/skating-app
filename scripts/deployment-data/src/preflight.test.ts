@@ -1,6 +1,8 @@
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
+import { finished } from 'node:stream/promises';
 import { describe, expect, test } from 'vitest';
 import {
   type CliRunner,
@@ -9,6 +11,7 @@ import {
   convexCli,
   DEPLOYMENT_CHOOSERS,
   formatPreflight,
+  gatherText,
   PROBE,
   parseNames,
   readDeployment,
@@ -85,6 +88,9 @@ describe('the preflight', () => {
     expect(at('production', 'optional').sort()).toEqual(
       [
         'EXPO_ACCESS_TOKEN',
+        'GARMIN_CLIENT_ID',
+        'GARMIN_CLIENT_SECRET',
+        'GARMIN_WEBHOOK_SECRET',
         'OPEN_METEO_PROXY_KEY',
         'OPEN_METEO_PROXY_URL',
         'STRAVA_WEBHOOK_SECRET',
@@ -159,6 +165,19 @@ describe('the preflight', () => {
     );
     expect(all.warnings).toEqual([]);
     expect(all.off.map((o) => o.name)).not.toContain('STRAVA_WEBHOOK_SECRET');
+  });
+
+  test('Garmin’s three are production’s only: together there, never on dev', () => {
+    const garmin = ['GARMIN_CLIENT_ID', 'GARMIN_CLIENT_SECRET', 'GARMIN_WEBHOOK_SECRET'];
+    const some = comparePreflight([...required('production'), ...garmin.slice(0, 2)], 'production');
+    expect(some.warnings).toEqual([
+      'GARMIN_CLIENT_ID, GARMIN_CLIENT_SECRET set without GARMIN_WEBHOOK_SECRET; they work together',
+    ]);
+    expect(formatPreflight(some, 'production').ok).toBe(true);
+    const all = comparePreflight([...required('production'), ...garmin], 'production');
+    expect(all.warnings).toEqual([]);
+    const dev = comparePreflight([...required('dev'), 'GARMIN_CLIENT_ID'], 'dev');
+    expect(formatPreflight(dev, 'dev').ok).toBe(false);
   });
 
   describe('the bucket and app', () => {
@@ -338,6 +357,16 @@ describe('names from the CLI, and nothing else', () => {
     const { bin, version } = convexCli();
     expect(bin.endsWith('convex/bin/main.js')).toBe(true);
     expect(version).toMatch(/^1\.\d+\.\d+/);
+  });
+
+  test('a character cut across two chunks of output is still that character', async () => {
+    const bytes = Buffer.from('1½″ of ice');
+    const stream = new PassThrough();
+    const text = gatherText(stream);
+    for (const byte of bytes) stream.write(Buffer.of(byte));
+    stream.end();
+    await finished(stream);
+    expect(text()).toBe('1½″ of ice');
   });
 
   test('the real CLI answers --help from an empty folder without touching a deployment', async () => {

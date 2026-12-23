@@ -593,6 +593,7 @@ export const TABLE_RULINGS = {
   personLimits: leave('a person’s counted acts under a limit; each deployment counts its own'),
   signInDays: leave('a person’s sign-in days'),
   consolePresence: leave('staff presence, ephemeral'),
+  sessionNudges: leave('when a person last signed out their other devices'),
   pushTokens: leave('a person’s device'),
   deletionRecords: leave('one account deletion’s chain'),
   erasureHolds: leave('holds on the erase clocks of people’s content'),

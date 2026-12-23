@@ -185,7 +185,7 @@ Surprises first. Each is answered by a workstream, a decision in §15 or a quest
 | 8 The sheet, filled in | The device beside the lake's title; the track and photos placed | **Change.** The web's skate door and the device line are new; placement exists |
 | 9 The feed | *Kate Donovan via Garmin fēnix 8* on the author line | **Change** (new credit) |
 | 10 The report, opened | The byline credit; the map key's *Recorded on Garmin fēnix 8* | **Change** (new credit, new key line) |
-| 11 The Tracks layer | *Some recorded on Garmin devices* in the map's credits | The marks are #312's (D488); the **credit line is new** here |
+| 11 The Tracks layer | *Some tracks recorded on Garmin devices* in the map's credits | The marks are #312's (D488); the **credit line is new** here |
 | 12 The group share | The credit drawn inside the map image; the device on the byline | **Change.** The map exists; text in it is new |
 
 ## §3 — The split: what is built now, and the adapter
@@ -230,6 +230,9 @@ receiveDelivery(ctx: ActionCtx, activity: DeliveredActivity): Promise<'kept' | '
 providerLetGo(ctx: ActionCtx, provider: AccountBoundTrackProvider, externalUserId: string): Promise<void>;
 ```
 
+**Changed when the adapter was built (§25):** `providerLetGo` became `connections.noteLetGo`, which asks
+the maker before a connection goes, and the interface in §3.2 gained four things.
+
 ### §3.2 — What (a) asks of (b)
 
 A registry of adapters keyed by provider, read by (a)'s generic code, each entry optional so (a)
@@ -255,6 +258,8 @@ adapter's `completeConnect`; with no adapter registered it answers "not availabl
 shows as Couldn't connect.
 
 ### §3.3 — Where (b) could live, by Garmin's answer
+
+**Settled (D501):** the first row, in one directory that can be lifted out. See §25.
 
 | Garmin says | Where (b) lives | What it costs |
 | --- | --- | --- |
@@ -353,7 +358,7 @@ track on next open and keeps everything else.
 | Dismissed (the push's *Not now*, the phone's *Not reporting this one*, the bell row dismissed) | Nothing is deleted. The invitation is quieted (no reminder, §5.1), and the skate sorts to the bottom of *New report*'s list, still postable for its 7 days | `setPromptState('dismissed')`, unchanged |
 | Not posted within 14 days of arrival | Deleted by an hourly sweep over `pending`, `prompted` and `dismissed` delivered rows past 14 days, through an index on fields that are always present | No expiry exists |
 | Disconnected in Gli | The connection goes (let go at the maker through its adapter), and every delivered row of that maker not on a posted report is deleted, in a job | Strava's disconnect keeps tracks, rightly, since those are ours |
-| Let go by the maker (a deregistration, a permission withdrawn) | The same as a disconnect, through `providerLetGo` | — |
+| Let go by the maker (a deregistration, a permission withdrawn) | The same as a disconnect, once the maker has been asked (`connections.confirmLetGo`, §25) | — |
 | The copy that loses the dedup to our own recorder, or to an earlier copy from the same maker | Deleted as it loses (§16 answer 9); its bell rows are handed to the winner, so the bell's *Add a report* opens the copy that stayed | Kept, superseded |
 | Its report is erased (the author takes it back, or the person's erasure) | Deleted, in a job right after the erasure's tick | Unlinked and kept as `dismissed` |
 | Account deletion final | Deleted, even on a visible report (D485) | Built (#309) |
@@ -494,10 +499,10 @@ views get the same credit through the same field.
 ### §6.4 — The Tracks layer
 
 After #312, `listTracksForBody` returns whether any drawn skate came from a credited provider, and
-the web's map credits (`lib/mapAttribution.ts`, one credit per line since #312) add *Some recorded on
-Garmin devices* on its own line while one is drawn. Never a device model there (the founder: blended
-views credit Garmin once). Later providers share the line (*Some recorded on Apple, Garmin, and Polar
-devices*).
+the web's map credits (`lib/mapAttribution.ts`, one credit per line since #312) add *Some tracks
+recorded on Garmin devices* on its own line while one is drawn. Never a device model there (the founder: blended
+views credit Garmin once). Later providers share the line (*Some tracks recorded on Apple, Garmin, and
+Polar devices*).
 
 ### §6.5 — The marks in the repository
 
@@ -621,7 +626,7 @@ hand, by whoever is allowed to read the portal's documentation (§16 answer 10).
    documentation text.
 5. Token refresh, written only while the row holds the token it traded (as Strava's is).
 6. Deregistration at Garmin on our side's let-go, and Garmin's own deregistration and permission
-   events onto `providerLetGo`.
+   events onto `connections.noteLetGo` (§25).
 7. The credentials' names in `05-accounts-and-credentials.md` and the preflight; the founder sets the
    values on production only (§13), never in a conversation.
 
@@ -738,7 +743,8 @@ B09-1's are marked; the rest wait for their pull requests.
    line; the console too. B09-1 stores it and serves it on the report reads.
 8. **(B09-2) Text in server-drawn images**: one bundled font and its fallback, and Garmin's tag.
 9. **(B09-2) The invitation's image is deleted with its skate.**
-10. **(B09-5) The adapter's home** (§3.3), once Garmin answers.
+10. **(B09-5, D501) The adapter's home** (§3.3), and how a maker's calls and its word that someone
+    left are handled.
 
 ## §16 — The founder's answers (2026-12-21)
 
@@ -786,6 +792,9 @@ His words are quoted; where he changed an option, the quote is the ruling.
     route is never kept, only the lake, the times and the device's name.
 
 ## §17 — Facts needed from Garmin's developer documentation
+
+**Answered (2026-12-22)**, in the founder's own notes outside the repository; what Gli does with them is
+§25.
 
 None of these is guessed in the code; each is read by whoever is allowed to read the portal (§16
 answer 10) before the adapter is written. Listed by what they decide.
@@ -1077,9 +1086,10 @@ schema change, no server code, no decision numbers.
 
 **Where it lives.** Web: `components/skater/settings/` (`WatchTile.tsx`, `WatchExplainer.tsx`,
 `useWatchRow.ts`, the row in `ReportingSection.tsx`), `skater/auth/WatchCallback.tsx` and
-`routes/$maker.callback.tsx`, `components/skater/sheet/` (`WatchSkates.tsx`, `WatchSkatesCard.tsx`,
+`routes/$maker.callback.tsx`, `components/skater/sheet/` (`WatchSkates.tsx`, `WatchSkatesList.tsx`,
 `watchSkateDoor.ts`, `skateSheetOpened.ts`, `useSkateCredit.ts`, the skate door in
-`ReportSheetHost.tsx` and `sheetHostModel.ts`), `components/skater/panels/ReportTrackKey.tsx`,
+`ReportSheetHost.tsx` and `sheetHostModel.ts`), `components/skater/panels/ReportTrackKey.tsx` (now
+`components/skater/map/TrackKey.tsx`, §24),
 `components/admin/people/person/watchInvite.ts`, and the words in `lib/watchWords.ts` and
 `lib/watchConnection.ts`. The Garmin Connect app tile is `assets/brands/gc-app-tile_@480.png`.
 
@@ -1101,8 +1111,8 @@ schema change, no server code, no decision numbers.
   offers or leads with it. The card's list fades at its foot while there is more below.
 - **The device's name**, bare, is B09-2's `DeviceCredit` with `lead="none"`; in the card's rows it
   wraps rather than truncating, so a narrow card never cuts the lake or the device short.
-- **The report page's map key** floats at the map's top left through the map's float slot while the
-  report draws a track: the author's first name's track (*Your track* for the viewer's own; *The
+- **The report page's map key** (at the map's top left as built; §24 moved it into the depth card)
+  shows while the report draws a track: the author's first name's track (*Your track* for the viewer's own; *The
   skater's track* for an author it can't name), and beneath it *Recorded on …* from the credit
   `gpsActivities.getForReport` already serves. A track with no credit is keyed alone; Latest's
   drawer, which has no map of its own, has no key. This closes §21's *the web report map's own key
@@ -1134,7 +1144,7 @@ Post's report recorded on another device names its own on its block ("skated …
 the report map's key reads *Kate's track* and "Recorded on Garmin fēnix 8". The person's own held
 skates show the device in `UnreportedSkates`, under the lake in the sheet's header, and in the bell
 row (core's description, from the device B09-2 stores on it). The Tracks layer's line (*Some
-recorded on Garmin devices*) reads at the bottom of the lake's sheet, beside the contours' credit,
+tracks recorded on Garmin devices*) reads at the bottom of the lake's sheet, beside the contours' credit,
 by the web's rule: while the layer draws marks on the open lake (not while one report's own line
 has the map) and a maker's skate is among `listTracksForBody`'s `makers`. The string is the server's
 `credit` or `pathCredit`, as served; no style uppercases it.
@@ -1191,3 +1201,172 @@ door, from the push and from the bell alike.
   watch skate stays, at the bottom.
 
 **Owed.** A device pass on a preview build, since nothing here has been seen on a phone.
+
+## §24 — What the mockup review changed (B09-6)
+
+Built on `b09-6-screens-match-mockups` (2026-12-22), after the founder's review of the mockups the
+screens were built from. Copy, layout and sizes only: no flag, no schema change, nothing switched on,
+no new decision. Where an earlier section describes a screen differently, this one is current.
+
+**What changed, by screen.**
+
+- **Settings.** One paragraph for the watch row, connected or not, on the web and the phone. The web
+  row keeps the width of a real *Disconnect* in both states, so the paragraph wraps the same.
+- **The explainer.** New wording for what is thrown away, what other skaters see and how to stop; the
+  closing line about the maker's own sign-in is gone. Its 7 and 14 days are tied to core's
+  `FRESHNESS_WINDOW_MS` and `DELIVERY_KEEP.keepMs` by a test.
+- **Which lake?** With a watch connected, the first report's page is headed *Quick start*, with
+  nothing over it; a second report and a person with no watch keep the heading they had. The card is
+  *From your devices*, the device sits on its own line under the lake, the newest skate keeps its
+  filled *Start* without the lighter row, and skates already reported aren't listed. They are
+  filtered in the card, not in `skates.listMine`: the sheet's credit and the phone's list still read
+  those rows.
+- **The emails.** The invitation's promise that nothing is posted without the skater comes before the
+  map, and *Where* carries the town and state. The group share's *Put-in* carries the state, and its
+  byline names the device in regular weight. In both, the device beside the maker's tag on the map is
+  smaller and the legend's marks sit centered on their words.
+- **The push** reads *Today, 9:30–11:30 AM · Garmin fēnix 8*; the bell keeps its own form
+  (`describeNotification`'s `surface`). Neither the payload nor the phone sets a second icon.
+- **The report sheet.** *From Google Photos* stays once photos are added; the device beside the lake's
+  title is a step smaller.
+- **The report map's key** is the top section of the depth card, bottom left, or a card of its own on
+  a lake with no depth. It is part of the map's spec (`MapSpec.trackKey`), drawn by the map's
+  controls. Still not on a phone. The device line measures at least 6.3:1 on its card in both themes.
+- **The Tracks layer's credit** is *Some tracks recorded on Garmin devices*.
+
+**What the build found.**
+
+- **The map's bottom controls were at its top.** The room kept for a map key was a length named
+  `--map-foot`, which is also a color token set on the root. With no key drawn, `bottom` read a color
+  and was dropped, so the depth legend, *Latest imagery*, the credits and *Back to the Northeast*
+  fell to where they stood in the page. The length is now `--map-foot-room`, and the stories assert
+  the bottom edge. This one is live for everyone, not behind the watch flags.
+- **No lake serves a town.** The invitation finds it from the town boundaries at the lake's centroid,
+  where a report posted there takes its place from, so the two name the same town. With no town there, or past the read budget for one email, the lake stands alone. The lake page's own
+  header still names only the state, where the mockup has the town.
+- **Lengths of time.** The watch card writes *2 h*, as the mockups do. The feed, the report page, the
+  phone and the console write *2h*; the mockups' feed and report page have the space, and the review
+  left those screens alone.
+
+## §25 — What B09-5's build found
+
+Built on `b09-5-garmin-adapter` (2026-12-22): the Garmin adapter, and Strava's webhook address. New
+decision: D501.
+
+**Where it lives.** Everything of Garmin's is in `packages/convex/convex/garmin/`: `api.ts` (the calls
+to Garmin), `notice.ts` (reading a call from Garmin, pure) and `index.ts` (the adapter). The app reaches
+it through the import and the entry in `lib/watchAdapters.ts` and nothing else. With the directory and
+those two lines gone, the app compiled and the connection tests passed, Garmin reading as not
+available. `packages/guards`' `garminAdapter.test.ts` holds the boundary both ways.
+
+**What the interface gained**, each for any maker:
+
+- `configured()`: a deployment without the credentials reads as not available.
+- `keepFresh`: a maker whose refresh tokens run out has each connection's tokens traded on a timer
+  (`connections.keepFresh`, booked by each store; Garmin's every 30 days), so a disconnect still reaches
+  the maker after a summer off.
+- `notices`: the secret of the maker's address, reading a call, and asking the maker how a person
+  stands. The route is `lib/watchNotifyRoute.ts`, one for every maker.
+- `undo` on a refused connect: the tokens of a sign-in that stopped after the maker had connected the
+  person.
+
+**Settled in the build.**
+
+- **Where an activity was decides, never what it was called.** Some watches have no skating mode, so
+  people record a skate as a run or a ski (the founder, 2026-12-22). Nothing in the adapter or the
+  arrival reads the type, and it isn't stored; tests hold a run, a ski and a swim on the ice to a
+  skate's own outcome. Left out are an activity typed in by hand, which has no track, and the parent of a
+  multi-part one, whose parts come by themselves.
+- **A skate from before the connect is like any other**: dropped on arrival when it ended more than
+  seven days ago, else held, postable while it is recent, and gone 14 days after it arrived.
+- **Worked through, then answered.** Answering first would mean storing an activity to look at later,
+  and one nowhere near a lake is never stored. A call that fails here is answered 500 and sent again;
+  one past 20 seconds is answered 503, each resend starting from another place in it, so a skate behind
+  many other activities is reached.
+- **Word that someone left is checked, a minute later.** It can be late, our own disconnect's included,
+  and land after they have connected again. The maker is asked with the connection's own token: still
+  sharing, and nothing changes. One that can't answer is asked three times over half an hour, then
+  taken at its word, as is one that refuses every token held. One check runs at a time for a
+  connection, and word that comes during one gets its own after it.
+- **A refused refresh token is not the person leaving.** An answer lost on the way leaves Gli holding a
+  spent token. The tokens go; the connection, its skates and new deliveries stay. Until the person
+  connects again, a disconnect can't be passed on to the maker, and the log says so.
+- **Letting go at a maker is of the person, not of one token**, so it is asked before each try whether a
+  connection holds them again, and tried five times over about ten minutes.
+- **A call is logged by counts**, so one Gli can make nothing of still shows.
+
+**The size of a call.** Measured on a throwaway local backend with made-up skates, a sample a second:
+
+| Call | Size | Answer |
+| --- | --- | --- |
+| 3 hours | 4.0 MB | 200 in 194 ms |
+| 3 hours, off any lake | 4.0 MB | 200 in 78 ms |
+| 12 hours | 16.0 MB | 200 in 186 ms |
+| 24 hours | 31.9 MB | 200 in 233 ms |
+| Eight of 3 hours | 31.7 MB | 200 in 1.1 s |
+| Nine of 3 hours | 35.6 MB | 500: out of memory |
+
+Convex sets no limit on such a request (it does on form uploads), but gives an HTTP action 64 MiB of
+memory, and past about 32 MB reading the call uses it up before any of our code runs. Such a call fails
+the same way each time it is sent, and every activity in it is lost with it. Gli can't choose how much
+one call holds. A skate of a few hours is an eighth of the limit, so this is left as it is; the runbook
+says where it would show (`docs/deployment-and-release.md`, *Switching Garmin on*). Whether the hosted
+platform refuses a large call sooner is not known.
+
+**A webhook's secret goes in the query.** On the same backend, Convex's log named the whole path of an
+HTTP action beside each line it logged, and never the query. Garmin's address therefore carries its
+secret as `?key=`. Strava's, live since 2026-12-21, had it in the path and a comment saying the log hid
+it. The founder ruled it moved now: new subscriptions use the query, the route takes both forms until
+production subscribes again with a new secret, and the steps are in `backlog/partnerships.md`.
+
+**Left as it is.** When Garmin was too busy to take a disconnect, Gli tries again over ten minutes. If
+the person signs in again in that time, and a try lands in the few seconds between Garmin connecting
+them and Gli storing it, the new sign-in is undone. They would see Garmin
+as not connected, and could connect again.
+
+**Owed.** The first real sign-in and the first real skate, on production, with everything §21 to §23 wait
+on; Strava's new subscription, then its path form out of the route.
+
+## §26 — Quick start for everyone (B09-7)
+
+Built on `b09-7-quick-start-connect` (2026-12-23), from the founder's answers to §24's open calls.
+Screens and copy only: no flag, no schema change, nothing switched on, no new decision. Where §24
+differs, this section is current.
+
+**What changed.**
+
+- **Which lake? is headed *Quick start* for everyone**, a second report included, which keeps
+  *Report 2* over it. The report's tab still asks *Which lake?*. The first card is *From your devices*
+  for everyone, and the GPX import is a line at its foot in every state; the *From a GPX file* card is
+  gone.
+- **The card follows Settings' row.** A connected person sees their skates. Someone who can connect
+  sees the prompt to, with the maker's tile at Settings' size; *Connect* opens Settings' own explainer
+  over the sheet and leaves for the same sign-in. Anyone else sees *Garmin import coming soon*, with
+  the mark dimmed as Settings' row draws it. While the connection loads the card holds only the GPX
+  line, so nothing flashes at someone who is connected.
+- **One difference from Settings.** An invited person on a deployment that can't start a connect
+  still gets Settings' *Connect*, which answers that it isn't available yet. The card says coming
+  soon instead: it never offers a button that would only be refused.
+- **After the sign-in** the person lands in Settings, as from Settings. Their draft is kept in the
+  browser, as any closed sheet's is, and *New report* brings it back.
+- **Copy.** *No activities waiting for a report*, since some watches record a skate as a run or a ski;
+  unreported activities are deleted *after* 14 days; the photos card *Detects the lake and time if
+  available*; lengths of time on the card are the app's own *2h* and *50m*.
+
+**What the build found.**
+
+- **On a phone-width website the cards were drawn over the form.** The step took no height of its own
+  in the sheet's single column, so the cards and the words overlapped. The step now keeps its height.
+- **The explainer's *Continue* could sit below the fold.** Over the sheet there is less height than
+  over Settings, so its points now scroll and its foot stays.
+- **Two cards don't fit side by side on every screen.** They are a share of the window's height, so on
+  a short one the prompt lies down, the tile beside the words, and *Connect* stays in view at
+  1280 × 720. Where the pane is too narrow for two (a tablet's) they stack and the pane scrolls.
+- **Losing the connection to Gli looked like losing the invitation.** Offline, the card turned from the
+  person's skates to *coming soon*. It keeps its last answer now, and so does Settings' row.
+- ***Not now* didn't stop a sign-in already starting.** Press *Continue*, then *Not now* before the
+  answer came back, and the page still left. Closing the explainer now calls it off, in Settings too.
+- **Leaving for the maker could lose photos without a word.** When the browser has no room to keep a
+  draft's photos, leaving the page with them now asks first, as leaving unsaved words does.
+- **A GPX file dropped on *Drop a GPX file* went nowhere.** Only the button took it. The whole line does
+  now, and a refusal reads across the card under it.

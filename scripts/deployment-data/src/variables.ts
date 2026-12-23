@@ -167,7 +167,7 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
     'openMeteoProxy',
   ),
   OPEN_METEO_PROXY_KEY: v('optional', 'optional', 'the Worker’s shared key', 'openMeteoProxy'),
-  // Strava's deauthorization webhook (D487): its address ends in this secret. Production's, once the
+  // Strava's deauthorization webhook (D487): its address carries this secret. Production's, once the
   // founder sets it and subscribes; unset, the route answers as if absent, and a removal at Strava is
   // learned at the next push as before. Useless without the app's id and secret, which it needs.
   STRAVA_WEBHOOK_SECRET: {
@@ -178,6 +178,17 @@ export const VARIABLES: Readonly<Record<string, Variable>> = {
     ),
     needs: 'strava',
   },
+  // The Garmin connection (B09 §10), production's only: Gli has one app at Garmin, and its sign-in
+  // returns to production's website. Unset, Garmin reads as not available. The webhook's secret is
+  // the `key` of the address Garmin sends skates to; unset, that address answers as if absent.
+  GARMIN_CLIENT_ID: v('optional', 'never', 'connecting a Garmin account', 'garmin'),
+  GARMIN_CLIENT_SECRET: v('optional', 'never', 'connecting a Garmin account: its secret', 'garmin'),
+  GARMIN_WEBHOOK_SECRET: v(
+    'optional',
+    'never',
+    'skates arriving from Garmin, and Garmin saying someone disconnected',
+    'garmin',
+  ),
   // NAIP_MANIFEST_URL (B05's July check) joins here as optional the day the backend reads it:
   // packages/guards' preflightVariables fails until it does.
 

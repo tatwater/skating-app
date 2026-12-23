@@ -18,7 +18,9 @@ import { CODE_LENGTH } from './CodeInput';
 import {
   CodeField,
   CodeStepActions,
+  CodeSubmit,
   focusCodeField,
+  MAIN_BUTTON,
   ResendButton,
   useResendClock,
 } from './CodeStep';
@@ -389,7 +391,7 @@ export function CodeFlow({
             variant="primary"
             disabled={!sendable || busy === 'send' || methodBusy !== null}
             loading={busy === 'send'}
-            className="h-[2.625rem] w-full"
+            className={MAIN_BUTTON}
           >
             <MarkedWords lastUsed={codeLastUsed}>
               {offered === 'phone' ? 'Text me a code' : 'Email me a code'}
@@ -452,15 +454,9 @@ export function CodeFlow({
           }}
         />
         {formLine}
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={code.length !== CODE_LENGTH || code === refused}
-          loading={busy === 'verify'}
-          className="h-[2.625rem] w-full"
-        >
+        <CodeSubmit code={code} refused={refused} loading={busy === 'verify'}>
           {copy.verify}
-        </Button>
+        </CodeSubmit>
       </form>
       <CodeStepActions>
         <Button

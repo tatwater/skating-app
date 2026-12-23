@@ -154,8 +154,12 @@ describe('notification emails', () => {
     expect(e.title).toBe('You skated on Mascoma Lake. Add a report?');
     // The maker's name is never set in capitals: no VIA stamp for a device.
     expect(e.meta).toEqual(['s']);
-    expect(kinds(e.blocks).slice(0, 3)).toEqual(['lede', 'image', 'legend']);
-    expect(e.blocks[1]).toEqual({ kind: 'image', ...map });
+    expect(kinds(e.blocks).slice(0, 4)).toEqual(['lede', 'caution', 'image', 'legend']);
+    expect(e.blocks[1]).toEqual({
+      kind: 'caution',
+      text: 'Nothing gets posted unless you write the report and send it.',
+    });
+    expect(e.blocks[2]).toEqual({ kind: 'image', ...map });
     const facts = e.blocks.find((b) => b.kind === 'facts');
     expect(facts?.kind === 'facts' && facts.rows.at(-1)).toEqual({
       label: 'From',

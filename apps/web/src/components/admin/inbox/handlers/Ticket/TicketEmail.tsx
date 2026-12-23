@@ -348,7 +348,9 @@ export function InboundMessage({
 }) {
   if (message.inbound === null) return null;
   const view = inboundView(item, message.inbound);
-  if (view.automated === null) {
+  // The email that opened the ticket is drawn as itself, a machine's too: it answers nothing, so
+  // "An automatic reply came back" would be wrong, and Send's own warning says what its sender is.
+  if (view.automated === null || view.opening) {
     return (
       <EmailMessage message={message} view={view} timeZone={timeZone} imageLevers={imageLevers} />
     );

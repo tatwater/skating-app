@@ -21,8 +21,8 @@
  * value it doesn't name (a table of handlers looked up by a key built at runtime, `ctx.runAction`
  * on a reference held in a variable typed elsewhere), a declaration's text that runs past the next
  * top-level declaration's start (the body is cut there), a re-export (`export { x } from`), an
- * `import * as`, a route registered other than by a line starting `http.route({` with its `path`
- * first, and mail queued in any table but `notificationQueue` and sent by a cron (a scheduled send
+ * `import * as`, a route registered other than by a line starting `http.route({` (in a loop
+ * or not) with its `path` first, and mail queued in any table but `notificationQueue` and sent by a cron (a scheduled send
  * is followed; a row a cron picks up later is not). A reached sink on a branch the function never
  * takes still counts: the walk is reachability, not a proof that a call happens, nor that the limit
  * comes before the call.
@@ -59,12 +59,12 @@ const REGISTERED =
   /^export const (\w+) = (query|mutation|action|internalQuery|internalMutation|internalAction|httpAction)\(/;
 const DECLARATION = /^(?:export )?(?:const|let|async function\*?|function\*?) (\w+)/gm;
 /**
- * An HTTP route (`http.ts`): public, named by its method and path — a quoted path, or the constant
+ * An HTTP route (`http.ts`): public, named by its method and path — a quoted path, or the constant or function
  * that holds one (`GET EMAIL_IMAGE_PATH`). Missing a route would fold its handler into the node
  * before it, under that node's rule.
  */
 const ROUTE =
-  /^http\.route\(\{\s*path(?:Prefix)?:\s*(?:'([^']+)'|([A-Za-z_]\w*)),\s*method:\s*'(\w+)'/gm;
+  /^\s*http\.route\(\{\s*path(?:Prefix)?:\s*(?:'([^']+)'|([A-Za-z_]\w*)(?:\([^()]*\))?),\s*method:\s*'(\w+)'/gm;
 const IMPORT = /import\s+(?:type\s+)?\{([^}]*)\}\s+from\s+'(\.[^']+)'/g;
 const REFERENCE = /\b(?:internal|api)\.(\w+)\.(\w+)\b/g;
 const LIMIT_CALL = /\b(?:takeLimit|takeLimitInAction)\(\s*[\w.]+\s*,[^)]*?'(\w+)'/g;

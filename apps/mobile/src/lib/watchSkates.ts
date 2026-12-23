@@ -144,7 +144,7 @@ export function offersExpireAt(entries: readonly SkateToReport[]): number | null
 // ── The Tracks layer's credit (B09 §6.4) ─────────────────────────────────────────────────────────
 
 /**
- * **The Tracks layer's credit line** (*Some recorded on Garmin devices*), by the web's rule: only
+ * **The Tracks layer's credit line** (*Some tracks recorded on Garmin devices*), by the web's rule: only
  * while the layer draws marks on the open lake (none while one report's own line has the map, or
  * before the lake's outline is in), and only when a maker's skate is among the lake's served tracks
  * (`listTracksForBody`'s `makers`). Never a model, never which mark is whose. `null` otherwise.
@@ -383,10 +383,8 @@ export const WATCH_SERVICE: Record<WatchMakerId, { name: string; trademark: stri
 export const WATCH_SETTINGS_WORDS = {
   notConnected: 'Not connected',
   connected: 'Connected',
-  connectedBody: (brand: string): string =>
+  body: (brand: string): string =>
     `Skates you record on your ${brand} watch come into Gli, ready to start a report. Anything that isn’t on or adjacent to a lake we list, in skating season, is thrown away as it arrives. A skate only goes public if you post a report from it.`,
-  notConnectedBody: (brand: string): string =>
-    `Bring the skates you record on your ${brand} watch into Gli. Each one can start a report with the lake, the day and your track already filled in.`,
   connectOnWeb: 'To connect, sign in to Gli on the web and open Settings.',
   disconnect: 'Disconnect',
   disconnecting: 'Disconnecting…',

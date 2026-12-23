@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     isLoaded: boolean;
     isSignedIn: boolean;
     userId?: string | null;
+    sessionId?: string | null;
   },
   profile: undefined as unknown,
   watch: null as unknown,
@@ -42,6 +43,18 @@ vi.mock('@tanstack/react-router', () => ({
 }));
 vi.mock('../lib/skaterChunks', () => ({ warmSkater: () => mocks.warmSkater() }));
 vi.mock('../lib/sheetOwner', () => ({ useSheetOwnerBinding: vi.fn() }));
+const signedOut = vi.hoisted(() => ({
+  say: vi.fn(),
+  drop: vi.fn(),
+  // The session another tab said it was signing out.
+  elsewhere: null as string | null,
+}));
+vi.mock('../lib/signedOutHere', async (original) => ({
+  ...(await original<typeof import('../lib/signedOutHere')>()),
+  saySignedOut: signedOut.say,
+  dropSignedOut: signedOut.drop,
+  leftInAnotherTab: (id: string | null) => id !== null && id === signedOut.elsewhere,
+}));
 vi.mock('../lib/convexSignIn', () => ({ useConvexSignIn: () => mocks.convex }));
 vi.mock('./skater/SignInFailedScreen', () => ({
   SignInFailedScreen: () => <p>sign-in failed</p>,
@@ -101,6 +114,9 @@ beforeEach(() => {
   mocks.notFound = false;
   mocks.push = vi.fn();
   mocks.convex = 'confirmed';
+  signedOut.say.mockClear();
+  signedOut.drop.mockClear();
+  signedOut.elsewhere = null;
   clearBootCookie();
   forgetEntry();
   takeSigningOut();
@@ -1046,6 +1062,128 @@ describe('a session that runs out', () => {
     mocks.pathname = '/sign-in';
     view.rerender(<AuthGate>page</AuthGate>);
     expect(mocks.push).toHaveBeenLastCalledWith('/');
+  });
+});
+
+describe('a session nobody here ended', () => {
+  const signIn = (sessionId = 'sess_1') => {
+    mocks.auth = { isLoaded: true, isSignedIn: true, userId: 'user_a', sessionId };
+    mocks.profile = PROVISIONED;
+  };
+  const end = () => {
+    mocks.auth = { isLoaded: true, isSignedIn: false, userId: null, sessionId: null };
+    mocks.profile = undefined;
+  };
+
+  it('leaves the page for sign-in and says so once', () => {
+    signIn();
+    mocks.pathname = '/lakes';
+    const view = render(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).not.toHaveBeenCalled();
+    end();
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(mocks.push).toHaveBeenLastCalledWith('/sign-in');
+    mocks.pathname = '/sign-in';
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).toHaveBeenCalledTimes(1);
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the map too, though its path is the public home page', () => {
+    signIn();
+    const view = render(<AuthGate>page</AuthGate>);
+    end();
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).toHaveBeenCalledTimes(1);
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/sign-in');
+    // Held, not turned into the home page, until sign-in is drawn.
+    expect(screen.queryByText('page')).not.toBeInTheDocument();
+    mocks.pathname = '/sign-in';
+    mocks.drawn = '/';
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(screen.queryByText('page')).not.toBeInTheDocument();
+    mocks.drawn = null;
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    // And the home page is theirs to visit after.
+    mocks.pathname = '/';
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(screen.getByText('page')).toBeInTheDocument();
+    expect(mocks.push).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays on a page anyone may read, with the toast', () => {
+    signIn();
+    mocks.pathname = '/about';
+    const view = render(<AuthGate>page</AuthGate>);
+    end();
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).toHaveBeenCalledTimes(1);
+    expect(mocks.push).not.toHaveBeenCalled();
+    expect(screen.getByText('page')).toBeInTheDocument();
+  });
+
+  it('is silent for a Sign out pressed here, or in another tab of this browser', () => {
+    signIn();
+    const view = render(<AuthGate>page</AuthGate>);
+    noteSigningOut();
+    end();
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).not.toHaveBeenCalled();
+    signIn('sess_2');
+    view.rerender(<AuthGate>page</AuthGate>);
+    signedOut.elsewhere = 'sess_2';
+    end();
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).not.toHaveBeenCalled();
+    expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it('goes by the session that ended, not the one the tab began with', () => {
+    signIn('sess_1');
+    const view = render(<AuthGate>page</AuthGate>);
+    // The same person on a new session, with no moment signed out between.
+    signIn('sess_2');
+    view.rerender(<AuthGate>page</AuthGate>);
+    signedOut.elsewhere = 'sess_1';
+    end();
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).toHaveBeenCalledTimes(1);
+  });
+
+  it('is told on the next load when it ended with no tab open', () => {
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API
+    document.cookie = bootCookieString('app');
+    mocks.auth = { isLoaded: false, isSignedIn: false };
+    const view = render(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).not.toHaveBeenCalled();
+    end();
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).toHaveBeenCalledTimes(1);
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith('/sign-in');
+    // The load after that one is an ordinary signed-out one.
+    view.unmount();
+    render(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).toHaveBeenCalledTimes(1);
+  });
+
+  it('says nothing to a first visit, or on a callback page with words of its own', () => {
+    end();
+    render(<AuthGate>page</AuthGate>).unmount();
+    // biome-ignore lint/suspicious/noDocumentCookie: jsdom has no Cookie Store API
+    document.cookie = bootCookieString('app');
+    mocks.pathname = '/garmin/callback';
+    render(<AuthGate>page</AuthGate>);
+    expect(signedOut.say).not.toHaveBeenCalled();
+  });
+
+  it('takes the words away once someone signs in', () => {
+    end();
+    const view = render(<AuthGate>page</AuthGate>);
+    expect(signedOut.drop).not.toHaveBeenCalled();
+    signIn();
+    view.rerender(<AuthGate>page</AuthGate>);
+    expect(signedOut.drop).toHaveBeenCalled();
   });
 });
 

@@ -52,11 +52,16 @@ export const INBOUND_PER_TICKET_TOTAL = 50;
  */
 export const INBOUND_TICKETS_PER_DAY = 150;
 /**
+ * Of those, the tickets list mail may open in a day (D432's amendment): past it, list mail with no
+ * ticket is dropped (`bulk`), so a run of newsletters can never use up the room people's emails need.
+ */
+export const INBOUND_LIST_TICKETS_PER_DAY = 30;
+/**
  * **Accept's own bound on work**: the emails everyone together may have accepted for fetching in a
  * day, whatever became of them (pending, filed or dropped after the fetch), four times the day's
  * tickets. This is the bound that stops a burst of mail from causing unbounded fetches: the ticket
- * caps count only tickets actually opened, and much of a burst never opens one (bulk, automated,
- * empty, answers). It holds for every email, one a ticket's own token joins too: an answer is no new
+ * caps count only tickets actually opened, and much of a burst never opens one (automated, empty,
+ * answers). It holds for every email, one a ticket's own token joins too: an answer is no new
  * ticket, so it is never held to {@link INBOUND_TICKETS_PER_DAY}, but its fetch is work all the same.
  * One token is also held, at accept, to {@link INBOUND_PER_TICKET_DAY} rows a day, pending ones
  * included.

@@ -20,9 +20,9 @@ const unbold = (text: string): string => text.replace(/\*\*([^*]+)\*\*/g, '$1');
 
 const RULE = '—'.repeat(32);
 
-/** The byline, with its strong tail after a dot. */
+/** The byline, with its tail after a dot. */
 const bylineText = (spec: HudSpec): string =>
-  spec.bylineStrong ? `${spec.byline} · ${spec.bylineStrong}` : (spec.byline ?? '');
+  spec.bylineTail ? `${spec.byline} · ${spec.bylineTail}` : (spec.byline ?? '');
 
 function block(b: HudBlock | HudStory): string {
   switch (b.kind) {

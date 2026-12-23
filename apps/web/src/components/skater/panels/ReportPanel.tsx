@@ -63,8 +63,7 @@ import { panelTriggerKey, useClosePanel, usePanelViewed } from './panelNavigatio
 import { clockLabel, dayLabel } from './panelTime';
 import { RatingsRow, writeError } from './RatingsRow';
 import { type ReportPanelData, ReportPanelView } from './ReportPanelView';
-import { ReportTrackKey } from './ReportTrackKey';
-import { photosOverlay, trackOverlay } from './reportMap';
+import { photosOverlay, trackKeyTitle, trackOverlay } from './reportMap';
 import { WeatherSince } from './WeatherSince';
 
 /** While the card resolves, the map stays where it is: no focus, no fit. */
@@ -125,6 +124,18 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
   // Convex hands back the same object until the data changes, so these hold still between renders.
   const track$ = useMemo(() => trackOverlay(reportId, track), [reportId, track]);
   const photos$ = useMemo(() => photosOverlay(reportId, photos), [reportId, photos]);
+  const author = report ? (authors?.[report.authorId] ?? null) : null;
+  // The map's key for the line: only once it knows whose track it is, so the author's own never reads
+  // as someone else's first.
+  const keyTitle =
+    me === undefined || authors === undefined
+      ? null
+      : trackKeyTitle({
+          own: isOwn,
+          displayName: author?.displayName ?? null,
+          ...(author?.deleted ? { deleted: true } : {}),
+        });
+  const credit = track?.credit;
   const hosted = host !== undefined;
   const spec = useMemo(
     () =>
@@ -132,8 +143,15 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
         ? HIDDEN_MAP_SPEC
         : bodyId === undefined
           ? PANEL_LOADING_SPEC
-          : panelMapSpec(bodyId, { track: track$, photos: photos$ }),
-    [hosted, bodyId, track$, photos$],
+          : panelMapSpec(bodyId, {
+              track: track$,
+              photos: photos$,
+              trackKey:
+                keyTitle === null
+                  ? null
+                  : { title: keyTitle, ...(credit !== undefined ? { credit } : {}) },
+            }),
+    [hosted, bodyId, track$, photos$, keyTitle, credit],
   );
   useMapSpec(spec);
 
@@ -169,7 +187,6 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
     );
   }
 
-  const author = authors?.[report.authorId] ?? null;
   const authorBlocked = (blockedIds ?? []).includes(report.authorId);
   const leaving = isLeaving(me);
   const duration = timeOnIce(report);
@@ -309,17 +326,6 @@ export function ReportPanel({ reportId, host }: { reportId: string; host?: Repor
           {report.accident !== undefined ? <AccidentTools reportId={reportId} /> : null}
         </ModeratorTools>
       ) : null}
-      {/* The map's key for the line it draws: only over the lake, only with a track, and only once
-          it knows whose track it is (so the author's own never reads as someone else's first). */}
-      <ReportTrackKey
-        hasTrack={!hosted && track$ !== null && me !== undefined && authors !== undefined}
-        author={{
-          own: isOwn,
-          displayName: author?.displayName ?? null,
-          ...(author?.deleted ? { deleted: true } : {}),
-        }}
-        credit={track?.credit}
-      />
     </Card>
   );
 }

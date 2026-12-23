@@ -23,6 +23,7 @@ import {
   usePersistedAt,
   useSheet,
   useSheetAttempt,
+  useSheetPhotosNotKept,
   useSheetRestoring,
 } from '@/lib/sheetStore';
 import { releaseAllSheetTracks } from '@/lib/sheetTracks';
@@ -81,6 +82,7 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
   const attempt = useSheetAttempt();
   const persistedAt = usePersistedAt();
   const restoring = useSheetRestoring();
+  const photosNotKept = useSheetPhotosNotKept();
   const [error, setError] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLElement | null>(null);
   /** The sheet's own Cancel is asking *Leave without posting?*: the blocker never asks over it. */
@@ -166,6 +168,15 @@ function Host({ door, navState }: { door: SheetDoor; navState: unknown }) {
     disabled: !open,
     withResolver: true,
   });
+
+  // Photos this browser couldn't keep live only in the page, the sheet open or closed over them: so
+  // closing it asks nothing, and leaving the page (a reload, or off to a watch maker's sign-in) asks.
+  useEffect(() => {
+    if (!photosNotKept) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [photosNotKept]);
 
   // A Back or a link while Cancel's question is up: held (leaving would lose the draft) but not asked
   // again — the question already up is the one that answers it.

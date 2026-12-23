@@ -44,7 +44,9 @@ export type SupportInboundOutcome = (typeof SUPPORT_INBOUND_OUTCOMES)[number];
 /**
  * Why a received email was dropped, as a class — never the sender, the subject or any words:
  *
- * - `automated` / `bulk` — an auto-reply or a list mail with no reply token (D432);
+ * - `automated` — an auto-reply or a bounce that found no ticket (D432);
+ * - `bulk` — list mail that found no ticket, past the few it may open in a day; on rows from before
+ *   2026-12-23, any list mail with no ticket (D432);
  * - `ownDomain` — from one of our own domains;
  * - `badSender` — no single plausible sender address could be read;
  * - `senderCap` — past one sender's hourly or daily cap;

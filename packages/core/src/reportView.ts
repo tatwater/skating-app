@@ -227,7 +227,9 @@ export function formatSkateTime(ms: number, timeZone?: string): string {
   }).format(new Date(ms));
 }
 
-/** A duration in minutes as a compact label: `45m` · `1h` · `1h 30m`. Rounds to the nearest minute. */
+/**
+ * A duration in minutes as a compact label: `45m` · `1h` · `1h 30m`. Rounds to the nearest minute.
+ */
 export function formatDurationLabel(minutes: number): string {
   const total = Math.max(0, Math.round(minutes));
   const h = Math.floor(total / 60);

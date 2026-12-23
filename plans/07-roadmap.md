@@ -1026,8 +1026,8 @@ in a personal mailbox. Email to the support address arrives through Resend Inbou
 webhook, is fetched as plain text, and becomes a ticket even when the sender has no account; a
 sender's address is treated as a hint and never as an identity. Staff replies carry a per-ticket
 reply address, so the person's answer joins the same ticket instead of opening another. A Feedback
-button in the skater web app files into the same lane through the existing ticket path. Automated
-and bulk mail never opens a ticket, Gli never answers an email by itself, and every conversation is
+button in the skater web app files into the same lane through the existing ticket path. An
+auto-reply or a bounce never opens a ticket, Gli never answers an email by itself, and every conversation is
 cleared out at the July season switchover unless an admin keeps it for a legal reason, which no erase
 takes while the hold stands. *A skater, or anyone, writes in by email or from the app, and any staff
 member answers from one place.*
@@ -1101,7 +1101,7 @@ see.*
 - The founder's own checks, each a row in the register's *A founder task*: the Apple relay by a friend's real sign-up, the sign-up challenge from a VPN or Tor, the refresh's staff-id masking, and Strava's capacity form at ten athletes
 
 ## Phase B08 — Every email in one voice: the HUD library, our own sign-in codes, and reports shared to the groups
-🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274, #305, #311, #315 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462 D479 D484 D486 D490
+🟢 **Complete** 2026-12-17 · PRs #253, #254, #256, #261, #272, #274, #305, #311, #315, #321 · [plan](./phases/B08-email-redesign.md) · D442 D443 D444 D445 D446 D447 D448 D451 D452 D459 D460 D461 D462 D479 D484 D486 D490 D500
 
 Every email Gli sends moves onto one library in the HUD style the founder designed in Paper, with a
 dark mode and a REF that is a real row in a send log, so a support conversation can find the exact
@@ -1119,6 +1119,7 @@ like Gli, and a skater's report can reach the group they already read.*
 - 🟢 **Sign out everywhere else** — PR #311 (2026-12-21, D486): Settings › Account on the web says how many other places are signed in and signs every one out, keeping this one; the new-device email names it → [B08 §19](./phases/B08-email-redesign.md)
 - ⚪ **Each device listed, and the phone's own control** — a per-device list (browser, rough place, last active, sign out one) and the phone app's *Sign out everywhere else* → [`phase-B04`](./phases/B04-skater-contributions.md)'s running list
 - 🟢 **Confirm it's you, ours** — PR #315 (2026-12-21, D490): every Settings change Clerk guards asks in our dialog, passkey first where there is one, then an emailed or texted code; Clerk's card can't open on the web, and a guard holds it. With it, the code step's buttons stack, a row's Remove and Disconnect match their neighbors, and the sign-up notice routes under Clerk's real slug → [B08 §20](./phases/B08-email-redesign.md)
+- 🟢 **Signed out from elsewhere, told at once** — PR #321 (2026-12-22, D500): a website tab signed out by *Sign out everywhere else* asks Clerk right away and lands on sign-in with one toast saying why; *Confirm it's you* puts its submit right under the code, as the sign-in card does; a sign-in by an emailed code sends no new-device email → [B08 §20, §21](./phases/B08-email-redesign.md)
 - ⚪ **Confirm it's you on the phone** — the phone app makes no guarded call yet; the day it does, it needs its own screen → [`phase-B04`](./phases/B04-skater-contributions.md)'s running list
 - ⚪ **An invitation's link lands on Clerk's Account Portal** — our sign-up page takes no invitation ticket (`signUp.ticket()`); a landing of our own is unscoped → [B08 §18](./phases/B08-email-redesign.md)
 
@@ -1127,12 +1128,13 @@ like Gli, and a skater's report can reach the group they already read.*
 - Clerk's per-template switches on dev, after a second account proves the path (the next dev sign-in gets both emails)
 - Sentry's missing report of the dev crash: a content blocker, or no DSN on Vercel
 - The four groups' owners asked how their lists treat a post's Reply-To, before a real group gets a share (phase §10)
-- B08-4's five templates, per Clerk instance: each triggered once with Clerk's delivery on and seen arriving as ours (four slugs are unproven until then), then "Delivered by Clerk" off for that one; and *Sign in from new device* turned on with Clerk's delivery off once it is deployed there, then proven by a sign-in on a new browser (phase §18, §19)
+- B08-4's five templates, per Clerk instance: each triggered once with Clerk's delivery on and seen arriving as ours (every slug is confirmed; the phase's §18 says which have been seen to arrive), then "Delivered by Clerk" off for that one; and *Sign in from new device* turned on with Clerk's delivery off once it is deployed there, then proven by a sign-in on a new browser (phase §18, §19)
 - *Sign out everywhere else* walked on dev with two browsers and the phone app signed in: the count, the confirm, the toast, and the other browser and the phone signed out within about a minute; it is unproven against real Clerk until then (D486)
+- A browser signed out from elsewhere, walked with two devices (D500): the open one leaves within seconds with its toast, a locked one when it is next opened, and an ordinary *Sign out* with a second tab open says nothing
 - *Confirm it's you* walked on dev on a session past its window (D490): a passkey added, renamed and removed (with that same passkey), *Sign out everywhere else*, a phone number added and removed; each in our dialog, never Clerk's card. Then the sign-up notice under its real slug seen to arrive twice, ours and Clerk's, before Clerk's delivery of it goes off
 
 ## Phase B09 — The Garmin connection: a skate from the watch becomes an invitation to report
-🟡 **In progress** 2026-12-21 · PR #317 · [plan](./phases/B09-garmin-connection.md) · D491 D492 D493 D494 D495 D496 D497 D498 D499
+🟡 **In progress** 2026-12-21 · PRs #317 #318 #319 #320 #323 #324 #325 · [plan](./phases/B09-garmin-connection.md) · D491 D492 D493 D494 D495 D496 D497 D498 D499 D501
 
 A skater the founder has invited connects Garmin Connect from Settings on the web. Each activity
 Garmin sends is kept only when it was on or adjacent to a listed lake inside the season window, whatever
@@ -1143,15 +1145,17 @@ report sheet opens with the lake, the day and any track filled in, and the skate
 along it. Nothing is published unless they post, and posting from a watch skate has a switch of its
 own. A skate can be posted from for 7 days; dismissing only quiets it; anything unposted goes after
 14 days, or at once on a disconnect. A shown Garmin skate carries the device credit beside its
-author's name, drawn inside any map image that leaves the app. The provider-neutral part, built for
-any watch maker, comes first; the Garmin adapter waits on Garmin's answer about a public repository.
+author's name, drawn inside any map image that leaves the app. Everything of Garmin's sits in
+one directory behind an interface any watch maker can use.
 
 #### Owed
-- Garmin's answer on where the adapter's code may live, and the portal facts in the plan's §17, before B09-5
+- B09-5 (the Garmin adapter, #324) released to production and switched on, then the first real sign-in, skate and disconnect; dev can't sign in to Garmin → [plan §25](./phases/B09-garmin-connection.md), `docs/deployment-and-release.md` *Switching Garmin on*
+- Strava's webhook given a new secret and address on production, then the old path form taken out of its route → [`backlog/partnerships.md`](./backlog/partnerships.md) *Giving Strava a new secret and address*
 - The founder's word that Garmin is content, before anyone but his testers is invited or posting opens for anyone (no date set: it may come early)
-- B09-2 (the invitation's timing, email and map, the device credit and the marks, D496–D499) on its branch, its largest reads proven on a throwaway local backend: its PR, then a widen-only deploy with nothing to backfill → [plan §21](./phases/B09-garmin-connection.md)
-- B09-3 (the web's screens: Settings' Garmin Connect, the callback, Which lake?'s watch card, the sheet from a held skate, the report map's key, the console's invitation row) walked by eye against a real maker sign-in, which can't happen before B09-5 → [plan §22](./phases/B09-garmin-connection.md)
-- B09-4 (the phone's half: the device credit, the held skates, the push's buttons, the skate door, the Settings row, the Tracks credit) in its PR, not yet seen on a device: a pass on a preview build → [plan §23](./phases/B09-garmin-connection.md)
+- B09-2 (the invitation, the device credit and the marks, D496–D499; #318) merged and switched off: one invitation, its evening reminder and its push seen to arrive for a real held skate, on production once Garmin is on → [plan §21](./phases/B09-garmin-connection.md)
+- B09-3 (the web's screens: Settings' Garmin Connect, the callback, Which lake?'s watch card, the sheet from a held skate, the report map's key, the console's invitation row; #319) merged and switched off: walked by eye against a real maker sign-in, on production once Garmin is on → [plan §22](./phases/B09-garmin-connection.md)
+- B09-4 (the phone's half: the device credit, the held skates, the push's buttons, the skate door, the Settings row, the Tracks credit; #320) merged and switched off, not yet seen on a device: a pass on a preview build → [plan §23](./phases/B09-garmin-connection.md)
+- B09-7 (*Quick start* for everyone, and connecting a watch from the report sheet, #325): *Connect* pressed in the sheet and followed through a real maker sign-in, then the draft found again from *New report* → [plan §26](./phases/B09-garmin-connection.md)
 
 ## Deferred register
 
@@ -1239,7 +1243,6 @@ here and defers to this table. The long-form register this table replaced is arc
 | **Tier-A weather precompute (D154)** — favorited / reported / hazard / bounty / tracked bodies get a complete `weatherHours` timeline ahead of first open; D153's lazy backfill made it latency, not data | ⚪ | nothing; size the job off the query (dev has 14 favorites) | A06h D154 |
 | **NWS zone rung** — `waterBodies.nwsZoneIds` from a `/zones` point-in-polygon pass; `alertsForBody` already prefers it and both id spaces are collected | ⚪ | nothing; the state rung over-shows, the safe direction | A06c §2.5 |
 | **A06h loose ends** — the bay wind lane reads the bay's own `fetchProfileM` (A09 writes it; `getWeatherDaysForBody`'s bay branch still draws flat) · the mobile tab-switch jolt · the four fossil fields on `weatherForecastCache` · the season checker's Open-Meteo fetch is unmetered | ⚪ | nothing | A06h, A09 |
-| **Accident reports** — "Someone went through the ice" on a report and its pin, an alert once per accident, a strip above Latest, and a block in the group email (founder, 2026-12-22; D503) | 🟡 | building on `accident-reports`, after the thin-ice warning (D502) | [`features/accident-reports.md`](./features/accident-reports.md) |
 | **The app opens without signal, and the lake you're on is all there** — from the code, a cold start offline draws nothing (`profiles.current` never answers); and the lake a skater is on should show everything cached about it with no network calls, rescue numbers included (founder, 2026-12-22) | ⚪ | the mobile redesign, then the founder's two-minute check on a current build | [`features/mobile-opens-offline.md`](./features/mobile-opens-offline.md) |
 | **Emergency screen** — 911 first for anyone who can't get off the ice alone, your position to read out, and five state numbers below it (founder, 2026-12-22) | ⚪ | the row above; a person opening the five agency pages; a dispatcher reading the words | [`features/emergency-contacts.md`](./features/emergency-contacts.md) |
 | **Pre-skate check** — a short list to read before leaving home, never ticked off (founder, 2026-12-22: wait for now) | ⚪ | the founder's word | [`features/pre-skate-check.md`](./features/pre-skate-check.md) |
@@ -1338,6 +1341,8 @@ here and defers to this table. The long-form register this table replaced is arc
 | Named landmarks — `bodyLandmarks` from OSM + GNIS named by the corpus (23,989 on dev), labels on the focused lake by size or prominence, the lake editor's card, the sheet's chips and tap-to-name, skater proposals (`name_landmark`), extraction candidates; the corpus's 237 unplaced names as a moderator queue (`/admin/water/place-names`, campaign `landmark-names-20260929`) | 🟢 | built 2026-09-29, merged 2026-10-11 (#83, #84) | D202 |
 | Landmark proposal review — a possible-duplicate badge (a landmark or another proposal by the name elsewhere on the lake, *Same place* answers with the landmark), the pair drawn on the lake editor's map, one preview map beside the request queue for every kind, a Google Maps link-out per spot; and a lit landmark chip pressed on a tap drops the name, never the tap | 🟢 | done 2026-10-12 (#88) | D202 |
 | `@clerk/clerk-expo` → `@clerk/expo` 4 — the package move; the flows kept on `@clerk/expo/legacy` (the rewrite is its own row above) | 🟢 | done 2026-09-28 (#81) | `apps/mobile` |
+| Thin-ice warning — a report at 2″ or less, or with a spot that didn't hold, says so on its page, its card and in the group email, with the long text a tap away; thin throughout is held to experienced skaters and pushes only to people who asked for it. To look at again in January: the *2–3″* button starts at 2″, so ordinary early-season reports carry it. The founder's pass over its wording is still to come | 🟢 | built 2026-12-22, merged 2026-12-23 | D502 |
+| Accident reports — *Someone went through the ice* on a report and its pin, one alert per accident five minutes after posting, a strip above Latest, *What happened* in the group email, and a moderator's levers (rescue words, the strip, how everyone is). Who helped can be added any time. Taken as recommended, to look at after a season: names always show, nearby alerts start on, two lakes in the strip for 72 hours. Not yet walked on a phone, and the founder's pass over its wording is still to come. An idea only: raising money for the crews that come | 🟢 | built 2026-12-22, merged 2026-12-23 | D503 |
 
 **Ruled out, project-wide** (the per-phase reasons are in the entries above): pulling GPS from
 Strava (L7) · k-anonymity contributor gating (D58) · Fitbit as a provider (reopened 2026-12-20,

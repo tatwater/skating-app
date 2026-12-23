@@ -10,11 +10,12 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { getFunctionName } from 'convex/server';
+import { ConvexError } from 'convex/values';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSheet, setSheet } from '@/lib/sheetStore';
 import { installFakeStore, reloadPage } from '@/lib/sheetStore.fixtures';
 import { resetSheetTracksForTests, sheetTracks } from '@/lib/sheetTracks';
-import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS } from '@/lib/watchWords';
+import { SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from '@/lib/watchWords';
 import { WatchSkates } from './WatchSkates';
 import {
   leadSkate,
@@ -22,21 +23,25 @@ import {
   skateWhen,
   useMoreBelow,
   type WatchSkateListing,
-  WatchSkatesCard,
-} from './WatchSkatesCard';
+  WatchSkatesList,
+} from './WatchSkatesList';
 import { WhichLakeCards } from './WhichLakeCards';
 
 const h = vi.hoisted(() => ({
+  auth: { isLoading: false, isAuthenticated: true },
   answers: new Map<string, unknown>(),
   oneShot: new Map<string, unknown>(),
   mutation: vi.fn(async () => null),
+  /** `connections.begin`, the one mutation a card calls through `useMutation`. */
+  begin: vi.fn(),
   toast: vi.fn(),
 }));
 
 vi.mock('convex/react', () => ({
-  useConvexAuth: () => ({ isLoading: false, isAuthenticated: true }),
+  useConvexAuth: () => h.auth,
   useQuery: (ref: unknown, args: unknown) =>
     args === 'skip' ? undefined : h.answers.get(getFunctionName(ref as never)),
+  useMutation: () => h.begin,
   useConvex: () => ({
     query: async (ref: unknown) => {
       const a = h.oneShot.get(getFunctionName(ref as never));
@@ -72,9 +77,13 @@ const listing = (over: Partial<WatchSkateListing> = {}): WatchSkateListing => ({
       [-72.11, 43.61],
     ],
   },
-  state: 'postable',
   dismissed: false,
   ...over,
+});
+/** The same row as the server lists it: still to report, or reported already. */
+const served = (over: Partial<WatchSkateListing> = {}, state = 'postable') => ({
+  ...listing(over),
+  state,
 });
 
 const LIST: WatchSkateListing[] = [
@@ -86,13 +95,14 @@ const LIST: WatchSkateListing[] = [
     endTime: at(8, 40, 2),
   }),
   listing({ activityId: 'a3', waterBodyName: 'Goose Pond', dismissed: true }),
-  listing({ activityId: 'a4', waterBodyName: 'Smith Pond', state: 'reported' }),
 ];
 
 beforeEach(() => {
+  h.auth = { isLoading: false, isAuthenticated: true };
   h.answers.clear();
   h.oneShot.clear();
   h.mutation.mockClear();
+  h.begin.mockReset();
   h.toast.mockReset();
   installFakeStore();
   reloadPage('user_1');
@@ -130,72 +140,72 @@ describe('skateWhen', () => {
 describe('leadSkate', () => {
   it('leads with the newest one that may start a report and wasn’t set aside', () => {
     expect(leadSkate(LIST)).toBe('a1');
-    expect(leadSkate([LIST[2] as WatchSkateListing, LIST[3] as WatchSkateListing])).toBeNull();
+    expect(leadSkate([LIST[2] as WatchSkateListing])).toBeNull();
   });
 });
 
-describe('WatchSkatesCard', () => {
-  it('lists the skates in the server’s order: Start for each that may, Reported marked, no delete', async () => {
+describe('WatchSkatesList', () => {
+  it('lists the skates in the server’s order: Start for each, solid on the first, no delete', async () => {
     const onStart = vi.fn();
     render(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={LIST}
         now={at(12)}
         busyId={null}
         onStart={onStart}
         shapeOf={() => null}
-        foot={<p>the foot</p>}
       />,
     );
-    const card = screen.getByRole('region', { name: WATCH_CARD_WORDS.title });
+    const card = screen.getByRole('list');
     const rows = within(card).getAllByRole('listitem');
     expect(rows.map((r) => r.querySelector('[data-slot="watch-skate-lake"]')?.textContent)).toEqual(
-      ['Mascoma Lake', 'Crystal Lake', 'Goose Pond', 'Smith Pond'],
+      ['Mascoma Lake', 'Crystal Lake', 'Goose Pond'],
     );
     expect(rows[0]).toHaveAttribute('data-lead');
     expect(rows[2]).toHaveAttribute('data-dismissed');
-    expect(within(rows[3] as HTMLElement).getByText('Reported')).toBeVisible();
-    expect(within(rows[3] as HTMLElement).queryByRole('button')).toBeNull();
+    // The lake, its device beneath it, then when.
+    const lines = rows[0]?.querySelector('[data-slot="watch-skate-lake"]')?.parentElement;
+    expect([...(lines?.children ?? [])].map((el) => (el as HTMLElement).dataset.slot)).toEqual([
+      'watch-skate-lake',
+      'device-credit',
+      'watch-skate-when',
+    ]);
     expect(within(card).getAllByRole('button', { name: 'Start' })).toHaveLength(3);
     expect(within(card).queryByRole('button', { name: /delete|remove/i })).toBeNull();
     expect(within(rows[0] as HTMLElement).getByText('Garmin fēnix 8')).toBeVisible();
-    expect(screen.getByText('the foot')).toBeVisible();
     await userEvent.click(within(rows[1] as HTMLElement).getByRole('button', { name: 'Start' }));
     expect(onStart).toHaveBeenCalledWith(LIST[1]);
   });
 
   it('holds every Start while one is under way, and says when there’s nothing yet', () => {
     const { rerender } = render(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={LIST}
         now={at(12)}
         busyId="a1"
         onStart={vi.fn()}
         shapeOf={() => null}
-        foot={null}
       />,
     );
     const starts = screen.getAllByRole('button', { name: 'Start' });
     expect(starts[1]).toBeDisabled();
     rerender(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={[]}
         now={at(12)}
         busyId={null}
         onStart={vi.fn()}
         shapeOf={() => null}
-        foot={null}
       />,
     );
     expect(screen.getByText(WATCH_CARD_WORDS.empty)).toBeVisible();
     rerender(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={undefined}
         now={at(12)}
         busyId={null}
         onStart={vi.fn()}
         shapeOf={() => null}
-        foot={null}
       />,
     );
     expect(screen.getByRole('list')).toHaveAttribute('aria-busy', 'true');
@@ -203,13 +213,12 @@ describe('WatchSkatesCard', () => {
 
   it('marks a skate already on another lake of this Post, never offering it again or leading with it', () => {
     render(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={LIST}
         now={at(12)}
         busyId={null}
         onStart={vi.fn()}
         shapeOf={() => null}
-        foot={null}
         inThisPost={new Set(['a1'])}
       />,
     );
@@ -224,13 +233,12 @@ describe('WatchSkatesCard', () => {
 
   it('names a lake it can no longer name plainly', () => {
     render(
-      <WatchSkatesCard
+      <WatchSkatesList
         skates={[listing({ waterBodyName: null })]}
         now={at(12)}
         busyId={null}
         onStart={vi.fn()}
         shapeOf={() => null}
-        foot={null}
       />,
     );
     expect(screen.getByText(WATCH_CARD_WORDS.unknownLake)).toBeVisible();
@@ -334,41 +342,58 @@ describe('SkateShape', () => {
   });
 });
 
-describe('WhichLakeCards with a watch card', () => {
-  const cards = (gpxEnabled: boolean, gpx?: React.ReactNode) =>
+describe('WhichLakeCards', () => {
+  const cards = (over: Partial<React.ComponentProps<typeof WhichLakeCards>> = {}) =>
     render(
       <WhichLakeCards
         ordinal={1}
-        gpxEnabled={gpxEnabled}
-        {...(gpx !== undefined ? { gpx } : {})}
+        gpxEnabled
         photosBusy={false}
         onPhotos={vi.fn()}
         search={null}
-        watch={({ gpxFoot }) => <section aria-label="watch">{gpxFoot}</section>}
+        watch={<p>the watch</p>}
+        {...over}
       />,
     );
 
-  it('takes the GPX card’s place, with the GPX import as its foot line', () => {
-    cards(true, <button type="button">Choose a file</button>);
-    expect(screen.queryByRole('region', { name: 'From a GPX file' })).toBeNull();
-    const foot = screen.getByRole('region', { name: 'watch' });
+  it('is headed Quick start on every report, a second one saying which it is', () => {
+    const first = cards();
+    expect(screen.getByRole('heading', { level: 2, name: 'Quick start' })).toBeVisible();
+    expect(screen.queryByText(/^(First|Report 1)$/)).toBeNull();
+    first.unmount();
+    cards({ ordinal: 2 });
+    expect(screen.getByRole('heading', { level: 2, name: 'Quick start' })).toBeVisible();
+    expect(screen.getByText('Report 2')).toBeVisible();
+  });
+
+  it('gives the watch’s card the GPX import as its foot line, beside the photos card', () => {
+    cards({
+      gpx: (lead) => (
+        <div>
+          {lead}
+          <button type="button">Choose a file</button>
+        </div>
+      ),
+    });
+    const foot = screen.getByRole('region', { name: WATCH_CARD_WORDS.title });
+    expect(within(foot).getByText('the watch')).toBeVisible();
     expect(within(foot).getByText('Record on a different device?')).toBeVisible();
     expect(within(foot).getByText('Drop a GPX file')).toBeVisible();
     expect(within(foot).getByRole('button', { name: 'Choose a file' })).toBeVisible();
-    expect(screen.getByRole('region', { name: 'From your photos' })).toBeVisible();
+    const photos = screen.getByRole('region', { name: 'From your photos' });
+    expect(within(photos).getByText('Detects the lake and time if available')).toBeVisible();
   });
 
   it('says Coming soon at the foot while GPX import is off', () => {
-    cards(false);
+    cards({ gpxEnabled: false });
     expect(
-      within(screen.getByRole('region', { name: 'watch' })).getByText('Coming soon'),
+      within(screen.getByRole('region', { name: WATCH_CARD_WORDS.title })).getByText('Coming soon'),
     ).toBeVisible();
   });
 });
 
 describe('WatchSkates (the slot)', () => {
   const blank = (): PostSheet => openPostSheet('page', {}, at(12), () => crypto.randomUUID());
-  const gpxCard = <p>the GPX card</p>;
   const connected = {
     connected: true,
     connectedAt: 1,
@@ -382,20 +407,167 @@ describe('WatchSkates (the slot)', () => {
     const post = blank();
     setSheet(post);
     const reportId = post.reports[0]?.id as string;
-    render(<WatchSkates reportId={reportId} gpxCard={gpxCard} gpxFoot={<p>the foot</p>} />);
+    render(<WatchSkates reportId={reportId} />);
     return reportId;
   }
 
-  it('is the GPX card for anyone whose watch isn’t connected', () => {
+  const PROMPT = WATCH_SCREEN_COPY.garmin.prompt;
+  const SOON = WATCH_SCREEN_COPY.garmin.soon;
+
+  it('prompts someone who can connect, through Settings’ explainer to the maker’s sign-in', async () => {
     h.answers.set('connections:status', { ...connected, connected: false });
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    h.begin.mockResolvedValue({ authorizeUrl: 'https://maker.example/sign-in' });
+    try {
+      mount();
+      expect(screen.getByText(PROMPT)).toBeVisible();
+      expect(screen.getByRole('img', { name: 'Garmin Connect' })).toBeVisible();
+      expect(screen.getByText('Garmin Connect™')).toBeVisible();
+      expect(screen.queryByText(SOON)).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      const dialog = await screen.findByRole('dialog', {
+        name: WATCH_SCREEN_COPY.garmin.explainer.title,
+      });
+      expect(h.begin).not.toHaveBeenCalled();
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+      expect(h.begin).toHaveBeenCalledWith({ provider: 'garmin' });
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://maker.example/sign-in'));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says a refused connect in a toast, and keeps the explainer up', async () => {
+    h.answers.set('connections:status', { ...connected, connected: false });
+    h.begin.mockRejectedValue(new ConvexError('Not just now.'));
     mount();
-    expect(screen.getByText('the GPX card')).toBeVisible();
-    expect(screen.queryByRole('region', { name: WATCH_CARD_WORDS.title })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    await waitFor(() =>
+      expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Not just now.' })),
+    );
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  it.each([
+    ['not invited', { invited: false, refusal: 'Not invited.' }],
+    ['refused for the account', { refusal: 'This account is closing.' }],
+    ['on a deployment that can’t start a connect', { available: false }],
+  ])('says coming soon to someone %s, with nothing to press', (_who, over) => {
+    h.answers.set('connections:status', { ...connected, connected: false, ...over });
+    mount();
+    expect(screen.getByText(SOON)).toBeVisible();
+    expect(screen.getByRole('img', { name: 'Garmin' })).toBeVisible();
+    expect(screen.queryByRole('img', { name: 'Garmin Connect' })).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('says neither while the connection is still loading', () => {
+    mount();
+    expect(screen.getByRole('list')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText(PROMPT)).toBeNull();
+    expect(screen.queryByText(SOON)).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('keeps what it knew when the connection to Gli drops, never turning into coming soon', () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    const { rerender } = render(<WatchSkates reportId="r" />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    h.auth = { isLoading: false, isAuthenticated: false };
+    rerender(<WatchSkates reportId="r" />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByText(SOON)).toBeNull();
+  });
+
+  it('says neither to someone who opens the sheet offline, and has no answer yet', () => {
+    h.auth = { isLoading: false, isAuthenticated: false };
+    mount();
+    expect(screen.getByRole('list')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText(SOON)).toBeNull();
+  });
+
+  it('leaves for nobody after Not now, however late the sign-in comes back', async () => {
+    h.answers.set('connections:status', { ...connected, connected: false });
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    let answer: (v: { authorizeUrl: string }) => void = () => {};
+    h.begin.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    try {
+      mount();
+      await userEvent.click(screen.getByRole('button', { name: 'Connect' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Not now' }));
+      await act(async () => answer({ authorizeUrl: 'https://maker.example/sign-in' }));
+      expect(assign).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never disturbs a file being read at the foot while its own state changes', () => {
+    const page = () => (
+      <WhichLakeCards
+        ordinal={1}
+        gpxEnabled
+        gpx={(lead) => (
+          <div>
+            {lead}
+            <input aria-label="a file being read" />
+          </div>
+        )}
+        photosBusy={false}
+        onPhotos={vi.fn()}
+        search={null}
+        watch={<WatchSkates reportId="r" />}
+      />
+    );
+    const { rerender } = render(page());
+    const field = screen.getByLabelText('a file being read');
+    for (const status of [
+      { ...connected, connected: false, invited: false, refusal: 'Not invited.' },
+      { ...connected, connected: false },
+      connected,
+    ]) {
+      h.answers.set('connections:status', status);
+      rerender(page());
+      expect(screen.getByLabelText('a file being read')).toBe(field);
+    }
+    expect(screen.queryByText(PROMPT)).toBeNull();
+  });
+
+  it('is the skates for a connection that outlived its invitation', () => {
+    h.answers.set('connections:status', { ...connected, invited: false, refusal: 'Not invited.' });
+    h.answers.set('deliveries:myWatchSkates', [served()]);
+    mount();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByText(SOON)).toBeNull();
+  });
+
+  it('offers only the skates not reported yet, and says so when none is left', () => {
+    h.answers.set('connections:status', connected);
+    h.answers.set('deliveries:myWatchSkates', [
+      served(),
+      served({ activityId: 'a4', waterBodyName: 'Smith Pond' }, 'reported'),
+    ]);
+    const { unmount } = render(<WatchSkates reportId="r" />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByText('Smith Pond')).toBeNull();
+    unmount();
+    h.answers.set('deliveries:myWatchSkates', [served({}, 'reported')]);
+    render(<WatchSkates reportId="r" />);
+    expect(screen.getByText(WATCH_CARD_WORDS.empty)).toBeVisible();
   });
 
   it('puts a postable skate on the Report: lake, times, track and the opened stamp', async () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', {
       state: 'postable',
       activityId: 'a1',
@@ -422,7 +594,7 @@ describe('WatchSkates (the slot)', () => {
     [new Error('offline'), SKATE_DOOR_WORDS.failed],
   ])('says %o in a toast and changes nothing', async (answer, words) => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', answer);
     mount();
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
@@ -436,7 +608,7 @@ describe('WatchSkates (the slot)', () => {
 
   it('leaves a Report whose lake disagrees alone, and says why', async () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', {
       state: 'postable',
       activityId: 'a1',
@@ -454,9 +626,7 @@ describe('WatchSkates (the slot)', () => {
       () => crypto.randomUUID(),
     );
     setSheet(post);
-    render(
-      <WatchSkates reportId={post.reports[0]?.id as string} gpxCard={gpxCard} gpxFoot={null} />,
-    );
+    render(<WatchSkates reportId={post.reports[0]?.id as string} />);
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
     await waitFor(() => expect(h.toast).toHaveBeenCalledTimes(1));
     expect(getSheet()?.reports[0]?.activityId).toBeUndefined();
@@ -477,7 +647,7 @@ describe('WatchSkates (the slot)', () => {
 
   it('puts a skate whose lake can’t be named on the Report without a lake, for the person to pick', async () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing({ waterBodyName: null })]);
+    h.answers.set('deliveries:myWatchSkates', [served({ waterBodyName: null })]);
     h.oneShot.set('deliveries:skateForSheet', postableA1({ endTime: undefined }));
     mount();
     await userEvent.click(screen.getByRole('button', { name: 'Start' }));
@@ -488,7 +658,7 @@ describe('WatchSkates (the slot)', () => {
 
   it('does nothing when the Report it was opened for is gone by the time the skate is read', async () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', postableA1());
     mount();
     setSheet(blank());
@@ -501,19 +671,19 @@ describe('WatchSkates (the slot)', () => {
 
   it('never offers a skate another Report of this Post already holds', () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     const post = blank();
     const first = post.reports[0];
     const other = { ...(first as PostSheet['reports'][number]), id: 'r2', activityId: 'a1' };
     setSheet({ ...post, reports: [...post.reports, other] });
-    render(<WatchSkates reportId={first?.id as string} gpxCard={gpxCard} gpxFoot={null} />);
+    render(<WatchSkates reportId={first?.id as string} />);
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     expect(screen.getByText(WATCH_CARD_WORDS.onThisPost)).toBeVisible();
   });
 
   it('stamps nothing when the Report took no change', async () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing()]);
+    h.answers.set('deliveries:myWatchSkates', [served()]);
     h.oneShot.set('deliveries:skateForSheet', postableA1());
     const reportId = mount();
     const store = await import('@/lib/sheetStore');
@@ -530,7 +700,7 @@ describe('WatchSkates (the slot)', () => {
 
   it('draws no lake for an outline too small to draw', () => {
     h.answers.set('connections:status', connected);
-    h.answers.set('deliveries:myWatchSkates', [listing({ path: null })]);
+    h.answers.set('deliveries:myWatchSkates', [served({ path: null })]);
     h.answers.set('waterBodies:get', {
       available: true,
       body: {
@@ -547,15 +717,15 @@ describe('WatchSkates (the slot)', () => {
         },
       },
     });
-    const { container } = render(<WatchSkates reportId="r" gpxCard={gpxCard} gpxFoot={null} />);
+    const { container } = render(<WatchSkates reportId="r" />);
     expect(container.querySelector('[data-slot="skate-shape"]')).toBeNull();
   });
 
   it('draws each row’s lake from its outline', () => {
     h.answers.set('connections:status', connected);
     h.answers.set('deliveries:myWatchSkates', [
-      listing(),
-      listing({ activityId: 'a9', waterBodyId: undefined }),
+      served(),
+      served({ activityId: 'a9', waterBodyId: undefined }),
     ]);
     h.answers.set('waterBodies:get', {
       available: true,
@@ -575,7 +745,7 @@ describe('WatchSkates (the slot)', () => {
         },
       },
     });
-    const { container } = render(<WatchSkates reportId="r" gpxCard={gpxCard} gpxFoot={null} />);
+    const { container } = render(<WatchSkates reportId="r" />);
     expect(container.querySelectorAll('[data-slot="skate-shape"]')).toHaveLength(2);
     expect(container.querySelectorAll('[data-slot="skate-shape"] path')).toHaveLength(3);
   });

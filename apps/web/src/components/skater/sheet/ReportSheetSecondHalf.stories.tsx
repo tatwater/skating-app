@@ -8,10 +8,12 @@ import {
   type Where,
 } from '@skating/core';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { ConvexProviderWithAuth, ConvexReactClient } from 'convex/react';
 import type { Polygon } from 'geojson';
 import { type CSSProperties, useEffect, useState } from 'react';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { setSheet } from '@/lib/sheetStore';
+import { addSheetPhoto, releaseSheetPhoto } from '@/lib/sheetPhotos';
+import { setSheet, useSheet } from '@/lib/sheetStore';
 import { must } from '../../kit/storyKit';
 import { HazardFlowView } from '../actions/HazardFlowView';
 import { chooseDrawKind, chooseType, startDraft } from '../actions/hazardFlowModel';
@@ -27,7 +29,8 @@ import { InstrumentTitle } from './InstrumentPane';
 import type { InstrumentPin } from './instrumentFeatures';
 import { PhotoSortNote } from './PhotoSorter';
 import { PhotoTileMenu } from './PhotoTileMenu';
-import { SheetContainerProvider } from './sheetSlots';
+import { SheetWords } from './SheetWords';
+import { SheetContainerProvider, SheetSlotsProvider } from './sheetSlots';
 import type { SheetBody } from './useSheetBody';
 import { WeatherCorrection } from './WeatherCorrection';
 import { type WhereCard, WhereCards } from './WhereCards';
@@ -401,6 +404,84 @@ export const PhotoTile: Story = {
     await expect(menu.getByText('This photo is from')).toBeInTheDocument();
     await expect(menu.getByRole('menuitem', { name: 'This is a hazard…' })).toBeVisible();
     await userEvent.keyboard('{Escape}');
+  },
+};
+
+/** Nobody signed in, so the strip's one read (an edit's kept photos) never runs. */
+const NO_BACKEND = new ConvexReactClient('https://no-backend.convex.cloud');
+const signedOut = () => ({
+  isLoading: true,
+  isAuthenticated: false,
+  fetchAccessToken: async () => null,
+});
+
+/** A plain gray picture, for a tile to show. */
+async function picture(shade: number): Promise<File> {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const ctx = must(canvas.getContext('2d'));
+  ctx.fillStyle = `rgb(${shade} ${shade} ${shade})`;
+  ctx.fillRect(0, 0, 64, 64);
+  const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg'));
+  return new File([must(blob)], `${shade}.jpg`, { type: 'image/jpeg' });
+}
+
+function StripDemo() {
+  const post = useSheet();
+  const report = post?.reports[0];
+  if (post === null || report === undefined) return null;
+  return (
+    <ConvexProviderWithAuth client={NO_BACKEND} useAuth={signedOut}>
+      <SheetSlotsProvider
+        value={{
+          googlePhotos: () => (
+            <GooglePhotosView phase="idle" error={null} onStart={fn()} onCancel={fn()} />
+          ),
+        }}
+      >
+        {/* The form's own width inside the sheet, where three tiles and the add button fill a row. */}
+        <div className="w-[26.25rem] max-w-full p-(--space-6)">
+          <SheetWords post={post} ordered={post.reports} editing={false} activeReport={report} />
+        </div>
+      </SheetSlotsProvider>
+    </ConvexProviderWithAuth>
+  );
+}
+
+/** Three photos in the strip (board 5): From Google Photos is still there, on a row under them. */
+export const PhotosAdded: Story = {
+  beforeEach: async () => {
+    const photos = await Promise.all(
+      [60, 110, 160].map(async (s) => addSheetPhoto(await picture(s))),
+    );
+    const opened = openPostSheet(
+      'body',
+      { waterBodyId: 'b1', bodyName: 'Mascoma Lake' },
+      NOW,
+      () => 'r1',
+    );
+    setSheet({ ...opened, reports: opened.reports.map((r) => ({ ...r, photos })) });
+    return () => {
+      for (const p of photos) releaseSheetPhoto(p.id);
+      setSheet(null);
+    };
+  },
+  render: () => <SkaterPair>{() => <StripDemo />}</SkaterPair>,
+  play: async ({ canvasElement }) => {
+    for (const quad of canvasElement.querySelectorAll<HTMLElement>('[data-theme-pair] > section')) {
+      const tiles = [...quad.querySelectorAll('[data-slot="photo-tile"]')];
+      await expect(tiles).toHaveLength(3);
+      const google = within(quad).getByRole('button', { name: 'From Google Photos' });
+      await expect(google).toBeVisible();
+      const top = google.getBoundingClientRect().top;
+      for (const tile of tiles) {
+        await expect(top).toBeGreaterThanOrEqual(tile.getBoundingClientRect().bottom);
+      }
+      await expect(google.getBoundingClientRect().left).toBeCloseTo(
+        must(tiles[0]).getBoundingClientRect().left,
+        0,
+      );
+    }
   },
 };
 

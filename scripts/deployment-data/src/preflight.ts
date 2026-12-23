@@ -18,6 +18,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { Readable } from 'node:stream';
 import { rulingOf } from '@skating/convex/tableRulings';
 import { redact, Stop } from './stop';
 import { PROVIDED, RUNBOOK_REMINDER, SHAPES_NOTE, type Tier, VARIABLES } from './variables';
@@ -258,6 +259,19 @@ export function childEnv(parent: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   );
 }
 
+/**
+ * Gathers a stream's text. It is decoded as one stream, never chunk by chunk: a chunk can end inside
+ * a character, and each half on its own would be read as a character that isn't there.
+ */
+export function gatherText(stream: Readable): () => string {
+  let text = '';
+  stream.setEncoding('utf8');
+  stream.on('data', (d: string) => {
+    text += d;
+  });
+  return () => text;
+}
+
 export function runCli(
   args: readonly string[],
   cwd: string,
@@ -273,12 +287,10 @@ export function runCli(
     // A value reaches the CLI on its standard input, never as an argument, so no process list shows
     // it; without one the input is closed at once, as /dev/null would be.
     child.stdin.end(input ?? '');
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (d: Buffer) => (stdout += d.toString('utf8')));
-    child.stderr.on('data', (d: Buffer) => (stderr += d.toString('utf8')));
+    const stdout = gatherText(child.stdout);
+    const stderr = gatherText(child.stderr);
     child.on('error', reject);
-    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
+    child.on('close', (code) => resolve({ code: code ?? 1, stdout: stdout(), stderr: stderr() }));
   });
 }
 

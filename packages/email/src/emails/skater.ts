@@ -95,7 +95,7 @@ export function skateDetectedEmail(input: {
   stamp: string;
   /** The lake's name, when the skate was on one we know. */
   lake?: string;
-  /** "Mascoma Lake, Enfield". */
+  /** "Mascoma Lake, Enfield, NH". */
   where?: string;
   /** "Tue, Dec 16, 9:40 am". */
   started: string;
@@ -155,6 +155,7 @@ export function skateDetectedEmail(input: {
     title,
     blocks: [
       lede(text),
+      caution('Nothing gets posted unless you write the report and send it.'),
       ...(input.map
         ? [
             { kind: 'image' as const, ...input.map },
@@ -163,7 +164,6 @@ export function skateDetectedEmail(input: {
         : []),
       { kind: 'facts', rows: facts },
       button('Add a report', input.reportUrl),
-      caution('Nothing gets posted unless you write the report and send it.'),
     ],
     footer: notificationFooter(input.label, input.links),
   };

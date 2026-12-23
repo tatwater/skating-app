@@ -1,4 +1,9 @@
-import { WATCH_MAKERS } from '@skating/core';
+import {
+  AGGREGATE_OPT_OUT_HEADING,
+  DELIVERY_KEEP,
+  FRESHNESS_WINDOW_MS,
+  WATCH_MAKERS,
+} from '@skating/core';
 import { describe, expect, it } from 'vitest';
 import { callbackToast, SKATE_DOOR_WORDS, WATCH_CARD_WORDS, WATCH_SCREEN_COPY } from './watchWords';
 
@@ -9,12 +14,23 @@ describe('the watch screens’ words', () => {
     expect(Object.keys(WATCH_SCREEN_COPY).sort()).toEqual(Object.keys(WATCH_MAKERS).sort());
   });
 
-  it('says the connected line and what is thrown away exactly as settled', () => {
-    expect(copy.connectedBody).toBe(
+  it('says the row’s line and what is thrown away exactly as settled', () => {
+    expect(copy.body).toBe(
       'Skates you record on your Garmin watch come into Gli, ready to start a report. Anything that isn’t on or adjacent to a lake we list, in skating season, is thrown away as it arrives. A skate only goes public if you post a report from it.',
     );
     expect(copy.explainer.throwAway).toBe(
-      'Anything that isn’t on or adjacent to a lake we list, during skating season, is deleted the moment it arrives. You can write a report from a skate for 7 days, and anything you haven’t posted is deleted after 14.',
+      'Anything that isn’t on or adjacent to a lake we list, during skating season, is deleted the moment it arrives. You have 7 days to write a report from a device recording, and unreported activities are deleted after 14 days.',
+    );
+  });
+
+  it('says the days the server really keeps, and the settings’ own name for the maps', () => {
+    const day = 24 * 60 * 60 * 1000;
+    expect(copy.explainer.throwAway).toContain(
+      `You have ${FRESHNESS_WINDOW_MS / day} days to write a report`,
+    );
+    expect(copy.explainer.throwAway).toContain(`after ${DELIVERY_KEEP.keepMs / day} days`);
+    expect(copy.explainer.othersSee).toContain(
+      `Settings › Reports and tracks › ${AGGREGATE_OPT_OUT_HEADING}.`,
     );
   });
 
